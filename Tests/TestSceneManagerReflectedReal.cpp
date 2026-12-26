@@ -195,6 +195,15 @@ TEST(SceneManager_ReflectedGameplaySpawnSelectionAndRespawnUseAuthoredPoint)
     EXPECT_EQ(respawn.GetLastRespawnPoint().rotation.y, selected.rotation.y);
     auto tied = Spark::RespawnSystem::CollectAuthoredSpawnPoints(scene);
     for (auto& spawn : tied)
+        spawn.priority = spawn.name == "AuthoredSpawn0" ? 5 : 1;
+    ASSERT_EQ(respawn.BindSpawnPoints(tied), 2);
+    EXPECT_EQ(respawn.GetBestSpawnPoint(-1).name, std::string("AuthoredSpawn0"));
+    respawn.OnPlayerDeath("Enemy", "Rifle", false);
+    respawn.Update(delay);
+    EXPECT_EQ(published, 2);
+    EXPECT_EQ(event.spawnX, 7.0f);
+    EXPECT_EQ(respawn.GetLastRespawnPoint().name, std::string("AuthoredSpawn0"));
+    for (auto& spawn : tied)
         spawn.priority = 4;
     ASSERT_EQ(respawn.BindSpawnPoints(tied), 2);
     EXPECT_EQ(respawn.GetBestSpawnPoint(-1).name, tied.front().name);

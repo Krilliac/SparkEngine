@@ -35,6 +35,7 @@
 #include "Projectiles/ProjectilePool.h"
 #include "SceneManager/SceneManager.h"
 #include "Console/AdvancedConsoleCommands.h"
+#include "Console/FPSConsolePolicy.h"
 #include <Spark/IConsole.h>
 #include <Spark/EventSystem.h>
 #include "Audio/MusicManager.h"
@@ -362,6 +363,15 @@ HRESULT Game::Initialize(GraphicsEngine* graphics, InputManager* input)
         std::printf("SPARK_FPS_STARTUP_CAMERA position=%.9g,%.9g,%.9g fov=%.9g near=%.9g far=%.9g\n", state.position.x,
                     state.position.y, state.position.z, state.defaultFov, state.nearPlane, state.farPlane);
         std::printf("SPARK_FPS_STARTUP_PLAYER position=%.9g,%.9g,%.9g\n", spawn.x, spawn.y, spawn.z);
+        if (m_respawnSystem)
+        {
+            const auto preferred = m_respawnSystem->GetBestSpawnPoint(-1);
+            std::printf(
+                "SPARK_FPS_STARTUP_SPAWN count=%zu priority=%d position=%.9g,%.9g,%.9g rotation=%.9g,%.9g,%.9g\n",
+                m_respawnSystem->GetSpawnPoints().size(), preferred.priority, preferred.position.x,
+                preferred.position.y, preferred.position.z, preferred.rotation.x, preferred.rotation.y,
+                preferred.rotation.z);
+        }
         std::fflush(stdout);
     }
     return S_OK;
@@ -846,6 +856,35 @@ void Game::Update(float dt)
         }
     });
     RecordInputObservation("complete");
+    if (m_arenaTrace)
+        RecordArenaObservation();
+}
+
+// Opt-in diagnostics only. Sample transitions, never synthesize input or advance the simulation.
+void Game::RecordArenaObservation() noexcept
+{
+    if (!m_input || !m_camera || !m_player || !m_gameMode || !m_respawnSystem || !m_waveSpawner ||
+        m_arenaSamples >= 128)
+        return;
+    const int keys = (m_input->IsFrameKeyDown(VK_F11) ? 1 : 0) | (m_input->IsFrameKeyDown('W') ? 2 : 0);
+    const auto tally = SparkFPS::FPSArenaAutopilot::ReadTally(*m_gameMode, *m_respawnSystem);
+    if (keys == m_previousArenaKeys && tally.kills == m_previousArenaTally.kills &&
+        tally.deaths == m_previousArenaTally.deaths && tally.respawns == m_previousArenaTally.respawns &&
+        tally.score == m_previousArenaTally.score)
+        return;
+    m_previousArenaTally = tally;
+    m_previousArenaKeys = keys;
+    ++m_arenaSamples;
+    const auto pos = m_player->GetPosition();
+    const auto eye = m_camera->GetPosition();
+    std::printf("SPARK_FPS_ARENA frame=%llu keys=%d active=%d dev=%d auto=%d player=%.9g,%.9g,%.9g "
+                "camera=%.9g,%.9g,%.9g health=%.9g kills=%d deaths=%d respawns=%d score=%d\n",
+                static_cast<unsigned long long>(m_input->GetInputFrameSequence()), keys,
+                static_cast<int>(m_waveSpawner->GetState() != Spark::WaveState::Idle),
+                static_cast<int>(SparkFPS::ConsolePolicy::kDeveloperCommandsEnabled),
+                static_cast<int>(m_arenaAutopilot.IsEnabled()), pos.x, pos.y, pos.z, eye.x, eye.y, eye.z,
+                m_player->GetHealth(), tally.kills, tally.deaths, tally.respawns, tally.score);
+    std::fflush(stdout);
 }
 
 /*-------------------------------------------------------------

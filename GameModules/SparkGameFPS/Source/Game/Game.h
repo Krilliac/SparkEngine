@@ -651,6 +651,11 @@ class SPARK_GAME_API Game
     void BeginInputObservation() noexcept;
     void RecordInputObservation(const char* phase) noexcept;
     void EndInputObservation() noexcept;
+    void RecordArenaObservation() noexcept;
+    bool m_arenaTrace = false;
+    unsigned int m_arenaSamples = 0;
+    int m_previousArenaKeys = -1;
+    SparkFPS::ArenaLoopTally m_previousArenaTally{};
     bool m_inputObservationChecked = false;
     bool m_inputObservationEnabled = false;
     bool m_inputObservationFailed = false;

@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -124,7 +125,17 @@ namespace SparkEditor
         const std::string before = Spark::SerializeWorld(*m_world);
         const ::EntityID selectionBefore = m_selectedEntity;
 
-        const ::EntityID entity = m_world->CreateEntity(menuName == "Empty" ? "Entity" : menuName);
+        std::string entityName = menuName == "Empty" ? "Entity" : menuName;
+        if (menuName == "FPS Spawn Point")
+        {
+            // Reflected gameplay scenes require unique names, including across component types.
+            std::unordered_set<std::string> names;
+            for (const auto id : m_world->GetEntitiesWith<::NameComponent>())
+                names.insert(m_world->GetComponent<::NameComponent>(id)->name);
+            for (size_t suffix = 2; names.contains(entityName); ++suffix)
+                entityName = menuName + " " + std::to_string(suffix);
+        }
+        const ::EntityID entity = m_world->CreateEntity(entityName);
         m_world->AddComponent<::Transform>(entity);
 
         auto failUnsupported = [&]()
@@ -137,6 +148,13 @@ namespace SparkEditor
         {
             auto& mesh = m_world->AddComponent<::MeshRenderer>(entity);
             mesh.meshPath = "__spark_primitive_" + menuName + ".obj";
+        }
+        else if (menuName == "FPS Spawn Point")
+        {
+            // The FPS adapter uses exact positions. The player's death timer is separate.
+            auto& spawn = m_world->AddComponent<::SpawnPointComponent>(entity);
+            spawn.spawnRadius = 0.0f;
+            spawn.respawnDelay = 0.0f;
         }
         else if (menuName == "Camera")
         {

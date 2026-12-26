@@ -1,0 +1,57 @@
+"""Contract tests for the installed arena probe. These fixtures do not run the engine."""
+import unittest
+
+from RunFPSArenaInput import adapter, evaluate, sample
+
+
+def frame(index, keys, x, stats=(0, 0, 0, 0), hp=100):
+    kills, deaths, respawns, score = stats
+    return sample(f'SPARK_FPS_ARENA frame={index} keys={keys} active={int(index > 0)} dev=0 auto=0 '
+                  f'player={x},1,0 camera={x},2,0 health={hp} kills={kills} deaths={deaths} '
+                  f'respawns={respawns} score={score}')
+
+
+class ArenaProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.frames = [frame(i, mask, int(i == 4)) for i, mask in enumerate((0, 1, 0, 2, 0))]
+        self.gpu = 'NVIDIA GeForce RTX 5070 Ti'
+        self.device = 'SPARK_D3D11_ADAPTER vendor=10de device=2c05 driver=32.0.15.0001 name=' + self.gpu
+        self.warp = 'SPARK_D3D11_DEVICE driver=warp certification=software-only'
+
+    def test_motion_does_not_prove_combat(self):
+        report = evaluate(self.frames, True)
+        self.assertEqual(report['movementMetres'], {'player': 1, 'camera': 1})
+        self.assertFalse(report['revivedAfterDeath'])
+
+    def test_independent_camera_and_player_displacement(self):
+        for key in ('player', 'camera'):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                evaluate(self.frames[:-1] + [dict(self.frames[-1], **{key: (0, 100, 0)})], True)
+
+    def test_invalid_input_or_build(self):
+        for change in ({'dev': 1}, {'frame': 3}, {'keys': 2}, {'health': 0}, {'active': 0}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                evaluate(self.frames[:-1] + [dict(self.frames[-1], **change)], True)
+        with self.assertRaises(ValueError):
+            evaluate(self.frames, False)
+
+    def test_requires_ordered_score_death_and_revive(self):
+        kill = frame(5, 0, 1, (1, 0, 0, 100))
+        death = frame(6, 0, 1, (1, 1, 0, 90), hp=0)
+        revived = frame(7, 0, 1, (1, 1, 1, 90))
+        self.assertTrue(evaluate(self.frames + [kill, death, revived], True)['revivedAfterDeath'])
+        for sequence in ([death, revived], [kill, revived], [kill, death, dict(revived, health=0)],
+                         [dict(kill, score=0), death, revived], [kill, dict(death, health=50), revived]):
+            self.assertFalse(evaluate(self.frames + sequence, True)['revivedAfterDeath'])
+
+    def test_device_selection_is_exact(self):
+        self.assertEqual(adapter([self.device], self.gpu), self.device)
+        self.assertEqual(adapter([self.warp], None), self.warp)
+        for lines in ([], [self.warp], [self.device, self.warp], [self.device + ' extra'],
+                      [self.device.replace('10de', '1002')], [self.device.replace('32.0.15.0001', '0.0.0.0')]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                adapter(lines, self.gpu)
+
+
+if __name__ == '__main__':
+    unittest.main()

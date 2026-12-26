@@ -133,6 +133,36 @@ HRESULT GraphicsEngine::CreateDeviceAndSwapChain(HWND hWnd)
         std::fputs("SPARK_D3D11_DEVICE driver=warp certification=software-only\n", stdout);
         std::fflush(stdout);
     }
+    else
+    {
+        // Report the adapter actually used by the device, not the first GPU in a host inventory.
+        wchar_t trace[2]{};
+        if (GetEnvironmentVariableW(L"SPARK_D3D11_TRACE_ADAPTER", trace, 2) == 1 && trace[0] == L'1')
+        {
+            ComPtr<IDXGIDevice> dxgi;
+            ComPtr<IDXGIAdapter> adapter;
+            ComPtr<IDXGIAdapter1> adapter1;
+            DXGI_ADAPTER_DESC1 desc{};
+            LARGE_INTEGER version{};
+            if (SUCCEEDED(baseDevice.As(&dxgi)) && SUCCEEDED(dxgi->GetAdapter(&adapter)) &&
+                SUCCEEDED(adapter.As(&adapter1)) && SUCCEEDED(adapter1->GetDesc1(&desc)) &&
+                !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
+                SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
+            {
+                char description[512]{};
+                if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, desc.Description, -1, description,
+                                        sizeof(description), nullptr, nullptr) > 0)
+                {
+                    std::printf("SPARK_D3D11_ADAPTER vendor=%04x device=%04x driver=%u.%u.%u.%u name=%s\n",
+                                desc.VendorId, desc.DeviceId, static_cast<unsigned>(HIWORD(version.HighPart)),
+                                static_cast<unsigned>(LOWORD(version.HighPart)),
+                                static_cast<unsigned>(HIWORD(version.LowPart)),
+                                static_cast<unsigned>(LOWORD(version.LowPart)), description);
+                    std::fflush(stdout);
+                }
+            }
+        }
+    }
 
     // Log the feature level we got
     const char* featureLevelStr = "Unknown";

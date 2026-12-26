@@ -38,19 +38,21 @@ requires all authored fields and rejects unknown or runtime-only fields.
 
 The existing FPS selector uses highest priority and first-stored ties for F11
 match start and respawn. The component's reuse cooldown is distinct from the
-player's independent death timer, which remains unchanged. The component defaults
-`spawnRadius=1` and `respawnDelay=5` must be changed explicitly for this exact-point
-subset. Disabled/team-specific/radius/cooldown/concurrency-limited points and
+player's independent death timer, which remains unchanged. Choose **GameObject →
+Environment → FPS Spawn Point** in SparkEditor for a uniquely named spawn with
+zero radius and reuse delay. Set its transform and priority in the Inspector.
+The generic Spawn Point keeps its radius of 1 and reuse delay of 5 seconds.
+Disabled/team-specific/radius/cooldown/concurrency-limited points and
 `wave_spawn` are rejected. WaveSpawner's separate jittered placement does not
 implement these component semantics. No SpawnPoint-aware cook transformation is
 needed: the existing cooker preserves the selected scene bytes.
 
-The direct reflected SceneManager family now contains ten source cases (six
-existing plus four spawn regressions). Its real RespawnSystem/event test covers
-selection and the death timer, not physical F11 input or a rendered match. The
-installed two-entity camera/mesh lineage fixture remains separate and does not
-prove packaged spawn consumption; that requires an explicit fixture/validator
-extension and fresh native evidence.
+The reflected SceneManager tests exercise the death timer and verify that
+swapping priorities changes the selected respawn point. The separate
+`EditorFPSLineage_InstalledRuntime` fixture authors a crate, camera and two FPS
+points, exercises undo and redo, and checks both the packaged scene and the
+running module's preferred spawn. Physical input and a complete match require
+separate playtesting.
 
 The primary reflected document is read with the existing strict deserializer and
 size bound, without automatic `.bak` recovery. The existing LoadScene transaction

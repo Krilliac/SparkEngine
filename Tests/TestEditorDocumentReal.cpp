@@ -57,6 +57,7 @@ namespace
             "Light Probe",
             "Water Plane",
             "Spawn Point",
+            "FPS Spawn Point",
             "NavMesh Obstacle",
             "Occluder",
             "Billboard",
@@ -114,6 +115,13 @@ TEST(EditorUndo_Document_CreateEveryMenuTypeRoundTrips)
         EXPECT_TRUE(after != before);
         const ::EntityID createdEntity = document.GetSelectedEntity();
         EXPECT_TRUE(createdEntity != entt::null);
+        if (name == "Spawn Point" || name == "FPS Spawn Point")
+        {
+            const auto* spawn = document.GetWorld()->GetComponent<SpawnPointComponent>(createdEntity);
+            ASSERT_TRUE(spawn != nullptr);
+            EXPECT_EQ(spawn->spawnRadius, name == "Spawn Point" ? 1.0f : 0.0f);
+            EXPECT_EQ(spawn->respawnDelay, name == "Spawn Point" ? 5.0f : 0.0f);
+        }
 
         ASSERT_TRUE(History().Undo());
         EXPECT_TRUE(document.Capture() == before);

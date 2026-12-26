@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Gameplay and editor
+- Reusing a cleared or expired timer name preserves the replacement. Resetting a timer before deferred removal restarts it and preserves its fire count.
+- SparkEditor now offers **FPS Spawn Point** under GameObject → Environment. It creates a unique name and uses the exact position required by SparkGameFPS.
+
 ### Migration
 - **Editor layouts shift once by about 26 px.** The editor status bar is now an ImGui viewport side bar drawn before the dockspace, so the dockspace's work area ends above it instead of running underneath it. The first time a saved layout (`imgui.ini` or a named layout under `Layouts/`) loads in this editor, the bottom dock node (Console and Asset Browser by default) is about 26 px shorter at 100 % UI scale (more at higher scales), and nothing is hidden behind the status bar any more. The layout file is not rewritten or migrated; save the layout again (Window > Save Layout, or the toolbar layout menu) to keep the new geometry. Turning the status bar off (View > Status Bar) gives the space back.
 - **Saved layouts are refitted to the UI scale.** When a saved layout loads, the toolbar strip is resized to the toolbar's height at the current UI scale and its tab bar is hidden. Hierarchy, Inspector and Console docks narrower than their scaled minimum width are widened; docks you made wider are left as they are. Older `imgui.ini` files that clipped or hid the toolbar at 150 % and 200 % now show it in full.

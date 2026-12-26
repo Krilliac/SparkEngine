@@ -89,7 +89,7 @@ def authored_scene(path):
     require(type(scene) is dict and type(scene.get('version')) is int and scene['version'] == 1,
             'reflected fixture version')
     entities = scene.get('entities')
-    require(type(entities) is list and len(entities) == 2, 'authored entity count')
+    require(type(entities) is list and len(entities) == 4, 'authored entity count')
     names = {}
     ids = set()
     for entity in entities:
@@ -108,7 +108,19 @@ def authored_scene(path):
             require(component['type'] not in fields, 'duplicate component')
             fields[component['type']] = component['fields']
         names[entity['name']] = fields
-    require(set(names) == {'Crate', 'AuthoredCamera'}, 'fixture entity identities')
+    require(set(names) == {'Crate', 'AuthoredCamera', 'FPS Spawn Point', 'FPS Spawn Point 2'},
+            'fixture entity identities')
+    for i, label in enumerate(('FPS Spawn Point', 'FPS Spawn Point 2')):
+        spawn = names[label]
+        require(set(spawn) == {'Transform', 'SpawnPointComponent'}, 'spawn component identities')
+        require(spawn['SpawnPointComponent'] == {
+            'spawnTag': 'default', 'teamID': '0', 'spawnRadius': '0.000000', 'respawnDelay': '0.000000',
+            'maxConcurrent': '-1', 'enabled': 'true', 'priority': str(i + 1)
+        }, 'FPS spawn settings')
+        transform = spawn['Transform']
+        require(transform.get('position') == f'{8+i}.000000,11.000000,-13.000000' and
+                transform.get('rotation') == f'0.000000,{(-45, 90)[i]}.000000,0.000000' and
+                transform.get('scale') == '1.000000,1.000000,1.000000', 'authored spawn transform')
     crate, camera = names['Crate'], names['AuthoredCamera']
     require(set(crate) == {'Transform', 'MeshRenderer'} and set(camera) == {'Transform', 'Camera'},
             'fixture component identities')
@@ -150,7 +162,7 @@ def runtime_records(log, name, package):
             'FPS packaged startup rejected:' not in log, 'positive case also rejected')
     require('Warning: Failed to load' not in log and 'Model: tinyobj error:' not in log and
             'Model: OBJ rejected' not in log, 'model loading failure')
-    require(len(lines) == 6, 'exact startup record count')
+    require(len(lines) == 9, 'exact startup record count')
     parsed = {}
     for line in lines:
         tokens = line.split(' ')
@@ -162,8 +174,9 @@ def runtime_records(log, name, package):
             require(key not in fields, 'duplicate startup key')
             fields[key] = value
         parsed.setdefault(tag, []).append(fields)
-    require(set(parsed) == {marker, marker+'_NODE', marker+'_CAMERA', marker+'_PLAYER', marker+'_MESH'}, 'startup tags')
-    require(parsed[marker] == [{'scene': 'Startup.sparkscene', 'nodes': '2', 'rendering': '1'}], 'startup summary')
+    require(set(parsed) == {marker, marker+'_NODE', marker+'_CAMERA', marker+'_PLAYER', marker+'_MESH',
+                            marker+'_SPAWN'}, 'startup tags')
+    require(parsed[marker] == [{'scene': 'Startup.sparkscene', 'nodes': '4', 'rendering': '1'}], 'startup summary')
 
     def numbers(text, expected):
         parts = text.split(',')
@@ -175,13 +188,27 @@ def runtime_records(log, name, package):
                     'startup value differs from authored fixture')
 
     nodes = parsed[marker+'_NODE']
-    require(len(nodes) == 2 and {node.get('index') for node in nodes} == {'0', '1'} and
-            {node.get('type') for node in nodes} == {'model', 'Camera'}, 'startup node identities')
+    require(len(nodes) == 4 and {node.get('index') for node in nodes} == {'0', '1', '2', '3'} and
+            sorted(node.get('type', '') for node in nodes) == ['Camera', 'SpawnPoint', 'SpawnPoint', 'model'],
+            'startup node identities')
+    spawn_positions = set()
     for node in nodes:
         require(set(node) == {'index', 'type', 'position', 'rotation', 'scale'}, 'startup node fields')
-        numbers(node['position'], (3, 2, 5) if node['type'] == 'model' else (7, 11, -13))
-        numbers(node['rotation'], (0, 0, 0))
+        if node['type'] == 'SpawnPoint':
+            x = node['position'].split(',')[0]
+            require(x in ('8', '9') and x not in spawn_positions, 'distinct spawn positions')
+            spawn_positions.add(x)
+            numbers(node['position'], (int(x), 11, -13))
+            numbers(node['rotation'], (0, -45 if x == '8' else 90, 0))
+        else:
+            numbers(node['position'], (3, 2, 5) if node['type'] == 'model' else (7, 11, -13))
+            numbers(node['rotation'], (0, 0, 0))
         numbers(node['scale'], (1, 1, 1))
+    preferred = parsed[marker+'_SPAWN']
+    require(len(preferred) == 1 and set(preferred[0]) == {'count', 'priority', 'position', 'rotation'} and
+            preferred[0]['count'] == '2' and preferred[0]['priority'] == '2', 'bound FPS spawn selection')
+    numbers(preferred[0]['position'], (9, 11, -13))
+    numbers(preferred[0]['rotation'], (0, 90, 0))
     mesh = parsed[marker+'_MESH']
     model_index = next(node['index'] for node in nodes if node['type'] == 'model')
     require(len(mesh) == 1 and set(mesh[0]) == {'index', 'position', 'scale'} and

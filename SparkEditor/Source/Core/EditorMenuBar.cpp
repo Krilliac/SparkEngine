@@ -435,6 +435,12 @@ namespace SparkEditor
             {
                 createObject("Spawn Point");
             }
+            if (ImGui::MenuItem("FPS Spawn Point"))
+            {
+                createObject("FPS Spawn Point");
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Spawn at this exact position in SparkGameFPS. Higher priority wins.");
             if (ImGui::MenuItem("NavMesh Obstacle"))
             {
                 createObject("NavMesh Obstacle");

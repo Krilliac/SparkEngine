@@ -18,7 +18,7 @@ import time
 
 TITLE = 'Spark Engine - Spark Arena - Engine Showcase'
 CLASS = 'SparkEngineWindowClass'
-KEYS = {1: 0x71, 2: 0x72, 4: 0x74, 8: 0x78}
+KEYS = {1: 0x71, 2: 0x72, 4: 0x74, 8: 0x78, 16: 0x7A, 32: ord('W')}
 SCOUT, VANGUARD = '0', '4' # SparkSDK/Include/Spark/GameTypes.h:224-231.
 TRACE_FIELDS = 'v phase input update mask pressed released paused action result reason operation faults profile transfer saves'.split()
 WRAPPER = """import subprocess,sys
@@ -425,6 +425,10 @@ def run_missing_case(command, host, source, parent_env, root, deadline):
 def check_lifecycle(lines):
     devices = [s.strip() for s in lines if 'SPARK_D3D11_DEVICE' in s]
     require(devices == ['SPARK_D3D11_DEVICE driver=warp certification=software-only'], 'WARP identity')
+    check_module_lifecycle(lines)
+
+
+def check_module_lifecycle(lines):
     lifecycle = [s.strip() for s in lines if 'SPARK_MODULE_LIFECYCLE' in s]
     require(len(lifecycle) == 1, 'lifecycle count')
     match = re.fullmatch(r'SPARK_MODULE_LIFECYCLE module=SparkGameFPS create=(\d+) load=(\d+) update=(\d+) fixed=(\d+) render=(\d+) unload=(\d+) destroy=(\d+) faults=0', lifecycle[0])

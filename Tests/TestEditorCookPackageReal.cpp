@@ -360,6 +360,31 @@ namespace
             ASSERT_EQ(History().UndoCount(), static_cast<size_t>(1));
             EXPECT_STR_CONTAINS(History().GetUndoDescription(), "Assign Mesh Asset");
 
+            if (m_realFPS)
+            {
+                for (int i = 0; i < 2; ++i)
+                {
+                    const auto before = editorDocument.Capture();
+                    ASSERT_TRUE(editorDocument.CreateEntity("FPS Spawn Point"));
+                    const auto id = editorDocument.GetSelectedEntity();
+                    const auto unedited = editorDocument.Capture();
+                    auto* transform = world.GetComponent<Transform>(id);
+                    auto* point = world.GetComponent<SpawnPointComponent>(id);
+                    ASSERT_TRUE(transform && point);
+                    transform->position = {8.0f + i, 11.0f, -13.0f};
+                    transform->rotation = {0.0f, i == 0 ? -45.0f : 90.0f, 0.0f};
+                    point->priority = i + 1;
+                    ASSERT_TRUE(editorDocument.RecordApplied(unedited, "Place FPS spawn"));
+                    const auto placed = editorDocument.Capture();
+                    ASSERT_TRUE(History().Undo());
+                    ASSERT_TRUE(History().Undo());
+                    ASSERT_EQ(editorDocument.Capture(), before);
+                    ASSERT_TRUE(History().Redo());
+                    ASSERT_TRUE(History().Redo());
+                    ASSERT_EQ(editorDocument.Capture(), placed);
+                }
+            }
+
             std::string error;
             ASSERT_TRUE(Spark::SaveWorld(world, Utf8(m_project / "Scenes" / "Default.sparkscene"), &error));
             ASSERT_TRUE(projects.RecordOpenedScene("Scenes/Default.sparkscene"));
@@ -369,7 +394,7 @@ namespace
                 ::World reopened;
                 std::string resolved;
                 ASSERT_TRUE(projects.LoadProjectScene("Scenes/Default.sparkscene", reopened, resolved));
-                ASSERT_EQ(reopened.GetEntityCount(), static_cast<size_t>(2));
+                ASSERT_EQ(reopened.GetEntityCount(), static_cast<size_t>(4));
                 ASSERT_TRUE(Spark::SaveWorld(reopened, Utf8(m_root / "reopened.sparkscene"), &error));
                 ASSERT_EQ(ReadText(m_root / "reopened.sparkscene"),
                           ReadText(m_project / "Scenes" / "Default.sparkscene"));
@@ -498,7 +523,8 @@ TEST(EditorFPSLineage_AuthoredSceneLoadedByInstalledFPS)
     EXPECT_EQ(run.exitCode, 0);
     EXPECT_EQ(CountOccurrences(run.output, "SPARK_SCENE_LOADED "), static_cast<size_t>(0));
     EXPECT_EQ(CountOccurrences(run.output, "SPARK_FPS_STARTUP "), static_cast<size_t>(1));
-    EXPECT_STR_CONTAINS(run.output, "SPARK_FPS_STARTUP scene=Startup.sparkscene nodes=2 rendering=1\n");
+    EXPECT_STR_CONTAINS(run.output, "SPARK_FPS_STARTUP scene=Startup.sparkscene nodes=4 rendering=1\n");
+    EXPECT_STR_CONTAINS(run.output, "SPARK_FPS_STARTUP_SPAWN count=2 priority=2 position=9,11,-13 rotation=0,90,0\n");
     EXPECT_STR_CONTAINS(run.output, "type=model position=3,2,5 rotation=0,0,0 scale=1,1,1\n");
     EXPECT_STR_CONTAINS(run.output, "type=Camera position=7,11,-13 rotation=0,0,0 scale=1,1,1\n");
     EXPECT_EQ(CountOccurrences(run.output, "SPARK_FPS_STARTUP_CAMERA "), static_cast<size_t>(1));

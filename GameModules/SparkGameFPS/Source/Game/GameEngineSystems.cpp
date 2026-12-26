@@ -527,6 +527,7 @@ void Game::BeginInputObservation() noexcept
         wchar_t setting[2]{};
         m_inputObservationEnabled =
             GetEnvironmentVariableW(L"SPARK_FPS_INPUT_TRACE", setting, 2) == 1 && setting[0] == L'1';
+        m_arenaTrace = GetEnvironmentVariableW(L"SPARK_FPS_ARENA_TRACE", setting, 2) == 1 && setting[0] == L'1';
 #endif
     }
     if (!m_inputObservationEnabled || m_inputObservationFailed || !m_input)

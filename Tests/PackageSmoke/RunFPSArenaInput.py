@@ -1,0 +1,141 @@
+"""Exercise an installed FPS window with F11 and W. No global input or developer commands."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+from RunFPSInputDispatch import Child, OwnedWindow, check_module_lifecycle, digest, plain, require
+
+
+def sample(line):
+    parts = line.strip().split()
+    require(parts[0] == 'SPARK_FPS_ARENA', 'arena prefix')
+    fields = dict(item.split('=', 1) for item in parts[1:])
+    expected = 'frame keys active dev auto player camera health kills deaths respawns score'.split()
+    require(len(parts) == 1 + len(expected) and set(fields) == set(expected), 'arena fields')
+    for key in expected:
+        if key in ('player', 'camera'):
+            values = tuple(map(float, fields[key].split(',')))
+            require(len(values) == 3 and all(map(math.isfinite, values)), 'invalid position')
+            fields[key] = values
+        elif key == 'health':
+            fields[key] = float(fields[key])
+            require(math.isfinite(fields[key]), 'invalid health')
+        else:
+            fields[key] = int(fields[key])
+    require(fields['auto'] == 0, 'autopilot was active')
+    return fields
+
+
+def evaluate(frames, shipping):
+    require(5 <= len(frames) <= 128, 'missing input transitions')
+    require(all(a['frame'] < b['frame'] for a, b in zip(frames, frames[1:])), 'nonmonotonic input')
+    require(all(f['dev'] == int(not shipping) for f in frames), 'unexpected developer command policy')
+    require([f['keys'] for f in frames[:5]] == [0, 1, 0, 2, 0], 'expected F11 and W down/up')
+    require(frames[0]['active'] == 0 and all(f['active'] == 1 for f in frames[1:5]), 'match did not start')
+    require(all(f['health'] > 0 and f['deaths'] == 0 for f in frames[:5]), 'player not live during input')
+    distance = {}
+    for key in ('player', 'camera'):
+        start, end = frames[2][key], frames[4][key]
+        distance[key] = math.hypot(end[0] - start[0], end[2] - start[2])
+        require(distance[key] >= 0.1, key + ' did not move horizontally')
+    # Transitions are observed, never inferred from elapsed time or a successful exit.
+    baseline = frames[0]
+    kill = next((f for f in frames[4:] if f['kills'] > baseline['kills'] and
+                 f['score'] > baseline['score']), None)
+    death = next((f for f in frames if kill and f['frame'] > kill['frame'] and
+                  f['deaths'] > kill['deaths'] and f['health'] <= 0), None)
+    revived = any(death and f['frame'] > death['frame'] and f['respawns'] > death['respawns']
+                  and f['health'] > 0 for f in frames)
+    return {'movementMetres': distance, 'killAndScore': bool(kill), 'deathAfterKill': bool(death),
+            'revivedAfterDeath': revived}
+
+
+def adapter(lines, expected):
+    devices = [s.strip() for s in lines if 'SPARK_D3D11_DEVICE' in s or 'SPARK_D3D11_ADAPTER' in s]
+    require(len(devices) == 1, 'missing or ambiguous device')
+    if not expected:
+        require(devices[0] == 'SPARK_D3D11_DEVICE driver=warp certification=software-only', 'expected WARP')
+    else:
+        match = re.fullmatch(r'SPARK_D3D11_ADAPTER vendor=10de device=[0-9a-f]{4} '
+                             r'driver=(\d+\.\d+\.\d+\.\d+) name=(.+)', devices[0])
+        require(match and match[1] != '0.0.0.0' and match[2] == expected, 'hardware identity mismatch')
+    return devices[0]
+
+
+def run(args):
+    require(os.name == 'nt', 'Windows required')
+    source = Path(__file__).resolve().parents[2]
+    install = plain(args.install.resolve())
+    host, module = (plain(install / 'bin' / name) for name in ('SparkEngine.exe', 'SparkGameFPS.dll'))
+    require(not (host.parent / 'Startup.sparkscene').exists(), 'expected the authored FPS arena')
+    require(not any((p / 'CMakeCache.txt').exists() for p in host.parents), 'build tree is not an install')
+    identities = {p.name: digest(p) for p in (host, module, Path(str(module) + '.sparkabi'))}
+    root = args.out.resolve()
+    root.mkdir(exist_ok=False)
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith('SPARK_')}
+    for key, folder in (('LOCALAPPDATA', 'local'), ('APPDATA', 'roaming'), ('TEMP', 'tmp'), ('TMP', 'tmp')):
+        (root / folder).mkdir(exist_ok=True)
+        env[key] = str(root / folder)
+    env.update(SPARK_RHI_BACKEND='d3d11', SPARK_D3D11_TRACE_ADAPTER='1', SPARK_FPS_ARENA_TRACE='1')
+    if not args.hardware:
+        env['SPARK_D3D11_DRIVER'] = 'warp'
+    timeline = root / 'visual.exec'
+    timeline.write_text('0 gfx_screenshot fps-visible.png\n', encoding='ascii')
+    duration = 60 if args.require_combat else 8
+    command = [host, '-game', module, '-require-game', '-test-seconds', str(duration),
+               '-test-frames', '100000', '-window-size', '640x360', '-threads', '2',
+               '-no-subprocess', '-exec', timeline]
+    deadline = time.monotonic() + duration + 45
+    child = Child(command, root, env, source, deadline)
+    window, frames = None, []
+    actions = [(16, True), (16, False), (32, True), (32, False)]
+    dispatched = 0
+    try:
+        while (line := child.next()) is not None:
+            if line.startswith('SPARK_INPUT_CHILD '):
+                require(window is None, 'duplicate child identity')
+                window = OwnedWindow(int(line.split()[1]), host)
+            elif line.startswith('SPARK_FPS_ARENA '):
+                frames.append(sample(line))
+            if window and len(frames) > dispatched and dispatched < len(actions):
+                if dispatched == 3:
+                    time.sleep(0.45)
+                window.send(*actions[dispatched])
+                dispatched += 1
+        require(child.process.wait(timeout=max(.1, deadline - time.monotonic())) == 0, 'engine exit')
+    finally:
+        if window:
+            window.close_handle()
+        child.close()
+        (root / 'runtime.log').write_text(''.join(child.lines), encoding='utf-8')
+    device = adapter(child.lines, args.hardware)
+    check_module_lifecycle(child.lines)
+    observations = evaluate(frames, args.shipping)
+    checker = Path(__file__).with_name('CheckFPSVisibleFrame.ps1')
+    shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    subprocess.run([shell, '-NoProfile', '-NonInteractive', '-File', checker, '-ImagePath',
+                    root / 'fps-visible.png', '-LogPath', root / 'exec_audit.log',
+                    '-ExpectedSceneDirectory', host.parent / 'Assets/Scenes'], timeout=30, check=True)
+    report = {'scope': 'local installed FPS input', 'device': device, 'images': identities,
+              'developerCommands': bool(frames[0]['dev']), 'samples': frames, **observations}
+    (root / 'observations.json').write_text(json.dumps(report, indent=2, allow_nan=False), encoding='utf-8')
+    print(device, observations)
+    if args.require_combat:
+        require(observations['revivedAfterDeath'], 'combat loop incomplete')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--install', required=True, type=Path)
+    parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--hardware', action='store_const', const='NVIDIA GeForce RTX 5070 Ti',
+                        help='Require the primary GPU instead of WARP')
+    parser.add_argument('--shipping', action='store_true', help='Require developer commands disabled')
+    parser.add_argument('--require-combat', action='store_true',
+                        help='Allow one minute for interactive play after W, require kill, score, death and revival')
+    run(parser.parse_args())
