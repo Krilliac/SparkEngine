@@ -4998,6 +4998,12 @@ class WorkflowFailurePropagationTests(unittest.TestCase):
 
     def test_trusted_ci_badge_workflow_is_exact_and_fail_closed(self) -> None:
         aggregate = TRUSTED_CI_AGGREGATE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(aggregate.count("statusContract.loadBoundedCheckRuns"), 2)
+        self.assertEqual(
+            aggregate.count("listPage: ({ page, per_page }) => github.rest.checks.listForRef"),
+            2,
+            "Both badge inventories must use complete bounded check pagination.",
+        )
         self.assertEqual(
             aggregate.count("statusContract.loadBoundedCommitStatusHistory"),
             7,

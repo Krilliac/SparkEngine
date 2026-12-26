@@ -6,6 +6,7 @@ const COMMIT_STATUS_HISTORY_PAGE_SIZE = 100;
 const COMMIT_STATUS_HISTORY_MAX_PAGES = 10;
 const COMMIT_STATUS_HISTORY_MAX_RECORDS =
     COMMIT_STATUS_HISTORY_PAGE_SIZE * COMMIT_STATUS_HISTORY_MAX_PAGES;
+const CHECK_RUN_MAX_PAGES = 10;
 const REPORTER_WORKFLOWS = Object.freeze({
     'Build Matrix Verifier': Object.freeze({
         workflowId: 349562521,
@@ -24,6 +25,46 @@ const normalizedWorkflowPath = value => typeof value === 'string' ? value.split(
 
 function hasTrustedCreator(status) {
     return isObject(status?.creator) && status.creator.login === BOT_LOGIN && status.creator.id === BOT_ID;
+}
+
+/**
+ * Read one complete, bounded check inventory before a caller authenticates its
+ * records and issues updates. The async caller owns the returned array; records
+ * are read-only inputs here. Calls are sequential and no shared state is kept.
+ */
+async function loadBoundedCheckRuns({ listPage, pageSize = 100, maximumPages = CHECK_RUN_MAX_PAGES }) {
+    if (typeof listPage !== 'function' ||
+        !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100 ||
+        !Number.isInteger(maximumPages) || maximumPages < 1 || maximumPages > CHECK_RUN_MAX_PAGES) {
+        throw new Error('Check-run inventory request is malformed.');
+    }
+
+    const checks = [];
+    const seenIds = new Set();
+    let expectedTotal;
+    for (let page = 1; page <= maximumPages; ++page) {
+        const response = await listPage({ page, per_page: pageSize });
+        const total = response?.data?.total_count;
+        const currentPage = response?.data?.check_runs;
+        if (!Number.isInteger(total) || total < 0 || total > pageSize * maximumPages ||
+            !Array.isArray(currentPage) ||
+            (expectedTotal !== undefined && total !== expectedTotal) ||
+            currentPage.length !== Math.min(pageSize, total - checks.length)) {
+            throw new Error('Check-run inventory is incomplete, changed, malformed, or unbounded.');
+        }
+        expectedTotal = total;
+        for (const check of currentPage) {
+            if (!isObject(check) || !Number.isSafeInteger(check.id) || check.id < 1 || seenIds.has(check.id)) {
+                throw new Error('Check-run inventory contains an invalid or duplicate check.');
+            }
+            seenIds.add(check.id);
+            checks.push(check);
+        }
+        if (checks.length === expectedTotal) {
+            return checks;
+        }
+    }
+    throw new Error('Check-run inventory exceeds the authenticated page bound.');
 }
 
 async function loadBoundedCommitStatusHistory({
@@ -307,6 +348,7 @@ module.exports = Object.freeze({
     hasCurrentPendingLease,
     hasTerminalReporterSet,
     isExactCompletedReporterEvent,
+    loadBoundedCheckRuns,
     loadBoundedCommitStatusHistory,
     publishValidatedTerminalStatus,
     validateCreatedStatus,

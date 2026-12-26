@@ -34,6 +34,16 @@ This guard does not repair an initial pending-write failure or implement semanti
 deduplication. Do not retry the exhausted pair or rename its required context to
 bypass the gate. See [GitHub's commit-status limit](https://docs.github.com/rest/commits/statuses#create-a-commit-status).
 
+The aggregate's badge checks use a separate check-run inventory. Both abandoned
+check cleanup and successful badge publication read all pages, up to 1,000
+records. Each page must match the initial total and expected page length, and
+check IDs must be unique positive safe integers. Changed totals, truncated pages
+and inventories beyond the bound stop the operation. Cleanup authenticates the
+complete inventory and every affected owning run before updating any check.
+Run `node .github/scripts/test-trusted-ci-aggregate-status.js` for the pagination
+and mocked workflow regressions, including the 101-check case. This correction
+was tested locally on 2026-12-26; a hosted run at the changed commit is still due.
+
 ## 2 — Identify the failing job
 
 ```bash
