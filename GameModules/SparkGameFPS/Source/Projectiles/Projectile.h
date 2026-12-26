@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include "Core/framework.h" // XMFLOAT3, XMMATRIX, HRESULT
+#include <Spark/NativeTypes.h>
 #include "Core/FPSAssert.h"
 #include "Physics/CollisionSystem.h" // BoundingSphere
 #include <Spark/GameObject.h>

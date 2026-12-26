@@ -16,7 +16,6 @@
 #include <Spark/IConsole.h>
 #include "Game/Game.h"
 #include "Graphics/GraphicsEngine.h"
-#include "Graphics/Shader.h"
 #include "Graphics/TextureSystem.h"
 #include "Graphics/AssetPipeline.h"
 #include "Physics/PhysicsSystem.h"
