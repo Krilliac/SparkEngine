@@ -741,9 +741,10 @@ add_executable(SparkTests
     # FPS game module source needed by TestGameModeReal
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/GameMode.cpp"
     # FPS game module sources needed by TestSparkGameFPSLoopReal / TestFPSComponentsReal /
-    # TestSparkGameFPSMirrorCompanionsReal. None of the four pulls in Player or D3D11 symbols,
+    # TestSparkGameFPSMirrorCompanionsReal. None of these pulls in Player or D3D11 symbols,
     # so they link into the headless test binary.
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/GameMechanicsRespawn.cpp"
+    "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/FPSSceneSpawns.cpp"
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/FPSLocalProfile.cpp"
     # SEC2: the transactional quick-load both FPS hosts share (SEC2Persist_ tests).
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source/Game/FPSQuickLoad.cpp"
@@ -4535,6 +4536,9 @@ add_test(
 set_tests_properties(FPSArenaLoopParserContract PROPERTIES
     LABELS "module;fps;package;unit"
     TIMEOUT 30)
+add_test(NAME FPSArenaInputContract
+    COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_SOURCE_DIR}/Tests/PackageSmoke/test_fps_arena_input.py")
+set_tests_properties(FPSArenaInputContract PROPERTIES LABELS "module;fps;package;unit;python" TIMEOUT 30)
 if(UNIX AND NOT APPLE AND SPARK_HEADLESS_SUPPORT AND BUILD_GAME_MODULES AND
    TARGET SparkEngine AND TARGET SparkGameFPS)
     add_dependencies(SparkTests SparkEngine SparkGameFPS)

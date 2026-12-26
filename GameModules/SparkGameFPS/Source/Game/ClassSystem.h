@@ -10,14 +10,10 @@
  */
 
 #pragma once
-#include "Core/Platform.h"
-
+#include <Spark/NativeTypes.h>
 #include <Spark/GameTypes.h>
 #include "ClassAbilityState.h"
 #include "Projectiles/WeaponStats.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <string>
 #include <vector>
 #include <unordered_map>

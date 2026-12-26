@@ -84,7 +84,9 @@ and facing are preserved; they require root transforms, unit scale, supported pi
 highest-priority selector, keeping its first-stored tie behavior. The component
 delay is a point-reuse cooldown; it does not replace the player's death-to-respawn
 timer. Other spawn settings, including `wave_spawn`, reject the scene. In particular,
-the component's default radius 1 and cooldown 5 need explicit authoring changes.
+the generic component's default radius 1 and cooldown 5 need explicit authoring changes.
+Use **GameObject → Environment → FPS Spawn Point** to create an exact point with both
+values set to zero. Set priority and facing in the Inspector.
 This support does not establish a playable arena, collision fidelity or a completed match.
 
 Only an absent `Startup.sparkscene` permits the legacy `Assets/Scenes/level1.scene`
@@ -155,15 +157,37 @@ The module entrypoint implements only the installed `Spark::IModule` contract an
 lookups are not part of SparkGameFPS. The installed-SDK consumer compiles `Core/SparkGameFPS.h` using only staged
 `Spark/` headers and a source-boundary regression rejects either legacy dependency if it returns.
 
-This proves the entrypoint boundary, not the complete DLL. Gameplay implementation files still include private engine
+The isolated `SparkFPSGameplayConsumer` builds the production class, ability, gravity, respawn and game-mode sources against
+the staged public headers. It exercises spawn beacons, gravity zones, scoring and delayed respawn events without an engine archive.
+The scene adapter in `FPSSceneSpawns.cpp` translates engine nodes to the module's spawn values.
+Other gameplay implementation files still include private engine
 headers, the Windows module still links `SparkEngineLib`, and full public-SDK-only build/link qualification remains open.
+
+## Installed arena input check
+
+Run from the checkout with a fresh installed prefix containing the host, FPS sample, sidecar and runtime assets.
+The output directory must be new. The default mode uses WARP and expects a development build.
+
+```powershell
+python -B Tests/PackageSmoke/RunFPSArenaInput.py --install $prefix --out $results
+```
+
+Add `--hardware --shipping` for the primary RTX 5070 Ti row with developer commands disabled.
+The probe opens a small game window, checks its process identity, sends F11 and W only to that window,
+and verifies the authored arena screenshot, module lifecycle and horizontal player and camera movement.
+The device record comes from the created D3D11 device. Manually dispatching the GPU certification
+workflow runs this hardware diagnostic separately from the certification ledger.
+
+For a one-minute interactive combat check add `--require-combat`. After the initial movement, play normally.
+The check needs a kill with a score increase, followed by player death and revival. A completed movement
+check alone supplies no combat evidence. The probe never enables autoplay.
 
 ## Installed persistence smoke
 
-`FPSPackage_InstalledRuntime` stages the MinSizeRel stable-v1 runtime, validates the real installed NullRHI module
-lifecycle, then launches two separate D3D11 WARP processes with isolated `LOCALAPPDATA`. The writer moves progression
-from 0 to 37 XP and writes `fps_quicksave`; the fresh reader proves an initial 0 XP state, loads the same slot, and
-restores 37 XP without changing the save bytes. The runner retains child output, semantic command audits, binary/save
+`FPSPackage_InstalledRuntime` stages the runtime, validates the installed NullRHI module
+lifecycle, then launches two separate D3D11 WARP processes with isolated `LOCALAPPDATA`. In development builds
+the writer moves progression from 0 to 37 XP and writes `fps_quicksave`. A fresh reader loads the same slot.
+Plain Shipping rejects the XP command and verifies a zero-XP round trip. The runner retains child output, semantic command audits, binary/save
 hashes, build configuration, source identity, and host metadata under its per-attempt test root.
 
 This is a bounded local progression-persistence slice, not stable-v1 certification. It does not yet prove every

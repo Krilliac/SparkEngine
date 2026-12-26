@@ -163,6 +163,27 @@ set_target_properties(spark_fps_abilities_consumer PROPERTIES
 add_test(NAME SparkFPSAbilitiesConsumer COMMAND spark_fps_abilities_consumer)
 set_tests_properties(SparkFPSAbilitiesConsumer PROPERTIES TIMEOUT 60 LABELS "sdk;package;fps;integration")
 
+# Build the production gameplay systems with only the installed Spark headers
+# and copied module sources, without the private engine includes or archive.
+add_executable(spark_fps_gameplay_consumer
+    gameplay.cpp
+    "${_fps_source}/Game/ClassAbilityState.cpp"
+    "${_fps_source}/Game/ClassSystem.cpp"
+    "${_fps_source}/Game/GameMechanicsRespawn.cpp"
+    "${_fps_source}/Game/GameMode.cpp"
+    "${_fps_source}/Game/GravitySystem.cpp"
+)
+target_compile_features(spark_fps_gameplay_consumer PRIVATE cxx_std_23)
+target_include_directories(spark_fps_gameplay_consumer PRIVATE "${_fps_source}" "${_public_sdk}")
+if(WIN32)
+    target_compile_definitions(spark_fps_gameplay_consumer PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+endif()
+if(MSVC)
+    target_compile_options(spark_fps_gameplay_consumer PRIVATE /Zc:preprocessor)
+endif()
+add_test(NAME SparkFPSGameplayConsumer COMMAND spark_fps_gameplay_consumer)
+set_tests_properties(SparkFPSGameplayConsumer PROPERTIES TIMEOUT 60 LABELS "sdk;package;fps;integration")
+
 # These inline mutation implementations are the same ones used by the engine event adapters.
 add_executable(spark_fps_inventory_quests_consumer inventory_quests.cpp)
 target_compile_features(spark_fps_inventory_quests_consumer PRIVATE cxx_std_23)
