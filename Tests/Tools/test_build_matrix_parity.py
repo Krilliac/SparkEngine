@@ -2603,7 +2603,9 @@ class CodemodelProvenanceTests(unittest.TestCase):
 
     def test_capture_owns_query_configure_and_new_matching_index(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as raw:
-            trust_root = Path(raw)
+            # The real capture resolves the executable. Match the actual casing
+            # of a Windows TEMP path when writing the synthetic producer record.
+            trust_root = Path(raw).resolve(strict=True)
             source = trust_root / "source"
             build = source / "build" / "windows-shipping"
             source.mkdir()
