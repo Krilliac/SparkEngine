@@ -67,7 +67,7 @@
 | `ActiveAura` | struct | SparkEngine | [AbilitySystem.h:L226](../../SparkEngine/Source/Engine/Gameplay/AbilitySystem.h#L226) |  |
 | `ActiveAura` | struct | Tests | [TestAbilitySystem.cpp:L78](../../Tests/TestAbilitySystem.cpp#L78) |  |
 | `ActiveAura` | struct | Tests | [TestGameplayStress.cpp:L347](../../Tests/TestGameplayStress.cpp#L347) |  |
-| `ActiveBuff` | struct | GameModules | [LootSystem.h:L44](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L44) | An active power-up buff on the player |
+| `ActiveBuff` | struct | GameModules | [LootSystem.h:L41](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L41) | An active power-up buff on the player |
 | `ActiveComponent` | struct | SparkEngine | [GameplayComponents.h:L49](../../SparkEngine/Source/Engine/ECS/Components/GameplayComponents.h#L49) | Master enable/disable toggle for an entity. |
 | `ActiveLoad` | struct | SparkEngine | [AssetStallDetector.h:L124](../../SparkEngine/Source/Utils/AssetStallDetector.h#L124) |  |
 | `ActiveLoad` | struct | Tests | [TestAssetStallDetector.cpp:L136](../../Tests/TestAssetStallDetector.cpp#L136) |  |
@@ -508,9 +508,9 @@
 | `BoundChar` | struct | GameModules | [TFOutfitSystem.h:L189](../../GameModules/SparkGameMMOFPS/Source/Game/TFOutfitSystem.h#L189) |  |
 | `BoundedMessageQueue` | struct | SparkEditor | [CollaborativeEditSession.h:L409](../../SparkEditor/Source/Communication/CollaborativeEditSession.h#L409) | A message queue bounded by both entry count and approximate bytes. |
 | `boundEndpoint` | struct | SparkDaemon | [DaemonServer.cpp:L417](../../SparkDaemon/src/DaemonServer.cpp#L417) |  |
-| `BoundingBox` | struct | SparkEngine | [CollisionSystem.h:L33](../../SparkEngine/Source/Physics/CollisionSystem.h#L33) | Axis-aligned bounding box for collision detection |
+| `BoundingBox` | struct | SparkEngine | [CollisionSystem.h:L34](../../SparkEngine/Source/Physics/CollisionSystem.h#L34) | Axis-aligned bounding box for collision detection |
 | `BoundingSphere` | struct | SparkEngine | [MeshClusterSystem.h:L45](../../SparkEngine/Source/Graphics/MeshClusterSystem.h#L45) |  |
-| `BoundingSphere` | struct | SparkEngine | [CollisionSystem.h:L75](../../SparkEngine/Source/Physics/CollisionSystem.h#L75) | Bounding sphere for collision detection |
+| `BoundingSphere` | struct | SparkSDK | [BoundingSphere.h:L18](../../SparkSDK/Include/Spark/BoundingSphere.h#L18) | Bounding sphere for collision detection |
 | `Box` | struct | Tests | [TestPhysicsStress.cpp:L98](../../Tests/TestPhysicsStress.cpp#L98) |  |
 | `BranchGuardEntry` | struct | SparkEngine | [MemoryIntegrity.h:L100](../../SparkEngine/Source/Engine/Security/MemoryIntegrity.h#L100) | State for a single branch guard |
 | `BranchInfo` | struct | SparkEditor | [VersionControlTypes.h:L27](../../SparkEditor/Source/VersionControl/VersionControlTypes.h#L27) | Branch information |
@@ -549,7 +549,7 @@
 | `BuildPipeline` | class | SparkEditor | [DedicatedServerPanel.h:L36](../../SparkEditor/Source/Panels/DedicatedServerPanel.h#L36) |  |
 | `BuildSettings` | struct | SparkEditor | [BuildCookPanel.h:L45](../../SparkEditor/Source/Panels/BuildCookPanel.h#L45) |  |
 | `BuiltinPalette` | struct | SparkEditor | [EditorTheme.cpp:L54](../../SparkEditor/Source/Core/EditorTheme.cpp#L54) |  |
-| `Bullet` | class | GameModules | [Bullet.h:L48](../../GameModules/SparkGameFPS/Source/Projectiles/Bullet.h#L48) |  |
+| `Bullet` | class | GameModules | [Bullet.h:L45](../../GameModules/SparkGameFPS/Source/Projectiles/Bullet.h#L45) |  |
 | `BuoyancyVolumeComponent` | struct | SparkEngine | [AdvancedPlacementComponents.h:L318](../../SparkEngine/Source/Engine/ECS/Components/AdvancedPlacementComponents.h#L318) | Defines a volume where rigid bodies experience buoyancy. |
 | `BuoyancyVolumeData` | struct | SparkEditor | [SceneFileTypes.h:L946](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L946) |  |
 | `BurstParticle` | struct | GameModules | [TFCaptureFx.h:L89](../../GameModules/SparkGameMMOFPS/Source/Game/TFCaptureFx.h#L89) |  |
@@ -680,7 +680,7 @@
 | `ClassDefinition` | struct | GameModules | [ClassSystem.h:L70](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L70) | Complete class definition with stats, loadout, abilities, and traits |
 | `ClassLoadout` | struct | GameModules | [ClassSystem.h:L44](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L44) | Full class loadout (weapons + equipment) |
 | `ClassSystem` | class | GameModules | [ClassSystem.h:L148](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L148) | Main class system manager |
-| `ClassTerminal` | class | GameModules | [InteractiveObject.h:L183](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L183) | Class change terminal |
+| `ClassTerminal` | class | GameModules | [InteractiveObject.h:L180](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L180) | Class change terminal |
 | `ClassTotals` | struct | GameModules | [VisualScriptDemoWorld.cpp:L205](../../GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoWorld.cpp#L205) |  |
 | `Cleanup` | struct | Tests | [TestLIFE200ModuleReloadReal.cpp:L348](../../Tests/TestLIFE200ModuleReloadReal.cpp#L348) |  |
 | `Cleanup` | struct | Tests | [TestLIFE200ModuleReloadReal.cpp:L407](../../Tests/TestLIFE200ModuleReloadReal.cpp#L407) |  |
@@ -762,9 +762,9 @@
 | `CollisionFilter` | class | SparkEngine | [JoltPhysicsInterface.h:L118](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L118) | Layer-based collision filtering with a 16x16 enable/disable matrix |
 | `CollisionGroupDesc` | struct | SparkEngine | [PhysicsTypes.h:L371](../../SparkEngine/Source/Physics/PhysicsTypes.h#L371) |  |
 | `CollisionMaskComponent` | struct | SparkEngine | [CollisionMaskComponents.h:L38](../../SparkEngine/Source/Engine/ECS/Components/CollisionMaskComponents.h#L38) | Directional collision mask component |
-| `CollisionResult` | struct | SparkEngine | [CollisionSystem.h:L161](../../SparkEngine/Source/Physics/CollisionSystem.h#L161) | Result of a raycast collision query |
+| `CollisionResult` | struct | SparkEngine | [CollisionSystem.h:L131](../../SparkEngine/Source/Physics/CollisionSystem.h#L131) | Result of a raycast collision query |
 | `CollisionShapeDesc` | struct | SparkEngine | [PhysicsTypes.h:L222](../../SparkEngine/Source/Physics/PhysicsTypes.h#L222) |  |
-| `CollisionSystem` | class | SparkEngine | [CollisionSystem.h:L193](../../SparkEngine/Source/Physics/CollisionSystem.h#L193) |  |
+| `CollisionSystem` | class | SparkEngine | [CollisionSystem.h:L163](../../SparkEngine/Source/Physics/CollisionSystem.h#L163) |  |
 | `ColMask` | struct | Tests | [TestExtendedSystems.cpp:L431](../../Tests/TestExtendedSystems.cpp#L431) |  |
 | `Color` | struct | SparkEditor | [CollaborativeEditSession.h:L132](../../SparkEditor/Source/Communication/CollaborativeEditSession.h#L132) | Color assigned to this peer for viewport visualization |
 | `Color` | struct | SparkEngine | [ColorUtils.h:L40](../../SparkEngine/Source/Utils/ColorUtils.h#L40) | RGBA color with float components in [0, 1]. |
@@ -917,7 +917,7 @@
 | `ContactInfo` | struct | SparkEngine | [PhysicsTypes.h:L813](../../SparkEngine/Source/Physics/PhysicsTypes.h#L813) | Collision contact information |
 | `ContactListener` | class | SparkEngine | [PhysicsSystem.h:L53](../../SparkEngine/Source/Physics/PhysicsSystem.h#L53) |  |
 | `ContactLog` | struct | Tests | [TestENG200ScriptBindingsReal.cpp:L208](../../Tests/TestENG200ScriptBindingsReal.cpp#L208) |  |
-| `ContactManifold` | struct | SparkEngine | [CollisionSystem.h:L138](../../SparkEngine/Source/Physics/CollisionSystem.h#L138) | Contact manifold for collision resolution |
+| `ContactManifold` | struct | SparkEngine | [CollisionSystem.h:L108](../../SparkEngine/Source/Physics/CollisionSystem.h#L108) | Contact manifold for collision resolution |
 | `ContactPoint` | struct | SparkEngine | [JoltPhysicsInterface.h:L173](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L173) |  |
 | `ContactPoint2D` | struct | SparkEngine | [Physics2DTypes.h:L102](../../SparkEngine/Source/Engine/2D/Physics2DTypes.h#L102) |  |
 | `ContactShadowSettings` | struct | SparkEngine | [ScreenSpaceEffects.h:L147](../../SparkEngine/Source/Graphics/ScreenSpaceEffects.h#L147) |  |
@@ -1063,7 +1063,7 @@
 | `DamagedStore` | struct | Tests | [TestSEC2PersistenceHardening.cpp:L321](../../Tests/TestSEC2PersistenceHardening.cpp#L321) |  |
 | `DamageEvent` | struct | Tests | [TestEntityEventBus.cpp:L9](../../Tests/TestEntityEventBus.cpp#L9) |  |
 | `DamageEvent` | struct | Tests | [TestEventSystem.cpp:L92](../../Tests/TestEventSystem.cpp#L92) |  |
-| `DamageIndicator` | struct | GameModules | [HUDSystem.h:L45](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L45) | Damage indicator direction |
+| `DamageIndicator` | struct | GameModules | [HUDSystem.h:L42](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L42) | Damage indicator direction |
 | `DamageInstance` | struct | GameModules | [ARPGCombatSystem.h:L25](../../GameModules/SparkGameARPG/Source/Combat/ARPGCombatSystem.h#L25) | A single instance of damage to be resolved |
 | `DamagePing` | struct | GameModules | [TFHUD.h:L118](../../GameModules/SparkGameMMOFPS/Source/UI/TFHUD.h#L118) |  |
 | `Damager` | struct | GameModules | [TFMedalSystem.h:L223](../../GameModules/SparkGameMMOFPS/Source/Game/TFMedalSystem.h#L223) |  |
@@ -1172,7 +1172,7 @@
 | `DestructibleComponent` | struct | SparkEngine | [DestructionSystem.h:L109](../../SparkEngine/Source/Engine/Destruction/DestructionSystem.h#L109) | ECS component for destructible entities. |
 | `DestructibleComponent` | struct | SparkEngine | [PlacementComponents.h:L208](../../SparkEngine/Source/Engine/ECS/Components/PlacementComponents.h#L208) | Marks an entity as destructible with fracture on damage. |
 | `DestructibleData` | struct | SparkEditor | [SceneFileTypes.h:L767](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L767) | Destructible object scene data |
-| `DestructibleObject` | class | GameModules | [InteractiveObject.h:L370](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L370) | Destructible object (barrel, crate) that can be broken |
+| `DestructibleObject` | class | GameModules | [InteractiveObject.h:L367](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L367) | Destructible object (barrel, crate) that can be broken |
 | `DestructionEditorPanel` | class | SparkEditor | [DestructionEditorPanel.h:L21](../../SparkEditor/Source/Panels/DestructionEditorPanel.h#L21) | Panel for authoring fracture patterns and managing destructible objects |
 | `DestructionEvent` | struct | SparkEngine | [DestructionSystem.h:L164](../../SparkEngine/Source/Engine/Destruction/DestructionSystem.h#L164) | Event data for a destruction occurrence. |
 | `DestructionSettings` | struct | SparkEngine | [EngineSettings.h:L725](../../SparkEngine/Source/Core/EngineSettings.h#L725) |  |
@@ -1229,7 +1229,7 @@
 | `DocumentTransitionGuard` | class | SparkEditor | [EditorUI.h:L75](../../SparkEditor/Source/Core/EditorUI.h#L75) |  |
 | `DomainWarpNode` | class | SparkEngine | [FastNoise2SIMD.h:L547](../../SparkEngine/Source/Graphics/FastNoise2SIMD.h#L547) | Warps input coordinates using a noise source before evaluation |
 | `DominionState` | struct | GameModules | [TFWorldSave.h:L47](../../GameModules/SparkGameMMOFPS/Source/Persistence/TFWorldSave.h#L47) |  |
-| `DoorObject` | class | GameModules | [InteractiveObject.h:L109](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L109) | Door object that can be opened and closed |
+| `DoorObject` | class | GameModules | [InteractiveObject.h:L106](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L106) | Door object that can be opened and closed |
 | `DotEffect` | struct | GameModules | [ARPGCombatSystem.h:L38](../../GameModules/SparkGameARPG/Source/Combat/ARPGCombatSystem.h#L38) | Damage-over-time effect ticking on a target |
 | `DoubleUnsub` | struct | Tests | [TestAdversarialEngine.cpp:L198](../../Tests/TestAdversarialEngine.cpp#L198) |  |
 | `Downloader` | class | SparkBuild | [Downloader.h:L19](../../SparkBuild/src/Downloader.h#L19) |  |
@@ -1348,7 +1348,7 @@
 | `EditorWizard` | struct | SparkEditor | [EditorAutomation.h:L115](../../SparkEditor/Source/Panels/EditorAutomation.h#L115) | A multi-step editor wizard |
 | `EditorWorkflow` | class | SparkEditor | [EditorWorkflow.h:L81](../../SparkEditor/Source/Workflow/EditorWorkflow.h#L81) |  |
 | `EditSession` | class | Tests | [TestEditorUndoWorldMatrixReal.cpp:L43](../../Tests/TestEditorUndoWorldMatrixReal.cpp#L43) |  |
-| `ElevatorObject` | class | GameModules | [InteractiveObject.h:L237](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L237) | Elevator/lift platform |
+| `ElevatorObject` | class | GameModules | [InteractiveObject.h:L234](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L234) | Elevator/lift platform |
 | `EmitBudget` | struct | SparkEngine | [VisualScriptEmitter.h:L45](../../SparkEngine/Source/Engine/Scripting/VisualScriptEmitter.h#L45) | Emission limits shared by every VisualScriptEmitter of one Compile() call |
 | `EmptyMutex` | struct | SparkEngine | [ObjectPool.h:L147](../../SparkEngine/Source/Utils/ObjectPool.h#L147) |  |
 | `EmptyPlaneProject` | class | Tests | [TestPlaneObjectFallbackReal.cpp:L24](../../Tests/TestPlaneObjectFallbackReal.cpp#L24) |  |
@@ -1359,8 +1359,8 @@
 | `EncounterScript` | class | SparkEngine | [InstanceManager.h:L76](../../SparkEngine/Source/Engine/Gameplay/InstanceManager.h#L76) | Base class for encounter (boss fight) scripts |
 | `EndlessAnswerBuffer` | class | SparkCrashReporter | [CrashReporterConsentTests.cpp:L225](../../SparkCrashReporter/tests/CrashReporterConsentTests.cpp#L225) |  |
 | `endpointStatus` | struct | SparkEngine | [DaemonLifecycleSpawn.cpp:L89](../../SparkEngine/Source/Utils/DaemonLifecycleSpawn.cpp#L89) |  |
-| `Enemy` | class | GameModules | [Enemy.h:L56](../../GameModules/SparkGameFPS/Source/Game/Enemy.h#L56) |  |
-| `Enemy` | class | GameModules | [ProjectilePool.h:L51](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L51) |  |
+| `Enemy` | class | GameModules | [Enemy.h:L53](../../GameModules/SparkGameFPS/Source/Game/Enemy.h#L53) |  |
+| `Enemy` | class | GameModules | [ProjectilePool.h:L47](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L47) |  |
 | `Engine` | struct | Tests | [Test_scripting_hardening.cpp:L109](../../Tests/harden/Test_scripting_hardening.cpp#L109) |  |
 | `EngineBootstrap` | class | SparkEngine | [EngineBootstrap.h:L91](../../SparkEngine/Source/Core/EngineBootstrap.h#L91) |  |
 | `EngineContext` | class | SparkEngine | [EngineContext.h:L96](../../SparkEngine/Source/Core/EngineContext.h#L96) |  |
@@ -1457,7 +1457,7 @@
 | `EventBus` | class | GameModules | [GameMechanics.h:L28](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L28) |  |
 | `EventBus` | class | GameModules | [InventorySystem.h:L39](../../GameModules/SparkGameFPS/Source/Game/InventorySystem.h#L39) |  |
 | `EventBus` | class | GameModules | [QuestSystem.h:L38](../../GameModules/SparkGameFPS/Source/Game/QuestSystem.h#L38) |  |
-| `EventBus` | class | GameModules | [ProjectilePool.h:L55](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L55) |  |
+| `EventBus` | class | GameModules | [ProjectilePool.h:L51](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L51) |  |
 | `EventBus` | class | SparkEngine | [EngineRuntime.h:L39](../../SparkEngine/Source/Core/EngineRuntime.h#L39) |  |
 | `EventBus` | class | SparkEngine | [CoroutineTypes.h:L28](../../SparkEngine/Source/Engine/Coroutine/CoroutineTypes.h#L28) |  |
 | `EventBus` | class | SparkEngine | [AbilitySystem.h:L41](../../SparkEngine/Source/Engine/Gameplay/AbilitySystem.h#L41) |  |
@@ -1725,7 +1725,7 @@
 | `Game` | class | GameModules | [AdvancedConsoleCommands.h:L14](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.h#L14) |  |
 | `Game` | class | GameModules | [SparkGameFPS.h:L36](../../GameModules/SparkGameFPS/Source/Core/SparkGameFPS.h#L36) |  |
 | `Game` | class | GameModules | [Game.h:L96](../../GameModules/SparkGameFPS/Source/Game/Game.h#L96) |  |
-| `Game` | class | GameModules | [WaveSpawner.h:L23](../../GameModules/SparkGameFPS/Source/Game/WaveSpawner.h#L23) |  |
+| `Game` | class | GameModules | [WaveSpawner.h:L20](../../GameModules/SparkGameFPS/Source/Game/WaveSpawner.h#L20) |  |
 | `GameCoroutine` | class | SparkEngine | [CoroutineTypes.h:L173](../../SparkEngine/Source/Engine/Coroutine/CoroutineTypes.h#L173) | Return type for C++20 coroutine functions that yield to the scheduler. |
 | `GameHudColors` | struct | SparkEditor | [GameViewPanel.cpp:L34](../../SparkEditor/Source/Panels/GameViewPanel.cpp#L34) | Fixed colours of the simulated scene backdrop and FPS HUD drawn inside the Game View. |
 | `GameLaunchContext` | struct | SparkLauncher | [LauncherProcess.cpp:L306](../../SparkLauncher/src/LauncherProcess.cpp#L306) |  |
@@ -1868,7 +1868,7 @@
 | `GraphicsEngine` | class | GameModules | [AdvancedConsoleCommands.h:L15](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.h#L15) |  |
 | `GraphicsEngine` | class | GameModules | [Game.h:L54](../../GameModules/SparkGameFPS/Source/Game/Game.h#L54) |  |
 | `GraphicsEngine` | class | GameModules | [ModelObject.h:L15](../../GameModules/SparkGameFPS/Source/Game/ModelObject.h#L15) |  |
-| `GraphicsEngine` | class | GameModules | [Player.h:L37](../../GameModules/SparkGameFPS/Source/Game/Player.h#L37) |  |
+| `GraphicsEngine` | class | GameModules | [Player.h:L34](../../GameModules/SparkGameFPS/Source/Game/Player.h#L34) |  |
 | `GraphicsEngine` | class | GameModules | [TFBlobShadows.h:L53](../../GameModules/SparkGameMMOFPS/Source/Game/TFBlobShadows.h#L53) |  |
 | `GraphicsEngine` | class | GameModules | [TFGrenadeSystem.h:L84](../../GameModules/SparkGameMMOFPS/Source/Game/TFGrenadeSystem.h#L84) |  |
 | `GraphicsEngine` | class | GameModules | [TFGroundFx.h:L40](../../GameModules/SparkGameMMOFPS/Source/Game/TFGroundFx.h#L40) |  |
@@ -1906,9 +1906,9 @@
 | `GraphicsSettings` | struct | Tests | [TestEngineSettingsParser.cpp:L126](../../Tests/TestEngineSettingsParser.cpp#L126) |  |
 | `GravityState` | struct | GameModules | [GravitySystem.h:L70](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L70) | Per-object gravity state |
 | `GravitySystem` | class | GameModules | [GravitySystem.h:L87](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L87) | Gravity system manager |
-| `GravitySystem` | class | GameModules | [Player.h:L41](../../GameModules/SparkGameFPS/Source/Game/Player.h#L41) |  |
+| `GravitySystem` | class | GameModules | [Player.h:L38](../../GameModules/SparkGameFPS/Source/Game/Player.h#L38) |  |
 | `GravityZone` | struct | GameModules | [GravitySystem.h:L32](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L32) | Gravity zone definition |
-| `Grenade` | class | GameModules | [Grenade.h:L49](../../GameModules/SparkGameFPS/Source/Projectiles/Grenade.h#L49) |  |
+| `Grenade` | class | GameModules | [Grenade.h:L46](../../GameModules/SparkGameFPS/Source/Projectiles/Grenade.h#L46) |  |
 | `GridGenerator` | class | SparkEngine | [EnvironmentQuery.h:L69](../../SparkEngine/Source/Engine/AI/EnvironmentQuery.h#L69) | Generates a grid of points around a center position |
 | `GridRow` | class | SparkEditor | [ProjectSettingsPanel.cpp:L57](../../SparkEditor/Source/Panels/ProjectSettingsPanel.cpp#L57) | Starts one property-grid row: the visible part of @p label (before any "##") goes |
 | `GripPose` | struct | GameModules | [TFViewModel.h:L91](../../GameModules/SparkGameMMOFPS/Source/Game/TFViewModel.h#L91) |  |
@@ -1999,9 +1999,9 @@
 | `HRTFProcessor` | class | SparkEngine | [HRTFProcessor.h:L79](../../SparkEngine/Source/Audio/HRTFProcessor.h#L79) | Portable analytical HRTF binaural renderer. |
 | `HRTFState` | struct | SparkEngine | [HRTFProcessor.h:L61](../../SparkEngine/Source/Audio/HRTFProcessor.h#L61) | Diagnostic snapshot of the last Process() call. |
 | `HRTFVec3` | struct | SparkEngine | [HRTFProcessor.h:L51](../../SparkEngine/Source/Audio/HRTFProcessor.h#L51) | Simple 3-component vector used by the HRTF processor. |
-| `HUDConfig` | struct | GameModules | [HUDSystem.h:L115](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L115) | HUD configuration settings |
+| `HUDConfig` | struct | GameModules | [HUDSystem.h:L112](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L112) | HUD configuration settings |
 | `HUDData` | struct | GameModules | [RacingHUDSystem.h:L25](../../GameModules/SparkGameRacing/Source/HUD/RacingHUDSystem.h#L25) | Data fed to the HUD each frame |
-| `HUDSystem` | class | GameModules | [HUDSystem.h:L231](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L231) | Complete FPS HUD system |
+| `HUDSystem` | class | GameModules | [HUDSystem.h:L228](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L228) | Complete FPS HUD system |
 | `HudView` | struct | GameModules | [TFAbilitySystem.h:L136](../../GameModules/SparkGameMMOFPS/Source/Game/TFAbilitySystem.h#L136) |  |
 | `HudWidgets` | struct | Tests | [TestMOD330ARPGDungeonReal.cpp:L562](../../Tests/TestMOD330ARPGDungeonReal.cpp#L562) |  |
 | `Hull` | struct | GameModules | [TFVehiclePhysics.h:L106](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehiclePhysics.h#L106) |  |
@@ -2169,7 +2169,7 @@
 | `InputContext` | struct | SparkEngine | [InputActionSystem.h:L108](../../SparkEngine/Source/Input/InputActionSystem.h#L108) | An input context grouping related actions |
 | `InputManager` | class | GameModules | [FPSArenaAutopilot.h:L37](../../GameModules/SparkGameFPS/Source/Game/FPSArenaAutopilot.h#L37) |  |
 | `InputManager` | class | GameModules | [Game.h:L55](../../GameModules/SparkGameFPS/Source/Game/Game.h#L55) |  |
-| `InputManager` | class | GameModules | [VehicleSystem.h:L32](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L32) |  |
+| `InputManager` | class | GameModules | [VehicleSystem.h:L29](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L29) |  |
 | `InputManager` | class | SparkEngine | [EngineContext.h:L41](../../SparkEngine/Source/Core/EngineContext.h#L41) |  |
 | `InputManager` | class | SparkEngine | [EngineRuntime.h:L29](../../SparkEngine/Source/Core/EngineRuntime.h#L29) |  |
 | `InputManager` | class | SparkEngine | [IGameModule.h:L20](../../SparkEngine/Source/Core/IGameModule.h#L20) |  |
@@ -2201,10 +2201,10 @@
 | `IntegrityMetrics` | struct | SparkEngine | [MemoryIntegrity.h:L114](../../SparkEngine/Source/Engine/Security/MemoryIntegrity.h#L114) | Summary metrics for the integrity system |
 | `InteractionComponent` | struct | SparkEngine | [FPSComponents.h:L198](../../SparkEngine/Source/Engine/ECS/Components/FPSComponents.h#L198) | Marks an entity as interactable by the player or AI. |
 | `InteractionData` | struct | SparkEditor | [SceneFileTypes.h:L495](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L495) | Interaction scene data |
-| `InteractionPrompt` | struct | GameModules | [HUDSystem.h:L202](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L202) | Interaction prompt data |
-| `InteractionSystem` | class | GameModules | [InteractiveObject.h:L413](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L413) | Interactive object manager |
-| `InteractionSystem` | class | GameModules | [Player.h:L42](../../GameModules/SparkGameFPS/Source/Game/Player.h#L42) |  |
-| `InteractiveObject` | class | GameModules | [InteractiveObject.h:L45](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L45) | Base interactive object in the game world |
+| `InteractionPrompt` | struct | GameModules | [HUDSystem.h:L199](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L199) | Interaction prompt data |
+| `InteractionSystem` | class | GameModules | [InteractiveObject.h:L410](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L410) | Interactive object manager |
+| `InteractionSystem` | class | GameModules | [Player.h:L39](../../GameModules/SparkGameFPS/Source/Game/Player.h#L39) |  |
+| `InteractiveObject` | class | GameModules | [InteractiveObject.h:L42](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L42) | Base interactive object in the game world |
 | `InteractResult` | struct | GameModules | [OWPlayerController.h:L28](../../GameModules/SparkGameOpenWorld/Source/Player/OWPlayerController.h#L28) | What a single interaction did |
 | `InternalMessage` | struct | SparkEditor | [CollaborativeEditSession.h:L225](../../SparkEditor/Source/Communication/CollaborativeEditSession.h#L225) | Internal message structure for the send/receive queues |
 | `InternalRequest` | struct | SparkEngine | [DirectStorageLoader.h:L193](../../SparkEngine/Source/Engine/Streaming/DirectStorageLoader.h#L193) |  |
@@ -2334,7 +2334,7 @@
 | `JSONSceneComponentWriter` | class | SparkEditor | [JSONSceneSerializer.cpp:L293](../../SparkEditor/Source/SceneSystem/JSONSceneSerializer.cpp#L293) |  |
 | `JSONValue` | struct | SparkEditor | [SceneJSONReader.cpp:L113](../../SparkEditor/Source/SceneSystem/SceneJSONReader.cpp#L113) |  |
 | `JSONWriter` | class | SparkEditor | [JSONSceneSerializer.cpp:L143](../../SparkEditor/Source/SceneSystem/JSONSceneSerializer.cpp#L143) |  |
-| `JumpPadObject` | class | GameModules | [InteractiveObject.h:L282](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L282) | Jump pad that launches the player upward |
+| `JumpPadObject` | class | GameModules | [InteractiveObject.h:L279](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L279) | Jump pad that launches the player upward |
 | `Key` | struct | SparkDaemon | [AssetService.h:L86](../../SparkDaemon/src/AssetService.h#L86) |  |
 | `Key` | struct | SparkDaemon | [ShaderService.h:L94](../../SparkDaemon/src/ShaderService.h#L94) |  |
 | `KeyFamily` | struct | GameModules | [MMOPersistenceSystem.cpp:L359](../../GameModules/SparkGameMMO/Source/Persistence/MMOPersistenceSystem.cpp#L359) |  |
@@ -2343,11 +2343,11 @@
 | `KeyHash` | struct | SparkDaemon | [AssetService.h:L97](../../SparkDaemon/src/AssetService.h#L97) |  |
 | `KeyHash` | struct | SparkDaemon | [ShaderService.h:L106](../../SparkDaemon/src/ShaderService.h#L106) |  |
 | `KeywordGroup` | struct | SparkEngine | [ShaderVariantSystem.h:L69](../../SparkEngine/Source/Graphics/ShaderVariantSystem.h#L69) | A group of mutually-exclusive keywords (only one active at a time) |
-| `KillFeedEntry` | struct | GameModules | [HUDSystem.h:L58](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L58) | Kill feed entry |
+| `KillFeedEntry` | struct | GameModules | [HUDSystem.h:L55](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L55) | Kill feed entry |
 | `KillfeedEntry` | struct | GameModules | [TFHUD.h:L105](../../GameModules/SparkGameMMOFPS/Source/UI/TFHUD.h#L105) |  |
 | `KillRecord` | struct | GameModules | [GameMechanics.h:L75](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L75) | Kill/death tracking entry |
 | `KillTrackerScore` | struct | GameModules | [GameMechanics.h:L88](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L88) | Player score tracking |
-| `KitPlacement` | struct | GameModules | [GameConsoleOps.cpp:L889](../../GameModules/SparkGameFPS/Source/Game/GameConsoleOps.cpp#L889) |  |
+| `KitPlacement` | struct | GameModules | [GameConsoleOps.cpp:L886](../../GameModules/SparkGameFPS/Source/Game/GameConsoleOps.cpp#L886) |  |
 | `KitPlacement` | struct | GameModules | [RTSDemoPresentation.cpp:L46](../../GameModules/SparkGameRTS/Source/Demo/RTSDemoPresentation.cpp#L46) |  |
 | `KitPlacement` | struct | GameModules | [VisualScriptDemoWorld.cpp:L376](../../GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoWorld.cpp#L376) |  |
 | `KitProp` | struct | GameModules | [ARPGDungeonSystem.cpp:L67](../../GameModules/SparkGameARPG/Source/Dungeon/ARPGDungeonSystem.cpp#L67) |  |
@@ -2530,13 +2530,13 @@
 | `LookAtModifier` | class | SparkEngine | [PoseModifier.h:L115](../../SparkEngine/Source/Engine/Animation/PoseModifier.h#L115) | Rotates head/spine bones to face a world-space target. |
 | `LoopbackPeer` | class | Tests | [TestFPSMultiplayer.cpp:L312](../../Tests/TestFPSMultiplayer.cpp#L312) |  |
 | `LoopbackSocket` | class | Tests | [SecureTestPeer.h:L121](../../Tests/Fixtures/SecureTestPeer.h#L121) | Non-blocking loopback UDP socket that records every datagram it receives. |
-| `LootCallbacks` | struct | GameModules | [LootSystem.h:L92](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L92) | Callbacks for loot events |
+| `LootCallbacks` | struct | GameModules | [LootSystem.h:L89](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L89) | Callbacks for loot events |
 | `LootDistributedEvent` | struct | GameModules | [MMOEngineSystems.h:L37](../../GameModules/SparkGameMMO/Source/Core/MMOEngineSystems.h#L37) | Fired when loot is distributed to a party or raid. |
 | `LootDrop` | struct | SparkEngine | [LootAndCraftingSystem.h:L80](../../SparkEngine/Source/Engine/Crafting/LootAndCraftingSystem.h#L80) | Result of a single loot roll |
-| `LootEntry` | struct | GameModules | [LootSystem.h:L79](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L79) | Loot table entry for enemy drops |
+| `LootEntry` | struct | GameModules | [LootSystem.h:L76](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L76) | Loot table entry for enemy drops |
 | `LootEntry` | struct | SparkEngine | [LootAndCraftingSystem.h:L57](../../SparkEngine/Source/Engine/Crafting/LootAndCraftingSystem.h#L57) | A single weighted entry in a loot table |
 | `LootLockout` | struct | GameModules | [MMODungeonSystem.h:L81](../../GameModules/SparkGameMMO/Source/Dungeon/MMODungeonSystem.h#L81) | Per-player lockout |
-| `LootSystem` | class | GameModules | [LootSystem.h:L102](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L102) | Manages enemy loot drops and active power-up buffs |
+| `LootSystem` | class | GameModules | [LootSystem.h:L99](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L99) | Manages enemy loot drops and active power-up buffs |
 | `LootTable` | class | GameModules | [InventorySystem.h:L398](../../GameModules/SparkGameFPS/Source/Game/InventorySystem.h#L398) |  |
 | `LootTable` | struct | GameModules | [MMOInventorySystem.h:L106](../../GameModules/SparkGameMMO/Source/Inventory/MMOInventorySystem.h#L106) |  |
 | `LootTable` | struct | SparkEngine | [LootAndCraftingSystem.h:L70](../../SparkEngine/Source/Engine/Crafting/LootAndCraftingSystem.h#L70) | A named collection of loot entries with guaranteed drops and pool rules |
@@ -2688,7 +2688,7 @@
 | `Metrics` | struct | SparkUI | [Tokens.h:L129](../../SparkUI/Include/SparkUI/Tokens.h#L129) | Logical (unscaled, 100 %) spacing, radius and border metrics. |
 | `MigratingEntity` | struct | SparkEngine | [AreaServerTypes.h:L61](../../SparkEngine/Source/Engine/Networking/AreaServerTypes.h#L61) | Serialized entity data for cross-area migration |
 | `MiniaudioState` | struct | SparkEngine | [PlatformAudioStubs.h:L22](../../SparkEngine/Source/Core/PlatformAudioStubs.h#L22) |  |
-| `MinimapBlip` | struct | GameModules | [HUDSystem.h:L103](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L103) | Minimap blip entry |
+| `MinimapBlip` | struct | GameModules | [HUDSystem.h:L100](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L100) | Minimap blip entry |
 | `MinimapEntry` | struct | GameModules | [RacingHUDSystem.h:L54](../../GameModules/SparkGameRacing/Source/HUD/RacingHUDSystem.h#L54) | Entry in the minimap/standings display |
 | `MipLevel` | struct | SparkEngine | [BloomEffect.h:L111](../../SparkEngine/Source/Graphics/BloomEffect.h#L111) |  |
 | `MipLevel` | struct | SparkEngine | [GPUOcclusionCulling.h:L49](../../SparkEngine/Source/Graphics/GPUOcclusionCulling.h#L49) |  |
@@ -2997,7 +2997,7 @@
 | `NullTexture` | class | SparkEngine | [NullRHIResources.h:L106](../../SparkEngine/Source/Graphics/RHI/NullRHIResources.h#L106) | Interface-only stub texture. No backing memory. |
 | `ObjBounds` | struct | SparkEditor | [DecorLayoutEditorPanel.h:L109](../../SparkEditor/Source/Panels/DecorLayoutEditorPanel.h#L109) | Absolute-ish path (after prefix probing) of the file being edited. |
 | `ObjCHandle` | class | SparkEngine | [MetalDevice.h:L43](../../SparkEngine/Source/Graphics/RHI/Metal/MetalDevice.h#L43) | RAII wrapper for Objective-C Metal objects using ARC-compatible |
-| `ObjectiveMarker` | struct | GameModules | [HUDSystem.h:L76](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L76) | Objective marker for HUD compass/screen |
+| `ObjectiveMarker` | struct | GameModules | [HUDSystem.h:L73](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L73) | Objective marker for HUD compass/screen |
 | `ObjectiveProgress` | struct | GameModules | [QuestSystem.h:L88](../../GameModules/SparkGameFPS/Source/Game/QuestSystem.h#L88) | Tracks runtime progress for a single objective |
 | `ObjectiveProgress` | struct | Tests | [TestGameplayStress.cpp:L167](../../Tests/TestGameplayStress.cpp#L167) |  |
 | `ObjectiveProgress` | struct | Tests | [TestQuestSystem.cpp:L41](../../Tests/TestQuestSystem.cpp#L41) |  |
@@ -3296,7 +3296,7 @@
 | `PhysicsStats` | struct | SparkEditor | [SceneStatisticsPanel.h:L92](../../SparkEditor/Source/Panels/SceneStatisticsPanel.h#L92) |  |
 | `PhysicsSystem` | class | GameModules | [Game.h:L60](../../GameModules/SparkGameFPS/Source/Game/Game.h#L60) |  |
 | `PhysicsSystem` | class | GameModules | [Projectile.h:L19](../../GameModules/SparkGameFPS/Source/Projectiles/Projectile.h#L19) |  |
-| `PhysicsSystem` | class | GameModules | [ProjectilePool.h:L50](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L50) |  |
+| `PhysicsSystem` | class | GameModules | [ProjectilePool.h:L46](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L46) |  |
 | `PhysicsSystem` | class | GameModules | [TFVehiclePhysics.h:L39](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehiclePhysics.h#L39) |  |
 | `PhysicsSystem` | class | GameModules | [TFWorldCollision.h:L60](../../GameModules/SparkGameMMOFPS/Source/World/TFWorldCollision.h#L60) |  |
 | `PhysicsSystem` | class | GameModules | [RacingTrackSystem.h:L24](../../GameModules/SparkGameRacing/Source/Track/RacingTrackSystem.h#L24) |  |
@@ -3323,7 +3323,7 @@
 | `PhysQuat` | struct | SparkEngine | [JoltPhysicsInterface.h:L63](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L63) |  |
 | `PhysTransform` | struct | SparkEngine | [JoltPhysicsInterface.h:L73](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L73) |  |
 | `PhysVec3` | struct | SparkEngine | [JoltPhysicsInterface.h:L48](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L48) |  |
-| `PickupObject` | class | GameModules | [InteractiveObject.h:L337](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L337) | Pickup item (health, armor, ammo, weapons, shields) |
+| `PickupObject` | class | GameModules | [InteractiveObject.h:L334](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L334) | Pickup item (health, armor, ammo, weapons, shields) |
 | `Piece` | struct | GameModules | [TFSanctuaryDecor.cpp:L64](../../GameModules/SparkGameMMOFPS/Source/World/TFSanctuaryDecor.cpp#L64) |  |
 | `Piece` | struct | SparkEditor | [DecorLayoutEditorPanel.h:L57](../../SparkEditor/Source/Panels/DecorLayoutEditorPanel.h#L57) |  |
 | `PIEDedicatedServerConfig` | struct | SparkEngine | [PlayModeManager.h:L377](../../SparkEngine/Source/Engine/Editor/PlayModeManager.h#L377) | Configuration for launching a local dedicated server during PIE. |
@@ -3401,15 +3401,15 @@
 | `PlatformInputFactory` | class | SparkEngine | [PlatformInput.h:L481](../../SparkEngine/Source/Input/PlatformInput.h#L481) | Factory that creates the appropriate input backend for the current platform. |
 | `PlatformRuntime` | struct | GameModules | [PlatformerLevelSystem.h:L216](../../GameModules/SparkGamePlatformer/Source/Level/PlatformerLevelSystem.h#L216) | Simulation state for one platform of the loaded level |
 | `PlayControlPanel` | class | SparkEditor | [PlayControlPanel.h:L40](../../SparkEditor/Source/Panels/PlayControlPanel.h#L40) | Editor panel for launching, monitoring, and stopping real out-of-process |
-| `Player` | class | GameModules | [Enemy.h:L28](../../GameModules/SparkGameFPS/Source/Game/Enemy.h#L28) |  |
+| `Player` | class | GameModules | [Enemy.h:L25](../../GameModules/SparkGameFPS/Source/Game/Enemy.h#L25) |  |
 | `Player` | class | GameModules | [Game.h:L58](../../GameModules/SparkGameFPS/Source/Game/Game.h#L58) |  |
 | `Player` | class | GameModules | [GameMechanics.h:L22](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L22) |  |
 | `Player` | class | GameModules | [GravitySystem.h:L21](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L21) |  |
-| `Player` | class | GameModules | [HUDSystem.h:L25](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L25) |  |
-| `Player` | class | GameModules | [InteractiveObject.h:L33](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L33) |  |
-| `Player` | class | GameModules | [LootSystem.h:L22](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L22) |  |
-| `Player` | class | GameModules | [Player.h:L70](../../GameModules/SparkGameFPS/Source/Game/Player.h#L70) |  |
-| `Player` | class | GameModules | [VehicleSystem.h:L31](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L31) |  |
+| `Player` | class | GameModules | [HUDSystem.h:L22](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L22) |  |
+| `Player` | class | GameModules | [InteractiveObject.h:L30](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L30) |  |
+| `Player` | class | GameModules | [LootSystem.h:L19](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L19) |  |
+| `Player` | class | GameModules | [Player.h:L67](../../GameModules/SparkGameFPS/Source/Game/Player.h#L67) |  |
+| `Player` | class | GameModules | [VehicleSystem.h:L28](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L28) |  |
 | `PlayerCamp` | struct | GameModules | [OWSettlementSystem.h:L54](../../GameModules/SparkGameOpenWorld/Source/Settlement/OWSettlementSystem.h#L54) | Player-built camp with progressive upgrades |
 | `PlayerDriveInput` | struct | GameModules | [RacingRaceFlow.h:L34](../../GameModules/SparkGameRacing/Source/Core/RacingRaceFlow.h#L34) |  |
 | `PlayerInput` | struct | GameModules | [MultiplayerSystem.h:L144](../../GameModules/SparkGameFPS/Source/Game/MultiplayerSystem.h#L144) | Client input sent to server each tick. |
@@ -3429,7 +3429,7 @@
 | `PlayerSettings` | struct | SparkEngine | [EngineSettings.h:L372](../../SparkEngine/Source/Core/EngineSettings.h#L372) |  |
 | `PlayerSettings` | struct | Tests | [TestEngineSettingsEdgeCases.cpp:L102](../../Tests/TestEngineSettingsEdgeCases.cpp#L102) |  |
 | `PlayerSetup` | struct | GameModules | [RTSMatchSystem.h:L24](../../GameModules/SparkGameRTS/Source/Match/RTSMatchSystem.h#L24) | Starting configuration for a player in a match |
-| `PlayerState` | struct | GameModules | [PlayerTypes.h:L32](../../GameModules/SparkGameFPS/Source/Game/PlayerTypes.h#L32) | Comprehensive player state for console display and serialization. |
+| `PlayerState` | struct | GameModules | [PlayerTypes.h:L29](../../GameModules/SparkGameFPS/Source/Game/PlayerTypes.h#L29) | Comprehensive player state for console display and serialization. |
 | `PlayerState` | struct | Tests | [TestNetworkReplicationIntegration.cpp:L402](../../Tests/TestNetworkReplicationIntegration.cpp#L402) |  |
 | `PlayerVelocity` | struct | GameModules | [PlatformerPlayerController.h:L42](../../GameModules/SparkGamePlatformer/Source/Player/PlatformerPlayerController.h#L42) | Player velocity for physics simulation |
 | `PlayerView` | struct | Tests | [TestFPSLANLoopback.cpp:L192](../../Tests/TestFPSLANLoopback.cpp#L192) |  |
@@ -3568,8 +3568,8 @@
 | `ProjectileData` | struct | GameModules | [MultiplayerSystem.h:L216](../../GameModules/SparkGameFPS/Source/Game/MultiplayerSystem.h#L216) | Projectile replication data. |
 | `ProjectileData` | struct | SparkEditor | [SceneFileTypes.h:L478](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L478) | Projectile scene data |
 | `ProjectilePool` | class | GameModules | [Game.h:L59](../../GameModules/SparkGameFPS/Source/Game/Game.h#L59) |  |
-| `ProjectilePool` | class | GameModules | [VehicleSystem.h:L33](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L33) |  |
-| `ProjectilePool` | class | GameModules | [ProjectilePool.h:L58](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L58) |  |
+| `ProjectilePool` | class | GameModules | [VehicleSystem.h:L30](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L30) |  |
+| `ProjectilePool` | class | GameModules | [ProjectilePool.h:L54](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L54) |  |
 | `ProjectileState` | struct | Tests | [TestNetworkReplicationIntegration.cpp:L410](../../Tests/TestNetworkReplicationIntegration.cpp#L410) |  |
 | `ProjectileSystem` | class | SparkEngine | [ECSystems.h:L593](../../SparkEngine/Source/Engine/ECS/Systems/ECSystems.h#L593) |  |
 | `ProjectileSystemTest` | class | Tests | [TestECSystemSpecialized.cpp:L201](../../Tests/TestECSystemSpecialized.cpp#L201) |  |
@@ -3715,7 +3715,7 @@
 | `RawTocEntry` | struct | Tests | [TestSparkPak.cpp:L833](../../Tests/TestSparkPak.cpp#L833) |  |
 | `RawUdpClient` | class | Tests | [TestReliableChannel.cpp:L441](../../Tests/TestReliableChannel.cpp#L441) |  |
 | `RawUDPSender` | class | Tests | [TestNetworkStress.cpp:L41](../../Tests/TestNetworkStress.cpp#L41) |  |
-| `Ray` | struct | SparkEngine | [CollisionSystem.h:L106](../../SparkEngine/Source/Physics/CollisionSystem.h#L106) | 3D ray for raycasting operations |
+| `Ray` | struct | SparkEngine | [CollisionSystem.h:L76](../../SparkEngine/Source/Physics/CollisionSystem.h#L76) | 3D ray for raycasting operations |
 | `Ray` | struct | SparkSDK | [MathTypes.h:L107](../../SparkSDK/Include/Spark/MathTypes.h#L107) | 3D ray (origin + direction) |
 | `Ray` | struct | Tests | [RHI210D3D11GoldenSupport.h:L555](../../Tests/RHI210D3D11GoldenSupport.h#L555) |  |
 | `Ray` | struct | Tests | [TestGizmoMath.cpp:L60](../../Tests/TestGizmoMath.cpp#L60) |  |
@@ -3967,7 +3967,7 @@
 | `RingGenerator` | class | SparkEngine | [EnvironmentQuery.h:L114](../../SparkEngine/Source/Engine/AI/EnvironmentQuery.h#L114) | Generates points in a ring (donut) around a center position |
 | `RngImpl` | class | SparkEngine | [InstabilitySimulator.h:L169](../../SparkEngine/Source/Engine/Networking/InstabilitySimulator.h#L169) |  |
 | `RngState` | struct | SparkEngine | [InstabilitySimulator.h:L170](../../SparkEngine/Source/Engine/Networking/InstabilitySimulator.h#L170) |  |
-| `Rocket` | class | GameModules | [Rocket.h:L56](../../GameModules/SparkGameFPS/Source/Projectiles/Rocket.h#L56) |  |
+| `Rocket` | class | GameModules | [Rocket.h:L53](../../GameModules/SparkGameFPS/Source/Projectiles/Rocket.h#L53) |  |
 | `RosterSeed` | struct | GameModules | [RacingRaceFlow.cpp:L387](../../GameModules/SparkGameRacing/Source/Core/RacingRaceFlow.cpp#L387) |  |
 | `RosterView` | struct | GameModules | [TFSocialSystem.h:L59](../../GameModules/SparkGameMMOFPS/Source/Game/TFSocialSystem.h#L59) |  |
 | `RoundResult` | struct | GameModules | [GameModeTypes.h:L139](../../GameModules/SparkGameFPS/Source/Game/GameModeTypes.h#L139) | Round result |
@@ -4270,7 +4270,7 @@
 | `ScopedWorkingDirectory` | class | Tests | [TestUserDataPathsReal.cpp:L80](../../Tests/TestUserDataPathsReal.cpp#L80) | RAII override of the process working directory, restored on scope exit. |
 | `ScopeEvent` | struct | Tests | [TestAdversarialEngine.cpp:L280](../../Tests/TestAdversarialEngine.cpp#L280) |  |
 | `ScopeTracer` | class | SparkEngine | [Validate.h:L126](../../SparkEngine/Source/Utils/Validate.h#L126) | RAII scope tracer that logs function/scope entry and exit |
-| `ScoreboardEntry` | struct | GameModules | [HUDSystem.h:L213](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L213) | Scoreboard entry for multiplayer/game mode display |
+| `ScoreboardEntry` | struct | GameModules | [HUDSystem.h:L210](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L210) | Scoreboard entry for multiplayer/game mode display |
 | `ScoredCover` | struct | SparkEngine | [CoverSystem.cpp:L216](../../SparkEngine/Source/Engine/AI/CoverSystem.cpp#L216) |  |
 | `ScoredIndex` | struct | SparkEditor | [CommandPalette.cpp:L310](../../SparkEditor/Source/Search/CommandPalette.cpp#L310) |  |
 | `ScoredPoint` | struct | SparkEngine | [TacticalPointSystem.cpp:L115](../../SparkEngine/Source/Engine/AI/TacticalPointSystem.cpp#L115) |  |
@@ -4797,7 +4797,7 @@
 | `SurvivalState` | struct | GameModules | [OWPlayerSystem.h:L26](../../GameModules/SparkGameOpenWorld/Source/Player/OWPlayerSystem.h#L26) | Player survival state |
 | `SwapChainFallback` | struct | SparkEngine | [D3D11Device.cpp:L215](../../SparkEngine/Source/Graphics/RHI/D3D11/D3D11Device.cpp#L215) |  |
 | `SweepResult` | struct | SparkEngine | [JoltPhysicsInterface.h:L212](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L212) |  |
-| `SwitchObject` | class | GameModules | [InteractiveObject.h:L208](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L208) | Toggle switch object |
+| `SwitchObject` | class | GameModules | [InteractiveObject.h:L205](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L205) | Toggle switch object |
 | `SymbolLockLease` | class | SparkEngine | [StackTrace.h:L181](../../SparkEngine/Source/Utils/StackTrace.h#L181) |  |
 | `SysA` | struct | Tests | [Test_tests_enginecontext_real.cpp:L19](../../Tests/harden/Test_tests_enginecontext_real.cpp#L19) |  |
 | `SysB` | struct | Tests | [Test_tests_enginecontext_real.cpp:L24](../../Tests/harden/Test_tests_enginecontext_real.cpp#L24) |  |
@@ -4838,7 +4838,7 @@
 | `TelemetryReset` | class | Tests | [TestTelemetrySpool.cpp:L107](../../Tests/TestTelemetrySpool.cpp#L107) |  |
 | `TelemetrySpool` | class | SparkEngine | [TelemetrySpool.h:L48](../../SparkEngine/Source/Utils/TelemetrySpool.h#L48) | Game-thread-only persistence for pending telemetry events. |
 | `TelemetrySystem` | class | SparkEngine | [Telemetry.h:L291](../../SparkEngine/Source/Utils/Telemetry.h#L291) | Singleton managing event recording, batching, and backend dispatch. |
-| `TeleporterObject` | class | GameModules | [InteractiveObject.h:L310](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L310) | Teleporter that moves the player to a destination |
+| `TeleporterObject` | class | GameModules | [InteractiveObject.h:L307](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L307) | Teleporter that moves the player to a destination |
 | `TempAllocator` | class | SparkEngine | [PhysicsSystem.h:L47](../../SparkEngine/Source/Physics/PhysicsSystem.h#L47) |  |
 | `TempAssets` | struct | Tests | [TestAdvancedAssetPipeline.cpp:L24](../../Tests/TestAdvancedAssetPipeline.cpp#L24) |  |
 | `TempDir` | class | Tests | [TestNET100TrustStore.cpp:L29](../../Tests/TestNET100TrustStore.cpp#L29) |  |
@@ -5555,15 +5555,15 @@
 | `VectorKey` | struct | Tests | [TestAnimationStress.cpp:L126](../../Tests/TestAnimationStress.cpp#L126) |  |
 | `VectorKey` | struct | Tests | [TestAnimationSystem.cpp:L154](../../Tests/TestAnimationSystem.cpp#L154) |  |
 | `VectorKeyframe` | struct | SparkEngine | [Sequencer.h:L75](../../SparkEngine/Source/Engine/Cinematic/Sequencer.h#L75) |  |
-| `Vehicle` | class | GameModules | [Player.h:L40](../../GameModules/SparkGameFPS/Source/Game/Player.h#L40) |  |
-| `Vehicle` | class | GameModules | [VehicleSystem.h:L116](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L116) | Active vehicle instance in the game world |
+| `Vehicle` | class | GameModules | [Player.h:L37](../../GameModules/SparkGameFPS/Source/Game/Player.h#L37) |  |
+| `Vehicle` | class | GameModules | [VehicleSystem.h:L113](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L113) | Active vehicle instance in the game world |
 | `VehicleComponent` | struct | SparkEngine | [AdvancedPlacementComponents.h:L278](../../SparkEngine/Source/Engine/ECS/Components/AdvancedPlacementComponents.h#L278) | Configures vehicle physics simulation on an entity. |
 | `VehicleData` | struct | SparkEditor | [SceneFileTypes.h:L931](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L931) |  |
 | `VehicleDef` | struct | GameModules | [TFDataTables.h:L93](../../GameModules/SparkGameMMOFPS/Source/Data/TFDataTables.h#L93) |  |
 | `VehicleDef` | struct | GameModules | [TFVehicleSystem.h:L48](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystem.h#L48) |  |
-| `VehicleDefinition` | struct | GameModules | [VehicleSystem.h:L85](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L85) | Vehicle definition with all parameters |
+| `VehicleDefinition` | struct | GameModules | [VehicleSystem.h:L82](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L82) | Vehicle definition with all parameters |
 | `VehicleDesc` | struct | SparkEngine | [PhysicsTypes.h:L736](../../SparkEngine/Source/Physics/PhysicsTypes.h#L736) | Vehicle configuration descriptor. |
-| `VehicleHandling` | struct | GameModules | [VehicleSystem.h:L62](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L62) | Vehicle handling parameters |
+| `VehicleHandling` | struct | GameModules | [VehicleSystem.h:L59](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L59) | Vehicle handling parameters |
 | `VehicleInput` | struct | Tests | [TestMOD380VehiclePhysicsReal.cpp:L36](../../Tests/TestMOD380VehiclePhysicsReal.cpp#L36) |  |
 | `VehicleInstance` | struct | GameModules | [RacingRaceFlow.h:L22](../../GameModules/SparkGameRacing/Source/Core/RacingRaceFlow.h#L22) |  |
 | `VehicleInstance` | struct | GameModules | [RacingVehicleSystem.h:L78](../../GameModules/SparkGameRacing/Source/Vehicle/RacingVehicleSystem.h#L78) | Runtime state of a single vehicle in the race |
@@ -5573,10 +5573,10 @@
 | `VehicleRec` | struct | GameModules | [TFVehicleSystemRecords.h:L113](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystemRecords.h#L113) |  |
 | `VehicleRig` | struct | Tests | [TestMOD380VehiclePhysicsReal.cpp:L104](../../Tests/TestMOD380VehiclePhysicsReal.cpp#L104) |  |
 | `VehicleSample` | struct | Tests | [TestMOD380VehiclePhysicsReal.cpp:L45](../../Tests/TestMOD380VehiclePhysicsReal.cpp#L45) |  |
-| `VehicleSeat` | struct | GameModules | [VehicleSystem.h:L41](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L41) | Vehicle seat definition |
+| `VehicleSeat` | struct | GameModules | [VehicleSystem.h:L38](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L38) | Vehicle seat definition |
 | `VehicleSeatDef` | struct | GameModules | [TFDataTables.h:L87](../../GameModules/SparkGameMMOFPS/Source/Data/TFDataTables.h#L87) |  |
 | `VehicleStats` | struct | GameModules | [RacingVehicleSystem.h:L51](../../GameModules/SparkGameRacing/Source/Vehicle/RacingVehicleSystem.h#L51) | Performance profile for a vehicle type |
-| `VehicleSystem` | class | GameModules | [VehicleSystem.h:L286](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L286) | Vehicle system manager |
+| `VehicleSystem` | class | GameModules | [VehicleSystem.h:L283](../../GameModules/SparkGameFPS/Source/Game/VehicleSystem.h#L283) | Vehicle system manager |
 | `VehicleTrack` | struct | GameModules | [TFGroundFx.h:L77](../../GameModules/SparkGameMMOFPS/Source/Game/TFGroundFx.h#L77) |  |
 | `VehicleTrack` | struct | GameModules | [TFVehicleFx.h:L113](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleFx.h#L113) |  |
 | `VehicleWheelDesc` | struct | SparkEngine | [PhysicsTypes.h:L713](../../SparkEngine/Source/Physics/PhysicsTypes.h#L713) | Wheel configuration for vehicle physics. |
@@ -5687,10 +5687,10 @@
 | `WaterRenderer` | struct | Tests | [TestWaterRenderer.cpp:L31](../../Tests/TestWaterRenderer.cpp#L31) |  |
 | `WaterSettings` | struct | SparkEngine | [WaterRenderer.h:L53](../../SparkEngine/Source/Graphics/WaterRenderer.h#L53) | Configuration for water surface rendering and simulation. |
 | `WaterVertex` | struct | SparkEngine | [WaterRenderer.h:L96](../../SparkEngine/Source/Graphics/WaterRenderer.h#L96) | A single vertex of a water mesh with position, normal, and UV. |
-| `WaveCallbacks` | struct | GameModules | [WaveSpawner.h:L44](../../GameModules/SparkGameFPS/Source/Game/WaveSpawner.h#L44) | Callbacks for wave lifecycle events |
+| `WaveCallbacks` | struct | GameModules | [WaveSpawner.h:L41](../../GameModules/SparkGameFPS/Source/Game/WaveSpawner.h#L41) | Callbacks for wave lifecycle events |
 | `WaveDefinition` | struct | GameModules | [WaveComposition.h:L28](../../GameModules/SparkGameFPS/Source/Game/WaveComposition.h#L28) | Defines the composition of a single enemy wave |
 | `WAVEFORMATEX` | struct | SparkSDK | [PlatformTypes.h:L429](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L429) |  |
-| `WaveSpawner` | class | GameModules | [WaveSpawner.h:L59](../../GameModules/SparkGameFPS/Source/Game/WaveSpawner.h#L59) | Wave-based enemy spawning system |
+| `WaveSpawner` | class | GameModules | [WaveSpawner.h:L56](../../GameModules/SparkGameFPS/Source/Game/WaveSpawner.h#L56) | Wave-based enemy spawning system |
 | `WavSpec` | struct | Tests | [TestSEC4SoundEffectWav.cpp:L33](../../Tests/TestSEC4SoundEffectWav.cpp#L33) |  |
 | `WaypointGenerator` | struct | SparkEngine | [MovementSystem.h:L311](../../SparkEngine/Source/Engine/AI/MovementSystem.h#L311) | Move to a single waypoint and complete. |
 | `WaypointRequest` | struct | GameModules | [TFSquadSystem.h:L123](../../GameModules/SparkGameMMOFPS/Source/Game/TFSquadSystem.h#L123) |  |
@@ -5796,7 +5796,7 @@
 | `WorldBossInstance` | struct | GameModules | [MMOWorldBossSystem.h:L75](../../GameModules/SparkGameMMO/Source/WorldBoss/MMOWorldBossSystem.h#L75) | Live world boss instance |
 | `WorldBounds` | struct | SparkEngine | [HLODSystem.h:L204](../../SparkEngine/Source/Engine/HLOD/HLODSystem.h#L204) | Axis-aligned world bounds for the partition grid |
 | `WorldCompositionSettings` | struct | SparkEditor | [LevelStreamingTypes.h:L152](../../SparkEditor/Source/LevelStreaming/LevelStreamingTypes.h#L152) | World composition settings |
-| `WorldDrop` | struct | GameModules | [LootSystem.h:L55](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L55) | A dropped item in the world waiting for pickup |
+| `WorldDrop` | struct | GameModules | [LootSystem.h:L52](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L52) | A dropped item in the world waiting for pickup |
 | `WorldEventTemplate` | struct | GameModules | [OWDynamicEventSystem.h:L27](../../GameModules/SparkGameOpenWorld/Source/Events/OWDynamicEventSystem.h#L27) | Template defining a world event type |
 | `WorldFlag` | struct | SparkEditor | [ConditionEditorPanel.h:L56](../../SparkEditor/Source/Panels/ConditionEditorPanel.h#L56) |  |
 | `WorldHit` | struct | GameModules | [TFBallistics.h:L57](../../GameModules/SparkGameMMOFPS/Source/Game/TFBallistics.h#L57) |  |

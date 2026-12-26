@@ -194,7 +194,7 @@
 | `CraftingStation` | enum | GameModules | [MMOEnums.h:L59](../../GameModules/SparkGameMMO/Source/Enums/MMOEnums.h#L59) | Crafting station types required for recipes |
 | `CraftState` | enum | SparkEngine | [LootAndCraftingSystem.h:L266](../../SparkEngine/Source/Engine/Crafting/LootAndCraftingSystem.h#L266) | State of an in-progress craft |
 | `CrashReportDelivery` | enum | SparkEngine | [CrashHandler.cpp:L504](../../SparkEngine/Source/Utils/CrashHandler.cpp#L504) |  |
-| `CrosshairStyle` | enum | GameModules | [HUDSystem.h:L33](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L33) | Crosshair style options |
+| `CrosshairStyle` | enum | GameModules | [HUDSystem.h:L30](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L30) | Crosshair style options |
 | `CSGOperation` | enum | SparkEngine | [CSGSystem.h:L80](../../SparkEngine/Source/Engine/LevelDesign/CSGSystem.h#L80) | Boolean operation types |
 | `CullMode` | enum | SparkEditor | [RenderingEnums.h:L84](../../SparkEditor/Source/Enums/RenderingEnums.h#L84) | Cull modes |
 | `CullMode` | enum | SparkEditor | [MaterialEditorPanel.h:L112](../../SparkEditor/Source/Panels/MaterialEditorPanel.h#L112) |  |
@@ -254,12 +254,12 @@
 | `DockPosition` | enum | SparkEditor | [CoreEditorEnums.h:L19](../../SparkEditor/Source/Enums/CoreEditorEnums.h#L19) | Dock position enumeration for panel docking |
 | `DocumentTransitionAction` | enum | SparkEditor | [EditorUI.h:L54](../../SparkEditor/Source/Core/EditorUI.h#L54) |  |
 | `DomainWarpType` | enum | SparkEngine | [FastNoiseLite.h:L81](../../SparkEngine/Source/Graphics/FastNoiseLite.h#L81) |  |
-| `DoorState` | enum | GameModules | [InteractiveObject.h:L112](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L112) | Door object that can be opened and closed |
-| `DoorStyle` | enum | GameModules | [InteractiveObject.h:L119](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L119) |  |
+| `DoorState` | enum | GameModules | [InteractiveObject.h:L109](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L109) | Door object that can be opened and closed |
+| `DoorStyle` | enum | GameModules | [InteractiveObject.h:L116](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L116) |  |
 | `DragKind` | enum | SparkEditor | [DecorLayoutEditorPanel.h:L159](../../SparkEditor/Source/Panels/DecorLayoutEditorPanel.h#L159) |  |
 | `DragKind` | enum | SparkEditor | [RegionMapEditorPanel.h:L131](../../SparkEditor/Source/Panels/RegionMapEditorPanel.h#L131) |  |
 | `DriftState` | enum | GameModules | [RacingEnums.h:L88](../../GameModules/SparkGameRacing/Source/Enums/RacingEnums.h#L88) | Drift state machine for the drift/boost mechanic |
-| `DropType` | enum | GameModules | [LootSystem.h:L61](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L61) | A dropped item in the world waiting for pickup |
+| `DropType` | enum | GameModules | [LootSystem.h:L58](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L58) | A dropped item in the world waiting for pickup |
 | `DSPEffectType` | enum | SparkEngine | [AudioMixer.h:L148](../../SparkEngine/Source/Audio/AudioMixer.h#L148) | Types of DSP effects available for mix buses. |
 | `DungeonDifficulty` | enum | GameModules | [MMOEnums.h:L103](../../GameModules/SparkGameMMO/Source/Enums/MMOEnums.h#L103) | Dungeon difficulty modes |
 | `DungeonTile` | enum | SparkEngine | [ProceduralGenerator.h:L91](../../SparkEngine/Source/Engine/Procedural/ProceduralGenerator.h#L91) | Tile types for dungeon generation |
@@ -281,14 +281,14 @@
 | `EditorTheme` | enum | SparkEditor | [CoreEditorEnums.h:L67](../../SparkEditor/Source/Enums/CoreEditorEnums.h#L67) | Editor theme types |
 | `EffectType` | enum | SparkEngine | [AbilitySystem.h:L80](../../SparkEngine/Source/Engine/Gameplay/AbilitySystem.h#L80) |  |
 | `EffectType` | enum | Tests | [TestAbilitySystem.cpp:L481](../../Tests/TestAbilitySystem.cpp#L481) |  |
-| `ElevatorState` | enum | GameModules | [InteractiveObject.h:L240](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L240) | Elevator/lift platform |
+| `ElevatorState` | enum | GameModules | [InteractiveObject.h:L237](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L237) | Elevator/lift platform |
 | `EllipsisPosition` | enum | SparkUI | [Widgets.h:L91](../../SparkUI/Include/SparkUI/Widgets.h#L91) | Which part of a too-long text FitTextToWidth replaces with the ellipsis. |
 | `EmbeddedSnapshot` | enum | GameModules | [OWPersistence.inl:L106](../../GameModules/SparkGameOpenWorld/Source/Persistence/OWPersistence.inl#L106) |  |
 | `EmitterShape` | enum | SparkEngine | [GPUParticleTypes.h:L22](../../SparkEngine/Source/Graphics/GPUParticleTypes.h#L22) | Emitter shape types for particle spawning |
 | `EmitterShape` | enum | SparkEngine | [ParticleSystem.h:L31](../../SparkEngine/Source/Graphics/ParticleSystem.h#L31) | Emitter shape types for particle spawning |
 | `EncounterState` | enum | SparkEngine | [InstanceManager.h:L37](../../SparkEngine/Source/Engine/Gameplay/InstanceManager.h#L37) |  |
 | `EncounterState` | enum | Tests | [TestInstanceManager.cpp:L20](../../Tests/TestInstanceManager.cpp#L20) |  |
-| `EnemyType` | enum | GameModules | [Enemy.h:L33](../../GameModules/SparkGameFPS/Source/Game/Enemy.h#L33) | Enemy archetype presets |
+| `EnemyType` | enum | GameModules | [Enemy.h:L30](../../GameModules/SparkGameFPS/Source/Game/Enemy.h#L30) | Enemy archetype presets |
 | `EngineConnectionStatus` | enum | SparkEditor | [IntegrationTypes.h:L27](../../SparkEditor/Source/Integration/IntegrationTypes.h#L27) | Engine connection status |
 | `EngineConnectionStatus` | enum | SparkEditor | [SparkEngineIntegration.h:L37](../../SparkEditor/Source/Integration/SparkEngineIntegration.h#L37) | Engine connection status |
 | `entity` | enum | SparkEngine | [TerrainRenderer.h:L41](../../SparkEngine/Source/Graphics/TerrainRenderer.h#L41) |  |
@@ -486,7 +486,7 @@
 | `MessageType` | enum | Tests | [TestServerMockClient.cpp:L38](../../Tests/TestServerMockClient.cpp#L38) |  |
 | `MetricsProfile` | enum | SparkUI | [Enums.h:L24](../../SparkUI/Include/SparkUI/Enums.h#L24) | Spacing profile of a surface. |
 | `MetricType` | enum | SparkEditor | [ProfilerEnums.h:L88](../../SparkEditor/Source/Enums/ProfilerEnums.h#L88) | Performance metric types |
-| `MinimapBlipType` | enum | GameModules | [HUDSystem.h:L90](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L90) | Minimap blip types |
+| `MinimapBlipType` | enum | GameModules | [HUDSystem.h:L87](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L87) | Minimap blip types |
 | `MMOStarterFaction` | enum | Templates | [GameModule.h:L14](../../Templates/MMOStarter/Source/GameModule.h#L14) |  |
 | `MMOStmtId` | enum | GameModules | [MMOPersistenceSystem.h:L103](../../GameModules/SparkGameMMO/Source/Persistence/MMOPersistenceSystem.h#L103) | Prepared statement IDs for MMO database operations |
 | `MobileQualityPreset` | enum | SparkEngine | [MobilePlatform.h:L94](../../SparkEngine/Source/Engine/Mobile/MobilePlatform.h#L94) | GPU quality presets for mobile performance. |
@@ -614,7 +614,7 @@
 | `PostProcessEffect` | enum | SparkEditor | [RenderingEnums.h:L172](../../SparkEditor/Source/Enums/RenderingEnums.h#L172) | Post-processing effects |
 | `PostProcessPass` | enum | SparkEngine | [PostProcessingTypes.h:L40](../../SparkEngine/Source/Graphics/PostProcessingTypes.h#L40) | Individual post-processing passes in render order |
 | `PostProcessPass` | enum | Tests | [TestPostProcessingPipeline.cpp:L13](../../Tests/TestPostProcessingPipeline.cpp#L13) |  |
-| `PowerUpType` | enum | GameModules | [LootSystem.h:L30](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L30) | Types of power-up pickups |
+| `PowerUpType` | enum | GameModules | [LootSystem.h:L27](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L27) | Types of power-up pickups |
 | `PowerUpType` | enum | GameModules | [PlatformerEnums.h:L100](../../GameModules/SparkGamePlatformer/Source/Enums/PlatformerEnums.h#L100) | Temporary power-up effects |
 | `PreflightDestination` | enum | SparkInstaller | [InstallerTransactionTests.cpp:L962](../../SparkInstaller/tests/InstallerTransactionTests.cpp#L962) |  |
 | `Preset` | enum | SparkEngine | [VolumeComponents.h:L305](../../SparkEngine/Source/Engine/ECS/Components/VolumeComponents.h#L305) | Defines a spatial zone where audio reverb is applied. |
@@ -632,7 +632,7 @@
 | `ProfilerSampleType` | enum | SparkEditor | [ProfilerTypes.h:L39](../../SparkEditor/Source/Profiler/ProfilerTypes.h#L39) | Profiler sample types |
 | `ProfilerViewMode` | enum | SparkEditor | [ProfilerEnums.h:L60](../../SparkEditor/Source/Enums/ProfilerEnums.h#L60) | Profiler view modes |
 | `ProjectDocumentStatus` | enum | SparkEditor | [ProjectDocument.h:L33](../../SparkEditor/Source/Core/ProjectDocument.h#L33) | Verdict of the structural and version gate on a project document. |
-| `ProjectileType` | enum | GameModules | [ProjectilePool.h:L27](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L27) | Enumeration of projectile types for factory creation |
+| `ProjectileType` | enum | GameModules | [ProjectilePool.h:L23](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L23) | Enumeration of projectile types for factory creation |
 | `ProjectionType` | enum | SparkEditor | [SceneSystemEnums.h:L114](../../SparkEditor/Source/Enums/SceneSystemEnums.h#L114) | Camera projection types |
 | `ProjectionType` | enum | SparkEditor | [SceneFileTypes.h:L148](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L148) | Camera component data |
 | `ProjectTemplate` | enum | SparkEditor | [ProjectManager.h:L46](../../SparkEditor/Source/Core/ProjectManager.h#L46) | Project template types for new project creation |
@@ -964,7 +964,7 @@
 | `VRTrackingSpace` | enum | Tests | [TestVRSystem.cpp:L59](../../Tests/TestVRSystem.cpp#L59) |  |
 | `Walk` | enum | SparkEngine | [SceneTextFormat.cpp:L67](../../SparkEngine/Source/SceneManager/SceneTextFormat.cpp#L67) |  |
 | `WalKind` | enum | SparkDaemon | [OrchestrationJournal.cpp:L31](../../SparkDaemon/src/OrchestrationJournal.cpp#L31) |  |
-| `WaveState` | enum | GameModules | [WaveSpawner.h:L31](../../GameModules/SparkGameFPS/Source/Game/WaveSpawner.h#L31) | Current state of the wave spawner |
+| `WaveState` | enum | GameModules | [WaveSpawner.h:L28](../../GameModules/SparkGameFPS/Source/Game/WaveSpawner.h#L28) | Current state of the wave spawner |
 | `WeaponSlot` | enum | SparkEngine | [WeaponManager.h:L55](../../SparkEngine/Source/Engine/Gameplay/WeaponManager.h#L55) |  |
 | `WeaponSlot` | enum | Tests | [TestWeaponSystem.cpp:L36](../../Tests/TestWeaponSystem.cpp#L36) |  |
 | `WeaponState` | enum | SparkEngine | [WeaponManager.h:L45](../../SparkEngine/Source/Engine/Gameplay/WeaponManager.h#L45) |  |

@@ -4731,6 +4731,16 @@
       "resolved": true
     },
     {
+      "target": "spark_fps_actor_sources",
+      "kind": "object_library",
+      "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
+      "line": 189,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
       "target": "spark_fps_assets_consumer",
       "kind": "executable",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
@@ -4800,7 +4810,7 @@
       "target": "spark_fps_inventory_quests_consumer",
       "kind": "executable",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 188,
+      "line": 205,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4810,7 +4820,7 @@
       "target": "spark_fps_logging_consumer",
       "kind": "executable",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 234,
+      "line": 251,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4830,7 +4840,7 @@
       "target": "spark_fps_preconditions_consumer",
       "kind": "executable",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 242,
+      "line": 259,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4890,7 +4900,7 @@
       "target": "spark_module_logging_a",
       "kind": "shared_library",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 201,
+      "line": 218,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4900,7 +4910,7 @@
       "target": "spark_module_logging_b",
       "kind": "shared_library",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 205,
+      "line": 222,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4910,7 +4920,7 @@
       "target": "spark_module_logging_consumer",
       "kind": "executable",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 220,
+      "line": 237,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -8581,6 +8591,24 @@
       ]
     },
     {
+      "target": "spark_fps_actor_sources",
+      "kind": "object_library",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
+          "line": 189,
+          "kind": "object_library",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
       "target": "spark_fps_assets_consumer",
       "kind": "executable",
       "buildable": true,
@@ -8680,7 +8708,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 188,
+          "line": 205,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8698,7 +8726,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 234,
+          "line": 251,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8734,7 +8762,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 242,
+          "line": 259,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8842,7 +8870,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 201,
+          "line": 218,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8860,7 +8888,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 205,
+          "line": 222,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8878,7 +8906,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 220,
+          "line": 237,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],

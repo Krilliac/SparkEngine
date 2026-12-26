@@ -11,21 +11,21 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 352174 |
+| **SparkEngine/Source** | 352185 |
 | **SparkEditor/Source** | 111969 |
-| **GameModules** | 166071 |
+| **GameModules** | 166001 |
 | **External services** | 12926 |
 | **Asset pipeline** | 3231 |
-| **Tests** | 283356 |
+| **Tests** | 283364 |
 | **SparkConsole/src** | 1866 |
 | **SparkShaderCompiler/src** | 847 |
-| **Total C++ (excl. ThirdParty)** | **~957946** |
+| **Total C++ (excl. ThirdParty)** | **~957895** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1291 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1292 |
 | Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2034 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
@@ -47,7 +47,7 @@ Graphics contains 125883 lines, or 35% of `SparkEngine/Source`. This is a source
 | Engine (all subsystems) | 100268 | 28.4% |
 | Utils | 48793 | 13.8% |
 | Core | 32251 | 9.1% |
-| Physics | 11142 | 3.1% |
+| Physics | 11112 | 3.1% |
 | Audio | 6961 | 1.9% |
 | Input | 3968 | 1.1% |
 | SceneManager | 4842 | 1.3% |
@@ -121,7 +121,7 @@ It does not measure registration, runtime use, support, or readiness.
 | CMake option() declarations | 35 |
 | ENABLE_* feature toggles | 24 |
 | Game modules | 11 |
-| SDK public headers | 39 |
+| SDK public headers | 40 |
 | Documented build compiler paths | MSVC v143/v145, GCC 13+, Clang 17+, Apple Clang, MinGW-w64 |
 | Platforms | Windows, Linux, macOS (experimental) |
 
