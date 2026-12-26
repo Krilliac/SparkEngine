@@ -169,9 +169,11 @@ Run from the checkout with a fresh installed prefix containing the host, FPS sam
 The output directory must be new. The default mode uses WARP and expects a development build.
 
 ```powershell
-python -B Tests/PackageSmoke/RunFPSArenaInput.py --install $prefix --out $results
+python -B Tests/PackageSmoke/RunFPSArenaInput.py --install $prefix --out $results --build-dir $build --source-sha (git rev-parse HEAD)
 ```
 
+Use a clean checkout and the CMake build directory that produced the installation. The probe compares
+the staged host, module and ABI sidecar hashes to the build and records the checkout revision.
 Add `--hardware --shipping` for the primary RTX 5070 Ti row with developer commands disabled.
 The probe opens a small game window, checks its process identity, sends F11 and W only to that window,
 and verifies the authored arena screenshot, module lifecycle and horizontal player and camera movement.

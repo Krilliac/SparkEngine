@@ -1,7 +1,10 @@
 """Contract tests for the installed arena probe. These fixtures do not run the engine."""
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from RunFPSArenaInput import adapter, evaluate, sample
+from RunFPSArenaInput import adapter, check_build, digest, evaluate, sample
 
 
 def frame(index, keys, x, stats=(0, 0, 0, 0), hp=100):
@@ -51,6 +54,33 @@ class ArenaProbeTests(unittest.TestCase):
                       [self.device.replace('10de', '1002')], [self.device.replace('32.0.15.0001', '0.0.0.0')]):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 adapter(lines, self.gpu)
+
+    def test_shipping_build_binding(self):
+        with tempfile.TemporaryDirectory() as raw:
+            source = Path(raw).resolve()
+            build = source / 'build'
+            module = build / 'bin' / 'MinSizeRel' / 'SparkGameFPS.dll'
+            module.parent.mkdir(parents=True)
+            module.write_bytes(b'local fixture')
+            images = {module.name: digest(module)}
+            cache = build / 'CMakeCache.txt'
+            settings = (f'CMAKE_HOME_DIRECTORY:INTERNAL={source.as_posix()}\n'
+                        'SPARK_ENFORCE_WINDOWS_SHIPPING_TOOLCHAIN:BOOL=ON\n'
+                        'ENABLE_DEVCOMMANDS_IN_SHIPPING:BOOL=OFF\n')
+            cache.write_text(settings, encoding='utf-8')
+            revision = 'a' * 40
+            with patch('subprocess.check_output', side_effect=[revision, b'']):
+                result = check_build(build, source, revision, images, True)
+                self.assertEqual(result['configuration'], 'MinSizeRel')
+            for responses in (['b' * 40], [revision, b' M file']):
+                with patch('subprocess.check_output', side_effect=responses), self.assertRaises(ValueError):
+                    check_build(build, source, revision, images, True)
+            module.write_bytes(b'new bytes')
+            with self.assertRaisesRegex(ValueError, 'installed/build mismatch'):
+                check_build(build, source, revision, images, True)
+            cache.write_text(settings.replace('BOOL=OFF', 'BOOL=ON'), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'unlocked Shipping'):
+                check_build(build, source, revision, images, True)
 
 
 if __name__ == '__main__':

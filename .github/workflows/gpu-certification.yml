@@ -165,7 +165,7 @@ jobs:
         if ($runs.Count -ne 1) { throw "Expected one staged Shipping package, found $($runs.Count)" }
         $install = Join-Path $runs[0].FullName 'install'
         $out = Join-Path $env:RUNNER_TEMP "arena-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-        python -B Tests/PackageSmoke/RunFPSArenaInput.py --install $install --out $out --hardware --shipping
+        python -B Tests/PackageSmoke/RunFPSArenaInput.py --install $install --out $out --hardware --shipping --build-dir build/windows-shipping --source-sha $env:GITHUB_SHA
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     - name: Upload hardware arena observations
