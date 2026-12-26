@@ -5352,7 +5352,7 @@
 | `Track` | struct | GameModules | [TFFootsteps.h:L69](../../GameModules/SparkGameMMOFPS/Source/Game/TFFootsteps.h#L69) |  |
 | `TrackData` | struct | GameModules | [RacingRaceFlow.h:L21](../../GameModules/SparkGameRacing/Source/Core/RacingRaceFlow.h#L21) |  |
 | `TrackData` | struct | GameModules | [RacingTrackSystem.h:L100](../../GameModules/SparkGameRacing/Source/Track/RacingTrackSystem.h#L100) | Complete track definition |
-| `TrackedConsoleRegistrar` | class | GameModules | [AdvancedConsoleCommands.cpp:L34](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L34) |  |
+| `TrackedConsoleRegistrar` | class | GameModules | [AdvancedConsoleCommands.cpp:L33](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L33) |  |
 | `TrackedConsoleRegistrar` | class | GameModules | [Main.cpp:L45](../../GameModules/SparkGameFPS/Source/Core/Main.cpp#L45) |  |
 | `TrackedFile` | struct | SparkEngine | [FileWatcher.h:L66](../../SparkEngine/Source/Utils/FileWatcher/FileWatcher.h#L66) | Internal: tracked file state |
 | `TrackedLockGuard` | class | SparkEngine | [DeadlockDetector.h:L150](../../SparkEngine/Source/Utils/DeadlockDetector.h#L150) | RAII lock guard that tracks mutex ownership with DeadlockDetector |

@@ -6137,7 +6137,7 @@
 | `Consider` | function | GameModules | [TFBlobShadows.h:L106](../../GameModules/SparkGameMMOFPS/Source/Game/TFBlobShadows.h#L106) |  |
 | `ConsistentGeneration` | function | Tests | [TestSaveInterruptionReal.cpp:L227](../../Tests/TestSaveInterruptionReal.cpp#L227) |  |
 | `ConsistentGeneration` | function | Tests | [TestSaveInterruptionReal.cpp:L280](../../Tests/TestSaveInterruptionReal.cpp#L280) |  |
-| `console` | function | GameModules | [AdvancedConsoleCommands.cpp:L78](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L78) |  |
+| `console` | function | GameModules | [AdvancedConsoleCommands.cpp:L77](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L77) |  |
 | `console` | function | GameModules | [Main.cpp:L400](../../GameModules/SparkGameFPS/Source/Core/Main.cpp#L400) |  |
 | `Console_AddZone` | function | GameModules | [GravitySystem.h:L210](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L210) | Create a radial gravity zone (pulls toward center) |
 | `Console_ApplyForce` | function | SparkEngine | [PhysicsBody.h:L156](../../SparkEngine/Source/Physics/PhysicsBody.h#L156) |  |
@@ -36177,7 +36177,7 @@
 | `RegisterAction` | function | SparkEditor | [CommandPalette.h:L52](../../SparkEditor/Source/Search/CommandPalette.h#L52) | Register an action in the palette |
 | `RegisterAction` | function | SparkEngine | [InputActionSystem.h:L177](../../SparkEngine/Source/Input/InputActionSystem.h#L177) | Register a new named action |
 | `RegisterAction` | function | SparkEngine | [PlatformInput.h:L292](../../SparkEngine/Source/Input/PlatformInput.h#L292) | Register a named input action with key bindings. |
-| `RegisterAdvancedCommands` | function | GameModules | [AdvancedConsoleCommands.cpp:L68](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L68) | Register all advanced console commands for the unified GraphicsEngine |
+| `RegisterAdvancedCommands` | function | GameModules | [AdvancedConsoleCommands.cpp:L67](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L67) | Register all advanced console commands for the unified GraphicsEngine |
 | `RegisterAdvancedCommands` | function | GameModules | [AdvancedConsoleCommands.h:L28](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.h#L28) | Register all advanced console commands for the unified GraphicsEngine |
 | `RegisterAgent` | function | SparkEngine | [CollisionAvoidance.h:L123](../../SparkEngine/Source/Engine/AI/CollisionAvoidance.h#L123) | Register an agent for collision avoidance. |
 | `RegisterAgent` | function | Tests | [TestCollisionAvoidance.cpp:L42](../../Tests/TestCollisionAvoidance.cpp#L42) |  |
@@ -36238,7 +36238,7 @@
 | `RegisterClip` | function | Tests | [TestAnimationSystem.cpp:L389](../../Tests/TestAnimationSystem.cpp#L389) |  |
 | `RegisterCodeRegion` | function | SparkEngine | [MemoryIntegrity.h:L172](../../SparkEngine/Source/Engine/Security/MemoryIntegrity.h#L172) |  |
 | `RegisterCollision` | function | GameModules | [TFRegionDecor.h:L183](../../GameModules/SparkGameMMOFPS/Source/World/TFRegionDecor.h#L183) |  |
-| `RegisterCommand` | function | GameModules | [AdvancedConsoleCommands.cpp:L39](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L39) |  |
+| `RegisterCommand` | function | GameModules | [AdvancedConsoleCommands.cpp:L38](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L38) |  |
 | `RegisterCommand` | function | GameModules | [Main.cpp:L55](../../GameModules/SparkGameFPS/Source/Core/Main.cpp#L55) |  |
 | `RegisterCommand` | function | SparkConsole | [CommandRegistry.h:L53](../../SparkConsole/src/CommandRegistry.h#L53) | Register a new command. |
 | `RegisterCommand` | function | SparkEditor | [EditorUI.h:L263](../../SparkEditor/Source/Core/EditorUI.h#L263) | Re-read the operating system appearance when the stored appearance is "system" (Match |
@@ -47064,7 +47064,7 @@
 | `std::stoi` | method | Tests | [TestEngineSettingsParser.cpp:L262](../../Tests/TestEngineSettingsParser.cpp#L262) |  |
 | `std::stoi` | method | Tests | [TestSceneSerializer.cpp:L250](../../Tests/TestSceneSerializer.cpp#L250) |  |
 | `std::stoull` | method | SparkDaemon | [OrchestrationService.cpp:L1291](../../SparkDaemon/src/OrchestrationService.cpp#L1291) |  |
-| `std::string` | method | GameModules | [AdvancedConsoleCommands.cpp:L323](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L323) |  |
+| `std::string` | method | GameModules | [AdvancedConsoleCommands.cpp:L322](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L322) |  |
 | `std::string` | method | GameModules | [HeadlessPersistence.cpp:L147](../../GameModules/SparkGameFPS/Source/Core/HeadlessPersistence.cpp#L147) |  |
 | `std::string` | method | GameModules | [HeadlessPersistence.cpp:L149](../../GameModules/SparkGameFPS/Source/Core/HeadlessPersistence.cpp#L149) |  |
 | `std::string` | method | GameModules | [HeadlessPersistence.cpp:L162](../../GameModules/SparkGameFPS/Source/Core/HeadlessPersistence.cpp#L162) |  |
@@ -51493,8 +51493,8 @@
 | `Track` | function | Tests | [TestReliableChannel.cpp:L121](../../Tests/TestReliableChannel.cpp#L121) |  |
 | `TrackData` | struct | GameModules | [RacingRaceFlow.h:L21](../../GameModules/SparkGameRacing/Source/Core/RacingRaceFlow.h#L21) |  |
 | `TrackData` | struct | GameModules | [RacingTrackSystem.h:L100](../../GameModules/SparkGameRacing/Source/Track/RacingTrackSystem.h#L100) | Complete track definition |
-| `TrackedConsoleRegistrar` | class | GameModules | [AdvancedConsoleCommands.cpp:L34](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L34) |  |
-| `TrackedConsoleRegistrar` | function | GameModules | [AdvancedConsoleCommands.cpp:L37](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L37) |  |
+| `TrackedConsoleRegistrar` | class | GameModules | [AdvancedConsoleCommands.cpp:L33](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L33) |  |
+| `TrackedConsoleRegistrar` | function | GameModules | [AdvancedConsoleCommands.cpp:L36](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L36) |  |
 | `TrackedConsoleRegistrar` | class | GameModules | [Main.cpp:L45](../../GameModules/SparkGameFPS/Source/Core/Main.cpp#L45) |  |
 | `TrackedConstruct` | function | Tests | [TestAngelScriptStackAlignmentReal.cpp:L106](../../Tests/TestAngelScriptStackAlignmentReal.cpp#L106) |  |
 | `TrackedDestruct` | function | Tests | [TestAngelScriptStackAlignmentReal.cpp:L114](../../Tests/TestAngelScriptStackAlignmentReal.cpp#L114) |  |
@@ -52344,7 +52344,7 @@
 | `Unregister` | function | Tests | [TestSceneConfigDatabase.cpp:L27](../../Tests/TestSceneConfigDatabase.cpp#L27) |  |
 | `Unregister` | function | Tests | [Test_scripting_hardening.cpp:L264](../../Tests/harden/Test_scripting_hardening.cpp#L264) |  |
 | `UnregisterAction` | function | SparkEngine | [InputActionSystem.h:L194](../../SparkEngine/Source/Input/InputActionSystem.h#L194) | Unregister an action |
-| `UnregisterAdvancedCommands` | function | GameModules | [AdvancedConsoleCommands.cpp:L56](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L56) |  |
+| `UnregisterAdvancedCommands` | function | GameModules | [AdvancedConsoleCommands.cpp:L55](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.cpp#L55) |  |
 | `UnregisterAdvancedCommands` | function | GameModules | [AdvancedConsoleCommands.h:L31](../../GameModules/SparkGameFPS/Source/Console/AdvancedConsoleCommands.h#L31) | Remove the commands RegisterAdvancedCommands registered on @p console, before the FPS DLL unloads. |
 | `UnregisterAgent` | function | SparkEngine | [CollisionAvoidance.h:L129](../../SparkEngine/Source/Engine/AI/CollisionAvoidance.h#L129) | Unregister an agent. |
 | `UnregisterAgent` | function | Tests | [TestCollisionAvoidance.cpp:L49](../../Tests/TestCollisionAvoidance.cpp#L49) |  |
