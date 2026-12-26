@@ -26,8 +26,6 @@ HRESULT ModelObject::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
     HRESULT hr = m_model->LoadObj(m_modelPath, device);
     if (FAILED(hr))
     {
-        // Convert wstring to string for logging
-        std::string modelPathStr(m_modelPath.begin(), m_modelPath.end());
         FPS_LOG_ERROR("Failed to load model");
         std::wcout << L"Warning: Failed to load model: " << m_modelPath << std::endl;
         return hr;

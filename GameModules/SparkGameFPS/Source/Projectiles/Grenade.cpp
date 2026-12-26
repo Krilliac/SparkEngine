@@ -1,7 +1,7 @@
 #include "Grenade.h"
 #include "Core/FPSLog.h"
 #include <Spark/NativeTypes.h>
-// Grenade.cpp
+#include <algorithm>
 #include "Core/FPSAssert.h"
 #include "Physics/PhysicsSystem.h"
 
