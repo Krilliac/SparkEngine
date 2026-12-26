@@ -8,7 +8,7 @@
  * core gameplay logic.
  */
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <windows.h>
@@ -22,9 +22,6 @@
 #include <string_view>
 #include "Input/InputManager.h"
 #include "Core/FaultIsolation.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
 
 #include "Game.h"
 #include "Player.h"

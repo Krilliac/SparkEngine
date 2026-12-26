@@ -1,7 +1,7 @@
 #include "Player.h"
 #include "Core/FPSAssert.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Engine/Security/MemoryIntegrity.h"
 #include "VehicleSystem.h"
 #include "InteractiveObject.h"
@@ -13,9 +13,6 @@
 #include "FPSAssetPaths.h"
 #include "Graphics/GraphicsEngine.h"
 #include <algorithm>
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <cmath>
 #include <iostream>
 #include <random>

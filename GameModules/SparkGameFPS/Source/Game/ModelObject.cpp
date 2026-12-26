@@ -1,6 +1,6 @@
 #include "ModelObject.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 /**
  * @file ModelObject.cpp
  * @brief Implementation of ModelObject class

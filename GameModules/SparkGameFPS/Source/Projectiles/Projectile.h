@@ -13,7 +13,7 @@
 
 #include <Spark/NativeTypes.h>
 #include "Core/FPSAssert.h"
-#include "Physics/CollisionSystem.h" // BoundingSphere
+#include <Spark/BoundingSphere.h>
 #include <Spark/GameObject.h>
 
 class PhysicsSystem;

@@ -3,11 +3,8 @@
  * @brief Wave-based enemy spawning with escalating difficulty
  */
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
 
 #include "WaveSpawner.h"
 #include "Game.h"

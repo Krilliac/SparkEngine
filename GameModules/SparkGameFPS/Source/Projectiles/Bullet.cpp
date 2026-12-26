@@ -1,6 +1,6 @@
 #include "Bullet.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 // Bullet.cpp
 #include "Core/FPSAssert.h"
 

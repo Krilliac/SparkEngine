@@ -160,6 +160,8 @@ lookups are not part of SparkGameFPS. The installed-SDK consumer compiles `Core/
 The isolated `SparkFPSGameplayConsumer` builds the production class, ability, gravity, respawn and game-mode sources against
 the staged public headers. It exercises spawn beacons, gravity zones, scoring and delayed respawn events without an engine archive.
 The scene adapter in `FPSSceneSpawns.cpp` translates engine nodes to the module's spawn values.
+The same isolated build compiles the real model, bullet and projectile sources against `Spark/NativeTypes.h`
+and the shared `Spark/BoundingSphere.h` declaration. Those objects still require the host's actor methods to link.
 Other gameplay implementation files still include private engine
 headers, the Windows module still links `SparkEngineLib`, and full public-SDK-only build/link qualification remains open.
 

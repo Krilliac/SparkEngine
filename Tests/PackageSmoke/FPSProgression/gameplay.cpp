@@ -6,12 +6,20 @@
 #include "Game/GameMechanics.h"
 #include "Game/GameMode.h"
 #include "Game/GravitySystem.h"
+#include <Spark/BoundingSphere.h>
 #include <Spark/EventSystem.h>
 
 #include <iostream>
 
 int main()
 {
+    const BoundingSphere unit;
+    const BoundingSphere projectile({1, 2, 3}, 0.1f);
+    if (unit.Center.x != 0 || unit.Radius != 1 || projectile.Center.z != 3 || projectile.Radius != 0.1f)
+    {
+        std::cerr << "Public sphere bounds differ from the projectile contract\n";
+        return 1;
+    }
     Spark::ClassSystem classes;
     if (!classes.Initialize() || classes.GetAllClasses().size() != 6)
     {

@@ -108,7 +108,6 @@
         "Audio/MusicManager.h",
         "Camera/SparkEngineCamera.h",
         "Core/FaultIsolation.h",
-        "Core/Platform.h",
         "Engine/AI/BehaviorTree.h",
         "Engine/Cinematic/Sequencer.h",
         "Engine/Destruction/DestructionSystem.h",
@@ -122,12 +121,11 @@
         "Graphics/GraphicsEngine.h",
         "Graphics/TextureSystem.h",
         "Input/InputManager.h",
-        "Physics/CollisionSystem.h",
         "Physics/PhysicsSystem.h",
         "SceneManager/SceneManager.h",
         "Utils/SparkError.h"
       ],
-      "privateEngineHeaderCount": 21,
+      "privateEngineHeaderCount": 19,
       "copiedInfrastructureFiles": [
         "GameModules/SparkGameFPS/Source/Game/GameEngineSystems.cpp"
       ],

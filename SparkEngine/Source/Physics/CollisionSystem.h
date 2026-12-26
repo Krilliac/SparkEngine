@@ -14,6 +14,7 @@
 
 #include "Utils/Assert.h"
 #include "../Core/framework.h"
+#include <Spark/BoundingSphere.h>
 #ifdef SPARK_PLATFORM_WINDOWS
 #include "Core/Platform.h"
 #endif // SPARK_PLATFORM_WINDOWS
@@ -62,37 +63,6 @@ struct BoundingBox
     /**
      * @brief Transform the bounding box by a matrix
      * @param transform 4x4 transformation matrix to apply
-     */
-    void Transform(const XMMATRIX& transform);
-};
-
-/**
- * @brief Bounding sphere for collision detection
- * 
- * Represents a 3D sphere defined by center point and radius.
- * Often used for fast collision detection due to simple math.
- */
-struct BoundingSphere
-{
-    XMFLOAT3 Center; ///< Center point of the sphere
-    float Radius;    ///< Radius of the sphere
-
-    /**
-     * @brief Default constructor creating a unit sphere at origin
-     */
-    BoundingSphere() : Center(0, 0, 0), Radius(1) {}
-
-    /**
-     * @brief Constructor with explicit center and radius
-     * @param c Center point of the sphere
-     * @param r Radius of the sphere
-     */
-    BoundingSphere(const XMFLOAT3& c, float r) : Center(c), Radius(r) {}
-
-    /**
-     * @brief Transform the bounding sphere by a matrix
-     * @param transform 4x4 transformation matrix to apply
-     * @note Only uniform scaling is properly supported for spheres
      */
     void Transform(const XMMATRIX& transform);
 };

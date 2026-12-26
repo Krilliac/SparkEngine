@@ -10,12 +10,8 @@
  */
 
 #pragma once
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 
-#ifdef SPARK_PLATFORM_WINDOWS
-#include <d3d11.h>
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <memory>
 #include <queue>
 #include <vector>

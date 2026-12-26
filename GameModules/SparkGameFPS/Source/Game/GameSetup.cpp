@@ -6,15 +6,12 @@
  * the per-frame game loop and rendering.
  */
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <windows.h>
 #endif // SPARK_PLATFORM_WINDOWS
 #include <cstdint>
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 
 #include "Game.h"
 #include "ClassSystem.h"

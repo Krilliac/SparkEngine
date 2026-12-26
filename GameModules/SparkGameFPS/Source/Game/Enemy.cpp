@@ -3,11 +3,8 @@
  * @brief AI-driven enemy implementation using engine BehaviorTree system
  */
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
 
 #include "Enemy.h"
 #include "Player.h"

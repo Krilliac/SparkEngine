@@ -1,4 +1,4 @@
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSAssert.h"
 #include "Core/FPSLog.h"
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -6,9 +6,6 @@
 #endif // SPARK_PLATFORM_WINDOWS
 #include <cstdint>
 #include <cctype>
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <chrono>
 #include <cstdio>
 

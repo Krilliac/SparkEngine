@@ -1,6 +1,6 @@
 #include "GameMechanics.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Player.h"
 #include <algorithm>
 #include <cmath>

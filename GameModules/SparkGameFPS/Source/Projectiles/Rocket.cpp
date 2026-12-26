@@ -1,6 +1,6 @@
 #include "Rocket.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 // Rocket.cpp
 #include "Core/FPSAssert.h"
 #include "Physics/PhysicsSystem.h"

@@ -6,7 +6,7 @@
  * Extracted from Game.cpp to keep each file focused on one cohesive responsibility.
  */
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSAssert.h"
 #include "Core/FPSLog.h"
 #include "Utils/SparkError.h"
@@ -14,9 +14,6 @@
 #include <windows.h>
 #endif // SPARK_PLATFORM_WINDOWS
 #include <cstdint>
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 
 #include "Game.h"
 #include "ClassSystem.h"

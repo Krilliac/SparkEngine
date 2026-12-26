@@ -16,7 +16,7 @@
 #include "Core/FPSAssert.h"
 
 #include "Spark/SparkExport.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 
 #include <Spark/GameObject.h>
 #include "ClassSystem.h"
@@ -25,9 +25,6 @@
 #include "Input/InputManager.h"
 #include "Projectiles/WeaponStats.h"
 #include "Projectiles/ProjectilePool.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 #include <mutex>
 #include <functional>
 

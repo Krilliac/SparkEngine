@@ -1,6 +1,6 @@
 #include "ProjectilePool.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 // ProjectilePool.cpp
 #include "Bullet.h"
 #include "Rocket.h"

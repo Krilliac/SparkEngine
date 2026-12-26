@@ -1,11 +1,8 @@
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
 #include "Engine/Security/MemoryIntegrity.h"
 #include "Player.h"
 
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 
 #include <algorithm>
 #include <string>

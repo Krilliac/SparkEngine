@@ -35,7 +35,7 @@
 
 #include "Engine/Networking/NetworkManager.h"
 #include "Engine/Networking/ClientPrediction.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 
 #include <array>
 #include <bit>

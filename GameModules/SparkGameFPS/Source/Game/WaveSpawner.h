@@ -7,13 +7,10 @@
  */
 
 #pragma once
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Enemy.h"
 #include "WaveComposition.h"
 
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
 
 #include <optional>
 #include <vector>

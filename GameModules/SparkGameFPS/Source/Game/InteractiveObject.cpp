@@ -1,6 +1,6 @@
 #include "InteractiveObject.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Player.h"
 #include "Input/InputManager.h"
 #include <Spark/AngleUtils.h>
@@ -815,12 +815,11 @@ namespace Spark
         }
 
         // Clean up destroyed objects
-        m_objects.erase(std::remove_if(m_objects.begin(), m_objects.end(),
-                                       [](const std::unique_ptr<InteractiveObject>& obj) {
-                                           return !obj || (!obj->IsActive() &&
-                                                           obj->GetObjectType() == InteractiveObjectType::DESTRUCTIBLE);
-                                       }),
-                        m_objects.end());
+        m_objects.erase(
+            std::remove_if(
+                m_objects.begin(), m_objects.end(), [](const std::unique_ptr<InteractiveObject>& obj)
+                { return !obj || (!obj->IsActive() && obj->GetObjectType() == InteractiveObjectType::DESTRUCTIBLE); }),
+            m_objects.end());
     }
 
     bool InteractionSystem::TryInteract(Player* player)

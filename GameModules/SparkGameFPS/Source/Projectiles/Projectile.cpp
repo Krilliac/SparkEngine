@@ -1,11 +1,8 @@
 #include "Projectile.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 // Projectile.cpp
 #include "Core/FPSAssert.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif // SPARK_PLATFORM_WINDOWS
 
 using namespace DirectX;
 

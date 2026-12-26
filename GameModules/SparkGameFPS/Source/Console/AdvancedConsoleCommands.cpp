@@ -10,7 +10,7 @@
 
 #include "AdvancedConsoleCommands.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "FPSConsolePolicy.h"
 
 #include <Spark/IConsole.h>

@@ -1,6 +1,6 @@
 #include "VehicleSystem.h"
 #include "Core/FPSLog.h"
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Player.h"
 #include "Projectiles/ProjectilePool.h"
 #include "Input/InputManager.h"

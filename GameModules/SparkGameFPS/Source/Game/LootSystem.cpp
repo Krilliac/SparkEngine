@@ -3,11 +3,8 @@
  * @brief Enemy loot drops and timed power-up buffs
  */
 
-#include "Core/Platform.h"
+#include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
 
 #include "LootSystem.h"
 #include "Player.h"
