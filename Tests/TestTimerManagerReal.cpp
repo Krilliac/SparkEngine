@@ -119,3 +119,134 @@ TEST(TimerManagerReal_ClearAllTimers)
     tm.Update(0.2f);
     EXPECT_EQ(fires, 0);
 }
+
+TEST(TimerManagerReal_ClearThenRecreate)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int oldFires = 0;
+    int newFires = 0;
+    tm.SetTimer("respawn", 1.0f, false, [&]() { ++oldFires; });
+    tm.ClearTimer("respawn");
+    tm.SetTimer("respawn", 0.5f, false, [&]() { ++newFires; });
+
+    tm.Update(0.25f);
+    EXPECT_EQ(oldFires, 0);
+    EXPECT_EQ(newFires, 0);
+    EXPECT_TRUE(tm.IsTimerActive("respawn"));
+    tm.Update(0.25f);
+    EXPECT_EQ(newFires, 1);
+    tm.Update(0.5f);
+    EXPECT_EQ(newFires, 1);
+    EXPECT_FALSE(tm.TimerExists("respawn"));
+}
+
+TEST(TimerManagerReal_RearmExpiredName)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int first = 0;
+    int second = 0;
+    tm.SetTimer("once", 0.5f, false, [&]() { ++first; });
+    tm.Update(0.5f);
+    tm.SetTimer("once", 0.5f, false, [&]() { ++second; });
+    tm.Update(0.5f);
+    EXPECT_EQ(first, 1);
+    EXPECT_EQ(second, 1);
+    tm.Update(0.5f);
+    EXPECT_EQ(second, 1);
+}
+
+TEST(TimerManagerReal_RecreateCancelsOnlyMatchingRemovals)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int oldFires = 0;
+    int replacementFires = 0;
+    tm.SetTimer("replace", 0.5f, false, [&]() { ++oldFires; });
+    tm.SetTimer("cancel", 0.5f, false, [&]() { ++oldFires; });
+    tm.ClearTimer("replace");
+    tm.ClearTimer("replace");
+    tm.ClearTimer("cancel");
+    tm.SetTimer("replace", 0.5f, false, [&]() { ++replacementFires; });
+    tm.Update(0.5f);
+    EXPECT_EQ(oldFires, 0);
+    EXPECT_EQ(replacementFires, 1);
+    EXPECT_FALSE(tm.TimerExists("cancel"));
+}
+
+TEST(TimerManagerReal_ClearAllThenReusePendingName)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int fires = 0;
+    tm.SetTimer("reuse", 0.5f, false, [&]() { ++fires; });
+    tm.ClearTimer("reuse");
+    tm.ClearAllTimers();
+    tm.SetTimer("reuse", 0.5f, false, [&]() { ++fires; });
+    tm.Update(0.5f);
+    EXPECT_EQ(fires, 1);
+}
+
+TEST(TimerManagerReal_InvalidReplacementKeepsPendingRemoval)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int fires = 0;
+    tm.SetTimer("cancel", 0.5f, false, [&]() { ++fires; });
+    tm.ClearTimer("cancel");
+    tm.SetTimer("cancel", 0.0f, false, [&]() { ++fires; });
+    tm.SetTimer("cancel", 0.5f, false, nullptr);
+    tm.Update(0.5f);
+    EXPECT_EQ(fires, 0);
+    EXPECT_FALSE(tm.TimerExists("cancel"));
+}
+
+TEST(TimerManagerReal_ResetExpiredTimer)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int fires = 0;
+    tm.SetTimer("reset", 0.5f, false, [&]() { ++fires; });
+    tm.Update(0.5f);
+    tm.ResetTimer("reset");
+    tm.Update(0.25f);
+    EXPECT_TRUE(tm.IsTimerActive("reset"));
+    EXPECT_EQ(fires, 1);
+    tm.Update(0.25f);
+    EXPECT_EQ(fires, 2);
+    EXPECT_EQ(tm.GetFireCount("reset"), 2u);
+    tm.Update(0.5f);
+    EXPECT_EQ(fires, 2);
+}
+
+TEST(TimerManagerReal_ResetClearedTimer)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int fires = 0;
+    tm.SetTimer("reset", 0.5f, false, [&]() { ++fires; });
+    tm.ClearTimer("reset");
+    tm.ResetTimer("reset");
+    tm.Update(0.5f);
+    EXPECT_EQ(fires, 1);
+}
+
+TEST(TimerManagerReal_ClearDuringCallbackThenRecreate)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int oldFires = 0;
+    int newFires = 0;
+    tm.SetTimer("callback", 0.5f, true,
+                [&]()
+                {
+                    ++oldFires;
+                    tm.ClearTimer("callback");
+                });
+    tm.Update(0.5f);
+    tm.SetTimer("callback", 0.5f, false, [&]() { ++newFires; });
+    tm.Update(0.5f);
+    EXPECT_EQ(oldFires, 1);
+    EXPECT_EQ(newFires, 1);
+}

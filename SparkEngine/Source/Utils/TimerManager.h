@@ -82,6 +82,9 @@ namespace Spark
      * at runtime. More structured than raw cooldown tracking.
      *
      * Thread safety: Not thread-safe. Call from main thread only.
+     * Owns timer callbacks until replacement, removal, or shutdown. SetTimer
+     * and ClearTimer may allocate; cancelling a pending removal does not.
+     * Callbacks may queue ClearTimer; perform structural changes after Update.
      */
     class TimerManager
     {
@@ -105,6 +108,7 @@ namespace Spark
         void Shutdown()
         {
             m_timers.clear();
+            m_pendingRemovals.clear();
             m_initialized = false;
         }
 
@@ -146,6 +150,8 @@ namespace Spark
             timer.elapsed = 0.0f;
             timer.fireCount = 0;
             m_timers[name] = std::move(timer);
+            // A queued clear or expiration belongs to the previous timer.
+            std::erase(m_pendingRemovals, name);
         }
 
         /** @brief Remove a timer */
@@ -156,7 +162,11 @@ namespace Spark
         }
 
         /** @brief Clear all timers */
-        void ClearAllTimers() { m_timers.clear(); }
+        void ClearAllTimers()
+        {
+            m_timers.clear();
+            m_pendingRemovals.clear();
+        }
 
         /** @brief Pause a timer (preserves elapsed time) */
         void PauseTimer(const std::string& name)
@@ -182,7 +192,7 @@ namespace Spark
                 it->second.rate = newRate;
         }
 
-        /** @brief Reset a timer's elapsed time to zero */
+        /** @brief Restart an existing timer, cancelling a queued clear or expiration */
         void ResetTimer(const std::string& name)
         {
             auto it = m_timers.find(name);
@@ -190,6 +200,7 @@ namespace Spark
             {
                 it->second.elapsed = 0.0f;
                 it->second.state = TimerState::Active;
+                std::erase(m_pendingRemovals, name);
             }
         }
 

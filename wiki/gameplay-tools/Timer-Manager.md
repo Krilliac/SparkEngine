@@ -12,6 +12,10 @@ Each timer has a human-readable name used for lookup, which makes debugging stra
 
 The update loop processes pending removals first (to safely handle timers cleared during callbacks), then advances all active timers. Looping timers subtract the rate from elapsed time rather than resetting to zero, which correctly handles cases where `deltaTime` exceeds the timer interval. One-shot timers are automatically queued for removal after firing.
 
+A valid `SetTimer` replacement cancels every pending removal of that name, so a clear or expiration from the previous timer cannot erase its replacement. An invalid replacement leaves the existing timer and any queued removal unchanged. `ResetTimer` restarts an existing timer, including one awaiting removal, and preserves its fire count. `ClearAllTimers` and `Shutdown` also clear pending removals.
+
+Use the manager on the main thread. It owns each callback until replacement, removal, or shutdown. A callback may use `ClearTimer` to queue a removal. Perform structural changes such as creating, replacing, or clearing all timers after `Update` returns.
+
 ## Key Classes
 
 | Class / Struct | Description |
@@ -87,7 +91,7 @@ void MainLoop(float deltaTime)
 | `PauseTimer(name)` | `void` | Pause a timer, preserving elapsed time |
 | `ResumeTimer(name)` | `void` | Resume a paused timer |
 | `SetTimerRate(name, newRate)` | `void` | Change the interval of an existing timer |
-| `ResetTimer(name)` | `void` | Reset elapsed time to zero and set state to Active |
+| `ResetTimer(name)` | `void` | Reset elapsed time to zero, set state to Active, and cancel pending removal; preserve fire count |
 
 ### Query
 
