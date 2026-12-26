@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*745 test-bearing `.cpp`/`.mm` files, 8649 source-level test definitions*
+*745 test-bearing `.cpp`/`.mm` files, 8657 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1781,7 +1781,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestThreadSafeQueue` | 10 |
 | `TestTimeOfDaySystem` | 18 |
 | `TestTimerManager` | 11 |
-| `TestTimerManagerReal` | 8 |
+| `TestTimerManagerReal` | 16 |
 | `TestTimerReal` | 6 |
 | `TestTransientBufferAllocator` | 10 |
 | `TestTransientBufferAllocatorPhaseX` | 14 |

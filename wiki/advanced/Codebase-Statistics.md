@@ -11,22 +11,22 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 352133 |
-| **SparkEditor/Source** | 111945 |
-| **GameModules** | 166028 |
+| **SparkEngine/Source** | 352174 |
+| **SparkEditor/Source** | 111969 |
+| **GameModules** | 166072 |
 | **External services** | 12926 |
 | **Asset pipeline** | 3231 |
-| **Tests** | 283090 |
+| **Tests** | 283354 |
 | **SparkConsole/src** | 1866 |
 | **SparkShaderCompiler/src** | 847 |
-| **Total C++ (excl. ThirdParty)** | **~957572** |
+| **Total C++ (excl. ThirdParty)** | **~957945** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
 | Header files (.h/.hh/.hpp/.hxx/.inl) | 1291 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2032 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2034 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
@@ -35,7 +35,7 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 ### Largest Top-Level Source Section
 
-Graphics contains 125853 lines, or 35% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
+Graphics contains 125883 lines, or 35% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
 
 ## SparkEngine/Source Breakdown
 
@@ -43,9 +43,9 @@ Graphics contains 125853 lines, or 35% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 125853 | 35.7% |
+| Graphics | 125883 | 35.7% |
 | Engine (all subsystems) | 100268 | 28.4% |
-| Utils | 48782 | 13.8% |
+| Utils | 48793 | 13.8% |
 | Core | 32251 | 9.1% |
 | Physics | 11142 | 3.1% |
 | Audio | 6961 | 1.9% |
@@ -104,14 +104,14 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | `*Panel.h` class inventory | 64 |
-| Total editor lines | 111945 |
+| Total editor lines | 111969 |
 
 ## Testing Metrics
 
 | Metric | Count |
 |--------|------:|
 | Test files | 744 |
-| TEST() definitions | 8649 |
+| TEST() definitions | 8657 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics

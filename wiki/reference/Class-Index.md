@@ -612,7 +612,7 @@
 | `Case` | struct | Tests | [TestSDK240ModuleDiagnostics.cpp:L151](../../Tests/TestSDK240ModuleDiagnostics.cpp#L151) |  |
 | `CastState` | struct | Tests | [TestAbilitySystem.cpp:L88](../../Tests/TestAbilitySystem.cpp#L88) |  |
 | `CategoryEntry` | struct | SparkEngine | [MemoryMonitor.h:L86](../../SparkEngine/Source/Utils/MemoryMonitor.h#L86) |  |
-| `CategoryInfo` | struct | SparkEditor | [EditorMenuBar.cpp:L624](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L624) |  |
+| `CategoryInfo` | struct | SparkEditor | [EditorMenuBar.cpp:L630](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L630) |  |
 | `CatOverride` | struct | SparkEngine | [GameplayLifecycleShared.cpp:L386](../../SparkEngine/Source/Core/Lifecycle/GameplayLifecycleShared.cpp#L386) |  |
 | `CBAllocation` | struct | SparkEngine | [ConstantBufferRing.h:L55](../../SparkEngine/Source/Graphics/ConstantBufferRing.h#L55) | Result of a constant buffer sub-allocation |
 | `CBRingMetrics` | struct | SparkEngine | [ConstantBufferRing.h:L68](../../SparkEngine/Source/Graphics/ConstantBufferRing.h#L68) | Metrics for constant buffer ring usage |
@@ -677,9 +677,9 @@
 | `ClassDef` | struct | GameModules | [MMOCharacterSystem.h:L76](../../GameModules/SparkGameMMO/Source/Character/MMOCharacterSystem.h#L76) | Class definition |
 | `ClassDef` | struct | GameModules | [TFDataTables.h:L71](../../GameModules/SparkGameMMOFPS/Source/Data/TFDataTables.h#L71) |  |
 | `ClassDef` | struct | GameModules | [RPGCharacterSystem.h:L63](../../GameModules/SparkGameRPG/Source/Character/RPGCharacterSystem.h#L63) | Class definition with base stats, growth, and abilities |
-| `ClassDefinition` | struct | GameModules | [ClassSystem.h:L74](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L74) | Complete class definition with stats, loadout, abilities, and traits |
-| `ClassLoadout` | struct | GameModules | [ClassSystem.h:L48](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L48) | Full class loadout (weapons + equipment) |
-| `ClassSystem` | class | GameModules | [ClassSystem.h:L152](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L152) | Main class system manager |
+| `ClassDefinition` | struct | GameModules | [ClassSystem.h:L70](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L70) | Complete class definition with stats, loadout, abilities, and traits |
+| `ClassLoadout` | struct | GameModules | [ClassSystem.h:L44](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L44) | Full class loadout (weapons + equipment) |
+| `ClassSystem` | class | GameModules | [ClassSystem.h:L148](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L148) | Main class system manager |
 | `ClassTerminal` | class | GameModules | [InteractiveObject.h:L183](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L183) | Class change terminal |
 | `ClassTotals` | struct | GameModules | [VisualScriptDemoWorld.cpp:L205](../../GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoWorld.cpp#L205) |  |
 | `Cleanup` | struct | Tests | [TestLIFE200ModuleReloadReal.cpp:L348](../../Tests/TestLIFE200ModuleReloadReal.cpp#L348) |  |
@@ -1069,8 +1069,8 @@
 | `Damager` | struct | GameModules | [TFMedalSystem.h:L223](../../GameModules/SparkGameMMOFPS/Source/Game/TFMedalSystem.h#L223) |  |
 | `DamageResult` | struct | GameModules | [ARPGCombatSystem.h:L55](../../GameModules/SparkGameARPG/Source/Combat/ARPGCombatSystem.h#L55) | Result of a damage calculation |
 | `DamageResult` | struct | GameModules | [RPGCombatSystem.h:L53](../../GameModules/SparkGameRPG/Source/Combat/RPGCombatSystem.h#L53) | Result of a single damage calculation |
-| `DamageZone` | struct | GameModules | [GameMechanics.h:L40](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L40) | Environmental damage zone |
-| `DamageZoneSystem` | class | GameModules | [GameMechanics.h:L113](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L113) | Damage zone and environmental hazard system |
+| `DamageZone` | struct | GameModules | [GameMechanics.h:L36](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L36) | Environmental damage zone |
+| `DamageZoneSystem` | class | GameModules | [GameMechanics.h:L109](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L109) | Damage zone and environmental hazard system |
 | `Datablock` | struct | SparkEngine | [DatablockRegistry.h:L60](../../SparkEngine/Source/Engine/Networking/DatablockRegistry.h#L60) | An immutable set of named properties describing a game object template. |
 | `DatablockRegistry` | class | SparkEngine | [DatablockRegistry.h:L118](../../SparkEngine/Source/Engine/Networking/DatablockRegistry.h#L118) | Central registry for immutable datablock definitions. |
 | `DataColumn` | struct | SparkEngine | [DataTableSystem.h:L37](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L37) | Describes a named column with type info and a default value. |
@@ -1148,7 +1148,7 @@
 | `DemoWorld` | class | GameModules | [VisualScriptDemoWorld.h:L38](../../GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoWorld.h#L38) | Loads the five-script manifest and builds (or rolls back) the demo's 11 script entities. |
 | `DenoiserBuffer` | struct | SparkEngine | [DenoiserInterface.h:L69](../../SparkEngine/Source/Graphics/DenoiserInterface.h#L69) | Image buffer for denoiser input/output |
 | `DenoiserSettings` | struct | SparkEngine | [DenoiserInterface.h:L55](../../SparkEngine/Source/Graphics/DenoiserInterface.h#L55) |  |
-| `Deployable` | struct | GameModules | [ClassSystem.h:L120](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L120) | Deployable object placed by Engineer or other classes |
+| `Deployable` | struct | GameModules | [ClassSystem.h:L116](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L116) | Deployable object placed by Engineer or other classes |
 | `DeployableVisualDef` | struct | GameModules | [TFDataTables.h:L215](../../GameModules/SparkGameMMOFPS/Source/Data/TFDataTables.h#L215) |  |
 | `DepthGuard` | struct | SparkEngine | [DialogueSystem.cpp:L260](../../SparkEngine/Source/Engine/Dialogue/DialogueSystem.cpp#L260) |  |
 | `DepthGuard` | struct | SparkEngine | [DynamicResponseSystem.cpp:L113](../../SparkEngine/Source/Engine/Dialogue/DynamicResponseSystem.cpp#L113) |  |
@@ -1454,7 +1454,7 @@
 | `EvDeployablePlaced` | struct | GameModules | [TFEvents.h:L99](../../GameModules/SparkGameMMOFPS/Source/Core/TFEvents.h#L99) |  |
 | `EvDominion` | struct | GameModules | [TFEvents.h:L56](../../GameModules/SparkGameMMOFPS/Source/Core/TFEvents.h#L56) |  |
 | `EventBus` | class | GameModules | [Game.h:L67](../../GameModules/SparkGameFPS/Source/Game/Game.h#L67) |  |
-| `EventBus` | class | GameModules | [GameMechanics.h:L32](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L32) |  |
+| `EventBus` | class | GameModules | [GameMechanics.h:L28](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L28) |  |
 | `EventBus` | class | GameModules | [InventorySystem.h:L39](../../GameModules/SparkGameFPS/Source/Game/InventorySystem.h#L39) |  |
 | `EventBus` | class | GameModules | [QuestSystem.h:L38](../../GameModules/SparkGameFPS/Source/Game/QuestSystem.h#L38) |  |
 | `EventBus` | class | GameModules | [ProjectilePool.h:L55](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L55) |  |
@@ -1739,7 +1739,7 @@
 | `GameModuleSelectorPanel` | class | SparkEditor | [GameModuleSelectorPanel.h:L34](../../SparkEditor/Source/Panels/GameModuleSelectorPanel.h#L34) | Editor panel for discovering, selecting, and launching game module DLLs |
 | `GameModuleSelectorPanel` | class | SparkEditor | [PlayControlPanel.h:L36](../../SparkEditor/Source/Panels/PlayControlPanel.h#L36) |  |
 | `GameObject` | class | GameModules | [Game.h:L57](../../GameModules/SparkGameFPS/Source/Game/Game.h#L57) |  |
-| `GameObject` | class | GameModules | [GameMechanics.h:L27](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L27) |  |
+| `GameObject` | class | GameModules | [GameMechanics.h:L23](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L23) |  |
 | `GameObject` | class | SparkEngine | [GraphicsEngine.h:L92](../../SparkEngine/Source/Graphics/GraphicsEngine.h#L92) |  |
 | `GameObject` | class | SparkEngine | [SceneManager.h:L85](../../SparkEngine/Source/SceneManager/SceneManager.h#L85) |  |
 | `GameObject` | class | SparkSDK | [GameObject.h:L39](../../SparkSDK/Include/Spark/GameObject.h#L39) |  |
@@ -1904,10 +1904,10 @@
 | `GraphicsSettings` | struct | SparkEngine | [GraphicsEngineTypes.h:L123](../../SparkEngine/Source/Graphics/GraphicsEngineTypes.h#L123) | Advanced graphics settings |
 | `GraphicsSettings` | struct | Tests | [TestEngineSettingsEdgeCases.cpp:L24](../../Tests/TestEngineSettingsEdgeCases.cpp#L24) |  |
 | `GraphicsSettings` | struct | Tests | [TestEngineSettingsParser.cpp:L126](../../Tests/TestEngineSettingsParser.cpp#L126) |  |
-| `GravityState` | struct | GameModules | [GravitySystem.h:L74](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L74) | Per-object gravity state |
-| `GravitySystem` | class | GameModules | [GravitySystem.h:L91](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L91) | Gravity system manager |
+| `GravityState` | struct | GameModules | [GravitySystem.h:L70](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L70) | Per-object gravity state |
+| `GravitySystem` | class | GameModules | [GravitySystem.h:L87](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L87) | Gravity system manager |
 | `GravitySystem` | class | GameModules | [Player.h:L41](../../GameModules/SparkGameFPS/Source/Game/Player.h#L41) |  |
-| `GravityZone` | struct | GameModules | [GravitySystem.h:L36](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L36) | Gravity zone definition |
+| `GravityZone` | struct | GameModules | [GravitySystem.h:L32](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L32) | Gravity zone definition |
 | `Grenade` | class | GameModules | [Grenade.h:L49](../../GameModules/SparkGameFPS/Source/Projectiles/Grenade.h#L49) |  |
 | `GridGenerator` | class | SparkEngine | [EnvironmentQuery.h:L69](../../SparkEngine/Source/Engine/AI/EnvironmentQuery.h#L69) | Generates a grid of points around a center position |
 | `GridRow` | class | SparkEditor | [ProjectSettingsPanel.cpp:L57](../../SparkEditor/Source/Panels/ProjectSettingsPanel.cpp#L57) | Starts one property-grid row: the visible part of @p label (before any "##") goes |
@@ -2345,8 +2345,8 @@
 | `KeywordGroup` | struct | SparkEngine | [ShaderVariantSystem.h:L69](../../SparkEngine/Source/Graphics/ShaderVariantSystem.h#L69) | A group of mutually-exclusive keywords (only one active at a time) |
 | `KillFeedEntry` | struct | GameModules | [HUDSystem.h:L58](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L58) | Kill feed entry |
 | `KillfeedEntry` | struct | GameModules | [TFHUD.h:L105](../../GameModules/SparkGameMMOFPS/Source/UI/TFHUD.h#L105) |  |
-| `KillRecord` | struct | GameModules | [GameMechanics.h:L79](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L79) | Kill/death tracking entry |
-| `KillTrackerScore` | struct | GameModules | [GameMechanics.h:L92](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L92) | Player score tracking |
+| `KillRecord` | struct | GameModules | [GameMechanics.h:L75](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L75) | Kill/death tracking entry |
+| `KillTrackerScore` | struct | GameModules | [GameMechanics.h:L88](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L88) | Player score tracking |
 | `KitPlacement` | struct | GameModules | [GameConsoleOps.cpp:L889](../../GameModules/SparkGameFPS/Source/Game/GameConsoleOps.cpp#L889) |  |
 | `KitPlacement` | struct | GameModules | [RTSDemoPresentation.cpp:L46](../../GameModules/SparkGameRTS/Source/Demo/RTSDemoPresentation.cpp#L46) |  |
 | `KitPlacement` | struct | GameModules | [VisualScriptDemoWorld.cpp:L376](../../GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoWorld.cpp#L376) |  |
@@ -2459,7 +2459,7 @@
 | `LoadingRequest` | struct | SparkEditor | [LevelStreamingSystem.h:L421](../../SparkEditor/Source/LevelStreaming/LevelStreamingSystem.h#L421) |  |
 | `LoadingScreen` | class | SparkEngine | [LoadingScreen.h:L85](../../SparkEngine/Source/Engine/Loading/LoadingScreen.h#L85) | Manages async loading with progress tracking and display. |
 | `LoadingTask` | struct | SparkEngine | [LoadingScreen.h:L52](../../SparkEngine/Source/Engine/Loading/LoadingScreen.h#L52) | A single loading task with weight and callback. |
-| `LoadoutSlot` | struct | GameModules | [ClassSystem.h:L36](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L36) | Weapon loadout slot definition |
+| `LoadoutSlot` | struct | GameModules | [ClassSystem.h:L32](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L32) | Weapon loadout slot definition |
 | `LoadRequest` | struct | SparkEngine | [DirectStorageLoader.h:L72](../../SparkEngine/Source/Engine/Streaming/DirectStorageLoader.h#L72) | Describes a single load request |
 | `LoadRequest` | struct | Tests | [TestDirectStorageLoader.cpp:L47](../../Tests/TestDirectStorageLoader.cpp#L47) |  |
 | `LoadRequestHandle` | struct | SparkEngine | [DirectStorageLoader.h:L62](../../SparkEngine/Source/Engine/Streaming/DirectStorageLoader.h#L62) | Opaque handle to a pending load request |
@@ -3159,7 +3159,7 @@
 | `PassConfig` | struct | Tests | [TestPostProcessingPipeline.cpp:L32](../../Tests/TestPostProcessingPipeline.cpp#L32) |  |
 | `PassHistory` | struct | SparkEngine | [GPUTimestampQuery.h:L442](../../SparkEngine/Source/Graphics/GPUTimestampQuery.h#L442) | Rolling history buffer for a single pass |
 | `PassInfo` | struct | Tests | [TestExtendedSystems.cpp:L871](../../Tests/TestExtendedSystems.cpp#L871) |  |
-| `PassiveTrait` | struct | GameModules | [ClassSystem.h:L61](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L61) | Passive trait that modifies class behavior |
+| `PassiveTrait` | struct | GameModules | [ClassSystem.h:L57](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L57) | Passive trait that modifies class behavior |
 | `PassMetrics` | struct | SparkEngine | [PostProcessingTypes.h:L297](../../SparkEngine/Source/Graphics/PostProcessingTypes.h#L297) | Performance metrics for a single post-processing pass |
 | `PathCache` | class | Tests | [TestPathCache.cpp:L62](../../Tests/TestPathCache.cpp#L62) |  |
 | `PathPin` | class | SparkBuild | [PathSecurity.h:L58](../../SparkBuild/src/PathSecurity.h#L58) |  |
@@ -3403,8 +3403,8 @@
 | `PlayControlPanel` | class | SparkEditor | [PlayControlPanel.h:L40](../../SparkEditor/Source/Panels/PlayControlPanel.h#L40) | Editor panel for launching, monitoring, and stopping real out-of-process |
 | `Player` | class | GameModules | [Enemy.h:L28](../../GameModules/SparkGameFPS/Source/Game/Enemy.h#L28) |  |
 | `Player` | class | GameModules | [Game.h:L58](../../GameModules/SparkGameFPS/Source/Game/Game.h#L58) |  |
-| `Player` | class | GameModules | [GameMechanics.h:L26](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L26) |  |
-| `Player` | class | GameModules | [GravitySystem.h:L25](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L25) |  |
+| `Player` | class | GameModules | [GameMechanics.h:L22](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L22) |  |
+| `Player` | class | GameModules | [GravitySystem.h:L21](../../GameModules/SparkGameFPS/Source/Game/GravitySystem.h#L21) |  |
 | `Player` | class | GameModules | [HUDSystem.h:L25](../../GameModules/SparkGameFPS/Source/Game/HUDSystem.h#L25) |  |
 | `Player` | class | GameModules | [InteractiveObject.h:L33](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L33) |  |
 | `Player` | class | GameModules | [LootSystem.h:L22](../../GameModules/SparkGameFPS/Source/Game/LootSystem.h#L22) |  |
@@ -3900,10 +3900,10 @@
 | `ResourceSample` | struct | Tests | [TestEngineLoadTest.cpp:L75](../../Tests/TestEngineLoadTest.cpp#L75) |  |
 | `ResourceTracker` | struct | SparkEngine | [NullRHIDevice.h:L410](../../SparkEngine/Source/Graphics/RHI/NullRHIDevice.h#L410) | Live-resource pools, heap-owned so resources can outlive the device. |
 | `ResourceVersionTracker` | class | SparkEngine | [ResourceVersionTracker.h:L23](../../SparkEngine/Source/Core/ResourceVersionTracker.h#L23) | Singleton that tracks per-resource version numbers for hot-reload |
-| `RespawnPoint` | struct | GameModules | [GameMechanics.h:L66](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L66) | Respawn point in the world |
+| `RespawnPoint` | struct | GameModules | [GameMechanics.h:L62](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L62) | Respawn point in the world |
 | `RespawnSystem` | class | GameModules | [SparkGameFPS.h:L32](../../GameModules/SparkGameFPS/Source/Core/SparkGameFPS.h#L32) |  |
 | `RespawnSystem` | class | GameModules | [FPSArenaAutopilot.h:L43](../../GameModules/SparkGameFPS/Source/Game/FPSArenaAutopilot.h#L43) |  |
-| `RespawnSystem` | class | GameModules | [GameMechanics.h:L150](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L150) | Respawn system for player death and revival |
+| `RespawnSystem` | class | GameModules | [GameMechanics.h:L146](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L146) | Respawn system for player death and revival |
 | `Response` | struct | SparkEngine | [DaemonClient.h:L39](../../SparkEngine/Source/Utils/DaemonClient.h#L39) |  |
 | `ResponseAction` | struct | SparkEngine | [DynamicResponseSystem.h:L110](../../SparkEngine/Source/Engine/Dialogue/DynamicResponseSystem.h#L110) | A single action executed when a response rule fires. |
 | `ResponseCondition` | struct | SparkEngine | [DynamicResponseSystem.h:L81](../../SparkEngine/Source/Engine/Dialogue/DynamicResponseSystem.h#L81) | A single condition that must pass for a response rule to fire. |
@@ -4132,7 +4132,7 @@
 | `SceneHeader` | struct | SparkEditor | [SceneFileTypes.h:L68](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L68) | Scene file header structure |
 | `SceneImportPanel` | class | SparkEditor | [SceneImportPanel.h:L53](../../SparkEditor/Source/Panels/SceneImportPanel.h#L53) | Editor panel that imports game INI .scene files into the current World. |
 | `SceneLoadedEvent` | struct | SparkSDK | [EventSystem.h:L163](../../SparkSDK/Include/Spark/EventSystem.h#L163) | Fired when a scene has been fully loaded and is ready for gameplay. |
-| `SceneManager` | class | GameModules | [GameMechanics.h:L28](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L28) |  |
+| `SceneManager` | class | GameModules | [GameMechanics.h:L24](../../GameModules/SparkGameFPS/Source/Game/GameMechanics.h#L24) |  |
 | `SceneManager` | class | GameModules | [TFWorldSetup.h:L51](../../GameModules/SparkGameMMOFPS/Source/World/TFWorldSetup.h#L51) |  |
 | `SceneManager` | class | SparkEditor | [SceneManager.h:L29](../../SparkEditor/Source/SceneSystem/SceneManager.h#L29) | Scene management system |
 | `SceneManager` | class | SparkEngine | [EngineContext.h:L45](../../SparkEngine/Source/Core/EngineContext.h#L45) |  |
@@ -5322,7 +5322,7 @@
 | `Timer` | class | SparkEngine | [Timer.h:L35](../../SparkEngine/Source/Utils/Timer.h#L35) |  |
 | `Timer` | class | SparkSDK | [IEngineContext.h:L25](../../SparkSDK/Include/Spark/IEngineContext.h#L25) |  |
 | `Timer` | class | SparkServer | [ServerApplication.h:L24](../../SparkServer/src/ServerApplication.h#L24) |  |
-| `TimerManager` | class | SparkEngine | [TimerManager.h:L86](../../SparkEngine/Source/Utils/TimerManager.h#L86) | Centralized gameplay timer service |
+| `TimerManager` | class | SparkEngine | [TimerManager.h:L89](../../SparkEngine/Source/Utils/TimerManager.h#L89) |  |
 | `TimerState` | struct | SparkEngine | [EventResponseSystem.h:L311](../../SparkEngine/Source/Engine/Gameplay/EventResponseSystem.h#L311) |  |
 | `TLASInstance` | struct | SparkEngine | [MetalRayTracing.h:L73](../../SparkEngine/Source/Graphics/RHI/Metal/MetalRayTracing.h#L73) | Per-instance TLAS entry (row-major 3x4 affine transform). |
 | `Toast` | struct | GameModules | [TFMedalSystem.h:L235](../../GameModules/SparkGameMMOFPS/Source/Game/TFMedalSystem.h#L235) |  |
