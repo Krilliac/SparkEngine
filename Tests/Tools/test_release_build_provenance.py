@@ -665,6 +665,7 @@ class WorkflowWiringTests(unittest.TestCase):
         script = step["run"]
         for required in ("-version '[17.0,18.0)'", "-requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
                          'Enter-VsDevShell -VsInstallPath $install', '-arch=x64 -host_arch=x64',
+                         'Get-Command git.exe', "Join-Path $gitBin 'bash.exe'", '$env:GITHUB_PATH -Value $gitBin',
                          '$env:GITHUB_ENV', 'Get-Command cl.exe, rc.exe, mt.exe, ninja.exe, cmake.exe'):
             self.assertIn(required, script)
         self.assertLess(index, _step_index(steps, _named("Configure Windows stable validation")))

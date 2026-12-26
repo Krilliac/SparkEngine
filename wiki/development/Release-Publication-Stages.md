@@ -8,6 +8,10 @@
 
 ## Windows build prerequisites
 
+The Windows release job puts Git for Windows' `bin` directory ahead of the WSL
+launcher for Python fixtures that invoke Bash. It leaves Git's `usr/bin` off
+the front of PATH so its utilities cannot displace the MSVC linker.
+
 The Windows `Publish Builds` job enters the Visual Studio 2022 x64 developer
 environment and exports its environment changes before configuring either
 release channel. Installed SDK examples use Ninja, so their compiler checks

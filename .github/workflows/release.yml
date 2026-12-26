@@ -209,6 +209,13 @@ jobs:
           }
         }
         Get-Command cl.exe, rc.exe, mt.exe, ninja.exe, cmake.exe -ErrorAction Stop | Format-Table Name, Source -AutoSize
+        # Python subprocesses also invoke bash. Prefer Git for Windows over the
+        # System32 WSL launcher, without putting usr/bin ahead of the MSVC linker.
+        $gitBin = Join-Path (Split-Path (Split-Path (Get-Command git.exe -ErrorAction Stop).Source)) 'bin'
+        if (-not (Test-Path -LiteralPath (Join-Path $gitBin 'bash.exe') -PathType Leaf)) {
+          throw 'Git for Windows Bash is required by the release test fixtures'
+        }
+        Add-Content -LiteralPath $env:GITHUB_PATH -Value $gitBin -Encoding utf8
         ninja --version
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         cmake --version
