@@ -5,10 +5,18 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import time
+import uuid
 
 from RunFPSInputDispatch import Child, OwnedWindow, check_module_lifecycle, digest, plain, require
+
+
+class ArenaChild(Child):
+    # The shared runtime logs creation and teardown for each arena object.
+    # Keep the dispatch probe's line, encoding, binary and deadline checks.
+    max_stdout_bytes = 1024 * 1024
 
 
 def sample(line):
@@ -132,13 +140,17 @@ def run(args):
     if not args.hardware:
         env['SPARK_D3D11_DRIVER'] = 'warp'
     timeline = root / 'visual.exec'
-    timeline.write_text('0 gfx_screenshot fps-visible.png\n', encoding='ascii')
+    # The packaged game resolves OBJ paths relative to bin. Leave saves in
+    # the isolated profile and give the capture a unique name in that cwd.
+    require(not (host.parent / 'Saves').exists(), 'inherited cwd Saves migration source')
+    capture = host.parent / f'fps-probe-{uuid.uuid4().hex}.png'
+    timeline.write_text(f'0 gfx_screenshot {capture.name}\n', encoding='ascii')
     duration = 60 if args.require_combat else 8
     command = [host, '-game', module, '-require-game', '-test-seconds', str(duration),
                '-test-frames', '100000', '-window-size', '640x360', '-threads', '2',
-               '-no-subprocess', '-exec', timeline]
+               '-no-subprocess', '-exec', timeline, '-exec-audit', root / 'exec_audit.log']
     deadline = time.monotonic() + duration + 45
-    child = Child(command, root, env, source, deadline)
+    child = ArenaChild(command, host.parent, env, source, deadline)
     window, frames = None, []
     actions = [(16, True), (16, False), (32, True), (32, False)]
     dispatched = 0
@@ -164,6 +176,9 @@ def run(args):
                 child.close()
             finally:
                 (root / 'runtime.log').write_text(''.join(child.lines), encoding='utf-8')
+                if capture.is_file():
+                    shutil.move(plain(capture), root / 'fps-visible.png')
+    require(not any('tinyobj error:' in line for line in child.lines), 'arena model load failed')
     device = adapter(child.lines, args.hardware)
     check_module_lifecycle(child.lines)
     observations = evaluate(frames, args.shipping)

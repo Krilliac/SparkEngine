@@ -284,6 +284,8 @@ def load_module(name, path):
 
 
 class Child:
+    max_stdout_bytes = 128 * 1024
+
     def __init__(self, command, cwd, environment, source, deadline):
         require(time.monotonic() < deadline, 'owner deadline before child launch')
         self.deadline, self.lines, self.queue = deadline, [], queue.Queue()
@@ -314,7 +316,7 @@ class Child:
         try:
             while raw := self.process.stdout.readline(16385):
                 size += len(raw)
-                if len(raw) > 16384 or size > 131072 or b'\0' in raw:
+                if len(raw) > 16384 or size > self.max_stdout_bytes or b'\0' in raw:
                     raise ValueError('stdout overflow/binary')
                 line = raw.decode('utf-8').replace('\r\n', '\n')
                 self.lines.append(line)

@@ -1,11 +1,33 @@
 """Contract tests for the installed arena probe. These fixtures do not run the engine."""
 import argparse
+import io
+import queue
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from RunFPSArenaInput import adapter, check_build, digest, evaluate, hardware_identity, sample
+from RunFPSArenaInput import ArenaChild, Child, adapter, check_build, digest, evaluate, hardware_identity, sample
+
+
+class ArenaOutputTests(unittest.TestCase):
+    def read_output(self, kind, payload):
+        child = object.__new__(kind)
+        child.lines, child.queue = [], queue.Queue()
+        child.process = argparse.Namespace(stdout=io.BytesIO(payload))
+        child._read()
+        last = None
+        while (item := child.queue.get_nowait()) is not None:
+            last = item
+        return last
+
+    def test_verbose_arena_stays_bounded(self):
+        line = b'x' * 1023 + b'\n'
+        self.assertIsInstance(self.read_output(Child, line * 129), ValueError)
+        self.assertEqual(self.read_output(ArenaChild, line * 1024), line.decode())
+        for payload in (line * 1025, b'x' * 16385, b'bad\0line', b'\xff'):
+            with self.subTest(size=len(payload)):
+                self.assertIsInstance(self.read_output(ArenaChild, payload), ValueError)
 
 
 def frame(index, keys, x, stats=(0, 0, 0, 0), hp=100):
