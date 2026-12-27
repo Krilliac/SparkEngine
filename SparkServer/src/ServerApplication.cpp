@@ -704,6 +704,11 @@ namespace Spark::Server
             if (runtime.headlessRhiBridge)
                 runtime.headlessRhiBridge->EndFrame();
 
+            // Record gameplay/network tick work before PublishHealth() performs
+            // periodic atomic health-file writes and disk syncs.
+            const auto tickElapsed = std::chrono::steady_clock::now() - tickStart;
+            m_tickLatency.Record(std::chrono::duration_cast<std::chrono::nanoseconds>(tickElapsed));
+
             if (tickStart >= nextStatus)
             {
                 PublishHealth();
@@ -713,7 +718,6 @@ namespace Spark::Server
                 RequestStop();
 
             const auto elapsed = std::chrono::steady_clock::now() - tickStart;
-            m_tickLatency.Record(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed));
             if (elapsed < frameBudget)
                 std::this_thread::sleep_for(frameBudget - elapsed);
         }

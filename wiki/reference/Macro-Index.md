@@ -697,7 +697,7 @@
 | `InstanceID` | alias | SparkEngine | [InstanceManager.h:L29](../../SparkEngine/Source/Engine/Gameplay/InstanceManager.h#L29) |  |
 | `InstanceID` | alias | Tests | [TestInstanceManager.cpp:L16](../../Tests/TestInstanceManager.cpp#L16) |  |
 | `INT` | alias | SparkSDK | [PlatformTypes.h:L36](../../SparkSDK/Include/Spark/Detail/PlatformTypes.h#L36) |  |
-| `is_transparent` | alias | SparkEngine | [EngineContext.h:L439](../../SparkEngine/Source/Core/EngineContext.h#L439) |  |
+| `is_transparent` | alias | SparkEngine | [EngineContext.h:L441](../../SparkEngine/Source/Core/EngineContext.h#L441) |  |
 | `is_transparent` | alias | SparkEngine | [HashTransparentString.h:L41](../../SparkEngine/Source/Utils/HashTransparentString.h#L41) |  |
 | `is_transparent` | alias | SparkEngine | [HashTransparentString.h:L61](../../SparkEngine/Source/Utils/HashTransparentString.h#L61) | Transparent equality functor matching @ref TransparentStringHash. |
 | `IsRegularFile` | alias | GameModules | [VisualScriptDemoRuntime.h:L127](../../GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoRuntime.h#L127) |  |

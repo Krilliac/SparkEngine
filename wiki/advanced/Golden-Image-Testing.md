@@ -462,8 +462,10 @@ auto pixels = Spark::GoldenImageTestRunner::LoadPNG("input.png", w, h);
 
 ## D3D11 frame, FPS and world comparisons
 
-The owner approved review set `340ac42250058f77` on 2026-12-26. The
-`D3D11FrameGolden`, `D3D11SceneGolden` and `D3D11WorldGolden` tests compare
-seven images exactly on WARP. The [capture handoff](../../Tests/GoldenImages/RHI210-CAPTURE.md)
+The owner approved review set `340ac42250058f77` on 2026-12-26 (updated
+2026-12-27 with `2 / 0.5%` cross-OS WARP `10.0.20348` filter tolerance on
+`Frame_ForwardMaterial` and `Frame_DrawList`, keeping the other five scenes
+at exact `0 / 0`). The `D3D11FrameGolden`, `D3D11SceneGolden` and
+`D3D11WorldGolden` tests compare all seven images on WARP. The [capture handoff](../../Tests/GoldenImages/RHI210-CAPTURE.md)
 records the software rasterizer, the repeatability measurements and the pixel
 mismatches produced by disabling each pass. Hardware qualification is separate.

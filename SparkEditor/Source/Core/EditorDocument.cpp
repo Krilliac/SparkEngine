@@ -131,9 +131,13 @@ namespace SparkEditor
             // Reflected gameplay scenes require unique names, including across component types.
             std::unordered_set<std::string> names;
             for (const auto id : m_world->GetEntitiesWith<::NameComponent>())
+            {
                 names.insert(m_world->GetComponent<::NameComponent>(id)->name);
+            }
             for (size_t suffix = 2; names.contains(entityName); ++suffix)
+            {
                 entityName = menuName + " " + std::to_string(suffix);
+            }
         }
         const ::EntityID entity = m_world->CreateEntity(entityName);
         m_world->AddComponent<::Transform>(entity);

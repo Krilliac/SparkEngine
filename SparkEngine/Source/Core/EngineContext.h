@@ -363,7 +363,9 @@ class EngineContext : public Spark::IEngineContext
         if (system == nullptr)
         {
             if (auto it = m_systems.find(key); it != m_systems.end())
+            {
                 m_systems.erase(it);
+            }
             return true;
         }
         m_systems.insert_or_assign(std::string(key), static_cast<void*>(system));

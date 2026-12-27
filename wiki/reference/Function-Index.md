@@ -4501,9 +4501,9 @@
 | `CommitReload` | function | SparkEngine | [DynamicPluginHost.h:L90](../../SparkEngine/Source/Core/DynamicPluginHost.h#L90) |  |
 | `CommitSceneImport` | function | SparkEditor | [SceneEditTools.cpp:L249](../../SparkEditor/Source/Gizmos/SceneEditTools.cpp#L249) |  |
 | `CommitSceneImport` | function | SparkEditor | [SceneEditTools.h:L143](../../SparkEditor/Source/Gizmos/SceneEditTools.h#L143) |  |
-| `CommitSnapshot` | function | SparkEditor | [EditorDocument.cpp:L201](../../SparkEditor/Source/Core/EditorDocument.cpp#L201) |  |
-| `CommitSnapshot` | function | SparkEditor | [EditorDocument.cpp:L215](../../SparkEditor/Source/Core/EditorDocument.cpp#L215) |  |
-| `CommitSnapshot` | function | SparkEditor | [EditorDocument.cpp:L229](../../SparkEditor/Source/Core/EditorDocument.cpp#L229) |  |
+| `CommitSnapshot` | function | SparkEditor | [EditorDocument.cpp:L205](../../SparkEditor/Source/Core/EditorDocument.cpp#L205) |  |
+| `CommitSnapshot` | function | SparkEditor | [EditorDocument.cpp:L219](../../SparkEditor/Source/Core/EditorDocument.cpp#L219) |  |
+| `CommitSnapshot` | function | SparkEditor | [EditorDocument.cpp:L233](../../SparkEditor/Source/Core/EditorDocument.cpp#L233) |  |
 | `CommitSnapshot` | function | SparkEditor | [EditorDocument.h:L85](../../SparkEditor/Source/Core/EditorDocument.h#L85) |  |
 | `CommitStagedTree` | function | SparkBuild | [ArchiveExtraction.cpp:L550](../../SparkBuild/src/ArchiveExtraction.cpp#L550) |  |
 | `CommitTransaction` | function | SparkEngine | [AsyncDatabase.h:L130](../../SparkEngine/Source/Engine/Persistence/AsyncDatabase.h#L130) |  |
@@ -5958,7 +5958,7 @@
 | `CreateColorTarget` | function | Tests | [TestPostProcessingPipelineD3D11.cpp:L45](../../Tests/TestPostProcessingPipelineD3D11.cpp#L45) |  |
 | `CreateCombatArena` | function | GameModules | [Game.h:L328](../../GameModules/SparkGameFPS/Source/Game/Game.h#L328) | Create the enhanced combat arena level |
 | `CreateCombatBehavior` | function | SparkEngine | [AISystem.cpp:L801](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L801) |  |
-| `CreateCombatBehavior` | function | SparkEngine | [BehaviorTree.h:L54](../../SparkEngine/Source/Engine/AI/BehaviorTree.h#L54) |  |
+| `CreateCombatBehavior` | function | SparkEngine | [BehaviorTree.h:L52](../../SparkEngine/Source/Engine/AI/BehaviorTree.h#L52) |  |
 | `CreateCommandPool` | function | SparkEngine | [VulkanDevice.h:L506](../../SparkEngine/Source/Graphics/RHI/Vulkan/VulkanDevice.h#L506) |  |
 | `CreateCommandQueues` | function | SparkEngine | [D3D12Device.h:L210](../../SparkEngine/Source/Graphics/RHI/D3D12/D3D12Device.h#L210) |  |
 | `CreateComputePipeline` | function | SparkEngine | [MetalDevice.h:L505](../../SparkEngine/Source/Graphics/RHI/Metal/MetalDevice.h#L505) |  |
@@ -6043,7 +6043,7 @@
 | `CreateFixedConstraint` | function | SparkEngine | [PhysicsSystem.h:L250](../../SparkEngine/Source/Physics/PhysicsSystem.h#L250) |  |
 | `CreateFixture` | function | Tests | [TestPostProcessingPipelineD3D11.cpp:L27](../../Tests/TestPostProcessingPipelineD3D11.cpp#L27) |  |
 | `CreateFleeBehavior` | function | SparkEngine | [AISystem.cpp:L918](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L918) |  |
-| `CreateFleeBehavior` | function | SparkEngine | [BehaviorTree.h:L77](../../SparkEngine/Source/Engine/AI/BehaviorTree.h#L77) | Create a flee behavior tree for injured or non-combatant agents. |
+| `CreateFleeBehavior` | function | SparkEngine | [BehaviorTree.h:L75](../../SparkEngine/Source/Engine/AI/BehaviorTree.h#L75) | Create a flee behavior tree for injured or non-combatant agents. |
 | `CreateFootstep` | function | SparkEngine | [SoundEffect.h:L275](../../SparkEngine/Source/Audio/SoundEffect.h#L275) | Create a footstep sound effect |
 | `CreateFormation` | function | SparkEngine | [FormationSystem.h:L148](../../SparkEngine/Source/Engine/AI/FormationSystem.h#L148) | Create a new formation. |
 | `CreateFormation` | function | Tests | [TestAIStress.cpp:L180](../../Tests/TestAIStress.cpp#L180) |  |
@@ -6090,7 +6090,7 @@
 | `CreateGroup` | function | Tests | [TestGroupAI.cpp:L52](../../Tests/TestGroupAI.cpp#L52) |  |
 | `CreateGroupFilterTable` | function | SparkEngine | [PhysicsSystem.h:L565](../../SparkEngine/Source/Physics/PhysicsSystem.h#L565) | Create a GroupFilterTable for sub-group-based collision filtering. |
 | `CreateGuardBehavior` | function | SparkEngine | [AISystem.cpp:L866](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L866) |  |
-| `CreateGuardBehavior` | function | SparkEngine | [BehaviorTree.h:L66](../../SparkEngine/Source/Engine/AI/BehaviorTree.h#L66) |  |
+| `CreateGuardBehavior` | function | SparkEngine | [BehaviorTree.h:L64](../../SparkEngine/Source/Engine/AI/BehaviorTree.h#L64) |  |
 | `CreateGuild` | function | GameModules | [MMOGuildSystem.h:L77](../../GameModules/SparkGameMMO/Source/Guild/MMOGuildSystem.h#L77) |  |
 | `CreateGunshot` | function | SparkEngine | [SoundEffect.h:L256](../../SparkEngine/Source/Audio/SoundEffect.h#L256) | Create a gunshot sound effect |
 | `CreateHero` | function | GameModules | [ARPGHeroSystem.h:L91](../../GameModules/SparkGameARPG/Source/Hero/ARPGHeroSystem.h#L91) |  |
@@ -6197,7 +6197,7 @@
 | `CreatePassResources` | function | SparkEngine | [FoliageRenderer.h:L477](../../SparkEngine/Source/Graphics/FoliageRenderer.h#L477) |  |
 | `CreatePathConstraint` | function | SparkEngine | [PhysicsSystem.h:L311](../../SparkEngine/Source/Physics/PhysicsSystem.h#L311) | Create a path constraint — body follows a spline path. |
 | `CreatePatrolBehavior` | function | SparkEngine | [AISystem.cpp:L745](../../SparkEngine/Source/Engine/AI/AISystem.cpp#L745) |  |
-| `CreatePatrolBehavior` | function | SparkEngine | [BehaviorTree.h:L42](../../SparkEngine/Source/Engine/AI/BehaviorTree.h#L42) | Create a patrol behavior tree that walks between waypoints. |
+| `CreatePatrolBehavior` | function | SparkEngine | [BehaviorTree.h:L40](../../SparkEngine/Source/Engine/AI/BehaviorTree.h#L40) | Create a patrol behavior tree that walks between waypoints. |
 | `CreatePawnEntity` | function | GameModules | [TFPlayerSystem.h:L113](../../GameModules/SparkGameMMOFPS/Source/Game/TFPlayerSystem.h#L113) |  |
 | `CreatePayload` | function | SparkDaemon | [ServiceTests.cpp:L109](../../SparkDaemon/tests/ServiceTests.cpp#L109) |  |
 | `CreatePerspective` | function | SparkEngine | [MathUtilsExtended.h:L155](../../SparkEngine/Source/Utils/MathUtilsExtended.h#L155) |  |
@@ -6463,7 +6463,7 @@
 | `curr` | function | SparkEngine | [SparkConsole.cpp:L101](../../SparkEngine/Source/Utils/SparkConsole.cpp#L101) |  |
 | `current` | function | SparkEditor | [UndoHistoryPanel.cpp:L123](../../SparkEditor/Source/Panels/UndoHistoryPanel.cpp#L123) |  |
 | `current` | function | SparkEditor | [UndoHistoryPanel.cpp:L138](../../SparkEditor/Source/Panels/UndoHistoryPanel.cpp#L138) |  |
-| `Current` | function | SparkEngine | [ModuleBindingSlot.h:L31](../../SparkEngine/Source/Core/ModuleBindingSlot.h#L31) |  |
+| `Current` | function | SparkEngine | [ModuleBindingSlot.h:L33](../../SparkEngine/Source/Core/ModuleBindingSlot.h#L33) |  |
 | `Current` | function | SparkEngine | [RTHandleSystem.h:L253](../../SparkEngine/Source/Graphics/RTHandleSystem.h#L253) |  |
 | `Current` | function | SparkUI | [Runtime.cpp:L92](../../SparkUI/Source/Runtime.cpp#L92) |  |
 | `CurrentAccountNameUtf8` | function | SparkEngine | [CrashRedactionContext.h:L96](../../SparkEngine/Source/Utils/CrashRedactionContext.h#L96) |  |
@@ -7703,7 +7703,7 @@
 | `DisableCollision` | function | SparkEngine | [JoltPhysicsInterface.h:L137](../../SparkEngine/Source/Engine/Physics/JoltPhysicsInterface.h#L137) | Disable collision between two layers |
 | `DisableConstraintMotor` | function | SparkEngine | [PhysicsSystem.h:L354](../../SparkEngine/Source/Physics/PhysicsSystem.h#L354) | Disable any active motor on a constraint. |
 | `DisableCurrentDirectoryCommandSearch` | function | SparkBuild | [ProcessRunner.cpp:L93](../../SparkBuild/src/ProcessRunner.cpp#L93) |  |
-| `disabled` | function | SparkEditor | [EditorMenuBar.cpp:L1025](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1025) |  |
+| `disabled` | function | SparkEditor | [EditorMenuBar.cpp:L1027](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1027) |  |
 | `disabled` | function | SparkEditor | [EditorUI.cpp:L1546](../../SparkEditor/Source/Core/EditorUI.cpp#L1546) |  |
 | `disabled` | function | SparkEditor | [BuildCookPanel.cpp:L217](../../SparkEditor/Source/Panels/BuildCookPanel.cpp#L217) |  |
 | `disabled` | function | SparkEditor | [BuildCookPanel.cpp:L267](../../SparkEditor/Source/Panels/BuildCookPanel.cpp#L267) |  |
@@ -8409,10 +8409,10 @@
 | `editorDirectory` | function | SparkEditor | [PlayControlPanel.cpp:L54](../../SparkEditor/Source/Panels/PlayControlPanel.cpp#L54) |  |
 | `EditorDockSplitRatio` | function | SparkEditor | [EditorDockLayout.h:L68](../../SparkEditor/Source/Core/EditorDockLayout.h#L68) |  |
 | `EditorDocument::Capture` | method | SparkEditor | [EditorDocument.cpp:L86](../../SparkEditor/Source/Core/EditorDocument.cpp#L86) |  |
-| `EditorDocument::CommitSnapshot` | method | SparkEditor | [EditorDocument.cpp:L232](../../SparkEditor/Source/Core/EditorDocument.cpp#L232) |  |
+| `EditorDocument::CommitSnapshot` | method | SparkEditor | [EditorDocument.cpp:L236](../../SparkEditor/Source/Core/EditorDocument.cpp#L236) |  |
 | `EditorDocument::CreateEntity` | method | SparkEditor | [EditorDocument.cpp:L118](../../SparkEditor/Source/Core/EditorDocument.cpp#L118) |  |
-| `EditorDocument::DeleteSelected` | method | SparkEditor | [EditorDocument.cpp:L204](../../SparkEditor/Source/Core/EditorDocument.cpp#L204) |  |
-| `EditorDocument::RecordApplied` | method | SparkEditor | [EditorDocument.cpp:L218](../../SparkEditor/Source/Core/EditorDocument.cpp#L218) |  |
+| `EditorDocument::DeleteSelected` | method | SparkEditor | [EditorDocument.cpp:L208](../../SparkEditor/Source/Core/EditorDocument.cpp#L208) |  |
+| `EditorDocument::RecordApplied` | method | SparkEditor | [EditorDocument.cpp:L222](../../SparkEditor/Source/Core/EditorDocument.cpp#L222) |  |
 | `EditorDocument::ReplaceWorld` | method | SparkEditor | [EditorDocument.cpp:L80](../../SparkEditor/Source/Core/EditorDocument.cpp#L80) |  |
 | `EditorDocument::Restore` | method | SparkEditor | [EditorDocument.cpp:L91](../../SparkEditor/Source/Core/EditorDocument.cpp#L91) |  |
 | `EditorDocument::SetHooks` | method | SparkEditor | [EditorDocument.cpp:L74](../../SparkEditor/Source/Core/EditorDocument.cpp#L74) |  |
@@ -8587,18 +8587,18 @@
 | `EditorUI::RememberRecentScene` | method | SparkEditor | [EditorUI.cpp:L1639](../../SparkEditor/Source/Core/EditorUI.cpp#L1639) |  |
 | `EditorUI::Render` | method | SparkEditor | [EditorUI.cpp:L788](../../SparkEditor/Source/Core/EditorUI.cpp#L788) |  |
 | `EditorUI::RenderAppearanceWindow` | method | SparkEditor | [EditorUI.cpp:L1462](../../SparkEditor/Source/Core/EditorUI.cpp#L1462) |  |
-| `EditorUI::RenderBuildMenu` | method | SparkEditor | [EditorMenuBar.cpp:L855](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L855) |  |
+| `EditorUI::RenderBuildMenu` | method | SparkEditor | [EditorMenuBar.cpp:L857](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L857) |  |
 | `EditorUI::RenderEditMenu` | method | SparkEditor | [EditorMenuBar.cpp:L251](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L251) |  |
 | `EditorUI::RenderFileMenu` | method | SparkEditor | [EditorMenuBar.cpp:L219](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L219) |  |
 | `EditorUI::RenderFileProjectItems` | method | SparkEditor | [EditorMenuBar.cpp:L168](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L168) |  |
 | `EditorUI::RenderFileSceneItems` | method | SparkEditor | [EditorMenuBar.cpp:L152](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L152) |  |
-| `EditorUI::RenderFPSToolsMenu` | method | SparkEditor | [EditorMenuBar.cpp:L807](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L807) |  |
+| `EditorUI::RenderFPSToolsMenu` | method | SparkEditor | [EditorMenuBar.cpp:L809](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L809) |  |
 | `EditorUI::RenderGameObject2DSubMenu` | method | SparkEditor | [EditorMenuBar.cpp:L361](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L361) |  |
 | `EditorUI::RenderGameObject3DSubMenu` | method | SparkEditor | [EditorMenuBar.cpp:L313](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L313) |  |
-| `EditorUI::RenderGameObjectMenu` | method | SparkEditor | [EditorMenuBar.cpp:L564](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L564) |  |
-| `EditorUI::RenderGameObjectSpecializedSubMenus` | method | SparkEditor | [EditorMenuBar.cpp:L460](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L460) |  |
+| `EditorUI::RenderGameObjectMenu` | method | SparkEditor | [EditorMenuBar.cpp:L566](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L566) |  |
+| `EditorUI::RenderGameObjectSpecializedSubMenus` | method | SparkEditor | [EditorMenuBar.cpp:L462](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L462) |  |
 | `EditorUI::RenderGameObjectVolumeSubMenu` | method | SparkEditor | [EditorMenuBar.cpp:L382](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L382) |  |
-| `EditorUI::RenderHelpMenu` | method | SparkEditor | [EditorMenuBar.cpp:L892](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L892) |  |
+| `EditorUI::RenderHelpMenu` | method | SparkEditor | [EditorMenuBar.cpp:L894](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L894) |  |
 | `EditorUI::RenderLayoutDialogs` | method | SparkEditor | [EditorUI.cpp:L1499](../../SparkEditor/Source/Core/EditorUI.cpp#L1499) |  |
 | `EditorUI::RenderMainMenuBar` | method | SparkEditor | [EditorMenuBar.cpp:L129](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L129) |  |
 | `EditorUI::RenderModalDialogs` | method | SparkEditor | [EditorUI.cpp:L1322](../../SparkEditor/Source/Core/EditorUI.cpp#L1322) |  |
@@ -8608,14 +8608,14 @@
 | `EditorUI::RenderStartPage` | method | SparkEditor | [EditorUI.cpp:L1412](../../SparkEditor/Source/Core/EditorUI.cpp#L1412) |  |
 | `EditorUI::RenderStatusBar` | method | SparkEditor | [EditorUI.cpp:L1073](../../SparkEditor/Source/Core/EditorUI.cpp#L1073) |  |
 | `EditorUI::RenderStatusBarMetrics` | method | SparkEditor | [EditorUI.cpp:L1154](../../SparkEditor/Source/Core/EditorUI.cpp#L1154) |  |
-| `EditorUI::RenderToolbar` | method | SparkEditor | [EditorMenuBar.cpp:L1115](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1115) |  |
-| `EditorUI::RenderToolbarLayoutMenu` | method | SparkEditor | [EditorMenuBar.cpp:L1036](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1036) |  |
-| `EditorUI::RenderToolbarPlayControls` | method | SparkEditor | [EditorMenuBar.cpp:L972](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L972) |  |
-| `EditorUI::RenderToolbarSnapControls` | method | SparkEditor | [EditorMenuBar.cpp:L1014](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1014) |  |
-| `EditorUI::RenderToolbarTransformTools` | method | SparkEditor | [EditorMenuBar.cpp:L936](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L936) |  |
+| `EditorUI::RenderToolbar` | method | SparkEditor | [EditorMenuBar.cpp:L1117](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1117) |  |
+| `EditorUI::RenderToolbarLayoutMenu` | method | SparkEditor | [EditorMenuBar.cpp:L1038](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1038) |  |
+| `EditorUI::RenderToolbarPlayControls` | method | SparkEditor | [EditorMenuBar.cpp:L974](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L974) |  |
+| `EditorUI::RenderToolbarSnapControls` | method | SparkEditor | [EditorMenuBar.cpp:L1016](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1016) |  |
+| `EditorUI::RenderToolbarTransformTools` | method | SparkEditor | [EditorMenuBar.cpp:L938](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L938) |  |
 | `EditorUI::RenderUnsavedChangesDialog` | method | SparkEditor | [EditorUI.cpp:L1358](../../SparkEditor/Source/Core/EditorUI.cpp#L1358) |  |
-| `EditorUI::RenderViewMenu` | method | SparkEditor | [EditorMenuBar.cpp:L738](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L738) |  |
-| `EditorUI::RenderWindowMenu` | method | SparkEditor | [EditorMenuBar.cpp:L623](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L623) |  |
+| `EditorUI::RenderViewMenu` | method | SparkEditor | [EditorMenuBar.cpp:L740](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L740) |  |
+| `EditorUI::RenderWindowMenu` | method | SparkEditor | [EditorMenuBar.cpp:L625](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L625) |  |
 | `EditorUI::RequestCreateProject` | method | SparkEditor | [EditorUI.cpp:L2594](../../SparkEditor/Source/Core/EditorUI.cpp#L2594) |  |
 | `EditorUI::RequestDocumentTransition` | method | SparkEditor | [EditorUI.cpp:L2613](../../SparkEditor/Source/Core/EditorUI.cpp#L2613) |  |
 | `EditorUI::RequestExitWithConfirmation` | method | SparkEditor | [EditorUI.cpp:L2695](../../SparkEditor/Source/Core/EditorUI.cpp#L2695) |  |
@@ -10161,8 +10161,8 @@
 | `failStaged` | function | GameModules | [TFSavePaths.h:L469](../../GameModules/SparkGameMMOFPS/Source/Persistence/TFSavePaths.h#L469) |  |
 | `failStaged` | function | GameModules | [TFSavePaths.h:L473](../../GameModules/SparkGameMMOFPS/Source/Persistence/TFSavePaths.h#L473) |  |
 | `failStaged` | function | GameModules | [TFSavePaths.h:L475](../../GameModules/SparkGameMMOFPS/Source/Persistence/TFSavePaths.h#L475) |  |
-| `failUnsupported` | function | SparkEditor | [EditorDocument.cpp:L186](../../SparkEditor/Source/Core/EditorDocument.cpp#L186) |  |
-| `failUnsupported` | function | SparkEditor | [EditorDocument.cpp:L193](../../SparkEditor/Source/Core/EditorDocument.cpp#L193) |  |
+| `failUnsupported` | function | SparkEditor | [EditorDocument.cpp:L190](../../SparkEditor/Source/Core/EditorDocument.cpp#L190) |  |
+| `failUnsupported` | function | SparkEditor | [EditorDocument.cpp:L197](../../SparkEditor/Source/Core/EditorDocument.cpp#L197) |  |
 | `failureMode` | function | SparkCrashReporter | [CrashReporterManifestTests.cpp:L793](../../SparkCrashReporter/tests/CrashReporterManifestTests.cpp#L793) |  |
 | `FailureName` | function | Tests | [GatewayTopologyProbe.cpp:L69](../../Tests/Fixtures/GatewayTopologyProbe.cpp#L69) |  |
 | `FailureName` | function | Tests | [TestOnlineServicesLocalStack.cpp:L130](../../Tests/TestOnlineServicesLocalStack.cpp#L130) |  |
@@ -11162,7 +11162,7 @@
 | `FormatDuration` | function | Tests | [TestMain.cpp:L548](../../Tests/TestMain.cpp#L548) |  |
 | `FormatGiB` | function | SparkInstaller | [InstallerPreflight.cpp:L156](../../SparkInstaller/src/InstallerPreflight.cpp#L156) |  |
 | `FormatHealth` | function | SparkEngine | [OnlineServices.h:L1168](../../SparkEngine/Source/Engine/OnlineServices/OnlineServices.h#L1168) |  |
-| `FormatHealthJson` | function | SparkServer | [ServerApplication.cpp:L809](../../SparkServer/src/ServerApplication.cpp#L809) |  |
+| `FormatHealthJson` | function | SparkServer | [ServerApplication.cpp:L813](../../SparkServer/src/ServerApplication.cpp#L813) |  |
 | `FormatHealthJson` | function | SparkServer | [ServerHealth.cpp:L163](../../SparkServer/src/ServerHealth.cpp#L163) |  |
 | `FormatHitRate` | function | SparkEngine | [DaemonDiagnostics.cpp:L52](../../SparkEngine/Source/Utils/DaemonDiagnostics.cpp#L52) |  |
 | `FormatImpl` | function | SparkEngine | [LocalizationSystem.h:L167](../../SparkEngine/Source/Engine/Localization/LocalizationSystem.h#L167) |  |
@@ -13433,7 +13433,7 @@
 | `GetEngineRuntime` | function | SparkEngine | [EngineRuntime.h:L153](../../SparkEngine/Source/Core/EngineRuntime.h#L153) | Access the process-wide EngineRuntime instance. |
 | `GetEngineRuntime` | function | SparkEngine | [SparkEngineWindowsHeadless.cpp:L264](../../SparkEngine/Source/Core/SparkEngineWindowsHeadless.cpp#L264) |  |
 | `GetEngineState` | function | SparkEditor | [SparkEngineIntegration.h:L422](../../SparkEditor/Source/Integration/SparkEngineIntegration.h#L422) | Get current engine state |
-| `GetEngineVersion` | function | SparkEngine | [EngineContext.h:L420](../../SparkEngine/Source/Core/EngineContext.h#L420) |  |
+| `GetEngineVersion` | function | SparkEngine | [EngineContext.h:L422](../../SparkEngine/Source/Core/EngineContext.h#L422) |  |
 | `GetEngineVersion` | function | SparkSDK | [IEngineContext.h:L318](../../SparkSDK/Include/Spark/IEngineContext.h#L318) | Get the packed engine version (0xMMmmpp) |
 | `GetEngineVersion` | function | SparkSDK | [Version.h:L62](../../SparkSDK/Include/Spark/Version.h#L62) | Get the packed engine version at runtime |
 | `GetEngineVersion` | function | Tests | [module_logging_context.h:L44](../../Tests/PackageSmoke/FPSProgression/module_logging_context.h#L44) |  |
@@ -15789,7 +15789,7 @@
 | `GetScriptInstance` | function | Tests | [TestAngelScriptEngine.cpp:L135](../../Tests/TestAngelScriptEngine.cpp#L135) |  |
 | `GetScriptRoot` | function | GameModules | [VisualScriptDemoWorld.h:L101](../../GameModules/SparkGameVisualScript/Source/Core/VisualScriptDemoWorld.h#L101) |  |
 | `GetScrollOffset` | function | SparkEngine | [InGameConsole.h:L296](../../SparkEngine/Source/Utils/InGameConsole.h#L296) | Get the scroll offset for the output |
-| `GetSDKVersion` | function | SparkEngine | [EngineContext.h:L421](../../SparkEngine/Source/Core/EngineContext.h#L421) |  |
+| `GetSDKVersion` | function | SparkEngine | [EngineContext.h:L423](../../SparkEngine/Source/Core/EngineContext.h#L423) |  |
 | `GetSDKVersion` | function | SparkSDK | [IEngineContext.h:L321](../../SparkSDK/Include/Spark/IEngineContext.h#L321) | Get the SDK ABI version |
 | `GetSDKVersion` | function | SparkSDK | [Version.h:L68](../../SparkSDK/Include/Spark/Version.h#L68) | Get the SDK ABI version at runtime |
 | `GetSDKVersion` | function | Tests | [module_logging_context.h:L45](../../Tests/PackageSmoke/FPSProgression/module_logging_context.h#L45) |  |
@@ -16246,14 +16246,14 @@
 | `GetSwapChain` | function | SparkEngine | [GraphicsEngine.h:L678](../../SparkEngine/Source/Graphics/GraphicsEngine.h#L678) | Get the DXGI swap chain |
 | `GetSwapChain` | function | SparkEngine | [RHIBridge.h:L139](../../SparkEngine/Source/Graphics/RHI/RHIBridge.h#L139) |  |
 | `GetSwapChain` | function | SparkEngine | [RenderDevice.h:L114](../../SparkEngine/Source/Graphics/RenderDevice.h#L114) |  |
-| `GetSystem` | function | SparkEngine | [EngineContext.h:L378](../../SparkEngine/Source/Core/EngineContext.h#L378) | Retrieve a previously registered subsystem by type |
+| `GetSystem` | function | SparkEngine | [EngineContext.h:L380](../../SparkEngine/Source/Core/EngineContext.h#L380) | Retrieve a previously registered subsystem by type |
 | `GetSystem` | function | SparkEngine | [ECSystems.h:L810](../../SparkEngine/Source/Engine/ECS/Systems/ECSystems.h#L810) |  |
 | `GetSystem` | function | SparkEngine | [ECSystems.h:L820](../../SparkEngine/Source/Engine/ECS/Systems/ECSystems.h#L820) |  |
 | `GetSystem` | function | SparkEngine | [PhaseSystemManager.h:L157](../../SparkEngine/Source/Engine/ECS/Systems/PhaseSystemManager.h#L157) | Find a system by its name (searches both phased and flat lists). |
 | `GetSystem` | function | SparkEngine | [PhaseSystemManager.h:L175](../../SparkEngine/Source/Engine/ECS/Systems/PhaseSystemManager.h#L175) |  |
 | `GetSystem` | function | Tests | [TestECSystemOrdering.cpp:L238](../../Tests/TestECSystemOrdering.cpp#L238) |  |
 | `GetSystem` | function | Tests | [TestECSystemsReal.cpp:L84](../../Tests/TestECSystemsReal.cpp#L84) |  |
-| `GetSystemChecked` | function | SparkEngine | [EngineContext.h:L400](../../SparkEngine/Source/Core/EngineContext.h#L400) |  |
+| `GetSystemChecked` | function | SparkEngine | [EngineContext.h:L402](../../SparkEngine/Source/Core/EngineContext.h#L402) |  |
 | `GetSystemCount` | function | SparkEngine | [ECSystems.h:L834](../../SparkEngine/Source/Engine/ECS/Systems/ECSystems.h#L834) | Return the total number of registered systems (enabled and disabled). |
 | `GetSystemCount` | function | SparkEngine | [PhaseSystemManager.h:L196](../../SparkEngine/Source/Engine/ECS/Systems/PhaseSystemManager.h#L196) | Return the total number of registered systems (phased + flat). |
 | `GetSystemCount` | function | Tests | [TestECSystemOrdering.cpp:L248](../../Tests/TestECSystemOrdering.cpp#L248) |  |
@@ -22426,7 +22426,7 @@
 | `lock` | function | SparkEngine | [DynamicPluginHost.cpp:L578](../../SparkEngine/Source/Core/DynamicPluginHost.cpp#L578) |  |
 | `lock` | function | SparkEngine | [DynamicPluginHost.cpp:L583](../../SparkEngine/Source/Core/DynamicPluginHost.cpp#L583) |  |
 | `lock` | function | SparkEngine | [EngineContext.h:L362](../../SparkEngine/Source/Core/EngineContext.h#L362) |  |
-| `lock` | function | SparkEngine | [EngineContext.h:L381](../../SparkEngine/Source/Core/EngineContext.h#L381) | Retrieve a previously registered subsystem by type |
+| `lock` | function | SparkEngine | [EngineContext.h:L383](../../SparkEngine/Source/Core/EngineContext.h#L383) | Retrieve a previously registered subsystem by type |
 | `lock` | function | SparkEngine | [FaultIsolation.cpp:L27](../../SparkEngine/Source/Core/FaultIsolation.cpp#L27) |  |
 | `lock` | function | SparkEngine | [FaultIsolation.cpp:L86](../../SparkEngine/Source/Core/FaultIsolation.cpp#L86) |  |
 | `lock` | function | SparkEngine | [FaultIsolation.cpp:L139](../../SparkEngine/Source/Core/FaultIsolation.cpp#L139) |  |
@@ -23294,8 +23294,8 @@
 | `lock` | function | SparkSDK | [SparkEngineCamera.h:L234](../../SparkSDK/Include/Spark/SparkEngineCamera.h#L234) | Get the current camera forward direction |
 | `lock` | function | SparkSDK | [SparkEngineCamera.h:L244](../../SparkSDK/Include/Spark/SparkEngineCamera.h#L244) | Get the current camera rotation (pitch, yaw, roll) |
 | `lock` | function | SparkSDK | [SparkEngineCamera.h:L367](../../SparkSDK/Include/Spark/SparkEngineCamera.h#L367) | Check whether a smooth transition is currently in progress |
-| `lock` | function | SparkServer | [ServerApplication.cpp:L802](../../SparkServer/src/ServerApplication.cpp#L802) |  |
-| `lock` | function | SparkServer | [ServerApplication.cpp:L822](../../SparkServer/src/ServerApplication.cpp#L822) |  |
+| `lock` | function | SparkServer | [ServerApplication.cpp:L806](../../SparkServer/src/ServerApplication.cpp#L806) |  |
+| `lock` | function | SparkServer | [ServerApplication.cpp:L826](../../SparkServer/src/ServerApplication.cpp#L826) |  |
 | `lock` | function | Tests | [SessionGatePeer.cpp:L271](../../Tests/Fixtures/SessionGatePeer.cpp#L271) |  |
 | `lock` | function | Tests | [SessionGatePeer.cpp:L277](../../Tests/Fixtures/SessionGatePeer.cpp#L277) |  |
 | `lock` | function | Tests | [LifecycleLoopGuards.h:L139](../../Tests/LifecycleLoopGuards.h#L139) |  |
@@ -25107,7 +25107,7 @@
 | `moduleText` | function | Tests | [TestEditorSubsystems.cpp:L1593](../../Tests/TestEditorSubsystems.cpp#L1593) |  |
 | `Momentum` | function | Tests | [TestPhysicsComponents.cpp:L151](../../Tests/TestPhysicsComponents.cpp#L151) |  |
 | `Momentum` | function | Tests | [TestPhysicsStress.cpp:L69](../../Tests/TestPhysicsStress.cpp#L69) |  |
-| `mono` | function | SparkEditor | [EditorMenuBar.cpp:L1026](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1026) |  |
+| `mono` | function | SparkEditor | [EditorMenuBar.cpp:L1028](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L1028) |  |
 | `mono` | function | SparkEditor | [EditorNotificationManager.cpp:L268](../../SparkEditor/Source/Core/EditorNotificationManager.cpp#L268) |  |
 | `mono` | function | SparkEditor | [EditorNotificationManager.cpp:L328](../../SparkEditor/Source/Core/EditorNotificationManager.cpp#L328) |  |
 | `mono` | function | SparkEditor | [EditorStartPage.cpp:L154](../../SparkEditor/Source/Core/EditorStartPage.cpp#L154) |  |
@@ -26656,7 +26656,7 @@
 | `operator` | function | SparkDaemon | [ShaderService.h:L108](../../SparkDaemon/src/ShaderService.h#L108) |  |
 | `operator` | function | SparkEditor | [EditorPluginManager.h:L29](../../SparkEditor/Source/Core/EditorPluginManager.h#L29) |  |
 | `operator` | function | SparkEngine | [AssetHandle.h:L84](../../SparkEngine/Source/Core/AssetHandle.h#L84) |  |
-| `operator` | function | SparkEngine | [EngineContext.h:L440](../../SparkEngine/Source/Core/EngineContext.h#L440) |  |
+| `operator` | function | SparkEngine | [EngineContext.h:L442](../../SparkEngine/Source/Core/EngineContext.h#L442) |  |
 | `operator` | function | SparkEngine | [CoverSystem.h:L175](../../SparkEngine/Source/Engine/AI/CoverSystem.h#L175) |  |
 | `operator` | function | SparkEngine | [TacticalPointSystem.h:L201](../../SparkEngine/Source/Engine/AI/TacticalPointSystem.h#L201) |  |
 | `operator` | function | SparkEngine | [SpatialGrid.h:L56](../../SparkEngine/Source/Engine/World/SpatialGrid.h#L56) |  |
@@ -31631,7 +31631,7 @@
 | `RememberSpawnPoints` | function | Templates | [GameModule.h:L279](../../Templates/MultiplayerArena/Source/GameModule.h#L279) |  |
 | `RemoteFireHeat` | function | GameModules | [TFWeaponSystem.h:L93](../../GameModules/SparkGameMMOFPS/Source/Game/TFWeaponSystem.h#L93) |  |
 | `Remove` | function | GameModules | [TFSquadSystemInternal.h:L26](../../GameModules/SparkGameMMOFPS/Source/Game/TFSquadSystemInternal.h#L26) |  |
-| `Remove` | function | SparkEngine | [ModuleBindingSlot.h:L26](../../SparkEngine/Source/Core/ModuleBindingSlot.h#L26) |  |
+| `Remove` | function | SparkEngine | [ModuleBindingSlot.h:L28](../../SparkEngine/Source/Core/ModuleBindingSlot.h#L28) |  |
 | `Remove` | function | SparkEngine | [RenderGraphBlackboard.h:L134](../../SparkEngine/Source/Graphics/RenderGraphBlackboard.h#L134) | Remove data of type T. |
 | `Remove` | function | SparkEngine | [Octree.h:L94](../../SparkEngine/Source/Utils/Octree.h#L94) | Remove an object from the tree. |
 | `Remove` | function | SparkSDK | [BehaviorTreeTypes.h:L158](../../SparkSDK/Include/Spark/BehaviorTreeTypes.h#L158) | Remove a key and its associated value. |
@@ -35875,15 +35875,15 @@
 | `ServerAfterLeaderChange` | function | GameModules | [TFOutfitSystem.h:L213](../../GameModules/SparkGameMMOFPS/Source/Game/TFOutfitSystem.h#L213) |  |
 | `ServerApplication` | function | SparkServer | [ServerApplication.h:L71](../../SparkServer/src/ServerApplication.h#L71) |  |
 | `ServerApplication::DestroyModuleRuntime` | method | SparkServer | [ServerApplication.cpp:L505](../../SparkServer/src/ServerApplication.cpp#L505) |  |
-| `ServerApplication::GetHealth` | method | SparkServer | [ServerApplication.cpp:L774](../../SparkServer/src/ServerApplication.cpp#L774) |  |
-| `ServerApplication::GetHealthJson` | method | SparkServer | [ServerApplication.cpp:L807](../../SparkServer/src/ServerApplication.cpp#L807) |  |
+| `ServerApplication::GetHealth` | method | SparkServer | [ServerApplication.cpp:L778](../../SparkServer/src/ServerApplication.cpp#L778) |  |
+| `ServerApplication::GetHealthJson` | method | SparkServer | [ServerApplication.cpp:L811](../../SparkServer/src/ServerApplication.cpp#L811) |  |
 | `ServerApplication::LoadSelectedModules` | method | SparkServer | [ServerApplication.cpp:L484](../../SparkServer/src/ServerApplication.cpp#L484) |  |
-| `ServerApplication::PublishHealth` | method | SparkServer | [ServerApplication.cpp:L812](../../SparkServer/src/ServerApplication.cpp#L812) |  |
-| `ServerApplication::RequestStop` | method | SparkServer | [ServerApplication.cpp:L723](../../SparkServer/src/ServerApplication.cpp#L723) |  |
+| `ServerApplication::PublishHealth` | method | SparkServer | [ServerApplication.cpp:L816](../../SparkServer/src/ServerApplication.cpp#L816) |  |
+| `ServerApplication::RequestStop` | method | SparkServer | [ServerApplication.cpp:L727](../../SparkServer/src/ServerApplication.cpp#L727) |  |
 | `ServerApplication::Run` | method | SparkServer | [ServerApplication.cpp:L663](../../SparkServer/src/ServerApplication.cpp#L663) |  |
-| `ServerApplication::SetError` | method | SparkServer | [ServerApplication.cpp:L820](../../SparkServer/src/ServerApplication.cpp#L820) |  |
+| `ServerApplication::SetError` | method | SparkServer | [ServerApplication.cpp:L824](../../SparkServer/src/ServerApplication.cpp#L824) |  |
 | `ServerApplication::Start` | method | SparkServer | [ServerApplication.cpp:L532](../../SparkServer/src/ServerApplication.cpp#L532) |  |
-| `ServerApplication::Stop` | method | SparkServer | [ServerApplication.cpp:L728](../../SparkServer/src/ServerApplication.cpp#L728) |  |
+| `ServerApplication::Stop` | method | SparkServer | [ServerApplication.cpp:L732](../../SparkServer/src/ServerApplication.cpp#L732) |  |
 | `ServerApplyDamage` | function | GameModules | [TFDamageSystem.h:L186](../../GameModules/SparkGameMMOFPS/Source/Game/TFDamageSystem.h#L186) |  |
 | `ServerApplyFlash` | function | GameModules | [TFGrenadeSystem.h:L230](../../GameModules/SparkGameMMOFPS/Source/Game/TFGrenadeSystem.h#L230) |  |
 | `ServerApplySplash` | function | GameModules | [TFVehicleSystem.h:L103](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystem.h#L103) |  |
@@ -40903,7 +40903,7 @@
 | `Stop` | function | SparkGateway | [GatewayAreaControl.h:L89](../../SparkGateway/src/GatewayAreaControl.h#L89) |  |
 | `Stop` | function | SparkGateway | [GatewayAreaControl.h:L143](../../SparkGateway/src/GatewayAreaControl.h#L143) |  |
 | `Stop` | function | SparkSDK | [StateMachine.h:L156](../../SparkSDK/Include/Spark/StateMachine.h#L156) | Stop the state machine, calling `OnExit` on the current state. |
-| `Stop` | function | SparkServer | [ServerApplication.cpp:L720](../../SparkServer/src/ServerApplication.cpp#L720) |  |
+| `Stop` | function | SparkServer | [ServerApplication.cpp:L724](../../SparkServer/src/ServerApplication.cpp#L724) |  |
 | `Stop` | function | Tests | [ValidPlugin.cpp:L39](../../Tests/Fixtures/PluginABI/ValidPlugin.cpp#L39) |  |
 | `Stop` | function | Tests | [TestCoroutineScheduler.cpp:L143](../../Tests/TestCoroutineScheduler.cpp#L143) |  |
 | `Stop` | function | Tests | [TestFreezeDetector.cpp:L73](../../Tests/TestFreezeDetector.cpp#L73) |  |
@@ -41427,7 +41427,7 @@
 | `SystemInfo` | function | SparkEngine | [CrashHandler.cpp:L826](../../SparkEngine/Source/Utils/CrashHandler.cpp#L826) |  |
 | `SystemInfo` | function | SparkEngine | [CrashHandler.cpp:L1183](../../SparkEngine/Source/Utils/CrashHandler.cpp#L1183) |  |
 | `SystemInfo` | function | SparkEngine | [CrashHandler.cpp:L1420](../../SparkEngine/Source/Utils/CrashHandler.cpp#L1420) |  |
-| `SystemKey` | function | SparkEngine | [EngineContext.h:L428](../../SparkEngine/Source/Core/EngineContext.h#L428) |  |
+| `SystemKey` | function | SparkEngine | [EngineContext.h:L430](../../SparkEngine/Source/Core/EngineContext.h#L430) |  |
 | `SystemManager::Console_ListSystems` | method | SparkEngine | [ECSystems.cpp:L853](../../SparkEngine/Source/Engine/ECS/Systems/ECSystems.cpp#L853) |  |
 | `Systems` | function | Tests | [TestMOD340PlatformerProgressReal.cpp:L69](../../Tests/TestMOD340PlatformerProgressReal.cpp#L69) |  |
 | `Systems` | function | Tests | [TestMOD370RTSSaveReal.cpp:L64](../../Tests/TestMOD370RTSSaveReal.cpp#L64) |  |
@@ -44357,8 +44357,8 @@
 | `TypedHandle` | function | SparkEngine | [RHIHandlePool.h:L60](../../SparkEngine/Source/Graphics/RHI/RHIHandlePool.h#L60) |  |
 | `TypedHandle` | function | Tests | [TestRHIHandlePool.cpp:L17](../../Tests/TestRHIHandlePool.cpp#L17) |  |
 | `TypedHandle` | function | Tests | [TestRHIHandlePool.cpp:L18](../../Tests/TestRHIHandlePool.cpp#L18) |  |
-| `typeid` | function | SparkEngine | [EngineContext.h:L431](../../SparkEngine/Source/Core/EngineContext.h#L431) |  |
 | `typeid` | function | SparkEngine | [EngineContext.h:L433](../../SparkEngine/Source/Core/EngineContext.h#L433) |  |
+| `typeid` | function | SparkEngine | [EngineContext.h:L435](../../SparkEngine/Source/Core/EngineContext.h#L435) |  |
 | `TypeId` | function | SparkEngine | [CoreComponentSerializersInternal.h:L29](../../SparkEngine/Source/Engine/Editor/CoreComponentSerializersInternal.h#L29) |  |
 | `TypeRegistry::Get` | method | SparkEngine | [ComponentReflection.cpp:L42](../../SparkEngine/Source/Core/ComponentReflection.cpp#L42) |  |
 | `U` | function | GameModules | [RTSPersistenceCodec.cpp:L43](../../GameModules/SparkGameRTS/Source/Core/RTSPersistenceCodec.cpp#L43) |  |

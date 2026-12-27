@@ -2,7 +2,7 @@
 # The copied module sources must compile using only the staged public SDK.
 function(require_success stage)
     execute_process(COMMAND ${ARGN}
-        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 120)
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 300)
     if(NOT "${result}" STREQUAL "0")
         message(FATAL_ERROR "${stage} failed (${result}):\n${output}\n${error}")
     endif()

@@ -11,8 +11,12 @@ exact-commit hosted qualification.
 
 On 2026-12-26 the owner approved the seven frame, FPS and world images
 in review set `340ac42250058f77`. WARP 10.0.26100.10248 on Windows build
-26200 produced byte-identical PNGs in five runs for every scene. Each
-approved threshold is zero, with zero differing pixels allowed. The manifest
+26200 produced byte-identical PNGs in five runs for every scene (`0 / 0` on
+`windows-2025` as well); five scenes enforce exact `0 / 0` thresholds across
+all hosts, and on 2026-12-27 the owner approved `perPixelThreshold: 2,
+tolerancePercent: 0.5` on the two checker-textured scenes (`Frame_ForwardMaterial`
+and `Frame_DrawList`) for cross-OS WARP `10.0.20348` (`windows-2022`)
+bilinear/trilinear filter rounding. The manifest
 records the full SHA-256 of each file. The world CPU reference clamps source
 colour to the UNORM range before blending and matched all 74,409 probes.
 

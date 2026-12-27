@@ -12,14 +12,14 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 | Section | Lines |
 |---------|------:|
 | **SparkEngine/Source** | 354414 |
-| **SparkEditor/Source** | 111969 |
+| **SparkEditor/Source** | 111975 |
 | **GameModules** | 166175 |
-| **External services** | 12926 |
+| **External services** | 12930 |
 | **Asset pipeline** | 3231 |
 | **Tests** | 284345 |
 | **SparkConsole/src** | 1866 |
 | **SparkShaderCompiler/src** | 847 |
-| **Total C++ (excl. ThirdParty)** | **~961279** |
+| **Total C++ (excl. ThirdParty)** | **~961289** |
 
 ### File Counts
 
@@ -44,9 +44,9 @@ Graphics contains 126381 lines, or 35% of `SparkEngine/Source`. This is a source
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
 | Graphics | 126381 | 35.6% |
-| Engine (all subsystems) | 98820 | 27.8% |
+| Engine (all subsystems) | 98816 | 27.8% |
 | Utils | 48844 | 13.7% |
-| Core | 33080 | 9.3% |
+| Core | 33084 | 9.3% |
 | Physics | 11112 | 3.1% |
 | Audio | 6932 | 1.9% |
 | Input | 3968 | 1.1% |
@@ -60,7 +60,7 @@ Graphics contains 126381 lines, or 35% of `SparkEngine/Source`. This is a source
 | Subsystem | Lines |
 |-----------|------:|
 | Networking | 18345 |
-| AI | 12793 |
+| AI | 12789 |
 | ECS | 8814 |
 | Gameplay | 8291 |
 | Scripting | 8203 |
@@ -104,7 +104,7 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | `*Panel.h` class inventory | 64 |
-| Total editor lines | 111969 |
+| Total editor lines | 111975 |
 
 ## Testing Metrics
 

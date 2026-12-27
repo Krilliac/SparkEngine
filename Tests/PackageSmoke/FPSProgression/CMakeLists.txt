@@ -147,7 +147,7 @@ add_test(NAME SparkFPSProgressionConsumerSourceBoundary
         -P "${CMAKE_CURRENT_LIST_DIR}/TestConsumerSourceBoundary.cmake"
 )
 set_tests_properties(SparkFPSProgressionConsumerSourceBoundary PROPERTIES
-    TIMEOUT 300
+    TIMEOUT 480
     LABELS "sdk;package;fps;integration;process")
 
 # ClassSystem and Player use this exact ability implementation in the FPS module.

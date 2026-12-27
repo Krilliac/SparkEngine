@@ -13,7 +13,9 @@ leak:PhysicsSystem::CreateCollisionShape
 # allocations (realloc inside libvulkan.so.1 -> ICD) alive after the
 # VkInstance is destroyed. VulkanDevice::Shutdown() destroys both the device
 # and the instance; the remaining 128-byte blocks live in third-party code
-# below vkEnumeratePhysicalDevices, so they are not SparkEngine leaks.
+# below vkCreateInstance / vkEnumeratePhysicalDevices, so they are not
+# SparkEngine leaks.
+leak:vkCreateInstance
 leak:vkEnumeratePhysicalDevices
 
 # No entry is needed for the engine's intentional exit-time roots. The Linux

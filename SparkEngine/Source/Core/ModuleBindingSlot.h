@@ -20,7 +20,9 @@ namespace Spark
         {
             Remove(owner);
             if (value)
+            {
                 m_bindings.push_back({owner, std::move(value)});
+            }
         }
 
         void Remove(const void* owner)

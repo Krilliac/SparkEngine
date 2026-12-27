@@ -448,7 +448,7 @@
 | `BinaryReader` | class | SparkEngine | [TelemetrySpoolFormat.cpp:L52](../../SparkEngine/Source/Utils/TelemetrySpoolFormat.cpp#L52) |  |
 | `BinaryWriter` | class | SparkEngine | [AssetMigration.h:L50](../../SparkEngine/Source/Core/AssetMigration.h#L50) |  |
 | `BinaryWriter` | class | SparkEngine | [Serializer.h:L116](../../SparkEngine/Source/Utils/Serializer.h#L116) | Append-only binary serializer that writes into a growable byte buffer. |
-| `Binding` | struct | SparkEngine | [ModuleBindingSlot.h:L34](../../SparkEngine/Source/Core/ModuleBindingSlot.h#L34) |  |
+| `Binding` | struct | SparkEngine | [ModuleBindingSlot.h:L36](../../SparkEngine/Source/Core/ModuleBindingSlot.h#L36) |  |
 | `BiomeRegion` | struct | GameModules | [OWWorldSetup.h:L28](../../GameModules/SparkGameOpenWorld/Source/World/OWWorldSetup.h#L28) | Defines a single biome region in the open world |
 | `Blackboard` | class | SparkSDK | [BehaviorTreeTypes.h:L94](../../SparkSDK/Include/Spark/BehaviorTreeTypes.h#L94) |  |
 | `Blackboard` | class | Tests | [TestAIBehaviorTree.cpp:L22](../../Tests/TestAIBehaviorTree.cpp#L22) |  |
@@ -617,7 +617,7 @@
 | `Case` | struct | Tests | [TestSDK240ModuleDiagnostics.cpp:L151](../../Tests/TestSDK240ModuleDiagnostics.cpp#L151) |  |
 | `CastState` | struct | Tests | [TestAbilitySystem.cpp:L88](../../Tests/TestAbilitySystem.cpp#L88) |  |
 | `CategoryEntry` | struct | SparkEngine | [MemoryMonitor.h:L86](../../SparkEngine/Source/Utils/MemoryMonitor.h#L86) |  |
-| `CategoryInfo` | struct | SparkEditor | [EditorMenuBar.cpp:L630](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L630) |  |
+| `CategoryInfo` | struct | SparkEditor | [EditorMenuBar.cpp:L632](../../SparkEditor/Source/Core/EditorMenuBar.cpp#L632) |  |
 | `CatOverride` | struct | SparkEngine | [GameplayLifecycleShared.cpp:L386](../../SparkEngine/Source/Core/Lifecycle/GameplayLifecycleShared.cpp#L386) |  |
 | `CBAllocation` | struct | SparkEngine | [ConstantBufferRing.h:L55](../../SparkEngine/Source/Graphics/ConstantBufferRing.h#L55) | Result of a constant buffer sub-allocation |
 | `CBRingMetrics` | struct | SparkEngine | [ConstantBufferRing.h:L68](../../SparkEngine/Source/Graphics/ConstantBufferRing.h#L68) | Metrics for constant buffer ring usage |
@@ -4845,7 +4845,7 @@
 | `SystemEntry` | struct | SparkEngine | [PhaseSystemManager.h:L242](../../SparkEngine/Source/Engine/ECS/Systems/PhaseSystemManager.h#L242) |  |
 | `SystemEntry` | struct | Tests | [TestCrossSystemIntegration.cpp:L117](../../Tests/TestCrossSystemIntegration.cpp#L117) |  |
 | `SystemEntry` | struct | Tests | [TestECSIntegration.cpp:L448](../../Tests/TestECSIntegration.cpp#L448) |  |
-| `SystemKeyHash` | struct | SparkEngine | [EngineContext.h:L437](../../SparkEngine/Source/Core/EngineContext.h#L437) |  |
+| `SystemKeyHash` | struct | SparkEngine | [EngineContext.h:L439](../../SparkEngine/Source/Core/EngineContext.h#L439) |  |
 | `SystemManager` | class | SparkEngine | [ECSystems.h:L741](../../SparkEngine/Source/Engine/ECS/Systems/ECSystems.h#L741) |  |
 | `SystemManager` | class | Tests | [TestECSystemOrdering.cpp:L203](../../Tests/TestECSystemOrdering.cpp#L203) |  |
 | `SystemTiming` | struct | SparkEngine | [PerformanceStats.h:L122](../../SparkEngine/Source/Utils/PerformanceStats.h#L122) | Timing data for a single engine system |
