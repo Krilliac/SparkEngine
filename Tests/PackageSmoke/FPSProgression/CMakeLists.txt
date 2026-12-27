@@ -31,8 +31,8 @@ set(_fps_source "${CMAKE_CURRENT_LIST_DIR}/../../../GameModules/SparkGameFPS/Sou
 enable_testing()
 
 # Compile the production FPS module entrypoint header against only the installed
-# Spark SDK. This is a bounded boundary proof: the complete module still has
-# additional private-engine dependencies tracked by MOD-310.
+# Spark SDK. The parent package-smoke project also builds the entire module
+# and checks the resulting binary against its ABI sidecar.
 add_executable(spark_fps_module_api_consumer module_api.cpp)
 target_compile_features(spark_fps_module_api_consumer PRIVATE cxx_std_23)
 target_include_directories(spark_fps_module_api_consumer PRIVATE "${_fps_source}" "${_public_sdk}")

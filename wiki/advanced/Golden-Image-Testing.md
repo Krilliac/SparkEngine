@@ -357,7 +357,7 @@ ctest --test-dir build/linux-gcc-release -L '^(opengl-golden|vulkan-golden)$' --
 
 ### Lane parity
 
-`Tests/Tools/test_golden_manifest.py` (CTest `GoldenImage_ManifestIntegrity`) ties each committed baseline to exactly one comparing lane. A lane is a `Tests/TestRHI*Golden*.cpp` source that declares `kRow` and `kScenes` and is registered with `SPARK_TEST_FILE=<lane>;`. One row may be split across several lanes (one fixture per source file): the union of their `kScenes` must equal the manifest scenes for that row, and a scene declared by two lanes of the same row is an error.
+`Tests/Tools/test_golden_manifest.py` (CTest `GoldenImage_ManifestIntegrity`) ties each committed baseline to exactly one comparing lane. A lane is a source under `Tests/` matching `TestRHI*Golden*.cpp` that declares `kRow` and `kScenes` and is registered with `SPARK_TEST_FILE=<lane>;`. One row may be split across several lanes (one fixture per source file): the union of their `kScenes` must equal the manifest scenes for that row, and a scene declared by two lanes of the same row is an error.
 
 ### D3D11 WARP capture and review
 

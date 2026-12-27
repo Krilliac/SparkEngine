@@ -11,26 +11,26 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 352185 |
+| **SparkEngine/Source** | 353308 |
 | **SparkEditor/Source** | 111969 |
-| **GameModules** | 166001 |
+| **GameModules** | 166081 |
 | **External services** | 12926 |
 | **Asset pipeline** | 3231 |
-| **Tests** | 283364 |
+| **Tests** | 283795 |
 | **SparkConsole/src** | 1866 |
 | **SparkShaderCompiler/src** | 847 |
-| **Total C++ (excl. ThirdParty)** | **~957895** |
+| **Total C++ (excl. ThirdParty)** | **~959529** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1292 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2034 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1315 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2042 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 744 |
+| Test-bearing implementation files (.cpp/.mm) | 745 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
@@ -43,43 +43,43 @@ Graphics contains 125883 lines, or 35% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 125883 | 35.7% |
-| Engine (all subsystems) | 100268 | 28.4% |
+| Graphics | 125883 | 35.6% |
+| Engine (all subsystems) | 98706 | 27.9% |
 | Utils | 48793 | 13.8% |
-| Core | 32251 | 9.1% |
+| Core | 32671 | 9.2% |
 | Physics | 11112 | 3.1% |
-| Audio | 6961 | 1.9% |
+| Audio | 6932 | 1.9% |
 | Input | 3968 | 1.1% |
-| SceneManager | 4842 | 1.3% |
+| SceneManager | 4010 | 1.1% |
 | Enums | 1025 | 0.2% |
 | Game | 2153 | 0.6% |
-| Camera | 999 | 0.2% |
+| Camera | 596 | 0.1% |
 
 ### Engine Subsystems (SparkEngine/Source/Engine/)
 
 | Subsystem | Lines |
 |-----------|------:|
-| Networking | 18859 |
-| AI | 13693 |
+| Networking | 18333 |
+| AI | 12793 |
 | ECS | 8814 |
 | Gameplay | 8285 |
 | Scripting | 8189 |
 | Animation | 6959 |
-| SaveSystem | 4350 |
+| SaveSystem | 4293 |
 | UI | 2711 |
 | Modding | 2654 |
 | Streaming | 2236 |
 | Editor | 1737 |
-| Cinematic | 1652 |
+| Cinematic | 1664 |
 | World | 1604 |
 | Persistence | 1590 |
-| Dialogue | 1485 |
+| Dialogue | 1437 |
 | 2D | 1015 |
-| Replay | 959 |
+| Replay | 961 |
 | Coroutine | 841 |
 | Localization | 651 |
-| Destruction | 591 |
 | Tween | 579 |
+| Destruction | 546 |
 | Mobile | 452 |
 | Loading | 386 |
 | Physics | 377 |
@@ -110,8 +110,8 @@ It does not measure registration, runtime use, support, or readiness.
 
 | Metric | Count |
 |--------|------:|
-| Test files | 744 |
-| TEST() definitions | 8657 |
+| Test files | 745 |
+| TEST() definitions | 8663 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics
@@ -121,7 +121,7 @@ It does not measure registration, runtime use, support, or readiness.
 | CMake option() declarations | 35 |
 | ENABLE_* feature toggles | 24 |
 | Game modules | 11 |
-| SDK public headers | 40 |
+| SDK public headers | 62 |
 | Documented build compiler paths | MSVC v143/v145, GCC 13+, Clang 17+, Apple Clang, MinGW-w64 |
 | Platforms | Windows, Linux, macOS (experimental) |
 
@@ -176,11 +176,11 @@ inventory is implementation evidence, not support certification.
 | `Telemetry.h` | 1424 |
 | `GraphicsEngine.h` | 1368 |
 | `JsonUtils.h` | 1365 |
-| `NetworkManager.h` | 1272 |
 | `OnlineServices.h` | 1225 |
 | `EngineSettings.h` | 1149 |
+| `NetworkManager.h` | 1132 |
 | `DataTableSystem.h` | 948 |
-| `SaveSystem.h` | 939 |
+| `SaveSystem.h` | 936 |
 | `AngelScriptEngine.h` | 905 |
 
 ### SparkEditor .cpp Files (by line count)

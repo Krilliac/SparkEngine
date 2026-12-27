@@ -224,7 +224,7 @@ All macros use `do { ... } while(0)` for safe use in if/else blocks. Failed asse
   a single environment-sensitive assertion so unrelated assertions remain
   strict.
 - Per-assertion `EXPECT_WARN_ONLY` waivers are held to the same rule. The
-  validator inventories every call site in `Tests/**/*.cpp` (comments and
+  validator inventories every call site in C++ sources under `Tests/` (comments and
   string literals are ignored) and attributes it to its enclosing `TEST` /
   `TEST_F` body (fixture tests are keyed `Fixture.Name`). Each (file, test)
   pair needs a schema-2 `assertionWaivers` entry with the exact number of
@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*745 test-bearing `.cpp`/`.mm` files, 8657 source-level test definitions*
+*746 test-bearing `.cpp`/`.mm` files, 8663 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1635,6 +1635,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestRuntimePackageContentRoots` | 4 |
 | `TestRuntimePrefab` | 20 |
 | `TestSAVE230NewerFormatSlotReal` | 2 |
+| `TestSDK12ServicesReal` | 6 |
 | `TestSDK240ModuleDiagnostics` | 3 |
 | `TestSDKGameTypes` | 1 |
 | `TestSEC100ChatAuditLogReal` | 3 |

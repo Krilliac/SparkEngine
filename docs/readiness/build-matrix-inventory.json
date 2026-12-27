@@ -1378,7 +1378,7 @@
       "description": "Register the slow installed-SDK template verification as a CTest",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4759,
+      "line": 4754,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1387,10 +1387,10 @@
       "description": "Register real-time installed-package objective runs for experimental game modules",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4125,
+      "line": 4120,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:4120",
+          "id": "Tests/CMakeLists.txt:4115",
           "branch": 0,
           "branches": [
             "BUILD_GAME_MODULES AND NOT CMAKE_CROSSCOMPILING AND TARGET SparkEngine"
@@ -1404,7 +1404,7 @@
       "description": "Register the slow Linux installed-package consumer test (PackageConsumer_*)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4797,
+      "line": 4792,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1413,7 +1413,7 @@
       "description": "Register installed CPack tree repeatability qualification",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 5030,
+      "line": 5025,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1422,10 +1422,10 @@
       "description": "Register the ten-minute headless FPS/NullRHI soak (label soak)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4068,
+      "line": 4063,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:3996",
+          "id": "Tests/CMakeLists.txt:3991",
           "branch": 0,
           "branches": [
             "Python3_Interpreter_FOUND"
@@ -1439,7 +1439,7 @@
       "description": "Register the TF-110 dedicated server + two-client run (label terrafront-multiclient)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 5294,
+      "line": 5289,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1457,7 +1457,7 @@
       "description": "Register the OpenGL hardware-row lane (needs a GPU-backed GL 4.5 context)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 1985,
+      "line": 1986,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1544,7 +1544,7 @@
       "description": "Run the ctest SparkTests lanes with --warn-is-error (known-flaky waivers become failures)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 1843,
+      "line": 1844,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -2613,7 +2613,7 @@
       "target": "SparkCompatibleModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 901,
+      "line": 902,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -2663,10 +2663,10 @@
       "target": "SparkCrashArtifactSandboxProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 2343,
+      "line": 2344,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:2342",
+          "id": "Tests/CMakeLists.txt:2343",
           "branch": 0,
           "branches": [
             "MSVC AND NOT CMAKE_CROSSCOMPILING"
@@ -2799,10 +2799,10 @@
       "target": "SparkCrashSymbolicationProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 6032,
+      "line": 6027,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:6030",
+          "id": "Tests/CMakeLists.txt:6025",
           "branch": 0,
           "branches": [
             "CMAKE_SYSTEM_NAME STREQUAL \"Linux\" AND NOT CMAKE_CROSSCOMPILING AND MINIZ_FOUND\n   AND Python3_Interpreter_FOUND AND CMAKE_OBJCOPY AND CMAKE_ADDR2LINE"
@@ -2845,7 +2845,7 @@
       "target": "SparkDebugHookTeardownProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 825,
+      "line": 826,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -2969,10 +2969,10 @@
       "target": "SparkFPSCameraReloadRuntime",
       "kind": "utility",
       "file": "Tests/CMakeLists.txt",
-      "line": 853,
+      "line": 854,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:836",
+          "id": "Tests/CMakeLists.txt:837",
           "branch": 0,
           "branches": [
             "WIN32 AND TARGET SparkGameFPS"
@@ -2987,10 +2987,10 @@
       "target": "SparkFPSCameraReloadTests",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 837,
+      "line": 838,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:836",
+          "id": "Tests/CMakeLists.txt:837",
           "branch": 0,
           "branches": [
             "WIN32 AND TARGET SparkGameFPS"
@@ -3015,10 +3015,10 @@
       "target": "SparkFPSLANLoopbackPeer",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 1574,
+      "line": 1575,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:1536",
+          "id": "Tests/CMakeLists.txt:1537",
           "branch": 0,
           "branches": [
             "ENABLE_NETWORKING"
@@ -3033,7 +3033,7 @@
       "target": "SparkForwardMinorPluginFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 1017,
+      "line": 1018,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -3939,10 +3939,22 @@
       "target": "SparkGameFPS",
       "kind": "shared_library",
       "file": "GameModules/SparkGameFPS/CMakeLists.txt",
-      "line": 93,
+      "line": 98,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "SparkGameFPSObjects",
+      "kind": "object_library",
+      "file": "GameModules/SparkGameFPS/cmake/InstalledFPS.cmake",
+      "line": 16,
+      "conditionFrames": [],
+      "definitionScope": [
+        "spark_add_installed_fps"
+      ],
+      "origin": "function-template",
       "resolved": true
     },
     {
@@ -4059,10 +4071,10 @@
       "target": "SparkGatewayTopologyProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 885,
+      "line": 886,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:884",
+          "id": "Tests/CMakeLists.txt:885",
           "branch": 0,
           "branches": [
             "TARGET SparkGatewayCore"
@@ -4190,7 +4202,7 @@
       "target": "SparkLegacyModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 905,
+      "line": 906,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4200,10 +4212,10 @@
       "target": "SparkMMOSessionGatePeer",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 1543,
+      "line": 1544,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:1536",
+          "id": "Tests/CMakeLists.txt:1537",
           "branch": 0,
           "branches": [
             "ENABLE_NETWORKING"
@@ -4218,7 +4230,7 @@
       "target": "SparkMismatchedModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 896,
+      "line": 897,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4228,7 +4240,7 @@
       "target": "SparkModuleSiblingDependency",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 907,
+      "line": 908,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4258,10 +4270,10 @@
       "target": "SparkNetworkingDisabledCompileContract",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 876,
+      "line": 877,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:875",
+          "id": "Tests/CMakeLists.txt:876",
           "branch": 0,
           "branches": [
             "NOT ENABLE_NETWORKING"
@@ -4298,7 +4310,7 @@
       "target": "SparkPreviousSdkModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 899,
+      "line": 900,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4308,7 +4320,7 @@
       "target": "SparkRegistryLifecycleModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 903,
+      "line": 904,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4318,7 +4330,7 @@
       "target": "SparkRollbackRefusingPluginFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 1022,
+      "line": 1023,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -4378,7 +4390,7 @@
       "target": "SparkSiblingDependentModuleFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 909,
+      "line": 910,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4456,7 +4468,7 @@
       "target": "SparkValidPluginFixture",
       "kind": "shared_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 1012,
+      "line": 1013,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -4466,7 +4478,7 @@
       "target": "SparkWeaponEnumCompatibility",
       "kind": "object_library",
       "file": "Tests/CMakeLists.txt",
-      "line": 814,
+      "line": 815,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4751,6 +4763,16 @@
       "resolved": true
     },
     {
+      "target": "spark_fps_behavior_tree",
+      "kind": "executable",
+      "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
+      "line": 229,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
       "target": "spark_fps_event_module",
       "kind": "module_library",
       "file": "Tests/FPSGameplayEvents/CMakeLists.txt",
@@ -4810,7 +4832,7 @@
       "target": "spark_fps_inventory_quests_consumer",
       "kind": "executable",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 205,
+      "line": 246,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4820,7 +4842,7 @@
       "target": "spark_fps_logging_consumer",
       "kind": "executable",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 251,
+      "line": 292,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4840,7 +4862,17 @@
       "target": "spark_fps_preconditions_consumer",
       "kind": "executable",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 259,
+      "line": 300,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "spark_fps_prediction",
+      "kind": "executable",
+      "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
+      "line": 230,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4900,7 +4932,7 @@
       "target": "spark_module_logging_a",
       "kind": "shared_library",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 218,
+      "line": 259,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4910,7 +4942,7 @@
       "target": "spark_module_logging_b",
       "kind": "shared_library",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 222,
+      "line": 263,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4920,7 +4952,7 @@
       "target": "spark_module_logging_consumer",
       "kind": "executable",
       "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-      "line": 237,
+      "line": 278,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -5530,7 +5562,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 901,
+          "line": 902,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -5604,7 +5636,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 2343,
+          "line": 2344,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -5712,7 +5744,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 6032,
+          "line": 6027,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -5766,7 +5798,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 825,
+          "line": 826,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -5892,7 +5924,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 853,
+          "line": 854,
           "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],
@@ -5910,7 +5942,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 837,
+          "line": 838,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -5946,7 +5978,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1574,
+          "line": 1575,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -5964,7 +5996,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1017,
+          "line": 1018,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -7566,10 +7598,30 @@
       "declarations": [
         {
           "file": "GameModules/SparkGameFPS/CMakeLists.txt",
-          "line": 93,
+          "line": 98,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkGameFPSObjects",
+      "kind": "object_library",
+      "buildable": false,
+      "origins": [
+        "function-template"
+      ],
+      "declarations": [
+        {
+          "file": "GameModules/SparkGameFPS/cmake/InstalledFPS.cmake",
+          "line": 16,
+          "kind": "object_library",
+          "origin": "function-template",
+          "definitionScope": [
+            "spark_add_installed_fps"
+          ],
           "resolved": true
         }
       ]
@@ -7782,7 +7834,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 885,
+          "line": 886,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7918,7 +7970,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 905,
+          "line": 906,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -7936,7 +7988,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1543,
+          "line": 1544,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7954,7 +8006,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 896,
+          "line": 897,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -7972,7 +8024,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 907,
+          "line": 908,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8010,7 +8062,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 876,
+          "line": 877,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8066,7 +8118,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 899,
+          "line": 900,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8084,7 +8136,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 903,
+          "line": 904,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8102,7 +8154,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1022,
+          "line": 1023,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -8210,7 +8262,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 909,
+          "line": 910,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8320,7 +8372,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1012,
+          "line": 1013,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -8338,7 +8390,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 814,
+          "line": 815,
           "kind": "object_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8627,6 +8679,24 @@
       ]
     },
     {
+      "target": "spark_fps_behavior_tree",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
+          "line": 229,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
       "target": "spark_fps_event_module",
       "kind": "module_library",
       "buildable": true,
@@ -8708,7 +8778,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 205,
+          "line": 246,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8726,7 +8796,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 251,
+          "line": 292,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8762,7 +8832,25 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 259,
+          "line": 300,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "spark_fps_prediction",
+      "kind": "executable",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
+          "line": 230,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8870,7 +8958,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 218,
+          "line": 259,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8888,7 +8976,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 222,
+          "line": 263,
           "kind": "shared_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -8906,7 +8994,7 @@
       "declarations": [
         {
           "file": "Tests/PackageSmoke/FPSProgression/CMakeLists.txt",
-          "line": 237,
+          "line": 278,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
