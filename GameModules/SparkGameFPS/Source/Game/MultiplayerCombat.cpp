@@ -4,6 +4,7 @@
  */
 
 #include "MultiplayerSystem.h"
+#include <Spark/NativeNetwork.h>
 
 #include <algorithm>
 #include <array>
@@ -102,9 +103,8 @@ namespace SparkFPS
 
     void FPSMultiplayerSystem::RecordLagCompensationHistory()
     {
-        auto& network = Spark::Net::NetworkManager::GetInstance();
         Spark::Net::HistorySnapshot snapshot;
-        snapshot.timestamp = network.GetServerTime();
+        snapshot.timestamp = Spark::Net::NativeNetwork::GetServerTime();
         snapshot.entities.reserve(m_playerStates.size());
         for (const auto& [id, state] : m_playerStates)
         {
@@ -120,7 +120,7 @@ namespace SparkFPS
             HitboxBounds(state, entity.boundsMin, entity.boundsMax);
             snapshot.entities.push_back(entity);
         }
-        network.GetLagCompensator().RecordSnapshot(snapshot);
+        Spark::Net::NativeNetwork::RecordSnapshot(snapshot);
     }
 
     void FPSMultiplayerSystem::ValidateHit(uint32_t attackerId, uint32_t victimId, float damage)
@@ -177,9 +177,9 @@ namespace SparkFPS
             const DirectX::XMFLOAT3 rayDir(dir[0], dir[1], dir[2]);
             const DirectX::XMFLOAT3 rayOrigin(eye[0] + dir[0] * muzzle, eye[1] + dir[1] * muzzle,
                                               eye[2] + dir[2] * muzzle);
-            auto& network = Spark::Net::NetworkManager::GetInstance();
-            const float halfRTT = network.GetEstimatedRTT() * 0.0005f;
-            const auto result = network.ValidateHit(network.GetServerTime(), halfRTT, rayOrigin, rayDir);
+            const float halfRTT = Spark::Net::NativeNetwork::GetEstimatedRTT() * 0.0005f;
+            const auto result = Spark::Net::NativeNetwork::ValidateHit(Spark::Net::NativeNetwork::GetServerTime(),
+                                                                       halfRTT, rayOrigin, rayDir);
             if (!result.hit || result.entityID != victimId)
             {
                 return;

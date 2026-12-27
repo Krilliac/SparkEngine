@@ -45,7 +45,11 @@
 //      including engine-linked validating Vertex construction. Actor layouts
 //      and IEngineContext slots are unchanged; rebuild all modules for the
 //      expanded SDK because module compatibility remains exact-match.
-#define SPARK_SDK_VERSION 11
+// v12: Append six optional module services to IEngineContext. Publish the
+//      canonical behavior tree, movement prediction, camera, network types
+//      and scene types. Add native graphics, input, physics and diagnostics.
+//      All v11 hosts and modules must be rebuilt. Save formats are unchanged.
+#define SPARK_SDK_VERSION 12
 
 // Packed engine version for runtime comparisons: 0xMMmmpp
 #define SPARK_ENGINE_VERSION_PACKED                                                                                    \

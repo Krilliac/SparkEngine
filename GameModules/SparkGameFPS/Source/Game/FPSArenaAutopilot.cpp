@@ -8,8 +8,8 @@
 #include "GameMechanics.h"
 #include "GameMode.h"
 
-#include "Camera/SparkEngineCamera.h"
-#include "Input/InputManager.h"
+#include <Spark/SparkEngineCamera.h>
+#include <Spark/NativeInput.h>
 
 #include <algorithm>
 #include <cmath>
@@ -196,7 +196,7 @@ namespace SparkFPS
         }
         // The same message a window delivers for a physical key, so movement
         // runs through Player::UpdateMovement exactly as it does for a player.
-        input.HandleMessage(held ? WM_KEYDOWN : WM_KEYUP, static_cast<WPARAM>('W'), 0);
+        Spark::NativeInput(input).SetKeyHeld('W', held);
         m_forwardHeld = held;
     }
 } // namespace SparkFPS

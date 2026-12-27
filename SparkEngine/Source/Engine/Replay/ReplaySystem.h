@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <Spark/IReplayService.h>
+
 #include "Core/Platform.h"
 
 #include <cstdint>
@@ -118,18 +120,18 @@ namespace Spark
     // ReplaySystem
     // ============================================================================
 
-    class ReplaySystem
+    class ReplaySystem : public IReplayService
     {
       public:
         static ReplaySystem& GetInstance();
 
         ReplaySystem();
-        ~ReplaySystem() = default;
+        ~ReplaySystem() override = default;
 
         // --- Recording ---
-        void SetRecordInterval(float seconds);
-        void StartRecording();
-        void StopRecording();
+        void SetRecordInterval(float seconds) override;
+        void StartRecording() override;
+        void StopRecording() override;
         bool IsRecording() const;
         void RecordFrame(const std::vector<ReplayEntityState>& entities, float timestamp);
 
@@ -146,16 +148,16 @@ namespace Spark
         void RecordFrameTick(const std::vector<ReplayEntityState>& entities, float deltaSeconds);
 
         void RecordEvent(const ReplayEvent& event);
-        void SetMetadata(const std::string& mapName, const std::string& gameMode);
+        void SetMetadata(const std::string& mapName, const std::string& gameMode) override;
 
         // --- Playback ---
-        void StartPlayback();
-        void PausePlayback();
+        void StartPlayback() override;
+        void PausePlayback() override;
         void ResumePlayback();
         void StopPlayback();
         void UpdatePlayback(float deltaTime);
-        void SeekTo(float timestamp);
-        void SetPlaybackSpeed(float speed);
+        void SeekTo(float timestamp) override;
+        void SetPlaybackSpeed(float speed) override;
         float GetPlaybackSpeed() const;
         PlaybackState GetPlaybackState() const;
         float GetPlaybackTime() const;
@@ -183,7 +185,7 @@ namespace Spark
         void SetFollowEntity(uint32_t entityId);
 
         // --- File I/O ---
-        bool SaveToFile(const std::string& filePath) const;
+        bool SaveToFile(const std::string& filePath) const override;
 
         /**
          * @brief Replace the held replay with the one in `filePath` (an untrusted, shareable file).
@@ -197,10 +199,10 @@ namespace Spark
          *
          * @return true when the file was decoded and committed.
          */
-        bool LoadFromFile(const std::string& filePath);
+        bool LoadFromFile(const std::string& filePath) override;
 
         // --- Console ---
-        std::string Console_GetStatus() const;
+        std::string Console_GetStatus() const override;
 
       private:
         /// Find the frame index nearest to the given timestamp via binary search

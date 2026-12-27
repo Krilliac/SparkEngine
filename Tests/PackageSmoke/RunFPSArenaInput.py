@@ -67,7 +67,7 @@ def adapter(lines, expected):
     return devices[0]
 
 
-def check_build(build, source, revision, images, shipping):
+def check_build(build, source, revision, images, shipping, sdk_module_build=None):
     """Bind the staged files to the selected local build. This is not a build attestation."""
     cache = (build / 'CMakeCache.txt').read_text(encoding='utf-8').splitlines()
     roots = [line.partition('=')[2] for line in cache if line.startswith('CMAKE_HOME_DIRECTORY:INTERNAL=')]
@@ -76,14 +76,28 @@ def check_build(build, source, revision, images, shipping):
     if shipping:
         require('SPARK_ENFORCE_WINDOWS_SHIPPING_TOOLCHAIN:BOOL=ON' in cache and
                 'ENABLE_DEVCOMMANDS_IN_SHIPPING:BOOL=OFF' in cache, 'unlocked Shipping build')
+    module_dir = build / 'bin' / config
+    if sdk_module_build is not None:
+        module_cache = (sdk_module_build / 'CMakeCache.txt').read_text(encoding='utf-8').splitlines()
+        roots = [line.partition('=')[2] for line in module_cache if line.startswith('CMAKE_HOME_DIRECTORY:INTERNAL=')]
+        require(len(roots) == 1 and Path(roots[0]).resolve(strict=True) == source / 'GameModules/SparkGameFPS',
+                'wrong standalone FPS source tree')
+        packages = [line.partition('=')[2] for line in module_cache if line.startswith('SparkEngine_DIR:PATH=')]
+        require(len(packages) == 1 and (Path(packages[0]) / 'SparkEngineConfig.cmake').is_file(),
+                'missing installed engine package')
+        module_dir = sdk_module_build / config
+        require(set(images) == {'SparkEngine.exe', 'SparkGameFPS.dll', 'SparkGameFPS.dll.sparkabi'},
+                'expected standalone host, module and sidecar')
     for name, expected in images.items():
-        require(digest(build / 'bin' / config / name) == expected, 'installed/build mismatch: ' + name)
+        directory = build / 'bin' / config if name == 'SparkEngine.exe' else module_dir
+        require(digest(directory / name) == expected, 'installed/build mismatch: ' + name)
     require(re.fullmatch('[a-f0-9]{40}', revision), 'expected source commit')
     head = subprocess.check_output(['git', '-C', source, 'rev-parse', 'HEAD'], text=True, timeout=10).strip()
     require(head == revision, 'unexpected checkout revision')
     require(not subprocess.check_output(['git', '-C', source, 'status', '--porcelain'], timeout=30),
             'uncommitted source changes')
-    return {'checkoutCommit': head, 'configuration': config, 'installedImagesMatchBuild': True}
+    return {'checkoutCommit': head, 'configuration': config, 'installedImagesMatchBuild': True,
+            'standaloneSDKModule': sdk_module_build is not None}
 
 
 def run(args):
@@ -94,7 +108,8 @@ def run(args):
     require(not (host.parent / 'Startup.sparkscene').exists(), 'expected the authored FPS arena')
     require(not any((p / 'CMakeCache.txt').exists() for p in host.parents), 'build tree is not an install')
     identities = {p.name: digest(p) for p in (host, module, Path(str(module) + '.sparkabi'))}
-    build = check_build(args.build_dir.resolve(), source, args.source_sha, identities, args.shipping)
+    build = check_build(args.build_dir.resolve(), source, args.source_sha, identities, args.shipping,
+                        args.sdk_module_build)
     root = args.out.resolve()
     root.mkdir(exist_ok=False)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith('SPARK_')}
@@ -159,6 +174,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--install', required=True, type=Path)
     parser.add_argument('--build-dir', required=True, type=Path)
+    parser.add_argument('--sdk-module-build', type=Path,
+                        help='Compare the module and sidecar to a separate installed-SDK build of SparkGameFPS')
     parser.add_argument('--source-sha', required=True)
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--hardware', action='store_const', const='NVIDIA GeForce RTX 5070 Ti',

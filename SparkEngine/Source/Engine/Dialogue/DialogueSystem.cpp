@@ -36,6 +36,17 @@ namespace Spark
         return true;
     }
 
+    void DialogueSystem::RegisterDialogue(const std::string& treeId, const std::string& start,
+                                          const std::vector<DialogueNode>& nodes)
+    {
+        auto tree = std::make_unique<DialogueTree>();
+        tree->SetId(treeId);
+        tree->SetStartNodeId(start);
+        for (const auto& node : nodes)
+            tree->AddNode(node);
+        RegisterTree(treeId, std::move(tree));
+    }
+
     void DialogueSystem::RegisterTree(const std::string& treeId, std::unique_ptr<DialogueTree> tree)
     {
         SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Game, tree);

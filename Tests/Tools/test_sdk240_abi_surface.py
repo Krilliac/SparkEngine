@@ -121,8 +121,13 @@ class SdkAbiSurfaceTests(unittest.TestCase):
         # Declaration order is vtable order; the destructor is declared first.
         self.assertTrue(slots[0].startswith("~IEngineContext"), slots[0])
         self.assertEqual(slots[1], "GraphicsEngine* GetGraphics()")
-        self.assertEqual(slots[-2], "IStateValidation* GetStateValidation()")
-        self.assertEqual(slots[-1], "IWeatherService* GetWeatherService()")
+        # Retain the v9 and v10 slots in place and independently lock the v12 tail.
+        self.assertEqual(slots[90:92], ["IStateValidation* GetStateValidation()", "IWeatherService* GetWeatherService()"])
+        self.assertEqual(slots[92:], [
+            "ISaveService* GetSaveService()", "Audio::IMusicService* GetMusicService()",
+            "IDialogueService* GetDialogueService()", "IDestructionService* GetDestructionService()",
+            "IReplayService* GetReplayService()", "Cinematic::ISequenceService* GetSequenceService()",
+        ])
         weather = golden["surface"]["enums"]["Spark::WeatherPreset"]
         self.assertEqual(weather, {"underlying": "uint32_t", "values": [
             "Clear = 0", "Rain = 1", "Snow = 2", "Fog = 3", "Storm = 4"]})
@@ -226,6 +231,18 @@ class SdkAbiSurfaceTests(unittest.TestCase):
         self.assertEqual(native["Vertex"]["methods"], [
             "Vertex()", "Vertex(const XMFLOAT3& p, const XMFLOAT3& n, const XMFLOAT2& t)"])
         self.assertNotIn("lp64_", json.dumps(native))
+
+    def test_native_input_signature_is_pinned(self) -> None:
+        self.sdk.edit("NativeInput.h", "IsKeyDown(int key)", "IsKeyDown(unsigned key)")
+        self.assertFails(self.sdk.run(), "native_records.Spark::NativeInput")
+
+    def test_nested_camera_state_is_pinned(self) -> None:
+        self.sdk.edit("SparkEngineCamera.h", "float currentFov;", "double currentFov;")
+        self.assertFails(self.sdk.run(), "native_records.SparkEngineCamera")
+
+    def test_sequence_definition_fields_are_pinned(self) -> None:
+        self.sdk.edit("ISequenceService.h", "std::vector<EventCue> events;", "std::vector<SubtitleCue> events;")
+        self.assertFails(self.sdk.run(), "native_records.Spark::Cinematic::SequenceDefinition")
 
     def test_older_sdk_without_native_classes_retains_legacy_schema(self) -> None:
         for name in ("GameObject", "Model", "CubeObject", "PlaneObject", "SphereObject", "WallObject", "Mesh",

@@ -10,6 +10,8 @@
  */
 
 #pragma once
+#include <Spark/NativeInput.h>
+
 
 // Subsystem headers
 #include "PlayerTypes.h"
@@ -21,10 +23,8 @@
 #include <Spark/GameObject.h>
 #include "ClassSystem.h"
 #include "GravitySystem.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Input/InputManager.h"
 #include "Projectiles/WeaponStats.h"
-#include "Projectiles/ProjectilePool.h"
+#include <Spark/BoundingSphere.h>
 #include <mutex>
 #include <functional>
 
@@ -32,6 +32,9 @@ using SparkEditor::WeaponType;
 
 // Forward declarations
 class GraphicsEngine;
+class SparkEngineCamera;
+class InputManager;
+class ProjectilePool;
 namespace Spark
 {
     class Vehicle;
@@ -56,6 +59,7 @@ namespace Spark
  * - Live state monitoring and modification
  * 
  * @note The Player does not own the camera, input manager, or projectile pool references
+ * @note Game-thread methods use those references without allocating or acquiring ownership.
  * @warning Ensure SetProjectilePool() is called before using weapons
  */
 #ifdef _MSC_VER
@@ -702,7 +706,8 @@ class SPARK_GAME_API Player : public GameObject
     mutable std::recursive_mutex m_stateMutex; ///< Thread safety for state access
 
     // External references (not owned)
-    SparkEngineCamera* m_camera{nullptr};                  ///< Reference to camera system
+    SparkEngineCamera* m_camera{nullptr}; ///< Reference to camera system
+    Spark::NativeInput NativeControls() const { return Spark::NativeInput(*m_input); }
     InputManager* m_input{nullptr};                        ///< Reference to input manager
     GraphicsEngine* m_graphics{nullptr};                   ///< Reference to graphics engine
     ProjectilePool* m_projectilePool{nullptr};             ///< Reference to projectile pool

@@ -684,6 +684,52 @@ namespace Spark::Cinematic
         return instance;
     }
 
+    bool SequencerManager::RegisterSequence(const SequenceDefinition& definition)
+    {
+        if (definition.name.empty() || (!definition.cameras.empty() && definition.cameraTrack.empty()) ||
+            (!definition.subtitles.empty() && definition.subtitleTrack.empty()) ||
+            (!definition.fades.empty() && definition.fadeTrack.empty()) ||
+            (!definition.events.empty() && definition.eventTrack.empty()))
+            return false;
+        auto sequence = std::make_unique<Sequence>(definition.name);
+        sequence->SetAudioDispatchCallback([this](const AudioCue& cue) { QueueAudioCue(cue); });
+        if (!definition.cameras.empty())
+        {
+            auto* track = sequence->AddCameraTrack(definition.cameraTrack);
+            for (const auto& frame : definition.cameras)
+                track->AddKeyframe(frame);
+        }
+        if (!definition.subtitles.empty())
+        {
+            auto* track = sequence->AddSubtitleTrack(definition.subtitleTrack);
+            for (const auto& cue : definition.subtitles)
+                track->AddSubtitle(cue);
+        }
+        if (!definition.fades.empty())
+        {
+            auto* track = sequence->AddFadeTrack(definition.fadeTrack);
+            for (const auto& frame : definition.fades)
+                track->AddKeyframe(frame);
+        }
+        if (!definition.events.empty())
+        {
+            auto* track = sequence->AddEventTrack(definition.eventTrack);
+            for (const auto& cue : definition.events)
+                track->AddCue(cue);
+        }
+        m_sequences[definition.name] = std::move(sequence);
+        return true;
+    }
+
+    bool SequencerManager::SeekSequence(const std::string& name, float seconds)
+    {
+        auto* sequence = GetSequence(name);
+        if (!sequence || !std::isfinite(seconds))
+            return false;
+        sequence->SetTime(seconds);
+        return true;
+    }
+
     Sequence* SequencerManager::CreateSequence(const std::string& name)
     {
         SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Creating sequence '%s'", name.c_str());

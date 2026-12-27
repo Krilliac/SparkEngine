@@ -187,11 +187,36 @@ set_tests_properties(SparkFPSGameplayConsumer PROPERTIES TIMEOUT 60 LABELS "sdk;
 # These objects still use runtime-provided actor methods. Test their actual
 # translation units for private includes without pretending to link the DLL.
 add_library(spark_fps_actor_sources OBJECT
+    player_headers.cpp
+    "${_fps_source}/Game/Player.cpp"
+    "${_fps_source}/Game/PlayerConsole.cpp"
+    "${_fps_source}/Core/HeadlessArena.cpp"
+    "${_fps_source}/Game/FPSSceneSpawns.cpp"
+    "${_fps_source}/Game/Game.cpp"
+    "${_fps_source}/Game/GameSetup.cpp"
+    "${_fps_source}/Game/GameConsoleOps.cpp"
+    "${_fps_source}/Game/GameEngineSystems.cpp"
+    "${_fps_source}/Console/AdvancedConsoleCommands.cpp"
+    "${_fps_source}/Game/FPSArenaAutopilot.cpp"
+    "${_fps_source}/Game/GameDebugUI.cpp"
+    "${_fps_source}/Projectiles/Grenade.cpp"
+    "${_fps_source}/Projectiles/Rocket.cpp"
+    "${_fps_source}/Core/Main.cpp"
+    "${_fps_source}/Core/HeadlessPersistence.cpp"
+    "${_fps_source}/Game/FPSQuickLoad.cpp"
+    "${_fps_source}/Game/WaveSpawner.cpp"
+    "${_fps_source}/Game/HUDSystem.cpp"
+    "${_fps_source}/Game/LootSystem.cpp"
+    "${_fps_source}/Game/GameMechanics.cpp"
+    "${_fps_source}/Game/InteractiveObject.cpp"
+    "${_fps_source}/Game/VehicleSystem.cpp"
+    "${_fps_source}/Projectiles/ProjectilePool.cpp"
     "${_fps_source}/Game/ModelObject.cpp"
     "${_fps_source}/Projectiles/Projectile.cpp"
     "${_fps_source}/Projectiles/Bullet.cpp"
 )
 target_compile_features(spark_fps_actor_sources PRIVATE cxx_std_23)
+target_compile_definitions(spark_fps_actor_sources PRIVATE SPARK_GAME_DLL SPARK_MODULE_DLL)
 target_include_directories(spark_fps_actor_sources PRIVATE "${_fps_source}" "${_public_sdk}")
 if(WIN32)
     target_compile_definitions(spark_fps_actor_sources PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX SPARK_PLATFORM_WINDOWS)
@@ -200,6 +225,22 @@ if(MSVC)
     target_compile_options(spark_fps_actor_sources PRIVATE /Zc:preprocessor)
 endif()
 add_dependencies(spark_fps_gameplay_consumer spark_fps_actor_sources)
+
+add_executable(spark_fps_behavior_tree behavior_tree.cpp)
+add_executable(spark_fps_prediction prediction.cpp "${_fps_source}/Game/FpsSnapshotCodec.cpp")
+foreach(_consumer IN ITEMS spark_fps_behavior_tree spark_fps_prediction)
+    target_compile_features(${_consumer} PRIVATE cxx_std_23)
+    target_include_directories(${_consumer} PRIVATE "${_fps_source}" "${_public_sdk}")
+    if(WIN32)
+        target_compile_definitions(${_consumer} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX SPARK_PLATFORM_WINDOWS)
+    endif()
+    if(MSVC)
+        target_compile_options(${_consumer} PRIVATE /Zc:preprocessor)
+    endif()
+endforeach()
+add_test(NAME SparkFPSBehaviorTree COMMAND spark_fps_behavior_tree)
+add_test(NAME SparkFPSPrediction COMMAND spark_fps_prediction)
+set_tests_properties(SparkFPSBehaviorTree SparkFPSPrediction PROPERTIES TIMEOUT 60 LABELS "sdk;package;fps;integration")
 
 # These inline mutation implementations are the same ones used by the engine event adapters.
 add_executable(spark_fps_inventory_quests_consumer inventory_quests.cpp)

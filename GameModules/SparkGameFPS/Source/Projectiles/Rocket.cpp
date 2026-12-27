@@ -3,7 +3,7 @@
 #include <Spark/NativeTypes.h>
 #include <algorithm>
 #include "Core/FPSAssert.h"
-#include "Physics/PhysicsSystem.h"
+#include <Spark/NativePhysics.h>
 
 using DirectX::XMFLOAT3;
 using DirectX::XMMATRIX;
@@ -101,7 +101,7 @@ void Rocket::Explode(const XMFLOAT3& position)
     if (m_physicsSystem)
     {
         std::vector<PhysicsBody*> hitBodies;
-        if (m_physicsSystem->SphereOverlap(position, m_explosionRadius, hitBodies))
+        if (Spark::NativePhysics(*m_physicsSystem).SphereOverlap(position, m_explosionRadius, hitBodies))
         {
             for (PhysicsBody* body : hitBodies)
             {
@@ -109,7 +109,7 @@ void Rocket::Explode(const XMFLOAT3& position)
                     continue;
 
                 // Calculate distance-based damage falloff
-                XMFLOAT3 bodyPos = body->GetPosition();
+                XMFLOAT3 bodyPos = Spark::NativePhysics::GetPosition(*body);
                 float dx = bodyPos.x - position.x;
                 float dy = bodyPos.y - position.y;
                 float dz = bodyPos.z - position.z;
@@ -124,7 +124,7 @@ void Rocket::Explode(const XMFLOAT3& position)
                     XMFLOAT3 impulseDir = {(dx / distance) * impulseStrength,
                                            (dy / distance + 0.5f) * impulseStrength, // Upward bias
                                            (dz / distance) * impulseStrength};
-                    body->ApplyImpulse(impulseDir);
+                    Spark::NativePhysics::ApplyImpulse(*body, impulseDir);
                 }
             }
         }

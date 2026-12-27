@@ -138,6 +138,7 @@ add_executable(SparkTests
     TestStateMachine.cpp
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Account/MMOAccountSystem.cpp"
     TestClientPrediction.cpp
+    TestSDK12ServicesReal.cpp
     TestClothSimulation.cpp
     TestDialogueSystem.cpp
     TestInputBindings.cpp

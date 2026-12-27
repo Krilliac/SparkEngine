@@ -15,7 +15,7 @@
 #include "Spark/SparkExport.h"
 #include <Spark/NativeTypes.h>
 #include <Spark/GameObject.h>
-#include "Engine/AI/BehaviorTree.h"
+#include <Spark/BehaviorTree.h>
 
 
 #include <memory>

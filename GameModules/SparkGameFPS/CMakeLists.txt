@@ -6,9 +6,11 @@ cmake_minimum_required(VERSION 3.25)
 # SparkGameFPS compiles as a shared library (DLL on Windows, .so on Linux)
 # that the SparkEngine executable loads at runtime via ModuleManager.
 #
-# This CMakeLists.txt can be used in two ways:
+# This CMakeLists.txt can be used in three ways:
 #   1. As a subdirectory of the main SparkEngine build (typical dev workflow)
-#   2. Standalone: generates its own solution files independently
+#   2. Standalone with the installed SDK (no engine source checkout)
+#      cmake -B build -DCMAKE_PREFIX_PATH=<installed-sdk-prefix>
+#   3. Standalone with an engine source tree
 #      cmake -B build -DSPARK_ENGINE_DIR=<path-to-engine>
 #
 # Similar to how Unreal Engine game projects generate their own solution
@@ -26,6 +28,13 @@ endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(SPARK_GAME_FPS_STANDALONE AND (DEFINED SparkEngine_DIR OR NOT SPARK_ENGINE_DIR))
+    find_package(SparkEngine CONFIG REQUIRED)
+    include(cmake/InstalledFPS.cmake)
+    spark_add_installed_fps()
+    return()
+endif()
 
 # ---------------------------------------------------------------------
 # Standalone mode: locate SparkEngine
@@ -69,10 +78,6 @@ if(SPARK_GAME_FPS_STANDALONE)
         list(APPEND THIRDPARTY_INCLUDE_DIRS "${SPARK_ENGINE_DIR}/ThirdParty/UI/imgui")
     endif()
 
-    set(ENGINE_SOURCE_DIR "${SPARK_ENGINE_DIR}/SparkEngine/Source")
-else()
-    # Sub-project mode: engine source dir is relative to root
-    set(ENGINE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/SparkEngine/Source")
 endif()
 
 # ---------------------------------------------------------------------
@@ -126,7 +131,6 @@ endif()
 
 target_include_directories(SparkGameFPS PRIVATE
     "Source"
-    "${ENGINE_SOURCE_DIR}"
     "${SPARK_SDK_INCLUDE_DIR}"
     ${THIRDPARTY_INCLUDE_DIRS}
 )

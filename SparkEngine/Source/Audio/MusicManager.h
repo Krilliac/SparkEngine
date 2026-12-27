@@ -14,6 +14,8 @@
  */
 
 #pragma once
+
+#include <Spark/IMusicService.h>
 #include "../Core/Platform.h"
 
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -34,16 +36,6 @@ namespace Spark::Audio
     // Mixer Bus System
     // ============================================================================
 
-    enum class AudioBus
-    {
-        Master,
-        SFX,
-        Music,
-        Voice,
-        Ambient,
-        UI,
-        Count
-    };
 
     struct MixerBusSettings
     {
@@ -99,16 +91,6 @@ namespace Spark::Audio
     // Music Track & Playlist
     // ============================================================================
 
-    struct MusicTrack
-    {
-        std::string name;
-        std::string filepath;
-        float bpm = 120.0f;         ///< Beats per minute (for sync)
-        float loopStartTime = 0.0f; ///< Where to loop back to
-        float loopEndTime = -1.0f;  ///< Where loop ends (-1 = end of file)
-        bool loop = true;
-        std::string nextTrack; ///< Name of next track to play automatically
-    };
 
     enum class PlaylistMode
     {
@@ -134,23 +116,6 @@ namespace Spark::Audio
     // Dynamic Music System (Intensity Layers)
     // ============================================================================
 
-    enum class CombatIntensity
-    {
-        Exploration, ///< Calm ambient music
-        LowThreat,   ///< Tension building
-        Combat,      ///< Full combat music
-        BossFight    ///< Maximum intensity
-    };
-
-    struct DynamicMusicState
-    {
-        std::string explorationTrack;
-        std::string lowThreatTrack;
-        std::string combatTrack;
-        std::string bossFightTrack;
-        CombatIntensity currentIntensity = CombatIntensity::Exploration;
-        float transitionDuration = 2.0f; ///< Crossfade time between intensity levels
-    };
 
     // ============================================================================
     // Audio Occlusion
@@ -218,22 +183,23 @@ namespace Spark::Audio
     // MusicManager
     // ============================================================================
 
-    class MusicManager
+    class MusicManager : public IMusicService
     {
       public:
         static MusicManager& GetInstance();
+        void SetBusVolume(AudioBus bus, float volume) override;
 
         void Initialize();
         void Update(float deltaTime);
         void Shutdown();
 
         // Track management
-        void RegisterTrack(const MusicTrack& track);
+        void RegisterTrack(const MusicTrack& track) override;
         void UnregisterTrack(const std::string& name);
         const MusicTrack* GetTrack(const std::string& name) const;
 
         // Playback
-        void Play(const std::string& trackName, float fadeInDuration = 1.0f);
+        void Play(const std::string& trackName, float fadeInDuration = 1.0f) override;
         void Stop(float fadeOutDuration = 1.0f);
         void Pause();
         void Resume();
@@ -249,8 +215,8 @@ namespace Spark::Audio
         void SetPlaylistMode(PlaylistMode mode);
 
         // Dynamic music
-        void SetDynamicMusicState(const DynamicMusicState& state);
-        void SetCombatIntensity(CombatIntensity intensity);
+        void SetDynamicMusicState(const DynamicMusicState& state) override;
+        void SetCombatIntensity(CombatIntensity intensity) override;
         CombatIntensity GetCombatIntensity() const { return m_dynamicState.currentIntensity; }
 
         // Reverb zones

@@ -36,6 +36,8 @@
 
 #pragma once
 
+#include <Spark/IDialogueService.h>
+
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -47,69 +49,6 @@
 
 namespace Spark
 {
-
-    // =============================================================================
-    // DialogueNode
-    // =============================================================================
-
-    /**
- * @brief Types of dialogue nodes.
- */
-    enum class DialogueNodeType
-    {
-        Text,   ///< NPC speaks text
-        Choice, ///< Player makes a choice
-        Branch, ///< Conditional branch (checks game state)
-        Event,  ///< Fires a game event
-        End     ///< End of conversation
-    };
-
-    /**
- * @brief A single player-selectable choice in a dialogue.
- */
-    struct DialogueChoice
-    {
-        std::string text;            ///< Display text for the choice
-        std::string localizationKey; ///< Localization key (if using L10N)
-        std::string nextNodeId;      ///< Node to jump to if selected
-        std::string condition;       ///< Condition expression (empty = always available)
-        bool visited = false;        ///< Whether this choice was previously selected
-    };
-
-    /**
- * @brief A single node in a dialogue tree.
- */
-    struct DialogueNode
-    {
-        std::string id; ///< Unique node identifier
-        DialogueNodeType type = DialogueNodeType::Text;
-
-        // Text content
-        std::string speakerName;      ///< Who is speaking (NPC name)
-        std::string text;             ///< Dialogue text to display
-        std::string localizationKey;  ///< Localization key for text
-        std::string voiceClip;        ///< Path to voice audio clip
-        float displayDuration = 3.0f; ///< Auto-advance time (0 = wait for input)
-
-        // Choices (for Choice nodes)
-        std::vector<DialogueChoice> choices;
-
-        // Branch condition (for Branch nodes)
-        std::string condition;   ///< Condition expression to evaluate
-        std::string trueNodeId;  ///< Node if condition is true
-        std::string falseNodeId; ///< Node if condition is false
-
-        // Event (for Event nodes)
-        std::string eventName; ///< Event to fire
-        std::string eventData; ///< Data payload for the event
-
-        // Flow
-        std::string nextNodeId; ///< Next node (for linear flow)
-
-        // Presentation
-        std::string animation;   ///< NPC animation to play during this node
-        std::string cameraAngle; ///< Camera preset name
-    };
 
     // =============================================================================
     // DialogueTree
@@ -193,11 +132,13 @@ namespace Spark
  * @class DialogueSystem
  * @brief Manages dialogue trees and active conversations.
  */
-    class DialogueSystem
+    class DialogueSystem : public IDialogueService
     {
       public:
         DialogueSystem();
-        ~DialogueSystem() = default;
+        void RegisterDialogue(const std::string& treeId, const std::string& start,
+                              const std::vector<DialogueNode>& nodes) override;
+        ~DialogueSystem() override = default;
 
         /**
      * @brief Load a dialogue tree from a JSON file.
@@ -219,7 +160,7 @@ namespace Spark
      * @param treeId Tree to start.
      * @return true if the tree was found and conversation started.
      */
-        bool StartConversation(const std::string& treeId);
+        bool StartConversation(const std::string& treeId) override;
 
         /**
      * @brief End the current conversation.

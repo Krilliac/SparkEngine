@@ -4,6 +4,7 @@
  */
 
 #include "MultiplayerSystem.h"
+#include <Spark/NativeNetwork.h>
 
 #include <algorithm>
 #include <cmath>
@@ -65,7 +66,7 @@ namespace SparkFPS
         message.channel = Spark::Net::ChannelType::Unreliable;
         message.senderID = m_localClientId;
         message.payload = sent.Serialize();
-        Spark::Net::NetworkManager::GetInstance().SendMessage(message);
+        Spark::Net::NativeNetwork::Send(message);
 
         if (input.fire)
         {
@@ -194,7 +195,7 @@ namespace SparkFPS
         {
             ++m_correctionCount;
             m_localReport.correctionPending = true;
-            Spark::Net::NetworkManager::GetInstance().SetPredictionCorrectionCount(m_correctionCount);
+            Spark::Net::NativeNetwork::SetPredictionCorrectionCount(m_correctionCount);
         }
 
         // Later inputs predict from the reconciled state, not the pre-snapshot one.

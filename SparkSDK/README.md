@@ -78,14 +78,30 @@ before releasing module state or its context. Code without the context at hand
 can use `Spark::ModuleLog::Bind(context)` from `OnLoad` (unbind at the end of
 `OnUnload`) and the context-free `ModuleLog` helpers. ARPG, RPG, Racing,
 OpenWorld, RTS, Platformer and FPS use these public services for commands and
-logging; FPS implementation files still depend on other private engine systems.
+logging.
 The bound context is borrowed: stop module worker callbacks before unbinding it;
 an atomic pointer does not extend the host context's lifetime. The SDK-only
 package consumers check binding across translation units and separate shared
 libraries. FPS's always-on preconditions also use this logger, with a stderr
 diagnostic and unconditional termination even when the logger is unavailable.
-Engine fault isolation and other concrete service implementations remain private
-dependencies; this migration does not certify a complete SDK-only FPS build.
+
+### Build SparkGameFPS against an installed SDK
+
+From a checkout containing the FPS sample, set `SPARK_PREFIX` to the matching
+installed SDK prefix and use the same compiler and configuration as the host.
+
+```sh
+cmake -S GameModules/SparkGameFPS -B build/installed-fps -DCMAKE_PREFIX_PATH="$SPARK_PREFIX"
+cmake --build build/installed-fps --config Release --target SparkGameFPS
+```
+
+The standalone build compiles the production sources with the module headers
+and a copy of the installed `include/Spark` tree. The separate link step uses
+the package's exported targets and writes the module's `.sparkabi` sidecar.
+Windows still links the installed `SparkEngineLib` archive. This command builds
+the module only. The matching host, runtime libraries and sample content must
+be installed separately. The in-tree build remains available for editor and
+optional ImGui integration.
 
 ### Changing the SDK ABI (maintainers)
 

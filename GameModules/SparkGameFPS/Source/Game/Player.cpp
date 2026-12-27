@@ -2,16 +2,14 @@
 #include "Core/FPSAssert.h"
 #include "Core/FPSLog.h"
 #include <Spark/NativeTypes.h>
-#include "Engine/Security/MemoryIntegrity.h"
+#include <Spark/NativeDiagnostics.h>
 #include "VehicleSystem.h"
 #include "InteractiveObject.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Input/InputManager.h"
+#include <Spark/SparkEngineCamera.h>
 #include "Projectiles/WeaponStats.h"
 #include "Projectiles/ProjectilePool.h"
 #include <Spark/Model.h>
 #include "FPSAssetPaths.h"
-#include "Graphics/GraphicsEngine.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -282,16 +280,19 @@ void Player::TakeDamage(float dmg)
     m_health = std::max(0.0f, m_health - effectiveDmg);
 
     // Death check — bypassing prevents player death (god mode exploit)
-    SPARK_BRANCH_GUARD_BEGIN("fps_player_death_check")
-    if (m_health <= 0.0f)
-    {
-        SetActive(false);
-        if (m_deathCallback)
+    static const Spark::NativeBranchGuard guard("fps_player_death_check");
+    guard.Run(
+        [&]
         {
-            m_deathCallback();
-        }
-    }
-    SPARK_BRANCH_GUARD_END("fps_player_death_check")
+            if (m_health <= 0.0f)
+            {
+                SetActive(false);
+                if (m_deathCallback)
+                {
+                    m_deathCallback();
+                }
+            }
+        });
 
     // Reset shield recharge timer on any damage
     m_shieldRechargeTimer = 0.0f;
@@ -454,7 +455,7 @@ void Player::HandleInput(float)
     if (m_currentVehicle)
     {
         // E to exit vehicle
-        if (m_input->WasKeyPressed('E'))
+        if (NativeControls().WasKeyPressed('E'))
         {
             ExitVehicle();
             return;
@@ -470,35 +471,35 @@ void Player::HandleInput(float)
             {
                 float throttle = 0.0f;
                 float steering = 0.0f;
-                if (m_input->IsKeyDown('W'))
+                if (NativeControls().IsKeyDown('W'))
                 {
                     throttle += 1.0f;
                 }
-                if (m_input->IsKeyDown('S'))
+                if (NativeControls().IsKeyDown('S'))
                 {
                     throttle -= 1.0f;
                 }
-                if (m_input->IsKeyDown('A'))
+                if (NativeControls().IsKeyDown('A'))
                 {
                     steering -= 1.0f;
                 }
-                if (m_input->IsKeyDown('D'))
+                if (NativeControls().IsKeyDown('D'))
                 {
                     steering += 1.0f;
                 }
                 m_currentVehicle->SetThrottle(throttle);
                 m_currentVehicle->SetSteering(steering);
-                m_currentVehicle->SetBrake(m_input->IsKeyDown(VK_SPACE));
+                m_currentVehicle->SetBrake(NativeControls().IsKeyDown(VK_SPACE));
 
                 // Aerial vertical thrust
                 if (m_currentVehicle->IsAerial())
                 {
                     float vThrust = 0.0f;
-                    if (m_input->IsKeyDown(VK_SPACE))
+                    if (NativeControls().IsKeyDown(VK_SPACE))
                     {
                         vThrust += 1.0f;
                     }
-                    if (m_input->IsKeyDown(VK_LCONTROL))
+                    if (NativeControls().IsKeyDown(VK_LCONTROL))
                     {
                         vThrust -= 1.0f;
                     }
@@ -507,7 +508,7 @@ void Player::HandleInput(float)
             }
             if (role == VehicleSeatRole::GUNNER || role == VehicleSeatRole::DRIVER)
             {
-                if (m_input->IsMouseButtonDown(0))
+                if (NativeControls().IsMouseButtonDown(0))
                 {
                     m_currentVehicle->FireWeapon(seatIdx);
                 }
@@ -517,7 +518,7 @@ void Player::HandleInput(float)
     }
 
     // === INTERACTION (E key) ===
-    if (m_input->WasKeyPressed('E'))
+    if (NativeControls().WasKeyPressed('E'))
     {
         if (m_interactionSystem)
         {
@@ -526,42 +527,42 @@ void Player::HandleInput(float)
     }
 
     // === NORMAL PLAYER CONTROLS ===
-    if (m_input->WasKeyPressed('R'))
+    if (NativeControls().WasKeyPressed('R'))
     {
         StartReload();
     }
-    if (m_input->IsMouseButtonDown(0))
+    if (NativeControls().IsMouseButtonDown(0))
     {
         Fire();
     }
-    if (m_input->WasKeyPressed(VK_SPACE))
+    if (NativeControls().WasKeyPressed(VK_SPACE))
     {
         Jump();
     }
 
-    m_isRunning = m_input->IsKeyDown(VK_LSHIFT);
-    m_isCrouching = m_input->IsKeyDown(VK_LCONTROL);
+    m_isRunning = NativeControls().IsKeyDown(VK_LSHIFT);
+    m_isCrouching = NativeControls().IsKeyDown(VK_LCONTROL);
 
     // Class loadout weapon slots (1-4)
-    if (m_input->WasKeyPressed('1'))
+    if (NativeControls().WasKeyPressed('1'))
     {
         EquipPrimary();
     }
-    if (m_input->WasKeyPressed('2'))
+    if (NativeControls().WasKeyPressed('2'))
     {
         EquipSecondary();
     }
-    if (m_input->WasKeyPressed('3'))
+    if (NativeControls().WasKeyPressed('3'))
     {
         EquipSidearm();
     }
-    if (m_input->WasKeyPressed('4'))
+    if (NativeControls().WasKeyPressed('4'))
     {
         EquipTool();
     }
 
     // Class abilities
-    if (m_input->WasKeyPressed('F'))
+    if (NativeControls().WasKeyPressed('F'))
     {
         if (m_playerClass == PlayerClass::RECON && m_cloakActive)
         {
@@ -573,7 +574,7 @@ void Player::HandleInput(float)
             ActivatePrimaryAbility();
         }
     }
-    if (m_input->WasKeyPressed('G'))
+    if (NativeControls().WasKeyPressed('G'))
     {
         ActivateSecondaryAbility();
     }
@@ -581,7 +582,7 @@ void Player::HandleInput(float)
     // Jetpack hold (Scout) - hold Space while in air
     if (m_playerClass == PlayerClass::SCOUT && m_primaryAbility.isActive)
     {
-        m_jetpackActive = m_input->IsKeyDown(VK_SPACE) && m_jetpackFuel > 0.0f;
+        m_jetpackActive = NativeControls().IsKeyDown(VK_SPACE) && m_jetpackFuel > 0.0f;
     }
 }
 
@@ -631,19 +632,19 @@ void Player::UpdateMovement(float dt)
 
     speed *= dt;
 
-    if (m_input->IsKeyDown('W'))
+    if (NativeControls().IsKeyDown('W'))
     {
         m_camera->MoveForward(speed);
     }
-    if (m_input->IsKeyDown('S'))
+    if (NativeControls().IsKeyDown('S'))
     {
         m_camera->MoveForward(-speed);
     }
-    if (m_input->IsKeyDown('A'))
+    if (NativeControls().IsKeyDown('A'))
     {
         m_camera->MoveRight(-speed);
     }
-    if (m_input->IsKeyDown('D'))
+    if (NativeControls().IsKeyDown('D'))
     {
         m_camera->MoveRight(speed);
     }
@@ -713,8 +714,8 @@ void Player::UpdatePhysics(float dt)
 void Player::UpdateAnimation(float dt)
 {
     // **FIXED: No per-frame logging**
-    if (m_input &&
-        (m_input->IsKeyDown('W') || m_input->IsKeyDown('A') || m_input->IsKeyDown('S') || m_input->IsKeyDown('D')))
+    if (m_input && (NativeControls().IsKeyDown('W') || NativeControls().IsKeyDown('A') ||
+                    NativeControls().IsKeyDown('S') || NativeControls().IsKeyDown('D')))
     {
         m_bobTimer += dt * 8.0f;
         HandleFootsteps(dt);

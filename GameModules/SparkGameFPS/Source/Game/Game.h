@@ -12,6 +12,9 @@
  */
 
 #pragma once
+#include <Spark/NativeInput.h>
+#include <Spark/NativeGraphics.h>
+
 
 #include "Spark/SparkExport.h"
 #include "Spark/IEngineContext.h"
@@ -31,7 +34,7 @@
 #include "LootSystem.h"
 #include "FPSLocalProfile.h"
 #include "FPSArenaAutopilot.h"
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NetworkStats.h>
 #include "Game/FPSWeatherPort.h"
 #include "Game/FPSWeatherIntegration.h"
 #include <memory>
@@ -70,7 +73,7 @@ namespace Spark
 #include <Spark/CubeObject.h>
 #include <Spark/PlaneObject.h>
 #include <Spark/SphereObject.h>
-#include "SceneManager/SceneManager.h"
+class SceneManager;
 
 using SparkEditor::PlayerClass;
 
@@ -715,8 +718,10 @@ class SPARK_GAME_API Game
     Spark::IEngineContext* m_engineContext{nullptr}; ///< SDK v2 engine context
     SparkGameFPS::FPSWeatherIntegration m_weatherIntegration;
     bool m_engineSystemsInitialized{false}; ///< SDK-v2 services were wired after context attachment
-    GraphicsEngine* m_graphics{nullptr};    ///< Reference to graphics engine
-    InputManager* m_input{nullptr};         ///< Reference to input manager
+    Spark::NativeGraphics NativeRenderer() const { return Spark::NativeGraphics(*m_graphics); }
+    GraphicsEngine* m_graphics{nullptr}; ///< Reference to graphics engine
+    Spark::NativeInput NativeControls() const { return Spark::NativeInput(*m_input); }
+    InputManager* m_input{nullptr}; ///< Reference to input manager
 
     // Sub-systems owned by Game (unified system - no separate shader management)
     std::unique_ptr<SparkEngineCamera> m_camera;       ///< First-person camera system

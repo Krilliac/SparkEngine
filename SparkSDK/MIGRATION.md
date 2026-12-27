@@ -5,7 +5,26 @@ The SDK ABI is an exact-match contract. `SPARK_SDK_VERSION` is defined in
 rebuilt against the installed SDK before loading. There is no N-1 module load
 or automatic ABI migration.
 
-## Current version: SDK ABI v11
+## Current version: SDK ABI v12
+
+Rebuild the host and all modules together, including their ABI sidecars.
+The first 92 context slots retain their order. The six new optional getters
+bring the total to 98. The descriptor stays at version 1 and 64 bytes, and
+the runtime ABI stays at 1. Save data and network message formats are unchanged.
+
+Use the services documented in [the API reference](API-REFERENCE.md) for
+save/load, music, dialogue, destruction, replay and sequences. Keep the
+service lookup on the game thread and check for an unavailable service.
+Register dialogue and sequences with value data so that the engine owns the
+result even after the calling module unloads.
+
+The public native headers now include the camera, scenes, game-thread
+diagnostics, input, graphics, physics and network access. Behavior trees
+and client prediction are available to header-only consumers. Windows native
+modules still link the exported engine archive. Rebuild from the installed
+SDK as described in [the README](README.md).
+
+## Previous version: SDK ABI v11
 
 Version 11 publishes the production `GameObject`, `Model`, primitive actor,
 `Mesh`, `Vertex`, and `MeshSubmesh` declarations through `Spark/` headers. Their
@@ -20,10 +39,8 @@ submesh value types. The validating `Vertex` constructor is implemented by the
 engine library, with its existing debug assertion behavior. Link the matching
 installed library through the SDK's exported CMake targets.
 
-`IEngineContext` still has 92 virtual slots. The module descriptor remains
-version 1/64 bytes and runtime ABI1. This slice makes the actor header closure
-public; the production FPS module still has other private dependencies and
-static engine-library coupling. It does not establish full FPS SDK isolation.
+`IEngineContext` had 92 virtual slots in v11. This release made the actor header
+closure public. The full FPS module still required private headers at v11.
 Earlier SDK10 qualification results continue to describe their original binaries.
 
 ## Previous version: SDK ABI v10

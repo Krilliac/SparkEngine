@@ -33,6 +33,8 @@
 
 #pragma once
 
+#include <Spark/IDestructionService.h>
+
 #include "../../Core/Platform.h"
 #include "../../Utils/Delegate.h"
 
@@ -51,53 +53,6 @@ class World; // Forward-declare ECS World
 
 namespace Spark
 {
-
-    // =============================================================================
-    // FracturePiece
-    // =============================================================================
-
-    /**
- * @brief A single debris piece created when an object is destroyed.
- */
-    struct FracturePiece
-    {
-        std::string name;                       ///< Piece identifier
-        std::string meshName;                   ///< Mesh asset name for this debris
-        DirectX::XMFLOAT3 localOffset{0, 0, 0}; ///< Offset from parent center
-        float mass = 1.0f;                      ///< Physics mass
-        float lifetime = 10.0f;                 ///< Seconds before debris is cleaned up
-        float scatterForce = 5.0f;              ///< Force applied at fracture
-    };
-
-    // =============================================================================
-    // FracturePattern
-    // =============================================================================
-
-    /**
- * @brief Defines how an object breaks apart — a collection of debris pieces.
- */
-    class FracturePattern
-    {
-      public:
-        /** @brief Add a piece to the pattern. */
-        void AddPiece(const FracturePiece& piece) { m_pieces.push_back(piece); }
-
-        /** @brief Get all pieces. */
-        const std::vector<FracturePiece>& GetPieces() const { return m_pieces; }
-
-        /** @brief Set the destruction sound effect. */
-        void SetDestructionSound(const std::string& sound) { m_destructionSound = sound; }
-        const std::string& GetDestructionSound() const { return m_destructionSound; }
-
-        /** @brief Set the particle effect name for destruction. */
-        void SetParticleEffect(const std::string& effect) { m_particleEffect = effect; }
-        const std::string& GetParticleEffect() const { return m_particleEffect; }
-
-      private:
-        std::vector<FracturePiece> m_pieces;
-        std::string m_destructionSound;
-        std::string m_particleEffect;
-    };
 
     // =============================================================================
     // DestructibleComponent
@@ -178,7 +133,7 @@ namespace Spark
  * @class DestructionSystem
  * @brief Manages destructible objects, fracturing, and debris.
  */
-    class DestructionSystem
+    class DestructionSystem : public IDestructionService
     {
       public:
         /** @brief Get the singleton instance. */
@@ -188,7 +143,7 @@ namespace Spark
             return instance;
         }
 
-        ~DestructionSystem() = default;
+        ~DestructionSystem() override = default;
 
         /** @brief Initialize the destruction system. */
         void Initialize();
@@ -219,7 +174,7 @@ namespace Spark
      * @param name    Pattern identifier.
      * @param pattern The fracture pattern.
      */
-        void RegisterPattern(const std::string& name, const FracturePattern& pattern);
+        void RegisterPattern(const std::string& name, const FracturePattern& pattern) override;
 
         /**
      * @brief Get a registered pattern by name.
@@ -245,7 +200,7 @@ namespace Spark
      * @param entityId Entity with DestructibleComponent.
      * @param force    Explosion force for debris scattering.
      */
-        void ForceDestroy(uint32_t entityId, float force = 10.0f);
+        void ForceDestroy(uint32_t entityId, float force = 10.0f) override;
 
         // --- Debris management ---
 

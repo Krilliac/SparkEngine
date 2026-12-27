@@ -292,6 +292,12 @@ class EngineContext : public Spark::IEngineContext
     Spark::IStateValidation* GetStateValidation() override { return &m_sdkStateValidation; }
 
     Spark::IWeatherService* GetWeatherService() override { return GetWeather() ? &m_sdkWeather : nullptr; }
+    Spark::ISaveService* GetSaveService() override;
+    Spark::Audio::IMusicService* GetMusicService() override;
+    Spark::IDialogueService* GetDialogueService() override;
+    Spark::IDestructionService* GetDestructionService() override;
+    Spark::IReplayService* GetReplayService() override;
+    Spark::Cinematic::ISequenceService* GetSequenceService() override;
 
     // =========================================================================
     // Named setters — delegate to generic registry (R1.1)

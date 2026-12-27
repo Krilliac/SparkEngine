@@ -16,7 +16,7 @@
 #include "Game/GameMechanics.h"
 #include "Game/GameMode.h"
 #include "Game/ProgressionSystem.h"
-#include "SceneManager/SceneManager.h"
+#include <Spark/SceneManager.h>
 
 #include <cstdio>
 

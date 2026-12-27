@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <Spark/ISequenceService.h>
+
 #include "Core/Platform.h"
 
 #include <algorithm>
@@ -43,13 +45,6 @@ namespace Spark::Cinematic
         Fade
     };
 
-    enum class InterpolationMode
-    {
-        Step,
-        Linear,
-        CubicBezier,
-        CatmullRom
-    };
 
     enum class SequencePlayState
     {
@@ -62,15 +57,6 @@ namespace Spark::Cinematic
     // Keyframe / Cue Structures
     // ============================================================================
 
-    struct CameraKeyframe
-    {
-        float time = 0.0f;
-        XMFLOAT3 position{0, 0, 0};
-        XMFLOAT3 lookAt{0, 0, 0};
-        float fov = 60.0f;
-        float roll = 0.0f;
-        InterpolationMode interpolation = InterpolationMode::CatmullRom;
-    };
 
     struct VectorKeyframe
     {
@@ -86,13 +72,6 @@ namespace Spark::Cinematic
         InterpolationMode interpolation = InterpolationMode::Linear;
     };
 
-    struct FadeKeyframe
-    {
-        float time = 0.0f;
-        float opacity = 0.0f;
-        XMFLOAT3 color{0, 0, 0};
-        InterpolationMode interpolation = InterpolationMode::Linear;
-    };
 
     struct AudioCue
     {
@@ -103,21 +82,6 @@ namespace Spark::Cinematic
         XMFLOAT3 position{0, 0, 0};
     };
 
-    struct EventCue
-    {
-        float time = 0.0f;
-        std::string eventName;
-        std::string parameters;
-    };
-
-    struct SubtitleCue
-    {
-        float startTime = 0.0f;
-        float endTime = 0.0f;
-        std::string text;
-        std::string speaker;
-        XMFLOAT4 color{1.0f, 1.0f, 1.0f, 1.0f};
-    };
 
     // ============================================================================
     // Base Track
@@ -331,19 +295,21 @@ namespace Spark::Cinematic
     // SequencerManager (singleton)
     // ============================================================================
 
-    class SequencerManager
+    class SequencerManager : public ISequenceService
     {
       public:
         static SequencerManager& GetInstance();
+        bool RegisterSequence(const SequenceDefinition& definition) override;
+        bool SeekSequence(const std::string& name, float seconds) override;
 
         Sequence* CreateSequence(const std::string& name);
         Sequence* GetSequence(const std::string& name);
         void RemoveSequence(const std::string& name);
 
-        bool PlaySequence(const std::string& name);
-        void StopSequence(const std::string& name);
+        bool PlaySequence(const std::string& name) override;
+        void StopSequence(const std::string& name) override;
         void PauseSequence(const std::string& name);
-        void StopAll();
+        void StopAll() override;
 
         /**
          * @brief Destroy every sequence and discard queued cues while module code is still resident.
@@ -373,8 +339,8 @@ namespace Spark::Cinematic
         void DispatchPendingAudioCues();
 
         // Console integration
-        std::string Console_ListSequences() const;
-        std::string Console_GetSequenceInfo(const std::string& name) const;
+        std::string Console_ListSequences() const override;
+        std::string Console_GetSequenceInfo(const std::string& name) const override;
 
       private:
         SequencerManager() = default;

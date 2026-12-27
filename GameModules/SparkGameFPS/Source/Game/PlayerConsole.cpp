@@ -1,7 +1,8 @@
 #include <Spark/NativeTypes.h>
 #include "Core/FPSLog.h"
-#include "Engine/Security/MemoryIntegrity.h"
+#include <Spark/NativeDiagnostics.h>
 #include "Player.h"
+#include <Spark/SparkEngineCamera.h>
 
 
 #include <algorithm>
@@ -63,36 +64,42 @@ void Player::Console_SetSpeed(float speed)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
     // Speed validation — bypassing allows speed hacking
-    SPARK_BRANCH_GUARD_BEGIN("fps_speed_validation")
-    if (speed > 0.0f && speed <= 100.0f)
-    {
-        m_speed = speed;
-        NotifyStateChange();
-        FPS_CONSOLE("Player speed set to " + std::to_string(m_speed) + " via console", "SUCCESS");
-    }
-    else
-    {
-        FPS_CONSOLE("Invalid speed value. Must be between 0.1 and 100", "ERROR");
-    }
-    SPARK_BRANCH_GUARD_END("fps_speed_validation")
+    static const Spark::NativeBranchGuard guard("fps_speed_validation");
+    guard.Run(
+        [&]
+        {
+            if (speed > 0.0f && speed <= 100.0f)
+            {
+                m_speed = speed;
+                NotifyStateChange();
+                FPS_CONSOLE("Player speed set to " + std::to_string(m_speed) + " via console", "SUCCESS");
+            }
+            else
+            {
+                FPS_CONSOLE("Invalid speed value. Must be between 0.1 and 100", "ERROR");
+            }
+        });
 }
 
 void Player::Console_SetJumpHeight(float height)
 {
     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
     // Jump validation — bypassing allows infinite vertical flight
-    SPARK_BRANCH_GUARD_BEGIN("fps_jump_validation")
-    if (height > 0.0f && height <= 50.0f)
-    {
-        m_jumpHeight = height;
-        NotifyStateChange();
-        FPS_CONSOLE("Player jump height set to " + std::to_string(m_jumpHeight) + " via console", "SUCCESS");
-    }
-    else
-    {
-        FPS_CONSOLE("Invalid jump height. Must be between 0.1 and 50", "ERROR");
-    }
-    SPARK_BRANCH_GUARD_END("fps_jump_validation")
+    static const Spark::NativeBranchGuard guard("fps_jump_validation");
+    guard.Run(
+        [&]
+        {
+            if (height > 0.0f && height <= 50.0f)
+            {
+                m_jumpHeight = height;
+                NotifyStateChange();
+                FPS_CONSOLE("Player jump height set to " + std::to_string(m_jumpHeight) + " via console", "SUCCESS");
+            }
+            else
+            {
+                FPS_CONSOLE("Invalid jump height. Must be between 0.1 and 50", "ERROR");
+            }
+        });
 }
 
 void Player::Console_SetPosition(float x, float y, float z)

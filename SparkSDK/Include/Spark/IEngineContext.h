@@ -16,10 +16,12 @@
 #include <cstdint>
 #include "Spark/ServiceInterfaces.h"
 #include "Spark/IWeatherService.h"
+
 #include "Spark/Version.h"
 
 // Forward declarations — engine types accessible through the context.
-// Modules include the specific engine headers they need for full definitions.
+// Native actor modules can use the public NativeGraphics, NativeInput and
+// NativePhysics views without including the concrete engine headers.
 class GraphicsEngine;
 class InputManager;
 class Timer;
@@ -35,6 +37,10 @@ namespace Spark
 {
 
     class EventBus;
+    class ISaveService;
+    class IDialogueService;
+    class IDestructionService;
+    class IReplayService;
 
     namespace Animation
     {
@@ -50,7 +56,8 @@ namespace Spark
     namespace Cinematic
     {
         class SequencerManager;
-    }
+        class ISequenceService;
+    } // namespace Cinematic
 
     namespace Gameplay
     {
@@ -73,7 +80,8 @@ namespace Spark
     namespace Audio
     {
         class MusicManager;
-    }
+        class IMusicService;
+    } // namespace Audio
 
     class VirtualFileSystem;
     class ILogger;
@@ -379,6 +387,14 @@ namespace Spark
         /// Optional host-owned weather commands. Borrowed until context destruction; game thread only.
         /// Added in SDK 10. Existing concrete GetWeather() slots retain their original meaning.
         virtual IWeatherService* GetWeatherService() { return nullptr; }
+
+        // SDK 12. Optional game-thread services. Reacquire after any registry change.
+        virtual ISaveService* GetSaveService() { return nullptr; }
+        virtual Audio::IMusicService* GetMusicService() { return nullptr; }
+        virtual IDialogueService* GetDialogueService() { return nullptr; }
+        virtual IDestructionService* GetDestructionService() { return nullptr; }
+        virtual IReplayService* GetReplayService() { return nullptr; }
+        virtual Cinematic::ISequenceService* GetSequenceService() { return nullptr; }
     };
 
     /**
@@ -394,9 +410,9 @@ namespace Spark
      * vtable changed without a SPARK_SDK_VERSION bump re-pinned in
      * SparkSDK/ABI/sdk-abi-surface.json.
      */
-    inline constexpr uint32_t EngineContextVirtualCount = 92;
+    inline constexpr uint32_t EngineContextVirtualCount = 98;
 
-    static_assert(EngineContextVirtualCount == 92 && SPARK_SDK_VERSION == 11,
+    static_assert(EngineContextVirtualCount == 98 && SPARK_SDK_VERSION == 12,
                   "IEngineContext's vtable layout changed: bump SPARK_SDK_VERSION and update "
                   "EngineContextVirtualCount together, or an old host will accept a module that "
                   "calls off the end of its vtable.");

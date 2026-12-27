@@ -1,6 +1,6 @@
 /**
  * @file Enemy.cpp
- * @brief AI-driven enemy implementation using engine BehaviorTree system
+ * @brief AI-driven enemy implementation using the public behavior tree framework
  */
 
 #include <Spark/NativeTypes.h>

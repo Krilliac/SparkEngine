@@ -47,6 +47,38 @@ class ArenaProbeTests(unittest.TestCase):
                          [dict(kill, score=0), death, revived], [kill, dict(death, health=50), revived]):
             self.assertFalse(evaluate(self.frames + sequence, True)['revivedAfterDeath'])
 
+    def test_standalone_module_and_host_must_match_their_own_builds(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp).resolve()
+            host = source / 'host'
+            consumer = source / 'consumer'
+            module = source / 'GameModules/SparkGameFPS'
+            package = source / 'package'
+            for folder in (host / 'bin/Release', consumer / 'Release', module, package):
+                folder.mkdir(parents=True)
+            (package / 'SparkEngineConfig.cmake').touch()
+            (host / 'CMakeCache.txt').write_text(f'CMAKE_HOME_DIRECTORY:INTERNAL={source.as_posix()}\n', encoding='utf8')
+            settings = (f'CMAKE_HOME_DIRECTORY:INTERNAL={module.as_posix()}\n'
+                        f'SparkEngine_DIR:PATH={package.as_posix()}\n')
+            (consumer / 'CMakeCache.txt').write_text(settings, encoding='utf8')
+            images = {}
+            files = [host / 'bin/Release/SparkEngine.exe', consumer / 'Release/SparkGameFPS.dll',
+                     consumer / 'Release/SparkGameFPS.dll.sparkabi']
+            for path in files:
+                path.write_bytes(path.name.encode())
+                images[path.name] = digest(path)
+            revision = 'a' * 40
+            with patch('subprocess.check_output', side_effect=[revision, b'']):
+                self.assertTrue(check_build(host, source, revision, images, False, consumer)['standaloneSDKModule'])
+            for path in files:
+                path.write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'installed/build mismatch'):
+                    check_build(host, source, revision, images, False, consumer)
+                path.write_bytes(path.name.encode())
+            (consumer / 'CMakeCache.txt').write_text(settings.replace(module.as_posix(), source.as_posix()), encoding='utf8')
+            with self.assertRaisesRegex(ValueError, 'wrong standalone'):
+                check_build(host, source, revision, images, False, consumer)
+
     def test_device_selection_is_exact(self):
         self.assertEqual(adapter([self.device], self.gpu), self.device)
         self.assertEqual(adapter([self.warp], None), self.warp)

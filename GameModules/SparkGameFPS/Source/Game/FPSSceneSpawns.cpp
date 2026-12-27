@@ -6,7 +6,7 @@
  * selection and event delivery build against the public SDK.
  */
 #include "GameMechanics.h"
-#include "SceneManager/SceneManager.h"
+#include <Spark/SceneManager.h>
 
 #include <charconv>
 

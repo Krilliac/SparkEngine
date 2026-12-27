@@ -225,6 +225,11 @@ namespace Spark::Audio
         m_reverbZones.clear();
     }
 
+    void MusicManager::SetBusVolume(AudioBus bus, float volume)
+    {
+        AudioBusMixer::GetInstance().SetBusVolume(bus, volume);
+    }
+
     void MusicManager::RegisterTrack(const MusicTrack& track)
     {
         m_tracks[track.name] = track;

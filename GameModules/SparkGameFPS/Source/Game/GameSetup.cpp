@@ -14,13 +14,14 @@
 #include <cstdint>
 
 #include "Game.h"
+#include <Spark/SceneManager.h>
+#include <Spark/SparkEngineCamera.h>
 #include "ClassSystem.h"
 #include "Enemy.h"
 #include "WaveSpawner.h"
 #include "ProgressionSystem.h"
 #include "LootSystem.h"
 
-#include "Graphics/GraphicsEngine.h"
 #include <Spark/CubeObject.h>
 #include <Spark/PlaneObject.h>
 #include <Spark/SphereObject.h>
@@ -52,8 +53,8 @@ void Game::InitializeInteractionObjects()
     // The code below shows the equivalent C++ approach for reference.
 
     // --- Code-based approach (kept for reference; scene file is now primary) ---
-    // auto* dev = m_graphics->GetDevice();
-    // auto* ctx = m_graphics->GetContext();
+    // auto* dev = NativeRenderer().GetDevice();
+    // auto* ctx = NativeRenderer().GetContext();
     //
     // // Doors
     // auto* door1 = m_interactionSystem->SpawnDoor({10.0f, 1.5f, 0.0f}, {0.2f, 3.0f, 2.0f}, dev, ctx);
@@ -147,8 +148,8 @@ void Game::InitializeRespawnAndVehicles()
     // NOTE: Vehicles are now defined in the scene file as [Vehicle] entries.
     // The code below shows the equivalent C++ approach for reference.
     //
-    // auto* dev = m_graphics->GetDevice();
-    // auto* ctx = m_graphics->GetContext();
+    // auto* dev = NativeRenderer().GetDevice();
+    // auto* ctx = NativeRenderer().GetContext();
     // m_vehicleSystem->SpawnVehicle(SparkEditor::VehicleType::BUGGY, {25.0f, 0.5f, 0.0f}, dev, ctx);
     // m_vehicleSystem->SpawnVehicle(SparkEditor::VehicleType::MOTORCYCLE, {-25.0f, 0.5f, 0.0f}, dev, ctx);
     // m_vehicleSystem->SpawnVehicle(SparkEditor::VehicleType::TANK, {0.0f, 0.5f, 25.0f}, dev, ctx);
@@ -341,8 +342,8 @@ void Game::InitializeQuestSystem()
 
 Enemy* Game::SpawnEnemy(EnemyType type, float x, float y, float z)
 {
-    auto* dev = m_graphics->GetDevice();
-    auto* ctx = m_graphics->GetContext();
+    auto* dev = NativeRenderer().GetDevice();
+    auto* ctx = NativeRenderer().GetContext();
 
     auto enemy = std::make_unique<Enemy>();
     HRESULT hr = enemy->Initialize(dev, ctx, type, m_player.get());

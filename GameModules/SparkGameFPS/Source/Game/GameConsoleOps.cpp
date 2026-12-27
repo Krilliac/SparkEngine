@@ -9,7 +9,7 @@
 #include <Spark/NativeTypes.h>
 #include "Core/FPSAssert.h"
 #include "Core/FPSLog.h"
-#include "Utils/SparkError.h"
+#include <Spark/NativeDiagnostics.h>
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <windows.h>
 #endif // SPARK_PLATFORM_WINDOWS
@@ -18,9 +18,7 @@
 #include "Game.h"
 #include "ClassSystem.h"
 
-#include "Graphics/GraphicsEngine.h"
-#include "Physics/PhysicsSystem.h"
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
 #include <Spark/GameObject.h>
 #include <Spark/CubeObject.h>
 #include <Spark/PlaneObject.h>
@@ -30,9 +28,10 @@
 #include "Enemy.h"
 #include "Player.h"
 #include "Projectiles/ProjectilePool.h"
-#include "SceneManager/SceneManager.h"
-#include "Engine/Networking/NetworkManager.h"
-#include "Input/InputManager.h"
+#include <Spark/SceneManager.h>
+#ifdef ENABLE_NETWORKING
+#include <Spark/NativeNetwork.h>
+#endif
 #include "MultiplayerSystem.h"
 #include <algorithm>
 #include <cmath>
@@ -163,7 +162,7 @@ void Game::GetPerformanceStats(int& outDrawCalls, int& outTriangles, int& outAct
     {
         try
         {
-            auto metrics = m_graphics->Console_GetStatistics();
+            auto metrics = NativeRenderer().GetStatistics();
             outDrawCalls = static_cast<int>(metrics.drawCalls);
             outTriangles = static_cast<int>(metrics.triangles);
         }
@@ -232,7 +231,7 @@ bool Game::SpawnObject(const std::string& type, float x, float y, float z)
 
     if (newObject)
     {
-        HRESULT hr = newObject->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+        HRESULT hr = newObject->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
         if (SUCCEEDED(hr))
         {
             newObject->SetPosition({x, y, z});
@@ -255,7 +254,7 @@ bool Game::SpawnObject(const std::string& type, float x, float y, float z)
 
 bool Game::DeleteObject(size_t index)
 {
-    if (!SPARK_BOUNDS_CHECK(index, m_gameObjects.size()))
+    if (!Spark::NativeDiagnostics::CheckIndex("index", index, m_gameObjects.size()))
     {
         FPS_LOG_EVERY_SECONDS(Error, 5, "DeleteObject: index {} out of bounds (size={})", index, m_gameObjects.size());
         return false;
@@ -324,8 +323,8 @@ void Game::ApplyGraphicsSettings(bool wireframe, bool vsync, bool showFPS)
     {
         try
         {
-            m_graphics->Console_SetWireframe(wireframe);
-            m_graphics->Console_SetVSync(vsync);
+            NativeRenderer().SetWireframe(wireframe);
+            NativeRenderer().SetVSync(vsync);
             m_showFPS = showFPS;
 
             std::string graphicsMsg =
@@ -355,7 +354,7 @@ void Game::GetGraphicsPerformance(float& outFrameTime, float& outRenderTime, flo
     {
         try
         {
-            auto metrics = m_graphics->Console_GetStatistics();
+            auto metrics = NativeRenderer().GetStatistics();
             outFrameTime = metrics.frameTime;
             outRenderTime = metrics.renderTime;
             outUpdateTime = metrics.presentTime; // Use present time as update time approximation
@@ -376,7 +375,7 @@ void Game::RefreshGraphicsSettings()
         try
         {
             // Trigger a refresh of graphics state
-            m_graphics->Console_ResetDevice();
+            NativeRenderer().ResetDevice();
             FPS_CONSOLE("Graphics settings refreshed successfully", "SUCCESS");
         }
         catch (...)
@@ -758,8 +757,8 @@ void Game::CreateCombatArena()
 {
     FPS_CONSOLE("Creating enhanced combat arena level...", "INFO");
 
-    auto* device = m_graphics->GetDevice();
-    auto* context = m_graphics->GetContext();
+    auto* device = NativeRenderer().GetDevice();
+    auto* context = NativeRenderer().GetContext();
 
     // === LARGE GROUND PLANE (200x200 arena) ===
     {
@@ -947,7 +946,7 @@ void Game::CreateTestScene(const std::string& sceneType)
             for (int z = -10; z <= 10; z += 2)
             {
                 auto cube = std::make_unique<CubeObject>(0.5f);
-                HRESULT hr = cube->Initialize(m_graphics->GetDevice(), m_graphics->GetContext());
+                HRESULT hr = cube->Initialize(NativeRenderer().GetDevice(), NativeRenderer().GetContext());
                 if (SUCCEEDED(hr))
                 {
                     cube->SetPosition({static_cast<float>(x), 0.5f, static_cast<float>(z)});
@@ -986,7 +985,8 @@ Spark::Vehicle* Game::SpawnVehicle(SparkEditor::VehicleType type, float x, float
 {
     if (!m_vehicleSystem || !m_graphics)
         return nullptr;
-    auto* vehicle = m_vehicleSystem->SpawnVehicle(type, {x, y, z}, m_graphics->GetDevice(), m_graphics->GetContext());
+    auto* vehicle =
+        m_vehicleSystem->SpawnVehicle(type, {x, y, z}, NativeRenderer().GetDevice(), NativeRenderer().GetContext());
     if (vehicle)
     {
         // Wire projectile pool so vehicle weapons can fire
@@ -1152,12 +1152,14 @@ void Game::UpdateMultiplayer(float dt)
     input.pitch = std::asin(std::clamp(forward.y, -1.0f, 1.0f));
     if (!m_player->IsInVehicle() && m_player->IsAlive())
     {
-        input.forward = (m_input->IsKeyDown('W') ? 1.0f : 0.0f) - (m_input->IsKeyDown('S') ? 1.0f : 0.0f);
-        input.strafe = (m_input->IsKeyDown('D') ? 1.0f : 0.0f) - (m_input->IsKeyDown('A') ? 1.0f : 0.0f);
-        input.jump = m_input->IsKeyDown(VK_SPACE);
-        input.fire = m_input->IsMouseButtonDown(0);
-        input.reload = m_input->IsKeyDown('R');
-        input.crouch = m_input->IsKeyDown(VK_LCONTROL);
+        input.forward =
+            (NativeControls().IsKeyDown('W') ? 1.0f : 0.0f) - (NativeControls().IsKeyDown('S') ? 1.0f : 0.0f);
+        input.strafe =
+            (NativeControls().IsKeyDown('D') ? 1.0f : 0.0f) - (NativeControls().IsKeyDown('A') ? 1.0f : 0.0f);
+        input.jump = NativeControls().IsKeyDown(VK_SPACE);
+        input.fire = NativeControls().IsMouseButtonDown(0);
+        input.reload = NativeControls().IsKeyDown('R');
+        input.crouch = NativeControls().IsKeyDown(VK_LCONTROL);
     }
 
     while (m_networkInputAccumulator >= kInputStep && multiplayer.IsConnected())
@@ -1177,14 +1179,14 @@ std::string Game::GetNetworkStatus() const
     if (!m_networkInitialized)
         return "Networking not initialized";
     return SparkFPS::FPSMultiplayerSystem::GetInstance().Console_GetStatus() + "\n" +
-           Spark::Net::NetworkManager::GetInstance().Console_GetStatus();
+           Spark::Net::NativeNetwork::Console_GetStatus();
 }
 
 Spark::Net::NetworkStats Game::GetNetworkStats() const
 {
     if (!m_networkInitialized)
         return {};
-    return Spark::Net::NetworkManager::GetInstance().GetStats();
+    return Spark::Net::NativeNetwork::GetStats();
 }
 
 #endif // ENABLE_NETWORKING

@@ -68,6 +68,26 @@ NATIVE_CLASSES = (
     "Mesh", "Vertex", "MeshSubmesh",
 )
 
+# SDK 12 passes these values across the host/module boundary or calls their
+# native methods directly. std::vector, math types, callbacks and the camera's
+# nested state record cannot be reduced to the scalar LP64 layout model.
+SDK12_RECORDS = (
+    "Spark::Net::NativeHit", "Spark::Net::NativeNetwork", "Spark::Net::NetworkMessage", "Spark::Net::HistorySnapshot",
+    "SceneManager", "SceneMetadata", "SceneNode", "Spark::NativeDiagnostics", "Spark::NativeBranchGuard",
+    "SparkEngineCamera", "Spark::NativeInput", "Spark::NativePhysics", "Spark::NativeGraphics",
+    "Spark::NativeTextureCommands", "Spark::NativeAssetCommands", "Spark::FrameStatistics",
+    "Spark::SaveMetadata", "Spark::ISaveService", "Spark::FracturePiece", "Spark::FracturePattern",
+    "Spark::DialogueChoice", "Spark::DialogueNode", "Spark::Audio::MusicTrack",
+    "Spark::Audio::DynamicMusicState", "Spark::Cinematic::CameraKeyframe", "Spark::Cinematic::FadeKeyframe",
+    "Spark::Cinematic::SubtitleCue", "Spark::Cinematic::EventCue", "Spark::Cinematic::SequenceDefinition",
+    "Spark::Net::NetworkStats", "Spark::PredictedInput", "Spark::PredictedState",
+)
+SDK12_ENUMS = (
+    "Spark::Net::ChannelType", "Spark::Net::ConnectionState",
+    "Spark::DialogueNodeType", "Spark::Audio::AudioBus", "Spark::Audio::CombatIntensity",
+    "Spark::Cinematic::InterpolationMode", "Spark::Net::MessageType",
+)
+
 # LP64 (Linux/macOS x64/arm64) size and alignment of the scalar types the ABI
 # structs use. An unknown field type is a hard error: extend this table
 # deliberately rather than guess a layout.
@@ -277,6 +297,21 @@ def walk_scope(text: str, prefix: str, header_name: str, surface: Surface) -> No
             surface.classes[name] = parse_class(body, klass.group(3), header_name)
             if name in NATIVE_CLASSES:
                 surface.classes[name]["native"] = parse_native_class(body, klass.group(3), header_name, name)
+            if name in SDK12_RECORDS:
+                surface.classes[name]["declarations"] = record_declarations(body)
+
+
+def record_declarations(body: str) -> list[str]:
+    """Preserve member order and nested type definitions. Ignore inline function bodies."""
+    declarations = []
+    for raw, block in split_statements(body, constructor_initializers=True):
+        header = clean_header(raw)
+        if not header:
+            continue
+        if block is not None and _BLOCK_HEAD.match(header):
+            header += " {" + block + "}"
+        declarations.append(normalize_signature(header))
+    return declarations
 
 
 def parse_class(body: str, bases: str | None, header_name: str) -> dict:
@@ -496,6 +531,18 @@ def extract(include_root: Path) -> tuple[dict, dict]:
         if missing:
             raise ParseError(f"required native SDK classes were not found: {', '.join(missing)}")
         surface_json["native_classes"] = native
+    if facts["sdk_version"] >= 12:
+        records = {}
+        for name in SDK12_RECORDS:
+            if name not in surface.classes or not surface.classes[name]["declarations"]:
+                raise ParseError(f"required SDK record {name} was not found or was empty")
+            info = surface.classes[name]
+            records[name] = {"bases": info["bases"], "declarations": info["declarations"]}
+        surface_json["native_records"] = records
+        for name in SDK12_ENUMS:
+            if name not in surface.enums:
+                raise ParseError(f"ABI enum {name} was not found")
+            enums[name] = surface.enums[name]
     return surface_json, facts
 
 

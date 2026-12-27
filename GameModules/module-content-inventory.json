@@ -104,34 +104,14 @@
           "integrityCoveredFileCount": 10
         }
       ],
-      "privateEngineHeaders": [
-        "Audio/MusicManager.h",
-        "Camera/SparkEngineCamera.h",
-        "Core/FaultIsolation.h",
-        "Engine/AI/BehaviorTree.h",
-        "Engine/Cinematic/Sequencer.h",
-        "Engine/Destruction/DestructionSystem.h",
-        "Engine/Dialogue/DialogueSystem.h",
-        "Engine/Networking/ClientPrediction.h",
-        "Engine/Networking/NetworkManager.h",
-        "Engine/Replay/ReplaySystem.h",
-        "Engine/SaveSystem/SaveSystem.h",
-        "Engine/Security/MemoryIntegrity.h",
-        "Graphics/AssetPipeline.h",
-        "Graphics/GraphicsEngine.h",
-        "Graphics/TextureSystem.h",
-        "Input/InputManager.h",
-        "Physics/PhysicsSystem.h",
-        "SceneManager/SceneManager.h",
-        "Utils/SparkError.h"
-      ],
-      "privateEngineHeaderCount": 19,
+      "privateEngineHeaders": [],
+      "privateEngineHeaderCount": 0,
       "copiedInfrastructureFiles": [
         "GameModules/SparkGameFPS/Source/Game/GameEngineSystems.cpp"
       ],
       "engineBuildCoupling": {
         "linksSparkEngineLib": true,
-        "engineSourceIncludeDirectory": true
+        "engineSourceIncludeDirectory": false
       }
     },
     {

@@ -28,6 +28,27 @@ check before use. Use the public service interfaces in the SDK for logging,
 console commands, state validation, networking, and telemetry. The context is
 borrowed and does not transfer ownership to the module.
 
+### SDK 12 game-thread services
+
+Include the corresponding `Spark/I…Service.h` header before using a getter.
+These optional services can be unavailable during startup or teardown.
+
+| Getter | Public interface | Use |
+| --- | --- | --- |
+| `GetSaveService()` | `Spark::ISaveService` | Save and load with the current world and synchronous custom-state validation |
+| `GetMusicService()` | `Spark::Audio::IMusicService` | Register tracks and control intensity and bus volumes |
+| `GetDialogueService()` | `Spark::IDialogueService` | Register copied dialogue nodes and start conversations |
+| `GetDestructionService()` | `Spark::IDestructionService` | Register fracture patterns and trigger destruction |
+| `GetReplayService()` | `Spark::IReplayService` | Control replay recording and playback |
+| `GetSequenceService()` | `Spark::Cinematic::ISequenceService` | Register named tracks, play, stop and seek |
+
+Native modules can wrap existing host references with `Spark::NativeGraphics`,
+`Spark::NativeInput` and `Spark::NativePhysics`. The views borrow their host
+objects. Reacquire texture and asset views after a device reset. Consume
+physics overlap results before the world changes. Remove network handlers
+before unloading. The SDK headers for these calls have the same names as
+their classes, including `Spark/NativeNetwork.h` for `Spark::Net::NativeNetwork`.
+
 ## Weather commands (`Spark/IWeatherService.h`)
 
 `GetWeatherService()` returns a borrowed optional `IWeatherService`. Call
@@ -78,7 +99,7 @@ module binary ABI: the block has its own magic, version and size check, and
 the C++ factory is called. The host checks the magic, descriptor format, SDK
 and runtime ABI versions, compiler family and version, C++ language level,
 runtime library, iterator debug level, and pointer size. The descriptor is
-64 bytes for descriptor version 1 and `SPARK_SDK_VERSION` 11.
+64 bytes for descriptor version 1 and `SPARK_SDK_VERSION` 12.
 
 `Spark::CheckModuleCompatibility()` returns the status. For a diagnostic,
 `Spark::GetModuleCompatibilityMismatch()` identifies the sidecar field and

@@ -468,12 +468,9 @@ namespace Spark
  *       ss.Load("checkpoint1", world);
  * @endcode
  */
-    class SaveSystem
+    class SaveSystem : public ISaveService
     {
       public:
-        using CustomStateValidator =
-            std::function<bool(const std::unordered_map<std::string, std::string>& customState)>;
-
         /**
      * @brief Access the singleton SaveSystem instance.
      *
@@ -531,7 +528,7 @@ namespace Spark
          * ECS components (for example a template's active encounter or session cursor).
          */
         bool Save(const std::string& slotName, ::World& world, const SaveMetadata& metadata,
-                  const std::unordered_map<std::string, std::string>& customState);
+                  const std::unordered_map<std::string, std::string>& customState) override;
 
         /**
      * @brief Load a previously saved game state from the specified slot.
@@ -581,7 +578,7 @@ namespace Spark
          */
         bool Load(const std::string& slotName, ::World& world,
                   std::unordered_map<std::string, std::string>& outCustomState,
-                  const CustomStateValidator& customStateValidator);
+                  const CustomStateValidator& customStateValidator) override;
 
         /**
      * @brief Save the current game state to the dedicated quicksave slot.
@@ -655,7 +652,7 @@ namespace Spark
      * @return  Vector of SaveMetadata, one per discovered save file. Empty if the
      *          directory contains no valid save files.
      */
-        std::vector<SaveMetadata> GetSaveSlots() const;
+        std::vector<SaveMetadata> GetSaveSlots() const override;
 
         /**
      * @brief Read the metadata header for a specific save slot without loading entities.
@@ -681,7 +678,7 @@ namespace Spark
      * @return          `true` if `<saveDirectory>/<slotName>.spark_save` or its
      *                  `.bak` companion exists on disk.
      */
-        bool SaveExists(const std::string& slotName) const;
+        bool SaveExists(const std::string& slotName) const override;
 
         /**
      * @brief Exclude a component type from every world snapshot.
@@ -809,7 +806,7 @@ namespace Spark
      *
      * @return The save directory path.
      */
-        const std::string& GetSaveDirectory() const noexcept { return m_saveDirectory; }
+        const std::string& GetSaveDirectory() const noexcept override { return m_saveDirectory; }
 
         /** @brief Set the file cache for save I/O (non-owning). */
         void SetFileCache(LocalFileCache* cache) { m_fileCache = cache; }

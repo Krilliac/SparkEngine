@@ -31,3 +31,11 @@ endif()
 add_dependencies(spark_package_smoke spark_package_module_header_smoke)
 
 add_subdirectory(FPSProgression)
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../GameModules/SparkGameFPS/cmake/InstalledFPS.cmake")
+spark_add_installed_fps()
+get_property(_sdk_version GLOBAL PROPERTY SPARK_MODULE_CURRENT_SDK_VERSION)
+add_test(NAME SparkFPSInstalledModuleABI
+    COMMAND "${CMAKE_COMMAND}" "-DMODULE=$<TARGET_FILE:SparkGameFPS>"
+        "-DSDK_VERSION=${_sdk_version}" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckFPSModule.cmake")
+set_tests_properties(SparkFPSInstalledModuleABI PROPERTIES TIMEOUT 60 LABELS "sdk;package;fps;integration")
