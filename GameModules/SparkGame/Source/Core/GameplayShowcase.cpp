@@ -68,7 +68,7 @@ void GameplayShowcase::Shutdown()
     if (m_coroutineScheduled)
     {
         if (auto* scheduler = m_context ? m_context->GetCoroutineScheduler() : nullptr)
-            scheduler->StopCoroutine(LifecycleCoroutineName);
+            scheduler->StopCoroutine(m_coroutineName);
         m_coroutineScheduled = false;
         m_coroutineStage = "stopped";
     }
@@ -312,7 +312,12 @@ void GameplayShowcase::StartShowcaseCoroutine()
     }
 
     // spawn -> 3 s -> damage -> 2 s -> heal, ticked by the host's scheduler.
-    scheduler->StartCoroutine(LifecycleCoroutineName)
+    // A staged replacement runs OnLoad before the old instance stops its
+    // coroutine. Give each live instance a distinct cancellation key.
+    m_coroutineName = LifecycleCoroutineName;
+    for (size_t suffix = 1; scheduler->IsRunning(m_coroutineName); ++suffix)
+        m_coroutineName = std::string(LifecycleCoroutineName) + "." + std::to_string(suffix);
+    scheduler->StartCoroutine(m_coroutineName)
         .Do([this]() { SpawnCoroutineTarget(); })
         .WaitForSeconds(CoroutineDamageDelaySeconds)
         .Do([this]() { DamageCoroutineTarget(); })
@@ -330,7 +335,7 @@ void GameplayShowcase::AbortCoroutineSequence(const std::string& reason)
     m_coroutineStage = "failed: " + reason;
     m_coroutineScheduled = false;
     if (auto* scheduler = m_context ? m_context->GetCoroutineScheduler() : nullptr)
-        scheduler->StopCoroutine(LifecycleCoroutineName);
+        scheduler->StopCoroutine(m_coroutineName);
     Spark::ModuleLog::Warn(m_context, "[Showcase] Coroutine sequence stopped: {}", reason);
 }
 
@@ -519,7 +524,7 @@ std::string GameplayShowcase::DoQuickLoad()
     if (m_coroutineScheduled)
     {
         if (auto* scheduler = m_context->GetCoroutineScheduler())
-            scheduler->StopCoroutine(LifecycleCoroutineName);
+            scheduler->StopCoroutine(m_coroutineName);
         m_coroutineScheduled = false;
         m_coroutineStage = "stopped by quickload";
     }

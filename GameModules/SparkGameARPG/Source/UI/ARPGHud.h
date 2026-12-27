@@ -24,6 +24,7 @@
 namespace Spark::UI
 {
     class UILabel;
+    class UIPanel;
     class UIProgressBar;
     class UISystem;
 } // namespace Spark::UI
@@ -89,6 +90,7 @@ namespace ARPG
 
       private:
         Spark::UI::UISystem* m_ui = nullptr;
+        Spark::UI::UIPanel* m_panel = nullptr;
         std::array<Spark::UI::UILabel*, LabelCount> m_labels{};
         std::array<Spark::UI::UIProgressBar*, BarCount> m_bars{};
         ARPGHudModel m_applied;

@@ -64,6 +64,14 @@ destroys the channels themselves, so prepare the shared channels again before
 new subscriptions if a bus is reused. Module code must wait for any active
 publish calls to finish before unloading.
 
+EnTT keeps its component pools after the last entity is removed. For modules
+that use the host world directly, the runtime creates the built-in pools used
+by the sample games before calling `OnLoad`. Keep custom pools that depend on
+module code in a module-owned world, or create them from resident code that
+outlives the registry. A replacement starts before the previous instance shuts
+down. Release only your own panels, callbacks and scheduled work, including
+when startup fails.
+
 To time a development reload, set `SPARK_MODULE_RELOAD_TRACE=1` and run
 `module_reload` in the player console. The log shows the entered stage,
 previous stage duration and total elapsed time in milliseconds. Stateful

@@ -347,6 +347,14 @@ TEST(SparkGameShowcase_CoroutineSequence)
     showcase.manager.InitializeAll(&context);
     ASSERT_TRUE(showcase.manager.GetModule(MODULE_NAME) != nullptr);
 
+    // Unmapping the first game must leave both the host's component pools
+    // and the replacement's coroutine usable during a second swap.
+    for (int swap = 0; swap < 2; ++swap)
+    {
+        ASSERT_TRUE(showcase.manager.ReloadModule(MODULE_NAME, &context));
+        ASSERT_EQ(scheduler.ActiveCount(), size_t{1});
+    }
+
     // Scheduled on the host scheduler during load, but no step runs until it ticks.
     EXPECT_TRUE(scheduler.IsRunning(COROUTINE_NAME));
     EXPECT_EQ(scheduler.ActiveCount(), size_t{1});

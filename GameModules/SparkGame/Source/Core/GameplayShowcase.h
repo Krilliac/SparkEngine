@@ -133,6 +133,7 @@ class GameplayShowcase
 
     /** @brief Scheduler name of the showcase lifecycle coroutine (stopped by name in Shutdown). */
     static constexpr const char* LifecycleCoroutineName = "SparkGame.ShowcaseLifecycle";
+    std::string m_coroutineName;
     /** @brief Seconds between the coroutine spawning its target and damaging it. */
     static constexpr float CoroutineDamageDelaySeconds = 3.0f;
     /** @brief Seconds between the coroutine damaging its target and healing it. */

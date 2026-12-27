@@ -18,6 +18,7 @@
 #include "TestFramework.h"
 
 #include "Core/ModuleManager.h"
+#include "Engine/ECS/Components.h"
 #include "Utils/InvalidStateDetector.h"
 #include "Utils/SparkConsole.h"
 #include <Spark/Version.h>
@@ -110,6 +111,9 @@ namespace
         Spark::EventBus* GetEventBus() override { return &events; }
         const Spark::EventBus* GetEventBus() const override { return &events; }
         Spark::EventBus events;
+        World* GetWorld() override { return &world; }
+        const World* GetWorld() const override { return &world; }
+        World world;
         AudioEngine* GetAudio() override { return nullptr; }
         const AudioEngine* GetAudio() const override { return nullptr; }
         PhysicsSystem* GetPhysics() override { return nullptr; }
@@ -260,6 +264,15 @@ TEST(ModuleReload_RepeatedReloadModuleKeepsSingleRegistration)
     UnloadGateScope::Set("");
     ExpectFixtureRegistrations(host, empty, 1);
     EXPECT_TRUE(diagnostics.GetSnapshot().stage == ReloadDiagnostics::Stage::Idle);
+
+    // Const lookup never creates a missing EnTT pool. The resident host must
+    // prepare these before a game image can allocate them with its own vtable.
+    const auto& registry = context.world.GetRegistry();
+    ASSERT_TRUE(registry.storage<NameComponent>() != nullptr);
+    ASSERT_TRUE(registry.storage<TagComponent>() != nullptr);
+    ASSERT_TRUE(registry.storage<HealthComponent>() != nullptr);
+    ASSERT_TRUE(registry.storage<MeshRenderer>() != nullptr);
+    ASSERT_TRUE(registry.storage<Transform>() != nullptr);
 
     HostFootprint baseline;
     for (int cycle = 0; cycle < kReloadCycles; ++cycle)

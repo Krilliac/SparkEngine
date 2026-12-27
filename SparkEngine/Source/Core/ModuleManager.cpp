@@ -13,6 +13,7 @@
 #include "Spark/ModuleABI.h"
 #include "Spark/Version.h"
 #include "Utils/CrashHandler.h"
+#include "Engine/ECS/Components.h"
 #include "Engine/SaveSystem/SaveSystem.h"
 #ifdef ENABLE_NETWORKING
 #include "Engine/Networking/NetworkManager.h"
@@ -1311,6 +1312,24 @@ bool ModuleManager::InitializeAll(Spark::IEngineContext* context)
             console.LogError("Refusing to initialize modules: " + graphError);
             return false;
         }
+    }
+
+    // EnTT retains component pools even after the last entity is destroyed.
+    // Allocate the built-in pools used by game modules in the resident image
+    // so their virtual erase and destruction functions survive a DLL swap.
+    if (auto* world = context->GetWorld())
+    {
+        auto& registry = world->GetRegistry();
+        (void)registry.storage<NameComponent>();
+        (void)registry.storage<Transform>();
+        (void)registry.storage<HealthComponent>();
+        (void)registry.storage<MeshRenderer>();
+        (void)registry.storage<TagComponent>();
+        (void)registry.storage<RigidBodyComponent>();
+        (void)registry.storage<AIComponent>();
+        (void)registry.storage<NetworkIdentity>();
+        (void)registry.storage<AnimationController>();
+        (void)registry.storage<Script>();
     }
 
     // EventBus retains empty channels after unsubscribe. If the first subscriber

@@ -76,10 +76,12 @@ namespace ARPG
         {
             return false;
         }
+        Shutdown();
         m_ui = ui;
         m_hasApplied = false;
 
         Spark::UI::UIPanel* panel = ui->GetCanvas().CreatePanel(PanelName);
+        m_panel = panel;
         panel->SetAnchor(Spark::UI::Anchor::TopLeft);
         panel->SetLayout(Spark::UI::LayoutDirection::Vertical);
         panel->SetPosition(20.0f, 20.0f);
@@ -139,8 +141,10 @@ namespace ARPG
     {
         if (m_ui)
         {
-            m_ui->GetCanvas().RemovePanel(PanelName);
+            // The next instance may already have created another ARPGHud.
+            m_ui->GetCanvas().RemovePanel(m_panel);
         }
+        m_panel = nullptr;
         m_ui = nullptr;
         m_labels.fill(nullptr);
         m_bars.fill(nullptr);
