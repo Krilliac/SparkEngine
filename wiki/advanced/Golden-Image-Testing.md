@@ -460,10 +460,10 @@ auto pixels = Spark::GoldenImageTestRunner::LoadPNG("input.png", w, h);
 - [[RHI-Overview]] -- RHI abstraction layer and backend implementations
 - [[Testing]] -- Unit test infrastructure and CTest setup
 
-## RHI-210 capture continuation (2026-10-01)
+## D3D11 frame, FPS and world comparisons
 
-The new capture plans and their current deferred-pass blockers are documented in
-[the RHI-210 capture handoff](../../Tests/GoldenImages/RHI210-CAPTURE.md). Pending
-manifest entries carry no baseline or numeric threshold and are excluded from
-the reviewed comparison set. The registered lanes fail closed until capture and
-owner review; no readiness promotion follows from the tooling changes.
+The owner approved review set `340ac42250058f77` on 2026-12-26. The
+`D3D11FrameGolden`, `D3D11SceneGolden` and `D3D11WorldGolden` tests compare
+seven images exactly on WARP. The [capture handoff](../../Tests/GoldenImages/RHI210-CAPTURE.md)
+records the software rasterizer, the repeatability measurements and the pixel
+mismatches produced by disabling each pass. Hardware qualification is separate.

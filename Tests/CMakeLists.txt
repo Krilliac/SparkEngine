@@ -3195,7 +3195,7 @@ if(WIN32)
     # the frame), the FPS module's authored level1.scene through SceneManager and
     # RenderScene (TestRHI210D3D11SceneGoldenReal.cpp), and the ECS world renderer's
     # opaque and transparent sprite passes (TestRHI210D3D11WorldGoldenReal.cpp), each
-    # awaiting capture and owner review in manifest.json; missing baselines fail closed. Exact counts;
+    # verified against owner-reviewed WARP baselines in manifest.json. Exact counts;
     # the main suite excludes the families.
     add_test(NAME D3D11FrameGolden COMMAND $<TARGET_FILE:SparkTests> --warn-is-error)
     set_tests_properties(D3D11FrameGolden PROPERTIES
@@ -3240,14 +3240,8 @@ if(WIN32)
     set_tests_properties(D3D11PassGolden D3D11FrameGolden D3D11SceneGolden D3D11WorldGolden D3D11PrimaryGolden PROPERTIES
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:SparkTests>"
         LABELS "d3d11-golden;d3d11-validation;d3d11-debug-layer;d3d11;stable-v1")
-    # The Primary deferred geometry, lighting and shadow baselines were reviewed
-    # on 2026-10-02. Their production passes and zero-tolerance comparisons pass,
-    # and disabling each pass produces a pixel mismatch, so this suite runs in CI.
-    # Frame/FPS/world captures still await their renderer fixes and owner review;
-    # keep those suites visibly disabled until their own integration is complete
-    # (Tests/GoldenImages/RHI210-CAPTURE.md).
-    set_tests_properties(D3D11FrameGolden D3D11SceneGolden D3D11WorldGolden PROPERTIES
-        DISABLED TRUE)
+    # Primary (2026-10-02) and frame, FPS and world (2026-12-26) use exact
+    # WARP comparisons. See Tests/GoldenImages/RHI210-CAPTURE.md for review history.
     add_test(NAME D3D11_PlaneFallback COMMAND $<TARGET_FILE:SparkTests> --warn-is-error)
     set_tests_properties(D3D11_PlaneFallback PROPERTIES
         ENVIRONMENT "SPARK_TEST_FILE=TestPlaneObjectFallbackReal.cpp;SPARK_TEST_EXPECT_COUNT=2"

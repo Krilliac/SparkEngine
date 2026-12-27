@@ -764,7 +764,7 @@
             "Tools/rhi210_capture.py",
             "Tests/Tools/test_rhi210_capture.py"
           ],
-          "note": "Four post-pass and three Primary WARP baselines are approved. D3D11PrimaryGolden is enabled after four local tests (537700 assertions) and pixel mismatches for geometry, lighting and shadow disabled-pass controls. G-buffer and lighting resolve exist. Frame/FPS-scene/world remain disabled: seven captures and renderer rechecks are pending. No final-tree hosted or hardware proof."
+          "note": "Four post-pass and three Primary WARP baselines are approved. D3D11PrimaryGolden is enabled after four local tests (537700 assertions) and pixel mismatches for geometry, lighting and shadow disabled-pass controls. G-buffer and lighting resolve exist. The frame, FPS-scene and world suites now use seven owner-approved WARP images from set 340ac42250058f77. Five runs were identical and each disabled-pass control produced a pixel mismatch. No final-tree hosted or hardware proof."
         },
         {
           "criterionDigest": "sha256:745ccd700288",
@@ -799,7 +799,7 @@
             "SparkEngine/Source/Graphics/GPUTimestampQuery.h",
             "Tests/RHI210D3D11EngineFixture.h"
           ],
-          "note": "D3D11_Validation, the reviewed post-pass goldens and the enabled Primary suite require the debug layer and zero warnings/errors/corruption/discards, with injected counter or disabled-pass controls; GPUTimestampQuery no longer abandons disjoint queries (#408). The disabled frame/FPS-scene/world suites are not evidence yet. Hardware qualification remains pending. Producer build-windows-vs2022."
+          "note": "D3D11_Validation, the reviewed post-pass goldens and the enabled Primary suite require the debug layer and zero warnings/errors/corruption/discards, with injected counter or disabled-pass controls; GPUTimestampQuery no longer abandons disjoint queries (#408). The frame, FPS-scene and world suites are enabled with local WARP comparisons. Hardware qualification remains pending. Producer build-windows-vs2022."
         },
         {
           "criterionDigest": "sha256:0a3989a189ef",
