@@ -278,8 +278,8 @@ TEST(VisualScriptWorld_OverlappingOwnersAndRollback)
 {
     GameplayFixture game;
     ASSERT_TRUE(game.ready);
-    auto* prior = AngelScriptEngine::GetBoundWorld();
-    ASSERT_TRUE(prior == &game.world);
+    AngelScriptEngine::BindWorld(nullptr); // Drop ScriptRuntimeSystem::Update's independent host binding.
+    ASSERT_TRUE(AngelScriptEngine::GetBoundWorld() == &game.world);
     int replacement = 0;
     int rejected = 0;
     World candidateWorld;
