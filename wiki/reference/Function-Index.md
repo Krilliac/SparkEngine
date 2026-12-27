@@ -3908,7 +3908,7 @@
 | `ClearSelection` | function | SparkEditor | [HierarchyPanel.h:L150](../../SparkEditor/Source/Panels/HierarchyPanel.h#L150) | Clear selection |
 | `ClearSelection` | function | SparkEditor | [SelectionManager.h:L265](../../SparkEditor/Source/Panels/SelectionManager.h#L265) | Clear all selected entities |
 | `ClearSelection` | function | Tests | [TestSelectionManager.cpp:L89](../../Tests/TestSelectionManager.cpp#L89) |  |
-| `ClearSensitivePayload` | function | SparkSDK | [NetworkMessage.h:L43](../../SparkSDK/Include/Spark/NetworkMessage.h#L43) |  |
+| `ClearSensitivePayload` | function | SparkSDK | [NetworkMessage.h:L48](../../SparkSDK/Include/Spark/NetworkMessage.h#L48) |  |
 | `ClearSent` | function | Tests | [TestServerMockClient.cpp:L263](../../Tests/TestServerMockClient.cpp#L263) |  |
 | `ClearSequences` | function | SparkEngine | [Sequencer.h:L321](../../SparkEngine/Source/Engine/Cinematic/Sequencer.h#L321) | Destroy every sequence and discard queued cues while module code is still resident. |
 | `ClearSession` | function | GameModules | [TFAccountSystem.h:L139](../../GameModules/SparkGameMMOFPS/Source/Account/TFAccountSystem.h#L139) | Bind a connection to an account (session layer, Task 4). |

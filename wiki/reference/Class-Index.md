@@ -1416,7 +1416,7 @@
 | `EntitySnapshot` | struct | Tests | [TestLagCompensationIntegration.cpp:L28](../../Tests/TestLagCompensationIntegration.cpp#L28) |  |
 | `EntitySpawnEvent` | struct | GameModules | [MMOEntityEventCodec.h:L26](../../GameModules/SparkGameMMO/Source/Player/MMOEntityEventCodec.h#L26) |  |
 | `EntitySpawnMessage` | struct | Tests | [TestNetworkReplicationIntegration.cpp:L221](../../Tests/TestNetworkReplicationIntegration.cpp#L221) |  |
-| `EntityState` | struct | SparkSDK | [NetworkMessage.h:L64](../../SparkSDK/Include/Spark/NetworkMessage.h#L64) |  |
+| `EntityState` | struct | SparkSDK | [NetworkMessage.h:L69](../../SparkSDK/Include/Spark/NetworkMessage.h#L69) |  |
 | `EntitySubscriptionHandle` | class | SparkEngine | [EntityEventBus.h:L56](../../SparkEngine/Source/Utils/EntityEventBus.h#L56) | RAII handle for entity-scoped subscriptions. |
 | `EntityTransformTrack` | class | SparkEngine | [Sequencer.h:L120](../../SparkEngine/Source/Engine/Cinematic/Sequencer.h#L120) |  |
 | `Entry` | struct | GameModules | [TFReplicationRefresh.h:L47](../../GameModules/SparkGameMMOFPS/Source/Net/TFReplicationRefresh.h#L47) |  |
@@ -1970,7 +1970,7 @@
 | `HiddenWindow` | class | Tests | [RHI210D3D11EngineFixture.h:L67](../../Tests/RHI210D3D11EngineFixture.h#L67) |  |
 | `HierarchyPanel` | class | SparkEditor | [EditorUI.h:L116](../../SparkEditor/Source/Core/EditorUI.h#L116) |  |
 | `HierarchyPanel` | class | SparkEditor | [HierarchyPanel.h:L47](../../SparkEditor/Source/Panels/HierarchyPanel.h#L47) |  |
-| `HistorySnapshot` | struct | SparkSDK | [NetworkMessage.h:L61](../../SparkSDK/Include/Spark/NetworkMessage.h#L61) |  |
+| `HistorySnapshot` | struct | SparkSDK | [NetworkMessage.h:L66](../../SparkSDK/Include/Spark/NetworkMessage.h#L66) |  |
 | `Hit` | struct | GameModules | [TFVehicleSystemDamage.cpp:L115](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystemDamage.cpp#L115) |  |
 | `HitBuffer` | struct | Tests | [RHI210D3D11GoldenSupport.h:L723](../../Tests/RHI210D3D11GoldenSupport.h#L723) |  |
 | `HitchDetector` | class | SparkEngine | [HitchDetector.h:L87](../../SparkEngine/Source/Utils/HitchDetector.h#L87) | Singleton detector for frame-time spikes and micro-stutters |
@@ -2952,7 +2952,7 @@
 | `NetworkMessage` | struct | GameModules | [MultiplayerSystem.h:L52](../../GameModules/SparkGameFPS/Source/Game/MultiplayerSystem.h#L52) |  |
 | `NetworkMessage` | struct | GameModules | [MMOChatSystem.h:L49](../../GameModules/SparkGameMMO/Source/Chat/MMOChatSystem.h#L49) |  |
 | `NetworkMessage` | struct | SparkEngine | [PacketValidator.h:L32](../../SparkEngine/Source/Engine/Networking/PacketValidator.h#L32) |  |
-| `NetworkMessage` | struct | SparkSDK | [NetworkMessage.h:L33](../../SparkSDK/Include/Spark/NetworkMessage.h#L33) |  |
+| `NetworkMessage` | struct | SparkSDK | [NetworkMessage.h:L38](../../SparkSDK/Include/Spark/NetworkMessage.h#L38) |  |
 | `NetworkMessage` | struct | Tests | [TestNetworkManagerOrchestration.cpp:L64](../../Tests/TestNetworkManagerOrchestration.cpp#L64) |  |
 | `NetworkMessage` | struct | Tests | [TestServerMockClient.cpp:L62](../../Tests/TestServerMockClient.cpp#L62) |  |
 | `NetworkOnlyContext` | class | Tests | [TestReliableOrderedSequenceReal.cpp:L424](../../Tests/TestReliableOrderedSequenceReal.cpp#L424) |  |

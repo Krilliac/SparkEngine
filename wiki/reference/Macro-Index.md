@@ -995,7 +995,7 @@
 | `SelectionCallback` | alias | SparkEditor | [SelectionManager.h:L141](../../SparkEditor/Source/Panels/SelectionManager.h#L141) | Callback signature for selection changes |
 | `SelectionCallback` | alias | Tests | [TestSelectionManager.cpp:L30](../../Tests/TestSelectionManager.cpp#L30) |  |
 | `SentState` | alias | GameModules | [TFVehicleSystem.h:L148](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystem.h#L148) |  |
-| `SequenceNumber` | alias | SparkSDK | [NetworkMessage.h:L15](../../SparkSDK/Include/Spark/NetworkMessage.h#L15) |  |
+| `SequenceNumber` | alias | SparkSDK | [NetworkMessage.h:L20](../../SparkSDK/Include/Spark/NetworkMessage.h#L20) |  |
 | `SequenceNumber` | alias | Tests | [TestNetworkManagerOrchestration.cpp:L27](../../Tests/TestNetworkManagerOrchestration.cpp#L27) |  |
 | `SequenceNumber` | alias | Tests | [TestReliableChannel.cpp:L18](../../Tests/TestReliableChannel.cpp#L18) |  |
 | `SerializeFunc` | alias | SparkEngine | [SaveSystem.h:L184](../../SparkEngine/Source/Engine/SaveSystem/SaveSystem.h#L184) | Function signature for component serialization. |

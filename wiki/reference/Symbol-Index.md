@@ -4333,7 +4333,7 @@
 | `ChannelStyle` | struct | GameModules | [TFChatWindow.cpp:L39](../../GameModules/SparkGameMMOFPS/Source/UI/TFChatWindow.cpp#L39) |  |
 | `ChannelToString` | function | GameModules | [MMOChatSystem.h:L183](../../GameModules/SparkGameMMO/Source/Chat/MMOChatSystem.h#L183) |  |
 | `ChannelType` | enum | GameModules | [MMOChatSystem.h:L50](../../GameModules/SparkGameMMO/Source/Chat/MMOChatSystem.h#L50) |  |
-| `ChannelType` | enum | SparkSDK | [NetworkMessage.h:L17](../../SparkSDK/Include/Spark/NetworkMessage.h#L17) |  |
+| `ChannelType` | enum | SparkSDK | [NetworkMessage.h:L22](../../SparkSDK/Include/Spark/NetworkMessage.h#L22) |  |
 | `ChannelType` | enum | Tests | [TestNetworkManagerOrchestration.cpp:L57](../../Tests/TestNetworkManagerOrchestration.cpp#L57) |  |
 | `ChannelType` | enum | Tests | [TestServerMockClient.cpp:L55](../../Tests/TestServerMockClient.cpp#L55) |  |
 | `ChaosActive` | function | GameModules | [TFBotSystem.h:L104](../../GameModules/SparkGameMMOFPS/Source/Game/TFBotSystem.h#L104) |  |
@@ -4896,7 +4896,7 @@
 | `ClearSelection` | function | SparkEditor | [HierarchyPanel.h:L150](../../SparkEditor/Source/Panels/HierarchyPanel.h#L150) | Clear selection |
 | `ClearSelection` | function | SparkEditor | [SelectionManager.h:L265](../../SparkEditor/Source/Panels/SelectionManager.h#L265) | Clear all selected entities |
 | `ClearSelection` | function | Tests | [TestSelectionManager.cpp:L89](../../Tests/TestSelectionManager.cpp#L89) |  |
-| `ClearSensitivePayload` | function | SparkSDK | [NetworkMessage.h:L43](../../SparkSDK/Include/Spark/NetworkMessage.h#L43) |  |
+| `ClearSensitivePayload` | function | SparkSDK | [NetworkMessage.h:L48](../../SparkSDK/Include/Spark/NetworkMessage.h#L48) |  |
 | `ClearSent` | function | Tests | [TestServerMockClient.cpp:L263](../../Tests/TestServerMockClient.cpp#L263) |  |
 | `ClearSequences` | function | SparkEngine | [Sequencer.h:L321](../../SparkEngine/Source/Engine/Cinematic/Sequencer.h#L321) | Destroy every sequence and discard queued cues while module code is still resident. |
 | `ClearSession` | function | GameModules | [TFAccountSystem.h:L139](../../GameModules/SparkGameMMOFPS/Source/Account/TFAccountSystem.h#L139) | Bind a connection to an account (session layer, Task 4). |
@@ -6120,7 +6120,7 @@
 | `ConnectionScopeFilter` | class | SparkEngine | [ConnectionScopeFilter.h:L86](../../SparkEngine/Source/Engine/Networking/ConnectionScopeFilter.h#L86) | Per-connection entity visibility filter for network replication |
 | `ConnectionSnapshot` | struct | SparkEngine | [DeltaSnapshotManager.h:L52](../../SparkEngine/Source/Engine/Networking/DeltaSnapshotManager.h#L52) | Per-connection record of what field state has been acknowledged. |
 | `ConnectionState` | struct | SparkEngine | [DeltaSnapshotManager.h:L182](../../SparkEngine/Source/Engine/Networking/DeltaSnapshotManager.h#L182) |  |
-| `ConnectionState` | enum | SparkSDK | [NetworkMessage.h:L24](../../SparkSDK/Include/Spark/NetworkMessage.h#L24) |  |
+| `ConnectionState` | enum | SparkSDK | [NetworkMessage.h:L29](../../SparkSDK/Include/Spark/NetworkMessage.h#L29) |  |
 | `ConnectionState` | enum | Tests | [TestNetworkManagerOrchestration.cpp:L29](../../Tests/TestNetworkManagerOrchestration.cpp#L29) |  |
 | `ConnectionText` | function | SparkEngine | [VisualScriptGraphWriter.cpp:L149](../../SparkEngine/Source/Engine/Scripting/VisualScriptGraphWriter.cpp#L149) |  |
 | `ConnectionToken` | alias | SparkEngine | [NetworkEncryption.h:L71](../../SparkEngine/Source/Engine/Networking/NetworkEncryption.h#L71) |  |
@@ -11151,7 +11151,7 @@
 | `EntitySortKey` | function | SparkEngine | [WorldBasicRenderer.cpp:L101](../../SparkEngine/Source/Graphics/WorldBasicRenderer.cpp#L101) |  |
 | `EntitySpawnEvent` | struct | GameModules | [MMOEntityEventCodec.h:L26](../../GameModules/SparkGameMMO/Source/Player/MMOEntityEventCodec.h#L26) |  |
 | `EntitySpawnMessage` | struct | Tests | [TestNetworkReplicationIntegration.cpp:L221](../../Tests/TestNetworkReplicationIntegration.cpp#L221) |  |
-| `EntityState` | struct | SparkSDK | [NetworkMessage.h:L64](../../SparkSDK/Include/Spark/NetworkMessage.h#L64) |  |
+| `EntityState` | struct | SparkSDK | [NetworkMessage.h:L69](../../SparkSDK/Include/Spark/NetworkMessage.h#L69) |  |
 | `EntityStateBuffer` | function | Tests | [TestNetTransportSecurity.cpp:L751](../../Tests/TestNetTransportSecurity.cpp#L751) |  |
 | `EntitySubscriptionHandle` | class | SparkEngine | [EntityEventBus.h:L56](../../SparkEngine/Source/Utils/EntityEventBus.h#L56) | RAII handle for entity-scoped subscriptions. |
 | `EntitySubscriptionHandle` | function | SparkEngine | [EntityEventBus.h:L157](../../SparkEngine/Source/Utils/EntityEventBus.h#L157) |  |
@@ -21065,7 +21065,7 @@
 | `HistoryContains` | function | Tests | [TestReliableOrderedSequenceReal.cpp:L509](../../Tests/TestReliableOrderedSequenceReal.cpp#L509) |  |
 | `historyLock` | function | SparkEngine | [SparkConsole.cpp:L609](../../SparkEngine/Source/Utils/SparkConsole.cpp#L609) |  |
 | `HistorySize` | function | Tests | [TestAdversarialEngine.cpp:L1726](../../Tests/TestAdversarialEngine.cpp#L1726) |  |
-| `HistorySnapshot` | struct | SparkSDK | [NetworkMessage.h:L61](../../SparkSDK/Include/Spark/NetworkMessage.h#L61) |  |
+| `HistorySnapshot` | struct | SparkSDK | [NetworkMessage.h:L66](../../SparkSDK/Include/Spark/NetworkMessage.h#L66) |  |
 | `Hit` | struct | GameModules | [TFVehicleSystemDamage.cpp:L115](../../GameModules/SparkGameMMOFPS/Source/Game/TFVehicleSystemDamage.cpp#L115) |  |
 | `Hit` | function | Tests | [TestTFDeathRecapWire.cpp:L57](../../Tests/TestTFDeathRecapWire.cpp#L57) |  |
 | `HitboxBounds` | function | GameModules | [MultiplayerCombat.cpp:L35](../../GameModules/SparkGameFPS/Source/Game/MultiplayerCombat.cpp#L35) |  |
@@ -29894,7 +29894,7 @@
 | `NetworkMessage` | struct | GameModules | [MultiplayerSystem.h:L52](../../GameModules/SparkGameFPS/Source/Game/MultiplayerSystem.h#L52) |  |
 | `NetworkMessage` | struct | GameModules | [MMOChatSystem.h:L49](../../GameModules/SparkGameMMO/Source/Chat/MMOChatSystem.h#L49) |  |
 | `NetworkMessage` | struct | SparkEngine | [PacketValidator.h:L32](../../SparkEngine/Source/Engine/Networking/PacketValidator.h#L32) |  |
-| `NetworkMessage` | struct | SparkSDK | [NetworkMessage.h:L33](../../SparkSDK/Include/Spark/NetworkMessage.h#L33) |  |
+| `NetworkMessage` | struct | SparkSDK | [NetworkMessage.h:L38](../../SparkSDK/Include/Spark/NetworkMessage.h#L38) |  |
 | `NetworkMessage` | struct | Tests | [TestNetworkManagerOrchestration.cpp:L64](../../Tests/TestNetworkManagerOrchestration.cpp#L64) |  |
 | `NetworkMessage` | struct | Tests | [TestServerMockClient.cpp:L62](../../Tests/TestServerMockClient.cpp#L62) |  |
 | `NetworkMessage::ClearSensitivePayload` | method | SparkEngine | [NetworkManager.cpp:L98](../../SparkEngine/Source/Engine/Networking/NetworkManager.cpp#L98) |  |
@@ -41796,7 +41796,7 @@
 | `SequenceNode` | function | SparkSDK | [BehaviorTreeNodes.h:L54](../../SparkSDK/Include/Spark/BehaviorTreeNodes.h#L54) |  |
 | `SequenceNode` | class | Tests | [TestAIBehaviorTree.cpp:L57](../../Tests/TestAIBehaviorTree.cpp#L57) |  |
 | `SequenceNode` | class | Tests | [TestAIStress.cpp:L70](../../Tests/TestAIStress.cpp#L70) |  |
-| `SequenceNumber` | alias | SparkSDK | [NetworkMessage.h:L15](../../SparkSDK/Include/Spark/NetworkMessage.h#L15) |  |
+| `SequenceNumber` | alias | SparkSDK | [NetworkMessage.h:L20](../../SparkSDK/Include/Spark/NetworkMessage.h#L20) |  |
 | `SequenceNumber` | alias | Tests | [TestNetworkManagerOrchestration.cpp:L27](../../Tests/TestNetworkManagerOrchestration.cpp#L27) |  |
 | `SequenceNumber` | alias | Tests | [TestReliableChannel.cpp:L18](../../Tests/TestReliableChannel.cpp#L18) |  |
 | `SequencePlayState` | enum | SparkEngine | [Sequencer.h:L49](../../SparkEngine/Source/Engine/Cinematic/Sequencer.h#L49) |  |

@@ -139,7 +139,7 @@
 | `ChannelConfiguration` | enum | SparkEditor | [AudioSystemEnums.h:L44](../../SparkEditor/Source/Enums/AudioSystemEnums.h#L44) | Audio channel configurations |
 | `ChannelRole` | enum | SparkEngine | [NetworkEncryption.h:L200](../../SparkEngine/Source/Engine/Networking/NetworkEncryption.h#L200) | Which end of the connection a SecureChannel represents (selects key direction). |
 | `ChannelType` | enum | GameModules | [MMOChatSystem.h:L50](../../GameModules/SparkGameMMO/Source/Chat/MMOChatSystem.h#L50) |  |
-| `ChannelType` | enum | SparkSDK | [NetworkMessage.h:L17](../../SparkSDK/Include/Spark/NetworkMessage.h#L17) |  |
+| `ChannelType` | enum | SparkSDK | [NetworkMessage.h:L22](../../SparkSDK/Include/Spark/NetworkMessage.h#L22) |  |
 | `ChannelType` | enum | Tests | [TestNetworkManagerOrchestration.cpp:L57](../../Tests/TestNetworkManagerOrchestration.cpp#L57) |  |
 | `ChannelType` | enum | Tests | [TestServerMockClient.cpp:L55](../../Tests/TestServerMockClient.cpp#L55) |  |
 | `CharacterClass` | enum | GameModules | [RPGEnums.h:L22](../../GameModules/SparkGameRPG/Source/Enums/RPGEnums.h#L22) | Playable character classes with distinct stat growth and abilities |
@@ -177,7 +177,7 @@
 | `ConditionType` | enum | Tests | [TestConditionSystem.cpp:L17](../../Tests/TestConditionSystem.cpp#L17) |  |
 | `ConflictType` | enum | SparkEditor | [VersionControlEnums.h:L71](../../SparkEditor/Source/Enums/VersionControlEnums.h#L71) | Merge conflict types |
 | `ConflictType` | enum | SparkEditor | [VersionControlTypes.h:L96](../../SparkEditor/Source/VersionControl/VersionControlTypes.h#L96) |  |
-| `ConnectionState` | enum | SparkSDK | [NetworkMessage.h:L24](../../SparkSDK/Include/Spark/NetworkMessage.h#L24) |  |
+| `ConnectionState` | enum | SparkSDK | [NetworkMessage.h:L29](../../SparkSDK/Include/Spark/NetworkMessage.h#L29) |  |
 | `ConnectionState` | enum | Tests | [TestNetworkManagerOrchestration.cpp:L29](../../Tests/TestNetworkManagerOrchestration.cpp#L29) |  |
 | `ConnectRejectReason` | enum | SparkEngine | [NetworkManager.h:L153](../../SparkEngine/Source/Engine/Networking/NetworkManager.h#L153) |  |
 | `ConsoleLogLevel` | enum | SparkEngine | [InGameConsole.h:L62](../../SparkEngine/Source/Utils/InGameConsole.h#L62) | Log level for console messages |
