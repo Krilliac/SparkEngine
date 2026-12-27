@@ -5,13 +5,18 @@
  */
 #pragma once
 
-#include <Spark/NativeTypes.h>
+#if defined(_WIN32)
+#include <DirectXMath.h>
+#else
+#include <Spark/Detail/PlatformDirectXMathStubs.h>
+#endif
 #include <Spark/NetworkClientId.h>
 #include <Spark/NetworkMessageTypes.h>
 #include <vector>
 
 namespace Spark::Net
 {
+    using DirectX::XMFLOAT3;
     using SequenceNumber = uint32_t;
 
     enum class ChannelType
