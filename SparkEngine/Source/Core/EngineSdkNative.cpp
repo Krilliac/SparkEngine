@@ -113,20 +113,28 @@ namespace Spark
     void NativeGraphics::UpdateResources(float deltaTime) const
     {
         if (auto* textures = m_engine.GetTextureSystem())
+        {
             textures->Update(deltaTime);
+        }
         if (auto* assets = m_engine.GetAssetPipeline())
+        {
             assets->Update(deltaTime);
+        }
     }
     std::optional<NativeTextureCommands> NativeGraphics::Textures() const
     {
         if (auto* textures = m_engine.GetTextureSystem())
+        {
             return NativeTextureCommands(*textures);
+        }
         return std::nullopt;
     }
     std::optional<NativeAssetCommands> NativeGraphics::Assets() const
     {
         if (auto* assets = m_engine.GetAssetPipeline())
+        {
             return NativeAssetCommands(*assets);
+        }
         return std::nullopt;
     }
     FrameStatistics NativeGraphics::GetStatistics() const

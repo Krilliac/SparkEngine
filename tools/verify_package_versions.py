@@ -232,7 +232,9 @@ def package_errors(package: Path, version: str, shipped: frozenset[str]) -> list
             direct_installer or path.name.lower() in shipped_lower or path.name.lower().startswith("spark")
         )
         is_first_party_dll = path.suffix.lower() == ".dll" and (
-            path.name.lower().startswith("sparkengine") or path.name.lower().startswith("sparkgame")
+            path.name.lower().startswith("sparkengine")
+            or path.name.lower().startswith("sparkgame")
+            or path.name.lower() == "sparkruntime.dll"
         )
         if not (is_shipped_executable or is_first_party_dll):
             continue

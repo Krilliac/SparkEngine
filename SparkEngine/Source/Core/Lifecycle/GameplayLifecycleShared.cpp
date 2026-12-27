@@ -1250,7 +1250,16 @@ namespace Spark::Core::Lifecycle
             SPARK_DEBUG_HOOK_SYSTEM(SystemPostUpdate, "AIIntegrated", 0.0);
         });
 
-        SPARK_GUARDED_UPDATE("Coroutine", "Core", { Spark::CoroutineScheduler::GetInstance().Update(dt); });
+        SPARK_GUARDED_UPDATE("Coroutine", "Core", {
+            if (auto* scheduler = ctx ? ctx->GetCoroutineScheduler() : nullptr)
+            {
+                scheduler->Update(dt);
+            }
+            else
+            {
+                Spark::CoroutineScheduler::GetInstance().Update(dt);
+            }
+        });
 
         SPARK_GUARDED_UPDATE("MusicManager", "Core", { Spark::Audio::MusicManager::GetInstance().Update(dt); });
 

@@ -10,7 +10,11 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(SparkEngine CONFIG REQUIRED)
+if(WIN32)
+    find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
+else()
+    find_package(SparkEngine CONFIG REQUIRED)
+endif()
 
 set(GAME_SOURCES
     Source/GameModule.cpp
@@ -19,6 +23,11 @@ set(GAME_SOURCES
 
 spark_add_game_module(MultiplayerArena ${GAME_SOURCES})
 target_include_directories(MultiplayerArena PRIVATE "Source")
+if(WIN32)
+    target_include_directories(MultiplayerArena SYSTEM PRIVATE
+        "${SPARK_ENGINE_INCLUDE_DIR}/SparkEngine"
+        "${SPARK_ENGINE_INCLUDE_DIR}/SparkEngine/ThirdParty")
+endif()
 
 add_custom_command(TARGET MultiplayerArena POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MultiplayerArena>/Shaders"

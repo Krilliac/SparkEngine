@@ -3190,12 +3190,13 @@ foreach(_SPARK_GAME_MODULE IN LISTS _SPARK_GAME_MODULE_NAMES)
 endforeach()
 
 # The Visual Script module resolves its five generated scripts beside the
-# executable. POST_BUILD staging alone does not carry these into an install.
+# executable in build trees and from the samples share directory in installed
+# packages, keeping bin/Assets sealed to Assets/assets.integrity.json.
 if(TARGET SparkGameVisualScript)
     foreach(_visual_content IN ITEMS Scripts/Generated Audio/VisualScript)
         spark_install_tracked_directory(
             SOURCE "GameModules/SparkGameVisualScript/Assets/${_visual_content}"
-            DESTINATION "bin/Assets/${_visual_content}"
+            DESTINATION "share/SparkEngine/samples/SparkGameVisualScript/Assets/${_visual_content}"
             COMPONENT ${SPARK_INSTALL_COMPONENT_SAMPLES})
     endforeach()
 endif()

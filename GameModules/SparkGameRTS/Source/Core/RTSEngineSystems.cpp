@@ -71,7 +71,9 @@ namespace RTS
         // RAII handles auto-unsubscribe, but clear explicitly for clarity
         m_eventHandles.clear();
         if (auto* weather = m_context ? m_context->GetWeather() : nullptr)
+        {
             weather->RemoveWeatherCallback(this);
+        }
 
         Spark::ModuleLog::Info(m_context, "[RTS] Engine system integrations shut down");
         m_context = nullptr;

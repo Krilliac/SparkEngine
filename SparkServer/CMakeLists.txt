@@ -67,9 +67,34 @@ if(WIN32)
     target_link_libraries(SparkServerCore PRIVATE psapi)
 endif()
 
-add_executable(SparkServer src/main.cpp)
-target_compile_features(SparkServer PRIVATE cxx_std_23)
-target_link_libraries(SparkServer PRIVATE SparkServerCore)
+if(WIN32 AND TARGET SparkRuntime)
+    # SparkGame DLLs on Windows import SparkRuntime.dll (SPARK_SHARED_RUNTIME=1).
+    # Link the dedicated server host executable against SparkRuntime as well so
+    # host and module singletons resolve to one engine instance in-process, while
+    # SparkServerCore stays static for white-box SparkTests targets.
+    add_executable(SparkServer
+        src/main.cpp
+        src/ServerApplication.cpp
+        src/ServerHealth.cpp
+        "${CMAKE_SOURCE_DIR}/SparkGateway/src/GatewaySecurity.cpp"
+        "${CMAKE_SOURCE_DIR}/SparkGateway/src/GatewayAreaControl.cpp"
+        "${CMAKE_SOURCE_DIR}/SparkGateway/src/GatewayAreaControlState.cpp"
+        "${CMAKE_SOURCE_DIR}/SparkGateway/src/GatewayApplication.cpp"
+        "${CMAKE_SOURCE_DIR}/SparkGateway/src/GatewayCoordinator.cpp"
+        "${CMAKE_SOURCE_DIR}/SparkGateway/src/GatewayLocalAdapters.cpp"
+    )
+    target_compile_features(SparkServer PRIVATE cxx_std_23)
+    spark_internal_runtime_headers(SparkServer)
+    target_include_directories(SparkServer PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_SOURCE_DIR}/SparkGateway/src"
+    )
+    target_link_libraries(SparkServer PRIVATE SparkRuntime psapi advapi32 ws2_32)
+else()
+    add_executable(SparkServer src/main.cpp)
+    target_compile_features(SparkServer PRIVATE cxx_std_23)
+    target_link_libraries(SparkServer PRIVATE SparkServerCore)
+endif()
 # Only the executable's entry point consumes the stamp, so a new commit
 # recompiles main.cpp and relinks SparkServer, not SparkServerCore consumers.
 add_dependencies(SparkServer SparkServerBuildIdentity)

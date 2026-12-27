@@ -6,7 +6,9 @@
  */
 
 #include "EngineContext.h"
+#include "Engine/Coroutine/CoroutineScheduler.h"
 #include "Spark/Version.h"
+#include "Utils/JobSystem.h"
 
 #include <memory>
 
@@ -105,3 +107,20 @@ bool EngineContext::IsHeadless() const
     return false;
 #endif
 }
+
+#if defined(_WIN32)
+namespace Spark
+{
+    JobSystem& JobSystem::Get()
+    {
+        static JobSystem instance;
+        return instance;
+    }
+
+    CoroutineScheduler& CoroutineScheduler::GetInstance()
+    {
+        static CoroutineScheduler instance;
+        return instance;
+    }
+} // namespace Spark
+#endif

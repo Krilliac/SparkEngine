@@ -625,7 +625,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3796,
+      "line": 3797,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1439,7 +1439,7 @@
       "description": "Register the TF-110 dedicated server + two-client run (label terrafront-multiclient)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 5295,
+      "line": 5297,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1517,7 +1517,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3796,
+      "line": 3797,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -2242,7 +2242,7 @@
       "target": "Blank3D",
       "kind": "shared_library",
       "file": "Templates/Blank3D/CMakeLists.txt",
-      "line": 20,
+      "line": 24,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -2292,7 +2292,7 @@
       "target": "FPSStarter",
       "kind": "shared_library",
       "file": "Templates/FPSStarter/CMakeLists.txt",
-      "line": 20,
+      "line": 24,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -2334,7 +2334,7 @@
       "target": "MMOStarter",
       "kind": "shared_library",
       "file": "Templates/MMOStarter/CMakeLists.txt",
-      "line": 20,
+      "line": 24,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -2344,7 +2344,7 @@
       "target": "MultiplayerArena",
       "kind": "shared_library",
       "file": "Templates/MultiplayerArena/CMakeLists.txt",
-      "line": 20,
+      "line": 24,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -2393,7 +2393,7 @@
       "target": "PlatformerKit",
       "kind": "shared_library",
       "file": "Templates/PlatformerKit/CMakeLists.txt",
-      "line": 20,
+      "line": 24,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -2403,7 +2403,7 @@
       "target": "RPGStarter",
       "kind": "shared_library",
       "file": "Templates/RPGStarter/CMakeLists.txt",
-      "line": 20,
+      "line": 24,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -2799,10 +2799,10 @@
       "target": "SparkCrashSymbolicationProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 6053,
+      "line": 6055,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:6051",
+          "id": "Tests/CMakeLists.txt:6053",
           "branch": 0,
           "branches": [
             "CMAKE_SYSTEM_NAME STREQUAL \"Linux\" AND NOT CMAKE_CROSSCOMPILING AND MINIZ_FOUND\n   AND Python3_Interpreter_FOUND AND CMAKE_OBJCOPY AND CMAKE_ADDR2LINE"
@@ -4368,8 +4368,35 @@
       "target": "SparkServer",
       "kind": "executable",
       "file": "SparkServer/CMakeLists.txt",
-      "line": 70,
-      "conditionFrames": [],
+      "line": 75,
+      "conditionFrames": [
+        {
+          "id": "SparkServer/CMakeLists.txt:70",
+          "branch": 0,
+          "branches": [
+            "WIN32 AND TARGET SparkRuntime"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "SparkServer",
+      "kind": "executable",
+      "file": "SparkServer/CMakeLists.txt",
+      "line": 94,
+      "conditionFrames": [
+        {
+          "id": "SparkServer/CMakeLists.txt:70",
+          "branch": 1,
+          "branches": [
+            "WIN32 AND TARGET SparkRuntime",
+            null
+          ]
+        }
+      ],
       "definitionScope": [],
       "origin": "declaration",
       "resolved": true
@@ -4408,10 +4435,10 @@
       "target": "SparkSharedRuntimeRegistry",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 5884,
+      "line": 5886,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:5883",
+          "id": "Tests/CMakeLists.txt:5885",
           "branch": 0,
           "branches": [
             "WIN32 AND TARGET SparkRuntime"
@@ -4534,7 +4561,7 @@
       "target": "ThirdPersonStarter",
       "kind": "shared_library",
       "file": "Templates/ThirdPersonStarter/CMakeLists.txt",
-      "line": 20,
+      "line": 24,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -4544,7 +4571,7 @@
       "target": "TopDownStarter",
       "kind": "shared_library",
       "file": "Templates/TopDownStarter/CMakeLists.txt",
-      "line": 20,
+      "line": 24,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -5158,7 +5185,7 @@
       "declarations": [
         {
           "file": "Templates/Blank3D/CMakeLists.txt",
-          "line": 20,
+          "line": 24,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -5232,7 +5259,7 @@
       "declarations": [
         {
           "file": "Templates/FPSStarter/CMakeLists.txt",
-          "line": 20,
+          "line": 24,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -5268,7 +5295,7 @@
       "declarations": [
         {
           "file": "Templates/MMOStarter/CMakeLists.txt",
-          "line": 20,
+          "line": 24,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -5286,7 +5313,7 @@
       "declarations": [
         {
           "file": "Templates/MultiplayerArena/CMakeLists.txt",
-          "line": 20,
+          "line": 24,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -5322,7 +5349,7 @@
       "declarations": [
         {
           "file": "Templates/PlatformerKit/CMakeLists.txt",
-          "line": 20,
+          "line": 24,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -5340,7 +5367,7 @@
       "declarations": [
         {
           "file": "Templates/RPGStarter/CMakeLists.txt",
-          "line": 20,
+          "line": 24,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -5780,7 +5807,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 6053,
+          "line": 6055,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8244,7 +8271,15 @@
       "declarations": [
         {
           "file": "SparkServer/CMakeLists.txt",
-          "line": 70,
+          "line": 75,
+          "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        },
+        {
+          "file": "SparkServer/CMakeLists.txt",
+          "line": 94,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8316,7 +8351,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 5884,
+          "line": 5886,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8498,7 +8533,7 @@
       "declarations": [
         {
           "file": "Templates/ThirdPersonStarter/CMakeLists.txt",
-          "line": 20,
+          "line": 24,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -8516,7 +8551,7 @@
       "declarations": [
         {
           "file": "Templates/TopDownStarter/CMakeLists.txt",
-          "line": 20,
+          "line": 24,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],

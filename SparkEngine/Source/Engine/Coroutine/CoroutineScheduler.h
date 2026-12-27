@@ -65,11 +65,15 @@ namespace Spark
     class CoroutineScheduler
     {
       public:
+#if defined(_WIN32)
+        static CoroutineScheduler& GetInstance();
+#else
         static CoroutineScheduler& GetInstance()
         {
             static CoroutineScheduler instance;
             return instance;
         }
+#endif
 
         /**
          * @brief Start a new named coroutine and return it for builder-pattern setup.

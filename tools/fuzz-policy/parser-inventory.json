@@ -4000,17 +4000,6 @@
       ]
     },
     {
-      "source_file": "SparkEngine/Source/SceneManager/SceneManager.h",
-      "classification": "delegating-call-site",
-      "justification": "Declares SceneManager::LoadScene, implemented in the inventoried SceneManager.cpp; other matches are usage comments.",
-      "detected_by": [
-        "parse-entry"
-      ],
-      "delegates_to": [
-        "scene-manager-text"
-      ]
-    },
-    {
       "source_file": "SparkEngine/Source/Utils/BenchmarkFramework.h",
       "classification": "delegating-call-site",
       "justification": "Declares LoadBaseline and ExtractJsonString, implemented in the inventoried BenchmarkFrameworkBaseline.cpp.",
@@ -4110,6 +4099,17 @@
       ]
     },
     {
+      "source_file": "SparkSDK/Include/Spark/IReplayService.h",
+      "classification": "delegating-call-site",
+      "justification": "Public SDK service interface declaring pure-virtual IReplayService::LoadFromFile, implemented by the inventoried ReplaySystem.",
+      "detected_by": [
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "replay-system"
+      ]
+    },
+    {
       "source_file": "SparkSDK/Include/Spark/MeshTypes.h",
       "classification": "not-a-parser",
       "justification": "Installed-SDK copy of the mesh data types; the only match is a documentation comment about Mesh::LoadFromFile grouping faces.",
@@ -4134,6 +4134,17 @@
       "justification": "SparkValidatePluginDescriptor checks fields of an in-memory C struct returned by a native plugin that is already mapped and executing in the process; no bytes are decoded.",
       "detected_by": [
         "binary-magic-compare"
+      ]
+    },
+    {
+      "source_file": "SparkSDK/Include/Spark/SceneManager.h",
+      "classification": "delegating-call-site",
+      "justification": "Public SDK header declaring SceneManager::LoadScene, implemented by the inventoried SceneManager.",
+      "detected_by": [
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "scene-manager-text"
       ]
     },
     {

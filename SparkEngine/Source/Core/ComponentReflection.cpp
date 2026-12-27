@@ -38,6 +38,20 @@ using Spark::VisibilityMaskComponent;
 
 namespace Spark
 {
+#if defined(_WIN32)
+    TypeRegistry& TypeRegistry::Get()
+    {
+        static TypeRegistry instance;
+        return instance;
+    }
+
+    ComponentFactory& ComponentFactory::Get()
+    {
+        static ComponentFactory instance;
+        return instance;
+    }
+#endif
+
     namespace
     {
         template <typename Integer> bool ParseIntegerExact(const std::string& value, Integer& result)

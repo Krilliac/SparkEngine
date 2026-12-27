@@ -865,7 +865,9 @@ void Game::Update(float dt)
                                             });
     RecordInputObservation("complete");
     if (m_arenaTrace)
+    {
         RecordArenaObservation();
+    }
 }
 
 // Opt-in diagnostics only. Sample transitions, never synthesize input or advance the simulation.
@@ -873,13 +875,17 @@ void Game::RecordArenaObservation() noexcept
 {
     if (!m_input || !m_camera || !m_player || !m_gameMode || !m_respawnSystem || !m_waveSpawner ||
         m_arenaSamples >= 128)
+    {
         return;
+    }
     const int keys = (NativeControls().IsFrameKeyDown(VK_F11) ? 1 : 0) | (NativeControls().IsFrameKeyDown('W') ? 2 : 0);
     const auto tally = SparkFPS::FPSArenaAutopilot::ReadTally(*m_gameMode, *m_respawnSystem);
     if (keys == m_previousArenaKeys && tally.kills == m_previousArenaTally.kills &&
         tally.deaths == m_previousArenaTally.deaths && tally.respawns == m_previousArenaTally.respawns &&
         tally.score == m_previousArenaTally.score)
+    {
         return;
+    }
     m_previousArenaTally = tally;
     m_previousArenaKeys = keys;
     ++m_arenaSamples;

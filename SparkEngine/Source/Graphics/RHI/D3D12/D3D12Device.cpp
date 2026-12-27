@@ -27,6 +27,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 #include <iterator>
 #include <sstream>
 #include <vector>
@@ -405,26 +406,185 @@ namespace Spark
                     return false;
                 }
 
-                // Enumerate adapters — pick the one with the most VRAM
-                ComPtr<IDXGIAdapter1> bestAdapter;
-                SIZE_T bestVRAM = 0;
-                for (UINT i = 0;; i++)
+                wchar_t driverEnv[16] = {};
+                const DWORD driverLen = GetEnvironmentVariableW(L"SPARK_D3D11_DRIVER", driverEnv, _countof(driverEnv));
+                wchar_t adapterEnv[32] = {};
+                const DWORD adapterLen =
+                    GetEnvironmentVariableW(L"SPARK_RHI_ADAPTER", adapterEnv, _countof(adapterEnv));
+
+                if (driverLen != 0 && !(driverLen == 4 && _wcsicmp(driverEnv, L"warp") == 0))
                 {
-                    ComPtr<IDXGIAdapter1> adapter;
-                    if (m_dxgiFactory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND)
-                        break;
-                    DXGI_ADAPTER_DESC1 adapterDesc;
-                    adapter->GetDesc1(&adapterDesc);
-                    if (adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
-                        continue;
-                    // Check D3D12 support
-                    if (SUCCEEDED(
-                            D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), nullptr)))
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                    "D3D12: Unsupported SPARK_D3D11_DRIVER value; expected 'warp' or unset");
+                    return false;
+                }
+
+                const bool forceWarp = (driverLen == 4 && _wcsicmp(driverEnv, L"warp") == 0) ||
+                                       (adapterLen == 4 && _wcsicmp(adapterEnv, L"warp") == 0);
+                const bool preferIgpu = !forceWarp && adapterLen == 4 && _wcsicmp(adapterEnv, L"igpu") == 0;
+                UINT explicitVendor = 0;
+                UINT explicitDevice = 0;
+                bool hasExplicitIds = false;
+                if (!forceWarp && !preferIgpu && adapterLen != 0)
+                {
+                    auto parseHex16 = [](const wchar_t* begin, const wchar_t* end, UINT& out) -> bool
                     {
-                        if (adapterDesc.DedicatedVideoMemory > bestVRAM)
+                        if (begin >= end || (end - begin) > 4)
                         {
-                            bestVRAM = adapterDesc.DedicatedVideoMemory;
-                            bestAdapter = adapter;
+                            return false;
+                        }
+                        UINT val = 0;
+                        for (const wchar_t* p = begin; p < end; ++p)
+                        {
+                            UINT nibble = 0;
+                            if (*p >= L'0' && *p <= L'9')
+                            {
+                                nibble = static_cast<UINT>(*p - L'0');
+                            }
+                            else if (*p >= L'a' && *p <= L'f')
+                            {
+                                nibble = static_cast<UINT>(*p - L'a') + 10u;
+                            }
+                            else if (*p >= L'A' && *p <= L'F')
+                            {
+                                nibble = static_cast<UINT>(*p - L'A') + 10u;
+                            }
+                            else
+                            {
+                                return false;
+                            }
+                            val = (val << 4) | nibble;
+                        }
+                        out = val;
+                        return true;
+                    };
+
+                    const wchar_t* colon = (adapterLen < _countof(adapterEnv)) ? wcschr(adapterEnv, L':') : nullptr;
+                    if (colon && parseHex16(adapterEnv, colon, explicitVendor) &&
+                        parseHex16(colon + 1, adapterEnv + adapterLen, explicitDevice))
+                    {
+                        hasExplicitIds = true;
+                    }
+                    else
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                        "D3D12: Unsupported SPARK_RHI_ADAPTER value; expected 'warp', 'igpu', or "
+                                        "'<vendor>:<device>'");
+                        return false;
+                    }
+                }
+
+                ComPtr<IDXGIAdapter1> bestAdapter;
+                if (forceWarp)
+                {
+                    ComPtr<IDXGIAdapter> warpAdapter;
+                    hr = m_dxgiFactory->EnumWarpAdapter(IID_PPV_ARGS(&warpAdapter));
+                    if (FAILED(hr) || FAILED(warpAdapter.As(&bestAdapter)))
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "D3D12: Explicit WARP adapter not available");
+                        return false;
+                    }
+                    m_isSoftwareDevice = true;
+                }
+                else if (preferIgpu || hasExplicitIds)
+                {
+                    struct AdapterCandidate
+                    {
+                        ComPtr<IDXGIAdapter1> adapter;
+                        SIZE_T dedicatedVram = 0;
+                    };
+                    std::vector<AdapterCandidate> candidates;
+                    constexpr SIZE_T kMaxIgpuDedicatedCarveout =
+                        static_cast<SIZE_T>(4ULL * 1024ULL * 1024ULL * 1024ULL);
+                    for (UINT i = 0;; ++i)
+                    {
+                        ComPtr<IDXGIAdapter1> adapter;
+                        if (m_dxgiFactory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND)
+                        {
+                            break;
+                        }
+                        DXGI_ADAPTER_DESC1 adapterDesc{};
+                        if (FAILED(adapter->GetDesc1(&adapterDesc)))
+                        {
+                            continue;
+                        }
+                        if ((adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
+                            (adapterDesc.VendorId == 0x1414 && adapterDesc.DeviceId == 0x8C))
+                        {
+                            continue;
+                        }
+                        if (hasExplicitIds &&
+                            (adapterDesc.VendorId != explicitVendor || adapterDesc.DeviceId != explicitDevice))
+                        {
+                            continue;
+                        }
+                        if (preferIgpu && (adapterDesc.DedicatedVideoMemory > kMaxIgpuDedicatedCarveout ||
+                                           (adapterDesc.SharedSystemMemory > 0 &&
+                                            adapterDesc.DedicatedVideoMemory >= adapterDesc.SharedSystemMemory)))
+                        {
+                            continue;
+                        }
+                        candidates.push_back({adapter, adapterDesc.DedicatedVideoMemory});
+                    }
+                    if (preferIgpu)
+                    {
+                        std::stable_sort(candidates.begin(), candidates.end(),
+                                         [](const AdapterCandidate& a, const AdapterCandidate& b)
+                                         { return a.dedicatedVram < b.dedicatedVram; });
+                    }
+                    for (const auto& entry : candidates)
+                    {
+                        ComPtr<ID3D12Device> probeDevice;
+                        if (FAILED(D3D12CreateDevice(entry.adapter.Get(), D3D_FEATURE_LEVEL_12_0,
+                                                     IID_PPV_ARGS(&probeDevice))))
+                        {
+                            continue;
+                        }
+                        if (preferIgpu)
+                        {
+                            D3D12_FEATURE_DATA_ARCHITECTURE arch{};
+                            arch.NodeIndex = 0;
+                            if (FAILED(probeDevice->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &arch,
+                                                                        sizeof(arch))) ||
+                                !arch.UMA)
+                            {
+                                continue;
+                            }
+                        }
+                        bestAdapter = entry.adapter;
+                        break;
+                    }
+
+                    if (!bestAdapter)
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                        "D3D12: Requested SPARK_RHI_ADAPTER hardware adapter was not found");
+                        return false;
+                    }
+                }
+                else
+                {
+                    // Enumerate hardware adapters — pick the one with most VRAM
+                    SIZE_T bestVRAM = 0;
+                    for (UINT i = 0;; i++)
+                    {
+                        ComPtr<IDXGIAdapter1> adapter;
+                        if (m_dxgiFactory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND)
+                            break;
+                        DXGI_ADAPTER_DESC1 adapterDesc;
+                        adapter->GetDesc1(&adapterDesc);
+                        if ((adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
+                            (adapterDesc.VendorId == 0x1414 && adapterDesc.DeviceId == 0x8C))
+                            continue;
+                        // Check D3D12 support
+                        if (SUCCEEDED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device),
+                                                        nullptr)))
+                        {
+                            if (adapterDesc.DedicatedVideoMemory > bestVRAM || !bestAdapter)
+                            {
+                                bestVRAM = adapterDesc.DedicatedVideoMemory;
+                                bestAdapter = adapter;
+                            }
                         }
                     }
                 }

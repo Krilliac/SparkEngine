@@ -22,9 +22,25 @@ class TestRuntimeExports(unittest.TestCase):
         self.assertEqual(exports.select_exports(others + expected + expected, api), sorted(expected))
 
     def test_mingw_ordinary_methods(self):
-        expected = ["_ZN4Game6CameraC1Ev", "_ZN4Game6CameraD1Ev", "_ZNK4Game6Camera5FrameEf"]
-        others = ["_ZN4Game6Camera5StateE", "_ZTVN4Game6CameraE", "_ZN4Game5Other5FrameEf"]
+        expected = ["_ZN4Game6CameraC1Ev", "_ZN4Game6CameraD1Ev", "_ZNK4Game6Camera5FrameEf",
+                    "_ZN4Game6CameraaSERKS0_", "_ZNK4Game6Camera4NameB5cxx11Ev", "_ZTVN4Game6CameraE",
+                    "_ZTIN4Game6CameraE"]
+        others = ["_ZN4Game6Camera5StateE", "_ZN4Game5Other5FrameEf"]
         self.assertEqual(exports.select_exports(others + expected, {"Game::Camera": {"*"}}), sorted(expected))
+
+    def test_msvc_assignment_and_cxx11_abi_tags(self):
+        symbols = [
+            "??4NetworkMessage@Net@Spark@@QEAAAEAU012@AEBU012@@Z",
+            "_ZN5Spark16GetFieldAsStringB5cxx11EPKvRKNS_9FieldInfoE",
+            "_ZTI10GameObject",
+            "_ZTV10GameObject",
+        ]
+        api = {
+            "Spark::Net::NetworkMessage": {"*"},
+            "Spark": {"GetFieldAsString"},
+            "GameObject": {"*"},
+        }
+        self.assertEqual(exports.select_exports(symbols, api), sorted(symbols))
 
     def test_archive_member_is_bounded(self):
         symbols = [b"?Frame@Camera@@QEAAXXZ", b"_ZN6Camera5FrameEv"]

@@ -43,7 +43,9 @@ namespace Spark
         tree->SetId(treeId);
         tree->SetStartNodeId(start);
         for (const auto& node : nodes)
+        {
             tree->AddNode(node);
+        }
         RegisterTree(treeId, std::move(tree));
     }
 
@@ -265,11 +267,15 @@ namespace Spark
     void DialogueSystem::RemoveOwnedActions(const void* owner)
     {
         if (!owner)
+        {
             return;
+        }
         auto detach = [owner](auto& bindings)
         {
             for (auto& [name, slot] : bindings)
+            {
                 slot.Remove(owner);
+            }
             std::erase_if(bindings, [](const auto& pair) { return !pair.second.Current(); });
         };
         detach(m_conditionEvaluators);
@@ -326,7 +332,9 @@ namespace Spark
             if (auto actionIt = m_eventActionHandlers.find(node.eventName); actionIt != m_eventActionHandlers.end())
             {
                 if (const auto* action = actionIt->second.Current())
+                {
                     SPARK_GUARDED_UPDATE("Dialogue:EventAction", "Dialogue", { (*action)(node.eventData); });
+                }
             }
             for (const auto& callback : m_eventCallbacks)
             {
@@ -375,7 +383,9 @@ namespace Spark
         if (evalIt != m_conditionEvaluators.end())
         {
             if (const auto* evaluate = evalIt->second.Current())
+            {
                 return (*evaluate)(param);
+            }
         }
 
         return false;

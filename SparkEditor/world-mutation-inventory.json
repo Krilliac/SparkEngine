@@ -5,7 +5,7 @@
     {
       "file": "SparkEditor/Source/Core/EditorDocument.cpp",
       "function": "EditorDocument::CreateEntity",
-      "sites": 7,
+      "sites": 8,
       "class": "command",
       "case": "EditorUndo_WorldMatrix_EveryCommandEntryPointRoundTrips"
     },

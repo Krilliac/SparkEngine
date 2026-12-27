@@ -23,6 +23,14 @@
 namespace Spark::Streaming
 {
 
+#if defined(_WIN32)
+    SeamlessAreaManager& SeamlessAreaManager::GetInstance()
+    {
+        static SeamlessAreaManager instance;
+        return instance;
+    }
+#endif
+
     // ========================================================================
     // Lifecycle
     // ========================================================================

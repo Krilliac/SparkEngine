@@ -210,11 +210,13 @@ class SourceContracts(unittest.TestCase):
         root = ROOT
         game = (root/'GameModules/SparkGameFPS/Source/Game/Game.cpp').read_text(encoding='utf-8')
         systems = (root/'GameModules/SparkGameFPS/Source/Game/GameEngineSystems.cpp').read_text(encoding='utf-8')
+        diagnostics = (root/'SparkEngine/Source/Core/EngineSdkDiagnostics.cpp').read_text(encoding='utf-8')
         self.assertIn('if (savePressed != loadPressed)', game)
         self.assertLess(game.index('const bool succeeded = savePressed ? QuickSaveProfile'),
                         game.index('RecordInputObservation("operation")'))
         self.assertIn('if (m_inputObservationEnabled && !inputUpdateCompleted)', game)
-        self.assertIn('GetRecordsSnapshot()', systems)
+        self.assertIn('Spark::NativeDiagnostics::FaultCount()', systems)
+        self.assertIn('GetRecordsSnapshot()', diagnostics)
         self.assertIn('GetEnvironmentVariableW(L"SPARK_FPS_INPUT_TRACE", setting, 2) == 1', systems)
         self.assertIn("setting[0] == L'1'", systems)
         self.assertIn('profile.WriteTo(fields)', systems)

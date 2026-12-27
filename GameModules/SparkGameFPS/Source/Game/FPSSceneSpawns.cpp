@@ -19,10 +19,14 @@ namespace Spark
         {
             const SceneNode* node = scene.GetNode(i);
             if (!node || node->type != "SpawnPoint")
+            {
                 continue;
+            }
             const auto tag = node->properties.find("tag");
             if (tag == node->properties.end() || tag->second != "default")
+            {
                 continue;
+            }
 
             int priority = 0;
             if (const auto property = node->properties.find("priority"); property != node->properties.end())
@@ -30,7 +34,9 @@ namespace Spark
                 const std::string& value = property->second;
                 const auto result = std::from_chars(value.data(), value.data() + value.size(), priority);
                 if (result.ec != std::errc{} || result.ptr != value.data() + value.size())
+                {
                     continue;
+                }
             }
 
             RespawnPoint spawn;

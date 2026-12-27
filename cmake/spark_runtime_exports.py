@@ -41,20 +41,71 @@ def archive_symbols(path: Path):
 
 
 def msvc_function(name: str):
-    # Ordinary methods, non-member functions and constructors/destructors.
-    # Exclude data (0..4), vftables, compiler helpers, templates and operators.
-    match = re.match(r"^\?(?:\?([01])|(\w+)@)((?:\w+@)*)@([A-Z])", name)
+    # Ordinary methods, non-member functions, constructors/destructors and copy/move operator=.
+    # Exclude data (0..4), vftables, compiler helpers, templates and other operators.
+    match = re.match(r"^\?(?:\?([014])|(\w+)@)((?:\w+@)*)@([A-Z])", name)
     if not match:
         return None
     special, function, scope, _ = match.groups()
     parts = scope.rstrip("@").split("@")
-    if special:
+    if special == "4":
+        if not parts or not parts[0]:
+            return None
+        function = "operator="
+    elif special:
         function = ("~" if special == "1" else "") + parts[0]
     return "::".join(reversed(parts)) or "::", function
 
 
+def _consume_itanium_abi_tags(name: str, pos: int):
+    while name.startswith("B", pos):
+        pos += 1
+        start = pos
+        while pos < len(name) and name[pos].isdigit():
+            pos += 1
+        if pos == start:
+            return None
+        tag_len = int(name[start:pos])
+        if not 0 < tag_len <= len(name) - pos:
+            return None
+        pos += tag_len
+    return pos
+
+
+def _read_itanium_names(name: str, pos: int):
+    parts = []
+    while pos < len(name) and name[pos].isdigit():
+        start = pos
+        while pos < len(name) and name[pos].isdigit():
+            pos += 1
+        size = int(name[start:pos])
+        if not 0 < size <= len(name) - pos:
+            return None, pos
+        parts.append(name[pos:pos + size])
+        pos += size
+        pos = _consume_itanium_abi_tags(name, pos)
+        if pos is None:
+            return None, 0
+    return parts, pos
+
+
 def mingw_function(name: str):
     """Read the length-prefixed scope and method of an ordinary MinGW C++ symbol."""
+    if name.startswith(("_ZTI", "_ZTV")):
+        pos = 4
+        nested = name.startswith("N", pos)
+        if nested:
+            pos += 1
+        parts, pos = _read_itanium_names(name, pos)
+        if not parts:
+            return None
+        if nested:
+            if not name.startswith("E", pos):
+                return None
+            pos += 1
+        if pos != len(name):
+            return None
+        return "::".join(parts), "__typeinfo__"
     if not name.startswith("_Z"):
         return None
     pos = 2
@@ -63,23 +114,18 @@ def mingw_function(name: str):
         pos += 1
         while pos < len(name) and name[pos] in "rVKRO":
             pos += 1
-    parts = []
-    while pos < len(name) and name[pos].isdigit():
-        start = pos
-        while pos < len(name) and name[pos].isdigit():
-            pos += 1
-        size = int(name[start:pos])
-        if not 0 < size <= len(name) - pos:
-            return None
-        parts.append(name[pos:pos + size])
-        pos += size
+    parts, pos = _read_itanium_names(name, pos)
     if not parts:
         return None
     if nested:
         if name[pos:pos + 2] in {"C1", "C2", "D0", "D1", "D2"}:
             parts.append(("~" if name[pos] == "D" else "") + parts[-1])
             pos += 2
-        if not name.startswith("E", pos):
+        elif name.startswith("aS", pos):
+            parts.append("operator=")
+            pos += 2
+        pos = _consume_itanium_abi_tags(name, pos)
+        if pos is None or not name.startswith("E", pos):
             return None
         pos += 1
     # A function has a parameter encoding, even if it is only 'v' for void.

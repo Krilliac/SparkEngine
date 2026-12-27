@@ -250,3 +250,92 @@ TEST(TimerManagerReal_ClearDuringCallbackThenRecreate)
     EXPECT_EQ(oldFires, 1);
     EXPECT_EQ(newFires, 1);
 }
+
+TEST(TimerManagerReal_ClearTimerImmediatelyDeactivatesAndCancelsSiblingInSameUpdate)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int firesA = 0;
+    int firesB = 0;
+    tm.SetTimer("sibling_a", 0.5f, false,
+                [&]()
+                {
+                    ++firesA;
+                    tm.ClearTimer("sibling_b");
+                    EXPECT_FALSE(tm.IsTimerActive("sibling_b"));
+                });
+    tm.SetTimer("sibling_b", 0.5f, false,
+                [&]()
+                {
+                    ++firesB;
+                    tm.ClearTimer("sibling_a");
+                    EXPECT_FALSE(tm.IsTimerActive("sibling_a"));
+                });
+    tm.Update(0.5f);
+    EXPECT_EQ(firesA + firesB, 1);
+    tm.Update(0.5f);
+    EXPECT_EQ(firesA + firesB, 1);
+}
+
+TEST(TimerManagerReal_OneShotCallbackResetAndReplaceSurviveSameUpdate)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int selfResets = 0;
+    tm.SetTimer("self_reset", 0.5f, false,
+                [&]()
+                {
+                    ++selfResets;
+                    if (selfResets == 1)
+                    {
+                        tm.ResetTimer("self_reset");
+                    }
+                });
+    tm.Update(0.5f);
+    EXPECT_EQ(selfResets, 1);
+    EXPECT_TRUE(tm.IsTimerActive("self_reset"));
+    tm.Update(0.5f);
+    EXPECT_EQ(selfResets, 2);
+    EXPECT_FALSE(tm.IsTimerActive("self_reset"));
+
+    int firstCallbackFires = 0;
+    int replacementFires = 0;
+    tm.SetTimer("self_replace", 0.5f, false,
+                [&]()
+                {
+                    ++firstCallbackFires;
+                    tm.SetTimer("self_replace", 0.5f, false, [&]() { ++replacementFires; });
+                });
+    tm.Update(0.5f);
+    EXPECT_EQ(firstCallbackFires, 1);
+    EXPECT_EQ(replacementFires, 0);
+    EXPECT_TRUE(tm.IsTimerActive("self_replace"));
+    tm.Update(0.5f);
+    EXPECT_EQ(replacementFires, 1);
+    EXPECT_FALSE(tm.IsTimerActive("self_replace"));
+}
+
+TEST(TimerManagerReal_LoopingCallbackSelfPauseConsumesIntervalBeforeResume)
+{
+    ResetTimerManager();
+    auto& tm = Spark::TimerManager::GetInstance();
+    int fires = 0;
+    tm.SetTimer("self_pause", 0.5f, true,
+                [&]()
+                {
+                    ++fires;
+                    if (fires == 1)
+                    {
+                        tm.PauseTimer("self_pause");
+                    }
+                });
+    tm.Update(0.5f);
+    EXPECT_EQ(fires, 1);
+    EXPECT_NEAR(tm.GetRemainingTime("self_pause"), 0.5f, 1e-4f);
+
+    tm.ResumeTimer("self_pause");
+    tm.Update(0.1f);
+    EXPECT_EQ(fires, 1);
+    tm.Update(0.4f);
+    EXPECT_EQ(fires, 2);
+}

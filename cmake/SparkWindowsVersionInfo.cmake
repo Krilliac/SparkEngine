@@ -110,9 +110,8 @@ function(spark_target_windows_version_info target_name)
 endfunction()
 
 function(spark_attach_shipped_windows_version_info)
-    set(_spark_shipped_images
+    set(_spark_shipped_executables
         SparkEngine
-        SparkRuntime
         SparkConsole
         SparkEditor
         SparkLauncher
@@ -128,7 +127,7 @@ function(spark_attach_shipped_windows_version_info)
         SparkInstaller
         SparkShaderCompiler
         SparkCrashReporter)
-    foreach(_spark_image IN LISTS _spark_shipped_images)
+    foreach(_spark_image IN LISTS _spark_shipped_executables ITEMS SparkRuntime)
         if(TARGET "${_spark_image}")
             spark_target_windows_version_info("${_spark_image}")
         endif()

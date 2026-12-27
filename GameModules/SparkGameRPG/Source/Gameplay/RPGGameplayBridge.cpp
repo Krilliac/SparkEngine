@@ -35,7 +35,9 @@ namespace RPG
     RPGGameplayBridge::~RPGGameplayBridge()
     {
         if (m_context)
+        {
             Shutdown();
+        }
     }
 
     bool RPGGameplayBridge::Initialize(Spark::IEngineContext* context, RPGCharacterSystem* characterSystem)
@@ -62,7 +64,9 @@ namespace RPG
     {
         // Destroy lambda targets before unloading the module containing them.
         if (auto* dialogue = m_context ? m_context->GetDialogue() : nullptr)
+        {
             dialogue->RemoveOwnedActions(this);
+        }
         Spark::Gameplay::QuestSystem::GetInstance().SetPolicy(nullptr, this);
         m_context = nullptr;
         m_characterSystem = nullptr;

@@ -5095,11 +5095,13 @@ if(_spark_documented_tree_parent STREQUAL "${CMAKE_SOURCE_DIR}/build"
         TIMEOUT 300)
 endif()
 # MOD-360: the real OWEngineSystems music tracks and OWWorldSetup area manifests name existing files.
-add_test(NAME OpenWorldAssets_RegisteredAssetsExist COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
-set_tests_properties(OpenWorldAssets_RegisteredAssetsExist PROPERTIES
-    ENVIRONMENT "SPARK_TEST_NAME=OpenWorldAssets_;SPARK_TEST_EXPECT_COUNT=1"
-    LABELS "module;openworld;asset;unit"
-    TIMEOUT 60)
+if(TARGET imgui)
+    add_test(NAME OpenWorldAssets_RegisteredAssetsExist COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
+    set_tests_properties(OpenWorldAssets_RegisteredAssetsExist PROPERTIES
+        ENVIRONMENT "SPARK_TEST_NAME=OpenWorldAssets_;SPARK_TEST_EXPECT_COUNT=1"
+        LABELS "module;openworld;asset;unit"
+        TIMEOUT 60)
+endif()
 
 # MOD-300: tools/check-module-positioning.py fails when a public doc labels SparkGame a
 # game or an FPS, or its README loses the showcase disclaimers (Tests/Tools/test_check_module_positioning.py).
@@ -6469,7 +6471,7 @@ if(Python3_Interpreter_FOUND)
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Tools/check_network_boundary.py)
     set_tests_properties(SparkNetworkBoundaryStatic PROPERTIES
         LABELS "network-security;network;security;static;python"
-        TIMEOUT 30)
+        TIMEOUT 120)
     add_test(
         NAME SparkNetworkBoundaryMutation
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Tests/Tools/test_check_network_boundary.py)

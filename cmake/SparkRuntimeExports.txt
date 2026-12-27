@@ -1,4 +1,5 @@
 # SDK 12 native implementation classes. Include their constructors and non-inline helpers.
+BoundingSphere *
 CubeObject *
 GameObject *
 Mesh *
@@ -41,9 +42,10 @@ GraphicsEngine SetBasicDepthMode SetBasicMaterialTextures SetBasicShaders SetBas
 GraphicsEngine SetBasicTexture UpdateBasicConstants UpdateFrameConstants ~GraphicsEngine
 InputManager CaptureMouse Console_SetInvertMouseY Console_SetMouseAcceleration Console_SetMouseDeadZone
 InputManager Console_SetMouseSensitivity Console_SetRawMouseInput GetMouseDelta HandleMessage Initialize
-InputManager InputManager IsKeyDown IsMouseButtonDown Update WasKeyPressed WasKeyReleased ~InputManager
+InputManager InputManager IsKeyDown IsMouseButtonDown IsMouseCaptured Update WasKeyPressed WasKeyReleased
+InputManager WasMouseButtonPressed WasMouseButtonReleased ~InputManager
 ModuleManager CanShutdownAll DiscoverModuleCandidates FixedUpdateAll FormatLifecycleRecord
-ModuleManager GetInitializedModuleCount GetLastTeardownLifecycleEvidence GetPrimaryModule ImGuiAll InitializeAll
+ModuleManager GetInitializedGameModuleName GetInitializedModuleCount GetLastTeardownLifecycleEvidence GetPrimaryModule ImGuiAll InitializeAll
 ModuleManager LoadModule LoadModulesFromManifest RenderAll ResizeAll RollbackStartup SetImGuiInjection
 ModuleManager ShutdownAllAfterPreflight UnloadAll UpdateAll ~ModuleManager
 PhysicsBody ApplyForce ApplyTorque GetAngularVelocity GetLinearVelocity GetMass GetPosition GetRotation
@@ -71,20 +73,23 @@ Spark::Cinematic::FadeTrack AddKeyframe
 Spark::Cinematic::Sequence AddCameraTrack AddEventTrack AddFadeTrack AddSubtitleTrack
 Spark::Cinematic::SequencerManager ClearSequences CreateSequence GetInstance SetAudioBackend
 Spark::Cinematic::SubtitleTrack AddSubtitle
+Spark::ComponentFactory AddComponent Get GetComponentRaw GetOperations GetRegisteredCount GetRegisteredNames HasComponent IsRegistered Register
 Spark::ComponentSerializerRegistry GetSerializerOwner HasSerializer Register Unregister
 Spark::ConsoleProcessManager GetInstance Initialize ProcessCommands Shutdown
 Spark::Core::Lifecycle InitializeScriptingServiceImpl InstallEngineLogSinksImpl ShutdownScriptingServiceImpl
 Spark::Core::Lifecycle::LifecycleCompositionRoot Get SetInitializeRollbackPrelude
+Spark::CoroutineScheduler GetInstance
 Spark::Daemon InitializeDaemonLifecycle ShutdownDaemonLifecycle
+Spark::Daemon::DaemonClient Connect Request ~DaemonClient
 Spark::DeadlockDetector GetInstance RegisterConsoleCommands
 Spark::DebugHookManager Clear Dispatch GetInstance
-Spark::DestructionSystem OnDestruction
+Spark::DestructionSystem GetInstance OnDestruction
 Spark::Detail InjectConsoleInstance InjectInvalidStateDetector InjectModuleEngineRuntime
 Spark::DialogueSystem DialogueSystem GetVariable RegisterCondition RegisterEventAction RegisterTree
 Spark::DialogueTree AddNode
 Spark::EntityEventBus Global
 Spark::ExecScriptPlayer ElapsedSeconds LoadFile RunDueAt SetAuditPath TestSecondsLimitReached
-Spark::FixedTimestepAccumulator Advance GetFixedStepCount GetFixedTimestep GetInstance
+Spark::FixedTimestepAccumulator Advance GetFixedStepCount GetFixedTimestep GetInstance Initialize Shutdown
 Spark::FreezeDetector AcknowledgeRecovery Configure GetInstance Heartbeat IsRecoveryRequested
 Spark::FreezeDetector RegisterConsoleCommands Start Stop
 Spark::GPUResourceLeakDetector GetInstance RegisterConsoleCommands
@@ -96,12 +101,15 @@ Spark::Graphics RegisterGraphicsConsoleCommands
 Spark::Graphics::Neural::NeuralInferenceEngine GetInstance Initialize
 Spark::HitchDetector GetInstance RegisterConsoleCommands
 Spark::InvalidStateDetector GetInstance RegisterConsoleCommands
+Spark::JobSystem Get
 Spark::LocalizationSystem GetAvailableLanguages GetString LoadLanguage SetCurrentLanguage
-Spark::Logger Get Initialize Log LogFormatted ShouldLog
+Spark::Logger Get Initialize InstallDefaultSinks Log LogFormatted ShouldLog
 Spark::ModSystem ModSystem
 Spark::ModuleHotReloadManager Initialize PollChanges Start WatchAllLoadedModules ~ModuleHotReloadManager
+Spark::Net::AreaHandoffDispatcher BindParticipantEvents IsReady Pump Stop Submit ~AreaHandoffDispatcher
 Spark::Net::AreaServer AreaServer Start Stop ~AreaServer
-Spark::Net::InstabilitySimulator GetSettings InstabilitySimulator
+Spark::Net::DedicatedServer DedicatedServer GetStats Start Stop ~DedicatedServer
+Spark::Net::InstabilitySimulator GetInstance GetSettings InstabilitySimulator
 Spark::Net::InstabilitySimulator::DelayedPacket ~DelayedPacket
 Spark::Net::LagCompensation Clear Configure RecordSnapshot RewindRaycast
 Spark::Net::NetBuffer ReadString ReadUint16 ReadUint32 ReadUint8 ReadVector3 WriteBytes WriteString WriteUint16
@@ -112,32 +120,35 @@ Spark::Net::NetworkManager RegisterReplicatedEntity RegisterSensitiveHandler Sen
 Spark::Net::NetworkManager SendToAllExcept SendToClient StartServer StopServer UnregisterHandler
 Spark::Net::NetworkManager UnregisterReplicatedEntity UpdateReplicatedEntity UseDefaultSecurityConfig
 Spark::Net::PacketValidator RegisterSchema
-Spark::Net::WorldServer HandlePlayerConnect HandlePlayerDisconnect RegisterAreaServer Start Stop WorldServer
+Spark::Net::WorldServer GetAreaInfoSnapshot GetTotalPlayerCount HandlePlayerConnect HandlePlayerConnectToArea
+Spark::Net::WorldServer HandlePlayerDisconnect RegisterAreaServer SetAreaOnline Start Stop TransferPlayer WorldServer
 Spark::Net::WorldServer ~WorldServer
 Spark::NetworkHealthMonitor GetInstance RegisterConsoleCommands
-Spark::PasswordHash Create Verify
+Spark::PasswordHash ComputeHmacSha256 Create Verify
 Spark::Persistence::AsyncDatabasePool AsyncQuery AsyncTransaction Close Open PrepareStatement ProcessCallbacks
 Spark::Persistence::AsyncDatabasePool SyncQuery ~AsyncDatabasePool
 Spark::Persistence::Transaction Append
 Spark::RHI::RHIBridge BeginFrame EndFrame
 Spark::ReplaySystem IsRecording SetCamera StopPlayback
 Spark::RuntimePackage AnchorWorkingDirectory GetExecutableDirectory
+Spark::SaveFileDurability PublishFileAtomically
 Spark::SaveSystem GetInstance Initialize QuickLoad QuickSave
 Spark::SecureRandom Fill HexToken
 Spark::Security::MemoryIntegritySystem GetInstance RecordBranchExecution RegisterBranchGuard
 Spark::Security::MemoryIntegritySystem VerifyBranchExecuted
 Spark::SimpleConsole GetInstance HasCommand Initialize LogError LogInfo LogSuccess LogWarning RegisterCommand
 Spark::SimpleConsole RegisterSensitiveCommand Shutdown UnregisterCommand Update
-Spark::Streaming::SeamlessAreaManager RegisterArea UnregisterArea Update
+Spark::Streaming::SeamlessAreaManager GetInstance RegisterArea UnregisterArea Update
 Spark::StringTable HasEntry LoadFromFile
 Spark::SubsystemFaultIsolator GetInstance IsEnabled RegisterConsoleCommands ReportFault
 Spark::TimeOfDaySystem GetInstance GetTimeString SetTimeOfDay Update
+Spark::TypeRegistry FindType FindTypeByName Get RegisterType
 Spark::UI::UICanvas CreatePanel RemovePanel
 Spark::UI::UIPanel CreateLabel CreateProgressBar
 Spark::UI::UISystem UISystem
 Spark::UserPaths ResolveSaveDirectory
 Spark::World::WorldOriginSystem Update
 Spark::WorldMeshCache GetOrLoad WorldMeshCache ~WorldMeshCache
-Timer GetDeltaTime Timer ~Timer
+Timer GetDeltaTime Start Timer ~Timer
 Transform GetWorldMatrix
 VehiclePhysics GetEngineRPM SetInput ~VehiclePhysics

@@ -137,11 +137,15 @@ namespace Spark
     {
       public:
         /** @brief Get the singleton instance. */
+#if defined(_WIN32)
+        static DestructionSystem& GetInstance();
+#else
         static DestructionSystem& GetInstance()
         {
             static DestructionSystem instance;
             return instance;
         }
+#endif
 
         ~DestructionSystem() override = default;
 

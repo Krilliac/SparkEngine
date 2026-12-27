@@ -702,7 +702,9 @@ bool ModuleManager::LoadModule(const std::string& path)
     // stale candidate is rejected before DllMain/static constructors execute.
     std::string sidecarError;
     if (m_reloadDiagnostics)
+    {
         m_reloadDiagnostics->Mark(ReloadDiagnostics::Stage::ValidateSidecar);
+    }
     if (!ValidateModuleSidecar(validatedModulePath, sidecarError))
     {
 #ifdef _WIN32
@@ -714,7 +716,9 @@ bool ModuleManager::LoadModule(const std::string& path)
     // Load the shared library only after the non-executing compatibility gate.
     void* handle = nullptr;
     if (m_reloadDiagnostics)
+    {
         m_reloadDiagnostics->Mark(ReloadDiagnostics::Stage::MapImage);
+    }
 #ifdef _WIN32
     // The sidecar hash covers only this image. Its static imports are resolved
     // from the module's own directory, then the application directory,
@@ -772,7 +776,9 @@ bool ModuleManager::LoadModule(const std::string& path)
 #ifdef _WIN32
     // Compatibility is established before any Spark injection or factory.
     if (m_reloadDiagnostics)
+    {
         m_reloadDiagnostics->Mark(ReloadDiagnostics::Stage::InjectHostServices);
+    }
     // Only legacy modules with private engine copies export these hooks.
     // Shared runtime modules already see the host's console and detector.
     using InjectConsoleFn = void (*)(void*);
@@ -827,7 +833,9 @@ bool ModuleManager::LoadModule(const std::string& path)
     {
         // New-style module
         if (m_reloadDiagnostics)
+        {
             m_reloadDiagnostics->Mark(ReloadDiagnostics::Stage::CreateInstance);
+        }
         Spark::IModule* instance = createFn();
         if (!instance)
         {
@@ -1339,13 +1347,14 @@ bool ModuleManager::InitializeAll(Spark::IEngineContext* context)
     // resident host/runtime. This also covers staged replacements on a fresh bus.
     if (auto* bus = context->GetEventBus())
     {
-        using namespace Spark;
-        bus->PrepareChannels<EntityDamagedEvent, EntityKilledEvent, ItemPickedUpEvent, QuestCompletedEvent,
-                             WeatherChangedEvent, TimeOfDayChangedEvent, CollisionEvent, PlayerRespawnEvent,
-                             EngineStartEvent, EngineShutdownEvent, FrameBeginEvent, FrameEndEvent, SceneLoadedEvent,
-                             SceneUnloadedEvent, EntityCreatedEvent, EntityDestroyedEvent, EntityDeathEvent,
-                             TriggerEnterEvent, TriggerExitEvent, ScriptEvent, InputActionEvent, MouseMoveEvent,
-                             WindowResizeEvent, QualityChangedEvent, SoundPlayedEvent, MemoryPressureEvent>();
+        bus->PrepareChannels<
+            Spark::EntityDamagedEvent, Spark::EntityKilledEvent, Spark::ItemPickedUpEvent, Spark::QuestCompletedEvent,
+            Spark::WeatherChangedEvent, Spark::TimeOfDayChangedEvent, Spark::CollisionEvent, Spark::PlayerRespawnEvent,
+            Spark::EngineStartEvent, Spark::EngineShutdownEvent, Spark::FrameBeginEvent, Spark::FrameEndEvent,
+            Spark::SceneLoadedEvent, Spark::SceneUnloadedEvent, Spark::EntityCreatedEvent, Spark::EntityDestroyedEvent,
+            Spark::EntityDeathEvent, Spark::TriggerEnterEvent, Spark::TriggerExitEvent, Spark::ScriptEvent,
+            Spark::InputActionEvent, Spark::MouseMoveEvent, Spark::WindowResizeEvent, Spark::QualityChangedEvent,
+            Spark::SoundPlayedEvent, Spark::MemoryPressureEvent>();
     }
 
     bool allInitialized = true;
@@ -1375,8 +1384,7 @@ bool ModuleManager::InitializeAll(Spark::IEngineContext* context)
                              [this](const std::string& dependency)
                              {
                                  return std::none_of(m_modules.begin(), m_modules.end(),
-                                                     [&dependency](const LoadedModule& provider)
-                                                     {
+                                                     [&dependency](const LoadedModule& provider) {
                                                          return provider.name == dependency && provider.initialized &&
                                                                 provider.instance != nullptr;
                                                      });
@@ -1396,11 +1404,15 @@ bool ModuleManager::InitializeAll(Spark::IEngineContext* context)
         SPARK_LOG_INFO(Spark::LogCategory::Core, "Initializing module: %s", entry.name.c_str());
         console.LogInfo("Initializing module: " + entry.name);
         if (m_reloadDiagnostics)
+        {
             m_reloadDiagnostics->Mark(ReloadDiagnostics::Stage::InitializeRegistrationScope);
+        }
         ModuleRegistrationScope registrationScope(entry.registrationOwner, ModuleRegistrationPhase::Load);
         bool loadSucceeded = false;
         if (m_reloadDiagnostics)
+        {
             m_reloadDiagnostics->Mark(ReloadDiagnostics::Stage::CallOnLoad);
+        }
         try
         {
             loadSucceeded = entry.instance->OnLoad(context);
@@ -1419,7 +1431,9 @@ bool ModuleManager::InitializeAll(Spark::IEngineContext* context)
         }
 
         if (m_reloadDiagnostics)
+        {
             m_reloadDiagnostics->Mark(ReloadDiagnostics::Stage::PublishInitialization);
+        }
         if (loadSucceeded)
         {
             // A manager lifetime owns fresh evidence. Clear same-name records
@@ -1707,7 +1721,9 @@ ModuleManager::ReloadDiagnostics::Snapshot ModuleManager::ReloadDiagnostics::Get
     const auto stamp = m_stageAndTime.load(std::memory_order_acquire);
     const auto stage = static_cast<Stage>(stamp & 0xff);
     if (stage == Stage::Idle)
+    {
         return {stage, 0, 0};
+    }
     const uint64_t stageStart = stamp >> 8;
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
     const uint64_t milliseconds =
@@ -1767,11 +1783,15 @@ bool ModuleManager::ReloadModule(const std::string& name, Spark::IEngineContext*
 {
     using Stage = ReloadDiagnostics::Stage;
     if (diagnostics)
+    {
         diagnostics->Begin();
+    }
     const auto mark = [diagnostics](Stage stage) noexcept
     {
         if (diagnostics)
+        {
             diagnostics->Mark(stage);
+        }
     };
     auto& console = Spark::SimpleConsole::GetInstance();
     m_lastLoadError.clear();
@@ -2198,13 +2218,19 @@ void ModuleManager::UnregisterModuleRegistrations(const LoadedModule& entry, Rel
 
     auto& console = Spark::SimpleConsole::GetInstance();
     if (diagnostics)
+    {
         diagnostics->Mark(ReloadDiagnostics::Stage::RemoveConsoleCommands);
+    }
     const size_t removedCommands = console.UnregisterCommandsByOwner(entry.registrationOwner);
     if (diagnostics)
+    {
         diagnostics->Mark(ReloadDiagnostics::Stage::RemoveDetectorRules);
+    }
     const size_t removedRules = Spark::InvalidStateDetector::GetInstance().RemoveRulesByOwner(entry.registrationOwner);
     if (diagnostics)
+    {
         diagnostics->Mark(ReloadDiagnostics::Stage::RemoveSerializers);
+    }
     const size_t removedSerializers =
         Spark::ComponentSerializerRegistry::GetInstance().UnregisterByOwner(entry.registrationOwner);
     size_t removedNetworkHandlers = 0;
@@ -2213,7 +2239,9 @@ void ModuleManager::UnregisterModuleRegistrations(const LoadedModule& entry, Rel
     // destructor lives in that image must be destroyed now, not by a later packet, a later replacement or the
     // engine-shutdown ClearHandlers after FreeLibrary/dlclose.
     if (diagnostics)
+    {
         diagnostics->Mark(ReloadDiagnostics::Stage::RemoveNetworkHandlers);
+    }
     removedNetworkHandlers =
         Spark::Net::NetworkManager::GetInstance().UnregisterHandlersByOwner(entry.registrationOwner);
 #endif
@@ -2229,7 +2257,9 @@ void ModuleManager::UnregisterModuleRegistrations(const LoadedModule& entry, Rel
 void ModuleManager::UnloadEntry(LoadedModule& entry, ReloadDiagnostics* diagnostics)
 {
     if (diagnostics)
+    {
         diagnostics->Mark(ReloadDiagnostics::Stage::ClearContext);
+    }
     // ModuleRuntimeInjection stores a non-owning host EngineContext pointer in
     // each static-library image. Clear that pointer while the image is still
     // mapped and before destroying the module object, so a module destructor
@@ -2251,7 +2281,9 @@ void ModuleManager::UnloadEntry(LoadedModule& entry, ReloadDiagnostics* diagnost
     if (entry.instance && entry.destroyFn)
     {
         if (diagnostics)
+        {
             diagnostics->Mark(ReloadDiagnostics::Stage::DestroyInstance);
+        }
         entry.destroyFn(entry.instance);
         if (entry.createFn && !entry.isLegacyAdapter)
             ++FindOrCreateLifecycleRecord(entry.name).destroyModule;
@@ -2270,7 +2302,9 @@ void ModuleManager::UnloadEntry(LoadedModule& entry, ReloadDiagnostics* diagnost
     else if (entry.libraryHandle)
     {
         if (diagnostics)
+        {
             diagnostics->Mark(ReloadDiagnostics::Stage::UnmapImage);
+        }
 #ifdef _WIN32
         FreeLibrary(static_cast<HMODULE>(entry.libraryHandle));
 #else
@@ -2280,14 +2314,18 @@ void ModuleManager::UnloadEntry(LoadedModule& entry, ReloadDiagnostics* diagnost
         // The unmapped range may be reused by a later mapping; forget it so
         // crash frames there are never resolved against this module.
         if (diagnostics)
+        {
             diagnostics->Mark(ReloadDiagnostics::Stage::RefreshCrashIdentities);
+        }
         RefreshCrashModuleIdentities();
     }
 
     if (!entry.transientImagePath.empty())
     {
         if (diagnostics)
+        {
             diagnostics->Mark(ReloadDiagnostics::Stage::RemoveShadow);
+        }
         std::error_code cleanupError;
         const std::filesystem::path transientPath = PathFromUtf8(entry.transientImagePath);
 #ifdef _WIN32

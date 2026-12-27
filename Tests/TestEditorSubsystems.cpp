@@ -998,6 +998,8 @@ namespace
         std::vector<std::filesystem::path> seeds;
 #if defined(_WIN32) && defined(SPARK_TEST_SOURCE_DIR_WIDE)
         seeds.emplace_back(SPARK_TEST_SOURCE_DIR_WIDE);
+#elif defined(SPARK_TEST_SOURCE_DIR)
+        seeds.emplace_back(SPARK_TEST_SOURCE_DIR);
 #endif
         std::error_code ec;
         seeds.push_back(std::filesystem::current_path(ec));

@@ -97,11 +97,15 @@ namespace Spark::Net
         };
 
         /// @brief Get the singleton instance
+#if defined(_WIN32)
+        static InstabilitySimulator& GetInstance();
+#else
         static InstabilitySimulator& GetInstance()
         {
             static InstabilitySimulator instance;
             return instance;
         }
+#endif
 
         InstabilitySimulator(const InstabilitySimulator&) = delete;
         InstabilitySimulator& operator=(const InstabilitySimulator&) = delete;

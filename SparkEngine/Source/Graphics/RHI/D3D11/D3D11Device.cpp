@@ -20,6 +20,8 @@
 #include <algorithm>
 #include <cassert>
 #include <climits>
+#include <cwchar>
+#include <vector>
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -778,33 +780,209 @@ namespace Spark
                 ComPtr<ID3D11DeviceContext> context;
                 D3D_FEATURE_LEVEL achievedLevel;
 
-                // Try hardware first, fall back to WARP (Microsoft's software rasterizer)
-                // if no GPU is available (e.g. CI runners, headless servers)
-                HRESULT hr =
-                    D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createFlags, featureLevels,
-                                      _countof(featureLevels), D3D11_SDK_VERSION, &device, &achievedLevel, &context);
+                wchar_t driverEnv[16] = {};
+                const DWORD driverLen = GetEnvironmentVariableW(L"SPARK_D3D11_DRIVER", driverEnv, _countof(driverEnv));
+                wchar_t adapterEnv[32] = {};
+                const DWORD adapterLen =
+                    GetEnvironmentVariableW(L"SPARK_RHI_ADAPTER", adapterEnv, _countof(adapterEnv));
 
-                if (FAILED(hr))
+                if (driverLen != 0 && !(driverLen == 4 && _wcsicmp(driverEnv, L"warp") == 0))
                 {
-                    // Wine/DXVK does not support WARP (D3D_DRIVER_TYPE_WARP) and
-                    // will crash with ACCESS_VIOLATION instead of returning a clean
-                    // HRESULT failure. Skip WARP entirely when running under Wine.
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                    "D3D11: Unsupported SPARK_D3D11_DRIVER value; expected 'warp' or unset");
+                    return false;
+                }
+
+                const bool forceWarp = (driverLen == 4 && _wcsicmp(driverEnv, L"warp") == 0) ||
+                                       (adapterLen == 4 && _wcsicmp(adapterEnv, L"warp") == 0);
+                const bool preferIgpu = !forceWarp && adapterLen == 4 && _wcsicmp(adapterEnv, L"igpu") == 0;
+                UINT explicitVendor = 0;
+                UINT explicitDevice = 0;
+                bool hasExplicitIds = false;
+                if (!forceWarp && !preferIgpu && adapterLen != 0)
+                {
+                    auto parseHex16 = [](const wchar_t* begin, const wchar_t* end, UINT& out) -> bool
+                    {
+                        if (begin >= end || (end - begin) > 4)
+                        {
+                            return false;
+                        }
+                        UINT val = 0;
+                        for (const wchar_t* p = begin; p < end; ++p)
+                        {
+                            UINT nibble = 0;
+                            if (*p >= L'0' && *p <= L'9')
+                            {
+                                nibble = static_cast<UINT>(*p - L'0');
+                            }
+                            else if (*p >= L'a' && *p <= L'f')
+                            {
+                                nibble = static_cast<UINT>(*p - L'a') + 10u;
+                            }
+                            else if (*p >= L'A' && *p <= L'F')
+                            {
+                                nibble = static_cast<UINT>(*p - L'A') + 10u;
+                            }
+                            else
+                            {
+                                return false;
+                            }
+                            val = (val << 4) | nibble;
+                        }
+                        out = val;
+                        return true;
+                    };
+
+                    const wchar_t* colon = (adapterLen < _countof(adapterEnv)) ? wcschr(adapterEnv, L':') : nullptr;
+                    if (colon && parseHex16(adapterEnv, colon, explicitVendor) &&
+                        parseHex16(colon + 1, adapterEnv + adapterLen, explicitDevice))
+                    {
+                        hasExplicitIds = true;
+                    }
+                    else
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                        "D3D11: Unsupported SPARK_RHI_ADAPTER value; expected 'warp', 'igpu', or "
+                                        "'<vendor>:<device>'");
+                        return false;
+                    }
+                }
+
+                HRESULT hr = E_FAIL;
+                if (forceWarp)
+                {
                     if (s_wineDetected)
                     {
                         SPARK_LOG_WARN(Spark::LogCategory::Graphics,
-                                       "D3D11: Running under Wine — WARP fallback unavailable");
+                                       "D3D11: Running under Wine — explicit WARP device unavailable");
                         s_wineD3D11Failed = true;
                         return false;
                     }
-
-                    SPARK_LOG_WARN(Spark::LogCategory::Graphics,
-                                   "D3D11: Hardware device creation failed — falling back to WARP software rasterizer");
                     hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, createFlags, featureLevels,
                                            _countof(featureLevels), D3D11_SDK_VERSION, &device, &achievedLevel,
                                            &context);
                     if (FAILED(hr))
+                    {
                         return false;
+                    }
                     m_isSoftwareDevice = true;
+                }
+                else if (preferIgpu || hasExplicitIds)
+                {
+                    ComPtr<IDXGIFactory1> factory;
+                    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
+                    {
+                        return false;
+                    }
+                    struct AdapterCandidate
+                    {
+                        ComPtr<IDXGIAdapter1> adapter;
+                        SIZE_T dedicatedVram = 0;
+                    };
+                    std::vector<AdapterCandidate> candidates;
+                    constexpr SIZE_T kMaxIgpuDedicatedCarveout =
+                        static_cast<SIZE_T>(4ULL * 1024ULL * 1024ULL * 1024ULL);
+                    for (UINT i = 0;; ++i)
+                    {
+                        ComPtr<IDXGIAdapter1> candidate;
+                        if (factory->EnumAdapters1(i, &candidate) == DXGI_ERROR_NOT_FOUND)
+                        {
+                            break;
+                        }
+                        DXGI_ADAPTER_DESC1 adapterDesc{};
+                        if (FAILED(candidate->GetDesc1(&adapterDesc)))
+                        {
+                            continue;
+                        }
+                        if ((adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
+                            (adapterDesc.VendorId == 0x1414 && adapterDesc.DeviceId == 0x8C))
+                        {
+                            continue;
+                        }
+                        if (hasExplicitIds &&
+                            (adapterDesc.VendorId != explicitVendor || adapterDesc.DeviceId != explicitDevice))
+                        {
+                            continue;
+                        }
+                        if (preferIgpu && (adapterDesc.DedicatedVideoMemory > kMaxIgpuDedicatedCarveout ||
+                                           (adapterDesc.SharedSystemMemory > 0 &&
+                                            adapterDesc.DedicatedVideoMemory >= adapterDesc.SharedSystemMemory)))
+                        {
+                            continue;
+                        }
+                        candidates.push_back({candidate, adapterDesc.DedicatedVideoMemory});
+                    }
+                    if (preferIgpu)
+                    {
+                        std::stable_sort(candidates.begin(), candidates.end(),
+                                         [](const AdapterCandidate& a, const AdapterCandidate& b)
+                                         { return a.dedicatedVram < b.dedicatedVram; });
+                    }
+                    for (const auto& entry : candidates)
+                    {
+                        ComPtr<ID3D11Device> probeDevice;
+                        ComPtr<ID3D11DeviceContext> probeContext;
+                        D3D_FEATURE_LEVEL probeLevel{};
+                        if (FAILED(D3D11CreateDevice(entry.adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, createFlags,
+                                                     featureLevels, _countof(featureLevels), D3D11_SDK_VERSION,
+                                                     &probeDevice, &probeLevel, &probeContext)))
+                        {
+                            continue;
+                        }
+                        if (preferIgpu)
+                        {
+                            D3D11_FEATURE_DATA_D3D11_OPTIONS2 options2{};
+                            if (FAILED(probeDevice->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &options2,
+                                                                        sizeof(options2))) ||
+                                !options2.UnifiedMemoryArchitecture)
+                            {
+                                continue;
+                            }
+                        }
+                        device = probeDevice;
+                        context = probeContext;
+                        achievedLevel = probeLevel;
+                        hr = S_OK;
+                        break;
+                    }
+                    if (FAILED(hr) || !device)
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                        "D3D11: Requested SPARK_RHI_ADAPTER hardware adapter was not found");
+                        return false;
+                    }
+                }
+                else
+                {
+                    // Try hardware first, fall back to WARP (Microsoft's software rasterizer)
+                    // if no GPU is available (e.g. CI runners, headless servers)
+                    hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createFlags, featureLevels,
+                                           _countof(featureLevels), D3D11_SDK_VERSION, &device, &achievedLevel,
+                                           &context);
+
+                    if (FAILED(hr))
+                    {
+                        // Wine/DXVK does not support WARP (D3D_DRIVER_TYPE_WARP) and
+                        // will crash with ACCESS_VIOLATION instead of returning a clean
+                        // HRESULT failure. Skip WARP entirely when running under Wine.
+                        if (s_wineDetected)
+                        {
+                            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
+                                           "D3D11: Running under Wine — WARP fallback unavailable");
+                            s_wineD3D11Failed = true;
+                            return false;
+                        }
+
+                        SPARK_LOG_WARN(
+                            Spark::LogCategory::Graphics,
+                            "D3D11: Hardware device creation failed — falling back to WARP software rasterizer");
+                        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, createFlags, featureLevels,
+                                               _countof(featureLevels), D3D11_SDK_VERSION, &device, &achievedLevel,
+                                               &context);
+                        if (FAILED(hr))
+                            return false;
+                        m_isSoftwareDevice = true;
+                    }
                 }
 
                 hr = device.As(&m_device);

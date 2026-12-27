@@ -28,6 +28,14 @@ namespace
 namespace Spark
 {
 
+#if defined(_WIN32)
+    DestructionSystem& DestructionSystem::GetInstance()
+    {
+        static DestructionSystem instance;
+        return instance;
+    }
+#endif
+
     DestructionSystem::DestructionSystem() = default;
 
     void DestructionSystem::Initialize()

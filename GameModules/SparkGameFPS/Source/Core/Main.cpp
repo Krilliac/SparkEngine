@@ -820,7 +820,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
             const float vol = *parsedVolume;
             auto* mixer = context ? context->GetMusicService() : nullptr;
             if (!mixer)
+            {
                 return "Music service not available";
+            }
             if (args[0] == "master")
                 mixer->SetBusVolume(Spark::Audio::AudioBus::Master, vol);
             else if (args[0] == "sfx")
@@ -924,7 +926,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
                 return "Usage: destroy <entity_id>";
             auto* destruction = context ? context->GetDestructionService() : nullptr;
             if (!destruction)
+            {
                 return "Destruction system not available";
+            }
             uint32_t entityId;
             try
             {
@@ -949,7 +953,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* mgr = context ? context->GetSequenceService() : nullptr;
             if (!mgr)
+            {
                 return "Sequence service not available";
+            }
             return mgr->Console_ListSequences();
         },
         "List all cinematic sequences");
@@ -960,7 +966,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* mgr = context ? context->GetSequenceService() : nullptr;
             if (!mgr)
+            {
                 return "Sequence service not available";
+            }
 
             if (args.empty())
                 return "Usage: seq_info <name>";
@@ -974,7 +982,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* mgr = context ? context->GetSequenceService() : nullptr;
             if (!mgr)
+            {
                 return "Sequence service not available";
+            }
 
             if (args.empty())
                 return "Usage: seq_play <name>";
@@ -988,7 +998,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* mgr = context ? context->GetSequenceService() : nullptr;
             if (!mgr)
+            {
                 return "Sequence service not available";
+            }
 
             if (args.empty())
             {
@@ -1006,7 +1018,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* mgr = context ? context->GetSequenceService() : nullptr;
             if (!mgr)
+            {
                 return "Sequence service not available";
+            }
 
             if (args.size() < 2)
                 return "Usage: seq_time <name> <seconds>";
@@ -1016,7 +1030,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
                 return "Invalid time value: " + args[1];
             }
             if (!mgr->SeekSequence(args[0], *seconds))
+            {
                 return "Sequence not found: " + args[0];
+            }
             return "Seeked " + args[0] + " to " + args[1] + "s";
         },
         "Seek a sequence to a specific time");
@@ -1031,7 +1047,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* replay = context ? context->GetReplayService() : nullptr;
             if (!replay)
+            {
                 return "Replay service not available";
+            }
             return replay->Console_GetStatus();
         },
         "Show replay recording/playback status");
@@ -1042,7 +1060,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* replay = context ? context->GetReplayService() : nullptr;
             if (!replay)
+            {
                 return "Replay service not available";
+            }
 
             replay->StartRecording();
             return "Replay recording started";
@@ -1055,7 +1075,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* replay = context ? context->GetReplayService() : nullptr;
             if (!replay)
+            {
                 return "Replay service not available";
+            }
 
             replay->StopRecording();
             return "Replay recording stopped";
@@ -1068,7 +1090,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* replay = context ? context->GetReplayService() : nullptr;
             if (!replay)
+            {
                 return "Replay service not available";
+            }
 
             if (args.empty())
                 return "Usage: replay_save <filepath>";
@@ -1083,7 +1107,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* replay = context ? context->GetReplayService() : nullptr;
             if (!replay)
+            {
                 return "Replay service not available";
+            }
 
             if (args.empty())
                 return "Usage: replay_load <filepath>";
@@ -1098,7 +1124,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* replay = context ? context->GetReplayService() : nullptr;
             if (!replay)
+            {
                 return "Replay service not available";
+            }
 
             replay->StartPlayback();
             return "Replay playback started";
@@ -1111,7 +1139,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* replay = context ? context->GetReplayService() : nullptr;
             if (!replay)
+            {
                 return "Replay service not available";
+            }
 
             replay->PausePlayback();
             return "Replay playback paused";
@@ -1124,7 +1154,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* replay = context ? context->GetReplayService() : nullptr;
             if (!replay)
+            {
                 return "Replay service not available";
+            }
 
             if (args.empty())
                 return "Usage: replay_seek <seconds>";
@@ -1144,7 +1176,9 @@ void SparkGameModule::RegisterGameConsoleCommands()
         {
             auto* replay = context ? context->GetReplayService() : nullptr;
             if (!replay)
+            {
                 return "Replay service not available";
+            }
 
             if (args.empty())
                 return "Usage: replay_speed <multiplier>";

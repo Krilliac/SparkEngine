@@ -61,6 +61,8 @@ def main() -> None:
     if not (args.bin / "SparkRuntime.dll").is_file():
         raise ValueError("missing SparkRuntime.dll")
     check_import(args.bin / "SparkEngine.exe")
+    if (args.bin / "SparkServer.exe").is_file():
+        check_import(args.bin / "SparkServer.exe")
     for name in modules:
         check_module(args.bin / (prefix + name + ".dll"), sdk)
         print(f"{name}: SparkRuntime.dll, SDK {sdk}, matching sidecar")

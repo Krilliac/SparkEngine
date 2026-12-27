@@ -62,7 +62,9 @@ namespace Spark
     {
         std::uint64_t total = 0;
         for (const auto& entry : SubsystemFaultIsolator::GetInstance().GetRecordsSnapshot())
+        {
             total += entry.second.faultCount;
+        }
         return total;
     }
 } // namespace Spark

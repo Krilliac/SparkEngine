@@ -59,11 +59,15 @@ namespace Spark
     class JobSystem
     {
       public:
+#if defined(_WIN32)
+        static JobSystem& Get();
+#else
         static JobSystem& Get()
         {
             static JobSystem instance;
             return instance;
         }
+#endif
 
         /// Upper bound on worker threads. More workers than this add contention, not
         /// throughput, and an unbounded request (`-threads 4000000000`,
@@ -239,9 +243,22 @@ namespace Spark
 
             std::future<ReturnType> future = task->get_future();
 
+            bool runInline = false;
             {
                 std::lock_guard<std::mutex> lock(m_queueMutex);
-                m_jobQueue.emplace([task]() { (*task)(); });
+                if (m_workers.empty() || m_stop.load(std::memory_order_relaxed))
+                {
+                    runInline = true;
+                }
+                else
+                {
+                    m_jobQueue.emplace([task]() { (*task)(); });
+                }
+            }
+            if (runInline)
+            {
+                (*task)();
+                return future;
             }
             m_condition.notify_one();
 

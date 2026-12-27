@@ -267,9 +267,13 @@ void Game::InitializeEngineSystems()
         intro.events.push_back({5.0f, "enable_player_control", ""});
 
         if (cinematic->RegisterSequence(intro))
+        {
             FPS_CONSOLE("Cinematic: arena_intro sequence registered (5s, 4 tracks)", "SUCCESS");
+        }
         else
+        {
             FPS_CONSOLE("Cinematic: arena_intro registration failed", "WARNING");
+        }
     }
 
     // ---- Replay System ------------------------------------------------

@@ -19,6 +19,14 @@
 namespace Spark::Net
 {
 
+#if defined(_WIN32)
+    InstabilitySimulator& InstabilitySimulator::GetInstance()
+    {
+        static InstabilitySimulator instance;
+        return instance;
+    }
+#endif
+
     InstabilitySimulator::DelayedPacket& InstabilitySimulator::DelayedPacket::operator=(DelayedPacket&& other) noexcept
     {
         if (this == &other)

@@ -72,6 +72,7 @@ namespace Spark
         TimerState state = TimerState::Active; ///< Current state
         TimerCallback callback;                ///< Function to call on expiration
         uint32_t fireCount = 0;                ///< Number of times this timer has fired
+        uint64_t generation = 0;               ///< Monotonic epoch incremented on SetTimer/ResetTimer
     };
 
     /**
@@ -149,6 +150,7 @@ namespace Spark
             timer.state = TimerState::Active;
             timer.elapsed = 0.0f;
             timer.fireCount = 0;
+            timer.generation = ++m_nextGeneration;
             m_timers[name] = std::move(timer);
             // A queued clear or expiration belongs to the previous timer.
             std::erase(m_pendingRemovals, name);
@@ -158,6 +160,11 @@ namespace Spark
         void ClearTimer(const std::string& name)
         {
             SPARK_LOG_DEBUG(Spark::LogCategory::Core, "TimerManager: clearing timer '%s'", name.c_str());
+            auto it = m_timers.find(name);
+            if (it != m_timers.end())
+            {
+                it->second.state = TimerState::Expired;
+            }
             m_pendingRemovals.push_back(name);
         }
 
@@ -200,6 +207,7 @@ namespace Spark
             {
                 it->second.elapsed = 0.0f;
                 it->second.state = TimerState::Active;
+                it->second.generation = ++m_nextGeneration;
                 std::erase(m_pendingRemovals, name);
             }
         }
@@ -218,31 +226,56 @@ namespace Spark
                 m_timers.erase(name);
             m_pendingRemovals.clear();
 
-            // Tick all active timers
-            for (auto& [name, timer] : m_timers)
+            // Snapshot active timer names so callback-driven ClearTimer,
+            // ResetTimer, SetTimer, or ClearAllTimers cannot invalidate
+            // unordered_map iteration or fire an already-cancelled sibling.
+            std::vector<std::string> activeNames;
+            activeNames.reserve(m_timers.size());
+            for (const auto& [name, timer] : m_timers)
             {
-                if (timer.state != TimerState::Active)
-                    continue;
-
-                timer.elapsed += deltaTime;
-
-                if (timer.elapsed >= timer.rate)
+                if (timer.state == TimerState::Active)
                 {
-                    // Fire the callback
-                    if (timer.callback)
-                        timer.callback();
-                    timer.fireCount++;
+                    activeNames.push_back(name);
+                }
+            }
 
-                    if (timer.looping)
+            for (const std::string& name : activeNames)
+            {
+                auto it = m_timers.find(name);
+                if (it == m_timers.end() || it->second.state != TimerState::Active)
+                {
+                    continue;
+                }
+
+                it->second.elapsed += deltaTime;
+
+                if (it->second.elapsed >= it->second.rate)
+                {
+                    const uint64_t firedGeneration = it->second.generation;
+                    TimerCallback callback = it->second.callback;
+                    it->second.fireCount++;
+                    if (callback)
+                    {
+                        callback();
+                    }
+
+                    auto postIt = m_timers.find(name);
+                    if (postIt == m_timers.end() || postIt->second.generation != firedGeneration ||
+                        postIt->second.state == TimerState::Expired)
+                    {
+                        continue;
+                    }
+
+                    if (postIt->second.looping)
                     {
                         // Subtract rate (handles accumulated time for very short timers)
-                        timer.elapsed -= timer.rate;
+                        postIt->second.elapsed -= postIt->second.rate;
                     }
                     else
                     {
                         SPARK_LOG_DEBUG(Spark::LogCategory::Core, "TimerManager: one-shot timer '%s' fired",
                                         name.c_str());
-                        timer.state = TimerState::Expired;
+                        postIt->second.state = TimerState::Expired;
                         m_pendingRemovals.push_back(name);
                     }
                 }
@@ -328,6 +361,7 @@ namespace Spark
         TimerManager() = default;
 
         bool m_initialized = false;
+        uint64_t m_nextGeneration = 0;
         std::unordered_map<std::string, ManagedTimer> m_timers;
         std::vector<std::string> m_pendingRemovals;
     };

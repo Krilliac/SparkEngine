@@ -110,6 +110,12 @@ namespace Spark::VisualScriptDemo
     {
         std::vector<std::filesystem::path> searchPaths =
             RuntimePackage::ResolveContentRoots("Assets/Scripts/Generated", executableDirectory, workingDirectory);
+        if (!executableDirectory.empty())
+        {
+            searchPaths.push_back((executableDirectory / ".." / "share" / "SparkEngine" / "samples" /
+                                   "SparkGameVisualScript" / "Assets" / "Scripts" / "Generated")
+                                      .lexically_normal());
+        }
         for (auto& devRoot : RuntimePackage::ResolveContentRoots(
                  "GameModules/SparkGameVisualScript/Assets/Scripts/Generated", executableDirectory, workingDirectory))
         {

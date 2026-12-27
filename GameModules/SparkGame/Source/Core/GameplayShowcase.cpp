@@ -316,7 +316,9 @@ void GameplayShowcase::StartShowcaseCoroutine()
     // coroutine. Give each live instance a distinct cancellation key.
     m_coroutineName = LifecycleCoroutineName;
     for (size_t suffix = 1; scheduler->IsRunning(m_coroutineName); ++suffix)
+    {
         m_coroutineName = std::string(LifecycleCoroutineName) + "." + std::to_string(suffix);
+    }
     scheduler->StartCoroutine(m_coroutineName)
         .Do([this]() { SpawnCoroutineTarget(); })
         .WaitForSeconds(CoroutineDamageDelaySeconds)

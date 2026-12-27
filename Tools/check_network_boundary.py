@@ -30,6 +30,7 @@ SOURCE_ROOTS = (
     ROOT / "SparkCrashReporter" / "src",
     ROOT / "SparkDaemon" / "src",
     ROOT / "SparkEditor" / "Source",
+    ROOT / "SparkEngine" / "Runtime",
     ROOT / "SparkEngine" / "Source",
     ROOT / "SparkGateway" / "src",
     ROOT / "SparkInstaller" / "src",

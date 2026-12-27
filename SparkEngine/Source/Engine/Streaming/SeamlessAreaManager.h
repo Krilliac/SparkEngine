@@ -77,11 +77,15 @@ namespace Spark::Streaming
     class SeamlessAreaManager
     {
       public:
+#if defined(_WIN32)
+        static SeamlessAreaManager& GetInstance();
+#else
         static SeamlessAreaManager& GetInstance()
         {
             static SeamlessAreaManager instance;
             return instance;
         }
+#endif
 
         // -- Lifecycle --
 

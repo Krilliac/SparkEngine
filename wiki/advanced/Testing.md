@@ -95,7 +95,7 @@ Additions to jobs that already exist:
 
 ## Network boundary tooling
 
-`SparkNetworkBoundaryStatic` runs `Tools/check_network_boundary.py` with a 30-second
+`SparkNetworkBoundaryStatic` runs `Tools/check_network_boundary.py` with a 120-second
 CTest timeout. Its C++ masker scans whole comment and literal tokens with a regex,
 preserving the original scanner's offsets, newlines, and behavior on malformed
 input. This is a performance change, not a change to the network policy or C++
@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*747 test-bearing `.cpp`/`.mm` files, 8667 source-level test definitions*
+*747 test-bearing `.cpp`/`.mm` files, 8673 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1597,7 +1597,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestRHI210D3D11WorldGoldenReal` | 2 |
 | `TestRHI210MatrixContracts` | 3 |
 | `TestRHI210TextureDecode` | 3 |
-| `TestRHI225D3D12FallbackReal` | 3 |
+| `TestRHI225D3D12FallbackReal` | 6 |
 | `TestRHI225D3D12ParityReal` | 12 |
 | `TestRHI225D3D12ValidationReal` | 5 |
 | `TestRHI230VulkanGoldenReal` | 4 |
@@ -1783,7 +1783,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestThreadSafeQueue` | 10 |
 | `TestTimeOfDaySystem` | 18 |
 | `TestTimerManager` | 11 |
-| `TestTimerManagerReal` | 16 |
+| `TestTimerManagerReal` | 19 |
 | `TestTimerReal` | 6 |
 | `TestTransientBufferAllocator` | 10 |
 | `TestTransientBufferAllocatorPhaseX` | 14 |
