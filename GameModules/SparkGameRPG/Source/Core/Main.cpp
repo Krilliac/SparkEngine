@@ -82,7 +82,7 @@ SparkGameRPGModule::SparkGameRPGModule() = default;
 
 SparkGameRPGModule::~SparkGameRPGModule()
 {
-    if (m_initialized)
+    if (m_context)
         OnUnload();
 }
 
@@ -230,7 +230,8 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
 
 void SparkGameRPGModule::OnUnload()
 {
-    if (!m_initialized)
+    // OnLoad may have published a policy and callbacks before a later failure.
+    if (!m_context)
         return;
 
     // Validation callbacks are std::functions implemented in this DLL. Drop

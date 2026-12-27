@@ -18,7 +18,7 @@
 #      its sdk example on its own and rename the project; then configures and
 #      builds the generated project against <prefix>/lib/cmake/SparkEngine, in
 #      the engine's configuration (the example links the static
-#      Spark::SparkEngineLib on Windows, so the CRT flavour and iterator debug
+#      Spark::SparkRuntime on Windows, so the CRT flavour and iterator debug
 #      level must match the engine's);
 #   3. requires exactly one module image and its <image>.sparkabi sidecar, the
 #      sidecar's sdk_version to equal the installed Spark/Version.h and its

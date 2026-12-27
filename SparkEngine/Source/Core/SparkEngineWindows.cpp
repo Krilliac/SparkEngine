@@ -187,7 +187,9 @@ static Spark::StartupSplashContext BuildStartupSplashContext()
         LocalFree(argv);
     }
     context.executableDirectory = Spark::RuntimePackage::GetExecutableDirectory();
-    context.headless = g_headlessMode;
+#ifdef SPARK_HEADLESS_SUPPORT
+    context.headless = IsEngineHeadlessMode();
+#endif
     context.automatedTest = g_testFrameLimit > 0 || g_execScript.GetTestSecondsLimit() > 0.0;
     return context;
 }
@@ -448,8 +450,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
     }
 
 #ifdef SPARK_HEADLESS_SUPPORT
-    g_headlessMode = ParseHeadlessFlag(lpCmdLine);
-    if (g_headlessMode)
+    SetEngineHeadlessMode(ParseHeadlessFlag(lpCmdLine));
+    if (IsEngineHeadlessMode())
         return RunHeadlessWindows(lpCmdLine);
 #endif
 

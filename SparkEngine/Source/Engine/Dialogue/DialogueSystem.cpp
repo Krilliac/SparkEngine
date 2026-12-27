@@ -225,9 +225,10 @@ namespace Spark
         return available;
     }
 
-    void DialogueSystem::RegisterCondition(const std::string& name, std::function<bool(const std::string&)> evaluator)
+    void DialogueSystem::RegisterCondition(const std::string& name, std::function<bool(const std::string&)> evaluator,
+                                           const void* owner)
     {
-        m_conditionEvaluators[name] = std::move(evaluator);
+        m_conditionEvaluators[name].Set(owner, std::move(evaluator));
     }
 
     void DialogueSystem::SetVariable(const std::string& name, const std::string& value)
@@ -252,13 +253,27 @@ namespace Spark
     }
 
     void DialogueSystem::RegisterEventAction(const std::string& actionName,
-                                             std::function<void(const std::string& payload)> handler)
+                                             std::function<void(const std::string& payload)> handler, const void* owner)
     {
         if (actionName.empty())
         {
             return;
         }
-        m_eventActionHandlers[actionName] = std::move(handler);
+        m_eventActionHandlers[actionName].Set(owner, std::move(handler));
+    }
+
+    void DialogueSystem::RemoveOwnedActions(const void* owner)
+    {
+        if (!owner)
+            return;
+        auto detach = [owner](auto& bindings)
+        {
+            for (auto& [name, slot] : bindings)
+                slot.Remove(owner);
+            std::erase_if(bindings, [](const auto& pair) { return !pair.second.Current(); });
+        };
+        detach(m_conditionEvaluators);
+        detach(m_eventActionHandlers);
     }
 
     void DialogueSystem::ProcessNode(const DialogueNode& node)
@@ -310,7 +325,8 @@ namespace Spark
         case DialogueNodeType::Event:
             if (auto actionIt = m_eventActionHandlers.find(node.eventName); actionIt != m_eventActionHandlers.end())
             {
-                SPARK_GUARDED_UPDATE("Dialogue:EventAction", "Dialogue", { actionIt->second(node.eventData); });
+                if (const auto* action = actionIt->second.Current())
+                    SPARK_GUARDED_UPDATE("Dialogue:EventAction", "Dialogue", { (*action)(node.eventData); });
             }
             for (const auto& callback : m_eventCallbacks)
             {
@@ -358,7 +374,8 @@ namespace Spark
         auto evalIt = m_conditionEvaluators.find(funcName);
         if (evalIt != m_conditionEvaluators.end())
         {
-            return evalIt->second(param);
+            if (const auto* evaluate = evalIt->second.Current())
+                return (*evaluate)(param);
         }
 
         return false;

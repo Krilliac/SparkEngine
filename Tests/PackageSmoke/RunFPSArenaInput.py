@@ -97,10 +97,10 @@ def check_build(build, source, revision, images, shipping, sdk_module_build=None
         require(len(packages) == 1 and (Path(packages[0]) / 'SparkEngineConfig.cmake').is_file(),
                 'missing installed engine package')
         module_dir = sdk_module_build / config
-        require(set(images) == {'SparkEngine.exe', 'SparkGameFPS.dll', 'SparkGameFPS.dll.sparkabi'},
-                'expected standalone host, module and sidecar')
+        require(set(images) == {'SparkEngine.exe', 'SparkRuntime.dll', 'SparkGameFPS.dll', 'SparkGameFPS.dll.sparkabi'},
+                'expected standalone host, runtime, module and sidecar')
     for name, expected in images.items():
-        directory = build / 'bin' / config if name == 'SparkEngine.exe' else module_dir
+        directory = build / 'bin' / config if name in ('SparkEngine.exe', 'SparkRuntime.dll') else module_dir
         require(digest(directory / name) == expected, 'installed/build mismatch: ' + name)
     require(re.fullmatch('[a-f0-9]{40}', revision), 'expected source commit')
     head = subprocess.check_output(['git', '-C', source, 'rev-parse', 'HEAD'], text=True, timeout=10).strip()
@@ -118,7 +118,8 @@ def run(args):
     host, module = (plain(install / 'bin' / name) for name in ('SparkEngine.exe', 'SparkGameFPS.dll'))
     require(not (host.parent / 'Startup.sparkscene').exists(), 'expected the authored FPS arena')
     require(not any((p / 'CMakeCache.txt').exists() for p in host.parents), 'build tree is not an install')
-    identities = {p.name: digest(p) for p in (host, module, Path(str(module) + '.sparkabi'))}
+    identities = {p.name: digest(p) for p in (host, plain(host.parent / 'SparkRuntime.dll'), module,
+                                               Path(str(module) + '.sparkabi'))}
     build = check_build(args.build_dir.resolve(), source, args.source_sha, identities, args.shipping,
                         args.sdk_module_build)
     root = args.out.resolve()

@@ -63,7 +63,8 @@ class ArenaProbeTests(unittest.TestCase):
                         f'SparkEngine_DIR:PATH={package.as_posix()}\n')
             (consumer / 'CMakeCache.txt').write_text(settings, encoding='utf8')
             images = {}
-            files = [host / 'bin/Release/SparkEngine.exe', consumer / 'Release/SparkGameFPS.dll',
+            files = [host / 'bin/Release/SparkEngine.exe', host / 'bin/Release/SparkRuntime.dll',
+                     consumer / 'Release/SparkGameFPS.dll',
                      consumer / 'Release/SparkGameFPS.dll.sparkabi']
             for path in files:
                 path.write_bytes(path.name.encode())

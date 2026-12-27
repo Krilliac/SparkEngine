@@ -285,9 +285,9 @@ function(spark_add_game_module TARGET_NAME)
     )
 
     if(WIN32)
-        set(_spark_module_link_target Spark::SparkEngineLib)
-        if(NOT TARGET ${_spark_module_link_target} AND TARGET SparkEngineLib)
-            set(_spark_module_link_target SparkEngineLib)
+        set(_spark_module_link_target Spark::SparkRuntime)
+        if(NOT TARGET ${_spark_module_link_target} AND TARGET SparkRuntime)
+            set(_spark_module_link_target SparkRuntime)
         endif()
     else()
         set(_spark_module_link_target Spark::SparkEngineInterface)
@@ -305,7 +305,6 @@ function(spark_add_game_module TARGET_NAME)
     target_include_directories(${TARGET_NAME} PRIVATE
         ${SPARK_ENGINE_INCLUDE_DIR}
         ${SPARK_ENGINE_INCLUDE_DIR}/Spark
-        ${SPARK_ENGINE_INCLUDE_DIR}/SparkEngine
     )
 
     # C++23

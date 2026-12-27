@@ -97,7 +97,7 @@ namespace Spark::Gameplay
             }
         }
 
-        if (m_policy && !m_policy->CanStartQuest(entityId, *def))
+        if (auto* policy = GetPolicy(); policy && !policy->CanStartQuest(entityId, *def))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Game,
                            "QuestSystem: Entity %u blocked by quest policy when starting quest %u", entityId, questId);
@@ -135,9 +135,9 @@ namespace Spark::Gameplay
         }
 
         entityQuests[questId] = std::move(questData);
-        if (m_policy)
+        if (auto* policy = GetPolicy())
         {
-            m_policy->OnQuestStarted(entityId, *def);
+            policy->OnQuestStarted(entityId, *def);
         }
 
         SPARK_LOG_INFO(Spark::LogCategory::Game, "QuestSystem: Entity %u started quest '%s' (id=%u)", entityId,
@@ -211,9 +211,9 @@ namespace Spark::Gameplay
                     if (obj.currentCount != oldCount)
                     {
                         anyUpdated = true;
-                        if (m_policy)
+                        if (auto* policy = GetPolicy())
                         {
-                            m_policy->OnObjectiveProgress(entityId, questId, obj);
+                            policy->OnObjectiveProgress(entityId, questId, obj);
                         }
                         SPARK_LOG_INFO(Spark::LogCategory::Game,
                                        "QuestSystem: Entity %u quest %u objective progress: %u/%u", entityId, questId,
@@ -294,7 +294,7 @@ namespace Spark::Gameplay
         // re-completed to collect it. Paying first lets a refused delivery leave the
         // quest Active and retryable once the player frees a slot.
         // XP stays policy-owned: the engine has no XP sink of its own.
-        if (def && !m_policy && !def->itemRewards.empty())
+        if (def && !GetPolicy() && !def->itemRewards.empty())
         {
             auto& inventory = InventorySystem::GetInstance();
             std::vector<std::pair<uint32_t, uint32_t>> granted;
@@ -327,9 +327,9 @@ namespace Spark::Gameplay
 
         if (def)
         {
-            if (m_policy)
+            if (auto* policy = GetPolicy())
             {
-                m_policy->OnQuestCompleted(entityId, *def);
+                policy->OnQuestCompleted(entityId, *def);
             }
 
             SPARK_LOG_INFO(Spark::LogCategory::Game,
@@ -420,9 +420,9 @@ namespace Spark::Gameplay
         return s;
     }
 
-    void QuestSystem::SetPolicy(IQuestPolicy* policy)
+    void QuestSystem::SetPolicy(IQuestPolicy* policy, const void* owner)
     {
-        m_policy = policy;
+        m_policies.Set(owner, policy);
     }
 
 } // namespace Spark::Gameplay

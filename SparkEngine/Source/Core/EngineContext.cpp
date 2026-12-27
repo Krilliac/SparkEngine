@@ -10,14 +10,11 @@
 
 #include <memory>
 
-// Global engine context - defined here (in SparkEngineLib) so that all
-// consumers of the static library (both the executable and SparkGame DLL)
-// can resolve this symbol at link time.
+// The Windows player and its modules share this owner in SparkRuntime.
 std::unique_ptr<EngineContext> g_engineContext;
 
 // Non-owning pointer to a host EngineContext injected across a DLL boundary.
-// SparkEngineLib is statically linked into every module DLL, so g_engineContext
-// is a per-image global that is null inside modules. When the host injects its
+// Legacy statically linked fixtures have a per-image global. When a host injects its
 // live context via SetInjected(), Get() prefers it so module-side EngineContext::Get()
 // resolves to the engine's real context instead of a dead per-image instance.
 // It is deliberately NOT a unique_ptr — modules must never own/free the host context.
@@ -84,15 +81,20 @@ uint32_t EngineContext::GetSDKVersion() const
 }
 
 #ifdef SPARK_HEADLESS_SUPPORT
-// NOTE: g_headlessMode is a plain bool because it is also referenced via
-// `extern bool g_headlessMode;` from SparkEngineWindows.cpp / SparkEngineLinux.cpp
-// (which write it) and ModuleManager.cpp (which reads it). Promoting it to
-// std::atomic<bool> here without updating those extern declarations in lockstep
-// would be an ODR type mismatch. In practice it is written once at startup
-// (command-line parse) before worker threads spawn, so the read is effectively
-// safe; a proper fix (atomic + coordinated extern-decl update, or folding the
-// flag into EngineRuntime state) must touch those out-of-lane TUs together.
+// Written once during command-line parsing, before worker threads start.
+// Windows keeps the data in the DLL and accesses it through the functions below.
 bool g_headlessMode = false;
+#ifdef SPARK_PLATFORM_WINDOWS
+void SetEngineHeadlessMode(bool enabled)
+{
+    g_headlessMode = enabled;
+}
+
+bool IsEngineHeadlessMode()
+{
+    return g_headlessMode;
+}
+#endif
 #endif
 
 bool EngineContext::IsHeadless() const

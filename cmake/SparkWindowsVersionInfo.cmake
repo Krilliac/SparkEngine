@@ -54,7 +54,9 @@ function(spark_generate_windows_version_resource target_name output_resource)
         set(SPARK_VERSION_FILE_TYPE VFT_APP)
     endif()
     set(SPARK_VERSION_PRODUCT_NAME "SparkEngine")
-    if(target_name STREQUAL "SparkBuild")
+    if(target_name STREQUAL "SparkRuntime")
+        set(SPARK_VERSION_FILE_DESCRIPTION "SparkRuntime - SparkEngine shared runtime")
+    elseif(target_name STREQUAL "SparkBuild")
         set(SPARK_VERSION_FILE_DESCRIPTION "SparkBuild - Cross-Platform Build Tool")
         set(SPARK_VERSION_PRODUCT_NAME "SparkBuild")
     elseif(target_name STREQUAL "SparkInstaller")
@@ -108,8 +110,9 @@ function(spark_target_windows_version_info target_name)
 endfunction()
 
 function(spark_attach_shipped_windows_version_info)
-    set(_spark_shipped_executables
+    set(_spark_shipped_images
         SparkEngine
+        SparkRuntime
         SparkConsole
         SparkEditor
         SparkLauncher
@@ -125,9 +128,9 @@ function(spark_attach_shipped_windows_version_info)
         SparkInstaller
         SparkShaderCompiler
         SparkCrashReporter)
-    foreach(_spark_executable IN LISTS _spark_shipped_executables)
-        if(TARGET "${_spark_executable}")
-            spark_target_windows_version_info("${_spark_executable}")
+    foreach(_spark_image IN LISTS _spark_shipped_images)
+        if(TARGET "${_spark_image}")
+            spark_target_windows_version_info("${_spark_image}")
         endif()
     endforeach()
     # The discovered module list also drives installation. Stamp those shipped

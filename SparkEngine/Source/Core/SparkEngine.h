@@ -35,6 +35,10 @@ extern HINSTANCE g_hInst;
 // Headless/dedicated server mode flag
 #ifdef SPARK_HEADLESS_SUPPORT
 extern bool g_headlessMode;
+#ifdef SPARK_PLATFORM_WINDOWS
+void SetEngineHeadlessMode(bool enabled);
+bool IsEngineHeadlessMode();
+#endif
 #endif
 
 // Engine-owned subsystem instances are internal to SparkEngine.cpp.

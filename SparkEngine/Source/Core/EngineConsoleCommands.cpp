@@ -28,6 +28,7 @@
 #include "Utils/LogMacros.h"
 
 #include <filesystem>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -100,7 +101,10 @@ namespace Spark
                     name = entries.front().first;
                 }
 
-                if (moduleManager->ReloadModule(name, EngineContext::Get()))
+                const char* trace = std::getenv("SPARK_MODULE_RELOAD_TRACE");
+                ModuleManager::ReloadDiagnostics diagnostics(true);
+                if (moduleManager->ReloadModule(name, EngineContext::Get(),
+                                                trace && std::string_view(trace) == "1" ? &diagnostics : nullptr))
                     return "Module '" + name + "' reloaded successfully";
                 return "Failed to reload module '" + name + "'";
             },

@@ -128,11 +128,11 @@ else()
 endif()
 
 # ---------------------------------------------------------------------
-# Link against SparkEngineLib
+# Import the Windows runtime or resolve engine symbols from the POSIX host
 # ---------------------------------------------------------------------
-if(NOT SPARK_GAME_MMOFPS_STANDALONE AND TARGET SparkEngineLib)
+if(NOT SPARK_GAME_MMOFPS_STANDALONE)
     if(WIN32)
-        target_link_libraries(SparkGameMMOFPS PRIVATE SparkEngineLib)
+        target_link_libraries(SparkGameMMOFPS PRIVATE SparkRuntime)
     elseif(TARGET SparkEngineInterface)
         # Headers + defines only; symbols resolve from exe via ENABLE_EXPORTS
         target_link_libraries(SparkGameMMOFPS PRIVATE SparkEngineInterface)

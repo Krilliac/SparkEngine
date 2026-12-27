@@ -5,7 +5,7 @@ include("${CMAKE_SOURCE_DIR}/cmake/SparkOptionGuard.cmake")
 spark_capture_cli_options()
 include("${CMAKE_SOURCE_DIR}/cmake/SparkSourceFilter.cmake")
 
-# All targets need PIC since game modules are shared libraries that link SparkEngineLib
+# Static engine objects can be embedded in a shared native runtime.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Set CMake policies for modern behavior
@@ -1349,10 +1349,11 @@ endif()
 # Architecture:
 #   SparkEngineLib  = STATIC LIBRARY (all engine systems)
 #   SparkEngine     = EXECUTABLE (entry point + game module loader)
-#   SparkGameFPS    = SHARED LIBRARY / DLL (FPS game code, links SparkEngineLib)
+#   SparkRuntime    = Windows shared engine implementation for the host and game DLLs
+#   SparkGameFPS    = SHARED LIBRARY / DLL (FPS game code)
 #
 # The engine exe loads game module DLLs at runtime via GameModuleLoader.
-# Both the engine exe and game DLL link SparkEngineLib for shared engine code.
+# Windows game DLLs import the shared runtime. POSIX modules bind to the host.
 # ---------------------------------------------------------------------
 
 file(GLOB_RECURSE SPARK_ENGINE_SOURCES
@@ -1548,7 +1549,10 @@ if(SPARK_LIFECYCLE_TEST_HOOKS)
     target_compile_definitions(SparkEngine PRIVATE SPARK_LIFECYCLE_TEST_HOOKS=1)
 endif()
 if(WIN32)
-    target_link_libraries(SparkEngine PRIVATE SparkEngineLib)
+    include(cmake/SparkWindowsRuntime.cmake)
+    spark_add_windows_runtime()
+    spark_internal_runtime_headers(SparkEngine)
+    target_link_libraries(SparkEngine PRIVATE SparkRuntime)
 else()
     # POSIX game modules resolve engine calls from the host at dlopen() time.
     # Retain archive members that the executable itself does not reference so
@@ -2066,15 +2070,11 @@ if(BUILD_GAME_MODULES)
             # never by the ENABLE_EDITOR build option.
             spark_configure_module_imgui(${_MOD_NAME})
 
-            # On Windows, link the import library so the engine can resolve
-            # DLL exports at load time.  On Linux/macOS, game modules are
-            # loaded at runtime via dlopen (ModuleManager), so we must NOT
-            # create an ELF NEEDED dependency — that would force the shared
-            # library to load at startup and cause duplicate-singleton issues
-            # when static SparkEngineLib symbols appear in both the exe and SO.
-            if(WIN32)
-                target_link_libraries(SparkEngine PRIVATE ${_MOD_NAME})
-                target_link_libraries(SparkEngine PRIVATE SparkEngineLib)
+            # ModuleManager loads modules dynamically. Retain their build order
+            # without putting the DLLs on the player's link line.
+            add_dependencies(SparkEngine ${_MOD_NAME})
+            if(WIN32 AND NOT _MOD_NAME STREQUAL "SparkGameFPS")
+                spark_internal_runtime_headers(${_MOD_NAME})
             endif()
             add_custom_command(TARGET SparkEngine POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -2900,6 +2900,9 @@ function(_spark_install_tracked_source_directory source_directory destination co
         ${ARGN})
 endfunction()
 
+if(TARGET SparkRuntime)
+    spark_install_windows_runtime()
+endif()
 set(_SPARK_INSTALL_TARGETS SparkEngineLib)
 foreach(_spark_dependency SparkAssetPipelineCore miniz spark_sodium tinyexr zstd tinyobjloader stb_image cgltf miniaudio nlohmann_json glad Jolt Recast Detour angelscript)
     if(TARGET ${_spark_dependency})
@@ -3185,6 +3188,17 @@ foreach(_SPARK_GAME_MODULE IN LISTS _SPARK_GAME_MODULE_NAMES)
     )
 endforeach()
 
+# The Visual Script module resolves its five generated scripts beside the
+# executable. POST_BUILD staging alone does not carry these into an install.
+if(TARGET SparkGameVisualScript)
+    foreach(_visual_content IN ITEMS Scripts/Generated Audio/VisualScript)
+        spark_install_tracked_directory(
+            SOURCE "GameModules/SparkGameVisualScript/Assets/${_visual_content}"
+            DESTINATION "bin/Assets/${_visual_content}"
+            COMPONENT ${SPARK_INSTALL_COMPONENT_SAMPLES})
+    endforeach()
+endif()
+
 # The focused Windows FPS package has a public tester entry point beside its
 # installed engine and module. Other module selections do not receive a broken
 # launcher that names a missing SparkGameFPS.dll.
@@ -3352,7 +3366,7 @@ endif()
 # CMake; Tests/Tools/test_shipping_symbol_manifest.py checks that it does.
 set(SPARK_INSTALL_COMPONENT_SYMBOLS "symbols")
 set(SPARK_SHIPPED_IMAGE_TARGETS
-    SparkEngine SparkEditor SparkConsole SparkServer SparkGateway SparkCrashReporter
+    SparkEngine SparkRuntime SparkEditor SparkConsole SparkServer SparkGateway SparkCrashReporter
     SparkShaderCompiler SparkDaemon SparkCollabServer SparkOrchestrator SparkCooker
     SparkWorker SparkAutomation SparkLauncher SparkBuild SparkInstaller SDL2
     ${_SPARK_GAME_MODULE_NAMES}

@@ -48,6 +48,10 @@ extern "C" BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID)
     return TRUE;
 }
 
+#ifndef SPARK_SHARED_RUNTIME
+// Only legacy statically linked modules need host pointer injection.
+// Shared-runtime consumers already use the host's console, detector and
+// context. Injecting back into the owner would retain a stale context.
 namespace Spark
 {
     class SimpleConsole;
@@ -65,7 +69,7 @@ namespace Spark::Detail
 /**
  * @brief Host-console injection hook, called by ModuleManager after load.
  *
- * Windows module DLLs statically link SparkEngineLib and would otherwise
+ * Legacy Windows modules that statically link a private engine would otherwise
  * register their console commands into a DLL-private SimpleConsole copy that
  * the engine never reads (module commands were silently dead on Windows).
  */
@@ -77,7 +81,7 @@ extern "C" __declspec(dllexport) void SparkModuleInjectConsole(void* hostConsole
 /**
  * @brief Host-detector injection hook, called by ModuleManager after load.
  *
- * Windows modules statically link SparkEngineLib and would otherwise keep a
+ * Legacy static modules would otherwise keep a
  * private InvalidStateDetector singleton whose rules the host never scans.
  */
 extern "C" __declspec(dllexport) void SparkModuleInjectInvalidStateDetector(void* hostDetector)
@@ -88,7 +92,7 @@ extern "C" __declspec(dllexport) void SparkModuleInjectInvalidStateDetector(void
 /**
  * @brief Host-EngineContext injection hook, called by ModuleManager after load.
  *
- * Windows module DLLs statically link SparkEngineLib, so the g_engineContext
+ * In legacy modules with a private engine copy, the g_engineContext
  * global that backs EngineContext::Get() is a per-image copy that is null inside
  * the module — service-locator lookups there (e.g. NetworkManager) would otherwise
  * fall back to dead per-module singletons. This export points the module's
@@ -99,6 +103,7 @@ extern "C" __declspec(dllexport) void SparkModuleInjectEngineContext(void* ctx)
 {
     Spark::Detail::InjectModuleEngineRuntime(ctx);
 }
+#endif // !SPARK_SHARED_RUNTIME
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>

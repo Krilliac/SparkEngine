@@ -24,6 +24,7 @@
 #pragma once
 
 #include "../Core/Platform.h"
+#include "../Core/ModuleBindingSlot.h"
 
 #ifdef SPARK_PLATFORM_WINDOWS
 #include "Core/Platform.h"
@@ -277,9 +278,9 @@ namespace Spark
                     m_currentState = m_targetState;
 
                     // Fire callback
-                    if (m_onWeatherChanged)
+                    if (const auto* changed = m_onWeatherChanged.Current())
                     {
-                        m_onWeatherChanged(m_previousState.type, m_currentState.type);
+                        (*changed)(m_previousState.type, m_currentState.type);
                     }
 
                     // Publish event via EventBus
@@ -387,7 +388,11 @@ namespace Spark
         }
 
         /** @brief Register a callback for weather change events. */
-        void SetOnWeatherChanged(WeatherCallback callback) { m_onWeatherChanged = std::move(callback); }
+        void SetOnWeatherChanged(WeatherCallback callback, const void* owner = nullptr)
+        {
+            m_onWeatherChanged.Set(owner, std::move(callback));
+        }
+        void RemoveWeatherCallback(const void* owner) { m_onWeatherChanged.Remove(owner); }
 
         /** @brief Set an EventBus for publishing WeatherChangedEvent. */
         void SetEventBus(EventBus* bus) { m_eventBus = bus; }
@@ -470,7 +475,7 @@ namespace Spark
         float m_lightningTimer = 0.0f;
         float m_lightningFlash = 0.0f;
 
-        WeatherCallback m_onWeatherChanged;
+        ModuleBindingSlot<WeatherCallback> m_onWeatherChanged;
 
         EventBus* m_eventBus = nullptr;
         Graphics::FogSystem* m_fogSystem = nullptr;

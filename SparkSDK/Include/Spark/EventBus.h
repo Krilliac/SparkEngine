@@ -366,6 +366,12 @@ namespace Spark
         EventBus(EventBus&&) = delete;
         EventBus& operator=(EventBus&&) = delete;
 
+        /// Create shared channels from a resident image before loading plugins.
+        /// The first creator owns both the RTTI key and channel destructor code.
+        /// A plugin that unloads before this bus must not own either one.
+        /// Existing subscribers and their registration order are preserved.
+        template <typename... Events> void PrepareChannels() { (static_cast<void>(GetOrCreateChannel<Events>()), ...); }
+
         /**
          * @brief Access the default event bus.
          * @return  Reference to the singleton EventBus.

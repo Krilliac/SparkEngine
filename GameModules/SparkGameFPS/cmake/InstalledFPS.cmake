@@ -1,6 +1,5 @@
-# Compile the complete module before linking any engine target. The installed
-# archive exports include/SparkEngine as well as include/Spark, so using its
-# include directories here would conceal a regression to private headers.
+# Compile the complete module with only the installed public SDK. An unrelated
+# dependency's include directories must not conceal private-header regressions.
 function(spark_add_installed_fps)
     set(_source "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../Source")
     set(_public "${CMAKE_CURRENT_BINARY_DIR}/fps-public-sdk")
@@ -20,9 +19,9 @@ function(spark_add_installed_fps)
     target_compile_features(SparkGameFPSObjects PRIVATE cxx_std_23)
     target_include_directories(SparkGameFPSObjects PRIVATE "${_source}" "${_public}")
     target_compile_definitions(SparkGameFPSObjects PRIVATE SPARK_GAME_DLL SPARK_MODULE_DLL
-        "$<TARGET_PROPERTY:Spark::SparkEngineLib,INTERFACE_COMPILE_DEFINITIONS>")
+        "$<TARGET_PROPERTY:${SPARK_ENGINE_LIBRARIES},INTERFACE_COMPILE_DEFINITIONS>")
     target_compile_options(SparkGameFPSObjects PRIVATE
-        "$<TARGET_PROPERTY:Spark::SparkEngineLib,INTERFACE_COMPILE_OPTIONS>")
+        "$<TARGET_PROPERTY:${SPARK_ENGINE_LIBRARIES},INTERFACE_COMPILE_OPTIONS>")
     # On SDL platforms the public native types include SDL.h. Inherit just
     # that dependency's includes, never the private engine include tree.
     if(NOT WIN32 AND TARGET SDL2::SDL2)

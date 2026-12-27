@@ -46,6 +46,7 @@
 #include <cstdint>
 
 #include "Utils/LogMacros.h"
+#include "Core/ModuleBindingSlot.h"
 
 namespace Spark
 {
@@ -206,7 +207,8 @@ namespace Spark
      * @param name     Condition name (e.g. "hasItem", "questComplete").
      * @param evaluator Function that returns true/false given a parameter string.
      */
-        void RegisterCondition(const std::string& name, std::function<bool(const std::string&)> evaluator);
+        void RegisterCondition(const std::string& name, std::function<bool(const std::string&)> evaluator,
+                               const void* owner = nullptr);
 
         /**
      * @brief Set a conversation variable.
@@ -243,8 +245,11 @@ namespace Spark
      * This lets modules extend dialogue behavior without forking DialogueSystem.
      * Example eventName format: "rpg.startQuest".
      */
-        void RegisterEventAction(const std::string& actionName,
-                                 std::function<void(const std::string& payload)> handler);
+        void RegisterEventAction(const std::string& actionName, std::function<void(const std::string& payload)> handler,
+                                 const void* owner = nullptr);
+
+        /// Release module-defined functions while their code is still resident.
+        void RemoveOwnedActions(const void* owner);
 
         // --- Console integration ---
 
@@ -260,8 +265,10 @@ namespace Spark
 
         std::unordered_map<std::string, std::unique_ptr<DialogueTree>> m_trees;
         ConversationState m_state;
-        std::unordered_map<std::string, std::function<bool(const std::string&)>> m_conditionEvaluators;
-        std::unordered_map<std::string, std::function<void(const std::string&)>> m_eventActionHandlers;
+        std::unordered_map<std::string, ModuleBindingSlot<std::function<bool(const std::string&)>>>
+            m_conditionEvaluators;
+        std::unordered_map<std::string, ModuleBindingSlot<std::function<void(const std::string&)>>>
+            m_eventActionHandlers;
         std::vector<std::function<void(const std::string&, const std::string&)>> m_eventCallbacks;
         std::vector<std::function<void(const std::string&)>> m_endCallbacks;
 

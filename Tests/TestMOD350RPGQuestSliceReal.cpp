@@ -294,6 +294,21 @@ namespace
     constexpr size_t kMOD350NpcFields = 8;
 } // namespace
 
+TEST(RPGBridge_AbortedStartupRestoresPreviousPolicy)
+{
+    RPGQuestSlice live;
+    ASSERT_TRUE(live.initialized);
+    auto& quests = QuestSystem::GetInstance();
+    ASSERT_TRUE(quests.GetPolicy() == &live.bridge);
+    {
+        RPGGameplayBridge candidate;
+        ASSERT_TRUE(candidate.Initialize(&live.context, &live.characters));
+        EXPECT_TRUE(quests.GetPolicy() == &candidate);
+        // A later startup failure destroys the candidate before normal shutdown.
+    }
+    EXPECT_TRUE(quests.GetPolicy() == &live.bridge);
+}
+
 TEST(RPGQuestSlice_WolfHuntCompletesAndGrantsReward)
 {
     RPGQuestSlice slice;

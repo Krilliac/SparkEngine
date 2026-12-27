@@ -6,6 +6,7 @@
 #include "Core/EngineContext.h"
 #include "Core/FaultIsolation.h"
 #include "Graphics/GraphicsEngine.h"
+#include "Graphics/WeatherSystem.h"
 #include "Input/InputManager.h"
 #include <Spark/NativeDiagnostics.h>
 #include <Spark/NativeGraphics.h>
@@ -18,7 +19,53 @@
 #include "Engine/SaveSystem/SaveSystem.h"
 
 #include <limits>
+#include <memory>
 #include <stdexcept>
+
+TEST(SDK12Services_OwnerDetachReleasesModuleFunctionsBeforeUnload)
+{
+    Spark::DialogueSystem dialogue;
+    Spark::WeatherSystem weather;
+    int first = 0;
+    int replacement = 0;
+    auto bind = [&](int& owner)
+    {
+        auto lifetime = std::make_shared<int>(0);
+        dialogue.RegisterCondition("condition", [lifetime](const std::string&) { return true; }, &owner);
+        dialogue.RegisterEventAction("action", [lifetime](const std::string&) {}, &owner);
+        weather.SetOnWeatherChanged([lifetime](Spark::WeatherType, Spark::WeatherType) {}, &owner);
+        return std::weak_ptr<int>(lifetime);
+    };
+    auto oldCode = bind(first);
+    auto newCode = bind(replacement);
+    EXPECT_FALSE(oldCode.expired());
+    EXPECT_FALSE(newCode.expired());
+    dialogue.RemoveOwnedActions(&first);
+    EXPECT_FALSE(oldCode.expired());
+    weather.RemoveWeatherCallback(&first);
+    EXPECT_TRUE(oldCode.expired());
+    EXPECT_FALSE(newCode.expired());
+    weather.RemoveWeatherCallback(&replacement);
+    EXPECT_FALSE(newCode.expired());
+    dialogue.RemoveOwnedActions(&replacement);
+    EXPECT_TRUE(newCode.expired());
+}
+
+TEST(SDK12Services_RollbackRestoresPriorOwner)
+{
+    Spark::ModuleBindingSlot<std::function<int()>> slot;
+    int original = 0;
+    int candidate = 0;
+    slot.Set(&original, [] { return 1; });
+    slot.Set(&candidate, [] { return 2; });
+    ASSERT_TRUE(slot.Current());
+    EXPECT_EQ((*slot.Current())(), 2);
+    slot.Remove(&candidate);
+    ASSERT_TRUE(slot.Current());
+    EXPECT_EQ((*slot.Current())(), 1);
+    slot.Remove(&original);
+    EXPECT_TRUE(slot.Current() == nullptr);
+}
 
 TEST(SDK12Services_NativeInputUsesTheHostSnapshot)
 {

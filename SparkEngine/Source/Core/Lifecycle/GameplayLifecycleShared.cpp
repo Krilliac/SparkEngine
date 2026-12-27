@@ -828,6 +828,7 @@ namespace Spark::Core::Lifecycle
             return;
         }
         ctx->SetScriptEngine(nullptr);
+        AngelScriptEngine::BindWorld(nullptr);
         scriptEngine->Shutdown();
     }
 

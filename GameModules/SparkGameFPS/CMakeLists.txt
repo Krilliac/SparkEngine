@@ -30,7 +30,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(SPARK_GAME_FPS_STANDALONE AND (DEFINED SparkEngine_DIR OR NOT SPARK_ENGINE_DIR))
-    find_package(SparkEngine CONFIG REQUIRED)
+    if(WIN32)
+        find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
+    else()
+        find_package(SparkEngine CONFIG REQUIRED)
+    endif()
     include(cmake/InstalledFPS.cmake)
     spark_add_installed_fps()
     return()
@@ -106,13 +110,11 @@ spark_configure_module_abi(SparkGameFPS)
 target_compile_definitions(SparkGameFPS PRIVATE SPARK_GAME_DLL SPARK_MODULE_DLL)
 
 # ---------------------------------------------------------------------
-# Link against SparkEngineLib static library (when built as sub-project)
-# SparkEngineLib contains all engine systems; SparkEngine is the exe host.
-# In standalone mode, the game must provide its own engine lib path.
+# The in-tree player provides the native runtime. Standalone SDK builds use the package helper.
 # ---------------------------------------------------------------------
-if(NOT SPARK_GAME_FPS_STANDALONE AND TARGET SparkEngineLib)
+if(NOT SPARK_GAME_FPS_STANDALONE)
     if(WIN32)
-        target_link_libraries(SparkGameFPS PRIVATE SparkEngineLib)
+        target_link_libraries(SparkGameFPS PRIVATE SparkRuntime)
     elseif(TARGET SparkEngineInterface)
         # Headers + defines only; symbols resolve from exe via ENABLE_EXPORTS
         target_link_libraries(SparkGameFPS PRIVATE SparkEngineInterface)

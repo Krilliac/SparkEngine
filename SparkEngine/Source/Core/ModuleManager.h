@@ -23,6 +23,7 @@
 #include "Core/Contracts.h"
 #include "Core/ModuleSidecar.h"
 #include <cstdint>
+#include <atomic>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,6 +60,73 @@ struct DiscoveredModule
 class ModuleManager
 {
   public:
+    /**
+     * @brief Caller-owned, allocation-free progress for one serialized reload.
+     *
+     * The lifecycle thread writes; a watchdog may sample without acquiring any
+     * engine, loader or registry lock. Keep this object alive until both the
+     * reload and its observer finish. Non-copyable/non-movable atomic storage.
+     * Each stage/timestamp pair is one atomic snapshot; total time is advisory
+     * if sampled exactly as the next reload begins. No module state is exposed.
+     */
+    class ReloadDiagnostics final
+    {
+      public:
+        enum class Stage : uint8_t
+        {
+            Idle,
+            Preflight,
+            SweepShadows,
+            CopyImage,
+            CopySidecar,
+            LoadReplacement,
+            ValidateSidecar,
+            MapImage,
+            InjectHostServices,
+            CreateInstance,
+            ValidateReplacement,
+            InitializeReplacement,
+            InitializeRegistrationScope,
+            CallOnLoad,
+            PublishInitialization,
+            UnloadOutgoing,
+            RemoveConsoleCommands,
+            RemoveDetectorRules,
+            RemoveSerializers,
+            RemoveNetworkHandlers,
+            ClearContext,
+            DestroyInstance,
+            UnmapImage,
+            RefreshCrashIdentities,
+            RemoveShadow,
+            InstallReplacement,
+            ResetFaults,
+            SortModules,
+            ReportSuccess,
+            Complete,
+            Failed
+        };
+
+        struct Snapshot
+        {
+            Stage stage;
+            uint64_t stageMilliseconds;
+            uint64_t totalMilliseconds;
+        };
+
+        explicit ReloadDiagnostics(bool traceStages = false) noexcept : m_traceStages(traceStages) {}
+        Snapshot GetSnapshot() const noexcept;
+        static const char* StageName(Stage stage) noexcept;
+
+      private:
+        friend class ModuleManager;
+        void Begin() noexcept;
+        void Mark(Stage stage) noexcept;
+        std::atomic<uint64_t> m_stageAndTime{0};
+        std::atomic<uint64_t> m_startedMilliseconds{0};
+        const bool m_traceStages;
+    };
+
     /** @brief Lifecycle callback counts for one new-style module, keyed by its exact ModuleInfo name. */
     struct ModuleLifecycleRecord
     {
@@ -263,9 +331,12 @@ class ModuleManager
      *
      * @param name Module name to reload
      * @param context Engine context for re-initialization
+     * @param diagnostics Optional borrowed progress storage; null adds no clocks,
+     *        allocations or logging. Reload calls retain main-thread affinity.
      * @return true if reload succeeded
      */
-    bool ReloadModule(const std::string& name, Spark::IEngineContext* context);
+    bool ReloadModule(const std::string& name, Spark::IEngineContext* context,
+                      ReloadDiagnostics* diagnostics = nullptr);
 
     /** @brief Unload shut-down modules and free their DLLs. Active modules are retained. */
     void UnloadAll();
@@ -386,9 +457,9 @@ class ModuleManager
     void SortModules();
 
     /** @brief Unload a single module entry */
-    void UnloadEntry(LoadedModule& entry);
+    void UnloadEntry(LoadedModule& entry, ReloadDiagnostics* diagnostics = nullptr);
     /** @brief Remove host registry callbacks before an image can be unmapped. */
-    void UnregisterModuleRegistrations(const LoadedModule& entry);
+    void UnregisterModuleRegistrations(const LoadedModule& entry, ReloadDiagnostics* diagnostics = nullptr);
 
     ModuleLifecycleRecord& FindOrCreateLifecycleRecord(std::string_view module);
 
@@ -398,4 +469,8 @@ class ModuleManager
     bool m_publishTeardownLifecycleEvidence = true;
     /// False only for ReloadModule's staging manager, which validates the replacement against the live graph.
     bool m_validateDependencyGraph = true;
+    /// Borrowed only by ReloadModule's stack-local staging manager; the caller
+    /// owns diagnostics through staging-manager destruction. Never retained by
+    /// the live manager. Null for ordinary loads/initialization.
+    ReloadDiagnostics* m_reloadDiagnostics = nullptr;
 };

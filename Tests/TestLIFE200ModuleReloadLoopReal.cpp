@@ -21,6 +21,7 @@
 #include "Utils/InvalidStateDetector.h"
 #include "Utils/SparkConsole.h"
 #include <Spark/Version.h>
+#include <Spark/EventSystem.h>
 
 #include "LifecycleLoopGuards.h"
 
@@ -28,7 +29,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <cstdio>
 #include <string>
+#include <thread>
 
 #ifndef SPARK_TEST_REGISTRY_LIFECYCLE_MODULE_PATH
 #error SPARK_TEST_REGISTRY_LIFECYCLE_MODULE_PATH must name the registry lifecycle module fixture
@@ -47,6 +51,53 @@ namespace
     constexpr int kFailedLoadCycles = 20;
     constexpr std::chrono::seconds kCycleDeadline{30};
 
+    using ReloadDiagnostics = ModuleManager::ReloadDiagnostics;
+
+    void PrintReloadDiagnostics(const void* state) noexcept
+    {
+        const auto snapshot = static_cast<const ReloadDiagnostics*>(state)->GetSnapshot();
+        std::fprintf(stderr, "[LIFE-200] reload_stage=%s stage_ms=%llu total_ms=%llu\n",
+                     ReloadDiagnostics::StageName(snapshot.stage),
+                     static_cast<unsigned long long>(snapshot.stageMilliseconds),
+                     static_cast<unsigned long long>(snapshot.totalMilliseconds));
+    }
+
+    /// Main-thread-owned files/environment; the reader borrows their paths and
+    /// is joined before cleanup. The fixture's gate is captured at OnLoad.
+    struct UnloadGateScope final
+    {
+        const std::filesystem::path directory =
+            std::filesystem::temp_directory_path() /
+            ("spark-reload-probe-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const std::filesystem::path release = directory / "release";
+        const std::filesystem::path entered = directory / "release.entered";
+        const std::string previous =
+            std::getenv("SPARK_REGISTRY_FIXTURE_UNLOAD_GATE") ? std::getenv("SPARK_REGISTRY_FIXTURE_UNLOAD_GATE") : "";
+
+        UnloadGateScope()
+        {
+            std::filesystem::create_directory(directory);
+            Set(release.string());
+        }
+        ~UnloadGateScope()
+        {
+            Set(previous);
+            std::error_code error;
+            std::filesystem::remove_all(directory, error);
+        }
+        static void Set(const std::string& value)
+        {
+#ifdef _WIN32
+            _putenv_s("SPARK_REGISTRY_FIXTURE_UNLOAD_GATE", value.c_str());
+#else
+            if (value.empty())
+                unsetenv("SPARK_REGISTRY_FIXTURE_UNLOAD_GATE");
+            else
+                setenv("SPARK_REGISTRY_FIXTURE_UNLOAD_GATE", value.c_str(), 1);
+#endif
+        }
+    };
+
     class ReloadLoopEngineContext final : public Spark::IEngineContext
     {
       public:
@@ -56,8 +107,9 @@ namespace
         const InputManager* GetInput() const override { return nullptr; }
         Timer* GetTimer() override { return nullptr; }
         const Timer* GetTimer() const override { return nullptr; }
-        Spark::EventBus* GetEventBus() override { return nullptr; }
-        const Spark::EventBus* GetEventBus() const override { return nullptr; }
+        Spark::EventBus* GetEventBus() override { return &events; }
+        const Spark::EventBus* GetEventBus() const override { return &events; }
+        Spark::EventBus events;
         AudioEngine* GetAudio() override { return nullptr; }
         const AudioEngine* GetAudio() const override { return nullptr; }
         PhysicsSystem* GetPhysics() override { return nullptr; }
@@ -195,21 +247,68 @@ TEST(ModuleReload_RepeatedReloadModuleKeepsSingleRegistration)
 {
     HostRegistryScope host;
     ReloadLoopEngineContext context;
-    LifecycleLoop::CycleWatchdog watchdog(kCycleDeadline);
+    UnloadGateScope gate;
+    const char* trace = std::getenv("SPARK_MODULE_RELOAD_TRACE");
+    ReloadDiagnostics diagnostics(trace && trace[0] == '1');
+    LifecycleLoop::CycleWatchdog watchdog(kCycleDeadline, PrintReloadDiagnostics, &diagnostics);
     const HostFootprint empty = SampleFootprint(host);
 
     ModuleManager manager;
     ManagerScope managerScope{manager};
     ASSERT_TRUE(manager.LoadModule(SPARK_TEST_REGISTRY_LIFECYCLE_MODULE_PATH));
     ASSERT_TRUE(manager.InitializeAll(&context));
+    UnloadGateScope::Set("");
     ExpectFixtureRegistrations(host, empty, 1);
+    EXPECT_TRUE(diagnostics.GetSnapshot().stage == ReloadDiagnostics::Stage::Idle);
 
     HostFootprint baseline;
     for (int cycle = 0; cycle < kReloadCycles; ++cycle)
     {
         watchdog.Arm("fixture hot reload " + std::to_string(cycle));
-        ASSERT_TRUE(manager.ReloadModule(kFixtureModule, &context));
+        ReloadDiagnostics::Snapshot observed{ReloadDiagnostics::Stage::Idle, 0, 0};
+        bool enteredGate = false;
+        std::jthread reader;
+        if (cycle == 0)
+        {
+            // A real outgoing OnUnload waits here. Sample from another thread
+            // while the lifecycle thread is blocked, then release it. This
+            // proves diagnostics do not need the blocked thread's engine locks.
+            reader = std::jthread(
+                [&]
+                {
+                    const auto deadline = std::chrono::steady_clock::now() + kCycleDeadline;
+                    std::error_code error;
+                    while (!(enteredGate = std::filesystem::exists(gate.entered, error)) &&
+                           std::chrono::steady_clock::now() < deadline)
+                    {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                        error.clear();
+                    }
+                    observed = diagnostics.GetSnapshot();
+                    if (FILE* release = std::fopen(gate.release.string().c_str(), "wb"))
+                        std::fclose(release);
+                });
+        }
+        const bool reloaded = manager.ReloadModule(kFixtureModule, &context, &diagnostics);
+        if (reader.joinable())
+            reader.join();
         watchdog.Disarm();
+        ASSERT_TRUE(reloaded);
+        if (cycle == 0)
+        {
+            EXPECT_TRUE(enteredGate);
+            EXPECT_TRUE(observed.stage == ReloadDiagnostics::Stage::UnloadOutgoing);
+            EXPECT_GE(observed.totalMilliseconds, observed.stageMilliseconds);
+        }
+        const auto completed = diagnostics.GetSnapshot();
+        EXPECT_TRUE(completed.stage == ReloadDiagnostics::Stage::Complete);
+        // The first subscriber lived in the unloaded DLL. Both the host RTTI
+        // lookup and the replacement's subscription must still work.
+        EXPECT_EQ(context.events.SubscriberCount<Spark::WeatherChangedEvent>(), size_t{1});
+        context.events.Publish(Spark::WeatherChangedEvent{});
+        EXPECT_EQ(completed.stageMilliseconds, uint64_t{0});
+        if (completed.totalMilliseconds >= 1000)
+            PrintReloadDiagnostics(&diagnostics);
 
         // The replacement registered before the outgoing image unloaded: exactly
         // one registration survives, and it dispatches into the live image.
@@ -228,9 +327,15 @@ TEST(ModuleReload_RepeatedReloadModuleKeepsSingleRegistration)
         ExpectNoThreadGrowth(baseline);
     }
 
+    EXPECT_FALSE(manager.ReloadModule("missing diagnostic fixture", &context, &diagnostics));
+    EXPECT_TRUE(diagnostics.GetSnapshot().stage == ReloadDiagnostics::Stage::Failed);
+    ExpectFixtureRegistrations(host, empty, 1);
     ASSERT_TRUE(manager.ShutdownAll());
     ExpectFixtureRegistrations(host, empty, 0);
     manager.UnloadAll();
+    EXPECT_EQ(context.events.SubscriberCount<Spark::WeatherChangedEvent>(), size_t{0});
+    context.events.Publish(Spark::WeatherChangedEvent{});
+    context.events.ClearAll();
     EXPECT_EQ(manager.GetModuleCount(), std::size_t{0});
 }
 

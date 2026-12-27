@@ -840,7 +840,13 @@ if(WIN32 AND TARGET SparkGameFPS)
     target_include_directories(SparkFPSCameraReloadTests PRIVATE
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameFPS/Source")
     # SPARK_GAME_DLL stays private to SparkGameFPS: this consumer imports Game.
-    target_link_libraries(SparkFPSCameraReloadTests PRIVATE SparkGameFPS SparkEngineLib)
+    target_link_libraries(SparkFPSCameraReloadTests PRIVATE SparkGameFPS)
+    if(TARGET SparkRuntime)
+        target_link_libraries(SparkFPSCameraReloadTests PRIVATE SparkRuntime)
+        spark_internal_runtime_headers(SparkFPSCameraReloadTests)
+    else()
+        target_link_libraries(SparkFPSCameraReloadTests PRIVATE SparkEngineLib)
+    endif()
     set_target_properties(SparkFPSCameraReloadTests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fps-camera-reload/$<CONFIG>")
     foreach(_fps_reload_config IN ITEMS Debug Release RelWithDebInfo MinSizeRel)
@@ -5870,6 +5876,26 @@ add_test(NAME PrototypeModuleKit_PublicConsoleBoundary
 set_tests_properties(PrototypeModuleKit_PublicConsoleBoundary PROPERTIES
     LABELS "module;module-kit;prototype-module-kit;sdk;unit;python"
     TIMEOUT 60)
+
+add_test(NAME WindowsRuntime_ExportContract
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/Tests/Tools/test_windows_runtime_exports.py")
+set_tests_properties(WindowsRuntime_ExportContract PROPERTIES LABELS "sdk;module;unit;python" TIMEOUT 30)
+if(WIN32 AND TARGET SparkRuntime)
+    add_executable(SparkSharedRuntimeRegistry TestSharedRuntimeRegistry.cpp)
+    target_link_libraries(SparkSharedRuntimeRegistry PRIVATE SparkRuntime)
+    spark_internal_runtime_headers(SparkSharedRuntimeRegistry)
+    add_dependencies(SparkTests SparkSharedRuntimeRegistry)
+    add_test(NAME WindowsRuntime_SharedRegistry COMMAND SparkSharedRuntimeRegistry)
+    set_tests_properties(WindowsRuntime_SharedRegistry PROPERTIES LABELS "sdk;module;integration;windows" TIMEOUT 30)
+endif()
+if(WIN32 AND TARGET SparkRuntime AND SPARK_PACKAGE_GAME_MODULES)
+    add_test(NAME WindowsRuntime_ModuleImports
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/Tests/PackageSmoke/CheckWindowsModuleRuntime.py"
+            --bin "$<TARGET_FILE_DIR:SparkEngine>"
+            --manifest "${CMAKE_BINARY_DIR}/SparkEngineGameModules.cmake"
+            --version-header "${CMAKE_SOURCE_DIR}/SparkSDK/Include/Spark/Version.h")
+    set_tests_properties(WindowsRuntime_ModuleImports PROPERTIES LABELS "sdk;module;integration;windows" TIMEOUT 90)
+endif()
 
 add_test(NAME FPSPublicSDK_GameTypes COMMAND $<TARGET_FILE:SparkTests> --warn-is-error)
 set_tests_properties(FPSPublicSDK_GameTypes PROPERTIES

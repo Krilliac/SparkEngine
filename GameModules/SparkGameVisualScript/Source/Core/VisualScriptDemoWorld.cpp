@@ -69,6 +69,7 @@ namespace Spark::VisualScriptDemo
     DemoWorld::~DemoWorld()
     {
         DestroyEntities();
+        AngelScriptEngine::BindWorld(nullptr, this);
     }
 
     void DemoWorld::Fail(const std::string& message)
@@ -280,14 +281,13 @@ namespace Spark::VisualScriptDemo
     {
         DestroyEntities();
         m_lastError.clear();
-        AngelScriptEngine::BindWorld(&m_world);
+        AngelScriptEngine::BindWorld(&m_world, this);
 
         // Returns false after rolling back everything this call created.
         const auto rollBack = [this]()
         {
             DestroyEntities();
-            if (AngelScriptEngine::GetBoundWorld() == &m_world)
-                AngelScriptEngine::BindWorld(nullptr);
+            AngelScriptEngine::BindWorld(nullptr, this);
             return false;
         };
 

@@ -49,6 +49,27 @@ physics overlap results before the world changes. Remove network handlers
 before unloading. The SDK headers for these calls have the same names as
 their classes, including `Spark/NativeNetwork.h` for `Spark::Net::NativeNetwork`.
 
+## Event channels and live module replacement
+
+The resident runtime prepares the shared event types in `Spark/EventSystem.h`
+before module initialization. The first creator of an event channel owns the
+RTTI key and the code that destroys its storage. Keep all subscription handles
+in the module that owns their callbacks and release them in `OnUnload`.
+
+For additional event types shared by unloadable plugins, call
+`bus.PrepareChannels<MyEvent>()` from code that stays loaded for the whole bus
+lifetime, before the first plugin subscribes. A type defined only in an
+unloadable DLL belongs on a bus owned and destroyed by that DLL. `ClearAll()`
+destroys the channels themselves, so prepare the shared channels again before
+new subscriptions if a bus is reused. Module code must wait for any active
+publish calls to finish before unloading.
+
+To time a development reload, set `SPARK_MODULE_RELOAD_TRACE=1` and run
+`module_reload` in the player console. The log shows the entered stage,
+previous stage duration and total elapsed time in milliseconds. Stateful
+modules may require a full restart. A failed replacement must leave the
+currently running module usable.
+
 ## Weather commands (`Spark/IWeatherService.h`)
 
 `GetWeatherService()` returns a borrowed optional `IWeatherService`. Call

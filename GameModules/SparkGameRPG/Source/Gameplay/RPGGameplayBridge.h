@@ -13,6 +13,7 @@ namespace RPG
     class RPGGameplayBridge final : public Spark::Gameplay::QuestSystem::IQuestPolicy
     {
       public:
+        ~RPGGameplayBridge() override;
         bool Initialize(Spark::IEngineContext* context, RPGCharacterSystem* characterSystem);
         void Shutdown();
         void RenderDebugUI();

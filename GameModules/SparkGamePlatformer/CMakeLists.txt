@@ -95,11 +95,11 @@ spark_configure_module_abi(SparkGamePlatformer)
 target_compile_definitions(SparkGamePlatformer PRIVATE SPARK_GAME_DLL SPARK_MODULE_DLL)
 
 # ---------------------------------------------------------------------
-# Link against SparkEngineLib
+# Import the Windows runtime or resolve engine symbols from the POSIX host
 # ---------------------------------------------------------------------
-if(NOT SPARK_GAME_PLATFORMER_STANDALONE AND TARGET SparkEngineLib)
+if(NOT SPARK_GAME_PLATFORMER_STANDALONE)
     if(WIN32)
-        target_link_libraries(SparkGamePlatformer PRIVATE SparkEngineLib)
+        target_link_libraries(SparkGamePlatformer PRIVATE SparkRuntime)
     elseif(TARGET SparkEngineInterface)
         # Headers + defines only; symbols resolve from exe via ENABLE_EXPORTS
         target_link_libraries(SparkGamePlatformer PRIVATE SparkEngineInterface)

@@ -122,7 +122,16 @@ namespace LifecycleLoop
     class CycleWatchdog final
     {
       public:
-        explicit CycleWatchdog(std::chrono::seconds deadline) : m_deadline(deadline), m_thread([this] { Run(); }) {}
+        // The optional observer must be nonblocking, must not acquire engine
+        // locks, and its borrowed state must outlive this watchdog. No ownership
+        // transfer or allocations; it is invoked only by the watchdog thread.
+        explicit CycleWatchdog(std::chrono::seconds deadline,
+                               void (*timeoutDiagnostics)(const void*) noexcept = nullptr,
+                               const void* diagnosticState = nullptr)
+            : m_deadline(deadline), m_timeoutDiagnostics(timeoutDiagnostics), m_diagnosticState(diagnosticState),
+              m_thread([this] { Run(); })
+        {
+        }
 
         ~CycleWatchdog()
         {
@@ -170,8 +179,10 @@ namespace LifecycleLoop
                 if (m_wake.wait_until(lock, expiry) == std::cv_status::timeout && m_armed && !m_stop &&
                     m_expiry == expiry)
                 {
-                    std::fprintf(stderr, "[LIFE-200] deadlock: %s did not finish within %lld s\n", m_label.c_str(),
+                    std::fprintf(stderr, "[LIFE-200] timeout: %s did not finish within %lld s\n", m_label.c_str(),
                                  static_cast<long long>(m_deadline.count()));
+                    if (m_timeoutDiagnostics)
+                        m_timeoutDiagnostics(m_diagnosticState);
                     std::fflush(stderr);
                     std::_Exit(3);
                 }
@@ -179,6 +190,8 @@ namespace LifecycleLoop
         }
 
         const std::chrono::seconds m_deadline;
+        void (*const m_timeoutDiagnostics)(const void*) noexcept;
+        const void* const m_diagnosticState;
         std::mutex m_mutex;
         std::condition_variable m_wake;
         std::string m_label;

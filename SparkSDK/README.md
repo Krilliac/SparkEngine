@@ -7,6 +7,22 @@ against an installed engine package.
 
 ## Consume an installed SDK
 
+For Windows game modules, install the smaller `game-sdk` component from
+the matching engine build. It includes public headers, module CMake helpers,
+`SparkRuntime.dll` and its import library. An engine checkout and the static
+tool archive are unnecessary for the consumer.
+
+```powershell
+cmake --install <engine-build> --prefix <spark-sdk> --config Release --component game-sdk
+```
+
+Use `find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)`
+and `spark_add_game_module` in the Windows consumer. Deploy the game DLL and
+its generated `.sparkabi` file beside a matching host and `SparkRuntime.dll`.
+Install the runtime and samples separately to obtain the player and assets.
+
+### Full development package
+
 Install the `sdk` component together with its declared `runtime` dependency
 from a configured engine build, then point a standalone project at its CMake
 package directory. CPack resolves component dependencies; direct CMake installs
@@ -98,10 +114,10 @@ cmake --build build/installed-fps --config Release --target SparkGameFPS
 The standalone build compiles the production sources with the module headers
 and a copy of the installed `include/Spark` tree. The separate link step uses
 the package's exported targets and writes the module's `.sparkabi` sidecar.
-Windows still links the installed `SparkEngineLib` archive. This command builds
-the module only. The matching host, runtime libraries and sample content must
-be installed separately. The in-tree build remains available for editor and
-optional ImGui integration.
+Windows modules link the `Spark::SparkRuntime` import target and share the
+player's engine services. The optional editor and ImGui integration remain
+available in-tree. The full development package still provides the static
+engine library for tools and tests.
 
 ### Changing the SDK ABI (maintainers)
 

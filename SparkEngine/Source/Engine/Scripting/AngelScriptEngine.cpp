@@ -9,6 +9,7 @@
  */
 
 #include "AngelScriptEngine.h"
+#include "Core/ModuleBindingSlot.h"
 #include "../../Input/InputManager.h"
 #include "../../Core/SparkEngine.h"
 #include "../../Core/EngineContext.h"
@@ -35,7 +36,21 @@ namespace fs = std::filesystem;
 // ============================================================================
 
 AngelScriptEngine* AngelScriptEngine::s_instance = nullptr;
-World* AngelScriptEngine::s_boundWorld = nullptr;
+namespace
+{
+    Spark::ModuleBindingSlot<World*> s_worldBindings;
+}
+
+void AngelScriptEngine::BindWorld(World* world, const void* owner)
+{
+    s_worldBindings.Set(owner, world);
+}
+
+World* AngelScriptEngine::GetBoundWorld()
+{
+    const auto* binding = s_worldBindings.Current();
+    return binding ? *binding : nullptr;
+}
 
 // ============================================================================
 // Helper: log a warning to stderr (used by stubs and real paths alike)

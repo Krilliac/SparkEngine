@@ -32,6 +32,12 @@ namespace RPG
         }
     } // namespace
 
+    RPGGameplayBridge::~RPGGameplayBridge()
+    {
+        if (m_context)
+            Shutdown();
+    }
+
     bool RPGGameplayBridge::Initialize(Spark::IEngineContext* context, RPGCharacterSystem* characterSystem)
     {
         if (!context)
@@ -43,7 +49,7 @@ namespace RPG
         m_characterSystem = characterSystem;
         m_registeredDialogueTrees = 0;
 
-        Spark::Gameplay::QuestSystem::GetInstance().SetPolicy(this);
+        Spark::Gameplay::QuestSystem::GetInstance().SetPolicy(this, this);
         RegisterRPGQuests();
         RegisterRPGDialogueTrees();
         RegisterDialogueHooks();
@@ -54,7 +60,10 @@ namespace RPG
 
     void RPGGameplayBridge::Shutdown()
     {
-        Spark::Gameplay::QuestSystem::GetInstance().SetPolicy(nullptr);
+        // Destroy lambda targets before unloading the module containing them.
+        if (auto* dialogue = m_context ? m_context->GetDialogue() : nullptr)
+            dialogue->RemoveOwnedActions(this);
+        Spark::Gameplay::QuestSystem::GetInstance().SetPolicy(nullptr, this);
         m_context = nullptr;
         m_characterSystem = nullptr;
         m_registeredDialogueTrees = 0;
@@ -262,45 +271,49 @@ namespace RPG
             return;
         }
 
-        dialogue->RegisterCondition("rpg_stat_gte",
-                                    [this](const std::string& param)
-                                    {
-                                        const auto sep = param.find(',');
-                                        if (sep == std::string::npos)
-                                        {
-                                            return false;
-                                        }
+        dialogue->RegisterCondition(
+            "rpg_stat_gte",
+            [this](const std::string& param)
+            {
+                const auto sep = param.find(',');
+                if (sep == std::string::npos)
+                {
+                    return false;
+                }
 
-                                        const std::string statName = param.substr(0, sep);
-                                        float requiredValue = 0.0f;
-                                        try
-                                        {
-                                            requiredValue = std::stof(param.substr(sep + 1));
-                                        }
-                                        catch (const std::exception&)
-                                        {
-                                            return false;
-                                        }
-                                        const uint32_t characterId = GetActiveDialogueCharacter();
-                                        if (characterId == 0)
-                                        {
-                                            return false;
-                                        }
+                const std::string statName = param.substr(0, sep);
+                float requiredValue = 0.0f;
+                try
+                {
+                    requiredValue = std::stof(param.substr(sep + 1));
+                }
+                catch (const std::exception&)
+                {
+                    return false;
+                }
+                const uint32_t characterId = GetActiveDialogueCharacter();
+                if (characterId == 0)
+                {
+                    return false;
+                }
 
-                                        return LookupCharacterStat(characterId, statName) >= requiredValue;
-                                    });
+                return LookupCharacterStat(characterId, statName) >= requiredValue;
+            },
+            this);
 
-        dialogue->RegisterEventAction("rpg.startQuest",
-                                      [this](const std::string& payload)
-                                      {
-                                          const uint32_t questId = ParseUintOrZero(payload);
-                                          const uint32_t characterId = GetActiveDialogueCharacter();
-                                          if (questId == 0 || characterId == 0)
-                                          {
-                                              return;
-                                          }
-                                          Spark::Gameplay::QuestSystem::GetInstance().StartQuest(characterId, questId);
-                                      });
+        dialogue->RegisterEventAction(
+            "rpg.startQuest",
+            [this](const std::string& payload)
+            {
+                const uint32_t questId = ParseUintOrZero(payload);
+                const uint32_t characterId = GetActiveDialogueCharacter();
+                if (questId == 0 || characterId == 0)
+                {
+                    return;
+                }
+                Spark::Gameplay::QuestSystem::GetInstance().StartQuest(characterId, questId);
+            },
+            this);
     }
 
     uint32_t RPGGameplayBridge::GetActiveDialogueCharacter() const

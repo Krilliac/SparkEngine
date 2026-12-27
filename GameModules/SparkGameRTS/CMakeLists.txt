@@ -100,11 +100,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 # ---------------------------------------------------------------------
-# Link against SparkEngineLib
+# Import the Windows runtime or resolve engine symbols from the POSIX host
 # ---------------------------------------------------------------------
-if(NOT SPARK_GAME_RTS_STANDALONE AND TARGET SparkEngineLib)
+if(NOT SPARK_GAME_RTS_STANDALONE)
     if(WIN32)
-        target_link_libraries(SparkGameRTS PRIVATE SparkEngineLib)
+        target_link_libraries(SparkGameRTS PRIVATE SparkRuntime)
     elseif(TARGET SparkEngineInterface)
         # Headers + defines only; symbols resolve from exe via ENABLE_EXPORTS
         target_link_libraries(SparkGameRTS PRIVATE SparkEngineInterface)

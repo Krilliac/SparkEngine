@@ -3,6 +3,7 @@
 
 #include <Spark/ModuleDllMain.h>
 #include <Spark/ModuleRegistry.h>
+#include <Spark/EventSystem.h>
 
 #include <cstdint>
 #include <cstdlib>
@@ -10,6 +11,9 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <chrono>
+#include <filesystem>
+#include <thread>
 
 namespace
 {
@@ -45,6 +49,10 @@ class RegistryLifecycleModule final : public Spark::IModule
     bool OnLoad(Spark::IEngineContext* context) override
     {
         m_context = context;
+        // Capture only for this instance: the replacement must not inherit the
+        // outgoing instance's opt-in diagnostic gate.
+        if (const char* gate = std::getenv("SPARK_REGISTRY_FIXTURE_UNLOAD_GATE"))
+            m_unloadGate = gate;
         auto& console = Spark::SimpleConsole::GetInstance();
         console.RegisterCommand(
             kCommandName, [](const std::vector<std::string>&) { return std::string{"fixture"}; },
@@ -70,11 +78,34 @@ class RegistryLifecycleModule final : public Spark::IModule
         if (throwOnLoad && throwOnLoad[0] != '\0')
             throw std::runtime_error("intentional registry fixture OnLoad failure");
 
+        if (auto* bus = context ? context->GetEventBus() : nullptr)
+            m_weather = bus->Subscribe<Spark::WeatherChangedEvent>([](const Spark::WeatherChangedEvent&) {});
+
         return true;
     }
 
     void OnUnload() override
     {
+        if (!m_unloadGate.empty())
+        {
+            const std::filesystem::path releasePath(m_unloadGate);
+            const std::string enteredPath = m_unloadGate + ".entered";
+            if (FILE* entered = std::fopen(enteredPath.c_str(), "wb"))
+            {
+                std::fputs("entered\n", entered);
+                std::fclose(entered);
+            }
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            std::error_code error;
+            while (!std::filesystem::exists(releasePath, error))
+            {
+                if (std::chrono::steady_clock::now() >= deadline)
+                    throw std::runtime_error("registry fixture diagnostic unload gate timed out");
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                error.clear();
+            }
+            m_unloadGate.clear();
+        }
         const char* throwOnUnload = std::getenv("SPARK_REGISTRY_FIXTURE_THROW_ON_UNLOAD");
         if (throwOnUnload && throwOnUnload[0] != '\0')
         {
@@ -96,6 +127,7 @@ class RegistryLifecycleModule final : public Spark::IModule
             }
         }
         Spark::SimpleConsole::GetInstance().UnregisterCommand(kCommandName);
+        m_weather.Unsubscribe();
         Spark::InvalidStateDetector::GetInstance().RemoveRulesByCategory(kRuleCategory);
         m_context = nullptr;
     }
@@ -104,6 +136,8 @@ class RegistryLifecycleModule final : public Spark::IModule
 
   private:
     Spark::IEngineContext* m_context = nullptr;
+    std::string m_unloadGate;
+    Spark::SubscriptionHandle m_weather;
 };
 
 SPARK_IMPLEMENT_MODULE(RegistryLifecycleModule)

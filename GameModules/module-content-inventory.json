@@ -110,7 +110,7 @@
         "GameModules/SparkGameFPS/Source/Game/GameEngineSystems.cpp"
       ],
       "engineBuildCoupling": {
-        "linksSparkEngineLib": true,
+        "linksSparkEngineLib": false,
         "engineSourceIncludeDirectory": false
       }
     },

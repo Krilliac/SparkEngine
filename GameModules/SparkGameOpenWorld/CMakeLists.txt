@@ -95,11 +95,11 @@ spark_configure_module_abi(SparkGameOpenWorld)
 target_compile_definitions(SparkGameOpenWorld PRIVATE SPARK_GAME_DLL SPARK_MODULE_DLL)
 
 # ---------------------------------------------------------------------
-# Link against SparkEngineLib
+# Import the Windows runtime or resolve engine symbols from the POSIX host
 # ---------------------------------------------------------------------
-if(NOT SPARK_GAME_OW_STANDALONE AND TARGET SparkEngineLib)
+if(NOT SPARK_GAME_OW_STANDALONE)
     if(WIN32)
-        target_link_libraries(SparkGameOpenWorld PRIVATE SparkEngineLib)
+        target_link_libraries(SparkGameOpenWorld PRIVATE SparkRuntime)
     elseif(TARGET SparkEngineInterface)
         target_link_libraries(SparkGameOpenWorld PRIVATE SparkEngineInterface)
     endif()

@@ -162,8 +162,11 @@ the staged public headers. It exercises spawn beacons, gravity zones, scoring an
 The scene adapter in `FPSSceneSpawns.cpp` translates engine nodes to the module's spawn values.
 The same isolated build compiles the real model, bullet and projectile sources against `Spark/NativeTypes.h`
 and the shared `Spark/BoundingSphere.h` declaration. Those objects still require the host's actor methods to link.
-Other gameplay implementation files still include private engine
-headers, the Windows module still links `SparkEngineLib`, and full public-SDK-only build/link qualification remains open.
+The complete module builds with only the FPS source and public SDK headers.
+On Windows, `cmake --install <build> --component game-sdk --prefix <prefix> --config Release`
+provides the native import library and its matching DLL. Configure this
+directory with `-DCMAKE_PREFIX_PATH=<prefix>` to exercise the standalone path.
+The player and game modules import the same `SparkRuntime.dll`.
 
 ## Installed arena input check
 
@@ -175,7 +178,8 @@ python -B Tests/PackageSmoke/RunFPSArenaInput.py --install $prefix --out $result
 ```
 
 Use a clean checkout and the CMake build directory that produced the installation. The probe compares
-the staged host, module and ABI sidecar hashes to the build and records the checkout revision.
+the staged host, shared runtime, module and ABI sidecar hashes to the build and records the checkout revision.
+For a separately compiled SDK module, pass `--sdk-module-build <consumer-build>`.
 Add `--hardware --shipping` for the primary RTX 5070 Ti row with developer commands disabled.
 The probe opens a small game window, checks its process identity, sends F11 and W only to that window,
 and verifies the authored arena screenshot, module lifecycle and horizontal player and camera movement.

@@ -144,8 +144,6 @@ void SparkGameVisualScriptModule::OnUnload()
     }
     UnloadSoundCues();
     m_demo.reset();
-    if (m_context && AngelScriptEngine::GetBoundWorld() == m_context->GetWorld())
-        AngelScriptEngine::BindWorld(nullptr);
 
     m_context = nullptr;
     m_initialized = false;

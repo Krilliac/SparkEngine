@@ -1,0 +1,142 @@
+# SDK 12 native implementation classes. Include their constructors and non-inline helpers.
+CubeObject *
+GameObject *
+Mesh *
+Model *
+PlaneObject *
+SceneManager *
+Spark::NativeAssetCommands *
+Spark::NativeBranchGuard *
+Spark::NativeDiagnostics *
+Spark::NativeGraphics *
+Spark::NativeInput *
+Spark::NativePhysics *
+Spark::NativeTextureCommands *
+Spark::Net::NativeNetwork *
+Spark::Net::NetworkMessage *
+SparkEngineCamera *
+SphereObject *
+Vertex *
+WallObject *
+
+# Legacy engine services used by bundled modules and the player host.
+Spark::DialogueSystem RemoveOwnedActions
+
+:: GetEngineRuntime GetGameplayFrameCount InitDebugSystems InitGameplaySystems InstallCrashHandler
+:: LogMissingModuleWarnings SetEngineHeadlessMode IsEngineHeadlessMode ShutdownDebugSystems ShutdownGameplaySystems
+:: UpdateDebugSystems UpdateGameplaySystems
+AngelScriptEngine AttachScript BindWorld CompileScriptFile CompileScriptFromString DetachScript GetBoundWorld
+AngelScriptEngine HasScriptClass HotReloadModuleFromSource
+Assert Fail RegisterConsoleCommands
+AudioEngine AudioEngine GetSound Initialize LoadSound PlaySound PlaySound3D StopSound UnloadSound Update
+AudioEngine ~AudioEngine
+EngineContext EngineContext Get ResetOwned SetOwned
+EngineRuntime InitializeHeadlessAssetServices InitializeHeadlessRhi ShutdownHeadlessAssetServices
+EngineRuntime ShutdownHeadlessRhi
+EngineSettings GetInstance Load RegisterConsoleCommands
+GraphicsEngine BeginFrame Console_SetVSync DrawMeshInstanced EndFrame GetAssetPipeline GetContext GetDevice
+GraphicsEngine GetOrCreateSoftCircleShadowSRV GetOrLoadBasicMaterial GetOrLoadTextureSRV GetWindowHeight
+GraphicsEngine GetWindowWidth GraphicsEngine HasInstancedBasicPipeline Initialize OnResize SetBasicBlendMode
+GraphicsEngine SetBasicDepthMode SetBasicMaterialTextures SetBasicShaders SetBasicShadersInstanced
+GraphicsEngine SetBasicTexture UpdateBasicConstants UpdateFrameConstants ~GraphicsEngine
+InputManager CaptureMouse Console_SetInvertMouseY Console_SetMouseAcceleration Console_SetMouseDeadZone
+InputManager Console_SetMouseSensitivity Console_SetRawMouseInput GetMouseDelta HandleMessage Initialize
+InputManager InputManager IsKeyDown IsMouseButtonDown Update WasKeyPressed WasKeyReleased ~InputManager
+ModuleManager CanShutdownAll DiscoverModuleCandidates FixedUpdateAll FormatLifecycleRecord
+ModuleManager GetInitializedModuleCount GetLastTeardownLifecycleEvidence GetPrimaryModule ImGuiAll InitializeAll
+ModuleManager LoadModule LoadModulesFromManifest RenderAll ResizeAll RollbackStartup SetImGuiInjection
+ModuleManager ShutdownAllAfterPreflight UnloadAll UpdateAll ~ModuleManager
+PhysicsBody ApplyForce ApplyTorque GetAngularVelocity GetLinearVelocity GetMass GetPosition GetRotation
+PhysicsBody SetAngularVelocity SetCollisionGroup SetCollisionMask SetKinematic SetLinearVelocity SetPosition
+PhysicsBody SetRotation
+PhysicsSystem CapsuleCastFiltered CreateBody CreateVehicle Initialize OptimizeBroadPhase PhysicsSystem
+PhysicsSystem RaycastFiltered RemoveBody Shutdown SphereOverlapFiltered StepFixed ~PhysicsSystem
+Spark LoadHostScene LogWineEnvironmentIfApplicable PlayStartupSplash PrintHostSceneRecords
+Spark RegisterEngineConsoleCommands RenderWorldBasic ResolveProjectAssetPath
+Spark::AI::AISystem RegisterBehavior
+Spark::AI::FPSBehaviors CreateCombatBehavior CreateGuardBehavior CreatePatrolBehavior
+Spark::AI::NavMeshBuilder Build
+Spark::AI::NavMeshQuery FindNearestPoint FindPath NavMeshQuery
+Spark::Animation::AnimationManager RegisterClip
+Spark::Animation::AnimationStateMachine AddState ForceState SetDefaultState Update
+Spark::AssetStallDetector GetInstance RegisterConsoleCommands
+Spark::AssetValidator GetInstance RegisterConsoleCommands
+Spark::Audio CreateAudioBackend
+Spark::Audio::MusicManager RegisterPlaylist
+Spark::BenchmarkFramework GetInstance RegisterConsoleCommands
+Spark::Cinematic::CameraPathTrack AddKeyframe
+Spark::Cinematic::EventTrack AddCue
+Spark::Cinematic::FadeTrack AddKeyframe
+Spark::Cinematic::Sequence AddCameraTrack AddEventTrack AddFadeTrack AddSubtitleTrack
+Spark::Cinematic::SequencerManager ClearSequences CreateSequence GetInstance SetAudioBackend
+Spark::Cinematic::SubtitleTrack AddSubtitle
+Spark::ComponentSerializerRegistry GetSerializerOwner HasSerializer Register Unregister
+Spark::ConsoleProcessManager GetInstance Initialize ProcessCommands Shutdown
+Spark::Core::Lifecycle InitializeScriptingServiceImpl InstallEngineLogSinksImpl ShutdownScriptingServiceImpl
+Spark::Core::Lifecycle::LifecycleCompositionRoot Get SetInitializeRollbackPrelude
+Spark::Daemon InitializeDaemonLifecycle ShutdownDaemonLifecycle
+Spark::DeadlockDetector GetInstance RegisterConsoleCommands
+Spark::DebugHookManager Clear Dispatch GetInstance
+Spark::DestructionSystem OnDestruction
+Spark::Detail InjectConsoleInstance InjectInvalidStateDetector InjectModuleEngineRuntime
+Spark::DialogueSystem DialogueSystem GetVariable RegisterCondition RegisterEventAction RegisterTree
+Spark::DialogueTree AddNode
+Spark::EntityEventBus Global
+Spark::ExecScriptPlayer ElapsedSeconds LoadFile RunDueAt SetAuditPath TestSecondsLimitReached
+Spark::FixedTimestepAccumulator Advance GetFixedStepCount GetFixedTimestep GetInstance
+Spark::FreezeDetector AcknowledgeRecovery Configure GetInstance Heartbeat IsRecoveryRequested
+Spark::FreezeDetector RegisterConsoleCommands Start Stop
+Spark::GPUResourceLeakDetector GetInstance RegisterConsoleCommands
+Spark::Gameplay::AbilitySystem GetAuraDef RegisterAbility RegisterAura RegisterProc
+Spark::Gameplay::QuestSystem CaptureEntityState ClearEntityState CompleteQuest Console_GetStatus GetActiveQuests
+Spark::Gameplay::QuestSystem GetInstance GetQuestDef GetQuestState IsQuestComplete RegisterQuest ReportProgress
+Spark::Gameplay::QuestSystem RestoreEntityState SetPolicy StartQuest ValidateEntityState
+Spark::Graphics RegisterGraphicsConsoleCommands
+Spark::Graphics::Neural::NeuralInferenceEngine GetInstance Initialize
+Spark::HitchDetector GetInstance RegisterConsoleCommands
+Spark::InvalidStateDetector GetInstance RegisterConsoleCommands
+Spark::LocalizationSystem GetAvailableLanguages GetString LoadLanguage SetCurrentLanguage
+Spark::Logger Get Initialize Log LogFormatted ShouldLog
+Spark::ModSystem ModSystem
+Spark::ModuleHotReloadManager Initialize PollChanges Start WatchAllLoadedModules ~ModuleHotReloadManager
+Spark::Net::AreaServer AreaServer Start Stop ~AreaServer
+Spark::Net::InstabilitySimulator GetSettings InstabilitySimulator
+Spark::Net::InstabilitySimulator::DelayedPacket ~DelayedPacket
+Spark::Net::LagCompensation Clear Configure RecordSnapshot RewindRaycast
+Spark::Net::NetBuffer ReadString ReadUint16 ReadUint32 ReadUint8 ReadVector3 WriteBytes WriteString WriteUint16
+Spark::Net::NetBuffer WriteUint32 WriteUint8 WriteVector3
+Spark::Net::NetworkManager BroadcastMessage ClearHandlers Connect Disconnect GetDiscoveryConfiguration
+Spark::Net::NetworkManager GetInstance GetReplicatedEntitySnapshot IsClientLoopback KickClient RegisterHandler
+Spark::Net::NetworkManager RegisterReplicatedEntity RegisterSensitiveHandler SendMessage SendToAll
+Spark::Net::NetworkManager SendToAllExcept SendToClient StartServer StopServer UnregisterHandler
+Spark::Net::NetworkManager UnregisterReplicatedEntity UpdateReplicatedEntity UseDefaultSecurityConfig
+Spark::Net::PacketValidator RegisterSchema
+Spark::Net::WorldServer HandlePlayerConnect HandlePlayerDisconnect RegisterAreaServer Start Stop WorldServer
+Spark::Net::WorldServer ~WorldServer
+Spark::NetworkHealthMonitor GetInstance RegisterConsoleCommands
+Spark::PasswordHash Create Verify
+Spark::Persistence::AsyncDatabasePool AsyncQuery AsyncTransaction Close Open PrepareStatement ProcessCallbacks
+Spark::Persistence::AsyncDatabasePool SyncQuery ~AsyncDatabasePool
+Spark::Persistence::Transaction Append
+Spark::RHI::RHIBridge BeginFrame EndFrame
+Spark::ReplaySystem IsRecording SetCamera StopPlayback
+Spark::RuntimePackage AnchorWorkingDirectory GetExecutableDirectory
+Spark::SaveSystem GetInstance Initialize QuickLoad QuickSave
+Spark::SecureRandom Fill HexToken
+Spark::Security::MemoryIntegritySystem GetInstance RecordBranchExecution RegisterBranchGuard
+Spark::Security::MemoryIntegritySystem VerifyBranchExecuted
+Spark::SimpleConsole GetInstance HasCommand Initialize LogError LogInfo LogSuccess LogWarning RegisterCommand
+Spark::SimpleConsole RegisterSensitiveCommand Shutdown UnregisterCommand Update
+Spark::Streaming::SeamlessAreaManager RegisterArea UnregisterArea Update
+Spark::StringTable HasEntry LoadFromFile
+Spark::SubsystemFaultIsolator GetInstance IsEnabled RegisterConsoleCommands ReportFault
+Spark::TimeOfDaySystem GetInstance GetTimeString SetTimeOfDay Update
+Spark::UI::UICanvas CreatePanel RemovePanel
+Spark::UI::UIPanel CreateLabel CreateProgressBar
+Spark::UI::UISystem UISystem
+Spark::UserPaths ResolveSaveDirectory
+Spark::World::WorldOriginSystem Update
+Spark::WorldMeshCache GetOrLoad WorldMeshCache ~WorldMeshCache
+Timer GetDeltaTime Timer ~Timer
+Transform GetWorldMatrix
+VehiclePhysics GetEngineRPM SetInput ~VehiclePhysics

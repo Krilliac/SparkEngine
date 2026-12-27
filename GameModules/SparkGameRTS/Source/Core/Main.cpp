@@ -59,7 +59,7 @@ SparkGameRTSModule::SparkGameRTSModule() = default;
 
 SparkGameRTSModule::~SparkGameRTSModule()
 {
-    if (m_initialized)
+    if (m_context)
         OnUnload();
 }
 
@@ -207,7 +207,8 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
 
 void SparkGameRTSModule::OnUnload()
 {
-    if (!m_initialized)
+    // Partial startup may already have registered weather and event callbacks.
+    if (!m_context)
         return;
 
     // Validation callbacks are std::functions implemented in this DLL. Drop

@@ -20,9 +20,13 @@ result even after the calling module unloads.
 
 The public native headers now include the camera, scenes, game-thread
 diagnostics, input, graphics, physics and network access. Behavior trees
-and client prediction are available to header-only consumers. Windows native
-modules still link the exported engine archive. Rebuild from the installed
-SDK as described in [the README](README.md).
+and client prediction are available to header-only consumers. On Windows,
+rebuild all game modules with `spark_add_game_module` and deploy the matching
+`SparkRuntime.dll` next to the player. The helper selects the shared runtime
+and sets `SPARK_SHARED_RUNTIME` so new modules use the same context, console
+and detector as the player. Rebuild even older SDK 12 binaries linked to a
+static engine. The SDK number alone does not identify the linkage model.
+See [the README](README.md) for the archive-free install.
 
 ## Previous version: SDK ABI v11
 
