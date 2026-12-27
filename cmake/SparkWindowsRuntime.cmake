@@ -4,7 +4,7 @@ include_guard(GLOBAL)
 # owns engine code in the player process. It publishes an import library and
 # native SDK compile requirements, without propagating the source tree or the
 # static archive's dependency graph into modules.
-function(spark_add_windows_runtime)
+function(spark_configure_windows_runtime)
     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
     set(_api "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/SparkRuntimeExports.txt")
     set(_generate "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/spark_runtime_exports.py")
@@ -15,7 +15,7 @@ function(spark_add_windows_runtime)
         DEPENDS SparkEngineLib "${_generate}" "${_api}"
         COMMENT "Selecting native SparkRuntime exports for $<CONFIG>"
         VERBATIM)
-    add_library(SparkRuntime SHARED "${CMAKE_SOURCE_DIR}/SparkEngine/Runtime/SparkRuntime.cpp" "${_def}")
+    target_sources(SparkRuntime PRIVATE "${_def}")
     set_target_properties(SparkRuntime PROPERTIES PREFIX "")
     target_link_libraries(SparkRuntime PRIVATE SparkEngineLib)
     target_compile_features(SparkRuntime INTERFACE cxx_std_23)

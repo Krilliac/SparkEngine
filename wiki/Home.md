@@ -96,11 +96,11 @@ SparkEngine is licensed under the [Spark Open License](https://github.com/Krilli
 <!-- AUTO:stats -->
 | Metric | Count |
 |--------|-------|
-| Header files | 1143 |
+| Header files | 1144 |
 | Struct declarations in 17 component headers | 81 |
 | Engine System Classes | 76 |
 | `*Panel.h` class inventory | 64 |
-| Test-bearing `.cpp`/`.mm` files | 746 |
-| Source-level test definitions | 8663 |
+| Test-bearing `.cpp`/`.mm` files | 747 |
+| Source-level test definitions | 8667 |
 | Wiki pages | 206 |
 <!-- /AUTO:stats -->

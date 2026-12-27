@@ -11,22 +11,22 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 353313 |
+| **SparkEngine/Source** | 353704 |
 | **SparkEditor/Source** | 111969 |
-| **GameModules** | 166081 |
+| **GameModules** | 166110 |
 | **External services** | 12926 |
 | **Asset pipeline** | 3231 |
-| **Tests** | 283795 |
+| **Tests** | 284105 |
 | **SparkConsole/src** | 1866 |
 | **SparkShaderCompiler/src** | 847 |
-| **Total C++ (excl. ThirdParty)** | **~959534** |
+| **Total C++ (excl. ThirdParty)** | **~960264** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1315 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2042 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1316 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2044 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
@@ -35,7 +35,7 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 ### Largest Top-Level Source Section
 
-Graphics contains 125883 lines, or 35% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
+Graphics contains 125888 lines, or 35% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
 
 ## SparkEngine/Source Breakdown
 
@@ -43,10 +43,10 @@ Graphics contains 125883 lines, or 35% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 125883 | 35.6% |
-| Engine (all subsystems) | 98706 | 27.9% |
-| Utils | 48793 | 13.8% |
-| Core | 32671 | 9.2% |
+| Graphics | 125888 | 35.5% |
+| Engine (all subsystems) | 98758 | 27.9% |
+| Utils | 48793 | 13.7% |
+| Core | 32982 | 9.3% |
 | Physics | 11112 | 3.1% |
 | Audio | 6932 | 1.9% |
 | Input | 3968 | 1.1% |
@@ -62,18 +62,18 @@ Graphics contains 125883 lines, or 35% of `SparkEngine/Source`. This is a source
 | Networking | 18333 |
 | AI | 12793 |
 | ECS | 8814 |
-| Gameplay | 8285 |
-| Scripting | 8189 |
+| Gameplay | 8291 |
+| Scripting | 8203 |
 | Animation | 6959 |
 | SaveSystem | 4293 |
-| UI | 2711 |
+| UI | 2719 |
 | Modding | 2654 |
 | Streaming | 2236 |
 | Editor | 1737 |
 | Cinematic | 1664 |
 | World | 1604 |
 | Persistence | 1590 |
-| Dialogue | 1437 |
+| Dialogue | 1461 |
 | 2D | 1015 |
 | Replay | 961 |
 | Coroutine | 841 |
@@ -111,7 +111,7 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | Test files | 745 |
-| TEST() definitions | 8663 |
+| TEST() definitions | 8667 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics
@@ -160,13 +160,13 @@ inventory is implementation evidence, not support certification.
 | `CrashHandler.cpp` | 2919 |
 | `OpenGLDevice.cpp` | 2588 |
 | `NetworkConnection.cpp` | 2500 |
-| `ModuleManager.cpp` | 2223 |
+| `ModuleManager.cpp` | 2394 |
 | `D3D11Device.cpp` | 2139 |
 | `VulkanDevice.cpp` | 1983 |
 | `SaveSystem.cpp` | 1847 |
 | `D3D12Device.cpp` | 1802 |
-| `AngelScriptEngine.cpp` | 1755 |
-| `GameplayLifecycleShared.cpp` | 1732 |
+| `AngelScriptEngine.cpp` | 1770 |
+| `GameplayLifecycleShared.cpp` | 1733 |
 
 ### SparkEngine .h Files (by line count)
 
@@ -181,7 +181,7 @@ inventory is implementation evidence, not support certification.
 | `NetworkManager.h` | 1132 |
 | `DataTableSystem.h` | 948 |
 | `SaveSystem.h` | 936 |
-| `AngelScriptEngine.h` | 905 |
+| `AngelScriptEngine.h` | 904 |
 
 ### SparkEditor .cpp Files (by line count)
 

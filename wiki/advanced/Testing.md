@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*746 test-bearing `.cpp`/`.mm` files, 8663 source-level test definitions*
+*747 test-bearing `.cpp`/`.mm` files, 8667 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1462,7 +1462,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestMOD340PlatformerCompletionReal` | 12 |
 | `TestMOD340PlatformerProgressReal` | 2 |
 | `TestMOD350RPGNPCNavigationReal` | 6 |
-| `TestMOD350RPGQuestSliceReal` | 9 |
+| `TestMOD350RPGQuestSliceReal` | 10 |
 | `TestMOD360OpenWorldPersistenceReal` | 5 |
 | `TestMOD360OpenWorldTraversalReal` | 5 |
 | `TestMOD370RTSSaveReal` | 3 |
@@ -1472,7 +1472,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestMOD390VisualScriptDiagnosticsReal` | 7 |
 | `TestMOD390VisualScriptGameplayReal` | 4 |
 | `TestMOD390VisualScriptGraphsReal` | 15 |
-| `TestMOD390VisualScriptHotReloadReal` | 4 |
+| `TestMOD390VisualScriptHotReloadReal` | 5 |
 | `TestMSanCanary` | 2 |
 | `TestMacOSPlatform` | 6 |
 | `TestMain` | 1 |
@@ -1635,7 +1635,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestRuntimePackageContentRoots` | 4 |
 | `TestRuntimePrefab` | 20 |
 | `TestSAVE230NewerFormatSlotReal` | 2 |
-| `TestSDK12ServicesReal` | 6 |
+| `TestSDK12ServicesReal` | 8 |
 | `TestSDK240ModuleDiagnostics` | 3 |
 | `TestSDKGameTypes` | 1 |
 | `TestSEC100ChatAuditLogReal` | 3 |
@@ -1705,6 +1705,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestShaderVariantSystem` | 21 |
 | `TestShadowAtlas` | 7 |
 | `TestShadowPassReal` | 11 |
+| `TestSharedRuntimeRegistry` | 0 |
 | `TestSkyAtmosphere` | 5 |
 | `TestSoftwareRendering` | 5 |
 | `TestSparkBuildConfig` | 9 |
