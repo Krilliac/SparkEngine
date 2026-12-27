@@ -51,6 +51,7 @@ PhysicsBody SetAngularVelocity SetCollisionGroup SetCollisionMask SetKinematic S
 PhysicsBody SetRotation
 PhysicsSystem CapsuleCastFiltered CreateBody CreateVehicle Initialize OptimizeBroadPhase PhysicsSystem
 PhysicsSystem RaycastFiltered RemoveBody Shutdown SphereOverlapFiltered StepFixed ~PhysicsSystem
+Spark GetFieldAsString LoadWorld SetFieldFromString
 Spark LoadHostScene LogWineEnvironmentIfApplicable PlayStartupSplash PrintHostSceneRecords
 Spark RegisterEngineConsoleCommands RenderWorldBasic ResolveProjectAssetPath
 Spark::AI::AISystem RegisterBehavior
