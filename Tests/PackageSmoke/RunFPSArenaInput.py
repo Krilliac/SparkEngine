@@ -55,15 +55,26 @@ def evaluate(frames, shipping):
             'revivedAfterDeath': revived}
 
 
+def hardware_identity(value):
+    match = re.fullmatch(r'([0-9a-fA-F]{4}):([0-9a-fA-F]{4}):([^\r\n]+)', value)
+    if not match or not match[3].strip() or match[1].lower() == '1414':
+        raise argparse.ArgumentTypeError('expected hardware PCI vendor:device:name, e.g. 1002:13c0:AMD Radeon(TM) Graphics')
+    return match[1].lower(), match[2].lower(), match[3].strip()
+
+
 def adapter(lines, expected):
     devices = [s.strip() for s in lines if 'SPARK_D3D11_DEVICE' in s or 'SPARK_D3D11_ADAPTER' in s]
     require(len(devices) == 1, 'missing or ambiguous device')
     if not expected:
         require(devices[0] == 'SPARK_D3D11_DEVICE driver=warp certification=software-only', 'expected WARP')
     else:
-        match = re.fullmatch(r'SPARK_D3D11_ADAPTER vendor=10de device=[0-9a-f]{4} '
+        match = re.fullmatch(r'SPARK_D3D11_ADAPTER vendor=([0-9a-f]{4}) device=([0-9a-f]{4}) '
                              r'driver=(\d+\.\d+\.\d+\.\d+) name=(.+)', devices[0])
-        require(match and match[1] != '0.0.0.0' and match[2] == expected, 'hardware identity mismatch')
+        require(match and match[3] != '0.0.0.0', 'hardware identity mismatch')
+        if isinstance(expected, tuple):
+            require((match[1], match[2], match[4]) == expected, 'hardware identity mismatch')
+        else:
+            require(match[1] == '10de' and match[4] == expected, 'hardware identity mismatch')
     return devices[0]
 
 
@@ -178,8 +189,11 @@ if __name__ == '__main__':
                         help='Compare the module and sidecar to a separate installed-SDK build of SparkGameFPS')
     parser.add_argument('--source-sha', required=True)
     parser.add_argument('--out', required=True, type=Path)
-    parser.add_argument('--hardware', action='store_const', const='NVIDIA GeForce RTX 5070 Ti',
-                        help='Require the primary GPU instead of WARP')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--hardware', action='store_const', const='NVIDIA GeForce RTX 5070 Ti',
+                           help='Require the RTX 5070 Ti')
+    selection.add_argument('--expect-adapter', dest='hardware', type=hardware_identity, metavar='VENDOR:DEVICE:NAME',
+                           help='Require this exact hardware identity. Does not change OS GPU selection.')
     parser.add_argument('--shipping', action='store_true', help='Require developer commands disabled')
     parser.add_argument('--require-combat', action='store_true',
                         help='Allow one minute for interactive play after W, require kill, score, death and revival')

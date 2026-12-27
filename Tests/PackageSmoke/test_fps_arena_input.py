@@ -1,10 +1,11 @@
 """Contract tests for the installed arena probe. These fixtures do not run the engine."""
+import argparse
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from RunFPSArenaInput import adapter, check_build, digest, evaluate, sample
+from RunFPSArenaInput import adapter, check_build, digest, evaluate, hardware_identity, sample
 
 
 def frame(index, keys, x, stats=(0, 0, 0, 0), hp=100):
@@ -86,6 +87,18 @@ class ArenaProbeTests(unittest.TestCase):
                       [self.device.replace('10de', '1002')], [self.device.replace('32.0.15.0001', '0.0.0.0')]):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 adapter(lines, self.gpu)
+
+    def test_explicit_hardware_identity_does_not_accept_a_fallback(self):
+        expected = hardware_identity('1002:13C0:AMD Radeon(TM) Graphics')
+        record = 'SPARK_D3D11_ADAPTER vendor=1002 device=13c0 driver=32.0.21045.29003 name=AMD Radeon(TM) Graphics'
+        self.assertEqual(adapter([record], expected), record)
+        for lines in ([self.warp], [self.device], [record, self.warp], [record.replace('13c0', '13c1')],
+                      [record.replace('1002', '10de')], [record + ' extra'], [record.replace('32.0.21045.29003', '0.0.0.0')]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                adapter(lines, expected)
+        for bad in ('1002', '1002:13c0:', '1414:008c:Microsoft Basic Render Driver'):
+            with self.subTest(bad=bad), self.assertRaises(argparse.ArgumentTypeError):
+                hardware_identity(bad)
 
     def test_shipping_build_binding(self):
         with tempfile.TemporaryDirectory() as raw:
