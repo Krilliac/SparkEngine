@@ -26,6 +26,7 @@
     "SparkGameFPS.dll",
     "SparkInstaller.exe",
     "SparkLauncher.exe",
+    "SparkRuntime.dll",
     "SparkShaderCompiler.exe",
     "SparkWorker.exe"
   ],

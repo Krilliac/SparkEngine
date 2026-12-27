@@ -46575,7 +46575,7 @@
 | `watchdog` | function | Tests | [TestLIFE200LifecycleLoopReal.cpp:L624](../../Tests/TestLIFE200LifecycleLoopReal.cpp#L624) |  |
 | `watchdog` | function | Tests | [TestLIFE200ModuleReloadLoopReal.cpp:L217](../../Tests/TestLIFE200ModuleReloadLoopReal.cpp#L217) |  |
 | `watchdog` | function | Tests | [TestLIFE200ModuleReloadLoopReal.cpp:L257](../../Tests/TestLIFE200ModuleReloadLoopReal.cpp#L257) |  |
-| `watchdog` | function | Tests | [TestLIFE200ModuleReloadLoopReal.cpp:L359](../../Tests/TestLIFE200ModuleReloadLoopReal.cpp#L359) |  |
+| `watchdog` | function | Tests | [TestLIFE200ModuleReloadLoopReal.cpp:L368](../../Tests/TestLIFE200ModuleReloadLoopReal.cpp#L368) |  |
 | `WatchdogLoop` | function | SparkEngine | [FreezeDetector.h:L154](../../SparkEngine/Source/Utils/FreezeDetector.h#L154) |  |
 | `WatchdogLoop` | function | Tests | [TestFreezeDetector.cpp:L121](../../Tests/TestFreezeDetector.cpp#L121) |  |
 | `WatchFile` | function | SparkEngine | [FileWatcher.h:L163](../../SparkEngine/Source/Utils/FileWatcher/FileWatcher.h#L163) | Watch a single file for changes |

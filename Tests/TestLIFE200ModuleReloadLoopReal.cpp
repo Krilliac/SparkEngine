@@ -280,13 +280,22 @@ TEST(ModuleReload_RepeatedReloadModuleKeepsSingleRegistration)
         watchdog.Arm("fixture hot reload " + std::to_string(cycle));
         ReloadDiagnostics::Snapshot observed{ReloadDiagnostics::Stage::Idle, 0, 0};
         bool enteredGate = false;
-        std::jthread reader;
+        std::thread reader;
+        struct ThreadJoinGuard
+        {
+            std::thread& thread;
+            ~ThreadJoinGuard()
+            {
+                if (thread.joinable())
+                    thread.join();
+            }
+        } joinReader{reader};
         if (cycle == 0)
         {
             // A real outgoing OnUnload waits here. Sample from another thread
             // while the lifecycle thread is blocked, then release it. This
             // proves diagnostics do not need the blocked thread's engine locks.
-            reader = std::jthread(
+            reader = std::thread(
                 [&]
                 {
                     const auto deadline = std::chrono::steady_clock::now() + kCycleDeadline;
