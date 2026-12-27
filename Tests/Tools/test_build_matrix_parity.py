@@ -2286,7 +2286,7 @@ def write_codemodel_reply(
         ),
         "SPARK_TOOLCHAIN_CXX_COMPILER": MSVC_CXX_COMPILER_PATH,
         "SPARK_TOOLCHAIN_CXX_COMPILER_ID": "MSVC",
-        "SPARK_TOOLCHAIN_CXX_COMPILER_VERSION": "19.44.35229.0" if configuration == "MinSizeRel" else "19.44.35228.0",
+        "SPARK_TOOLCHAIN_CXX_COMPILER_VERSION": "19.44.35230.0" if configuration == "MinSizeRel" else "19.44.35228.0",
         "SPARK_TOOLCHAIN_CXX_ARCHITECTURE": "x64",
         "SPARK_TOOLCHAIN_WINDOWS_SDK_VERSION": "10.0.26100.0",
     }

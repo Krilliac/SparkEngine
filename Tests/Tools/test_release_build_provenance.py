@@ -106,7 +106,7 @@ class Fixture:
         (compiler_dir / "CMakeCXXCompiler.cmake").write_text("\n".join([
             f'set(CMAKE_CXX_COMPILER "{MSVC_BIN}/cl.exe")',
             'set(CMAKE_CXX_COMPILER_ID "MSVC")',
-            'set(CMAKE_CXX_COMPILER_VERSION "19.44.35229.0")',
+            'set(CMAKE_CXX_COMPILER_VERSION "19.44.35230.0")',
             'set(CMAKE_CXX_COMPILER_ARCHITECTURE_ID "x64")',
             "",
         ]), encoding="utf-8")
@@ -183,7 +183,7 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(toolchain["generatorPlatform"], "x64")
         self.assertEqual(toolchain["generatorToolset"], SHIPPING_TOOLSET)
         self.assertEqual(toolchain["compilers"]["CXX"]["id"], "MSVC")
-        self.assertEqual(toolchain["compilers"]["CXX"]["version"], "19.44.35229.0")
+        self.assertEqual(toolchain["compilers"]["CXX"]["version"], "19.44.35230.0")
         self.assertEqual(toolchain["compilers"]["CXX"]["architecture"], "x64")
         self.assertEqual(record["platformToolchain"], {
             "windowsSdkVersion": "10.0.26100.0",
@@ -369,7 +369,7 @@ class RecordTests(unittest.TestCase):
             compiler = self.fx.build / "CMakeFiles" / "3.30.2" / f"CMake{language}Compiler.cmake"
             original = compiler.read_text(encoding="utf-8")
             with self.subTest(language=language):
-                compiler.write_text(original.replace("19.44.35229.0", "19.44.35228.0"), encoding="utf-8")
+                compiler.write_text(original.replace("19.44.35230.0", "19.44.35228.0"), encoding="utf-8")
                 result = self.fx.record()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"{language} compilerVersion", result.stderr)
@@ -395,7 +395,7 @@ class RecordTests(unittest.TestCase):
     def test_shipping_uses_committed_policy_and_rejects_worktree_policy_drift(self) -> None:
         path = self.fx.source / POLICY_REL
         original = path.read_text(encoding="utf-8")
-        path.write_text(original.replace("19.44.35229.0", "19.44.35228.0"), encoding="utf-8")
+        path.write_text(original.replace("19.44.35230.0", "19.44.35228.0"), encoding="utf-8")
         result = self.fx.record()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("policy differs", result.stderr)
@@ -403,7 +403,7 @@ class RecordTests(unittest.TestCase):
     def test_git_index_hints_cannot_hide_consumed_policy_drift(self) -> None:
         path = self.fx.source / POLICY_REL
         git(self.fx.source, "update-index", "--assume-unchanged", "--", POLICY_REL)
-        path.write_text(path.read_text(encoding="utf-8").replace("19.44.35229.0", "19.44.35228.0"), encoding="utf-8")
+        path.write_text(path.read_text(encoding="utf-8").replace("19.44.35230.0", "19.44.35228.0"), encoding="utf-8")
         result = self.fx.record()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("policy differs", result.stderr)
@@ -427,7 +427,7 @@ class RecordTests(unittest.TestCase):
 
     def test_non_shipping_release_keeps_local_compiler_patch(self) -> None:
         for compiler in (self.fx.build / "CMakeFiles" / "3.30.2").glob("CMake*Compiler.cmake"):
-            compiler.write_text(compiler.read_text(encoding="utf-8").replace("19.44.35229.0", "19.44.35228.0"),
+            compiler.write_text(compiler.read_text(encoding="utf-8").replace("19.44.35230.0", "19.44.35228.0"),
                                 encoding="utf-8")
         (self.fx.source / POLICY_REL).unlink()
         result = self.fx.record("--profile", "default", configuration="Release")
@@ -477,7 +477,7 @@ class VerifyTests(unittest.TestCase):
 
     def test_verify_rejects_policy_drift_even_when_record_matches_original_lock(self) -> None:
         path = self.fx.source / POLICY_REL
-        path.write_text(path.read_text(encoding="utf-8").replace("19.44.35229.0", "19.44.35228.0"), encoding="utf-8")
+        path.write_text(path.read_text(encoding="utf-8").replace("19.44.35230.0", "19.44.35228.0"), encoding="utf-8")
         result = self.fx.verify(self.assets, self.listing, "--stable")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("policy differs", result.stderr)

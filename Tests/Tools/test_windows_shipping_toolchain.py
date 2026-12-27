@@ -25,9 +25,9 @@ MEASURED = {
     "CMAKE_VS_PLATFORM_TOOLSET": "v143", "CMAKE_VS_PLATFORM_TOOLSET_VERSION": "14.44.35207",
     "CMAKE_VS_PLATFORM_TOOLSET_HOST_ARCHITECTURE": "x64",
     "CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION": "10.0.26100.0",
-    "CMAKE_C_COMPILER_ID": "MSVC", "CMAKE_C_COMPILER_VERSION": "19.44.35229.0",
+    "CMAKE_C_COMPILER_ID": "MSVC", "CMAKE_C_COMPILER_VERSION": "19.44.35230.0",
     "CMAKE_C_COMPILER_ARCHITECTURE_ID": "x64", "CMAKE_C_COMPILER": BIN + "/cl.exe",
-    "CMAKE_CXX_COMPILER_ID": "MSVC", "CMAKE_CXX_COMPILER_VERSION": "19.44.35229.0",
+    "CMAKE_CXX_COMPILER_ID": "MSVC", "CMAKE_CXX_COMPILER_VERSION": "19.44.35230.0",
     "CMAKE_CXX_COMPILER_ARCHITECTURE_ID": "x64", "CMAKE_CXX_COMPILER": BIN + "/cl.exe",
     "CMAKE_LINKER": BIN + "/link.exe", "CMAKE_AR": BIN + "/lib.exe",
 }
@@ -38,7 +38,7 @@ class PolicyTests(unittest.TestCase):
         self.policy = policy_tool.load_policy(ROOT)
 
     def test_exact_input_lock_and_preset_agree(self) -> None:
-        self.assertEqual(self.policy["compilerVersion"], "19.44.35229.0")
+        self.assertEqual(self.policy["compilerVersion"], "19.44.35230.0")
         self.assertEqual(self.policy["msvcToolsVersion"], "14.44.35207")
         self.assertEqual(self.policy["windowsSdkVersion"], "10.0.26100.0")
         presets = json.loads((ROOT / "CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
@@ -69,7 +69,7 @@ class PolicyTests(unittest.TestCase):
                 policy_tool.parse_policy(value)
 
     def test_comparator_accepts_exact_identities_and_rejects_each_component(self) -> None:
-        compiler = {"id": "MSVC", "version": "19.44.35229.0", "architecture": "x64", "path": BIN + "/cl.exe"}
+        compiler = {"id": "MSVC", "version": "19.44.35230.0", "architecture": "x64", "path": BIN + "/cl.exe"}
         values = dict(configuration="MinSizeRel", generator="Visual Studio 17 2022", architecture="x64",
                       toolset=SELECTOR, compilers={"C": compiler, "CXX": dict(compiler)},
                       windows_sdk="10.0.26100.0", linker=BIN + "/link.exe", archiver=BIN + "/lib.exe",
