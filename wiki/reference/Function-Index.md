@@ -5820,7 +5820,7 @@
 | `CountTerrainEntities` | function | Tests | [TestEditorSubsystemsReal.cpp:L344](../../Tests/TestEditorSubsystemsReal.cpp#L344) |  |
 | `CountTrace` | function | Tests | [TestENG200ScriptFaultsReal.cpp:L28](../../Tests/TestENG200ScriptFaultsReal.cpp#L28) |  |
 | `CountTransientCandidatePrepare` | function | Tests | [Test_persistence_SaveSystem.cpp:L533](../../Tests/harden/Test_persistence_SaveSystem.cpp#L533) |  |
-| `CountValidationMessage` | function | Tests | [VulkanTestSupport.h:L39](../../Tests/VulkanTestSupport.h#L39) |  |
+| `CountValidationMessage` | function | Tests | [VulkanTestSupport.h:L52](../../Tests/VulkanTestSupport.h#L52) |  |
 | `CountZombieChildren` | function | Tests | [TestPLT210ProcessPosixReal.cpp:L36](../../Tests/TestPLT210ProcessPosixReal.cpp#L36) |  |
 | `CoverSystem::AnalyzeStaticGeometry` | method | SparkEngine | [CoverSystem.cpp:L37](../../SparkEngine/Source/Engine/AI/CoverSystem.cpp#L37) |  |
 | `CoverSystem::DistanceSquared` | method | SparkEngine | [CoverSystem.cpp:L310](../../SparkEngine/Source/Engine/AI/CoverSystem.cpp#L310) |  |
@@ -7399,7 +7399,7 @@
 | `DestroyInstance` | function | SparkEngine | [InstanceManager.h:L197](../../SparkEngine/Source/Engine/Gameplay/InstanceManager.h#L197) |  |
 | `DestroyInstance` | function | Tests | [TestInstanceManager.cpp:L89](../../Tests/TestInstanceManager.cpp#L89) |  |
 | `DestroyLocalEntity` | function | GameModules | [TFDeployableSystem.h:L190](../../GameModules/SparkGameMMOFPS/Source/Game/TFDeployableSystem.h#L190) |  |
-| `DestroyMessenger` | function | Tests | [VulkanTestSupport.h:L118](../../Tests/VulkanTestSupport.h#L118) |  |
+| `DestroyMessenger` | function | Tests | [VulkanTestSupport.h:L142](../../Tests/VulkanTestSupport.h#L142) |  |
 | `DestroyMetalView` | function | SparkEngine | [SparkEngineMacOS.cpp:L80](../../SparkEngine/Source/Core/SparkEngineMacOS.cpp#L80) |  |
 | `DestroyMetalView` | function | SparkEngine | [SparkEngineMacOS.cpp:L128](../../SparkEngine/Source/Core/SparkEngineMacOS.cpp#L128) |  |
 | `DestroyMetalView` | function | SparkEngine | [SparkEngineMacOS.h:L44](../../SparkEngine/Source/Core/SparkEngineMacOS.h#L44) | Destroy a view previously returned by CreateMetalView(). No-op on non-macOS. |
@@ -9573,7 +9573,7 @@
 | `ExpectBinding` | function | Tests | [TestGPUDrivenRendererD3D11.cpp:L58](../../Tests/TestGPUDrivenRendererD3D11.cpp#L58) |  |
 | `ExpectCamera` | function | Tests | [TestFPSGameCameraReloadReal.cpp:L47](../../Tests/TestFPSGameCameraReloadReal.cpp#L47) |  |
 | `ExpectClean` | function | Tests | [TestRHI225D3D12ValidationReal.cpp:L132](../../Tests/TestRHI225D3D12ValidationReal.cpp#L132) |  |
-| `ExpectClean` | function | Tests | [VulkanTestSupport.h:L131](../../Tests/VulkanTestSupport.h#L131) |  |
+| `ExpectClean` | function | Tests | [VulkanTestSupport.h:L155](../../Tests/VulkanTestSupport.h#L155) |  |
 | `ExpectCleanProbe` | function | Tests | [TestAngelScriptStackAlignmentReal.cpp:L429](../../Tests/TestAngelScriptStackAlignmentReal.cpp#L429) |  |
 | `ExpectConstantBufferColor` | function | Tests | [TestRHI225D3D12ParityReal.cpp:L734](../../Tests/TestRHI225D3D12ParityReal.cpp#L734) |  |
 | `ExpectConstraintsHold` | function | Tests | [TestTFSecondaryMotion.cpp:L35](../../Tests/TestTFSecondaryMotion.cpp#L35) |  |
@@ -18066,7 +18066,7 @@
 | `HasMatchState` | function | GameModules | [RTSEngineSystems.h:L87](../../GameModules/SparkGameRTS/Source/Core/RTSEngineSystems.h#L87) | Set the time of day (0-24 hour). |
 | `HasMaterial` | function | Tests | [TestPhysicsSystem.cpp:L185](../../Tests/TestPhysicsSystem.cpp#L185) |  |
 | `HasMeshCached` | function | SparkEngine | [FoliageRenderer.h:L285](../../SparkEngine/Source/Graphics/FoliageRenderer.h#L285) | True if the mesh cache currently holds an entry for `path`. |
-| `HasMessenger` | function | Tests | [VulkanTestSupport.h:L129](../../Tests/VulkanTestSupport.h#L129) |  |
+| `HasMessenger` | function | Tests | [VulkanTestSupport.h:L153](../../Tests/VulkanTestSupport.h#L153) |  |
 | `HasModules` | function | SparkEngine | [ModuleManager.h:L410](../../SparkEngine/Source/Core/ModuleManager.h#L410) | Check if any module entry exists, including one whose OnLoad failed. |
 | `HasMovement` | function | SparkEngine | [MovementSystem.h:L362](../../SparkEngine/Source/Engine/AI/MovementSystem.h#L362) | Check if a specific slot has a generator. |
 | `HasMovement` | function | Tests | [TestMovementSystem.cpp:L176](../../Tests/TestMovementSystem.cpp#L176) |  |
@@ -21196,7 +21196,7 @@
 | `LaunchPIEServer` | function | SparkEditor | [DedicatedServerPanel.h:L159](../../SparkEditor/Source/Panels/DedicatedServerPanel.h#L159) |  |
 | `LaunchTargetName` | function | SparkLauncher | [LauncherProcess.cpp:L679](../../SparkLauncher/src/LauncherProcess.cpp#L679) |  |
 | `layers` | function | Tests | [TestRHI240LinuxForwardPassReal.cpp:L607](../../Tests/TestRHI240LinuxForwardPassReal.cpp#L607) |  |
-| `layers` | function | Tests | [VulkanTestSupport.h:L58](../../Tests/VulkanTestSupport.h#L58) |  |
+| `layers` | function | Tests | [VulkanTestSupport.h:L71](../../Tests/VulkanTestSupport.h#L71) |  |
 | `LayoutAxis` | function | SparkEngine | [UILayoutExtensions.h:L55](../../SparkEngine/Source/Engine/UI/UILayoutExtensions.h#L55) |  |
 | `LayoutDepth` | function | Tests | [TestUILayoutExtensions.cpp:L326](../../Tests/TestUILayoutExtensions.cpp#L326) |  |
 | `LayoutFilePath` | function | SparkEditor | [EditorLayoutManager.h:L264](../../SparkEditor/Source/Core/EditorLayoutManager.h#L264) |  |
@@ -40251,7 +40251,7 @@
 | `std::runtime_error` | method | Tests | [TestScopeGuard.cpp:L155](../../Tests/TestScopeGuard.cpp#L155) |  |
 | `std::runtime_error` | method | Tests | [TestSparkBuildConfig.cpp:L39](../../Tests/TestSparkBuildConfig.cpp#L39) |  |
 | `std::runtime_error` | method | Tests | [TestSparkGatewayCoordinator.cpp:L31](../../Tests/TestSparkGatewayCoordinator.cpp#L31) |  |
-| `std::runtime_error` | method | Tests | [VulkanTestSupport.h:L73](../../Tests/VulkanTestSupport.h#L73) |  |
+| `std::runtime_error` | method | Tests | [VulkanTestSupport.h:L86](../../Tests/VulkanTestSupport.h#L86) |  |
 | `std::runtime_error` | method | Tests | [Test_persistence_SaveSystem.cpp:L511](../../Tests/harden/Test_persistence_SaveSystem.cpp#L511) |  |
 | `std::runtime_error` | method | Tests | [Test_persistence_SaveSystem.cpp:L551](../../Tests/harden/Test_persistence_SaveSystem.cpp#L551) |  |
 | `std::runtime_error` | method | Tests | [Test_persistence_SaveSystem.cpp:L2582](../../Tests/harden/Test_persistence_SaveSystem.cpp#L2582) |  |
@@ -45751,7 +45751,7 @@
 | `ValidateChildren` | function | SparkEngine | [UILayoutExtensions.h:L273](../../SparkEngine/Source/Engine/UI/UILayoutExtensions.h#L273) |  |
 | `ValidateConfig` | function | SparkEngine | [GamePackager.h:L311](../../SparkEngine/Source/Engine/Build/GamePackager.h#L311) | Validate a config without actually packaging. [game thread, non-thread-safe] |
 | `ValidateConfiguration` | function | SparkEngine | [LifecycleCompositionRoot.h:L124](../../SparkEngine/Source/Core/Lifecycle/LifecycleCompositionRoot.h#L124) |  |
-| `ValidatedDevice` | function | Tests | [VulkanTestSupport.h:L84](../../Tests/VulkanTestSupport.h#L84) |  |
+| `ValidatedDevice` | function | Tests | [VulkanTestSupport.h:L97](../../Tests/VulkanTestSupport.h#L97) |  |
 | `ValidateDescription` | function | SparkEngine | [NeuralWeights.cpp:L79](../../SparkEngine/Source/Graphics/Neural/NeuralWeights.cpp#L79) |  |
 | `ValidateDirectory` | function | SparkEngine | [AssetValidator.cpp:L243](../../SparkEngine/Source/Core/AssetValidator.cpp#L243) |  |
 | `ValidateDocumentStructure` | function | SparkEngine | [GLTFSkinSkeleton.cpp:L316](../../SparkEngine/Source/Graphics/GLTFSkinSkeleton.cpp#L316) |  |
@@ -45882,7 +45882,7 @@
 | `ValidateUnits` | function | GameModules | [RTSPersistenceValidation.cpp:L37](../../GameModules/SparkGameRTS/Source/Core/RTSPersistenceValidation.cpp#L37) |  |
 | `ValidateWorkerOutputs` | function | SparkCooker | [main.cpp:L279](../../SparkCooker/src/main.cpp#L279) |  |
 | `ValidateWorld` | function | SparkEditor | [LevelStreamingSystem.h:L290](../../SparkEditor/Source/LevelStreaming/LevelStreamingSystem.h#L290) | Validate world composition |
-| `ValidationLayerInstalled` | function | Tests | [VulkanTestSupport.h:L54](../../Tests/VulkanTestSupport.h#L54) |  |
+| `ValidationLayerInstalled` | function | Tests | [VulkanTestSupport.h:L67](../../Tests/VulkanTestSupport.h#L67) |  |
 | `ValidationReport` | function | GameModules | [TFBotSystem.h:L108](../../GameModules/SparkGameMMOFPS/Source/Game/TFBotSystem.h#L108) |  |
 | `ValidationResult` | function | SparkEngine | [EnumUtils.h:L307](../../SparkEngine/Source/Enums/EnumUtils.h#L307) |  |
 | `ValidationResult` | function | SparkEngine | [EnumUtils.h:L313](../../SparkEngine/Source/Enums/EnumUtils.h#L313) |  |

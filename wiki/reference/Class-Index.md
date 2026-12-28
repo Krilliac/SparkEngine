@@ -5531,9 +5531,9 @@
 | `UserInfo` | struct | SparkEditor | [VersionControlTypes.h:L129](../../SparkEditor/Source/VersionControl/VersionControlTypes.h#L129) | User information for commits |
 | `UUID` | class | SparkEngine | [UUID.h:L33](../../SparkEngine/Source/Utils/UUID.h#L33) |  |
 | `V` | struct | Tests | [RHI210D3D11GoldenSupport.h:L447](../../Tests/RHI210D3D11GoldenSupport.h#L447) |  |
-| `ValidatedDevice` | struct | Tests | [VulkanTestSupport.h:L78](../../Tests/VulkanTestSupport.h#L78) |  |
+| `ValidatedDevice` | struct | Tests | [VulkanTestSupport.h:L91](../../Tests/VulkanTestSupport.h#L91) |  |
 | `ValidatingSceneComponentWriter` | class | SparkEditor | [JSONSceneSerializer.cpp:L342](../../SparkEditor/Source/SceneSystem/JSONSceneSerializer.cpp#L342) |  |
-| `ValidationCounter` | struct | Tests | [VulkanTestSupport.h:L33](../../Tests/VulkanTestSupport.h#L33) |  |
+| `ValidationCounter` | struct | Tests | [VulkanTestSupport.h:L46](../../Tests/VulkanTestSupport.h#L46) |  |
 | `ValidationCounts` | struct | SparkEngine | [GraphicsEngine.h:L453](../../SparkEngine/Source/Graphics/GraphicsEngine.h#L453) | D3D11 debug-layer message totals by severity, accumulated across device recreations. |
 | `ValidationError` | struct | SparkEngine | [RHIValidationLayer.h:L43](../../SparkEngine/Source/Graphics/RHI/RHIValidationLayer.h#L43) | A single validation error recorded by the validation layer. |
 | `ValidationReport` | struct | SparkEngine | [AssetValidator.h:L35](../../SparkEngine/Source/Core/AssetValidator.h#L35) |  |

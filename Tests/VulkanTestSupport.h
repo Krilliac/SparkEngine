@@ -28,6 +28,19 @@
 #include <string>
 #include <vector>
 
+#if defined(__linux__) && defined(__GLIBC__)
+#if defined(__SANITIZE_ADDRESS__)
+#define SPARK_VK_TEST_LSAN_PIN_LAVAPIPE
+#elif defined(__clang__)
+#if __has_feature(address_sanitizer)
+#define SPARK_VK_TEST_LSAN_PIN_LAVAPIPE
+#endif
+#endif
+#ifdef SPARK_VK_TEST_LSAN_PIN_LAVAPIPE
+#include <dlfcn.h>
+#endif
+#endif
+
 namespace SparkVkTest
 {
     struct ValidationCounter
@@ -92,6 +105,17 @@ namespace SparkVkTest
             if (!device.Initialize(desc))
                 SkipOrFail("no Vulkan ICD available (install mesa-vulkan-drivers for Lavapipe)");
 
+#if defined(SPARK_VK_TEST_LSAN_PIN_LAVAPIPE) && defined(RTLD_NOLOAD) && defined(RTLD_NODELETE)
+            const auto& caps = device.GetCapabilities();
+            if (caps.isSoftwareDevice && caps.deviceName.find("llvmpipe") != std::string::npos)
+            {
+                // Keep the already-loaded ICD mapped through LSan: driver worker allocation roots
+                // disappear when the ICD unmaps before leak scanning.
+                if (void* driver = dlopen("libvulkan_lvp.so", RTLD_LAZY | RTLD_LOCAL | RTLD_NOLOAD | RTLD_NODELETE))
+                    dlclose(driver);
+            }
+#endif
+
             VkDebugUtilsMessengerCreateInfoEXT info = {};
             info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
             info.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
@@ -137,5 +161,9 @@ namespace SparkVkTest
         }
     };
 } // namespace SparkVkTest
+
+#ifdef SPARK_VK_TEST_LSAN_PIN_LAVAPIPE
+#undef SPARK_VK_TEST_LSAN_PIN_LAVAPIPE
+#endif
 
 #endif // SPARK_VULKAN_SUPPORT
