@@ -1076,7 +1076,7 @@ _REVIEWED_REQUIRED_TARGET_REFERENCE_CONTRACTS = {
 
 # These literal targets are created inside a called CMake function, so they are
 # absent from the top-level static target set even though the configured File
-# API reports them. Admit only this reviewed declaration in its active profile.
+# API reports them. Admit only these reviewed declarations in their active profiles.
 _REVIEWED_CONFIGURED_FUNCTION_TARGET_CONTRACTS = {
     "CpuFloor_IsaBaseline": {
         "profiles": frozenset({"windows-shipping", "windows-validation"}),
@@ -1097,6 +1097,29 @@ _REVIEWED_CONFIGURED_FUNCTION_TARGET_CONTRACTS = {
             "line": 49,
             "conditionFrames": [],
             "definitionScope": ["spark_register_isa_baseline_scan"],
+            "origin": "function-template",
+            "resolved": True,
+        },
+    },
+    "SparkGameFPSObjects": {
+        "profiles": frozenset({"installed-sdk-consumer"}),
+        "requiredCache": {
+            "CMAKE_GENERATOR": "VISUAL STUDIO 17 2022",
+            "CMAKE_GENERATOR_PLATFORM": "X64",
+            "CMAKE_GENERATOR_TOOLSET": "V143",
+        },
+        "requiredCall": {
+            "file": "Tests/PackageSmoke/CMakeLists.txt",
+            "name": "spark_add_installed_fps",
+            "arguments": [],
+        },
+        "record": {
+            "target": "SparkGameFPSObjects",
+            "kind": "object_library",
+            "file": "GameModules/SparkGameFPS/cmake/InstalledFPS.cmake",
+            "line": 15,
+            "conditionFrames": [],
+            "definitionScope": ["spark_add_installed_fps"],
             "origin": "function-template",
             "resolved": True,
         },

@@ -3544,6 +3544,89 @@ class CodemodelProvenanceTests(unittest.TestCase):
                         set(),
                     )
 
+    def test_reviewed_installed_fps_target_requires_exact_record_and_consumer_cache(self) -> None:
+        declarations = inventory.extract_cmake_targets()
+        record = next(item for item in declarations if item["target"] == "SparkGameFPSObjects")
+        self.assertEqual(record, {
+            "target": "SparkGameFPSObjects", "kind": "object_library",
+            "file": "GameModules/SparkGameFPS/cmake/InstalledFPS.cmake", "line": 15,
+            "conditionFrames": [], "definitionScope": ["spark_add_installed_fps"],
+            "origin": "function-template", "resolved": True,
+        })
+        cache = {
+            "CMAKE_GENERATOR": "Visual Studio 17 2022",
+            "CMAKE_GENERATOR_PLATFORM": "x64",
+            "CMAKE_GENERATOR_TOOLSET": "v143",
+        }
+        self.assertEqual(
+            inventory.reviewed_configured_function_targets(declarations, "installed-sdk-consumer", cache),
+            {"SparkGameFPSObjects"},
+        )
+        for profile in ("windows-shipping", "windows-validation", "", "unknown"):
+            with self.subTest(profile=profile):
+                self.assertEqual(
+                    inventory.reviewed_configured_function_targets(declarations, profile, cache), set()
+                )
+        for key, changed in (("CMAKE_GENERATOR", "Ninja Multi-Config"),
+                             ("CMAKE_GENERATOR_PLATFORM", "ARM64"),
+                             ("CMAKE_GENERATOR_TOOLSET", "v142")):
+            for value in (None, "", changed):
+                with self.subTest(cache_key=key, value=value):
+                    altered = dict(cache)
+                    if value is None:
+                        altered.pop(key)
+                    else:
+                        altered[key] = value
+                    self.assertEqual(
+                        inventory.reviewed_configured_function_targets(
+                            declarations, "installed-sdk-consumer", altered
+                        ), set(),
+                    )
+        for key, value in (("line", 16), ("file", "cmake/Invented.cmake"),
+                           ("target", "Invented"), ("kind", "static_library"),
+                           ("definitionScope", []), ("origin", "declaration"),
+                           ("conditionFrames", [{"branches": ["FALSE"]}]), ("resolved", False)):
+            with self.subTest(record_key=key):
+                altered = copy.deepcopy(record)
+                altered[key] = value
+                self.assertEqual(
+                    inventory.reviewed_configured_function_targets(
+                        [altered], "installed-sdk-consumer", cache
+                    ), set(),
+                )
+        self.assertEqual(
+            inventory.reviewed_configured_function_targets([], "installed-sdk-consumer", cache), set()
+        )
+
+    def test_reviewed_installed_fps_target_requires_unconditional_zero_argument_consumer_call(self) -> None:
+        declarations = inventory.extract_cmake_targets()
+        cache = {
+            "CMAKE_GENERATOR": "Visual Studio 17 2022",
+            "CMAKE_GENERATOR_PLATFORM": "x64",
+            "CMAKE_GENERATOR_TOOLSET": "v143",
+        }
+        source = (REPO_ROOT / "Tests/PackageSmoke/CMakeLists.txt").read_text(encoding="utf-8")
+        call = "spark_add_installed_fps()"
+        self.assertEqual(source.count(call), 1)
+        for replacement in ("", "spark_add_installed_fps(SparkGameFPSObjects)",
+                            f"if(UNKNOWN_GUARD)\n{call}\nendif()",
+                            f"function(unused)\n{call}\nendfunction()",
+                            f"macro(unused)\n{call}\nendmacro()", f"{call}\n{call}",
+                            "# " + call, "spark_add_installed_fps("):
+            with self.subTest(replacement=replacement):
+                with mock.patch.object(Path, "read_text", return_value=source.replace(call, replacement)):
+                    self.assertEqual(
+                        inventory.reviewed_configured_function_targets(
+                            declarations, "installed-sdk-consumer", cache
+                        ), set(),
+                    )
+        with mock.patch.object(Path, "read_text", side_effect=OSError("missing consumer")):
+            self.assertEqual(
+                inventory.reviewed_configured_function_targets(
+                    declarations, "installed-sdk-consumer", cache
+                ), set(),
+            )
+
     def test_real_isa_utility_is_corroborated_without_granting_producer_authority(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT) as raw:
             cache = dict(self.shipping_cache)
