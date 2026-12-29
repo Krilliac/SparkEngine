@@ -72,7 +72,7 @@ Workflow triggers and required/advisory matrix rows are defined in `.github/work
 
 ## Testing
 
-9,186 test definitions across 774 files in `Tests/` with internal framework + CTest.
+9,291 test definitions across 780 files in `Tests/` with internal framework + CTest.
 
 ```powershell
 # Registered CTest cases; an empty selection is an error.

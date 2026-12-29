@@ -5,6 +5,7 @@
 
 #include "MMOWorldSetup.h"
 #include "MMOClientStateCodec.h"
+#include "Engine/ECS/Components.h"
 #include "Utils/SparkConsole.h"
 #include "Utils/LogMacros.h"
 
@@ -21,8 +22,13 @@
 #include <imgui.h>
 #endif
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <iterator>
 #include <optional>
+#include <string_view>
+#include <utility>
 
 namespace MMO
 {
@@ -480,6 +486,8 @@ namespace MMO
 
     void MMOWorldSetup::Shutdown()
     {
+        ClearShowcaseHub();
+
 #ifdef ENABLE_NETWORKING
         StopNetworkServer();
         if (m_worldServer)
@@ -607,6 +615,461 @@ namespace MMO
             list += "    " + area.description + "\n";
         }
         return list;
+    }
+
+    namespace
+    {
+        constexpr float kRadToDeg = 57.29577951308232f;
+
+        struct MMOShowcaseAliveSentinel
+        {
+            std::shared_ptr<bool> alive;
+
+            explicit MMOShowcaseAliveSentinel(std::shared_ptr<bool> flag) : alive(std::move(flag)) {}
+
+            ~MMOShowcaseAliveSentinel()
+            {
+                if (alive)
+                {
+                    *alive = false;
+                }
+            }
+        };
+
+        struct MMOShowcaseOwnerTag
+        {
+            uint64_t nonce = 0;
+        };
+
+        struct MMOShowcaseWorldProbe
+        {
+            std::shared_ptr<MMOShowcaseAliveSentinel> sentinel;
+        };
+
+        uint64_t NextMmoShowcaseNonce()
+        {
+            static std::atomic<uint64_t> s_nextNonce{0};
+            return ++s_nextNonce;
+        }
+
+        bool IsOwnedMmoShowcaseEntity(::World& world, uint32_t rawId, uint64_t nonce)
+        {
+            if (rawId == UINT32_MAX || nonce == 0)
+            {
+                return false;
+            }
+            const auto entity = static_cast<EntityID>(rawId);
+            auto& reg = world.GetRegistry();
+            if (!reg.valid(entity))
+            {
+                return false;
+            }
+            const auto* tag = reg.try_get<MMOShowcaseOwnerTag>(entity);
+            return tag != nullptr && tag->nonce == nonce;
+        }
+
+        std::string MmoModelAsset(std::string_view folder, std::string_view stem)
+        {
+            std::string path("Assets/");
+            path += "Models/";
+            if (!folder.empty())
+            {
+                path.append(folder);
+                path.push_back('/');
+            }
+            path.append(stem);
+            path += ".obj";
+            return path;
+        }
+
+        DirectX::XMFLOAT4 AreaMeadowTint(uint32_t areaId)
+        {
+            switch (areaId)
+            {
+            case 1: // TownSquare — lush emerald courtyard meadow
+                return {0.24f, 0.48f, 0.26f, 1.0f};
+            case 2: // Wilderness — deep frontier pinewood moss
+                return {0.19f, 0.41f, 0.21f, 1.0f};
+            case 3: // ShadowCrypt — twilight obsidian floor
+                return {0.18f, 0.19f, 0.27f, 1.0f};
+            case 4: // Battleground — scorched iron-sand arena perimeter
+                return {0.46f, 0.30f, 0.21f, 1.0f};
+            default:
+                return {0.24f, 0.48f, 0.26f, 1.0f};
+            }
+        }
+
+        DirectX::XMFLOAT4 AreaPlazaTint(uint32_t areaId)
+        {
+            switch (areaId)
+            {
+            case 1: // TownSquare — carved civic granite
+                return {0.42f, 0.43f, 0.47f, 1.0f};
+            case 2: // Wilderness — weathered flagstone
+                return {0.39f, 0.40f, 0.36f, 1.0f};
+            case 3: // ShadowCrypt — runic slate stone
+                return {0.27f, 0.28f, 0.35f, 1.0f};
+            case 4: // Battleground — reinforced bastion stone
+                return {0.44f, 0.37f, 0.34f, 1.0f};
+            default:
+                return {0.42f, 0.43f, 0.47f, 1.0f};
+            }
+        }
+    } // namespace
+
+    void MMOWorldSetup::ComputeLookAtEulerDegrees(float eyeX, float eyeY, float eyeZ, float targetX, float targetY,
+                                                  float targetZ, float& outPitchDeg, float& outYawDeg)
+    {
+        const float dx = targetX - eyeX;
+        const float dy = targetY - eyeY;
+        const float dz = targetZ - eyeZ;
+        const float horiz = std::hypot(dx, dz);
+        outYawDeg = (horiz > 1.0e-6f) ? (std::atan2(dx, dz) * kRadToDeg) : 0.0f;
+        outPitchDeg = std::atan2(-dy, horiz) * kRadToDeg;
+    }
+
+    void MMOWorldSetup::BuildShowcaseHub(::World* world)
+    {
+        if (!world)
+        {
+            return;
+        }
+
+        ClearShowcaseHub();
+        m_showcaseWorld = world;
+        m_showcaseNonce = NextMmoShowcaseNonce();
+        m_showcaseWorldAlive = std::make_shared<bool>(true);
+        auto sentinel = std::make_shared<MMOShowcaseAliveSentinel>(m_showcaseWorldAlive);
+
+        auto tagOwnedEntity = [&](EntityID entity)
+        {
+            world->AddComponent<MMOShowcaseOwnerTag>(entity, MMOShowcaseOwnerTag{m_showcaseNonce});
+            world->AddComponent<MMOShowcaseWorldProbe>(entity, MMOShowcaseWorldProbe{sentinel});
+        };
+
+        auto spawnProp = [&](const char* name, const std::string& meshPath, const DirectX::XMFLOAT3& pos,
+                             const DirectX::XMFLOAT3& rotDeg, const DirectX::XMFLOAT3& scale,
+                             const DirectX::XMFLOAT4& tint, float emissive = 0.0f) -> uint32_t
+        {
+            const EntityID entity = world->CreateEntity(name);
+            world->AddComponent<Transform>(entity, Transform{pos, rotDeg, scale});
+            MeshRenderer& mr = world->AddComponent<MeshRenderer>(entity);
+            mr.meshPath = meshPath;
+            mr.baseColorTint = tint;
+            mr.emissive = emissive;
+            mr.visible = true;
+            mr.worldMatrixDirty = true;
+            tagOwnedEntity(entity);
+            const auto rawId = static_cast<uint32_t>(entity);
+            m_showcaseEntities.push_back(rawId);
+            return rawId;
+        };
+
+        // 1. Main camera: elevated civic plaza overlook framing the fountain, guild hall, portal gate, stalls, and heroes
+        //    (created only if the host/editor World does not already own a primary Camera).
+        bool hasForeignMainCamera = false;
+        {
+            auto existingCameras = world->GetRegistry().view<Camera>();
+            for (const auto existingEntity : existingCameras)
+            {
+                if (!existingCameras.get<Camera>(existingEntity).isMainCamera)
+                {
+                    continue;
+                }
+                const auto* tag = world->GetRegistry().try_get<MMOShowcaseOwnerTag>(existingEntity);
+                if (tag != nullptr && tag->nonce == m_showcaseNonce)
+                {
+                    continue;
+                }
+                hasForeignMainCamera = true;
+                break;
+            }
+        }
+
+        if (!hasForeignMainCamera)
+        {
+            constexpr float kEyeX = 0.0f;
+            constexpr float kEyeY = 15.0f;
+            constexpr float kEyeZ = -28.0f;
+            constexpr float kTargetX = 0.0f;
+            constexpr float kTargetY = 2.5f;
+            constexpr float kTargetZ = 4.0f;
+            float pitchDeg = 0.0f;
+            float yawDeg = 0.0f;
+            ComputeLookAtEulerDegrees(kEyeX, kEyeY, kEyeZ, kTargetX, kTargetY, kTargetZ, pitchDeg, yawDeg);
+
+            const EntityID camEntity = world->CreateEntity("MMO_MainCamera");
+            world->AddComponent<Transform>(
+                camEntity, Transform{{kEyeX, kEyeY, kEyeZ}, {pitchDeg, yawDeg, 0.0f}, {1.0f, 1.0f, 1.0f}});
+            Camera& cam = world->AddComponent<Camera>(camEntity);
+            cam.fov = 60.0f;
+            cam.nearPlane = 0.2f;
+            cam.farPlane = 800.0f;
+            cam.isMainCamera = true;
+            tagOwnedEntity(camEntity);
+            m_showcaseCameraEntity = static_cast<uint32_t>(camEntity);
+            m_showcaseOwnsCamera = true;
+            m_showcaseEntities.push_back(m_showcaseCameraEntity);
+        }
+
+        // 2. Ground stone plaza & surrounding meadow courtyard (Assets/Models/Plane.obj).
+        const std::string planeMesh = MmoModelAsset("", "Plane");
+        m_showcaseMeadowEntity = spawnProp("MMO_CourtyardMeadow", planeMesh, {0.0f, -0.06f, 4.0f}, {0.0f, 0.0f, 0.0f},
+                                           {200.0f, 1.0f, 200.0f}, AreaMeadowTint(1));
+        m_showcasePlazaEntity = spawnProp("MMO_TownSquarePlaza", planeMesh, {0.0f, -0.02f, 4.0f}, {0.0f, 0.0f, 0.0f},
+                                          {44.0f, 1.0f, 44.0f}, AreaPlazaTint(1));
+
+        // 3. Central Town Fountain (local Y in [-1, 1] -> pos.y = scale.y places base on plaza).
+        spawnProp("MMO_CentralFountain", MmoModelAsset("MMO", "fountain"), {0.0f, 1.4f, 2.0f}, {0.0f, 0.0f, 0.0f},
+                  {1.8f, 1.4f, 1.8f}, {0.58f, 0.76f, 0.92f, 1.0f}, 0.12f);
+
+        // 4. Grand Guild Hall flanked by faction banners and stone pillars.
+        spawnProp("MMO_GrandGuildHall", MmoModelAsset("MMO", "guild_hall"), {0.0f, 4.25f, 24.0f}, {0.0f, 180.0f, 0.0f},
+                  {13.0f, 8.5f, 9.0f}, {0.82f, 0.72f, 0.54f, 1.0f});
+        const std::string bannerMesh = MmoModelAsset("MMO", "banner");
+        spawnProp("MMO_GuildBanner_Valor", bannerMesh, {-5.2f, 1.9f, 18.8f}, {0.0f, 180.0f, 0.0f}, {1.2f, 3.8f, 1.2f},
+                  {0.86f, 0.24f, 0.26f, 1.0f});
+        spawnProp("MMO_GuildBanner_Aether", bannerMesh, {5.2f, 1.9f, 18.8f}, {0.0f, 180.0f, 0.0f}, {1.2f, 3.8f, 1.2f},
+                  {0.24f, 0.54f, 0.92f, 1.0f});
+        const std::string pillarMesh = MmoModelAsset("MMO", "pillar");
+        spawnProp("MMO_PlazaPillar_NW", pillarMesh, {-7.6f, 2.25f, 19.0f}, {0.0f, 0.0f, 0.0f}, {1.4f, 1.5f, 1.4f},
+                  {0.74f, 0.73f, 0.70f, 1.0f});
+        spawnProp("MMO_PlazaPillar_NE", pillarMesh, {7.6f, 2.25f, 19.0f}, {0.0f, 0.0f, 0.0f}, {1.4f, 1.5f, 1.4f},
+                  {0.74f, 0.73f, 0.70f, 1.0f});
+        spawnProp("MMO_PlazaPillar_SW", pillarMesh, {-11.5f, 2.25f, -6.0f}, {0.0f, 0.0f, 0.0f}, {1.3f, 1.4f, 1.3f},
+                  {0.70f, 0.70f, 0.68f, 1.0f});
+        spawnProp("MMO_PlazaPillar_SE", pillarMesh, {11.5f, 2.25f, -6.0f}, {0.0f, 0.0f, 0.0f}, {1.3f, 1.4f, 1.3f},
+                  {0.70f, 0.70f, 0.68f, 1.0f});
+
+        // 5. Arcane Portal Gate (Kit portal_ring + stone gate archway).
+        m_showcasePortalRingEntity =
+            spawnProp("MMO_ArcanePortalRing", "Assets/Models/MMO/Kit/portal_ring.obj", {13.5f, 0.0f, 13.5f},
+                      {0.0f, -135.0f, 0.0f}, {1.25f, 1.25f, 1.25f}, {0.46f, 0.74f, 1.0f, 1.0f}, 0.55f);
+        spawnProp("MMO_ArcanePortalGate", MmoModelAsset("MMO", "gate"), {14.6f, 3.0f, 14.6f}, {0.0f, -135.0f, 0.0f},
+                  {6.0f, 6.0f, 1.8f}, {0.54f, 0.68f, 0.94f, 1.0f}, 0.20f);
+
+        // 6. Blacksmith Forge & Anvil (east craft quarter).
+        spawnProp("MMO_BlacksmithForge", MmoModelAsset("MMO", "forge"), {14.5f, 2.1f, 1.5f}, {0.0f, -90.0f, 0.0f},
+                  {4.8f, 4.2f, 4.5f}, {0.92f, 0.48f, 0.22f, 1.0f}, 0.28f);
+        spawnProp("MMO_BlacksmithAnvil", MmoModelAsset("MMO", "anvil"), {11.2f, 0.55f, 1.5f}, {0.0f, -75.0f, 0.0f},
+                  {1.3f, 1.1f, 0.9f}, {0.50f, 0.46f, 0.45f, 1.0f});
+
+        // 7. Alchemy Shop & Cauldron (west craft quarter).
+        spawnProp("MMO_AlchemyShop", MmoModelAsset("MMO", "alchemy_shop"), {-14.5f, 2.2f, 2.0f}, {0.0f, 90.0f, 0.0f},
+                  {4.8f, 4.4f, 4.5f}, {0.62f, 0.48f, 0.76f, 1.0f});
+        spawnProp("MMO_AlchemyCauldron", MmoModelAsset("MMO", "cauldron"), {-11.0f, 0.52f, 2.4f}, {0.0f, 20.0f, 0.0f},
+                  {1.3f, 1.3f, 1.3f}, {0.28f, 0.84f, 0.58f, 1.0f}, 0.35f);
+
+        // 8. Market Stalls, Vendor Stall, and Quest Board.
+        spawnProp("MMO_VendorStall", "Assets/Models/MMO/Kit/vendor_stall.obj", {-9.5f, 0.0f, 9.5f},
+                  {0.0f, 140.0f, 0.0f}, {1.1f, 1.1f, 1.1f}, {0.92f, 0.78f, 0.44f, 1.0f});
+        const std::string marketStallMesh = MmoModelAsset("MMO", "market_stall");
+        spawnProp("MMO_MarketStall_Arms", marketStallMesh, {9.5f, 1.4f, 8.8f}, {0.0f, -140.0f, 0.0f},
+                  {3.2f, 2.8f, 2.4f}, {0.84f, 0.56f, 0.34f, 1.0f});
+        spawnProp("MMO_MarketStall_Provisions", marketStallMesh, {-8.8f, 1.4f, -5.2f}, {0.0f, 40.0f, 0.0f},
+                  {3.2f, 2.8f, 2.4f}, {0.78f, 0.38f, 0.40f, 1.0f});
+        spawnProp("MMO_QuestBoard", "Assets/Models/MMO/Kit/quest_board.obj", {4.8f, 0.0f, 6.2f}, {0.0f, 155.0f, 0.0f},
+                  {1.1f, 1.1f, 1.1f}, {0.88f, 0.78f, 0.58f, 1.0f});
+
+        // 9. Plaza Torches, Perimeter Pine Trees, and Boulders.
+        const std::string torchMesh = MmoModelAsset("MMO", "torch");
+        spawnProp("MMO_PlazaTorch_SW", torchMesh, {-4.6f, 1.2f, -2.5f}, {0.0f, 0.0f, 0.0f}, {2.2f, 2.4f, 2.2f},
+                  {1.0f, 0.72f, 0.28f, 1.0f}, 0.65f);
+        spawnProp("MMO_PlazaTorch_SE", torchMesh, {4.6f, 1.2f, -2.5f}, {0.0f, 0.0f, 0.0f}, {2.2f, 2.4f, 2.2f},
+                  {1.0f, 0.72f, 0.28f, 1.0f}, 0.65f);
+        spawnProp("MMO_PlazaTorch_NW", torchMesh, {-4.2f, 1.2f, 15.2f}, {0.0f, 0.0f, 0.0f}, {2.2f, 2.4f, 2.2f},
+                  {1.0f, 0.72f, 0.28f, 1.0f}, 0.65f);
+        spawnProp("MMO_PlazaTorch_NE", torchMesh, {4.2f, 1.2f, 15.2f}, {0.0f, 0.0f, 0.0f}, {2.2f, 2.4f, 2.2f},
+                  {1.0f, 0.72f, 0.28f, 1.0f}, 0.65f);
+
+        const std::string pineMesh = MmoModelAsset("MMO", "tree_pine");
+        spawnProp("MMO_Pine_NW", pineMesh, {-21.0f, -0.02f, 19.0f}, {0.0f, 15.0f, 0.0f}, {1.9f, 2.1f, 1.9f},
+                  {0.20f, 0.52f, 0.26f, 1.0f});
+        spawnProp("MMO_Pine_NE", pineMesh, {21.5f, -0.02f, 20.0f}, {0.0f, -30.0f, 0.0f}, {2.0f, 2.3f, 2.0f},
+                  {0.23f, 0.56f, 0.28f, 1.0f});
+        spawnProp("MMO_Pine_SW", pineMesh, {-22.0f, -0.02f, -8.0f}, {0.0f, 50.0f, 0.0f}, {1.7f, 1.9f, 1.7f},
+                  {0.22f, 0.50f, 0.25f, 1.0f});
+        spawnProp("MMO_Pine_SE", pineMesh, {22.0f, -0.02f, -7.5f}, {0.0f, -65.0f, 0.0f}, {1.8f, 2.0f, 1.8f},
+                  {0.19f, 0.48f, 0.24f, 1.0f});
+
+        const std::string rockMesh = MmoModelAsset("MMO", "rock_large");
+        spawnProp("MMO_Rock_West", rockMesh, {-19.0f, 0.9f, 15.5f}, {0.0f, 25.0f, 0.0f}, {2.8f, 1.8f, 2.4f},
+                  {0.52f, 0.54f, 0.58f, 1.0f});
+        spawnProp("MMO_Rock_East", rockMesh, {19.5f, 0.85f, -5.5f}, {0.0f, -40.0f, 0.0f}, {2.6f, 1.7f, 2.2f},
+                  {0.49f, 0.51f, 0.55f, 1.0f});
+
+        // 10. NPC Vendors, Guild Guards, and Class-Colored Adventurer Characters (Assets/Models/character.obj).
+        const std::string charMesh = MmoModelAsset("", "character");
+        m_showcaseLocalHeroEntity = spawnProp("MMO_Hero_LocalChampion", charMesh, {0.0f, 0.02f, -3.5f},
+                                              {0.0f, 0.0f, 0.0f}, {1.15f, 1.15f, 1.15f}, {0.24f, 0.58f, 0.96f, 1.0f});
+        spawnProp("MMO_NPC_MasterBlacksmith", charMesh, {10.2f, 0.02f, 2.3f}, {0.0f, -100.0f, 0.0f},
+                  {1.12f, 1.12f, 1.12f}, {0.88f, 0.46f, 0.20f, 1.0f});
+        spawnProp("MMO_NPC_ArchAlchemist", charMesh, {-10.0f, 0.02f, 3.2f}, {0.0f, 110.0f, 0.0f}, {1.05f, 1.08f, 1.05f},
+                  {0.68f, 0.36f, 0.88f, 1.0f});
+        spawnProp("MMO_NPC_Quartermaster", charMesh, {-8.2f, 0.02f, 8.3f}, {0.0f, 140.0f, 0.0f}, {1.08f, 1.08f, 1.08f},
+                  {0.94f, 0.78f, 0.26f, 1.0f});
+        spawnProp("MMO_NPC_GuildGuard_Left", charMesh, {-3.0f, 0.02f, 17.5f}, {0.0f, 180.0f, 0.0f},
+                  {1.15f, 1.18f, 1.15f}, {0.76f, 0.80f, 0.88f, 1.0f});
+        spawnProp("MMO_NPC_GuildGuard_Right", charMesh, {3.0f, 0.02f, 17.5f}, {0.0f, 180.0f, 0.0f},
+                  {1.15f, 1.18f, 1.15f}, {0.76f, 0.80f, 0.88f, 1.0f});
+        spawnProp("MMO_Adventurer_Mage", charMesh, {10.8f, 0.02f, 11.2f}, {0.0f, 45.0f, 0.0f}, {1.05f, 1.05f, 1.05f},
+                  {0.26f, 0.84f, 0.92f, 1.0f});
+        spawnProp("MMO_Adventurer_Ranger", charMesh, {3.8f, 0.02f, 4.6f}, {0.0f, 25.0f, 0.0f}, {1.06f, 1.06f, 1.06f},
+                  {0.28f, 0.78f, 0.40f, 1.0f});
+        spawnProp("MMO_Adventurer_Warrior", charMesh, {-3.4f, 0.02f, 1.4f}, {0.0f, 65.0f, 0.0f}, {1.14f, 1.14f, 1.14f},
+                  {0.88f, 0.26f, 0.28f, 1.0f});
+
+        m_showcaseBuilt = true;
+    }
+
+    void MMOWorldSetup::SyncShowcaseHub(uint32_t activeAreaId, bool inWorldView, float localPlayerX, float localPlayerY,
+                                        float localPlayerZ, bool hasLocalPlayer)
+    {
+        if (!m_context || m_context->IsHeadless())
+        {
+            return;
+        }
+        ::World* world = m_context->GetWorld();
+        if (!world)
+        {
+            return;
+        }
+
+        if (m_showcaseWorld != nullptr && m_showcaseWorld != world)
+        {
+            ClearShowcaseHub();
+        }
+
+        const bool worldAlive = (m_showcaseWorld == world) && m_showcaseWorldAlive && *m_showcaseWorldAlive;
+        const bool anchorValid =
+            worldAlive && IsOwnedMmoShowcaseEntity(*world, m_showcaseMeadowEntity, m_showcaseNonce);
+        const bool cameraValid =
+            !m_showcaseOwnsCamera ||
+            (worldAlive && IsOwnedMmoShowcaseEntity(*world, m_showcaseCameraEntity, m_showcaseNonce) &&
+             world->GetComponent<Camera>(static_cast<EntityID>(m_showcaseCameraEntity)) != nullptr);
+
+        if (!m_showcaseBuilt || !worldAlive || !anchorValid || !cameraValid)
+        {
+            BuildShowcaseHub(world);
+        }
+        if (!m_showcaseBuilt)
+        {
+            return;
+        }
+
+        if (IsOwnedMmoShowcaseEntity(*world, m_showcaseMeadowEntity, m_showcaseNonce))
+        {
+            if (auto* meadowMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseMeadowEntity)))
+            {
+                meadowMr->baseColorTint = AreaMeadowTint(activeAreaId);
+            }
+        }
+        if (IsOwnedMmoShowcaseEntity(*world, m_showcasePlazaEntity, m_showcaseNonce))
+        {
+            if (auto* plazaMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcasePlazaEntity)))
+            {
+                plazaMr->baseColorTint = AreaPlazaTint(activeAreaId);
+            }
+        }
+
+        if (IsOwnedMmoShowcaseEntity(*world, m_showcasePortalRingEntity, m_showcaseNonce))
+        {
+            if (auto* portalMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcasePortalRingEntity)))
+            {
+                portalMr->emissive = 0.48f + 0.16f * std::sin(m_worldTime * 2.2f);
+            }
+        }
+
+        float heroX = 0.0f;
+        float heroY = 0.02f;
+        float heroZ = -3.5f;
+        if (hasLocalPlayer && std::isfinite(localPlayerX) && std::isfinite(localPlayerY) && std::isfinite(localPlayerZ))
+        {
+            heroX = std::clamp(localPlayerX, -40.0f, 40.0f);
+            heroY = std::clamp(localPlayerY - 0.98f, 0.02f, 25.0f);
+            heroZ = std::clamp(localPlayerZ, -30.0f, 35.0f);
+        }
+
+        if (IsOwnedMmoShowcaseEntity(*world, m_showcaseLocalHeroEntity, m_showcaseNonce))
+        {
+            if (auto* heroTr = world->GetComponent<Transform>(static_cast<EntityID>(m_showcaseLocalHeroEntity)))
+            {
+                const float idleBob = 0.025f * std::sin(m_worldTime * 2.4f);
+                heroTr->position = {heroX, heroY + idleBob, heroZ};
+                if (auto* heroMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseLocalHeroEntity)))
+                {
+                    heroMr->worldMatrixDirty = true;
+                }
+            }
+        }
+
+        if (m_showcaseOwnsCamera && IsOwnedMmoShowcaseEntity(*world, m_showcaseCameraEntity, m_showcaseNonce))
+        {
+            if (auto* camTr = world->GetComponent<Transform>(static_cast<EntityID>(m_showcaseCameraEntity)))
+            {
+                float eyeX = 0.0f;
+                float eyeY = 15.0f;
+                float eyeZ = -28.0f;
+                float targetX = 0.0f;
+                float targetY = 2.5f;
+                float targetZ = 4.0f;
+
+                if (inWorldView && hasLocalPlayer)
+                {
+                    eyeX = heroX;
+                    eyeY = heroY + 13.5f;
+                    eyeZ = heroZ - 22.0f;
+                    targetX = heroX;
+                    targetY = heroY + 2.0f;
+                    targetZ = heroZ + 3.5f;
+                }
+                else if (m_worldTime > 0.0f)
+                {
+                    const float phase = m_worldTime * 0.18f;
+                    eyeX = 4.5f * std::sin(phase);
+                    eyeY = 15.0f + 0.5f * std::sin(m_worldTime * 0.27f);
+                    eyeZ = -28.0f + 2.0f * (1.0f - std::cos(phase));
+                }
+
+                float pitchDeg = 0.0f;
+                float yawDeg = 0.0f;
+                ComputeLookAtEulerDegrees(eyeX, eyeY, eyeZ, targetX, targetY, targetZ, pitchDeg, yawDeg);
+                camTr->position = {eyeX, eyeY, eyeZ};
+                camTr->rotation = {pitchDeg, yawDeg, 0.0f};
+            }
+        }
+    }
+
+    void MMOWorldSetup::ClearShowcaseHub()
+    {
+        if (m_showcaseWorld != nullptr && m_showcaseWorldAlive && *m_showcaseWorldAlive && m_showcaseNonce != 0)
+        {
+            auto& reg = m_showcaseWorld->GetRegistry();
+            for (const uint32_t rawId : m_showcaseEntities)
+            {
+                const auto entity = static_cast<EntityID>(rawId);
+                if (!reg.valid(entity))
+                {
+                    continue;
+                }
+                const auto* tag = reg.try_get<MMOShowcaseOwnerTag>(entity);
+                if (tag != nullptr && tag->nonce == m_showcaseNonce)
+                {
+                    m_showcaseWorld->DestroyEntity(entity);
+                }
+            }
+        }
+        m_showcaseWorld = nullptr;
+        m_showcaseWorldAlive.reset();
+        m_showcaseNonce = 0;
+        m_showcaseEntities.clear();
+        m_showcaseCameraEntity = UINT32_MAX;
+        m_showcaseMeadowEntity = UINT32_MAX;
+        m_showcasePlazaEntity = UINT32_MAX;
+        m_showcasePortalRingEntity = UINT32_MAX;
+        m_showcaseLocalHeroEntity = UINT32_MAX;
+        m_showcaseOwnsCamera = false;
+        m_showcaseBuilt = false;
     }
 
 } // namespace MMO

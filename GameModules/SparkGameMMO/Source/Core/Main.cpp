@@ -384,6 +384,8 @@ bool SparkGameMMOModule::OnLoad(Spark::IEngineContext* context)
 
     RegisterStateValidationRules();
 
+    SyncShowcaseWorld();
+
     m_initialized = true;
     SPARK_LOG_INFO(Spark::LogCategory::Game, "SparkGameMMO module loaded: playable session ready");
     console.LogInfo("[MMO] Spark MMO module loaded successfully; playable session ready");
@@ -442,6 +444,21 @@ void SparkGameMMOModule::RegisterStateValidationRules()
         Spark::ModuleLog::Warn(m_context, "[MMO] Host refused the MMO state-validation rules");
     }
     m_stateRulesRegistered = true;
+}
+
+void SparkGameMMOModule::SyncShowcaseWorld()
+{
+    if (!m_worldSetup || !m_context || m_context->IsHeadless() || !m_context->GetWorld())
+    {
+        return;
+    }
+
+    const MMO::MMOPlayer* localPlayer = m_playerSystem ? m_playerSystem->GetLocalPlayer() : nullptr;
+    const uint32_t areaId = (localPlayer && localPlayer->currentAreaId != 0) ? localPlayer->currentAreaId : 1u;
+    const bool inWorldView = m_loginUI && m_loginUI->GetState() == MMO::LoginUIState::InGame;
+    m_worldSetup->SyncShowcaseHub(areaId, inWorldView, localPlayer ? localPlayer->posX : 0.0f,
+                                  localPlayer ? localPlayer->posY : 0.0f, localPlayer ? localPlayer->posZ : 0.0f,
+                                  localPlayer != nullptr);
 }
 
 void SparkGameMMOModule::OnUnload()
@@ -635,6 +652,7 @@ void SparkGameMMOModule::OnUpdate(float deltaTime)
 
     m_loginUI->Update(deltaTime);
     m_gameplaySession->Update(deltaTime);
+    SyncShowcaseWorld();
 
     // Update gameplay systems
     m_tradingSystem->Update(deltaTime);

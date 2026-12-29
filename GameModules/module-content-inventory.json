@@ -17,18 +17,8 @@
         "stable-v1": "outside"
       },
       "sharedRootDependencies": [],
-      "privateEngineHeaders": [
-        "Engine/Coroutine/CoroutineScheduler.h",
-        "Engine/ECS/Components.h",
-        "Engine/ECS/Components/GameplayComponents.h",
-        "Engine/Events/EventSystem.h",
-        "Engine/Localization/LocalizationSystem.h",
-        "Engine/SaveSystem/SaveSystem.h",
-        "Engine/World/TimeOfDaySystem.h",
-        "Graphics/WeatherSystem.h",
-        "Utils/EventBus.h"
-      ],
-      "privateEngineHeaderCount": 9,
+      "privateEngineHeaders": [],
+      "privateEngineHeaderCount": 0,
       "copiedInfrastructureFiles": []
     },
     {
@@ -47,26 +37,8 @@
         "stable-v1": "outside"
       },
       "sharedRootDependencies": [],
-      "privateEngineHeaders": [
-        "Engine/AI/AISystem.h",
-        "Engine/AI/BehaviorTree.h",
-        "Engine/Animation/AnimationSystem.h",
-        "Engine/Coroutine/CoroutineScheduler.h",
-        "Engine/Destruction/DestructionSystem.h",
-        "Engine/ECS/Components.h",
-        "Engine/ECS/Components/AIComponents.h",
-        "Engine/ECS/Components/GameplayComponents.h",
-        "Engine/ECS/Components/PhysicsComponents.h",
-        "Engine/Events/EventSystem.h",
-        "Engine/Gameplay/AbilitySystem.h",
-        "Engine/SaveSystem/SaveSystem.h",
-        "Engine/Security/MemoryIntegrity.h",
-        "Engine/UI/UISystem.h",
-        "Graphics/WeatherSystem.h",
-        "Input/InputManager.h",
-        "Utils/EventBus.h"
-      ],
-      "privateEngineHeaderCount": 17,
+      "privateEngineHeaders": [],
+      "privateEngineHeaderCount": 0,
       "copiedInfrastructureFiles": [
         "GameModules/SparkGameARPG/Source/Core/ARPGEngineSystems.cpp"
       ]
@@ -172,7 +144,7 @@
       "directory": "GameModules/SparkGameMMOFPS",
       "cmakeLists": true,
       "sourceDirectory": "GameModules/SparkGameMMOFPS/Source",
-      "sourceFileCount": 329,
+      "sourceFileCount": 330,
       "moduleLocalContentState": "unclassified",
       "releaseClassification": "unclassified",
       "cmakeDeclarationParseError": false,
@@ -187,6 +159,7 @@
         "Audio/AudioEngine.h",
         "Camera/SparkEngineCamera.h",
         "Core/Platform.h",
+        "Core/RuntimePackage.h",
         "Engine/ECS/Components.h",
         "Engine/Networking/AreaHandoffParticipant.h",
         "Engine/Networking/AreaServer.h",
@@ -220,7 +193,7 @@
         "Utils/SecureRandom.h",
         "Utils/SparkConsole.h"
       ],
-      "privateEngineHeaderCount": 35,
+      "privateEngineHeaderCount": 36,
       "copiedInfrastructureFiles": []
     },
     {
@@ -228,7 +201,7 @@
       "directory": "GameModules/SparkGameOpenWorld",
       "cmakeLists": true,
       "sourceDirectory": "GameModules/SparkGameOpenWorld/Source",
-      "sourceFileCount": 23,
+      "sourceFileCount": 24,
       "moduleLocalContentState": "unclassified",
       "releaseClassification": "unclassified",
       "cmakeDeclarationParseError": false,
@@ -239,25 +212,8 @@
         "stable-v1": "outside"
       },
       "sharedRootDependencies": [],
-      "privateEngineHeaders": [
-        "Audio/MusicManager.h",
-        "Engine/AI/AISystem.h",
-        "Engine/AI/BehaviorTree.h",
-        "Engine/Cinematic/Sequencer.h",
-        "Engine/ECS/Components.h",
-        "Engine/ECS/Components/AIComponents.h",
-        "Engine/ECS/Components/GameplayComponents.h",
-        "Engine/Events/EventSystem.h",
-        "Engine/SaveSystem/SaveSystem.h",
-        "Engine/Streaming/SceneManifest.h",
-        "Engine/Streaming/SeamlessAreaManager.h",
-        "Engine/World/TimeOfDaySystem.h",
-        "Engine/World/WorldOriginSystem.h",
-        "Graphics/WeatherSystem.h",
-        "Input/InputManager.h",
-        "Utils/EventBus.h"
-      ],
-      "privateEngineHeaderCount": 16,
+      "privateEngineHeaders": [],
+      "privateEngineHeaderCount": 0,
       "copiedInfrastructureFiles": [
         "GameModules/SparkGameOpenWorld/Source/Core/OWEngineSystems.cpp"
       ]
@@ -289,7 +245,7 @@
       "directory": "GameModules/SparkGameRacing",
       "cmakeLists": true,
       "sourceDirectory": "GameModules/SparkGameRacing/Source",
-      "sourceFileCount": 23,
+      "sourceFileCount": 24,
       "moduleLocalContentState": "unclassified",
       "releaseClassification": "unclassified",
       "cmakeDeclarationParseError": false,
@@ -300,23 +256,8 @@
         "stable-v1": "outside"
       },
       "sharedRootDependencies": [],
-      "privateEngineHeaders": [
-        "Audio/MusicManager.h",
-        "Engine/Destruction/DestructionSystem.h",
-        "Engine/ECS/Components.h",
-        "Engine/ECS/Components/GameplayComponents.h",
-        "Engine/ECS/Components/PhysicsComponents.h",
-        "Engine/Events/EventSystem.h",
-        "Engine/Replay/ReplaySystem.h",
-        "Engine/SaveSystem/SaveSystem.h",
-        "Graphics/WeatherSystem.h",
-        "Input/InputManager.h",
-        "Physics/PhysicsBody.h",
-        "Physics/PhysicsSystem.h",
-        "Physics/VehiclePhysics.h",
-        "Utils/EventBus.h"
-      ],
-      "privateEngineHeaderCount": 14,
+      "privateEngineHeaders": [],
+      "privateEngineHeaderCount": 0,
       "copiedInfrastructureFiles": [
         "GameModules/SparkGameRacing/Source/Core/RacingEngineSystems.cpp"
       ]
@@ -337,27 +278,8 @@
         "stable-v1": "outside"
       },
       "sharedRootDependencies": [],
-      "privateEngineHeaders": [
-        "Audio/MusicManager.h",
-        "Engine/AI/AISystem.h",
-        "Engine/AI/BehaviorTree.h",
-        "Engine/AI/NavMesh.h",
-        "Engine/AI/NavMeshTypes.h",
-        "Engine/Cinematic/Sequencer.h",
-        "Engine/Dialogue/DialogueSystem.h",
-        "Engine/ECS/Components.h",
-        "Engine/ECS/Components/AIComponents.h",
-        "Engine/ECS/Components/GameplayComponents.h",
-        "Engine/Events/EventSystem.h",
-        "Engine/Gameplay/QuestSystem.h",
-        "Engine/SaveSystem/SaveSystem.h",
-        "Engine/Streaming/SeamlessAreaManager.h",
-        "Engine/World/TimeOfDaySystem.h",
-        "Engine/World/WorldOriginSystem.h",
-        "Graphics/WeatherSystem.h",
-        "Utils/EventBus.h"
-      ],
-      "privateEngineHeaderCount": 18,
+      "privateEngineHeaders": [],
+      "privateEngineHeaderCount": 0,
       "copiedInfrastructureFiles": [
         "GameModules/SparkGameRPG/Source/Core/RPGEngineSystems.cpp"
       ]
@@ -400,15 +322,8 @@
         "stable-v1": "outside"
       },
       "sharedRootDependencies": [],
-      "privateEngineHeaders": [
-        "Audio/AudioEngine.h",
-        "Core/RuntimePackage.h",
-        "Engine/ECS/Components.h",
-        "Engine/ECS/Components/CoreComponents.h",
-        "Engine/ECS/Components/GameplayComponents.h",
-        "Engine/Scripting/AngelScriptEngine.h"
-      ],
-      "privateEngineHeaderCount": 6,
+      "privateEngineHeaders": [],
+      "privateEngineHeaderCount": 0,
       "copiedInfrastructureFiles": []
     }
   ],

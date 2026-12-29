@@ -8,6 +8,7 @@
  */
 #include "World/TFWorldCollision.h"
 
+#include "World/TFAssetPaths.h"
 #include "World/TFWorldCollisionInternal.h" // WorldCollisionDetail: kMaxBodies, kMinHalfExtentM, kDegToRad
 
 #include "Physics/PhysicsSystem.h"
@@ -44,8 +45,9 @@ namespace Terrafront
         auto it = m_modelAabbCache.find(objPath);
         if (it == m_modelAabbCache.end())
         {
+            const std::filesystem::path resolvedObjFile = ResolveContentFilesystemPath(m_contentRootUtf8, objPath);
             float mn[3], mx[3];
-            if (!ObjLocalAabb(objPath, mn, mx))
+            if (resolvedObjFile.empty() || !ObjLocalAabb(resolvedObjFile.string(), mn, mx))
             {
                 // NO unit-cube fallback here (unlike scene models, which must
                 // mirror the engine's placeholder mesh): a wrong-size invisible

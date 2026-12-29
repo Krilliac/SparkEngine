@@ -142,7 +142,7 @@ namespace
 
 TEST(Wave5PublicSdkRts_LiveSessionRequiresWorldAndName)
 {
-    static_assert(SPARK_SDK_VERSION == 15 && Spark::EngineContextVirtualCount == 99);
+    static_assert(SPARK_SDK_VERSION >= 15 && Spark::EngineContextVirtualCount == 99);
     World world;
     EngineContext context;
     auto* service = context.GetTemplateSceneService();

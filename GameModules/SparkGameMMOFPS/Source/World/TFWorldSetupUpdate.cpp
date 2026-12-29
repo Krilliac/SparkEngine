@@ -18,6 +18,7 @@
 #include "Engine/ECS/Components.h"
 #include "Engine/World/WorldOriginSystem.h"
 #include "Camera/SparkEngineCamera.h"
+#include "Graphics/Mesh.h"
 #include "World/TFWeatherFx.h" // W12 weather-visuals: storm cycle + client visuals
 
 #ifdef ENABLE_NETWORKING
@@ -69,6 +70,20 @@ namespace Terrafront
         // (MaybeStartAmbientAudio) was removed as dead code in W9.
 
         m_fxClock += deltaTime;
+        SyncShowcaseOutpost();
+        if (m_camera && m_ctx && m_ctx->HasLocalPlayer())
+        {
+            PawnInfo pawn{};
+            const bool localPawnAlive =
+                m_ctx->players && m_ctx->players->GetPawnByPlayer(m_ctx->localPlayer, pawn) && pawn.alive;
+            if (!localPawnAlive)
+            {
+                DirectX::XMFLOAT3 overviewEye{};
+                DirectX::XMFLOAT3 overviewTarget{};
+                TFOutpostShowcase::ComputeOverviewPose(m_fxClock, overviewEye, overviewTarget);
+                m_camera->SetPosition(overviewEye);
+            }
+        }
         // Reap expired shot effects (longest-lived component is the tracer).
         constexpr double kFxMaxLife = 0.10;
         m_shotFx.erase(std::remove_if(m_shotFx.begin(), m_shotFx.end(),
@@ -120,6 +135,12 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         StopNetworking();
 #endif
+        ClearShowcaseOutpost();
+        m_ecsMeshCache.clear();
+        m_skyMesh.reset();
+        m_terrainMesh.reset();
+        m_fxCube.reset();
+        m_shotFx.clear();
         m_sanctuaryCollision.reset(); // removes its static bodies from the engine PhysicsSystem
         m_collision.reset();          // removes its static bodies from the engine PhysicsSystem
         m_camera.reset();

@@ -5,8 +5,10 @@
 
 #include "OWWorldSetup.h"
 #include <Spark/ModuleLog.h>
-#include "Engine/Streaming/SceneManifest.h"
-#include "Engine/Streaming/SeamlessAreaManager.h"
+#include <Spark/ITemplateSceneService.h>
+#include <Spark/NativeDiagnostics.h>
+
+#include <iterator>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -20,7 +22,10 @@ namespace OpenWorld
 
     bool OWWorldSetup::Initialize(Spark::IEngineContext* context)
     {
+        if (m_initialized)
+            Shutdown();
         m_context = context;
+        m_worldTime = 0;
 
         DefineBiomeRegions();
         DefineRoadNetwork();
@@ -264,61 +269,34 @@ namespace OpenWorld
 
     void OWWorldSetup::RegisterAreasWithStreaming()
     {
-        // A module DLL statically links SparkEngineLib, so calling GetInstance()
-        // here creates a manager owned by this DLL rather than using the host's
-        // lifecycle-managed service. Resolve the host instance through the ABI;
-        // retain the fallback only for standalone/unit-test contexts.
-        auto* streamingMgr = m_context ? m_context->GetAreaStreaming() : nullptr;
-        if (!streamingMgr)
-        {
-            streamingMgr = &Spark::Streaming::SeamlessAreaManager::GetInstance();
-        }
-
         for (const auto& region : m_regions)
         {
-            Spark::Streaming::AreaDefinition def{};
-            def.areaId = region.regionId;
-            def.name = region.name;
-            def.boundsMin = {region.boundsMinX, region.boundsMinY, region.boundsMinZ};
-            def.boundsMax = {region.boundsMaxX, region.boundsMaxY, region.boundsMaxZ};
-            // No scenePath: SeamlessAreaManager streams an area from its manifest, and
-            // an open-world region is fully described by the manifest built below.
-            def.priority = (region.dangerLevel <= 2) ? 2 : 1;
-
-            // Every path is a complete literal so tools/check-module-asset-refs.py can
-            // prove it exists; GameModules/SparkGameOpenWorld/asset-references.json
-            // records each file's digest and provenance.
-            Spark::Streaming::SceneManifest manifest;
-            manifest.name = region.name;
-            manifest.meshPaths.push_back(region.groundMeshPath);
-            manifest.meshPaths.push_back("Assets/Models/ModuleKits/OpenWorld/ancient_waystone_marker.obj");
-            manifest.meshPaths.push_back("Assets/Models/ModuleKits/OpenWorld/ranger_wayfinding_cairn.obj");
-            manifest.meshPaths.push_back("Assets/Models/ModuleKits/OpenWorld/traveler_camp_firepit.obj");
-            // Blender landmark kit (tools/blender/author_openworld_kit.py): stone-and-pine props tall enough
-            // to navigate by — a watchtower for lookouts, bridge segments for road river crossings and a
-            // ruined arch for ancient waypoints.
-            manifest.meshPaths.push_back("Assets/Models/OpenWorld/Kit/watchtower.obj");
-            manifest.meshPaths.push_back("Assets/Models/OpenWorld/Kit/bridge_segment.obj");
-            manifest.meshPaths.push_back("Assets/Models/OpenWorld/Kit/ruined_arch.obj");
-            manifest.texturePaths.push_back(region.terrainAlbedoPath);
-            manifest.texturePaths.push_back("Assets/Textures/Default/normal_flat.png");
-            manifest.audioPaths.push_back("Assets/Audio/ambient_wind.wav");
-
-            streamingMgr->RegisterArea(def, std::move(manifest));
+            const float boundsMin[]{region.boundsMinX, region.boundsMinY, region.boundsMinZ};
+            const float boundsMax[]{region.boundsMaxX, region.boundsMaxY, region.boundsMaxZ};
+            const char* const meshPaths[]{region.groundMeshPath.c_str(),
+                                          "Assets/Models/ModuleKits/OpenWorld/ancient_waystone_marker.obj",
+                                          "Assets/Models/ModuleKits/OpenWorld/ranger_wayfinding_cairn.obj",
+                                          "Assets/Models/ModuleKits/OpenWorld/traveler_camp_firepit.obj",
+                                          "Assets/Models/OpenWorld/Kit/watchtower.obj",
+                                          "Assets/Models/OpenWorld/Kit/bridge_segment.obj",
+                                          "Assets/Models/OpenWorld/Kit/ruined_arch.obj"};
+            const char* const texturePaths[]{region.terrainAlbedoPath.c_str(),
+                                             "Assets/Textures/Default/normal_flat.png"};
+            const char* const audioPaths[]{"Assets/Audio/ambient_wind.wav"};
+            if (!Spark::NativeDiagnostics::StreamingRegisterArea(
+                    m_context, region.regionId, region.name, boundsMin, boundsMax, region.dangerLevel <= 2 ? 2 : 1,
+                    meshPaths, std::size(meshPaths), texturePaths, std::size(texturePaths), audioPaths,
+                    std::size(audioPaths)))
+            {
+                Spark::ModuleLog::Warn(m_context, "[OpenWorld] Could not register region {}", region.name);
+            }
         }
-
-        Spark::ModuleLog::Info(m_context, "Open world areas registered with SeamlessAreaManager");
-        Spark::ModuleLog::Info(m_context, "[OpenWorld] Registered areas with SeamlessAreaManager");
     }
 
     void OWWorldSetup::ConfigureOriginRebasing()
     {
-        // Open world spans ~20km — rebasing is critical for precision
-        m_originSystem.SetRebasingThreshold(4000.0f);
-        m_originSystem.SetEnabled(true);
-
-        Spark::ModuleLog::Info(m_context, "Open world origin rebasing enabled (threshold: 4000m)");
-        Spark::ModuleLog::Info(m_context, "[OpenWorld] Origin rebasing enabled (threshold: 4000m)");
+        if (auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr)
+            scene->SetOriginRebasing(true, 4000.0f);
     }
 
     void OWWorldSetup::Update(float deltaTime)
@@ -332,10 +310,7 @@ namespace OpenWorld
 
         // The host service is pumped once by the shared gameplay lifecycle.
         // Only standalone/test use of the per-image fallback owns its tick.
-        if (!m_context || !m_context->GetAreaStreaming())
-        {
-            Spark::Streaming::SeamlessAreaManager::GetInstance().Update(deltaTime);
-        }
+        Spark::NativeDiagnostics::StreamingTickFallback(m_context, deltaTime);
     }
 
     void OWWorldSetup::Shutdown()
@@ -345,14 +320,9 @@ namespace OpenWorld
             return;
         }
 
-        auto* streamingMgr = m_context ? m_context->GetAreaStreaming() : nullptr;
-        if (!streamingMgr)
-        {
-            streamingMgr = &Spark::Streaming::SeamlessAreaManager::GetInstance();
-        }
         for (const auto& region : m_regions)
         {
-            streamingMgr->UnregisterArea(region.regionId);
+            Spark::NativeDiagnostics::StreamingUnregisterArea(m_context, region.regionId);
         }
 
         m_regions.clear();

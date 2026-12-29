@@ -20,6 +20,7 @@
  *    authoritative move primitive; prediction reconciles the snap client-side).
  */
 #include "World/TFTravelSystem.h"
+#include "World/TFAssetPaths.h"
 
 #include <cmath>
 
@@ -34,6 +35,7 @@
 #include "UI/TFSpawnScreen.h"
 #include "World/TFRegionSystem.h"
 #include "World/TFSanctuaryDecor.h" // sanctuary-v2 lane (W10): decor + class terminal
+#include "World/TFWorldSetup.h"
 
 #include "Input/InputManager.h"
 #include "Spark/IEngineContext.h"
@@ -166,7 +168,22 @@ namespace Terrafront
         // Display metadata ONLY (names/blurb). Geometry/zone constants are
         // compile-time in TFSanctuaryZone.h so terrain/damage determinism never
         // depends on a data file load order (see the header note).
-        std::ifstream f(kContinentsJson, std::ios::binary);
+        if (m_ctx && m_ctx->contentRootUtf8.empty())
+        {
+            EnsureContextContentRoot(*m_ctx);
+        }
+        const std::string_view contentRoot =
+            (m_ctx && m_ctx->world && !m_ctx->world->ContentRoot().empty())
+                ? m_ctx->world->ContentRoot()
+                : (m_ctx ? std::string_view(m_ctx->contentRootUtf8) : std::string_view{});
+        const std::filesystem::path resolvedContinentsFile = ResolveContentFilesystemPath(contentRoot, kContinentsJson);
+        if (resolvedContinentsFile.empty())
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] %s rejected or missing; using built-in continent names",
+                           kContinentsJson);
+            return;
+        }
+        std::ifstream f(resolvedContinentsFile, std::ios::binary);
         if (!f.is_open())
         {
             SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] %s missing; using built-in continent names",

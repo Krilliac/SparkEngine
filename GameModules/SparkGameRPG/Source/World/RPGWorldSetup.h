@@ -12,7 +12,6 @@
 #pragma once
 
 #include "Spark/IEngineContext.h"
-#include "Engine/World/WorldOriginSystem.h"
 
 #include <array>
 #include <cstdint>
@@ -55,12 +54,20 @@ namespace RPG
 
     /**
      * @brief World area registry, connections, and streaming configuration
+     * Game-thread only; borrows the context/world and owns only its showcase entities.
+     * Initialization creates no entities. Scene construction allocates; sync keeps a small
+     * fixed entity set and allocates the NPC query result. Not copyable or movable because
+     * entity ownership and the borrowed world must remain together.
      */
     class RPGWorldSetup
     {
       public:
         RPGWorldSetup() = default;
         ~RPGWorldSetup() = default;
+        RPGWorldSetup(const RPGWorldSetup&) = delete;
+        RPGWorldSetup& operator=(const RPGWorldSetup&) = delete;
+        RPGWorldSetup(RPGWorldSetup&&) = delete;
+        RPGWorldSetup& operator=(RPGWorldSetup&&) = delete;
 
         bool Initialize(Spark::IEngineContext* context);
         void Update(float deltaTime);
@@ -88,7 +95,6 @@ namespace RPG
 
         Spark::IEngineContext* m_context{nullptr};
         std::vector<RPGAreaInfo> m_areas;
-        Spark::World::WorldOriginSystem m_originSystem;
         ::World* m_showcaseWorld{nullptr};
         std::vector<uint32_t> m_showcaseEntities;
         uint32_t m_showcaseCameraEntity{UINT32_MAX};

@@ -9,15 +9,18 @@
 #include "OWEngineSystems.h"
 #include "Enums/OpenWorldEnums.h"
 
-#include "Engine/SaveSystem/SaveSystem.h"
-#include "Engine/AI/AISystem.h"
-#include "Engine/AI/BehaviorTree.h"
-#include "Engine/Cinematic/Sequencer.h"
-#include "Graphics/WeatherSystem.h"
-#include "Engine/World/TimeOfDaySystem.h"
-#include "Audio/MusicManager.h"
-#include "Engine/Events/EventSystem.h"
+#include <Spark/BehaviorTree.h>
+#include <Spark/EventSystem.h>
+#include <Spark/IMusicService.h>
+#include <Spark/ISaveService.h>
+#include <Spark/ISequenceService.h>
+#include <Spark/IWeatherService.h>
 #include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+
+#include <cmath>
+#include <format>
+#include <iterator>
 
 #include "Persistence/OWPersistence.inl"
 
@@ -32,7 +35,7 @@ namespace OpenWorld
 
     bool OWEngineSystems::Initialize(Spark::IEngineContext* context)
     {
-        if (!context)
+        if (!context || m_initialized)
             return false;
 
         m_context = context;
@@ -45,6 +48,8 @@ namespace OpenWorld
         SubscribeToEvents();
 
         m_initialized = true;
+        if (m_player)
+            m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless());
         Spark::ModuleLog::Info(m_context, "Open world engine systems integration initialized (6 subsystems)");
         Spark::ModuleLog::Info(m_context, "[OpenWorld] Engine systems wired (6 subsystems)");
         return true;
@@ -60,21 +65,47 @@ namespace OpenWorld
         m_settlements = &settlements;
         m_wildlife = &wildlife;
         m_events = &events;
+        if (m_initialized)
+            m_frontier.Open(m_context->GetTemplateSceneService(), player, m_context->IsHeadless());
     }
 
-    // Intentional: deltaTime reserved for future per-frame open-world updates
-    void OWEngineSystems::Update([[maybe_unused]] float deltaTime)
+    void OWEngineSystems::Update(float deltaTime)
     {
-        if (!m_initialized)
+        if (!m_initialized || !m_player || !std::isfinite(deltaTime) || deltaTime <= 0)
             return;
+
+        if (m_context->IsHeadless())
+        {
+            m_frontier.Close();
+            return;
+        }
+        if (m_frontier.IsOpen())
+            m_frontier.Update(*m_player, deltaTime);
+        else if (m_context->GetWorld())
+            m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless());
     }
 
     namespace
     {
-        template <typename T> void UnregisterBehaviorSafe(T* ai, const std::string& name)
+        // SDK builds without per-tree retirement rely on AIIntegratedSystem::Shutdown. Use only host-built
+        // trees so neither the templates nor their clones retain module code in that interval.
+        template <class Bridge>
+        void RetireTrees(Spark::IEngineContext* context, const std::vector<std::string_view>& names)
         {
-            if constexpr (requires { ai->UnregisterBehavior(name); })
-                ai->UnregisterBehavior(name);
+            if (names.empty())
+                return;
+            auto* ai = context->GetAI();
+            if (!ai)
+                return;
+            if constexpr (requires { Bridge::UnregisterBehaviorTree(ai, names.front()); })
+            {
+                for (auto name : names)
+                    Bridge::UnregisterBehaviorTree(ai, name);
+            }
+            else
+            {
+                Spark::ModuleLog::Info(context, "[OpenWorld] Host AI shutdown owns behavior retirement");
+            }
         }
     } // namespace
 
@@ -83,18 +114,9 @@ namespace OpenWorld
         if (!m_initialized)
             return;
 
-        if (m_context)
-        {
-            if (auto* aiSystem = m_context->GetAI())
-            {
-                UnregisterBehaviorSafe(aiSystem, "ow_herbivore");
-                UnregisterBehaviorSafe(aiSystem, "ow_predator");
-                UnregisterBehaviorSafe(aiSystem, "ow_guard");
-                UnregisterBehaviorSafe(aiSystem, "ow_merchant");
-                UnregisterBehaviorSafe(aiSystem, "ow_bandit");
-            }
-        }
-
+        m_frontier.Close();
+        RetireTrees<Spark::NativeDiagnostics>(m_context, m_registeredTrees);
+        m_registeredTrees.clear();
         Spark::ModuleLog::Info(m_context, "[OpenWorld] Engine systems shut down");
         m_eventHandles.clear();
         m_context = nullptr;
@@ -118,12 +140,18 @@ namespace OpenWorld
             return;
 
         using namespace Spark::AI;
+        const auto registerTree = [this, aiSystem](std::string_view name, auto factory, const auto&... args)
+        {
+            if (factory(aiSystem, name, args...))
+                m_registeredTrees.push_back(name);
+            else
+                Spark::ModuleLog::Warn(m_context, "[OpenWorld] Failed to register {}", name);
+        };
 
         // Herbivore: graze, flee from threats, herd movement
         {
-            auto grazerTree =
-                FPSBehaviors::CreatePatrolBehavior({{0.0f, 0.0f, 0.0f}, {20.0f, 0.0f, 10.0f}, {-10.0f, 0.0f, 20.0f}});
-            aiSystem->RegisterBehavior("ow_herbivore", std::move(grazerTree));
+            constexpr float route[][3]{{0, 0, 0}, {20, 0, 10}, {-10, 0, 20}};
+            registerTree("ow_herbivore", Spark::NativeDiagnostics::RegisterPatrolBehaviorTree, route, std::size(route));
         }
 
         // Predator: stalk, chase, attack, retreat when wounded
@@ -134,8 +162,7 @@ namespace OpenWorld
             predatorConfig.moveSpeed = 7.0f;
             predatorConfig.accuracy = 0.8f;
             predatorConfig.reactionTime = 0.15f;
-            auto predatorTree = FPSBehaviors::CreateCombatBehavior(predatorConfig);
-            aiSystem->RegisterBehavior("ow_predator", std::move(predatorTree));
+            registerTree("ow_predator", Spark::NativeDiagnostics::RegisterCombatBehaviorTree, predatorConfig);
         }
 
         // Settlement guard: patrol route, investigate, defend
@@ -146,14 +173,13 @@ namespace OpenWorld
             guardConfig.moveSpeed = 4.0f;
             guardConfig.accuracy = 0.7f;
             guardConfig.reactionTime = 0.3f;
-            auto guardTree = FPSBehaviors::CreateCombatBehavior(guardConfig);
-            aiSystem->RegisterBehavior("ow_guard", std::move(guardTree));
+            registerTree("ow_guard", Spark::NativeDiagnostics::RegisterCombatBehaviorTree, guardConfig);
         }
 
         // Merchant: stand at post, greet players
         {
-            auto merchantTree = FPSBehaviors::CreateGuardBehavior({0.0f, 0.0f, 0.0f}, 5.0f);
-            aiSystem->RegisterBehavior("ow_merchant", std::move(merchantTree));
+            constexpr float post[]{0, 0, 0};
+            registerTree("ow_merchant", Spark::NativeDiagnostics::RegisterGuardBehaviorTree, post, 5.0f);
         }
 
         // Bandit: aggressive patrol, ambush tactics
@@ -165,13 +191,10 @@ namespace OpenWorld
             banditConfig.accuracy = 0.6f;
             banditConfig.reactionTime = 0.2f;
             banditConfig.canUseCover = true;
-            auto banditTree = FPSBehaviors::CreateCombatBehavior(banditConfig);
-            aiSystem->RegisterBehavior("ow_bandit", std::move(banditTree));
+            registerTree("ow_bandit", Spark::NativeDiagnostics::RegisterCombatBehaviorTree, banditConfig);
         }
 
-        Spark::ModuleLog::Info(m_context, "Open world registered 5 behavior trees");
-        Spark::ModuleLog::Info(
-            m_context, "[OpenWorld] Registered 5 behavior trees (herbivore, predator, guard, merchant, bandit)");
+        Spark::ModuleLog::Info(m_context, "[OpenWorld] Registered {} behavior trees", m_registeredTrees.size());
     }
 
     // =========================================================================
@@ -180,7 +203,7 @@ namespace OpenWorld
 
     void OWEngineSystems::RegisterCinematicSequences()
     {
-        auto* cinematic = m_context->GetCinematic();
+        auto* cinematic = m_context->GetSequenceService();
         if (!cinematic)
             return;
 
@@ -188,46 +211,50 @@ namespace OpenWorld
 
         // Opening: dawn breaks over the Emerald Meadows
         {
-            auto* seq = cinematic->CreateSequence("ow_opening");
+            SequenceDefinition seq;
+            seq.name = "ow_opening";
 
-            auto* cam = seq->AddCameraTrack("opening_camera");
-            cam->AddKeyframe({0.0f, {0.0f, 80.0f, -500.0f}, {0.0f, 0.0f, 0.0f}, 65.0f, 0.0f});
-            cam->AddKeyframe({4.0f, {0.0f, 40.0f, -200.0f}, {0.0f, 5.0f, 100.0f}, 55.0f, 0.0f});
-            cam->AddKeyframe({8.0f, {50.0f, 15.0f, -50.0f}, {0.0f, 5.0f, 0.0f}, 50.0f, 0.0f});
-            cam->AddKeyframe({12.0f, {0.0f, 8.0f, 0.0f}, {0.0f, 5.0f, 10.0f}, 60.0f, 0.0f});
+            seq.cameraTrack = "opening_camera";
+            seq.cameras.push_back({0.0f, {0.0f, 80.0f, -500.0f}, {0.0f, 0.0f, 0.0f}, 65.0f, 0.0f});
+            seq.cameras.push_back({4.0f, {0.0f, 40.0f, -200.0f}, {0.0f, 5.0f, 100.0f}, 55.0f, 0.0f});
+            seq.cameras.push_back({8.0f, {50.0f, 15.0f, -50.0f}, {0.0f, 5.0f, 0.0f}, 50.0f, 0.0f});
+            seq.cameras.push_back({12.0f, {0.0f, 8.0f, 0.0f}, {0.0f, 5.0f, 10.0f}, 60.0f, 0.0f});
 
-            auto* subs = seq->AddSubtitleTrack("opening_subs");
-            subs->AddSubtitle({1.0f, 4.0f, "The world stretches before you, vast and uncharted.", "Narrator"});
-            subs->AddSubtitle({5.0f, 8.0f, "Every horizon holds a secret. Every path, a choice.", "Narrator"});
-            subs->AddSubtitle({9.0f, 12.0f, "Your journey begins in the Emerald Meadows.", "Narrator"});
+            seq.subtitleTrack = "opening_subs";
+            seq.subtitles.push_back({1.0f, 4.0f, "The world stretches before you, vast and uncharted.", "Narrator"});
+            seq.subtitles.push_back({5.0f, 8.0f, "Every horizon holds a secret. Every path, a choice.", "Narrator"});
+            seq.subtitles.push_back({9.0f, 12.0f, "Your journey begins in the Emerald Meadows.", "Narrator"});
 
-            auto* fade = seq->AddFadeTrack("opening_fade");
-            fade->AddKeyframe({0.0f, 1.0f, {0.0f, 0.0f, 0.0f}});
-            fade->AddKeyframe({1.5f, 0.0f, {0.0f, 0.0f, 0.0f}});
-            fade->AddKeyframe({11.0f, 0.0f, {0.0f, 0.0f, 0.0f}});
-            fade->AddKeyframe({12.0f, 0.0f, {0.0f, 0.0f, 0.0f}});
+            seq.fadeTrack = "opening_fade";
+            seq.fades.push_back({0.0f, 1.0f, {0.0f, 0.0f, 0.0f}});
+            seq.fades.push_back({1.5f, 0.0f, {0.0f, 0.0f, 0.0f}});
+            seq.fades.push_back({11.0f, 0.0f, {0.0f, 0.0f, 0.0f}});
+            seq.fades.push_back({12.0f, 0.0f, {0.0f, 0.0f, 0.0f}});
 
-            auto* events = seq->AddEventTrack("opening_events");
-            events->AddCue({0.5f, "ow_play_music", "meadow_dawn"});
-            events->AddCue({12.0f, "ow_enable_input", ""});
+            seq.eventTrack = "opening_events";
+            seq.events.push_back({0.5f, "ow_play_music", "meadow_dawn"});
+            seq.events.push_back({12.0f, "ow_enable_input", ""});
+            cinematic->RegisterSequence(seq);
         }
 
         // Dragon sighting event cinematic
         {
-            auto* seq = cinematic->CreateSequence("ow_dragon_sighting");
+            SequenceDefinition seq;
+            seq.name = "ow_dragon_sighting";
 
-            auto* cam = seq->AddCameraTrack("dragon_camera");
-            cam->AddKeyframe({0.0f, {0.0f, 10.0f, 0.0f}, {100.0f, 50.0f, 200.0f}, 70.0f, 0.0f});
-            cam->AddKeyframe({3.0f, {0.0f, 15.0f, 0.0f}, {200.0f, 80.0f, 100.0f}, 60.0f, 0.0f});
-            cam->AddKeyframe({6.0f, {0.0f, 10.0f, 0.0f}, {300.0f, 100.0f, -50.0f}, 50.0f, 0.0f});
+            seq.cameraTrack = "dragon_camera";
+            seq.cameras.push_back({0.0f, {0.0f, 10.0f, 0.0f}, {100.0f, 50.0f, 200.0f}, 70.0f, 0.0f});
+            seq.cameras.push_back({3.0f, {0.0f, 15.0f, 0.0f}, {200.0f, 80.0f, 100.0f}, 60.0f, 0.0f});
+            seq.cameras.push_back({6.0f, {0.0f, 10.0f, 0.0f}, {300.0f, 100.0f, -50.0f}, 50.0f, 0.0f});
 
-            auto* subs = seq->AddSubtitleTrack("dragon_subs");
-            subs->AddSubtitle({1.0f, 3.0f, "A shadow passes overhead...", ""});
-            subs->AddSubtitle({3.5f, 6.0f, "The ancient dragon circles the peaks, watching.", "Narrator"});
+            seq.subtitleTrack = "dragon_subs";
+            seq.subtitles.push_back({1.0f, 3.0f, "A shadow passes overhead...", ""});
+            seq.subtitles.push_back({3.5f, 6.0f, "The ancient dragon circles the peaks, watching.", "Narrator"});
 
-            auto* events = seq->AddEventTrack("dragon_events");
-            events->AddCue({0.0f, "ow_play_music", "dragon_theme"});
-            events->AddCue({6.0f, "ow_resume_gameplay", ""});
+            seq.eventTrack = "dragon_events";
+            seq.events.push_back({0.0f, "ow_play_music", "dragon_theme"});
+            seq.events.push_back({6.0f, "ow_resume_gameplay", ""});
+            cinematic->RegisterSequence(seq);
         }
 
         Spark::ModuleLog::Info(m_context, "[OpenWorld] Registered 2 cinematic sequences");
@@ -239,17 +266,17 @@ namespace OpenWorld
 
     void OWEngineSystems::SetupWeatherAndTimeOfDay()
     {
-        auto* weather = m_context->GetWeather();
-        auto* timeOfDay = m_context->GetTimeOfDay();
+        auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
+        auto* timeOfDay = m_context ? m_context->GetTemplateSceneService() : nullptr;
 
         // Start at dawn with clear weather
         if (weather)
-            weather->SetWeather(Spark::WeatherType::Clear, 0.0f, 0.0f);
+            weather->SetWeather(Spark::WeatherPreset::Clear, 0.0f, 0.0f);
 
         if (timeOfDay)
         {
-            timeOfDay->SetTimeOfDay(6.0f);  // 6:00 AM — dawn
-            timeOfDay->SetTimeScale(40.0f); // 1 real second = 40 game seconds (~36 min day cycle)
+            timeOfDay->SetTimeOfDay(6.0f);              // 6:00 AM — dawn
+            timeOfDay->SetTimeOfDayScale(40.0f, false); // 1 real second = 40 game seconds (~36 min day cycle)
         }
 
         Spark::ModuleLog::Info(m_context, "[OpenWorld] Weather and time configured (6:00 AM dawn, clear)");
@@ -257,50 +284,58 @@ namespace OpenWorld
 
     std::string OWEngineSystems::SetWeather(const std::string& weatherName)
     {
-        auto* weather = m_context->GetWeather();
+        if (weatherName.empty())
+            return "Usage: ow_weather <clear|cloudy|rain|snow|fog|storm>";
+
+        auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
             return "Weather system not available";
 
-        Spark::WeatherType type = Spark::WeatherType::Clear;
+        Spark::WeatherPreset type = Spark::WeatherPreset::Clear;
         if (weatherName == "clear")
-            type = Spark::WeatherType::Clear;
+            type = Spark::WeatherPreset::Clear;
         else if (weatherName == "cloudy")
-            type = Spark::WeatherType::Cloudy;
+            type = Spark::WeatherPreset::Cloudy;
         else if (weatherName == "rain")
-            type = Spark::WeatherType::Rain;
+            type = Spark::WeatherPreset::Rain;
         else if (weatherName == "snow")
-            type = Spark::WeatherType::Snow;
+            type = Spark::WeatherPreset::Snow;
         else if (weatherName == "fog")
-            type = Spark::WeatherType::Fog;
+            type = Spark::WeatherPreset::Fog;
         else if (weatherName == "storm")
-            type = Spark::WeatherType::Storm;
+            type = Spark::WeatherPreset::Storm;
         else
             return "Unknown weather: " + weatherName;
 
-        weather->SetWeather(type, -1.0f, 5.0f);
+        if (!weather->SetWeather(type, -1.0f, 5.0f))
+            return "Weather change rejected";
         return "Weather set to " + weatherName + " (5s transition)";
     }
 
     std::string OWEngineSystems::SetTime(float hour)
     {
-        auto* timeOfDay = m_context->GetTimeOfDay();
+        auto* timeOfDay = m_context ? m_context->GetTemplateSceneService() : nullptr;
         if (!timeOfDay)
             return "Time-of-day system not available";
 
-        if (hour < 0.0f || hour >= 24.0f)
+        if (!std::isfinite(hour) || hour < 0.0f || hour >= 24.0f)
             return "Hour must be in [0, 24)";
 
-        timeOfDay->SetTimeOfDay(hour);
-        return "Time set to " + timeOfDay->GetTimeString();
+        if (!timeOfDay->SetTimeOfDay(hour))
+            return "Time-of-day system not available";
+        const int minutes = static_cast<int>(timeOfDay->GetTimeOfDay() * 60.0f);
+        return std::format("Time set to {:02}:{:02}", minutes / 60, minutes % 60);
     }
 
     std::string OWEngineSystems::GetWeatherStatus() const
     {
-        auto* weather = m_context->GetWeather();
+        auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
             return "Weather system not available";
 
-        return "Weather active (query via engine context)";
+        if (auto* scene = m_context->GetTemplateSceneService())
+            return std::string(scene->GetCurrentWeatherName());
+        return "Weather active";
     }
 
     std::string OWEngineSystems::GetAbilitySummary() const
@@ -314,11 +349,9 @@ namespace OpenWorld
 
     void OWEngineSystems::RegisterMusicTracks()
     {
-        auto* music = m_context->GetMusic();
+        auto* music = Spark::NativeDiagnostics::ResolveMusicService(m_context);
         if (!music)
             return;
-
-        using Spark::Audio::MusicTrack;
 
         // Exploration tracks per biome
         music->RegisterTrack(

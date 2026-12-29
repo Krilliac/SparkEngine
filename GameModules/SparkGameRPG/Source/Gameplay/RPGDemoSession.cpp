@@ -7,9 +7,11 @@
 
 #include "Character/RPGCharacterSystem.h"
 #include "Combat/RPGCombatSystem.h"
-#include "Engine/Gameplay/QuestSystem.h"
 #include "NPC/RPGNPCSystem.h"
 #include "World/RPGWorldSetup.h"
+
+#include "Enums/RPGEnums.h"
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -71,7 +73,7 @@ namespace RPG
             std::string activeEnemyName;
             RPGInventoryData inventory;
             std::array<EquipmentBonus, static_cast<size_t>(ItemSlot::Count)> equipment{};
-            std::vector<Spark::Gameplay::QuestProgressSnapshot> quests;
+            std::vector<Spark::NativeQuestProgress> quests;
             NPCSystemSnapshot npcs;
         };
 
@@ -165,13 +167,13 @@ namespace RPG
             result.quests.reserve(questCount);
             for (size_t questIndex = 0; questIndex < questCount; ++questIndex)
             {
-                Spark::Gameplay::QuestProgressSnapshot quest;
+                Spark::NativeQuestProgress quest;
                 int state = 0;
                 size_t objectiveCount = 0;
-                if (!(snapshot >> quest.questId >> state >> objectiveCount) || state < 1 || state > 3 ||
-                    objectiveCount > 64)
+                if (!(snapshot >> quest.questId >> state >> objectiveCount) || state < QuestCode::Active ||
+                    state > QuestCode::Failed || objectiveCount > 64)
                     return false;
-                quest.state = static_cast<Spark::Gameplay::QuestState>(state);
+                quest.state = static_cast<uint8_t>(state);
                 quest.objectiveCounts.resize(objectiveCount);
                 for (uint32_t& count : quest.objectiveCounts)
                 {
@@ -207,7 +209,7 @@ namespace RPG
 
             snapshot >> std::ws;
             return snapshot.eof() && npcSystem->ValidateState(result.npcs) &&
-                   Spark::Gameplay::QuestSystem::GetInstance().ValidateEntityState(result.quests);
+                   Spark::NativeDiagnostics::QuestValidateEntityState(result.quests);
         }
     } // namespace
 
@@ -237,7 +239,7 @@ namespace RPG
 
         if (m_playerCharacterId != 0)
         {
-            Spark::Gameplay::QuestSystem::GetInstance().ClearEntityState(m_playerCharacterId);
+            Spark::NativeDiagnostics::QuestClearEntityState(m_playerCharacterId);
             if (m_combat)
                 m_combat->ClearCharacterState(m_playerCharacterId);
             if (m_characters)
@@ -272,10 +274,9 @@ namespace RPG
         {
             m_combat->EndEncounter(m_activeEncounterId);
         }
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
         if (m_playerCharacterId != 0)
         {
-            quests.ClearEntityState(m_playerCharacterId);
+            Spark::NativeDiagnostics::QuestClearEntityState(m_playerCharacterId);
             m_combat->ClearCharacterState(m_playerCharacterId);
             m_characters->DestroyCharacter(m_playerCharacterId);
         }
@@ -295,7 +296,7 @@ namespace RPG
 
         EquipStarterGear(characterClass);
         m_inventory->AddItem(m_playerInventory, 1, 3);
-        quests.StartQuest(m_playerCharacterId, 1);
+        Spark::NativeDiagnostics::QuestStart(m_playerCharacterId, 1);
 
         m_lastAction = std::string("New ") + GetClassName(characterClass) + " adventure started in Oakhollow";
         return m_lastAction;
@@ -354,8 +355,7 @@ namespace RPG
         }
 
         m_currentAreaId = areaId;
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
-        quests.ReportProgress(m_playerCharacterId, Spark::Gameplay::QuestObjective::Type::Reach, areaId, 1);
+        Spark::NativeDiagnostics::QuestReportProgress(m_playerCharacterId, QuestCode::Reach, areaId, 1);
 
         if (destination->isSafeZone || destination->encounters.empty())
         {
@@ -384,7 +384,8 @@ namespace RPG
         }
 
         const auto ability = std::find_if(classDef->abilities.begin(), classDef->abilities.end(),
-                                          [character](const AbilityDef& candidate) {
+                                          [character](const AbilityDef& candidate)
+                                          {
                                               return !candidate.isPassive && candidate.baseDamage > 0.0f &&
                                                      candidate.requiredLevel <= character->level;
                                           });
@@ -568,12 +569,11 @@ namespace RPG
         m_characters->AddXP(m_playerCharacterId, 50);
         m_inventory->AddItem(m_playerInventory, 1, 1);
 
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
-        quests.ReportProgress(m_playerCharacterId, Spark::Gameplay::QuestObjective::Type::Kill, m_activeEnemyId, 1);
+        Spark::NativeDiagnostics::QuestReportProgress(m_playerCharacterId, QuestCode::Kill, m_activeEnemyId, 1);
         if (m_currentAreaId == 2)
         {
             m_inventory->AddItem(m_playerInventory, 200, 1);
-            quests.ReportProgress(m_playerCharacterId, Spark::Gameplay::QuestObjective::Type::Collect, 200, 1);
+            Spark::NativeDiagnostics::QuestReportProgress(m_playerCharacterId, QuestCode::Collect, 200, 1);
         }
         CompleteFinishedQuests();
 
@@ -586,10 +586,9 @@ namespace RPG
 
     void RPGDemoSession::CompleteFinishedQuests()
     {
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
-        for (const uint32_t questId : quests.GetActiveQuests(m_playerCharacterId))
+        for (const uint32_t questId : Spark::NativeDiagnostics::QuestGetActive(m_playerCharacterId))
         {
-            if (!quests.IsQuestComplete(m_playerCharacterId, questId))
+            if (!Spark::NativeDiagnostics::QuestIsComplete(m_playerCharacterId, questId))
             {
                 continue;
             }
@@ -599,11 +598,12 @@ namespace RPG
             // before committing the completion and restore the pack if any of them do not fit, so a full
             // pack keeps the quest active and retryable instead of destroying the reward.
             const RPGInventoryData packBeforeReward = m_playerInventory;
-            const Spark::Gameplay::QuestDefinition* definition = quests.GetQuestDef(questId);
+            Spark::NativeQuestDefinition definition;
+            const bool hasDefinition = Spark::NativeDiagnostics::QuestGetDefinition(questId, definition);
             bool rewardDelivered = true;
-            if (definition && quests.GetPolicy() != nullptr)
+            if (hasDefinition && m_characters->HasQuestPolicy())
             {
-                for (const auto& [itemId, count] : definition->itemRewards)
+                for (const auto& [itemId, count] : definition.itemRewards)
                 {
                     const int wanted = static_cast<int>(count);
                     if (m_inventory->AddItem(m_playerInventory, itemId, wanted) != wanted)
@@ -614,7 +614,7 @@ namespace RPG
                 }
             }
 
-            if (!rewardDelivered || !quests.CompleteQuest(m_playerCharacterId, questId))
+            if (!rewardDelivered || !Spark::NativeDiagnostics::QuestComplete(m_playerCharacterId, questId))
             {
                 m_playerInventory = packBeforeReward;
             }
@@ -656,8 +656,7 @@ namespace RPG
             return npc->name + " is not in the current area";
         }
 
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
-        quests.ReportProgress(m_playerCharacterId, Spark::Gameplay::QuestObjective::Type::Talk, npcId, 1);
+        Spark::NativeDiagnostics::QuestReportProgress(m_playerCharacterId, QuestCode::Talk, npcId, 1);
         CompleteFinishedQuests();
 
         m_lastAction = "Talked with " + npc->name;
@@ -706,31 +705,30 @@ namespace RPG
             return "RPG demo session is not available";
         }
 
-        return Spark::Gameplay::QuestSystem::GetInstance().StartQuest(m_playerCharacterId, questId)
+        return Spark::NativeDiagnostics::QuestStart(m_playerCharacterId, questId)
                    ? "Accepted quest " + std::to_string(questId)
                    : "Quest " + std::to_string(questId) + " is unavailable or already active";
     }
 
     std::string RPGDemoSession::GetObjectiveSummary() const
     {
-        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
-        const auto progress = quests.CaptureEntityState(m_playerCharacterId);
+        const auto progress = Spark::NativeDiagnostics::QuestCaptureEntityState(m_playerCharacterId);
         for (const auto& quest : progress)
         {
-            if (quest.state != Spark::Gameplay::QuestState::Active)
+            if (quest.state != QuestCode::Active)
                 continue;
-            const auto* def = quests.GetQuestDef(quest.questId);
-            if (!def)
+            Spark::NativeQuestDefinition def;
+            if (!Spark::NativeDiagnostics::QuestGetDefinition(quest.questId, def))
                 continue;
-            for (size_t i = 0; i < def->objectives.size(); ++i)
+            for (size_t i = 0; i < def.objectives.size(); ++i)
             {
-                const auto& objective = def->objectives[i];
+                const auto& objective = def.objectives[i];
                 const auto count = i < quest.objectiveCounts.size() ? quest.objectiveCounts[i] : 0u;
                 if (count < objective.requiredCount)
-                    return def->name + " - " + objective.description + " (" + std::to_string(count) + "/" +
+                    return def.name + " - " + objective.description + " (" + std::to_string(count) + "/" +
                            std::to_string(objective.requiredCount) + ")";
             }
-            return def->name + " - objectives met";
+            return def.name + " - objectives met";
         }
         return "Check nearby townsfolk for quests";
     }
@@ -755,8 +753,7 @@ namespace RPG
                << " | Carry: " << m_inventory->GetTotalWeight(m_playerInventory) << '/' << m_playerInventory.maxWeight
                << " kg\n";
         status << "Objective: " << GetObjectiveSummary() << '\n';
-        status << "Active quests: "
-               << Spark::Gameplay::QuestSystem::GetInstance().GetActiveQuests(m_playerCharacterId).size() << '\n';
+        status << "Active quests: " << Spark::NativeDiagnostics::QuestGetActive(m_playerCharacterId).size() << '\n';
         if (m_activeEncounterId != 0)
         {
             status << "Enemy: " << m_activeEnemyName << " (HP " << static_cast<int>(m_activeEnemyHealth) << ")\n";
@@ -771,7 +768,7 @@ namespace RPG
         if (!character || !m_npcs || !m_world || !m_world->GetArea(m_currentAreaId))
             return {};
 
-        const auto questState = Spark::Gameplay::QuestSystem::GetInstance().CaptureEntityState(m_playerCharacterId);
+        const auto questState = Spark::NativeDiagnostics::QuestCaptureEntityState(m_playerCharacterId);
         std::ostringstream snapshot;
         snapshot << std::setprecision(std::numeric_limits<float>::max_digits10) << "RPGDEMO " << kRPGDemoSnapshotVersion
                  << ' ' << static_cast<int>(character->classId) << ' ' << character->level << ' ' << character->xp
@@ -799,7 +796,7 @@ namespace RPG
         }
 
         snapshot << ' ' << questState.size();
-        for (const Spark::Gameplay::QuestProgressSnapshot& quest : questState)
+        for (const Spark::NativeQuestProgress& quest : questState)
         {
             snapshot << ' ' << quest.questId << ' ' << static_cast<int>(quest.state) << ' '
                      << quest.objectiveCounts.size();
@@ -858,9 +855,8 @@ namespace RPG
         character->equipment = snapshot.equipment;
         character->freeStatPoints = snapshot.freeStatPoints;
 
-        auto& questSystem = Spark::Gameplay::QuestSystem::GetInstance();
-        questSystem.ClearEntityState(m_playerCharacterId);
-        if (!questSystem.RestoreEntityState(m_playerCharacterId, snapshot.quests))
+        Spark::NativeDiagnostics::QuestClearEntityState(m_playerCharacterId);
+        if (!Spark::NativeDiagnostics::QuestRestoreEntityState(m_playerCharacterId, snapshot.quests))
         {
             Reset(snapshot.characterClass);
             return false;

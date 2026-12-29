@@ -1785,6 +1785,7 @@
       "trust_boundary": "untrusted-file",
       "source_files": [
         "GameModules/SparkGameMMOFPS/Source/Data/TFDataTables.cpp",
+        "GameModules/SparkGameMMOFPS/Source/Data/TFDataTablesInternal.h",
         "GameModules/SparkGameMMOFPS/Source/Data/TFDataTablesParseRoster.cpp"
       ],
       "formats": [
@@ -2975,17 +2976,6 @@
   "deferred_candidates": [],
   "exempt_candidates": [
     {
-      "source_file": "GameModules/SparkGame/Source/Core/ShowcaseLocalization.cpp",
-      "classification": "delegating-call-site",
-      "justification": "LoadShowcaseStrings passes the fixed kShowcaseLanguageFiles paths (Assets/Localization/SparkGame/showcase_en.json and showcase_fr.json under the content root) to the engine StringTable::LoadFromFile and LocalizationSystem::LoadLanguage, then only checks the decoded tables with HasEntry against the compiled-in key list; the file decodes no localization bytes itself, so the catalog-parsing risk stays with the localization-system record.",
-      "detected_by": [
-        "parse-entry"
-      ],
-      "delegates_to": [
-        "localization-system"
-      ]
-    },
-    {
       "source_file": "GameModules/SparkGameFPS/Source/Core/HeadlessArena.cpp",
       "classification": "delegating-call-site",
       "justification": "The headless arena loads the fixed Scenes/level1.scene path through the data-only SceneManager::LoadScene and reads the decoded nodes; the file decodes no scene bytes itself.",
@@ -3571,6 +3561,17 @@
       ],
       "delegates_to": [
         "audio-sound-effect"
+      ]
+    },
+    {
+      "source_file": "SparkEngine/Source/Core/EngineSdkDiagnostics.cpp",
+      "classification": "delegating-call-site",
+      "justification": "NativeDiagnostics::ValidateStringTableKeys constructs a StringTable and calls StringTable::LoadFromFile, the inventoried localization-system parser.",
+      "detected_by": [
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "localization-system"
       ]
     },
     {

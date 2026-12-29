@@ -223,8 +223,8 @@ namespace Terrafront
             m_debugCmd = false;
         }
 
-        World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
-        if (world)
+        ::World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
+        if (world && world == m_spawnedWorld)
         {
             for (const uint32_t ent : m_entities)
             {
@@ -233,6 +233,7 @@ namespace Terrafront
                     world->DestroyEntity(e);
             }
         }
+        m_spawnedWorld = nullptr;
         m_entities.clear();
         m_spawned = false;
         m_initialized = false;
@@ -255,10 +256,11 @@ namespace Terrafront
     {
         // Same readiness bar as TFRegionDecor minus the data tables (the layout
         // is compile-time): engine ECS world + TFWorldSetup (TerrainHeightAt).
-        World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
+        ::World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
         if (!world || !m_ctx->world)
             return;
 
+        m_spawnedWorld = world;
         m_entities.reserve(std::size(kLayout));
         for (const Piece& p : kLayout)
         {
@@ -286,8 +288,8 @@ namespace Terrafront
             return;
         m_interactDebounce = std::max(0.0f, m_interactDebounce - deltaTime);
 
-        if (!m_ctx->HasLocalPlayer())
-            return; // dedicated server: never spawns decor, never polls input
+        if (!m_ctx->HasLocalPlayer() || (m_ctx->engine && m_ctx->engine->IsHeadless()))
+            return; // dedicated/headless server: never spawns decor, never polls input
         if (!m_spawned)
             SpawnAll();
 

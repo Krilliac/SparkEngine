@@ -17,6 +17,8 @@
 #include "Persistence/TFUnlockTree.h" // W6 progression expansion: unlock table
 #include "Utils/JsonUtils.h"
 #include "Utils/LogMacros.h"
+#include "World/TFAssetPaths.h"
+#include "World/TFWorldSetup.h"
 
 #include <cstring>
 
@@ -238,8 +240,22 @@ namespace Terrafront
 
     void TFProgressionSystem::LoadSuitTable()
     {
+        if (m_ctx && m_ctx->contentRootUtf8.empty())
+        {
+            EnsureContextContentRoot(*m_ctx);
+        }
+        const std::string_view contentRoot =
+            (m_ctx && m_ctx->world && !m_ctx->world->ContentRoot().empty())
+                ? m_ctx->world->ContentRoot()
+                : (m_ctx ? std::string_view(m_ctx->contentRootUtf8) : std::string_view{});
+        const std::filesystem::path resolvedSuitsPath = ResolveContentFilesystemPath(contentRoot, kSuitsJsonPath);
+        if (resolvedSuitsPath.empty())
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] suits: cannot resolve %s (no passives)", kSuitsJsonPath);
+            return;
+        }
         std::string text;
-        if (!ReadAllText(kSuitsJsonPath, text))
+        if (!ReadAllText(resolvedSuitsPath, text))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] suits: cannot open %s (no passives)", kSuitsJsonPath);
             return;

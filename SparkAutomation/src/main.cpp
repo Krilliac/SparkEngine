@@ -740,9 +740,25 @@ namespace
         return passed ? 0 : 1;
     }
 
-    constexpr std::array<std::string_view, 12> kSupportedInstalledSdkModules = {
-        "Blank3D",    "EmptyProject",       "FPSStarter",     "MMOStarter",   "MultiplayerArena",    "PlatformerKit",
-        "RPGStarter", "ThirdPersonStarter", "TopDownStarter", "SparkGameFPS", "SparkGamePlatformer", "SparkGameRTS",
+    constexpr std::array<std::string_view, 18> kSupportedInstalledSdkModules = {
+        "Blank3D",
+        "EmptyProject",
+        "FPSStarter",
+        "MMOStarter",
+        "MultiplayerArena",
+        "PlatformerKit",
+        "RPGStarter",
+        "ThirdPersonStarter",
+        "TopDownStarter",
+        "SparkGameFPS",
+        "SparkGamePlatformer",
+        "SparkGameRTS",
+        "SparkGameVisualScript",
+        "SparkGame",
+        "SparkGameOpenWorld",
+        "SparkGameRPG",
+        "SparkGameARPG",
+        "SparkGameRacing",
     };
 
     void Usage()
@@ -753,7 +769,7 @@ namespace
                      "[--captured-log <path>] [--json <path>] [--junit <path>] [--version] [-- <runtime args>]\n";
         std::cout << "       SparkAutomation --verify-installed-game-sdk --engine-build-dir <dir> --repo-root <dir> "
                      "--scratch-dir <dir> [--config Release|Debug] "
-                     "[--module <TemplateName|SparkGameFPS|SparkGamePlatformer|SparkGameRTS>] "
+                     "[--module <TemplateName|PureSdkGameModuleName>] "
                      "[--json-report <path>] [--junit-report <path>]\n";
     }
 } // namespace

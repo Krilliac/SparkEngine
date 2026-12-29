@@ -13,7 +13,9 @@
  */
 #include "World/TFWorldCollision.h"
 
+#include "World/TFAssetPaths.h"
 #include "World/TFWorldCollisionInternal.h" // WorldCollisionDetail: kMaxBodies, kMinHalfExtentM, kDegToRad
+#include "World/TFWorldSetup.h"
 
 #include "Physics/PhysicsSystem.h"
 #include "Spark/IEngineContext.h"
@@ -166,6 +168,23 @@ namespace Terrafront
     {
         Shutdown();
 
+        if (ctx.contentRootUtf8.empty())
+        {
+            EnsureContextContentRoot(ctx);
+        }
+        m_contentRootUtf8 = (ctx.world && !ctx.world->ContentRoot().empty()) ? std::string(ctx.world->ContentRoot())
+                                                                             : ctx.contentRootUtf8;
+        const std::filesystem::path resolvedSceneFile = ResolveContentFilesystemPath(m_contentRootUtf8, scenePath);
+        if (resolvedSceneFile.empty())
+        {
+            m_physics = nullptr;
+            SPARK_LOG_WARN(Spark::LogCategory::Game,
+                           "[TF] world collision: rejected or missing scene '%s' - no static bodies built",
+                           scenePath.c_str());
+            return false;
+        }
+        const std::string resolvedScenePath = resolvedSceneFile.string();
+
         ::PhysicsSystem* physics = ctx.engine ? ctx.engine->GetPhysics() : nullptr;
         // Jolt-live probe: the no-Jolt stub returns valid dummy bodies, so the
         // only trustworthy signal is the Jolt world itself (TFVehiclePhysics
@@ -179,11 +198,11 @@ namespace Terrafront
         }
 
         std::vector<SceneObj> objs;
-        if (!ParseScene(scenePath, objs) || objs.empty())
+        if (!ParseScene(resolvedScenePath, objs) || objs.empty())
         {
             m_physics = nullptr;
             SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] world collision: cannot parse %s - no static bodies built",
-                           scenePath.c_str());
+                           resolvedScenePath.c_str());
             return false;
         }
         m_physics = physics;
@@ -211,8 +230,10 @@ namespace Terrafront
                 auto it = objAabbs.find(o.model);
                 if (it == objAabbs.end())
                 {
+                    const std::filesystem::path resolvedModelFile =
+                        ResolveContentFilesystemPath(m_contentRootUtf8, o.model);
                     float mn[3], mx[3];
-                    if (ObjLocalAabb(o.model, mn, mx))
+                    if (!resolvedModelFile.empty() && ObjLocalAabb(resolvedModelFile.string(), mn, mx))
                         it = objAabbs
                                  .emplace(o.model, std::make_pair(std::array<float, 3>{mn[0], mn[1], mn[2]},
                                                                   std::array<float, 3>{mx[0], mx[1], mx[2]}))
@@ -359,6 +380,7 @@ namespace Terrafront
         }
         m_bodies.clear();
         m_modelAabbCache.clear();
+        m_contentRootUtf8.clear();
         m_physics = nullptr;
     }
 

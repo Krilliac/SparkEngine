@@ -4,13 +4,17 @@
  */
 
 #include "ARPGDungeonSystem.h"
-#include "Engine/ECS/Components.h"
 #include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
+#if defined(SPARK_HAS_IMGUI) && !__has_include(<imgui.h>)
+#undef SPARK_HAS_IMGUI
+#endif
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
 #endif
 
+#include <algorithm>
 #include <random>
 #include <sstream>
 #include <string_view>
@@ -50,10 +54,12 @@ namespace ARPG
     void ARPGDungeonSystem::PlaceCryptKit()
     {
         auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world)
+        if (!world || (m_context && m_context->IsHeadless()))
         {
             return;
         }
+
+        m_ownedWorld = world;
 
         // Meters, pivot at the ground-contact centre, front facing +Z (source Art/Blender/SparkGameARPG/arpg_kit.blend).
         // The hero starts at the origin looking down -Z: urns (the art for the "arpg_urn" fracture pattern registered
@@ -68,41 +74,89 @@ namespace ARPG
         {
             const char* name;
             const char* meshPath;
-            DirectX::XMFLOAT3 position;
+            float position[3];
             float yawDegrees;
+            float tint[4];
+            float emissive;
         };
         static constexpr KitProp kit[] = {
-            {"Crypt_Urn_West", "Assets/Models/ARPG/Kit/destructible_urn.obj", {-4.0f, 0.0f, -3.0f}, 20.0f},
-            {"Crypt_Urn_East", "Assets/Models/ARPG/Kit/destructible_urn.obj", {4.0f, 0.0f, -3.5f}, -35.0f},
-            {"Crypt_Urn_Alcove", "Assets/Models/ARPG/Kit/destructible_urn.obj", {-4.6f, 0.0f, -10.0f}, 75.0f},
-            {"Crypt_SpikeTrap", "Assets/Models/ARPG/Kit/spike_trap.obj", {0.0f, 0.0f, -7.0f}, 0.0f},
-            {"Crypt_LootPile", "Assets/Models/ARPG/Kit/loot_pile.obj", {3.5f, 0.0f, -11.0f}, -30.0f},
-            {"Crypt_PortalGate", "Assets/Models/ARPG/Kit/portal_gate.obj", {0.0f, 0.0f, -14.0f}, 0.0f},
+            {"Crypt_Urn_West",
+             "Assets/Models/ARPG/Kit/destructible_urn.obj",
+             {-4.0f, 0.0f, -3.0f},
+             20.0f,
+             {0.76f, 0.44f, 0.28f, 1.0f},
+             0.0f},
+            {"Crypt_Urn_East",
+             "Assets/Models/ARPG/Kit/destructible_urn.obj",
+             {4.0f, 0.0f, -3.5f},
+             -35.0f,
+             {0.76f, 0.44f, 0.28f, 1.0f},
+             0.0f},
+            {"Crypt_Urn_Alcove",
+             "Assets/Models/ARPG/Kit/destructible_urn.obj",
+             {-4.6f, 0.0f, -10.0f},
+             75.0f,
+             {0.76f, 0.44f, 0.28f, 1.0f},
+             0.0f},
+            {"Crypt_SpikeTrap",
+             "Assets/Models/ARPG/Kit/spike_trap.obj",
+             {0.0f, 0.0f, -7.0f},
+             0.0f,
+             {0.55f, 0.58f, 0.64f, 1.0f},
+             0.0f},
+            {"Crypt_LootPile",
+             "Assets/Models/ARPG/Kit/loot_pile.obj",
+             {3.5f, 0.0f, -11.0f},
+             -30.0f,
+             {0.98f, 0.78f, 0.22f, 1.0f},
+             0.25f},
+            {"Crypt_PortalGate",
+             "Assets/Models/ARPG/Kit/portal_gate.obj",
+             {0.0f, 0.0f, -14.0f},
+             0.0f,
+             {0.35f, 0.78f, 1.0f, 1.0f},
+             1.35f},
             {"Crypt_Pillar_West",
              "Assets/Models/ModuleKits/ARPG/necrotic_combat_pillar.obj",
              {-2.5f, 0.0f, -9.0f},
+             0.0f,
+             {0.42f, 0.36f, 0.52f, 1.0f},
              0.0f},
             {"Crypt_Pillar_East",
              "Assets/Models/ModuleKits/ARPG/necrotic_combat_pillar.obj",
              {2.5f, 0.0f, -9.0f},
+             0.0f,
+             {0.42f, 0.36f, 0.52f, 1.0f},
              0.0f},
             {"Crypt_Brazier_West",
              "Assets/Models/ModuleKits/ARPG/summoner_ritual_brazier.obj",
              {-3.2f, 0.0f, -13.0f},
-             0.0f},
+             0.0f,
+             {1.0f, 0.56f, 0.18f, 1.0f},
+             1.15f},
             {"Crypt_Brazier_East",
              "Assets/Models/ModuleKits/ARPG/summoner_ritual_brazier.obj",
              {3.2f, 0.0f, -13.0f},
-             0.0f},
-            {"Crypt_ArcaneChest", "Assets/Models/ModuleKits/ARPG/arcane_loot_chest.obj", {5.0f, 0.0f, -12.6f}, -60.0f},
+             0.0f,
+             {1.0f, 0.56f, 0.18f, 1.0f},
+             1.15f},
+            {"Crypt_ArcaneChest",
+             "Assets/Models/ModuleKits/ARPG/arcane_loot_chest.obj",
+             {5.0f, 0.0f, -12.6f},
+             -60.0f,
+             {0.62f, 0.46f, 0.96f, 1.0f},
+             0.35f},
         };
         for (const KitProp& prop : kit)
         {
-            EntityID entity = world->CreateEntity(prop.name);
-            world->AddComponent<Transform>(entity, Transform{prop.position, {0.0f, prop.yawDegrees, 0.0f}, {1, 1, 1}});
-            MeshRenderer& renderer = world->AddComponent<MeshRenderer>(entity);
-            renderer.meshPath = prop.meshPath;
-            m_kitEntities.push_back(static_cast<uint32_t>(entity));
+            const uint32_t entityId = Spark::NativeDiagnostics::WorldCreateEntity(*world, prop.name);
+            const float rot[3] = {0.0f, prop.yawDegrees, 0.0f};
+            const float scale[3] = {1.0f, 1.0f, 1.0f};
+            Spark::NativeDiagnostics::WorldSetTransform(*world, entityId, prop.position, rot, scale);
+            Spark::NativeDiagnostics::WorldSetMesh(*world, entityId, prop.meshPath, prop.emissive, true);
+            Spark::NativeDiagnostics::WorldSetMeshTint(*world, entityId, prop.tint[0], prop.tint[1], prop.tint[2],
+                                                       prop.tint[3]);
+            m_kitEntities.push_back(entityId);
         }
         Spark::ModuleLog::Info(m_context, "ARPG crypt: placed {} kit props (ARPG Kit and ModuleKits/ARPG)",
                                m_kitEntities.size());
@@ -114,18 +168,18 @@ namespace ARPG
     void ARPGDungeonSystem::RemoveCryptKit()
     {
         auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        if (world && world == m_ownedWorld)
         {
             for (uint32_t entityId : m_kitEntities)
             {
-                auto entity = static_cast<EntityID>(entityId);
-                if (world->GetRegistry().valid(entity))
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, entityId))
                 {
-                    world->DestroyEntity(entity);
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
                 }
             }
         }
         m_kitEntities.clear();
+        m_ownedWorld = nullptr;
     }
 
     void ARPGDungeonSystem::RebuildCryptKitAfterWorldLoad()
@@ -134,22 +188,22 @@ namespace ARPG
         // drop them unused, remove every restored kit prop (it may come from an older kit layout) and place anew.
         m_kitEntities.clear();
         auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world)
+        if (!world || (m_context && m_context->IsHeadless()))
         {
             return;
         }
 
-        std::vector<EntityID> restoredProps;
-        for (const EntityID entity : world->GetEntitiesWith<NameComponent>())
+        if (world != m_ownedWorld)
         {
-            if (std::string_view(world->GetComponent<NameComponent>(entity)->name).starts_with(CRYPT_PROP_PREFIX))
-            {
-                restoredProps.push_back(entity);
-            }
+            m_ownedWorld = nullptr;
+            PlaceCryptKit();
+            return;
         }
-        for (const EntityID entity : restoredProps)
+        const std::vector<uint32_t> restoredProps =
+            Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, CRYPT_PROP_PREFIX);
+        for (const uint32_t entityId : restoredProps)
         {
-            world->DestroyEntity(entity);
+            Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
         }
         PlaceCryptKit();
     }

@@ -2094,7 +2094,7 @@ if(BUILD_GAME_MODULES)
             # ModuleManager loads modules dynamically. Retain their build order
             # without putting the DLLs on the player's link line.
             add_dependencies(SparkEngine ${_MOD_NAME})
-            if(WIN32 AND NOT _MOD_NAME STREQUAL "SparkGameFPS")
+            if(WIN32 AND _MOD_NAME MATCHES "^SparkGameMMO(FPS)?$")
                 spark_internal_runtime_headers(${_MOD_NAME})
             endif()
             add_custom_command(TARGET SparkEngine POST_BUILD

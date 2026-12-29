@@ -9,16 +9,16 @@
 
 #include "RacingEngineSystems.h"
 #include "RacingPersistence.h"
+#include "Camera/RacingCameraSystem.h"
+#include <Spark/EventSystem.h>
+#include <Spark/IDestructionService.h>
+#include <Spark/IMusicService.h>
+#include <Spark/IReplayService.h>
+#include <Spark/ISaveService.h>
+#include <Spark/ITemplateSceneService.h>
+#include <Spark/IWeatherService.h>
 #include <Spark/ModuleLog.h>
-
-// Engine systems
-#include "Audio/MusicManager.h"
-#include "Engine/Events/EventSystem.h"
-#include "Engine/SaveSystem/SaveSystem.h"
-#include "Engine/Replay/ReplaySystem.h"
-#include "Graphics/WeatherSystem.h"
-#include "Engine/Destruction/DestructionSystem.h"
-// CoroutineScheduler.h excluded — C++20 coroutine header bugs with GCC 13
+#include <Spark/NativeDiagnostics.h>
 
 #include <filesystem>
 #include <system_error>
@@ -33,7 +33,7 @@ namespace Racing
 
     bool RacingEngineSystems::Initialize(Spark::IEngineContext* context, RacingVehicleSystem* vehicleSystem,
                                          RacingTrackSystem* trackSystem, RacingRaceManager* raceManager,
-                                         RacingAIDriver* aiDriver)
+                                         RacingAIDriver* aiDriver, RacingCameraSystem* cameraSystem)
     {
         if (!context)
             return false;
@@ -43,6 +43,7 @@ namespace Racing
         m_trackSystem = trackSystem;
         m_raceManager = raceManager;
         m_aiDriver = aiDriver;
+        m_cameraSystem = cameraSystem;
 
         Spark::ModuleLog::Info(m_context, "[Racing] Initializing engine system integrations...");
         Spark::ModuleLog::Info(m_context, "Racing engine systems initializing");
@@ -69,12 +70,12 @@ namespace Racing
             return;
 
         // Weather affects track grip each frame
-        if (auto* weather = m_context->GetWeather())
+        if (auto* scenes = m_context->GetTemplateSceneService())
         {
-            const auto& state = weather->GetCurrentState();
-            if (state.type == Spark::WeatherType::Storm)
+            const auto weather = scenes->GetCurrentWeatherName();
+            if (weather == "Storm" || weather == "storm")
                 m_trackGripMultiplier = 0.5f;
-            else if (state.type == Spark::WeatherType::Rain)
+            else if (weather == "Rain" || weather == "rain")
                 m_trackGripMultiplier = 0.7f;
             else
                 m_trackGripMultiplier = 1.0f;
@@ -102,6 +103,7 @@ namespace Racing
         m_trackSystem = nullptr;
         m_raceManager = nullptr;
         m_aiDriver = nullptr;
+        m_cameraSystem = nullptr;
         m_initialized = false;
     }
 
@@ -111,7 +113,7 @@ namespace Racing
 
     void RacingEngineSystems::RegisterMusicTracks()
     {
-        auto* music = m_context->GetMusic();
+        auto* music = Spark::NativeDiagnostics::ResolveMusicService(m_context);
         if (!music)
             return;
 
@@ -134,13 +136,6 @@ namespace Racing
         registerTrack("victory", "Assets/Audio/Racing/Music/victory.wav", 130.0f, false);
         registerTrack("defeat", "Assets/Audio/Racing/Music/defeat.wav", 80.0f, false);
 
-        // Race playlist
-        Spark::Audio::Playlist racePlaylist;
-        racePlaylist.name = "race_music";
-        racePlaylist.trackNames = {"race_music_1", "race_music_2"};
-        racePlaylist.mode = Spark::Audio::PlaylistMode::Shuffle;
-        music->RegisterPlaylist(racePlaylist);
-
         // Dynamic music: exploration (menu) -> combat (racing)
         Spark::Audio::DynamicMusicState dynamicState;
         dynamicState.explorationTrack = "menu_theme";
@@ -151,7 +146,7 @@ namespace Racing
 
         music->Play("menu_theme", 1.0f);
 
-        Spark::ModuleLog::Info(m_context, "[Racing] Audio: 7 music tracks, 1 playlist registered");
+        Spark::ModuleLog::Info(m_context, "[Racing] Audio: 7 music tracks registered");
     }
 
     // =============================================================================
@@ -188,11 +183,12 @@ namespace Racing
 
     void RacingEngineSystems::SetupSaveSystem()
     {
-        auto* save = m_context->GetSaveSystem();
-        if (!save)
+        // Hosts without scene configuration (including legacy save contexts) own their save directory.
+        auto* scenes = m_context->GetTemplateSceneService();
+        if (!scenes || !Spark::NativeDiagnostics::ResolveSaveService(m_context))
             return;
 
-        if (!save->Initialize("Saves/Racing"))
+        if (!scenes->ConfigureSaveSystem("Saves/Racing", 3))
         {
             Spark::ModuleLog::Error(m_context, "[Racing] Save: failed to initialize Saves/Racing");
             return;
@@ -208,7 +204,7 @@ namespace Racing
         if (!m_context)
             return "Engine systems not initialized";
 
-        auto* save = m_context->GetSaveSystem();
+        auto* save = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         if (!save)
             return "Save system not available";
 
@@ -231,7 +227,40 @@ namespace Racing
             return "Failed to snapshot racing state: " + snapshotError;
         const std::unordered_map<std::string, std::string> customState = {
             {std::string(RacingPersistence::StateKey), encoded}};
-        if (!save->Save(slotName, *world, meta, customState))
+
+        // The race snapshot recreates these entities. Serializing them too duplicates the entire grid on load.
+        // A headless simulation may use a separate save world. Leave its presentation and all Jolt bodies alone.
+        const bool kit = m_trackSystem->m_kitWorld == world;
+        const bool cars = m_vehicleSystem->m_visualWorld == world;
+        const bool camera = m_cameraSystem && m_cameraSystem->m_cameraWorld == world;
+        if (kit)
+            m_trackSystem->RemoveTrackKit();
+        if (cars)
+            m_vehicleSystem->DestroyAllVehicleVisuals();
+        if (camera)
+            m_cameraSystem->DestroyWorldCameraEntity();
+
+        bool saved = false;
+        try
+        {
+            saved = save->Save(slotName, *world, meta, customState);
+        }
+        catch (...)
+        {
+            // A host serializer can throw. Restore the live presentation before reporting the failed save.
+            saved = false;
+        }
+        if (kit)
+            m_trackSystem->PlaceTrackKit();
+        if (cars)
+        {
+            size_t gridIndex = 0;
+            for (const auto& car : m_vehicleSystem->GetVehicles())
+                m_vehicleSystem->CreateVehicleVisual(car, gridIndex++);
+        }
+        if (camera)
+            m_cameraSystem->SyncWorldCameraEntity();
+        if (!saved)
             return "Failed to save race data to slot: " + slotName;
         return "Race data saved to slot: " + slotName;
     }
@@ -243,7 +272,7 @@ namespace Racing
         if (!m_context)
             return "Engine systems not initialized";
 
-        auto* save = m_context->GetSaveSystem();
+        auto* save = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         if (!save)
             return "Save system not available";
 
@@ -286,6 +315,17 @@ namespace Racing
                 return "Failed to load race data from slot: " + slotName;
             return "Invalid racing state in slot '" + slotName + "': " + error;
         }
+        // The host replaced the registry in place. Old numeric IDs may now belong to unrelated saved entities.
+        if (m_trackSystem->m_kitWorld == world)
+            m_trackSystem->m_kitWorld = nullptr;
+        if (m_vehicleSystem->m_visualWorld == world)
+            m_vehicleSystem->m_visualWorld = nullptr;
+        if (m_cameraSystem && m_cameraSystem->m_cameraWorld == world)
+        {
+            m_cameraSystem->m_cameraWorld = nullptr;
+            m_cameraSystem->DestroyWorldCameraEntity();
+            m_cameraSystem->SyncWorldCameraEntity();
+        }
         if (!RacingPersistence::Apply(snapshot, *m_trackSystem, *m_vehicleSystem, *m_raceManager, *m_aiDriver, error))
         {
             return "Invalid racing state in slot '" + slotName + "': " + error;
@@ -305,7 +345,7 @@ namespace Racing
 
     void RacingEngineSystems::SetupReplay()
     {
-        auto* replay = m_context->GetReplay();
+        auto* replay = m_context ? m_context->GetReplayService() : nullptr;
         if (!replay)
             return;
 
@@ -318,7 +358,7 @@ namespace Racing
 
     std::string RacingEngineSystems::ToggleReplay(const std::string& action)
     {
-        auto* replay = m_context->GetReplay();
+        auto* replay = m_context ? m_context->GetReplayService() : nullptr;
         if (!replay)
             return "Replay system not available";
 
@@ -329,17 +369,17 @@ namespace Racing
         }
         if (action == "stop")
         {
-            if (replay->IsRecording())
-                replay->StopRecording();
+            replay->StopRecording();
+            if (auto* scenes = m_context->GetTemplateSceneService())
+                scenes->StopReplayPlayback();
             else
-                replay->StopPlayback();
+                return "Recording stopped; playback control unavailable";
             return "Recording/playback stopped";
         }
         if (action == "play")
         {
             replay->StartPlayback();
-            replay->SetCamera(Spark::PlaybackCamera::FollowCam);
-            return "Replay playback started (follow cam)";
+            return "Replay playback started";
         }
 
         return "Usage: race_replay <record|stop|play>";
@@ -353,7 +393,7 @@ namespace Racing
         if (!m_context)
             return "Replay system not available";
 
-        auto* replay = m_context->GetReplay();
+        auto* replay = m_context ? m_context->GetReplayService() : nullptr;
         if (!replay)
             return "Replay system not available";
 
@@ -380,32 +420,34 @@ namespace Racing
 
     void RacingEngineSystems::SetupWeather()
     {
-        auto* weather = m_context->GetWeather();
+        auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
             return;
 
         // Default: dry conditions, full grip
-        weather->SetWeather(Spark::WeatherType::Clear, 1.0f, 0.0f);
+        if (!weather->SetWeather(Spark::WeatherPreset::Clear, 1.0f, 0.0f))
+            return;
 
         Spark::ModuleLog::Info(m_context, "[Racing] Weather: clear skies, full grip");
     }
 
     std::string RacingEngineSystems::SetWeather(const std::string& weatherName)
     {
-        auto* weather = m_context->GetWeather();
+        auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
             return "Weather system not available";
 
+        bool accepted = false;
         if (weatherName == "clear")
-            weather->SetWeather(Spark::WeatherType::Clear, 1.0f, 3.0f);
+            accepted = weather->SetWeather(Spark::WeatherPreset::Clear, 1.0f, 3.0f);
         else if (weatherName == "rain")
-            weather->SetWeather(Spark::WeatherType::Rain, 0.7f, 5.0f);
+            accepted = weather->SetWeather(Spark::WeatherPreset::Rain, 0.7f, 5.0f);
         else if (weatherName == "storm")
-            weather->SetWeather(Spark::WeatherType::Storm, 1.0f, 8.0f);
+            accepted = weather->SetWeather(Spark::WeatherPreset::Storm, 1.0f, 8.0f);
         else
             return "Unknown weather. Options: clear, rain, storm";
 
-        return "Weather set to: " + weatherName;
+        return accepted ? "Weather set to: " + weatherName : "Weather system not available";
     }
 
     // =============================================================================
@@ -414,7 +456,7 @@ namespace Racing
 
     void RacingEngineSystems::SetupDestruction()
     {
-        auto* destruction = m_context->GetDestruction();
+        auto* destruction = m_context->GetDestructionService();
         if (!destruction)
             return;
 

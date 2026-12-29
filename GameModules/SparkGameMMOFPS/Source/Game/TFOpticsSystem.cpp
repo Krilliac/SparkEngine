@@ -9,6 +9,8 @@
 #include "Game/TFOpticsSystem.h"
 
 #include "Game/TFWeaponSystem.h"
+#include "World/TFAssetPaths.h"
+#include "World/TFWorldSetup.h"
 
 #include "Input/InputManager.h"
 #include "Spark/IEngineContext.h"
@@ -121,13 +123,41 @@ namespace Terrafront
         }
     }
 
+    void TFOpticsSystem::SetContentRoot(std::string_view contentRootUtf8)
+    {
+        if (contentRootUtf8.empty() || m_contentRootUtf8 == contentRootUtf8)
+            return;
+        m_contentRootUtf8.assign(contentRootUtf8);
+    }
+
     void TFOpticsSystem::EnsureTable()
     {
         if (m_tableLoaded)
             return;
-        m_tableLoaded = true; // one attempt; missing file == all irons (feature off)
 
-        std::ifstream f(kWeaponsJsonPath, std::ios::binary);
+        if (m_contentRootUtf8.empty())
+        {
+            std::error_code ec;
+            const std::filesystem::path cwd = std::filesystem::current_path(ec);
+            if (!ec)
+            {
+                if (const auto resolvedRoot =
+                        ResolveModuleContentRoot(cwd, Spark::RuntimePackage::GetExecutableDirectory()))
+                {
+                    m_contentRootUtf8 = resolvedRoot->utf8Path;
+                }
+            }
+        }
+
+        const std::filesystem::path resolvedWeaponsPath =
+            ResolveContentFilesystemPath(m_contentRootUtf8, kWeaponsJsonPath);
+        if (resolvedWeaponsPath.empty())
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] optics: cannot resolve %s (irons only)", kWeaponsJsonPath);
+            return;
+        }
+
+        std::ifstream f(resolvedWeaponsPath, std::ios::binary);
         if (!f.is_open())
         {
             SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] optics: cannot open %s (irons only)", kWeaponsJsonPath);
@@ -142,6 +172,9 @@ namespace Terrafront
             SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] optics: %s malformed (irons only)", kWeaponsJsonPath);
             return;
         }
+
+        m_allowed.clear();
+        m_tableLoaded = true;
 
         const Spark::Json::Value& weapons = root["weapons"];
         for (size_t i = 0; i < weapons.Size(); ++i)
@@ -241,6 +274,17 @@ namespace Terrafront
     void TFOpticsSystem::Update(TFGameContext& ctx, float dt)
     {
         m_clock += dt;
+        if (ctx.contentRootUtf8.empty())
+        {
+            EnsureContextContentRoot(ctx);
+        }
+        const std::string_view activeRoot = (ctx.world && !ctx.world->ContentRoot().empty())
+                                                ? ctx.world->ContentRoot()
+                                                : std::string_view(ctx.contentRootUtf8);
+        if (!activeRoot.empty())
+        {
+            SetContentRoot(activeRoot);
+        }
         EnsureTable();
 
         const WeaponDef* def = ctx.weapons ? ctx.weapons->ActiveWeaponDefLocal() : nullptr;

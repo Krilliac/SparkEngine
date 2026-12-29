@@ -59,6 +59,10 @@ namespace Terrafront
         m_camera->Initialize(h > 0.0f ? w / h : 16.0f / 9.0f);
         // 4 km continent: the 1000 m default far plane clips most of the map.
         m_camera->Console_SetClippingPlanes(0.3f, 6000.0f);
+        DirectX::XMFLOAT3 overviewEye{};
+        DirectX::XMFLOAT3 overviewTarget{};
+        TFOutpostShowcase::ComputeOverviewPose(0.0, overviewEye, overviewTarget);
+        m_camera->SetPosition(overviewEye);
         SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] module camera created (%ux%u)", gfx->GetWindowWidth(),
                        gfx->GetWindowHeight());
     }
@@ -109,23 +113,13 @@ namespace Terrafront
             }
         }
 
-        // No local pawn: fixed overview across the dunes toward the MRA
-        // skyanchor (region table when loaded; authored coordinates otherwise).
-        float tx = 2048.0f, tz = 3600.0f;
-        if (m_ctx && m_ctx->data && m_ctx->data->IsLoaded())
-        {
-            for (const RegionDef& r : m_ctx->data->GetContinent().regions)
-            {
-                if (r.tier == "skyanchor" && r.homeFaction == FactionId::MRA)
-                {
-                    tx = r.centerX;
-                    tz = r.centerZ;
-                    break;
-                }
-            }
-        }
-        const XMVECTOR eye = XMVectorSet(2048.0f, 80.0f, 1900.0f, 1.0f);
-        const XMVECTOR at = XMVectorSet(tx, m_terrain.plateauSky + 8.0f, tz, 1.0f);
+        // No local pawn yet (login / character select / tactical deployment menu):
+        // frame the live 3D Tactical Outpost & Sanctuary Haven Plaza vista.
+        XMFLOAT3 eyePos{};
+        XMFLOAT3 targetPos{};
+        TFOutpostShowcase::ComputeOverviewPose(m_fxClock, eyePos, targetPos);
+        const XMVECTOR eye = XMLoadFloat3(&eyePos);
+        const XMVECTOR at = XMLoadFloat3(&targetPos);
         outView = XMMatrixLookAtLH(eye, at, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
 
         float aspect = 16.0f / 9.0f;
@@ -135,7 +129,7 @@ namespace Terrafront
             if (h > 0.0f)
                 aspect = static_cast<float>(gfx->GetWindowWidth()) / h;
         }
-        outProj = XMMatrixPerspectiveFovLH(XM_PIDIV4, aspect, 0.5f, 6000.0f);
+        outProj = XMMatrixPerspectiveFovLH(XMConvertToRadians(60.0f), aspect, 0.3f, 6000.0f);
     }
 
     Mesh* TFWorldSetup::GetOrLoadEcsMesh(const std::string& meshPath)
@@ -155,7 +149,8 @@ namespace Terrafront
             return nullptr;
         // Same tinyobjloader path the scene geometry uses (device-direct); falls
         // back to a unit cube if the OBJ is missing/unparseable.
-        LoadOrPlaceholderMesh(*mesh, gfx->GetDevice(), gfx->GetContext(), resolvedMesh->nativePath.wstring());
+        LoadOrPlaceholderMesh(*mesh, gfx->GetDevice(), gfx->GetContext(),
+                              LoaderWidePathFromNative(resolvedMesh->nativePath));
         Mesh* raw = mesh.get();
         m_ecsMeshCache.emplace(meshPath, std::move(mesh));
         return raw;
@@ -327,8 +322,10 @@ namespace Terrafront
         ID3D11DeviceContext* dc = gfx->GetContext();
         gfx->SetBasicShaders();
         const DirectX::XMFLOAT4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
-        for (const auto& obj : sm->GetObjects())
+        const auto& objects = sm->GetObjects();
+        for (size_t objIdx = 0; objIdx < objects.size(); ++objIdx)
         {
+            const auto& obj = objects[objIdx];
             if (!obj || !obj->IsActive() || !obj->IsVisible())
                 continue;
             // Skip the flat ground plane (Terrain_Rock material) — the
@@ -336,6 +333,20 @@ namespace Terrafront
             if (obj->GetMaterialPath().find("Terrain_Rock") != std::string::npos)
                 continue;
             Mesh* mesh = obj->GetMesh();
+            if (mesh && mesh->IsPlaceholder())
+            {
+                // When current_path() is <build>/bin/<Config> instead of the repo root,
+                // SceneManager::InstantiateNodes could not resolve relative Assets/Models/... OBJs
+                // directly against CWD. Substitute the ContentRoot-resolved mesh from our cache.
+                if (const SceneNode* node = sm->GetNode(static_cast<int>(objIdx)); node && !node->modelPath.empty())
+                {
+                    if (Mesh* resolvedMesh = GetOrLoadEcsMesh(node->modelPath);
+                        resolvedMesh && resolvedMesh->GetVertexCount() > 0 && resolvedMesh->GetIndexCount() > 0)
+                    {
+                        mesh = resolvedMesh;
+                    }
+                }
+            }
             if (!mesh || mesh->GetVertexCount() == 0 || mesh->GetIndexCount() == 0)
                 continue;
 

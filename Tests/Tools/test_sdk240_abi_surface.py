@@ -130,19 +130,20 @@ class SdkAbiSurfaceTests(unittest.TestCase):
         ])
         self.assertEqual(slots[98:], ["ITemplateSceneService* GetTemplateSceneService()"])
         scene = golden["surface"]["interfaces"]["Spark::ITemplateSceneService"]["virtuals"]
-        self.assertEqual(len(scene), 43)
+        self.assertEqual(len(scene), 53)
         self.assertEqual(scene[0], "~ITemplateSceneService()")
         self.assertEqual(scene[17], "bool IsKeyDown(int virtualKey) const")
         self.assertEqual(scene[31], "bool IsMouseCaptured() const")
         self.assertEqual(
-            scene[-1],
+            scene[42],
             "bool LoadLocalizationLanguage(std::string_view languageCode, std::string_view relativeFilePath)",
         )
+        self.assertEqual(scene[-1], "void SetOriginRebasing(bool enabled, float thresholdMeters)")
         for name, size in (("TemplateTransform", 36), ("TemplateSpriteUvRect", 16), ("TemplateColorRgba", 16)):
             self.assertEqual(golden["surface"]["structs"]["Spark::" + name]["lp64_size"], size)
         weather = golden["surface"]["enums"]["Spark::WeatherPreset"]
         self.assertEqual(weather, {"underlying": "uint32_t", "values": [
-            "Clear = 0", "Rain = 1", "Snow = 2", "Fog = 3", "Storm = 4"]})
+            "Clear = 0", "Rain = 1", "Snow = 2", "Fog = 3", "Storm = 4", "Cloudy = 5"]})
         self.assertEqual(golden["surface"]["interfaces"]["Spark::IWeatherService"]["virtuals"],
                          ["~IWeatherService()",
                           "bool SetWeather(WeatherPreset preset, float intensity, float transitionSeconds)"])

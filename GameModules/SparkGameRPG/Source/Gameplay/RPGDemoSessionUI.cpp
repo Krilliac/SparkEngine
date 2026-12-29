@@ -7,9 +7,11 @@
 
 #include "Character/RPGCharacterSystem.h"
 #include "Combat/RPGCombatSystem.h"
-#include "Engine/Gameplay/QuestSystem.h"
 #include "NPC/RPGNPCSystem.h"
 #include "World/RPGWorldSetup.h"
+
+#include "Enums/RPGEnums.h"
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <array>
@@ -309,16 +311,17 @@ namespace RPG
         {
             if (ImGui::BeginTabItem("Quests"))
             {
-                auto& questSys = Spark::Gameplay::QuestSystem::GetInstance();
-                const auto snapshots = questSys.CaptureEntityState(m_playerCharacterId);
+                const auto snapshots = Spark::NativeDiagnostics::QuestCaptureEntityState(m_playerCharacterId);
                 if (snapshots.empty())
                 {
                     ImGui::TextDisabled("No quests recorded yet — speak with NPCs in Oakhollow.");
                 }
                 for (const auto& q : snapshots)
                 {
-                    const auto* def = questSys.GetQuestDef(q.questId);
-                    const bool done = q.state == Spark::Gameplay::QuestState::Completed;
+                    Spark::NativeQuestDefinition definition;
+                    const auto* def =
+                        Spark::NativeDiagnostics::QuestGetDefinition(q.questId, definition) ? &definition : nullptr;
+                    const bool done = q.state == QuestCode::Completed;
                     ImGui::TextColored(done ? okCol : accentCol, "[%s] %s (+%u XP)", done ? "DONE" : "ACTIVE",
                                        def ? def->name.c_str() : "Quest", def ? def->xpReward : 0u);
                     if (def)

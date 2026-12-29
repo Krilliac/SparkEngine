@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*782 test-bearing `.cpp`/`.mm` files, 9291 source-level test definitions*
+*788 test-bearing `.cpp`/`.mm` files, 9435 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1850,6 +1850,12 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave5PublicSdkPlatformer` | 13 |
 | `TestWave5PublicSdkRts` | 15 |
 | `TestWave5VulkanMetalRhi` | 25 |
+| `TestWave6Mmo3dShowcases` | 16 |
+| `TestWave6PublicSdkArpg` | 17 |
+| `TestWave6PublicSdkOpenWorld` | 21 |
+| `TestWave6PublicSdkRacing` | 21 |
+| `TestWave6PublicSdkRpg` | 21 |
+| `TestWave6Sdk16VisualScriptAndSparkGame` | 48 |
 | `TestWeaponMechanicsReal` | 22 |
 | `TestWeaponSystem` | 18 |
 | `TestWeatherSystem` | 8 |

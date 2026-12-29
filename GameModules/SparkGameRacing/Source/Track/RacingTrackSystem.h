@@ -222,6 +222,8 @@ namespace Racing
         std::string GetTrackListString() const;
 
       private:
+        friend class RacingEngineSystems; // Detach transient presentation for world snapshots.
+
         uint32_t GetSegmentCount() const;
         void BuildDemoTracks();
         TrackData CreateCircuitTrack() const;
@@ -240,6 +242,7 @@ namespace Racing
         void RemoveTrackColliders();
 
         /// PhysicsSystem trigger callback: queue a crossing when a chassis enters one of this track's gates.
+        static void OnTriggerThunk(const PhysicsBody* first, const PhysicsBody* second, bool entered, void* userData);
         void OnTriggerContact(const PhysicsBody* first, const PhysicsBody* second, bool entered);
 
         Spark::IEngineContext* m_context{nullptr};

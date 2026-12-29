@@ -7,10 +7,8 @@
 
 #include "GameplayShowcase.h"
 
-#include "Engine/ECS/Components.h"
-#include "Engine/World/TimeOfDaySystem.h"
-#include "Graphics/WeatherSystem.h"
-
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/ITemplateSceneService.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -29,41 +27,30 @@ ShowcaseOutcome GameplayShowcase::GetOutcome() const
     World* world = m_context ? m_context->GetWorld() : nullptr;
     if (world)
     {
-        if (m_coroutineTarget && world->GetRegistry().valid(static_cast<EntityID>(*m_coroutineTarget)))
-        {
-            if (const auto* health = world->GetComponent<HealthComponent>(static_cast<EntityID>(*m_coroutineTarget)))
-            {
-                outcome.coroutineTargetHealth = static_cast<int>(std::lround(health->health));
-            }
-        }
+        float health = 0, maxHealth = 0;
+        bool dead = false;
+        if (m_coroutineTarget &&
+            Spark::NativeDiagnostics::WorldGetHealth(*world, *m_coroutineTarget, health, maxHealth, dead) &&
+            std::isfinite(health))
+            outcome.coroutineTargetHealth = static_cast<int>(std::lround(health));
 
         // A prop counts as resolved when its mesh file exists where the asset pipeline opens a relative mesh
         // path: under the working directory, which is the installed bin directory in a packaged run.
         for (uint32_t entityId : m_exhibitEntities)
         {
-            const auto entity = static_cast<EntityID>(entityId);
-            if (!world->GetRegistry().valid(entity))
-            {
-                continue;
-            }
-            const auto* renderer = world->GetComponent<MeshRenderer>(entity);
+            const auto meshPath = Spark::NativeDiagnostics::WorldGetMeshPath(*world, entityId);
             std::error_code error;
-            if (renderer && !renderer->meshPath.empty() &&
-                std::filesystem::is_regular_file(std::filesystem::path(renderer->meshPath), error))
-            {
+            if (!meshPath.empty() && std::filesystem::is_regular_file(std::filesystem::u8path(meshPath), error))
                 ++outcome.exhibitResolved;
-            }
         }
     }
 
-    if (const auto* weather = m_context ? m_context->GetWeather() : nullptr)
+    if (const auto* scenes = m_context ? m_context->GetTemplateSceneService() : nullptr)
     {
-        outcome.weatherName = Spark::WeatherSystem::GetWeatherTypeName(weather->GetCurrentState().type);
-    }
-
-    if (const auto* timeOfDay = m_context ? m_context->GetTimeOfDay() : nullptr)
-    {
-        outcome.hourHundredths = static_cast<int>(std::lround(timeOfDay->GetTimeOfDay() * 100.0f));
+        outcome.weatherName = std::string(scenes->GetCurrentWeatherName());
+        const float hour = scenes->GetTimeOfDay();
+        if (std::isfinite(hour) && hour >= 0)
+            outcome.hourHundredths = static_cast<int>(std::lround(hour * 100.0f));
     }
 
     return outcome;

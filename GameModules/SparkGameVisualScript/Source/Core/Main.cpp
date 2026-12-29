@@ -13,12 +13,6 @@
 #include "SparkGameVisualScript.h"
 #include "VisualScriptDemoRuntime.h"
 #include "VisualScriptDemoWorld.h"
-#include "Audio/AudioEngine.h"
-#include "Core/RuntimePackage.h"
-#include "Engine/ECS/Components/CoreComponents.h"
-#include "Engine/Scripting/AngelScriptEngine.h"
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +27,8 @@
 #include <vector>
 
 #include <Spark/IConsole.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/ITemplateSceneService.h>
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
 #include <Spark/ModuleLog.h>
@@ -41,6 +37,38 @@
 #include <Spark/UiTheme.h>
 #include <imgui.h>
 #endif
+
+namespace
+{
+    // Game-thread observation owns copied strings and scalars, with ordinary value copy/move semantics.
+    struct ScriptEntitySnapshot
+    {
+        std::string name, className, moduleName, animation;
+        float health = 0, maxHealth = 0;
+        float position[3] = {}, rotation[3] = {}, scale[3] = {};
+        bool dead = false, enabled = false, playing = false;
+        bool valid = false, hasScript = false, hasHealth = false, hasTransform = false, hasAnimation = false;
+    };
+
+    ScriptEntitySnapshot ReadScriptEntity(const World& world, EntityID entity)
+    {
+        ScriptEntitySnapshot result;
+        const auto id = static_cast<uint32_t>(entity);
+        result.valid = Spark::NativeDiagnostics::WorldIsEntityValid(world, id);
+        if (!result.valid)
+            return result;
+        result.name = Spark::NativeDiagnostics::WorldGetEntityName(world, id);
+        result.hasScript = Spark::NativeDiagnostics::GetEntityScriptBinding(world, id, result.className,
+                                                                            result.moduleName, result.enabled);
+        result.hasHealth =
+            Spark::NativeDiagnostics::WorldGetHealth(world, id, result.health, result.maxHealth, result.dead);
+        result.hasTransform =
+            Spark::NativeDiagnostics::WorldGetTransform(world, id, result.position, result.rotation, result.scale);
+        result.hasAnimation =
+            Spark::NativeDiagnostics::WorldGetAnimationState(world, id, result.animation, result.playing);
+        return result;
+    }
+} // namespace
 
 SPARK_IMPLEMENT_MODULE(SparkGameVisualScriptModule)
 
@@ -93,7 +121,8 @@ bool SparkGameVisualScriptModule::OnLoad(Spark::IEngineContext* context)
     // demo is rolled back and treated as a load failure.
     std::error_code cwdError;
     const std::vector<std::filesystem::path> searchPaths = Spark::VisualScriptDemo::ScriptSearchPaths(
-        Spark::RuntimePackage::GetExecutableDirectory(), std::filesystem::current_path(cwdError));
+        std::filesystem::u8path(Spark::NativeDiagnostics::GetExecutableDirectoryUtf8()),
+        std::filesystem::current_path(cwdError));
     auto demo = std::make_unique<Spark::VisualScriptDemo::DemoWorld>(*m_context->GetWorld(),
                                                                      *m_context->GetScriptEngine(), m_context);
     if (!demo->LoadScripts(searchPaths) || !demo->Spawn())
@@ -107,31 +136,18 @@ bool SparkGameVisualScriptModule::OnLoad(Spark::IEngineContext* context)
     RegisterConsoleCommands();
 
     // Register VisualScript state validation rules
-    Spark::IStateValidation* stateRules = m_context->GetStateValidation();
+    auto* scenes = m_context->GetTemplateSceneService();
     const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule("VS.ScriptEntityHealth", "VisualScript", Spark::StateViolationSeverity::Warning,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<HealthComponent, NameComponent>())
-                                {
-                                    auto* h = w.GetComponent<HealthComponent>(entity);
-                                    auto* name = w.GetComponent<NameComponent>(entity);
-                                    if (h && name && name->name.starts_with("VS_") &&
-                                        (!std::isfinite(h->health) || h->health < 0.0f || h->health > h->maxHealth))
-                                    {
-                                        out.push_back({"VS.ScriptEntityHealth", static_cast<uint32_t>(entity),
-                                                       "Script entity health is non-finite or outside [0, maxHealth]",
-                                                       Spark::StateViolationSeverity::Warning});
-                                    }
-                                }
-                            });
+        scenes && scenes->AddBuiltinStateRule("VS.ScriptEntityHealth", "VisualScript",
+                                              static_cast<uint8_t>(Spark::StateViolationSeverity::Warning),
+                                              Spark::BuiltinStateRuleKind::VisualScriptEntityHealthBounds);
     if (!stateRulesRegistered)
     {
         Spark::ModuleLog::Warn(m_context, "[VisualScript] Host refused the VisualScript state-validation rules");
     }
 
     m_initialized = true;
+    m_checkStageCamera = true;
     Spark::ModuleLog::Info(m_context, "[VisualScript] Module loaded — game is running entirely on visual scripts");
     return true;
 }
@@ -159,9 +175,13 @@ void SparkGameVisualScriptModule::OnUnload()
 
 void SparkGameVisualScriptModule::OnUpdate(float deltaTime)
 {
-    // Script lifecycle dispatch is owned by the engine's ECS Lifecycle phase.
-    // Keeping the module callback empty prevents a second update for the same
-    // Script component when this module is loaded.
+    // Script dispatch stays in ECS. The outgoing module can own the camera
+    // during OnLoad and release it before this instance receives its first frame.
+    if (m_checkStageCamera && m_demo)
+    {
+        m_demo->EnsureStageCamera();
+        m_checkStageCamera = false;
+    }
     (void)deltaTime;
 }
 
@@ -190,14 +210,15 @@ void SparkGameVisualScriptModule::OnPause()
     {
         for (const EntityID entity : m_demo->GetEntities())
         {
-            if (!m_context->GetWorld()->GetRegistry().valid(entity))
-            {
-                continue;
-            }
-            if (auto* script = m_context->GetWorld()->GetComponent<Script>(entity); script && script->enabled)
+            std::string className, moduleName;
+            bool enabled = false;
+            if (Spark::NativeDiagnostics::GetEntityScriptBinding(*m_context->GetWorld(), static_cast<uint32_t>(entity),
+                                                                 className, moduleName, enabled) &&
+                enabled)
             {
                 m_pausedScripts.push_back(entity);
-                script->enabled = false;
+                Spark::NativeDiagnostics::SetEntityScriptEnabled(*m_context->GetWorld(), static_cast<uint32_t>(entity),
+                                                                 false);
             }
         }
     }
@@ -210,14 +231,8 @@ void SparkGameVisualScriptModule::OnResume()
     {
         for (const EntityID entity : m_pausedScripts)
         {
-            if (!m_context->GetWorld()->GetRegistry().valid(entity))
-            {
-                continue;
-            }
-            if (auto* script = m_context->GetWorld()->GetComponent<Script>(entity))
-            {
-                script->enabled = true;
-            }
+            Spark::NativeDiagnostics::SetEntityScriptEnabled(*m_context->GetWorld(), static_cast<uint32_t>(entity),
+                                                             true);
         }
     }
     m_pausedScripts.clear();
@@ -272,32 +287,20 @@ void SparkGameVisualScriptModule::OnImGui()
     {
         for (EntityID entity : m_demo->GetEntities())
         {
-            if (!world->GetRegistry().valid(entity))
+            const auto state = ReadScriptEntity(*world, entity);
+            if (!state.valid)
                 continue;
-            if (const auto* script = world->GetComponent<Script>(entity); script && script->enabled)
+            if (state.hasScript && state.enabled)
                 ++liveScripts;
-            const auto* name = world->GetComponent<NameComponent>(entity);
-            if (!name)
-                continue;
-            if (name->name == "VS_Player")
+            if (state.name == "VS_Player" && state.hasHealth)
             {
-                if (const auto* health = world->GetComponent<HealthComponent>(entity))
-                {
-                    playerHealth = health->health;
-                    playerMaxHealth = std::max(1.0f, health->maxHealth);
-                }
+                playerHealth = state.health;
+                playerMaxHealth = std::max(1.0f, state.maxHealth);
             }
-            else if (name->name == "VS_GameManager")
-            {
-                if (const auto* gameState = world->GetComponent<HealthComponent>(entity))
-                    score = std::max(0.0f, gameState->health);
-            }
-            else if (name->name.starts_with("VS_Coin_"))
-            {
-                const auto* transform = world->GetComponent<Transform>(entity);
-                if (transform && transform->position.y > -50.0f)
-                    ++remainingCoins;
-            }
+            else if (state.name == "VS_GameManager" && state.hasHealth)
+                score = std::max(0.0f, state.health);
+            else if (state.name.starts_with("VS_Coin_") && state.hasTransform && state.position[1] > -50.0f)
+                ++remainingCoins;
         }
     }
 
@@ -417,48 +420,32 @@ void SparkGameVisualScriptModule::OnImGui()
 
             for (EntityID entity : m_demo->GetEntities())
             {
-                if (!world->GetRegistry().valid(entity))
+                const auto state = ReadScriptEntity(*world, entity);
+                if (!state.valid)
                     continue;
-
-                const auto* name = world->GetComponent<NameComponent>(entity);
-                const auto* script = world->GetComponent<Script>(entity);
-                const auto* transform = world->GetComponent<Transform>(entity);
-                const auto* health = world->GetComponent<HealthComponent>(entity);
-                const auto* anim = world->GetComponent<AnimationController>(entity);
-
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::Text("#%u %s", static_cast<uint32_t>(entity), name ? name->name.c_str() : "Entity");
-
+                ImGui::Text("#%u %s", static_cast<uint32_t>(entity), state.name.c_str());
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(script ? script->className.c_str() : "-");
-
+                ImGui::TextUnformatted(state.hasScript ? state.className.c_str() : "-");
                 ImGui::TableNextColumn();
-                const bool running = script && script->enabled;
-                const bool hiddenPickup = transform && transform->position.y <= -50.0f;
-                if (hiddenPickup)
-                    ImGui::TextColored(warnCol, "Collected/Cooldown");
-                else if (running)
-                    ImGui::TextColored(okCol, "Executing");
-                else
-                    ImGui::TextColored(warnCol, "Suspended");
-
+                const bool hiddenPickup = state.hasTransform && state.position[1] <= -50.0f;
+                ImGui::TextColored(hiddenPickup || !state.enabled ? warnCol : okCol, "%s",
+                                   hiddenPickup ? "Collected/Cooldown" : (state.enabled ? "Executing" : "Suspended"));
                 ImGui::TableNextColumn();
-                if (transform)
-                    ImGui::Text("(%.1f, %.1f, %.1f)", transform->position.x, transform->position.y,
-                                transform->position.z);
+                if (state.hasTransform)
+                    ImGui::Text("(%.1f, %.1f, %.1f)", state.position[0], state.position[1], state.position[2]);
                 else
                     ImGui::TextDisabled("Global");
-
                 ImGui::TableNextColumn();
-                if (name && name->name == "VS_GameManager" && health)
-                    ImGui::Text("Score %.0f/%.0f", health->health, health->maxHealth);
-                else if (health && anim)
-                    ImGui::Text("HP %.0f | %s", health->health, anim->currentAnimation.c_str());
-                else if (health)
-                    ImGui::Text("HP %.0f/%.0f", health->health, health->maxHealth);
-                else if (anim)
-                    ImGui::Text("Clip: %s", anim->currentAnimation.c_str());
+                if (state.name == "VS_GameManager" && state.hasHealth)
+                    ImGui::Text("Score %.0f/%.0f", state.health, state.maxHealth);
+                else if (state.hasHealth && state.hasAnimation)
+                    ImGui::Text("HP %.0f | %s", state.health, state.animation.c_str());
+                else if (state.hasHealth)
+                    ImGui::Text("HP %.0f/%.0f", state.health, state.maxHealth);
+                else if (state.hasAnimation)
+                    ImGui::Text("Clip: %s", state.animation.c_str());
                 else
                     ImGui::TextDisabled("Trigger");
             }
@@ -490,7 +477,7 @@ void SparkGameVisualScriptModule::LoadSoundCues()
     {
         const std::string name(cue);
         const auto path = Spark::VisualScriptDemo::SoundCuePath(m_demo->GetScriptRoot(), cue);
-        if (FAILED(audio->LoadSound(name, path.wstring())))
+        if (!Spark::NativeDiagnostics::AudioLoadSound(audio, name, Spark::VisualScriptDemo::PathUtf8(path)))
         {
             Spark::ModuleLog::Warn(m_context, "[VisualScript] Sound cue '{}' is unavailable; could not load {}", name,
                                    path.generic_string());
@@ -508,7 +495,7 @@ void SparkGameVisualScriptModule::UnloadSoundCues()
     {
         for (const auto& name : m_loadedSoundCues)
         {
-            audio->UnloadSound(name);
+            Spark::NativeDiagnostics::AudioUnloadSound(audio, name);
         }
     }
     m_loadedSoundCues.clear();
@@ -605,16 +592,15 @@ void SparkGameVisualScriptModule::RegisterConsoleCommands()
                 }
                 for (const EntityID entity : m_demo->GetEntities())
                 {
-                    if (!m_context->GetWorld()->GetRegistry().valid(entity))
+                    const auto id = static_cast<uint32_t>(entity);
+                    auto& world = *m_context->GetWorld();
+                    float position[3], rotation[3], scale[3];
+                    if (Spark::NativeDiagnostics::WorldGetEntityName(world, id) == "VS_Player" &&
+                        Spark::NativeDiagnostics::WorldGetTransform(world, id, position, rotation, scale))
                     {
-                        continue;
-                    }
-                    const auto* name = m_context->GetWorld()->GetComponent<NameComponent>(entity);
-                    auto* transform = m_context->GetWorld()->GetComponent<Transform>(entity);
-                    if (name && transform && name->name == "VS_Player")
-                    {
-                        transform->position.x = x;
-                        transform->position.z = z;
+                        position[0] = x;
+                        position[2] = z;
+                        Spark::NativeDiagnostics::WorldSetTransform(world, id, position, rotation, scale);
                         return "Autoplay moved player to " + args[0] + "," + args[1];
                     }
                 }
@@ -653,32 +639,17 @@ std::string SparkGameVisualScriptModule::GetStatusString() const
 
     for (EntityID entity : m_demo->GetEntities())
     {
-        if (!world->GetRegistry().valid(entity))
+        const auto state = ReadScriptEntity(*world, entity);
+        if (!state.valid)
             continue;
-
-        if (world->HasComponent<Script>(entity) && world->GetComponent<Script>(entity)->enabled)
+        if (state.hasScript && state.enabled)
             ++liveScripts;
-
-        const auto* name = world->GetComponent<NameComponent>(entity);
-        if (!name)
-            continue;
-
-        if (name->name == "VS_Player")
-        {
-            if (const auto* health = world->GetComponent<HealthComponent>(entity))
-                playerHealth = health->health;
-        }
-        else if (name->name == "VS_GameManager")
-        {
-            if (const auto* gameState = world->GetComponent<HealthComponent>(entity))
-                score = gameState->health;
-        }
-        else if (name->name.starts_with("VS_Coin_"))
-        {
-            const auto* transform = world->GetComponent<Transform>(entity);
-            if (transform && transform->position.y > -50.0f)
-                ++remainingCoins;
-        }
+        if (state.name == "VS_Player" && state.hasHealth)
+            playerHealth = state.health;
+        else if (state.name == "VS_GameManager" && state.hasHealth)
+            score = state.health;
+        else if (state.name.starts_with("VS_Coin_") && state.hasTransform && state.position[1] > -50.0f)
+            ++remainingCoins;
     }
 
     std::ostringstream status;

@@ -49,7 +49,7 @@ namespace OpenWorld
         m_pois.push_back({id++, "Windmill Ruins", "The remains of a once-great flour mill", POIType::Ruins, 800.0f,
                           10.0f, 100.0f, 25.0f, 1, 75, false});
         m_pois.push_back({id++, "Meadow Crossroads", "A major junction with a weathered signpost", POIType::FastTravel,
-                          0.0f, 5.0f, 0.0f, 30.0f, 1, 25, false});
+                          0.0f, 0.0f, 0.0f, 30.0f, 1, 25, false});
 
         // --- Ironwood Forest (Region 2) ---
         m_pois.push_back({id++, "Hollow Oak", "A massive hollowed-out oak tree, ancient and eerie", POIType::Landmark,

@@ -10,6 +10,12 @@
       "provenanceRule": "starter-model-pipeline"
     },
     {
+      "path": "Assets/Models/Plane.obj",
+      "sha256": "1a6d7c681177a228880762f3058140fb0d9ce817adcb572281b4ff3d7b359eea",
+      "kind": "starter primitive mesh (OBJ + MTL)",
+      "provenanceRule": "starter-model-pipeline"
+    },
+    {
       "path": "Assets/Models/Pyramid.obj",
       "sha256": "3ebfaea9e8c52c3d3116437cf5426f4fb237dc2e7eddedebd470a46611bd9c3c",
       "kind": "static mesh (OBJ)",

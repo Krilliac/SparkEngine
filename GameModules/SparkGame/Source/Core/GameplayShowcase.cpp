@@ -10,14 +10,11 @@
 #include "GameplayShowcase.h"
 #include "ShowcaseLocalization.h"
 
-#include "Engine/Coroutine/CoroutineScheduler.h"
-#include "Engine/Events/EventSystem.h"
-#include "Engine/SaveSystem/SaveSystem.h"
-#include "Graphics/WeatherSystem.h"
-#include "Engine/Localization/LocalizationSystem.h"
-#include "Engine/World/TimeOfDaySystem.h"
-#include "Engine/ECS/Components.h"
 #include "Spark/ModuleLog.h"
+#include <Spark/EventSystem.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/ITemplateSceneService.h>
+#include <Spark/IWeatherService.h>
 
 #include <algorithm>
 #include <cmath>
@@ -40,6 +37,7 @@ bool GameplayShowcase::Initialize(Spark::IEngineContext* context)
         return false;
 
     m_context = context;
+    m_ownedWorld = context->GetWorld();
     Spark::ModuleLog::Info(m_context, "[Showcase] Initializing gameplay showcase...");
 
     SetupEventSubscriptions();
@@ -71,7 +69,7 @@ void GameplayShowcase::Shutdown()
     if (m_coroutineScheduled)
     {
         if (auto* scheduler = m_context ? m_context->GetCoroutineScheduler() : nullptr)
-            scheduler->StopCoroutine(m_coroutineName);
+            Spark::NativeDiagnostics::StopCoroutine(scheduler, m_coroutineName);
         m_coroutineScheduled = false;
         m_coroutineStage = "stopped";
     }
@@ -81,28 +79,25 @@ void GameplayShowcase::Shutdown()
     {
         // The host registry it was registered on (see RegisterCustomSerializer).
         if (auto* serializers = m_context ? m_context->GetComponentSerializers() : nullptr)
-            serializers->Unregister("TagComponent");
+            Spark::NativeDiagnostics::UnregisterTagComponentSerializer(serializers);
         m_registeredTagSerializer = false;
     }
 
     // Destroy spawned entities and exhibit props
-    auto* world = m_context ? m_context->GetWorld() : nullptr;
+    auto* world = GetOwnedWorld();
     if (world)
     {
-        for (const auto* tracked : {&m_spawnedEntities, &m_exhibitEntities})
+        for (const auto* tracked : {&m_spawnedEntities, &m_exhibitEntities, &m_stageEntities})
         {
             for (uint32_t entityId : *tracked)
             {
-                auto entity = static_cast<EntityID>(entityId);
-                if (world->GetRegistry().valid(entity))
-                {
-                    world->DestroyEntity(entity);
-                }
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
             }
         }
     }
     m_spawnedEntities.clear();
     m_exhibitEntities.clear();
+    m_stageEntities.clear();
     m_selectedEntity.reset();
     m_eventLog.clear();
 
@@ -112,6 +107,12 @@ void GameplayShowcase::Shutdown()
     // Logged before the context is released: ModuleLog is silent without one.
     Spark::ModuleLog::Info(m_context, "[Showcase] Gameplay showcase shut down");
     m_context = nullptr;
+    m_ownedWorld = nullptr;
+}
+
+::World* GameplayShowcase::GetOwnedWorld() const
+{
+    return m_context && m_context->GetWorld() == m_ownedWorld ? m_ownedWorld : nullptr;
 }
 
 // =============================================================================
@@ -120,6 +121,11 @@ void GameplayShowcase::Shutdown()
 
 void GameplayShowcase::Update(float deltaTime)
 {
+    if (m_checkStageCamera)
+    {
+        EnsureStageCamera();
+        m_checkStageCamera = false;
+    }
     if (std::isfinite(deltaTime) && deltaTime > 0.0f)
     {
         m_lastFrameDelta = deltaTime;
@@ -127,8 +133,8 @@ void GameplayShowcase::Update(float deltaTime)
     }
 
     // Automatic weather cycling on a timer
-    auto* weather = m_context->GetWeather();
-    if (weather)
+    auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
+    if (weather && std::isfinite(deltaTime) && deltaTime > 0.0f)
     {
         m_weatherTimer += deltaTime;
         if (m_weatherTimer >= WeatherCycleInterval)
@@ -152,56 +158,38 @@ void GameplayShowcase::PushTelemetryEvent(std::string entry)
 
 void GameplayShowcase::UpdateCameraFocus(float deltaTime)
 {
-    if (!m_cameraOrbitEnabled || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    if (!m_context || m_context->IsHeadless() || !m_cameraOrbitEnabled || !std::isfinite(deltaTime) ||
+        deltaTime <= 0.0f)
     {
         return;
     }
 
-    auto* world = m_context ? m_context->GetWorld() : nullptr;
+    auto* world = GetOwnedWorld();
     if (!world)
     {
         return;
     }
 
-    DirectX::XMFLOAT3 focus{3.0f, 0.8f, -1.5f};
+    float focus[3] = {3.0f, 0.8f, -1.5f};
+    float ignoredRotation[3], ignoredScale[3];
     if (m_selectedEntity)
-    {
-        const auto target = static_cast<EntityID>(*m_selectedEntity);
-        if (world->GetRegistry().valid(target))
-        {
-            if (const auto* targetTransform = world->GetComponent<Transform>(target))
-            {
-                focus = targetTransform->position;
-            }
-        }
-    }
+        Spark::NativeDiagnostics::WorldGetTransform(*world, *m_selectedEntity, focus, ignoredRotation, ignoredScale);
 
-    m_cameraOrbitAngle += deltaTime * 0.45f;
-    constexpr float kTwoPi = 6.2831853f;
-    if (m_cameraOrbitAngle > kTwoPi)
+    m_cameraOrbitAngle = std::fmod(m_cameraOrbitAngle + deltaTime * 0.45f, 6.2831853f);
+    constexpr float radius = 9.5f;
+    constexpr float radiansToDegrees = 57.2957795f;
+    for (const auto camera : Spark::NativeDiagnostics::WorldGetCameraEntities(*world))
     {
-        m_cameraOrbitAngle -= kTwoPi;
-    }
-
-    constexpr float kOrbitRadius = 9.5f;
-    constexpr float kOrbitHeight = 4.2f;
-    for (EntityID camEntity : world->GetEntitiesWith<Camera, Transform>())
-    {
-        auto* camTransform = world->GetComponent<Transform>(camEntity);
-        if (!camTransform)
-        {
+        float position[3], rotation[3], scale[3];
+        if (!Spark::NativeDiagnostics::WorldGetTransform(*world, camera, position, rotation, scale))
             continue;
-        }
-        camTransform->position.x = focus.x + std::sin(m_cameraOrbitAngle) * kOrbitRadius;
-        camTransform->position.y = focus.y + kOrbitHeight;
-        camTransform->position.z = focus.z - std::cos(m_cameraOrbitAngle) * kOrbitRadius;
-        const float dx = focus.x - camTransform->position.x;
-        const float dy = focus.y - camTransform->position.y;
-        const float dz = focus.z - camTransform->position.z;
-        const float horiz = std::sqrt(dx * dx + dz * dz);
-        constexpr float kRadToDeg = 57.2957795f;
-        camTransform->rotation.y = std::atan2(dx, dz) * kRadToDeg;
-        camTransform->rotation.x = -std::atan2(dy, std::max(horiz, 0.001f)) * kRadToDeg;
+        position[0] = focus[0] + std::sin(m_cameraOrbitAngle) * radius;
+        position[1] = focus[1] + 4.2f;
+        position[2] = focus[2] - std::cos(m_cameraOrbitAngle) * radius;
+        const float dx = focus[0] - position[0], dy = focus[1] - position[1], dz = focus[2] - position[2];
+        rotation[1] = std::atan2(dx, dz) * radiansToDegrees;
+        rotation[0] = -std::atan2(dy, std::max(std::sqrt(dx * dx + dz * dz), 0.001f)) * radiansToDegrees;
+        Spark::NativeDiagnostics::WorldSetTransform(*world, camera, position, rotation, scale);
         break;
     }
 }
@@ -280,14 +268,15 @@ void GameplayShowcase::SetupLocalization()
         return;
     }
 
-    localization->SetFallbackLanguage("en");
-    const auto languages = localization->GetAvailableLanguages();
-    if (std::find(languages.begin(), languages.end(), localization->GetCurrentLanguage()) == languages.end())
+    Spark::NativeDiagnostics::LocalizationSetFallbackLanguage(*localization, "en");
+    const auto languages = Spark::NativeDiagnostics::LocalizationGetAvailableLanguages(*localization);
+    if (std::find(languages.begin(), languages.end(),
+                  Spark::NativeDiagnostics::LocalizationGetCurrentLanguage(*localization)) == languages.end())
     {
-        localization->SetCurrentLanguage("en");
+        Spark::NativeDiagnostics::LocalizationSetCurrentLanguage(*localization, "en");
     }
     Spark::ModuleLog::Info(m_context, "[Showcase] Loaded showcase strings (en, fr); current language: {}",
-                           localization->GetCurrentLanguage());
+                           Spark::NativeDiagnostics::LocalizationGetCurrentLanguage(*localization));
 }
 
 // =============================================================================
@@ -296,15 +285,12 @@ void GameplayShowcase::SetupLocalization()
 
 void GameplayShowcase::SetupTimeOfDay()
 {
-    auto* timeOfDay = m_context->GetTimeOfDay();
-    if (!timeOfDay)
+    auto* scenes = m_context->GetTemplateSceneService();
+    if (!scenes)
         return;
-
-    // Configure a visible day/night cycle: 1 real second = 1 game minute
-    timeOfDay->SetTimeOfDay(8.0f); // Start at 8:00 AM
-    timeOfDay->SetTimeScale(60.0f);
-    timeOfDay->SetPaused(false);
-
+    if (!scenes->SetTimeOfDay(8.0f) || !scenes->SetTimeOfDayScale(60.0f, false))
+        return;
+    m_timePaused = false;
     Spark::ModuleLog::Info(m_context, "[Showcase] Time of day set to 08:00, time scale 60x (1 sec = 1 min)");
 }
 
@@ -322,10 +308,7 @@ void GameplayShowcase::RegisterCustomSerializer()
     // Built-in components (Transform, Health, Name) are already registered
     // by SaveSystem::Initialize(). Game modules register their own custom types here.
     //
-    // Register on the HOST's registry. SparkEngineLib is linked statically into
-    // this module on Windows, so ComponentSerializerRegistry::GetInstance() here
-    // is a module-local copy the host SaveSystem never reads and the host's
-    // owner-scoped teardown never reaches.
+    // Use the host registry so registration and owner-scoped teardown operate on the same instance.
     auto* registry = m_context->GetComponentSerializers();
     if (!registry)
     {
@@ -335,48 +318,10 @@ void GameplayShowcase::RegisterCustomSerializer()
         return;
     }
 
-    // Never replace an engine serializer. A module-owned one may be the
-    // outgoing image during hot reload; the host keeps it underneath ours and
-    // removes it with that image, so register ours on top.
-    if (!registry->HasSerializer("TagComponent") || !registry->GetSerializerOwner("TagComponent").empty())
-    {
-        registry->Register(
-            "TagComponent",
-            [](const void* comp) -> Spark::SerializedComponent
-            {
-                const auto* tag = static_cast<const TagComponent*>(comp);
-                Spark::SerializedComponent sc;
-                sc.typeName = "TagComponent";
-                std::string joined;
-                for (const auto& t : tag->tags)
-                {
-                    if (!joined.empty())
-                        joined += ",";
-                    joined += t;
-                }
-                sc.properties["tags"] = joined;
-                return sc;
-            },
-            [](World& world, EntityID entity, const Spark::SerializedComponent& data)
-            {
-                TagComponent tag;
-                const auto& tagsStr = data.properties.at("tags");
-                size_t start = 0;
-                size_t end = tagsStr.find(',');
-                while (end != std::string::npos)
-                {
-                    tag.tags.insert(tagsStr.substr(start, end - start));
-                    start = end + 1;
-                    end = tagsStr.find(',', start);
-                }
-                if (start < tagsStr.size())
-                    tag.tags.insert(tagsStr.substr(start));
-                world.AddComponent<TagComponent>(entity, tag);
-            });
-        m_registeredTagSerializer = true;
-    }
+    m_registeredTagSerializer = Spark::NativeDiagnostics::RegisterTagComponentSerializer(registry);
 
-    Spark::ModuleLog::Info(m_context, "[Showcase] Registered TagComponent serializer with SaveSystem");
+    if (m_registeredTagSerializer)
+        Spark::ModuleLog::Info(m_context, "[Showcase] Registered TagComponent serializer with SaveSystem");
 }
 
 // =============================================================================
@@ -398,18 +343,16 @@ void GameplayShowcase::StartShowcaseCoroutine()
     // A staged replacement runs OnLoad before the old instance stops its
     // coroutine. Give each live instance a distinct cancellation key.
     m_coroutineName = LifecycleCoroutineName;
-    for (size_t suffix = 1; scheduler->IsRunning(m_coroutineName); ++suffix)
+    for (size_t suffix = 1; Spark::NativeDiagnostics::IsCoroutineRunning(scheduler, m_coroutineName); ++suffix)
     {
         m_coroutineName = std::string(LifecycleCoroutineName) + "." + std::to_string(suffix);
     }
-    scheduler->StartCoroutine(m_coroutineName)
-        .Do([this]() { SpawnCoroutineTarget(); })
-        .WaitForSeconds(CoroutineDamageDelaySeconds)
-        .Do([this]() { DamageCoroutineTarget(); })
-        .WaitForSeconds(CoroutineHealDelaySeconds)
-        .Do([this]() { HealCoroutineTarget(); });
-    m_coroutineScheduled = true;
-    m_coroutineStage = "scheduled";
+    m_coroutineScheduled = Spark::NativeDiagnostics::StartChainedShowcaseCoroutine(
+        scheduler, m_coroutineName, [](void* self) { static_cast<GameplayShowcase*>(self)->SpawnCoroutineTarget(); },
+        CoroutineDamageDelaySeconds, [](void* self) { static_cast<GameplayShowcase*>(self)->DamageCoroutineTarget(); },
+        CoroutineHealDelaySeconds, [](void* self) { static_cast<GameplayShowcase*>(self)->HealCoroutineTarget(); },
+        this);
+    m_coroutineStage = m_coroutineScheduled ? "scheduled" : "unavailable (scheduler rejected sequence)";
     Spark::ModuleLog::Info(m_context, "[Showcase] Coroutine sequence scheduled (spawn -> 3s -> damage -> 2s -> heal)");
 }
 
@@ -420,20 +363,15 @@ void GameplayShowcase::AbortCoroutineSequence(const std::string& reason)
     m_coroutineStage = "failed: " + reason;
     m_coroutineScheduled = false;
     if (auto* scheduler = m_context ? m_context->GetCoroutineScheduler() : nullptr)
-        scheduler->StopCoroutine(m_coroutineName);
+        Spark::NativeDiagnostics::StopCoroutine(scheduler, m_coroutineName);
     Spark::ModuleLog::Warn(m_context, "[Showcase] Coroutine sequence stopped: {}", reason);
 }
 
-HealthComponent* GameplayShowcase::FindCoroutineTargetHealth()
+bool GameplayShowcase::ReadCoroutineTargetHealth(float& health, float& maxHealth, bool& dead) const
 {
-    auto* world = m_context ? m_context->GetWorld() : nullptr;
-    if (!world || !m_coroutineTarget)
-        return nullptr;
-
-    const auto entity = static_cast<EntityID>(*m_coroutineTarget);
-    if (!world->GetRegistry().valid(entity))
-        return nullptr;
-    return world->GetComponent<HealthComponent>(entity);
+    auto* world = GetOwnedWorld();
+    return world && m_coroutineTarget &&
+           Spark::NativeDiagnostics::WorldGetHealth(*world, *m_coroutineTarget, health, maxHealth, dead);
 }
 
 void GameplayShowcase::SpawnCoroutineTarget()
@@ -453,15 +391,16 @@ void GameplayShowcase::SpawnCoroutineTarget()
 
 void GameplayShowcase::DamageCoroutineTarget()
 {
-    auto* health = FindCoroutineTargetHealth();
-    if (!health)
+    float health = 0, maxHealth = 0;
+    bool dead = false;
+    if (!ReadCoroutineTargetHealth(health, maxHealth, dead))
     {
         AbortCoroutineSequence("target lost before damage");
         return;
     }
 
-    const float damage = std::min(CoroutineHealthDelta, health->health);
-    health->health -= damage;
+    const float damage = std::min(CoroutineHealthDelta, health);
+    Spark::NativeDiagnostics::WorldSetHealth(*m_context->GetWorld(), *m_coroutineTarget, health - damage, maxHealth);
     m_coroutineStage = "damaged target";
 
     if (auto* eventBus = m_context->GetEventBus())
@@ -473,18 +412,20 @@ void GameplayShowcase::DamageCoroutineTarget()
 
 void GameplayShowcase::HealCoroutineTarget()
 {
-    auto* health = FindCoroutineTargetHealth();
-    if (!health)
+    float health = 0, maxHealth = 0;
+    bool dead = false;
+    if (!ReadCoroutineTargetHealth(health, maxHealth, dead))
     {
         AbortCoroutineSequence("target lost before heal");
         return;
     }
 
-    health->health = std::min(health->maxHealth, health->health + CoroutineHealthDelta);
+    health = std::min(maxHealth, health + CoroutineHealthDelta);
+    Spark::NativeDiagnostics::WorldSetHealth(*m_context->GetWorld(), *m_coroutineTarget, health, maxHealth);
     m_coroutineScheduled = false;
     m_coroutineStage = "complete";
     Spark::ModuleLog::Info(m_context, "[Showcase] Coroutine: target healed to {} HP — sequence complete",
-                           static_cast<int>(health->health));
+                           static_cast<int>(health));
 }
 
 // =============================================================================
@@ -500,7 +441,8 @@ std::string GameplayShowcase::GetStatus() const
     std::string status = ShowcaseLocalization::ShowcaseText(localization, "showcase.status.title") + "\n";
     if (localization)
     {
-        status += line("showcase.status.language", localization->GetCurrentLanguage());
+        status +=
+            line("showcase.status.language", Spark::NativeDiagnostics::LocalizationGetCurrentLanguage(*localization));
     }
     status += line("showcase.status.spawned", std::to_string(m_spawnedEntities.size()));
     status += line("showcase.status.damage_events", std::to_string(m_totalDamageEvents));
@@ -509,23 +451,20 @@ std::string GameplayShowcase::GetStatus() const
     status += line("showcase.status.total_damage", std::to_string(static_cast<int>(m_totalDamageDealt)));
     status += line("showcase.status.coroutine", m_coroutineStage);
 
-    // Weather info
-    auto* weather = m_context ? m_context->GetWeather() : nullptr;
-    if (weather)
+    auto* scenes = m_context ? m_context->GetTemplateSceneService() : nullptr;
+    if (scenes)
     {
-        const auto& state = weather->GetCurrentState();
-        status += line("showcase.status.weather", Spark::WeatherSystem::GetWeatherTypeName(state.type));
+        status += line("showcase.status.weather", std::string(scenes->GetCurrentWeatherName()));
         status +=
             line("showcase.status.weather_timer", std::to_string(static_cast<int>(m_weatherTimer)) + "s / " +
                                                       std::to_string(static_cast<int>(WeatherCycleInterval)) + "s");
-    }
-
-    // Time of day info
-    auto* timeOfDay = m_context ? m_context->GetTimeOfDay() : nullptr;
-    if (timeOfDay)
-    {
-        status += line("showcase.status.time_of_day", timeOfDay->GetTimeString());
-        status += line("showcase.status.day_count", std::to_string(timeOfDay->GetDayCount()));
+        const float hour = scenes->GetTimeOfDay();
+        if (hour >= 0)
+        {
+            char text[16];
+            std::snprintf(text, sizeof(text), "%02d:%02d", static_cast<int>(hour), static_cast<int>(hour * 60.0f) % 60);
+            status += line("showcase.status.time_of_day", text);
+        }
     }
 
     return status;
@@ -538,10 +477,10 @@ std::string GameplayShowcase::SetLanguage(const std::string& languageCode)
     {
         return "Localization system not available";
     }
-    if (!localization->SetCurrentLanguage(languageCode))
+    if (!Spark::NativeDiagnostics::LocalizationSetCurrentLanguage(*localization, languageCode))
     {
         std::string available;
-        for (const auto& code : localization->GetAvailableLanguages())
+        for (const auto& code : Spark::NativeDiagnostics::LocalizationGetAvailableLanguages(*localization))
         {
             available += (available.empty() ? "" : ", ") + code;
         }
@@ -552,24 +491,26 @@ std::string GameplayShowcase::SetLanguage(const std::string& languageCode)
 
 std::string GameplayShowcase::CycleWeather()
 {
-    auto* weather = m_context ? m_context->GetWeather() : nullptr;
+    auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
     if (!weather)
         return "Weather system not available";
 
     // Cycle: Clear → Rain → Storm → Snow → Clear
-    static constexpr Spark::WeatherType cycle[] = {
-        Spark::WeatherType::Clear,
-        Spark::WeatherType::Rain,
-        Spark::WeatherType::Storm,
-        Spark::WeatherType::Snow,
+    static constexpr Spark::WeatherPreset cycle[] = {
+        Spark::WeatherPreset::Clear,
+        Spark::WeatherPreset::Rain,
+        Spark::WeatherPreset::Storm,
+        Spark::WeatherPreset::Snow,
     };
     static constexpr int cycleCount = static_cast<int>(std::size(cycle));
 
     m_currentWeatherIndex = (m_currentWeatherIndex + 1) % cycleCount;
     auto newType = cycle[m_currentWeatherIndex];
-    weather->SetWeather(newType, -1.0f, 5.0f);
+    if (!weather->SetWeather(newType, -1.0f, 5.0f))
+        return "Weather transition rejected";
 
-    std::string name = Spark::WeatherSystem::GetWeatherTypeName(newType);
+    static constexpr const char* names[] = {"Clear", "Rain", "Storm", "Snow"};
+    std::string name = names[m_currentWeatherIndex];
     Spark::ModuleLog::Info(m_context, "[Showcase] Weather cycling to: {}", name);
     return "Weather transitioning to: " + name;
 }
@@ -577,15 +518,11 @@ std::string GameplayShowcase::CycleWeather()
 std::string GameplayShowcase::DoQuickSave()
 {
     auto* saveSystem = m_context ? m_context->GetSaveSystem() : nullptr;
-    auto* world = m_context ? m_context->GetWorld() : nullptr;
+    auto* world = GetOwnedWorld();
     if (!saveSystem || !world)
         return "Save system or world not available";
 
-    Spark::SaveMetadata meta;
-    meta.saveName = "Showcase QuickSave";
-    meta.sceneName = "ShowcaseScene";
-
-    if (saveSystem->QuickSave(*world, meta))
+    if (Spark::NativeDiagnostics::SaveSystemQuickSave(saveSystem, *world))
     {
         Spark::ModuleLog::Info(m_context, "[Showcase] QuickSave succeeded");
         return "QuickSave successful";
@@ -596,11 +533,11 @@ std::string GameplayShowcase::DoQuickSave()
 std::string GameplayShowcase::DoQuickLoad()
 {
     auto* saveSystem = m_context ? m_context->GetSaveSystem() : nullptr;
-    auto* world = m_context ? m_context->GetWorld() : nullptr;
+    auto* world = GetOwnedWorld();
     if (!saveSystem || !world)
         return "Save system or world not available";
 
-    if (!saveSystem->QuickLoad(*world))
+    if (!Spark::NativeDiagnostics::SaveSystemQuickLoad(saveSystem, *world))
         return "QuickLoad failed — no quicksave found";
 
     // The snapshot records world state, not the coroutine's progress, and the load renumbered
@@ -609,7 +546,7 @@ std::string GameplayShowcase::DoQuickLoad()
     if (m_coroutineScheduled)
     {
         if (auto* scheduler = m_context->GetCoroutineScheduler())
-            scheduler->StopCoroutine(m_coroutineName);
+            Spark::NativeDiagnostics::StopCoroutine(scheduler, m_coroutineName);
         m_coroutineScheduled = false;
         m_coroutineStage = "stopped by quickload";
     }
@@ -617,15 +554,14 @@ std::string GameplayShowcase::DoQuickLoad()
 
     // The restored world replaced every entity, so re-track the restored showcase entities.
     // Ascending entity id is the save file's record order, which is stable for a given save.
-    m_spawnedEntities.clear();
-    for (EntityID entity : world->GetEntitiesWith<TagComponent>())
-    {
-        const auto* tag = world->GetComponent<TagComponent>(entity);
-        if (tag && tag->HasTag("showcase"))
-            m_spawnedEntities.push_back(static_cast<uint32_t>(entity));
-    }
+    m_spawnedEntities = Spark::NativeDiagnostics::WorldFindEntitiesByTag(*world, "showcase");
     std::sort(m_spawnedEntities.begin(), m_spawnedEntities.end());
-    m_exhibitEntities.clear();
+    m_exhibitEntities = Spark::NativeDiagnostics::WorldFindEntitiesByTag(*world, "showcase.exhibit");
+    m_stageEntities = Spark::NativeDiagnostics::WorldFindEntitiesByTag(*world, "showcase.stage");
+    EnsureStageCamera();
+    m_selectedEntity.reset();
+    if (!m_spawnedEntities.empty())
+        m_selectedEntity = m_spawnedEntities.front();
 
     Spark::ModuleLog::Info(m_context, "[Showcase] QuickLoad succeeded — {} showcase entities restored",
                            m_spawnedEntities.size());
@@ -634,18 +570,23 @@ std::string GameplayShowcase::DoQuickLoad()
 
 std::string GameplayShowcase::SpawnEntity(const std::string& name)
 {
-    auto* world = m_context ? m_context->GetWorld() : nullptr;
+    auto* world = GetOwnedWorld();
     if (!world)
         return "World not available";
 
     std::string entityName = name.empty() ? "ShowcaseEntity" : name;
-    EntityID entity = world->CreateEntity(entityName);
-
-    // Position entities in a grid pattern based on spawn count
-    float xOffset = static_cast<float>(m_spawnedEntities.size()) * 3.0f;
-    world->AddComponent<Transform>(entity, Transform{{xOffset, 0.0f, 0.0f}, {0, 0, 0}, {1, 1, 1}});
-    world->AddComponent<HealthComponent>(entity, HealthComponent{100.0f, 100.0f, false, false});
-    world->AddComponent<TagComponent>(entity, TagComponent{{"showcase"}});
+    const uint32_t entity = Spark::NativeDiagnostics::WorldCreateEntity(*world, entityName);
+    const float position[3] = {static_cast<float>(m_spawnedEntities.size()) * 3.0f, 0, 0};
+    const float rotation[3] = {};
+    const float scale[3] = {1, 1, 1};
+    Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position, rotation, scale);
+    Spark::NativeDiagnostics::WorldSetHealth(*world, entity, 100, 100);
+    Spark::NativeDiagnostics::WorldAddTag(*world, entity, "showcase");
+    Spark::NativeDiagnostics::WorldSetMesh(*world, entity, "Assets/Models/character.obj");
+    const bool player = entityName == "Player";
+    const bool target = entityName == "CoroutineTarget";
+    Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, player ? 0.15f : 1.0f,
+                                               target ? 0.8f : (player ? 0.7f : 0.25f), player ? 1.0f : 0.18f, 1.0f);
 
     m_spawnedEntities.push_back(static_cast<uint32_t>(entity));
     if (!m_selectedEntity)
@@ -671,37 +612,37 @@ std::string GameplayShowcase::DamageEntity(uint32_t entityId, float amount)
     {
         return "Damage amount must be positive";
     }
-    auto* world = m_context ? m_context->GetWorld() : nullptr;
+    auto* world = GetOwnedWorld();
     if (!world)
     {
         return "World not available";
     }
-    const auto entity = static_cast<EntityID>(entityId);
-    if (!world->GetRegistry().valid(entity))
+    if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, entityId))
     {
         return "Entity " + std::to_string(entityId) + " is not valid";
     }
-    auto* health = world->GetComponent<HealthComponent>(entity);
-    if (!health)
+    float health = 0, maxHealth = 0;
+    bool dead = false;
+    if (!Spark::NativeDiagnostics::WorldGetHealth(*world, entityId, health, maxHealth, dead))
     {
         return "Entity " + std::to_string(entityId) + " has no HealthComponent";
     }
-    if (health->isDead || health->health <= 0.0f)
+    if (dead || health <= 0.0f)
     {
         m_lastFeedback = "Entity " + std::to_string(entityId) + " is already defeated";
         return m_lastFeedback;
     }
 
-    const float applied = std::min(amount, health->health);
-    health->health = std::max(0.0f, health->health - applied);
+    const float applied = std::min(amount, health);
+    health = std::max(0.0f, health - applied);
+    Spark::NativeDiagnostics::WorldSetHealth(*world, entityId, health, maxHealth);
     if (auto* eventBus = m_context->GetEventBus())
     {
         eventBus->Publish(
             Spark::EntityDamagedEvent{.entityId = entityId, .damage = applied, .damageSource = "ShowcaseHUD"});
     }
-    if (health->health <= 0.0f)
+    if (health <= 0.0f)
     {
-        health->isDead = true;
         if (auto* eventBus = m_context->GetEventBus())
         {
             eventBus->Publish(Spark::EntityKilledEvent{.entityId = entityId, .killerId = 0, .cause = "ShowcaseHUD"});
@@ -721,31 +662,27 @@ std::string GameplayShowcase::HealEntity(uint32_t entityId, float amount)
     {
         return "Heal amount must be positive";
     }
-    auto* world = m_context ? m_context->GetWorld() : nullptr;
+    auto* world = GetOwnedWorld();
     if (!world)
     {
         return "World not available";
     }
-    const auto entity = static_cast<EntityID>(entityId);
-    if (!world->GetRegistry().valid(entity))
+    if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, entityId))
     {
         return "Entity " + std::to_string(entityId) + " is not valid";
     }
-    auto* health = world->GetComponent<HealthComponent>(entity);
-    if (!health)
+    float health = 0, maxHealth = 0;
+    bool dead = false;
+    if (!Spark::NativeDiagnostics::WorldGetHealth(*world, entityId, health, maxHealth, dead))
     {
         return "Entity " + std::to_string(entityId) + " has no HealthComponent";
     }
 
-    const bool wasDead = health->isDead || health->health <= 0.0f;
-    health->health = std::min(health->maxHealth, std::max(0.0f, health->health) + amount);
-    if (health->health > 0.0f)
-    {
-        health->isDead = false;
-        health->deathProcessed = false;
-    }
+    const bool wasDead = dead || health <= 0.0f;
+    health = std::min(maxHealth, std::max(0.0f, health) + amount);
+    Spark::NativeDiagnostics::WorldSetHealth(*world, entityId, health, maxHealth);
     m_lastFeedback = (wasDead ? "Revived entity " : "Healed entity ") + std::to_string(entityId) + " to " +
-                     std::to_string(static_cast<int>(std::lround(health->health))) + " HP";
+                     std::to_string(static_cast<int>(std::lround(health))) + " HP";
     return m_lastFeedback;
 }
 
@@ -755,7 +692,7 @@ std::string GameplayShowcase::RestartCoroutineDemo()
     {
         if (auto* scheduler = m_context ? m_context->GetCoroutineScheduler() : nullptr)
         {
-            scheduler->StopCoroutine(m_coroutineName);
+            Spark::NativeDiagnostics::StopCoroutine(scheduler, m_coroutineName);
         }
         m_coroutineScheduled = false;
     }
@@ -771,7 +708,9 @@ std::string GameplayShowcase::RestartCoroutineDemo()
 
 void GameplayShowcase::SpawnExhibit()
 {
-    auto* world = m_context->GetWorld();
+    if (!m_context || m_context->IsHeadless())
+        return;
+    auto* world = GetOwnedWorld();
     if (!world)
         return;
 
@@ -792,15 +731,54 @@ void GameplayShowcase::SpawnExhibit()
     };
     for (const ExhibitProp& prop : exhibit)
     {
-        EntityID entity = world->CreateEntity(prop.name);
-        world->AddComponent<Transform>(entity, Transform{{prop.x, 0.0f, -4.0f}, {0, 0, 0}, {1, 1, 1}});
-        MeshRenderer& renderer = world->AddComponent<MeshRenderer>(entity);
-        renderer.meshPath = prop.meshPath;
-        m_exhibitEntities.push_back(static_cast<uint32_t>(entity));
+        const uint32_t entity = Spark::NativeDiagnostics::WorldCreateEntity(*world, prop.name);
+        Spark::NativeDiagnostics::WorldAddTag(*world, entity, "showcase.exhibit");
+        const float position[3] = {prop.x, 0.0f, -4.0f};
+        const float rotation[3] = {};
+        const float scale[3] = {1, 1, 1};
+        Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position, rotation, scale);
+        Spark::NativeDiagnostics::WorldSetMesh(*world, entity, prop.meshPath);
+        const float colors[][3] = {
+            {0.18f, 0.5f, 0.9f}, {0.9f, 0.68f, 0.15f}, {0.75f, 0.28f, 0.12f}, {0.2f, 1.0f, 0.7f}};
+        const auto& tint = colors[m_exhibitEntities.size() % std::size(colors)];
+        Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, tint[0], tint[1], tint[2], 1);
+        m_exhibitEntities.push_back(entity);
     }
+    const auto floor = Spark::NativeDiagnostics::WorldCreateEntity(*world, "Showcase_StageFloor");
+    Spark::NativeDiagnostics::WorldAddTag(*world, floor, "showcase.stage");
+    m_stageEntities.push_back(floor);
+    const float floorPosition[3] = {3, -0.08f, 0};
+    const float floorRotation[3] = {};
+    const float floorScale[3] = {26, 1, 20};
+    Spark::NativeDiagnostics::WorldSetTransform(*world, floor, floorPosition, floorRotation, floorScale);
+    Spark::NativeDiagnostics::WorldSetMesh(*world, floor, "Assets/Models/Plane.obj");
+    Spark::NativeDiagnostics::WorldSetMeshTint(*world, floor, 0.12f, 0.17f, 0.26f, 1);
+    EnsureStageCamera();
+    // A staged replacement borrows the outgoing camera until its first frame.
+    m_checkStageCamera = true;
 
     Spark::ModuleLog::Info(m_context, "[Showcase] Placed {} exhibit props from Assets/Models/Showcase/Kit",
                            m_exhibitEntities.size());
+}
+
+void GameplayShowcase::EnsureStageCamera()
+{
+    if (!m_context || m_context->IsHeadless())
+        return;
+    auto* world = GetOwnedWorld();
+    if (!world)
+        return;
+    const auto previousCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
+    const float cameraPosition[3] = {0, 9.5f, -15.5f};
+    const float cameraRotation[3] = {26, 0, 0};
+    const auto camera = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, "Showcase_MainCamera", cameraPosition,
+                                                                        cameraRotation, 60, 0.1f, 500);
+    if (camera != 0xFFFFFFFFu &&
+        std::find(previousCameras.begin(), previousCameras.end(), camera) == previousCameras.end())
+    {
+        Spark::NativeDiagnostics::WorldAddTag(*world, camera, "showcase.stage");
+        m_stageEntities.push_back(camera);
+    }
 }
 
 // =============================================================================
@@ -858,7 +836,8 @@ void GameplayShowcase::RenderDebugUI()
     const ImVec4 errCol = ShowcaseRoleVec4(UiRole::Error, Spark::Ui::Sdk::kFallbackError);
 
     const auto* localization = m_context ? m_context->GetLocalization() : nullptr;
-    const std::string currentLang = localization ? localization->GetCurrentLanguage() : std::string("en");
+    const std::string currentLang =
+        localization ? Spark::NativeDiagnostics::LocalizationGetCurrentLanguage(*localization) : std::string("en");
 
     // --- Header & Live Telemetry Strip ---
     ImGui::TextColored(accentCol, "%s",
@@ -888,39 +867,27 @@ void GameplayShowcase::RenderDebugUI()
 
     ImGui::Separator();
 
-    // --- Environment: Time of Day & Weather Controls ---
-    if (auto* timeOfDay = m_context ? m_context->GetTimeOfDay() : nullptr)
+    // Public host services drive the same environment used by the renderer.
+    if (auto* scenes = m_context ? m_context->GetTemplateSceneService() : nullptr)
     {
-        ImGui::Text("%s: %s (%s %d)  |  Sun %.2f (%s)",
-                    ShowcaseLocalization::ShowcaseText(localization, "showcase.status.time_of_day").c_str(),
-                    timeOfDay->GetTimeString().c_str(),
-                    ShowcaseLocalization::ShowcaseText(localization, "showcase.status.day_count").c_str(),
-                    timeOfDay->GetDayCount(), timeOfDay->GetSunIntensity(), timeOfDay->IsDay() ? "DAY" : "NIGHT");
-        float hour = timeOfDay->GetTimeOfDay();
-        const float sliderW = ShowcasePx(220.0f);
-        ImGui::SetNextItemWidth(sliderW);
-        if (ImGui::SliderFloat("Hour##showcase_tod", &hour, 0.0f, 23.99f, "%.2f h"))
+        float hour = scenes->GetTimeOfDay();
+        if (hour >= 0)
         {
-            timeOfDay->SetTimeOfDay(hour);
+            ImGui::Text("%s: %.2f",
+                        ShowcaseLocalization::ShowcaseText(localization, "showcase.status.time_of_day").c_str(), hour);
+            ImGui::SetNextItemWidth(ShowcasePx(220.0f));
+            if (ImGui::SliderFloat("Hour##showcase_tod", &hour, 0.0f, 23.99f, "%.2f h"))
+                scenes->SetTimeOfDay(hour);
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Hold Sun", &m_timePaused))
+                scenes->SetTimeOfDayScale(60.0f, m_timePaused);
         }
-        ImGui::SameLine();
-        bool paused = timeOfDay->IsPaused();
-        if (ImGui::Checkbox("Hold Sun", &paused))
-        {
-            timeOfDay->SetPaused(paused);
-        }
-    }
-
-    if (auto* weather = m_context ? m_context->GetWeather() : nullptr)
-    {
-        const auto& state = weather->GetCurrentState();
+        const std::string weatherName(scenes->GetCurrentWeatherName());
         const float cycleFrac = std::clamp(m_weatherTimer / WeatherCycleInterval, 0.0f, 1.0f);
         char weatherOverlay[64];
-        std::snprintf(weatherOverlay, sizeof(weatherOverlay), "%s (%.0f%%) — next %.0fs",
-                      Spark::WeatherSystem::GetWeatherTypeName(state.type), state.intensity * 100.0f,
+        std::snprintf(weatherOverlay, sizeof(weatherOverlay), "%s - next %.0fs", weatherName.c_str(),
                       std::max(0.0f, WeatherCycleInterval - m_weatherTimer));
-        const ImVec2 barSize(ShowcasePx(280.0f), ShowcasePx(18.0f));
-        ImGui::ProgressBar(cycleFrac, barSize, weatherOverlay);
+        ImGui::ProgressBar(cycleFrac, ImVec2(ShowcasePx(280.0f), ShowcasePx(18.0f)), weatherOverlay);
         ImGui::SameLine();
         if (ImGui::Button("Cycle Weather"))
         {
@@ -928,7 +895,6 @@ void GameplayShowcase::RenderDebugUI()
             m_lastFeedback = CycleWeather();
         }
     }
-
     ImGui::Separator();
 
     // --- Coroutine Pipeline Visualizer & Event Counters ---
@@ -972,7 +938,7 @@ void GameplayShowcase::RenderDebugUI()
     }
 
     // --- Interactive Entity & Blender Exhibit Inspector ---
-    auto* world = m_context ? m_context->GetWorld() : nullptr;
+    auto* world = GetOwnedWorld();
     if (world && !m_spawnedEntities.empty())
     {
         ImGui::Separator();
@@ -991,11 +957,10 @@ void GameplayShowcase::RenderDebugUI()
 
             for (uint32_t entityId : m_spawnedEntities)
             {
-                const auto entity = static_cast<EntityID>(entityId);
                 ImGui::TableNextRow();
                 ImGui::PushID(static_cast<int>(entityId));
 
-                if (!world->GetRegistry().valid(entity))
+                if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, entityId))
                 {
                     ImGui::TableNextColumn();
                     ImGui::TextDisabled("#%u (destroyed)", entityId);
@@ -1003,15 +968,20 @@ void GameplayShowcase::RenderDebugUI()
                     continue;
                 }
 
-                const auto* nameComp = world->GetComponent<NameComponent>(entity);
-                const auto* transform = world->GetComponent<Transform>(entity);
-                const auto* health = world->GetComponent<HealthComponent>(entity);
+                const std::string name = Spark::NativeDiagnostics::WorldGetEntityName(*world, entityId);
+                float position[3], rotation[3], scale[3];
+                const bool hasTransform =
+                    Spark::NativeDiagnostics::WorldGetTransform(*world, entityId, position, rotation, scale);
+                float health = 0, maxHealth = 0;
+                bool dead = false;
+                const bool hasHealth =
+                    Spark::NativeDiagnostics::WorldGetHealth(*world, entityId, health, maxHealth, dead);
                 const bool isSelected = m_selectedEntity && *m_selectedEntity == entityId;
                 const bool isCoroTarget = m_coroutineTarget && *m_coroutineTarget == entityId;
 
                 ImGui::TableNextColumn();
                 std::string rowLabel =
-                    "#" + std::to_string(entityId) + " " + (nameComp ? nameComp->name : std::string("<unnamed>"));
+                    "#" + std::to_string(entityId) + " " + (name.empty() ? std::string("<unnamed>") : name);
                 if (isCoroTarget)
                     rowLabel += " *";
                 if (ImGui::Selectable(rowLabel.c_str(), isSelected))
@@ -1020,9 +990,9 @@ void GameplayShowcase::RenderDebugUI()
                 }
 
                 ImGui::TableNextColumn();
-                if (transform)
+                if (hasTransform)
                 {
-                    ImGui::Text("(%.1f, %.1f)", transform->position.x, transform->position.z);
+                    ImGui::Text("(%.1f, %.1f)", position[0], position[2]);
                 }
                 else
                 {
@@ -1030,16 +1000,15 @@ void GameplayShowcase::RenderDebugUI()
                 }
 
                 ImGui::TableNextColumn();
-                if (health)
+                if (hasHealth)
                 {
-                    const float frac =
-                        health->maxHealth > 0.0f ? std::clamp(health->health / health->maxHealth, 0.0f, 1.0f) : 0.0f;
+                    const float frac = maxHealth > 0.0f ? std::clamp(health / maxHealth, 0.0f, 1.0f) : 0.0f;
                     char hpText[40];
-                    if (health->isDead || health->health <= 0.0f)
-                        std::snprintf(hpText, sizeof(hpText), "DEAD (0/%.0f)", health->maxHealth);
+                    if (dead || health <= 0.0f)
+                        std::snprintf(hpText, sizeof(hpText), "DEAD (0/%.0f)", maxHealth);
                     else
-                        std::snprintf(hpText, sizeof(hpText), "%.0f/%.0f", health->health, health->maxHealth);
-                    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, health->isDead ? errCol : okCol);
+                        std::snprintf(hpText, sizeof(hpText), "%.0f/%.0f", health, maxHealth);
+                    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, dead ? errCol : okCol);
                     const ImVec2 hpBarSz(ShowcasePx(96.0f), ShowcasePx(15.0f));
                     ImGui::ProgressBar(frac, hpBarSz, hpText);
                     ImGui::PopStyleColor();
@@ -1078,13 +1047,11 @@ void GameplayShowcase::RenderDebugUI()
             ImGui::TextDisabled("Blender Showcase Kit (%zu props):", m_exhibitEntities.size());
             for (uint32_t propId : m_exhibitEntities)
             {
-                const auto propEnt = static_cast<EntityID>(propId);
-                if (!world->GetRegistry().valid(propEnt))
+                if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, propId))
                     continue;
-                const auto* nameComp = world->GetComponent<NameComponent>(propEnt);
-                const auto* mesh = world->GetComponent<MeshRenderer>(propEnt);
-                ImGui::BulletText("%s  [%s]", nameComp ? nameComp->name.c_str() : "Prop",
-                                  mesh ? mesh->meshPath.c_str() : "no-mesh");
+                const auto name = Spark::NativeDiagnostics::WorldGetEntityName(*world, propId);
+                const auto mesh = Spark::NativeDiagnostics::WorldGetMeshPath(*world, propId);
+                ImGui::BulletText("%s  [%s]", name.c_str(), mesh.c_str());
             }
         }
         if (!m_eventLog.empty())

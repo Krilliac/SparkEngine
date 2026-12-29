@@ -5,7 +5,17 @@ The SDK ABI is an exact-match contract. `SPARK_SDK_VERSION` is defined in
 rebuilt against the installed SDK before loading. There is no N-1 module load
 or automatic ABI migration.
 
-## Current version: SDK ABI v15
+## Current version: SDK ABI v16
+
+Rebuild the host, modules and sidecars together. All 99 `IEngineContext` slots
+and the first 43 `ITemplateSceneService` slots retain their v15 order. Scene
+service implementations must provide ten additional methods for time, weather,
+audio cues, area streaming and origin rebasing. The seven new built-in state
+rules use values 3 through 9. Native modules can use `NativePhysics` and
+`NativeDiagnostics` for engine-owned bodies, vehicles and gameplay services.
+Stop callbacks and release owned handles before unloading a module.
+
+## Previous version: SDK ABI v15
 
 Rebuild the host, every module and the matching sidecars together. All 99
 `IEngineContext` virtual slots retain their v13–v14 order. `ITemplateSceneService`

@@ -97,6 +97,7 @@ namespace ARPG
         void PlaceCryptKit();
         void RemoveCryptKit();
 
+        ::World* m_ownedWorld{nullptr}; ///< Borrowed. Dereference only while context exposes this World.
         Spark::IEngineContext* m_context{nullptr};
         std::vector<uint32_t> m_kitEntities; ///< Crypt kit props (MeshRenderer entities) owned by this system
         std::vector<DungeonTierConfig> m_tierConfigs;

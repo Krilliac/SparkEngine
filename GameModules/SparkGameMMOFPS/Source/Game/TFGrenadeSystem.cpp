@@ -18,6 +18,8 @@
 #include "Data/TFDataTables.h"
 #include "Game/TFProgressionSystem.h" // loadout-depth wave: GetLoadout (grenade kind resolution)
 #include "Net/TFServerSim.h"
+#include "World/TFAssetPaths.h"
+#include "World/TFWorldSetup.h"
 
 #include "Graphics/Mesh.h"
 #include "Utils/JsonUtils.h" // loadout-depth wave: own lazy "grenadeEffect" parse (TFOpticsSystem precedent)
@@ -70,6 +72,8 @@ namespace Terrafront
         m_clientGrenades.clear();
         m_booms.clear();
         m_smokePuffs.clear(); // loadout-depth wave
+        m_effectByKey.clear();
+        m_effectTableLoaded = false;
         m_sphere.reset();
         m_quad.reset();
         m_initialized = false;
@@ -203,9 +207,20 @@ namespace Terrafront
     {
         if (m_effectTableLoaded)
             return;
-        m_effectTableLoaded = true; // one attempt; missing/malformed == everything defaults to damage
 
-        std::ifstream f(kGrenadeDataJsonPath, std::ios::binary);
+        if (m_ctx && m_ctx->contentRootUtf8.empty())
+        {
+            EnsureContextContentRoot(*m_ctx);
+        }
+        const std::string_view contentRoot =
+            (m_ctx && m_ctx->world && !m_ctx->world->ContentRoot().empty())
+                ? m_ctx->world->ContentRoot()
+                : (m_ctx ? std::string_view(m_ctx->contentRootUtf8) : std::string_view{});
+        const std::filesystem::path resolvedPath = ResolveContentFilesystemPath(contentRoot, kGrenadeDataJsonPath);
+        if (resolvedPath.empty())
+            return;
+
+        std::ifstream f(resolvedPath, std::ios::binary);
         if (!f.is_open())
             return;
         std::ostringstream ss;
@@ -214,6 +229,9 @@ namespace Terrafront
         const Spark::Json::Value root = Spark::Json::Parse(ss.str());
         if (!root.IsObject() || !root.HasKey("weapons") || !root["weapons"].IsArray())
             return;
+
+        m_effectByKey.clear();
+        m_effectTableLoaded = true;
 
         const Spark::Json::Value& weapons = root["weapons"];
         for (size_t i = 0; i < weapons.Size(); ++i)

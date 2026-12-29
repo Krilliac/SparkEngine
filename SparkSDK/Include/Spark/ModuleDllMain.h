@@ -39,11 +39,22 @@
 #endif
 #include <windows.h>
 
+#ifdef SPARK_SHARED_RUNTIME
+#include "Version.h"
+extern "C" __declspec(dllimport) unsigned int SparkRuntimeSDKVersion() noexcept;
+#endif
+
 extern "C" BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)
     {
         ::DisableThreadLibraryCalls(hModule);
+#ifdef SPARK_SHARED_RUNTIME
+        if (!Spark::IsSDKCompatible(SparkRuntimeSDKVersion()))
+        {
+            return FALSE;
+        }
+#endif
     }
     return TRUE;
 }

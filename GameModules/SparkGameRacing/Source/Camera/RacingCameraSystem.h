@@ -91,6 +91,8 @@ namespace Racing
         static const char* ModeToString(CameraMode mode);
 
       private:
+        friend class RacingEngineSystems; // Detach transient presentation for world snapshots.
+
         void UpdateChase(float dt);
         void UpdateCockpit(float dt);
         void UpdateHood(float dt);
@@ -99,7 +101,6 @@ namespace Racing
         void ApplySpeedShake(float speed, float dt);
         void SmoothFollow(float targetX, float targetY, float targetZ, float speed, float dt);
         void SnapToActiveMode();
-        void EnsureWorldCameraEntity();
         void SyncWorldCameraEntity();
         void DestroyWorldCameraEntity();
 
@@ -115,7 +116,8 @@ namespace Racing
         float m_vehicleSpeed = 0.0f;
         ::World* m_cameraWorld{nullptr};
         uint32_t m_cameraEntity{UINT32_MAX};
-        bool m_hasCameraEntity{false};
+        Spark::TemplateSceneSessionId m_cameraSession{Spark::InvalidTemplateSceneSession};
+        float m_cameraFov{0.0f};
         bool m_hasTarget{false};
         bool m_initialized{false};
     };

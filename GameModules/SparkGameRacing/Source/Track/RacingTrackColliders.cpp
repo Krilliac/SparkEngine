@@ -8,10 +8,10 @@
  */
 
 #include "RacingTrackSystem.h"
-#include "Physics/PhysicsBody.h"
-#include "Physics/PhysicsSystem.h"
-#include <Spark/ModuleLog.h>
+#include "Core/RacingBoxDimensions.h"
 #include "Vehicle/RacingVehicleSystem.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativePhysics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -27,9 +27,10 @@ namespace Racing
         RemoveTrackColliders();
         PhysicsSystem* physics = m_context ? m_context->GetPhysics() : nullptr;
         const uint32_t segmentCount = GetSegmentCount();
-        if (!physics || !physics->GetJoltSystem() || segmentCount == 0)
+        if (!physics || !Spark::NativePhysics(*physics).HasJoltBackend() || segmentCount == 0)
             return;
         m_colliderPhysics = physics;
+        const Spark::NativePhysics native(*physics);
 
         // Road surface sits just above the run-off slab so wheel rays on the road never report the grass.
         constexpr float kRoadLift = 0.05f;
@@ -92,7 +93,7 @@ namespace Racing
         // One strip of triangles along a segment through `stations`, between the lateral edges
         // leftScale * halfWidth + leftOffset and rightScale * halfWidth + rightOffset, `drop` below the road.
         auto addGrid = [&](SurfaceMesh& mesh, const TrackWaypoint& from, const TrackWaypoint& to,
-                           const float(&stations)[3], float leftScale, float leftOffset, float rightScale,
+                           const float (&stations)[3], float leftScale, float leftOffset, float rightScale,
                            float rightOffset, float drop)
         {
             const float segX = to.x - from.x;
@@ -154,7 +155,7 @@ namespace Racing
         // end waypoint's (matching GetSurfaceAt). Both ends are extended by the half-width with caps, so the
         // strips of adjacent segments overlap at every waypoint and a corner leaves no gap in the road.
         auto addStrip =
-            [&](SurfaceType surface, const TrackWaypoint& from, const TrackWaypoint& to, const float(&stations)[3])
+            [&](SurfaceType surface, const TrackWaypoint& from, const TrackWaypoint& to, const float (&stations)[3])
         { addGrid(meshes[static_cast<size_t>(surface)], from, to, stations, -1.0f, 0.0f, 1.0f, 0.0f, 0.0f); };
 
         // Verge: run-off from each road edge out past the barrier line (under the barrier's full thickness).
@@ -163,7 +164,7 @@ namespace Racing
         // so that where a verge overlaps a road (the inside of a bend) the road is what the wheel rays report.
         constexpr float kVergeDrop = 0.02f;
         constexpr float kVergeWidth = kBarrierClearance + 1.0f;
-        auto addVerges = [&](const TrackWaypoint& from, const TrackWaypoint& to, const float(&stations)[3])
+        auto addVerges = [&](const TrackWaypoint& from, const TrackWaypoint& to, const float (&stations)[3])
         {
             SurfaceMesh& mesh = meshes[static_cast<size_t>(SurfaceType::Grass)];
             addGrid(mesh, from, to, stations, -1.0f, -kVergeWidth, -1.0f, 0.0f, kVergeDrop); // left
@@ -202,37 +203,26 @@ namespace Racing
             SurfaceMesh& mesh = meshes[surface];
             if (mesh.indices.empty())
                 continue;
-            PhysicsBodyDesc road;
-            road.name = "Racing_Road_" + std::to_string(surface);
-            road.type = PhysicsBodyType::Static;
-            road.mass = 0.0f;
-            road.shape.type = CollisionShapeType::Mesh;
-            road.shape.vertices = std::move(mesh.vertices);
-            road.shape.indices = std::move(mesh.indices);
-            road.material.friction = RacingVehicleSystem::GetSurfaceGrip(static_cast<SurfaceType>(surface));
-            if (auto body = physics->CreateBody(road))
+            const float grip = RacingVehicleSystem::GetSurfaceGrip(static_cast<SurfaceType>(surface));
+            if (auto body = native.CreateStaticMeshBody("Racing_Road_" + std::to_string(surface), mesh.vertices.data(),
+                                                        mesh.vertices.size(), mesh.indices.data(), mesh.indices.size(),
+                                                        grip, 0.1f))
                 m_colliders.push_back(std::move(body));
         }
 
         // Run-off slab under the whole layout: grass grip, top face level with the lowest waypoint.
         if (minX <= maxX)
         {
-            PhysicsBodyDesc ground;
-            ground.name = "Racing_RunOff";
-            ground.type = PhysicsBodyType::Static;
-            ground.mass = 0.0f;
-            ground.shape.type = CollisionShapeType::Box;
-            // Full extents: CreateBody's shape factory halves box dimensions for Jolt.
-            ground.shape.dimensions = {(maxX - minX) + 2.0f * kRunOffMargin, 2.0f,
-                                       (maxZ - minZ) + 2.0f * kRunOffMargin};
-            ground.position = {(minX + maxX) * 0.5f, minY - 1.0f, (minZ + maxZ) * 0.5f};
-            ground.material.friction = RacingVehicleSystem::GetSurfaceGrip(SurfaceType::Grass);
-            if (auto body = physics->CreateBody(ground))
+            if (auto body = native.CreateStaticBoxBody("Racing_RunOff",
+                                                       {(minX + maxX) * 0.5f, minY - 1.0f, (minZ + maxZ) * 0.5f}, {},
+                                                       RacingBoxDimensions((maxX - minX) + 2.0f * kRunOffMargin, 2.0f,
+                                                                           (maxZ - minZ) + 2.0f * kRunOffMargin),
+                                                       RacingVehicleSystem::GetSurfaceGrip(SurfaceType::Grass), 0.1f))
                 m_colliders.push_back(std::move(body));
         }
         BuildBarriers(*physics);
         BuildCheckpointGates(*physics);
-        physics->OptimizeBroadPhase();
+        native.OptimizeBroadPhase();
 
         Spark::ModuleLog::Info(
             m_context, "Racing track '{}': built {} static colliders ({} barrier pieces) and {} checkpoint gates",
@@ -252,6 +242,18 @@ namespace Racing
         const uint32_t segmentCount = GetSegmentCount();
         const auto waypointCount = static_cast<uint32_t>(m_currentTrack.waypoints.size());
         const bool closed = m_currentTrack.layout != TrackLayout::PointToPoint;
+
+        // Walls and raised-road guard rails share full extents, local +Z along the road, and scrape friction.
+        auto addWall = [&](const XMFLOAT3& position, float yaw, float height, float length)
+        {
+            if (auto body = Spark::NativePhysics(physics).CreateStaticBoxBody(
+                    "Racing_Barrier_" + std::to_string(m_barrierCount), position, {0.0f, yaw, 0.0f},
+                    RacingBoxDimensions(kBarrierThickness, height, length), 0.3f, 0.1f))
+            {
+                m_colliders.push_back(std::move(body));
+                ++m_barrierCount;
+            }
+        };
 
         // Signed bend at a waypoint in radians: > 0 turns left, so the outside is on the right. A point-to-point
         // start or finish has no bend.
@@ -344,23 +346,9 @@ namespace Racing
                 const float middle = (start + end) * 0.5f;
                 const float lateral = side * (innerFace + kBarrierThickness * 0.5f);
 
-                PhysicsBodyDesc barrier;
-                barrier.name = "Racing_Barrier_" + std::to_string(m_barrierCount);
-                barrier.type = PhysicsBodyType::Static;
-                barrier.mass = 0.0f;
-                barrier.shape.type = CollisionShapeType::Box;
-                // Full extents (the shape factory halves them): across, up, along the driving direction.
-                barrier.shape.dimensions = {kBarrierThickness, top - bottom, end - start};
-                barrier.position = {from.x + dirX * middle + dirZ * lateral, (top + bottom) * 0.5f,
-                                    from.z + dirZ * middle - dirX * lateral};
-                barrier.rotation = {0.0f, std::atan2(dirX, dirZ), 0.0f}; // radians; local +Z runs along the road
-                barrier.material.friction = 0.3f;                        // a car that touches the wall scrapes along it
-                barrier.material.restitution = 0.1f;
-                if (auto body = physics.CreateBody(barrier))
-                {
-                    m_colliders.push_back(std::move(body));
-                    ++m_barrierCount;
-                }
+                addWall({from.x + dirX * middle + dirZ * lateral, (top + bottom) * 0.5f,
+                         from.z + dirZ * middle - dirX * lateral},
+                        std::atan2(dirX, dirZ), top - bottom, end - start);
             }
         }
 
@@ -422,22 +410,9 @@ namespace Racing
                     const float middle = (start + end) * 0.5f;
                     const float lateral = side * (innerFace + kBarrierThickness * 0.5f);
 
-                    PhysicsBodyDesc rail;
-                    rail.name = "Racing_Barrier_" + std::to_string(m_barrierCount);
-                    rail.type = PhysicsBodyType::Static;
-                    rail.mass = 0.0f;
-                    rail.shape.type = CollisionShapeType::Box;
-                    rail.shape.dimensions = {kBarrierThickness, top - bottom, end - start};
-                    rail.position = {from.x + dirX * middle + dirZ * lateral, (top + bottom) * 0.5f,
-                                     from.z + dirZ * middle - dirX * lateral};
-                    rail.rotation = {0.0f, std::atan2(dirX, dirZ), 0.0f};
-                    rail.material.friction = 0.3f;
-                    rail.material.restitution = 0.1f;
-                    if (auto body = physics.CreateBody(rail))
-                    {
-                        m_colliders.push_back(std::move(body));
-                        ++m_barrierCount;
-                    }
+                    addWall({from.x + dirX * middle + dirZ * lateral, (top + bottom) * 0.5f,
+                             from.z + dirZ * middle - dirX * lateral},
+                            std::atan2(dirX, dirZ), top - bottom, end - start);
                 }
             }
         }
@@ -460,18 +435,13 @@ namespace Racing
             const TrackWaypoint& previous = (closed || waypoint > 0) ? GetWaypoint(waypoint + waypointCount - 1) : here;
             const TrackWaypoint& next = (closed || waypoint + 1 < waypointCount) ? GetWaypoint(waypoint + 1) : here;
 
-            PhysicsBodyDesc gate;
-            gate.name = "Racing_CheckpointGate_" + std::to_string(index);
-            gate.type = PhysicsBodyType::Static;
-            gate.mass = 0.0f;
-            gate.isTrigger = true;
-            gate.collisionGroup = CollisionLayers::Trigger;
-            gate.shape.type = CollisionShapeType::Box;
-            // Full extents: across the road out to both barrier lines, up, and kGateDepth along the road.
-            gate.shape.dimensions = {2.0f * (here.width + kBarrierClearance), kGateHeight, kGateDepth};
-            gate.position = {checkpoint.x, checkpoint.y + kGateHeight * 0.5f - kGateSink, checkpoint.z};
-            gate.rotation = {0.0f, std::atan2(next.x - previous.x, next.z - previous.z), 0.0f}; // radians
-            std::shared_ptr<PhysicsBody> body = physics.CreateBody(gate);
+            // Trigger spans both barrier lines. Keep the original physics material defaults.
+            auto body = Spark::NativePhysics(physics).CreateStaticBoxBody(
+                "Racing_CheckpointGate_" + std::to_string(index),
+                {checkpoint.x, checkpoint.y + kGateHeight * 0.5f - kGateSink, checkpoint.z},
+                {0.0f, std::atan2(next.x - previous.x, next.z - previous.z), 0.0f},
+                RacingBoxDimensions(2.0f * (here.width + kBarrierClearance), kGateHeight, kGateDepth), 0.5f, 0.1f,
+                true);
             if (!body)
             {
                 Spark::ModuleLog::Error(m_context,
@@ -484,9 +454,14 @@ namespace Racing
 
         if (!m_checkpointGates.empty())
         {
-            physics.SetTriggerCallback([this](PhysicsBody* first, PhysicsBody* second, bool entered)
-                                       { OnTriggerContact(first, second, entered); });
+            Spark::NativePhysics(physics).SetTriggerCallback(&OnTriggerThunk, this);
         }
+    }
+
+    void RacingTrackSystem::OnTriggerThunk(const PhysicsBody* first, const PhysicsBody* second, bool entered,
+                                           void* userData)
+    {
+        static_cast<RacingTrackSystem*>(userData)->OnTriggerContact(first, second, entered);
     }
 
     void RacingTrackSystem::OnTriggerContact(const PhysicsBody* first, const PhysicsBody* second, bool entered)
@@ -506,8 +481,8 @@ namespace Racing
                 continue;
 
             // RacingVehicleSystem tags each chassis body with its vehicle ID; untagged bodies are not racers.
-            if (other->GetEntityID() != 0)
-                m_pendingCrossings.push_back({other->GetEntityID(), gate.checkpointIndex});
+            if (const uint32_t id = Spark::NativePhysics::GetEntityId(*other); id != 0)
+                m_pendingCrossings.push_back({id, gate.checkpointIndex});
             return;
         }
     }
@@ -523,12 +498,13 @@ namespace Racing
     {
         if (m_colliderPhysics)
         {
+            const Spark::NativePhysics physics(*m_colliderPhysics);
             if (!m_checkpointGates.empty())
-                m_colliderPhysics->SetTriggerCallback(nullptr);
+                physics.SetTriggerCallback(nullptr, this);
             for (const CheckpointGate& gate : m_checkpointGates)
-                m_colliderPhysics->RemoveBody(gate.body);
+                physics.RemoveBody(gate.body);
             for (const std::shared_ptr<PhysicsBody>& body : m_colliders)
-                m_colliderPhysics->RemoveBody(body);
+                physics.RemoveBody(body);
         }
         m_checkpointGates.clear();
         m_pendingCrossings.clear();

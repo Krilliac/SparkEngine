@@ -20,10 +20,7 @@
 #include "HUD/RacingHUDSystem.h"
 #include <Spark/ModuleLog.h>
 #include <Spark/IConsole.h>
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
-#include "Engine/ECS/Components/PhysicsComponents.h"
-
+#include <Spark/ITemplateSceneService.h>
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
 #include <cmath>
@@ -124,7 +121,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     // Initialize engine system integrations (audio, events, save, replay, weather, destruction, coroutines)
     m_engineSystems = std::make_unique<Racing::RacingEngineSystems>();
     if (!m_engineSystems->Initialize(context, m_vehicleSystem.get(), m_trackSystem.get(), m_raceManager.get(),
-                                     m_aiDriver.get()))
+                                     m_aiDriver.get(), m_cameraSystem.get()))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize engine system integrations");
         OnUnload();
@@ -139,30 +136,12 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     }
     RegisterConsoleCommands();
 
-    // Register Racing-specific state validation rules
-    Spark::IStateValidation* stateRules = m_context->GetStateValidation();
+    // The host owns the predicate and its ECS component access for the lifetime of the rule.
+    auto* scenes = m_context->GetTemplateSceneService();
     const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule("Racing.StaticVehicleMoving", "Racing", Spark::StateViolationSeverity::Warning,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<RigidBodyComponent>())
-                                {
-                                    auto* rb = w.GetComponent<RigidBodyComponent>(entity);
-                                    if (!rb || rb->type != RigidBodyComponent::Type::Static)
-                                        continue;
-                                    float speedSq = rb->linearVelocity.x * rb->linearVelocity.x +
-                                                    rb->linearVelocity.y * rb->linearVelocity.y +
-                                                    rb->linearVelocity.z * rb->linearVelocity.z;
-                                    if (speedSq > 1.0f)
-                                    {
-                                        out.push_back(
-                                            {"Racing.StaticVehicleMoving", static_cast<uint32_t>(entity),
-                                             "Static body has velocity (speedSq=" + std::to_string(speedSq) + ")",
-                                             Spark::StateViolationSeverity::Warning});
-                                    }
-                                }
-                            });
+        scenes && scenes->AddBuiltinStateRule("Racing.DeadEntityHasDynamicRigidBody", "Racing",
+                                              static_cast<uint8_t>(Spark::StateViolationSeverity::Warning),
+                                              Spark::BuiltinStateRuleKind::DeadEntityHasDynamicRigidBody);
     if (!stateRulesRegistered)
     {
         Spark::ModuleLog::Warn(m_context, "[Racing] Host refused the Racing state-validation rules");
@@ -195,8 +174,7 @@ void SparkGameRacingModule::OnUnload()
     }
     m_registeredConsoleCommands.clear();
 
-    // Validation callbacks are std::functions implemented in this DLL. Drop
-    // them before the module image is unmapped during hot unload/reload.
+    // Remove the host-owned rule before another module takes over the world.
     if (Spark::IStateValidation* stateRules = m_context ? m_context->GetStateValidation() : nullptr)
     {
         stateRules->RemoveRulesByCategory("Racing");

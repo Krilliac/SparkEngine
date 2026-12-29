@@ -5,12 +5,21 @@
 
 #include "ShowcaseLocalization.h"
 
-#include "Engine/Localization/LocalizationSystem.h"
+#include <Spark/NativeDiagnostics.h>
+#include <array>
 
 #include <utility>
 
 namespace ShowcaseLocalization
 {
+    namespace
+    {
+        std::string PathUtf8(const std::filesystem::path& path)
+        {
+            const auto text = path.generic_u8string();
+            return {text.begin(), text.end()};
+        }
+    } // namespace
 
     bool LoadShowcaseStrings(Spark::LocalizationSystem& localization, const std::filesystem::path& root,
                              std::string* error)
@@ -24,26 +33,25 @@ namespace ShowcaseLocalization
             return false;
         };
 
+        std::array<const char*, std::size(kShowcaseStrings)> keys{};
+        for (size_t i = 0; i < keys.size(); ++i)
+            keys[i] = kShowcaseStrings[i].key;
         for (const auto& language : kShowcaseLanguageFiles)
         {
-            const std::string path = (root / language[1]).string();
-            Spark::StringTable table;
-            if (!table.LoadFromFile(path))
+            const std::string path = PathUtf8(root / language[1]);
+            std::string missingKey;
+            if (!Spark::NativeDiagnostics::ValidateStringTableKeys(path, keys.data(), keys.size(), missingKey))
             {
-                return fail(std::string("cannot load showcase strings from ") + language[1]);
-            }
-            for (const ShowcaseString& entry : kShowcaseStrings)
-            {
-                if (!table.HasEntry(entry.key))
-                {
-                    return fail(std::string(language[1]) + " is missing key " + entry.key);
-                }
+                if (missingKey.empty())
+                    return fail(std::string("cannot load showcase strings from ") + language[1]);
+                return fail(std::string(language[1]) + " is missing key " + missingKey);
             }
         }
 
         for (const auto& language : kShowcaseLanguageFiles)
         {
-            if (!localization.LoadLanguage(language[0], (root / language[1]).string()))
+            if (!Spark::NativeDiagnostics::LocalizationLoadLanguage(localization, language[0],
+                                                                    PathUtf8(root / language[1])))
             {
                 return fail(std::string("localization system rejected ") + language[1]);
             }
@@ -56,7 +64,7 @@ namespace ShowcaseLocalization
         std::string keyString(key); // not const: the fallback return moves it
         if (localization)
         {
-            std::string text = localization->GetString(keyString);
+            std::string text = Spark::NativeDiagnostics::LocalizationGetString(*localization, keyString);
             if (text != keyString)
             {
                 return text;

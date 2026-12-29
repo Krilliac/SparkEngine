@@ -16,7 +16,7 @@
  * stays where it is.
  *
  * Contract: game thread only (driven from SparkGameRPGModule::OnUpdate). The system
- * owns its NPC table and one NavMesh plus query per area it navigates. Allocation
+ * owns its NPC table and one opaque SDK NavMesh handle per area it navigates. Allocation
  * happens at registration, NavMesh bakes and schedule transitions; the per-frame
  * update of routes, patrols and the clock does not allocate. Scalability: a handful
  * of NPCs per area, one path query per NPC per schedule transition or patrol leg.
@@ -26,7 +26,7 @@
 
 #include "Spark/IEngineContext.h"
 #include "Enums/RPGEnums.h"
-#include "Engine/AI/NavMeshTypes.h"
+#include <Spark/NativeTypes.h>
 
 #include <cstddef>
 #include <cstdint>

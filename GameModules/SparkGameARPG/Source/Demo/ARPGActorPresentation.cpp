@@ -1,17 +1,16 @@
 /**
  * @file ARPGActorPresentation.cpp
- * @brief Hero and monster actors mirrored into the ECS World
+ * @brief Hero and monster actors mirrored into the ECS World via the public SDK bridge
  */
 
 #include "ARPGActorPresentation.h"
 
 #include "ARPGDemoEncounter.h"
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
 #include "Hero/ARPGHeroSystem.h"
 #include "Monster/ARPGMonsterSystem.h"
-#include "Spark/IEngineContext.h"
-#include "Spark/ModuleLog.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <string>
 #include <string_view>
@@ -30,6 +29,7 @@ namespace ARPG
         constexpr float ARENA_SPACING = 2.2f;
         constexpr float HERO_YAW_DEGREES = 180.0f;  ///< Mesh front is +Z; the hero faces into the dungeon (-Z).
         constexpr float MONSTER_YAW_DEGREES = 0.0f; ///< Monsters face back toward the entrance (+Z).
+        constexpr float HERO_TINT[4] = {0.28f, 0.68f, 0.98f, 1.0f};
 
         bool HoldsArena(ARPGMonsterRank rank)
         {
@@ -54,81 +54,105 @@ namespace ARPG
             }
         }
 
+        void TintForRank(ARPGMonsterRank rank, float outTint[4], float& outEmissive)
+        {
+            switch (rank)
+            {
+            case ARPGMonsterRank::Champion:
+                outTint[0] = 0.94f;
+                outTint[1] = 0.42f;
+                outTint[2] = 0.18f;
+                outTint[3] = 1.0f;
+                outEmissive = 0.10f;
+                break;
+            case ARPGMonsterRank::Elite:
+                outTint[0] = 0.98f;
+                outTint[1] = 0.70f;
+                outTint[2] = 0.18f;
+                outTint[3] = 1.0f;
+                outEmissive = 0.20f;
+                break;
+            case ARPGMonsterRank::MiniBoss:
+                outTint[0] = 0.78f;
+                outTint[1] = 0.28f;
+                outTint[2] = 0.92f;
+                outTint[3] = 1.0f;
+                outEmissive = 0.25f;
+                break;
+            case ARPGMonsterRank::Boss:
+                outTint[0] = 0.62f;
+                outTint[1] = 0.24f;
+                outTint[2] = 0.98f;
+                outTint[3] = 1.0f;
+                outEmissive = 0.35f;
+                break;
+            default:
+                outTint[0] = 0.88f;
+                outTint[1] = 0.22f;
+                outTint[2] = 0.24f;
+                outTint[3] = 1.0f;
+                outEmissive = 0.0f;
+                break;
+            }
+        }
+
         /// X offset of slot @p index when @p count actors share one row, centred on the aisle.
         float RowOffset(size_t index, size_t count, float spacing)
         {
             return (static_cast<float>(index) - static_cast<float>(count - 1) * 0.5f) * spacing;
         }
 
-        bool IsLive(World& world, uint32_t entityId)
+        bool IsLive(::World& world, uint32_t entityId)
         {
-            return world.GetRegistry().valid(static_cast<EntityID>(entityId));
+            return Spark::NativeDiagnostics::WorldIsEntityValid(world, entityId);
         }
 
-        /// Returns the actor entity, creating it with its three components when it is missing or was destroyed.
-        EntityID EnsureActor(World& world, std::optional<uint32_t>& cachedEntity, std::string_view name)
+        /// Returns the actor entity, creating it with its mesh and tint when it is missing or was destroyed.
+        uint32_t EnsureActor(::World& world, std::optional<uint32_t>& cachedEntity, std::string_view name,
+                             const float tint[4], float emissive)
         {
             if (cachedEntity && IsLive(world, *cachedEntity))
             {
-                const auto entity = static_cast<EntityID>(*cachedEntity);
-                // Another system may have stripped a component; restore rather than render a partial actor.
-                if (!world.HasComponent<Transform>(entity))
+                if (Spark::NativeDiagnostics::WorldGetMeshPath(world, *cachedEntity).empty())
                 {
-                    world.AddComponent<Transform>(entity);
+                    Spark::NativeDiagnostics::WorldSetMesh(world, *cachedEntity, ARPGActorPresentation::ActorMeshPath,
+                                                           emissive, true);
+                    Spark::NativeDiagnostics::WorldSetMeshTint(world, *cachedEntity, tint[0], tint[1], tint[2],
+                                                               tint[3]);
                 }
-                if (!world.HasComponent<MeshRenderer>(entity))
-                {
-                    world.AddComponent<MeshRenderer>(entity).meshPath = ARPGActorPresentation::ActorMeshPath;
-                }
-                if (!world.HasComponent<HealthComponent>(entity))
-                {
-                    world.AddComponent<HealthComponent>(entity);
-                }
-                return entity;
+                return *cachedEntity;
             }
 
-            const EntityID entity = world.CreateEntity(std::string(name));
-            world.AddComponent<Transform>(entity);
-            world.AddComponent<MeshRenderer>(entity).meshPath = ARPGActorPresentation::ActorMeshPath;
-            world.AddComponent<HealthComponent>(entity);
-            cachedEntity = static_cast<uint32_t>(entity);
-            return entity;
+            const uint32_t entityId = Spark::NativeDiagnostics::WorldCreateEntity(world, name);
+            Spark::NativeDiagnostics::WorldSetMesh(world, entityId, ARPGActorPresentation::ActorMeshPath, emissive,
+                                                   true);
+            Spark::NativeDiagnostics::WorldSetMeshTint(world, entityId, tint[0], tint[1], tint[2], tint[3]);
+            cachedEntity = entityId;
+            return entityId;
         }
 
-        void ApplyPose(World& world, EntityID entity, const DirectX::XMFLOAT3& position, float yawDegrees, float scale)
+        void ApplyPose(::World& world, uint32_t entityId, const float position[3], float yawDegrees, float scale)
         {
-            auto* transform = world.GetComponent<Transform>(entity);
-            auto* renderer = world.GetComponent<MeshRenderer>(entity);
-            if (!transform || !renderer)
+            float curPos[3]{};
+            float curRot[3]{};
+            float curScale[3]{};
+            if (Spark::NativeDiagnostics::WorldGetTransform(world, entityId, curPos, curRot, curScale) &&
+                curPos[0] == position[0] && curPos[1] == position[1] && curPos[2] == position[2] &&
+                curRot[1] == yawDegrees && curScale[0] == scale)
             {
                 return;
             }
-            if (transform->position.x == position.x && transform->position.y == position.y &&
-                transform->position.z == position.z && transform->rotation.y == yawDegrees &&
-                transform->scale.x == scale)
-            {
-                return;
-            }
-            transform->position = position;
-            transform->rotation = {0.0f, yawDegrees, 0.0f};
-            transform->scale = {scale, scale, scale};
-            renderer->worldMatrixDirty = true;
+            const float rot[3] = {0.0f, yawDegrees, 0.0f};
+            const float scl[3] = {scale, scale, scale};
+            Spark::NativeDiagnostics::WorldSetTransform(world, entityId, position, rot, scl);
         }
 
-        void ApplyHealth(World& world, EntityID entity, float health, float maxHealth)
+        void ApplyHealth(::World& world, uint32_t entityId, float health, float maxHealth)
         {
-            auto* component = world.GetComponent<HealthComponent>(entity);
-            if (!component)
-            {
-                return;
-            }
-            component->health = health;
-            component->maxHealth = maxHealth;
-            // The hero and monster systems already resolved this death. Marking it processed keeps the engine
-            // LifecycleSystem from treating a mirrored actor as a fresh death event, and keeps the
-            // deathProcessed-implies-isDead invariant InvalidStateDetector checks.
-            component->isDead = health <= 0.0f;
-            component->deathProcessed = component->isDead;
+            // The hero and monster systems already resolved any death. Marking deathProcessed when health <= 0
+            // keeps the engine LifecycleSystem from treating a mirrored actor as a fresh death event and
+            // preserves the deathProcessed-implies-isDead invariant on revival.
+            Spark::NativeDiagnostics::WorldSetHealth(world, entityId, health, maxHealth, health <= 0.0f);
         }
     } // namespace
 
@@ -161,13 +185,24 @@ namespace ARPG
 
     void ARPGActorPresentation::SyncActors()
     {
+        if (!m_context || m_context->IsHeadless())
+        {
+            return;
+        }
+        ::World* world = m_context->GetWorld();
+        if (world != m_ownedWorld)
+        {
+            m_heroEntity.reset();
+            m_monsterEntities.clear();
+            m_ownedWorld = world;
+        }
         SyncHero();
         SyncMonsters();
     }
 
     void ARPGActorPresentation::SyncHero()
     {
-        World* world = m_context ? m_context->GetWorld() : nullptr;
+        ::World* world = m_context ? m_context->GetWorld() : nullptr;
         const HeroData* hero = m_encounter ? m_encounter->GetHero() : nullptr;
         if (!world)
         {
@@ -177,20 +212,21 @@ namespace ARPG
         {
             if (m_heroEntity && IsLive(*world, *m_heroEntity))
             {
-                world->DestroyEntity(static_cast<EntityID>(*m_heroEntity));
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, *m_heroEntity);
             }
             m_heroEntity.reset();
             return;
         }
 
-        const EntityID entity = EnsureActor(*world, m_heroEntity, HeroEntityName);
-        ApplyPose(*world, entity, {0.0f, 0.0f, 0.0f}, HERO_YAW_DEGREES, 1.0f);
-        ApplyHealth(*world, entity, hero->health, hero->maxHealth);
+        const uint32_t entityId = EnsureActor(*world, m_heroEntity, HeroEntityName, HERO_TINT, 0.12f);
+        const float heroPos[3] = {0.0f, 0.0f, 0.0f};
+        ApplyPose(*world, entityId, heroPos, HERO_YAW_DEGREES, 1.0f);
+        ApplyHealth(*world, entityId, hero->health, hero->maxHealth);
     }
 
     void ARPGActorPresentation::SyncMonsters()
     {
-        World* world = m_context ? m_context->GetWorld() : nullptr;
+        ::World* world = m_context ? m_context->GetWorld() : nullptr;
         if (!world || !m_monsters)
         {
             return;
@@ -206,7 +242,7 @@ namespace ARPG
             }
             if (IsLive(*world, it->second))
             {
-                world->DestroyEntity(static_cast<EntityID>(it->second));
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, it->second);
             }
             it = m_monsterEntities.erase(it);
         }
@@ -234,20 +270,25 @@ namespace ARPG
             {
                 name = MonsterEntityPrefix + monster.name;
             }
-            const EntityID entity = EnsureActor(*world, cached, name);
+            float tint[4]{};
+            float emissive = 0.0f;
+            TintForRank(monster.rank, tint, emissive);
+            const uint32_t entityId = EnsureActor(*world, cached, name, tint, emissive);
             m_monsterEntities[monster.monsterId] = *cached;
 
-            DirectX::XMFLOAT3 position{};
+            float position[3]{0.0f, 0.0f, 0.0f};
             if (HoldsArena(monster.rank))
             {
-                position = {RowOffset(arenaIndex++, arenaCount, ARENA_SPACING), 0.0f, ARENA_Z};
+                position[0] = RowOffset(arenaIndex++, arenaCount, ARENA_SPACING);
+                position[2] = ARENA_Z;
             }
             else
             {
-                position = {RowOffset(aisleIndex++, aisleCount, AISLE_SPACING), 0.0f, AISLE_Z};
+                position[0] = RowOffset(aisleIndex++, aisleCount, AISLE_SPACING);
+                position[2] = AISLE_Z;
             }
-            ApplyPose(*world, entity, position, MONSTER_YAW_DEGREES, ScaleForRank(monster.rank));
-            ApplyHealth(*world, entity, monster.health, monster.maxHealth);
+            ApplyPose(*world, entityId, position, MONSTER_YAW_DEGREES, ScaleForRank(monster.rank));
+            ApplyHealth(*world, entityId, monster.health, monster.maxHealth);
         }
     }
 
@@ -257,23 +298,21 @@ namespace ARPG
         m_heroEntity.reset();
         m_monsterEntities.clear();
 
-        World* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        ::World* world = m_context ? m_context->GetWorld() : nullptr;
+        if (world && world == m_ownedWorld && !m_context->IsHeadless())
         {
-            const std::string_view heroName = HeroEntityName;
-            const std::string_view monsterPrefix = MonsterEntityPrefix;
-            std::vector<EntityID> restoredActors;
-            for (const EntityID entity : world->GetEntitiesWith<NameComponent>())
+            for (const uint32_t entityId :
+                 Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, HeroEntityName))
             {
-                const std::string_view name = world->GetComponent<NameComponent>(entity)->name;
-                if (name == heroName || name.starts_with(monsterPrefix))
+                if (Spark::NativeDiagnostics::WorldGetEntityName(*world, entityId) == HeroEntityName)
                 {
-                    restoredActors.push_back(entity);
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
                 }
             }
-            for (const EntityID entity : restoredActors)
+            for (const uint32_t entityId :
+                 Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, MonsterEntityPrefix))
             {
-                world->DestroyEntity(entity);
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
             }
         }
         SyncActors();
@@ -281,23 +320,24 @@ namespace ARPG
 
     void ARPGActorPresentation::DestroyActors()
     {
-        World* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        ::World* world = m_context ? m_context->GetWorld() : nullptr;
+        if (world && world == m_ownedWorld)
         {
             if (m_heroEntity && IsLive(*world, *m_heroEntity))
             {
-                world->DestroyEntity(static_cast<EntityID>(*m_heroEntity));
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, *m_heroEntity);
             }
             for (const auto& [monsterId, entityId] : m_monsterEntities)
             {
                 if (IsLive(*world, entityId))
                 {
-                    world->DestroyEntity(static_cast<EntityID>(entityId));
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
                 }
             }
         }
         m_heroEntity.reset();
         m_monsterEntities.clear();
+        m_ownedWorld = nullptr;
     }
 
     std::optional<uint32_t> ARPGActorPresentation::GetHeroEntity() const

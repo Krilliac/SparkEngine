@@ -11,6 +11,8 @@
  * contended and this table is decor-only.
  */
 #include "World/TFRegionDecor.h"
+#include "World/TFAssetPaths.h"
+#include "World/TFWorldSetup.h"
 
 #include "Utils/JsonUtils.h"
 #include "Utils/LogMacros.h"
@@ -54,7 +56,22 @@ namespace Terrafront
             return m_loaded;
         m_loadTried = true;
 
-        std::ifstream f(kDecorFile, std::ios::binary);
+        if (m_ctx && m_ctx->contentRootUtf8.empty())
+        {
+            EnsureContextContentRoot(*m_ctx);
+        }
+        const std::string_view contentRoot =
+            (m_ctx && m_ctx->world && !m_ctx->world->ContentRoot().empty())
+                ? m_ctx->world->ContentRoot()
+                : (m_ctx ? std::string_view(m_ctx->contentRootUtf8) : std::string_view{});
+        const std::filesystem::path resolvedDecorFile = ResolveContentFilesystemPath(contentRoot, kDecorFile);
+        if (resolvedDecorFile.empty())
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] decor: rejected or missing '%s' — regions stay bare",
+                           kDecorFile);
+            return false;
+        }
+        std::ifstream f(resolvedDecorFile, std::ios::binary);
         if (!f.is_open())
         {
             SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] decor: cannot open '%s' — regions stay bare", kDecorFile);

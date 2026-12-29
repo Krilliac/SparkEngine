@@ -68,6 +68,11 @@
       "kind": "environment"
     },
     {
+      "prefix": "Directory symlinks unavailable on this host",
+      "owner": "platform",
+      "kind": "environment"
+    },
+    {
       "prefix": "ENABLE_NETWORKING is OFF in this configuration",
       "owner": "networking",
       "kind": "environment"
@@ -80,6 +85,11 @@
     {
       "prefix": "External offline shader compiler unavailable",
       "owner": "rendering",
+      "kind": "environment"
+    },
+    {
+      "prefix": "File symlinks unavailable on this host",
+      "owner": "platform",
       "kind": "environment"
     },
     {
@@ -121,6 +131,11 @@
     {
       "prefix": "MemorySanitizer: system libEGL/Mesa is uninstrumented",
       "owner": "rendering",
+      "kind": "environment"
+    },
+    {
+      "prefix": "NetworkManager stub does not transition to NetworkRole::Client without ENABLE_NETWORKING",
+      "owner": "networking",
       "kind": "environment"
     },
     {
@@ -205,6 +220,11 @@
     },
     {
       "prefix": "WARP D3D11 device unavailable",
+      "owner": "rendering",
+      "kind": "environment"
+    },
+    {
+      "prefix": "WARP is unavailable under Wine",
       "owner": "rendering",
       "kind": "environment"
     },

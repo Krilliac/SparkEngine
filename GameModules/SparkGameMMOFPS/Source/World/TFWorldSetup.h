@@ -21,6 +21,7 @@
 
 #include "Core/TFTypes.h"
 #include "Core/TFEvents.h"
+#include "World/TFOutpostShowcase.h"
 #include "World/TFTerrainModel.h"
 
 #include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
@@ -140,6 +141,11 @@ namespace Terrafront
         /// Initialize. Every render-time asset lookup is confined beneath it.
         std::string_view ContentRoot() const { return m_contentRootUtf8; }
 
+        /// Live 3D Tactical Outpost & Sanctuary ECS showcase backdrop (client-only, skipped headless).
+        void SyncShowcaseOutpost();
+        void ClearShowcaseOutpost();
+        const TFOutpostShowcase& OutpostShowcase() const { return m_outpostShowcase; }
+
       private:
         void LoadSceneAndTerrain();
         void LoadSanctuaryScene(); ///< additive sanctuary_haven.scene visuals (continents lane)
@@ -187,6 +193,7 @@ namespace Terrafront
         // RenderWorld draws both through the same device-direct path.
         std::unique_ptr<SceneManager> m_sanctuaryScene;
         bool m_sanctuaryLoaded{false};
+        TFOutpostShowcase m_outpostShowcase;
 
         // Device-direct mesh cache for ECS visuals (pawns/vehicles/deployables).
         // The engine's SubmitMeshForRendering/ProcessDrawList path loads meshes

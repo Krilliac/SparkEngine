@@ -87,7 +87,7 @@ namespace OpenWorld
         constexpr std::string_view kSnapshotChunkKeyPrefix = "SparkGameOpenWorld.snapshot.";
         constexpr size_t kSnapshotChunkBytes = 60000;
         constexpr size_t kMaxSnapshotChunks = (kMaxSaveBytes + kSnapshotChunkBytes - 1) / kSnapshotChunkBytes;
-        static_assert(kSnapshotChunkBytes <= Spark::SaveRepresentationLimits::maxStringBytes);
+        static_assert(kSnapshotChunkBytes <= std::numeric_limits<uint16_t>::max());
 
         std::string SnapshotChunkKey(size_t index)
         {
@@ -189,11 +189,12 @@ namespace OpenWorld
 
     void OWEngineSystems::ConfigurePersistence()
     {
-        auto* saveSystem = m_context->GetSaveSystem();
+        auto* saveSystem = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         if (!saveSystem)
             return;
 
-        saveSystem->SetMaxAutoSaves(3);
+        if (auto* scene = m_context->GetTemplateSceneService())
+            scene->ConfigureSaveSystem(saveSystem->GetSaveDirectory(), 3);
 
         Spark::ModuleLog::Info(m_context, "Open world persistence initialized");
         Spark::ModuleLog::Info(m_context, "[OpenWorld] Versioned gameplay persistence ready");
@@ -207,7 +208,7 @@ namespace OpenWorld
         if (!IsValidSlotName(slotName))
             return "Invalid save slot name (use 1-64 letters, digits, '_' or '-')";
 
-        auto* saveSystem = m_context->GetSaveSystem();
+        auto* saveSystem = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         auto* world = m_context->GetWorld();
         if (!saveSystem || !world)
             return "Save system or world not available";
@@ -230,7 +231,11 @@ namespace OpenWorld
         const auto& playerWorld = m_player->GetWorldState();
         metadata.playerPosition = {playerWorld.posX, playerWorld.posY, playerWorld.posZ};
 
-        if (!saveSystem->Save(slotName, *world, metadata, customState))
+        // These named presentation entities are derived from gameplay. Never serialize them as unowned copies.
+        m_frontier.Close();
+        const bool saved = saveSystem->Save(slotName, *world, metadata, customState);
+        m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless());
+        if (!saved)
             return "Engine world save failed; previous OpenWorld save was preserved";
 
         RemoveLegacySidecar(GetModuleSavePath(saveSystem->GetSaveDirectory(), slotName));
@@ -245,7 +250,7 @@ namespace OpenWorld
         if (!IsValidSlotName(slotName))
             return "Invalid save slot name (use 1-64 letters, digits, '_' or '-')";
 
-        auto* saveSystem = m_context->GetSaveSystem();
+        auto* saveSystem = Spark::NativeDiagnostics::ResolveSaveService(m_context);
         auto* world = m_context->GetWorld();
         if (!saveSystem || !world)
             return "Save system or world not available";
@@ -276,13 +281,18 @@ namespace OpenWorld
         };
 
         std::unordered_map<std::string, std::string> customState;
-        if (!saveSystem->Load(slotName, *world, customState, validateModuleState))
+        // Load replaces the registry. Retire session handles before entity IDs can be reused.
+        m_frontier.Close();
+        const bool loaded = saveSystem->Load(slotName, *world, customState, validateModuleState);
+        const bool restored = loaded && RestoreSnapshot(data, validationError);
+        m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless());
+        if (!loaded)
         {
             if (!validationError.empty())
                 return "OpenWorld save is invalid: " + validationError;
             return "Engine world load failed; gameplay state was not changed";
         }
-        if (!RestoreSnapshot(data, validationError))
+        if (!restored)
             return "Engine world loaded, but OpenWorld state restore failed: " + validationError;
 
         return "Loaded OpenWorld game from slot '" + slotName + "'";

@@ -34,6 +34,7 @@
 #include "Engine/Gameplay/QuestSystem.h"
 #include "Engine/SaveSystem/SaveSystem.h"
 #include "Spark/IEngineContext.h"
+#include <Spark/NativeDiagnostics.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -299,14 +300,14 @@ TEST(RPGBridge_AbortedStartupRestoresPreviousPolicy)
     RPGQuestSlice live;
     ASSERT_TRUE(live.initialized);
     auto& quests = QuestSystem::GetInstance();
-    ASSERT_TRUE(quests.GetPolicy() == &live.bridge);
+    ASSERT_TRUE(Spark::NativeDiagnostics::QuestIsPolicyOwnedBy(&live.bridge));
     {
         RPGGameplayBridge candidate;
         ASSERT_TRUE(candidate.Initialize(&live.context, &live.characters));
-        EXPECT_TRUE(quests.GetPolicy() == &candidate);
+        EXPECT_TRUE(Spark::NativeDiagnostics::QuestIsPolicyOwnedBy(&candidate));
         // A later startup failure destroys the candidate before normal shutdown.
     }
-    EXPECT_TRUE(quests.GetPolicy() == &live.bridge);
+    EXPECT_TRUE(Spark::NativeDiagnostics::QuestIsPolicyOwnedBy(&live.bridge));
 }
 
 TEST(RPGQuestSlice_WolfHuntCompletesAndGrantsReward)
@@ -314,7 +315,7 @@ TEST(RPGQuestSlice_WolfHuntCompletesAndGrantsReward)
     RPGQuestSlice slice;
     ASSERT_TRUE(slice.initialized);
     auto& quests = QuestSystem::GetInstance();
-    ASSERT_TRUE(quests.GetPolicy() == &slice.bridge);
+    ASSERT_TRUE(Spark::NativeDiagnostics::QuestIsPolicyOwnedBy(&slice.bridge));
 
     // The bridge registered its dialogue tree on the real DialogueSystem the context exposes.
     EXPECT_EQ(slice.bridge.GetRegisteredDialogueTreeCount(), static_cast<size_t>(1));

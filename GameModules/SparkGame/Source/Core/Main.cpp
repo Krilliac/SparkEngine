@@ -10,10 +10,9 @@
 
 #include "SparkGame.h"
 #include "GameplayShowcase.h"
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
 
 #include <Spark/IConsole.h>
+#include <Spark/NativeDiagnostics.h>
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
 #include <Spark/ModuleLog.h>
@@ -73,23 +72,25 @@ bool SparkGameDefaultModule::OnLoad(Spark::IEngineContext* context)
     // Register base game state validation rules
     Spark::IStateValidation* stateRules = m_context->GetStateValidation();
     const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule("Base.HealthInvariant", "Base", Spark::StateViolationSeverity::Error,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<HealthComponent>())
-                                {
-                                    auto* h = w.GetComponent<HealthComponent>(entity);
-                                    if (h && h->maxHealth > 0.0f && h->health > h->maxHealth * 1.5f)
-                                    {
-                                        out.push_back(
-                                            {"Base.HealthInvariant", static_cast<uint32_t>(entity),
-                                             "health=" + std::to_string(h->health) +
-                                                 " significantly exceeds maxHealth=" + std::to_string(h->maxHealth),
-                                             Spark::StateViolationSeverity::Error});
-                                    }
-                                }
-                            });
+        stateRules &&
+        stateRules->AddRule(
+            "Base.HealthInvariant", "Base", Spark::StateViolationSeverity::Error,
+            [](World& world, std::vector<Spark::StateViolation>& out)
+            {
+                for (const auto entity : Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(world, ""))
+                {
+                    float health = 0, maxHealth = 0;
+                    bool dead = false;
+                    if (Spark::NativeDiagnostics::WorldGetHealth(world, entity, health, maxHealth, dead) &&
+                        maxHealth > 0 && health > maxHealth * 1.5f)
+                    {
+                        out.push_back({"Base.HealthInvariant", entity,
+                                       "health=" + std::to_string(health) +
+                                           " significantly exceeds maxHealth=" + std::to_string(maxHealth),
+                                       Spark::StateViolationSeverity::Error});
+                    }
+                }
+            });
     if (!stateRulesRegistered)
     {
         Spark::ModuleLog::Warn(m_context, "[Default] Host refused the Base state-validation rules");

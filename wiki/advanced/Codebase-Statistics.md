@@ -11,26 +11,26 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 371664 |
+| **SparkEngine/Source** | 373953 |
 | **SparkEditor/Source** | 116450 |
-| **GameModules** | 176710 |
+| **GameModules** | 177730 |
 | **External services** | 13782 |
-| **Asset pipeline** | 6608 |
-| **Tests** | 302158 |
+| **Asset pipeline** | 6624 |
+| **Tests** | 306009 |
 | **SparkConsole/src** | 2544 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1019456** |
+| **Total C++ (excl. ThirdParty)** | **~1026632** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1336 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2078 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1337 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2084 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 774 |
+| Test-bearing implementation files (.cpp/.mm) | 780 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
@@ -43,12 +43,12 @@ Graphics contains 132645 lines, or 35% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 132645 | 35.6% |
-| Engine (all subsystems) | 106213 | 28.5% |
-| Utils | 49202 | 13.2% |
-| Core | 35083 | 9.4% |
-| Physics | 11550 | 3.1% |
-| Audio | 7077 | 1.9% |
+| Graphics | 132645 | 35.4% |
+| Engine (all subsystems) | 106213 | 28.4% |
+| Utils | 49202 | 13.1% |
+| Core | 36923 | 9.8% |
+| Physics | 11550 | 3.0% |
+| Audio | 7077 | 1.8% |
 | Input | 3986 | 1.0% |
 | SceneManager | 4065 | 1.0% |
 | Enums | 1025 | 0.2% |
@@ -110,8 +110,8 @@ It does not measure registration, runtime use, support, or readiness.
 
 | Metric | Count |
 |--------|------:|
-| Test files | 774 |
-| TEST() definitions | 9186 |
+| Test files | 780 |
+| TEST() definitions | 9291 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics

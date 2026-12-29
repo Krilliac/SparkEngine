@@ -13,7 +13,6 @@
 #pragma once
 
 #include "Spark/IEngineContext.h"
-#include "Engine/World/WorldOriginSystem.h"
 #include "Enums/OpenWorldEnums.h"
 
 #include <cstdint>
@@ -95,7 +94,6 @@ namespace OpenWorld
         Spark::IEngineContext* m_context{nullptr};
         std::vector<BiomeRegion> m_regions;
         std::vector<WorldRoad> m_roads;
-        Spark::World::WorldOriginSystem m_originSystem;
         float m_worldTime{0.0f};
         bool m_initialized{false};
     };

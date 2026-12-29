@@ -32,9 +32,19 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "site-data"))
 import module_content  # noqa: E402
 
-MUTATION_MODULE = "SparkGameARPG"
+MUTATION_MODULE = "SparkGameMMO"
 FPS_MODULE = "SparkGameFPS"
-PURE_SDK_GAMEMODULES = ("SparkGameFPS", "SparkGamePlatformer", "SparkGameRTS")
+PURE_SDK_GAMEMODULES = (
+    "SparkGame",
+    "SparkGameARPG",
+    "SparkGameFPS",
+    "SparkGameOpenWorld",
+    "SparkGamePlatformer",
+    "SparkGameRPG",
+    "SparkGameRTS",
+    "SparkGameRacing",
+    "SparkGameVisualScript",
+)
 LOCATION = "inventory"
 
 # Reviewed one-way ceilings for SparkGameFPS (MOD-310 target: zero). Lower them
@@ -151,8 +161,8 @@ class CommittedInventoryTests(unittest.TestCase):
 
     def test_copied_infrastructure_is_measured(self) -> None:
         entry = _committed_entries(ROOT)[MUTATION_MODULE]
-        self.assertEqual([f"GameModules/{MUTATION_MODULE}/Source/Core/ARPGEngineSystems.cpp"], entry["copiedInfrastructureFiles"])
-        self.assertIn("Engine/Coroutine/CoroutineScheduler.h", entry["privateEngineHeaders"])
+        self.assertEqual([f"GameModules/{MUTATION_MODULE}/Source/Core/MMOEngineSystems.cpp"], entry["copiedInfrastructureFiles"])
+        self.assertIn("Engine/AI/AISystem.h", entry["privateEngineHeaders"])
 
 
 class FPSPrivateIncludeRatchetTests(unittest.TestCase):
@@ -222,10 +232,35 @@ class FPSPrivateIncludeRatchetTests(unittest.TestCase):
                 entry = entries[module_name]
                 self.assertEqual(0, entry["privateEngineHeaderCount"])
                 self.assertEqual([], entry["privateEngineHeaders"])
+                classified = module_content.classify_module_includes(ROOT, ROOT / "GameModules" / module_name)
+                self.assertEqual(set(), classified["third_party"])
+                self.assertEqual([], classified["outside"])
                 findings = module_content._validate_private_dependencies(
                     ROOT, ROOT / "GameModules" / module_name, entry, LOCATION
                 )
                 self.assertEqual([], findings)
+
+    def test_pure_sdk_relative_third_party_include_fails_ratchet(self) -> None:
+        temp = tempfile.TemporaryDirectory(prefix="pure-sdk-third-party-ratchet-")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        entry = _committed_entries(ROOT)[FPS_MODULE]
+        module = root / "GameModules" / FPS_MODULE
+        shutil.copytree(ROOT / "GameModules" / FPS_MODULE / "Source", module / "Source")
+        shutil.copytree(ROOT / module_content.SDK_INCLUDE_ROOT, root / module_content.SDK_INCLUDE_ROOT)
+        tp_stub = root / "ThirdParty" / "Utils" / "json" / "nlohmann" / "json.hpp"
+        tp_stub.parent.mkdir(parents=True, exist_ok=True)
+        tp_stub.write_text("#pragma once\n", encoding="utf-8")
+
+        main = module / "Source" / "Core" / "Main.cpp"
+        main.write_text(
+            '#include "../../../../ThirdParty/Utils/json/nlohmann/json.hpp"\n' + main.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        messages = [
+            message for _, message in module_content._validate_private_dependencies(root, module, entry, LOCATION)
+        ]
+        self.assertTrue(any("ThirdParty/Utils/json/nlohmann/json.hpp" in msg for msg in messages), messages)
 
     def test_fps_gained_header_fails_by_name(self) -> None:
         temp = tempfile.TemporaryDirectory(prefix="fps-private-ratchet-")
@@ -363,13 +398,13 @@ class RatchetMutationTests(unittest.TestCase):
         )
 
     def test_unlisting_a_header_without_removing_the_include_fails(self) -> None:
-        header = "Engine/Coroutine/CoroutineScheduler.h"
+        header = "Engine/AI/AISystem.h"
         self.entry["privateEngineHeaders"].remove(header)
         self.entry["privateEngineHeaderCount"] -= 1
         self.assertIn(f"{MUTATION_MODULE} gained engine-private header not listed in its committed inventory: {header}", self.findings())
 
     def test_removed_include_requires_the_list_to_shrink(self) -> None:
-        header = "Engine/Coroutine/CoroutineScheduler.h"
+        header = "Engine/AI/AISystem.h"
         for path in (self.module / "Source").rglob("*"):
             if path.is_file() and path.suffix in module_content.INCLUDE_SOURCE_SUFFIXES:
                 text = path.read_text(encoding="utf-8")
@@ -385,7 +420,7 @@ class RatchetMutationTests(unittest.TestCase):
         self.assertTrue(any("must be sorted and unique" in message for message in self.findings()))
 
     def test_new_copied_infrastructure_file_fails(self) -> None:
-        shutil.copy2(self._source("ARPGEngineSystems.cpp"), self._source("ExtraEngineSystems.cpp"))
+        shutil.copy2(self._source("MMOEngineSystems.cpp"), self._source("ExtraEngineSystems.cpp"))
         self.assertTrue(any(message.startswith(f"copiedInfrastructureFiles drift for {MUTATION_MODULE}") for message in self.findings()))
 
     def test_unclassifiable_include_fails(self) -> None:

@@ -18,6 +18,18 @@ gameplay state commit in one atomic `SaveSystem` write; a legacy `OpenWorld/<slo
 for a slot with no embedded state and is removed by the next save. The `ow_*` console commands (`ow_status`, `ow_explore`, `ow_harvest`, `ow_craft`,
 `ow_tame`, `ow_fast_travel`, and others) drive the systems.
 
+## Live frontier
+
+With a live world, the SDK scene service places the explorer at ground level in Emerald Meadows. The camera
+follows movement and cuts directly to distant fast-travel destinations. WASD moves, Q/E turns, Shift sprints
+and F interacts. The tower, camp, river crossing, ruins, pines, boulders and grazing silhouettes are local
+scenery. Saving or loading retires this session and rebuilds it from the current player state so the slot
+does not accumulate duplicate scenery. A missing world leaves gameplay available without rendering.
+
+Build the module against the installed SDK with the CMake `GameModules` component, or use the in-tree target.
+The v16 weather service offers clear, rain, snow, fog and storm. All five behavior templates are built
+by the host. On SDKs without per-template removal the host clears them at AI shutdown.
+
 ## Assets
 
 Every asset path the source names is a complete literal, and `asset-references.json` records each one with its
@@ -38,9 +50,8 @@ differs in case, is composed at run time, or disagrees with that record or `Asse
 
 ## Known limitations
 
-- Movement is input-driven through `Source/Player/OWPlayerController`, but there is no rendered or collidable
-  player body. Traversal is in-process evidence, not a packaged run, and settlement visits are session-only (they
-  are not saved).
+- The explorer and scenery are visual only. Movement follows region elevation without mesh collision.
+  Grazing silhouettes are decorative and independent of the wildlife simulation. Settlement visits are session-only.
 - `MusicManager` does not decode audio files, so registering the tracks does not prove audible playback.
 - The procedural ground tiles and music loops need owner acceptance, or replacement with authored content, before
   a release-quality claim.

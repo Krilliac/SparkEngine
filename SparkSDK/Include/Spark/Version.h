@@ -53,7 +53,9 @@
 // v14: Expand ITemplateSceneService input, visuals and project-root access and add header-only
 // <Spark/TemplateHud.h> for 9/9 pure game-sdk templates.
 // v15: Append live-world entities, cameras, built-in state rules and host services to ITemplateSceneService.
-#define SPARK_SDK_VERSION 15
+// v16: Append streaming, audio cue, time-of-day and weather queries to ITemplateSceneService and expand
+// NativePhysics and NativeDiagnostics bridges for 18/20 pure game-sdk modules.
+#define SPARK_SDK_VERSION 16
 
 // Packed engine version for runtime comparisons: 0xMMmmpp
 #define SPARK_ENGINE_VERSION_PACKED                                                                                    \

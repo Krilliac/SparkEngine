@@ -192,7 +192,7 @@ def classify_module_includes(repo_root: Path, module_dir: Path) -> dict[str, Any
         for stat in (path.stat(),)
     )
     cached = _classify_module_includes(repo_root.resolve(), module_dir.resolve(), fingerprint)
-    return {key: (list(value) if key == "unresolved" else set(value)) for key, value in cached.items()}
+    return {key: (list(value) if key in ("unresolved", "outside") else set(value)) for key, value in cached.items()}
 
 
 @functools.lru_cache(maxsize=256)
@@ -209,8 +209,16 @@ def _classify_module_includes(
     repo_root = repo_root.resolve()
     source = module_dir.resolve() / "Source"
     engine_root, sdk_root = repo_root / ENGINE_PRIVATE_ROOT, repo_root / SDK_INCLUDE_ROOT
+    third_party_root = repo_root / "ThirdParty"
     declared = [source, engine_root, sdk_root]
-    result: dict[str, Any] = {"module": set(), "sdk": set(), "engine": set(), "unresolved": []}
+    result: dict[str, Any] = {
+        "module": set(),
+        "sdk": set(),
+        "engine": set(),
+        "third_party": set(),
+        "unresolved": [],
+        "outside": [],
+    }
     if not source.is_dir():
         return result
     for path in sorted(source.rglob("*")):
@@ -226,6 +234,10 @@ def _classify_module_includes(
             if resolved is None:
                 if quoted:
                     result["unresolved"].append((path.relative_to(repo_root).as_posix(), spelling))
+                else:
+                    repo_candidate = Path(os.path.normpath(repo_root / spelling))
+                    if repo_candidate.is_file() and _within(repo_candidate, third_party_root) is not None:
+                        result["third_party"].add(repo_candidate.relative_to(repo_root).as_posix())
                 continue
             engine = _within(resolved, engine_root)
             if engine is not None:
@@ -234,6 +246,11 @@ def _classify_module_includes(
                 result["sdk"].add(_within(resolved, sdk_root))
             elif _within(resolved, module_dir.resolve()) is not None:
                 result["module"].add(_within(resolved, module_dir.resolve()))
+            else:
+                target = _within(resolved, repo_root) or resolved.as_posix()
+                if _within(resolved, third_party_root) is not None:
+                    result["third_party"].add(resolved.relative_to(repo_root).as_posix())
+                result["outside"].append((path.relative_to(repo_root).as_posix(), spelling, target))
     return result
 
 
@@ -303,6 +320,10 @@ def _validate_private_dependencies(
     classified = classify_module_includes(repo_root, module_dir)
     for relative, spelling in classified["unresolved"]:
         findings.append((location, f"unclassifiable include in {relative}: \"{spelling}\" resolves to no module, SDK or engine file"))
+    for relative, spelling, target in classified.get("outside", []):
+        findings.append((location, f"disallowed external/ThirdParty include in {relative}: \"{spelling}\" resolves to {target}"))
+    for tp in sorted(classified.get("third_party", set())):
+        findings.append((location, f"{name} includes disallowed ThirdParty header: {tp}"))
     measured = _private_dependency_payload(module_dir, repo_root)
     committed = entry.get("privateEngineHeaders")
     if not isinstance(committed, list) or not all(isinstance(value, str) for value in committed):

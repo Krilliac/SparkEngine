@@ -13,7 +13,7 @@
 #pragma once
 
 #include "Spark/IEngineContext.h"
-#include "Utils/EventBus.h"
+#include <Spark/EventBus.h>
 
 #include <cstdint>
 #include <deque>
@@ -21,7 +21,6 @@
 #include <string>
 #include <vector>
 
-struct HealthComponent;
 
 /**
  * @brief One assertable record of what the showcase has done (the showcase_outcome command)
@@ -171,15 +170,19 @@ class GameplayShowcase
     void RegisterCustomSerializer();
     void StartShowcaseCoroutine();
     void SpawnExhibit();
+    void EnsureStageCamera();
     void SpawnCoroutineTarget();
     void DamageCoroutineTarget();
     void HealCoroutineTarget();
     void AbortCoroutineSequence(const std::string& reason);
-    HealthComponent* FindCoroutineTargetHealth();
+    bool ReadCoroutineTargetHealth(float& health, float& maxHealth, bool& dead) const;
     void PushTelemetryEvent(std::string entry);
     void UpdateCameraFocus(float deltaTime);
+    // Game-thread access only. The host owns this World and must still expose it before use.
+    ::World* GetOwnedWorld() const;
 
     Spark::IEngineContext* m_context{nullptr};
+    ::World* m_ownedWorld{nullptr}; // Non-owning, captured when the showcase initializes.
 
     // Event subscriptions (RAII — auto-unsubscribe on destruction)
     std::vector<Spark::SubscriptionHandle> m_subscriptions;
@@ -189,6 +192,9 @@ class GameplayShowcase
 
     // Exhibit prop entities (MeshRenderer only), kept apart so they do not shift the SpawnEntity grid
     std::vector<uint32_t> m_exhibitEntities;
+    std::vector<uint32_t> m_stageEntities; // Floor and any camera created by this showcase
+    bool m_checkStageCamera{false};
+    bool m_timePaused{false};
 
     // True only when this module installed the TagComponent serializer. The
     // engine may already own a built-in registration, which must survive this

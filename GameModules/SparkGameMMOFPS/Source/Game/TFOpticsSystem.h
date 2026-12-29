@@ -120,6 +120,9 @@ namespace Terrafront
 
         // --- loadout-depth wave: TFLoadoutScreen picker support ------------------
 
+        /// Provide the resolved module content root so lazy weapons.json loading works from any CWD.
+        void SetContentRoot(std::string_view contentRootUtf8);
+
         /// Bitmask of sights this weapon allows (bit == 1u << TFOpticKind), plus
         /// the authored default (first weapons.json "optics" entry). Loads the
         /// table on first call if needed. Unknown/untagged key == irons-only.
@@ -149,6 +152,7 @@ namespace Terrafront
         static const char* OpticDisplayName(TFOpticKind kind);
 
         // data (lazy-loaded, then immutable)
+        std::string m_contentRootUtf8;
         bool m_tableLoaded = false;
         std::unordered_map<std::string, OpticList> m_allowed; ///< by weapons.json key
 

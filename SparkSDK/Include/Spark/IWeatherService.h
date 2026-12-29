@@ -16,6 +16,7 @@ namespace Spark
         Snow = 2,
         Fog = 3,
         Storm = 4,
+        Cloudy = 5,
     };
 
     /**

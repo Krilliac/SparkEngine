@@ -4,10 +4,11 @@
  */
 
 #include "RacingTrackSystem.h"
-#include "Engine/ECS/Components.h"
 #include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -277,16 +278,20 @@ namespace Racing
         }
         m_kitWorld = world;
 
-        // Lush grass run-off terrain plane beneath the entire circuit layout.
+        using Point = std::array<float, 3>;
+        auto addMesh = [&](const char* name, const char* path, Point position, Point rotation, Point scale,
+                           Spark::TemplateColorRgba tint = {1, 1, 1, 1})
         {
-            const EntityID grassEntity = world->CreateEntity("Track_GrassTerrain");
-            world->AddComponent<Transform>(grassEntity,
-                                           Transform{{0.0f, -0.14f, 0.0f}, {0.0f, 0.0f, 0.0f}, {900.0f, 1.0f, 900.0f}});
-            MeshRenderer& grassMr = world->AddComponent<MeshRenderer>(grassEntity);
-            grassMr.meshPath = "__spark_primitive_ground__.obj";
-            grassMr.baseColorTint = {0.20f, 0.39f, 0.19f, 1.0f};
-            m_kitEntities.push_back(static_cast<uint32_t>(grassEntity));
-        }
+            const uint32_t entity = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
+            Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position.data(), rotation.data(), scale.data());
+            Spark::NativeDiagnostics::WorldSetMesh(*world, entity, path);
+            Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, tint.r, tint.g, tint.b, tint.a);
+            m_kitEntities.push_back(entity);
+        };
+
+        // Lush grass run-off terrain plane beneath the entire circuit layout.
+        addMesh("Track_GrassTerrain", "__spark_primitive_ground__.obj", {0.0f, -0.14f, 0.0f}, {},
+                {900.0f, 1.0f, 900.0f}, {0.20f, 0.39f, 0.19f, 1.0f});
 
         // Continuous 3D asphalt road-ribbon segments and alternating red/white outer kerb strips.
         const uint32_t segmentCount = GetSegmentCount();
@@ -311,16 +316,8 @@ namespace Racing
             const float midY = 0.5f * (from.y + to.y);
             const float midZ = 0.5f * (from.z + to.z);
 
-            {
-                const EntityID roadEntity = world->CreateEntity("Track_AsphaltSegment");
-                world->AddComponent<Transform>(roadEntity, Transform{{midX, midY - 0.05f, midZ},
-                                                                     {pitchDeg, yawDeg, 0.0f},
-                                                                     {roadWidth, 0.12f, segLen3D + 2.5f}});
-                MeshRenderer& roadMr = world->AddComponent<MeshRenderer>(roadEntity);
-                roadMr.meshPath = "__spark_primitive_Cube.obj";
-                roadMr.baseColorTint = {0.19f, 0.20f, 0.22f, 1.0f};
-                m_kitEntities.push_back(static_cast<uint32_t>(roadEntity));
-            }
+            addMesh("Track_AsphaltSegment", "__spark_primitive_Cube.obj", {midX, midY - 0.05f, midZ},
+                    {pitchDeg, yawDeg, 0.0f}, {roadWidth, 0.12f, segLen3D + 2.5f}, {0.19f, 0.20f, 0.22f, 1.0f});
 
             constexpr float kKerbWidth = 0.85f;
             const float kerbLateral = 0.5f * roadWidth + 0.5f * kKerbWidth;
@@ -335,22 +332,14 @@ namespace Racing
                 const float centerY = from.y + dy * t0 - 0.03f;
                 const float centerZ = from.z + dz * t0;
                 const bool redKerb = ((seg * 2u + half) % 2u) == 0u;
-                const DirectX::XMFLOAT4 kerbTint = redKerb ? DirectX::XMFLOAT4{0.86f, 0.22f, 0.18f, 1.0f}
-                                                           : DirectX::XMFLOAT4{0.95f, 0.95f, 0.93f, 1.0f};
+                const Spark::TemplateColorRgba kerbTint = redKerb ? Spark::TemplateColorRgba{0.86f, 0.22f, 0.18f, 1.0f}
+                                                                  : Spark::TemplateColorRgba{0.95f, 0.95f, 0.93f, 1.0f};
 
                 for (const float side : {-1.0f, 1.0f})
                 {
-                    const EntityID kerbEntity =
-                        world->CreateEntity(side < 0.0f ? "Track_Kerb_Left" : "Track_Kerb_Right");
-                    world->AddComponent<Transform>(kerbEntity,
-                                                   Transform{{centerX + rightX * (side * kerbLateral), centerY,
-                                                              centerZ + rightZ * (side * kerbLateral)},
-                                                             {pitchDeg, yawDeg, 0.0f},
-                                                             {kKerbWidth, 0.16f, halfSegLen}});
-                    MeshRenderer& kerbMr = world->AddComponent<MeshRenderer>(kerbEntity);
-                    kerbMr.meshPath = "__spark_primitive_Cube.obj";
-                    kerbMr.baseColorTint = kerbTint;
-                    m_kitEntities.push_back(static_cast<uint32_t>(kerbEntity));
+                    addMesh(side < 0.0f ? "Track_Kerb_Left" : "Track_Kerb_Right", "__spark_primitive_Cube.obj",
+                            {centerX + rightX * (side * kerbLateral), centerY, centerZ + rightZ * (side * kerbLateral)},
+                            {pitchDeg, yawDeg, 0.0f}, {kKerbWidth, 0.16f, halfSegLen}, kerbTint);
                 }
             }
         }
@@ -370,12 +359,8 @@ namespace Racing
             const float yaw = std::atan2(to.x - from.x, to.z - from.z) + yawOffset; // driving heading, 0 = +Z
             const float groundY = from.y + (to.y - from.y) * projection.t;
 
-            EntityID entity = world->CreateEntity(name);
-            const DirectX::XMFLOAT3 position{x + localX * std::cos(yaw), groundY, z - localX * std::sin(yaw)};
-            world->AddComponent<Transform>(entity, Transform{position, {0.0f, yaw * 57.2957795f, 0.0f}, {1, 1, 1}});
-            MeshRenderer& renderer = world->AddComponent<MeshRenderer>(entity);
-            renderer.meshPath = meshPath;
-            m_kitEntities.push_back(static_cast<uint32_t>(entity));
+            addMesh(name, meshPath, {x + localX * std::cos(yaw), groundY, z - localX * std::sin(yaw)},
+                    {0.0f, yaw * 57.2957795f, 0.0f}, {1, 1, 1});
         };
 
         for (const Checkpoint& cp : m_currentTrack.checkpoints)
@@ -428,10 +413,9 @@ namespace Racing
         {
             for (uint32_t entityId : m_kitEntities)
             {
-                auto entity = static_cast<EntityID>(entityId);
-                if (world->GetRegistry().valid(entity))
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, entityId))
                 {
-                    world->DestroyEntity(entity);
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
                 }
             }
         }

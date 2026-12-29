@@ -1166,7 +1166,7 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp TestWave5DirectXRhiAndMesh.cpp TestWave5VulkanMetalRhi.cpp TestWave5CoreDaemonReplayEcs.cpp TestWave5PublicSdkRts.cpp TestWave5PublicSdkPlatformer.cpp TestWave5MmoAndWin32Hardening.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp TestWave5DirectXRhiAndMesh.cpp TestWave5VulkanMetalRhi.cpp TestWave5CoreDaemonReplayEcs.cpp TestWave5PublicSdkRts.cpp TestWave5PublicSdkPlatformer.cpp TestWave5MmoAndWin32Hardening.cpp TestWave6Sdk16VisualScriptAndSparkGame.cpp TestWave6PublicSdkOpenWorld.cpp TestWave6PublicSdkRpg.cpp TestWave6PublicSdkArpg.cpp TestWave6PublicSdkRacing.cpp TestWave6Mmo3dShowcases.cpp)
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner
@@ -1266,6 +1266,8 @@ target_sources(SparkTests PRIVATE
     # MOD-300: SparkGame showcase string tables (ShowcaseLocalization links without the module image).
     TestMOD300ShowcaseLocalizationReal.cpp
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGame/Source/Core/ShowcaseLocalization.cpp"
+    "${CMAKE_SOURCE_DIR}/GameModules/SparkGame/Source/Core/GameplayShowcase.cpp"
+    "${CMAKE_SOURCE_DIR}/GameModules/SparkGame/Source/Core/GameplayShowcaseOutcome.cpp"
     TestSecurityParsersReal.cpp
     TestTextureStexBoundsReal.cpp
     TestShaderCompilerReal.cpp

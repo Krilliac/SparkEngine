@@ -4,6 +4,7 @@
  */
 #include "EngineContext.h"
 #include "Audio/MusicManager.h"
+#include "Audio/AudioEngine.h"
 #include "Engine/Cinematic/Sequencer.h"
 #include "Engine/Destruction/DestructionSystem.h"
 #include "Engine/Dialogue/DialogueSystem.h"
@@ -13,8 +14,13 @@
 #include "Core/RuntimePackage.h"
 #include "Engine/World/TimeOfDaySystem.h"
 #include "Game/TemplateRuntime.h"
+#include "Engine/Streaming/SeamlessAreaManager.h"
+// TemplateRuntime uses the global World type before Spark::World is declared.
+#include "Engine/World/WorldOriginSystem.h"
 #include "Graphics/ProjectAssetPath.h"
+#include "Graphics/WeatherSystem.h"
 #include <Spark/IStateValidation.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <atomic>
@@ -129,9 +135,8 @@ namespace
         World* GetWorld() { return liveWorld ? liveWorld : scene.GetWorld(); }
         const World* GetWorld() const { return liveWorld ? liveWorld : scene.GetWorld(); }
 
-        bool Owns(TemplateEntityId id) const
+        bool OwnsInWorld(const World* world, TemplateEntityId id) const
         {
-            const auto* world = GetWorld();
             if (!world || !owned.contains(id))
             {
                 return false;
@@ -145,6 +150,8 @@ namespace
             const auto* tag = registry.try_get<TemplateSessionOwnerTag>(entity);
             return tag && tag->sessionNonce == sessionNonce;
         }
+
+        bool Owns(TemplateEntityId id) const { return OwnsInWorld(GetWorld(), id); }
 
         void TagOwnedEntity(World& world, EntityID entity) const
         {
@@ -163,7 +170,7 @@ namespace
             {
                 for (const auto id : owned)
                 {
-                    if (Owns(id))
+                    if (OwnsInWorld(world, id))
                     {
                         world->DestroyEntity(static_cast<EntityID>(id));
                     }
@@ -760,7 +767,7 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         auto* rules = m_context.GetStateValidation();
         if (!rules || ruleName.empty() || category.empty() ||
             severity > static_cast<uint8_t>(Spark::StateViolationSeverity::Critical) ||
-            kind > Kind::DeadEntityHasDynamicRigidBody)
+            kind > Kind::VisualScriptEntityHealthBounds)
         {
             return false;
         }
@@ -771,14 +778,55 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
             {
                 const auto report = [&](EntityID entity, const char* message)
                 { out.push_back({name, static_cast<uint32_t>(entity), message, level}); };
-                if (kind == Kind::DeadEntityHasDynamicRigidBody)
+                if (kind == Kind::DeadEntityHasDynamicRigidBody || kind == Kind::DeadDynamicBodyHighSpeed)
                 {
                     for (auto entity : world.GetEntitiesWith<HealthComponent, RigidBodyComponent>())
                     {
+                        const auto& body = *world.GetComponent<RigidBodyComponent>(entity);
                         if (world.GetComponent<HealthComponent>(entity)->isDead &&
-                            world.GetComponent<RigidBodyComponent>(entity)->type == RigidBodyComponent::Type::Dynamic)
+                            body.type == RigidBodyComponent::Type::Dynamic)
                         {
-                            report(entity, "Dead entity has a dynamic rigid body");
+                            if (kind == Kind::DeadEntityHasDynamicRigidBody)
+                            {
+                                report(entity, "Dead entity has a dynamic rigid body");
+                            }
+                            else
+                            {
+                                const auto& v = body.linearVelocity;
+                                const float speedSq = v.x * v.x + v.y * v.y + v.z * v.z;
+                                if (body.mass > 0.0f && speedSq > 25.0f)
+                                {
+                                    report(entity, "Dead entity moving at high speed");
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+                if (kind == Kind::MaxHealthNonPositive || kind == Kind::HealthNegative ||
+                    kind == Kind::VisualScriptEntityHealthBounds)
+                {
+                    for (auto entity : world.GetEntitiesWith<HealthComponent>())
+                    {
+                        const auto& health = *world.GetComponent<HealthComponent>(entity);
+                        if (kind == Kind::MaxHealthNonPositive &&
+                            (!std::isfinite(health.maxHealth) || health.maxHealth <= 0.0f))
+                        {
+                            report(entity, "maxHealth is not positive");
+                        }
+                        if (kind == Kind::HealthNegative && (!std::isfinite(health.health) || health.health < 0.0f))
+                        {
+                            report(entity, "health is negative");
+                        }
+                        if (kind == Kind::VisualScriptEntityHealthBounds)
+                        {
+                            const auto* entityName = world.GetComponent<NameComponent>(entity);
+                            if (entityName && entityName->name.starts_with("VS_") &&
+                                (!std::isfinite(health.health) || !std::isfinite(health.maxHealth) ||
+                                 health.health < 0.0f || health.health > health.maxHealth))
+                            {
+                                report(entity, "Script entity health is non-finite or outside [0, maxHealth]");
+                            }
                         }
                     }
                     return;
@@ -786,17 +834,31 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
                 for (auto entity : world.GetEntitiesWith<AIComponent>())
                 {
                     const auto& ai = *world.GetComponent<AIComponent>(entity);
-                    if (kind == Kind::IdleAIHasTarget && ai.state == AIComponent::State::Idle &&
-                        ai.targetEntity != entt::null)
+                    if (kind == Kind::IdleAIHasTarget)
                     {
-                        report(entity, "Idle AI still has a target");
+                        if (ai.state == AIComponent::State::Idle && ai.targetEntity != entt::null)
+                            report(entity, "Idle AI still has a target");
+                        continue;
                     }
+                    const auto* health = world.GetComponent<HealthComponent>(entity);
+                    if (!health || !health->isDead)
+                        continue;
                     if (kind == Kind::DeadAIStillInCombat && ai.state == AIComponent::State::Combat)
                     {
-                        if (const auto* health = world.GetComponent<HealthComponent>(entity); health && health->isDead)
-                        {
-                            report(entity, "Dead AI still in combat");
-                        }
+                        report(entity, "Dead AI still in combat");
+                    }
+                    if (kind == Kind::DeadAIStillPatrolling && ai.state == AIComponent::State::Patrolling)
+                    {
+                        report(entity, "Dead NPC is still patrolling");
+                    }
+                    if (kind == Kind::DeadAIStillPatrollingOrAlert &&
+                        (ai.state == AIComponent::State::Patrolling || ai.state == AIComponent::State::Alert))
+                    {
+                        report(entity, "Dead wildlife AI still patrolling/alert");
+                    }
+                    if (kind == Kind::DeadAIStillHasTarget && ai.targetEntity != entt::null)
+                    {
+                        report(entity, "Dead monster still has a target assigned");
                     }
                 }
             });
@@ -859,6 +921,100 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         return localization->LoadLanguage(std::string(languageCode), std::string(relativeFilePath));
     }
 
+    float GetTimeOfDay() const override
+    {
+        const auto* time = m_context.GetTimeOfDay();
+        return time ? time->GetTimeOfDay() : -1.0f;
+    }
+
+    bool SetTimeOfDayScale(float timeScale, bool paused) override
+    {
+        auto* time = m_context.GetTimeOfDay();
+        if (!time || !std::isfinite(timeScale) || timeScale < 0.0f)
+        {
+            return false;
+        }
+        time->SetTimeScale(timeScale);
+        time->SetPaused(paused);
+        return true;
+    }
+
+    std::string_view GetCurrentWeatherName() const override
+    {
+        const auto* weather = m_context.GetWeather();
+        return weather ? Spark::WeatherSystem::GetWeatherTypeName(weather->GetCurrentState().type) : "n/a";
+    }
+
+    bool LoadSoundCue(std::string_view soundName, std::string_view filePathUtf8) override
+    {
+        return Spark::NativeDiagnostics::AudioLoadSound(m_context.GetAudio(), soundName, filePathUtf8);
+    }
+
+    void UnloadSoundCue(std::string_view soundName) override
+    {
+        Spark::NativeDiagnostics::AudioUnloadSound(m_context.GetAudio(), soundName);
+    }
+
+    bool PlaySoundEffect(std::string_view soundName, float volume, float pitch) override
+    {
+        auto* audio = m_context.GetAudio();
+        return audio && !soundName.empty() && !soundName.contains('\0') && std::isfinite(volume) && volume >= 0.0f &&
+               std::isfinite(pitch) && pitch > 0.0f &&
+               audio->PlaySound(std::string(soundName), volume, pitch) != nullptr;
+    }
+
+    bool RegisterStreamingArea(uint32_t areaId, std::string_view areaName, const float boundsMin[3],
+                               const float boundsMax[3], int priority, const char* const* meshPaths,
+                               std::size_t meshCount, const char* const* texturePaths, std::size_t textureCount,
+                               const char* const* audioPaths, std::size_t audioCount) override
+    {
+        return Spark::NativeDiagnostics::StreamingRegisterArea(&m_context, areaId, areaName, boundsMin, boundsMax,
+                                                               priority, meshPaths, meshCount, texturePaths,
+                                                               textureCount, audioPaths, audioCount);
+    }
+
+    void UnregisterStreamingArea(uint32_t areaId) override
+    {
+        Spark::NativeDiagnostics::StreamingUnregisterArea(&m_context, areaId);
+    }
+
+    // The service and its origin state belong to the context and run on the game thread.
+    // Registry traversal borrows the world for this call. Only the standalone fallback owns a streaming tick.
+    void UpdateStreamingFocus(float x, float y, float z, float deltaTime) override
+    {
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(deltaTime) ||
+            deltaTime < 0.0f)
+        {
+            return;
+        }
+        auto* streaming = m_context.GetAreaStreaming();
+        const bool fallback = streaming == nullptr;
+        if (fallback)
+        {
+            streaming = &Spark::Streaming::SeamlessAreaManager::GetInstance();
+        }
+        // Streaming bounds use absolute coordinates, while entity transforms use the rebased local origin.
+        const XMFLOAT3 focus{x, y, z};
+        streaming->SetPlayerState(m_originSystem.LocalToAbsolute(focus), {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f});
+        if (fallback)
+        {
+            streaming->Update(deltaTime);
+        }
+        if (auto* world = m_context.GetWorld())
+        {
+            m_originSystem.Update(world->GetRegistry(), focus);
+        }
+    }
+
+    void SetOriginRebasing(bool enabled, float thresholdMeters) override
+    {
+        m_originSystem.SetEnabled(enabled);
+        if (std::isfinite(thresholdMeters) && thresholdMeters > 0.0f)
+        {
+            m_originSystem.SetRebasingThreshold(thresholdMeters);
+        }
+    }
+
   private:
     TemplateSession* Active(TemplateSceneSessionId id) const
     {
@@ -883,6 +1039,7 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
     }
 
     EngineContext& m_context;
+    Spark::World::WorldOriginSystem m_originSystem;
     TemplateSceneSessionId m_next = 1;
     mutable std::unordered_map<TemplateSceneSessionId, TemplateSession> m_sessions;
 };

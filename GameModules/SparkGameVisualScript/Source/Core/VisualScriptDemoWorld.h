@@ -9,7 +9,15 @@
 
 #pragma once
 
-#include "Engine/ECS/Components/CoreComponents.h"
+#include <cstdint>
+
+#ifndef ENTT_ENTITY_FWD
+namespace entt
+{
+    enum class entity : std::uint32_t;
+}
+#endif
+using EntityID = entt::entity;
 
 #include <filesystem>
 #include <span>
@@ -83,6 +91,9 @@ namespace Spark::VisualScriptDemo
          * made here is released before returning false.
          */
         bool Spawn();
+
+        /// Recheck once after staged reload, when the outgoing module has released its camera.
+        void EnsureStageCamera();
 
         /**
          * @brief Hot-reload the five scripts from GetScriptRoot() into the running demo, keeping entity state.

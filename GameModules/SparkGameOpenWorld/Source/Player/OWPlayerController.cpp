@@ -9,7 +9,7 @@
 #include "Gathering/OWGatheringSystem.h"
 #include "Settlement/OWSettlementSystem.h"
 #include "World/OWWorldSetup.h"
-#include "Input/InputManager.h"
+#include <Spark/NativeInput.h>
 
 #include <algorithm>
 #include <cmath>
@@ -44,19 +44,20 @@ namespace OpenWorld
 
     void OWPlayerController::Update([[maybe_unused]] float deltaTime)
     {
-        InputManager* input = m_context ? m_context->GetInput() : nullptr;
-        if (!input)
+        auto* rawInput = m_context ? m_context->GetInput() : nullptr;
+        if (!rawInput)
         {
             return;
         }
 
+        const auto input = Spark::NativeInput(*rawInput);
         constexpr int kShift = 0x10;
         auto axis = [input](int positive, int negative)
-        { return (input->IsKeyDown(positive) ? 1.0f : 0.0f) - (input->IsKeyDown(negative) ? 1.0f : 0.0f); };
-        SetMoveInput(axis('W', 'S'), axis('D', 'A'), input->IsKeyDown(kShift));
+        { return (input.IsKeyDown(positive) ? 1.0f : 0.0f) - (input.IsKeyDown(negative) ? 1.0f : 0.0f); };
+        SetMoveInput(axis('W', 'S'), axis('D', 'A'), input.IsKeyDown(kShift));
         SetTurnInput(axis('E', 'Q') * kKeyboardTurnRate);
 
-        const bool interactHeld = input->IsKeyDown('F');
+        const bool interactHeld = input.IsKeyDown('F');
         if (interactHeld && !m_interactHeld)
         {
             TryInteract();

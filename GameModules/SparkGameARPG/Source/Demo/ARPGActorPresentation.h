@@ -29,6 +29,8 @@
 #include <optional>
 #include <unordered_map>
 
+class World;
+
 namespace Spark
 {
     class IEngineContext;
@@ -83,6 +85,7 @@ namespace ARPG
         void SyncMonsters();
         void DestroyActors();
 
+        ::World* m_ownedWorld{nullptr}; ///< Borrowed. Dereference only while context exposes this World.
         Spark::IEngineContext* m_context{nullptr};
         const ARPGDemoEncounter* m_encounter{nullptr};
         const ARPGMonsterSystem* m_monsters{nullptr};

@@ -128,11 +128,28 @@ namespace MMO
         std::string GetWorldStatusString() const;
         std::string GetAreaListString() const;
 
+        /// Compute exact left-handed Euler angles (degrees) for a camera at eye looking at target.
+        static void ComputeLookAtEulerDegrees(float eyeX, float eyeY, float eyeZ, float targetX, float targetY,
+                                              float targetZ, float& outPitchDeg, float& outYawDeg);
+
+        /// Stage or update the live 3D Shardhaven TownSquare hub + MMO_MainCamera in IEngineContext::GetWorld().
+        /// No-op when headless or when no ECS World is attached; never called implicitly by Initialize().
+        void SyncShowcaseHub(uint32_t activeAreaId = 1, bool inWorldView = false, float localPlayerX = 0.0f,
+                             float localPlayerY = 0.0f, float localPlayerZ = 0.0f, bool hasLocalPlayer = false);
+
+        /// Destroy 100% of showcase entities owned in the tracked ECS World without touching any foreign World.
+        void ClearShowcaseHub();
+
+        bool HasShowcaseHub() const { return m_showcaseBuilt; }
+        size_t GetShowcaseEntityCount() const { return m_showcaseEntities.size(); }
+        uint32_t GetShowcaseCameraEntity() const { return m_showcaseCameraEntity; }
+
       private:
         void DefineWorldAreas();
         void RegisterAreasWithStreaming();
         void ConfigureWorldServer();
         void ConfigureOriginRebasing();
+        void BuildShowcaseHub(::World* world);
 
         Spark::IEngineContext* m_context{nullptr};
         std::vector<MMOAreaInfo> m_areas;
@@ -145,6 +162,17 @@ namespace MMO
         bool m_networkServerRunning{false};
         bool m_networkOwnedByModule{false};
 #endif
+        ::World* m_showcaseWorld{nullptr};
+        std::shared_ptr<bool> m_showcaseWorldAlive;
+        uint64_t m_showcaseNonce{0};
+        std::vector<uint32_t> m_showcaseEntities;
+        uint32_t m_showcaseCameraEntity{UINT32_MAX};
+        uint32_t m_showcaseMeadowEntity{UINT32_MAX};
+        uint32_t m_showcasePlazaEntity{UINT32_MAX};
+        uint32_t m_showcasePortalRingEntity{UINT32_MAX};
+        uint32_t m_showcaseLocalHeroEntity{UINT32_MAX};
+        bool m_showcaseOwnsCamera{false};
+        bool m_showcaseBuilt{false};
         bool m_sessionGateRequired{false};
         float m_worldTime{0.0f};
         bool m_initialized{false};

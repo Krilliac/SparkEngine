@@ -17,6 +17,7 @@
 #include "Utils/LogMacros.h"
 #include "Utils/JsonUtils.h"
 #include "Utils/ConsoleVariable.h"
+#include "World/TFAssetPaths.h"
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -24,8 +25,7 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <fstream>
-#include <sstream>
+#include <string_view>
 
 namespace Terrafront
 {
@@ -35,70 +35,21 @@ namespace Terrafront
     namespace
     {
 
-        constexpr const char* kDataDir = "Assets/MMOFPS/Data/";
-
         using Spark::Json::Value;
-
-        bool ReadFileText(const std::string& path, std::string& out, std::string& err)
-        {
-            std::ifstream f(path, std::ios::binary);
-            if (!f.is_open())
-            {
-                err = "cannot open '" + path + "'";
-                return false;
-            }
-            std::ostringstream ss;
-            ss << f.rdbuf();
-            out = ss.str();
-            if (out.empty())
-            {
-                err = "'" + path + "' is empty";
-                return false;
-            }
-            return true;
-        }
-
-        /// Load + parse one JSON file; false (with err) on any failure.
-        bool LoadJsonFile(const std::string& file, Value& out, std::string& err)
-        {
-            std::string text;
-            if (!ReadFileText(std::string(kDataDir) + file, text, err))
-                return false;
-            out = Spark::Json::Parse(text);
-            if (!out.IsObject())
-            {
-                err = file + ": malformed JSON (parse returned non-object)";
-                return false;
-            }
-            return true;
-        }
 
         // ------------------------------------------------------------------
         // W12 continent-2-data: which continent this server process loads.
-        // The choice is PINNED at first load (function-local static in
-        // LoadAllInternal): TFWorldSetup builds scene+collision once at module
+        // The choice is pinned on the TFDataTables instance once the initial
+        // load succeeds: TFWorldSetup builds scene+collision once at module
         // init and does NOT rebuild on EvDataReloaded, so switching continents
         // mid-process would desync lattice vs. world. One continent per
-        // server process. Boot-time selection: set the TF_CONTINENT
-        // environment variable before launching (works today), or the
-        // tf_continent cvar once a config/autoexec path can set cvars
-        // pre-module-init (the cvar is read first so that path needs no
-        // further loader changes).
+        // active module session.
         // ------------------------------------------------------------------
         Spark::CVar<std::string> cv_tfContinent(
             "tf_continent", "cindral_wastes", Spark::CVarFlags::RequiresRestart,
             "Continent (continents.json key) this server process loads at boot; restart required to change");
 
-        /// continents.json key -> region-lattice data file ("regions.json" for
-        /// the default). Never fails: unknown keys fall back to the default
-        /// with a loud log so a typo cannot boot a half-configured server.
-        struct ContinentSelection
-        {
-            std::string key;
-            std::string regionsFile;
-        };
-
-        ContinentSelection ResolveContinentSelection()
+        ContinentSelection ResolveContinentSelection(std::string_view contentRoot)
         {
             std::string want = cv_tfContinent.Get();
             if (want == "cindral_wastes" || want.empty())
@@ -107,32 +58,20 @@ namespace Terrafront
                     want = env;
             }
             if (want == "cindral_wastes" || want.empty())
-                return {"cindral_wastes", "regions.json"};
+                return {"cindral_wastes", "regions.json", false};
 
-            Value root;
-            std::string err;
-            if (LoadJsonFile("continents.json", root, err) && root["continents"].IsArray())
+            const ContinentSelection resolved = ResolveContinentSelectionForRoot(contentRoot, want);
+            if (resolved.matchedCustom)
             {
-                const Value& arr = root["continents"];
-                for (size_t i = 0; i < arr.Size(); ++i)
-                {
-                    const Value& o = arr[i];
-                    if (!o.IsObject() || GetStr(o, "key") != want)
-                        continue;
-                    const std::string file = GetStr(o, "regions");
-                    if (!file.empty())
-                    {
-                        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] tf_continent=%s -> %s", want.c_str(),
-                                       file.c_str());
-                        return {want, file};
-                    }
-                }
+                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] tf_continent=%s -> %s", resolved.key.c_str(),
+                               resolved.regionsFile.c_str());
+                return resolved;
             }
             SPARK_LOG_ERROR(Spark::LogCategory::Game,
                             "[TF] tf_continent '%s' unknown in continents.json (or entry lacks 'regions'); "
                             "falling back to Cindral Wastes",
                             want.c_str());
-            return {"cindral_wastes", "regions.json"};
+            return {"cindral_wastes", "regions.json", false};
         }
 
     } // namespace
@@ -150,6 +89,9 @@ namespace Terrafront
     {
         m_ctx = &ctx;
         m_events = &events;
+        m_pinnedContinentKey.clear();
+        m_pinnedRegionsFile.clear();
+        EnsureContextContentRoot(ctx);
         m_initialized = true;
 
         std::string err;
@@ -184,6 +126,8 @@ namespace Terrafront
         m_continent = {};
         m_presentation = {};
         m_deployableVisuals.clear();
+        m_pinnedContinentKey.clear();
+        m_pinnedRegionsFile.clear();
         m_loaded = false;
         m_initialized = false;
     }
@@ -205,26 +149,42 @@ namespace Terrafront
 
     bool TFDataTables::LoadAllInternal(std::string& outError)
     {
+        if (m_ctx && m_ctx->contentRootUtf8.empty())
+        {
+            EnsureContextContentRoot(*m_ctx);
+        }
+        const std::string_view contentRoot = m_ctx ? std::string_view(m_ctx->contentRootUtf8) : std::string_view{};
+
         // Parse everything into locals first; commit only if ALL tables validate,
         // so a bad reload never leaves partially updated state.
         Value jFactions, jWeapons, jClasses, jVehicles, jRegions, jPresentation, jDeployables;
-        if (!LoadJsonFile("factions.json", jFactions, outError))
+        if (!LoadDataJsonFile(contentRoot, "factions.json", jFactions, outError))
             return false;
-        if (!LoadJsonFile("weapons.json", jWeapons, outError))
+        if (!LoadDataJsonFile(contentRoot, "weapons.json", jWeapons, outError))
             return false;
-        if (!LoadJsonFile("classes.json", jClasses, outError))
+        if (!LoadDataJsonFile(contentRoot, "classes.json", jClasses, outError))
             return false;
-        if (!LoadJsonFile("vehicles.json", jVehicles, outError))
+        if (!LoadDataJsonFile(contentRoot, "vehicles.json", jVehicles, outError))
             return false;
-        // W12: region lattice selected by tf_continent/TF_CONTINENT, pinned for
-        // the process lifetime; ReloadAll (tf_reload_data) re-reads the SAME
-        // file — switching continents requires a server restart.
-        static const ContinentSelection kContinent = ResolveContinentSelection();
-        if (!LoadJsonFile(kContinent.regionsFile, jRegions, outError))
+
+        // W12: region lattice selected by tf_continent/TF_CONTINENT, pinned per
+        // active TFDataTables session once loaded so ReloadAll re-reads the SAME
+        // file without latching foreign-CWD failures in a process-global static.
+        ContinentSelection continentSel{};
+        if (!m_pinnedRegionsFile.empty())
+        {
+            continentSel.key = m_pinnedContinentKey;
+            continentSel.regionsFile = m_pinnedRegionsFile;
+        }
+        else
+        {
+            continentSel = ResolveContinentSelection(contentRoot);
+        }
+        if (!LoadDataJsonFile(contentRoot, continentSel.regionsFile, jRegions, outError))
             return false;
-        if (!LoadJsonFile("presentation.json", jPresentation, outError))
+        if (!LoadDataJsonFile(contentRoot, "presentation.json", jPresentation, outError))
             return false;
-        if (!LoadJsonFile("deployables.json", jDeployables, outError))
+        if (!LoadDataJsonFile(contentRoot, "deployables.json", jDeployables, outError))
             return false;
 
         std::vector<FactionDef> factions;
@@ -245,7 +205,7 @@ namespace Terrafront
             return false;
         if (!ParseRegions(jRegions, continent, outError))
             return false;
-        continent.key = kContinent.key;
+        continent.key = continentSel.key;
         if (!ParsePresentation(jPresentation, presentation, outError))
             return false;
         if (!ParseDeployables(jDeployables, deployableVisuals, outError))
@@ -275,6 +235,8 @@ namespace Terrafront
         m_continent = std::move(continent);
         m_presentation = std::move(presentation);
         m_deployableVisuals = std::move(deployableVisuals);
+        m_pinnedContinentKey = continentSel.key;
+        m_pinnedRegionsFile = continentSel.regionsFile;
         m_loaded = true;
         return true;
     }

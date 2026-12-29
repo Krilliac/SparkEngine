@@ -5,9 +5,10 @@
 
 #include "RPGWorldSetup.h"
 #include "NPC/RPGNPCSystem.h"
-#include "Engine/ECS/Components.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeTypes.h>
+#include <Spark/ITemplateSceneService.h>
 #include <Spark/ModuleLog.h>
-#include "Engine/Streaming/SeamlessAreaManager.h"
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -154,29 +155,19 @@ namespace RPG
 
     void RPGWorldSetup::RegisterAreasWithStreaming()
     {
-        auto* streamingMgr = m_context ? m_context->GetAreaStreaming() : nullptr;
-        if (!streamingMgr)
-        {
-            streamingMgr = &Spark::Streaming::SeamlessAreaManager::GetInstance();
-        }
-
         for (const auto& area : m_areas)
         {
-            Spark::Streaming::AreaDefinition def{};
-            def.areaId = area.areaId;
-            def.name = area.name;
-            def.boundsMin = {area.boundsMinX, area.boundsMinY, area.boundsMinZ};
-            def.boundsMax = {area.boundsMaxX, area.boundsMaxY, area.boundsMaxZ};
-            // No scenePath: SeamlessAreaManager streams an area from its manifest. The Blender kit
-            // (tools/blender/author_rpg_kit.py) is listed per area as complete literals so
-            // tools/check-module-asset-refs.py can prove each file exists.
-            def.priority = area.isSafeZone ? 2 : 1;
-
-            Spark::Streaming::SceneManifest manifest;
-            manifest.name = area.name;
-            manifest.meshPaths = area.propMeshPaths;
-
-            streamingMgr->RegisterArea(def, std::move(manifest));
+            const float boundsMin[3] = {area.boundsMinX, area.boundsMinY, area.boundsMinZ};
+            const float boundsMax[3] = {area.boundsMaxX, area.boundsMaxY, area.boundsMaxZ};
+            std::vector<const char*> meshPaths;
+            meshPaths.reserve(area.propMeshPaths.size());
+            for (const std::string& path : area.propMeshPaths)
+            {
+                meshPaths.push_back(path.c_str());
+            }
+            Spark::NativeDiagnostics::StreamingRegisterArea(m_context, area.areaId, area.name, boundsMin, boundsMax,
+                                                            area.isSafeZone ? 2 : 1, meshPaths.data(), meshPaths.size(),
+                                                            nullptr, 0, nullptr, 0);
         }
 
         Spark::ModuleLog::Info(m_context, "RPG areas registered with SeamlessAreaManager");
@@ -185,11 +176,12 @@ namespace RPG
 
     void RPGWorldSetup::ConfigureOriginRebasing()
     {
-        m_originSystem.SetRebasingThreshold(3000.0f);
-        m_originSystem.SetEnabled(true);
-
-        Spark::ModuleLog::Info(m_context, "RPG origin rebasing enabled (threshold: 3000m)");
-        Spark::ModuleLog::Info(m_context, "[RPG World] Origin rebasing enabled (threshold: 3000m)");
+        if (auto* scenes = m_context ? m_context->GetTemplateSceneService() : nullptr)
+        {
+            scenes->SetOriginRebasing(true, 3000.0f);
+            Spark::ModuleLog::Info(m_context, "RPG origin rebasing enabled (threshold: 3000m)");
+            Spark::ModuleLog::Info(m_context, "[RPG World] Origin rebasing enabled (threshold: 3000m)");
+        }
     }
 
     void RPGWorldSetup::Update(float deltaTime)
@@ -203,10 +195,7 @@ namespace RPG
 
         // The engine lifecycle owns the host service tick. Standalone tests that
         // use the per-image fallback own that fallback's tick locally.
-        if (!m_context || !m_context->GetAreaStreaming())
-        {
-            Spark::Streaming::SeamlessAreaManager::GetInstance().Update(deltaTime);
-        }
+        Spark::NativeDiagnostics::StreamingTickFallback(m_context, deltaTime);
     }
 
     void RPGWorldSetup::Shutdown()
@@ -219,14 +208,9 @@ namespace RPG
 
         ClearShowcaseScene();
 
-        auto* streamingMgr = m_context ? m_context->GetAreaStreaming() : nullptr;
-        if (!streamingMgr)
-        {
-            streamingMgr = &Spark::Streaming::SeamlessAreaManager::GetInstance();
-        }
         for (const auto& area : m_areas)
         {
-            streamingMgr->UnregisterArea(area.areaId);
+            Spark::NativeDiagnostics::StreamingUnregisterArea(m_context, area.areaId);
         }
 
         m_areas.clear();
@@ -271,30 +255,27 @@ namespace RPG
                              const DirectX::XMFLOAT3& rot, const DirectX::XMFLOAT3& scale,
                              const DirectX::XMFLOAT4& tint, float emissive = 0.0f, bool visible = true) -> uint32_t
         {
-            const EntityID entity = world->CreateEntity(name);
-            world->AddComponent<Transform>(entity, Transform{pos, rot, scale});
-            MeshRenderer& mr = world->AddComponent<MeshRenderer>(entity);
-            mr.meshPath = meshPath;
-            mr.baseColorTint = tint;
-            mr.emissive = emissive;
-            mr.visible = visible;
-            mr.worldMatrixDirty = true;
-            const auto rawId = static_cast<uint32_t>(entity);
-            m_showcaseEntities.push_back(rawId);
-            return rawId;
+            const uint32_t entity = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
+            const float position[3] = {pos.x, pos.y, pos.z};
+            const float rotation[3] = {rot.x, rot.y, rot.z};
+            const float scaling[3] = {scale.x, scale.y, scale.z};
+            Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position, rotation, scaling);
+            Spark::NativeDiagnostics::WorldSetMesh(*world, entity, meshPath, emissive, visible);
+            Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, tint.x, tint.y, tint.z, tint.w);
+            m_showcaseEntities.push_back(entity);
+            return entity;
         };
 
         // Main showcase camera framed so the 3D diorama sits clearly on the center/right beside the RPG HUD.
+        const float cameraPosition[3] = {-3.5f, 7.2f, -13.5f};
+        const float cameraRotation[3] = {23.0f, 14.0f, 0.0f};
+        const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
+        m_showcaseCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(
+            *world, "RPG_ShowcaseCamera", cameraPosition, cameraRotation, 55.0f, 0.2f, 500.0f);
+        // The SDK may reuse a host camera; only a newly created camera belongs to this showcase.
+        if (m_showcaseCameraEntity != UINT32_MAX &&
+            std::find(existingCameras.begin(), existingCameras.end(), m_showcaseCameraEntity) == existingCameras.end())
         {
-            const EntityID camEntity = world->CreateEntity("RPG_ShowcaseCamera");
-            world->AddComponent<Transform>(camEntity,
-                                           Transform{{-3.5f, 7.2f, -13.5f}, {23.0f, 14.0f, 0.0f}, {1.0f, 1.0f, 1.0f}});
-            Camera& cam = world->AddComponent<Camera>(camEntity);
-            cam.fov = 55.0f;
-            cam.nearPlane = 0.2f;
-            cam.farPlane = 500.0f;
-            cam.isMainCamera = true;
-            m_showcaseCameraEntity = static_cast<uint32_t>(camEntity);
             m_showcaseEntities.push_back(m_showcaseCameraEntity);
         }
 
@@ -375,15 +356,19 @@ namespace RPG
 
     void RPGWorldSetup::SyncShowcaseScene(uint32_t activeAreaId, bool inCombat, const RPGNPCSystem* npcs)
     {
+        if (m_context && m_context->IsHeadless())
+        {
+            ClearShowcaseScene();
+            return;
+        }
         auto* world = m_context ? m_context->GetWorld() : nullptr;
         if (!world)
         {
             return;
         }
 
-        const auto camEntity = static_cast<EntityID>(m_showcaseCameraEntity);
-        if (!m_showcaseBuilt || m_showcaseWorld != world || !world->GetRegistry().valid(camEntity) ||
-            !world->GetComponent<Camera>(camEntity))
+        if (!m_showcaseBuilt || m_showcaseWorld != world ||
+            !Spark::NativeDiagnostics::WorldIsEntityValid(*world, m_showcaseCameraEntity))
         {
             BuildShowcaseScene();
         }
@@ -392,28 +377,19 @@ namespace RPG
             return;
         }
 
-        if (auto* groundMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseGroundEntity)))
-        {
-            groundMr->baseColorTint = AreaGroundTint(activeAreaId);
-        }
+        const DirectX::XMFLOAT4 groundTint = AreaGroundTint(activeAreaId);
+        Spark::NativeDiagnostics::WorldSetMeshTint(*world, m_showcaseGroundEntity, groundTint.x, groundTint.y,
+                                                   groundTint.z, groundTint.w);
 
+        // Omitted rotation and scale leave the authored values intact.
+        const auto moveEntity = [&](uint32_t entity, float x, float y, float z)
+        {
+            const float position[3] = {x, y, z};
+            Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position, nullptr, nullptr);
+        };
         const float heroBob = 0.03f * std::sin(m_worldTime * 2.4f);
-        if (auto* heroBodyT = world->GetComponent<Transform>(static_cast<EntityID>(m_showcaseHeroBodyEntity)))
-        {
-            heroBodyT->position.y = 0.68f + heroBob;
-            if (auto* mr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseHeroBodyEntity)))
-            {
-                mr->worldMatrixDirty = true;
-            }
-        }
-        if (auto* heroHeadT = world->GetComponent<Transform>(static_cast<EntityID>(m_showcaseHeroHeadEntity)))
-        {
-            heroHeadT->position.y = 1.58f + heroBob;
-            if (auto* mr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseHeroHeadEntity)))
-            {
-                mr->worldMatrixDirty = true;
-            }
-        }
+        moveEntity(m_showcaseHeroBodyEntity, 0.2f, 0.68f + heroBob, -0.35f);
+        moveEntity(m_showcaseHeroHeadEntity, 0.2f, 1.58f + heroBob, -0.35f);
 
         constexpr std::array<DirectX::XMFLOAT3, 3> kNpcBasePos = {{
             {-1.8f, 0.65f, 2.3f},
@@ -437,48 +413,33 @@ namespace RPG
             }
             const float bob = 0.03f * std::sin(m_worldTime * 2.0f + static_cast<float>(i) * 1.4f);
 
-            const auto bodyEntity = static_cast<EntityID>(m_showcaseNpcBodyEntities[i]);
-            const auto headEntity = static_cast<EntityID>(m_showcaseNpcHeadEntities[i]);
-            if (auto* bodyT = world->GetComponent<Transform>(bodyEntity))
+            const uint32_t bodyEntity = m_showcaseNpcBodyEntities[i];
+            const uint32_t headEntity = m_showcaseNpcHeadEntities[i];
+            moveEntity(bodyEntity, kNpcBasePos[i].x + offsetX, kNpcBasePos[i].y + bob, kNpcBasePos[i].z + offsetZ);
+            moveEntity(headEntity, kNpcBasePos[i].x + offsetX, 1.52f + bob, kNpcBasePos[i].z + offsetZ);
+            if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, bodyEntity) != show)
             {
-                bodyT->position = {kNpcBasePos[i].x + offsetX, kNpcBasePos[i].y + bob, kNpcBasePos[i].z + offsetZ};
+                Spark::NativeDiagnostics::WorldSetMesh(*world, bodyEntity, "__spark_primitive_Cylinder.obj", 0.0f,
+                                                       show);
             }
-            if (auto* bodyMr = world->GetComponent<MeshRenderer>(bodyEntity))
+            if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, headEntity) != show)
             {
-                bodyMr->visible = show;
-                bodyMr->worldMatrixDirty = true;
-            }
-            if (auto* headT = world->GetComponent<Transform>(headEntity))
-            {
-                headT->position = {kNpcBasePos[i].x + offsetX, 1.52f + bob, kNpcBasePos[i].z + offsetZ};
-            }
-            if (auto* headMr = world->GetComponent<MeshRenderer>(headEntity))
-            {
-                headMr->visible = show;
-                headMr->worldMatrixDirty = true;
+                Spark::NativeDiagnostics::WorldSetMesh(*world, headEntity, "__spark_primitive_Sphere.obj", 0.0f, show);
             }
         }
 
         const float enemyBob = inCombat ? 0.05f * std::sin(m_worldTime * 3.8f) : 0.0f;
-        const auto enemyBody = static_cast<EntityID>(m_showcaseEnemyBodyEntity);
-        const auto enemyHead = static_cast<EntityID>(m_showcaseEnemyHeadEntity);
-        if (auto* bodyT = world->GetComponent<Transform>(enemyBody))
+        moveEntity(m_showcaseEnemyBodyEntity, 1.85f, 0.78f + enemyBob, -0.15f);
+        moveEntity(m_showcaseEnemyHeadEntity, 1.85f, 1.80f + enemyBob, -0.15f);
+        if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, m_showcaseEnemyBodyEntity) != inCombat)
         {
-            bodyT->position.y = 0.78f + enemyBob;
+            Spark::NativeDiagnostics::WorldSetMesh(*world, m_showcaseEnemyBodyEntity, "__spark_primitive_Cylinder.obj",
+                                                   0.15f, inCombat);
         }
-        if (auto* bodyMr = world->GetComponent<MeshRenderer>(enemyBody))
+        if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, m_showcaseEnemyHeadEntity) != inCombat)
         {
-            bodyMr->visible = inCombat;
-            bodyMr->worldMatrixDirty = true;
-        }
-        if (auto* headT = world->GetComponent<Transform>(enemyHead))
-        {
-            headT->position.y = 1.80f + enemyBob;
-        }
-        if (auto* headMr = world->GetComponent<MeshRenderer>(enemyHead))
-        {
-            headMr->visible = inCombat;
-            headMr->worldMatrixDirty = true;
+            Spark::NativeDiagnostics::WorldSetMesh(*world, m_showcaseEnemyHeadEntity, "__spark_primitive_Sphere.obj",
+                                                   0.30f, inCombat);
         }
     }
 
@@ -489,10 +450,9 @@ namespace RPG
         {
             for (const uint32_t rawId : m_showcaseEntities)
             {
-                const auto entity = static_cast<EntityID>(rawId);
-                if (world->GetRegistry().valid(entity))
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, rawId))
                 {
-                    world->DestroyEntity(entity);
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, rawId);
                 }
             }
         }

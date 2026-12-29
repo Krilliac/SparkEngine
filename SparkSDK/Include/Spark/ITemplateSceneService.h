@@ -78,6 +78,13 @@ namespace Spark
         DeadAIStillInCombat = 0,
         IdleAIHasTarget = 1,
         DeadEntityHasDynamicRigidBody = 2,
+        DeadAIStillPatrolling = 3,
+        DeadAIStillPatrollingOrAlert = 4,
+        DeadAIStillHasTarget = 5,
+        DeadDynamicBodyHighSpeed = 6,
+        MaxHealthNonPositive = 7,
+        HealthNegative = 8,
+        VisualScriptEntityHealthBounds = 9,
     };
 
     /// Host-owned, game thread only (including the main-thread render callback).
@@ -136,7 +143,7 @@ namespace Spark
         virtual bool WasMouseButtonPressed(int button) const = 0;
         virtual void GetMouseDelta(int& outDx, int& outDy) const = 0;
         virtual void SetMouseCaptured(bool captured) = 0;
-        // Preserve the shared v15 declaration layout across module migrations.
+        // Preserve the shared v15-v16 declaration layout across module migrations.
         // clang-format off
         virtual bool IsMouseCaptured() const = 0;
 
@@ -158,6 +165,21 @@ namespace Spark
         virtual bool ConfigureSaveSystem(std::string_view saveDirectory, int maxAutoSaves) = 0;
         virtual void StopReplayPlayback() = 0;
         virtual bool LoadLocalizationLanguage(std::string_view languageCode, std::string_view relativeFilePath) = 0;
+
+        virtual float GetTimeOfDay() const = 0;
+        virtual bool SetTimeOfDayScale(float timeScale, bool paused) = 0;
+        virtual std::string_view GetCurrentWeatherName() const = 0;
+        virtual bool LoadSoundCue(std::string_view soundName, std::string_view filePathUtf8) = 0;
+        virtual void UnloadSoundCue(std::string_view soundName) = 0;
+        virtual bool PlaySoundEffect(std::string_view soundName, float volume, float pitch) = 0;
+        virtual bool RegisterStreamingArea(uint32_t areaId, std::string_view areaName, const float boundsMin[3],
+                                           const float boundsMax[3], int priority, const char* const* meshPaths,
+                                           std::size_t meshCount, const char* const* texturePaths,
+                                           std::size_t textureCount, const char* const* audioPaths,
+                                           std::size_t audioCount) = 0;
+        virtual void UnregisterStreamingArea(uint32_t areaId) = 0;
+        virtual void UpdateStreamingFocus(float x, float y, float z, float deltaTime) = 0;
+        virtual void SetOriginRebasing(bool enabled, float thresholdMeters) = 0;
         // clang-format on
     };
 } // namespace Spark

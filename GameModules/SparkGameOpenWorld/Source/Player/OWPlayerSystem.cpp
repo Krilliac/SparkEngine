@@ -24,7 +24,7 @@ namespace OpenWorld
 
         // Start in the Emerald Meadows center
         m_worldState.posX = 0.0f;
-        m_worldState.posY = 5.0f;
+        m_worldState.posY = 0.0f;
         m_worldState.posZ = 0.0f;
         m_worldState.yaw = 0.0f;
         m_worldState.currentRegionId = 1;
@@ -34,7 +34,7 @@ namespace OpenWorld
         m_survivalTickTimer = 0.0;
 
         // Register starting fast travel point
-        UnlockFastTravel({1, "Meadow Campfire", 0.0f, 5.0f, 0.0f, 1});
+        UnlockFastTravel({1, "Meadow Campfire", 0.0f, 0.0f, 0.0f, 1});
 
         m_initialized = true;
         Spark::ModuleLog::Info(m_context, "Open world player system initialized");

@@ -1378,7 +1378,7 @@
       "description": "Register the slow installed-SDK template verification as a CTest",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4760,
+      "line": 4762,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1387,10 +1387,10 @@
       "description": "Register real-time installed-package objective runs for experimental game modules",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4126,
+      "line": 4128,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:4121",
+          "id": "Tests/CMakeLists.txt:4123",
           "branch": 0,
           "branches": [
             "BUILD_GAME_MODULES AND NOT CMAKE_CROSSCOMPILING AND TARGET SparkEngine"
@@ -1404,7 +1404,7 @@
       "description": "Register the slow Linux installed-package consumer test (PackageConsumer_*)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4816,
+      "line": 4818,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1413,7 +1413,7 @@
       "description": "Register installed CPack tree repeatability qualification",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 5057,
+      "line": 5059,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1422,10 +1422,10 @@
       "description": "Register the ten-minute headless FPS/NullRHI soak (label soak)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4069,
+      "line": 4071,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:3997",
+          "id": "Tests/CMakeLists.txt:3999",
           "branch": 0,
           "branches": [
             "Python3_Interpreter_FOUND"
@@ -1439,7 +1439,7 @@
       "description": "Register the TF-110 dedicated server + two-client run (label terrafront-multiclient)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 5323,
+      "line": 5325,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1457,7 +1457,7 @@
       "description": "Register the OpenGL hardware-row lane (needs a GPU-backed GL 4.5 context)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 1992,
+      "line": 1994,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1544,7 +1544,7 @@
       "description": "Run the ctest SparkTests lanes with --warn-is-error (known-flaky waivers become failures)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 1850,
+      "line": 1852,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -2693,10 +2693,10 @@
       "target": "SparkCrashArtifactSandboxProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 2350,
+      "line": 2352,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:2349",
+          "id": "Tests/CMakeLists.txt:2351",
           "branch": 0,
           "branches": [
             "MSVC AND NOT CMAKE_CROSSCOMPILING"
@@ -2829,10 +2829,10 @@
       "target": "SparkCrashSymbolicationProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 6081,
+      "line": 6083,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:6079",
+          "id": "Tests/CMakeLists.txt:6081",
           "branch": 0,
           "branches": [
             "CMAKE_SYSTEM_NAME STREQUAL \"Linux\" AND NOT CMAKE_CROSSCOMPILING AND MINIZ_FOUND\n   AND Python3_Interpreter_FOUND AND CMAKE_OBJCOPY AND CMAKE_ADDR2LINE"
@@ -3045,10 +3045,10 @@
       "target": "SparkFPSLANLoopbackPeer",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 1581,
+      "line": 1583,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:1543",
+          "id": "Tests/CMakeLists.txt:1545",
           "branch": 0,
           "branches": [
             "ENABLE_NETWORKING"
@@ -3949,20 +3949,20 @@
       "target": "SparkGame",
       "kind": "shared_library",
       "file": "GameModules/SparkGame/CMakeLists.txt",
-      "line": 82,
+      "line": 14,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
       "target": "SparkGameARPG",
       "kind": "shared_library",
       "file": "GameModules/SparkGameARPG/CMakeLists.txt",
-      "line": 87,
+      "line": 23,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
@@ -4011,10 +4011,10 @@
       "target": "SparkGameOpenWorld",
       "kind": "shared_library",
       "file": "GameModules/SparkGameOpenWorld/CMakeLists.txt",
-      "line": 88,
+      "line": 15,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
@@ -4049,10 +4049,10 @@
       "target": "SparkGameRPG",
       "kind": "shared_library",
       "file": "GameModules/SparkGameRPG/CMakeLists.txt",
-      "line": 88,
+      "line": 15,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
@@ -4069,20 +4069,20 @@
       "target": "SparkGameRacing",
       "kind": "shared_library",
       "file": "GameModules/SparkGameRacing/CMakeLists.txt",
-      "line": 87,
+      "line": 15,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
       "target": "SparkGameVisualScript",
       "kind": "shared_library",
       "file": "GameModules/SparkGameVisualScript/CMakeLists.txt",
-      "line": 66,
+      "line": 14,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
@@ -4260,10 +4260,10 @@
       "target": "SparkMMOSessionGatePeer",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 1550,
+      "line": 1552,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:1543",
+          "id": "Tests/CMakeLists.txt:1545",
           "branch": 0,
           "branches": [
             "ENABLE_NETWORKING"
@@ -4543,10 +4543,10 @@
       "target": "SparkSharedRuntimeRegistry",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 5912,
+      "line": 5914,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:5911",
+          "id": "Tests/CMakeLists.txt:5913",
           "branch": 0,
           "branches": [
             "WIN32 AND TARGET SparkRuntime"
@@ -5843,7 +5843,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 2350,
+          "line": 2352,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -5951,7 +5951,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 6081,
+          "line": 6083,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6185,7 +6185,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1581,
+          "line": 1583,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7764,14 +7764,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGame/CMakeLists.txt",
-          "line": 82,
+          "line": 14,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -7782,14 +7782,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGameARPG/CMakeLists.txt",
-          "line": 87,
+          "line": 23,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -7874,14 +7874,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGameOpenWorld/CMakeLists.txt",
-          "line": 88,
+          "line": 15,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -7918,14 +7918,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGameRPG/CMakeLists.txt",
-          "line": 88,
+          "line": 15,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -7954,14 +7954,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGameRacing/CMakeLists.txt",
-          "line": 87,
+          "line": 15,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -7972,14 +7972,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGameVisualScript/CMakeLists.txt",
-          "line": 66,
+          "line": 14,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -8203,7 +8203,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1550,
+          "line": 1552,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8537,7 +8537,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 5912,
+          "line": 5914,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],

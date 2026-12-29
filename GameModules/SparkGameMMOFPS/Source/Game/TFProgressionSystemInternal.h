@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -17,7 +18,7 @@ namespace Terrafront
     {
 
         /// Read a whole file into a string; false if it does not exist / can't open.
-        inline bool ReadAllText(const char* path, std::string& out)
+        inline bool ReadAllText(const std::filesystem::path& path, std::string& out)
         {
             std::ifstream in(path, std::ios::binary);
             if (!in.is_open())
@@ -26,6 +27,11 @@ namespace Terrafront
             ss << in.rdbuf();
             out = ss.str();
             return true;
+        }
+
+        inline bool ReadAllText(const char* path, std::string& out)
+        {
+            return path ? ReadAllText(std::filesystem::path(path), out) : false;
         }
 
     } // namespace ProgressionDetail

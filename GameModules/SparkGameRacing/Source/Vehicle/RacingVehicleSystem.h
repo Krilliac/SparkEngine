@@ -186,11 +186,13 @@ namespace Racing
         std::string GetVehicleListString() const;
 
       private:
+        friend class RacingEngineSystems; // Detach transient presentation for world snapshots.
+
         /// Jolt objects behind one vehicle; the constraint must be destroyed before its body.
         struct Chassis
         {
             std::shared_ptr<PhysicsBody> body;
-            std::unique_ptr<VehiclePhysics> vehicle;
+            std::shared_ptr<VehiclePhysics> vehicle;
             float maxSteerAngle = 0.0f; ///< Front-wheel lock in radians
         };
 
@@ -207,7 +209,7 @@ namespace Racing
         void DriveChassis(const VehicleInstance& vehicle, Chassis& chassis);
         void ReadBackChassis(VehicleInstance& vehicle, const Chassis& chassis, float dt);
         void UpdateDriftState(VehicleInstance& vehicle, float steer, bool driftPressed, float dt);
-        void CreateVehicleVisual(const VehicleInstance& vehicle, size_t liverySlot);
+        void CreateVehicleVisual(const VehicleInstance& vehicle, size_t gridIndex);
         void SyncVehicleVisual(const VehicleInstance& vehicle);
         void DestroyVehicleVisual(uint32_t vehicleId);
         void DestroyAllVehicleVisuals();

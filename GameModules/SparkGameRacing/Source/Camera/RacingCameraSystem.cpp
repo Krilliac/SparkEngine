@@ -4,7 +4,8 @@
  */
 
 #include "RacingCameraSystem.h"
-#include "Engine/ECS/Components.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/ITemplateSceneService.h>
 #include <Spark/ModuleLog.h>
 
 #include <algorithm>
@@ -36,7 +37,6 @@ namespace Racing
         m_state = {};
         m_hasTarget = false;
         m_initialized = true;
-        EnsureWorldCameraEntity();
         SyncWorldCameraEntity();
 
         Spark::ModuleLog::Info(m_context, "Racing camera system initialized (5 modes)");
@@ -328,41 +328,6 @@ namespace Racing
         }
     }
 
-    void RacingCameraSystem::EnsureWorldCameraEntity()
-    {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world)
-        {
-            return;
-        }
-        if (m_cameraWorld != world)
-        {
-            m_cameraWorld = nullptr;
-            m_cameraEntity = UINT32_MAX;
-            m_hasCameraEntity = false;
-        }
-        if (m_hasCameraEntity)
-        {
-            const auto existing = static_cast<EntityID>(m_cameraEntity);
-            if (world->GetRegistry().valid(existing) && world->GetComponent<Camera>(existing))
-            {
-                return;
-            }
-        }
-
-        const EntityID camEntity = world->CreateEntity("Racing_MainCamera");
-        world->AddComponent<Transform>(
-            camEntity, Transform{{m_state.posX, m_state.posY, m_state.posZ}, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}});
-        Camera& cam = world->AddComponent<Camera>(camEntity);
-        cam.fov = m_state.fov;
-        cam.nearPlane = 0.3f;
-        cam.farPlane = 2000.0f;
-        cam.isMainCamera = true;
-        m_cameraWorld = world;
-        m_cameraEntity = static_cast<uint32_t>(camEntity);
-        m_hasCameraEntity = true;
-    }
-
     void RacingCameraSystem::SyncWorldCameraEntity()
     {
         auto* world = m_context ? m_context->GetWorld() : nullptr;
@@ -370,13 +335,6 @@ namespace Racing
         {
             return;
         }
-        EnsureWorldCameraEntity();
-        if (!m_hasCameraEntity)
-        {
-            return;
-        }
-
-        const auto entity = static_cast<EntityID>(m_cameraEntity);
         const float dx = m_state.lookX - m_state.posX;
         const float dy = m_state.lookY - m_state.posY;
         const float dz = m_state.lookZ - m_state.posZ;
@@ -389,37 +347,62 @@ namespace Racing
             pitchDeg = -std::atan2(dy, horiz) * 57.2957795f;
         }
 
-        if (auto* transform = world->GetComponent<Transform>(entity))
+        const float position[3]{m_state.posX, m_state.posY, m_state.posZ};
+        const float rotation[3]{pitchDeg, yawDeg, 0.0f};
+        const float fov = std::clamp(m_state.fov, 10.0f, 170.0f);
+        // v16 only sets projection parameters on creation. Retire our own camera when the lens changes.
+        if (m_cameraWorld && (world != m_cameraWorld || fov != m_cameraFov ||
+                              !Spark::NativeDiagnostics::WorldIsEntityValid(*world, m_cameraEntity)))
+            DestroyWorldCameraEntity();
+
+        if (!m_cameraWorld)
         {
-            transform->position = {m_state.posX, m_state.posY, m_state.posZ};
-            transform->rotation = {pitchDeg, yawDeg, 0.0f};
+            const auto existing = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
+            m_cameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, "Racing_MainCamera", position,
+                                                                             rotation, fov, 0.3f, 2000.0f);
+            if (std::ranges::find(existing, m_cameraEntity) != existing.end())
+            {
+                // Ensure returned a host camera. Create a session-owned Racing camera without editing the host's.
+                auto* scenes = m_context->GetTemplateSceneService();
+                if (!scenes)
+                    return;
+                m_cameraSession = scenes->OpenLiveWorldSession("SparkGameRacing");
+                if (m_cameraSession == Spark::InvalidTemplateSceneSession)
+                    return;
+                const Spark::TemplateTransform pose{position[0], position[1], position[2], pitchDeg, yawDeg,
+                                                    0,           1,           1,           1};
+                m_cameraEntity =
+                    scenes->CreateMainCamera(m_cameraSession, "Racing_MainCamera", pose, fov, 0.3f, 2000.0f);
+                if (m_cameraEntity == Spark::InvalidTemplateEntity)
+                {
+                    DestroyWorldCameraEntity();
+                    return;
+                }
+            }
+            m_cameraWorld = world;
+            m_cameraFov = fov;
         }
-        if (auto* camera = world->GetComponent<Camera>(entity))
-        {
-            camera->fov = std::clamp(m_state.fov, 10.0f, 170.0f);
-            camera->nearPlane = 0.3f;
-            camera->farPlane = 2000.0f;
-            camera->isMainCamera = true;
-        }
+        constexpr float unitScale[3]{1.0f, 1.0f, 1.0f};
+        Spark::NativeDiagnostics::WorldSetTransform(*world, m_cameraEntity, position, rotation, unitScale);
     }
 
     void RacingCameraSystem::DestroyWorldCameraEntity()
     {
-        if (m_hasCameraEntity)
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (m_cameraSession != Spark::InvalidTemplateSceneSession)
         {
-            auto* world = m_context ? m_context->GetWorld() : nullptr;
-            if (world && world == m_cameraWorld)
-            {
-                const auto entity = static_cast<EntityID>(m_cameraEntity);
-                if (world->GetRegistry().valid(entity) && world->GetComponent<Camera>(entity))
-                {
-                    world->DestroyEntity(entity);
-                }
-            }
+            if (auto* scenes = m_context ? m_context->GetTemplateSceneService() : nullptr)
+                scenes->CloseSession(m_cameraSession);
+            m_cameraSession = Spark::InvalidTemplateSceneSession;
+        }
+        else if (world && world == m_cameraWorld && m_cameraEntity != UINT32_MAX &&
+                 Spark::NativeDiagnostics::WorldIsEntityValid(*world, m_cameraEntity) &&
+                 Spark::NativeDiagnostics::WorldGetEntityName(*world, m_cameraEntity) == "Racing_MainCamera")
+        {
+            Spark::NativeDiagnostics::WorldDestroyEntity(*world, m_cameraEntity);
         }
         m_cameraWorld = nullptr;
         m_cameraEntity = UINT32_MAX;
-        m_hasCameraEntity = false;
     }
 
     CameraModeConfig RacingCameraSystem::GetDefaultConfig(CameraMode mode)

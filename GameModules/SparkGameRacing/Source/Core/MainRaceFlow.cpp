@@ -16,7 +16,7 @@
 #include "AI/RacingAIDriver.h"
 #include "Camera/RacingCameraSystem.h"
 #include "HUD/RacingHUDSystem.h"
-#include "Input/InputManager.h"
+#include <Spark/NativeInput.h>
 #include <Spark/ModuleLog.h>
 #include <algorithm>
 #include <vector>
@@ -39,12 +39,13 @@ void SparkGameRacingModule::StepRace(float deltaTime)
     if (!m_vehicleSystem || !m_trackSystem || !m_raceManager || !m_aiDriver)
         return;
 
-    InputManager* input = m_context ? m_context->GetInput() : nullptr;
+    auto* rawInput = m_context ? m_context->GetInput() : nullptr;
     Racing::PlayerDriveInput playerInput;
-    if (input)
+    if (rawInput)
     {
-        const Racing::RaceControlEdges edges = Racing::PollRaceControlEdges(
-            input->IsKeyDown('R'), input->IsKeyDown('C'), m_restartHeld, m_cameraCycleHeld);
+        const Spark::NativeInput input(*rawInput);
+        const Racing::RaceControlEdges edges =
+            Racing::PollRaceControlEdges(input.IsKeyDown('R'), input.IsKeyDown('C'), m_restartHeld, m_cameraCycleHeld);
         if (edges.restartRequested)
             SetupDefaultRaceRoster();
         if (edges.cameraCycleRequested && m_cameraSystem)
@@ -52,7 +53,7 @@ void SparkGameRacingModule::StepRace(float deltaTime)
     }
 
     // race_autopilot drives the player car from the racing line whether or not an input device exists.
-    bool havePlayerInput = input != nullptr;
+    bool havePlayerInput = rawInput != nullptr;
     if (m_autopilot)
     {
         if (const Racing::VehicleInstance* player = m_vehicleSystem->GetPlayerVehicle())
@@ -61,16 +62,17 @@ void SparkGameRacingModule::StepRace(float deltaTime)
             havePlayerInput = true;
         }
     }
-    else if (input)
+    else if (rawInput)
     {
-        playerInput.throttle = input->IsKeyDown('W') ? 1.0f : 0.0f;
-        playerInput.brake = input->IsKeyDown('S') ? 1.0f : 0.0f;
-        if (input->IsKeyDown('A'))
+        const Spark::NativeInput input(*rawInput);
+        playerInput.throttle = input.IsKeyDown('W') ? 1.0f : 0.0f;
+        playerInput.brake = input.IsKeyDown('S') ? 1.0f : 0.0f;
+        if (input.IsKeyDown('A'))
             playerInput.steer -= 1.0f;
-        if (input->IsKeyDown('D'))
+        if (input.IsKeyDown('D'))
             playerInput.steer += 1.0f;
-        playerInput.nitro = input->IsKeyDown('N');
-        playerInput.drift = input->IsKeyDown(' ');
+        playerInput.nitro = input.IsKeyDown('N');
+        playerInput.drift = input.IsKeyDown(' ');
     }
 
     Racing::StepRaceFrame({*m_vehicleSystem, *m_trackSystem, *m_raceManager, *m_aiDriver},

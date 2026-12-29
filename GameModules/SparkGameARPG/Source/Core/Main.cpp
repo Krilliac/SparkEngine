@@ -17,19 +17,21 @@
 #include "Demo/ARPGDemoEncounter.h"
 #include "Demo/ARPGActorPresentation.h"
 #include "UI/ARPGHud.h"
-#include "Engine/SaveSystem/SaveSystem.h"
-#include "Input/InputManager.h"
-#include <Spark/ModuleLog.h>
 #include <Spark/IConsole.h>
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
-#include "Engine/ECS/Components/AIComponents.h"
-#include "Engine/ECS/Components/PhysicsComponents.h"
-
+#include <Spark/ISaveService.h>
 #include <Spark/IStateValidation.h>
+#include <Spark/ITemplateSceneService.h>
+#ifndef SPARK_ARPG_TEST_LIFECYCLE
 #include <Spark/ModuleDllMain.h>
+#endif
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
 #include <cmath>
 
+#if defined(SPARK_HAS_IMGUI) && !__has_include(<imgui.h>)
+#undef SPARK_HAS_IMGUI
+#endif
 #ifdef SPARK_HAS_IMGUI
 #include <Spark/UiTheme.h>
 #include <imgui.h>
@@ -46,7 +48,9 @@
 // Module exports
 // =============================================================================
 
+#ifndef SPARK_ARPG_TEST_LIFECYCLE
 SPARK_IMPLEMENT_MODULE(SparkGameARPGModule)
+#endif
 
 // =============================================================================
 // SparkGameARPGModule implementation
@@ -161,6 +165,9 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
         return false;
     }
 
+    // Place the dark-slate crypt floor and three-quarter isometric sanctuary camera for live 3D rendering
+    EnsureDungeonShowcase();
+
     // Player HUD on the engine's runtime UI canvas (absent in tooling contexts without a UISystem)
     if (context->GetUI())
     {
@@ -170,47 +177,20 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
 
     RegisterConsoleCommands();
 
-    // Register ARPG-specific state validation rules
-    Spark::IStateValidation* stateRules = m_context->GetStateValidation();
+    // Configure save directory and register ARPG-specific state validation rules via the public SDK service
+    auto* scene = m_context->GetTemplateSceneService();
+    if (scene)
+    {
+        scene->ConfigureSaveSystem("Saves/ARPG", 5);
+    }
     const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule("ARPG.DeadMobTargeting", "ARPG", Spark::StateViolationSeverity::Error,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<HealthComponent, AIComponent>())
-                                {
-                                    auto* h = w.GetComponent<HealthComponent>(entity);
-                                    auto* ai = w.GetComponent<AIComponent>(entity);
-                                    if (h && ai && h->isDead && ai->targetEntity != entt::null)
-                                    {
-                                        out.push_back({"ARPG.DeadMobTargeting", static_cast<uint32_t>(entity),
-                                                       "Dead monster still has a target assigned",
-                                                       Spark::StateViolationSeverity::Error});
-                                    }
-                                }
-                            }) &&
-        stateRules->AddRule(
-            "ARPG.StaticBodyDynamic", "ARPG", Spark::StateViolationSeverity::Warning,
-            [](World& w, std::vector<Spark::StateViolation>& out)
-            {
-                for (auto entity : w.GetEntitiesWith<RigidBodyComponent, HealthComponent>())
-                {
-                    auto* rb = w.GetComponent<RigidBodyComponent>(entity);
-                    auto* h = w.GetComponent<HealthComponent>(entity);
-                    if (rb && h && h->isDead && rb->type == RigidBodyComponent::Type::Dynamic && rb->mass > 0.0f)
-                    {
-                        float speedSq = rb->linearVelocity.x * rb->linearVelocity.x +
-                                        rb->linearVelocity.y * rb->linearVelocity.y +
-                                        rb->linearVelocity.z * rb->linearVelocity.z;
-                        if (speedSq > 25.0f)
-                        {
-                            out.push_back({"ARPG.StaticBodyDynamic", static_cast<uint32_t>(entity),
-                                           "Dead entity moving at high speed (speedSq=" + std::to_string(speedSq) + ")",
-                                           Spark::StateViolationSeverity::Warning});
-                        }
-                    }
-                }
-            });
+        scene != nullptr &&
+        scene->AddBuiltinStateRule("ARPG.DeadMobTargeting", "ARPG",
+                                   static_cast<uint8_t>(Spark::StateViolationSeverity::Error),
+                                   Spark::BuiltinStateRuleKind::DeadAIStillHasTarget) &&
+        scene->AddBuiltinStateRule("ARPG.StaticBodyDynamic", "ARPG",
+                                   static_cast<uint8_t>(Spark::StateViolationSeverity::Warning),
+                                   Spark::BuiltinStateRuleKind::DeadDynamicBodyHighSpeed);
     if (!stateRulesRegistered)
     {
         Spark::ModuleLog::Warn(m_context, "[ARPG] Host refused the ARPG state-validation rules");
@@ -232,12 +212,11 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
 void SparkGameARPGModule::OnUnload()
 {
     if (!m_initialized && !m_context && !m_heroSystem && !m_combatSystem && !m_lootSystem && !m_dungeonSystem &&
-        !m_skillSystem && !m_monsterSystem && !m_engineSystems && !m_demoEncounter && !m_actorPresentation && !m_hud)
+        !m_skillSystem && !m_monsterSystem && !m_engineSystems && !m_demoEncounter && !m_actorPresentation && !m_hud &&
+        !m_cryptFloorEntity && !m_mainCameraEntity)
         return;
 
-    // Validation callbacks are std::functions implemented in this DLL. Drop
-    // them while the module image is still mapped so hot unload/reload cannot
-    // leave the host detector pointing at unmapped code.
+    // Validation callbacks belong to this module's category; drop them before unload.
     if (Spark::IStateValidation* stateRules = m_context ? m_context->GetStateValidation() : nullptr)
     {
         stateRules->RemoveRulesByCategory("ARPG");
@@ -246,6 +225,8 @@ void SparkGameARPGModule::OnUnload()
     UnregisterConsoleCommands();
     Spark::ModuleLog::Info(m_context, "[ARPG] Unloading Spark ARPG module...");
     Spark::ModuleLog::Info(m_context, "ARPG module shutting down");
+
+    DestroyDungeonShowcase();
 
     if (m_hud)
     {
@@ -313,6 +294,13 @@ void SparkGameARPGModule::OnUpdate(float deltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         return;
+
+    ::World* world = m_context ? m_context->GetWorld() : nullptr;
+    if (world != m_ownedWorld || !m_mainCameraEntity ||
+        (world && !Spark::NativeDiagnostics::WorldIsEntityValid(*world, *m_mainCameraEntity)))
+    {
+        EnsureDungeonShowcase();
+    }
 
     m_heroSystem->Update(deltaTime);
     m_combatSystem->Update(deltaTime);
@@ -787,8 +775,8 @@ void SparkGameARPGModule::RegisterConsoleCommands()
     registerCommand("arpg_save",
                     [this](const std::vector<std::string>& args) -> std::string
                     {
-                        auto* saveSystem = m_context->GetSaveSystem();
-                        if (!saveSystem)
+                        auto* saveService = Spark::NativeDiagnostics::ResolveSaveService(m_context);
+                        if (!saveService)
                             return "Save system not available";
 
                         auto* world = m_context->GetWorld();
@@ -806,7 +794,7 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                         const std::unordered_map<std::string, std::string> customState = {
                             {"SparkGameARPG.demo.v1", demoState}};
 
-                        if (saveSystem->Save(slot, *world, meta, customState))
+                        if (saveService->Save(slot, *world, meta, customState))
                             return "ARPG state saved to slot: " + slot;
                         return "Failed to save to slot: " + slot;
                     });
@@ -814,8 +802,8 @@ void SparkGameARPGModule::RegisterConsoleCommands()
     registerCommand("arpg_load",
                     [this](const std::vector<std::string>& args) -> std::string
                     {
-                        auto* saveSystem = m_context->GetSaveSystem();
-                        if (!saveSystem)
+                        auto* saveService = Spark::NativeDiagnostics::ResolveSaveService(m_context);
+                        if (!saveService)
                             return "Save system not available";
 
                         auto* world = m_context->GetWorld();
@@ -823,7 +811,7 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                             return "World not available";
 
                         std::string slot = args.empty() ? "arpg_quicksave" : args[0];
-                        if (!saveSystem->SaveExists(slot))
+                        if (!saveService->SaveExists(slot))
                             return "No save found in slot: " + slot;
 
                         std::unordered_map<std::string, std::string> customState;
@@ -833,14 +821,15 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                             const auto state = candidate.find("SparkGameARPG.demo.v1");
                             return state != candidate.end() && m_demoEncounter->CanRestoreState(state->second);
                         };
-                        if (saveSystem->Load(slot, *world, customState, validateDemoState))
+                        if (saveService->Load(slot, *world, customState, validateDemoState))
                         {
                             const auto state = customState.find("SparkGameARPG.demo.v1");
                             const bool restored = m_demoEncounter->RestoreState(state->second);
-                            // The load replaced every World entity: re-place the kit and the actors
+                            // The load replaced every World entity: re-place the kit, actors, floor and camera
                             // from the gameplay state (even a failed restore falls back to a fresh run).
                             m_dungeonSystem->RebuildCryptKitAfterWorldLoad();
                             m_actorPresentation->RebuildAfterWorldLoad();
+                            RebuildDungeonShowcaseAfterWorldLoad();
                             if (!restored)
                                 return "ARPG demo restore failed after validated world load: " + slot;
                             return "ARPG state loaded from slot: " + slot;
@@ -882,11 +871,13 @@ void SparkGameARPGModule::UnregisterConsoleCommands()
 
 void SparkGameARPGModule::UpdateDemoInput()
 {
-    InputManager* input = m_context ? m_context->GetInput() : nullptr;
-    if (!input || !m_demoEncounter)
+    InputManager* rawInput = m_context ? m_context->GetInput() : nullptr;
+    if (!rawInput || !m_demoEncounter)
         return;
 
-    const bool attackDown = input->IsKeyDown(' ');
+    const Spark::NativeInput input(*rawInput);
+
+    const bool attackDown = input.IsKeyDown(' ');
     if (attackDown && !m_attackHeld)
     {
         if (m_demoEncounter->BasicAttack())
@@ -894,7 +885,7 @@ void SparkGameARPGModule::UpdateDemoInput()
     }
     m_attackHeld = attackDown;
 
-    const bool skillDown = input->IsKeyDown('Q');
+    const bool skillDown = input.IsKeyDown('Q');
     if (skillDown && !m_skillHeld)
     {
         if (m_demoEncounter->UsePrimarySkill())
@@ -902,11 +893,111 @@ void SparkGameARPGModule::UpdateDemoInput()
     }
     m_skillHeld = skillDown;
 
-    const bool restartDown = input->IsKeyDown('R');
+    const bool restartDown = input.IsKeyDown('R');
     if (restartDown && !m_restartHeld)
     {
         m_demoEncounter->Restart();
         m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::Idle);
     }
     m_restartHeld = restartDown;
+}
+
+void SparkGameARPGModule::EnsureDungeonShowcase()
+{
+    ::World* world = m_context ? m_context->GetWorld() : nullptr;
+    if (!world || (m_context && m_context->IsHeadless()))
+    {
+        return;
+    }
+    if (world != m_ownedWorld)
+    {
+        m_mainCameraEntity.reset();
+        m_cryptFloorEntity.reset();
+        m_ownsMainCamera = false;
+        m_ownedWorld = world;
+    }
+
+    if (!m_cryptFloorEntity || !Spark::NativeDiagnostics::WorldIsEntityValid(*world, *m_cryptFloorEntity))
+    {
+        const uint32_t floorEntity = Spark::NativeDiagnostics::WorldCreateEntity(*world, CryptFloorEntityName);
+        const float floorPos[3] = {0.0f, -0.035f, -7.0f};
+        const float floorRot[3] = {0.0f, 0.0f, 0.0f};
+        const float floorScale[3] = {24.0f, 1.0f, 26.0f};
+        Spark::NativeDiagnostics::WorldSetTransform(*world, floorEntity, floorPos, floorRot, floorScale);
+        Spark::NativeDiagnostics::WorldSetMesh(*world, floorEntity, CryptFloorMeshPath, 0.0f, true);
+        Spark::NativeDiagnostics::WorldSetMeshTint(*world, floorEntity, 0.18f, 0.20f, 0.26f, 1.0f);
+        m_cryptFloorEntity = floorEntity;
+    }
+
+    // Three-quarter isometric dungeon sanctuary camera framing the hero (0, 0, 0), the aisle monster pack
+    // (z = -4.5), spike trap (z = -7.0), necrotic pillars (z = -9.0), boss arena (z = -10.5), loot pile,
+    // urns, ritual braziers, and glowing portal gate (z = -14.0).
+    // LH Euler RollPitchYaw(pitch, yaw, 0) applied to +Z yields (cos(p)*sin(y), -sin(p), cos(p)*cos(y)).
+    constexpr float kRadToDeg = 57.29577951308232f;
+    constexpr float camPos[3] = {7.5f, 13.5f, 6.5f};
+    constexpr float targetPos[3] = {0.0f, 1.0f, -6.0f};
+    const float dx = targetPos[0] - camPos[0];
+    const float dy = targetPos[1] - camPos[1];
+    const float dz = targetPos[2] - camPos[2];
+    const float horiz = std::hypot(dx, dz);
+    const float pitchDeg = std::atan2(-dy, horiz) * kRadToDeg;
+    const float yawDeg = std::atan2(dx, dz) * kRadToDeg;
+    const float camRot[3] = {pitchDeg, yawDeg, 0.0f};
+
+    const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
+    m_mainCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, MainCameraEntityName, camPos, camRot,
+                                                                         52.0f, 0.2f, 400.0f);
+    m_ownsMainCamera =
+        std::find(existingCameras.begin(), existingCameras.end(), *m_mainCameraEntity) == existingCameras.end();
+}
+
+void SparkGameARPGModule::RebuildDungeonShowcaseAfterWorldLoad()
+{
+    const bool ownedCamera = m_ownsMainCamera;
+    m_mainCameraEntity.reset();
+    m_cryptFloorEntity.reset();
+    m_ownsMainCamera = false;
+
+    ::World* world = m_context ? m_context->GetWorld() : nullptr;
+    if (world && world == m_ownedWorld && !m_context->IsHeadless())
+    {
+        for (const uint32_t entityId :
+             Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, CryptFloorEntityName))
+        {
+            if (Spark::NativeDiagnostics::WorldGetEntityName(*world, entityId) == CryptFloorEntityName)
+            {
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
+            }
+        }
+        for (const uint32_t entityId :
+             Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, MainCameraEntityName))
+        {
+            if (ownedCamera && Spark::NativeDiagnostics::WorldGetEntityName(*world, entityId) == MainCameraEntityName)
+            {
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
+            }
+        }
+    }
+    EnsureDungeonShowcase();
+}
+
+void SparkGameARPGModule::DestroyDungeonShowcase()
+{
+    ::World* world = m_context ? m_context->GetWorld() : nullptr;
+    if (world && world == m_ownedWorld)
+    {
+        if (m_ownsMainCamera && m_mainCameraEntity &&
+            Spark::NativeDiagnostics::WorldIsEntityValid(*world, *m_mainCameraEntity))
+        {
+            Spark::NativeDiagnostics::WorldDestroyEntity(*world, *m_mainCameraEntity);
+        }
+        if (m_cryptFloorEntity && Spark::NativeDiagnostics::WorldIsEntityValid(*world, *m_cryptFloorEntity))
+        {
+            Spark::NativeDiagnostics::WorldDestroyEntity(*world, *m_cryptFloorEntity);
+        }
+    }
+    m_mainCameraEntity.reset();
+    m_cryptFloorEntity.reset();
+    m_ownsMainCamera = false;
+    m_ownedWorld = nullptr;
 }

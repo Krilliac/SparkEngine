@@ -23,9 +23,12 @@ Install the runtime and samples separately to obtain the player and assets.
 
 ### Build the public scene templates
 
-SDK ABI v15 expands `ITemplateSceneService` with live-world prop, camera, tint, state-rule, save, replay, time-of-day, and localization helpers (alongside `Spark/TemplateHud.h`) so `SparkGameRTS`, `SparkGamePlatformer`, `SparkGameFPS`, and
-all nine starter templates and `SparkGameFPS` build purely against the
-`GameModules` component without private engine headers. With a matching engine
+SDK ABI v16 adds scene controls for time, weather, audio and streaming, ten
+built-in state rules, and native physics and gameplay bridges. `SparkGame`,
+`SparkGameVisualScript`, `SparkGameOpenWorld`, `SparkGameRPG`, `SparkGameARPG`,
+and `SparkGameRacing` join `SparkGameRTS`, `SparkGamePlatformer`, `SparkGameFPS`
+and all nine starter templates as consumers of the public `GameModules`
+component. With a matching engine
 build and a fresh scratch directory, verify the minimal installation and
 standalone module builds from the repository root.
 

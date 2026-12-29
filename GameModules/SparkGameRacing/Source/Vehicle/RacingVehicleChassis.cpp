@@ -9,9 +9,8 @@
  */
 
 #include "RacingVehicleSystem.h"
-#include "Physics/PhysicsBody.h"
-#include "Physics/PhysicsSystem.h"
-#include "Physics/VehiclePhysics.h"
+#include "Core/RacingBoxDimensions.h"
+#include <Spark/NativePhysics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -87,9 +86,10 @@ namespace Racing
             }
         }
 
-        VehicleWheelDesc MakeWheel(float x, float z, float maxSteer, float brakeTorque, float handBrakeTorque)
+        Spark::NativeVehicleWheelSpec MakeWheel(float x, float z, float maxSteer, float brakeTorque,
+                                                float handBrakeTorque)
         {
-            VehicleWheelDesc wheel;
+            Spark::NativeVehicleWheelSpec wheel;
             wheel.position = {x, kWheelMountY, z};
             wheel.radius = kWheelRadius;
             wheel.width = kWheelWidth;
@@ -116,24 +116,14 @@ namespace Racing
         const float forwardZ = std::cos(pose.heading);
         const float initialSpeed = std::max(initialSpeedKmh, 0.0f) / kMsToKmh;
 
-        PhysicsBodyDesc bodyDesc;
-        bodyDesc.name = "Racing_Vehicle_" + std::to_string(vehicle.id);
-        bodyDesc.type = PhysicsBodyType::Dynamic;
-        bodyDesc.mass = mass;
-        bodyDesc.position = {pose.x, pose.y + kRideHeight + kSpawnLift, pose.z};
-        bodyDesc.rotation = {0.0f, pose.heading, 0.0f}; // radians (see file header)
-        bodyDesc.linearVelocity = {forwardX * initialSpeed, 0.0f, forwardZ * initialSpeed};
-        bodyDesc.shape.type = CollisionShapeType::OffsetCenterOfMass;
-        // CreateBody's box dimensions are full extents (the shape factory halves them for Jolt).
-        bodyDesc.shape.dimensions = {2.0f * kChassisHalfWidth, 2.0f * kChassisHalfHeight, 2.0f * kChassisHalfLength};
-        bodyDesc.shape.localOffset = {0.0f, -kCenterOfMassDrop, 0.0f};
-        bodyDesc.material.friction = 0.5f;
-        bodyDesc.material.restitution = 0.1f;
-        bodyDesc.material.linearDamping = 0.01f; // Jolt damping is linear in speed; keep it to light air drag
-        bodyDesc.material.angularDamping = 0.05f;
-        bodyDesc.entityId = vehicle.id;
-
-        std::shared_ptr<PhysicsBody> body = m_physics->CreateBody(bodyDesc);
+        const Spark::NativePhysics physics(*m_physics);
+        // Full extents, lowered centre of mass, and light linear air drag.
+        auto body = physics.CreateOffsetBoxBody(
+            "Racing_Vehicle_" + std::to_string(vehicle.id), vehicle.id, mass,
+            {pose.x, pose.y + kRideHeight + kSpawnLift, pose.z}, {0.0f, pose.heading, 0.0f},
+            {forwardX * initialSpeed, 0.0f, forwardZ * initialSpeed},
+            RacingBoxDimensions(2.0f * kChassisHalfWidth, 2.0f * kChassisHalfHeight, 2.0f * kChassisHalfLength),
+            {0.0f, -kCenterOfMassDrop, 0.0f}, 0.5f, 0.1f, 0.01f, 0.05f);
         if (!body)
             return false;
 
@@ -146,8 +136,7 @@ namespace Racing
         const float handBrakeTorque = mass * kGravity * kWheelRadius;
         const float maxSteer = 0.3f + 0.25f * std::clamp(stats.handling, 0.0f, 1.0f);
 
-        VehicleDesc vehicleDesc;
-        vehicleDesc.type = PhysicsVehicleType::Wheeled;
+        Spark::NativeVehicleSpec vehicleDesc;
         vehicleDesc.minRPM = kMinRPM;
         vehicleDesc.maxRPM = kMaxRPM;
         vehicleDesc.gearRatios = {kFirstGear, 1.78f, 1.30f, 1.0f, kTopGear};
@@ -165,10 +154,10 @@ namespace Racing
             MakeWheel(kWheelTrackX, -kWheelBaseZ, 0.0f, wheelBrakeTorque, handBrakeTorque),  // RR
         };
 
-        std::unique_ptr<VehiclePhysics> joltVehicle = m_physics->CreateVehicle(body, vehicleDesc);
+        auto joltVehicle = physics.CreateWheeledVehicle(body, vehicleDesc);
         if (!joltVehicle)
         {
-            m_physics->RemoveBody(body);
+            physics.RemoveBody(body);
             return false;
         }
 
@@ -193,15 +182,15 @@ namespace Racing
             return;
         it->second.vehicle.reset(); // removes the Jolt constraint while its body still exists
         if (m_physics && it->second.body)
-            m_physics->RemoveBody(it->second.body);
+            Spark::NativePhysics(*m_physics).RemoveBody(it->second.body);
         m_chassis.erase(it);
     }
 
     void RacingVehicleSystem::DriveChassis(const VehicleInstance& vehicle, Chassis& chassis)
     {
         PhysicsBody& body = *chassis.body;
-        const ChassisBasis basis = BasisFromEuler(body.GetRotation());
-        const XMFLOAT3 velocity = body.GetLinearVelocity();
+        const ChassisBasis basis = BasisFromEuler(Spark::NativePhysics::GetRotation(body));
+        const XMFLOAT3 velocity = Spark::NativePhysics::GetLinearVelocity(body);
         const float forwardSpeed =
             velocity.x * basis.forward[0] + velocity.y * basis.forward[1] + velocity.z * basis.forward[2];
         const bool boosting = vehicle.boostTimer > 0.0f;
@@ -217,27 +206,29 @@ namespace Racing
         const float steerLock = chassis.maxSteerAngle / (1.0f + std::max(forwardSpeed, 0.0f) / kSteerFalloffSpeed);
         const bool drifting =
             vehicle.driftState == DriftState::Initiating || vehicle.driftState == DriftState::Drifting;
-        chassis.vehicle->SetInput(throttle, vehicle.brakeInput, vehicle.steerAngle * steerLock,
-                                  drifting ? kDriftHandbrake : 0.0f);
+        Spark::NativePhysics::SetVehicleInput(*chassis.vehicle, throttle, vehicle.brakeInput,
+                                              vehicle.steerAngle * steerLock, drifting ? kDriftHandbrake : 0.0f);
 
-        const float mass = body.GetMass();
+        const float mass = Spark::NativePhysics::GetMass(body);
         if (boosting && vehicle.throttleInput > 0.0f)
         {
             const float thrust = mass * kBoostAcceleration;
-            body.ApplyForce({basis.forward[0] * thrust, basis.forward[1] * thrust, basis.forward[2] * thrust});
+            Spark::NativePhysics::ApplyForce(
+                body, {basis.forward[0] * thrust, basis.forward[1] * thrust, basis.forward[2] * thrust});
         }
 
         const float resistance = SurfaceRollingResistance(vehicle.currentSurface);
         if (resistance > 0.0f)
-            body.ApplyForce({-velocity.x * mass * resistance, 0.0f, -velocity.z * mass * resistance});
+            Spark::NativePhysics::ApplyForce(body,
+                                             {-velocity.x * mass * resistance, 0.0f, -velocity.z * mass * resistance});
     }
 
     void RacingVehicleSystem::ReadBackChassis(VehicleInstance& vehicle, const Chassis& chassis, float dt)
     {
         const PhysicsBody& body = *chassis.body;
-        const XMFLOAT3 position = body.GetPosition();
-        const ChassisBasis basis = BasisFromEuler(body.GetRotation());
-        const XMFLOAT3 velocity = body.GetLinearVelocity();
+        const XMFLOAT3 position = Spark::NativePhysics::GetPosition(body);
+        const ChassisBasis basis = BasisFromEuler(Spark::NativePhysics::GetRotation(body));
+        const XMFLOAT3 velocity = Spark::NativePhysics::GetLinearVelocity(body);
 
         vehicle.positionX = position.x;
         vehicle.positionY = position.y - kRideHeight;
@@ -249,7 +240,7 @@ namespace Racing
         const float forwardSpeed =
             velocity.x * basis.forward[0] + velocity.y * basis.forward[1] + velocity.z * basis.forward[2];
         vehicle.speed = std::max(forwardSpeed, 0.0f) * kMsToKmh;
-        vehicle.rpm = chassis.vehicle->GetEngineRPM();
+        vehicle.rpm = Spark::NativePhysics::GetVehicleEngineRPM(*chassis.vehicle);
 
         const bool rolledOver = basis.up[1] < kStrandedUpDot;
         const bool pinned = vehicle.throttleInput > 0.5f && vehicle.speed < kStrandedSpeedKmh;
@@ -267,10 +258,10 @@ namespace Racing
         }
 
         PhysicsBody& body = *it->second.body;
-        body.SetPosition({pose.x, pose.y + kRideHeight + kSpawnLift, pose.z});
-        body.SetRotation({0.0f, pose.heading, 0.0f});
-        body.SetLinearVelocity({0.0f, 0.0f, 0.0f});
-        body.SetAngularVelocity({0.0f, 0.0f, 0.0f});
+        Spark::NativePhysics::SetPosition(body, {pose.x, pose.y + kRideHeight + kSpawnLift, pose.z});
+        Spark::NativePhysics::SetRotation(body, {0.0f, pose.heading, 0.0f});
+        Spark::NativePhysics::SetLinearVelocity(body, {0.0f, 0.0f, 0.0f});
+        Spark::NativePhysics::SetAngularVelocity(body, {0.0f, 0.0f, 0.0f});
         vehicle->positionX = pose.x;
         vehicle->positionY = pose.y;
         vehicle->positionZ = pose.z;
@@ -287,8 +278,8 @@ namespace Racing
             return;
         factor = std::clamp(factor, 0.0f, 1.0f);
         PhysicsBody& body = *it->second.body;
-        const XMFLOAT3 velocity = body.GetLinearVelocity();
-        body.SetLinearVelocity({velocity.x * factor, velocity.y, velocity.z * factor});
+        const XMFLOAT3 velocity = Spark::NativePhysics::GetLinearVelocity(body);
+        Spark::NativePhysics::SetLinearVelocity(body, {velocity.x * factor, velocity.y, velocity.z * factor});
     }
 
 } // namespace Racing

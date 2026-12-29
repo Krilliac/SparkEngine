@@ -18,10 +18,7 @@
 #include "Events/OWDynamicEventSystem.h"
 #include <Spark/ModuleLog.h>
 #include <Spark/IConsole.h>
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
-#include "Engine/ECS/Components/AIComponents.h"
-
+#include <Spark/ITemplateSceneService.h>
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
 
@@ -157,41 +154,16 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
     m_playerController->Initialize(context, *m_playerSystem, *m_worldSetup, *m_gatheringSystem, *m_eventSystem,
                                    *m_settlementSystem);
 
-    // Register OpenWorld-specific state validation rules
-    Spark::IStateValidation* stateRules = m_context->GetStateValidation();
-    const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule(
-            "OpenWorld.DeadWildlife", "OpenWorld", Spark::StateViolationSeverity::Warning,
-            [](World& w, std::vector<Spark::StateViolation>& out)
-            {
-                for (auto entity : w.GetEntitiesWith<HealthComponent, AIComponent>())
-                {
-                    auto* h = w.GetComponent<HealthComponent>(entity);
-                    auto* ai = w.GetComponent<AIComponent>(entity);
-                    if (h && ai && h->isDead &&
-                        (ai->state == AIComponent::State::Patrolling || ai->state == AIComponent::State::Alert))
-                    {
-                        out.push_back({"OpenWorld.DeadWildlife", static_cast<uint32_t>(entity),
-                                       "Dead wildlife AI still patrolling/alert",
-                                       Spark::StateViolationSeverity::Warning});
-                    }
-                }
-            }) &&
-        stateRules->AddRule("OpenWorld.MaxHealthZero", "OpenWorld", Spark::StateViolationSeverity::Error,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<HealthComponent>())
-                                {
-                                    auto* h = w.GetComponent<HealthComponent>(entity);
-                                    if (h && h->maxHealth <= 0.0f)
-                                    {
-                                        out.push_back({"OpenWorld.MaxHealthZero", static_cast<uint32_t>(entity),
-                                                       "maxHealth=" + std::to_string(h->maxHealth) + " is not positive",
-                                                       Spark::StateViolationSeverity::Error});
-                                    }
-                                }
-                            });
+    auto* scene = m_context->GetTemplateSceneService();
+    using Severity = Spark::StateViolationSeverity;
+    using Kind = Spark::BuiltinStateRuleKind;
+    const bool wildlifeRule = scene && scene->AddBuiltinStateRule("OpenWorld.DeadWildlife", "OpenWorld",
+                                                                  static_cast<uint8_t>(Severity::Warning),
+                                                                  Kind::DeadAIStillPatrollingOrAlert);
+    const bool healthRule =
+        scene && scene->AddBuiltinStateRule("OpenWorld.MaxHealthZero", "OpenWorld",
+                                            static_cast<uint8_t>(Severity::Error), Kind::MaxHealthNonPositive);
+    const bool stateRulesRegistered = wildlifeRule && healthRule;
     if (!stateRulesRegistered)
     {
         Spark::ModuleLog::Warn(m_context, "[OpenWorld] Host refused the OpenWorld state-validation rules");
@@ -229,8 +201,7 @@ void SparkGameOpenWorldModule::OnUnload()
     }
     m_registeredConsoleCommands.clear();
 
-    // Validation callbacks are std::functions implemented in this DLL. Drop
-    // them before the module image is unmapped during hot unload/reload.
+    // Retire the host rules for this module category.
     if (Spark::IStateValidation* stateRules = m_context ? m_context->GetStateValidation() : nullptr)
     {
         stateRules->RemoveRulesByCategory("OpenWorld");
@@ -320,14 +291,14 @@ void SparkGameOpenWorldModule::OnFixedUpdate(float fixedDeltaTime)
 
 void SparkGameOpenWorldModule::OnRender()
 {
-    if (!m_initialized)
-        return;
+    if (m_initialized)
+        m_engineSystems->Render();
 }
 
 void SparkGameOpenWorldModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (m_initialized)
+        m_engineSystems->Resize(width, height);
 }
 
 void SparkGameOpenWorldModule::OnPause()
@@ -899,13 +870,8 @@ void SparkGameOpenWorldModule::RegisterConsoleCommands()
         "Load game", "OpenWorld");
 
     registerCommand(
-        "ow_weather",
-        [this](const std::vector<std::string>& args) -> std::string
-        {
-            if (args.empty())
-                return "Usage: ow_weather <clear|cloudy|rain|snow|fog|storm>";
-            return m_engineSystems->SetWeather(args[0]);
-        },
+        "ow_weather", [this](const std::vector<std::string>& args) -> std::string
+        { return args.empty() ? m_engineSystems->SetWeather({}) : m_engineSystems->SetWeather(args.front()); },
         "Set weather", "OpenWorld");
 
     registerCommand(

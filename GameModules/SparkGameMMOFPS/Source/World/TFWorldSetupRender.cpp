@@ -123,19 +123,22 @@ namespace Terrafront
                     const DirectX::XMMATRIX worldM = ecsView.get<Transform>(entity).GetWorldMatrix(registry);
                     const auto& submeshes = mesh->GetSubmeshes();
 
-                    // Faction tint: multiply the model's own texture/color by a
-                    // moderated faction hue so friend/foe read at a glance across
-                    // the battlefield. lerp(white, factionColor, 0.55) keeps the
-                    // colormap legible while clearly coloring the body.
-                    DirectX::XMFLOAT4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+                    // Base color tint + optional faction hue: multiply the model's own
+                    // texture/MTL Kd by MeshRenderer::baseColorTint and, when present,
+                    // a moderated faction hue so friend/foe read at a glance.
+                    const bool baseTintFinite = std::isfinite(mr.baseColorTint.x) &&
+                                                std::isfinite(mr.baseColorTint.y) &&
+                                                std::isfinite(mr.baseColorTint.z) && std::isfinite(mr.baseColorTint.w);
+                    DirectX::XMFLOAT4 tint =
+                        baseTintFinite ? mr.baseColorTint : DirectX::XMFLOAT4{1.0f, 1.0f, 1.0f, 1.0f};
                     if (const auto* fc = registry.try_get<TFFactionComp>(entity); fc && fc->faction != FactionId::None)
                     {
                         float fcol[4];
                         FactionColor(fc->faction, fcol);
                         constexpr float k = 0.40f; // moderate tint; keep the body bright/legible
-                        tint.x = 1.0f + k * (fcol[0] - 1.0f);
-                        tint.y = 1.0f + k * (fcol[1] - 1.0f);
-                        tint.z = 1.0f + k * (fcol[2] - 1.0f);
+                        tint.x *= (1.0f + k * (fcol[0] - 1.0f));
+                        tint.y *= (1.0f + k * (fcol[1] - 1.0f));
+                        tint.z *= (1.0f + k * (fcol[2] - 1.0f));
                     }
 
                     const float emissive = mr.emissive; // 0 == unchanged (plain path)

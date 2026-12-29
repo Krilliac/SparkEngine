@@ -14,6 +14,8 @@
 #include "Core/SparkGameMMOFPS.h"
 
 #include "Data/TFDataTables.h"
+#include "Game/TFOpticsSystem.h"
+#include "World/TFAssetPaths.h"
 #include "World/TFWorldSetup.h"
 #include "Net/TFReplication.h"
 #include "Net/TFServerSim.h"
@@ -109,6 +111,14 @@ bool TerrafrontModule::OnLoad(Spark::IEngineContext* context)
 
     m_context = context;
     m_ctx.engine = context;
+    m_ctx.contentRoot.clear();
+    m_ctx.contentRootUtf8.clear();
+    if (!EnsureContextContentRoot(m_ctx))
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] content root discovery failed during OnLoad");
+        return false;
+    }
+    TFOpticsSystem::Get().SetContentRoot(m_ctx.contentRootUtf8);
 
     SPARK_LOG_INFO(Spark::LogCategory::Game, "Loading TERRAFRONT module");
     auto& console = Spark::SimpleConsole::GetInstance();
@@ -433,5 +443,7 @@ void TerrafrontModule::OnUnload()
     m_data->Shutdown();
 
     m_events.Clear();
+    m_ctx.contentRoot.clear();
+    m_ctx.contentRootUtf8.clear();
     m_initialized = false;
 }
