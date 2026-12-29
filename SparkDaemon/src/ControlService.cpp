@@ -13,7 +13,12 @@ namespace Spark::Daemon
     std::optional<ServiceResponse> ControlService::HandleMessage(uint16_t messageType,
                                                                  const std::vector<uint8_t>& payload)
     {
-        (void)payload;
+        if (!payload.empty())
+        {
+            constexpr std::string_view message = "control requests require an empty payload";
+            return ServiceResponse{static_cast<uint16_t>(ControlMessage::ErrorResponse),
+                                   {message.begin(), message.end()}};
+        }
         switch (static_cast<ControlMessage>(messageType))
         {
         case ControlMessage::PingRequest:

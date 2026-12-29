@@ -35,7 +35,7 @@ if(NOT DAEMON_SOURCES)
     return()
 endif()
 
-add_executable(SparkDaemon ${DAEMON_SOURCES})
+add_executable(SparkDaemon ${DAEMON_SOURCES} ${CMAKE_SOURCE_DIR}/SparkEngine/Source/Utils/SaveFileDurability.cpp)
 
 target_include_directories(SparkDaemon PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -150,7 +150,7 @@ if(BUILD_TESTS)
         src/CollaborationService.cpp
         src/OrchestratorIdentity.cpp
         src/OrchestrationJournal.cpp
-        src/OrchestrationService.cpp
+        src/OrchestrationService.cpp ${CMAKE_SOURCE_DIR}/SparkEngine/Source/Utils/SaveFileDurability.cpp
     )
     target_include_directories(SparkDaemonServiceTests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src

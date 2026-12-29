@@ -4,6 +4,9 @@
  */
 
 #include "ShaderService.h"
+#include "BoundedWireCodec.h"
+#include "ServiceFileIO.h"
+#include "Utils/SaveFileDurability.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -24,7 +27,10 @@ namespace Spark::Daemon
         if (!std::filesystem::is_directory(cacheDir, ec))
             return std::nullopt;
 
+        std::lock_guard persistLock(m_persistMutex);
         std::lock_guard lock(m_mutex);
+        if (m_diskBacked)
+            return std::nullopt;
         m_cacheDir = cacheDir;
         m_diskBacked = true;
 
@@ -54,19 +60,16 @@ namespace Spark::Daemon
             if (m_maxBytes != 0 && size > m_maxBytes - std::min(m_totalBytes, m_maxBytes))
                 continue;
 
-            std::ifstream in(entry.path(), std::ios::binary);
-            if (!in)
+            std::vector<uint8_t> blob;
+            if (!ReadServiceFile(entry.path(), kMaxPayloadSize, blob))
                 continue;
-
-            std::vector<uint8_t> blob(size);
-            if (size > 0)
-                in.read(reinterpret_cast<char*>(blob.data()), static_cast<std::streamsize>(size));
-            if (!in && size > 0)
+            if (m_index.contains(*parsed))
                 continue;
-
-            m_totalBytes += blob.size();
-            m_lruList.push_front(Entry{*parsed, std::move(blob)});
-            m_index.emplace(*parsed, m_lruList.begin());
+            // Recheck the budget against the bytes read through the verified
+            // handle; directory_entry metadata may predate a replacement.
+            if (m_maxBytes != 0 && blob.size() > m_maxBytes - std::min(m_totalBytes, m_maxBytes))
+                continue;
+            InsertOrReplace(*parsed, std::move(blob));
             ++loaded;
         }
         return loaded;
@@ -83,6 +86,8 @@ namespace Spark::Daemon
     std::optional<ServiceResponse> ShaderService::HandleMessage(uint16_t messageType,
                                                                 const std::vector<uint8_t>& payload)
     {
+        if (payload.size() > kMaxPayloadSize)
+            return MakeError("shader request exceeds frame bound");
         switch (static_cast<ShaderMessage>(messageType))
         {
         case ShaderMessage::GetCacheEntryRequest:
@@ -90,8 +95,12 @@ namespace Spark::Daemon
         case ShaderMessage::PutCacheEntryRequest:
             return HandlePutCacheEntry(payload);
         case ShaderMessage::ClearCacheRequest:
+            if (!payload.empty())
+                return MakeError("clear cache request requires an empty payload");
             return HandleClearCache();
         case ShaderMessage::GetCacheStatsRequest:
+            if (!payload.empty())
+                return MakeError("cache stats request requires an empty payload");
             return HandleGetCacheStats();
         default:
             return MakeError("unsupported shader message");
@@ -107,7 +116,9 @@ namespace Spark::Daemon
     ServiceResponse ShaderService::HandleGetCacheEntry(const std::vector<uint8_t>& payload)
     {
         GetCacheEntryRequest req;
-        if (!DecodeGetCacheEntryRequest(payload, req))
+        Wire::Reader reader(payload);
+        if (!reader.Read(req.key.sourceHash) || !reader.Read(req.key.target) || !reader.Read(req.key.stage) ||
+            !reader.Finished())
             return MakeError("malformed GetCacheEntry request");
 
         Key key{req.key.sourceHash, req.key.target, req.key.stage};
@@ -137,7 +148,9 @@ namespace Spark::Daemon
     ServiceResponse ShaderService::HandlePutCacheEntry(const std::vector<uint8_t>& payload)
     {
         PutCacheEntryRequest req;
-        if (!DecodePutCacheEntryRequest(payload, req))
+        Wire::Reader reader(payload);
+        if (!reader.Read(req.key.sourceHash) || !reader.Read(req.key.target) || !reader.Read(req.key.stage) ||
+            !reader.ReadBytes(req.blob, kMaxPayloadSize) || !reader.Finished())
             return MakeError("malformed PutCacheEntry request");
 
         Key key{req.key.sourceHash, req.key.target, req.key.stage};
@@ -161,10 +174,10 @@ namespace Spark::Daemon
 
         if (m_diskBacked)
         {
-            if (!entrySurvived || blobCopyForDisk.empty())
+            if (!entrySurvived)
             {
-                // Entry was evicted in the same call (or blob was empty). Make
-                // sure no stale disk file lingers under this key.
+                // Entry was evicted in the same call. Make sure no stale
+                // disk file lingers under this key. Empty blobs are valid.
                 DeleteBlobFile(key);
             }
             else if (!WriteBlobFile(key, blobCopyForDisk))
@@ -330,31 +343,13 @@ namespace Spark::Daemon
 
     bool ShaderService::WriteBlobFile(const Key& key, const std::vector<uint8_t>& blob)
     {
-        // Atomic-ish write: stage to a tmp file, then rename over the target.
-        // Avoids leaving a half-written blob visible to concurrent readers if
-        // the daemon crashes mid-write.
-        auto finalPath = BlobPath(key);
-        auto tmpPath = finalPath;
-        tmpPath += ".tmp";
-
-        {
-            std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
-            if (!out)
-                return false;
-            if (!blob.empty())
-                out.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
-            if (!out)
-                return false;
-        }
-
+        // Exclusive staging never follows a planted .tmp link, checks close /
+        // flush failures, and replaces existing entries on Windows as well.
         std::error_code ec;
-        std::filesystem::rename(tmpPath, finalPath, ec);
-        if (ec)
-        {
-            std::filesystem::remove(tmpPath, ec);
-            return false;
-        }
-        return true;
+        const std::string_view bytes = blob.empty()
+                                           ? std::string_view{}
+                                           : std::string_view{reinterpret_cast<const char*>(blob.data()), blob.size()};
+        return Spark::SaveFileDurability::WriteFileAtomically(BlobPath(key), bytes, false, ec);
     }
 
     void ShaderService::DeleteBlobFile(const Key& key)

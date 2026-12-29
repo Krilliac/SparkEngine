@@ -122,12 +122,14 @@ namespace SparkEditor
 
         while (m_undoStack.size() > targetIndex)
         {
-            Undo();
+            if (!Undo())
+                break;
         }
 
         while (m_undoStack.size() < targetIndex && CanRedo())
         {
-            Redo();
+            if (!Redo())
+                break;
         }
     }
 

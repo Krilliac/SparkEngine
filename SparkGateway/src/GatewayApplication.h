@@ -35,6 +35,8 @@ namespace Spark::Gateway
         std::string ingressEndpoint;
         std::chrono::milliseconds statusInterval{5000};
         std::optional<std::chrono::milliseconds> runFor;
+        /** Optional atomic stop source, borrowed for the application lifetime; read only by the host loop. */
+        const std::atomic<bool>* externalStopRequested = nullptr;
         bool showHelp = false;
     };
 

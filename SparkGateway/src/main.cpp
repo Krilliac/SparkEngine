@@ -22,12 +22,13 @@
 
 namespace
 {
-    std::atomic<Spark::Gateway::GatewayApplication*> g_application{nullptr};
+    static_assert(std::atomic<bool>::is_always_lock_free);
+    std::atomic<bool> g_stopRequested{false};
 
     void RequestApplicationStop()
     {
-        if (auto* application = g_application.load(std::memory_order_acquire))
-            application->RequestStop();
+        // Callback lifetime is independent of application destruction.
+        g_stopRequested.store(true, std::memory_order_release);
     }
 
 #ifdef _WIN32
@@ -91,14 +92,13 @@ int main(int argc, char** argv)
     // Admission uses the same key unless a local, deterministic admission fixture is configured.
     auto authenticator = Spark::Gateway::CreateGatewayAuthenticator(*parsed.options);
     auto controlPlane = std::make_unique<Spark::Gateway::LocalAreaControlPlane>(parsed.options->keyFile);
+    parsed.options->externalStopRequested = &g_stopRequested;
     Spark::Gateway::GatewayApplication application(std::move(*parsed.options), std::move(authenticator),
                                                    std::move(controlPlane));
-    g_application.store(&application, std::memory_order_release);
 #ifdef _WIN32
     if (!::SetConsoleCtrlHandler(HandleConsoleControl, TRUE))
     {
         std::cerr << "SparkGateway: could not install the console control handler\n";
-        g_application.store(nullptr, std::memory_order_release);
         return 1;
     }
 #else
@@ -112,6 +112,5 @@ int main(int argc, char** argv)
 #ifdef _WIN32
     (void)::SetConsoleCtrlHandler(HandleConsoleControl, FALSE);
 #endif
-    g_application.store(nullptr, std::memory_order_release);
     return result;
 }

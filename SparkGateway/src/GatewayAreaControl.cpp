@@ -1,5 +1,7 @@
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <winsock2.h>
 #include <windows.h>
 #else
@@ -28,6 +30,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <locale>
 #include <sstream>
 #include <system_error>
 #include <thread>
@@ -173,7 +176,7 @@ namespace Spark::Gateway
             if (!ReceiveExactUntil(socket, encoded, sizeof(encoded), stop, deadline))
                 return false;
             header = Daemon::DecodeFrameHeader(encoded);
-            if (header.payloadSize > Daemon::kMaxPayloadSize)
+            if (header.payloadSize > GatewayMaximumBodySize)
                 return false;
             payload.resize(header.payloadSize);
             return payload.empty() || ReceiveExactUntil(socket, payload.data(), payload.size(), stop, deadline);
@@ -182,7 +185,7 @@ namespace Spark::Gateway
         bool SendFrameUntil(Daemon::NativeSocket socket, Daemon::ServiceId service, uint16_t messageType,
                             const std::vector<uint8_t>& payload, const std::atomic<bool>& stop)
         {
-            if (payload.size() > Daemon::kMaxPayloadSize)
+            if (payload.size() > GatewayMaximumBodySize)
                 return false;
             Daemon::FrameHeader header{static_cast<uint32_t>(payload.size()), static_cast<uint16_t>(service),
                                        messageType};
@@ -194,6 +197,19 @@ namespace Spark::Gateway
         }
 
 #ifdef _WIN32
+        void WaitForPeerClose(Daemon::NativeSocket pipe, const std::atomic<bool>& stop)
+        {
+            // FlushFileBuffers waits indefinitely for a peer to consume the reply, even on PIPE_NOWAIT.
+            const auto deadline = std::chrono::steady_clock::now() + LocalIoTimeout;
+            while (!stop.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+            {
+                DWORD available = 0;
+                if (!::PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr))
+                    return;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        }
+
         bool QueryTokenUser(HANDLE token, std::vector<uint8_t>& storage, TOKEN_USER*& user)
         {
             DWORD required = 0;
@@ -611,8 +627,8 @@ namespace Spark::Gateway
                 return false;
             uint64_t minor = 0, timestamp = 0, nonce = 0, phase = 0, epoch = 0, source = 0, target = 0;
             if (!ParseUnsigned(fields[1], minor) || minor > GatewayProtocolMinor ||
-                !ParseUnsigned(fields[2], timestamp) || !ParseUnsigned(fields[3], nonce) ||
-                !ParseUnsigned(fields[4], phase) || phase < 1 ||
+                !ParseUnsigned(fields[2], timestamp) || timestamp > static_cast<uint64_t>(INT64_MAX) ||
+                !ParseUnsigned(fields[3], nonce) || !ParseUnsigned(fields[4], phase) || phase < 1 ||
                 phase > static_cast<uint64_t>(AreaControlPhase::Probe) || !ParseUnsigned(fields[5], epoch) ||
                 !ParseUnsigned(fields[6], source) || source > std::numeric_limits<Net::AreaID>::max() ||
                 !ParseUnsigned(fields[7], target) || target > std::numeric_limits<Net::AreaID>::max() ||
@@ -949,12 +965,10 @@ namespace Spark::Gateway
                     responseSent = SendFrameUntil(pipe, Daemon::ServiceId::Orchestration,
                                                   header.messageType + ResponseFlag, response, m_stop);
                 }
-                // Complete the documented reply lifecycle before recycling
-                // the single pipe instance. PeekNamedPipe does not reliably
-                // observe peer closure under Wine and can hold the listener
-                // unavailable until the full I/O timeout expires.
+                // Keep the reply available until the peer closes, with a deadline so an
+                // unresponsive client cannot hold service shutdown in FlushFileBuffers.
                 if (responseSent)
-                    (void)::FlushFileBuffers(pipe);
+                    WaitForPeerClose(pipe, m_stop);
             }
             DisconnectNamedPipe(pipe);
         }
@@ -1056,8 +1070,7 @@ namespace Spark::Gateway
             return rejected;
         }
         const int64_t now = NowMilliseconds();
-        if (request.timestamp < now - freshnessWindowMilliseconds ||
-            request.timestamp > now + freshnessWindowMilliseconds)
+        if (!IsGatewayTimestampFresh(request.timestamp, now, std::chrono::milliseconds(freshnessWindowMilliseconds)))
         {
             RecordAudit(AreaControlAuditReason::TimestampWindow, phase, epoch, sessionId, rejected);
             return rejected;
@@ -1147,10 +1160,23 @@ namespace Spark::Gateway
                                                                       : HandoffOperationResult::Unavailable;
         }
 
+        if (command.sessionId.empty() || command.sessionId.size() > kMaxAreaControlSessionIdBytes ||
+            command.sessionId.find_first_of(std::string_view("\0\r\n", 3)) != std::string::npos ||
+            command.sourceArea == Net::INVALID_AREA || command.targetArea == Net::INVALID_AREA ||
+            command.sourceArea == command.targetArea)
+            return HandoffOperationResult::Rejected;
+
         auto existing = m_sessions.find(command.sessionId);
         if (existing == m_sessions.end() && (phase != AreaControlPhase::Prepare || command.epoch == 0))
         {
             return HandoffOperationResult::Rejected;
+        }
+        if (existing == m_sessions.end() && m_sessions.size() >= kMaxAreaControlSessions)
+        {
+            const bool hasEvictableResolved = std::any_of(m_sessions.begin(), m_sessions.end(), [](const auto& entry)
+                                                          { return IsResolvedAreaControlPhase(entry.second.phase); });
+            if (!hasEvictableResolved)
+                return HandoffOperationResult::Unavailable;
         }
         if (existing != m_sessions.end())
         {
@@ -1164,9 +1190,7 @@ namespace Spark::Gateway
             {
                 return HandoffOperationResult::Rejected;
             }
-            if (command.epoch > current.epoch &&
-                ((current.phase != AreaControlPhase::Acknowledge && current.phase != AreaControlPhase::Abort) ||
-                 phase != AreaControlPhase::Prepare))
+            if (command.epoch > current.epoch && !CanBeginAreaControlEpoch(current, command.epoch, phase))
             {
                 return HandoffOperationResult::Rejected;
             }
@@ -1213,11 +1237,20 @@ namespace Spark::Gateway
             {
                 return HandoffOperationResult::Rejected;
             }
+            std::optional<std::pair<std::string, SessionFence>> evicted;
+            while (m_sessions.size() >= kMaxAreaControlSessions)
+            {
+                evicted = EvictOldestResolvedAreaControlSession(m_sessions);
+                if (!evicted)
+                    return HandoffOperationResult::Unavailable;
+            }
             m_sessions.emplace(command.sessionId,
                                SessionFence{command.epoch, phase, command.sourceArea, command.targetArea});
             if (!SaveState())
             {
                 m_sessions.erase(command.sessionId);
+                if (evicted)
+                    m_sessions.emplace(std::move(evicted->first), evicted->second);
                 return HandoffOperationResult::Unavailable;
             }
             return HandoffOperationResult::Applied;
@@ -1233,8 +1266,7 @@ namespace Spark::Gateway
         }
         if (command.epoch > fence.epoch)
         {
-            if ((fence.phase != AreaControlPhase::Acknowledge && fence.phase != AreaControlPhase::Abort) ||
-                phase != AreaControlPhase::Prepare)
+            if (!CanBeginAreaControlEpoch(fence, command.epoch, phase))
             {
                 return HandoffOperationResult::Rejected;
             }
@@ -1266,17 +1298,77 @@ namespace Spark::Gateway
 
     bool LocalAreaControlService::LoadState()
     {
-        std::error_code error;
-        if (!std::filesystem::exists(m_epochStateFile, error))
-            return !error;
-        std::ifstream input(m_epochStateFile, std::ios::binary);
-        if (!input)
+        std::string contents;
+#ifdef _WIN32
+        HANDLE file = ::CreateFileW(m_epochStateFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+        {
+            const DWORD error = ::GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+                return false;
+            m_sessions.clear();
+            return true;
+        }
+        const auto closeFile = Spark::MakeScopeExit([file] { ::CloseHandle(file); });
+        BY_HANDLE_FILE_INFORMATION metadata{};
+        if (!::GetFileInformationByHandle(file, &metadata) ||
+            (metadata.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 ||
+            metadata.nNumberOfLinks != 1 || ::GetFileType(file) != FILE_TYPE_DISK || metadata.nFileSizeHigh != 0 ||
+            metadata.nFileSizeLow > kMaxAreaControlStateBytes)
             return false;
-        std::ostringstream contents;
-        contents << input.rdbuf();
-        if (input.bad())
+        contents.resize(static_cast<size_t>(metadata.nFileSizeLow));
+        size_t offset = 0;
+        while (offset < contents.size())
+        {
+            DWORD count = 0;
+            if (!::ReadFile(file, contents.data() + offset, static_cast<DWORD>(contents.size() - offset), &count,
+                            nullptr) ||
+                count == 0)
+                return false;
+            offset += count;
+        }
+        char extra = 0;
+        DWORD extraCount = 0;
+        if (!::ReadFile(file, &extra, 1, &extraCount, nullptr) || extraCount != 0)
             return false;
-        return ParseAreaControlState(contents.str(), m_sessions);
+#else
+        const int file = ::open(m_epochStateFile.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+        if (file < 0)
+        {
+            if (errno != ENOENT)
+                return false;
+            m_sessions.clear();
+            return true;
+        }
+        const auto closeFile = Spark::MakeScopeExit([file] { ::close(file); });
+        struct stat metadata
+        {
+        };
+        if (::fstat(file, &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_nlink != 1 ||
+            metadata.st_size < 0 || static_cast<uint64_t>(metadata.st_size) > kMaxAreaControlStateBytes)
+            return false;
+        contents.resize(static_cast<size_t>(metadata.st_size));
+        size_t offset = 0;
+        while (offset < contents.size())
+        {
+            const ssize_t count = ::read(file, contents.data() + offset, contents.size() - offset);
+            if (count < 0 && errno == EINTR)
+                continue;
+            if (count <= 0)
+                return false;
+            offset += static_cast<size_t>(count);
+        }
+        char extra = 0;
+        ssize_t count = 0;
+        do
+        {
+            count = ::read(file, &extra, 1);
+        } while (count < 0 && errno == EINTR);
+        if (count != 0)
+            return false;
+#endif
+        return ParseAreaControlState(contents, m_sessions);
     }
 
     bool LocalAreaControlService::SaveState() const
@@ -1373,6 +1465,7 @@ namespace Spark::Gateway
                 return false;
             ReadOnlyAdmissionBuffer buffer(payload);
             std::istream input(&buffer);
+            input.imbue(std::locale::classic());
             uint16_t major = 0, minor = 0;
             if (!(input >> major >> minor >> request.clientId >> request.spawnPosition.x >> request.spawnPosition.y >>
                   request.spawnPosition.z >> std::quoted(request.sessionId) >> std::quoted(request.playerName) >>
@@ -1388,6 +1481,7 @@ namespace Spark::Gateway
         std::vector<uint8_t> EncodeRoute(const RouteResult& result)
         {
             std::ostringstream output;
+            output.imbue(std::locale::classic());
             output << (result.accepted ? 1 : 0) << ' ' << static_cast<unsigned int>(result.failure) << ' '
                    << result.port << ' ' << std::quoted(result.host) << ' ' << std::quoted(result.reason) << ' '
                    << result.session.authoritativeArea;
@@ -1400,10 +1494,16 @@ namespace Spark::Gateway
             if (payload.empty() || payload.size() > GatewayMaximumBodySize)
                 return false;
             std::istringstream input(std::string(payload.begin(), payload.end()));
+            input.imbue(std::locale::classic());
             unsigned int accepted = 0, failure = 0;
             if (!(input >> accepted >> failure >> result.port >> std::quoted(result.host) >>
                   std::quoted(result.reason) >> result.session.authoritativeArea) ||
                 accepted > 1 || failure > static_cast<unsigned int>(RouteFailure::NoAreaAvailable))
+                return false;
+            input >> std::ws;
+            if (!input.eof() || (accepted != 0 &&
+                                 (failure != static_cast<unsigned int>(RouteFailure::None) || result.port == 0 ||
+                                  result.host != "127.0.0.1" || result.session.authoritativeArea == Net::INVALID_AREA)))
                 return false;
             result.accepted = accepted != 0;
             result.failure = static_cast<RouteFailure>(failure);
@@ -1432,6 +1532,7 @@ namespace Spark::Gateway
         auto response = client.Request(Daemon::ServiceId::Orchestration, IngressRequest, payload);
         if (!response || response->messageType != IngressResponse || !DecodeRoute(response->payload, result))
         {
+            result.accepted = false;
             result.failure = RouteFailure::NotReady;
             result.reason = "Malformed local gateway ingress response";
         }
@@ -1496,6 +1597,8 @@ namespace Spark::Gateway
             const bool connected = connectedCall || connectError == ERROR_PIPE_CONNECTED;
             if (!connected)
             {
+                if (connectError == ERROR_NO_DATA)
+                    DisconnectNamedPipe(pipe);
                 if (connectError == ERROR_PIPE_LISTENING || connectError == ERROR_NO_DATA)
                     std::this_thread::sleep_for(std::chrono::milliseconds(2));
                 continue;
@@ -1531,7 +1634,7 @@ namespace Spark::Gateway
                     responseSent = SendFrameUntil(pipe, Daemon::ServiceId::Orchestration, IngressResponse,
                                                   EncodeRoute(route), m_stop);
                 if (responseSent)
-                    (void)::FlushFileBuffers(pipe);
+                    WaitForPeerClose(pipe, m_stop);
             }
             DisconnectNamedPipe(pipe);
         }

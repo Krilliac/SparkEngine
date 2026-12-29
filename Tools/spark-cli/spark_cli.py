@@ -936,11 +936,66 @@ def _safe_package_component(value):
     return True
 
 
+def _open_windows_package_file(candidate, owner):
+    """Return a source fd only after the opened handle proves it is not a reparse point."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel.CreateFileW
+    create_file.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                            wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create_file.restype = wintypes.HANDLE
+    get_info = kernel.GetFileInformationByHandleEx
+    get_info.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    get_info.restype = wintypes.BOOL
+    get_name = kernel.GetFinalPathNameByHandleW
+    get_name.argtypes = (wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD)
+    get_name.restype = wintypes.DWORD
+    close_handle = kernel.CloseHandle
+    close_handle.argtypes = (wintypes.HANDLE,)
+    close_handle.restype = wintypes.BOOL
+
+    # FILE_FLAG_OPEN_REPARSE_POINT prevents following a swapped final-component link.
+    handle = create_file(str(candidate), 0x80000000, 0x7, None, 3, 0x00200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        info = (wintypes.DWORD * 2)()
+        if not get_info(handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if info[0] & 0x400:  # FILE_ATTRIBUTE_REPARSE_POINT
+            raise OSError(f"Refusing to package linked or escaping path: {candidate}")
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = get_name(handle, buffer, len(buffer), 0)
+        if not length or length >= len(buffer):
+            raise OSError(f"cannot verify opened source path: {candidate}")
+        final_name = buffer.value
+        if final_name.startswith("\\\\?\\UNC\\"):
+            final_name = "\\\\" + final_name[8:]
+        elif final_name.startswith("\\\\?\\"):
+            final_name = final_name[4:]
+        actual = os.path.normcase(os.path.abspath(final_name))
+        expected = os.path.normcase(os.path.abspath(candidate))
+        if actual != expected or not _path_is_within(Path(actual), owner):
+            raise OSError(f"Refusing to package linked or escaping path: {candidate}")
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        handle = None  # fd owns the handle now
+        return fd
+    finally:
+        if handle is not None:
+            close_handle(handle)
+
+
 def _copy_tree(source, destination, confinement_root=None):
-    """Copy a directory tree after rejecting links or paths outside its owner."""
+    """Copy a directory tree, opening each source entry without following links."""
     if not source.is_dir():
+        if _path_is_link_like(source):
+            return 0, f"Refusing to package linked or escaping path: {source}"
         return 0, None
     owner = (confinement_root or source).resolve()
+    dest_existed = destination.exists()
     try:
         if _path_is_link_like(source) or not _path_is_within(source, owner):
             return 0, f"Refusing to package linked or escaping path: {source}"
@@ -952,10 +1007,76 @@ def _copy_tree(source, destination, confinement_root=None):
                 candidate = current_path / name
                 if _path_is_link_like(candidate) or not _path_is_within(candidate, owner):
                     return 0, f"Refusing to package linked or escaping path: {candidate}"
-        shutil.copytree(source, destination, dirs_exist_ok=True)
-        count = sum(1 for path in destination.rglob("*") if path.is_file())
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        if os.name != "nt" and not nofollow:
+            raise OSError("no-follow source opens are unavailable")
+        count = 0
+
+        def checked(path):
+            if _path_is_link_like(path) or not _path_is_within(path, owner):
+                raise OSError(f"Refusing to package linked or escaping path: {path}")
+
+        def copy_entries(directory, target, directory_fd=None):
+            nonlocal count
+            checked(directory)
+            target.mkdir(parents=True, exist_ok=True)
+            with os.scandir(directory_fd if directory_fd is not None else directory) as entries:
+                for entry in entries:
+                    candidate = directory / entry.name
+                    target_entry = target / entry.name
+                    checked(candidate)
+                    if entry.is_symlink():
+                        raise OSError(f"Refusing to package linked or escaping path: {candidate}")
+                    if entry.is_dir(follow_symlinks=False):
+                        if directory_fd is not None:
+                            child_fd = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | nofollow,
+                                               dir_fd=directory_fd)
+                            try:
+                                copy_entries(candidate, target_entry, child_fd)
+                            finally:
+                                os.close(child_fd)
+                        else:
+                            copy_entries(candidate, target_entry)
+                    elif entry.is_file(follow_symlinks=False):
+                        if directory_fd is not None:
+                            source_fd = os.open(entry.name, os.O_RDONLY | nofollow, dir_fd=directory_fd)
+                        else:
+                            checked(candidate)
+                            source_fd = _open_windows_package_file(candidate, owner)
+                        with os.fdopen(source_fd, "rb") as input_file:
+                            source_stat = os.fstat(input_file.fileno())
+                            if not stat.S_ISREG(source_stat.st_mode):
+                                raise OSError(f"non-regular source file: {candidate}")
+                            with target_entry.open("wb") as output_file:
+                                shutil.copyfileobj(input_file, output_file)
+                        if os.name != "nt":
+                            target_entry.chmod(stat.S_IMODE(source_stat.st_mode))
+                        count += 1
+                    else:
+                        raise OSError(f"unsupported source entry: {candidate}")
+            checked(directory)
+
+        if os.name == "nt":
+            copy_entries(source, destination)
+        else:
+            # Open each ancestor from / using directory handles. A later path
+            # swap cannot redirect traversal through a different directory.
+            parts = source.absolute().parts
+            if any(part in (".", "..") for part in parts):
+                raise OSError("non-canonical source path")
+            directory_fd = os.open(parts[0], os.O_RDONLY | os.O_DIRECTORY | nofollow)
+            try:
+                for part in parts[1:]:
+                    child_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | nofollow, dir_fd=directory_fd)
+                    os.close(directory_fd)
+                    directory_fd = child_fd
+                copy_entries(source, destination, directory_fd)
+            finally:
+                os.close(directory_fd)
         return count, None
     except (OSError, shutil.Error) as exc:
+        if not dest_existed and destination.exists():
+            shutil.rmtree(destination, ignore_errors=True)
         return 0, f"Failed to copy '{source}' to '{destination}': {exc}"
 
 

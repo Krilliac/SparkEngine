@@ -23,12 +23,14 @@
 
 namespace
 {
-    std::atomic<Spark::Server::ServerApplication*> g_application{nullptr};
+    static_assert(std::atomic<bool>::is_always_lock_free);
+    std::atomic<bool> g_stopRequested{false};
 
     void RequestApplicationStop()
     {
-        if (auto* application = g_application.load(std::memory_order_acquire))
-            application->RequestStop();
+        // Console callbacks can still be executing when main tears down the application.
+        // Publish only to process-lifetime storage; the host loop observes this flag.
+        g_stopRequested.store(true, std::memory_order_release);
     }
 
 #ifdef _WIN32
@@ -93,13 +95,12 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    parsed.options->externalStopRequested = &g_stopRequested;
     Spark::Server::ServerApplication application(std::move(*parsed.options));
-    g_application.store(&application, std::memory_order_release);
 #ifdef _WIN32
     if (!::SetConsoleCtrlHandler(HandleConsoleControl, TRUE))
     {
         std::cerr << "SparkServer: could not install the console control handler\n";
-        g_application.store(nullptr, std::memory_order_release);
         return 1;
     }
 #else
@@ -114,6 +115,5 @@ int main(int argc, char** argv)
 #ifdef _WIN32
     (void)::SetConsoleCtrlHandler(HandleConsoleControl, FALSE);
 #endif
-    g_application.store(nullptr, std::memory_order_release);
     return result;
 }

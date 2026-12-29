@@ -416,7 +416,7 @@ size_t TextureAsset::GetMemoryUsage() const
 // AUDIO ASSET IMPLEMENTATION (Windows)
 // ============================================================================
 
-HRESULT AudioAsset::Load(ID3D11Device* device)
+HRESULT AudioAsset::Load(ID3D11Device* /*device*/)
 {
     bool loadedFromFile = false;
 
@@ -430,50 +430,73 @@ HRESULT AudioAsset::Load(ID3D11Device* device)
             std::ifstream file(m_path, std::ios::binary);
             if (file.is_open())
             {
-                char riff[4], wave[4];
-                uint32_t fileSize, dataSize;
-                uint16_t audioFormat, numChannels, bitsPerSample;
-                uint32_t sampleRate, byteRate;
-                uint16_t blockAlign;
+                file.seekg(0, std::ios::end);
+                const std::streamoff fileEnd = file.tellg();
+                file.seekg(0, std::ios::beg);
+
+                char riff[4]{}, wave[4]{};
+                uint32_t fileSize = 0;
+                uint16_t audioFormat = 0, numChannels = 0, bitsPerSample = 0;
+                uint32_t sampleRate = 0, byteRate = 0;
+                uint16_t blockAlign = 0;
 
                 file.read(riff, 4);
                 file.read(reinterpret_cast<char*>(&fileSize), 4);
                 file.read(wave, 4);
 
-                if (std::string(riff, 4) == "RIFF" && std::string(wave, 4) == "WAVE")
+                if (file && std::string(riff, 4) == "RIFF" && std::string(wave, 4) == "WAVE")
                 {
                     bool foundFmt = false, foundData = false;
                     while (file.good() && !(foundFmt && foundData))
                     {
-                        char chunkId[4];
-                        uint32_t chunkSize;
+                        char chunkId[4]{};
+                        uint32_t chunkSize = 0;
                         file.read(chunkId, 4);
+                        if (file.gcount() != 4)
+                            break;
                         file.read(reinterpret_cast<char*>(&chunkSize), 4);
+                        if (file.gcount() != 4)
+                            break;
+                        const std::streamoff start = file.tellg();
+                        if (start < 0 || start > fileEnd || chunkSize > fileEnd - start)
+                            break;
                         std::string id(chunkId, 4);
 
                         if (id == "fmt ")
                         {
+                            if (chunkSize < 16)
+                                break;
                             file.read(reinterpret_cast<char*>(&audioFormat), 2);
                             file.read(reinterpret_cast<char*>(&numChannels), 2);
                             file.read(reinterpret_cast<char*>(&sampleRate), 4);
                             file.read(reinterpret_cast<char*>(&byteRate), 4);
                             file.read(reinterpret_cast<char*>(&blockAlign), 2);
                             file.read(reinterpret_cast<char*>(&bitsPerSample), 2);
+                            if (!file)
+                                break;
                             if (chunkSize > 16)
                                 file.seekg(chunkSize - 16, std::ios::cur);
                             foundFmt = true;
                         }
                         else if (id == "data")
                         {
-                            dataSize = chunkSize;
+                            constexpr uint32_t maxDataBytes = 256u * 1024u * 1024u;
+                            if (chunkSize == 0 || chunkSize > maxDataBytes)
+                                break;
+                            const size_t dataSize = chunkSize;
                             m_audioData.resize(dataSize);
-                            file.read(reinterpret_cast<char*>(m_audioData.data()), dataSize);
+                            file.read(reinterpret_cast<char*>(m_audioData.data()),
+                                      static_cast<std::streamsize>(dataSize));
+                            if (static_cast<size_t>(file.gcount()) != dataSize)
+                                break;
                             foundData = true;
                         }
                         else
                         {
                             file.seekg(chunkSize, std::ios::cur);
                         }
+                        if (chunkSize % 2 != 0)
+                            file.seekg(1, std::ios::cur); // RIFF chunks are word-aligned.
                     }
 
                     if (foundFmt && foundData && audioFormat == 1)
@@ -498,7 +521,7 @@ HRESULT AudioAsset::Load(ID3D11Device* device)
         m_channels = 2;
         m_bitsPerSample = 16;
         size_t dataSize = m_sampleRate * m_channels * (m_bitsPerSample / 8);
-        m_audioData.resize(dataSize, 0);
+        m_audioData.assign(dataSize, 0);
     }
 
     m_loaded = true;

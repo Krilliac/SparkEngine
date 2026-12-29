@@ -215,6 +215,7 @@ namespace Spark::Gateway
         struct SessionRecord
         {
             SessionSnapshot snapshot;
+            bool advancing = false; ///< Protected by m_mutex; one external phase call per session at a time.
         };
 
         [[nodiscard]] const AreaEndpoint* FindEndpoint(Net::AreaID areaId) const;

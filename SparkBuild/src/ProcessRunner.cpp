@@ -22,12 +22,14 @@ namespace SparkBuild
             std::vector<std::string> args;
             std::string current;
             bool inQuotes = false;
+            bool tokenStarted = false;
 
             for (size_t i = 0; i < command.size(); ++i)
             {
                 char c = command[i];
                 if (c == '\\')
                 {
+                    tokenStarted = true;
                     if (i + 1 < command.size() && (command[i + 1] == '"' || command[i + 1] == '\\'))
                     {
                         current.push_back(command[i + 1]);
@@ -42,24 +44,29 @@ namespace SparkBuild
 
                 if (c == '"')
                 {
+                    tokenStarted = true;
                     inQuotes = !inQuotes;
                     continue;
                 }
 
                 if (std::isspace(static_cast<unsigned char>(c)) && !inQuotes)
                 {
-                    if (!current.empty())
+                    if (tokenStarted)
                     {
                         args.push_back(current);
                         current.clear();
+                        tokenStarted = false;
                     }
                     continue;
                 }
 
+                tokenStarted = true;
                 current.push_back(c);
             }
 
-            if (!current.empty())
+            if (inQuotes || command.find('\0') != std::string::npos)
+                return {};
+            if (tokenStarted)
             {
                 args.push_back(current);
             }
@@ -74,8 +81,14 @@ namespace SparkBuild
         bool ResolveProgram(std::vector<std::string>& args, std::string& resolved)
         {
             resolved.clear();
+            if (args[0].empty())
+                return false;
             if (!PathSecurity::IsBareProgramName(args[0]))
             {
+#ifdef SPARK_PLATFORM_WINDOWS
+                if (args[0].find_first_of("/\\:") == std::string::npos)
+                    return false;
+#endif
                 return true;
             }
             resolved = PathSecurity::ResolveExecutable(args[0]);
@@ -216,6 +229,8 @@ namespace SparkBuild
     bool ProcessRunner::RunAsync(const std::string& command, const std::string& workingDir, OutputCallback onOutput,
                                  CompletionCallback onComplete)
     {
+        if (command.empty() || command.find('\0') != std::string::npos || workingDir.find('\0') != std::string::npos)
+            return false;
         std::lock_guard<std::mutex> lock(m_threadMutex);
         if (m_shuttingDown.load() || m_running.load())
         {
@@ -318,6 +333,9 @@ namespace SparkBuild
 
     int ProcessRunner::RunSync(const std::string& command, const std::string& workingDir, std::string& output)
     {
+        output.clear();
+        if (workingDir.find('\0') != std::string::npos)
+            return -1;
         std::vector<std::string> args = SplitCommandLine(command);
         std::string resolvedProgram;
         if (args.empty() || !ResolveProgram(args, resolvedProgram))
@@ -334,7 +352,12 @@ namespace SparkBuild
         {
             return -1;
         }
-        SetHandleInformation(hReadPipe, HANDLE_FLAG_INHERIT, 0);
+        if (!SetHandleInformation(hReadPipe, HANDLE_FLAG_INHERIT, 0))
+        {
+            CloseHandle(hWritePipe);
+            CloseHandle(hReadPipe);
+            return -1;
+        }
 
         STARTUPINFOA si = {};
         si.cb = sizeof(si);
@@ -367,7 +390,6 @@ namespace SparkBuild
             return -1;
         }
 
-        output.clear();
         char buf[4096];
         DWORD bytesRead;
         while (ReadFile(hReadPipe, buf, sizeof(buf), &bytesRead, nullptr) && bytesRead > 0)
@@ -375,15 +397,15 @@ namespace SparkBuild
             output.append(buf, bytesRead);
         }
 
-        WaitForSingleObject(pi.hProcess, INFINITE);
-        DWORD exitCode = 0;
-        GetExitCodeProcess(pi.hProcess, &exitCode);
+        DWORD exitCode = 1;
+        const bool finished = WaitForSingleObject(pi.hProcess, INFINITE) == WAIT_OBJECT_0 &&
+                              GetExitCodeProcess(pi.hProcess, &exitCode) != 0;
 
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
         CloseHandle(hReadPipe);
 
-        return static_cast<int>(exitCode);
+        return finished ? static_cast<int>(exitCode) : -1;
     }
 
     void ProcessRunner::AsyncThreadFunc(std::string command, std::string workingDir, OutputCallback onOutput,
@@ -399,7 +421,13 @@ namespace SparkBuild
             CompleteAsync(-1, false, onComplete);
             return;
         }
-        SetHandleInformation(hReadPipe, HANDLE_FLAG_INHERIT, 0);
+        if (!SetHandleInformation(hReadPipe, HANDLE_FLAG_INHERIT, 0))
+        {
+            CloseHandle(hWritePipe);
+            CloseHandle(hReadPipe);
+            CompleteAsync(-1, false, onComplete);
+            return;
+        }
 
         STARTUPINFOA si = {};
         si.cb = sizeof(si);
@@ -488,10 +516,10 @@ namespace SparkBuild
             onOutput(lineBuffer);
         }
 
-        WaitForSingleObject(pi.hProcess, INFINITE);
-        DWORD exitCode = 0;
-        GetExitCodeProcess(pi.hProcess, &exitCode);
-        m_exitCode = static_cast<int>(exitCode);
+        DWORD exitCode = 1;
+        const bool finished = WaitForSingleObject(pi.hProcess, INFINITE) == WAIT_OBJECT_0 &&
+                              GetExitCodeProcess(pi.hProcess, &exitCode) != 0;
+        m_exitCode = finished ? static_cast<int>(exitCode) : -1;
 
         {
             std::lock_guard<std::mutex> lock(m_processMutex);
@@ -504,7 +532,7 @@ namespace SparkBuild
         ::CloseHandle(job);
         ::CloseHandle(hReadPipe);
 
-        bool success = (exitCode == 0) && !m_cancelRequested.load();
+        bool success = finished && (exitCode == 0) && !m_cancelRequested.load();
         CompleteAsync(m_exitCode, success, onComplete);
     }
 
@@ -523,8 +551,7 @@ namespace SparkBuild
                 break;
             }
 
-            buf[bytesRead] = '\0';
-            lineBuffer += buf;
+            lineBuffer.append(buf, bytesRead);
 
             size_t pos;
             while ((pos = lineBuffer.find('\n')) != std::string::npos)
@@ -550,6 +577,9 @@ namespace SparkBuild
 
     int ProcessRunner::RunSync(const std::string& command, const std::string& workingDir, std::string& output)
     {
+        output.clear();
+        if (workingDir.find('\0') != std::string::npos)
+            return -1;
         std::vector<std::string> args = SplitCommandLine(command);
         std::string resolvedProgram;
         if (args.empty() || !ResolveProgram(args, resolvedProgram))
@@ -713,16 +743,18 @@ namespace SparkBuild
         close(pipefd[0]);
 
         int status = 0;
-        while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+        pid_t waited = -1;
+        do
         {
-        }
+            waited = waitpid(pid, &status, 0);
+        } while (waited < 0 && errno == EINTR);
 
         {
             std::lock_guard<std::mutex> lock(m_processMutex);
             m_childPid = -1;
         }
 
-        if (WIFEXITED(status))
+        if (waited == pid && WIFEXITED(status))
         {
             m_exitCode = WEXITSTATUS(status);
         }
@@ -744,13 +776,14 @@ namespace SparkBuild
         while (true)
         {
             ssize_t n = read(fd, buf, sizeof(buf) - 1);
+            if (n < 0 && errno == EINTR)
+                continue;
             if (n <= 0)
             {
                 break;
             }
 
-            buf[n] = '\0';
-            lineBuffer += buf;
+            lineBuffer.append(buf, static_cast<size_t>(n));
 
             size_t pos;
             while ((pos = lineBuffer.find('\n')) != std::string::npos)

@@ -3156,6 +3156,12 @@ namespace SparkEditor
             return false;
         }
 
+        if (Spark::Editor::CommandHistory::GetInstance().IsTransientSessionActive())
+        {
+            Spark::SimpleConsole::GetInstance().LogWarning("Stop the transient state preview before saving the scene.");
+            return false;
+        }
+
         try
         {
             const bool insideOpenProject = m_projectManager && m_projectManager->HasOpenProject();

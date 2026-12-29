@@ -115,6 +115,9 @@ namespace SparkInstaller
                 if (in.gcount() != static_cast<std::streamsize>(size))
                     return false;
             }
+            char extra = '\0';
+            if (in.read(&extra, 1) || !in.eof())
+                return false;
             while (!buffer.empty() && (buffer.back() == '\n' || buffer.back() == '\r'))
                 buffer.pop_back();
             contents = buffer;

@@ -14,8 +14,12 @@
 #include <vector>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <bcrypt.h>
 #else
@@ -335,79 +339,125 @@ namespace SparkCrashReporter
                 command.append(body.begin(), body.end());
                 command += L"\"";
             }
+            HANDLE job = CreateJobObjectW(nullptr, nullptr);
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
+            {
+                result.failureClass = "process-containment-failed";
+                result.systemError = GetLastError();
+                if (job)
+                    CloseHandle(job);
+                DeleteProcThreadAttributeList(attributesList);
+                CloseHandle(readPipe);
+                CloseHandle(writePipe);
+                CloseHandle(nullHandle);
+                return result;
+            }
             const BOOL launched = CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
-                                                 CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, cwd.c_str(),
-                                                 &startup.StartupInfo, &process);
+                                                 CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT,
+                                                 nullptr, cwd.c_str(), &startup.StartupInfo, &process);
+            const DWORD launchError = launched ? ERROR_SUCCESS : GetLastError();
             DeleteProcThreadAttributeList(attributesList);
             CloseHandle(writePipe);
             CloseHandle(nullHandle);
             if (!launched)
             {
                 result.failureClass = "process-launch-failed";
+                result.systemError = launchError;
+                CloseHandle(readPipe);
+                CloseHandle(job);
+                return result;
+            }
+            if (!AssignProcessToJobObject(job, process.hProcess) || ResumeThread(process.hThread) == MAXDWORD)
+            {
+                result.failureClass = "process-containment-failed";
                 result.systemError = GetLastError();
+                (void)TerminateProcess(process.hProcess, 1);
+                (void)WaitForSingleObject(process.hProcess, 5000);
+                CloseHandle(job);
+                CloseHandle(process.hThread);
+                CloseHandle(process.hProcess);
                 CloseHandle(readPipe);
                 return result;
             }
             result.effectiveWaitMilliseconds =
                 static_cast<DWORD>(std::chrono::duration_cast<std::chrono::milliseconds>(kTimeout).count());
-            const DWORD wait = WaitForSingleObject(process.hProcess, result.effectiveWaitMilliseconds);
-            if (wait != WAIT_OBJECT_0)
+            const auto readAvailable = [&]
             {
-                result.failureClass = wait == WAIT_TIMEOUT ? "process-timeout" : "process-wait-failed";
-                result.systemError = wait == WAIT_TIMEOUT ? 0 : GetLastError();
-                TerminateProcess(process.hProcess, 1);
-                WaitForSingleObject(process.hProcess, INFINITE);
-            }
-            if (wait == WAIT_OBJECT_0)
-            {
-                DWORD exitCode = 0;
-                if (GetExitCodeProcess(process.hProcess, &exitCode))
-                {
-                    result.finished = true;
-                    result.exitCode = static_cast<int>(exitCode);
-                    result.failureClass = "none";
-                }
-                else
-                {
-                    result.failureClass = "exit-code-failed";
-                    result.systemError = GetLastError();
-                }
                 DWORD available = 0;
                 if (!PeekNamedPipe(readPipe, nullptr, 0, nullptr, &available, nullptr))
                 {
                     const DWORD pipeError = GetLastError();
-                    // A gh failure can exit without writing stdout. Once its
-                    // write handle closes, an empty anonymous pipe reports a
-                    // broken pipe; that is not a failed output inspection.
                     if (pipeError != ERROR_BROKEN_PIPE && pipeError != ERROR_NO_DATA &&
                         pipeError != ERROR_PIPE_NOT_CONNECTED)
                     {
                         result.failureClass = "output-inspection-failed";
                         result.systemError = pipeError;
-                        result.finished = false;
+                        return false;
                     }
+                    return true;
                 }
-                else if (available > kMaxOutput)
+                if (available > kMaxOutput - result.output.size())
                 {
                     result.failureClass = "output-limit-exceeded";
-                    result.finished = false;
+                    return false;
                 }
-                else
+                if (available != 0)
                 {
-                    result.output.resize(available);
+                    std::array<char, kMaxOutput> buffer{};
                     DWORD count = 0;
-                    if (available &&
-                        (!ReadFile(readPipe, result.output.data(), available, &count, nullptr) || count != available))
+                    if (!ReadFile(readPipe, buffer.data(), available, &count, nullptr) || count != available)
                     {
                         result.failureClass = "output-read-failed";
                         result.systemError = GetLastError();
-                        result.finished = false;
-                        result.output.clear();
+                        return false;
                     }
+                    result.output.append(buffer.data(), static_cast<size_t>(count));
                 }
+                return true;
+            };
+            const auto deadline = std::chrono::steady_clock::now() + kTimeout;
+            while (true)
+            {
+                const DWORD wait = WaitForSingleObject(process.hProcess, 0);
+                const DWORD waitError = wait == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
+                // Consume stdout while the child runs: waiting first can fill
+                // the pipe and turn a noisy process into an artificial timeout.
+                if (!readAvailable())
+                    break;
+                if (wait == WAIT_OBJECT_0)
+                {
+                    DWORD exitCode = 0;
+                    if (GetExitCodeProcess(process.hProcess, &exitCode))
+                    {
+                        result.finished = true;
+                        result.exitCode = static_cast<int>(exitCode);
+                        result.failureClass = "none";
+                    }
+                    else
+                    {
+                        result.failureClass = "exit-code-failed";
+                        result.systemError = GetLastError();
+                    }
+                    break;
+                }
+                if (wait != WAIT_TIMEOUT || std::chrono::steady_clock::now() >= deadline)
+                {
+                    result.failureClass = wait == WAIT_TIMEOUT ? "process-timeout" : "process-wait-failed";
+                    result.systemError = waitError;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            if (!result.finished)
+            {
+                (void)TerminateJobObject(job, 1);
+                (void)WaitForSingleObject(process.hProcess, 5000);
             }
             CloseHandle(process.hThread);
             CloseHandle(process.hProcess);
+            CloseHandle(job); // Contain descendants even after a successful gh exit.
             CloseHandle(readPipe);
             return result;
         }
@@ -457,6 +507,8 @@ namespace SparkCrashReporter
             }
             if (child == 0)
             {
+                if (setpgid(0, 0) != 0)
+                    _exit(127);
                 close(pipeEnds[0]);
                 const int nullHandle = open("/dev/null", O_RDWR);
                 if (nullHandle < 0 || chdir(cwd.c_str()) != 0 || dup2(nullHandle, STDIN_FILENO) < 0 ||
@@ -484,14 +536,17 @@ namespace SparkCrashReporter
                 _exit(127);
             }
             close(pipeEnds[1]);
-            fcntl(pipeEnds[0], F_SETFL, O_NONBLOCK);
+            (void)setpgid(child, child);
+            const int pipeFlags = fcntl(pipeEnds[0], F_GETFL, 0);
+            const bool nonblocking = pipeFlags >= 0 && fcntl(pipeEnds[0], F_SETFL, pipeFlags | O_NONBLOCK) == 0;
+            const int pipeError = nonblocking ? 0 : errno;
             const auto deadline = std::chrono::steady_clock::now() + kTimeout;
             int status = 0;
             bool overflow = false;
             while (true)
             {
                 std::array<char, 256> buffer{};
-                const ssize_t count = read(pipeEnds[0], buffer.data(), buffer.size());
+                const ssize_t count = nonblocking ? read(pipeEnds[0], buffer.data(), buffer.size()) : -1;
                 if (count > 0)
                 {
                     if (result.output.size() + static_cast<size_t>(count) > kMaxOutput)
@@ -504,8 +559,10 @@ namespace SparkCrashReporter
                     }
                 }
                 const pid_t finished = waitpid(child, &status, WNOHANG);
-                if (finished == child)
+                if (finished == child && nonblocking)
                 {
+                    // Ownership ended at reap. Successful POSIX descendants
+                    // may outlive gh; only bounded pipe draining remains safe.
                     result.finished = true;
                     result.exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
                     result.failureClass = "none";
@@ -519,6 +576,7 @@ namespace SparkCrashReporter
                         if (result.output.size() + static_cast<size_t>(extra) > kMaxOutput)
                         {
                             overflow = true;
+                            break;
                         }
                         else
                         {
@@ -527,14 +585,34 @@ namespace SparkCrashReporter
                     }
                     break;
                 }
-                if (finished < 0 || overflow || std::chrono::steady_clock::now() >= deadline)
+                if (finished < 0 && errno == EINTR)
+                    continue;
+                if (!nonblocking || finished < 0 || overflow || std::chrono::steady_clock::now() >= deadline)
                 {
-                    result.failureClass = finished < 0 ? "process-wait-failed"
-                                          : overflow   ? "output-limit-exceeded"
-                                                       : "process-timeout";
-                    result.systemError = finished < 0 ? static_cast<unsigned long>(errno) : 0;
-                    kill(child, SIGKILL);
-                    waitpid(child, &status, 0);
+                    result.failureClass = !nonblocking   ? "pipe-nonblocking-failed"
+                                          : finished < 0 ? "process-wait-failed"
+                                          : overflow     ? "output-limit-exceeded"
+                                                         : "process-timeout";
+                    result.systemError = !nonblocking   ? static_cast<unsigned long>(pipeError)
+                                         : finished < 0 ? static_cast<unsigned long>(errno)
+                                                        : 0;
+                    // A zero result proves this child is still ours and has
+                    // not been reaped. Even if it exits before kill(), its
+                    // zombie reserves the PID. ECHILD and a successful reap
+                    // release that ownership, so never signal in those cases.
+                    if (finished == 0)
+                    {
+                        (void)kill(-child, SIGKILL);
+                        (void)kill(child, SIGKILL);
+                        const auto reapDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                        while (std::chrono::steady_clock::now() < reapDeadline)
+                        {
+                            const pid_t reaped = waitpid(child, &status, WNOHANG);
+                            if (reaped == child || (reaped < 0 && errno != EINTR))
+                                break;
+                            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                        }
+                    }
                     break;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -543,6 +621,7 @@ namespace SparkCrashReporter
             if (overflow)
             {
                 result.finished = false;
+                result.failureClass = "output-limit-exceeded";
             }
             return result;
         }

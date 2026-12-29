@@ -110,13 +110,17 @@ namespace Spark::Procedural
         {
             if (x < 0 || x >= width || y < 0 || y >= height)
                 return DungeonTile::Wall;
-            return tiles[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
+            const size_t index = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            return index < tiles.size() ? tiles[index] : DungeonTile::Wall;
         }
 
         void SetTile(int x, int y, DungeonTile tile)
         {
-            if (x >= 0 && x < width && y >= 0 && y < height)
-                tiles[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = tile;
+            if (x < 0 || x >= width || y < 0 || y >= height)
+                return;
+            const size_t index = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            if (index < tiles.size())
+                tiles[index] = tile;
         }
     };
 
@@ -147,7 +151,8 @@ namespace Spark::Procedural
         {
             if (x < 0 || x >= width || y < 0 || y >= height)
                 return -1;
-            return tiles[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
+            const size_t index = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            return index < tiles.size() ? tiles[index] : -1;
         }
     };
 
@@ -212,9 +217,10 @@ namespace Spark::Procedural
          */
         std::vector<float> GenerateHeightmap(int width, int height, const HeightmapParams& params = {})
         {
-            if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
+            const size_t cellCount = GridCellCount(width, height);
+            if (cellCount == 0)
                 return {};
-            std::vector<float> heightmap(static_cast<size_t>(width) * height, 0.0f);
+            std::vector<float> heightmap(cellCount, 0.0f);
 
             float maxVal = 0.0f;
             float minVal = 1e10f;
@@ -268,11 +274,12 @@ namespace Spark::Procedural
         DungeonResult GenerateDungeon(int width, int height, const DungeonParams& params = {})
         {
             DungeonResult result;
+            const size_t cellCount = GridCellCount(width, height);
+            if (cellCount == 0)
+                return result;
             result.width = width;
             result.height = height;
-            if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
-                return result;
-            result.tiles.assign(static_cast<size_t>(width) * height, DungeonTile::Wall);
+            result.tiles.assign(cellCount, DungeonTile::Wall);
 
             std::uniform_int_distribution<int> sizeDist(params.roomMinSize, params.roomMaxSize);
 
@@ -348,136 +355,91 @@ namespace Spark::Procedural
         WFCResult GenerateWFC(int width, int height, const std::vector<WFCTileRule>& rules, int maxIterations = 10000)
         {
             WFCResult result;
+            const size_t cellCount = GridCellCount(width, height);
+            if (cellCount == 0)
+                return result;
+
             result.width = width;
             result.height = height;
-
-            if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
-            {
-                result.success = false;
-                return result;
-            }
-
-            if (rules.empty())
-            {
-                result.tiles.assign(static_cast<size_t>(width) * height, -1);
-                return result;
-            }
-
-            // Initialize — each cell starts with all possible tiles
-            size_t cellCount = static_cast<size_t>(width) * height;
-            std::vector<std::vector<int>> possibilities(cellCount);
-            for (auto& cell : possibilities)
-            {
-                for (const auto& rule : rules)
-                    cell.push_back(rule.tileId);
-            }
-
             result.tiles.assign(cellCount, -1);
-            result.success = true;
+            if (rules.empty())
+                return result;
 
-            auto getIdx = [width](int x, int y) -> size_t
-            { return static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x); };
-
-            for (int iter = 0; iter < maxIterations; ++iter)
+            std::unordered_map<int, const WFCTileRule*> byId;
+            std::vector<int> tileIds;
+            for (const auto& rule : rules)
             {
-                // Find cell with minimum entropy (fewest possibilities > 1)
-                int minEntropy = static_cast<int>(rules.size()) + 1;
-                int bestCell = -1;
+                if (rule.tileId == -1 || !byId.emplace(rule.tileId, &rule).second)
+                    return result;
+                tileIds.push_back(rule.tileId);
+            }
+            std::vector<std::vector<int>> possibilities(cellCount, tileIds);
+            std::vector<size_t> pending;
+            if (tileIds.size() == 1)
+            {
+                pending.resize(cellCount);
+                std::iota(pending.begin(), pending.end(), size_t{0});
+            }
 
+            const size_t stride = static_cast<size_t>(width);
+            for (int iter = 0;; ++iter)
+            {
+                // Each cell becomes a singleton once. Check all four directions, even
+                // against resolved neighbors, so both sides of every edge must agree.
+                while (!pending.empty())
+                {
+                    const size_t index = pending.back();
+                    pending.pop_back();
+                    const int tile = possibilities[index].front();
+                    result.tiles[index] = tile;
+                    const auto& rule = *byId.at(tile);
+                    const size_t x = index % stride;
+                    if ((x > 0 && !Propagate(possibilities, index - 1, rule.allowedLeft, pending)) ||
+                        (x + 1 < stride && !Propagate(possibilities, index + 1, rule.allowedRight, pending)) ||
+                        (index >= stride && !Propagate(possibilities, index - stride, rule.allowedUp, pending)) ||
+                        (index + stride < cellCount &&
+                         !Propagate(possibilities, index + stride, rule.allowedDown, pending)))
+                        return result;
+                }
+
+                if (iter >= maxIterations)
+                    break;
+
+                // Choose a cell of minimum non-singleton entropy.
+                size_t best = cellCount;
                 for (size_t i = 0; i < cellCount; ++i)
                 {
-                    int entropy = static_cast<int>(possibilities[i].size());
-                    if (entropy > 1 && entropy < minEntropy)
-                    {
-                        minEntropy = entropy;
-                        bestCell = static_cast<int>(i);
-                    }
+                    if (possibilities[i].size() > 1 &&
+                        (best == cellCount || possibilities[i].size() < possibilities[best].size()))
+                        best = i;
                 }
+                if (best == cellCount)
+                    break;
 
-                if (bestCell == -1)
-                    break; // All cells resolved
-
-                // Collapse: pick a weighted random tile
-                auto& opts = possibilities[static_cast<size_t>(bestCell)];
+                auto& options = possibilities[best];
                 float totalWeight = 0.0f;
-                for (int tileId : opts)
-                {
-                    for (const auto& r : rules)
-                    {
-                        if (r.tileId == tileId)
-                        {
-                            totalWeight += r.weight;
-                            break;
-                        }
-                    }
-                }
+                for (int tile : options)
+                    totalWeight += byId.at(tile)->weight;
 
-                std::uniform_real_distribution<float> weightDist(0.0f, totalWeight);
-                float pick = weightDist(m_rng);
+                const float pick = std::uniform_real_distribution<float>(0.0f, totalWeight)(m_rng);
                 float cumulative = 0.0f;
-                int chosenTile = opts.front();
-
-                for (int tileId : opts)
+                int chosen = options.front();
+                for (int tile : options)
                 {
-                    for (const auto& r : rules)
+                    cumulative += byId.at(tile)->weight;
+                    if (cumulative >= pick)
                     {
-                        if (r.tileId == tileId)
-                        {
-                            cumulative += r.weight;
-                            if (cumulative >= pick)
-                            {
-                                chosenTile = tileId;
-                                goto collapsed;
-                            }
-                            break;
-                        }
-                    }
-                }
-            collapsed:
-                opts = {chosenTile};
-                result.tiles[static_cast<size_t>(bestCell)] = chosenTile;
-
-                // Propagate constraints to neighbors
-                int cx = bestCell % width;
-                int cy = bestCell / width;
-
-                const WFCTileRule* chosenRule = nullptr;
-                for (const auto& r : rules)
-                {
-                    if (r.tileId == chosenTile)
-                    {
-                        chosenRule = &r;
+                        chosen = tile;
                         break;
                     }
                 }
-
-                if (chosenRule)
-                {
-                    // Right neighbor
-                    if (cx + 1 < width)
-                        Propagate(possibilities[getIdx(cx + 1, cy)], chosenRule->allowedRight, result.success);
-                    // Left neighbor
-                    if (cx - 1 >= 0)
-                        Propagate(possibilities[getIdx(cx - 1, cy)], chosenRule->allowedLeft, result.success);
-                    // Down neighbor
-                    if (cy + 1 < height)
-                        Propagate(possibilities[getIdx(cx, cy + 1)], chosenRule->allowedDown, result.success);
-                    // Up neighbor
-                    if (cy - 1 >= 0)
-                        Propagate(possibilities[getIdx(cx, cy - 1)], chosenRule->allowedUp, result.success);
-                }
-
-                if (!result.success)
-                    break;
+                options = {chosen};
+                pending.push_back(best);
             }
 
-            // Fill remaining resolved cells
-            for (size_t i = 0; i < cellCount; ++i)
-            {
-                if (result.tiles[i] == -1 && possibilities[i].size() == 1)
-                    result.tiles[i] = possibilities[i].front();
-            }
-
+            // Only fully propagated singletons have a tile ID. Exhausting the
+            // iteration budget with any unresolved domain is a failed collapse.
+            result.success = std::find(result.tiles.begin(), result.tiles.end(), -1) == result.tiles.end();
             return result;
         }
 
@@ -490,29 +452,26 @@ namespace Spark::Procedural
       private:
         ProceduralGenerator() = default;
 
-        /**
-         * @brief Propagate WFC constraints — remove impossible tiles from a cell
-         */
-        static void Propagate(std::vector<int>& cellPossibilities, const std::unordered_set<int>& allowed,
-                              bool& success)
+        static constexpr size_t GridCellCount(int width, int height)
         {
-            if (cellPossibilities.size() <= 1)
-                return;
+            constexpr int maxDimension = 16384;
+            static_assert(SIZE_MAX / maxDimension >= maxDimension);
+            if (width <= 0 || height <= 0 || width > maxDimension || height > maxDimension)
+                return 0;
+            return static_cast<size_t>(width) * static_cast<size_t>(height);
+        }
 
-            std::vector<int> filtered;
-            for (int id : cellPossibilities)
-            {
-                if (allowed.contains(id))
-                    filtered.push_back(id);
-            }
+        static bool Propagate(std::vector<std::vector<int>>& possibilities, size_t index,
+                              const std::unordered_set<int>& allowed, std::vector<size_t>& pending)
+        {
+            auto& domain = possibilities[index];
+            if (domain.size() == 1)
+                return allowed.contains(domain.front());
 
-            if (filtered.empty())
-            {
-                success = false;
-                return;
-            }
-
-            cellPossibilities = std::move(filtered);
+            std::erase_if(domain, [&allowed](int tile) { return !allowed.contains(tile); });
+            if (domain.size() == 1)
+                pending.push_back(index);
+            return !domain.empty();
         }
 
         /**

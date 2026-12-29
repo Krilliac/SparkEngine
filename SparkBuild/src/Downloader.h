@@ -19,7 +19,8 @@ namespace SparkBuild
     class Downloader
     {
       public:
-        // Download a file from a URL to a local path.
+        // Download HTTP(S) into a sibling staging directory and replace the
+        // local file only after completion. Failure preserves an existing file.
         static bool DownloadFile(const std::string& url, const std::string& outputPath,
                                  DownloadProgressCallback progress = nullptr);
 

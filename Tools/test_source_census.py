@@ -47,6 +47,9 @@ PRODUCTION_ROOTS = (
     "SparkSDK/Include",
     "SparkServer/src",
     "SparkDaemon/src",
+    "SparkBuild/src",
+    "SparkShaderCompiler/src",
+    "SparkAssetPipelineCore/include",
     "GameModules",
     "Templates",
 )
@@ -231,7 +234,6 @@ MIRROR_BASELINE: frozenset[str] = frozenset(
         "Tests/TestShaderDiskCache.cpp",
         "Tests/TestShaderGraphCompiler.cpp",
         "Tests/TestSkyAtmosphere.cpp",
-        "Tests/TestSparkBuildConfig.cpp",
         "Tests/TestSpatialGrid.cpp",
         "Tests/TestSplineMath.cpp",
         "Tests/TestSprite2DComponents.cpp",

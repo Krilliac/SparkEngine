@@ -119,6 +119,7 @@ namespace Spark::Daemon
         std::unordered_map<std::string, Record> m_records;
         mutable std::unordered_map<std::string, ClientMutationState> m_mutations;
         bool m_stopping = false;
+        bool m_journalHealthy = true; ///< Invalid durable state disables mutations instead of resetting replay history.
         std::thread m_monitorThread;
     };
 } // namespace Spark::Daemon

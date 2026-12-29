@@ -57,15 +57,16 @@ namespace SparkInstaller
         bool g_closeRequested = false;
         float g_dpiScale = 1.0f;
 
-        void CreateRenderTarget()
+        bool CreateRenderTarget()
         {
             ID3D11Texture2D* backBuffer = nullptr;
-            g_swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
-            if (backBuffer)
+            if (FAILED(g_swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))) || !backBuffer)
             {
-                g_d3dDevice->CreateRenderTargetView(backBuffer, nullptr, &g_mainRTV);
-                backBuffer->Release();
+                return false;
             }
+            const HRESULT result = g_d3dDevice->CreateRenderTargetView(backBuffer, nullptr, &g_mainRTV);
+            backBuffer->Release();
+            return SUCCEEDED(result) && g_mainRTV != nullptr;
         }
 
         void CleanupRenderTarget()
@@ -141,9 +142,29 @@ namespace SparkInstaller
         {
             const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
             D3D_FEATURE_LEVEL outLevel;
-            return SUCCEEDED(D3D11CreateDeviceAndSwapChain(nullptr, driverType, nullptr, 0, levels, 2,
-                                                           D3D11_SDK_VERSION, &desc, &g_swapChain, &g_d3dDevice,
-                                                           &outLevel, &g_d3dContext));
+            const HRESULT result =
+                D3D11CreateDeviceAndSwapChain(nullptr, driverType, nullptr, 0, levels, 2, D3D11_SDK_VERSION, &desc,
+                                              &g_swapChain, &g_d3dDevice, &outLevel, &g_d3dContext);
+            if (FAILED(result))
+            {
+                if (g_swapChain)
+                {
+                    g_swapChain->Release();
+                    g_swapChain = nullptr;
+                }
+                if (g_d3dContext)
+                {
+                    g_d3dContext->Release();
+                    g_d3dContext = nullptr;
+                }
+                if (g_d3dDevice)
+                {
+                    g_d3dDevice->Release();
+                    g_d3dDevice = nullptr;
+                }
+                return false;
+            }
+            return true;
         }
 
         LRESULT WINAPI WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -155,9 +176,15 @@ namespace SparkInstaller
             case WM_SIZE:
                 if (g_d3dDevice && g_swapChain && wParam != SIZE_MINIMIZED)
                 {
+                    g_d3dContext->OMSetRenderTargets(0, nullptr, nullptr);
                     CleanupRenderTarget();
-                    g_swapChain->ResizeBuffers(0, (UINT)LOWORD(lParam), (UINT)HIWORD(lParam), DXGI_FORMAT_UNKNOWN, 0);
-                    CreateRenderTarget();
+                    if (FAILED(g_swapChain->ResizeBuffers(0, static_cast<UINT>(LOWORD(lParam)),
+                                                          static_cast<UINT>(HIWORD(lParam)), DXGI_FORMAT_UNKNOWN, 0)) ||
+                        !CreateRenderTarget())
+                    {
+                        std::fprintf(stderr, "Could not recreate the D3D11 render target\n");
+                        g_quit = true;
+                    }
                 }
                 return 0;
             case WM_DPICHANGED:
@@ -251,7 +278,12 @@ namespace SparkInstaller
             factory->MakeWindowAssociation(g_hwnd, DXGI_MWA_NO_ALT_ENTER);
             factory->Release();
         }
-        CreateRenderTarget();
+        if (!CreateRenderTarget())
+        {
+            std::fprintf(stderr, "Could not create the D3D11 render target\n");
+            GuiBackend_Shutdown();
+            return false;
+        }
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -343,13 +375,21 @@ namespace SparkInstaller
     void GuiBackend_EndFrame()
     {
         ImGui::Render();
+        if (!g_mainRTV)
+        {
+            g_quit = true;
+            return;
+        }
         const float clear[] = {0.10f, 0.10f, 0.12f, 1.0f};
         g_d3dContext->OMSetRenderTargets(1, &g_mainRTV, nullptr);
         g_d3dContext->ClearRenderTargetView(g_mainRTV, clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
         // An occluded window (screen locked, fully covered) presents without vsync pacing.
-        if (g_swapChain->Present(1, 0) == DXGI_STATUS_OCCLUDED)
+        const HRESULT presented = g_swapChain->Present(1, 0);
+        if (presented == DXGI_STATUS_OCCLUDED)
             Sleep(20);
+        else if (FAILED(presented))
+            g_quit = true;
     }
 
     bool GuiBackend_ConsumeCloseRequest()

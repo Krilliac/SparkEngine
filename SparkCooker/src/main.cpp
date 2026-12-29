@@ -5,11 +5,14 @@
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -18,10 +21,13 @@
 #endif
 
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
-#include <process.h>
 #else
 #include <cerrno>
 #include <sys/wait.h>
@@ -74,8 +80,7 @@ namespace
 
     bool IsContained(const std::filesystem::path& child, const std::filesystem::path& parent)
     {
-        const auto relative = child.lexically_relative(parent);
-        return !relative.empty() && !relative.is_absolute() && *relative.begin() != "..";
+        return Spark::AssetPipeline::IsPathContained(child, parent);
     }
 
     bool IsLinkLike(const std::filesystem::path& path)
@@ -97,9 +102,13 @@ namespace
         {
             const std::u8string utf8 = path.lexically_relative(root).generic_u8string();
             output.assign(reinterpret_cast<const char*>(utf8.data()), utf8.size());
+#if !defined(_WIN32)
+            if (output.find('\\') != std::string::npos)
+                return false;
+#endif
             return !output.empty();
         }
-        catch (const std::filesystem::filesystem_error&)
+        catch (const std::system_error&)
         {
             return false;
         }
@@ -119,7 +128,20 @@ namespace
         {
             path = root / ("spark-cooker-workers-" + std::to_string(nonce) + "-" + std::to_string(attempt));
             if (std::filesystem::create_directory(path, ec))
+            {
+#if !defined(_WIN32)
+                std::filesystem::permissions(path, std::filesystem::perms::owner_all,
+                                             std::filesystem::perm_options::replace, ec);
+                if (ec)
+                {
+                    error = "failed to restrict worker scratch permissions: " + ec.message();
+                    std::error_code ignored;
+                    std::filesystem::remove(path, ignored);
+                    return false;
+                }
+#endif
                 return true;
+            }
             if (ec && ec != std::errc::file_exists)
             {
                 error = "failed to create worker scratch directory: " + ec.message();
@@ -145,6 +167,14 @@ namespace
         if (ec || !std::filesystem::is_directory(source))
         {
             error = "worker source root is not a readable directory";
+            return false;
+        }
+        std::filesystem::create_directories(scratch / "output", ec);
+        if (!ec)
+            std::filesystem::create_directories(scratch / "source", ec);
+        if (ec)
+        {
+            error = "failed to create worker output directory: " + ec.message();
             return false;
         }
 
@@ -173,7 +203,8 @@ namespace
                     error = "worker source path is not representable as portable UTF-8";
                     return false;
                 }
-                job.output = scratch / std::filesystem::u8path(job.portablePath);
+                job.output = scratch / "output" /
+                             std::filesystem::path(std::u8string(job.portablePath.begin(), job.portablePath.end()));
                 jobs.push_back(std::move(job));
             }
             iterator.increment(ec);
@@ -187,6 +218,13 @@ namespace
                   [](const WorkerJob& left, const WorkerJob& right) { return left.portablePath < right.portablePath; });
         for (auto& job : jobs)
         {
+            const auto snapshot =
+                scratch / "source" /
+                std::filesystem::path(std::u8string(job.portablePath.begin(), job.portablePath.end()));
+            bool updated = false;
+            if (!Spark::AssetPipeline::CookFileInRoot(source, job.source, snapshot, updated, error))
+                return false;
+            job.source = snapshot;
             if (!Spark::AssetPipeline::ComputeFileSha256(job.source, job.sha256, error))
                 return false;
         }
@@ -205,26 +243,55 @@ namespace
                                             std::wstring(job.sha256.begin(), job.sha256.end())};
         if (dryRun)
             values.emplace_back(L"--dry-run");
-        std::vector<const wchar_t*> arguments;
-        arguments.reserve(values.size() + 1);
+        std::wstring command;
         for (const auto& value : values)
-            arguments.push_back(value.c_str());
-        arguments.push_back(nullptr);
-        const intptr_t result = ::_wspawnv(_P_WAIT, worker.c_str(), arguments.data());
-        return result < 0 ? -1 : static_cast<int>(result);
+        {
+            if (!command.empty())
+                command.push_back(L' ');
+            command.push_back(L'"');
+            std::size_t slashes = 0;
+            for (const wchar_t character : value)
+            {
+                if (character == L'\\')
+                {
+                    ++slashes;
+                    continue;
+                }
+                command.append(character == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+                command.push_back(character);
+                slashes = 0;
+            }
+            command.append(slashes * 2, L'\\');
+            command.push_back(L'"');
+        }
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        if (!::CreateProcessW(worker.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup,
+                              &process))
+            return -1;
+        ::CloseHandle(process.hThread);
+        DWORD result = 0;
+        const bool succeeded = ::WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0 &&
+                               ::GetExitCodeProcess(process.hProcess, &result);
+        ::CloseHandle(process.hProcess);
+        return succeeded && result <= static_cast<DWORD>(std::numeric_limits<int>::max()) ? static_cast<int>(result)
+                                                                                          : -1;
 #else
+        // Construct argv before forking. Only async-signal-safe operations are permitted
+        // in the child of this multithreaded process until execv replaces its image.
+        std::vector<std::string> values = {worker.string(),     "--source", job.source.string(), "--output",
+                                           job.output.string(), "--sha256", job.sha256};
+        if (dryRun)
+            values.emplace_back("--dry-run");
+        std::vector<char*> arguments;
+        arguments.reserve(values.size() + 1);
+        for (auto& value : values)
+            arguments.push_back(value.data());
+        arguments.push_back(nullptr);
         const pid_t child = ::fork();
         if (child == 0)
         {
-            std::vector<std::string> values = {worker.string(),     "--source", job.source.string(), "--output",
-                                               job.output.string(), "--sha256", job.sha256};
-            if (dryRun)
-                values.emplace_back("--dry-run");
-            std::vector<char*> arguments;
-            arguments.reserve(values.size() + 1);
-            for (auto& value : values)
-                arguments.push_back(value.data());
-            arguments.push_back(nullptr);
             ::execv(arguments.front(), arguments.data());
             ::_exit(127);
         }
@@ -244,9 +311,11 @@ namespace
                         bool dryRun, std::string& error)
     {
         std::vector<int> results(jobs.size(), -1);
+        std::vector<std::exception_ptr> failures(jobs.size());
         std::atomic<std::size_t> next{0};
         const std::size_t laneCount = std::min(concurrency, std::max<std::size_t>(jobs.size(), 1));
-        std::vector<std::thread> lanes;
+        // Joining ownership also covers a failure to start a later lane.
+        std::vector<std::jthread> lanes;
         lanes.reserve(laneCount);
         for (std::size_t lane = 0; lane < laneCount; ++lane)
         {
@@ -258,7 +327,14 @@ namespace
                         const std::size_t index = next.fetch_add(1, std::memory_order_relaxed);
                         if (index >= jobs.size())
                             return;
-                        results[index] = RunWorker(worker, jobs[index], dryRun);
+                        try
+                        {
+                            results[index] = RunWorker(worker, jobs[index], dryRun);
+                        }
+                        catch (...)
+                        {
+                            failures[index] = std::current_exception();
+                        }
                     }
                 });
         }
@@ -270,6 +346,21 @@ namespace
             {
                 error =
                     "worker job '" + jobs[index].portablePath + "' failed with exit " + std::to_string(results[index]);
+                if (failures[index])
+                {
+                    try
+                    {
+                        std::rethrow_exception(failures[index]);
+                    }
+                    catch (const std::exception& exception)
+                    {
+                        error += ": " + std::string(exception.what());
+                    }
+                    catch (...)
+                    {
+                        error += ": unknown worker exception";
+                    }
+                }
                 return false;
             }
         }
@@ -321,7 +412,7 @@ namespace
     }
 } // namespace
 
-int main(int argc, char** argv)
+static int RunMain(int argc, char** argv)
 {
     if (argc == 2 && (std::string(argv[1]) == "--version" || std::string(argv[1]) == "-version"))
     {
@@ -342,6 +433,11 @@ int main(int argc, char** argv)
             index + 1 < argc)
         {
             const std::string value = argv[++index];
+            if (value.empty() || value.starts_with("--"))
+            {
+                std::cerr << "SparkCooker: missing or invalid value for " << argument << '\n';
+                return 2;
+            }
             if (argument == "--source")
                 request.sourceRoot = value;
             else if (argument == "--output")
@@ -384,6 +480,29 @@ int main(int argc, char** argv)
     if (!worker.empty())
     {
         std::error_code ec;
+        const auto originalSource = std::filesystem::weakly_canonical(request.sourceRoot, ec);
+        if (ec)
+        {
+            std::cerr << "SparkCooker: failed to resolve worker source root: " << ec.message() << '\n';
+            return 1;
+        }
+        const auto absoluteOutput = std::filesystem::absolute(request.outputRoot, ec);
+        if (ec)
+        {
+            std::cerr << "SparkCooker: failed to resolve worker output root: " << ec.message() << '\n';
+            return 1;
+        }
+        const auto originalOutput = std::filesystem::weakly_canonical(absoluteOutput.lexically_normal(), ec);
+        if (ec)
+        {
+            std::cerr << "SparkCooker: failed to resolve worker output root: " << ec.message() << '\n';
+            return 1;
+        }
+        if (IsContained(originalSource, originalOutput) || IsContained(originalOutput, originalSource))
+        {
+            std::cerr << "SparkCooker: source and output roots must not overlap\n";
+            return 1;
+        }
         worker = std::filesystem::absolute(worker, ec).lexically_normal();
         if (ec || !std::filesystem::is_regular_file(worker, ec))
         {
@@ -402,13 +521,12 @@ int main(int argc, char** argv)
         std::vector<WorkerJob> workerJobs;
         if (!BuildWorkerJobs(request.sourceRoot, workerScratch->Path(), workerJobs, workerError) ||
             !RunWorkerQueue(worker, workerJobs, jobs, request.dryRun, workerError) ||
-            (!request.dryRun && !ValidateWorkerOutputs(workerScratch->Path(), workerJobs, workerError)))
+            (!request.dryRun && !ValidateWorkerOutputs(workerScratch->Path() / "output", workerJobs, workerError)))
         {
             std::cerr << "SparkCooker: " << workerError << '\n';
             return 1;
         }
-        if (!request.dryRun)
-            request.sourceRoot = workerScratch->Path();
+        request.sourceRoot = workerScratch->Path() / (request.dryRun ? "source" : "output");
     }
 
     if (request.manifestPath.empty())
@@ -429,4 +547,17 @@ int main(int argc, char** argv)
     std::cout << "SparkCooker: " << result.records.size() << " asset(s), " << result.updatedCount << " updated, "
               << result.unchangedCount << " unchanged\nmanifest-sha256 " << result.manifestSha256 << '\n';
     return 0;
+}
+
+int main(int argc, char** argv)
+{
+    try
+    {
+        return RunMain(argc, argv);
+    }
+    catch (const std::exception& exception)
+    {
+        std::cerr << "SparkCooker: " << exception.what() << '\n';
+        return 1;
+    }
 }

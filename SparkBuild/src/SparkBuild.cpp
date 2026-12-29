@@ -201,10 +201,15 @@ namespace SparkBuild
 
         if (enginePath.empty())
         {
-            // Try current directory
-            if (std::filesystem::exists("CMakeLists.txt") && std::filesystem::exists("Source"))
+            // Try current directory (superproject root has SparkEngine/Source; standalone layout has Source)
+            std::error_code ec;
+            if (std::filesystem::exists("CMakeLists.txt", ec) && !ec &&
+                ((std::filesystem::exists("SparkEngine/Source", ec) && !ec) ||
+                 (std::filesystem::exists("Source", ec) && !ec)))
             {
-                enginePath = std::filesystem::current_path().string();
+                const auto cwd = std::filesystem::current_path(ec);
+                if (!ec)
+                    enginePath = cwd.string();
             }
         }
 
@@ -602,10 +607,15 @@ namespace SparkBuild
                 {
                     try
                     {
-                        m_config.config.parallelJobs = std::stoi(js);
+                        size_t consumed = 0;
+                        const int jobs = std::stoi(js, &consumed);
+                        if (consumed != js.size() || jobs < 0)
+                            throw std::invalid_argument("invalid jobs");
+                        m_config.config.parallelJobs = jobs;
                     }
                     catch (...)
                     {
+                        std::cout << Term::Red("Parallel jobs must be a non-negative integer.") << "\n";
                     }
                 }
                 break;
@@ -896,7 +906,7 @@ namespace SparkBuild
         }
     }
 
-    void SparkBuildApp::GenerateProject()
+    bool SparkBuildApp::GenerateProject()
     {
         std::string cmd;
         try
@@ -906,7 +916,7 @@ namespace SparkBuild
         catch (const std::invalid_argument& error)
         {
             std::cout << "\n" << Term::Red(std::string("Configuration command rejected: ") + error.what()) << "\n";
-            return;
+            return false;
         }
 
         std::cout << "\n" << Term::Dim(">>> " + cmd) << "\n\n";
@@ -914,13 +924,19 @@ namespace SparkBuild
         std::atomic<bool> done{false};
         std::atomic<bool> success{false};
 
-        m_processRunner.RunAsync(
+        const bool started = m_processRunner.RunAsync(
             cmd, m_config.config.enginePath, [](const std::string& line) { std::cout << "  " << line << "\n"; },
             [&done, &success](int /*exitCode*/, bool ok)
             {
                 success.store(ok);
                 done.store(true);
             });
+
+        if (!started)
+        {
+            std::cout << Term::Red("Configuration process could not be started.") << "\n";
+            return false;
+        }
 
         while (!done.load())
         {
@@ -935,6 +951,7 @@ namespace SparkBuild
         {
             std::cout << "\n" << Term::Red("=== Configuration FAILED ===") << "\n";
         }
+        return success.load();
     }
 
     void SparkBuildApp::BuildProject()
@@ -955,13 +972,19 @@ namespace SparkBuild
         std::atomic<bool> done{false};
         std::atomic<bool> success{false};
 
-        m_processRunner.RunAsync(
+        const bool started = m_processRunner.RunAsync(
             cmd, m_config.config.enginePath, [](const std::string& line) { std::cout << "  " << line << "\n"; },
             [&done, &success](int /*exitCode*/, bool ok)
             {
                 success.store(ok);
                 done.store(true);
             });
+
+        if (!started)
+        {
+            std::cout << Term::Red("Build process could not be started.") << "\n";
+            return;
+        }
 
         while (!done.load())
         {
@@ -980,8 +1003,7 @@ namespace SparkBuild
 
     void SparkBuildApp::GenerateAndBuild()
     {
-        GenerateProject();
-        if (m_processRunner.GetExitCode() == 0)
+        if (GenerateProject())
         {
             BuildProject();
         }

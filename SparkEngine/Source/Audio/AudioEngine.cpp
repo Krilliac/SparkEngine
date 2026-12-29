@@ -183,19 +183,8 @@ void AudioEngine::Shutdown()
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreShutdown, "Audio", 0.0);
     SPARK_LOG_INFO(Spark::LogCategory::Audio, "AudioEngine::Shutdown called");
     Spark::SimpleConsole::GetInstance().Log("AudioEngine::Shutdown called.", "INFO");
-    StopAllSounds();
+    RetireVoices(nullptr);
     m_soundEffects.clear();
-
-    // Destroy all source voices before clearing — XAudio2 requires DestroyVoice()
-    // to be called before the IXAudio2 engine is released
-    for (auto& source : m_audioSources)
-    {
-        if (source && source->Voice)
-        {
-            source->Voice->DestroyVoice();
-            source->Voice = nullptr;
-        }
-    }
     m_audioSources.clear();
     m_availableSources.clear();
 
@@ -230,6 +219,26 @@ void AudioEngine::Shutdown()
     SPARK_DEBUG_HOOK_SYSTEM(SystemPostShutdown, "Audio", 0.0);
 }
 
+void AudioEngine::RetireVoices(const SoundEffect* sound)
+{
+    for (auto& source : m_audioSources)
+    {
+        if (!source || (sound && source->Sound != sound))
+            continue;
+
+        StopSound(source.get());
+        // StopSound returns the slot to the pool. DestroyVoice also waits for the
+        // audio thread to finish with the submitted buffer before its owner goes away.
+        if (source->Voice)
+        {
+            source->Voice->DestroyVoice();
+            source->Voice = nullptr;
+            source->HasVoiceFormat = false;
+        }
+        source->Sound = nullptr;
+    }
+}
+
 HRESULT AudioEngine::LoadSound(const std::string& name, const std::wstring& filename)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Audio);
@@ -246,7 +255,10 @@ HRESULT AudioEngine::LoadSound(const std::string& name, const std::wstring& file
         return hr;
     }
 
-    m_soundEffects[name] = std::move(sound);
+    auto& slot = m_soundEffects[name];
+    if (slot)
+        RetireVoices(slot.get());
+    slot = std::move(sound);
     Spark::SimpleConsole::GetInstance().Log("Sound '" + name + "' loaded successfully", "SUCCESS");
     return S_OK;
 }
@@ -256,11 +268,7 @@ void AudioEngine::UnloadSound(const std::string& name)
     auto it = m_soundEffects.find(name);
     if (it != m_soundEffects.end())
     {
-        for (auto& s : m_audioSources)
-        {
-            if (s->Sound == it->second.get() && s->IsPlaying)
-                StopSound(s.get());
-        }
+        RetireVoices(it->second.get());
         m_soundEffects.erase(it);
         Spark::SimpleConsole::GetInstance().Log("Sound '" + name + "' unloaded", "INFO");
     }

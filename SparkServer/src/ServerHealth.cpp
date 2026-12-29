@@ -4,12 +4,14 @@
  */
 
 #include "ServerHealth.h"
+#include "ServiceJson.h"
 
 #include "Utils/SaveFileDurability.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <iomanip>
+#include <locale>
 #include <sstream>
 #include <string>
 
@@ -35,35 +37,7 @@ namespace Spark::Server
     {
         std::string EscapeJson(std::string_view value)
         {
-            std::ostringstream stream;
-            for (const unsigned char character : value)
-            {
-                switch (character)
-                {
-                case '"':
-                    stream << "\\\"";
-                    break;
-                case '\\':
-                    stream << "\\\\";
-                    break;
-                case '\n':
-                    stream << "\\n";
-                    break;
-                case '\r':
-                    stream << "\\r";
-                    break;
-                case '\t':
-                    stream << "\\t";
-                    break;
-                default:
-                    if (character < 0x20)
-                        stream << "\\u" << std::hex << std::setw(4) << std::setfill('0')
-                               << static_cast<unsigned int>(character) << std::dec;
-                    else
-                        stream << static_cast<char>(character);
-                }
-            }
-            return stream.str();
+            return Services::EscapeJson(value);
         }
 
         const char* JsonBool(bool value)
@@ -83,8 +57,11 @@ namespace Spark::Server
         // Publish the maximum before the count. A reader that observes the new
         // count (acquire) is then guaranteed to observe a maximum at least this
         // large, so the percentile clamp below can never hide this sample.
-        if (micros > m_maxMicros.load(std::memory_order_relaxed))
-            m_maxMicros.store(micros, std::memory_order_release);
+        uint64_t previousMax = m_maxMicros.load(std::memory_order_relaxed);
+        while (micros > previousMax && !m_maxMicros.compare_exchange_weak(
+                                           previousMax, micros, std::memory_order_release, std::memory_order_relaxed))
+        {
+        }
         m_counts[index].fetch_add(1, std::memory_order_release);
     }
 
@@ -105,7 +82,8 @@ namespace Spark::Server
         {
             // Nearest-rank definition: the smallest sample with at least
             // percent% of samples at or below it.
-            const uint64_t rank = std::max<uint64_t>(1, (summary.samples * percent + 99) / 100);
+            const uint64_t rank = std::max<uint64_t>(1, (summary.samples / 100) * percent +
+                                                            ((summary.samples % 100) * percent + 99) / 100);
             uint64_t cumulative = 0;
             for (size_t index = 0; index < BucketUpperBoundsMicros.size(); ++index)
             {
@@ -163,6 +141,7 @@ namespace Spark::Server
     std::string FormatHealthJson(const ServerHealth& health)
     {
         std::ostringstream stream;
+        stream.imbue(std::locale::classic());
         stream << R"({"schema":")" << HealthSchema << R"(","live":)" << JsonBool(health.live)
                << ",\"ready\":" << JsonBool(health.ready) << ",\"draining\":" << JsonBool(health.draining)
                << ",\"stopping\":" << JsonBool(health.stopping) << ",\"port\":" << health.port

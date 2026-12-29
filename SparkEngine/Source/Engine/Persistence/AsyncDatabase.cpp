@@ -377,6 +377,10 @@ namespace Spark::Persistence
 
     void SQLiteConnection::Close()
     {
+        if (m_inTransaction)
+            RollbackTransaction();
+        m_transactionSnapshot.clear();
+
         if (!m_open)
         {
             return;

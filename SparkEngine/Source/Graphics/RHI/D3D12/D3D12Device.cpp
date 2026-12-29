@@ -1436,11 +1436,24 @@ namespace Spark
                 if (!t || !data)
                     return;
 
-                uint32_t mipWidth = std::max(1u, t->GetWidth() >> mipLevel);
-                uint32_t mipHeight = std::max(1u, t->GetHeight() >> mipLevel);
-                uint32_t pixelSize = GetFormatSize(t->GetFormat());
-                uint32_t rowPitch = (mipWidth * pixelSize + 255) & ~255u; // D3D12 alignment
-                uint64_t uploadSize = static_cast<uint64_t>(rowPitch) * mipHeight;
+                const auto layout = GetTextureUploadLayout(t->GetDesc(), mipLevel);
+                if (layout.rows == 0 || layout.rowBytes > UINT32_MAX || !t->GetD3D12Resource())
+                    return;
+
+                // The device supplies the aligned pitch and block-aligned footprint for small BC mips.
+                const auto resourceDesc = t->GetD3D12Resource()->GetDesc();
+                if (mipLevel >= resourceDesc.MipLevels)
+                    return;
+                D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+                UINT rows = 0;
+                UINT64 rowBytes = 0;
+                UINT64 uploadSize = 0;
+                m_device->GetCopyableFootprints(&resourceDesc, mipLevel, 1, 0, &footprint, &rows, &rowBytes,
+                                                &uploadSize);
+                const uint64_t rowPitch = footprint.Footprint.RowPitch;
+                if (uploadSize == UINT64_MAX || uploadSize > SIZE_MAX || rows != layout.rows ||
+                    rowBytes != layout.rowBytes || rowPitch < rowBytes)
+                    return;
 
                 // Create upload buffer
                 D3D12_HEAP_PROPERTIES uploadHeap = {};
@@ -1470,10 +1483,10 @@ namespace Spark
                 hr = uploadBuffer->Map(0, nullptr, reinterpret_cast<void**>(&mapped));
                 if (FAILED(hr))
                     return;
-                uint32_t srcRowPitch = mipWidth * pixelSize;
-                for (uint32_t row = 0; row < mipHeight; row++)
+                for (uint64_t row = 0; row < layout.rows; ++row)
                 {
-                    memcpy(mapped + row * rowPitch, static_cast<const uint8_t*>(data) + row * srcRowPitch, srcRowPitch);
+                    memcpy(mapped + row * rowPitch, static_cast<const uint8_t*>(data) + row * layout.rowBytes,
+                           static_cast<size_t>(layout.rowBytes));
                 }
                 uploadBuffer->Unmap(0, nullptr);
 
@@ -1487,12 +1500,7 @@ namespace Spark
                 D3D12_TEXTURE_COPY_LOCATION srcLoc = {};
                 srcLoc.pResource = uploadBuffer.Get();
                 srcLoc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-                srcLoc.PlacedFootprint.Offset = 0;
-                srcLoc.PlacedFootprint.Footprint.Format = ConvertFormat(t->GetFormat());
-                srcLoc.PlacedFootprint.Footprint.Width = mipWidth;
-                srcLoc.PlacedFootprint.Footprint.Height = mipHeight;
-                srcLoc.PlacedFootprint.Footprint.Depth = 1;
-                srcLoc.PlacedFootprint.Footprint.RowPitch = rowPitch;
+                srcLoc.PlacedFootprint = footprint;
 
                 D3D12_TEXTURE_COPY_LOCATION dstLoc = {};
                 dstLoc.pResource = t->GetD3D12Resource();

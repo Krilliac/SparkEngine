@@ -116,13 +116,14 @@ int main(int argc, char* argv[])
         SparkCrashReporter::CrashManifest manifest;
         if (!SparkCrashReporter::LoadManifest(manifestPath, manifest))
         {
-            std::cerr << "Error: Failed to load manifest from " << manifestPath << "\n";
+            std::cerr << "Error: Failed to load manifest from " << SparkCrashReporter::TerminalSafe(manifestPath)
+                      << "\n";
             return 1;
         }
         return SparkCrashReporter::RunCrashReporter(manifest);
     }
 
-    std::cerr << "Error: Unknown mode '" << mode << "'\n\n";
+    std::cerr << "Error: Unknown mode '" << SparkCrashReporter::TerminalSafe(mode) << "'\n\n";
     PrintUsage(argv[0]);
     return 1;
 }

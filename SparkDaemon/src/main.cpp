@@ -27,6 +27,7 @@
 #include "DaemonServer.h"
 #include "OrchestrationService.h"
 #include "ShaderService.h"
+#include "ServiceValidation.h"
 
 #include <atomic>
 #include <cstdio>
@@ -101,17 +102,7 @@ int main(int argc, char** argv)
     size_t orchestrationMaxProcesses = 16;
     std::filesystem::path orchestrationStateFile = "./.spark-orchestration.state";
     auto parseMb = [](const char* s, uint64_t& out) -> bool
-    {
-        try
-        {
-            out = static_cast<uint64_t>(std::stoull(s)) * 1024ull * 1024ull;
-            return true;
-        }
-        catch (...)
-        {
-            return false;
-        }
-    };
+    { return Spark::Daemon::ParseScaledUnsigned(s, 1024ull * 1024ull, out); };
     for (int i = 1; i < argc; ++i)
     {
         std::string_view arg = argv[i];
@@ -149,20 +140,14 @@ int main(int argc, char** argv)
         }
         else if (arg == "--orchestrator-max-processes" && i + 1 < argc)
         {
-            try
-            {
-                orchestrationMaxProcesses = static_cast<size_t>(std::stoull(argv[++i]));
-            }
-            catch (...)
+            uint64_t maximumProcesses = 0;
+            if (!Spark::Daemon::ParseScaledUnsigned(argv[++i], 1, maximumProcesses) || maximumProcesses == 0 ||
+                maximumProcesses > 256)
             {
                 std::fprintf(stderr, "SparkDaemon: invalid --orchestrator-max-processes value '%s'\n", argv[i]);
                 return 2;
             }
-            if (orchestrationMaxProcesses == 0 || orchestrationMaxProcesses > 256)
-            {
-                std::fprintf(stderr, "SparkDaemon: --orchestrator-max-processes must be between 1 and 256\n");
-                return 2;
-            }
+            orchestrationMaxProcesses = static_cast<size_t>(maximumProcesses);
         }
         else if (arg == "--orchestrator-state-file" && i + 1 < argc)
         {

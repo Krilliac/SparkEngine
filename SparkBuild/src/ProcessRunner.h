@@ -47,7 +47,7 @@ namespace SparkBuild
         std::atomic<bool> m_running{false};
         std::atomic<bool> m_cancelRequested{false};
         std::atomic<bool> m_shuttingDown{false};
-        int m_exitCode = 0;
+        std::atomic<int> m_exitCode{0};
         std::mutex m_processMutex;
 
 #ifdef SPARK_PLATFORM_WINDOWS

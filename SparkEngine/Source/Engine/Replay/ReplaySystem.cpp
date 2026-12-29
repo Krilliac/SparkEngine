@@ -5,6 +5,7 @@
 
 #include "ReplaySystem.h"
 #include "../../Utils/Validate.h"
+#include "Utils/SaveFileDurability.h"
 
 #include <algorithm>
 #include <cmath>
@@ -319,7 +320,7 @@ namespace Spark
     namespace
     {
 
-        void WriteString(std::ofstream& file, const std::string& str)
+        void WriteString(std::ostream& file, const std::string& str)
         {
             uint32_t len = static_cast<uint32_t>(str.size());
             file.write(reinterpret_cast<const char*>(&len), sizeof(len));
@@ -469,14 +470,7 @@ namespace Spark
             return false;
         }
 
-        std::ofstream file(filePath, std::ios::binary);
-        if (!file.is_open())
-        {
-            SPARK_LOG_ERROR(Spark::LogCategory::Core,
-                            "ReplaySystem::SaveToFile: cannot open '%s' for writing (errno=%d)", filePath.c_str(),
-                            errno);
-            return false;
-        }
+        std::ostringstream file(std::ios::binary);
 
         // Header
         uint32_t magic = kReplayMagic;
@@ -522,7 +516,17 @@ namespace Spark
             WriteString(file, event.data);
         }
 
-        return file.good();
+        if (!file.good())
+            return false;
+
+        std::error_code error;
+        if (!SaveFileDurability::WriteFileAtomically(filePath, file.view(), false, error))
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Core, "ReplaySystem::SaveToFile: cannot publish '%s': %s",
+                            filePath.c_str(), error.message().c_str());
+            return false;
+        }
+        return true;
     }
 
     bool ReplaySystem::LoadFromFile(const std::string& filePath)

@@ -412,6 +412,8 @@ namespace Spark::Daemon
                                                                              uint16_t messageType,
                                                                              std::string_view processId)
     {
+        if (!m_journalHealthy)
+            return MakeError("orchestration journal is unavailable or corrupt");
         if (auto replay = ReplayOrRejectMutationLocked(key))
             return replay;
         if (!m_config.journalPath.empty())
@@ -441,6 +443,7 @@ namespace Spark::Daemon
             !AppendOrchestrationCommit(m_config.journalPath, key, MakeJournalStateLocked()))
         {
             state.lastResponse = MakeError("orchestration operation completed but durable commit failed");
+            m_journalHealthy = false;
             return state.lastResponse;
         }
         return response;
@@ -475,7 +478,12 @@ namespace Spark::Daemon
         auto recovered = RecoverOrchestrationJournal(m_config.journalPath, m_config.maximumDefinitions,
                                                      m_config.maximumClientInstances);
         if (!recovered)
-            return; // Fail closed: malformed journal is never partially applied.
+        {
+            // Losing the replay ledger would permit a prior mutation to run
+            // again. Preserve the evidence and refuse all new mutations.
+            m_journalHealthy = false;
+            return;
+        }
         for (auto& persisted : recovered->processes)
         {
             std::string error;
@@ -591,13 +599,16 @@ namespace Spark::Daemon
                 mutation.lastResponse = MakeError("prior orchestration mutation was interrupted and reconciled");
             }
         }
-        (void)CompactOrchestrationJournal(m_config.journalPath, MakeJournalStateLocked());
+        m_journalHealthy = CompactOrchestrationJournal(m_config.journalPath, MakeJournalStateLocked());
     }
 
     bool OrchestrationService::PersistSystemStateLocked()
     {
-        return m_config.journalPath.empty() ||
-               CompactOrchestrationJournal(m_config.journalPath, MakeJournalStateLocked());
+        if (!m_journalHealthy)
+            return false;
+        m_journalHealthy =
+            m_config.journalPath.empty() || CompactOrchestrationJournal(m_config.journalPath, MakeJournalStateLocked());
+        return m_journalHealthy;
     }
 
     bool OrchestrationService::NormalizeDefinition(ProcessDefinition& definition, std::string& error) const
@@ -605,6 +616,14 @@ namespace Spark::Daemon
         if (!IsValidId(definition.id))
         {
             error = "process id must use 1-64 alphanumeric, dot, dash, or underscore characters";
+            return false;
+        }
+        if (definition.executable.find('\0') != std::string::npos ||
+            definition.workingDirectory.find('\0') != std::string::npos ||
+            std::any_of(definition.arguments.begin(), definition.arguments.end(),
+                        [](const std::string& argument) { return argument.find('\0') != std::string::npos; }))
+        {
+            error = "process paths and arguments must not contain NUL bytes";
             return false;
         }
         if (m_allowedRoots.empty())
@@ -1014,7 +1033,8 @@ namespace Spark::Daemon
                 }
             }
 
-            if (!m_stopping && record.status.state == SupervisedProcessState::Backoff && now >= record.restartAt)
+            if (!m_stopping && m_journalHealthy && record.status.state == SupervisedProcessState::Backoff &&
+                now >= record.restartAt)
             {
                 if (RunningCountLocked() >= m_config.maximumRunningProcesses)
                 {
@@ -1101,7 +1121,8 @@ namespace Spark::Daemon
                 }
             }
 
-            if (!m_stopping && record.status.state == SupervisedProcessState::Backoff && now >= record.restartAt)
+            if (!m_stopping && m_journalHealthy && record.status.state == SupervisedProcessState::Backoff &&
+                now >= record.restartAt)
             {
                 if (RunningCountLocked() >= m_config.maximumRunningProcesses)
                 {

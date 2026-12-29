@@ -6,9 +6,11 @@
 #include "GatewayCoordinator.h"
 
 #include "GatewayLocalAdapters.h"
+#include "Utils/ScopeGuard.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Spark::Gateway
 {
@@ -169,7 +171,7 @@ namespace Spark::Gateway
     {
         std::lock_guard lock(m_mutex);
         auto found = m_sessions.find(std::string(sessionId));
-        if (found == m_sessions.end() || FindEndpoint(targetArea) == nullptr)
+        if (!m_accepting || found == m_sessions.end() || found->second.advancing || FindEndpoint(targetArea) == nullptr)
             return std::nullopt;
 
         SessionSnapshot& session = found->second.snapshot;
@@ -179,7 +181,7 @@ namespace Spark::Gateway
                 return session.epoch;
             return std::nullopt;
         }
-        if (session.authoritativeArea == targetArea)
+        if (session.authoritativeArea == targetArea || session.epoch == std::numeric_limits<uint64_t>::max())
             return std::nullopt;
 
         ++session.epoch;
@@ -202,30 +204,50 @@ namespace Spark::Gateway
                 return AdvanceResult::StaleEpoch;
             if (session.state == SessionState::Active)
                 return AdvanceResult::InvalidState;
+            if (found->second.advancing)
+                return AdvanceResult::WaitingForRetry;
             phase = session.state;
             command = {session.sessionId, session.epoch, session.authoritativeArea, session.targetArea};
+            found->second.advancing = true;
         }
 
+        const auto finishAdvance = Spark::MakeScopeExit(
+            [&]
+            {
+                std::lock_guard lock(m_mutex);
+                const auto found = m_sessions.find(command.sessionId);
+                if (found != m_sessions.end())
+                    found->second.advancing = false;
+            });
+
         HandoffOperationResult operation = HandoffOperationResult::Rejected;
-        switch (phase)
+        try
         {
-        case SessionState::Preparing:
-            operation = m_controlPlane->Prepare(command);
-            break;
-        case SessionState::Transferring:
-            operation = m_controlPlane->Transfer(command);
-            break;
-        case SessionState::Committing:
-            operation = m_controlPlane->Commit(command);
-            break;
-        case SessionState::AwaitingAcknowledgement:
-            operation = m_controlPlane->Acknowledge(command);
-            break;
-        case SessionState::Aborting:
-            operation = m_controlPlane->Abort(command);
-            break;
-        case SessionState::Active:
-            return AdvanceResult::InvalidState;
+            switch (phase)
+            {
+            case SessionState::Preparing:
+                operation = m_controlPlane->Prepare(command);
+                break;
+            case SessionState::Transferring:
+                operation = m_controlPlane->Transfer(command);
+                break;
+            case SessionState::Committing:
+                operation = m_controlPlane->Commit(command);
+                break;
+            case SessionState::AwaitingAcknowledgement:
+                operation = m_controlPlane->Acknowledge(command);
+                break;
+            case SessionState::Aborting:
+                operation = m_controlPlane->Abort(command);
+                break;
+            case SessionState::Active:
+                return AdvanceResult::InvalidState;
+            }
+        }
+        catch (...)
+        {
+            // A failing adapter may already have applied its phase. Retry the same fenced operation.
+            operation = HandoffOperationResult::Unavailable;
         }
 
         std::lock_guard lock(m_mutex);
@@ -285,7 +307,8 @@ namespace Spark::Gateway
     {
         std::lock_guard lock(m_mutex);
         auto found = m_sessions.find(std::string(sessionId));
-        if (found == m_sessions.end() || found->second.snapshot.state != SessionState::Active)
+        if (found == m_sessions.end() || found->second.advancing ||
+            found->second.snapshot.state != SessionState::Active)
             return false;
         m_worldServer->HandlePlayerDisconnect(found->second.snapshot.clientId);
         m_sessionByClient.erase(found->second.snapshot.clientId);

@@ -355,35 +355,37 @@ namespace Spark::Net
                                               Log("Client " + std::to_string(msg.senderID) + " disconnected");
                                           });
 
-        m_networkRuntime->RegisterHandler(MessageType::ChatMessage,
-                                          [this](const NetworkMessage& msg)
-                                          {
-                                              if (msg.payload.empty())
-                                                  return;
+        m_networkRuntime->RegisterHandler(
+            MessageType::ChatMessage,
+            [this](const NetworkMessage& msg)
+            {
+                if (msg.payload.empty())
+                    return;
+                if (m_callbacks.onAuthorizeChat && !m_callbacks.onAuthorizeChat(msg.senderID))
+                    return;
 
-                                              NetBuffer buf;
-                                              buf.WriteBytes(msg.payload.data(), msg.payload.size());
-                                              std::string chatText = buf.ReadString();
+                NetBuffer buf;
+                buf.WriteBytes(msg.payload.data(), msg.payload.size());
+                std::string chatText = buf.ReadString();
 
-                                              // Chat is never an administration transport. In particular, a
-                                              // leading slash must never reach privileged commands. ExecuteRcon is
-                                              // a trusted in-process API only: remote administration is
-                                              // permanently unavailable in stable-v1 (OD-05).
-                                              NetworkMessage broadcast;
-                                              broadcast.type = MessageType::ChatMessage;
-                                              broadcast.channel = ChannelType::Reliable;
-                                              broadcast.payload = msg.payload;
-                                              m_networkRuntime->SendToAllExcept(msg.senderID, broadcast);
+                // Chat is never an administration transport. In particular, a
+                // leading slash must never reach privileged commands. ExecuteRcon is
+                // a trusted in-process API only: remote administration is
+                // permanently unavailable in stable-v1 (OD-05).
+                NetworkMessage broadcast;
+                broadcast.type = MessageType::ChatMessage;
+                broadcast.channel = ChannelType::Reliable;
+                broadcast.payload = msg.payload;
+                m_networkRuntime->SendToAllExcept(msg.senderID, broadcast);
 
-                                              if (m_callbacks.onChatMessage)
-                                                  m_callbacks.onChatMessage(chatText);
-                                              // The server log also carries the administration audit trail.
-                                              // Remote text is escaped into one bounded field so a client
-                                              // cannot end its record and forge an audit line.
-                                              Log("Chat: client=" + std::to_string(msg.senderID) +
-                                                  " bytes=" + std::to_string(chatText.size()) + " text=\"" +
-                                                  EscapeRemoteTextForLog(chatText) + "\"");
-                                          });
+                if (m_callbacks.onChatMessage)
+                    m_callbacks.onChatMessage(chatText);
+                // The server log also carries the administration audit trail.
+                // Remote text is escaped into one bounded field so a client
+                // cannot end its record and forge an audit line.
+                Log("Chat: client=" + std::to_string(msg.senderID) + " bytes=" + std::to_string(chatText.size()) +
+                    " text=\"" + EscapeRemoteTextForLog(chatText) + "\"");
+            });
     }
 
     void DedicatedServer::ClearNetworkHandlers()

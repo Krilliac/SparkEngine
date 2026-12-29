@@ -188,9 +188,6 @@ namespace SparkInstaller
                 ctx.configManager.config.buildPath = PathToUtf8(PathFromUtf8(ctx.destination) / "build");
             }
 
-            std::error_code ec;
-            fs::create_directories(PathFromUtf8(ctx.configManager.config.buildPath), ec);
-
             // Every string in the config is UTF-8; ProcessRunner needs the
             // process code page. Commands run from a converted copy, logs show
             // UTF-8. A value the code page cannot hold is refused by name.
@@ -240,6 +237,16 @@ namespace SparkInstaller
             catch (const std::invalid_argument& error)
             {
                 Emit(log, std::string("error: unsafe CMake configure input: ") + error.what());
+                return 6;
+            }
+            // Validate all arguments before creating anything. CMake interprets
+            // relative build paths from its working directory, the install root.
+            std::error_code ec;
+            fs::create_directories(PathFromUtf8(ctx.destination) / PathFromUtf8(ctx.configManager.config.buildPath),
+                                   ec);
+            if (ec)
+            {
+                Emit(log, "error: could not create the build directory: " + ec.message());
                 return 6;
             }
             Emit(log, "Configuring: " + configureDisplay);
@@ -520,7 +527,7 @@ namespace SparkInstaller
         // CWD-change during configure produces a "<dest>/<dest>" source path.
         // Every frontend hands over UTF-8; anything else would name a
         // different directory than the one the user chose.
-        if (!IsValidUtf8(ctx.destination))
+        if (!IsValidUtf8(ctx.destination) || ctx.destination.find('\0') != std::string::npos)
         {
             Emit(ctx.log, "error: destination is not valid UTF-8");
             return 2;
@@ -623,9 +630,13 @@ namespace SparkInstaller
         }
         if (recoveryPending || recoveredUpdate)
         {
-            for (const auto& failure : Preflight::Run(ctx))
+            const auto failures = Preflight::Run(ctx);
+            for (const auto& failure : failures)
             {
                 Emit(ctx.log, "preflight " + failure.code + ": " + failure.message);
+            }
+            if (!failures.empty())
+            {
                 return 10;
             }
         }
@@ -848,6 +859,11 @@ namespace SparkInstaller
                                     const fs::path& previous)
     {
         std::error_code ec;
+        if (staging.lexically_normal() == destination.lexically_normal())
+        {
+            error = "activation requires separate staging and destination directories";
+            return false;
+        }
         if (!PlainDirectory(staging))
         {
             error = "staging tree is not an ordinary directory: " + PathToUtf8(staging);
@@ -900,9 +916,15 @@ namespace SparkInstaller
         const bool existed = fs::exists(status);
         if (existed)
         {
-            if (fs::is_symlink(status) || !fs::is_directory(status))
+            if (!PlainDirectory(destination))
             {
-                error = PathToUtf8(destination) + " exists and is not a directory";
+                error = PathToUtf8(destination) + " exists and is not an ordinary directory";
+                return false;
+            }
+            const bool sameDirectory = fs::equivalent(staging, destination, ec);
+            if (ec || sameDirectory)
+            {
+                error = "activation requires separate readable staging and destination directories";
                 return false;
             }
             if (!fs::is_empty(destination, ec) || ec)
@@ -925,8 +947,11 @@ namespace SparkInstaller
             error = "could not move the staged clone to " + PathToUtf8(destination) + ": " + ec.message();
             if (existed)
             {
-                std::error_code ignored;
-                fs::create_directory(destination, ignored);
+                std::error_code restoreError;
+                if (!fs::create_directory(destination, restoreError) || restoreError)
+                {
+                    error += "; could not restore the empty destination: " + restoreError.message();
+                }
             }
             return false;
         }

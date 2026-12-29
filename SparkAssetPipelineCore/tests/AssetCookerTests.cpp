@@ -9,6 +9,7 @@
 #include <future>
 #include <iostream>
 #include <iterator>
+#include <locale>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -20,6 +21,13 @@
 
 namespace
 {
+    class GroupedNumbers final : public std::numpunct<char>
+    {
+      protected:
+        char do_thousands_sep() const override { return ','; }
+        std::string do_grouping() const override { return "\3"; }
+    };
+
     std::string ReadFile(const std::filesystem::path& path)
     {
         std::ifstream stream(path, std::ios::binary);
@@ -175,13 +183,73 @@ int main(int argc, char** argv)
                                                                     false, directUpdated, directError);
     const std::string directBytes = ReadFile(directOutput);
 
+    // CookFile accepts ordinary relative paths, just as the CLI's --output does.
+    const auto previousWorkingDirectory = std::filesystem::current_path();
+    std::filesystem::current_path(root);
+    bool relativeUpdated = false;
+    std::string relativeError;
+    const bool relativeFirst = Spark::AssetPipeline::CookFile("direct-source.bin", "relative-output.bin", {}, false,
+                                                              relativeUpdated, relativeError);
+    const bool relativeFirstUpdated = relativeUpdated;
+    const bool relativeSecond = Spark::AssetPipeline::CookFile("direct-source.bin", "relative-output.bin", {}, false,
+                                                               relativeUpdated, relativeError);
+    std::filesystem::current_path(previousWorkingDirectory);
+    const bool relativeCookPassed = relativeFirst && relativeFirstUpdated && relativeSecond && !relativeUpdated &&
+                                    ReadFile(root / "relative-output.bin") == "new bytes";
+    bool snapshotUpdated = false;
+    std::string snapshotError;
+    const bool snapshotAccepted =
+        Spark::AssetPipeline::CookFileInRoot(root, directSource, root / "snapshot.bin", snapshotUpdated, snapshotError);
+    const bool snapshotEscaped = Spark::AssetPipeline::CookFileInRoot(
+        source, directSource, root / "escaped-snapshot.bin", snapshotUpdated, snapshotError);
+    const bool snapshotCookPassed = snapshotAccepted && !snapshotEscaped &&
+                                    ReadFile(root / "snapshot.bin") == "new bytes" &&
+                                    !std::filesystem::exists(root / "escaped-snapshot.bin");
+
+    // Stream integer formatting must be independent of the process's global locale.
+    const auto localeSource = root / "locale-source";
+    const auto localeOutput = root / "locale-output";
+    std::filesystem::create_directories(localeSource);
+    std::ofstream(localeSource / "large.bin", std::ios::binary) << std::string(1234, 'x');
+    std::ofstream(localeSource / "empty.bin", std::ios::binary);
+    const auto classicCook = Spark::AssetPipeline::CookAssets({localeSource, localeOutput, {}, false});
+    const std::string classicManifest = ReadFile(localeOutput / "spark-cook-manifest.json");
+    const auto previousLocale = std::locale::global(std::locale(std::locale::classic(), new GroupedNumbers));
+    const auto groupedCook = Spark::AssetPipeline::CookAssets({localeSource, localeOutput, {}, false});
+    std::locale::global(previousLocale);
+    const bool localeCookPassed =
+        classicCook.Succeeded() && groupedCook.Succeeded() &&
+        classicCook.manifestSha256 == groupedCook.manifestSha256 &&
+        classicManifest == ReadFile(localeOutput / "spark-cook-manifest.json") &&
+        classicManifest.find("\"size\": 1234") != std::string::npos && classicCook.records.size() == 2 &&
+        classicCook.records.front().path == "empty.bin" && classicCook.records.front().size == 0 &&
+        classicCook.records.front().sha256 == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    const auto collisionSource = root / "collision-source";
+    const auto collisionOutput = root / "collision-output";
+    std::filesystem::create_directories(collisionSource / "nested");
+    std::ofstream(collisionSource / "asset.bin") << "asset";
+    std::ofstream(collisionSource / "nested" / "asset.bin") << "nested asset";
+    bool manifestConflictsRejected = true;
+    for (const bool dryRun : {false, true})
+    {
+        for (const auto& candidate : {collisionOutput, collisionOutput / "asset.bin",
+                                      collisionOutput / "asset.bin" / "manifest.json", collisionOutput / "nested"})
+        {
+            const auto conflict =
+                Spark::AssetPipeline::CookAssets({collisionSource, collisionOutput, candidate, dryRun});
+            manifestConflictsRejected = manifestConflictsRejected && !conflict.Succeeded() &&
+                                        !std::filesystem::exists(collisionOutput) && !HasStagedSibling(collisionOutput);
+        }
+    }
+
     const auto unicodeSource = root / "unicode-source";
     const auto unicodeOutput = root / "unicode-output";
-    const auto unicodeNested = std::filesystem::u8path(u8"\u00E9");
-    const auto unicodeFile = unicodeNested / std::filesystem::u8path(u8"\u96EA.bin");
+    const auto unicodeNested = std::filesystem::path(u8"\u00E9");
+    const auto unicodeFile = unicodeNested / std::filesystem::path(u8"\u96EA.bin");
     std::filesystem::create_directories(unicodeSource / unicodeNested);
     std::ofstream(unicodeSource / unicodeFile, std::ios::binary) << "portable unicode";
-    std::ofstream(unicodeSource / std::filesystem::u8path(u8"\u03A9.txt"), std::ios::binary) << "ordered unicode";
+    std::ofstream(unicodeSource / std::filesystem::path(u8"\u03A9.txt"), std::ios::binary) << "ordered unicode";
     const auto unicodeFirst = Spark::AssetPipeline::CookAssets({unicodeSource, unicodeOutput, {}, false});
     const auto unicodeSecond = Spark::AssetPipeline::CookAssets({unicodeSource, unicodeOutput, {}, false});
     const std::string expectedUnicodePath = "\xC3\xA9/\xE9\x9B\xAA.bin";
@@ -198,19 +266,27 @@ int main(int argc, char** argv)
     std::string controlName = "control-";
     for (const int value : {1, 8, 9, 10, 12, 13, 31})
         controlName.push_back(static_cast<char>(value));
-    controlName += "-quote\"-slash\\.bin";
+    controlName += "-quote\".bin";
     std::ofstream(controlSource / controlName, std::ios::binary) << "control filename";
     const auto controlResult = Spark::AssetPipeline::CookAssets(
         {controlSource, controlOutput, controlOutput / "metadata" / "manifest.json", false});
     const std::string controlManifest = ReadFile(controlOutput / "metadata" / "manifest.json");
     controlFilenamePassed =
         controlResult.Succeeded() &&
-        controlManifest.find("control-\\u0001\\b\\t\\n\\f\\r\\u001f-quote\\\"-slash\\\\.bin") != std::string::npos &&
+        controlManifest.find("control-\\u0001\\b\\t\\n\\f\\r\\u001f-quote\\\".bin") != std::string::npos &&
         controlManifest.find(static_cast<char>(1)) == std::string::npos &&
         controlManifest.find(static_cast<char>(8)) == std::string::npos &&
         controlManifest.find(static_cast<char>(12)) == std::string::npos &&
         controlManifest.find(static_cast<char>(13)) == std::string::npos &&
         controlManifest.find(static_cast<char>(31)) == std::string::npos;
+
+    const auto ambiguousSource = root / "ambiguous-source";
+    std::filesystem::create_directories(ambiguousSource);
+    std::ofstream(ambiguousSource / "nested\\asset.bin") << "ambiguous separator";
+    const auto ambiguous = Spark::AssetPipeline::CookAssets({ambiguousSource, root / "ambiguous-output", {}, false});
+    controlFilenamePassed = controlFilenamePassed && !ambiguous.Succeeded() &&
+                            ambiguous.error.find("backslash") != std::string::npos &&
+                            !std::filesystem::exists(root / "ambiguous-output");
 #endif
 
     // SEC-120 asset-cooker-input: the walk checks each source entry by path, and the copy used
@@ -410,7 +486,8 @@ int main(int argc, char** argv)
          (!throughInternalManifestLink.Succeeded() && internalManifestBytes == "preserve-internal")) &&
         (!hardLinkAvailable ||
          (!throughHardLinkedManifest.Succeeded() && internalManifestBytes == "preserve-internal")) &&
-        !wrongDigestAccepted && directBytes == "old bytes" && unicodePassed && controlFilenamePassed &&
+        !wrongDigestAccepted && directBytes == "old bytes" && relativeCookPassed && snapshotCookPassed &&
+        localeCookPassed && manifestConflictsRejected && unicodePassed && controlFilenamePassed &&
         aliasedOutputPassed && concurrentPassed && escapeRejected && insideAccepted && containmentPassed &&
         swapRefused && parentSwapRefused && (nonUtf8Refused || nonUtf8FixtureUnavailable) &&
         std::filesystem::is_regular_file(output / "nested" / "asset.txt");
@@ -442,6 +519,9 @@ int main(int argc, char** argv)
                   << " plainChildAccepted=" << plainChildAccepted << " siblingRejected=" << siblingRejected
                   << " caseInsensitiveAccepted=" << caseInsensitiveAccepted << "\n"
                   << "unicode=" << unicodePassed << " control=" << controlFilenamePassed
+                  << " relativeCook=" << relativeCookPassed << " localeCook=" << localeCookPassed
+                  << " snapshotCook=" << snapshotCookPassed
+                  << " manifestConflictsRejected=" << manifestConflictsRejected
                   << " aliasedOutput=" << aliasedOutputPassed << " children=" << childAResult << ',' << childBResult
                   << " concurrentFirst='" << concurrentFirst << "' concurrentSecond='" << concurrentSecond
                   << "' manifest=" << std::filesystem::exists(concurrentManifest) << "\n"

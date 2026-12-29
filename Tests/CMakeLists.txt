@@ -1087,7 +1087,7 @@ target_compile_definitions(SparkTests PRIVATE SPARK_HAS_LIBSODIUM=1)
 # surface. Keep these tests conditional so minimal engine configurations can
 # still disable the tool entirely.
 if(TARGET SparkBuildCore)
-    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp)
+    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp TestCodexPipelineUpgrades.cpp)
     target_link_libraries(SparkTests PRIVATE SparkBuildCore)
 endif()
 
@@ -1166,7 +1166,7 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp)
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner

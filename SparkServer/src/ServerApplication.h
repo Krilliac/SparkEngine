@@ -49,6 +49,8 @@ namespace Spark::Server
         std::string controlEndpoint;
         std::chrono::milliseconds statusInterval{5000};
         std::optional<std::chrono::milliseconds> runFor;
+        /** Optional atomic stop source, borrowed for the application lifetime; read only by the host loop. */
+        const std::atomic<bool>* externalStopRequested = nullptr;
         /** Identity published in health; the executable supplies its build stamp. */
         BuildIdentity build;
         bool showHelp = false;

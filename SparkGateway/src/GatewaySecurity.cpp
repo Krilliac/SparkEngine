@@ -1,5 +1,7 @@
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <winsock2.h>
 #include <windows.h>
 #include <aclapi.h>
@@ -404,14 +406,19 @@ namespace Spark::Gateway
         : m_replayWindow(replayWindow)
     {
         (void)LoadPrivateGatewayKey(keyFile, m_key, m_error);
+        if (m_replayWindow.count() <= 0)
+        {
+            m_error = "Gateway replay window must be positive";
+            Spark::SecureClear(m_key);
+        }
     }
 
     KeyFileAuthenticator::KeyFileAuthenticator(std::vector<uint8_t> key, std::chrono::milliseconds replayWindow)
         : m_key(std::move(key)), m_replayWindow(replayWindow)
     {
-        if (m_key.size() < 32)
+        if (m_key.size() < 32 || m_key.size() > GatewayMaximumBodySize || m_replayWindow.count() <= 0)
         {
-            m_error = "Gateway key must contain at least 32 bytes";
+            m_error = "Gateway key must contain 32..4096 bytes and the replay window must be positive";
             Spark::SecureClear(m_key);
         }
     }
@@ -452,7 +459,7 @@ namespace Spark::Gateway
         const int64_t now =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
                 .count();
-        if (timestamp < now - m_replayWindow.count() || timestamp > now + m_replayWindow.count())
+        if (!IsGatewayTimestampFresh(timestamp, now, m_replayWindow))
             return {false, {}, "Expired gateway credential"};
         std::string payload = CanonicalPayload(request, timestamp, nonce);
         const auto clearPayload = Spark::MakeScopeExit([&] { Spark::SecureClear(payload); });
@@ -473,6 +480,8 @@ namespace Spark::Gateway
     std::string KeyFileAuthenticator::CreateCredential(const AdmissionRequest& request, int64_t unixMilliseconds,
                                                        uint64_t nonce) const
     {
+        if (!IsReady())
+            return {};
         std::string payload = CanonicalPayload(request, unixMilliseconds, nonce);
         const auto clearPayload = Spark::MakeScopeExit([&] { Spark::SecureClear(payload); });
         auto digest = HmacSha256(m_key, payload);
@@ -513,6 +522,9 @@ namespace Spark::Gateway
     void KeyFileAuthenticator::PruneReplays(int64_t nowMilliseconds)
     {
         std::erase_if(m_seenNonces,
-                      [&](const auto& entry) { return entry.second < nowMilliseconds - m_replayWindow.count(); });
+                      [&](const auto& entry) {
+                          return entry.second < nowMilliseconds &&
+                                 !IsGatewayTimestampFresh(entry.second, nowMilliseconds, m_replayWindow);
+                      });
     }
 } // namespace Spark::Gateway

@@ -125,6 +125,7 @@ namespace Spark::Net
         std::function<void(const std::string&, const std::string&)>
             onRconCommand; ///< Fired on trusted local admin command dispatch (command, response).
         std::function<void(const std::string&)> onLogMessage; ///< Fired on server log output (message).
+        std::function<bool(ClientID)> onAuthorizeChat;        ///< Optional authenticated-session admission policy.
     };
 
     // ============================================================================

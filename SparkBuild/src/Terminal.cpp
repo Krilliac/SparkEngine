@@ -142,10 +142,13 @@ namespace SparkBuild
         int ReadInt(const std::string& prompt, int min, int max)
         {
             std::string input = ReadLine(prompt);
+            if (!std::cin)
+                return min <= 0 && max >= 0 ? 0 : -1;
             try
             {
-                int val = std::stoi(input);
-                if (val >= min && val <= max)
+                size_t consumed = 0;
+                int val = std::stoi(input, &consumed);
+                if (consumed == input.size() && val >= min && val <= max)
                     return val;
             }
             catch (...)
@@ -158,6 +161,9 @@ namespace SparkBuild
         {
             std::string defStr = defaultYes ? " [Y/n] " : " [y/N] ";
             std::string input = ReadLine(prompt + defStr);
+
+            if (!std::cin)
+                return false;
 
             if (input.empty())
                 return defaultYes;

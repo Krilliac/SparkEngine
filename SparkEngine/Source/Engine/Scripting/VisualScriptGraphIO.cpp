@@ -16,7 +16,6 @@
 #include <initializer_list>
 #include <limits>
 #include <set>
-#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -524,25 +523,30 @@ namespace Spark::Scripting
     {
         const std::string name = path.generic_string();
         std::error_code error;
-        const auto size = std::filesystem::file_size(path, error);
-        if (error)
+        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, error)))
         {
-            return std::unexpected(name + ": cannot read (" + error.message() + ")");
-        }
-        if (size > kMaxFileBytes)
-        {
-            return std::unexpected(name + ": larger than " + std::to_string(kMaxFileBytes) + " bytes");
+            return std::unexpected(name + ": cannot read (" + (error ? error.message() : "not a regular file") + ")");
         }
 
         std::ifstream stream(path, std::ios::binary);
-        std::ostringstream text;
-        text << stream.rdbuf();
-        if (!stream)
+        std::string text;
+        char buffer[16384];
+        // Bound the bytes extracted from this stream even if the file grows after opening.
+        while (stream)
+        {
+            const size_t request = std::min(sizeof(buffer), kMaxFileBytes + 1 - text.size());
+            stream.read(buffer, static_cast<std::streamsize>(request));
+            const auto count = static_cast<size_t>(stream.gcount());
+            if (count > kMaxFileBytes - text.size())
+                return std::unexpected(name + ": larger than " + std::to_string(kMaxFileBytes) + " bytes");
+            text.append(buffer, count);
+        }
+        if (stream.bad() || !stream.eof())
         {
             return std::unexpected(name + ": cannot read");
         }
 
-        auto graph = Parse(text.str());
+        auto graph = Parse(text);
         if (!graph)
         {
             return std::unexpected(name + ": " + graph.error());

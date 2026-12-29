@@ -5,6 +5,7 @@
 
 #include "CrashReporterApp.h"
 #include "CrashAutoIssues.h"
+#include "CrashReporterValidation.h"
 
 #include <algorithm>
 #include <charconv>
@@ -20,14 +21,19 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <commctrl.h> // TASKDIALOGCONFIG only; comctl32 is resolved at runtime, never linked.
 #else
@@ -665,7 +671,15 @@ namespace SparkCrashReporter
         std::filesystem::path PathFromUtf8(std::string_view path)
         {
 #ifdef _WIN32
-            return std::filesystem::u8path(path.begin(), path.end());
+            try
+            {
+                return std::filesystem::path(
+                    std::u8string_view(reinterpret_cast<const char8_t*>(path.data()), path.size()));
+            }
+            catch (const std::system_error&)
+            {
+                return {}; // Invalid UTF-8 is an invalid path, not a reporter crash.
+            }
 #else
             return {path};
 #endif
@@ -846,7 +860,17 @@ namespace SparkCrashReporter
                 return false;
             }
 
-            const fs::path candidate = PathFromUtf8(artifactPath).lexically_normal();
+            // Reject aliases before normalization can erase traversal components.
+            // A native drive prefix is allowed only as part of a local absolute
+            // path; UNC/device namespaces and alternate data streams are refused.
+            if (artifactPath.starts_with("\\\\") || artifactPath.starts_with("//"))
+                return false;
+            const fs::path candidate = PathFromUtf8(artifactPath);
+            for (const auto& component : candidate.relative_path())
+            {
+                if (!IsSafeArtifactLeaf(PathToUtf8(component)))
+                    return false;
+            }
             if (candidate.is_absolute())
             {
                 if (candidate.parent_path() != root.path)
@@ -863,12 +887,14 @@ namespace SparkCrashReporter
                 }
                 name = candidate;
             }
-            return !name.empty() && name != "." && name != "..";
+            return IsSafeArtifactLeaf(PathToUtf8(name));
         }
 
         bool OpenArtifact(const PinnedDirectory& root, const std::filesystem::path& name, ScopedNativeHandle& output,
                           ArtifactIdentity& identity, std::uint64_t* size = nullptr, bool requestDelete = false)
         {
+            if (!IsSafeArtifactLeaf(PathToUtf8(name)))
+                return false;
 #ifdef _WIN32
             const DWORD access = GENERIC_READ | (requestDelete ? DELETE : 0);
             const DWORD sharing = FILE_SHARE_READ | (requestDelete ? FILE_SHARE_DELETE : 0);
@@ -876,7 +902,8 @@ namespace SparkCrashReporter
                                                   FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
 #else
             (void)requestDelete;
-            int flags = O_RDONLY;
+            // Opening a FIFO can block before fstat has a chance to reject it.
+            int flags = O_RDONLY | O_NONBLOCK;
 #ifdef O_NOFOLLOW
             flags |= O_NOFOLLOW;
 #endif
@@ -1368,6 +1395,12 @@ namespace SparkCrashReporter
 
     bool WriteManifest(const std::string& path, const CrashManifest& m)
     {
+        for (const std::string* value :
+             {&m.enginePID, &m.timestamp, &m.dumpFile, &m.logFile, &m.screenshotFile, &m.zipFile, &m.crashTitle})
+        {
+            if (value->size() > kMaxJsonStringBytes)
+                return false;
+        }
         const std::filesystem::path manifestPath = PathFromUtf8(path);
         PinnedDirectory root;
         if (!OpenPinnedDirectory(
@@ -1384,19 +1417,20 @@ namespace SparkCrashReporter
 
         std::ostringstream json;
         json << "{\n";
-        json << R"(  "enginePID": ")" << JsonEscape(m.enginePID) << "\",\n";
-        json << R"(  "timestamp": ")" << JsonEscape(m.timestamp) << "\",\n";
+        json << R"(  "enginePID": ")" << JsonEscape(RedactDiagnosticText(m.enginePID)) << "\",\n";
+        json << R"(  "timestamp": ")" << JsonEscape(RedactDiagnosticText(m.timestamp)) << "\",\n";
         json << R"(  "dumpFile": ")" << JsonEscape(m.dumpFile) << "\",\n";
         json << R"(  "logFile": ")" << JsonEscape(m.logFile) << "\",\n";
         json << R"(  "screenshotFile": ")" << JsonEscape(m.screenshotFile) << "\",\n";
         json << R"(  "zipFile": ")" << JsonEscape(m.zipFile) << "\",\n";
-        json << R"(  "crashTitle": ")" << JsonEscape(m.crashTitle) << "\",\n";
+        json << R"(  "crashTitle": ")" << JsonEscape(RedactDiagnosticText(m.crashTitle)) << "\",\n";
         json << "  \"requireConsent\": " << (m.requireConsent ? "true" : "false") << ",\n";
         json << "  \"allowScreenshotRefusal\": " << (m.allowScreenshotRefusal ? "true" : "false") << ",\n";
         json << "  \"promptUserDescription\": " << (m.promptUserDescription ? "true" : "false") << ",\n";
         json << "  \"fullMemoryDump\": " << (m.fullMemoryDump ? "true" : "false") << "\n";
         json << "}\n";
-        return WriteNewFileInDirectory(root, manifestName, json.str());
+        const std::string serialized = json.str();
+        return serialized.size() <= kMaxManifestBytes && WriteNewFileInDirectory(root, manifestName, serialized);
     }
 
     // ============================================================================
@@ -1555,7 +1589,7 @@ namespace SparkCrashReporter
             answer.push_back(next);
         }
         // Like std::getline, end of input with nothing read is no answer.
-        if (!terminated && answer.empty())
+        if (input.bad() || (!terminated && answer.empty()))
         {
             return false;
         }
@@ -1795,17 +1829,17 @@ namespace SparkCrashReporter
         std::cerr << "\n";
         // Manifest strings are untrusted and may decode JSON escapes into
         // terminal control sequences, so every one is rendered inert.
-        std::cerr << "The engine has crashed: " << TerminalSafe(manifest.crashTitle) << "\n";
-        std::cerr << "Timestamp: " << TerminalSafe(manifest.timestamp) << "\n";
-        std::cerr << "Crash log: " << TerminalSafe(manifest.logFile) << "\n";
+        std::cerr << "The engine has crashed: " << TerminalSafe(RedactDiagnosticText(manifest.crashTitle)) << "\n";
+        std::cerr << "Timestamp: " << TerminalSafe(RedactDiagnosticText(manifest.timestamp)) << "\n";
+        std::cerr << "Crash log: " << TerminalSafe(RedactDiagnosticText(manifest.logFile)) << "\n";
         std::cerr << "Crash log bytes read safely: " << crashLog.size() << "\n";
         if (!manifest.dumpFile.empty())
         {
-            std::cerr << "Dump file: " << TerminalSafe(manifest.dumpFile) << "\n";
+            std::cerr << "Dump file: " << TerminalSafe(RedactDiagnosticText(manifest.dumpFile)) << "\n";
         }
         if (!manifest.screenshotFile.empty())
         {
-            std::cerr << "Screenshot: " << TerminalSafe(manifest.screenshotFile) << "\n";
+            std::cerr << "Screenshot: " << TerminalSafe(RedactDiagnosticText(manifest.screenshotFile)) << "\n";
         }
         if (!manifest.zipFile.empty())
         {
@@ -1827,14 +1861,32 @@ namespace SparkCrashReporter
         {
             if (ui.notifyIssueOutcome)
             {
-                ui.notifyIssueOutcome(message, confirmed);
+                try
+                {
+                    ui.notifyIssueOutcome(message, confirmed);
+                    return;
+                }
+                catch (...)
+                {
+                    // Delivery state is already persisted. A failed UI backend
+                    // must not discard the remaining stderr notification.
+                }
             }
-            else
-            {
-                std::cerr << message << '\n';
-            }
+            std::cerr << message << '\n';
         };
         constexpr std::string_view manualIssueUrl = "https://github.com/Krilliac/SparkEngine/issues/new";
+
+        const auto askConsent = [&ui](const std::string& message, const char* title, bool publication)
+        {
+            try
+            {
+                return ui.ask && ui.ask(message, title, publication);
+            }
+            catch (...)
+            {
+                return false;
+            }
+        };
 
         // Consent. manifest.requireConsent only controls the local review
         // prompt; it comes from the manifest (or the engine's screenshot
@@ -1850,7 +1902,7 @@ namespace SparkCrashReporter
                 consentMessage += "\n\nIf you continue, a metadata-only GitHub Issue will be attempted publicly. "
                                   "No log, dump, screenshot, path, or description will be sent.";
             }
-            shouldReview = ui.ask && ui.ask(consentMessage, "Crash Report", autoIssues); // no dialog declines
+            shouldReview = askConsent(consentMessage, "Crash Report", autoIssues); // no dialog declines
         }
 
         if (!shouldReview)
@@ -1863,9 +1915,8 @@ namespace SparkCrashReporter
         bool includeScreenshot = true;
         if (manifest.allowScreenshotRefusal && !manifest.screenshotFile.empty())
         {
-            includeScreenshot =
-                ui.ask && ui.ask("Include a screenshot of the last rendered frame with the crash report?",
-                                 "Screenshot Consent", false);
+            includeScreenshot = askConsent("Include a screenshot of the last rendered frame with the crash report?",
+                                           "Screenshot Consent", false);
         }
 
         if (!includeScreenshot && !manifest.screenshotFile.empty())
@@ -2078,7 +2129,7 @@ namespace SparkCrashReporter
 
     int WatchAndReport(const std::string& manifestDir, const std::string& enginePID)
     {
-        std::cerr << "[CrashReporter] Watching engine process (PID " << enginePID << ")...\n";
+        std::cerr << "[CrashReporter] Watching engine process (PID " << TerminalSafe(enginePID) << ")...\n";
 
         PinnedDirectory manifestRoot;
         if (!OpenPinnedDirectory(PathFromUtf8(manifestDir), manifestRoot))

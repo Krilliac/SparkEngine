@@ -31,6 +31,17 @@ namespace Spark::Net
     inline constexpr std::size_t MAX_NETWORK_MESSAGE_PAYLOAD_SIZE =
         MAX_UDP_WIRE_DATAGRAM_SIZE - NETWORK_MAX_WIRE_HEADER_SIZE - NETWORK_FRAME_OVERHEAD;
 
+    // Per-peer retransmission storage. Count also bounds zero-length control messages.
+    inline constexpr std::size_t MAX_UNACKED_RELIABLE_MESSAGES = 4096;
+    inline constexpr std::size_t MAX_UNACKED_RELIABLE_BYTES = 8 * 1024 * 1024;
+
+    [[nodiscard]] inline constexpr bool CanBufferReliableMessage(std::size_t count, std::size_t bytes,
+                                                                 std::size_t payloadBytes) noexcept
+    {
+        return count < MAX_UNACKED_RELIABLE_MESSAGES && bytes <= MAX_UNACKED_RELIABLE_BYTES &&
+               payloadBytes <= MAX_UNACKED_RELIABLE_BYTES - bytes;
+    }
+
     // Kernel buffer sizes for Spark's UDP sockets. BSD-derived stacks (macOS) refuse to send a datagram
     // larger than SO_SNDBUF and hold exactly SO_RCVBUF bytes of queued datagrams (Linux doubles the request).
     // The send buffer must admit one maximum datagram. The receive buffer must admit one while other

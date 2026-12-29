@@ -94,8 +94,8 @@ namespace SparkInstaller
         struct GuiState
         {
             Page page = Page::Welcome;
-            char destBuf[1024] = {};
-            char refBuf[256] = "Working";
+            std::string destBuf;
+            std::string refBuf = "Working";
             int presetIdx = 0; // Index into kPresetNames; -1 once a component was toggled by hand.
             bool focusPath = false;
             bool updateChosen = false;
@@ -144,14 +144,41 @@ namespace SparkInstaller
             ~BackendSession() { GuiBackend_Shutdown(); }
         };
 
-        template <std::size_t N> void CopyToBuffer(char (&buffer)[N], const std::string& text)
+        // Run-thread scope owns the borrowed log callback until its worker has
+        // joined, including when drawing throws. Restoration uses a noexcept move.
+        struct InstallSession
         {
-            std::snprintf(buffer, N, "%s", text.c_str());
+            GuiState& state;
+            InstallerContext& context;
+            LogSink savedLog;
+
+            ~InstallSession()
+            {
+                if (state.worker.joinable())
+                {
+                    state.worker.join();
+                }
+                context.log = std::move(savedLog);
+            }
+        };
+
+        // Keep the entire selected path/ref, including across edits. Truncating
+        // a UTF-8 path can select a different, existing install.
+        void EditText(const char* label, std::string& value)
+        {
+            const auto resize = [](ImGuiInputTextCallbackData* data) -> int
+            {
+                auto& text = *static_cast<std::string*>(data->UserData);
+                text.resize(static_cast<std::size_t>(data->BufTextLen));
+                data->Buf = text.data();
+                return 0;
+            };
+            ImGui::InputText(label, value.data(), value.capacity() + 1, ImGuiInputTextFlags_CallbackResize, resize,
+                             &value);
         }
 
-        std::string Trimmed(const char* text)
+        std::string Trimmed(std::string value)
         {
-            std::string value = text != nullptr ? text : "";
             const auto isSpace = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
             while (!value.empty() && isSpace(value.back()))
             {
@@ -263,7 +290,7 @@ namespace SparkInstaller
             s.updateChosen = true;
             if (!prior.ref.empty())
             {
-                CopyToBuffer(s.refBuf, prior.ref);
+                s.refBuf = prior.ref;
             }
             ctx.configManager.InitDefaults();
             for (auto& option : ctx.configManager.config.options)
@@ -718,14 +745,14 @@ namespace SparkInstaller
                 ImGui::SetKeyboardFocusHere();
                 s.focusPath = false;
             }
-            ImGui::InputText("##dest", s.destBuf, sizeof(s.destBuf));
+            EditText("##dest", s.destBuf);
 #ifdef _WIN32
             ImGui::SameLine();
             if (ui::SecondaryButton("Browse...", ImVec2(browseWidth, 0.0f)))
             {
                 std::string chosen;
                 if (GuiBackend_PickFolder(Trimmed(s.destBuf), chosen))
-                    CopyToBuffer(s.destBuf, chosen);
+                    s.destBuf = std::move(chosen);
             }
 #endif
             RefreshPrior(s);
@@ -760,9 +787,10 @@ namespace SparkInstaller
         {
             PageTitle("Which version?", "Pick a channel, or type any branch or tag.");
             int choice = RefChoiceIndex(Trimmed(s.refBuf));
-            if (ui::SegmentedControl("##ref", kRefLabels, kRefChoiceCount, &choice))
+            if (ui::SegmentedControl("##ref", kRefLabels, kRefChoiceCount, &choice) && choice >= 0 &&
+                choice < kRefChoiceCount)
             {
-                CopyToBuffer(s.refBuf, kRefValues[choice]);
+                s.refBuf = kRefValues[choice];
             }
             ImGui::Dummy(ImVec2(0.0f, ui::Px(4.0f)));
             ImGui::PushTextWrapPos(0.0f);
@@ -775,7 +803,7 @@ namespace SparkInstaller
             ImGui::Dummy(ImVec2(0.0f, ui::Px(8.0f)));
             ui::SecondaryText("Branch or tag");
             ImGui::SetNextItemWidth(-FLT_MIN);
-            ImGui::InputText("##ref_custom", s.refBuf, sizeof(s.refBuf));
+            EditText("##ref_custom", s.refBuf);
         }
 
         void DrawComponents(GuiState& s, InstallerContext& ctx)
@@ -1131,14 +1159,14 @@ namespace SparkInstaller
             const fs::path cwd = fs::current_path(ec);
             initialDest = ec ? std::string("SparkEngine") : PathToUtf8(cwd / "SparkEngine");
         }
-        CopyToBuffer(s.destBuf, initialDest);
+        s.destBuf = std::move(initialDest);
         if (!ctx.ref.empty())
         {
-            CopyToBuffer(s.refBuf, ctx.ref);
+            s.refBuf = ctx.ref;
         }
         ApplyPreset(ctx, s.presetIdx);
 
-        const LogSink savedLog = ctx.log;
+        InstallSession session{s, ctx, ctx.log};
         while (GuiBackend_BeginFrame())
         {
             if (GuiBackend_ConsumeCloseRequest())
@@ -1171,7 +1199,6 @@ namespace SparkInstaller
         {
             s.worker.join();
         }
-        ctx.log = savedLog;
         m_exitCode = s.started ? s.exitCode.load() : 0;
         return true;
     }

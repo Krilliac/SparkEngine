@@ -242,6 +242,7 @@ namespace Spark::HLOD
             }
             m_bounds = bounds;
             m_cellSize = cellSize;
+            m_loadedCells.clear();
             m_cells.clear();
             m_entityToCell.clear();
         }
@@ -251,6 +252,13 @@ namespace Spark::HLOD
         {
             auto [cx, cz] = PositionToCell(position);
             uint64_t key = CellKey(cx, cz);
+
+            if (auto previous = m_entityToCell.find(entityId); previous != m_entityToCell.end())
+            {
+                if (previous->second == key)
+                    return;
+                RemoveEntity(entityId);
+            }
 
             auto it = m_cells.find(key);
             if (it == m_cells.end())

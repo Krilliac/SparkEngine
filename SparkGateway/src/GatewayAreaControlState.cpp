@@ -7,6 +7,7 @@
 
 #include <charconv>
 #include <iomanip>
+#include <locale>
 #include <sstream>
 #include <system_error>
 
@@ -39,6 +40,7 @@ namespace Spark::Gateway
     std::string SerializeAreaControlState(const AreaControlSessions& sessions)
     {
         std::ostringstream output;
+        output.imbue(std::locale::classic());
         output << "v2\n";
         for (const auto& [session, fence] : sessions)
         {
@@ -50,7 +52,10 @@ namespace Spark::Gateway
 
     bool ParseAreaControlState(std::string_view text, AreaControlSessions& out)
     {
+        if (text.size() > kMaxAreaControlStateBytes)
+            return false;
         std::istringstream input{std::string(text)};
+        input.imbue(std::locale::classic());
         input >> std::ws;
         if (input.peek() == std::char_traits<char>::eof())
         {
@@ -78,7 +83,9 @@ namespace Spark::Gateway
                 !ReadUnsigned(input, fence.sourceArea) || !ReadUnsigned(input, fence.targetArea) || session.empty() ||
                 session.size() > kMaxAreaControlSessionIdBytes || fence.epoch == 0 || phase < 1 ||
                 phase > static_cast<unsigned int>(AreaControlPhase::Abort) || fence.sourceArea == 0 ||
-                fence.targetArea == 0 || loaded.contains(session))
+                fence.targetArea == 0 || fence.sourceArea == fence.targetArea ||
+                session.find_first_of(std::string_view("\0\r\n", 3)) != std::string::npos ||
+                loaded.size() >= kMaxAreaControlSessions || loaded.contains(session))
             {
                 return false;
             }

@@ -10,6 +10,7 @@
 #include <cctype>
 #include <exception>
 #include <fstream>
+#include <limits>
 #include <random>
 
 namespace Spark::Daemon
@@ -132,7 +133,7 @@ namespace Spark::Daemon
     {
         std::string sessionId;
         std::string name;
-        if (!DecodeJoinRequest(payload, sessionId, name) || name.empty())
+        if (!DecodeJoinRequest(payload, sessionId, name) || name.empty() || name.find('\0') != std::string::npos)
             return MakeError("malformed join request");
         std::lock_guard lock(m_mutex);
         auto sessionIt = m_sessions.find(sessionId);
@@ -207,7 +208,8 @@ namespace Spark::Daemon
     {
         CollaborationAuth auth;
         std::string nodeId;
-        if (!DecodeAuthString(payload, auth, nodeId, kMaximumNodeIdLength) || nodeId.empty())
+        if (!DecodeAuthString(payload, auth, nodeId, kMaximumNodeIdLength) || nodeId.empty() ||
+            nodeId.find('\0') != std::string::npos)
             return MakeError("malformed lock request");
         std::lock_guard lock(m_mutex);
         auto* session = AuthenticateLocked(auth);
@@ -238,7 +240,8 @@ namespace Spark::Daemon
     {
         CollaborationAuth auth;
         std::string nodeId;
-        if (!DecodeAuthString(payload, auth, nodeId, kMaximumNodeIdLength) || nodeId.empty())
+        if (!DecodeAuthString(payload, auth, nodeId, kMaximumNodeIdLength) || nodeId.empty() ||
+            nodeId.find('\0') != std::string::npos)
             return MakeError("malformed release-lock request");
         std::lock_guard lock(m_mutex);
         auto* session = AuthenticateLocked(auth);
@@ -257,12 +260,15 @@ namespace Spark::Daemon
         CollaborationAuth auth;
         std::string nodeId;
         std::string editPayload;
-        if (!DecodeEditRequest(payload, auth, nodeId, editPayload) || nodeId.empty() || editPayload.empty())
+        if (!DecodeEditRequest(payload, auth, nodeId, editPayload) || nodeId.empty() || editPayload.empty() ||
+            nodeId.find('\0') != std::string::npos)
             return MakeError("malformed edit request");
         std::lock_guard lock(m_mutex);
         auto* session = AuthenticateLocked(auth);
         if (!session)
             return MakeError("invalid collaboration capability");
+        if (session->nextSequence == std::numeric_limits<uint64_t>::max())
+            return MakeError("session edit sequence exhausted");
         auto lockIt = session->locks.find(nodeId);
         if (lockIt == session->locks.end() || lockIt->second != auth.peerId)
             return MakeError("edit requires a node lock owned by the submitting peer");
@@ -351,10 +357,14 @@ namespace Spark::Daemon
         auto sessionIt = m_sessions.find(auth.sessionId);
         if (sessionIt == m_sessions.end())
             return nullptr;
+        // Expiry is an authorization boundary. Refreshing lastSeen before this
+        // check would let an expired capability revive itself indefinitely.
+        const auto now = std::chrono::steady_clock::now();
+        PruneExpiredLocked(sessionIt->second, now);
         auto peerIt = sessionIt->second.peers.find(auth.peerId);
         if (peerIt == sessionIt->second.peers.end() || !SecureEquals(peerIt->second.token, auth.token))
             return nullptr;
-        peerIt->second.lastSeen = std::chrono::steady_clock::now();
+        peerIt->second.lastSeen = now;
         return &sessionIt->second;
     }
 

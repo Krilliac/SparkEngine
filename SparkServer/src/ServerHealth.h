@@ -57,8 +57,8 @@ namespace Spark::Server
      * under-reports, and ranks in the overflow bucket report the exact maximum.
      * The summary covers every tick since the last Reset().
      *
-     * Record() is called by the server loop thread only; Summarize() may run on
-     * any thread concurrently and always returns an internally consistent view.
+     * Record() and Summarize() may run on any thread concurrently. A summary is a
+     * cumulative snapshot; samples still being published may appear on the next call.
      */
     class TickLatencyHistogram
     {
@@ -67,7 +67,7 @@ namespace Spark::Server
         static constexpr std::array<uint64_t, 15> BucketUpperBoundsMicros = {
             50, 100, 250, 500, 1000, 2000, 4000, 8000, 16000, 33000, 66000, 100000, 250000, 500000, 1000000};
 
-        /** [loop thread] Add one tick's work duration. Negative durations count as zero. */
+        /** [any thread] Add one tick's work duration. Negative durations count as zero. */
         void Record(std::chrono::nanoseconds duration) noexcept;
         /** [any thread] Summarize every sample recorded since the last Reset(). */
         [[nodiscard]] TickLatencySummary Summarize() const noexcept;

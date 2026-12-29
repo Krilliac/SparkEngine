@@ -358,9 +358,15 @@ namespace SparkInstaller
         // when the local branch has no configured upstream; otherwise the
         // installer could build stale local source while reporting success.
         const std::string remoteRef = "refs/remotes/origin/" + ref;
-        if (Run("show-ref --verify --quiet " + EncodeProcessRunnerArgument(remoteRef), destination, log) != 0)
+        const int remoteStatus =
+            Run("show-ref --verify --quiet " + EncodeProcessRunnerArgument(remoteRef), destination, log);
+        if (remoteStatus == 1)
         {
             return true;
+        }
+        if (remoteStatus != 0)
+        {
+            return false;
         }
         return Run("pull --ff-only origin " + EncodeProcessRunnerArgument(ref), destination, log) == 0;
     }

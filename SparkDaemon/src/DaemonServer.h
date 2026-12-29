@@ -45,7 +45,7 @@ namespace Spark::Daemon
         DaemonServer& operator=(DaemonServer&&) = delete;
 
         /// Register a service before `Run()`. Overwrites any existing service with
-        /// the same `ServiceId`.
+        /// the same `ServiceId`. Throws std::logic_error while Run is active.
         void AddService(std::unique_ptr<ServiceBase> service);
 
         /// Flag that forces `Run()` to exit after its current `accept()` cycle.
@@ -93,10 +93,15 @@ namespace Spark::Daemon
             // never copy them, so the atomic<bool> doesn't need a move constructor.
         };
 
-        void HandleConnection(std::intptr_t connFd, std::atomic<bool>& doneFlag);
+        void HandleConnection(std::intptr_t connFd, std::atomic<bool>& doneFlag) noexcept;
         void ReapFinishedWorkers();
 
         std::unordered_map<uint16_t, std::unique_ptr<ServiceBase>> m_services;
+        // Lifecycle/registration state is protected separately from worker reaping.
+        // Run owns m_runMutex until all workers have stopped; destruction waits for it.
+        std::mutex m_runMutex;
+        mutable std::mutex m_stateMutex;
+        bool m_running = false;
         std::mutex m_threadsMutex;
         std::list<ClientWorker> m_clientWorkers;
         size_t m_maximumClientWorkers = kDefaultMaximumClientWorkers;

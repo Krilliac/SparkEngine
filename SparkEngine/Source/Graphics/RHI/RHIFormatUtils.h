@@ -13,6 +13,7 @@
 #pragma once
 
 #include "RHITypes.h"
+#include <algorithm>
 #include <cstdint>
 
 namespace Spark
@@ -135,6 +136,30 @@ namespace Spark
             default:
                 return false;
             }
+        }
+
+        struct TextureUploadLayout
+        {
+            uint32_t width;
+            uint32_t height;
+            uint32_t rows;
+            uint64_t rowBytes;
+        };
+
+        /// Tight source rows count blocks for BC textures. The copy footprint still uses texel dimensions.
+        [[nodiscard]] inline constexpr TextureUploadLayout GetTextureUploadLayout(const RHITextureDesc& desc,
+                                                                                  uint32_t mipLevel)
+        {
+            if (mipLevel >= desc.mipLevels || mipLevel >= 32)
+                return {};
+
+            const uint32_t width = std::max(1u, desc.width >> mipLevel);
+            const uint32_t height = std::max(1u, desc.height >> mipLevel);
+            const bool compressed = IsCompressedFormat(desc.format);
+            // Round up without overflowing even for UINT32_MAX dimensions.
+            const uint32_t columns = compressed ? 1u + (width - 1u) / 4u : width;
+            const uint32_t rows = compressed ? 1u + (height - 1u) / 4u : height;
+            return {width, height, rows, static_cast<uint64_t>(columns) * GetFormatSize(desc.format)};
         }
 
         /// @brief Returns true if the format is a depth or depth-stencil format.

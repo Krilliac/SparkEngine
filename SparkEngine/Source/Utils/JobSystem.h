@@ -300,24 +300,43 @@ namespace Spark
             std::vector<std::future<void>> futures;
             futures.reserve(batchCount);
 
-            for (int batchStart = begin; batchStart < end; batchStart += batchSize)
+            std::exception_ptr firstFailure;
+            try
             {
-                int batchEnd = std::min(batchStart + batchSize, end);
-                futures.push_back(Submit(
-                    [batchStart, batchEnd, body]()
-                    {
-                        for (int i = batchStart; i < batchEnd; ++i)
+                for (int batchStart = begin; batchStart < end; batchStart += batchSize)
+                {
+                    int batchEnd = std::min(batchStart + batchSize, end);
+                    // An explicit init-capture lets a throwing callable copy reach the catch on MSVC.
+                    futures.push_back(Submit(
+                        [batchStart, batchEnd, batchBody = std::decay_t<Func>(body)]()
                         {
-                            body(i);
-                        }
-                    }));
+                            for (int i = batchStart; i < batchEnd; ++i)
+                            {
+                                batchBody(i);
+                            }
+                        }));
+                }
+            }
+            catch (...)
+            {
+                firstFailure = std::current_exception();
             }
 
-            // Wait for all batches
+            // Even a failed submission can leave earlier batches using caller-owned captures.
             for (auto& f : futures)
             {
-                f.get();
+                try
+                {
+                    f.get();
+                }
+                catch (...)
+                {
+                    if (!firstFailure)
+                        firstFailure = std::current_exception();
+                }
             }
+            if (firstFailure)
+                std::rethrow_exception(firstFailure);
         }
 
         /**

@@ -109,7 +109,7 @@ namespace Spark::Daemon::Wire
         /// so a few bytes claiming thousands of records allocate nothing.
         [[nodiscard]] bool CanHold(uint32_t count, size_t minimumRecordBytes) const noexcept
         {
-            return count <= Remaining() / minimumRecordBytes;
+            return minimumRecordBytes != 0 && count <= Remaining() / minimumRecordBytes;
         }
 
       private:

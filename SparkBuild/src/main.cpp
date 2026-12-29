@@ -140,8 +140,9 @@ namespace
         }
 
         const std::filesystem::path enginePath = std::filesystem::path(args.enginePath);
-        if (!std::filesystem::is_directory(enginePath) ||
-            !std::filesystem::is_regular_file(enginePath / "CMakeLists.txt"))
+        std::error_code pathError;
+        if (!std::filesystem::is_directory(enginePath, pathError) || pathError ||
+            !std::filesystem::is_regular_file(enginePath / "CMakeLists.txt", pathError) || pathError)
         {
             std::cerr << "SparkBuild plan error: engine path must contain CMakeLists.txt: " << args.enginePath << "\n";
             return 2;
@@ -196,6 +197,8 @@ int main(int argc, char* argv[])
         }
         if (arg == "--plan")
             return RunPlan(argc, argv);
+        std::cerr << "Unknown SparkBuild option: " << arg << "\n";
+        return 2;
     }
 
     // Interactive TUI mode

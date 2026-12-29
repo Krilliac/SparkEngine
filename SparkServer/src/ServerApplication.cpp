@@ -6,6 +6,7 @@
 #include "ServerApplication.h"
 
 #include "GatewayAreaControl.h"
+#include "ServiceConfigValidation.h"
 
 #include "Core/EngineContext.h"
 #include "Core/EngineRuntime.h"
@@ -186,11 +187,13 @@ namespace Spark::Server
 
             options.server.serverName = config.GetString("Server", "name", options.server.serverName);
             options.server.motd = config.GetString("Server", "motd", options.server.motd);
-            const int port = config.GetInt("Network", "port", options.server.port);
-            const int maxClients = config.GetInt("Network", "max_clients", options.server.maxClients);
-            const float tickRate = config.GetFloat("Network", "tick_rate", options.server.tickRate);
-            if (port < 1 || port > 65535 || maxClients < 1 || maxClients > Net::MAX_SERVER_CLIENTS ||
-                !std::isfinite(tickRate) || tickRate < 1.0f || tickRate > 1000.0f)
+            int port = options.server.port;
+            int maxClients = options.server.maxClients;
+            float tickRate = options.server.tickRate;
+            if (!Services::ReadConfigNumber(config, "Network", "port", 1, 65535, port) ||
+                !Services::ReadConfigNumber(config, "Network", "max_clients", 1,
+                                            static_cast<int>(Net::MAX_SERVER_CLIENTS), maxClients) ||
+                !Services::ReadConfigNumber(config, "Network", "tick_rate", 1.0f, 1000.0f, tickRate))
             {
                 error = "Server config contains an out-of-range port, max_clients, or tick_rate";
                 return false;
@@ -237,9 +240,14 @@ namespace Spark::Server
                 configuredLanBroadcast = requested;
             }
             options.server.mapRotation = SplitCommaSeparated(config.GetString("Game", "maps", "default"));
-            options.server.scoreLimit = config.GetInt("Game", "score_limit", options.server.scoreLimit);
-            options.server.timeLimitMinutes =
-                config.GetFloat("Game", "time_limit_minutes", options.server.timeLimitMinutes);
+            if (!Services::ReadConfigNumber(config, "Game", "score_limit", 0, std::numeric_limits<int>::max(),
+                                            options.server.scoreLimit) ||
+                !Services::ReadConfigNumber(config, "Game", "time_limit_minutes", 0.0f,
+                                            std::numeric_limits<float>::max(), options.server.timeLimitMinutes))
+            {
+                error = "Invalid Game.score_limit or Game.time_limit_minutes";
+                return false;
+            }
 
             const std::string module = config.GetString("Modules", "module");
             const std::string manifest = config.GetString("Modules", "manifest");
@@ -263,9 +271,8 @@ namespace Spark::Server
                 options.gatewayKeyFile = gatewayKey;
             if (!controlState.empty())
                 options.controlStateFile = controlState;
-            const int interval =
-                config.GetInt("Status", "interval_ms", static_cast<int>(options.statusInterval.count()));
-            if (interval < 100 || interval > 3600000)
+            int interval = static_cast<int>(options.statusInterval.count());
+            if (!Services::ReadConfigNumber(config, "Status", "interval_ms", 100, 3600000, interval))
             {
                 error = "Status.interval_ms must be between 100 and 3600000";
                 return false;
@@ -673,6 +680,8 @@ namespace Spark::Server
         while (true)
         {
             const auto tickStart = std::chrono::steady_clock::now();
+            if (m_options.externalStopRequested && m_options.externalStopRequested->load(std::memory_order_acquire))
+                RequestStop();
             if (!m_options.stopFile.empty())
             {
                 std::error_code stopError;

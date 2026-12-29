@@ -275,6 +275,44 @@ bool SparkGameMMOModule::OnLoad(Spark::IEngineContext* context)
         }
         m_playerSystem->SetSessionGate(m_sessionGate.get());
         m_worldSetup->SetSessionGateRequired(true);
+        // Only an authenticated, active account's admitted world actor may relay chat.
+        // Account IDs in this in-memory showcase are allocated contiguously from one.
+        m_chatSystem->SetSenderAdmissionPolicy(
+            [this, owners = std::unordered_map<uint32_t, uint32_t>{}](uint32_t senderId) mutable
+            {
+                if (!m_playerSystem || !m_characterSystem || !m_accountSystem || !m_sessionGate)
+                    return false;
+                const auto* player = m_playerSystem->GetPlayer(senderId);
+                if (!player || player->characterId == 0)
+                    return false;
+                uint32_t accountId = 0;
+                const auto cached = owners.find(player->characterId);
+                if (cached != owners.end() && m_characterSystem->OwnsCharacter(cached->second, player->characterId))
+                    accountId = cached->second;
+                if (accountId == 0)
+                {
+                    const size_t accountCount = m_accountSystem->GetAccountCount();
+                    for (size_t index = 1; index <= accountCount; ++index)
+                    {
+                        const auto candidate = static_cast<uint32_t>(index);
+                        if (m_characterSystem->OwnsCharacter(candidate, player->characterId))
+                        {
+                            accountId = candidate;
+                            break;
+                        }
+                    }
+                    if (accountId == 0)
+                        return false;
+                    if (owners.size() >= MMO::MMOSessionGate::MaxSessions)
+                        owners.clear();
+                    owners[player->characterId] = accountId;
+                }
+                const auto account = m_accountSystem->GetAccount(accountId);
+                const auto session = m_accountSystem->GetSessionByAccount(accountId);
+                return account && account->status == MMO::AccountStatus::Active && session && session->authenticated &&
+                       session->activeCharacterId == player->characterId &&
+                       m_accountSystem->ValidateSession(session->sessionToken);
+            });
         if (context->IsHeadless())
         {
             m_networkStartPending = true;
@@ -433,6 +471,8 @@ void SparkGameMMOModule::OnUnload()
 void SparkGameMMOModule::ShutdownSystems()
 {
 #ifdef ENABLE_NETWORKING
+    if (m_chatSystem)
+        m_chatSystem->SetSenderAdmissionPolicy({});
     if (m_sessionGate)
     {
         if (m_playerSystem)

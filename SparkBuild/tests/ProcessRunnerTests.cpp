@@ -712,11 +712,44 @@ namespace
         fs::remove_all(plantDirectory, error);
         return failures == 0 ? 0 : 1;
     }
+    int RunSyncArgumentTest(const std::filesystem::path& executable)
+    {
+        std::string command = BuildBinaryOutputCommand(executable);
+        const std::string option = "--emit-binary-output";
+        const size_t position = command.find(option);
+        if (position == std::string::npos)
+            return 1;
+        command.replace(position, option.size(), "--check-empty-arguments");
+        command += " \"\" \"a b\" \"\"";
+        SparkBuild::ProcessRunner runner;
+        std::string output;
+        if (runner.RunSync(command, {}, output) != 0)
+        {
+            std::cerr << "FAIL: RunSync dropped an empty argument\n";
+            return 1;
+        }
+        output = "old output";
+        if (runner.RunSync("\"unterminated", {}, output) == 0 || !output.empty())
+        {
+            std::cerr << "FAIL: malformed command succeeded or retained stale output\n";
+            return 1;
+        }
+        command.push_back('\0');
+        command += "ignored";
+        if (runner.RunSync(command, {}, output) == 0 || runner.RunAsync(command, {}, {}, {}))
+        {
+            std::cerr << "FAIL: embedded NUL command was accepted\n";
+            return 1;
+        }
+        return 0;
+    }
 } // namespace
 
 int main(int argc, char** argv)
 {
     const std::filesystem::path executable = std::filesystem::absolute(argv[0]);
+    if (argc == 5 && std::string(argv[1]) == "--check-empty-arguments")
+        return std::string(argv[2]).empty() && std::string(argv[3]) == "a b" && std::string(argv[4]).empty() ? 0 : 1;
     if (argc == 3 && std::string(argv[1]) == "--sentinel")
     {
         return SentinelMain(argv[2]);
@@ -742,8 +775,9 @@ int main(int argc, char** argv)
     const int destructionResult = RunCompletionOwnedDestructionTest(executable);
     const int binaryOutputResult = RunSyncBinaryOutputTest(executable);
     const int plantedToolResult = RunPlantedToolSearchTest(executable);
+    const int argumentResult = RunSyncArgumentTest(executable);
     return cancellationResult == 0 && reentryResult == 0 && destructionResult == 0 && binaryOutputResult == 0 &&
-                   plantedToolResult == 0
+                   plantedToolResult == 0 && argumentResult == 0
                ? 0
                : 1;
 }

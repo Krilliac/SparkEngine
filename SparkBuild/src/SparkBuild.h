@@ -46,7 +46,7 @@ namespace SparkBuild
 
         // Build
         void ShowBuildMenu();
-        void GenerateProject();
+        bool GenerateProject();
         void BuildProject();
         void GenerateAndBuild();
         void CleanBuild();

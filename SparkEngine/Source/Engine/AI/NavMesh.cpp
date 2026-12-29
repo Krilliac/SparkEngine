@@ -22,9 +22,19 @@ namespace Spark::AI
     // NavMeshQuery
     // ============================================================================
 
-    NavMeshQuery::NavMeshQuery(const NavMeshData* navMesh) : m_navMesh(navMesh)
+    NavMeshQuery::NavMeshQuery(const NavMeshData* navMesh) : m_navMesh(std::shared_ptr<const NavMeshData>{}, navMesh)
     {
         SPARK_WARN_IF_NULL(Spark::LogCategory::AI, navMesh);
+        // CreateQuery passes the registered raw pointer. Pin its owner when present,
+        // leaving external (including stack) meshes as non-owning aliases.
+        for (const auto& [name, mesh] : NavMeshManager::GetInstance().m_navMeshes)
+        {
+            if (mesh.get() == navMesh)
+            {
+                m_navMesh = mesh;
+                break;
+            }
+        }
     }
 
     NavMeshHit NavMeshQuery::FindNearestPoint(const XMFLOAT3& position, float searchRadius) const
@@ -1006,14 +1016,26 @@ namespace Spark::AI
 
     PathResult NavMeshQuery::FindPathCached(const PathRequest& request, float currentTime) const
     {
-        uint64_t key = HashPathKey(request.start, request.end);
+        if (!m_navMesh || m_navMesh->triangles.empty())
+            return {};
+
+        const PathKey key{HashPathKey(request.start, request.end), m_navMesh.get(), m_navMesh->triangles.size(),
+                          request.includeFlags, request.excludeFlags};
+        const auto allowed = [&](const PathPoint& point)
+        {
+            if (point.triangleIndex >= m_navMesh->triangles.size())
+                return false;
+            const auto flags = m_navMesh->triangles[point.triangleIndex].flags;
+            return (flags & request.includeFlags) != 0 && (flags & request.excludeFlags) == 0;
+        };
 
         // Check cache
         auto it = m_pathCache.find(key);
         if (it != m_pathCache.end())
         {
             const auto& cached = it->second;
-            if (currentTime - cached.timestamp < PATH_CACHE_EXPIRY)
+            const auto& path = cached.result.path;
+            if (currentTime - cached.timestamp < PATH_CACHE_EXPIRY && std::all_of(path.begin(), path.end(), allowed))
             {
                 return cached.result;
             }
@@ -1022,21 +1044,17 @@ namespace Spark::AI
 
         // Cache miss — compute path
         PathResult result = FindPath(request);
+        // FindPath's same-triangle shortcut bypasses neighbor filtering. The start
+        // triangle of a longer path also never goes through the neighbor check.
+        if (result.found && (!allowed(result.path.front()) || !allowed(result.path.back())))
+            result = {};
 
         // Evict oldest entry if cache is full
         if (m_pathCache.size() >= MAX_CACHED_PATHS)
         {
-            float oldestTime = currentTime;
-            uint64_t oldestKey = 0;
-            for (const auto& [k, v] : m_pathCache)
-            {
-                if (v.timestamp < oldestTime)
-                {
-                    oldestTime = v.timestamp;
-                    oldestKey = k;
-                }
-            }
-            m_pathCache.erase(oldestKey);
+            auto oldest = std::min_element(m_pathCache.begin(), m_pathCache.end(), [](const auto& a, const auto& b)
+                                           { return a.second.timestamp < b.second.timestamp; });
+            m_pathCache.erase(oldest);
         }
 
         CachedPath entry;

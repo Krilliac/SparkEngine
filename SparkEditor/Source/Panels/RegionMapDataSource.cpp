@@ -5,6 +5,7 @@
 
 #include "RegionMapDataSource.h"
 
+#include "Utils/EditorFileRead.h"
 #include "Utils/JsonUtils.h"
 
 #include <algorithm>
@@ -12,7 +13,6 @@
 #include <cctype>
 #include <chrono>
 #include <fstream>
-#include <sstream>
 #include <unordered_set>
 
 #ifdef _WIN32
@@ -31,6 +31,8 @@ namespace SparkEditor
 {
     namespace
     {
+        constexpr size_t kMaxDocumentBytes = 32u * 1024u * 1024u;
+
         fs::path TemporarySibling(const fs::path& destination)
         {
             static std::atomic<uint64_t> sequence{0};
@@ -43,15 +45,7 @@ namespace SparkEditor
 
         bool ReadBytes(const fs::path& path, std::string& out)
         {
-            std::ifstream input(path, std::ios::binary);
-            if (!input.is_open())
-                return false;
-            std::ostringstream bytes;
-            bytes << input.rdbuf();
-            if (input.bad())
-                return false;
-            out = bytes.str();
-            return true;
+            return ReadRegularFileBounded(path, kMaxDocumentBytes, out) == BoundedReadStatus::Ok;
         }
 
         bool WriteBytes(const fs::path& path, std::string_view bytes, std::error_code& ec)
@@ -141,19 +135,20 @@ namespace SparkEditor
         }
 
         const fs::path registryPath = dataRoot / "continents.json";
-        std::ifstream registry(registryPath, std::ios::binary);
-        if (!registry.is_open())
+        std::string bytes;
+        const auto status = ReadRegularFileBounded(registryPath, kMaxDocumentBytes, bytes);
+        if (status != BoundedReadStatus::Ok)
         {
-            outError = "cannot open continent registry '" + registryPath.generic_string() + "'";
+            outError = status == BoundedReadStatus::TooLarge ? "continent registry exceeds 32 MiB: "
+                                                             : "cannot read continent registry: ";
+            outError += registryPath.generic_string();
             return false;
         }
-        std::ostringstream bytes;
-        bytes << registry.rdbuf();
 
         Spark::Json::Value root;
         std::string parseError;
-        if (!Spark::Json::ParseStrict(bytes.str(), &root, &parseError) || !root.IsObject() ||
-            !root.HasKey("continents") || !root["continents"].IsArray())
+        if (!Spark::Json::ParseStrict(bytes, &root, &parseError) || !root.IsObject() || !root.HasKey("continents") ||
+            !root["continents"].IsArray())
         {
             outError = "invalid continent registry: " + (parseError.empty() ? "missing continents array" : parseError);
             return false;

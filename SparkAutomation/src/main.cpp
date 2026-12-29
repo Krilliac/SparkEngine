@@ -1,3 +1,6 @@
+#include "AutomationValidation.h"
+
+#include <algorithm>
 #include <chrono>
 #include <charconv>
 #include <cerrno>
@@ -61,74 +64,11 @@ namespace
         std::string error;
     };
 
-    template <typename Integer> bool ParseInteger(std::string_view input, Integer& output, bool allowNegative)
-    {
-        if (input.empty() || input.front() == '+' || (!allowNegative && input.front() == '-'))
-            return false;
-
-        Integer parsed{};
-        const char* const first = input.data();
-        const char* const last = first + input.size();
-        const auto [end, error] = std::from_chars(first, last, parsed, 10);
-        if (error != std::errc{} || end != last)
-            return false;
-        output = parsed;
-        return true;
-    }
+    using Spark::Automation::ParseInteger;
 
     std::string Escape(std::string_view input, bool xml)
     {
-        std::string output;
-        for (const char value : input)
-        {
-            if (xml)
-            {
-                if (value == '&')
-                    output += "&amp;";
-                else if (value == '<')
-                    output += "&lt;";
-                else if (value == '>')
-                    output += "&gt;";
-                else if (value == '"')
-                    output += "&quot;";
-                else if (value == '\n')
-                    output += "&#10;";
-                else if (value == '\r')
-                    output += "&#13;";
-                else if (value == '\t')
-                    output += "&#9;";
-                else
-                    output.push_back(value);
-            }
-            else
-            {
-                if (value == '\n')
-                    output += "\\n";
-                else if (value == '\r')
-                    output += "\\r";
-                else if (value == '\t')
-                    output += "\\t";
-                else if (value == '\b')
-                    output += "\\b";
-                else if (value == '\f')
-                    output += "\\f";
-                else if (value == '\\' || value == '"')
-                {
-                    output.push_back('\\');
-                    output.push_back(value);
-                }
-                else if (static_cast<unsigned char>(value) < 0x20)
-                {
-                    constexpr char kHex[] = "0123456789abcdef";
-                    output += "\\u00";
-                    output.push_back(kHex[(static_cast<unsigned char>(value) >> 4u) & 0x0fu]);
-                    output.push_back(kHex[static_cast<unsigned char>(value) & 0x0fu]);
-                }
-                else
-                    output.push_back(value);
-            }
-        }
-        return output;
+        return Spark::Automation::EscapeReportText(input, xml);
     }
 
 #ifdef _WIN32
@@ -343,18 +283,31 @@ namespace
                 CloseHandle(job);
             return result;
         }
-        ResumeThread(process.hThread);
+        if (ResumeThread(process.hThread) == static_cast<DWORD>(-1))
+        {
+            result.error = "failed to resume process";
+            TerminateJobObject(job, 125);
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            CloseHandle(job);
+            return result;
+        }
         result.launched = true;
         const DWORD wait = WaitForSingleObject(process.hProcess, plan.timeoutMs);
-        if (wait == WAIT_TIMEOUT)
+        if (wait != WAIT_OBJECT_0)
         {
-            result.timedOut = true;
+            result.timedOut = wait == WAIT_TIMEOUT;
+            if (!result.timedOut)
+                result.error = "failed to wait for process";
             TerminateJobObject(job, 124);
-            WaitForSingleObject(process.hProcess, 5000);
+            if (WaitForSingleObject(process.hProcess, 5000) != WAIT_OBJECT_0)
+                result.error = "terminated process did not exit within 5 seconds";
         }
         DWORD exitCode = 0;
-        GetExitCodeProcess(process.hProcess, &exitCode);
-        result.exitCode = static_cast<int>(exitCode);
+        if (GetExitCodeProcess(process.hProcess, &exitCode) && exitCode != STILL_ACTIVE)
+            result.exitCode = static_cast<int>(exitCode);
+        else
+            result.error = "failed to obtain a completed process exit code";
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
         CloseHandle(job);
@@ -378,10 +331,10 @@ namespace
         const pid_t child = fork();
         if (child == 0)
         {
-            setpgid(0, 0);
-            dup2(log, STDOUT_FILENO);
-            dup2(log, STDERR_FILENO);
-            close(log);
+            if (setpgid(0, 0) != 0 || dup2(log, STDOUT_FILENO) < 0 || dup2(log, STDERR_FILENO) < 0)
+                _exit(127);
+            if (log != STDOUT_FILENO && log != STDERR_FILENO)
+                close(log);
             if (chdir(plan.workingDirectory.c_str()) != 0)
                 _exit(127);
             std::vector<std::string> values{plan.executable.string()};
@@ -469,16 +422,17 @@ namespace
         if (!path.parent_path().empty())
             std::filesystem::create_directories(path.parent_path(), ec);
         std::ofstream output(path, std::ios::binary | std::ios::trunc);
-        output << contents;
-        return static_cast<bool>(output);
+        if (!output.is_open())
+            return false;
+        output.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+        output.flush();
+        output.close();
+        return !output.fail();
     }
 
     std::string DiagnosticTail(const std::string& log)
     {
-        constexpr size_t kMaximumDiagnosticBytes = 12'000;
-        if (log.size() <= kMaximumDiagnosticBytes)
-            return log;
-        return log.substr(log.size() - kMaximumDiagnosticBytes);
+        return Spark::Automation::DiagnosticTailUtf8(log, 12'000);
     }
 
     void Usage()
@@ -566,19 +520,63 @@ int main(int argc, char** argv)
             return 2;
         }
     }
-    if (plan.executable.empty() || !std::filesystem::is_regular_file(plan.executable) || plan.timeoutMs == 0)
+    std::error_code pathError;
+    if (plan.executable.empty() || plan.capturedLog.empty() ||
+        !std::filesystem::is_regular_file(plan.executable, pathError) || pathError || plan.timeoutMs == 0 ||
+        plan.logContains.end() != std::find(plan.logContains.begin(), plan.logContains.end(), std::string{}))
     {
         Usage();
         return 2;
     }
-    plan.executable = std::filesystem::absolute(plan.executable);
-    plan.workingDirectory = std::filesystem::absolute(plan.workingDirectory);
-    plan.capturedLog = std::filesystem::absolute(plan.capturedLog);
+    plan.executable = std::filesystem::canonical(plan.executable, pathError);
+    if (pathError)
+        return 2;
+    plan.workingDirectory = std::filesystem::canonical(plan.workingDirectory, pathError);
+    if (pathError || !std::filesystem::is_directory(plan.workingDirectory, pathError) || pathError)
+        return 2;
+    plan.capturedLog = std::filesystem::weakly_canonical(std::filesystem::absolute(plan.capturedLog), pathError);
+    if (pathError)
+        return 2;
+    std::vector<std::filesystem::path> outputs{plan.capturedLog};
+    for (const auto& report : {plan.jsonReport, plan.junitReport})
+    {
+        if (report.empty())
+            continue;
+        const auto resolved = std::filesystem::weakly_canonical(std::filesystem::absolute(report), pathError);
+        if (pathError)
+            return 2;
+        outputs.push_back(resolved);
+    }
     for (auto& screenshot : plan.screenshots)
     {
         if (screenshot.is_relative())
             screenshot = plan.workingDirectory / screenshot;
-        screenshot = screenshot.lexically_normal();
+        const auto status = std::filesystem::symlink_status(screenshot, pathError);
+        if (pathError && pathError != std::errc::no_such_file_or_directory)
+            return 2;
+        if (std::filesystem::is_symlink(status))
+            return 2;
+        screenshot = std::filesystem::weakly_canonical(screenshot, pathError);
+        if (pathError || !Spark::Automation::IsConfinedScreenshot(plan.workingDirectory, screenshot))
+        {
+            std::cerr << "Screenshot must be inside the working directory.\n";
+            return 2;
+        }
+        outputs.push_back(screenshot);
+    }
+    for (size_t index = 0; index < outputs.size(); ++index)
+    {
+        const bool aliasesExecutable = std::filesystem::equivalent(outputs[index], plan.executable, pathError);
+        bool aliasesOutput = false;
+        for (size_t other = 0; other < index && !aliasesOutput; ++other)
+            aliasesOutput = std::filesystem::equivalent(outputs[index], outputs[other], pathError);
+        if (outputs[index] == plan.executable || aliasesExecutable || aliasesOutput ||
+            std::find(outputs.begin(), outputs.begin() + static_cast<std::ptrdiff_t>(index), outputs[index]) !=
+                outputs.begin() + static_cast<std::ptrdiff_t>(index))
+        {
+            std::cerr << "Automation output paths must be distinct from each other and the executable.\n";
+            return 2;
+        }
     }
     if (plan.frames > 0)
     {
@@ -621,7 +619,17 @@ int main(int argc, char** argv)
                            " != " + std::to_string(plan.expectedExit));
 
     std::ifstream logFile(plan.capturedLog, std::ios::binary);
-    const std::string log((std::istreambuf_iterator<char>(logFile)), std::istreambuf_iterator<char>());
+    constexpr size_t kMaximumCapturedLogBytes = 16 * 1024 * 1024;
+    std::string log(kMaximumCapturedLogBytes + 1, '\0');
+    logFile.read(log.data(), static_cast<std::streamsize>(log.size()));
+    if (!logFile.is_open() || logFile.bad())
+        failures.emplace_back("captured log could not be read");
+    log.resize(static_cast<size_t>(logFile.gcount()));
+    if (log.size() > kMaximumCapturedLogBytes)
+    {
+        failures.emplace_back("captured log exceeds 16 MiB limit");
+        log.resize(kMaximumCapturedLogBytes);
+    }
     const std::string diagnosticTail = DiagnosticTail(log);
     for (const auto& expected : plan.logContains)
     {

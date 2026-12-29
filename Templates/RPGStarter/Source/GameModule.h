@@ -5,12 +5,16 @@
 #include "Game/TemplateRuntime.h"
 
 #include <algorithm>
+#include <atomic>
+#include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <locale>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 enum class RPGStarterQuestStage : uint8_t
@@ -278,7 +282,7 @@ class RPGStarterModule final : public Spark::IModule
     {
         const std::filesystem::path path = GetSaveFilePath();
         std::error_code ec;
-        return !path.empty() && std::filesystem::is_regular_file(path, ec) && !ec;
+        return !path.empty() && std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec));
     }
 
     bool WriteSaveFile() const
@@ -295,12 +299,22 @@ class RPGStarterModule final : public Spark::IModule
             return false;
         }
 
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        const auto status = std::filesystem::symlink_status(path, ec);
+        if (status.type() != std::filesystem::file_type::not_found && !std::filesystem::is_regular_file(status))
+            return false;
+
+        // Exclusive creation also refuses a stale staging file or link at the generated name.
+        static std::atomic<uint64_t> sequence{0};
+        auto temporary = path;
+        temporary += "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "." +
+                     std::to_string(sequence.fetch_add(1, std::memory_order_relaxed)) + ".tmp";
+        std::ofstream file(temporary, std::ios::binary | std::ios::noreplace);
         if (!file)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Game, "RPGStarter could not open its save slot for writing");
             return false;
         }
+        file.imbue(std::locale::classic());
         file.precision(9);
         file << "version=1\n"
              << "x=" << m_savedState.x << "\n"
@@ -319,13 +333,23 @@ class RPGStarterModule final : public Spark::IModule
         for (const std::string& item : m_savedInventory)
             file << "item=" << item << "\n";
         file.flush();
-        return file.good();
+        file.close();
+        if (!file.fail())
+        {
+            std::filesystem::rename(temporary, path, ec);
+            if (!ec)
+                return true;
+        }
+
+        std::filesystem::remove(temporary, ec);
+        SPARK_LOG_ERROR(Spark::LogCategory::Game, "RPGStarter could not replace its save slot");
+        return false;
     }
 
     bool ReadSaveFile()
     {
         const std::filesystem::path path = GetSaveFilePath();
-        if (path.empty())
+        if (!SaveFileExists())
             return false;
         std::ifstream file(path, std::ios::binary);
         if (!file)
@@ -336,66 +360,58 @@ class RPGStarterModule final : public Spark::IModule
         float heroYaw = m_heroSpawnYawDegrees;
         float wardenYaw = m_wardenSpawnYawDegrees;
         float cooldown = 0.0f;
-        bool rewardClaimed = false;
-        unsigned long version = 0;
+        std::unordered_map<std::string, std::string> fields;
         std::string line;
         while (std::getline(file, line))
         {
             if (!line.empty() && line.back() == '\r')
                 line.pop_back();
-            const std::size_t split = line.find('=');
-            if (split == std::string::npos)
+            if (line.empty())
                 continue;
-            const std::string key = line.substr(0, split);
-            const std::string value = line.substr(split + 1);
-            if (key == "version")
-                version = ParseUnsigned(value);
-            else if (key == "x")
-                state.x = ParseFloat(value);
-            else if (key == "z")
-                state.z = ParseFloat(value);
-            else if (key == "health")
-                state.health = ParseFloat(value);
-            else if (key == "enemyHealth")
-                state.enemyHealth = ParseFloat(value);
-            else if (key == "gold")
-                state.gold = static_cast<uint32_t>(ParseUnsigned(value));
-            else if (key == "experience")
-                state.experience = static_cast<uint32_t>(ParseUnsigned(value));
-            else if (key == "questStage")
-                state.questStage = static_cast<RPGStarterQuestStage>(std::min<unsigned long>(
-                    ParseUnsigned(value), static_cast<unsigned long>(RPGStarterQuestStage::Complete)));
-            else if (key == "dialogueOpen")
-                state.dialogueOpen = ParseUnsigned(value) != 0;
-            else if (key == "enemyDefeated")
-                state.enemyDefeated = ParseUnsigned(value) != 0;
-            else if (key == "rewardClaimed")
-                rewardClaimed = ParseUnsigned(value) != 0;
-            else if (key == "heroYaw")
-                heroYaw = ParseFloat(value);
-            else if (key == "wardenYaw")
-                wardenYaw = ParseFloat(value);
-            else if (key == "enemyAttackCooldown")
-                cooldown = ParseFloat(value);
-            else if (key == "item")
-                inventory.push_back(value);
+            const std::size_t split = line.find('=');
+            if (split == std::string::npos || split == 0 || split + 1 == line.size())
+                return false;
+            if (line.starts_with("item="))
+                inventory.push_back(line.substr(split + 1));
+            else if (!fields.emplace(line.substr(0, split), line.substr(split + 1)).second)
+                return false;
         }
-        // Every float here came from strtof over untrusted file text: a hand-edited
-        // or truncated slot must be rejected, not copied into live state.
-        if (version != 1 || !std::isfinite(state.x) || !std::isfinite(state.z) || !std::isfinite(state.health) ||
-            !std::isfinite(state.enemyHealth) || !std::isfinite(heroYaw) || !std::isfinite(wardenYaw) ||
-            !std::isfinite(cooldown))
+
+        // Require all scalar fields written by version 1. Only item records can repeat or be absent.
+        const auto readNumber = [&fields](const char* key, auto& number)
+        {
+            const auto it = fields.find(key);
+            if (it == fields.end())
+                return false;
+            const auto& token = it->second;
+            const char* end = token.data() + token.size();
+            const auto result = std::from_chars(token.data(), end, number);
+            return result.ec == std::errc{} && result.ptr == end && std::isfinite(number);
+        };
+        uint32_t version = 0, questStage = 0, dialogueOpen = 0, enemyDefeated = 0, rewardClaimed = 0;
+        if (file.bad() || !file.eof() || !readNumber("version", version) || version != 1 || !readNumber("x", state.x) ||
+            !readNumber("z", state.z) || !readNumber("health", state.health) ||
+            !readNumber("enemyHealth", state.enemyHealth) || !readNumber("gold", state.gold) ||
+            !readNumber("experience", state.experience) || !readNumber("questStage", questStage) ||
+            questStage > static_cast<uint32_t>(RPGStarterQuestStage::Complete) ||
+            !readNumber("dialogueOpen", dialogueOpen) || dialogueOpen > 1 ||
+            !readNumber("enemyDefeated", enemyDefeated) || enemyDefeated > 1 ||
+            !readNumber("rewardClaimed", rewardClaimed) || rewardClaimed > 1 || !readNumber("heroYaw", heroYaw) ||
+            !readNumber("wardenYaw", wardenYaw) || !readNumber("enemyAttackCooldown", cooldown))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Game, "RPGStarter ignored an unreadable save slot");
             return false;
         }
+        state.questStage = static_cast<RPGStarterQuestStage>(questStage);
+        state.dialogueOpen = dialogueOpen != 0;
+        state.enemyDefeated = enemyDefeated != 0;
         state.health = std::max(0.0f, state.health);
         state.enemyHealth = std::max(0.0f, state.enemyHealth);
         cooldown = std::max(0.0f, cooldown);
 
         m_savedState = state;
         m_savedInventory = std::move(inventory);
-        m_savedRewardClaimed = rewardClaimed;
+        m_savedRewardClaimed = rewardClaimed != 0;
         m_savedHeroYawDegrees = heroYaw;
         m_savedWardenYawDegrees = wardenYaw;
         m_savedEnemyAttackCooldown = cooldown;
@@ -403,9 +419,6 @@ class RPGStarterModule final : public Spark::IModule
         m_hasDiskSave = true;
         return true;
     }
-
-    static float ParseFloat(const std::string& value) { return std::strtof(value.c_str(), nullptr); }
-    static unsigned long ParseUnsigned(const std::string& value) { return std::strtoul(value.c_str(), nullptr, 10); }
 
     void ResetRuntimeHandles()
     {

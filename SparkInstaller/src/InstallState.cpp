@@ -3,6 +3,7 @@
 #include "PathUtf8.h"
 
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -16,6 +17,17 @@
 #include <system_error>
 #include <utility>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 namespace SparkInstaller
 {
     namespace fs = std::filesystem;
@@ -24,6 +36,93 @@ namespace SparkInstaller
     {
         constexpr std::uintmax_t kMaxInstallStateBytes = 64u * 1024u;
         constexpr std::size_t kMaxPendingMarkerBytes = 4096;
+        std::atomic<std::uint64_t> g_markerSequence{0};
+
+        bool IsPathText(std::string_view text)
+        {
+            return !text.empty() && text.find('\0') == std::string_view::npos && IsValidUtf8(text);
+        }
+
+        // Own a unique staging file through an exclusive create so a planted
+        // link or hard link is never truncated and writers never share a file.
+        // The file is closed before the same-directory atomic replacement.
+        bool WriteAtomically(const fs::path& path, std::string_view contents)
+        {
+            std::error_code error;
+            const auto target = fs::symlink_status(path, error);
+            if ((error && error != std::errc::no_such_file_or_directory) ||
+                (fs::exists(target) && !fs::is_regular_file(target)))
+            {
+                return false;
+            }
+            fs::path temporary = path;
+            temporary += ".tmp";
+            const auto stale = fs::symlink_status(temporary, error);
+            if (error && error != std::errc::no_such_file_or_directory)
+            {
+                return false;
+            }
+            if (fs::exists(stale))
+            {
+                if (!fs::is_regular_file(stale) || !fs::remove(temporary, error) || error)
+                {
+                    return false;
+                }
+            }
+#ifdef _WIN32
+            const auto processId = ::GetCurrentProcessId();
+#else
+            const auto processId = ::getpid();
+#endif
+            const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+            temporary += "." + std::to_string(processId) + "." + std::to_string(stamp) + "." +
+                         std::to_string(g_markerSequence.fetch_add(1, std::memory_order_relaxed));
+#ifdef _WIN32
+            const HANDLE file =
+                ::CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+            {
+                return false;
+            }
+            DWORD written = 0;
+            const bool saved =
+                ::WriteFile(file, contents.data(), static_cast<DWORD>(contents.size()), &written, nullptr) != 0 &&
+                written == contents.size();
+            const bool closed = ::CloseHandle(file) != 0;
+#else
+            const int file = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+            if (file < 0)
+            {
+                return false;
+            }
+            std::size_t written = 0;
+            while (written < contents.size())
+            {
+                const ssize_t count = ::write(file, contents.data() + written, contents.size() - written);
+                if (count < 0 && errno == EINTR)
+                {
+                    continue;
+                }
+                if (count <= 0)
+                {
+                    break;
+                }
+                written += static_cast<std::size_t>(count);
+            }
+            const bool saved = written == contents.size();
+            const bool closed = ::close(file) == 0;
+#endif
+            if (saved && closed)
+            {
+                fs::rename(temporary, path, error);
+                if (!error)
+                {
+                    return true;
+                }
+            }
+            fs::remove(temporary, error);
+            return false;
+        }
 
         std::string Escape(const std::string& s)
         {
@@ -59,6 +158,10 @@ namespace SparkInstaller
         bool ReadFile(const fs::path& path, std::string& contents)
         {
             std::error_code error;
+            if (!fs::is_regular_file(fs::symlink_status(path, error)) || error)
+            {
+                return false;
+            }
             const std::uintmax_t fileSize = fs::file_size(path, error);
             if (error || fileSize > kMaxInstallStateBytes)
             {
@@ -333,11 +436,16 @@ namespace SparkInstaller
         // A pending-marker value must read back exactly: non-empty, one line, no NUL.
         bool IsPendingMarkerValue(std::string_view value)
         {
-            return !value.empty() && value.find_first_of(std::string_view("\r\n\0", 3)) == std::string_view::npos;
+            return !value.empty() && IsValidUtf8(value) &&
+                   value.find_first_of(std::string_view("\r\n\0", 3)) == std::string_view::npos;
         }
 
         bool CanEncodeString(std::string_view value)
         {
+            if (!IsValidUtf8(value))
+            {
+                return false;
+            }
             for (const unsigned char c : value)
             {
                 if (c < 0x20u && c != '\n' && c != '\r' && c != '\t')
@@ -427,6 +535,10 @@ namespace SparkInstaller
 
     bool InstallState::Load(const std::string& destination, InstallState& out)
     {
+        if (!IsPathText(destination))
+        {
+            return false;
+        }
         const fs::path path = PathFromUtf8(destination) / FileName();
         std::string json;
         if (!ReadFile(path, json))
@@ -437,7 +549,8 @@ namespace SparkInstaller
         // Parse into a local and publish only a complete, valid state.
         InstallState parsed;
         std::string normalized;
-        if (!StateReader(json).Parse(parsed) || !Serialize(parsed, destination, normalized))
+        if (!StateReader(json).Parse(parsed) || !IsPathText(parsed.destination) ||
+            !Serialize(parsed, destination, normalized))
         {
             return false;
         }
@@ -450,19 +563,20 @@ namespace SparkInstaller
         // "ref=" + ref + '\n' + "commit=" + commit + '\n' must fit the reader's bound.
         constexpr std::size_t kFramingBytes = 13;
         constexpr std::size_t kValueBytes = kMaxPendingMarkerBytes - kFramingBytes;
-        if (!IsPendingMarkerValue(ref) || !IsPendingMarkerValue(commit) || ref.size() > kValueBytes ||
-            commit.size() > kValueBytes - ref.size())
+        if (!IsPathText(tree) || !IsPendingMarkerValue(ref) || !IsPendingMarkerValue(commit) ||
+            ref.size() > kValueBytes || commit.size() > kValueBytes - ref.size())
         {
             return false;
         }
-        std::ofstream out(PathFromUtf8(tree) / PendingFileName(), std::ios::binary | std::ios::trunc);
-        out << "ref=" << ref << '\n' << "commit=" << commit << '\n';
-        out.close();
-        return static_cast<bool>(out);
+        return WriteAtomically(PathFromUtf8(tree) / PendingFileName(), "ref=" + ref + '\n' + "commit=" + commit + '\n');
     }
 
     bool InstallState::ReadPendingMarker(const std::string& tree, std::string& ref, std::string& commit)
     {
+        if (!IsPathText(tree))
+        {
+            return false;
+        }
         const fs::path marker = PathFromUtf8(tree) / PendingFileName();
         std::error_code error;
         if (!fs::is_regular_file(fs::symlink_status(marker, error)) || error)
@@ -479,7 +593,9 @@ namespace SparkInstaller
         std::string contents(kMaxPendingMarkerBytes + 1, '\0');
         in.read(contents.data(), static_cast<std::streamsize>(contents.size()));
         contents.resize(static_cast<std::size_t>(in.gcount()));
-        if (in.bad() || contents.size() > kMaxPendingMarkerBytes)
+        // The writer always terminates both fields. Without the final delimiter,
+        // a truncated commit could be mistaken for a complete shorter value.
+        if (in.bad() || contents.empty() || contents.back() != '\n' || contents.size() > kMaxPendingMarkerBytes)
         {
             return false;
         }
@@ -527,76 +643,21 @@ namespace SparkInstaller
         return true;
     }
 
-    bool InstallState::Save(const std::string& destination, const std::string& recordedDestination) const
+    bool InstallState::Save(const std::string& writeDestination, const std::string& recordedDestination) const
     {
-        if (destination.empty() || schema != 1 || ref.empty() || commit.empty() || generator.empty() ||
-            buildType.empty() || installerVersion.empty())
+        if (!IsPathText(writeDestination) || (!recordedDestination.empty() && !IsPathText(recordedDestination)) ||
+            schema != 1 || ref.empty() || commit.empty() || generator.empty() || buildType.empty() ||
+            installerVersion.empty())
         {
             return false;
         }
 
         std::string contents;
-        if (!Serialize(*this, recordedDestination.empty() ? destination : recordedDestination, contents))
+        if (!Serialize(*this, recordedDestination.empty() ? writeDestination : recordedDestination, contents))
         {
             return false;
         }
 
-        const fs::path path = PathFromUtf8(destination) / FileName();
-        fs::path temporaryPath = path;
-        temporaryPath += ".tmp";
-        const auto removeTemporary = [&temporaryPath]
-        {
-            std::error_code ignored;
-            fs::remove(temporaryPath, ignored);
-        };
-        std::ofstream out(temporaryPath, std::ios::binary | std::ios::trunc);
-        if (!out)
-        {
-            removeTemporary();
-            return false;
-        }
-
-        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
-        out.flush();
-        if (!out)
-        {
-            out.close();
-            removeTemporary();
-            return false;
-        }
-        out.close();
-        if (!out)
-        {
-            removeTemporary();
-            return false;
-        }
-
-        std::error_code renameError;
-        std::error_code statusError;
-        const fs::file_status existingStatus = fs::symlink_status(path, statusError);
-        if (statusError && statusError != std::errc::no_such_file_or_directory)
-        {
-            removeTemporary();
-            return false;
-        }
-        // symlink_status reports dangling links as a present path too; do not
-        // let a replacement follow or overwrite one.
-        const auto existingType = existingStatus.type();
-        const bool hadExistingMarker = existingType != fs::file_type::not_found && existingType != fs::file_type::none;
-        if (hadExistingMarker && !fs::is_regular_file(existingStatus))
-        {
-            removeTemporary();
-            return false;
-        }
-        // Rename is atomic for the marker replacement on the supported
-        // filesystems. Non-regular targets were rejected above so a directory
-        // or link cannot be displaced by the new marker.
-        fs::rename(temporaryPath, path, renameError);
-        if (renameError)
-        {
-            removeTemporary();
-            return false;
-        }
-        return true;
+        return WriteAtomically(PathFromUtf8(writeDestination) / FileName(), contents);
     }
 } // namespace SparkInstaller

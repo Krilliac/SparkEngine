@@ -39,6 +39,19 @@ namespace Spark::Net
                   "NetworkWireLimits.h must reserve one frame-kind byte plus the SecureChannel overhead");
     static_assert(static_cast<size_t>(OpenResult::Replayed) < std::tuple_size_v<decltype(NetworkStats::securityDrops)>);
 
+    // Recompute from the authoritative map so ACKs, retries, reset and disconnect
+    // cannot leave a separate byte counter stale.
+    template <class Messages> [[nodiscard]] static size_t UnacknowledgedPayloadBytes(const Messages& messages)
+    {
+        size_t bytes = 0;
+        for (const auto& [sequence, message] : messages)
+        {
+            (void)sequence;
+            bytes += message.payload.size();
+        }
+        return bytes;
+    }
+
 #ifdef ENABLE_NETWORKING
     namespace
     {
@@ -799,11 +812,25 @@ namespace Spark::Net
         if (queued.channel != ChannelType::Unreliable)
         {
             PeerState& serverPeer = GetPeerState(SERVER_PEER);
+            if (serverPeer.unacknowledgedMessages.contains(serverPeer.nextOutgoingSequence) ||
+                !CanBufferReliableMessage(serverPeer.unacknowledgedMessages.size(),
+                                          UnacknowledgedPayloadBytes(serverPeer.unacknowledgedMessages),
+                                          queued.payload.size()))
+            {
+                m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
+                m_stats.packetsDropped++;
+                return;
+            }
             queued.sequence = TakeReliableSequence(serverPeer.nextOutgoingSequence);
             if (queued.channel == ChannelType::ReliableOrdered)
             {
                 queued.orderedSequence = TakeReliableSequence(serverPeer.nextOutgoingOrderedSequence);
             }
+#ifdef ENABLE_NETWORKING
+            // Reserve before queueing: pending sends count against the same peer budget.
+            serverPeer.unacknowledgedMessages.try_emplace(queued.sequence, queued);
+            serverPeer.reliableOriginalSendTime.try_emplace(queued.sequence, m_serverTime);
+#endif
         }
 
         m_outgoingQueue.push(queued);
@@ -884,12 +911,20 @@ namespace Spark::Net
         if (copy.channel != ChannelType::Unreliable)
         {
             PeerState& peer = GetPeerState(client);
+            if (peer.unacknowledgedMessages.contains(peer.nextOutgoingSequence) ||
+                !CanBufferReliableMessage(peer.unacknowledgedMessages.size(),
+                                          UnacknowledgedPayloadBytes(peer.unacknowledgedMessages), copy.payload.size()))
+            {
+                m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
+                m_stats.packetsDropped++;
+                return;
+            }
             copy.sequence = TakeReliableSequence(peer.nextOutgoingSequence);
             if (copy.channel == ChannelType::ReliableOrdered)
             {
                 copy.orderedSequence = TakeReliableSequence(peer.nextOutgoingOrderedSequence);
             }
-            peer.unacknowledgedMessages[copy.sequence] = copy;
+            peer.unacknowledgedMessages.try_emplace(copy.sequence, copy);
             peer.reliableOriginalSendTime.try_emplace(copy.sequence, m_serverTime);
         }
 
@@ -2071,7 +2106,7 @@ namespace Spark::Net
             if (reliableMsg.channel != ChannelType::Unreliable && reliableMsg.sequence > 0)
             {
                 PeerState& peer = GetPeerState(SERVER_PEER);
-                peer.unacknowledgedMessages[reliableMsg.sequence] = reliableMsg;
+                peer.unacknowledgedMessages.try_emplace(reliableMsg.sequence, reliableMsg);
                 peer.reliableOriginalSendTime.try_emplace(reliableMsg.sequence, m_serverTime);
             }
         };
@@ -2126,8 +2161,19 @@ namespace Spark::Net
         while (!toSend.empty())
         {
             const auto& msg = toSend.front();
+            const auto discardReserved = [this, &msg]
+            {
+                if (m_role == NetworkRole::Client && msg.channel != ChannelType::Unreliable && msg.sequence != 0)
+                {
+                    PeerState& peer = GetPeerState(SERVER_PEER);
+                    peer.unacknowledgedMessages.erase(msg.sequence);
+                    peer.reliableOriginalSendTime.erase(msg.sequence);
+                    peer.retransmitCounts.erase(msg.sequence);
+                }
+            };
             if (msg.ownerLifecycleEpoch != 0 && msg.ownerLifecycleEpoch != m_lifecycleEpoch)
             {
+                discardReserved();
                 m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
                 m_stats.packetsDropped++;
                 toSend.pop();
@@ -2135,6 +2181,7 @@ namespace Spark::Net
             }
             if (m_role == NetworkRole::Client && msg.localOnly && !IsLoopbackEndpoint(m_serverAddress))
             {
+                discardReserved();
                 m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
                 m_stats.packetsDropped++;
                 toSend.pop();
@@ -2149,6 +2196,7 @@ namespace Spark::Net
                 });
             if (serialized.empty())
             {
+                discardReserved();
                 m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
                 m_stats.packetsDropped++;
                 toSend.pop();

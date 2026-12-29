@@ -23,6 +23,18 @@ namespace Spark::Gateway
     inline constexpr size_t GatewayMaximumCredentialSize = 512;
     inline constexpr size_t GatewayMaximumReplayEntries = 4096;
 
+    /// Pure, thread-independent freshness check without signed addition/subtraction overflow.
+    [[nodiscard]] inline bool IsGatewayTimestampFresh(int64_t timestamp, int64_t now,
+                                                      std::chrono::milliseconds window) noexcept
+    {
+        if (timestamp < 0 || now < 0 || window.count() < 0)
+            return false;
+        const auto first = static_cast<uint64_t>(timestamp);
+        const auto second = static_cast<uint64_t>(now);
+        const uint64_t distance = first >= second ? first - second : second - first;
+        return distance <= static_cast<uint64_t>(window.count());
+    }
+
     /** Loads a >=256-bit secret and rejects key files readable by other users. */
     [[nodiscard]] bool LoadPrivateGatewayKey(const std::filesystem::path& path, std::vector<uint8_t>& key,
                                              std::string& error);

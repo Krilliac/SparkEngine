@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cwctype>
 #include <fstream>
+#include <locale>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -18,8 +19,12 @@
 #include <vector>
 
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <Windows.h>
 #else
 #include <cerrno>
@@ -236,6 +241,12 @@ namespace Spark::AssetPipeline
             }
         }
 
+        // C++20 path constructors consume char8_t input directly as UTF-8.
+        std::filesystem::path PathFromUtf8(std::string_view text)
+        {
+            return std::filesystem::path(std::u8string(text.begin(), text.end()));
+        }
+
 #if defined(_WIN32)
         /// Owns one Win32 handle (the pattern of SparkEngine's Engine/Modding/HeldHandles.h).
         class ScopedHandle
@@ -424,6 +435,11 @@ namespace Spark::AssetPipeline
                 if (!::GetFileInformationByHandle(input.Get(), &after) || !sameMetadata(info, after))
                 {
                     error = changed;
+                    copied = false;
+                }
+                if (copied && !::FlushFileBuffers(output.Get()))
+                {
+                    error = "failed to finish '" + PathText(destination) + "'";
                     copied = false;
                 }
             }
@@ -808,16 +824,16 @@ namespace Spark::AssetPipeline
                     error = "failed to open cook lock: " + std::string(std::strerror(errno));
                     return false;
                 }
-                if (::fchmod(m_fd, S_IRUSR | S_IWUSR) != 0)
-                {
-                    error = "failed to restrict cook lock permissions: " + std::string(std::strerror(errno));
-                    return false;
-                }
                 struct stat information = {};
                 if (::fstat(m_fd, &information) != 0 || !S_ISREG(information.st_mode) || information.st_nlink != 1 ||
                     information.st_uid != ::geteuid())
                 {
                     error = "cook lock is not an owner-local regular file";
+                    return false;
+                }
+                if (::fchmod(m_fd, S_IRUSR | S_IWUSR) != 0)
+                {
+                    error = "failed to restrict cook lock permissions: " + std::string(std::strerror(errno));
                     return false;
                 }
                 while (::flock(m_fd, LOCK_EX) != 0)
@@ -953,6 +969,7 @@ namespace Spark::AssetPipeline
                 return false;
             }
             std::ofstream stream(manifest, std::ios::binary | std::ios::trunc);
+            stream.imbue(std::locale::classic());
             if (!stream)
             {
                 error = "failed to create cook manifest";
@@ -968,6 +985,7 @@ namespace Spark::AssetPipeline
             }
             stream << "  ]\n}\n";
             stream.flush();
+            stream.close();
             if (!stream)
             {
                 error = "failed to write cook manifest";
@@ -1049,6 +1067,7 @@ namespace Spark::AssetPipeline
         std::string HashRecords(const std::vector<CookRecord>& records)
         {
             std::ostringstream body;
+            body.imbue(std::locale::classic());
             for (const auto& record : records)
             {
                 body << record.path << '\0' << record.sha256 << '\0' << record.size << '\n';
@@ -1291,24 +1310,76 @@ namespace Spark::AssetPipeline
         return ComputeFileSha256Opened(path, {}, digest, error, missing);
     }
 
-    bool CookFile(const std::filesystem::path& source, const std::filesystem::path& output,
-                  const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error)
+    static bool CookFileWithRoot(const std::filesystem::path& source, const std::filesystem::path& output,
+                                 const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error,
+                                 const std::filesystem::path& sourceRoot)
     {
-        if (IsUnsafeOutputLink(output))
+        updated = false;
+        error.clear();
+        if (source.empty() || output.empty())
+        {
+            error = "source and output files must be specified";
+            return false;
+        }
+        std::error_code ec;
+        auto absoluteOutput = std::filesystem::absolute(output, ec).lexically_normal();
+        if (ec)
+        {
+            error = "failed to resolve output file: " + ec.message();
+            return false;
+        }
+        if (IsUnsafeOutputLink(absoluteOutput))
         {
             error = "refusing to replace linked output '" + PathText(output) + "'";
             return false;
         }
+        const auto outputParent = std::filesystem::weakly_canonical(absoluteOutput.parent_path(), ec);
+        if (ec)
+        {
+            error = "failed to resolve output directory: " + ec.message();
+            return false;
+        }
+        absoluteOutput = outputParent / absoluteOutput.filename();
         std::string actualSha256;
         std::uintmax_t actualSize = 0;
-        // A single file named by the caller has no source tree to stay inside; it is still read
-        // through the handle (regular files only, never blocking on a FIFO).
-        return StageAndCookFile(source, {}, output, expectedSha256, dryRun, updated, actualSha256, actualSize, error);
+        // Read through the handle, checking the optional source root, and refuse special files.
+        const bool succeeded = StageAndCookFile(source, sourceRoot, absoluteOutput, expectedSha256, dryRun, updated,
+                                                actualSha256, actualSize, error);
+        if (!succeeded)
+        {
+            updated = false;
+        }
+        return succeeded;
+    }
+
+    bool CookFile(const std::filesystem::path& source, const std::filesystem::path& output,
+                  const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error)
+    {
+        return CookFileWithRoot(source, output, expectedSha256, dryRun, updated, error, {});
+    }
+
+    bool CookFileInRoot(const std::filesystem::path& sourceRoot, const std::filesystem::path& source,
+                        const std::filesystem::path& output, bool& updated, std::string& error)
+    {
+        updated = false;
+        std::error_code ec;
+        const auto root = std::filesystem::canonical(sourceRoot, ec);
+        if (sourceRoot.empty() || ec || IsLinkLike(sourceRoot) || !std::filesystem::is_directory(root, ec) || ec)
+        {
+            error = "snapshot source root must be a real directory";
+            return false;
+        }
+        return CookFileWithRoot(source, output, {}, false, updated, error, root);
     }
 
     CookResult CookAssets(const CookRequest& request)
     {
         CookResult result;
+        if (request.sourceRoot.empty() || request.outputRoot.empty())
+        {
+            result.error = "source and output roots must be specified";
+            return result;
+        }
         std::error_code ec;
         const auto sourceStatus = std::filesystem::symlink_status(request.sourceRoot, ec);
         if (ec || std::filesystem::is_symlink(sourceStatus) || IsLinkLike(request.sourceRoot))
@@ -1420,7 +1491,19 @@ namespace Spark::AssetPipeline
                 result.error = "asset path is not representable as portable UTF-8: " + PathText(path);
                 return false;
             }
-            return !portable.empty();
+#if !defined(_WIN32)
+            if (portable.find('\\') != std::string::npos)
+            {
+                result.error = "asset path contains an ambiguous backslash separator: " + PathText(path);
+                return false;
+            }
+#endif
+            if (portable.empty())
+            {
+                result.error = "failed to form a relative path for '" + PathText(path) + "'";
+                return false;
+            }
+            return true;
         };
 
         std::vector<SourceEntry> files;
@@ -1462,6 +1545,29 @@ namespace Spark::AssetPipeline
         std::sort(files.begin(), files.end(), [](const SourceEntry& left, const SourceEntry& right)
                   { return left.portablePath < right.portablePath; });
 
+        // Validate the complete layout before copying, including dry-runs. A manifest may
+        // neither replace an asset nor occupy a directory needed by an asset (or vice versa).
+        const auto manifestRelative = manifest.lexically_relative(output);
+        std::string manifestRecordPath;
+        if (!makePortableRelative(manifest, output, manifestRecordPath))
+        {
+            return result;
+        }
+        if (manifestRelative == ".")
+        {
+            result.error = "cook manifest must name a file below the output root";
+            return result;
+        }
+        for (const auto& file : files)
+        {
+            const auto assetRelative = PathFromUtf8(file.portablePath);
+            if (IsContained(assetRelative, manifestRelative) || IsContained(manifestRelative, assetRelative))
+            {
+                result.error = "cook manifest conflicts with a cooked asset";
+                return result;
+            }
+        }
+
         std::filesystem::path generation;
         std::unique_ptr<ScopedDirectoryCleanup> generationCleanup;
         if (!request.dryRun)
@@ -1476,7 +1582,7 @@ namespace Spark::AssetPipeline
         {
             CookRecord record;
             record.path = file.portablePath;
-            const auto relativePath = std::filesystem::u8path(record.path);
+            const auto relativePath = PathFromUtf8(record.path);
             const auto previousDestination = output / relativePath;
             if (request.dryRun)
             {
@@ -1511,21 +1617,7 @@ namespace Spark::AssetPipeline
         result.manifestSha256 = HashRecords(result.records);
         if (!request.dryRun)
         {
-            const auto manifestRelative = manifest.lexically_relative(output);
             const auto generationManifest = (generation / manifestRelative).lexically_normal();
-            std::string manifestRecordPath;
-            if (!makePortableRelative(manifest, output, manifestRecordPath))
-            {
-                return result;
-            }
-            const bool conflictsWithAsset =
-                std::any_of(result.records.begin(), result.records.end(),
-                            [&](const CookRecord& record) { return record.path == manifestRecordPath; });
-            if (conflictsWithAsset)
-            {
-                result.error = "cook manifest conflicts with a cooked asset";
-                return result;
-            }
             if (!IsContained(generationManifest, generation) ||
                 !WriteManifest(generationManifest, result.records, result.manifestSha256, result.error))
             {

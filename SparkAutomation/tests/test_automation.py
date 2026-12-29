@@ -188,6 +188,52 @@ class AutomationContractTests(unittest.TestCase):
                 self.assertEqual(completed.returncode, 2, completed.stdout + completed.stderr)
                 self.assertIn(f"Invalid argument: {option} {value}", completed.stderr)
 
+    def test_screenshot_outside_working_directory_is_preserved(self):
+        working = self.root / "work"
+        working.mkdir()
+        victim = self.root / "keep.png"
+        victim.write_bytes(b"preserve")
+        completed = subprocess.run(
+            [str(AUTOMATION), "--executable", sys.executable, "--working-dir", str(working),
+             "--captured-log", str(working / "run.log"), "--screenshot", "../keep.png",
+             "--", "-c", "print('should not launch')"],
+            capture_output=True, text=True, check=False, timeout=5,
+        )
+        self.assertEqual(completed.returncode, 2, completed.stdout + completed.stderr)
+        self.assertEqual(victim.read_bytes(), b"preserve")
+        self.assertFalse((working / "run.log").exists())
+
+    def test_colliding_outputs_rejected_before_launch(self):
+        shared = self.root / "shared.log"
+        shared.write_bytes(b"preserve")
+        completed = subprocess.run(
+            [str(AUTOMATION), "--executable", sys.executable, "--working-dir", str(self.root),
+             "--captured-log", str(shared), "--json", str(shared), "--", "-c", "print('ready')"],
+            capture_output=True, text=True, check=False, timeout=5,
+        )
+        self.assertEqual(completed.returncode, 2, completed.stdout + completed.stderr)
+        self.assertEqual(shared.read_bytes(), b"preserve")
+
+    def test_empty_log_expectation_is_invalid(self):
+        completed = subprocess.run(
+            [str(AUTOMATION), "--executable", sys.executable, "--captured-log", str(self.root / "run.log"),
+             "--log-contains", "", "--", "-c", "pass"],
+            capture_output=True, text=True, check=False, timeout=5,
+        )
+        self.assertEqual(completed.returncode, 2, completed.stdout + completed.stderr)
+
+    def test_oversize_log_fails_with_real_child_exit_code(self):
+        completed = subprocess.run(
+            [str(AUTOMATION), "--executable", sys.executable, "--working-dir", str(self.root),
+             "--captured-log", str(self.root / "large.log"), "--timeout-ms", "10000", "--", "-c",
+             "import sys; sys.stdout.write('x' * (16 * 1024 * 1024 + 1))"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
+        report = json.loads(completed.stdout)
+        self.assertEqual(report["exitCode"], 0)
+        self.assertIn("captured log exceeds 16 MiB limit", report["failures"])
+
 
 if __name__ == "__main__":
     unittest.main()

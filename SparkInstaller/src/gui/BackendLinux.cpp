@@ -81,7 +81,12 @@ namespace SparkInstaller
             GuiBackend_Shutdown();
             return false;
         }
-        SDL_GL_MakeCurrent(g_window, g_glContext);
+        if (SDL_GL_MakeCurrent(g_window, g_glContext) != 0)
+        {
+            std::fprintf(stderr, "SDL_GL_MakeCurrent failed: %s\n", SDL_GetError());
+            GuiBackend_Shutdown();
+            return false;
+        }
         SDL_GL_SetSwapInterval(1);
 
         g_dpiScale = QueryDpiScale();

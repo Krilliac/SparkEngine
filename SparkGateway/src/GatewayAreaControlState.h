@@ -14,9 +14,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 namespace Spark::Gateway
 {
@@ -32,6 +34,8 @@ namespace Spark::Gateway
 
     /// Longest handoff session id the fence records.
     inline constexpr size_t kMaxAreaControlSessionIdBytes = 128;
+    inline constexpr size_t kMaxAreaControlStateBytes = 8 * 1024 * 1024;
+    inline constexpr size_t kMaxAreaControlSessions = 16384;
 
     /// The last applied phase of one handoff session. Area ids are Spark::Net::AreaID values
     /// (0 is Spark::Net::INVALID_AREA and never stored).
@@ -43,7 +47,46 @@ namespace Spark::Gateway
         uint32_t targetArea = 0;
     };
 
+    [[nodiscard]] constexpr bool IsResolvedAreaControlPhase(AreaControlPhase phase) noexcept
+    {
+        return phase == AreaControlPhase::Acknowledge || phase == AreaControlPhase::Abort;
+    }
+
+    /// Pure epoch fence check. An endpoint may miss handoffs between other areas, so a newer
+    /// epoch need not continue from its last observed target. The authenticated coordinator
+    /// supplies the current source; local fencing requires an increased epoch and a resolved
+    /// prior operation before accepting another Prepare. No ownership or thread affinity.
+    [[nodiscard]] constexpr bool CanBeginAreaControlEpoch(const AreaControlSessionFence& current, uint64_t epoch,
+                                                          AreaControlPhase phase) noexcept
+    {
+        return epoch > current.epoch && phase == AreaControlPhase::Prepare && IsResolvedAreaControlPhase(current.phase);
+    }
+
     using AreaControlSessions = std::unordered_map<std::string, AreaControlSessionFence>;
+
+    /// Deterministically evict the lowest-(epoch, sessionId) resolved session so long-lived
+    /// servers retain bounded state without refusing new sessions after kMaxAreaControlSessions
+    /// lifetime handoffs. Active in-flight phases (Prepare/Transfer/Commit) are never evicted.
+    [[nodiscard]] inline std::optional<std::pair<std::string, AreaControlSessionFence>>
+    EvictOldestResolvedAreaControlSession(AreaControlSessions& sessions)
+    {
+        auto victim = sessions.end();
+        for (auto it = sessions.begin(); it != sessions.end(); ++it)
+        {
+            if (!IsResolvedAreaControlPhase(it->second.phase))
+                continue;
+            if (victim == sessions.end() || it->second.epoch < victim->second.epoch ||
+                (it->second.epoch == victim->second.epoch && it->first < victim->first))
+            {
+                victim = it;
+            }
+        }
+        if (victim == sessions.end())
+            return std::nullopt;
+        std::pair<std::string, AreaControlSessionFence> removed{victim->first, victim->second};
+        sessions.erase(victim);
+        return removed;
+    }
 
     /**
      * @brief Encode @p sessions as "v2" followed by one

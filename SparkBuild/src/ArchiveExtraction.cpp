@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <set>
 #include <system_error>
 
@@ -70,6 +71,9 @@ namespace SparkBuild::ArchiveExtraction
 
         bool ReadAt(std::ifstream& file, uint64_t offset, size_t size, std::vector<unsigned char>& out)
         {
+            if (offset > static_cast<uint64_t>((std::numeric_limits<std::streamoff>::max)()) ||
+                size > static_cast<size_t>((std::numeric_limits<std::streamsize>::max)()))
+                return false;
             out.assign(size, 0);
             file.clear();
             file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
@@ -305,6 +309,34 @@ namespace SparkBuild::ArchiveExtraction
                 name.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
             if (component == "..")
                 return false;
+            if (syntax == MemberSyntax::Zip && !component.empty() && component != ".")
+            {
+                // Win32 strips trailing dots/spaces and treats device names as
+                // devices even when an extension is present. Refuse these
+                // aliases before either Windows ZIP extractor sees them.
+                if (component.back() == '.' || component.back() == ' ')
+                    return false;
+                for (const unsigned char character : component)
+                {
+                    if (character < 32 || character == '<' || character == '>' || character == '"' ||
+                        character == '|' || character == '?' || character == '*')
+                        return false;
+                }
+                std::string device(component.substr(0, component.find('.')));
+                while (!device.empty() && device.back() == ' ')
+                    device.pop_back();
+                std::transform(device.begin(), device.end(), device.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                if (device == "CON" || device == "PRN" || device == "AUX" || device == "NUL" || device == "CONIN$" ||
+                    device == "CONOUT$" ||
+                    (device.size() == 4 && (device.compare(0, 3, "COM") == 0 || device.compare(0, 3, "LPT") == 0) &&
+                     device[3] >= '1' && device[3] <= '9') ||
+                    (device.size() == 5 && (device.compare(0, 3, "COM") == 0 || device.compare(0, 3, "LPT") == 0) &&
+                     static_cast<unsigned char>(device[3]) == 0xC2 &&
+                     (static_cast<unsigned char>(device[4]) == 0xB9 || static_cast<unsigned char>(device[4]) == 0xB2 ||
+                      static_cast<unsigned char>(device[4]) == 0xB3)))
+                    return false;
+            }
             if (end == std::string_view::npos)
                 break;
             start = end + 1;
@@ -374,6 +406,11 @@ namespace SparkBuild::ArchiveExtraction
             const size_t nameLength = ReadU16(directory, cursor + 28);
             const size_t extraLength = ReadU16(directory, cursor + 30);
             const size_t commentLength = ReadU16(directory, cursor + 32);
+            if (nameLength == 0)
+            {
+                error = "ZIP central directory entry has an empty member name";
+                return false;
+            }
             if (directory.size() - cursor - kCentralHeaderSize < nameLength + extraLength + commentLength)
             {
                 error = "ZIP central directory entry overruns the directory";
@@ -442,17 +479,30 @@ namespace SparkBuild::ArchiveExtraction
 
     bool VerifyStagedMembers(const fs::path& staging, const std::vector<std::string>& names, std::string& error)
     {
+        if (!ValidateMemberNames(names, MemberSyntax::Zip, error))
+            return false;
         // Every listed member and each of its ancestor directories, relative to staging.
-        std::set<std::string> expected; // generic UTF-8 spellings
+        using PortableUtf8String = decltype(fs::path{}.generic_u8string());
+        std::set<PortableUtf8String> expected; // generic UTF-8 spellings
         std::error_code ec;
         for (const std::string& name : names)
         {
-            fs::path member = fs::u8path(name).lexically_normal();
+            fs::path member;
+            try
+            {
+                member = fs::u8path(name).lexically_normal();
+            }
+            catch (const std::system_error&)
+            {
+                error = "archive member cannot be represented as a filesystem path";
+                return false;
+            }
             if (!member.has_filename())
                 member = member.parent_path(); // directory entry with a trailing '/'
             if (member.empty() || member == ".")
                 continue;
-            if (fs::symlink_status(staging / member, ec).type() == fs::file_type::not_found)
+            const fs::file_type type = fs::symlink_status(staging / member, ec).type();
+            if (ec || type == fs::file_type::not_found)
             {
                 error = "extraction is incomplete: archive member '" + name + "' is missing";
                 return false;
@@ -501,6 +551,17 @@ namespace SparkBuild::ArchiveExtraction
             const fs::file_type type = it->symlink_status(ec).type();
             if (ec)
                 break;
+#ifdef SPARK_PLATFORM_WINDOWS
+            // Junctions and other reparse points may look like ordinary
+            // directories. Never let the recursive iterator descend into one.
+            const DWORD attributes = GetFileAttributesW(entry.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES ||
+                ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && type != fs::file_type::symlink))
+            {
+                error = "archive produced an unreadable entry or unsupported reparse point";
+                return false;
+            }
+#endif
             if (type == fs::file_type::directory || type == fs::file_type::regular)
                 continue;
             if (type != fs::file_type::symlink)
@@ -565,6 +626,8 @@ namespace SparkBuild::ArchiveExtraction
             error = "could not list the staged extraction";
             return false;
         }
+
+        std::sort(topLevel.begin(), topLevel.end());
 
         // Refuse up front so a conflicting archive changes nothing at all.
         for (const fs::path& name : topLevel)

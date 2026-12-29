@@ -36,7 +36,7 @@ namespace SparkInstaller
             std::cout << Bold("Destination directory") << " " << Dim("[" + suggested + "]") << ": ";
             std::string line;
             if (!std::getline(std::cin, line))
-                return suggested;
+                return {};
             if (line.empty())
                 return suggested;
             return line;
@@ -61,7 +61,7 @@ namespace SparkInstaller
             case 4:
                 return SparkBuild::Term::ReadLine("Branch or tag: ");
             default:
-                return "Working";
+                return {};
             }
         }
 
@@ -109,8 +109,7 @@ namespace SparkInstaller
                 ctx.configManager.ApplyPresetDevelopment();
                 break;
             default:
-                ctx.configManager.ApplyPresetDefaults();
-                break;
+                return false;
             }
             ShowOptionsSummary(ctx.configManager);
             return true;
@@ -125,6 +124,8 @@ namespace SparkInstaller
         std::string suggestedDest =
             ctx.destination.empty() ? PathToUtf8(fs::current_path() / "SparkEngine") : ctx.destination;
         ctx.destination = PromptDestination(suggestedDest);
+        if (ctx.destination.empty() || !IsValidUtf8(ctx.destination) || ctx.destination.find('\0') != std::string::npos)
+            return false;
 
         // If the destination already looks like an install, offer update flow and reuse prior state.
         if (InstallState::Exists(ctx.destination))
@@ -152,8 +153,11 @@ namespace SparkInstaller
         }
 
         ctx.ref = PromptRef();
+        if (ctx.ref.empty() || !IsValidUtf8(ctx.ref) || ctx.ref.find('\0') != std::string::npos)
+            return false;
         ctx.configManager.InitDefaults();
-        PromptOptions(ctx);
+        if (!PromptOptions(ctx))
+            return false;
 
         std::cout << "\n" << Bold("Ready to install:") << "\n";
         std::cout << "  Destination: " << ctx.destination << "\n";

@@ -148,6 +148,10 @@ namespace MMO
 
         if (netMgr.GetRole() == Spark::Net::NetworkRole::Server)
         {
+            if (!AllowsSender(senderId))
+            {
+                return;
+            }
             // Identity comes from the connection, never from the payload. The connection name itself is
             // client-chosen and unauthenticated, so the relayed name always carries the server-assigned id.
             std::string connectionName;
@@ -297,6 +301,7 @@ namespace MMO
         }
 #endif
         m_history.clear();
+        m_senderAdmissionPolicy = {};
         m_time = 0.0f;
         m_context = nullptr;
         m_initialized = false;

@@ -23,7 +23,7 @@ namespace Spark::AssetPipeline
         std::filesystem::path outputRoot;
         std::filesystem::path manifestPath;
         bool dryRun = false;
-        std::function<void(const CookRecord&, std::size_t, std::size_t)> onProgress;
+        std::function<void(const CookRecord&, std::size_t, std::size_t)> onProgress = {};
     };
 
     struct CookResult
@@ -56,5 +56,12 @@ namespace Spark::AssetPipeline
     [[nodiscard]] bool ComputeFileSha256(const std::filesystem::path& path, std::string& digest, std::string& error);
     [[nodiscard]] bool CookFile(const std::filesystem::path& source, const std::filesystem::path& output,
                                 const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error);
+    /**
+     * @brief Snapshot a regular source file whose opened handle must remain inside sourceRoot.
+     * Runs synchronously, owns its temporary output, and borrows all arguments for the call.
+     * Independent calls are thread-safe with distinct outputs. Source links are refused.
+     */
+    [[nodiscard]] bool CookFileInRoot(const std::filesystem::path& sourceRoot, const std::filesystem::path& source,
+                                      const std::filesystem::path& output, bool& updated, std::string& error);
     [[nodiscard]] CookResult CookAssets(const CookRequest& request);
 } // namespace Spark::AssetPipeline

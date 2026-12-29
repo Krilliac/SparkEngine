@@ -696,6 +696,9 @@ class AudioEngine
      */
     void ReturnSource(AudioSource* source);
 
+    /// Destroy voices before releasing their PCM storage. A null sound retires the entire pool.
+    void RetireVoices(const SoundEffect* sound);
+
     /**
      * @brief Apply 3D audio calculations to a specific source
      * 

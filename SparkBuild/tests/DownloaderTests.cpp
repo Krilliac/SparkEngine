@@ -1,8 +1,10 @@
 #include "ArchiveExtraction.h"
+#include "Config.h"
 #include "Downloader.h"
 #include "DownloadSecurity.h"
 #include "PathSecurity.h"
 #include "ProcessRunner.h"
+#include "Terminal.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -12,6 +14,7 @@
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -20,6 +23,7 @@
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <windows.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -245,6 +249,33 @@ namespace
         check(!IsSafeMemberName("dir\\file.txt", zip), "ZIP member with a backslash separator was accepted");
         check(IsSafeMemberName("share/doc:notes", tar), "tar member with an interior colon was rejected");
         check(IsSafeMemberName("odd\\name", tar), "tar member with a literal backslash was rejected");
+        for (const std::string name : {"pkg/NUL.txt", "con", "pkg/LpT9.bin", "pkg/CON .txt", "pkg/COM\xC2\xB9.txt",
+                                       "pkg/file.", "pkg/file ", "pkg/a?b", "pkg/a*b"})
+            check(!IsSafeMemberName(name, zip), "unsafe Windows ZIP member was accepted: " + name);
+        check(IsSafeMemberName("pkg/COM10.txt", zip), "non-device COM10 was rejected");
+        check(IsSafeMemberName("pkg/nul.txt", tar), "a POSIX tar filename was rejected as a Windows device");
+        std::string memberError;
+        check(!SparkBuild::ArchiveExtraction::VerifyStagedMembers({}, {"../outside"}, memberError),
+              "staged member verification accepted traversal without validating names");
+
+        using SparkBuild::DownloadSecurity::IsValidHttpUrl;
+        for (const std::string url : {"https://example.test:8443/a?download=1#part", "HTTP://localhost:1/",
+                                      "https://[::1]:443/path", "https://example.test/a%20b"})
+            check(IsValidHttpUrl(url), "valid download URL rejected: " + url);
+        for (const std::string url :
+             {"file:///tmp/a.zip", "https:///a", "https://user@host/a", "https://host:0/a", "https://host:65536/a",
+              "https://host:/a", "https://host:abc/a", "https://[arbitrary]/a", "https://host\\other/a",
+              "https://host/a%Q1", " https://host/a", "https://host/a\r\nX:1"})
+            check(!IsValidHttpUrl(url), "invalid download URL accepted: " + url);
+        check(!IsValidHttpUrl(std::string("https://host/a\0suffix", 21)), "embedded NUL URL was accepted");
+        check(!SparkBuild::PathSecurity::IsBareProgramName(std::string("cmake\0other", 11)),
+              "embedded NUL executable was accepted");
+#ifdef SPARK_PLATFORM_WINDOWS
+        check(!SparkBuild::PathSecurity::IsBareProgramName("NUL.exe") &&
+                  !SparkBuild::PathSecurity::IsBareProgramName("cmake.exe.") &&
+                  !SparkBuild::PathSecurity::IsBareProgramName("cmake.exe "),
+              "Windows executable aliases were accepted");
+#endif
 
         check(Downloader::ArchiveFormatFromName("https://x.test/cmake-linux.tar.gz") == ArchiveFormat::GzipTar,
               ".tar.gz URL did not name a gzip tar");
@@ -261,6 +292,71 @@ namespace
     {
         std::ifstream file(path, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+
+    int RunConfigAndDownloadFailureTest()
+    {
+        namespace fs = std::filesystem;
+        int failures = 0;
+        const auto check = [&failures](bool condition, const char* message)
+        {
+            if (!condition)
+            {
+                ++failures;
+                std::cerr << "FAIL: " << message << '\n';
+            }
+        };
+        SparkBuild::ConfigManager manager;
+        manager.config.enginePath = "unchanged";
+        std::istringstream failed("[Paths]\nEnginePath=changed\n");
+        failed.setstate(std::ios::badbit);
+        check(!manager.LoadFromStream(failed) && manager.config.enginePath == "unchanged",
+              "failed config input was accepted");
+        std::istringstream nulInput(std::string("[Paths]\nEnginePath=bad\0value\n", 27));
+        check(!manager.LoadFromStream(nulInput) && manager.config.enginePath == "unchanged",
+              "embedded NUL config value was accepted");
+
+        const fs::path reserved = SparkBuild::Downloader::ReserveTempDownloadPath();
+        if (reserved.empty())
+            return 1;
+        ReservedPathCleanup cleanup;
+        cleanup.paths.push_back(reserved);
+        {
+            std::ofstream file(reserved, std::ios::binary | std::ios::trunc);
+            file << "preserve";
+        }
+        manager.config.enginePath = "source\n[Options]\nENABLE_RECAST=OFF";
+        check(!manager.Save(reserved.string()) && ReadWholeFile(reserved) == "preserve",
+              "config save allowed line injection or destroyed existing content on rejection");
+        check(!SparkBuild::Downloader::DownloadFile("file:///invalid", reserved.string()) &&
+                  ReadWholeFile(reserved) == "preserve",
+              "failed download changed an existing destination");
+        manager.config.enginePath = "source";
+        check(!manager.Save((reserved / "invalid.ini").string()), "config save accepted a non-directory parent");
+#ifndef SPARK_PLATFORM_WINDOWS
+        check(!manager.Save("/dev/full"), "config save hid a final buffered write failure");
+#endif
+        manager.config.parallelJobs = -1;
+        bool rejected = false;
+        try
+        {
+            (void)manager.BuildCMakeBuildCommand();
+        }
+        catch (const std::invalid_argument&)
+        {
+            rejected = true;
+        }
+        check(rejected, "negative jobs silently selected automatic parallelism");
+        std::istringstream terminalInput("12junk\n");
+        const auto originalState = std::cin.rdstate();
+        auto* const originalBuffer = std::cin.rdbuf(terminalInput.rdbuf());
+        std::cin.clear();
+        check(SparkBuild::Term::ReadInt({}, 0, 20) == -1, "terminal integer parser accepted trailing junk");
+        check(SparkBuild::Term::ReadInt({}, 0, 20) == 0, "terminal EOF did not select menu exit");
+        check(!SparkBuild::Term::ReadYesNo({}, true), "terminal EOF confirmed an action");
+        std::cin.rdbuf(originalBuffer);
+        std::cin.clear(originalState);
+        return failures == 0 ? 0 : 1;
     }
 
     std::set<std::string> DirectoryNames(const std::filesystem::path& directory)
@@ -395,6 +491,9 @@ namespace
             std::string error;
             check(pin.Open(archive, PathPin::Kind::File, error), "could not pin a regular file: " + error);
             check(pin.StillNames(archive), "a freshly pinned file did not match its own path");
+            const fs::path truncated(archive.string() + '\0' + "other");
+            check(!pin.StillNames(truncated) && !PathPin().Open(truncated, PathPin::Kind::File, error),
+                  "an embedded terminator aliased the pinned archive");
             check(ReadWholeFile(pin.BoundPath()) == "verified", "the pin's bound path did not read the pinned bytes");
 
             std::error_code swapError;
@@ -442,6 +541,13 @@ namespace
 #endif
         }
 
+#ifndef SPARK_PLATFORM_WINDOWS
+        const fs::path fifo = root / "archive.fifo";
+        std::string fifoError;
+        check(::mkfifo(fifo.c_str(), S_IRUSR | S_IWUSR) == 0, "could not create FIFO fixture");
+        check(!PathPin().Open(fifo, PathPin::Kind::File, fifoError), "a FIFO was pinned as an archive");
+#endif
+
         fs::remove_all(root, ignored);
         return failures == 0 ? 0 : 1;
     }
@@ -480,7 +586,8 @@ namespace
             WriteStoredZip(fixtures / "conflict.zip", {{"keep/file.txt", "keep/file.txt", "replacement"},
                                                        {"fresh/new.txt", "fresh/new.txt", "new"}}) &&
             WriteStoredZip(fixtures / "name_mismatch.zip", {{"safe/name.txt", "../evil.txt!", "pwned"}}) &&
-            WriteStoredZip(fixtures / "backslash.zip", {{"dir\\file.txt", "dir\\file.txt", "ambiguous"}});
+            WriteStoredZip(fixtures / "backslash.zip", {{"dir\\file.txt", "dir\\file.txt", "ambiguous"}}) &&
+            WriteStoredZip(fixtures / "empty_name.zip", {{"", "", ""}});
         if (!written)
         {
             std::cerr << "FAIL: could not write the stored ZIP fixtures\n";
@@ -516,6 +623,8 @@ namespace
         check(!fs::exists(root / "evil.txt!"), "ZIP local-header name escaped the staging directory");
         check(!extract(fixtures / "backslash.zip", working, ArchiveFormat::Zip),
               "ZIP with a backslash member was accepted");
+        check(!extract(fixtures / "empty_name.zip", working, ArchiveFormat::Zip),
+              "ZIP with an empty central-directory member name was accepted");
         check(!extract(fixtures / "conflict.zip", working, ArchiveFormat::Zip), "archive overwrote an existing entry");
         check(workingIntact(), "a refused ZIP changed the existing destination");
         const fs::path mismatch = root / "mismatch";
@@ -962,6 +1071,7 @@ int main()
     const int cleanupResult = RunFailedDownloadCleanupTest();
     const int sha256Result = RunSha256VerificationTest();
     const int policyResult = RunArchivePolicyTest();
+    const int configResult = RunConfigAndDownloadFailureTest();
     const int pinResult = RunPathPinTest();
     int extractionResult = RunPortableZipExtractionTest();
 #ifndef SPARK_PLATFORM_WINDOWS
@@ -972,8 +1082,8 @@ int main()
     std::cout << "note: python3 and tar-symlink fixture tests are not run on Windows; "
                  "stored-ZIP extraction through tar.exe is\n";
 #endif
-    return reservationResult == 0 && cleanupResult == 0 && sha256Result == 0 && policyResult == 0 && pinResult == 0 &&
-                   extractionResult == 0
+    return reservationResult == 0 && cleanupResult == 0 && sha256Result == 0 && policyResult == 0 &&
+                   configResult == 0 && pinResult == 0 && extractionResult == 0
                ? 0
                : 1;
 }

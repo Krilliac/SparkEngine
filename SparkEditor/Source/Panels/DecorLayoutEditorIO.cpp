@@ -34,15 +34,15 @@
 #include "DecorLayoutEditorPanel.h"
 
 #include "DecorLayoutEditorInternal.h"
+#include "Utils/EditorFileRead.h"
 #include "Utils/JsonUtils.h"
+#include "Utils/SaveFileDurability.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -51,7 +51,22 @@ namespace SparkEditor
 
     namespace
     {
+        constexpr size_t kMaxDocumentBytes = 32u * 1024u * 1024u;
         constexpr const char* kDataRelPath = "Assets/MMOFPS/Data/decor.json";
+
+        bool IsSafeDecorPath(const fs::path& path)
+        {
+#ifdef _WIN32
+            const DWORD attributes = ::GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES)
+                return ::GetLastError() == ERROR_FILE_NOT_FOUND;
+            return (attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) == 0;
+#else
+            std::error_code ec;
+            const auto status = fs::symlink_status(path, ec);
+            return ec == std::errc::no_such_file_or_directory || (!ec && fs::is_regular_file(status));
+#endif
+        }
 
         /// @brief Number formatting for the writer: integers without a decimal
         ///        point (matches the hand-authored file), fractions trimmed.
@@ -171,17 +186,17 @@ namespace SparkEditor
         m_overrideSave = false;
         m_fitRequested = true;
 
-        std::ifstream file(m_dataPath, std::ios::binary);
-        if (!file.is_open())
+        std::string text;
+        const auto status = IsSafeDecorPath(m_dataPath) ? ReadRegularFileBounded(m_dataPath, kMaxDocumentBytes, text)
+                                                        : BoundedReadStatus::NotRegularFile;
+        if (status != BoundedReadStatus::Ok)
         {
-            outError = "cannot open '" + m_dataPath + "'";
+            outError = status == BoundedReadStatus::TooLarge ? "document exceeds 32 MiB: " + m_dataPath
+                                                             : "cannot read '" + m_dataPath + "'";
             m_statusMsg = outError;
             m_statusIsError = true;
             return false;
         }
-        std::stringstream ss;
-        ss << file.rdbuf();
-        const std::string text = ss.str();
 
         Spark::Json::Value root;
         std::string parseErr;
@@ -392,73 +407,59 @@ namespace SparkEditor
 
     bool DecorLayoutEditorPanel::SaveToDisk(std::string& outError)
     {
-        // 1) Backup the current file (if any) to decor.json.bak.
+        const fs::path path(m_dataPath);
+        const fs::path bakPath = Spark::SaveFileDurability::BackupPathFor(path);
+        if (!IsSafeDecorPath(path) || !IsSafeDecorPath(bakPath))
+        {
+            outError = "refusing a linked or inaccessible decor file or backup";
+            return false;
+        }
+
         std::string oldBytes;
-        bool hadOld = false;
+        const auto status = ReadRegularFileBounded(path, kMaxDocumentBytes, oldBytes);
+        const bool hadOld = status == BoundedReadStatus::Ok;
+        if (!hadOld && status != BoundedReadStatus::Missing)
         {
-            std::ifstream in(m_dataPath, std::ios::binary);
-            if (in.is_open())
-            {
-                std::stringstream ss;
-                ss << in.rdbuf();
-                oldBytes = ss.str();
-                hadOld = true;
-            }
-        }
-        const std::string bakPath = m_dataPath + ".bak";
-        if (hadOld)
-        {
-            std::ofstream bak(bakPath, std::ios::binary | std::ios::trunc);
-            if (!bak.is_open())
-            {
-                outError = "cannot write backup '" + bakPath + "' - save cancelled";
-                return false;
-            }
-            bak.write(oldBytes.data(), static_cast<std::streamsize>(oldBytes.size()));
-            if (!bak.good())
-            {
-                outError = "backup write failed for '" + bakPath + "' - save cancelled";
-                return false;
-            }
+            outError = "cannot back up decor file (read failed or exceeds 32 MiB)";
+            return false;
         }
 
-        // 2) Write the document.
         const std::string doc = SerializeDocument();
+        std::string parseErr;
+        Spark::Json::Value root;
+        if (doc.size() > kMaxDocumentBytes || !Spark::Json::ParseStrict(doc, &root, &parseErr))
         {
-            std::ofstream outFile(m_dataPath, std::ios::binary | std::ios::trunc);
-            if (!outFile.is_open())
-            {
-                outError = "cannot open '" + m_dataPath + "' for writing";
-                return false;
-            }
-            outFile.write(doc.data(), static_cast<std::streamsize>(doc.size()));
-            if (!outFile.good())
-            {
-                outError = "write failed for '" + m_dataPath + "'";
-                return false;
-            }
+            outError = "invalid or oversized decor document: " + parseErr;
+            return false;
         }
 
-        // 3) Re-read what actually hit the disk and ParseStrict-validate it.
+        // Back up exactly the bounded bytes we read, without reopening the original to copy it.
+        std::error_code ec;
+        if (hadOld && !Spark::SaveFileDurability::WriteFileAtomically(bakPath, oldBytes, false, ec))
         {
-            std::ifstream verify(m_dataPath, std::ios::binary);
-            std::stringstream ss;
-            ss << verify.rdbuf();
-            const std::string written = ss.str();
-            Spark::Json::Value root;
-            std::string parseErr;
-            if (!Spark::Json::ParseStrict(written, &root, &parseErr))
+            outError = "cannot write decor backup: " + ec.message();
+            return false;
+        }
+        if (!Spark::SaveFileDurability::WriteFileAtomically(path, doc, false, ec))
+        {
+            outError = "cannot save decor: " + ec.message();
+            return false;
+        }
+
+        std::string written;
+        if (!IsSafeDecorPath(path) ||
+            ReadRegularFileBounded(path, kMaxDocumentBytes, written) != BoundedReadStatus::Ok || written != doc ||
+            !Spark::Json::ParseStrict(written, &root, &parseErr))
+        {
+            outError = "decor post-save verification failed";
+            if (hadOld)
             {
-                // Restore the backup so the game never sees a corrupt file.
-                if (hadOld)
-                {
-                    std::ofstream restore(m_dataPath, std::ios::binary | std::ios::trunc);
-                    restore.write(oldBytes.data(), static_cast<std::streamsize>(oldBytes.size()));
-                }
-                outError = "post-save ParseStrict failed (" + parseErr + ")" +
-                           (hadOld ? " - original file restored from backup" : "");
-                return false;
+                if (IsSafeDecorPath(path) && Spark::SaveFileDurability::WriteFileAtomically(path, oldBytes, false, ec))
+                    outError += " - original restored";
+                else
+                    outError += " - restore failed, original retained in backup";
             }
+            return false;
         }
 
         m_dirty = false;

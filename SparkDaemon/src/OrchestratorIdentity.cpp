@@ -107,7 +107,7 @@ namespace Spark::Daemon
             if (!::GetFileInformationByHandleEx(file, FileAttributeTagInfo, &attributes, sizeof(attributes)) ||
                 (attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
                 ::GetFileType(file) != FILE_TYPE_DISK || !::GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
-                size.QuadPart > kMaximumStateBytes)
+                static_cast<uint64_t>(size.QuadPart) > kMaximumStateBytes)
             {
                 ::CloseHandle(file);
                 error = "mutation identity state is invalid or too large";
@@ -153,7 +153,9 @@ namespace Spark::Daemon
 #else
         bool ValidatePrivateFile(int file, size_t maximumSize, std::string& error, std::string_view label)
         {
-            struct stat metadata{};
+            struct stat metadata
+            {
+            };
             if (::fstat(file, &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != ::geteuid() ||
                 (metadata.st_mode & (S_IRWXG | S_IRWXO)) != 0 || metadata.st_size < 0 ||
                 static_cast<uint64_t>(metadata.st_size) > maximumSize)
@@ -177,7 +179,9 @@ namespace Spark::Daemon
                 error = "could not securely open mutation identity state";
                 return false;
             }
-            struct stat metadata{};
+            struct stat metadata
+            {
+            };
             if (::fstat(file, &metadata) != 0 ||
                 !ValidatePrivateFile(file, kMaximumStateBytes, error, "mutation identity state"))
             {
@@ -320,7 +324,8 @@ namespace Spark::Daemon
         LARGE_INTEGER lockSize{};
         if (!::GetFileInformationByHandleEx(file, FileAttributeTagInfo, &attributes, sizeof(attributes)) ||
             (attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || ::GetFileType(file) != FILE_TYPE_DISK ||
-            !::GetFileSizeEx(file, &lockSize) || lockSize.QuadPart < 0 || lockSize.QuadPart > kMaximumStateBytes)
+            !::GetFileSizeEx(file, &lockSize) || lockSize.QuadPart < 0 ||
+            static_cast<uint64_t>(lockSize.QuadPart) > kMaximumStateBytes)
         {
             error = "mutation identity lock must not be a reparse point";
             return std::nullopt;
