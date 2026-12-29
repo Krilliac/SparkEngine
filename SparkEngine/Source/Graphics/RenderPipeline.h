@@ -62,12 +62,9 @@ namespace Spark::Graphics
      *
      * ### Pass Registration
      * @code
-     *   pipeline.RegisterPass("GBuffer", Phase::Geometry, [](RenderGraphBuilder& builder) {
-     *       auto albedo = builder.CreateTexture("GBuffer_Albedo", ...);
-     *       auto normal = builder.CreateTexture("GBuffer_Normal", ...);
-     *       builder.SetRenderFunc([=](const RenderGraphResources& res) {
-     *           // Render geometry to G-buffers
-     *       });
+     *   pipeline.RegisterPass("GBuffer", PassPhase::Geometry, [](RenderGraph& graph) {
+     *       graph.AddPass("GBuffer", RenderGraphPassType::Graphics, [](RenderGraphBuilder&) {},
+     *                     [](const RenderGraphResourceRegistry&) { DrawGeometry(); });
      *   });
      * @endcode
      */
@@ -89,6 +86,15 @@ namespace Spark::Graphics
 
             Count
         };
+
+        enum class ExecutionMode
+        {
+            Sequential,
+            RenderGraphBased
+        };
+
+        void SetExecutionMode(ExecutionMode mode) { m_executionMode = mode; }
+        ExecutionMode GetExecutionMode() const { return m_executionMode; }
 
         RenderPipeline() = default;
         ~RenderPipeline() = default;
@@ -140,9 +146,10 @@ namespace Spark::Graphics
          * @param name     Unique pass name.
          * @param phase    Execution phase determining pass order.
          * @param setupFn  Setup function called during graph construction.
+         * @param priority Lower values run first within a phase. Ties retain registration order.
          */
         using PassSetupFn = std::function<void(RenderGraph&)>;
-        void RegisterPass(const std::string& name, PassPhase phase, PassSetupFn setupFn);
+        void RegisterPass(const std::string& name, PassPhase phase, PassSetupFn setupFn, int priority = 0);
 
         /**
          * @brief Remove a registered pass by name.
@@ -170,6 +177,7 @@ namespace Spark::Graphics
             std::string name;
             PassPhase phase;
             PassSetupFn setupFn;
+            int priority = 0;
             bool enabled = true;
         };
 
@@ -180,6 +188,7 @@ namespace Spark::Graphics
         GraphicsEngine* m_graphicsEngine = nullptr; ///< Non-owning; for pass delegation
         std::unique_ptr<RenderGraph> m_renderGraph;
         std::vector<RegisteredPass> m_passes;
+        ExecutionMode m_executionMode = ExecutionMode::RenderGraphBased;
         bool m_passesDirty = true;
 
         std::vector<GameObject*> m_frameObjects; ///< Borrowed only for synchronous graph execution.

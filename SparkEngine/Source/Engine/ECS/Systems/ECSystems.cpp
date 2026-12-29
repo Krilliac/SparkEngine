@@ -110,6 +110,63 @@ namespace Spark::ECS
             }
             return live;
         }
+
+        XMFLOAT3 EulerDegreesToRadians(const XMFLOAT3& degrees) noexcept
+        {
+            return {XMConvertToRadians(degrees.x), XMConvertToRadians(degrees.y), XMConvertToRadians(degrees.z)};
+        }
+
+        XMFLOAT3 EulerRadiansToDegrees(const XMFLOAT3& radians) noexcept
+        {
+            return {XMConvertToDegrees(radians.x), XMConvertToDegrees(radians.y), XMConvertToDegrees(radians.z)};
+        }
+
+        bool IsFiniteFloat3(const XMFLOAT3& v) noexcept
+        {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+
+        void MarkWorldMatrixDirtyHierarchy(entt::registry& registry, EntityID root)
+        {
+            if (auto* mesh = registry.try_get<MeshRenderer>(root))
+            {
+                mesh->worldMatrixDirty = true;
+            }
+
+            const auto* rootTransform = registry.try_get<Transform>(root);
+            if (!rootTransform || rootTransform->children.empty())
+            {
+                return;
+            }
+
+            std::unordered_set<EntityID> visited;
+            visited.reserve(rootTransform->children.size() + 1);
+            visited.insert(root);
+            std::vector<EntityID> stack = rootTransform->children;
+            while (!stack.empty())
+            {
+                const EntityID child = stack.back();
+                stack.pop_back();
+                if (!visited.insert(child).second || !registry.valid(child))
+                {
+                    continue;
+                }
+                if (auto* childMesh = registry.try_get<MeshRenderer>(child))
+                {
+                    childMesh->worldMatrixDirty = true;
+                }
+                if (const auto* childTransform = registry.try_get<Transform>(child))
+                {
+                    for (const EntityID grandchild : childTransform->children)
+                    {
+                        if (visited.find(grandchild) == visited.end())
+                        {
+                            stack.push_back(grandchild);
+                        }
+                    }
+                }
+            }
+        }
     } // namespace
 
     void PhysicsUpdateSystem::SyncBeforeStep(World& world)
@@ -141,14 +198,25 @@ namespace Spark::ECS
                                "PhysicsUpdateSystem: auto-creating physics body for entity %u",
                                static_cast<uint32_t>(entity));
                 PhysicsBodyDesc desc;
-                desc.position = transform.position;
-                desc.rotation = transform.rotation;
+                desc.position = IsFiniteFloat3(transform.position) ? transform.position : XMFLOAT3{0.0f, 0.0f, 0.0f};
+                // Transform stores Euler angles in degrees; PhysicsBodyDesc / Jolt sEulerAngles expects radians.
+                desc.rotation = IsFiniteFloat3(transform.rotation) ? EulerDegreesToRadians(transform.rotation)
+                                                                   : XMFLOAT3{0.0f, 0.0f, 0.0f};
+                desc.linearVelocity =
+                    IsFiniteFloat3(rb.linearVelocity) ? rb.linearVelocity : XMFLOAT3{0.0f, 0.0f, 0.0f};
+                desc.angularVelocity =
+                    IsFiniteFloat3(rb.angularVelocity) ? rb.angularVelocity : XMFLOAT3{0.0f, 0.0f, 0.0f};
                 desc.mass = (rb.type == RigidBodyComponent::Type::Dynamic) ? rb.mass : 0.0f;
                 desc.material.friction = rb.friction;
                 desc.material.restitution = rb.restitution;
                 desc.material.linearDamping = rb.linearDamping;
                 desc.material.angularDamping = rb.angularDamping;
+                desc.gravityFactor = std::isfinite(rb.gravityFactor) ? rb.gravityFactor : 1.0f;
+                desc.motionQuality = (rb.motionQuality == RigidBodyComponent::MotionQuality::LinearCast)
+                                         ? MotionQuality::LinearCast
+                                         : MotionQuality::Discrete;
                 desc.isTrigger = rb.isTrigger;
+                desc.isKinematic = (rb.type == RigidBodyComponent::Type::Kinematic);
                 desc.entityId = static_cast<uint32_t>(entity);
 
                 switch (rb.type)
@@ -169,6 +237,7 @@ namespace Spark::ECS
                 auto* collider = world.GetRegistry().try_get<ColliderComponent>(entity);
                 if (collider)
                 {
+                    desc.shape.localOffset = collider->offset;
                     switch (collider->shape)
                     {
                     case ColliderComponent::Shape::Sphere:
@@ -206,10 +275,16 @@ namespace Spark::ECS
                 if (auto* physBody = rb.physicsBodyHandle.As<PhysicsBody>())
                 {
                     // Kinematic bodies are authority-owned by game code:
-                    // push the ECS Transform into the physics engine before stepping
-                    // so collisions with dynamic bodies use the current frame target.
-                    physBody->SetPosition(transform.position);
-                    physBody->SetRotation(transform.rotation);
+                    // push the ECS Transform (Euler degrees) into the physics engine (Euler radians)
+                    // before stepping so collisions with dynamic bodies use the current frame target.
+                    if (IsFiniteFloat3(transform.position))
+                    {
+                        physBody->SetPosition(transform.position);
+                    }
+                    if (IsFiniteFloat3(transform.rotation))
+                    {
+                        physBody->SetRotation(EulerDegreesToRadians(transform.rotation));
+                    }
                 }
             }
         }
@@ -220,12 +295,15 @@ namespace Spark::ECS
         SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Physics, m_physics);
 
         const auto liveBodies = BuildLivePhysicsBodySet(*m_physics);
+        auto& registry = world.GetRegistry();
         auto view = world.GetEntitiesWith<Transform, RigidBodyComponent>();
         for (auto entity : view)
         {
             auto& rb = view.get<RigidBodyComponent>(entity);
             if (!rb.physicsBodyHandle)
+            {
                 continue;
+            }
 
             auto* physBody = rb.physicsBodyHandle.As<PhysicsBody>();
             if (!physBody || liveBodies.find(physBody) == liveBodies.end())
@@ -235,13 +313,36 @@ namespace Spark::ECS
             }
 
             if (rb.type != RigidBodyComponent::Type::Dynamic)
+            {
                 continue;
+            }
 
             auto& transform = view.get<Transform>(entity);
             // Dynamic bodies are authority-owned by the physics engine:
-            // read the simulated position/rotation back into the ECS Transform.
-            transform.position = physBody->GetPosition();
-            transform.rotation = physBody->GetRotation();
+            // read the simulated position and Euler-radian rotation back into the ECS Transform (Euler degrees).
+            const XMFLOAT3 simulatedPosition = physBody->GetPosition();
+            const XMFLOAT3 simulatedRotationDeg = EulerRadiansToDegrees(physBody->GetRotation());
+
+            bool poseUpdated = false;
+            if (IsFiniteFloat3(simulatedPosition) &&
+                (transform.position.x != simulatedPosition.x || transform.position.y != simulatedPosition.y ||
+                 transform.position.z != simulatedPosition.z))
+            {
+                transform.position = simulatedPosition;
+                poseUpdated = true;
+            }
+            if (IsFiniteFloat3(simulatedRotationDeg) &&
+                (transform.rotation.x != simulatedRotationDeg.x || transform.rotation.y != simulatedRotationDeg.y ||
+                 transform.rotation.z != simulatedRotationDeg.z))
+            {
+                transform.rotation = simulatedRotationDeg;
+                poseUpdated = true;
+            }
+
+            if (poseUpdated)
+            {
+                MarkWorldMatrixDirtyHierarchy(registry, entity);
+            }
 
             // Cache velocity so gameplay code (damage, knockback) can read it
             // without querying the physics engine directly.

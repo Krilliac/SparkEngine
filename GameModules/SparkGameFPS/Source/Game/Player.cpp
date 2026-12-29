@@ -13,6 +13,7 @@
 #include "FPSAssetPaths.h"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <random>
 
@@ -74,8 +75,14 @@ HRESULT Player::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, S
         FPS_CONSOLE("Warning: Failed to load rifle model", "WARNING");
     }
 
-    hr = m_shotgunModel->LoadObj(Spark::FPSAssets::Resolve(L"Models/shotgun.obj"), device);
-    if (FAILED(hr))
+    const auto shotgunPath = Spark::FPSAssets::Resolve(L"Models/shotgun.obj");
+    std::error_code shotgunEc;
+    HRESULT shotgunHr = E_FAIL;
+    if (std::filesystem::is_regular_file(shotgunPath, shotgunEc) && !shotgunEc)
+    {
+        shotgunHr = m_shotgunModel->LoadObj(shotgunPath, device);
+    }
+    if (FAILED(shotgunHr))
     {
         hr = m_shotgunModel->LoadObj(Spark::FPSAssets::Resolve(L"Models/rifle.obj"), device);
         if (FAILED(hr))

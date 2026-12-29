@@ -108,6 +108,7 @@ extern "C" void (*glXGetProcAddressARB(const GLubyte*))();
 #endif
 
 #include <array>
+#include <span>
 #include <vector>
 #include <unordered_map>
 #include <string>
@@ -132,7 +133,28 @@ namespace Spark
             // OPENGL RESOURCE IMPLEMENTATIONS
             // ============================================================================
 
-            class GLBuffer : public IRHIBuffer
+            /// Tracks live GL RHI resources so deferred command lists skip packets referencing
+            /// objects destroyed between End() and ExecuteCommandList().
+            class GLTrackedResource
+            {
+              public:
+                const std::shared_ptr<bool>& GetLifetimeToken() const noexcept { return m_lifetimeToken; }
+
+              protected:
+                ~GLTrackedResource() = default;
+                void RevokeLifetimeToken() noexcept
+                {
+                    if (m_lifetimeToken)
+                    {
+                        *m_lifetimeToken = false;
+                    }
+                }
+
+              private:
+                std::shared_ptr<bool> m_lifetimeToken = std::make_shared<bool>(true);
+            };
+
+            class GLBuffer : public IRHIBuffer, public GLTrackedResource
             {
               public:
                 GLBuffer(const RHIBufferDesc& desc, GLuint buffer);
@@ -157,7 +179,7 @@ namespace Spark
                 GLuint m_buffer;
             };
 
-            class GLTexture : public IRHITexture
+            class GLTexture : public IRHITexture, public GLTrackedResource
             {
               public:
                 GLTexture(const RHITextureDesc& desc, GLuint texture, GLuint framebuffer = 0,
@@ -225,7 +247,7 @@ namespace Spark
                 std::string m_compiledSource;
             };
 
-            class GLSampler : public IRHISampler
+            class GLSampler : public IRHISampler, public GLTrackedResource
             {
               public:
                 GLSampler(const RHISamplerDesc& desc, GLuint sampler);
@@ -249,7 +271,7 @@ namespace Spark
                 std::string m_debugName;
             };
 
-            class GLPipelineState : public IRHIPipelineState
+            class GLPipelineState : public IRHIPipelineState, public GLTrackedResource
             {
               public:
                 GLPipelineState(const RHIPipelineStateDesc& desc, GLuint program, GLuint vao);
@@ -342,6 +364,13 @@ namespace Spark
                 GLCommandList(bool isImmediate, RHIStatistics* statistics);
                 ~GLCommandList() override;
 
+                /// Single-writer recording is CPU-only. Resources are borrowed through
+                /// submission. Arrays, viewport/scissor values and labels are copied.
+                bool IsImmediate() const { return m_isImmediate; }
+                bool IsRecording() const { return m_isRecording; }
+                size_t GetRecordedCommandCount() const;
+                bool Replay(GLCommandList& immediateTarget) const;
+
                 void Begin() override;
                 void End() override;
                 void Reset() override;
@@ -394,6 +423,12 @@ namespace Spark
                 /// re-applied whenever a pipeline (and therefore its VAO) is bound.
                 void ApplyVertexBuffer(uint32_t slot);
 
+                struct RecordedCommand;
+                template <auto Method, typename... Args> bool Defer(Args&&... args);
+
+                std::vector<RecordedCommand> m_recordedCommands;
+                bool m_isRecording = false;
+                bool m_closed = false;
                 bool m_isImmediate;
                 RHIStatistics* m_statistics = nullptr;
                 GLenum m_currentTopology = GL_TRIANGLES;
@@ -447,6 +482,7 @@ namespace Spark
                 IRHICommandList* GetImmediateCommandList() override;
                 std::unique_ptr<IRHICommandList> CreateDeferredCommandList() override;
                 void ExecuteCommandList(IRHICommandList* commandList) override;
+                void ExecuteCommandLists(std::span<IRHICommandList* const> lists);
 
                 void BeginFrame() override;
                 void EndFrame() override;

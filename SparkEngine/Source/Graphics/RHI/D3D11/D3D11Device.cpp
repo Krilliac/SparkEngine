@@ -20,9 +20,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <chrono>
 #include <climits>
 #include <cstring>
 #include <cwchar>
+#include <thread>
 #include <vector>
 
 #pragma comment(lib, "d3d11.lib")
@@ -2298,7 +2300,44 @@ namespace Spark
             }
             void D3D11Device::WaitForIdle()
             {
+                if (!m_device || !m_immediateContext)
+                {
+                    return;
+                }
+
+                const D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
+                ComPtr<ID3D11Query> query;
+                if (FAILED(m_device->CreateQuery(&desc, query.GetAddressOf())))
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Graphics, "D3D11 idle query unavailable, flushing only");
+                    m_immediateContext->Flush();
+                    return;
+                }
+
+                m_immediateContext->End(query.Get());
                 m_immediateContext->Flush();
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                for (unsigned poll = 0; std::chrono::steady_clock::now() < deadline; ++poll)
+                {
+                    BOOL completed = FALSE;
+                    const HRESULT hr = m_immediateContext->GetData(query.Get(), &completed, sizeof(completed),
+                                                                   D3D11_ASYNC_GETDATA_DONOTFLUSH);
+                    if (hr == S_OK && completed != FALSE)
+                    {
+                        return;
+                    }
+                    if (FAILED(hr))
+                    {
+                        SPARK_LOG_WARN(Spark::LogCategory::Graphics, "D3D11 idle query failed (0x%08lX)",
+                                       static_cast<unsigned long>(hr));
+                        return;
+                    }
+                    if (poll >= 32)
+                    {
+                        std::this_thread::yield();
+                    }
+                }
+                SPARK_LOG_WARN(Spark::LogCategory::Graphics, "D3D11 GPU idle wait timed out after 2000 ms");
             }
 
             std::string D3D11Device::GetDeviceInfo() const

@@ -503,7 +503,14 @@ namespace Spark
         {
             SPARK_LOG_INFO(Spark::LogCategory::Game, "DisableMod '%s'", modId.c_str());
             it->second.enabled = false;
-            m_modStates[modId] = ModState::Disabled;
+            if (it->second.loaded)
+            {
+                UnloadMod(modId);
+            }
+            else
+            {
+                m_modStates[modId] = ModState::Disabled;
+            }
         }
     }
 

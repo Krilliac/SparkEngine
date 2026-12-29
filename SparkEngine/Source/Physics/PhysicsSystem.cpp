@@ -45,6 +45,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <mutex>
 
@@ -623,23 +624,42 @@ void PhysicsSystem::Update(float deltaTime)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Physics", 0.0);
-    SPARK_WARN_IF(Spark::LogCategory::Physics, deltaTime < 0.0f,
-                  "PhysicsSystem::Update called with negative deltaTime");
-    if (m_paused || deltaTime <= 0.0f)
+    SPARK_WARN_IF(Spark::LogCategory::Physics, !std::isfinite(deltaTime) || deltaTime < 0.0f,
+                  "PhysicsSystem::Update called with non-finite or negative deltaTime");
+    if (m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
     {
         return;
     }
 
+    if (!std::isfinite(m_timeStep) || m_timeStep <= 0.0f)
+    {
+        SPARK_LOG_WARN(Spark::LogCategory::Physics,
+                       "PhysicsSystem::Update skipped due to non-positive or non-finite timeStep");
+        return;
+    }
+
+    constexpr int kFallbackMaxSubsteps = 8;
+    const int effectiveMaxSubsteps = (m_maxSubsteps > 0) ? m_maxSubsteps : kFallbackMaxSubsteps;
+
     auto startTime = std::chrono::high_resolution_clock::now();
+    uint32_t executedSubsteps = 0;
 
     if (m_joltSystem)
     {
         if (m_interpolationEnabled)
         {
-            // Fixed-timestep accumulator with interpolation
-            m_accumulator += deltaTime;
+            if (!std::isfinite(m_accumulator) || m_accumulator < 0.0f)
+            {
+                m_accumulator = 0.0f;
+            }
 
-            while (m_accumulator >= m_timeStep)
+            // Fixed-timestep accumulator with bounded substep cap (spiral-of-death guard).
+            const float maxAccumulator = m_timeStep * static_cast<float>(effectiveMaxSubsteps);
+            const float clampedDelta = std::min(deltaTime, maxAccumulator);
+            m_accumulator = std::min(m_accumulator + clampedDelta, maxAccumulator);
+
+            const uint32_t maxSubsteps = static_cast<uint32_t>(effectiveMaxSubsteps);
+            while (m_accumulator >= m_timeStep && executedSubsteps < maxSubsteps)
             {
                 // Snapshot current state as previous before stepping
                 for (auto& body : m_bodies)
@@ -657,18 +677,24 @@ void PhysicsSystem::Update(float deltaTime)
                 ReadBackBodyStates(m_joltSystem.get(), m_bodies);
 
                 m_accumulator -= m_timeStep;
+                ++executedSubsteps;
             }
 
-            m_interpolationAlpha = (m_timeStep > 0.0f) ? m_accumulator / m_timeStep : 1.0f;
+            if (m_accumulator >= m_timeStep || m_accumulator < 0.0f || !std::isfinite(m_accumulator))
+            {
+                m_accumulator = 0.0f;
+            }
+
+            m_interpolationAlpha = std::clamp(m_accumulator / m_timeStep, 0.0f, 1.0f);
         }
         else
         {
-            // Determine number of steps based on deltaTime (guard against zero timestep)
-            int numSteps = (m_timeStep > 0.0f) ? static_cast<int>(std::ceil(deltaTime / m_timeStep)) : 1;
-            if (numSteps > m_maxSubsteps)
-                numSteps = m_maxSubsteps;
-            if (numSteps < 1)
-                numSteps = 1;
+            // Clamp frame delta to the substep budget so each collision step stays <= m_timeStep
+            // and ceil(clampedDelta / m_timeStep) cannot overflow int.
+            const float maxFrameDelta = m_timeStep * static_cast<float>(effectiveMaxSubsteps);
+            const float clampedDelta = std::min(deltaTime, maxFrameDelta);
+            int numSteps = static_cast<int>(std::ceil(clampedDelta / m_timeStep));
+            numSteps = std::clamp(numSteps, 1, effectiveMaxSubsteps);
 
             for (auto& body : m_bodies)
             {
@@ -678,8 +704,9 @@ void PhysicsSystem::Update(float deltaTime)
                 }
             }
 
-            m_joltSystem->Update(deltaTime, numSteps, m_tempAllocator.get(), m_jobSystem.get());
+            m_joltSystem->Update(clampedDelta, numSteps, m_tempAllocator.get(), m_jobSystem.get());
             ReadBackBodyStates(m_joltSystem.get(), m_bodies);
+            executedSubsteps = static_cast<uint32_t>(numSteps);
         }
     }
 
@@ -688,27 +715,28 @@ void PhysicsSystem::Update(float deltaTime)
     auto endTime = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(endTime - startTime);
 
+    UpdateMetrics();
     {
         std::lock_guard<std::mutex> lock(m_metricsMutex);
         m_metrics.simulationTime = static_cast<float>(duration.count()) / 1000.0f;
+        m_metrics.substeps = executedSubsteps;
     }
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPostUpdate, "Physics", static_cast<double>(duration.count()) / 1000.0);
-    UpdateMetrics();
 }
 
 uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
 
-    if (m_paused || !m_joltSystem)
+    if (m_paused || !m_joltSystem || !std::isfinite(m_timeStep) || m_timeStep <= 0.0f)
     {
         return 0;
     }
 
     // Refresh the render interpolation alpha even on zero-tick frames so
     // interpolated transforms keep advancing between fixed ticks.
-    m_interpolationAlpha = std::clamp(interpolationAlpha, 0.0f, 1.0f);
+    m_interpolationAlpha = std::isfinite(interpolationAlpha) ? std::clamp(interpolationAlpha, 0.0f, 1.0f) : 1.0f;
 
     if (stepCount == 0)
     {
@@ -716,11 +744,9 @@ uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
     }
 
     // Safety clamp mirroring the caller-side accumulator cap (spiral-of-death guard).
-    uint32_t steps = stepCount;
-    if (m_maxSubsteps > 0 && steps > static_cast<uint32_t>(m_maxSubsteps))
-    {
-        steps = static_cast<uint32_t>(m_maxSubsteps);
-    }
+    constexpr uint32_t kFallbackMaxSubsteps = 8;
+    const uint32_t maxSubsteps = (m_maxSubsteps > 0) ? static_cast<uint32_t>(m_maxSubsteps) : kFallbackMaxSubsteps;
+    const uint32_t steps = std::min(stepCount, maxSubsteps);
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Physics", 0.0);
     auto startTime = std::chrono::high_resolution_clock::now();
@@ -746,6 +772,7 @@ uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
     auto endTime = std::chrono::high_resolution_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(endTime - startTime);
 
+    UpdateMetrics();
     {
         std::lock_guard<std::mutex> lock(m_metricsMutex);
         m_metrics.simulationTime = static_cast<float>(duration.count()) / 1000.0f;
@@ -753,7 +780,6 @@ uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
     }
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPostUpdate, "Physics", static_cast<double>(duration.count()) / 1000.0);
-    UpdateMetrics();
     return steps;
 }
 
@@ -781,8 +807,6 @@ void PhysicsSystem::UpdateMetrics()
     // Jolt body stats
     m_metrics.collisionPairs = m_joltSystem->GetNumActiveBodies(JPH::EBodyType::RigidBody);
     m_metrics.broadphaseProxies = static_cast<uint32_t>(m_bodies.size());
-
-    m_metrics.substeps = static_cast<uint32_t>(m_maxSubsteps);
 }
 
 namespace

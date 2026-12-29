@@ -34,6 +34,7 @@ set(_required_sdk_files
     include/Spark/ModuleABI.h
     include/Spark/IWeatherService.h
     include/Spark/ITemplateSceneService.h
+    include/Spark/TemplateHud.h
     lib/cmake/SparkEngine/SparkEngineConfig.cmake
     lib/cmake/SparkEngine/SparkEngineConfigVersion.cmake
     lib/cmake/SparkEngine/SparkEngineTargets.cmake
@@ -67,7 +68,7 @@ set(_required_sdk_documentation
     "README.md|there is no N-1 load or migration path"
     "API-REFERENCE.md|## Module lifecycle"
     "API-REFERENCE.md|SparkModuleCompatibilityDescriptor"
-    "MIGRATION.md|## Current version: SDK ABI v13"
+    "MIGRATION.md|## Current version: SDK ABI v14"
     "MIGRATION.md|There is no N-1 module load")
 set(_missing_sdk_documentation)
 foreach(_required_documentation IN LISTS _required_sdk_documentation)

@@ -17,6 +17,7 @@
 #include "ConditionSystem.h"
 #include "Engine/Events/EventSystem.h"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -26,6 +27,12 @@
 #include <unordered_map>
 #include <variant>
 #include <vector>
+
+struct AudioSource;
+namespace Spark
+{
+    class IEngineContext;
+}
 
 namespace Spark::Gameplay
 {
@@ -71,15 +78,16 @@ namespace Spark::Gameplay
     enum class ActionType : uint16_t
     {
         // Entity lifecycle
-        SpawnEntity,   ///< params: [string name]
-        DestroyEntity, ///< params: [uint32 entityId] (0 = self)
-        EnableEntity,  ///< params: [uint32 entityId]
+        SpawnEntity,   ///< params: [name, optional x, y, z]
+        DestroyEntity, ///< params: [optional entity id or name] (0 = self)
+        EnableEntity,  ///< params: [bool/int active] or [uint32 id or name, optional active]
         DisableEntity, ///< params: [uint32 entityId]
 
         // Transform
-        SetPosition,    ///< params: [double x, double y, double z]
-        MoveToward,     ///< params: [double x, double y, double z, double speed]
-        TeleportEntity, ///< params: [uint32 entityId, double x, double y, double z]
+        SetPosition, ///< params: [double x, double y, double z]
+        MoveToward,  ///< params: [double x, double y, double z, double step]
+        MoveTowards = MoveToward,
+        TeleportEntity, ///< params: [optional entity id or name, x, y, z]
         RotateEntity,   ///< params: [double pitch, double yaw, double roll]
 
         // Health / Combat
@@ -103,7 +111,7 @@ namespace Spark::Gameplay
         ShowMessage,  ///< params: [string message]
 
         // World state
-        SetWeather,       ///< params: [int64 weatherType]
+        SetWeather,       ///< params: [WeatherPreset index, optional intensity, optional transition seconds]
         SetTimeOfDay,     ///< params: [double hour]
         SetWorldVariable, ///< params: [string name, int64 value]
         SetWorldFlag,     ///< params: [string name, int64 value (0/1)]
@@ -111,6 +119,7 @@ namespace Spark::Gameplay
         // Flow
         Delay,           ///< params: [double seconds] — delays subsequent actions
         FireCustomEvent, ///< params: [string eventName]
+        Custom,          ///< params: [registered action name, optional payload...]
 
         Count
     };
@@ -119,7 +128,7 @@ namespace Spark::Gameplay
     // Action Parameter and Rule Structures
     // ========================================================================
 
-    using ActionParam = std::variant<std::monostate, int64_t, double, std::string, uint32_t>;
+    using ActionParam = std::variant<std::monostate, int64_t, double, std::string, uint32_t, bool>;
 
     /**
      * @brief A single action to execute when a rule fires
@@ -225,6 +234,25 @@ namespace Spark::Gameplay
 
         static EventResponseSystem& GetInstance();
 
+        /// @brief Non-owning bindings. Null restores lookup through the active engine context.
+        void SetWorld(::World* world) { m_world = world; }
+        void SetEngineContext(IEngineContext* context);
+
+        /// @brief Receives the complete action (including its name) and triggering entity.
+        using CustomActionCallback = std::function<void(const GameplayAction&, uint32_t)>;
+        void RegisterCustomAction(const std::string& actionName, CustomActionCallback callback);
+        void UnregisterCustomAction(const std::string& actionName);
+
+        /// @brief Counts dispatches, including attempts skipped for missing bindings or invalid parameters.
+        uint64_t GetActionExecutionCount(ActionType type) const
+        {
+            const auto index = static_cast<size_t>(type);
+            return index < m_actionCounts.size() ? m_actionCounts[index] : 0;
+        }
+        const std::string& GetLastPlayedSound() const { return m_lastPlayedSound; }
+        const std::string& GetLastStoppedSound() const { return m_lastStoppedSound; }
+        const std::string& GetActiveDialogue() const { return m_activeDialogue; }
+
         /**
          * @brief Initialize the system and subscribe to EventBus events
          */
@@ -280,6 +308,23 @@ namespace Spark::Gameplay
 
       private:
         EventResponseSystem() = default;
+
+        IEngineContext* Context() const;
+        ::World* BoundWorld() const;
+
+        ::World* m_world = nullptr;
+        IEngineContext* m_context = nullptr;
+        std::unordered_map<std::string, CustomActionCallback> m_customActions;
+        std::array<uint64_t, static_cast<size_t>(ActionType::Count)> m_actionCounts{};
+        struct Playback
+        {
+            AudioSource* source;
+            uint32_t generation;
+        };
+        std::unordered_map<std::string, Playback> m_playbacks;
+        std::string m_lastPlayedSound;
+        std::string m_lastStoppedSound;
+        std::string m_activeDialogue;
 
         void SubscribeToEvents();
         void UnsubscribeFromEvents();

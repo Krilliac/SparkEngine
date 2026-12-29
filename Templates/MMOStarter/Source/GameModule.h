@@ -2,7 +2,11 @@
 
 #include <Spark/SparkSDK.h>
 
-#include "Game/TemplateRuntime.h"
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+#include <Spark/TemplateHud.h>
+#include <Spark/UiTheme.h>
+#include <imgui.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -53,6 +57,7 @@ class MMOStarterModule final : public Spark::IModule
 
     bool OnLoad(Spark::IEngineContext* context) override
     {
+        OnUnload();
         m_context = context;
         m_controlsLegendHeld = false;
         m_controlsLegendVisible = true;
@@ -60,35 +65,30 @@ class MMOStarterModule final : public Spark::IModule
         ResetRuntimeHandles();
         ResetInputEdges();
 
-        if (!m_runtime.Load(context, "MMOStarter", {"Startup.sparkscene", "Scenes/Frontier.sparkscene"},
-                            [this](const Spark::Templates::TemplateRuntimeScene& scene)
-                            {
-                                m_cameraEntity = scene.Find("Main Camera");
-                                m_playerEntity = scene.Find("Local Player");
-                                m_botEntity = scene.Find("Training Bot");
-                                m_captureEntity = scene.Find("Capture Point");
-                                return scene.Get<Transform>(m_cameraEntity) && scene.Get<Camera>(m_cameraEntity) &&
-                                       scene.Get<Transform>(m_playerEntity) &&
-                                       scene.Get<MeshRenderer>(m_playerEntity) && scene.Get<Transform>(m_botEntity) &&
-                                       scene.Get<MeshRenderer>(m_botEntity) && scene.Get<Transform>(m_captureEntity) &&
-                                       scene.Get<MeshRenderer>(m_captureEntity);
-                            }))
-            return false;
-
-        if (m_runtime.IsActive())
+        if (!context)
         {
-            RememberSpawnPoints();
-            StartPlayableSession();
-            if (m_runtime.GetGraphics())
-            {
-                m_factionHudEntity = m_runtime.CreateSprite("MMO Faction HUD", "Assets/mmo_starter_runtime_sheet.png",
-                                                            Spark::Templates::TemplateRuntimeScene::SheetCell(0, 0));
-                m_objectiveHudEntity =
-                    m_runtime.CreateSprite("MMO Objective HUD", "Assets/mmo_starter_runtime_sheet.png",
-                                           Spark::Templates::TemplateRuntimeScene::SheetCell(1, 2));
-                m_statusHudEntity = m_runtime.CreateSprite("MMO Status HUD", "Assets/mmo_starter_runtime_sheet.png",
-                                                           Spark::Templates::TemplateRuntimeScene::SheetCell(0, 2));
-            }
+            return true;
+        }
+
+        m_scene = context->GetTemplateSceneService();
+        if (!m_scene || !LoadScene())
+        {
+            OnUnload();
+            return false;
+        }
+
+        StartPlayableSession();
+        if (context->GetGraphics())
+        {
+            constexpr Spark::Color white{};
+            constexpr Spark::TemplateColorRgba tint{white.r, white.g, white.b, white.a};
+            constexpr auto sheet = "Assets/mmo_starter_runtime_sheet.png";
+            m_factionHudEntity =
+                m_scene->CreateHudSprite(m_session, "MMO Faction HUD", sheet, Spark::MakeTemplateSheetCell(0, 0), tint);
+            m_objectiveHudEntity = m_scene->CreateHudSprite(m_session, "MMO Objective HUD", sheet,
+                                                            Spark::MakeTemplateSheetCell(1, 2), tint);
+            m_statusHudEntity =
+                m_scene->CreateHudSprite(m_session, "MMO Status HUD", sheet, Spark::MakeTemplateSheetCell(0, 2), tint);
         }
 
         SyncRuntimeState();
@@ -97,7 +97,12 @@ class MMOStarterModule final : public Spark::IModule
 
     void OnUnload() override
     {
-        m_runtime.Unload();
+        if (m_scene && m_session != Spark::InvalidTemplateSceneSession)
+        {
+            m_scene->CloseSession(m_session);
+        }
+        m_session = Spark::InvalidTemplateSceneSession;
+        m_scene = nullptr;
         ResetRuntimeHandles();
         m_controlsLegendHeld = false;
         m_context = nullptr;
@@ -110,7 +115,9 @@ class MMOStarterModule final : public Spark::IModule
     void OnUpdate(float deltaTime) override
     {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
 
         if (!m_state.playerAlive)
         {
@@ -135,14 +142,28 @@ class MMOStarterModule final : public Spark::IModule
         SyncRuntimeState();
     }
 
-    void OnRender() override { m_runtime.Render(m_cameraEntity); }
-    void OnResize(int width, int height) override { m_runtime.Resize(width, height); }
+    void OnRender() override
+    {
+        if (m_scene)
+        {
+            m_scene->RenderSession(m_session, m_cameraEntity);
+        }
+    }
+    void OnResize(int width, int height) override
+    {
+        if (m_scene)
+        {
+            m_scene->ResizeViewport(m_session, width, height);
+        }
+    }
 
     void OnImGui() override
     {
-#ifdef SPARK_HAS_IMGUI
-        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+        if (!m_scene || !m_scene->IsSessionActive(m_session) || ImGui::GetCurrentContext() == nullptr)
+        {
             return;
+        }
         RenderOverlay();
 #endif
     }
@@ -150,7 +171,9 @@ class MMOStarterModule final : public Spark::IModule
     bool StartLocalSession()
     {
         if (m_state.serverRunning)
+        {
             return false;
+        }
         m_state.serverRunning = true;
         m_state.clientConnected = true;
         return true;
@@ -159,7 +182,9 @@ class MMOStarterModule final : public Spark::IModule
     bool CreateCharacter(const std::string& name)
     {
         if (!m_state.clientConnected || name.size() < 3 || name.size() > 16 || !HasVisibleText(name))
+        {
             return false;
+        }
         m_state.characterName = name;
         m_state.characterCreated = true;
         return true;
@@ -168,7 +193,9 @@ class MMOStarterModule final : public Spark::IModule
     bool SelectFaction(MMOStarterFaction faction)
     {
         if (!m_state.characterCreated || (faction != MMOStarterFaction::Azure && faction != MMOStarterFaction::Ember))
+        {
             return false;
+        }
         m_state.faction = faction;
         return true;
     }
@@ -176,7 +203,9 @@ class MMOStarterModule final : public Spark::IModule
     bool AdvanceCapture(float seconds)
     {
         if (!CanPlay() || !std::isfinite(seconds) || seconds <= 0.0f || m_state.objectiveCaptured)
+        {
             return false;
+        }
         m_state.captureProgress = std::min(100.0f, m_state.captureProgress + seconds * 20.0f);
         m_state.objectiveCaptured = m_state.captureProgress == 100.0f;
         return true;
@@ -185,7 +214,9 @@ class MMOStarterModule final : public Spark::IModule
     bool AttackBot()
     {
         if (!CanPlay() || m_state.botHealth <= 0.0f)
+        {
             return false;
+        }
         m_playerMana = std::max(0.0f, m_playerMana - 8.0f);
         m_state.botHealth = std::max(0.0f, m_state.botHealth - 25.0f);
         if (m_state.botHealth == 0.0f)
@@ -199,7 +230,9 @@ class MMOStarterModule final : public Spark::IModule
     void DamagePlayer(float amount)
     {
         if (!CanPlay() || m_state.spawnProtectionRemaining > 0.0f || !std::isfinite(amount) || amount <= 0.0f)
+        {
             return;
+        }
         m_state.playerHealth = std::max(0.0f, m_state.playerHealth - amount);
         if (m_state.playerHealth == 0.0f)
         {
@@ -213,9 +246,13 @@ class MMOStarterModule final : public Spark::IModule
     {
         if (!m_state.clientConnected || !m_state.characterCreated || message.empty() || message.size() > 120 ||
             !HasVisibleText(message))
+        {
             return false;
+        }
         if (m_chatLog.size() == 8)
+        {
             m_chatLog.erase(m_chatLog.begin());
+        }
         m_chatLog.push_back(m_state.characterName.empty() ? message : m_state.characterName + ": " + message);
         return true;
     }
@@ -266,6 +303,47 @@ class MMOStarterModule final : public Spark::IModule
     }
 
   private:
+    bool LoadScene()
+    {
+        for (const char* candidate : {"Startup.sparkscene", "Scenes/Frontier.sparkscene"})
+        {
+            m_session = m_scene->OpenSession("MMOStarter");
+            if (m_session == Spark::InvalidTemplateSceneSession)
+            {
+                return false;
+            }
+            if (m_scene->LoadSceneFromCandidates(m_session, &candidate, 1) && BindScene())
+            {
+                return true;
+            }
+            m_scene->CloseSession(m_session);
+            m_session = Spark::InvalidTemplateSceneSession;
+        }
+        return false;
+    }
+
+    bool BindScene()
+    {
+        m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
+        m_playerEntity = m_scene->FindEntity(m_session, "Local Player");
+        m_botEntity = m_scene->FindEntity(m_session, "Training Bot");
+        m_captureEntity = m_scene->FindEntity(m_session, "Capture Point");
+        Spark::TemplateTransform camera{};
+        if (!m_scene->GetTransform(m_session, m_cameraEntity, camera) ||
+            !m_scene->HasCamera(m_session, m_cameraEntity) ||
+            !m_scene->GetTransform(m_session, m_playerEntity, m_playerSpawn) ||
+            !m_scene->HasMeshRenderer(m_session, m_playerEntity) ||
+            !m_scene->GetTransform(m_session, m_botEntity, m_botSpawn) ||
+            !m_scene->HasMeshRenderer(m_session, m_botEntity) || !m_scene->HasTransform(m_session, m_captureEntity) ||
+            !m_scene->HasMeshRenderer(m_session, m_captureEntity))
+        {
+            return false;
+        }
+        m_cameraOffset = {camera.posX - m_playerSpawn.posX, camera.posY - m_playerSpawn.posY,
+                          camera.posZ - m_playerSpawn.posZ};
+        return true;
+    }
+
     static constexpr float PlayerMoveSpeed = 6.0f;
     static constexpr float BotMoveSpeed = 2.5f;
     static constexpr float ArenaLimit = 22.0f;
@@ -286,13 +364,13 @@ class MMOStarterModule final : public Spark::IModule
 
     void ResetRuntimeHandles()
     {
-        m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_playerEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_botEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_captureEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_factionHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_objectiveHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_statusHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+        m_cameraEntity = Spark::InvalidTemplateEntity;
+        m_playerEntity = Spark::InvalidTemplateEntity;
+        m_botEntity = Spark::InvalidTemplateEntity;
+        m_captureEntity = Spark::InvalidTemplateEntity;
+        m_factionHudEntity = Spark::InvalidTemplateEntity;
+        m_objectiveHudEntity = Spark::InvalidTemplateEntity;
+        m_statusHudEntity = Spark::InvalidTemplateEntity;
     }
 
     void ResetInputEdges()
@@ -303,25 +381,6 @@ class MMOStarterModule final : public Spark::IModule
         m_resetHeld = false;
     }
 
-    void RememberSpawnPoints()
-    {
-        if (const Transform* player = m_runtime.Get<Transform>(m_playerEntity))
-        {
-            m_playerSpawn = player->position;
-            m_playerSpawnYawDegrees = player->rotation.y;
-        }
-        if (const Transform* bot = m_runtime.Get<Transform>(m_botEntity))
-        {
-            m_botSpawn = bot->position;
-            m_botSpawnYawDegrees = bot->rotation.y;
-        }
-        if (const Transform* camera = m_runtime.Get<Transform>(m_cameraEntity))
-        {
-            m_cameraOffset = {camera->position.x - m_playerSpawn.x, camera->position.y - m_playerSpawn.y,
-                              camera->position.z - m_playerSpawn.z};
-        }
-    }
-
     void StartPlayableSession()
     {
         ResetSession();
@@ -329,47 +388,43 @@ class MMOStarterModule final : public Spark::IModule
         CreateCharacter("Astra");
         SelectFaction(MMOStarterFaction::Azure);
         m_botAttackCooldown = 0.0f;
-        m_playerYawDegrees = m_playerSpawnYawDegrees;
-        m_botYawDegrees = m_botSpawnYawDegrees;
         m_state.spawnProtectionRemaining = SpawnProtectionSeconds;
         ResetPlayerTransform();
-        if (Transform* bot = m_runtime.Get<Transform>(m_botEntity))
-        {
-            bot->position = m_botSpawn;
-            bot->rotation.y = m_botYawDegrees;
-            m_runtime.MarkTransformDirty(m_botEntity);
-        }
+        m_scene->SetTransform(m_session, m_botEntity, m_botSpawn);
     }
 
     void ResetPlayerTransform()
     {
-        m_playerYawDegrees = m_playerSpawnYawDegrees;
-        if (Transform* player = m_runtime.Get<Transform>(m_playerEntity))
+        m_playerYawDegrees = m_playerSpawn.rotY;
+        if (m_scene)
         {
-            player->position = m_playerSpawn;
-            player->rotation.y = m_playerYawDegrees;
-            m_runtime.MarkTransformDirty(m_playerEntity);
+            m_scene->SetTransform(m_session, m_playerEntity, m_playerSpawn);
         }
     }
 
-    [[nodiscard]] bool IsWithin(uint32_t firstEntity, uint32_t secondEntity, float rangeSquared) const
+    [[nodiscard]] bool IsWithin(Spark::TemplateEntityId firstEntity, Spark::TemplateEntityId secondEntity,
+                                float rangeSquared) const
     {
-        const Transform* first = m_runtime.Get<Transform>(firstEntity);
-        const Transform* second = m_runtime.Get<Transform>(secondEntity);
-        if (!first || !second)
+        Spark::TemplateTransform first{};
+        Spark::TemplateTransform second{};
+        if (!m_scene || !m_scene->GetTransform(m_session, firstEntity, first) ||
+            !m_scene->GetTransform(m_session, secondEntity, second))
+        {
             return false;
-        const float x = first->position.x - second->position.x;
-        const float z = first->position.z - second->position.z;
+        }
+        const float x = first.posX - second.posX;
+        const float z = first.posZ - second.posZ;
         return x * x + z * z <= rangeSquared;
     }
 
     void UpdateRuntimeInput(float deltaTime)
     {
-        InputManager* input = m_runtime.GetInput();
-        if (!input)
+        if (!m_scene || !m_context->GetInput() || !m_scene->IsSessionActive(m_session))
+        {
             return;
+        }
 
-        const bool resetDown = input->IsKeyDown('R');
+        const bool resetDown = m_scene->IsKeyDown('R');
         if (resetDown && !m_resetHeld)
         {
             StartPlayableSession();
@@ -379,63 +434,86 @@ class MMOStarterModule final : public Spark::IModule
         }
         m_resetHeld = resetDown;
 
-        const bool legendDown = input->IsKeyDown(VK_F1);
+        const bool legendDown = m_scene->IsKeyDown(Spark::TemplateKey::F1);
         if (legendDown && !m_controlsLegendHeld)
+        {
             ToggleControlsLegend();
+        }
         m_controlsLegendHeld = legendDown;
 
-        if (input->IsKeyDown('1'))
+        if (m_scene->IsKeyDown('1'))
+        {
             SelectFaction(MMOStarterFaction::Azure);
-        if (input->IsKeyDown('2'))
+        }
+        if (m_scene->IsKeyDown('2'))
+        {
             SelectFaction(MMOStarterFaction::Ember);
+        }
 
         if (CanPlay())
         {
             float x = 0.0f;
             float z = 0.0f;
-            if (input->IsKeyDown('W'))
+            if (m_scene->IsKeyDown('W'))
+            {
                 z += 1.0f;
-            if (input->IsKeyDown('S'))
+            }
+            if (m_scene->IsKeyDown('S'))
+            {
                 z -= 1.0f;
-            if (input->IsKeyDown('D'))
+            }
+            if (m_scene->IsKeyDown('D'))
+            {
                 x += 1.0f;
-            if (input->IsKeyDown('A'))
+            }
+            if (m_scene->IsKeyDown('A'))
+            {
                 x -= 1.0f;
+            }
             const float length = std::sqrt(x * x + z * z);
             if (length > 1.0f)
             {
                 x /= length;
                 z /= length;
             }
-            if (Transform* player = m_runtime.Get<Transform>(m_playerEntity))
+            Spark::TemplateTransform player{};
+            if (m_scene->GetTransform(m_session, m_playerEntity, player))
             {
                 if (std::abs(x) > 0.0001f || std::abs(z) > 0.0001f)
+                {
                     m_playerYawDegrees = std::atan2(x, z) * RadiansToDegrees;
-                player->position.x =
-                    std::clamp(player->position.x + x * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
-                player->position.z =
-                    std::clamp(player->position.z + z * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
-                player->rotation.y = m_playerYawDegrees;
-                m_runtime.MarkTransformDirty(m_playerEntity);
+                }
+                player.posX = std::clamp(player.posX + x * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
+                player.posZ = std::clamp(player.posZ + z * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
+                player.rotY = m_playerYawDegrees;
+                m_scene->SetTransform(m_session, m_playerEntity, player);
             }
 
-            if (input->IsKeyDown('E') && IsWithin(m_playerEntity, m_captureEntity, CaptureRangeSquared))
+            if (m_scene->IsKeyDown('E') && IsWithin(m_playerEntity, m_captureEntity, CaptureRangeSquared))
+            {
                 AdvanceCapture(deltaTime);
+            }
         }
 
-        const bool attackDown = input->IsKeyDown(' ');
+        const bool attackDown = m_scene->IsKeyDown(Spark::TemplateKey::Space);
         if (attackDown && !m_attackHeld && IsWithin(m_playerEntity, m_botEntity, BotAttackRangeSquared))
+        {
             AttackBot();
+        }
         m_attackHeld = attackDown;
 
-        const bool damageDown = input->IsKeyDown('H');
+        const bool damageDown = m_scene->IsKeyDown('H');
         if (damageDown && !m_damageHeld)
+        {
             DamagePlayer(25.0f);
+        }
         m_damageHeld = damageDown;
 
-        const bool chatDown = input->IsKeyDown('T');
+        const bool chatDown = m_scene->IsKeyDown('T');
         if (chatDown && !m_chatHeld)
+        {
             SubmitChat("Frontier secure.");
+        }
         m_chatHeld = chatDown;
     }
 
@@ -445,40 +523,45 @@ class MMOStarterModule final : public Spark::IModule
         if (m_state.botHealth <= 0.0f)
         {
             if (m_state.objectiveCaptured)
+            {
                 return;
+            }
             m_state.botRespawnRemaining = std::max(0.0f, m_state.botRespawnRemaining - deltaTime);
             if (m_state.botRespawnRemaining > 0.0f)
-                return;
-            m_state.botHealth = 75.0f;
-            m_botYawDegrees = m_botSpawnYawDegrees;
-            if (Transform* bot = m_runtime.Get<Transform>(m_botEntity))
             {
-                bot->position = m_botSpawn;
-                bot->rotation.y = m_botYawDegrees;
-                m_runtime.MarkTransformDirty(m_botEntity);
+                return;
+            }
+            m_state.botHealth = 75.0f;
+            if (m_scene)
+            {
+                m_scene->SetTransform(m_session, m_botEntity, m_botSpawn);
             }
         }
 
         if (!CanPlay() || m_state.objectiveCaptured)
+        {
             return;
+        }
 
-        Transform* bot = m_runtime.Get<Transform>(m_botEntity);
-        const Transform* player = m_runtime.Get<Transform>(m_playerEntity);
-        if (!bot || !player)
+        Spark::TemplateTransform bot{};
+        Spark::TemplateTransform player{};
+        if (!m_scene || !m_scene->GetTransform(m_session, m_botEntity, bot) ||
+            !m_scene->GetTransform(m_session, m_playerEntity, player))
+        {
             return;
+        }
 
-        const float dx = player->position.x - bot->position.x;
-        const float dz = player->position.z - bot->position.z;
+        const float dx = player.posX - bot.posX;
+        const float dz = player.posZ - bot.posZ;
         const float distanceSquared = dx * dx + dz * dz;
         if (distanceSquared > BotMeleeRangeSquared)
         {
             const float distance = std::sqrt(distanceSquared);
             const float step = std::min(distance, BotMoveSpeed * deltaTime);
-            bot->position.x = std::clamp(bot->position.x + dx / distance * step, -ArenaLimit, ArenaLimit);
-            bot->position.z = std::clamp(bot->position.z + dz / distance * step, -ArenaLimit, ArenaLimit);
-            m_botYawDegrees = std::atan2(dx, dz) * RadiansToDegrees;
-            bot->rotation.y = m_botYawDegrees;
-            m_runtime.MarkTransformDirty(m_botEntity);
+            bot.posX = std::clamp(bot.posX + dx / distance * step, -ArenaLimit, ArenaLimit);
+            bot.posZ = std::clamp(bot.posZ + dz / distance * step, -ArenaLimit, ArenaLimit);
+            bot.rotY = std::atan2(dx, dz) * RadiansToDegrees;
+            m_scene->SetTransform(m_session, m_botEntity, bot);
         }
         else if (m_botAttackCooldown == 0.0f && m_state.spawnProtectionRemaining == 0.0f)
         {
@@ -489,60 +572,60 @@ class MMOStarterModule final : public Spark::IModule
 
     void SyncRuntimeState()
     {
-        if (MeshRenderer* player = m_runtime.Get<MeshRenderer>(m_playerEntity))
+        if (!m_scene || !m_scene->IsSessionActive(m_session))
         {
-            player->visible = m_state.playerAlive;
-            player->emissive = m_state.faction == MMOStarterFaction::Ember ? 0.2f : 0.08f;
+            return;
         }
-        if (MeshRenderer* bot = m_runtime.Get<MeshRenderer>(m_botEntity))
-        {
-            bot->visible = m_state.botHealth > 0.0f;
-            bot->emissive = 0.05f;
-        }
-        if (MeshRenderer* capture = m_runtime.Get<MeshRenderer>(m_captureEntity))
-            capture->emissive = m_state.objectiveCaptured ? 0.8f : m_state.captureProgress / 250.0f;
+        m_scene->SetEntityVisible(m_session, m_playerEntity, m_state.playerAlive);
+        m_scene->SetEntityEmissive(m_session, m_playerEntity,
+                                   m_state.faction == MMOStarterFaction::Ember ? 0.2f : 0.08f);
+        m_scene->SetEntityVisible(m_session, m_botEntity, m_state.botHealth > 0.0f);
+        m_scene->SetEntityEmissive(m_session, m_botEntity, 0.05f);
+        m_scene->SetEntityEmissive(m_session, m_captureEntity,
+                                   m_state.objectiveCaptured ? 0.8f : m_state.captureProgress / 250.0f);
 
-        if (Transform* camera = m_runtime.Get<Transform>(m_cameraEntity))
+        Spark::TemplateTransform camera{};
+        Spark::TemplateTransform player{};
+        if (m_scene->GetTransform(m_session, m_cameraEntity, camera) &&
+            m_scene->GetTransform(m_session, m_playerEntity, player))
         {
-            if (const Transform* player = m_runtime.Get<Transform>(m_playerEntity))
-            {
-                camera->position = {player->position.x + m_cameraOffset.x, player->position.y + m_cameraOffset.y,
-                                    player->position.z + m_cameraOffset.z};
-            }
-        }
-
-        if (SpriteRenderer* faction = m_runtime.Get<SpriteRenderer>(m_factionHudEntity))
-        {
-            const uint32_t column = m_state.faction == MMOStarterFaction::Ember ? 1u : 0u;
-            faction->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(column, 0);
-            faction->visible = m_state.characterCreated;
-        }
-        if (SpriteRenderer* objective = m_runtime.Get<SpriteRenderer>(m_objectiveHudEntity))
-        {
-            objective->sourceRect =
-                Spark::Templates::TemplateRuntimeScene::SheetCell(m_state.objectiveCaptured ? 2 : 1, 2);
-            objective->visible = CanPlay() || m_state.objectiveCaptured;
-        }
-        if (SpriteRenderer* status = m_runtime.Get<SpriteRenderer>(m_statusHudEntity))
-        {
-            if (!m_state.playerAlive)
-                status->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(1, 1);
-            else if (m_state.spawnProtectionRemaining > 0.0f || m_state.botHealth == 0.0f)
-                status->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(0, 1);
-            else if (!m_chatLog.empty())
-                status->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(0, 2);
-            else
-                status->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(0, 1);
-            status->visible = !m_state.playerAlive || m_state.spawnProtectionRemaining > 0.0f ||
-                              m_state.botHealth < 75.0f || !m_chatLog.empty();
+            camera.posX = player.posX + m_cameraOffset.x;
+            camera.posY = player.posY + m_cameraOffset.y;
+            camera.posZ = player.posZ + m_cameraOffset.z;
+            m_scene->SetTransform(m_session, m_cameraEntity, camera);
         }
 
-        m_runtime.PlaceHud(m_cameraEntity, m_factionHudEntity, -0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
-        m_runtime.PlaceHud(m_cameraEntity, m_objectiveHudEntity, 0.0f, 0.08f, 0.32f, 0.05f, 0.05f);
-        m_runtime.PlaceHud(m_cameraEntity, m_statusHudEntity, 0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
+        if (!m_context->GetGraphics())
+        {
+            return;
+        }
+        const uint32_t column = m_state.faction == MMOStarterFaction::Ember ? 1u : 0u;
+        m_scene->SetSpriteUvRect(m_session, m_factionHudEntity, Spark::MakeTemplateSheetCell(column, 0));
+        m_scene->SetEntityVisible(m_session, m_factionHudEntity, m_state.characterCreated);
+        m_scene->SetSpriteUvRect(m_session, m_objectiveHudEntity,
+                                 Spark::MakeTemplateSheetCell(m_state.objectiveCaptured ? 2 : 1, 2));
+        m_scene->SetEntityVisible(m_session, m_objectiveHudEntity, CanPlay() || m_state.objectiveCaptured);
+
+        auto status = Spark::MakeTemplateSheetCell(0, 1);
+        if (!m_state.playerAlive)
+        {
+            status = Spark::MakeTemplateSheetCell(1, 1);
+        }
+        else if (m_state.spawnProtectionRemaining <= 0.0f && m_state.botHealth > 0.0f && !m_chatLog.empty())
+        {
+            status = Spark::MakeTemplateSheetCell(0, 2);
+        }
+        m_scene->SetSpriteUvRect(m_session, m_statusHudEntity, status);
+        const bool showStatus = !m_state.playerAlive || m_state.spawnProtectionRemaining > 0.0f ||
+                                m_state.botHealth < 75.0f || !m_chatLog.empty();
+        m_scene->SetEntityVisible(m_session, m_statusHudEntity, showStatus);
+
+        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_factionHudEntity, -0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
+        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_objectiveHudEntity, 0.0f, 0.08f, 0.32f, 0.05f, 0.05f);
+        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_statusHudEntity, 0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
     }
 
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
     void RenderOverlay() const
     {
         using Spark::Ui::Sdk::HudFont;
@@ -550,10 +633,14 @@ class MMOStarterModule final : public Spark::IModule
 
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+        {
             return;
+        }
         ImDrawList* dl = ImGui::GetBackgroundDrawList();
         if (!dl)
+        {
             return;
+        }
 
         const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
         const float margin = p.Px(18.0f);
@@ -654,27 +741,25 @@ class MMOStarterModule final : public Spark::IModule
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
-    Spark::Templates::TemplateRuntimeScene m_runtime;
+    Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     MMOStarterState m_state;
     std::vector<std::string> m_chatLog;
-    DirectX::XMFLOAT3 m_playerSpawn{};
-    DirectX::XMFLOAT3 m_botSpawn{};
-    DirectX::XMFLOAT3 m_cameraOffset{0.0f, 7.0f, -12.0f};
+    Spark::TemplateTransform m_playerSpawn{};
+    Spark::TemplateTransform m_botSpawn{};
+    Spark::Vec3 m_cameraOffset{};
     float m_playerYawDegrees = 0.0f;
-    float m_botYawDegrees = 0.0f;
-    float m_playerSpawnYawDegrees = 0.0f;
-    float m_botSpawnYawDegrees = 0.0f;
     float m_botAttackCooldown = 0.0f;
     float m_playerMana = kMaxMana;
     int m_chatScrollOffset = 0;
     static constexpr float RadiansToDegrees = 57.29577951308232f;
-    uint32_t m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_playerEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_botEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_captureEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_factionHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_objectiveHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_statusHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+    Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_playerEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_botEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_captureEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_factionHudEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_objectiveHudEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_statusHudEntity = Spark::InvalidTemplateEntity;
     bool m_attackHeld = false;
     bool m_damageHeld = false;
     bool m_chatHeld = false;

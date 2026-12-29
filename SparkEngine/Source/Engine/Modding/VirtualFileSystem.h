@@ -127,6 +127,7 @@ namespace Spark
       public:
         /// @brief Construct a provider rooted at the given directory.
         explicit LocalFileProvider(const std::string& rootPath);
+        explicit LocalFileProvider(const std::filesystem::path& rootPath);
 
         bool Exists(const std::string& virtualPath) const override;
         std::vector<uint8_t> ReadFile(const std::string& virtualPath) const override;
@@ -147,6 +148,7 @@ namespace Spark
 
       private:
         /// @brief Resolve a virtual path to the real filesystem path, or {} if it escapes the root.
+        std::filesystem::path ResolveFsPath(const std::string& virtualPath) const;
         std::string ResolvePath(const std::string& virtualPath) const;
 
         /// @brief Open the resolved file, verify on the opened handle that it is a regular file

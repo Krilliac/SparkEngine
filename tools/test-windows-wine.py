@@ -12,6 +12,8 @@ Usage:
   python3 tools/test-windows-wine.py [--build-dir build/linux-mingw-release]
 """
 
+from __future__ import annotations
+
 import subprocess
 import time
 import sys
@@ -21,6 +23,7 @@ import json
 import argparse
 import shutil
 import re
+import tempfile
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Optional
@@ -128,16 +131,174 @@ def get_wine_env() -> dict:
     return env
 
 
-def wine_rc_ok(rc: int) -> bool:
+def wine_rc_ok(rc: Optional[int]) -> bool:
     """Only a clean process exit proves a successful Wine run."""
     return rc == 0
 
 
+CRASH_MARKER_RE = re.compile(
+    r"\[\s*CRASH\s*\]|unhandled\s+exception|segmentation\s+fault|page\s+fault\s+on\s+(?:read|write)",
+    re.IGNORECASE,
+)
+TESTS_SUMMARY_RE = re.compile(
+    r"^\s*Tests:\s*(\d+)\s+passed\s*,\s*(\d+)\s+failed\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+ALT_TESTS_SUMMARY_RE = re.compile(
+    r"^\s*(\d+)\s+tests?\s+passed\s*,\s*(\d+)\s+tests?\s+failed\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+RUNNING_COUNT_RE = re.compile(r"^\s*Running\s+(\d+)\s+tests?\.\.\.", re.IGNORECASE | re.MULTILINE)
+WINE_NOISE_RE = re.compile(
+    r"^(?:[0-9a-fA-F]{4}:)?(?:fixme|err|warn|trace|wine):",
+    re.IGNORECASE,
+)
+LISTED_TEST_TAG_RE = re.compile(r"^\s*\[\s*(?:RUN|OK|FAILED|SKIP|EMPTY)\s*\]\s+([A-Za-z_][A-Za-z0-9_.:/-]*)")
+LISTED_TEST_NAME_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_.:/-]*)\s*$")
+
+
+@dataclass
+class SparkTestRunResult:
+    ok: bool
+    rc: int
+    passed: int
+    failed: int
+    has_summary: bool
+    crashed: bool
+    detail: str
+    stdout: str = ""
+    stderr: str = ""
+
+
+def find_exe(build_dir: Path, exe_name: str) -> Optional[Path]:
+    """Return the path to a required Windows test executable, or None if missing."""
+    candidate = build_dir / "bin" / exe_name
+    return candidate if candidate.is_file() else None
+
+
+def parse_listed_tests(output: str) -> list[str]:
+    """Extract discovered test names from --list-tests or runner progress output."""
+    if not output:
+        return []
+    tests: list[str] = []
+    seen: set[str] = set()
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("===") or WINE_NOISE_RE.match(line):
+            continue
+        if line.lower().startswith(("usage:", "options:", "tests:", "assertions:", "duration:", "running ")):
+            continue
+        tag_match = LISTED_TEST_TAG_RE.match(line)
+        if tag_match:
+            name = tag_match.group(1)
+        else:
+            name_match = LISTED_TEST_NAME_RE.match(line)
+            if not name_match:
+                continue
+            name = name_match.group(1)
+        if name not in seen:
+            seen.add(name)
+            tests.append(name)
+    return tests
+
+
+def verify_listed_tests(rc: int, output: str, stderr: str = "") -> tuple[bool, int, str]:
+    """Fail closed unless --list-tests exited cleanly and listed at least one test."""
+    combined = f"{output or ''}\n{stderr or ''}"
+    if CRASH_MARKER_RE.search(combined) or "TIMEOUT" in (stderr or ""):
+        return False, 0, f"crash or timeout during --list-tests (rc={rc})"
+    if not wine_rc_ok(rc):
+        return False, 0, f"--list-tests exited non-zero (rc={rc})"
+    running_matches = [int(n) for n in RUNNING_COUNT_RE.findall(output or "")]
+    if running_matches and max(running_matches) <= 0:
+        return False, 0, "discovered 0 tests"
+    names = parse_listed_tests(output or "")
+    count = len(names)
+    if count <= 0:
+        return False, 0, "discovered 0 tests from --list-tests output"
+    return True, count, f"discovered {count} tests"
+
+
+def list_spark_tests(tests_exe: Optional[Path | str], timeout: int = 60,
+                     env: Optional[dict] = None) -> tuple[bool, int, str]:
+    """Invoke SparkTests.exe --list-tests and fail closed on missing exe or 0 tests."""
+    if tests_exe is None or not os.path.isfile(str(tests_exe)):
+        return False, 0, "SparkTests.exe not found"
+    rc, stdout, stderr = run_wine(str(tests_exe), ["--list-tests"], timeout=timeout, env=env)
+    return verify_listed_tests(rc, stdout, stderr)
+
+
+def parse_unit_test_summary(output: str, stderr: str = "") -> tuple[bool, int, int, bool]:
+    """Parse an explicit SparkTests summary line and detect mid-stream crashes.
+
+    Returns (has_summary, passed, failed, crashed). Mid-stream progress lines or
+    assertion counts without an explicit test summary never count as a summary.
+    """
+    text = output or ""
+    err_text = stderr or ""
+    crashed = bool(CRASH_MARKER_RE.search(text) or CRASH_MARKER_RE.search(err_text) or "TIMEOUT" in err_text)
+    matches = list(TESTS_SUMMARY_RE.finditer(text))
+    if not matches:
+        matches = list(ALT_TESTS_SUMMARY_RE.finditer(text))
+    if not matches:
+        return False, 0, 0, crashed
+    passed_counts = [int(m.group(1)) for m in matches]
+    failed_counts = [int(m.group(2)) for m in matches]
+    # Preserve any non-zero failure across multiple summaries; use the final summary's pass count.
+    return True, passed_counts[-1], max(failed_counts), crashed
+
+
 def unit_test_counts(output: str) -> tuple[int, int]:
-    """Read summary counts without letting a later zero hide an earlier failure."""
-    passed = [int(n) for n in re.findall(r'(\d+)\s+(?:tests?\s+)?passed\b', output, re.IGNORECASE)]
-    failed = [int(n) for n in re.findall(r'(\d+)\s+(?:tests?\s+)?failed\b', output, re.IGNORECASE)]
-    return max(passed, default=0), max(failed, default=0)
+    """Read explicit test summary counts without letting stray lines fabricate a pass."""
+    has_summary, passed, failed, crashed = parse_unit_test_summary(output)
+    if not has_summary:
+        return 0, 1 if crashed else 0
+    if crashed:
+        return passed, max(failed, 1)
+    return passed, failed
+
+
+def run_spark_tests(tests_exe: Optional[Path | str], args: Optional[list[str]] = None,
+                    timeout: int = 300, env: Optional[dict] = None) -> SparkTestRunResult:
+    """Run SparkTests.exe under Wine and require rc==0, an explicit summary, passed>0, failed==0."""
+    if tests_exe is None or not os.path.isfile(str(tests_exe)):
+        return SparkTestRunResult(
+            ok=False,
+            rc=-1,
+            passed=0,
+            failed=0,
+            has_summary=False,
+            crashed=False,
+            detail="SparkTests.exe not found",
+        )
+    rc, stdout, stderr = run_wine(str(tests_exe), args or [], timeout=timeout, env=env)
+    has_summary, passed, failed, crashed = parse_unit_test_summary(stdout, stderr)
+    ok = wine_rc_ok(rc) and has_summary and not crashed and passed > 0 and failed == 0
+    reasons: list[str] = []
+    if not wine_rc_ok(rc):
+        reasons.append(f"rc={rc}")
+    if crashed:
+        reasons.append("crash/timeout detected")
+    if not has_summary:
+        reasons.append("missing final test summary")
+    elif passed <= 0:
+        reasons.append("0 tests passed")
+    if failed > 0:
+        reasons.append(f"failed={failed}")
+    detail = f"passed={passed} failed={failed} rc={rc}"
+    if reasons:
+        detail = f"{detail} ({'; '.join(reasons)})"
+    return SparkTestRunResult(
+        ok=ok,
+        rc=rc,
+        passed=passed,
+        failed=failed,
+        has_summary=has_summary,
+        crashed=crashed,
+        detail=detail,
+        stdout=stdout,
+        stderr=stderr,
+    )
 
 
 def run_wine(exe_path: str, args: list[str] = None, timeout: int = 60,
@@ -241,7 +402,7 @@ def phase_prerequisites(build_dir: Path):
             "/usr/share/vulkan/icd.d/lvp_icd.json",
         ]
     )
-    test("Lavapipe (software Vulkan) available", lavapipe_found, "prerequisites")
+    test("Lavapipe (software Vulkan) available", lavapipe_found, "", "prerequisites")
 
     # DXVK
     dxvk_path = detect_dxvk()
@@ -249,17 +410,17 @@ def phase_prerequisites(build_dir: Path):
          dxvk_path or "Not found — WineD3D fallback (slow)", "prerequisites")
 
     # Build artifacts exist?
-    tests_exe = build_dir / "bin" / "SparkTests.exe"
-    test("SparkTests.exe exists", tests_exe.is_file(),
-         str(tests_exe), "prerequisites")
+    tests_exe = find_exe(build_dir, "SparkTests.exe")
+    test("SparkTests.exe exists", tests_exe is not None,
+         str(tests_exe or (build_dir / "bin" / "SparkTests.exe")), "prerequisites")
 
-    engine_exe = build_dir / "bin" / "SparkEngine.exe"
-    test("SparkEngine.exe exists", engine_exe.is_file(),
-         str(engine_exe), "prerequisites")
+    engine_exe = find_exe(build_dir, "SparkEngine.exe")
+    test("SparkEngine.exe exists", engine_exe is not None,
+         str(engine_exe or (build_dir / "bin" / "SparkEngine.exe")), "prerequisites")
 
-    editor_exe = build_dir / "bin" / "SparkEditor.exe"
-    test("SparkEditor.exe exists", editor_exe.is_file(),
-         str(editor_exe), "prerequisites")
+    editor_exe = find_exe(build_dir, "SparkEditor.exe")
+    test("SparkEditor.exe exists", editor_exe is not None,
+         str(editor_exe or (build_dir / "bin" / "SparkEditor.exe")), "prerequisites")
 
 
 def phase_wine_setup():
@@ -303,7 +464,7 @@ def phase_wine_setup():
         if result.stdout:
             for line in result.stdout.strip().split('\n'):
                 print(f"    {line}")
-        test("Wine environment info", result.returncode == 0, "wine-setup")
+        test("Wine environment info", result.returncode == 0, "", "wine-setup")
     except Exception as e:
         test("Wine environment info", False, str(e), "wine-setup")
 
@@ -318,8 +479,8 @@ def phase_unit_tests(build_dir: Path):
         mark_skipped("Unit tests executable", "wine64 unavailable", "unit-tests")
         return
 
-    tests_exe = str(build_dir / "bin" / "SparkTests.exe")
-    if not os.path.isfile(tests_exe):
+    tests_exe = find_exe(build_dir, "SparkTests.exe")
+    if tests_exe is None:
         test("Unit tests executable", False, "SparkTests.exe not found", "unit-tests")
         return
 
@@ -328,18 +489,18 @@ def phase_unit_tests(build_dir: Path):
     # Enable Wine debug for D3D errors only
     env["WINEDEBUG"] = "err+d3d,err+d3d11,err+vulkan"
 
-    rc, stdout, stderr = run_wine(tests_exe,
-                                  ["--output-file", "Z:\\tmp\\spark-wine-tests.txt"],
-                                  timeout=300, env=env)
+    run = run_spark_tests(
+        tests_exe,
+        ["--output-file", "Z:\\tmp\\spark-wine-tests.txt"],
+        timeout=300,
+        env=env,
+    )
 
-    # Parse test output — match both "Tests: N passed" and "N tests passed"
-    lines = stdout.split('\n') if stdout else []
-    pass_count, fail_count = unit_test_counts(stdout)
+    lines = run.stdout.split('\n') if run.stdout else []
 
-    test("Unit tests execute under Wine", rc == 0,
-         f"rc={rc}", "unit-tests")
-    test("Unit tests pass", rc == 0 and pass_count > 0 and fail_count == 0,
-         f"passed={pass_count} failed={fail_count} rc={rc}", "unit-tests")
+    test("Unit tests execute under Wine", wine_rc_ok(run.rc) and not run.crashed,
+         f"rc={run.rc}" + (" (crash/timeout)" if run.crashed else ""), "unit-tests")
+    test("Unit tests pass", run.ok, run.detail, "unit-tests")
 
     # Print last 30 lines of output for diagnostics
     if lines:
@@ -348,8 +509,8 @@ def phase_unit_tests(build_dir: Path):
             if line.strip():
                 print(f"    {line.rstrip()}")
 
-    if stderr and "TIMEOUT" not in stderr:
-        err_lines = [l for l in stderr.split('\n') if l.strip()][:10]
+    if run.stderr and "TIMEOUT" not in run.stderr:
+        err_lines = [l for l in run.stderr.split('\n') if l.strip()][:10]
         if err_lines:
             print("  --- Wine stderr (first 10 lines) ---")
             for line in err_lines:
@@ -362,13 +523,14 @@ def phase_engine_live(build_dir: Path):
     print("[PHASE 3] Engine Live Test (D3D11 via Wine)")
     print("=" * 60)
 
-    engine_exe = str(build_dir / "bin" / "SparkEngine.exe")
+    engine_exe_path = find_exe(build_dir, "SparkEngine.exe")
     if not HAS_WINE64:
         test("Engine executable", False, "Skipped: wine64 unavailable", "engine-live")
         return
-    if not os.path.isfile(engine_exe):
+    if engine_exe_path is None:
         test("Engine executable", False, "SparkEngine.exe not found", "engine-live")
         return
+    engine_exe = str(engine_exe_path)
 
     env = get_wine_env()
     env["WINEDEBUG"] = "fixme-all,err-all"
@@ -396,7 +558,8 @@ def phase_engine_live(build_dir: Path):
     elapsed = time.time() - start
 
     # Read remaining output
-    if proc.poll() is None:
+    timed_out = proc.poll() is None
+    if timed_out:
         proc.send_signal(signal.SIGTERM)
         try:
             proc.wait(timeout=5)
@@ -405,19 +568,29 @@ def phase_engine_live(build_dir: Path):
 
     stdout = proc.stdout.read() if proc.stdout else ""
     rc = proc.returncode
+    fatal_markers = (
+        "initialization FAILED",
+        "Failed to initialize",
+        "Unhandled exception",
+        "wine: Unhandled",
+        "err:module:import_dll",
+        "[FATAL]",
+    )
+    bad_marker = next((m for m in fatal_markers if m in stdout), None)
+    clean_live_run = wine_rc_ok(rc) and not timed_out and bad_marker is None
 
-    fps = 60 / elapsed if elapsed > 0 and wine_rc_ok(rc) else 0
+    fps = 60 / elapsed if elapsed > 0 and clean_live_run else 0
 
-    test("Engine launches under Wine", rc == 0,
-         f"rc={rc}, {elapsed:.1f}s for 60 frames ({fps:.1f} FPS)", "engine-live")
+    test("Engine launches under Wine", rc == 0 and not timed_out and bad_marker is None,
+         f"rc={rc}, timed_out={timed_out}, {elapsed:.1f}s for 60 frames ({fps:.1f} FPS)", "engine-live")
 
-    # Check for D3D11 initialization (engine is a GUI app, may not output to stdout)
-    test("Engine initializes graphics subsystem", wine_rc_ok(rc),
-         f"rc={rc}, {elapsed:.1f}s", "engine-live")
+    # GUI Subsystem:Windows app may not emit console stdout; fail closed on timeout, crash, or fatal/init error markers.
+    test("Engine initializes graphics subsystem", clean_live_run,
+         f"rc={rc}, timed_out={timed_out}, bad_marker={bad_marker}, {elapsed:.1f}s", "engine-live")
 
-    # Check for clean shutdown
-    test("Engine completes 60 frames and exits", wine_rc_ok(rc),
-         f"rc={rc}, {elapsed:.1f}s, {fps:.1f} FPS", "engine-live")
+    # Check for clean frame-bounded shutdown without timeout or fatal markers.
+    test("Engine completes 60 frames and exits", clean_live_run,
+         f"rc={rc}, timed_out={timed_out}, bad_marker={bad_marker}, {elapsed:.1f}s, {fps:.1f} FPS", "engine-live")
 
     if stdout:
         print("  --- Engine output (last 20 lines) ---")
@@ -446,13 +619,14 @@ def phase_editor_live(build_dir: Path):
     print("[PHASE 4] Editor Live Test (D3D11 + ImGui via Wine)")
     print("=" * 60)
 
-    editor_exe = str(build_dir / "bin" / "SparkEditor.exe")
+    editor_exe_path = find_exe(build_dir, "SparkEditor.exe")
     if not HAS_WINE64:
         test("Editor executable", False, "Skipped: wine64 unavailable", "editor-live")
         return
-    if not os.path.isfile(editor_exe):
+    if editor_exe_path is None:
         test("Editor executable", False, "SparkEditor.exe not found", "editor-live")
         return
+    editor_exe = str(editor_exe_path)
 
     env = get_wine_env()
     env["WINEDEBUG"] = "fixme-all,err-all"
@@ -478,7 +652,8 @@ def phase_editor_live(build_dir: Path):
 
     elapsed = time.time() - start
 
-    if proc.poll() is None:
+    timed_out = proc.poll() is None
+    if timed_out:
         proc.send_signal(signal.SIGTERM)
         try:
             proc.wait(timeout=5)
@@ -487,16 +662,26 @@ def phase_editor_live(build_dir: Path):
 
     stdout = proc.stdout.read() if proc.stdout else ""
     rc = proc.returncode
-    fps = frames / elapsed if elapsed > 0 and wine_rc_ok(rc) else 0
+    fatal_markers = (
+        "initialization FAILED",
+        "Failed to initialize",
+        "Unhandled exception",
+        "wine: Unhandled",
+        "err:module:import_dll",
+        "[FATAL]",
+    )
+    bad_marker = next((m for m in fatal_markers if m in stdout), None)
+    clean_live_run = wine_rc_ok(rc) and not timed_out and bad_marker is None
+    fps = frames / elapsed if elapsed > 0 and clean_live_run else 0
 
-    test("Editor launches under Wine", rc is not None,
-         f"rc={rc}, {elapsed:.1f}s ({fps:.1f} FPS)", "editor-live")
+    test("Editor launches under Wine", clean_live_run,
+         f"rc={rc}, timed_out={timed_out}, {elapsed:.1f}s ({fps:.1f} FPS)", "editor-live")
 
-    test("Editor initializes D3D11 + ImGui", wine_rc_ok(rc),
-         f"rc={rc}, {elapsed:.1f}s", "editor-live")
+    test("Editor initializes D3D11 + ImGui", clean_live_run,
+         f"rc={rc}, timed_out={timed_out}, bad_marker={bad_marker}, {elapsed:.1f}s", "editor-live")
 
-    test("Editor completes {0} frames".format(frames), wine_rc_ok(rc),
-         f"rc={rc}, {elapsed:.1f}s, {fps:.1f} FPS", "editor-live")
+    test("Editor completes {0} frames".format(frames), clean_live_run,
+         f"rc={rc}, timed_out={timed_out}, bad_marker={bad_marker}, {elapsed:.1f}s, {fps:.1f} FPS", "editor-live")
 
     if stdout:
         print("  --- Editor output (last 20 lines) ---")
@@ -511,8 +696,8 @@ def phase_stress_tests(build_dir: Path):
     print("[PHASE 5] Stress Tests — Breaking Things")
     print("=" * 60)
 
-    engine_exe = str(build_dir / "bin" / "SparkEngine.exe")
-    tests_exe = str(build_dir / "bin" / "SparkTests.exe")
+    engine_exe_path = find_exe(build_dir, "SparkEngine.exe")
+    tests_exe_path = find_exe(build_dir, "SparkTests.exe")
     env = get_wine_env()
     if not HAS_WINE64:
         mark_skipped("Rapid start/stop (5 cycles)", "wine64 unavailable", "stress")
@@ -521,19 +706,22 @@ def phase_stress_tests(build_dir: Path):
         mark_skipped("Non-numeric frame count handled", "wine64 unavailable", "stress")
         mark_skipped("Multiple concurrent instances launch", "wine64 unavailable", "stress")
         mark_skipped("Concurrent instances exit cleanly", "wine64 unavailable", "stress")
+        mark_skipped("Shuffled tests pass", "wine64 unavailable", "stress")
         mark_skipped("Extended 60-frame run", "wine64 unavailable", "stress")
         mark_skipped("Headless mode completes", "wine64 unavailable", "stress")
         return
-    if not os.path.isfile(engine_exe):
+    if engine_exe_path is None:
         mark_skipped("Rapid start/stop (5 cycles)", "SparkEngine.exe not found", "stress")
         mark_skipped("Single-frame exit", "SparkEngine.exe not found", "stress")
         mark_skipped("Negative frame count handled", "SparkEngine.exe not found", "stress")
         mark_skipped("Non-numeric frame count handled", "SparkEngine.exe not found", "stress")
         mark_skipped("Multiple concurrent instances launch", "SparkEngine.exe not found", "stress")
         mark_skipped("Concurrent instances exit cleanly", "SparkEngine.exe not found", "stress")
+        mark_skipped("Shuffled tests pass", "SparkEngine.exe not found", "stress")
         mark_skipped("Extended 60-frame run", "SparkEngine.exe not found", "stress")
         mark_skipped("Headless mode completes", "SparkEngine.exe not found", "stress")
         return
+    engine_exe = str(engine_exe_path)
 
     # Low-res args for faster software rendering
     lo = ["-window-size", "320x240"]
@@ -545,7 +733,7 @@ def phase_stress_tests(build_dir: Path):
         rc, _, _ = run_wine(engine_exe, ["-test-frames", "3"] + lo, timeout=60, env=env)
         if not wine_rc_ok(rc):
             crash_count += 1
-    test("Rapid start/stop (5 cycles)", crash_count <= 1,
+    test("Rapid start/stop (5 cycles)", crash_count == 0,
          f"crashes={crash_count}/5", "stress")
 
     # Stress test 2: Zero-frame exit
@@ -590,13 +778,13 @@ def phase_stress_tests(build_dir: Path):
          f"exit codes: {exit_codes}", "stress")
 
     # Stress test 5: Run tests in shuffle mode
-    if os.path.isfile(tests_exe):
+    if tests_exe_path is None:
+        mark_skipped("Shuffled tests pass", "SparkTests.exe not found", "stress")
+    else:
         print("  [5e] Shuffled test execution...")
-        rc, stdout, _ = run_wine(tests_exe, ["--shuffle", "42"],
-                                 timeout=300, env=env)
-        pass_count, fail_count = unit_test_counts(stdout)
-        test("Shuffled tests pass", rc == 0 and pass_count > 0 and fail_count == 0,
-             f"passed={pass_count} failed={fail_count} rc={rc}", "stress")
+        shuffle_run = run_spark_tests(tests_exe_path, ["--shuffle", "42"],
+                                      timeout=300, env=env)
+        test("Shuffled tests pass", shuffle_run.ok, shuffle_run.detail, "stress")
 
     # Stress test 6: Long-running test (60 frames at low res)
     print("  [5f] Extended run (60 frames at 320x240)...")
@@ -621,23 +809,26 @@ def phase_break_it(build_dir: Path):
     print("[PHASE 6] BREAKING THINGS")
     print("=" * 60)
 
-    engine_exe = str(build_dir / "bin" / "SparkEngine.exe")
-    editor_exe = str(build_dir / "bin" / "SparkEditor.exe")
+    engine_exe_path = find_exe(build_dir, "SparkEngine.exe")
+    editor_exe_path = find_exe(build_dir, "SparkEditor.exe")
     env = get_wine_env()
     if not HAS_WINE64:
         mark_skipped("Engine handles SIGKILL during init", "wine64 unavailable", "break")
         mark_skipped("Engine handles SIGTERM gracefully", "wine64 unavailable", "break")
         mark_skipped("Engine with fresh Wine prefix", "wine64 unavailable", "break")
         mark_skipped("Engine handles missing Vulkan gracefully", "wine64 unavailable", "break")
+        mark_skipped("Editor survives rapid start/kill cycles (5x)", "wine64 unavailable", "break")
         mark_skipped("Simultaneous engine+editor", "wine64 unavailable", "break")
         return
-    if not os.path.isfile(engine_exe):
+    if engine_exe_path is None:
         mark_skipped("Engine handles SIGKILL during init", "SparkEngine.exe not found", "break")
         mark_skipped("Engine handles SIGTERM gracefully", "SparkEngine.exe not found", "break")
         mark_skipped("Engine with fresh Wine prefix", "SparkEngine.exe not found", "break")
         mark_skipped("Engine handles missing Vulkan gracefully", "SparkEngine.exe not found", "break")
+        mark_skipped("Editor survives rapid start/kill cycles (5x)", "SparkEngine.exe not found", "break")
         mark_skipped("Simultaneous engine+editor", "SparkEngine.exe not found", "break")
         return
+    engine_exe = str(engine_exe_path)
 
     lo = ["-window-size", "640x480"]
 
@@ -649,13 +840,21 @@ def phase_break_it(build_dir: Path):
         mark_skipped("Engine handles SIGTERM gracefully", "wine process failed to launch", "break")
         mark_skipped("Engine with fresh Wine prefix", "wine process failed to launch", "break")
         mark_skipped("Engine handles missing Vulkan gracefully", "wine process failed to launch", "break")
+        mark_skipped("Editor survives rapid start/kill cycles (5x)", "wine process failed to launch", "break")
         mark_skipped("Simultaneous engine+editor", "wine process failed to launch", "break")
         return
     time.sleep(0.5)  # Kill mid-init
-    proc.kill()
-    rc = proc.wait()
-    test("Engine handles SIGKILL during init", True,
-         f"rc={rc} (killed)", "break")
+    was_running = proc.poll() is None
+    if was_running:
+        proc.kill()
+    try:
+        rc = proc.wait(timeout=10)
+        terminated = True
+    except subprocess.TimeoutExpired:
+        rc = None
+        terminated = False
+    test("Engine handles SIGKILL during init", terminated and (was_running or wine_rc_ok(rc)),
+         f"rc={rc} (was_running={was_running}, terminated={terminated})", "break")
 
     # Break test 2: SIGTERM during rendering
     print("  [6b] SIGTERM during rendering...")
@@ -667,7 +866,7 @@ def phase_break_it(build_dir: Path):
     proc.send_signal(signal.SIGTERM)
     try:
         rc = proc.wait(timeout=10)
-        test("Engine handles SIGTERM gracefully", True,
+        test("Engine handles SIGTERM gracefully", rc is not None,
              f"rc={rc}", "break")
     except subprocess.TimeoutExpired:
         proc.kill()
@@ -677,7 +876,7 @@ def phase_break_it(build_dir: Path):
     # Break test 3: Corrupt Wine prefix (create then test)
     print("  [6c] Engine resilience with minimal Wine prefix...")
     bad_env = env.copy()
-    bad_env["WINEPREFIX"] = "/tmp/spark-bad-wineprefix"
+    bad_env["WINEPREFIX"] = os.path.join(tempfile.gettempdir(), "spark-bad-wineprefix")
     rc, stdout, stderr = run_wine(engine_exe, ["-test-frames", "5"],
                                   timeout=20, env=bad_env)
     test("Engine with fresh Wine prefix", rc == 0,
@@ -693,48 +892,88 @@ def phase_break_it(build_dir: Path):
          f"rc={rc} (may fallback to WineD3D or NullRHI)", "break")
 
     # Break test 5: Editor with extreme frame count
-    if os.path.isfile(editor_exe):
+    if editor_exe_path is None:
+        mark_skipped("Editor survives rapid start/kill cycles (5x)", "SparkEditor.exe not found", "break")
+    else:
+        editor_exe = str(editor_exe_path)
         print("  [6e] Editor rapid start/kill cycle...")
+        launch_failures = 0
+        hang_count = 0
+        crash_count = 0
         for i in range(5):
             proc = run_wine_process(editor_exe,
                                     ["--test-mode", "--test-frames", "3"],
                                     env=env)
+            if proc is None:
+                launch_failures += 1
+                continue
             try:
-                proc.wait(timeout=15)
+                rc = proc.wait(timeout=15)
+                if not wine_rc_ok(rc):
+                    crash_count += 1
             except subprocess.TimeoutExpired:
+                hang_count += 1
                 proc.kill()
-        test("Editor survives rapid start/kill cycles (5x)", True,
-             "No hangs", "break")
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+        test("Editor survives rapid start/kill cycles (5x)",
+             launch_failures == 0 and hang_count == 0 and crash_count == 0,
+             f"launch_failures={launch_failures}, hangs={hang_count}, crashes={crash_count}",
+             "break")
 
     # Break test 6: Simultaneous engine + editor
     print("  [6f] Simultaneous engine + editor launch...")
+    if editor_exe_path is None:
+        mark_skipped("Simultaneous engine+editor", "SparkEditor.exe not found", "break")
+        return
+    editor_exe = str(editor_exe_path)
     p1 = run_wine_process(engine_exe, ["-test-frames", "30"], env=env)
     p2 = run_wine_process(editor_exe,
                           ["--test-mode", "--test-frames", "30"],
-                          env=env) if os.path.isfile(editor_exe) else None
-    time.sleep(5)
-
-    if p1 is None:
-        mark_skipped("Simultaneous engine+editor", "engine launch failed", "break")
+                          env=env)
+    if p1 is None or p2 is None:
+        for p in (p1, p2):
+            if p is not None:
+                p.kill()
+                try:
+                    p.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+        mark_skipped("Simultaneous engine+editor", "engine or editor launch failed", "break")
         return
 
+    time.sleep(5)
     p1_alive = p1.poll() is None
-    p2_alive = p2.poll() is None if p2 else False
+    p2_alive = p2.poll() is None
 
-    for p in [p1, p2]:
-        if p:
+    p1_timed_out = False
+    p2_timed_out = False
+    for idx, p in enumerate((p1, p2)):
+        try:
+            p.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            if idx == 0:
+                p1_timed_out = True
+            else:
+                p2_timed_out = True
+            p.kill()
             try:
-                p.wait(timeout=30)
+                p.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                p.kill()
+                pass
 
-    test("Simultaneous engine+editor", True,
-         f"engine_alive={p1_alive}, editor_alive={p2_alive}", "break")
+    both_ok = (not p1_timed_out and not p2_timed_out
+               and wine_rc_ok(p1.returncode) and wine_rc_ok(p2.returncode))
+    test("Simultaneous engine+editor", both_ok,
+         f"engine_rc={p1.returncode} (alive={p1_alive}, timeout={p1_timed_out}), "
+         f"editor_rc={p2.returncode} (alive={p2_alive}, timeout={p2_timed_out})", "break")
 
 
 # ── Summary ──────────────────────────────────────────────────────────
 
-def print_summary():
+def print_summary(report_path: Optional[str | Path] = None) -> bool:
     print("\n" + "=" * 60)
     print("WINDOWS LIVE TEST SUMMARY")
     print("=" * 60)
@@ -768,18 +1007,19 @@ def print_summary():
                 print(f"    - {r.name}: {r.detail}")
 
     # Write JSON report
-    report_path = "/tmp/spark-windows-wine-test/report.json"
-    os.makedirs(os.path.dirname(report_path), exist_ok=True)
+    out_path = Path(report_path) if report_path is not None else (
+        Path(tempfile.gettempdir()) / "spark-windows-wine-test" / "report.json"
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     report = {
         "total": total, "passed": passed, "failed": failed,
         "tests": [{"name": r.name, "passed": r.passed,
                     "detail": r.detail, "phase": r.phase} for r in results]
     }
-    with open(report_path, 'w') as f:
-        json.dump(report, f, indent=2)
-    print(f"\n  Report: {report_path}")
+    out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"\n  Report: {out_path}")
 
-    return failed == 0
+    return total > 0 and failed == 0
 
 
 # ── Main ─────────────────────────────────────────────────────────────

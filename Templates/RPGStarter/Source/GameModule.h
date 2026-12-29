@@ -3,8 +3,6 @@
 #include <Spark/ISaveService.h>
 #include <Spark/SparkSDK.h>
 
-#include "Game/TemplateRuntime.h"
-
 #include <algorithm>
 #include <atomic>
 #include <charconv>
@@ -18,7 +16,18 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 enum class RPGStarterQuestStage : uint8_t
 {
@@ -57,8 +66,8 @@ class RPGStarterModule final : public Spark::IModule
 
     bool OnLoad(Spark::IEngineContext* context) override
     {
+        OnUnload();
         m_context = context;
-        ResetRuntimeHandles();
         ResetAuthoredDefaults();
         m_savedState = {};
         m_savedInventory.clear();
@@ -68,52 +77,30 @@ class RPGStarterModule final : public Spark::IModule
         m_controlsLegendHeld = false;
         m_controlsLegendVisible = true;
 
-        if (!m_runtime.Load(
-                context, "RPGStarter", {"Startup.sparkscene", "Scenes/Village.sparkscene"},
-                [this](const Spark::Templates::TemplateRuntimeScene& scene)
-                {
-                    m_cameraEntity = scene.Find("Main Camera");
-                    m_heroEntity = scene.Find("Hero");
-                    m_elderEntity = scene.Find("Village Elder");
-                    m_relicEntity = scene.Find("Lost Relic");
-                    m_wardenEntity = scene.Find("Training Warden");
+        if (context)
+        {
+            m_scene = context->GetTemplateSceneService();
+            if (!m_scene || !LoadScene())
+            {
+                OnUnload();
+                return false;
+            }
+        }
 
-                    // Required: the ground, the camera, and every entity the quest
-                    // logic drives. Nothing outside this contract reads the ground,
-                    // the light or the houses, so they stay local: the ground is a
-                    // hard requirement, the decoration only warns.
-                    if (!HasVisual(scene, scene.Find("Ground")) || !scene.Get<Transform>(m_cameraEntity) ||
-                        !scene.Get<Camera>(m_cameraEntity) || !HasVisual(scene, m_heroEntity) ||
-                        !HasVisual(scene, m_elderEntity) || !HasVisual(scene, m_relicEntity) ||
-                        !HasVisual(scene, m_wardenEntity))
-                        return false;
-                    const uint32_t light = scene.Find("Directional Light");
-                    if (!scene.Get<Transform>(light) || !scene.Get<LightComponent>(light))
-                        SPARK_LOG_WARN(Spark::LogCategory::Game, "RPGStarter scene has no usable 'Directional Light'");
-                    for (const char* house : {"Village House A", "Village House B"})
-                    {
-                        if (!HasVisual(scene, scene.Find(house)))
-                            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                           "RPGStarter scene is missing the village house prop '%s'", house);
-                    }
-                    return true;
-                }))
-            return false;
-
-        if (m_runtime.IsActive())
-            CaptureAuthoredScene();
         NewGame();
         // A slot written by a previous session is what the HUD must show on
         // startup, so probe the disk once here instead of stat-ing every frame.
         m_hasDiskSave = SaveFileExists();
-        if (m_runtime.IsActive() && m_runtime.GetGraphics())
+        if (context && context->GetGraphics() != nullptr)
         {
-            m_statusHudEntity = m_runtime.CreateSprite("RPG Health And XP HUD", "Assets/rpg_runtime_sheet.png",
-                                                       Spark::Templates::TemplateRuntimeScene::SheetCell(0, 2));
-            m_saveHudEntity = m_runtime.CreateSprite("RPG Save Slot HUD", "Assets/rpg_runtime_sheet.png",
-                                                     Spark::Templates::TemplateRuntimeScene::SheetCell(1, 2));
-            m_questHudEntity = m_runtime.CreateSprite("RPG Quest Objective HUD", "Assets/rpg_runtime_sheet.png",
-                                                      Spark::Templates::TemplateRuntimeScene::SheetCell(1, 0));
+            m_statusHudEntity =
+                m_scene->CreateHudSprite(m_session, "RPG Health And XP HUD", "Assets/rpg_runtime_sheet.png",
+                                         Spark::MakeTemplateSheetCell(0, 2), {1.0f, 1.0f, 1.0f, 1.0f});
+            m_saveHudEntity = m_scene->CreateHudSprite(m_session, "RPG Save Slot HUD", "Assets/rpg_runtime_sheet.png",
+                                                       Spark::MakeTemplateSheetCell(1, 2), {1.0f, 1.0f, 1.0f, 1.0f});
+            m_questHudEntity =
+                m_scene->CreateHudSprite(m_session, "RPG Quest Objective HUD", "Assets/rpg_runtime_sheet.png",
+                                         Spark::MakeTemplateSheetCell(1, 0), {1.0f, 1.0f, 1.0f, 1.0f});
         }
         SyncRuntimeState();
         return true;
@@ -121,8 +108,8 @@ class RPGStarterModule final : public Spark::IModule
 
     void OnUnload() override
     {
-        m_runtime.Unload();
-        ResetRuntimeHandles();
+        CloseScene();
+        m_scene = nullptr;
         m_controlsLegendHeld = false;
         m_context = nullptr;
     }
@@ -132,20 +119,37 @@ class RPGStarterModule final : public Spark::IModule
     void OnUpdate(float deltaTime) override
     {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
         UpdateRuntimeInput(deltaTime);
         UpdateWardenRetaliation(deltaTime);
         SyncRuntimeState();
     }
 
-    void OnRender() override { m_runtime.Render(m_cameraEntity); }
-    void OnResize(int width, int height) override { m_runtime.Resize(width, height); }
+    void OnRender() override
+    {
+        if (m_scene)
+        {
+            m_scene->RenderSession(m_session, m_cameraEntity);
+        }
+    }
+
+    void OnResize(int width, int height) override
+    {
+        if (m_scene)
+        {
+            m_scene->ResizeViewport(m_session, width, height);
+        }
+    }
 
     void OnImGui() override
     {
-#ifdef SPARK_HAS_IMGUI
-        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+        if (!m_scene || !m_scene->IsSessionActive(m_session) || ImGui::GetCurrentContext() == nullptr)
+        {
             return;
+        }
         RenderOverlay();
 #endif
     }
@@ -154,7 +158,9 @@ class RPGStarterModule final : public Spark::IModule
     {
         if (!std::isfinite(xAxis) || !std::isfinite(zAxis) || !std::isfinite(deltaTime) || deltaTime <= 0.0f ||
             m_state.dialogueOpen || m_state.health <= 0.0f)
+        {
             return;
+        }
 
         xAxis = std::clamp(xAxis, -1.0f, 1.0f);
         zAxis = std::clamp(zAxis, -1.0f, 1.0f);
@@ -167,18 +173,26 @@ class RPGStarterModule final : public Spark::IModule
         m_state.x = std::clamp(m_state.x + xAxis * kMoveSpeed * deltaTime, -kVillageLimit, kVillageLimit);
         m_state.z = std::clamp(m_state.z + zAxis * kMoveSpeed * deltaTime, -kVillageLimit, kVillageLimit);
         if (std::abs(xAxis) > 0.0001f || std::abs(zAxis) > 0.0001f)
+        {
             m_heroYawDegrees = std::atan2(xAxis, zAxis) * kRadiansToDegrees;
+        }
     }
 
     void TalkToElder()
     {
         if (m_state.health <= 0.0f)
+        {
             return;
+        }
         m_state.dialogueOpen = true;
         if (m_state.questStage == RPGStarterQuestStage::NotStarted)
+        {
             m_state.questStage = RPGStarterQuestStage::FindRelic;
+        }
         else if (m_state.questStage == RPGStarterQuestStage::ReturnToElder)
+        {
             m_state.questStage = RPGStarterQuestStage::Complete;
+        }
     }
 
     void CloseDialogue() { m_state.dialogueOpen = false; }
@@ -186,7 +200,9 @@ class RPGStarterModule final : public Spark::IModule
     bool PickUpRelic()
     {
         if (m_state.health <= 0.0f || m_state.questStage != RPGStarterQuestStage::FindRelic || HasItem("Lost Relic"))
+        {
             return false;
+        }
         m_inventory.emplace_back("Lost Relic");
         m_state.questStage = RPGStarterQuestStage::DefeatWarden;
         return true;
@@ -195,7 +211,9 @@ class RPGStarterModule final : public Spark::IModule
     bool AttackWarden()
     {
         if (m_state.health <= 0.0f || m_state.questStage != RPGStarterQuestStage::DefeatWarden || m_state.enemyDefeated)
+        {
             return false;
+        }
         m_stamina = std::max(0.0f, m_stamina - 10.0f);
         m_state.enemyHealth = std::max(0.0f, m_state.enemyHealth - 20.0f);
         if (m_state.enemyHealth == 0.0f)
@@ -209,7 +227,9 @@ class RPGStarterModule final : public Spark::IModule
     bool ClaimReward()
     {
         if (m_state.health <= 0.0f || m_state.questStage != RPGStarterQuestStage::Complete || m_rewardClaimed)
+        {
             return false;
+        }
         m_state.gold += 50;
         m_state.experience += 100;
         m_rewardClaimed = true;
@@ -219,17 +239,23 @@ class RPGStarterModule final : public Spark::IModule
     void DamageHero(float amount)
     {
         if (!std::isfinite(amount) || amount <= 0.0f || m_state.health <= 0.0f)
+        {
             return;
+        }
         m_state.health = std::max(0.0f, m_state.health - amount);
         if (m_state.health == 0.0f)
+        {
             m_state.dialogueOpen = false;
+        }
     }
 
     /** Respawn a defeated hero at the village spawn while preserving quest, gold, XP, and inventory progress. */
     bool RespawnHero()
     {
         if (m_state.health > 0.0f)
+        {
             return false;
+        }
         m_state.health = kMaxHealth;
         m_stamina = kMaxStamina;
         m_state.x = m_heroSpawn.x;
@@ -249,7 +275,9 @@ class RPGStarterModule final : public Spark::IModule
     bool SaveToSlot()
     {
         if (m_state.health <= 0.0f)
+        {
             return false;
+        }
         m_savedState = m_state;
         m_savedInventory = m_inventory;
         m_savedRewardClaimed = m_rewardClaimed;
@@ -258,9 +286,13 @@ class RPGStarterModule final : public Spark::IModule
         m_savedEnemyAttackCooldown = m_enemyAttackCooldown;
         m_hasSave = true;
         if (Spark::ISaveService* saveService = GetSaveService())
+        {
             m_hasDiskSave = WriteToSaveService(saveService);
+        }
         else
+        {
             m_hasDiskSave = WriteSaveFile();
+        }
         return m_hasDiskSave;
     }
 
@@ -274,7 +306,9 @@ class RPGStarterModule final : public Spark::IModule
             if (Spark::ISaveService* saveService = GetSaveService())
             {
                 if (!ReadFromSaveService(saveService))
+                {
                     return false;
+                }
             }
             else if (!ReadSaveFile())
             {
@@ -295,8 +329,17 @@ class RPGStarterModule final : public Spark::IModule
     /** Project-relative slot path; empty when no project root has been resolved. */
     [[nodiscard]] std::filesystem::path GetSaveFilePath() const
     {
-        const std::filesystem::path& root = m_runtime.GetProjectRoot();
-        return root.empty() ? std::filesystem::path() : root / "Saves" / "rpg_slot0.spark_save";
+        if (!m_scene)
+        {
+            return {};
+        }
+        const std::string_view root = m_scene->GetProjectRootUtf8(m_session);
+        if (root.empty())
+        {
+            return {};
+        }
+        const std::u8string utf8(root.begin(), root.end());
+        return std::filesystem::path(utf8) / "Saves" / "rpg_slot0.spark_save";
     }
 
     void NewGame()
@@ -394,15 +437,12 @@ class RPGStarterModule final : public Spark::IModule
         return m_context ? m_context->GetSaveService() : nullptr;
     }
 
-    static bool HasVisual(const Spark::Templates::TemplateRuntimeScene& scene, uint32_t entity)
-    {
-        return scene.Get<Transform>(entity) && scene.Get<MeshRenderer>(entity);
-    }
-
     [[nodiscard]] static bool IsValidItemName(std::string_view name)
     {
         if (name.empty() || name.size() > kMaxItemNameLength)
+        {
             return false;
+        }
         return std::ranges::all_of(name, [](unsigned char ch) { return ch >= 0x20u && ch != 0x7Fu; });
     }
 
@@ -413,10 +453,14 @@ class RPGStarterModule final : public Spark::IModule
         for (unsigned char ch : raw)
         {
             if (ch < 0x20u || ch == 0x7Fu)
+            {
                 continue;
+            }
             sanitized.push_back(static_cast<char>(ch));
             if (sanitized.size() >= kMaxItemNameLength)
+            {
                 break;
+            }
         }
         return sanitized;
     }
@@ -426,7 +470,9 @@ class RPGStarterModule final : public Spark::IModule
         char buf[64];
         const auto result = std::to_chars(buf, buf + sizeof(buf), value);
         if (result.ec != std::errc{})
+        {
             return "0";
+        }
         return std::string(buf, result.ptr);
     }
 
@@ -453,7 +499,9 @@ class RPGStarterModule final : public Spark::IModule
         {
             const std::string item = SanitizeItemName(rawItem);
             if (item.empty() || itemCount >= kMaxInventoryItems)
+            {
                 continue;
+            }
             fields["item_" + std::to_string(itemCount)] = item;
             ++itemCount;
         }
@@ -468,7 +516,9 @@ class RPGStarterModule final : public Spark::IModule
         {
             const auto it = fields.find(key);
             if (it == fields.end() || it->second.empty())
+            {
                 return false;
+            }
             const auto& token = it->second;
             const char* end = token.data() + token.size();
             const auto result = std::from_chars(token.data(), end, number);
@@ -478,7 +528,9 @@ class RPGStarterModule final : public Spark::IModule
         {
             const auto it = fields.find(key);
             if (it == fields.end() || it->second.empty())
+            {
                 return false;
+            }
             const auto& token = it->second;
             const char* end = token.data() + token.size();
             const auto result = std::from_chars(token.data(), end, number);
@@ -505,15 +557,21 @@ class RPGStarterModule final : public Spark::IModule
             return false;
         }
         if (parsed.state.health < 0.0f || parsed.state.enemyHealth < 0.0f)
+        {
             return false;
+        }
 
         if (rawItems.size() > kMaxInventoryItems)
+        {
             return false;
+        }
         parsed.inventory.reserve(rawItems.size());
         for (const std::string& item : rawItems)
         {
             if (!IsValidItemName(item))
+            {
                 return false;
+            }
             parsed.inventory.push_back(item);
         }
 
@@ -526,7 +584,9 @@ class RPGStarterModule final : public Spark::IModule
         parsed.state.dialogueOpen = (dialogueOpen != 0) && (parsed.state.health > 0.0f);
         parsed.state.enemyDefeated = (enemyDefeated != 0) || (parsed.state.enemyHealth == 0.0f);
         if (parsed.state.enemyDefeated)
+        {
             parsed.state.enemyHealth = 0.0f;
+        }
         parsed.rewardClaimed = rewardClaimed != 0;
 
         ReconcileQuestFlags(parsed);
@@ -545,7 +605,9 @@ class RPGStarterModule final : public Spark::IModule
             parsed.state.enemyDefeated = true;
             parsed.state.enemyHealth = 0.0f;
             if (!hasRelic())
+            {
                 parsed.inventory.emplace_back("Lost Relic");
+            }
             return;
         }
 
@@ -603,13 +665,17 @@ class RPGStarterModule final : public Spark::IModule
             const char* end = countIt->second.data() + countIt->second.size();
             const auto res = std::from_chars(countIt->second.data(), end, count);
             if (res.ec != std::errc{} || res.ptr != end || count > kMaxInventoryItems)
+            {
                 return false;
+            }
             items.reserve(count);
             for (uint32_t i = 0; i < count; ++i)
             {
                 const auto itemIt = customState.find("item_" + std::to_string(i));
                 if (itemIt == customState.end())
+                {
                     return false;
+                }
                 items.push_back(itemIt->second);
             }
         }
@@ -628,11 +694,99 @@ class RPGStarterModule final : public Spark::IModule
         m_hasDiskSave = true;
     }
 
+    [[nodiscard]] static bool IsPlainFilesystemEntry(const std::filesystem::path& p,
+                                                     std::filesystem::file_type expected)
+    {
+        std::error_code ec;
+        const auto st = std::filesystem::symlink_status(p, ec);
+        if (ec || st.type() != expected)
+        {
+            return false;
+        }
+#ifdef _WIN32
+        const DWORD attrs = ::GetFileAttributesW(p.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        {
+            return false;
+        }
+#endif
+        return true;
+    }
+
+    [[nodiscard]] std::filesystem::path ResolveVerifiedSaveFilePath(bool createSavesDirectory) const
+    {
+        if (!m_scene)
+        {
+            return {};
+        }
+        const std::string_view root = m_scene->GetProjectRootUtf8(m_session);
+        if (root.empty())
+        {
+            return {};
+        }
+        const std::u8string utf8(root.begin(), root.end());
+        const std::filesystem::path projectRoot(utf8);
+        if (!IsPlainFilesystemEntry(projectRoot, std::filesystem::file_type::directory))
+        {
+            return {};
+        }
+        std::error_code ec;
+        const std::filesystem::path canonicalRoot = std::filesystem::canonical(projectRoot, ec);
+        if (ec || canonicalRoot.empty())
+        {
+            return {};
+        }
+
+        const std::filesystem::path savesDir = canonicalRoot / "Saves";
+        const auto savesStatus = std::filesystem::symlink_status(savesDir, ec);
+        if (savesStatus.type() == std::filesystem::file_type::not_found)
+        {
+            ec.clear();
+            if (!createSavesDirectory)
+            {
+                return {};
+            }
+            std::filesystem::create_directory(savesDir, ec);
+            if (ec)
+            {
+                return {};
+            }
+        }
+        else if (ec)
+        {
+            return {};
+        }
+        if (!IsPlainFilesystemEntry(savesDir, std::filesystem::file_type::directory))
+        {
+            return {};
+        }
+        const std::filesystem::path canonicalSaves = std::filesystem::canonical(savesDir, ec);
+        if (ec || canonicalSaves.parent_path() != canonicalRoot)
+        {
+            return {};
+        }
+
+        const std::filesystem::path slotPath = canonicalSaves / "rpg_slot0.spark_save";
+        const auto slotStatus = std::filesystem::symlink_status(slotPath, ec);
+        if (slotStatus.type() == std::filesystem::file_type::not_found)
+        {
+            ec.clear();
+            return slotPath;
+        }
+        if (ec || !IsPlainFilesystemEntry(slotPath, std::filesystem::file_type::regular))
+        {
+            return {};
+        }
+        return slotPath;
+    }
+
     [[nodiscard]] bool SaveFileExists() const
     {
         if (Spark::ISaveService* saveService = GetSaveService())
+        {
             return saveService->SaveExists(kSaveSlotName);
-        const std::filesystem::path path = GetSaveFilePath();
+        }
+        const std::filesystem::path path = ResolveVerifiedSaveFilePath(false);
         std::error_code ec;
         return !path.empty() && std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec));
     }
@@ -640,7 +794,9 @@ class RPGStarterModule final : public Spark::IModule
     bool WriteToSaveService(Spark::ISaveService* saveService) const
     {
         if (!saveService)
+        {
             return false;
+        }
         Spark::SaveMetadata metadata{};
         metadata.saveName = "RPGStarter Slot 0";
         metadata.sceneName = "Scenes/Village.sparkscene";
@@ -648,23 +804,33 @@ class RPGStarterModule final : public Spark::IModule
         metadata.playerHealth = m_savedState.health;
         metadata.playerPosition = {m_savedState.x, m_heroHeight, m_savedState.z};
         metadata.playerKills = m_savedState.enemyDefeated ? 1 : 0;
-        World scratchWorld;
-        return saveService->Save(kSaveSlotName, scratchWorld, metadata, BuildSaveFieldMap());
+        auto* world = m_context->GetWorld();
+        if (!world)
+        {
+            return false;
+        }
+        return saveService->Save(kSaveSlotName, *world, metadata, BuildSaveFieldMap());
     }
 
     bool ReadFromSaveService(Spark::ISaveService* saveService)
     {
         if (!saveService || !saveService->SaveExists(kSaveSlotName))
+        {
             return false;
-        World scratchWorld;
+        }
+        auto* world = m_context->GetWorld();
+        if (!world)
+        {
+            return false;
+        }
         std::unordered_map<std::string, std::string> customState;
         ParsedSave parsed{};
-        const bool loaded = saveService->Load(kSaveSlotName, scratchWorld, customState,
+        const bool loaded = saveService->Load(kSaveSlotName, *world, customState,
                                               [&parsed](const std::unordered_map<std::string, std::string>& state)
                                               { return ParseCustomStateMap(state, parsed); });
         if (!loaded)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "RPGStarter ignored an unreadable ISaveService slot");
+            Warn("RPGStarter ignored an unreadable ISaveService slot");
             return false;
         }
         ApplyParsedSave(std::move(parsed));
@@ -673,21 +839,19 @@ class RPGStarterModule final : public Spark::IModule
 
     bool WriteSaveFile() const
     {
-        const std::filesystem::path path = GetSaveFilePath();
+        const std::filesystem::path path = ResolveVerifiedSaveFilePath(true);
         if (path.empty())
-            return false;
-
-        std::error_code ec;
-        std::filesystem::create_directories(path.parent_path(), ec);
-        if (ec)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "RPGStarter could not create its save directory");
+            Error("RPGStarter refused an unsafe or unresolvable save directory");
             return false;
         }
 
+        std::error_code ec;
         const auto status = std::filesystem::symlink_status(path, ec);
         if (status.type() != std::filesystem::file_type::not_found && !std::filesystem::is_regular_file(status))
+        {
             return false;
+        }
 
         // Exclusive creation also refuses a stale staging file or link at the generated name.
         static std::atomic<uint64_t> sequence{0};
@@ -697,7 +861,7 @@ class RPGStarterModule final : public Spark::IModule
         std::ofstream file(temporary, std::ios::binary | std::ios::noreplace);
         if (!file)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "RPGStarter could not open its save slot for writing");
+            Error("RPGStarter could not open its save slot for writing");
             return false;
         }
         file.imbue(std::locale::classic());
@@ -723,7 +887,9 @@ class RPGStarterModule final : public Spark::IModule
         {
             const std::string sanitized = SanitizeItemName(rawItem);
             if (sanitized.empty() || writtenItems >= kMaxInventoryItems)
+            {
                 continue;
+            }
             file << "item=" << sanitized << "\n";
             ++writtenItems;
         }
@@ -733,32 +899,38 @@ class RPGStarterModule final : public Spark::IModule
         {
             std::filesystem::rename(temporary, path, ec);
             if (!ec)
+            {
                 return true;
+            }
         }
 
         std::filesystem::remove(temporary, ec);
-        SPARK_LOG_ERROR(Spark::LogCategory::Game, "RPGStarter could not replace its save slot");
+        Error("RPGStarter could not replace its save slot");
         return false;
     }
 
     bool ReadSaveFile()
     {
-        const std::filesystem::path path = GetSaveFilePath();
+        const std::filesystem::path path = ResolveVerifiedSaveFilePath(false);
         std::error_code ec;
         const auto status = std::filesystem::symlink_status(path, ec);
         if (path.empty() || ec || !std::filesystem::is_regular_file(status))
+        {
             return false;
+        }
 
         const std::uintmax_t fileSize = std::filesystem::file_size(path, ec);
         if (ec || fileSize > kMaxSaveFileBytes)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "RPGStarter refused oversized save slot");
+            Warn("RPGStarter refused oversized save slot");
             return false;
         }
 
         std::ifstream file(path, std::ios::binary);
         if (!file)
+        {
             return false;
+        }
 
         std::string payload;
         payload.resize(static_cast<std::size_t>(kMaxSaveFileBytes) + 1u);
@@ -767,7 +939,7 @@ class RPGStarterModule final : public Spark::IModule
         if (file.bad() || bytesRead > static_cast<std::streamsize>(kMaxSaveFileBytes) ||
             (!file.eof() && bytesRead == static_cast<std::streamsize>(kMaxSaveFileBytes)))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "RPGStarter refused oversized or unreadable save slot");
+            Warn("RPGStarter refused oversized or unreadable save slot");
             return false;
         }
         payload.resize(static_cast<std::size_t>(bytesRead));
@@ -783,18 +955,26 @@ class RPGStarterModule final : public Spark::IModule
                                         : std::string_view(payload).substr(cursor, lineEnd - cursor);
             cursor = (lineEnd == std::string::npos) ? payload.size() : (lineEnd + 1u);
             if (!line.empty() && line.back() == '\r')
+            {
                 line.remove_suffix(1u);
+            }
             if (line.empty())
+            {
                 continue;
+            }
             const std::size_t split = line.find('=');
             if (split == std::string_view::npos || split == 0 || split + 1 == line.size())
+            {
                 return false;
+            }
             const std::string_view key = line.substr(0, split);
             const std::string_view val = line.substr(split + 1);
             if (key == "item")
             {
                 if (!IsValidItemName(val) || inventory.size() >= kMaxInventoryItems)
+                {
                     return false;
+                }
                 inventory.emplace_back(val);
             }
             else if (!fields.emplace(std::string(key), std::string(val)).second)
@@ -806,7 +986,7 @@ class RPGStarterModule final : public Spark::IModule
         ParsedSave parsed{};
         if (!ParseStrictFields(fields, inventory, parsed))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "RPGStarter ignored an unreadable save slot");
+            Warn("RPGStarter ignored an unreadable save slot");
             return false;
         }
         ApplyParsedSave(std::move(parsed));
@@ -815,7 +995,7 @@ class RPGStarterModule final : public Spark::IModule
 
     void ResetRuntimeHandles()
     {
-        constexpr uint32_t invalid = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+        constexpr Spark::TemplateEntityId invalid = Spark::InvalidTemplateEntity;
         m_cameraEntity = invalid;
         m_heroEntity = invalid;
         m_elderEntity = invalid;
@@ -838,23 +1018,101 @@ class RPGStarterModule final : public Spark::IModule
         m_wardenSpawnYawDegrees = 0.0f;
     }
 
-    void CaptureAuthoredScene()
+    bool LoadScene()
     {
-        const Transform& hero = *m_runtime.Get<Transform>(m_heroEntity);
-        const Transform& camera = *m_runtime.Get<Transform>(m_cameraEntity);
-        m_heroSpawn = hero.position;
-        m_heroHeight = hero.position.y;
-        m_heroSpawnYawDegrees = hero.rotation.y;
-        m_cameraOffset = {camera.position.x - hero.position.x, camera.position.y - hero.position.y,
-                          camera.position.z - hero.position.z};
-        m_elderPosition = m_runtime.Get<Transform>(m_elderEntity)->position;
-        m_relicPosition = m_runtime.Get<Transform>(m_relicEntity)->position;
-        const Transform& warden = *m_runtime.Get<Transform>(m_wardenEntity);
-        m_wardenPosition = warden.position;
-        m_wardenSpawnYawDegrees = warden.rotation.y;
+        // A loadable startup scene can still lack this game's required entities.
+        for (const char* path : {"Startup.sparkscene", "Scenes/Village.sparkscene"})
+        {
+            m_session = m_scene->OpenSession("RPGStarter");
+            if (m_session == Spark::InvalidTemplateSceneSession)
+            {
+                return false;
+            }
+            if (m_scene->LoadSceneFromCandidates(m_session, &path, 1) && CaptureScene())
+            {
+                return true;
+            }
+            CloseScene();
+        }
+        return false;
     }
 
-    [[nodiscard]] bool IsNear(const DirectX::XMFLOAT3& position, float radius) const
+    void CloseScene()
+    {
+        if (m_scene && m_session != Spark::InvalidTemplateSceneSession)
+        {
+            m_scene->CloseSession(m_session);
+        }
+        m_session = Spark::InvalidTemplateSceneSession;
+        ResetRuntimeHandles();
+    }
+
+    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform) const
+    {
+        return m_scene->HasMeshRenderer(m_session, entity) && m_scene->GetTransform(m_session, entity, transform);
+    }
+
+    void Warn(const char* message) const
+    {
+        if (auto* logger = m_context ? m_context->GetLogger() : nullptr)
+        {
+            logger->Warn(message);
+        }
+    }
+
+    void Error(const char* message) const
+    {
+        if (auto* logger = m_context ? m_context->GetLogger() : nullptr)
+        {
+            logger->Error(message);
+        }
+    }
+
+    bool CaptureScene()
+    {
+        m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
+        m_heroEntity = m_scene->FindEntity(m_session, "Hero");
+        m_elderEntity = m_scene->FindEntity(m_session, "Village Elder");
+        m_relicEntity = m_scene->FindEntity(m_session, "Lost Relic");
+        m_wardenEntity = m_scene->FindEntity(m_session, "Training Warden");
+
+        Spark::TemplateTransform camera{}, hero{}, elder{}, relic{}, warden{}, prop{};
+        if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
+            !m_scene->GetTransform(m_session, m_cameraEntity, camera) ||
+            !ReadVisual(m_scene->FindEntity(m_session, "Ground"), prop) || !ReadVisual(m_heroEntity, hero) ||
+            !ReadVisual(m_elderEntity, elder) || !ReadVisual(m_relicEntity, relic) ||
+            !ReadVisual(m_wardenEntity, warden))
+        {
+            return false;
+        }
+
+        m_heroSpawn = {hero.posX, hero.posY, hero.posZ};
+        m_heroHeight = hero.posY;
+        m_heroSpawnYawDegrees = hero.rotY;
+        m_cameraOffset = {camera.posX - hero.posX, camera.posY - hero.posY, camera.posZ - hero.posZ};
+        m_elderPosition = {elder.posX, elder.posY, elder.posZ};
+        m_relicPosition = {relic.posX, relic.posY, relic.posZ};
+        m_wardenPosition = {warden.posX, warden.posY, warden.posZ};
+        m_wardenSpawnYawDegrees = warden.rotY;
+
+        const auto light = m_scene->FindEntity(m_session, "Directional Light");
+        if (!m_scene->HasTransform(m_session, light) || !m_scene->HasLight(m_session, light))
+        {
+            Warn("RPGStarter scene has no usable 'Directional Light'");
+        }
+        for (const char* house : {"Village House A", "Village House B"})
+        {
+            if (!ReadVisual(m_scene->FindEntity(m_session, house), prop))
+            {
+                const std::string message =
+                    std::string("RPGStarter scene is missing the village house prop '") + house + "'";
+                Warn(message.c_str());
+            }
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool IsNear(const Spark::Vec3& position, float radius) const
     {
         const float dx = m_state.x - position.x;
         const float dz = m_state.z - position.z;
@@ -863,154 +1121,203 @@ class RPGStarterModule final : public Spark::IModule
 
     void UpdateRuntimeInput(float deltaTime)
     {
-        InputManager* input = m_runtime.GetInput();
-        if (!input)
-            return;
-
-        if (input->WasKeyPressed('R'))
+        if (!m_context || !m_context->GetInput())
         {
-            if (m_state.health <= 0.0f)
-                RespawnHero();
-            else
-                NewGame();
             return;
         }
-        const bool legendDown = input->IsKeyDown(VK_F1);
+
+        if (m_scene->WasKeyPressed('R'))
+        {
+            if (m_state.health <= 0.0f)
+            {
+                RespawnHero();
+            }
+            else
+            {
+                NewGame();
+            }
+            return;
+        }
+        const bool legendDown = m_scene->IsKeyDown(Spark::TemplateKey::F1);
         if (legendDown && !m_controlsLegendHeld)
+        {
             ToggleControlsLegend();
+        }
         m_controlsLegendHeld = legendDown;
 
-        if (input->WasKeyPressed(VK_F5) && !SaveToSlot())
+        if (m_scene->WasKeyPressed(Spark::TemplateKey::F5) && !SaveToSlot())
         {
             if (m_state.health <= 0.0f)
-                SPARK_LOG_WARN(Spark::LogCategory::Game, "RPGStarter refused to save while the hero is defeated");
+            {
+                Warn("RPGStarter refused to save while the hero is defeated");
+            }
             else
-                SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                "RPGStarter kept the run in memory: the save slot did not reach disk");
+            {
+                Error("RPGStarter kept the run in memory: the save slot did not reach disk");
+            }
         }
-        if (input->WasKeyPressed(VK_F9))
+        if (m_scene->WasKeyPressed(Spark::TemplateKey::F9))
+        {
             LoadFromSlot();
-        if (input->WasKeyPressed(VK_ESCAPE) && m_state.dialogueOpen)
+        }
+        if (m_scene->WasKeyPressed(Spark::TemplateKey::Escape) && m_state.dialogueOpen)
+        {
             CloseDialogue();
+        }
 
         float xAxis = 0.0f;
         float zAxis = 0.0f;
-        if (input->IsKeyDown('D'))
+        if (m_scene->IsKeyDown('D'))
+        {
             xAxis += 1.0f;
-        if (input->IsKeyDown('A'))
+        }
+        if (m_scene->IsKeyDown('A'))
+        {
             xAxis -= 1.0f;
-        if (input->IsKeyDown('W'))
+        }
+        if (m_scene->IsKeyDown('W'))
+        {
             zAxis += 1.0f;
-        if (input->IsKeyDown('S'))
+        }
+        if (m_scene->IsKeyDown('S'))
+        {
             zAxis -= 1.0f;
+        }
         Move(xAxis, zAxis, deltaTime);
 
-        if (input->WasKeyPressed('E'))
+        if (m_scene->WasKeyPressed('E'))
         {
             if (m_state.dialogueOpen)
+            {
                 CloseDialogue();
+            }
             else if (IsNear(m_elderPosition, kInteractionRadius))
             {
                 TalkToElder();
                 if (m_state.questStage == RPGStarterQuestStage::Complete)
+                {
                     ClaimReward();
+                }
             }
             else if (IsNear(m_relicPosition, kInteractionRadius))
+            {
                 PickUpRelic();
+            }
         }
 
-        const bool attackPressed = input->WasKeyPressed(VK_SPACE) || input->WasMouseButtonPressed(0);
+        const bool attackPressed =
+            m_scene->WasKeyPressed(Spark::TemplateKey::Space) || m_scene->WasMouseButtonPressed(0);
         if (attackPressed && !m_state.dialogueOpen && IsNear(m_wardenPosition, kCombatRadius))
+        {
             AttackWarden();
+        }
     }
 
     void UpdateWardenRetaliation(float deltaTime)
     {
         if (m_state.health > 0.0f)
+        {
             m_stamina = std::min(kMaxStamina, m_stamina + kStaminaRegenPerSecond * deltaTime);
+        }
         m_enemyAttackCooldown = std::max(0.0f, m_enemyAttackCooldown - deltaTime);
         if (!m_state.enemyDefeated && m_state.questStage == RPGStarterQuestStage::DefeatWarden)
         {
             const float dx = m_state.x - m_wardenPosition.x;
             const float dz = m_state.z - m_wardenPosition.z;
             if (dx * dx + dz * dz > 0.0001f)
+            {
                 m_wardenYawDegrees = std::atan2(dx, dz) * kRadiansToDegrees;
+            }
         }
         if (m_state.health <= 0.0f || m_state.dialogueOpen || m_state.enemyDefeated ||
             m_state.questStage != RPGStarterQuestStage::DefeatWarden || !IsNear(m_wardenPosition, kCombatRadius) ||
             m_enemyAttackCooldown > 0.0f)
+        {
             return;
+        }
 
         m_state.health = std::max(0.0f, m_state.health - kWardenDamage);
         m_enemyAttackCooldown = kWardenAttackInterval;
         if (m_state.health == 0.0f)
+        {
             m_state.dialogueOpen = false;
+        }
     }
 
     void SyncRuntimeState()
     {
-        if (Transform* hero = m_runtime.Get<Transform>(m_heroEntity))
+        if (!m_scene)
         {
-            hero->position = {m_state.x, m_heroHeight, m_state.z};
-            hero->rotation.y = m_heroYawDegrees;
-            m_runtime.MarkTransformDirty(m_heroEntity);
-        }
-        if (MeshRenderer* hero = m_runtime.Get<MeshRenderer>(m_heroEntity))
-            hero->visible = m_state.health > 0.0f;
-        if (MeshRenderer* relic = m_runtime.Get<MeshRenderer>(m_relicEntity))
-            relic->visible = !HasItem("Lost Relic");
-        if (MeshRenderer* warden = m_runtime.Get<MeshRenderer>(m_wardenEntity))
-            warden->visible = !m_state.enemyDefeated;
-        if (Transform* warden = m_runtime.Get<Transform>(m_wardenEntity))
-        {
-            warden->rotation.y = m_wardenYawDegrees;
-            m_runtime.MarkTransformDirty(m_wardenEntity);
+            return;
         }
 
-        if (Transform* camera = m_runtime.Get<Transform>(m_cameraEntity))
+        Spark::TemplateTransform t{};
+        if (m_scene->GetTransform(m_session, m_heroEntity, t))
         {
-            camera->position = {m_state.x + m_cameraOffset.x, m_heroHeight + m_cameraOffset.y,
-                                m_state.z + m_cameraOffset.z};
+            t.posX = m_state.x;
+            t.posY = m_heroHeight;
+            t.posZ = m_state.z;
+            t.rotY = m_heroYawDegrees;
+            m_scene->SetTransform(m_session, m_heroEntity, t);
+        }
+        m_scene->SetEntityVisible(m_session, m_heroEntity, m_state.health > 0.0f);
+        m_scene->SetEntityVisible(m_session, m_relicEntity, !HasItem("Lost Relic"));
+        m_scene->SetEntityVisible(m_session, m_wardenEntity, !m_state.enemyDefeated);
+        if (m_scene->GetTransform(m_session, m_wardenEntity, t))
+        {
+            t.rotY = m_wardenYawDegrees;
+            m_scene->SetTransform(m_session, m_wardenEntity, t);
         }
 
-        if (SpriteRenderer* status = m_runtime.Get<SpriteRenderer>(m_statusHudEntity))
+        if (m_scene->GetTransform(m_session, m_cameraEntity, t))
+        {
+            t.posX = m_state.x + m_cameraOffset.x;
+            t.posY = m_heroHeight + m_cameraOffset.y;
+            t.posZ = m_state.z + m_cameraOffset.z;
+            m_scene->SetTransform(m_session, m_cameraEntity, t);
+        }
+
+        if (m_statusHudEntity != Spark::InvalidTemplateEntity)
         {
             const float healthRatio = std::clamp(m_state.health / 100.0f, 0.0f, 1.0f);
-            status->color = {1.0f, 0.35f + 0.65f * healthRatio, 0.35f + 0.65f * healthRatio, 1.0f};
+            m_scene->SetSpriteColor(m_session, m_statusHudEntity,
+                                    {1.0f, 0.35f + 0.65f * healthRatio, 0.35f + 0.65f * healthRatio, 1.0f});
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_statusHudEntity, -0.12f, 0.08f, 0.32f, 0.055f, 0.055f);
         }
-        if (SpriteRenderer* save = m_runtime.Get<SpriteRenderer>(m_saveHudEntity))
+        if (m_saveHudEntity != Spark::InvalidTemplateEntity)
         {
-            save->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(m_hasDiskSave ? 2u : 1u, 2);
+            m_scene->SetSpriteUvRect(m_session, m_saveHudEntity,
+                                     Spark::MakeTemplateSheetCell(m_hasDiskSave ? 2u : 1u, 2));
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_saveHudEntity, 0.12f, 0.08f, 0.32f, 0.055f, 0.055f);
         }
-        if (SpriteRenderer* quest = m_runtime.Get<SpriteRenderer>(m_questHudEntity))
+        if (m_questHudEntity != Spark::InvalidTemplateEntity)
         {
             switch (m_state.questStage)
             {
             case RPGStarterQuestStage::NotStarted:
-                quest->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(1, 0);
+                m_scene->SetSpriteUvRect(m_session, m_questHudEntity, Spark::MakeTemplateSheetCell(1, 0));
                 break;
             case RPGStarterQuestStage::FindRelic:
-                quest->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(0, 1);
+                m_scene->SetSpriteUvRect(m_session, m_questHudEntity, Spark::MakeTemplateSheetCell(0, 1));
                 break;
             case RPGStarterQuestStage::DefeatWarden:
-                quest->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(2, 0);
+                m_scene->SetSpriteUvRect(m_session, m_questHudEntity, Spark::MakeTemplateSheetCell(2, 0));
                 break;
             case RPGStarterQuestStage::ReturnToElder:
-                quest->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(1, 1);
+                m_scene->SetSpriteUvRect(m_session, m_questHudEntity, Spark::MakeTemplateSheetCell(1, 1));
                 break;
             case RPGStarterQuestStage::Complete:
-                quest->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(2, 2);
+                m_scene->SetSpriteUvRect(m_session, m_questHudEntity, Spark::MakeTemplateSheetCell(2, 2));
                 break;
             }
-            quest->color = m_rewardClaimed ? DirectX::XMFLOAT4{0.45f, 1.0f, 0.55f, 1.0f}
-                                           : DirectX::XMFLOAT4{1.0f, 1.0f, 1.0f, 1.0f};
+            m_scene->SetSpriteColor(m_session, m_questHudEntity,
+                                    m_rewardClaimed ? Spark::TemplateColorRgba{0.45f, 1.0f, 0.55f, 1.0f}
+                                                    : Spark::TemplateColorRgba{1.0f, 1.0f, 1.0f, 1.0f});
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_questHudEntity, 0.0f, 0.08f, 0.32f, 0.055f, 0.055f);
         }
-        m_runtime.PlaceHud(m_cameraEntity, m_statusHudEntity, -0.12f, 0.08f, 0.32f, 0.055f, 0.055f);
-        m_runtime.PlaceHud(m_cameraEntity, m_questHudEntity, 0.0f, 0.08f, 0.32f, 0.055f, 0.055f);
-        m_runtime.PlaceHud(m_cameraEntity, m_saveHudEntity, 0.12f, 0.08f, 0.32f, 0.055f, 0.055f);
     }
 
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
     [[nodiscard]] const char* GetElderDialogueLine() const
     {
         switch (m_state.questStage)
@@ -1035,10 +1342,14 @@ class RPGStarterModule final : public Spark::IModule
 
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+        {
             return;
+        }
         ImDrawList* dl = ImGui::GetBackgroundDrawList();
         if (!dl)
+        {
             return;
+        }
 
         const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
         const float margin = p.Px(18.0f);
@@ -1143,16 +1454,17 @@ class RPGStarterModule final : public Spark::IModule
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
-    Spark::Templates::TemplateRuntimeScene m_runtime;
+    Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     RPGStarterState m_state;
     RPGStarterState m_savedState;
     std::vector<std::string> m_inventory;
     std::vector<std::string> m_savedInventory;
-    DirectX::XMFLOAT3 m_heroSpawn{};
-    DirectX::XMFLOAT3 m_cameraOffset{};
-    DirectX::XMFLOAT3 m_elderPosition{};
-    DirectX::XMFLOAT3 m_relicPosition{};
-    DirectX::XMFLOAT3 m_wardenPosition{};
+    Spark::Vec3 m_heroSpawn{};
+    Spark::Vec3 m_cameraOffset{};
+    Spark::Vec3 m_elderPosition{};
+    Spark::Vec3 m_relicPosition{};
+    Spark::Vec3 m_wardenPosition{};
     float m_heroHeight = 0.0f;
     float m_stamina = kMaxStamina;
     float m_enemyAttackCooldown = 0.0f;
@@ -1169,12 +1481,12 @@ class RPGStarterModule final : public Spark::IModule
     bool m_hasDiskSave = false;
     bool m_controlsLegendHeld = false;
     bool m_controlsLegendVisible = true;
-    uint32_t m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_heroEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_elderEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_relicEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_wardenEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_statusHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_saveHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_questHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+    Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_heroEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_elderEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_relicEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_wardenEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_statusHudEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_saveHudEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_questHudEntity = Spark::InvalidTemplateEntity;
 };

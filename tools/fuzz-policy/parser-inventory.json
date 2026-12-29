@@ -3993,6 +3993,22 @@
       ]
     },
     {
+      "source_file": "SparkEngine/Source/Graphics/RHI/Vulkan/VulkanLoader.cpp",
+      "classification": "not-a-parser",
+      "justification": "VulkanLoader probes the OS system Vulkan loader library (LoadLibraryExW LOAD_LIBRARY_SEARCH_SYSTEM32 / dlopen) and resolves vkGetInstanceProcAddr function pointers; no file, archive, or network bytes are parsed.",
+      "detected_by": [
+        "parser-like-filename"
+      ]
+    },
+    {
+      "source_file": "SparkEngine/Source/Graphics/RHI/Vulkan/VulkanLoader.h",
+      "classification": "not-a-parser",
+      "justification": "VulkanLoader probes the OS system Vulkan loader library (LoadLibraryExW LOAD_LIBRARY_SEARCH_SYSTEM32 / dlopen) and resolves vkGetInstanceProcAddr function pointers; no file, archive, or network bytes are parsed.",
+      "detected_by": [
+        "parser-like-filename"
+      ]
+    },
+    {
       "source_file": "SparkEngine/Source/Graphics/RenderCommandRing.h",
       "classification": "not-a-parser",
       "justification": "m_readPos is the atomic consumer index of an in-process lock-free render command ring; no serialized bytes are decoded.",

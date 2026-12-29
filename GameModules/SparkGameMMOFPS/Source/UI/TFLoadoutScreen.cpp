@@ -266,12 +266,19 @@ namespace Terrafront
         else
             ImGui::TextDisabled("SAVE applies unlocked picks only.");
 
-        ImGui::SetCursorScreenPos(ImVec2(panelX + panelW - 300.0f, footY - 4.0f));
-        if (ImGui::Button("CLOSE", ImVec2(130.0f, 40.0f)))
+        const float actionButtonW = Px(130.0f);
+        const float actionButtonH = Px(40.0f);
+        const float actionGap = Px(10.0f);
+        const float saveX = panelX + panelW - Px(30.0f) - actionButtonW;
+        const float closeX = saveX - actionGap - actionButtonW;
+        const ImVec2 actionButtonSize(actionButtonW, actionButtonH);
+
+        ImGui::SetCursorScreenPos(ImVec2(closeX, footY - Px(4.0f)));
+        if (ImGui::Button("CLOSE", actionButtonSize))
             Close();
-        ImGui::SetCursorScreenPos(ImVec2(panelX + panelW - 160.0f, footY - 4.0f));
+        ImGui::SetCursorScreenPos(ImVec2(saveX, footY - Px(4.0f)));
         Spark::Ui::Sdk::PushSuccessButton();
-        if (ImGui::Button("SAVE", ImVec2(130.0f, 40.0f)))
+        if (ImGui::Button("SAVE", actionButtonSize))
             SendSave();
         Spark::Ui::Sdk::PopSuccessButton();
     }

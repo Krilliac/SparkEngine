@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 
 #include "Core/EngineContext.h"
+#include "Engine/ECS/Components.h"
 #include "Engine/Scripting/VisualScriptGraphIO.h"
 #ifdef SPARK_PLATFORM_WINDOWS
 #include "Graphics/AssetPipeline.h"

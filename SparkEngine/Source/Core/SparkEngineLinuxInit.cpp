@@ -176,6 +176,8 @@ void TickFrame(float dt)
 
     if (GetEngineRuntime().moduleManager && GetEngineRuntime().moduleManager->HasInitializedModules())
     {
+        const uint64_t frameSeqBefore =
+            GetEngineRuntime().graphics ? GetEngineRuntime().graphics->GetPresentedFrameSequence() : 0;
         SPARK_GUARDED_UPDATE("Modules", "Core", {
             GetEngineRuntime().moduleManager->UpdateAll(dt);
             auto& fixedAcc = Spark::FixedTimestepAccumulator::GetInstance();
@@ -184,6 +186,11 @@ void TickFrame(float dt)
                 GetEngineRuntime().moduleManager->FixedUpdateAll(fixedDt);
             GetEngineRuntime().moduleManager->RenderAll();
         });
+        if (auto* gfx = GetEngineRuntime().graphics.get(); gfx && gfx->GetPresentedFrameSequence() == frameSeqBefore)
+        {
+            gfx->BeginFrame();
+            gfx->EndFrame();
+        }
     }
     else if (GetEngineRuntime().graphics)
     {

@@ -46,6 +46,7 @@
 #endif
 
 #include <vulkan/vulkan.h>
+#include "VulkanLoader.h"
 
 // Xlib's headers — pulled in transitively on Linux via
 // VK_USE_PLATFORM_XLIB_KHR — #define a handful of unqualified macros
@@ -546,6 +547,10 @@ namespace Spark
                 VkFormat ConvertVertexFormat(RHIVertexFormat format) const;
                 VkBorderColor ConvertBorderColor(const float borderColor[4]) const;
 
+                bool m_initialized = false;
+                VulkanLoader m_loader;
+                VulkanLoader::InstanceFunctions m_instanceFns;
+                VulkanLoader::DeviceFunctions m_deviceFns;
                 VkInstance m_instance = VK_NULL_HANDLE;
                 VkDebugUtilsMessengerEXT m_debugMessenger = VK_NULL_HANDLE;
                 VkPhysicalDevice m_physicalDevice = VK_NULL_HANDLE;

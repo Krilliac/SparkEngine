@@ -131,6 +131,8 @@ namespace Spark::Gameplay
                 return "Delay";
             case ActionType::FireCustomEvent:
                 return "FireCustomEvent";
+            case ActionType::Custom:
+                return "Custom";
             default:
                 return "Unknown";
             }

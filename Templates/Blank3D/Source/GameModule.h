@@ -1,13 +1,19 @@
 #pragma once
 
+#include <Spark/ModuleLog.h>
 #include <Spark/SparkSDK.h>
 
-#include "Game/TemplateRuntime.h"
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+#include <Spark/TemplateHud.h>
+#include <Spark/UiTheme.h>
+#include <imgui.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <numbers>
 #include <string>
 
 struct Blank3DCameraState
@@ -35,6 +41,7 @@ class Blank3DModule final : public Spark::IModule
 
     bool OnLoad(Spark::IEngineContext* context) override
     {
+        OnUnload();
         m_context = context;
         ResetCamera();
         m_elapsedSeconds = 0.0f;
@@ -43,44 +50,56 @@ class Blank3DModule final : public Spark::IModule
         m_resetHeld = false;
         m_controlsLegendHeld = false;
         m_controlsLegendVisible = true;
-        if (!m_runtime.Load(context, "Blank3D", {"Startup.sparkscene", "Scenes/Default.sparkscene"},
-                            [this](const Spark::Templates::TemplateRuntimeScene& scene)
-                            {
-                                // Required: the fly camera. The authored props and the fill light are
-                                // composition guides an author may rename or delete, so a missing one
-                                // warns and degrades the preview instead of refusing the load.
-                                m_cameraEntity = scene.Find("Main Camera");
-                                if (!scene.Get<Transform>(m_cameraEntity) || !scene.Get<Camera>(m_cameraEntity))
-                                    return false;
+        if (!context)
+        {
+            return true;
+        }
 
-                                for (const char* prop : {"Starter Cube", "Scale Study - Tall", "Scale Study - Wide",
-                                                         "Composition Arch - Left", "Composition Arch - Right",
-                                                         "Composition Arch - Lintel"})
-                                {
-                                    const uint32_t entity = scene.Find(prop);
-                                    if (!scene.Get<Transform>(entity) || !scene.Get<MeshRenderer>(entity))
-                                        SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                                       "Blank3D scene has no usable '%s' composition prop", prop);
-                                }
-                                const uint32_t fillLight = scene.Find("Composition Fill Light");
-                                if (!scene.Get<Transform>(fillLight) || !scene.Get<LightComponent>(fillLight))
-                                    SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                                   "Blank3D scene has no usable 'Composition Fill Light'");
-                                return true;
-                            }))
+        m_scene = context->GetTemplateSceneService();
+        if (!m_scene || !LoadScene())
+        {
+            OnUnload();
             return false;
-        if (m_runtime.IsActive() && m_runtime.GetGraphics())
-            m_hudEntity = m_runtime.CreateSprite("Blank3D Transform HUD", "Assets/blank3d_runtime_sheet.png",
-                                                 Spark::Templates::TemplateRuntimeScene::SheetCell(0, 0));
+        }
+
+        // Authors may freely remove composition guides. Only the camera is required.
+        for (const char* prop : {"Starter Cube", "Scale Study - Tall", "Scale Study - Wide", "Composition Arch - Left",
+                                 "Composition Arch - Right", "Composition Arch - Lintel"})
+        {
+            const auto entity = m_scene->FindEntity(m_session, prop);
+            if (!m_scene->HasTransform(m_session, entity) || !m_scene->HasMeshRenderer(m_session, entity))
+            {
+                Spark::ModuleLog::Warn(context, "Blank3D scene has no usable '{}' composition prop", prop);
+            }
+        }
+        const auto fillLight = m_scene->FindEntity(m_session, "Composition Fill Light");
+        if (!m_scene->HasTransform(m_session, fillLight) || !m_scene->HasLight(m_session, fillLight))
+        {
+            Spark::ModuleLog::Warn(context, "Blank3D scene has no usable 'Composition Fill Light'");
+        }
+
+        if (context->GetGraphics())
+        {
+            constexpr Spark::Color white{};
+            constexpr Spark::TemplateColorRgba tint{white.r, white.g, white.b, white.a};
+            constexpr auto sheet = "Assets/blank3d_runtime_sheet.png";
+            m_hudEntity = m_scene->CreateHudSprite(m_session, "Blank3D Transform HUD", sheet,
+                                                   Spark::MakeTemplateSheetCell(0, 0), tint);
+        }
         SyncRuntimeState();
         return true;
     }
 
     void OnUnload() override
     {
-        m_runtime.Unload();
-        m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_hudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+        if (m_scene && m_session != Spark::InvalidTemplateSceneSession)
+        {
+            m_scene->CloseSession(m_session);
+        }
+        m_session = Spark::InvalidTemplateSceneSession;
+        m_scene = nullptr;
+        m_cameraEntity = Spark::InvalidTemplateEntity;
+        m_hudEntity = Spark::InvalidTemplateEntity;
         m_controlsLegendHeld = false;
         m_context = nullptr;
     }
@@ -90,7 +109,9 @@ class Blank3DModule final : public Spark::IModule
     void OnUpdate(float deltaTime) override
     {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
         ++m_frameCount;
         m_lastDeltaTime = deltaTime;
         m_elapsedSeconds += deltaTime;
@@ -98,14 +119,28 @@ class Blank3DModule final : public Spark::IModule
         SyncRuntimeState();
     }
 
-    void OnRender() override { m_runtime.Render(m_cameraEntity); }
-    void OnResize(int width, int height) override { m_runtime.Resize(width, height); }
+    void OnRender() override
+    {
+        if (m_scene)
+        {
+            m_scene->RenderSession(m_session, m_cameraEntity);
+        }
+    }
+    void OnResize(int width, int height) override
+    {
+        if (m_scene)
+        {
+            m_scene->ResizeViewport(m_session, width, height);
+        }
+    }
 
     void OnImGui() override
     {
-#ifdef SPARK_HAS_IMGUI
-        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+        if (!m_scene || !m_scene->IsSessionActive(m_session) || ImGui::GetCurrentContext() == nullptr)
+        {
             return;
+        }
         RenderOverlay();
 #endif
     }
@@ -114,14 +149,18 @@ class Blank3DModule final : public Spark::IModule
     {
         if (!std::isfinite(forward) || !std::isfinite(right) || !std::isfinite(vertical) || !std::isfinite(deltaTime) ||
             deltaTime <= 0.0f)
+        {
             return;
+        }
         IntegrateMove(forward, right, vertical, deltaTime);
     }
 
     void Look(float yawDeltaDegrees, float pitchDeltaDegrees)
     {
         if (!std::isfinite(yawDeltaDegrees) || !std::isfinite(pitchDeltaDegrees))
+        {
             return;
+        }
         m_camera.yawDegrees += yawDeltaDegrees;
         m_camera.pitchDegrees = std::clamp(m_camera.pitchDegrees + pitchDeltaDegrees, -89.0f, 89.0f);
     }
@@ -129,7 +168,9 @@ class Blank3DModule final : public Spark::IModule
     void SetMoveSpeed(float speed)
     {
         if (std::isfinite(speed))
+        {
             m_camera.moveSpeed = std::clamp(speed, 0.5f, 50.0f);
+        }
     }
 
     void ResetCamera() { m_camera = {}; }
@@ -150,17 +191,42 @@ class Blank3DModule final : public Spark::IModule
         char buf[256];
         std::snprintf(buf, sizeof(buf),
                       "Blank3D | Scene: %s | Frames: %llu | FPS: %.0f | Cam: (%.1f, %.1f, %.1f) Yaw:%.0f Pitch:%.0f",
-                      m_runtime.IsActive() ? "Default" : "Headless", static_cast<unsigned long long>(m_frameCount),
-                      GetEstimatedFps(), m_camera.x, m_camera.y, m_camera.z, m_camera.yawDegrees,
-                      m_camera.pitchDegrees);
+                      m_scene && m_scene->IsSessionActive(m_session) ? "Default" : "Headless",
+                      static_cast<unsigned long long>(m_frameCount), GetEstimatedFps(), m_camera.x, m_camera.y,
+                      m_camera.z, m_camera.yawDegrees, m_camera.pitchDegrees);
         return buf;
     }
 
   private:
+    bool LoadScene()
+    {
+        for (const char* candidate : {"Startup.sparkscene", "Scenes/Default.sparkscene"})
+        {
+            m_session = m_scene->OpenSession("Blank3D");
+            if (m_session == Spark::InvalidTemplateSceneSession)
+            {
+                return false;
+            }
+            if (m_scene->LoadSceneFromCandidates(m_session, &candidate, 1) && BindScene())
+            {
+                return true;
+            }
+            m_scene->CloseSession(m_session);
+            m_session = Spark::InvalidTemplateSceneSession;
+        }
+        return false;
+    }
+
+    bool BindScene()
+    {
+        m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
+        return m_scene->HasTransform(m_session, m_cameraEntity) && m_scene->HasCamera(m_session, m_cameraEntity);
+    }
+
     /** Yaw-relative fly integration shared by the public Move() and the live input path. */
     void IntegrateMove(float forward, float right, float vertical, float deltaTime)
     {
-        const float yaw = DirectX::XMConvertToRadians(m_camera.yawDegrees);
+        const float yaw = m_camera.yawDegrees * (std::numbers::pi_v<float> / 180.0f);
         m_camera.x += (forward * std::sin(yaw) + right * std::cos(yaw)) * m_camera.moveSpeed * deltaTime;
         m_camera.z += (forward * std::cos(yaw) - right * std::sin(yaw)) * m_camera.moveSpeed * deltaTime;
         m_camera.y += vertical * m_camera.moveSpeed * deltaTime;
@@ -168,25 +234,38 @@ class Blank3DModule final : public Spark::IModule
 
     void UpdateRuntimeInput(float deltaTime)
     {
-        InputManager* input = m_runtime.GetInput();
-        if (!input)
+        if (!m_scene || !m_context->GetInput() || !m_scene->IsSessionActive(m_session))
+        {
             return;
+        }
 
         float forward = 0.0f;
         float right = 0.0f;
         float vertical = 0.0f;
-        if (input->IsKeyDown('W'))
+        if (m_scene->IsKeyDown('W'))
+        {
             forward += 1.0f;
-        if (input->IsKeyDown('S'))
+        }
+        if (m_scene->IsKeyDown('S'))
+        {
             forward -= 1.0f;
-        if (input->IsKeyDown('D'))
+        }
+        if (m_scene->IsKeyDown('D'))
+        {
             right += 1.0f;
-        if (input->IsKeyDown('A'))
+        }
+        if (m_scene->IsKeyDown('A'))
+        {
             right -= 1.0f;
-        if (input->IsKeyDown('E'))
+        }
+        if (m_scene->IsKeyDown('E'))
+        {
             vertical += 1.0f;
-        if (input->IsKeyDown('Q'))
+        }
+        if (m_scene->IsKeyDown('Q'))
+        {
             vertical -= 1.0f;
+        }
 
         const float length = std::sqrt(forward * forward + right * right + vertical * vertical);
         if (length > 1.0f)
@@ -197,30 +276,49 @@ class Blank3DModule final : public Spark::IModule
         }
         IntegrateMove(forward, right, vertical, deltaTime);
 
-        if (input->IsMouseButtonDown(1))
+        if (m_scene->IsMouseButtonDown(1))
         {
-            const MousePoint delta = input->GetMouseDelta();
-            Look(static_cast<float>(delta.x) * 0.12f, static_cast<float>(delta.y) * 0.12f);
+            int dx = 0;
+            int dy = 0;
+            m_scene->GetMouseDelta(dx, dy);
+            Look(static_cast<float>(dx) * 0.12f, static_cast<float>(dy) * 0.12f);
         }
-        const bool resetDown = input->IsKeyDown('R');
+        const bool resetDown = m_scene->IsKeyDown('R');
         if (resetDown && !m_resetHeld)
+        {
             ResetCamera();
+        }
         m_resetHeld = resetDown;
 
-        const bool legendDown = input->IsKeyDown(VK_F1);
+        const bool legendDown = m_scene->IsKeyDown(Spark::TemplateKey::F1);
         if (legendDown && !m_controlsLegendHeld)
+        {
             ToggleControlsLegend();
+        }
         m_controlsLegendHeld = legendDown;
     }
 
     void SyncRuntimeState()
     {
-        m_runtime.SetTransform(m_cameraEntity, {m_camera.x, m_camera.y, m_camera.z},
-                               {m_camera.pitchDegrees, m_camera.yawDegrees, 0.0f});
-        m_runtime.PlaceHud(m_cameraEntity, m_hudEntity, -0.12f, 0.08f, 0.32f, 0.055f, 0.055f);
+        Spark::TemplateTransform camera{};
+        if (!m_scene || !m_scene->GetTransform(m_session, m_cameraEntity, camera))
+        {
+            return;
+        }
+        camera.posX = m_camera.x;
+        camera.posY = m_camera.y;
+        camera.posZ = m_camera.z;
+        camera.rotX = m_camera.pitchDegrees;
+        camera.rotY = m_camera.yawDegrees;
+        camera.rotZ = 0.0f;
+        m_scene->SetTransform(m_session, m_cameraEntity, camera);
+        if (m_hudEntity != Spark::InvalidTemplateEntity)
+        {
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudEntity, -0.12f, 0.08f, 0.32f, 0.055f, 0.055f);
+        }
     }
 
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
     void RenderOverlay() const
     {
         using Spark::Ui::Sdk::HudFont;
@@ -228,10 +326,14 @@ class Blank3DModule final : public Spark::IModule
 
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+        {
             return;
+        }
         ImDrawList* dl = ImGui::GetBackgroundDrawList();
         if (!dl)
+        {
             return;
+        }
 
         const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
         const float margin = p.Px(18.0f);
@@ -265,13 +367,14 @@ class Blank3DModule final : public Spark::IModule
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
-    Spark::Templates::TemplateRuntimeScene m_runtime;
+    Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     Blank3DCameraState m_camera;
     uint64_t m_frameCount = 0;
     float m_lastDeltaTime = 0.0f;
     float m_elapsedSeconds = 0.0f;
-    uint32_t m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_hudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+    Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_hudEntity = Spark::InvalidTemplateEntity;
     bool m_resetHeld = false;
     bool m_controlsLegendHeld = false;
     bool m_controlsLegendVisible = true;

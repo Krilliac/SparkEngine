@@ -630,6 +630,7 @@ The EnTT registry is **not thread-safe**. All World operations must be performed
 | `UISystem` | `SparkEngine/Source/Engine/UI/UISystem.h` |
 | `UpscalingSystem` | `SparkEngine/Source/Graphics/UpscalingSystem.h` |
 | `VRSystem` | `SparkEngine/Source/Engine/VR/VRSystem.h` |
+| `VirtualFileSystem` | `SparkEngine/Source/Engine/Modding/ModSystem.h` |
 | `VirtualFileSystem` | `SparkEngine/Source/Engine/Modding/VirtualFileSystem.h` |
 | `WeatherSystem` | `SparkEngine/Source/Graphics/WeatherSystem.h` |
 | `WorldOriginSystem` | `SparkEngine/Source/Engine/World/WorldOriginSystem.h` |

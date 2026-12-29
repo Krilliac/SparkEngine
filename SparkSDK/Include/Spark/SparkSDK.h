@@ -23,6 +23,7 @@
 #include "SparkExport.h"
 #include "IEngineContext.h"
 #include "ITemplateSceneService.h"
+#include "TemplateHud.h"
 #include "IModule.h"
 #include "ILogger.h"
 #include "IConsole.h"

@@ -136,7 +136,27 @@ namespace Spark
             m_canonicalRoot = m_root;
     }
 
-    std::string LocalFileProvider::ResolvePath(const std::string& virtualPath) const
+    LocalFileProvider::LocalFileProvider(const std::filesystem::path& rootPath)
+        : m_rootPath(FileUtils::TryPathToUtf8(rootPath).value_or(""))
+    {
+        if (!m_rootPath.empty() && m_rootPath.back() != '/' && m_rootPath.back() != '\\')
+        {
+            m_rootPath += '/';
+        }
+
+        m_root = rootPath.lexically_normal();
+        if (m_root.filename().empty())
+            m_root = m_root.parent_path();
+        if (m_root.empty())
+            m_root = fs::path(".");
+
+        std::error_code ec;
+        m_canonicalRoot = fs::weakly_canonical(m_root, ec);
+        if (ec || m_canonicalRoot.empty())
+            m_canonicalRoot = m_root;
+    }
+
+    std::filesystem::path LocalFileProvider::ResolveFsPath(const std::string& virtualPath) const
     {
         // Return empty so Exists/ReadFile fail cleanly instead of silently
         // substituting the sandbox root (which used to mask attacker intent).
@@ -154,14 +174,6 @@ namespace Spark
             return {};
         }
 
-        // Lexical containment cannot see a symlink or junction placed INSIDE the
-        // mount, which is the standard way out of a sandbox whose only check is
-        // textual. Resolve links across the part of the path that exists and
-        // confirm the result is still under the equally-resolved root.
-        // A resolver that cannot answer is not an answer: treating an error as
-        // "no link found" switches the guard off for exactly the paths an
-        // attacker controls (an unopenable reparse point, a path past MAX_PATH,
-        // a dead network mount). Unknown is not safe — reject and say so.
         std::error_code ec;
         const fs::path resolved = fs::weakly_canonical(full, ec);
         if (ec || resolved.empty())
@@ -177,18 +189,32 @@ namespace Spark
             return {};
         }
 
-        return full.string();
+        return full;
+    }
+
+    std::string LocalFileProvider::ResolvePath(const std::string& virtualPath) const
+    {
+        const fs::path full = ResolveFsPath(virtualPath);
+        if (full.empty())
+        {
+            return {};
+        }
+        if (const auto narrow = FileUtils::TryPathToNarrow(full))
+        {
+            return *narrow;
+        }
+        return FileUtils::TryPathToUtf8(full).value_or("");
     }
 
     bool LocalFileProvider::Exists(const std::string& virtualPath) const
     {
-        const std::string resolved = ResolvePath(virtualPath);
+        const fs::path resolved = ResolveFsPath(virtualPath);
         if (resolved.empty())
         {
             return false;
         }
         std::error_code ec;
-        return fs::is_regular_file(fs::path(resolved), ec) && !ec;
+        return fs::is_regular_file(resolved, ec) && !ec;
     }
 
     void LocalFileProvider::SetOpenProbeForTesting(std::function<void(const std::string&)> probe)
@@ -205,17 +231,19 @@ namespace Spark
 #ifdef _WIN32
     bool LocalFileProvider::ReadVerified(const std::string& virtualPath, std::vector<uint8_t>& bytes) const
     {
-        const std::string fullPath = ResolvePath(virtualPath);
-        if (fullPath.empty())
+        const fs::path fullFsPath = ResolveFsPath(virtualPath);
+        if (fullFsPath.empty())
         {
             return false;
         }
+        const std::string fullPath =
+            FileUtils::TryPathToNarrow(fullFsPath).value_or(FileUtils::TryPathToUtf8(fullFsPath).value_or(virtualPath));
         if (m_openProbe)
         {
             m_openProbe(fullPath);
         }
 
-        const HeldHandles::ScopedHandle file(::CreateFileW(fs::path(fullPath).c_str(), GENERIC_READ,
+        const HeldHandles::ScopedHandle file(::CreateFileW(fullFsPath.c_str(), GENERIC_READ,
                                                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                                                            FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
         if (!file.IsValid())
@@ -415,7 +443,7 @@ namespace Spark
 
         // An empty directory means the mount root itself, which is not a path the
         // containment policy is asked about.
-        const std::string fullDir = directory.empty() ? m_root.string() : ResolvePath(directory);
+        const fs::path fullDir = directory.empty() ? m_root : ResolveFsPath(directory);
         if (fullDir.empty())
         {
             return results;

@@ -640,7 +640,10 @@ namespace
         {
             if (!proceed)
                 break;
-            const auto source = options.repoRoot / (module == "EmptyProject" ? "Templates" : "GameModules") / module;
+            const auto templateSource = options.repoRoot / "Templates" / module;
+            const bool isTemplate = std::filesystem::is_directory(templateSource, ec) && !ec;
+            ec.clear();
+            const auto source = isTemplate ? templateSource : (options.repoRoot / "GameModules" / module);
             const auto build = scratch / (module + "-build");
             std::vector<std::string> configure{"-S",
                                                PathUtf8(source),
@@ -737,6 +740,11 @@ namespace
         return passed ? 0 : 1;
     }
 
+    constexpr std::array<std::string_view, 10> kSupportedInstalledSdkModules = {
+        "Blank3D",       "EmptyProject", "FPSStarter",         "MMOStarter",     "MultiplayerArena",
+        "PlatformerKit", "RPGStarter",   "ThirdPersonStarter", "TopDownStarter", "SparkGameFPS",
+    };
+
     void Usage()
     {
         std::cout << "SparkAutomation " SPARK_AUTOMATION_VERSION "\n"
@@ -744,7 +752,7 @@ namespace
                      "[--timeout-ms N] [--expected-exit N] [--screenshot <path>] [--log-contains <text>] "
                      "[--captured-log <path>] [--json <path>] [--junit <path>] [--version] [-- <runtime args>]\n";
         std::cout << "       SparkAutomation --verify-installed-game-sdk --engine-build-dir <dir> --repo-root <dir> "
-                     "--scratch-dir <dir> [--config Release|Debug] [--module EmptyProject|SparkGameFPS] "
+                     "--scratch-dir <dir> [--config Release|Debug] [--module <TemplateName|SparkGameFPS>] "
                      "[--json-report <path>] [--junit-report <path>]\n";
     }
 } // namespace
@@ -833,7 +841,10 @@ int AutomationMain(const std::vector<std::string>& argv)
                 installed.config = value;
             else if (argument == "--module")
             {
-                if ((value != "EmptyProject" && value != "SparkGameFPS") ||
+                const bool supportedModule =
+                    std::find(kSupportedInstalledSdkModules.begin(), kSupportedInstalledSdkModules.end(),
+                              std::string_view(value)) != kSupportedInstalledSdkModules.end();
+                if (!supportedModule ||
                     std::find(installed.modules.begin(), installed.modules.end(), value) != installed.modules.end())
                     throw std::invalid_argument("invalid or duplicate module");
                 installed.modules.push_back(value);

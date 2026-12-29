@@ -45,6 +45,34 @@ namespace Spark
     static_assert(sizeof(TemplateSpriteUvRect) == 16);
     static_assert(sizeof(TemplateColorRgba) == 16);
 
+    inline constexpr float TemplateRuntimeSheetSize = 1254.0f;
+    inline constexpr float TemplateRuntimeSheetCellSize = 418.0f;
+    inline constexpr float TemplateRuntimeSheetCellUv = TemplateRuntimeSheetCellSize / TemplateRuntimeSheetSize;
+
+    [[nodiscard]] inline constexpr TemplateSpriteUvRect MakeTemplateSheetCell(uint32_t column, uint32_t row)
+    {
+        const uint32_t clampedCol = column < 2u ? column : 2u;
+        const uint32_t clampedRow = row < 2u ? row : 2u;
+        const float left = static_cast<float>(clampedCol) * TemplateRuntimeSheetCellUv;
+        const float top = static_cast<float>(clampedRow) * TemplateRuntimeSheetCellUv;
+        return {left, top, left + TemplateRuntimeSheetCellUv, top + TemplateRuntimeSheetCellUv};
+    }
+
+    namespace TemplateKey
+    {
+        inline constexpr int Return = 0x0D;
+        inline constexpr int Shift = 0x10;
+        inline constexpr int Escape = 0x1B;
+        inline constexpr int Space = 0x20;
+        inline constexpr int Left = 0x25;
+        inline constexpr int Up = 0x26;
+        inline constexpr int Right = 0x27;
+        inline constexpr int Down = 0x28;
+        inline constexpr int F1 = 0x70;
+        inline constexpr int F5 = 0x74;
+        inline constexpr int F9 = 0x78;
+    } // namespace TemplateKey
+
     /// Host-owned, game thread only (including the main-thread render callback).
     /// Intended for small starter scenes. Loading allocates staging and session storage.
     /// Strings are borrowed for the call. Handles are scoped to this context and session.
@@ -81,5 +109,26 @@ namespace Spark
         virtual void ResizeViewport(TemplateSceneSessionId session, int width, int height) = 0;
         virtual void RenderSession(TemplateSceneSessionId session, TemplateEntityId cameraEntity) = 0;
         virtual bool IsKeyDown(int virtualKey) const = 0;
+
+        virtual bool HasCharacterController(TemplateSceneSessionId session, TemplateEntityId entity) const = 0;
+        virtual bool GetCharacterMoveSpeed(TemplateSceneSessionId session, TemplateEntityId entity,
+                                           float& outMoveSpeed) const = 0;
+        virtual bool SetEntityVisible(TemplateSceneSessionId session, TemplateEntityId entity, bool visible) = 0;
+        virtual bool SetEntityEmissive(TemplateSceneSessionId session, TemplateEntityId entity, float emissive) = 0;
+        virtual bool SetSpriteUvRect(TemplateSceneSessionId session, TemplateEntityId spriteEntity,
+                                     const TemplateSpriteUvRect& uv) = 0;
+        virtual bool SetSpriteColor(TemplateSceneSessionId session, TemplateEntityId spriteEntity,
+                                    const TemplateColorRgba& tint) = 0;
+        virtual bool SetSpriteMetrics(TemplateSceneSessionId session, TemplateEntityId spriteEntity, int textureWidth,
+                                      int textureHeight, float pixelsPerUnit, int sortingLayer) = 0;
+        /// Borrowed until the session closes or its world is detached. Empty for inactive sessions.
+        virtual std::string_view GetProjectRootUtf8(TemplateSceneSessionId session) const = 0;
+
+        virtual bool WasKeyPressed(int virtualKey) const = 0;
+        virtual bool IsMouseButtonDown(int button) const = 0;
+        virtual bool WasMouseButtonPressed(int button) const = 0;
+        virtual void GetMouseDelta(int& outDx, int& outDy) const = 0;
+        virtual void SetMouseCaptured(bool captured) = 0;
+        virtual bool IsMouseCaptured() const = 0;
     };
 } // namespace Spark

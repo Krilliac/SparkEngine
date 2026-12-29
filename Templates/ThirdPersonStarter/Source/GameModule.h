@@ -2,8 +2,6 @@
 
 #include <Spark/SparkSDK.h>
 
-#include "Game/TemplateRuntime.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -40,9 +38,9 @@ class ThirdPersonStarterModule final : public Spark::IModule
 
     bool OnLoad(Spark::IEngineContext* context) override
     {
+        OnUnload();
         m_context = context;
         ResetSceneDefaults();
-        ResetEntityHandles();
         m_jumpHeld = false;
         m_interactHeld = false;
         m_restartHeld = false;
@@ -51,33 +49,22 @@ class ThirdPersonStarterModule final : public Spark::IModule
         m_controlsLegendVisible = true;
         m_sprintInput = false;
 
-        if (!m_runtime.Load(context, "ThirdPersonStarter", {"Startup.sparkscene", "Scenes/Adventure.sparkscene"},
-                            [this](const Spark::Templates::TemplateRuntimeScene& scene)
-                            {
-                                m_cameraEntity = scene.Find("Main Camera");
-                                m_playerEntity = scene.Find("Player");
-                                m_pickupEntity = scene.Find("Adventure Pickup");
-                                m_goalEntity = scene.Find("Goal Beacon");
-                                return scene.Get<Transform>(m_cameraEntity) && scene.Get<Camera>(m_cameraEntity) &&
-                                       scene.Get<Transform>(m_playerEntity) &&
-                                       scene.Get<MeshRenderer>(m_playerEntity) &&
-                                       scene.Get<Transform>(m_pickupEntity) &&
-                                       scene.Get<MeshRenderer>(m_pickupEntity) && scene.Get<Transform>(m_goalEntity) &&
-                                       scene.Get<MeshRenderer>(m_goalEntity);
-                            }))
+        if (context)
         {
-            ResetEntityHandles();
-            m_context = nullptr;
-            return false;
+            m_scene = context->GetTemplateSceneService();
+            if (!m_scene || !LoadScene())
+            {
+                OnUnload();
+                return false;
+            }
         }
 
-        if (m_runtime.IsActive())
-            CaptureSceneState();
         ResetAdventure();
-        if (m_runtime.IsActive() && m_runtime.GetGraphics())
+        if (context && context->GetGraphics() != nullptr)
         {
-            m_hudEntity = m_runtime.CreateSprite("ThirdPerson Objective HUD", "Assets/third_person_runtime_sheet.png",
-                                                 Spark::Templates::TemplateRuntimeScene::SheetCell(1, 0));
+            m_hudEntity = m_scene->CreateHudSprite(m_session, "ThirdPerson Objective HUD",
+                                                   "Assets/third_person_runtime_sheet.png",
+                                                   Spark::MakeTemplateSheetCell(1, 0), {1.0f, 1.0f, 1.0f, 1.0f});
         }
         SyncRuntimeState();
         return true;
@@ -85,8 +72,8 @@ class ThirdPersonStarterModule final : public Spark::IModule
 
     void OnUnload() override
     {
-        m_runtime.Unload();
-        ResetEntityHandles();
+        CloseScene();
+        m_scene = nullptr;
         m_sprintInput = false;
         m_controlsLegendHeld = false;
         m_context = nullptr;
@@ -97,7 +84,9 @@ class ThirdPersonStarterModule final : public Spark::IModule
     void OnUpdate(float deltaTime) override
     {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
 
         UpdateRuntimeInput(deltaTime);
         m_state.elapsedSeconds += deltaTime;
@@ -115,14 +104,29 @@ class ThirdPersonStarterModule final : public Spark::IModule
         SyncRuntimeState();
     }
 
-    void OnRender() override { m_runtime.Render(m_cameraEntity); }
-    void OnResize(int width, int height) override { m_runtime.Resize(width, height); }
+    void OnRender() override
+    {
+        if (m_scene)
+        {
+            m_scene->RenderSession(m_session, m_cameraEntity);
+        }
+    }
+
+    void OnResize(int width, int height) override
+    {
+        if (m_scene)
+        {
+            m_scene->ResizeViewport(m_session, width, height);
+        }
+    }
 
     void OnImGui() override
     {
-#ifdef SPARK_HAS_IMGUI
-        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+        if (!m_scene || !m_scene->IsSessionActive(m_session) || ImGui::GetCurrentContext() == nullptr)
+        {
             return;
+        }
         RenderOverlay();
 #endif
     }
@@ -131,12 +135,14 @@ class ThirdPersonStarterModule final : public Spark::IModule
     {
         if (!std::isfinite(xAxis) || !std::isfinite(zAxis) || !std::isfinite(deltaTime) || deltaTime <= 0.0f ||
             m_state.goalReached)
+        {
             return;
+        }
 
         xAxis = std::clamp(xAxis, -1.0f, 1.0f);
         zAxis = std::clamp(zAxis, -1.0f, 1.0f);
         NormalizeAxes(xAxis, zAxis);
-        const float yaw = DirectX::XMConvertToRadians(m_state.orbitYawDegrees);
+        const float yaw = m_state.orbitYawDegrees / kRadiansToDegrees;
         const float worldX = std::cos(yaw) * xAxis + std::sin(yaw) * zAxis;
         const float worldZ = std::cos(yaw) * zAxis - std::sin(yaw) * xAxis;
         const float previousX = m_state.x;
@@ -148,13 +154,17 @@ class ThirdPersonStarterModule final : public Spark::IModule
         const float movedX = m_state.x - previousX;
         const float movedZ = m_state.z - previousZ;
         if (std::abs(movedX) > 0.0001f || std::abs(movedZ) > 0.0001f)
+        {
             m_playerYawDegrees = std::atan2(movedX, movedZ) * kRadiansToDegrees;
+        }
     }
 
     bool Jump()
     {
         if (!m_state.grounded || m_state.goalReached)
+        {
             return false;
+        }
         m_state.grounded = false;
         m_state.verticalVelocity = 7.0f;
         return true;
@@ -163,7 +173,9 @@ class ThirdPersonStarterModule final : public Spark::IModule
     void Orbit(float yawDeltaDegrees, float pitchDeltaDegrees, float zoomDelta)
     {
         if (!std::isfinite(yawDeltaDegrees) || !std::isfinite(pitchDeltaDegrees) || !std::isfinite(zoomDelta))
+        {
             return;
+        }
         m_state.orbitYawDegrees += yawDeltaDegrees;
         m_state.orbitPitchDegrees = std::clamp(m_state.orbitPitchDegrees + pitchDeltaDegrees, -10.0f, 75.0f);
         m_state.orbitDistance = std::clamp(m_state.orbitDistance + zoomDelta, 3.0f, 14.0f);
@@ -181,7 +193,9 @@ class ThirdPersonStarterModule final : public Spark::IModule
     bool TryCollectPickup()
     {
         if (m_state.pickupCollected || DistanceSquared(m_pickupPosition.x, m_pickupPosition.z) > 2.25f)
+        {
             return false;
+        }
         m_state.pickupCollected = true;
         return true;
     }
@@ -249,88 +263,146 @@ class ThirdPersonStarterModule final : public Spark::IModule
 
     void UpdateRuntimeInput(float deltaTime)
     {
-        InputManager* input = m_runtime.GetInput();
-        if (!input)
+        if (!m_context || !m_context->GetInput())
+        {
             return;
+        }
 
         float xAxis = 0.0f;
         float zAxis = 0.0f;
-        if (input->IsKeyDown('D'))
+        if (m_scene->IsKeyDown('D'))
+        {
             xAxis += 1.0f;
-        if (input->IsKeyDown('A'))
+        }
+        if (m_scene->IsKeyDown('A'))
+        {
             xAxis -= 1.0f;
-        if (input->IsKeyDown('W'))
+        }
+        if (m_scene->IsKeyDown('W'))
+        {
             zAxis += 1.0f;
-        if (input->IsKeyDown('S'))
+        }
+        if (m_scene->IsKeyDown('S'))
+        {
             zAxis -= 1.0f;
-        SetSprintInput(input->IsKeyDown(VK_SHIFT));
+        }
+        SetSprintInput(m_scene->IsKeyDown(Spark::TemplateKey::Shift));
         Move(xAxis, zAxis, deltaTime);
 
-        if (input->IsMouseButtonDown(1))
+        if (m_scene->IsMouseButtonDown(1))
         {
-            const MousePoint delta = input->GetMouseDelta();
-            Orbit(static_cast<float>(delta.x) * 0.12f, static_cast<float>(delta.y) * 0.12f, 0.0f);
+            int dx = 0;
+            int dy = 0;
+            m_scene->GetMouseDelta(dx, dy);
+            Orbit(static_cast<float>(dx) * 0.12f, static_cast<float>(dy) * 0.12f, 0.0f);
         }
-        if (input->IsKeyDown('Z'))
+        if (m_scene->IsKeyDown('Z'))
+        {
             Orbit(0.0f, 0.0f, -6.0f * deltaTime);
-        if (input->IsKeyDown('X'))
+        }
+        if (m_scene->IsKeyDown('X'))
+        {
             Orbit(0.0f, 0.0f, 6.0f * deltaTime);
+        }
 
-        const bool cameraResetDown = input->IsKeyDown('C');
+        const bool cameraResetDown = m_scene->IsKeyDown('C');
         if (cameraResetDown && !m_cameraResetHeld)
+        {
             ResetCamera();
+        }
         m_cameraResetHeld = cameraResetDown;
 
-        const bool jumpDown = input->IsKeyDown(VK_SPACE);
+        const bool jumpDown = m_scene->IsKeyDown(Spark::TemplateKey::Space);
         if (jumpDown && !m_jumpHeld)
+        {
             Jump();
+        }
         m_jumpHeld = jumpDown;
 
-        const bool interactDown = input->IsKeyDown('E');
+        const bool interactDown = m_scene->IsKeyDown('E');
         if (interactDown && !m_interactHeld)
         {
             if (!TryCollectPickup())
+            {
                 TryReachGoal();
+            }
         }
         m_interactHeld = interactDown;
 
-        const bool restartDown = input->IsKeyDown('R');
+        const bool restartDown = m_scene->IsKeyDown('R');
         if (restartDown && !m_restartHeld)
+        {
             ResetAdventure();
+        }
         m_restartHeld = restartDown;
 
-        const bool legendDown = input->IsKeyDown(VK_F1);
+        const bool legendDown = m_scene->IsKeyDown(Spark::TemplateKey::F1);
         if (legendDown && !m_controlsLegendHeld)
+        {
             ToggleControlsLegend();
+        }
         m_controlsLegendHeld = legendDown;
     }
 
-    void CaptureSceneState()
+    bool LoadScene()
     {
-        if (const Transform* player = m_runtime.Get<Transform>(m_playerEntity))
+        // A loadable startup scene can still lack this game's required entities.
+        for (const char* path : {"Startup.sparkscene", "Scenes/Adventure.sparkscene"})
         {
-            m_playerSpawnPosition = player->position;
-            m_playerSpawnRotation = player->rotation;
+            m_session = m_scene->OpenSession("ThirdPersonStarter");
+            if (m_session == Spark::InvalidTemplateSceneSession)
+            {
+                return false;
+            }
+            if (m_scene->LoadSceneFromCandidates(m_session, &path, 1) && CaptureScene())
+            {
+                return true;
+            }
+            CloseScene();
         }
-        if (const Transform* pickup = m_runtime.Get<Transform>(m_pickupEntity))
+        return false;
+    }
+
+    void CloseScene()
+    {
+        if (m_scene && m_session != Spark::InvalidTemplateSceneSession)
         {
-            m_pickupPosition = pickup->position;
-            m_pickupBaseRotation = pickup->rotation;
-            m_pickupBaseScale = pickup->scale;
+            m_scene->CloseSession(m_session);
         }
-        if (const Transform* goal = m_runtime.Get<Transform>(m_goalEntity))
+        m_session = Spark::InvalidTemplateSceneSession;
+        ResetEntityHandles();
+    }
+
+    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform) const
+    {
+        return m_scene->HasMeshRenderer(m_session, entity) && m_scene->GetTransform(m_session, entity, transform);
+    }
+
+    bool CaptureScene()
+    {
+        m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
+        m_playerEntity = m_scene->FindEntity(m_session, "Player");
+        m_pickupEntity = m_scene->FindEntity(m_session, "Adventure Pickup");
+        m_goalEntity = m_scene->FindEntity(m_session, "Goal Beacon");
+
+        Spark::TemplateTransform camera{}, player{}, pickup{}, goal{};
+        if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
+            !m_scene->GetTransform(m_session, m_cameraEntity, camera) || !ReadVisual(m_playerEntity, player) ||
+            !ReadVisual(m_pickupEntity, pickup) || !ReadVisual(m_goalEntity, goal))
         {
-            m_goalPosition = goal->position;
-            m_goalBaseRotation = goal->rotation;
-            m_goalBaseScale = goal->scale;
+            return false;
         }
 
-        const Transform* camera = m_runtime.Get<Transform>(m_cameraEntity);
-        if (!camera)
-            return;
-        const float offsetX = camera->position.x - m_playerSpawnPosition.x;
-        const float offsetY = camera->position.y - m_playerSpawnPosition.y;
-        const float offsetZ = camera->position.z - m_playerSpawnPosition.z;
+        m_playerSpawnPosition = {player.posX, player.posY, player.posZ};
+        m_playerSpawnRotation = {player.rotX, player.rotY, player.rotZ};
+        m_pickupPosition = {pickup.posX, pickup.posY, pickup.posZ};
+        m_pickupBaseYaw = pickup.rotY;
+        m_goalPosition = {goal.posX, goal.posY, goal.posZ};
+        m_goalBaseScale = {goal.scaleX, goal.scaleY, goal.scaleZ};
+
+        const float offsetX = camera.posX - player.posX;
+        const float offsetY = camera.posY - player.posY;
+        const float offsetZ = camera.posZ - player.posZ;
         const float horizontalDistance = std::sqrt(offsetX * offsetX + offsetZ * offsetZ);
         const float distance = std::sqrt(horizontalDistance * horizontalDistance + offsetY * offsetY);
         if (distance > 0.001f)
@@ -340,78 +412,83 @@ class ThirdPersonStarterModule final : public Spark::IModule
                 std::clamp(std::atan2(offsetY, horizontalDistance) * kRadiansToDegrees, -10.0f, 75.0f);
             m_orbitSpawnYawDegrees = std::atan2(-offsetX, -offsetZ) * kRadiansToDegrees;
         }
+        return true;
     }
 
     void SyncRuntimeState()
     {
-        if (Transform* player = m_runtime.Get<Transform>(m_playerEntity))
+        if (!m_scene)
         {
-            player->position = {m_state.x, m_state.y, m_state.z};
-            player->rotation.y = m_playerYawDegrees;
-            m_runtime.MarkTransformDirty(m_playerEntity);
+            return;
         }
 
-        if (Transform* camera = m_runtime.Get<Transform>(m_cameraEntity))
+        Spark::TemplateTransform t{};
+        if (m_scene->GetTransform(m_session, m_playerEntity, t))
         {
-            const float yaw = DirectX::XMConvertToRadians(m_state.orbitYawDegrees);
-            const float pitch = DirectX::XMConvertToRadians(m_state.orbitPitchDegrees);
+            t.posX = m_state.x;
+            t.posY = m_state.y;
+            t.posZ = m_state.z;
+            t.rotY = m_playerYawDegrees;
+            m_scene->SetTransform(m_session, m_playerEntity, t);
+        }
+
+        if (m_scene->GetTransform(m_session, m_cameraEntity, t))
+        {
+            const float yaw = m_state.orbitYawDegrees / kRadiansToDegrees;
+            const float pitch = m_state.orbitPitchDegrees / kRadiansToDegrees;
             const float horizontalDistance = std::cos(pitch) * m_state.orbitDistance;
-            const DirectX::XMFLOAT3 camPos = {m_state.x - std::sin(yaw) * horizontalDistance,
-                                              m_state.y + std::sin(pitch) * m_state.orbitDistance,
-                                              m_state.z - std::cos(yaw) * horizontalDistance};
-            const DirectX::XMFLOAT3 camRot = {m_state.orbitPitchDegrees, m_state.orbitYawDegrees, 0.0f};
-            m_runtime.SetTransform(m_cameraEntity, camPos, camRot);
+            t.posX = m_state.x - std::sin(yaw) * horizontalDistance;
+            t.posY = m_state.y + std::sin(pitch) * m_state.orbitDistance;
+            t.posZ = m_state.z - std::cos(yaw) * horizontalDistance;
+            t.rotX = m_state.orbitPitchDegrees;
+            t.rotY = m_state.orbitYawDegrees;
+            t.rotZ = 0.0f;
+            m_scene->SetTransform(m_session, m_cameraEntity, t);
         }
 
-        if (Transform* pickupTransform = m_runtime.Get<Transform>(m_pickupEntity))
+        if (m_scene->GetTransform(m_session, m_pickupEntity, t))
         {
-            const DirectX::XMFLOAT3 pickupPos = {pickupTransform->position.x,
-                                                 m_pickupPosition.y + std::sin(m_state.elapsedSeconds * 2.2f) * 0.10f,
-                                                 pickupTransform->position.z};
-            DirectX::XMFLOAT3 pickupRot = m_pickupBaseRotation;
-            pickupRot.y = std::fmod(m_pickupBaseRotation.y + m_state.elapsedSeconds * 65.0f, 360.0f);
-            m_runtime.SetTransform(m_pickupEntity, pickupPos, pickupRot, m_pickupBaseScale);
+            t.posY = m_pickupPosition.y + std::sin(m_state.elapsedSeconds * 2.2f) * 0.10f;
+            t.rotY = std::fmod(m_pickupBaseYaw + m_state.elapsedSeconds * 65.0f, 360.0f);
+            m_scene->SetTransform(m_session, m_pickupEntity, t);
         }
-        if (MeshRenderer* pickup = m_runtime.Get<MeshRenderer>(m_pickupEntity))
+        m_scene->SetEntityVisible(m_session, m_pickupEntity, !m_state.pickupCollected);
+        m_scene->SetEntityEmissive(m_session, m_pickupEntity, 0.18f);
+        if (m_scene->GetTransform(m_session, m_goalEntity, t))
         {
-            pickup->visible = !m_state.pickupCollected;
-            pickup->emissive = 0.18f;
-        }
-        if (m_runtime.Get<Transform>(m_goalEntity))
-        {
+            // Pulse relative to the authored scale so successive frames never compound.
             const float pulse = 1.0f + std::sin(m_state.elapsedSeconds * 1.8f) * 0.035f;
-            const DirectX::XMFLOAT3 goalScale = {m_goalBaseScale.x * pulse, m_goalBaseScale.y * pulse,
-                                                 m_goalBaseScale.z * pulse};
-            m_runtime.SetTransform(m_goalEntity, m_goalPosition, m_goalBaseRotation, goalScale);
+            t.scaleX = m_goalBaseScale.x * pulse;
+            t.scaleY = m_goalBaseScale.y * pulse;
+            t.scaleZ = m_goalBaseScale.z * pulse;
+            m_scene->SetTransform(m_session, m_goalEntity, t);
         }
-        if (MeshRenderer* goal = m_runtime.Get<MeshRenderer>(m_goalEntity))
-        {
-            goal->visible = true;
-            goal->emissive = m_state.goalReached ? 0.45f : (m_state.pickupCollected ? 0.20f : 0.05f);
-        }
+        m_scene->SetEntityVisible(m_session, m_goalEntity, true);
+        m_scene->SetEntityEmissive(m_session, m_goalEntity,
+                                   m_state.goalReached ? 0.45f : (m_state.pickupCollected ? 0.20f : 0.05f));
 
-        if (SpriteRenderer* hud = m_runtime.Get<SpriteRenderer>(m_hudEntity))
+        if (m_hudEntity != Spark::InvalidTemplateEntity)
         {
             if (m_state.goalReached)
             {
-                hud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(2, 2);
-                hud->color = {0.3f, 1.0f, 0.55f, 0.95f};
+                m_scene->SetSpriteUvRect(m_session, m_hudEntity, Spark::MakeTemplateSheetCell(2, 2));
+                m_scene->SetSpriteColor(m_session, m_hudEntity, {0.3f, 1.0f, 0.55f, 0.95f});
             }
             else if (m_state.pickupCollected)
             {
-                hud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(2, 0);
-                hud->color = {0.6f, 0.85f, 1.0f, 0.95f};
+                m_scene->SetSpriteUvRect(m_session, m_hudEntity, Spark::MakeTemplateSheetCell(2, 0));
+                m_scene->SetSpriteColor(m_session, m_hudEntity, {0.6f, 0.85f, 1.0f, 0.95f});
             }
             else
             {
-                hud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(1, 0);
+                m_scene->SetSpriteUvRect(m_session, m_hudEntity, Spark::MakeTemplateSheetCell(1, 0));
                 const float proximityPulse = DistanceSquared(m_pickupPosition.x, m_pickupPosition.z) <= 2.25f
                                                  ? 0.85f + std::sin(m_state.elapsedSeconds * 6.0f) * 0.15f
                                                  : 1.0f;
-                hud->color = {proximityPulse, 1.0f, 1.0f, 0.95f};
+                m_scene->SetSpriteColor(m_session, m_hudEntity, {proximityPulse, 1.0f, 1.0f, 0.95f});
             }
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudEntity, -0.13f, 0.09f, 0.32f, 0.07f, 0.07f);
         }
-        m_runtime.PlaceHud(m_cameraEntity, m_hudEntity, -0.13f, 0.09f, 0.32f, 0.07f, 0.07f);
     }
 
     [[nodiscard]] float DistanceSquared(float x, float z) const
@@ -427,9 +504,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
         m_playerSpawnRotation = {};
         m_pickupPosition = {3.0f, 0.5f, 2.0f};
         m_goalPosition = {7.0f, 1.0f, 5.0f};
-        m_pickupBaseRotation = {};
-        m_goalBaseRotation = {};
-        m_pickupBaseScale = {0.5f, 0.5f, 0.5f};
+        m_pickupBaseYaw = 0.0f;
         m_goalBaseScale = {1.35f, 1.35f, 1.35f};
         m_orbitSpawnYawDegrees = 0.0f;
         m_orbitSpawnPitchDegrees = 25.0f;
@@ -439,14 +514,14 @@ class ThirdPersonStarterModule final : public Spark::IModule
 
     void ResetEntityHandles()
     {
-        m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_playerEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_pickupEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_goalEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_hudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+        m_cameraEntity = Spark::InvalidTemplateEntity;
+        m_playerEntity = Spark::InvalidTemplateEntity;
+        m_pickupEntity = Spark::InvalidTemplateEntity;
+        m_goalEntity = Spark::InvalidTemplateEntity;
+        m_hudEntity = Spark::InvalidTemplateEntity;
     }
 
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
     void RenderOverlay() const
     {
         using Spark::Ui::Sdk::HudFont;
@@ -454,10 +529,14 @@ class ThirdPersonStarterModule final : public Spark::IModule
 
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+        {
             return;
+        }
         ImDrawList* dl = ImGui::GetBackgroundDrawList();
         if (!dl)
+        {
             return;
+        }
 
         const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
         const float margin = p.Px(18.0f);
@@ -521,26 +600,25 @@ class ThirdPersonStarterModule final : public Spark::IModule
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
-    Spark::Templates::TemplateRuntimeScene m_runtime;
+    Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     ThirdPersonStarterState m_state;
-    DirectX::XMFLOAT3 m_playerSpawnPosition{};
-    DirectX::XMFLOAT3 m_playerSpawnRotation{};
-    DirectX::XMFLOAT3 m_pickupPosition{3.0f, 0.5f, 2.0f};
-    DirectX::XMFLOAT3 m_goalPosition{7.0f, 1.0f, 5.0f};
-    DirectX::XMFLOAT3 m_pickupBaseRotation{};
-    DirectX::XMFLOAT3 m_goalBaseRotation{};
-    DirectX::XMFLOAT3 m_pickupBaseScale{0.5f, 0.5f, 0.5f};
-    DirectX::XMFLOAT3 m_goalBaseScale{1.35f, 1.35f, 1.35f};
+    Spark::Vec3 m_playerSpawnPosition{};
+    Spark::Vec3 m_playerSpawnRotation{};
+    Spark::Vec3 m_pickupPosition{3.0f, 0.5f, 2.0f};
+    Spark::Vec3 m_goalPosition{7.0f, 1.0f, 5.0f};
+    float m_pickupBaseYaw = 0.0f;
+    Spark::Vec3 m_goalBaseScale{1.35f, 1.35f, 1.35f};
     float m_groundY = 0.0f;
     float m_orbitSpawnYawDegrees = 0.0f;
     float m_orbitSpawnPitchDegrees = 25.0f;
     float m_orbitSpawnDistance = 8.0f;
     float m_playerYawDegrees = 0.0f;
-    uint32_t m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_playerEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_pickupEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_goalEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_hudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+    Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_playerEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_pickupEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_goalEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_hudEntity = Spark::InvalidTemplateEntity;
     bool m_jumpHeld = false;
     bool m_interactHeld = false;
     bool m_restartHeld = false;

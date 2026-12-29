@@ -268,6 +268,21 @@ namespace Spark
             {
                 SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "VulkanDevice::Initialize starting");
+                if (m_initialized)
+                {
+                    return true;
+                }
+                if (m_instance)
+                {
+                    // A previous initialization stopped before all resources were ready.
+                    Shutdown();
+                }
+                if (!m_loader.EnsureLoaded())
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Graphics, "Vulkan disabled: %s",
+                                   m_loader.GetDiagnostics().c_str());
+                    return false;
+                }
                 m_validationEnabled = desc.enableDebugLayer;
 
                 if (!CreateInstance(desc))
@@ -285,8 +300,10 @@ namespace Spark
                 // Create pipeline cache
                 VkPipelineCacheCreateInfo cacheInfo = {};
                 cacheInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-                if (vkCreatePipelineCache(m_device, &cacheInfo, nullptr, &m_pipelineCache) != VK_SUCCESS)
+                if (m_deviceFns.CreatePipelineCache(m_device, &cacheInfo, nullptr, &m_pipelineCache) != VK_SUCCESS)
+                {
                     return false;
+                }
 
                 // Create descriptor pool
                 VkDescriptorPoolSize poolSizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1000},
@@ -301,15 +318,17 @@ namespace Spark
                 poolInfo.pPoolSizes = poolSizes;
                 poolInfo.maxSets = 2000;
 
-                if (vkCreateDescriptorPool(m_device, &poolInfo, nullptr, &m_descriptorPool) != VK_SUCCESS)
+                if (m_deviceFns.CreateDescriptorPool(m_device, &poolInfo, nullptr, &m_descriptorPool) != VK_SUCCESS)
+                {
                     return false;
+                }
 
                 // Load push descriptor function (Vulkan 1.4 core or VK_KHR_push_descriptor) before the set
                 // layout is created: the layout must carry the push-descriptor flag exactly when it is used.
                 if (m_pushDescriptorSupported)
                 {
                     m_vkCmdPushDescriptorSet = reinterpret_cast<PFN_vkCmdPushDescriptorSetKHR>(
-                        vkGetDeviceProcAddr(m_device, "vkCmdPushDescriptorSetKHR"));
+                        m_instanceFns.GetDeviceProcAddr(m_device, "vkCmdPushDescriptorSetKHR"));
                     if (!m_vkCmdPushDescriptorSet)
                         m_pushDescriptorSupported = false;
                 }
@@ -337,28 +356,34 @@ namespace Spark
 
                 for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i)
                 {
-                    if (vkCreateFence(m_device, &fenceInfo, nullptr, &m_frameFences[i]) != VK_SUCCESS)
+                    if (m_deviceFns.CreateFence(m_device, &fenceInfo, nullptr, &m_frameFences[i]) != VK_SUCCESS)
+                    {
                         return false;
-                    if (vkCreateSemaphore(m_device, &semaphoreInfo, nullptr, &m_renderFinishedSemaphores[i]) !=
-                        VK_SUCCESS)
+                    }
+                    if (m_deviceFns.CreateSemaphoreFn(m_device, &semaphoreInfo, nullptr,
+                                                      &m_renderFinishedSemaphores[i]) != VK_SUCCESS)
+                    {
                         return false;
+                    }
                 }
 
                 // Upload fence for async staging copies (avoids vkQueueWaitIdle stalls)
                 VkFenceCreateInfo uploadFenceInfo = {};
                 uploadFenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-                if (vkCreateFence(m_device, &uploadFenceInfo, nullptr, &m_uploadFence) != VK_SUCCESS)
+                if (m_deviceFns.CreateFence(m_device, &uploadFenceInfo, nullptr, &m_uploadFence) != VK_SUCCESS)
+                {
                     return false;
+                }
 
                 // Load debug utility function pointers if validation is enabled
                 if (m_validationEnabled)
                 {
                     m_vkCmdBeginDebugUtilsLabel = reinterpret_cast<PFN_vkCmdBeginDebugUtilsLabelEXT>(
-                        vkGetInstanceProcAddr(m_instance, "vkCmdBeginDebugUtilsLabelEXT"));
+                        m_loader.GetInstanceProcAddr()(m_instance, "vkCmdBeginDebugUtilsLabelEXT"));
                     m_vkCmdEndDebugUtilsLabel = reinterpret_cast<PFN_vkCmdEndDebugUtilsLabelEXT>(
-                        vkGetInstanceProcAddr(m_instance, "vkCmdEndDebugUtilsLabelEXT"));
+                        m_loader.GetInstanceProcAddr()(m_instance, "vkCmdEndDebugUtilsLabelEXT"));
                     m_vkCmdInsertDebugUtilsLabel = reinterpret_cast<PFN_vkCmdInsertDebugUtilsLabelEXT>(
-                        vkGetInstanceProcAddr(m_instance, "vkCmdInsertDebugUtilsLabelEXT"));
+                        m_loader.GetInstanceProcAddr()(m_instance, "vkCmdInsertDebugUtilsLabelEXT"));
                 }
 
                 if (m_vulkan14Available)
@@ -370,12 +395,13 @@ namespace Spark
                 // Phase Z Theme 3B: wire the transient vertex/index allocator
                 // into the lifecycle after the vk device is ready.
                 m_transientBuffers.Initialize(this);
-
+                m_initialized = true;
                 return true;
             }
 
             bool VulkanDevice::CreateInstance(const RHIDeviceDesc& desc)
             {
+                const auto globals = m_loader.GetGlobalFunctions();
                 VkApplicationInfo appInfo = {};
                 appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
                 appInfo.pApplicationName = desc.applicationName.c_str();
@@ -390,14 +416,34 @@ namespace Spark
                 appInfo.apiVersion = VK_API_VERSION_1_3;
 #endif
 
+                uint32_t version = VK_API_VERSION_1_0;
+                if (!globals.EnumerateInstanceVersion || globals.EnumerateInstanceVersion(&version) != VK_SUCCESS ||
+                    version < VK_API_VERSION_1_3)
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Graphics, "Vulkan runtime does not support Vulkan 1.3");
+                    return false;
+                }
+                if (version < appInfo.apiVersion)
+                {
+                    appInfo.apiVersion = VK_API_VERSION_1_3;
+                }
+
                 // Surface extensions are needed for windowed rendering but not for
                 // headless/software devices (e.g. Lavapipe in CI). We enumerate
                 // available instance extensions and only request surface extensions
                 // if the runtime actually supports them.
                 uint32_t availableExtCount = 0;
-                vkEnumerateInstanceExtensionProperties(nullptr, &availableExtCount, nullptr);
+                if (globals.EnumerateInstanceExtensionProperties(nullptr, &availableExtCount, nullptr) != VK_SUCCESS)
+                {
+                    return false;
+                }
                 std::vector<VkExtensionProperties> availableExts(availableExtCount);
-                vkEnumerateInstanceExtensionProperties(nullptr, &availableExtCount, availableExts.data());
+                if (availableExtCount && globals.EnumerateInstanceExtensionProperties(
+                                             nullptr, &availableExtCount, availableExts.data()) != VK_SUCCESS)
+                {
+                    return false;
+                }
+                availableExts.resize(availableExtCount);
 
                 auto hasInstanceExt = [&](const char* name)
                 {
@@ -451,9 +497,9 @@ namespace Spark
                 if (m_validationEnabled)
                 {
                     uint32_t layerCount = 0;
-                    vkEnumerateInstanceLayerProperties(&layerCount, nullptr);
+                    globals.EnumerateInstanceLayerProperties(&layerCount, nullptr);
                     std::vector<VkLayerProperties> availableLayers(layerCount);
-                    vkEnumerateInstanceLayerProperties(&layerCount, availableLayers.data());
+                    globals.EnumerateInstanceLayerProperties(&layerCount, availableLayers.data());
                     const bool layerPresent =
                         std::any_of(availableLayers.begin(), availableLayers.end(), [](const VkLayerProperties& layer)
                                     { return std::strcmp(layer.layerName, "VK_LAYER_KHRONOS_validation") == 0; });
@@ -481,21 +527,34 @@ namespace Spark
                 createInfo.enabledLayerCount = static_cast<uint32_t>(layers.size());
                 createInfo.ppEnabledLayerNames = layers.data();
 
-                VkResult result = vkCreateInstance(&createInfo, nullptr, &m_instance);
+                VkInstance instance = VK_NULL_HANDLE;
+                VkResult result = globals.CreateInstance(&createInfo, nullptr, &instance);
 #ifdef VK_API_VERSION_1_4
-                if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
+                if (result == VK_ERROR_INCOMPATIBLE_DRIVER && appInfo.apiVersion == VK_API_VERSION_1_4)
                 {
                     // Vulkan 1.4 not supported by driver — fall back to 1.3
                     appInfo.apiVersion = VK_API_VERSION_1_3;
-                    result = vkCreateInstance(&createInfo, nullptr, &m_instance);
+                    result = globals.CreateInstance(&createInfo, nullptr, &instance);
                 }
                 else if (result == VK_SUCCESS)
                 {
-                    m_vulkan14Available = true;
+                    m_vulkan14Available = appInfo.apiVersion == VK_API_VERSION_1_4;
                 }
 #endif
                 if (result != VK_SUCCESS)
                     return false;
+
+                if (!m_loader.LoadInstanceFunctions(instance, m_instanceFns))
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Graphics, "%s", m_loader.GetDiagnostics().c_str());
+                    if (auto destroy = reinterpret_cast<PFN_vkDestroyInstance>(
+                            m_loader.GetInstanceProcAddr()(instance, "vkDestroyInstance")))
+                    {
+                        destroy(instance, nullptr);
+                    }
+                    return false;
+                }
+                m_instance = instance;
 
                 // Set up debug messenger
                 if (m_validationEnabled)
@@ -510,7 +569,7 @@ namespace Spark
                     debugInfo.pfnUserCallback = VulkanDebugCallback;
 
                     auto createDebugFn = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
-                        vkGetInstanceProcAddr(m_instance, "vkCreateDebugUtilsMessengerEXT"));
+                        m_loader.GetInstanceProcAddr()(m_instance, "vkCreateDebugUtilsMessengerEXT"));
                     if (createDebugFn)
                     {
                         createDebugFn(m_instance, &debugInfo, nullptr, &m_debugMessenger);
@@ -523,12 +582,18 @@ namespace Spark
             bool VulkanDevice::SelectPhysicalDevice()
             {
                 uint32_t deviceCount = 0;
-                vkEnumeratePhysicalDevices(m_instance, &deviceCount, nullptr);
-                if (deviceCount == 0)
+                if (m_instanceFns.EnumeratePhysicalDevices(m_instance, &deviceCount, nullptr) != VK_SUCCESS ||
+                    !deviceCount)
+                {
                     return false;
+                }
 
                 std::vector<VkPhysicalDevice> devices(deviceCount);
-                vkEnumeratePhysicalDevices(m_instance, &deviceCount, devices.data());
+                if (m_instanceFns.EnumeratePhysicalDevices(m_instance, &deviceCount, devices.data()) != VK_SUCCESS)
+                {
+                    return false;
+                }
+                devices.resize(deviceCount);
 
                 // Score each device: discrete > integrated > virtual > CPU (Lavapipe)
                 // CPU devices are accepted as a last resort for software rendering
@@ -536,7 +601,7 @@ namespace Spark
                 for (const auto& device : devices)
                 {
                     VkPhysicalDeviceProperties properties;
-                    vkGetPhysicalDeviceProperties(device, &properties);
+                    m_instanceFns.GetPhysicalDeviceProperties(device, &properties);
 
                     auto queueFamilies = FindQueueFamilies(device);
                     if (!queueFamilies.graphicsFamily.has_value())
@@ -584,7 +649,7 @@ namespace Spark
                 if (m_physicalDevice != VK_NULL_HANDLE)
                 {
                     VkPhysicalDeviceProperties props;
-                    vkGetPhysicalDeviceProperties(m_physicalDevice, &props);
+                    m_instanceFns.GetPhysicalDeviceProperties(m_physicalDevice, &props);
                     // A 1.4 instance says nothing about the device: chaining VkPhysicalDeviceVulkan14Features
                     // for a 1.3 device is invalid, so 1.4 paths also require the device version.
 #ifdef VK_API_VERSION_1_4
@@ -635,7 +700,7 @@ namespace Spark
                 // Software devices (Lavapipe) lack geometry shaders, tessellation, and some
                 // Vulkan 1.2/1.3/1.4 features that hardware GPUs provide.
                 VkPhysicalDeviceFeatures supportedFeatures = {};
-                vkGetPhysicalDeviceFeatures(m_physicalDevice, &supportedFeatures);
+                m_instanceFns.GetPhysicalDeviceFeatures(m_physicalDevice, &supportedFeatures);
 
                 VkPhysicalDeviceVulkan12Features supported12 = {};
                 supported12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -652,7 +717,7 @@ namespace Spark
                 VkPhysicalDeviceFeatures2 features2 = {};
                 features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
                 features2.pNext = &supported12;
-                vkGetPhysicalDeviceFeatures2(m_physicalDevice, &features2);
+                m_instanceFns.GetPhysicalDeviceFeatures2(m_physicalDevice, &features2);
 
                 // Enable only features the device supports
                 VkPhysicalDeviceFeatures deviceFeatures = {};
@@ -702,9 +767,10 @@ namespace Spark
                 // Enumerate device extensions once so we can conditionally
                 // request everything the ICD actually advertises.
                 uint32_t extCount = 0;
-                vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extCount, nullptr);
+                m_instanceFns.EnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extCount, nullptr);
                 std::vector<VkExtensionProperties> availableExts(extCount);
-                vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extCount, availableExts.data());
+                m_instanceFns.EnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extCount,
+                                                                 availableExts.data());
 
                 auto hasExt = [&](const char* name)
                 {
@@ -760,13 +826,27 @@ namespace Spark
                 createInfo.enabledExtensionCount = static_cast<uint32_t>(enabledExtensions.size());
                 createInfo.ppEnabledExtensionNames = enabledExtensions.data();
 
-                VkResult result = vkCreateDevice(m_physicalDevice, &createInfo, nullptr, &m_device);
+                VkDevice device = VK_NULL_HANDLE;
+                VkResult result = m_instanceFns.CreateDevice(m_physicalDevice, &createInfo, nullptr, &device);
                 if (result != VK_SUCCESS)
                     return false;
 
-                vkGetDeviceQueue(m_device, m_queueFamilies.graphicsFamily.value(), 0, &m_graphicsQueue);
+                if (!m_loader.LoadDeviceFunctions(device, m_deviceFns))
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Graphics, "%s", m_loader.GetDiagnostics().c_str());
+                    if (auto destroy = reinterpret_cast<PFN_vkDestroyDevice>(
+                            m_instanceFns.GetDeviceProcAddr(device, "vkDestroyDevice")))
+                    {
+                        destroy(device, nullptr);
+                    }
+                    return false;
+                }
+                m_device = device;
+                m_deviceFns.GetDeviceQueue(m_device, m_queueFamilies.graphicsFamily.value(), 0, &m_graphicsQueue);
                 if (m_queueFamilies.presentFamily.has_value())
-                    vkGetDeviceQueue(m_device, m_queueFamilies.presentFamily.value(), 0, &m_presentQueue);
+                {
+                    m_deviceFns.GetDeviceQueue(m_device, m_queueFamilies.presentFamily.value(), 0, &m_presentQueue);
+                }
 
                 return true;
             }
@@ -784,7 +864,7 @@ namespace Spark
                 poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
                 poolInfo.queueFamilyIndex = m_queueFamilies.graphicsFamily.value();
 
-                return vkCreateCommandPool(m_device, &poolInfo, nullptr, &m_commandPool) == VK_SUCCESS;
+                return m_deviceFns.CreateCommandPool(m_device, &poolInfo, nullptr, &m_commandPool) == VK_SUCCESS;
             }
 
             QueueFamilyIndices VulkanDevice::FindQueueFamilies(VkPhysicalDevice device) const
@@ -792,10 +872,10 @@ namespace Spark
                 QueueFamilyIndices indices;
 
                 uint32_t queueFamilyCount = 0;
-                vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, nullptr);
+                m_instanceFns.GetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, nullptr);
 
                 std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
-                vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, queueFamilies.data());
+                m_instanceFns.GetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, queueFamilies.data());
 
                 for (uint32_t i = 0; i < queueFamilyCount; ++i)
                 {
@@ -816,10 +896,10 @@ namespace Spark
             bool VulkanDevice::CheckDeviceExtensionSupport(VkPhysicalDevice device) const
             {
                 uint32_t extensionCount;
-                vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
+                m_instanceFns.EnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
 
                 std::vector<VkExtensionProperties> available(extensionCount);
-                vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, available.data());
+                m_instanceFns.EnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, available.data());
 
                 std::set<std::string> required(m_deviceExtensions.begin(), m_deviceExtensions.end());
                 for (const auto& ext : available)
@@ -831,7 +911,7 @@ namespace Spark
             void VulkanDevice::QueryCapabilities()
             {
                 VkPhysicalDeviceProperties properties;
-                vkGetPhysicalDeviceProperties(m_physicalDevice, &properties);
+                m_instanceFns.GetPhysicalDeviceProperties(m_physicalDevice, &properties);
 
                 m_capabilities.deviceName = properties.deviceName;
                 // Report the effective API version (what we requested, not device max)
@@ -887,7 +967,7 @@ namespace Spark
                     m_capabilities.maxMSAASamples = 1;
 
                 VkPhysicalDeviceMemoryProperties memProperties;
-                vkGetPhysicalDeviceMemoryProperties(m_physicalDevice, &memProperties);
+                m_instanceFns.GetPhysicalDeviceMemoryProperties(m_physicalDevice, &memProperties);
 
                 m_capabilities.dedicatedVideoMemory = 0;
                 for (uint32_t i = 0; i < memProperties.memoryHeapCount; ++i)
@@ -897,7 +977,7 @@ namespace Spark
                 }
 
                 VkPhysicalDeviceFeatures features;
-                vkGetPhysicalDeviceFeatures(m_physicalDevice, &features);
+                m_instanceFns.GetPhysicalDeviceFeatures(m_physicalDevice, &features);
 
                 m_capabilities.tessellationSupport = features.tessellationShader;
                 m_capabilities.geometryShaderSupport = features.geometryShader;
@@ -919,9 +999,9 @@ namespace Spark
                 //   VK_KHR_fragment_shading_rate
                 {
                     uint32_t extCount = 0;
-                    vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extCount, nullptr);
+                    m_instanceFns.EnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extCount, nullptr);
                     std::vector<VkExtensionProperties> exts(extCount);
-                    vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extCount, exts.data());
+                    m_instanceFns.EnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extCount, exts.data());
 
                     bool hasAccelStruct = false;
                     bool hasRTPipeline = false;
@@ -968,7 +1048,7 @@ namespace Spark
                         VkPhysicalDeviceProperties2 props2 = {};
                         props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
                         props2.pNext = &rtPipelineProps;
-                        vkGetPhysicalDeviceProperties2(m_physicalDevice, &props2);
+                        m_instanceFns.GetPhysicalDeviceProperties2(m_physicalDevice, &props2);
 
                         m_capabilities.rayTracing.bestBackend = RayTracingBackend::HardwareVKRT;
                         m_capabilities.rayTracing.supportsHardwareRT = true;
@@ -1029,8 +1109,11 @@ namespace Spark
                 layoutInfo.bindingCount = static_cast<uint32_t>(bindings.size());
                 layoutInfo.pBindings = bindings.data();
 
-                if (vkCreateDescriptorSetLayout(m_device, &layoutInfo, nullptr, &m_bindingLayout) != VK_SUCCESS)
+                if (m_deviceFns.CreateDescriptorSetLayout(m_device, &layoutInfo, nullptr, &m_bindingLayout) !=
+                    VK_SUCCESS)
+                {
                     return false;
+                }
 
                 // Create default pipeline layout using this descriptor set layout
                 VkPipelineLayoutCreateInfo pipelineLayoutInfo = {};
@@ -1038,9 +1121,11 @@ namespace Spark
                 pipelineLayoutInfo.setLayoutCount = 1;
                 pipelineLayoutInfo.pSetLayouts = &m_bindingLayout;
 
-                if (vkCreatePipelineLayout(m_device, &pipelineLayoutInfo, nullptr, &m_defaultPipelineLayout) !=
-                    VK_SUCCESS)
+                if (m_deviceFns.CreatePipelineLayout(m_device, &pipelineLayoutInfo, nullptr,
+                                                     &m_defaultPipelineLayout) != VK_SUCCESS)
+                {
                     return false;
+                }
 
                 return true;
             }
@@ -1056,8 +1141,10 @@ namespace Spark
                 allocInfo.pSetLayouts = &m_bindingLayout;
 
                 VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
-                if (vkAllocateDescriptorSets(m_device, &allocInfo, &descriptorSet) != VK_SUCCESS)
+                if (m_deviceFns.AllocateDescriptorSets(m_device, &allocInfo, &descriptorSet) != VK_SUCCESS)
+                {
                     return VK_NULL_HANDLE;
+                }
 
                 return descriptorSet;
             }
@@ -1069,7 +1156,9 @@ namespace Spark
 
                 // Finish submissions before retiring command lists and draining deferred resources.
                 if (m_device != VK_NULL_HANDLE)
-                    vkDeviceWaitIdle(m_device);
+                {
+                    m_deviceFns.DeviceWaitIdle(m_device);
+                }
 
                 m_transientBuffers.Shutdown(this);
 
@@ -1078,47 +1167,67 @@ namespace Spark
 
                 // Destroy upload fence
                 if (m_uploadFence != VK_NULL_HANDLE)
-                    vkDestroyFence(m_device, m_uploadFence, nullptr);
+                {
+                    m_deviceFns.DestroyFence(m_device, m_uploadFence, nullptr);
+                }
                 m_uploadFence = VK_NULL_HANDLE;
 
                 // Destroy per-frame synchronization
                 for (auto fence : m_frameFences)
                 {
                     if (fence != VK_NULL_HANDLE)
-                        vkDestroyFence(m_device, fence, nullptr);
+                    {
+                        m_deviceFns.DestroyFence(m_device, fence, nullptr);
+                    }
                 }
                 m_frameFences.clear();
 
                 for (auto sem : m_renderFinishedSemaphores)
                 {
                     if (sem != VK_NULL_HANDLE)
-                        vkDestroySemaphore(m_device, sem, nullptr);
+                    {
+                        m_deviceFns.DestroySemaphore(m_device, sem, nullptr);
+                    }
                 }
                 m_renderFinishedSemaphores.clear();
 
                 // Destroy descriptor set layout and default pipeline layout
                 if (m_defaultPipelineLayout != VK_NULL_HANDLE)
-                    vkDestroyPipelineLayout(m_device, m_defaultPipelineLayout, nullptr);
+                {
+                    m_deviceFns.DestroyPipelineLayout(m_device, m_defaultPipelineLayout, nullptr);
+                }
                 if (m_bindingLayout != VK_NULL_HANDLE)
-                    vkDestroyDescriptorSetLayout(m_device, m_bindingLayout, nullptr);
+                {
+                    m_deviceFns.DestroyDescriptorSetLayout(m_device, m_bindingLayout, nullptr);
+                }
 
                 if (m_pipelineCache != VK_NULL_HANDLE)
-                    vkDestroyPipelineCache(m_device, m_pipelineCache, nullptr);
+                {
+                    m_deviceFns.DestroyPipelineCache(m_device, m_pipelineCache, nullptr);
+                }
                 if (m_descriptorPool != VK_NULL_HANDLE)
-                    vkDestroyDescriptorPool(m_device, m_descriptorPool, nullptr);
+                {
+                    m_deviceFns.DestroyDescriptorPool(m_device, m_descriptorPool, nullptr);
+                }
                 if (m_commandPool != VK_NULL_HANDLE)
-                    vkDestroyCommandPool(m_device, m_commandPool, nullptr);
+                {
+                    m_deviceFns.DestroyCommandPool(m_device, m_commandPool, nullptr);
+                }
                 if (m_device != VK_NULL_HANDLE)
-                    vkDestroyDevice(m_device, nullptr);
+                {
+                    m_deviceFns.DestroyDevice(m_device, nullptr);
+                }
                 if (m_debugMessenger != VK_NULL_HANDLE)
                 {
                     auto destroyFn = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
-                        vkGetInstanceProcAddr(m_instance, "vkDestroyDebugUtilsMessengerEXT"));
+                        m_loader.GetInstanceProcAddr()(m_instance, "vkDestroyDebugUtilsMessengerEXT"));
                     if (destroyFn)
                         destroyFn(m_instance, m_debugMessenger, nullptr);
                 }
                 if (m_instance != VK_NULL_HANDLE)
-                    vkDestroyInstance(m_instance, nullptr);
+                {
+                    m_instanceFns.DestroyInstance(m_instance, nullptr);
+                }
 
                 m_defaultPipelineLayout = VK_NULL_HANDLE;
                 m_bindingLayout = VK_NULL_HANDLE;
@@ -1128,6 +1237,14 @@ namespace Spark
                 m_device = VK_NULL_HANDLE;
                 m_debugMessenger = VK_NULL_HANDLE;
                 m_instance = VK_NULL_HANDLE;
+                m_physicalDevice = VK_NULL_HANDLE;
+                m_graphicsQueue = VK_NULL_HANDLE;
+                m_presentQueue = VK_NULL_HANDLE;
+                m_queueFamilies = {};
+                m_deviceFns = {};
+                m_instanceFns = {};
+                m_loader.Shutdown();
+                m_initialized = false;
                 m_vkCmdPushDescriptorSet = nullptr;
                 m_vulkan14Available = false;
                 m_pushDescriptorSupported = false;
@@ -1158,8 +1275,12 @@ namespace Spark
                 surfaceInfo.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
                 surfaceInfo.hwnd = static_cast<HWND>(desc.windowHandle);
                 surfaceInfo.hinstance = GetModuleHandle(nullptr);
-                if (vkCreateWin32SurfaceKHR(m_instance, &surfaceInfo, nullptr, &surface) != VK_SUCCESS)
+                const auto createSurface = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(
+                    m_loader.GetInstanceProcAddr()(m_instance, "vkCreateWin32SurfaceKHR"));
+                if (!createSurface || createSurface(m_instance, &surfaceInfo, nullptr, &surface) != VK_SUCCESS)
+                {
                     return nullptr;
+                }
 #elif defined(SPARK_SDL2_AVAILABLE)
                 // On Linux/macOS the RHISwapChainDesc::windowHandle is the
                 // SDL_Window* owned by SparkEngine's SDL2 runtime. Let SDL2
@@ -1219,11 +1340,13 @@ namespace Spark
                     bufferInfo.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
                 VkBuffer buffer;
-                if (vkCreateBuffer(m_device, &bufferInfo, nullptr, &buffer) != VK_SUCCESS)
+                if (m_deviceFns.CreateBuffer(m_device, &bufferInfo, nullptr, &buffer) != VK_SUCCESS)
+                {
                     return nullptr;
+                }
 
                 VkMemoryRequirements memRequirements;
-                vkGetBufferMemoryRequirements(m_device, buffer, &memRequirements);
+                m_deviceFns.GetBufferMemoryRequirements(m_device, buffer, &memRequirements);
 
                 // ReadBack buffers are read by the CPU, so they need host-visible memory too (they used to be
                 // device-local, which made MapBuffer on them invalid).
@@ -1239,18 +1362,18 @@ namespace Spark
                 allocInfo.memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, memProperties);
                 if (allocInfo.memoryTypeIndex == UINT32_MAX)
                 {
-                    vkDestroyBuffer(m_device, buffer, nullptr);
+                    m_deviceFns.DestroyBuffer(m_device, buffer, nullptr);
                     return nullptr;
                 }
 
                 VkDeviceMemory memory;
-                if (vkAllocateMemory(m_device, &allocInfo, nullptr, &memory) != VK_SUCCESS)
+                if (m_deviceFns.AllocateMemory(m_device, &allocInfo, nullptr, &memory) != VK_SUCCESS)
                 {
-                    vkDestroyBuffer(m_device, buffer, nullptr);
+                    m_deviceFns.DestroyBuffer(m_device, buffer, nullptr);
                     return nullptr;
                 }
 
-                vkBindBufferMemory(m_device, buffer, memory, 0);
+                m_deviceFns.BindBufferMemory(m_device, buffer, memory, 0);
 
                 // Upload initial data
                 if (desc.initialData)
@@ -1259,21 +1382,21 @@ namespace Spark
                     {
                         // Direct map for host-visible memory
                         void* mapped = nullptr;
-                        if (vkMapMemory(m_device, memory, 0, desc.size, 0, &mapped) != VK_SUCCESS || !mapped)
+                        if (m_deviceFns.MapMemory(m_device, memory, 0, desc.size, 0, &mapped) != VK_SUCCESS || !mapped)
                         {
                             SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                                             "VulkanDevice::CreateBuffer: vkMapMemory failed for initial data upload");
-                            vkFreeMemory(m_device, memory, nullptr);
-                            vkDestroyBuffer(m_device, buffer, nullptr);
+                            m_deviceFns.FreeMemory(m_device, memory, nullptr);
+                            m_deviceFns.DestroyBuffer(m_device, buffer, nullptr);
                             return nullptr;
                         }
                         memcpy(mapped, desc.initialData, desc.size);
-                        vkUnmapMemory(m_device, memory);
+                        m_deviceFns.UnmapMemory(m_device, memory);
                     }
                     else if (!UploadViaStaging(buffer, desc.initialData, desc.size, 0))
                     {
-                        vkFreeMemory(m_device, memory, nullptr);
-                        vkDestroyBuffer(m_device, buffer, nullptr);
+                        m_deviceFns.FreeMemory(m_device, memory, nullptr);
+                        m_deviceFns.DestroyBuffer(m_device, buffer, nullptr);
                         return nullptr;
                     }
                 }
@@ -1320,11 +1443,13 @@ namespace Spark
                     imageInfo.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 
                 VkImage image;
-                if (vkCreateImage(m_device, &imageInfo, nullptr, &image) != VK_SUCCESS)
+                if (m_deviceFns.CreateImage(m_device, &imageInfo, nullptr, &image) != VK_SUCCESS)
+                {
                     return nullptr;
+                }
 
                 VkMemoryRequirements memReqs;
-                vkGetImageMemoryRequirements(m_device, image, &memReqs);
+                m_deviceFns.GetImageMemoryRequirements(m_device, image, &memReqs);
 
                 VkMemoryAllocateInfo allocInfo = {};
                 allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
@@ -1332,18 +1457,18 @@ namespace Spark
                 allocInfo.memoryTypeIndex = FindMemoryType(memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
                 if (allocInfo.memoryTypeIndex == UINT32_MAX)
                 {
-                    vkDestroyImage(m_device, image, nullptr);
+                    m_deviceFns.DestroyImage(m_device, image, nullptr);
                     return nullptr;
                 }
 
                 VkDeviceMemory memory;
-                if (vkAllocateMemory(m_device, &allocInfo, nullptr, &memory) != VK_SUCCESS)
+                if (m_deviceFns.AllocateMemory(m_device, &allocInfo, nullptr, &memory) != VK_SUCCESS)
                 {
-                    vkDestroyImage(m_device, image, nullptr);
+                    m_deviceFns.DestroyImage(m_device, image, nullptr);
                     return nullptr;
                 }
 
-                vkBindImageMemory(m_device, image, memory, 0);
+                m_deviceFns.BindImageMemory(m_device, image, memory, 0);
 
                 // Create image view
                 VkImageViewCreateInfo viewInfo = {};
@@ -1363,10 +1488,10 @@ namespace Spark
                     viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 
                 VkImageView imageView;
-                if (vkCreateImageView(m_device, &viewInfo, nullptr, &imageView) != VK_SUCCESS)
+                if (m_deviceFns.CreateImageView(m_device, &viewInfo, nullptr, &imageView) != VK_SUCCESS)
                 {
-                    vkDestroyImage(m_device, image, nullptr);
-                    vkFreeMemory(m_device, memory, nullptr);
+                    m_deviceFns.DestroyImage(m_device, image, nullptr);
+                    m_deviceFns.FreeMemory(m_device, memory, nullptr);
                     return nullptr;
                 }
 
@@ -1427,8 +1552,10 @@ namespace Spark
                 createInfo.pCode = reinterpret_cast<const uint32_t*>(spirvCode.data());
 
                 VkShaderModule module;
-                if (vkCreateShaderModule(m_device, &createInfo, nullptr, &module) != VK_SUCCESS)
+                if (m_deviceFns.CreateShaderModule(m_device, &createInfo, nullptr, &module) != VK_SUCCESS)
+                {
                     return nullptr;
+                }
 
                 return std::make_unique<VulkanShader>(desc, module, m_device, std::move(spirvCode));
             }
@@ -1454,8 +1581,10 @@ namespace Spark
                 samplerInfo.borderColor = ConvertBorderColor(desc.borderColor);
 
                 VkSampler sampler;
-                if (vkCreateSampler(m_device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
+                if (m_deviceFns.CreateSampler(m_device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
+                {
                     return nullptr;
+                }
 
                 return std::make_unique<VulkanSampler>(desc, sampler, m_device, m_deletionQueue);
             }
@@ -1617,8 +1746,11 @@ namespace Spark
                 pipelineLayoutInfo.setLayoutCount = 1;
                 pipelineLayoutInfo.pSetLayouts = &m_bindingLayout;
 
-                if (vkCreatePipelineLayout(m_device, &pipelineLayoutInfo, nullptr, &pipelineLayout) != VK_SUCCESS)
+                if (m_deviceFns.CreatePipelineLayout(m_device, &pipelineLayoutInfo, nullptr, &pipelineLayout) !=
+                    VK_SUCCESS)
+                {
                     return nullptr;
+                }
 
                 // Dynamic rendering format info (Vulkan 1.3)
                 std::vector<VkFormat> colorFormats;
@@ -1653,10 +1785,10 @@ namespace Spark
                 pipelineInfo.renderPass = VK_NULL_HANDLE; // Using dynamic rendering
 
                 VkPipeline pipeline;
-                if (vkCreateGraphicsPipelines(m_device, m_pipelineCache, 1, &pipelineInfo, nullptr, &pipeline) !=
-                    VK_SUCCESS)
+                if (m_deviceFns.CreateGraphicsPipelines(m_device, m_pipelineCache, 1, &pipelineInfo, nullptr,
+                                                        &pipeline) != VK_SUCCESS)
                 {
-                    vkDestroyPipelineLayout(m_device, pipelineLayout, nullptr);
+                    m_deviceFns.DestroyPipelineLayout(m_device, pipelineLayout, nullptr);
                     return nullptr;
                 }
 
@@ -1679,7 +1811,8 @@ namespace Spark
                     return nullptr;
                 }
                 void* mapped = nullptr;
-                if (vkMapMemory(m_device, vkBuf->GetVkMemory(), 0, vkBuf->GetSize(), 0, &mapped) != VK_SUCCESS)
+                if (m_deviceFns.MapMemory(m_device, vkBuf->GetVkMemory(), 0, vkBuf->GetSize(), 0, &mapped) !=
+                    VK_SUCCESS)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "VulkanDevice::MapBuffer: vkMapMemory failed");
                     vkBuf->SetMappedPtr(nullptr);
@@ -1694,7 +1827,7 @@ namespace Spark
                 auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
                 if (!vkBuf || !vkBuf->GetMappedPtr())
                     return;
-                vkUnmapMemory(m_device, vkBuf->GetVkMemory());
+                m_deviceFns.UnmapMemory(m_device, vkBuf->GetVkMemory());
                 vkBuf->SetMappedPtr(nullptr);
             }
 
@@ -1775,10 +1908,10 @@ namespace Spark
                     return;
 
                 void* mapped = nullptr;
-                if (vkMapMemory(m_device, stagingMemory, 0, imageSize, 0, &mapped) == VK_SUCCESS && mapped)
+                if (m_deviceFns.MapMemory(m_device, stagingMemory, 0, imageSize, 0, &mapped) == VK_SUCCESS && mapped)
                 {
                     memcpy(mapped, data, static_cast<size_t>(imageSize));
-                    vkUnmapMemory(m_device, stagingMemory);
+                    m_deviceFns.UnmapMemory(m_device, stagingMemory);
 
                     // Barriers come from the tracked layout with matching access masks; the old hand-written
                     // barrier assumed nothing was writing the image (srcAccess 0) and covered a single mip
@@ -1795,8 +1928,8 @@ namespace Spark
                             region.imageSubresource.layerCount = 1;
                             region.imageOffset.z = is3D ? static_cast<int32_t>(arraySlice) : 0;
                             region.imageExtent = {width, height, planes};
-                            vkCmdCopyBufferToImage(cmd, stagingBuffer, vkTex->GetVkImage(),
-                                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+                            m_deviceFns.CmdCopyBufferToImage(cmd, stagingBuffer, vkTex->GetVkImage(),
+                                                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
                             VulkanCommandList::RecordTextureTransition(cmd, vkTex,
                                                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                         });
@@ -1807,8 +1940,8 @@ namespace Spark
                                     "VulkanDevice::UpdateTexture: vkMapMemory failed on staging buffer");
                 }
 
-                vkDestroyBuffer(m_device, stagingBuffer, nullptr);
-                vkFreeMemory(m_device, stagingMemory, nullptr);
+                m_deviceFns.DestroyBuffer(m_device, stagingBuffer, nullptr);
+                m_deviceFns.FreeMemory(m_device, stagingMemory, nullptr);
             }
 
             bool VulkanDevice::CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkBuffer& buffer,
@@ -1819,11 +1952,13 @@ namespace Spark
                 bufInfo.size = size;
                 bufInfo.usage = usage;
                 bufInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-                if (vkCreateBuffer(m_device, &bufInfo, nullptr, &buffer) != VK_SUCCESS)
+                if (m_deviceFns.CreateBuffer(m_device, &bufInfo, nullptr, &buffer) != VK_SUCCESS)
+                {
                     return false;
+                }
 
                 VkMemoryRequirements memReqs;
-                vkGetBufferMemoryRequirements(m_device, buffer, &memReqs);
+                m_deviceFns.GetBufferMemoryRequirements(m_device, buffer, &memReqs);
                 VkMemoryAllocateInfo allocInfo = {};
                 allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
                 allocInfo.allocationSize = memReqs.size;
@@ -1831,17 +1966,17 @@ namespace Spark
                     memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
                 if (allocInfo.memoryTypeIndex == UINT32_MAX)
                 {
-                    vkDestroyBuffer(m_device, buffer, nullptr);
+                    m_deviceFns.DestroyBuffer(m_device, buffer, nullptr);
                     buffer = VK_NULL_HANDLE;
                     return false;
                 }
-                if (vkAllocateMemory(m_device, &allocInfo, nullptr, &memory) != VK_SUCCESS)
+                if (m_deviceFns.AllocateMemory(m_device, &allocInfo, nullptr, &memory) != VK_SUCCESS)
                 {
-                    vkDestroyBuffer(m_device, buffer, nullptr);
+                    m_deviceFns.DestroyBuffer(m_device, buffer, nullptr);
                     buffer = VK_NULL_HANDLE;
                     return false;
                 }
-                vkBindBufferMemory(m_device, buffer, memory, 0);
+                m_deviceFns.BindBufferMemory(m_device, buffer, memory, 0);
                 return true;
             }
 
@@ -1854,7 +1989,7 @@ namespace Spark
                 cmdAllocInfo.commandBufferCount = 1;
 
                 VkCommandBuffer cmd = VK_NULL_HANDLE;
-                if (vkAllocateCommandBuffers(m_device, &cmdAllocInfo, &cmd) != VK_SUCCESS)
+                if (m_deviceFns.AllocateCommandBuffers(m_device, &cmdAllocInfo, &cmd) != VK_SUCCESS)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                                     "VulkanDevice::SubmitOneShot: vkAllocateCommandBuffers failed");
@@ -1864,28 +1999,28 @@ namespace Spark
                 VkCommandBufferBeginInfo beginInfo = {};
                 beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
                 beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-                vkBeginCommandBuffer(cmd, &beginInfo);
+                m_deviceFns.BeginCommandBuffer(cmd, &beginInfo);
                 record(cmd);
-                vkEndCommandBuffer(cmd);
+                m_deviceFns.EndCommandBuffer(cmd);
 
                 VkSubmitInfo submitInfo = {};
                 submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
                 submitInfo.commandBufferCount = 1;
                 submitInfo.pCommandBuffers = &cmd;
 
-                vkResetFences(m_device, 1, &m_uploadFence);
-                vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, m_uploadFence);
+                m_deviceFns.ResetFences(m_device, 1, &m_uploadFence);
+                m_deviceFns.QueueSubmit(m_graphicsQueue, 1, &submitInfo, m_uploadFence);
                 // Bounded wait (10s) — avoid indefinite block on a hung/lost GPU
                 constexpr uint64_t kOneShotTimeoutNs = 10ull * 1000ull * 1000ull * 1000ull;
                 const bool completed =
-                    vkWaitForFences(m_device, 1, &m_uploadFence, VK_TRUE, kOneShotTimeoutNs) == VK_SUCCESS;
+                    m_deviceFns.WaitForFences(m_device, 1, &m_uploadFence, VK_TRUE, kOneShotTimeoutNs) == VK_SUCCESS;
                 if (!completed)
                 {
                     // Freeing a still-pending buffer is invalid; wait the queue out before releasing it.
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "VulkanDevice::SubmitOneShot: timed out (10s)");
-                    vkQueueWaitIdle(m_graphicsQueue);
+                    m_deviceFns.QueueWaitIdle(m_graphicsQueue);
                 }
-                vkFreeCommandBuffers(m_device, m_commandPool, 1, &cmd);
+                m_deviceFns.FreeCommandBuffers(m_device, m_commandPool, 1, &cmd);
                 return completed;
             }
 
@@ -1899,17 +2034,17 @@ namespace Spark
 
                 bool uploaded = false;
                 void* mapped = nullptr;
-                if (vkMapMemory(m_device, stagingMemory, 0, size, 0, &mapped) == VK_SUCCESS && mapped)
+                if (m_deviceFns.MapMemory(m_device, stagingMemory, 0, size, 0, &mapped) == VK_SUCCESS && mapped)
                 {
                     memcpy(mapped, data, static_cast<size_t>(size));
-                    vkUnmapMemory(m_device, stagingMemory);
+                    m_deviceFns.UnmapMemory(m_device, stagingMemory);
                     uploaded = SubmitOneShot(
                         [&](VkCommandBuffer cmd)
                         {
                             VkBufferCopy copyRegion = {};
                             copyRegion.dstOffset = offset;
                             copyRegion.size = size;
-                            vkCmdCopyBuffer(cmd, stagingBuffer, destination, 1, &copyRegion);
+                            m_deviceFns.CmdCopyBuffer(cmd, stagingBuffer, destination, 1, &copyRegion);
                         });
                 }
                 else
@@ -1918,8 +2053,8 @@ namespace Spark
                                     "VulkanDevice::UploadViaStaging: vkMapMemory failed on staging buffer");
                 }
 
-                vkDestroyBuffer(m_device, stagingBuffer, nullptr);
-                vkFreeMemory(m_device, stagingMemory, nullptr);
+                m_deviceFns.DestroyBuffer(m_device, stagingBuffer, nullptr);
+                m_deviceFns.FreeMemory(m_device, stagingMemory, nullptr);
                 return uploaded;
             }
 
@@ -1942,7 +2077,7 @@ namespace Spark
                     return {};
 
                 // Pending immediate-list work may still be writing the texture.
-                vkQueueWaitIdle(m_graphicsQueue);
+                m_deviceFns.QueueWaitIdle(m_graphicsQueue);
 
                 std::vector<uint8_t> pixels;
                 const bool copied = SubmitOneShot(
@@ -1954,8 +2089,8 @@ namespace Spark
                         region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
                         region.imageSubresource.layerCount = 1;
                         region.imageExtent = {vkTex->GetWidth(), vkTex->GetHeight(), 1};
-                        vkCmdCopyImageToBuffer(cmd, vkTex->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                               readbackBuffer, 1, &region);
+                        m_deviceFns.CmdCopyImageToBuffer(cmd, vkTex->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                                         readbackBuffer, 1, &region);
                         if (restoreLayout != VK_IMAGE_LAYOUT_UNDEFINED)
                             VulkanCommandList::RecordTextureTransition(cmd, vkTex, restoreLayout);
 
@@ -1967,20 +2102,21 @@ namespace Spark
                         hostBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
                         hostBarrier.buffer = readbackBuffer;
                         hostBarrier.size = VK_WHOLE_SIZE;
-                        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0,
-                                             nullptr, 1, &hostBarrier, 0, nullptr);
+                        m_deviceFns.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                                                       0, 0, nullptr, 1, &hostBarrier, 0, nullptr);
                     });
 
                 void* mapped = nullptr;
-                if (copied && vkMapMemory(m_device, readbackMemory, 0, byteSize, 0, &mapped) == VK_SUCCESS && mapped)
+                if (copied && m_deviceFns.MapMemory(m_device, readbackMemory, 0, byteSize, 0, &mapped) == VK_SUCCESS &&
+                    mapped)
                 {
                     pixels.resize(static_cast<size_t>(byteSize));
                     memcpy(pixels.data(), mapped, pixels.size());
-                    vkUnmapMemory(m_device, readbackMemory);
+                    m_deviceFns.UnmapMemory(m_device, readbackMemory);
                 }
 
-                vkDestroyBuffer(m_device, readbackBuffer, nullptr);
-                vkFreeMemory(m_device, readbackMemory, nullptr);
+                m_deviceFns.DestroyBuffer(m_device, readbackBuffer, nullptr);
+                m_deviceFns.FreeMemory(m_device, readbackMemory, nullptr);
                 return pixels;
             }
 
@@ -2014,7 +2150,7 @@ namespace Spark
                 submitInfo.pCommandBuffers = &cmd;
 
                 // The list's own fence lets it block before re-recording or freeing a pending buffer.
-                vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, vkCmd->PrepareSubmit());
+                m_deviceFns.QueueSubmit(m_graphicsQueue, 1, &submitInfo, vkCmd->PrepareSubmit());
             }
 
             void VulkanDevice::BeginFrame()
@@ -2024,12 +2160,13 @@ namespace Spark
                 // Wait for this frame's fence before starting new work
                 if (!m_frameFences.empty())
                 {
-                    if (vkWaitForFences(m_device, 1, &m_frameFences[m_currentFrame], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+                    if (m_deviceFns.WaitForFences(m_device, 1, &m_frameFences[m_currentFrame], VK_TRUE, UINT64_MAX) !=
+                        VK_SUCCESS)
                     {
                         return;
                     }
                     m_deletionQueue->ProcessQueue();
-                    vkResetFences(m_device, 1, &m_frameFences[m_currentFrame]);
+                    m_deviceFns.ResetFences(m_device, 1, &m_frameFences[m_currentFrame]);
                 }
 
                 // Phase Z Theme 3B: pump the transient allocator each frame.
@@ -2053,7 +2190,8 @@ namespace Spark
                 // forever. An empty batch signals it once all earlier submissions on the queue complete.
                 if (!m_frameFences.empty())
                 {
-                    if (vkQueueSubmit(m_graphicsQueue, 0, nullptr, m_frameFences[m_currentFrame]) == VK_SUCCESS)
+                    if (m_deviceFns.QueueSubmit(m_graphicsQueue, 0, nullptr, m_frameFences[m_currentFrame]) ==
+                        VK_SUCCESS)
                     {
                         m_currentFrame = (m_currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
                     }
@@ -2063,7 +2201,9 @@ namespace Spark
             void VulkanDevice::WaitForIdle()
             {
                 if (m_device != VK_NULL_HANDLE)
-                    vkDeviceWaitIdle(m_device);
+                {
+                    m_deviceFns.DeviceWaitIdle(m_device);
+                }
             }
 
             std::string VulkanDevice::GetDeviceInfo() const
@@ -2087,7 +2227,7 @@ namespace Spark
             uint32_t VulkanDevice::FindMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) const
             {
                 VkPhysicalDeviceMemoryProperties memProperties;
-                vkGetPhysicalDeviceMemoryProperties(m_physicalDevice, &memProperties);
+                m_instanceFns.GetPhysicalDeviceMemoryProperties(m_physicalDevice, &memProperties);
 
                 for (uint32_t i = 0; i < memProperties.memoryTypeCount && i < 32; ++i)
                 {

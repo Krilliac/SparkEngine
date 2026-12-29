@@ -24,6 +24,7 @@
 
 #include "TestFramework.h"
 #include "Core/EngineContext.h"
+#include "Game/TemplateRuntime.h"
 #include "Graphics/GraphicsEngine.h"
 
 // Bring in every shipped template header.

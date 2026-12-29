@@ -23,6 +23,7 @@
 JPH_SUPPRESS_WARNINGS
 #include "JoltWarningRestore.h"
 
+#include <cmath>
 #include <sstream>
 
 using namespace DirectX;
@@ -56,18 +57,39 @@ static bool IsZeroRelativeOffset(const XMFLOAT3& offset)
     return offset.x * offset.x + offset.y * offset.y + offset.z * offset.z <= kZeroOffsetLengthSquared;
 }
 
+static XMFLOAT3 QuatToEulerRadians(const JPH::Quat& qInput) noexcept
+{
+    const JPH::Quat q = qInput.Normalized();
+    const float x = q.GetX();
+    const float y = q.GetY();
+    const float z = q.GetZ();
+    const float w = q.GetW();
+    const float sinPitchY = 2.0f * (w * y - z * x);
+    // Guard the yaw = +-pi/2 gimbal-lock pole so 1-ULP float32 noise in (1 - 2*y^2)
+    // never flips atan2(0, -1e-7) to pi on X and Z.
+    if (std::abs(sinPitchY) >= 1.0f - 1.0e-5f)
+    {
+        const float ry = std::copysign(JPH::JPH_PI * 0.5f, sinPitchY);
+        const float rx = std::atan2(2.0f * (w * x - y * z), 1.0f - 2.0f * (x * x + z * z));
+        return XMFLOAT3(rx, ry, 0.0f);
+    }
+    const JPH::Vec3 euler = q.GetEulerAngles();
+    return XMFLOAT3(euler.GetX(), euler.GetY(), euler.GetZ());
+}
+
 // ============================================================================
 // PHYSICS BODY IMPLEMENTATION
 // ============================================================================
 
 PhysicsBody::PhysicsBody(const PhysicsBodyDesc& desc, uint32_t joltBodyID) : m_desc(desc), m_joltBodyID(joltBodyID)
 {
-    // Initialize interpolation state from the initial position
+    // Initialize interpolation state from the initial pose (desc.rotation is Euler radians,
+    // matching JPH::Quat::sEulerAngles in PhysicsSystem::CreateBody).
     m_previousPosition = desc.position;
     m_currentPosition = desc.position;
-    XMVECTOR quat = XMQuaternionRotationRollPitchYaw(desc.rotation.x, desc.rotation.y, desc.rotation.z);
-    XMStoreFloat4(&m_previousRotation, quat);
-    XMStoreFloat4(&m_currentRotation, quat);
+    const JPH::Quat joltQuat = JPH::Quat::sEulerAngles(JPH::Vec3(desc.rotation.x, desc.rotation.y, desc.rotation.z));
+    m_previousRotation = XMFLOAT4(joltQuat.GetX(), joltQuat.GetY(), joltQuat.GetZ(), joltQuat.GetW());
+    m_currentRotation = m_previousRotation;
 }
 
 PhysicsBody::~PhysicsBody()
@@ -88,10 +110,18 @@ XMFLOAT3 PhysicsBody::GetPosition() const
 
 void PhysicsBody::SetPosition(const XMFLOAT3& position)
 {
+    if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+    {
+        return;
+    }
+
     m_desc.position = position;
+    m_currentPosition = position;
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
     bi->SetPosition(JPH::BodyID(m_joltBodyID), JPH::RVec3(position.x, position.y, position.z),
                     JPH::EActivation::Activate);
@@ -101,23 +131,33 @@ XMFLOAT3 PhysicsBody::GetRotation() const
 {
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return m_desc.rotation;
+    }
 
     JPH::Quat rot = bi->GetRotation(JPH::BodyID(m_joltBodyID));
 
-    // Convert quaternion to Euler angles (roll, yaw, pitch)
-    JPH::Vec3 euler = rot.GetEulerAngles();
-    return XMFLOAT3(euler.GetX(), euler.GetY(), euler.GetZ());
+    // Convert quaternion to gimbal-safe Euler angles in radians (X, Y, Z)
+    return QuatToEulerRadians(rot);
 }
 
 void PhysicsBody::SetRotation(const XMFLOAT3& rotation)
 {
+    if (!std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z))
+    {
+        return;
+    }
+
     m_desc.rotation = rotation;
+    const JPH::Quat quat = JPH::Quat::sEulerAngles(JPH::Vec3(rotation.x, rotation.y, rotation.z));
+    m_currentRotation = XMFLOAT4(quat.GetX(), quat.GetY(), quat.GetZ(), quat.GetW());
+
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
-    JPH::Quat quat = JPH::Quat::sEulerAngles(JPH::Vec3(rotation.x, rotation.y, rotation.z));
     bi->SetRotation(JPH::BodyID(m_joltBodyID), quat, JPH::EActivation::Activate);
 }
 
@@ -126,42 +166,68 @@ XMMATRIX PhysicsBody::GetTransform() const
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
     {
-        XMMATRIX translation = XMMatrixTranslation(m_desc.position.x, m_desc.position.y, m_desc.position.z);
-        XMMATRIX rotation = XMMatrixRotationRollPitchYaw(m_desc.rotation.x, m_desc.rotation.y, m_desc.rotation.z);
+        const JPH::Quat quat =
+            JPH::Quat::sEulerAngles(JPH::Vec3(m_desc.rotation.x, m_desc.rotation.y, m_desc.rotation.z));
+        const XMVECTOR rotVec = XMVectorSet(quat.GetX(), quat.GetY(), quat.GetZ(), quat.GetW());
+        const XMMATRIX rotation = XMMatrixRotationQuaternion(rotVec);
+        const XMMATRIX translation = XMMatrixTranslation(m_desc.position.x, m_desc.position.y, m_desc.position.z);
         return rotation * translation;
     }
 
     JPH::RMat44 transform = bi->GetWorldTransform(JPH::BodyID(m_joltBodyID));
 
-    // Convert Jolt's column-major 4x4 matrix to DirectX XMMATRIX (row-major)
+    // Convert Jolt's column-major 4x4 matrix (columns = world-space basis axes) to DirectX row-major XMMATRIX
     JPH::Vec4 col0 = transform.GetColumn4(0);
     JPH::Vec4 col1 = transform.GetColumn4(1);
     JPH::Vec4 col2 = transform.GetColumn4(2);
     JPH::Vec3 translation = transform.GetTranslation();
 
-    return XMMATRIX(col0.GetX(), col1.GetX(), col2.GetX(), 0.0f, col0.GetY(), col1.GetY(), col2.GetY(), 0.0f,
-                    col0.GetZ(), col1.GetZ(), col2.GetZ(), 0.0f, static_cast<float>(translation.GetX()),
+    return XMMATRIX(col0.GetX(), col0.GetY(), col0.GetZ(), 0.0f, col1.GetX(), col1.GetY(), col1.GetZ(), 0.0f,
+                    col2.GetX(), col2.GetY(), col2.GetZ(), 0.0f, static_cast<float>(translation.GetX()),
                     static_cast<float>(translation.GetY()), static_cast<float>(translation.GetZ()), 1.0f);
 }
 
 void PhysicsBody::SetTransform(const XMMATRIX& transform)
 {
-    XMVECTOR scale, rotation, translation;
-    XMMatrixDecompose(&scale, &rotation, &translation, transform);
+    XMVECTOR scale{};
+    XMVECTOR rotation{};
+    XMVECTOR translation{};
+    if (!XMMatrixDecompose(&scale, &rotation, &translation, transform))
+    {
+        return;
+    }
 
-    XMStoreFloat3(&m_desc.position, translation);
+    XMFLOAT3 pos{};
+    XMStoreFloat3(&pos, translation);
+    if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z))
+    {
+        return;
+    }
 
-    XMFLOAT4 rotQuat;
+    rotation = XMQuaternionNormalize(rotation);
+    XMFLOAT4 rotQuat{};
     XMStoreFloat4(&rotQuat, rotation);
-    m_desc.rotation = {rotQuat.x, rotQuat.y, rotQuat.z};
+    if (!std::isfinite(rotQuat.x) || !std::isfinite(rotQuat.y) || !std::isfinite(rotQuat.z) ||
+        !std::isfinite(rotQuat.w))
+    {
+        return;
+    }
+
+    const JPH::Quat joltQuat = JPH::Quat(rotQuat.x, rotQuat.y, rotQuat.z, rotQuat.w).Normalized();
+
+    m_desc.position = pos;
+    m_desc.rotation = QuatToEulerRadians(joltQuat);
+    m_currentPosition = pos;
+    m_currentRotation = XMFLOAT4(joltQuat.GetX(), joltQuat.GetY(), joltQuat.GetZ(), joltQuat.GetW());
 
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
-    bi->SetPositionAndRotation(JPH::BodyID(m_joltBodyID),
-                               JPH::RVec3(m_desc.position.x, m_desc.position.y, m_desc.position.z),
-                               JPH::Quat(rotQuat.x, rotQuat.y, rotQuat.z, rotQuat.w), JPH::EActivation::Activate);
+    bi->SetPositionAndRotation(JPH::BodyID(m_joltBodyID), JPH::RVec3(pos.x, pos.y, pos.z), joltQuat,
+                               JPH::EActivation::Activate);
 }
 
 // ============================================================================
@@ -220,13 +286,23 @@ void PhysicsBody::UpdateCurrentState(const JPH::Body* lockedBody)
 {
     // Same guard as HasValidJoltBody(): the body exists and is added to the broadphase.
     if (!lockedBody || !lockedBody->IsInBroadPhase())
+    {
         return;
+    }
 
     const JPH::RVec3 pos = lockedBody->GetPosition();
     const JPH::Quat rot = lockedBody->GetRotation();
     m_currentPosition =
         XMFLOAT3(static_cast<float>(pos.GetX()), static_cast<float>(pos.GetY()), static_cast<float>(pos.GetZ()));
-    m_currentRotation = XMFLOAT4(rot.GetX(), rot.GetY(), rot.GetZ(), rot.GetW());
+    m_desc.position = m_currentPosition;
+
+    const XMFLOAT4 nextQuat(rot.GetX(), rot.GetY(), rot.GetZ(), rot.GetW());
+    if (nextQuat.x != m_currentRotation.x || nextQuat.y != m_currentRotation.y || nextQuat.z != m_currentRotation.z ||
+        nextQuat.w != m_currentRotation.w)
+    {
+        m_currentRotation = nextQuat;
+        m_desc.rotation = QuatToEulerRadians(rot);
+    }
 }
 
 XMFLOAT3 PhysicsBody::GetLinearVelocity() const

@@ -11,22 +11,22 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 366874 |
+| **SparkEngine/Source** | 369642 |
 | **SparkEditor/Source** | 116408 |
-| **GameModules** | 173931 |
+| **GameModules** | 174999 |
 | **External services** | 13771 |
-| **Asset pipeline** | 6596 |
-| **Tests** | 298791 |
+| **Asset pipeline** | 6607 |
+| **Tests** | 298793 |
 | **SparkConsole/src** | 2544 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1008438** |
+| **Total C++ (excl. ThirdParty)** | **~1012287** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1334 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2071 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1336 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2072 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
@@ -35,7 +35,7 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 ### Largest Top-Level Source Section
 
-Graphics contains 130288 lines, or 35% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
+Graphics contains 131586 lines, or 35% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
 
 ## SparkEngine/Source Breakdown
 
@@ -43,16 +43,16 @@ Graphics contains 130288 lines, or 35% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 130288 | 35.5% |
-| Engine (all subsystems) | 105013 | 28.6% |
-| Utils | 49198 | 13.4% |
-| Core | 34185 | 9.3% |
-| Physics | 11450 | 3.1% |
+| Graphics | 131586 | 35.5% |
+| Engine (all subsystems) | 106108 | 28.7% |
+| Utils | 49198 | 13.3% |
+| Core | 34386 | 9.3% |
+| Physics | 11550 | 3.1% |
 | Audio | 7077 | 1.9% |
 | Input | 3986 | 1.0% |
-| SceneManager | 4065 | 1.1% |
+| SceneManager | 4065 | 1.0% |
 | Enums | 1025 | 0.2% |
-| Game | 2324 | 0.6% |
+| Game | 2212 | 0.5% |
 | Camera | 606 | 0.1% |
 
 ### Engine Subsystems (SparkEngine/Source/Engine/)
@@ -61,13 +61,13 @@ Graphics contains 130288 lines, or 35% of `SparkEngine/Source`. This is a source
 |-----------|------:|
 | Networking | 19411 |
 | AI | 13565 |
-| ECS | 9249 |
+| ECS | 9370 |
 | Scripting | 8831 |
-| Gameplay | 8316 |
+| Gameplay | 8719 |
 | Animation | 7573 |
 | SaveSystem | 4343 |
+| Modding | 3038 |
 | UI | 2719 |
-| Modding | 2718 |
 | Streaming | 2522 |
 | Cinematic | 1949 |
 | Editor | 1737 |
@@ -76,8 +76,8 @@ Graphics contains 130288 lines, or 35% of `SparkEngine/Source`. This is a source
 | Dialogue | 1511 |
 | Replay | 1111 |
 | 2D | 1015 |
+| Localization | 920 |
 | Coroutine | 838 |
-| Localization | 669 |
 | Destruction | 648 |
 | Tween | 579 |
 | Loading | 558 |
@@ -121,7 +121,7 @@ It does not measure registration, runtime use, support, or readiness.
 | CMake option() declarations | 35 |
 | ENABLE_* feature toggles | 24 |
 | Game modules | 11 |
-| SDK public headers | 63 |
+| SDK public headers | 64 |
 | Documented build compiler paths | MSVC v143/v145, GCC 13+, Clang 17+, Apple Clang, MinGW-w64 |
 | Platforms | Windows, Linux, macOS (experimental) |
 
@@ -157,13 +157,13 @@ inventory is implementation evidence, not support certification.
 
 | File | Lines |
 |------|------:|
+| `OpenGLDevice.cpp` | 3263 |
 | `CrashHandler.cpp` | 2919 |
-| `OpenGLDevice.cpp` | 2624 |
 | `NetworkConnection.cpp` | 2617 |
-| `D3D11Device.cpp` | 2534 |
+| `D3D11Device.cpp` | 2573 |
 | `ModuleManager.cpp` | 2432 |
+| `VulkanDevice.cpp` | 2248 |
 | `AngelScriptEngine.cpp` | 2199 |
-| `VulkanDevice.cpp` | 2108 |
 | `D3D12Device.cpp` | 2055 |
 | `SaveSystem.cpp` | 1875 |
 | `GameplayLifecycleShared.cpp` | 1819 |
@@ -174,7 +174,7 @@ inventory is implementation evidence, not support certification.
 |------|------:|
 | `RenderGraph.h` | 1427 |
 | `Telemetry.h` | 1424 |
-| `GraphicsEngine.h` | 1368 |
+| `GraphicsEngine.h` | 1375 |
 | `JsonUtils.h` | 1365 |
 | `OnlineServices.h` | 1338 |
 | `EngineSettings.h` | 1149 |

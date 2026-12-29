@@ -11,6 +11,9 @@
 #include "Engine/SaveSystem/SaveSystem.h"
 #include "Game/TemplateRuntime.h"
 
+#include <algorithm>
+#include <cmath>
+#include <string>
 #include <unordered_set>
 
 Spark::ISaveService* EngineContext::GetSaveService()
@@ -72,6 +75,7 @@ namespace
         explicit TemplateSession(std::string_view module) : name(module) {}
 
         std::string name;
+        std::string projectRootUtf8;
         Templates::TemplateRuntimeScene scene;
         // The legacy bridge validates generations but accepts any live world ID.
         // Keep a session-local membership index for the public handle boundary.
@@ -145,7 +149,11 @@ namespace
                     !IsProjectFile(canonicalRoot, backup))
                     continue;
                 if (scene.Load(&context, name, {relative}, accept))
+                {
+                    const auto utf8Root = scene.GetProjectRoot().generic_u8string();
+                    projectRootUtf8.assign(reinterpret_cast<const char*>(utf8Root.data()), utf8Root.size());
                     return true;
+                }
             }
             return false;
         }
@@ -279,6 +287,137 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         return input && virtualKey >= 0 && input->IsKeyDown(virtualKey);
     }
 
+    bool HasCharacterController(TemplateSceneSessionId session, TemplateEntityId id) const override
+    {
+        return Get<::CharacterControllerComponent>(session, id) != nullptr;
+    }
+
+    bool GetCharacterMoveSpeed(TemplateSceneSessionId session, TemplateEntityId id, float& outMoveSpeed) const override
+    {
+        const auto* cc = Get<::CharacterControllerComponent>(session, id);
+        if (!cc || !std::isfinite(cc->moveSpeed))
+        {
+            return false;
+        }
+        outMoveSpeed = cc->moveSpeed;
+        return true;
+    }
+
+    bool SetEntityVisible(TemplateSceneSessionId session, TemplateEntityId id, bool visible) override
+    {
+        auto* mesh = GetMutable<::MeshRenderer>(session, id);
+        auto* sprite = GetMutable<::SpriteRenderer>(session, id);
+        if (mesh)
+        {
+            mesh->visible = visible;
+        }
+        if (sprite)
+        {
+            sprite->visible = visible;
+        }
+        return mesh || sprite;
+    }
+
+    bool SetEntityEmissive(TemplateSceneSessionId session, TemplateEntityId id, float emissive) override
+    {
+        auto* mesh = GetMutable<::MeshRenderer>(session, id);
+        if (!mesh || !std::isfinite(emissive))
+        {
+            return false;
+        }
+        mesh->emissive = std::max(0.0f, emissive);
+        return true;
+    }
+
+    bool SetSpriteUvRect(TemplateSceneSessionId session, TemplateEntityId id, const TemplateSpriteUvRect& uv) override
+    {
+        auto* sprite = GetMutable<::SpriteRenderer>(session, id);
+        if (!sprite || !std::isfinite(uv.u0) || !std::isfinite(uv.v0) || !std::isfinite(uv.u1) || !std::isfinite(uv.v1))
+        {
+            return false;
+        }
+        sprite->sourceRect = {uv.u0, uv.v0, uv.u1, uv.v1};
+        return true;
+    }
+
+    bool SetSpriteColor(TemplateSceneSessionId session, TemplateEntityId id, const TemplateColorRgba& tint) override
+    {
+        auto* sprite = GetMutable<::SpriteRenderer>(session, id);
+        if (!sprite || !std::isfinite(tint.r) || !std::isfinite(tint.g) || !std::isfinite(tint.b) ||
+            !std::isfinite(tint.a))
+        {
+            return false;
+        }
+        sprite->color = {tint.r, tint.g, tint.b, tint.a};
+        return true;
+    }
+
+    bool SetSpriteMetrics(TemplateSceneSessionId session, TemplateEntityId id, int textureWidth, int textureHeight,
+                          float pixelsPerUnit, int sortingLayer) override
+    {
+        auto* sprite = GetMutable<::SpriteRenderer>(session, id);
+        if (!sprite || textureWidth <= 0 || textureHeight <= 0 || !std::isfinite(pixelsPerUnit) ||
+            pixelsPerUnit <= 0.0f)
+        {
+            return false;
+        }
+        sprite->textureWidth = textureWidth;
+        sprite->textureHeight = textureHeight;
+        sprite->pixelsPerUnit = pixelsPerUnit;
+        sprite->sortingLayer = sortingLayer;
+        return true;
+    }
+
+    std::string_view GetProjectRootUtf8(TemplateSceneSessionId session) const override
+    {
+        const auto* active = Active(session);
+        return active ? std::string_view(active->projectRootUtf8) : std::string_view{};
+    }
+
+    bool WasKeyPressed(int virtualKey) const override
+    {
+        const auto* input = m_context.GetInput();
+        return input && virtualKey >= 0 && input->WasKeyPressed(virtualKey);
+    }
+
+    bool IsMouseButtonDown(int button) const override
+    {
+        const auto* input = m_context.GetInput();
+        return input && button >= 0 && button < 3 && input->IsMouseButtonDown(button);
+    }
+
+    bool WasMouseButtonPressed(int button) const override
+    {
+        const auto* input = m_context.GetInput();
+        return input && button >= 0 && button < 3 && input->WasMouseButtonPressed(button);
+    }
+
+    void GetMouseDelta(int& outDx, int& outDy) const override
+    {
+        outDx = 0;
+        outDy = 0;
+        if (auto* input = m_context.GetInput())
+        {
+            const auto delta = input->GetMouseDelta();
+            outDx = delta.x;
+            outDy = delta.y;
+        }
+    }
+
+    void SetMouseCaptured(bool captured) override
+    {
+        if (auto* input = m_context.GetInput())
+        {
+            input->CaptureMouse(captured);
+        }
+    }
+
+    bool IsMouseCaptured() const override
+    {
+        const auto* input = m_context.GetInput();
+        return input && input->IsMouseCaptured();
+    }
+
   private:
     TemplateSession* Active(TemplateSceneSessionId id) const
     {
@@ -293,6 +432,12 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
     {
         const auto* active = Active(session);
         return active ? active->Get<T>(id) : nullptr;
+    }
+
+    template <class T> T* GetMutable(TemplateSceneSessionId session, TemplateEntityId id)
+    {
+        auto* active = Active(session);
+        return active && active->owned.contains(id) ? active->scene.Get<T>(id) : nullptr;
     }
 
     EngineContext& m_context;

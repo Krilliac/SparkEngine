@@ -10,7 +10,11 @@
 
 #include <Spark/SparkSDK.h>
 
-#include "Game/TemplateRuntime.h"
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+#include <Spark/TemplateHud.h>
+#include <Spark/UiTheme.h>
+#include <imgui.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +87,7 @@ class MultiplayerArenaModule final : public Spark::IModule
 
     bool OnLoad(Spark::IEngineContext* context) override
     {
+        OnUnload();
         m_context = context;
         m_match = MatchState{};
         m_players.clear();
@@ -93,36 +98,30 @@ class MultiplayerArenaModule final : public Spark::IModule
         ResetRuntimeHandles();
         ResetInputEdges();
 
-        if (!m_runtime.Load(context, "MultiplayerArena", {"Startup.sparkscene", "Scenes/Arena.sparkscene"},
-                            [this](const Spark::Templates::TemplateRuntimeScene& scene)
-                            {
-                                m_cameraEntity = scene.Find("Main Camera");
-                                m_cyanEntity = scene.Find("Cyan Player");
-                                m_magentaEntity = scene.Find("Magenta Player");
-                                m_shieldEntity = scene.Find("Shield Pickup");
-                                return scene.Get<Transform>(m_cameraEntity) && scene.Get<Camera>(m_cameraEntity) &&
-                                       scene.Get<Transform>(m_cyanEntity) && scene.Get<MeshRenderer>(m_cyanEntity) &&
-                                       scene.Get<Transform>(m_magentaEntity) &&
-                                       scene.Get<MeshRenderer>(m_magentaEntity) &&
-                                       scene.Get<Transform>(m_shieldEntity) && scene.Get<MeshRenderer>(m_shieldEntity);
-                            }))
-            return false;
-
-        if (m_runtime.IsActive())
+        if (!context)
         {
-            RememberSpawnPoints();
-            ConfigurePlayableMatch();
-            if (m_runtime.GetGraphics())
-            {
-                m_cyanHudEntity = m_runtime.CreateSprite("Arena Cyan HUD", "Assets/multiplayer_arena_runtime_sheet.png",
-                                                         Spark::Templates::TemplateRuntimeScene::SheetCell(0, 0));
-                m_magentaHudEntity =
-                    m_runtime.CreateSprite("Arena Magenta HUD", "Assets/multiplayer_arena_runtime_sheet.png",
-                                           Spark::Templates::TemplateRuntimeScene::SheetCell(1, 0));
-                m_phaseHudEntity =
-                    m_runtime.CreateSprite("Arena Phase HUD", "Assets/multiplayer_arena_runtime_sheet.png",
-                                           Spark::Templates::TemplateRuntimeScene::SheetCell(2, 1));
-            }
+            return true;
+        }
+
+        m_scene = context->GetTemplateSceneService();
+        if (!m_scene || !LoadScene())
+        {
+            OnUnload();
+            return false;
+        }
+
+        ConfigurePlayableMatch();
+        if (context->GetGraphics())
+        {
+            constexpr Spark::Color white{};
+            constexpr Spark::TemplateColorRgba tint{white.r, white.g, white.b, white.a};
+            constexpr auto sheet = "Assets/multiplayer_arena_runtime_sheet.png";
+            m_cyanHudEntity =
+                m_scene->CreateHudSprite(m_session, "Arena Cyan HUD", sheet, Spark::MakeTemplateSheetCell(0, 0), tint);
+            m_magentaHudEntity = m_scene->CreateHudSprite(m_session, "Arena Magenta HUD", sheet,
+                                                          Spark::MakeTemplateSheetCell(1, 0), tint);
+            m_phaseHudEntity =
+                m_scene->CreateHudSprite(m_session, "Arena Phase HUD", sheet, Spark::MakeTemplateSheetCell(2, 1), tint);
         }
 
         SyncRuntimeState();
@@ -131,7 +130,12 @@ class MultiplayerArenaModule final : public Spark::IModule
 
     void OnUnload() override
     {
-        m_runtime.Unload();
+        if (m_scene && m_session != Spark::InvalidTemplateSceneSession)
+        {
+            m_scene->CloseSession(m_session);
+        }
+        m_session = Spark::InvalidTemplateSceneSession;
+        m_scene = nullptr;
         ResetRuntimeHandles();
         m_controlsLegendHeld = false;
         m_context = nullptr;
@@ -142,7 +146,9 @@ class MultiplayerArenaModule final : public Spark::IModule
     void OnUpdate(float deltaTime) override
     {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
 
         switch (m_match.phase)
         {
@@ -152,7 +158,9 @@ class MultiplayerArenaModule final : public Spark::IModule
         case MatchPhase::Countdown:
             m_match.countdownTimer = std::max(0.0f, m_match.countdownTimer - deltaTime);
             if (m_match.countdownTimer == 0.0f)
+            {
                 m_match.phase = MatchPhase::InProgress;
+            }
             break;
         case MatchPhase::InProgress:
         case MatchPhase::Overtime:
@@ -166,14 +174,28 @@ class MultiplayerArenaModule final : public Spark::IModule
         SyncRuntimeState();
     }
 
-    void OnRender() override { m_runtime.Render(m_cameraEntity); }
-    void OnResize(int width, int height) override { m_runtime.Resize(width, height); }
+    void OnRender() override
+    {
+        if (m_scene)
+        {
+            m_scene->RenderSession(m_session, m_cameraEntity);
+        }
+    }
+    void OnResize(int width, int height) override
+    {
+        if (m_scene)
+        {
+            m_scene->ResizeViewport(m_session, width, height);
+        }
+    }
 
     void OnImGui() override
     {
-#ifdef SPARK_HAS_IMGUI
-        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+        if (!m_scene || !m_scene->IsSessionActive(m_session) || ImGui::GetCurrentContext() == nullptr)
+        {
             return;
+        }
         RenderOverlay();
 #endif
     }
@@ -182,7 +204,9 @@ class MultiplayerArenaModule final : public Spark::IModule
     {
         if (m_match.phase != MatchPhase::Lobby || name.empty() || !IsPlayableArenaTeam(team) ||
             std::ranges::any_of(m_players, [playerId](const NetPlayer& player) { return player.playerId == playerId; }))
+        {
             return false;
+        }
         NetPlayer player;
         player.playerId = playerId;
         player.name = name;
@@ -194,10 +218,14 @@ class MultiplayerArenaModule final : public Spark::IModule
     bool SetReady(uint32_t playerId, bool ready)
     {
         if (m_match.phase != MatchPhase::Lobby)
+        {
             return false;
+        }
         const auto player = FindPlayer(playerId);
         if (player == m_players.end())
+        {
             return false;
+        }
         player->isReady = ready;
         return true;
     }
@@ -205,19 +233,27 @@ class MultiplayerArenaModule final : public Spark::IModule
     bool RecordElimination(uint32_t killerId, uint32_t victimId)
     {
         if ((m_match.phase != MatchPhase::InProgress && m_match.phase != MatchPhase::Overtime) || killerId == victimId)
+        {
             return false;
+        }
         const auto killer = FindPlayer(killerId);
         const auto victim = FindPlayer(victimId);
         if (killer == m_players.end() || victim == m_players.end() || !killer->isAlive || !victim->isAlive ||
             killer->team == victim->team)
+        {
             return false;
+        }
 
         ++killer->kills;
         killer->score += 10;
         if (killer->team == static_cast<uint8_t>(ArenaTeam::Cyan) && m_cyanAmmo > 0)
+        {
             --m_cyanAmmo;
+        }
         else if (killer->team == static_cast<uint8_t>(ArenaTeam::Magenta) && m_magentaAmmo > 0)
+        {
             --m_magentaAmmo;
+        }
         ++victim->deaths;
         victim->health = 0.0f;
         victim->isAlive = false;
@@ -227,14 +263,16 @@ class MultiplayerArenaModule final : public Spark::IModule
         ++teamScore;
         if (teamScore >= m_match.scoreLimit ||
             (m_match.phase == MatchPhase::Overtime && m_match.teamCyanScore != m_match.teamMagentaScore))
+        {
             m_match.phase = MatchPhase::PostMatch;
+        }
         return true;
     }
 
     void RestartMatch()
     {
         m_match = MatchState{};
-        if (m_runtime.IsActive())
+        if (m_scene && m_scene->IsSessionActive(m_session))
         {
             m_match.matchDuration = RuntimeMatchDuration;
             m_match.scoreLimit = RuntimeScoreLimit;
@@ -292,7 +330,9 @@ class MultiplayerArenaModule final : public Spark::IModule
         for (const auto& player : m_players)
         {
             if (!player.isAlive)
+            {
                 maxRespawn = std::max(maxRespawn, player.respawnTimer);
+            }
         }
         char buf[256];
         std::snprintf(buf, sizeof(buf),
@@ -304,6 +344,39 @@ class MultiplayerArenaModule final : public Spark::IModule
     }
 
   private:
+    bool LoadScene()
+    {
+        for (const char* candidate : {"Startup.sparkscene", "Scenes/Arena.sparkscene"})
+        {
+            m_session = m_scene->OpenSession("MultiplayerArena");
+            if (m_session == Spark::InvalidTemplateSceneSession)
+            {
+                return false;
+            }
+            if (m_scene->LoadSceneFromCandidates(m_session, &candidate, 1) && BindScene())
+            {
+                return true;
+            }
+            m_scene->CloseSession(m_session);
+            m_session = Spark::InvalidTemplateSceneSession;
+        }
+        return false;
+    }
+
+    bool BindScene()
+    {
+        m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
+        m_cyanEntity = m_scene->FindEntity(m_session, "Cyan Player");
+        m_magentaEntity = m_scene->FindEntity(m_session, "Magenta Player");
+        m_shieldEntity = m_scene->FindEntity(m_session, "Shield Pickup");
+        return m_scene->HasTransform(m_session, m_cameraEntity) && m_scene->HasCamera(m_session, m_cameraEntity) &&
+               m_scene->GetTransform(m_session, m_cyanEntity, m_cyanSpawn) &&
+               m_scene->HasMeshRenderer(m_session, m_cyanEntity) &&
+               m_scene->GetTransform(m_session, m_magentaEntity, m_magentaSpawn) &&
+               m_scene->HasMeshRenderer(m_session, m_magentaEntity) &&
+               m_scene->HasTransform(m_session, m_shieldEntity) && m_scene->HasMeshRenderer(m_session, m_shieldEntity);
+    }
+
     static constexpr uint32_t CyanPlayerId = 1;
     static constexpr uint32_t MagentaPlayerId = 2;
     static constexpr uint32_t RuntimeScoreLimit = 3;
@@ -327,13 +400,13 @@ class MultiplayerArenaModule final : public Spark::IModule
 
     void ResetRuntimeHandles()
     {
-        m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_cyanEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_magentaEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_shieldEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_cyanHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_magentaHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_phaseHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+        m_cameraEntity = Spark::InvalidTemplateEntity;
+        m_cyanEntity = Spark::InvalidTemplateEntity;
+        m_magentaEntity = Spark::InvalidTemplateEntity;
+        m_shieldEntity = Spark::InvalidTemplateEntity;
+        m_cyanHudEntity = Spark::InvalidTemplateEntity;
+        m_magentaHudEntity = Spark::InvalidTemplateEntity;
+        m_phaseHudEntity = Spark::InvalidTemplateEntity;
     }
 
     void ResetInputEdges()
@@ -341,14 +414,6 @@ class MultiplayerArenaModule final : public Spark::IModule
         m_cyanAttackHeld = false;
         m_magentaAttackHeld = false;
         m_resetHeld = false;
-    }
-
-    void RememberSpawnPoints()
-    {
-        if (const Transform* cyan = m_runtime.Get<Transform>(m_cyanEntity))
-            m_cyanSpawn = cyan->position;
-        if (const Transform* magenta = m_runtime.Get<Transform>(m_magentaEntity))
-            m_magentaSpawn = magenta->position;
     }
 
     void ConfigurePlayableMatch()
@@ -378,7 +443,9 @@ class MultiplayerArenaModule final : public Spark::IModule
         for (const auto& player : m_players)
         {
             if (!player.isReady)
+            {
                 continue;
+            }
             ++readyCount;
             cyanReady = cyanReady || player.team == static_cast<uint8_t>(ArenaTeam::Cyan);
             magentaReady = magentaReady || player.team == static_cast<uint8_t>(ArenaTeam::Magenta);
@@ -404,9 +471,13 @@ class MultiplayerArenaModule final : public Spark::IModule
                     player.isAlive = true;
                     player.health = 100.0f;
                     if (player.team == static_cast<uint8_t>(ArenaTeam::Cyan))
+                    {
                         m_cyanAmmo = kMaxAmmo;
+                    }
                     else if (player.team == static_cast<uint8_t>(ArenaTeam::Magenta))
+                    {
                         m_magentaAmmo = kMaxAmmo;
+                    }
                     ResetPlayerTransform(player.team);
                 }
             }
@@ -425,17 +496,27 @@ class MultiplayerArenaModule final : public Spark::IModule
         }
     }
 
-    [[nodiscard]] uint32_t EntityForTeam(uint8_t team) const
+    [[nodiscard]] Spark::TemplateEntityId EntityForTeam(uint8_t team) const
     {
         return team == static_cast<uint8_t>(ArenaTeam::Cyan) ? m_cyanEntity : m_magentaEntity;
     }
 
     void ResetPlayerTransform(uint8_t team)
     {
-        if (!IsPlayableArenaTeam(team))
+        if (!m_scene || !IsPlayableArenaTeam(team))
+        {
             return;
-        const uint32_t entity = EntityForTeam(team);
-        m_runtime.SetTransform(entity, team == static_cast<uint8_t>(ArenaTeam::Cyan) ? m_cyanSpawn : m_magentaSpawn);
+        }
+        const auto entity = EntityForTeam(team);
+        const auto& spawn = team == static_cast<uint8_t>(ArenaTeam::Cyan) ? m_cyanSpawn : m_magentaSpawn;
+        Spark::TemplateTransform transform{};
+        if (m_scene->GetTransform(m_session, entity, transform))
+        {
+            transform.posX = spawn.posX;
+            transform.posY = spawn.posY;
+            transform.posZ = spawn.posZ;
+            m_scene->SetTransform(m_session, entity, transform);
+        }
     }
 
     void MovePlayer(uint32_t playerId, float x, float z, float deltaTime)
@@ -443,42 +524,47 @@ class MultiplayerArenaModule final : public Spark::IModule
         const auto player = FindPlayer(playerId);
         if (player == m_players.end() || !player->isAlive ||
             (m_match.phase != MatchPhase::InProgress && m_match.phase != MatchPhase::Overtime))
+        {
             return;
+        }
         const float length = std::sqrt(x * x + z * z);
         if (length > 1.0f)
         {
             x /= length;
             z /= length;
         }
-        const uint32_t entity = EntityForTeam(player->team);
-        if (Transform* transform = m_runtime.Get<Transform>(entity))
+        const auto entity = EntityForTeam(player->team);
+        Spark::TemplateTransform transform{};
+        if (m_scene->GetTransform(m_session, entity, transform))
         {
-            transform->position.x =
-                std::clamp(transform->position.x + x * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
-            transform->position.z =
-                std::clamp(transform->position.z + z * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
-            m_runtime.MarkTransformDirty(entity);
+            transform.posX = std::clamp(transform.posX + x * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
+            transform.posZ = std::clamp(transform.posZ + z * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
+            m_scene->SetTransform(m_session, entity, transform);
         }
     }
 
     [[nodiscard]] bool PlayersAreInAttackRange() const
     {
-        const Transform* cyan = m_runtime.Get<Transform>(m_cyanEntity);
-        const Transform* magenta = m_runtime.Get<Transform>(m_magentaEntity);
-        if (!cyan || !magenta)
+        Spark::TemplateTransform cyan{};
+        Spark::TemplateTransform magenta{};
+        if (!m_scene->GetTransform(m_session, m_cyanEntity, cyan) ||
+            !m_scene->GetTransform(m_session, m_magentaEntity, magenta))
+        {
             return false;
-        const float x = cyan->position.x - magenta->position.x;
-        const float z = cyan->position.z - magenta->position.z;
+        }
+        const float x = cyan.posX - magenta.posX;
+        const float z = cyan.posZ - magenta.posZ;
         return x * x + z * z <= AttackRangeSquared;
     }
 
     void UpdateRuntimeInput(float deltaTime)
     {
-        InputManager* input = m_runtime.GetInput();
-        if (!input)
+        if (!m_scene || !m_context->GetInput() || !m_scene->IsSessionActive(m_session))
+        {
             return;
+        }
 
-        const bool resetDown = input->IsKeyDown('R');
+        const bool resetDown = m_scene->IsKeyDown('R');
         if (resetDown && !m_resetHeld)
         {
             RestartPlayableMatch();
@@ -488,100 +574,115 @@ class MultiplayerArenaModule final : public Spark::IModule
         }
         m_resetHeld = resetDown;
 
-        const bool legendDown = input->IsKeyDown(VK_F1);
+        const bool legendDown = m_scene->IsKeyDown(Spark::TemplateKey::F1);
         if (legendDown && !m_controlsLegendHeld)
+        {
             ToggleControlsLegend();
+        }
         m_controlsLegendHeld = legendDown;
 
         float cyanX = 0.0f;
         float cyanZ = 0.0f;
-        if (input->IsKeyDown('W'))
+        if (m_scene->IsKeyDown('W'))
+        {
             cyanZ += 1.0f;
-        if (input->IsKeyDown('S'))
+        }
+        if (m_scene->IsKeyDown('S'))
+        {
             cyanZ -= 1.0f;
-        if (input->IsKeyDown('D'))
+        }
+        if (m_scene->IsKeyDown('D'))
+        {
             cyanX += 1.0f;
-        if (input->IsKeyDown('A'))
+        }
+        if (m_scene->IsKeyDown('A'))
+        {
             cyanX -= 1.0f;
+        }
         MovePlayer(CyanPlayerId, cyanX, cyanZ, deltaTime);
 
         float magentaX = 0.0f;
         float magentaZ = 0.0f;
-        if (input->IsKeyDown('I'))
+        if (m_scene->IsKeyDown('I'))
+        {
             magentaZ += 1.0f;
-        if (input->IsKeyDown('K'))
+        }
+        if (m_scene->IsKeyDown('K'))
+        {
             magentaZ -= 1.0f;
-        if (input->IsKeyDown('L'))
+        }
+        if (m_scene->IsKeyDown('L'))
+        {
             magentaX += 1.0f;
-        if (input->IsKeyDown('J'))
+        }
+        if (m_scene->IsKeyDown('J'))
+        {
             magentaX -= 1.0f;
+        }
         MovePlayer(MagentaPlayerId, magentaX, magentaZ, deltaTime);
 
-        const bool cyanAttackDown = input->IsKeyDown('F');
+        const bool cyanAttackDown = m_scene->IsKeyDown('F');
         if (cyanAttackDown && !m_cyanAttackHeld && PlayersAreInAttackRange())
+        {
             RecordElimination(CyanPlayerId, MagentaPlayerId);
+        }
         m_cyanAttackHeld = cyanAttackDown;
 
-        const bool magentaAttackDown = input->IsKeyDown('O');
+        const bool magentaAttackDown = m_scene->IsKeyDown('O');
         if (magentaAttackDown && !m_magentaAttackHeld && PlayersAreInAttackRange())
+        {
             RecordElimination(MagentaPlayerId, CyanPlayerId);
+        }
         m_magentaAttackHeld = magentaAttackDown;
     }
 
     void SyncRuntimeState()
     {
+        if (!m_scene || !m_scene->IsSessionActive(m_session))
+        {
+            return;
+        }
         const auto cyan = FindPlayer(CyanPlayerId);
         const auto magenta = FindPlayer(MagentaPlayerId);
-        if (MeshRenderer* mesh = m_runtime.Get<MeshRenderer>(m_cyanEntity))
-        {
-            mesh->visible = cyan != m_players.end() && cyan->isAlive;
-            mesh->emissive = 0.12f;
-        }
-        if (MeshRenderer* mesh = m_runtime.Get<MeshRenderer>(m_magentaEntity))
-        {
-            mesh->visible = magenta != m_players.end() && magenta->isAlive;
-            mesh->emissive = 0.12f;
-        }
-        if (MeshRenderer* shield = m_runtime.Get<MeshRenderer>(m_shieldEntity))
-            shield->visible = m_match.phase == MatchPhase::InProgress || m_match.phase == MatchPhase::Overtime;
+        m_scene->SetEntityVisible(m_session, m_cyanEntity, cyan != m_players.end() && cyan->isAlive);
+        m_scene->SetEntityEmissive(m_session, m_cyanEntity, 0.12f);
+        m_scene->SetEntityVisible(m_session, m_magentaEntity, magenta != m_players.end() && magenta->isAlive);
+        m_scene->SetEntityEmissive(m_session, m_magentaEntity, 0.12f);
+        const bool active = m_match.phase == MatchPhase::InProgress || m_match.phase == MatchPhase::Overtime;
+        m_scene->SetEntityVisible(m_session, m_shieldEntity, active);
 
-        if (SpriteRenderer* cyanHud = m_runtime.Get<SpriteRenderer>(m_cyanHudEntity))
+        if (!m_context->GetGraphics())
         {
-            cyanHud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(0, 0);
-            cyanHud->visible = cyan != m_players.end();
+            return;
         }
-        if (SpriteRenderer* magentaHud = m_runtime.Get<SpriteRenderer>(m_magentaHudEntity))
+        m_scene->SetEntityVisible(m_session, m_cyanHudEntity, cyan != m_players.end());
+        m_scene->SetEntityVisible(m_session, m_magentaHudEntity, magenta != m_players.end());
+        Spark::TemplateSpriteUvRect phase{};
+        switch (m_match.phase)
         {
-            magentaHud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(1, 0);
-            magentaHud->visible = magenta != m_players.end();
+        case MatchPhase::Lobby:
+            phase = Spark::MakeTemplateSheetCell(2, 1);
+            break;
+        case MatchPhase::Countdown:
+            phase = Spark::MakeTemplateSheetCell(0, 2);
+            break;
+        case MatchPhase::InProgress:
+            phase = Spark::MakeTemplateSheetCell(1, 2);
+            break;
+        case MatchPhase::Overtime:
+        case MatchPhase::PostMatch:
+            phase = Spark::MakeTemplateSheetCell(2, 2);
+            break;
         }
-        if (SpriteRenderer* phaseHud = m_runtime.Get<SpriteRenderer>(m_phaseHudEntity))
-        {
-            switch (m_match.phase)
-            {
-            case MatchPhase::Lobby:
-                phaseHud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(2, 1);
-                break;
-            case MatchPhase::Countdown:
-                phaseHud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(0, 2);
-                break;
-            case MatchPhase::InProgress:
-                phaseHud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(1, 2);
-                break;
-            case MatchPhase::Overtime:
-            case MatchPhase::PostMatch:
-                phaseHud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(2, 2);
-                break;
-            }
-            phaseHud->visible = true;
-        }
+        m_scene->SetSpriteUvRect(m_session, m_phaseHudEntity, phase);
+        m_scene->SetEntityVisible(m_session, m_phaseHudEntity, true);
 
-        m_runtime.PlaceHud(m_cameraEntity, m_cyanHudEntity, -0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
-        m_runtime.PlaceHud(m_cameraEntity, m_phaseHudEntity, 0.0f, 0.08f, 0.32f, 0.05f, 0.05f);
-        m_runtime.PlaceHud(m_cameraEntity, m_magentaHudEntity, 0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
+        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_cyanHudEntity, -0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
+        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_phaseHudEntity, 0.0f, 0.08f, 0.32f, 0.05f, 0.05f);
+        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_magentaHudEntity, 0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
     }
 
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
     void RenderOverlay() const
     {
         using Spark::Ui::Sdk::HudFont;
@@ -589,10 +690,14 @@ class MultiplayerArenaModule final : public Spark::IModule
 
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+        {
             return;
+        }
         ImDrawList* dl = ImGui::GetBackgroundDrawList();
         if (!dl)
+        {
             return;
+        }
 
         const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
         const float margin = p.Px(18.0f);
@@ -662,18 +767,19 @@ class MultiplayerArenaModule final : public Spark::IModule
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
-    Spark::Templates::TemplateRuntimeScene m_runtime;
+    Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     MatchState m_match;
     std::vector<NetPlayer> m_players;
-    DirectX::XMFLOAT3 m_cyanSpawn{};
-    DirectX::XMFLOAT3 m_magentaSpawn{};
-    uint32_t m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_cyanEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_magentaEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_shieldEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_cyanHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_magentaHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_phaseHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+    Spark::TemplateTransform m_cyanSpawn{};
+    Spark::TemplateTransform m_magentaSpawn{};
+    Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_cyanEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_magentaEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_shieldEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_cyanHudEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_magentaHudEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_phaseHudEntity = Spark::InvalidTemplateEntity;
     uint32_t m_cyanAmmo = kMaxAmmo;
     uint32_t m_magentaAmmo = kMaxAmmo;
     bool m_cyanAttackHeld = false;

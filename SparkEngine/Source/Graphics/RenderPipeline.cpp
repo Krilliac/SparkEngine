@@ -65,7 +65,9 @@ namespace Spark::Graphics
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
         if ((!m_device && !m_graphicsEngine) || !m_renderGraph)
+        {
             return;
+        }
 
         // Store per-frame camera state for pass lambdas
         m_frameView = viewMatrix;
@@ -91,18 +93,53 @@ namespace Spark::Graphics
             }
         }
 
-        // Compile: topological sort, dead-pass elimination, resource aliasing
-        m_renderGraph->Compile();
+        const auto& nodes = m_renderGraph->GetPasses();
+        if (m_executionMode == ExecutionMode::RenderGraphBased)
+        {
+            // All registered callbacks can modify the external scene target, including
+            // overlays with no declared outputs. Version a virtual import to serialize
+            // those writes without allocating an extra texture or assuming a final phase.
+            if (!nodes.empty())
+            {
+                auto frame = m_renderGraph->Import("PipelineFrame", nullptr);
+                for (const auto& node : nodes)
+                {
+                    RenderGraphBuilder builder(*m_renderGraph, *node);
+                    builder.Read(frame);
+                    frame = builder.Write(frame);
+                }
+            }
+            m_renderGraph->Compile();
+        }
 
-        // Execute all passes in dependency order
         m_frameObjects.assign(visibleObjects.begin(), visibleObjects.end());
-        m_renderGraph->Execute();
+        try
+        {
+            if (m_executionMode == ExecutionMode::Sequential)
+            {
+                // This pipeline uses an analysis-only graph. GraphicsEngine owns the targets.
+                const RenderGraphResourceRegistry registry(m_renderGraph->GetResources());
+                for (const auto& node : nodes)
+                {
+                    node->Execute(registry);
+                }
+            }
+            else
+            {
+                m_renderGraph->Execute();
+            }
+        }
+        catch (...)
+        {
+            m_frameObjects.clear();
+            throw;
+        }
         m_frameObjects.clear();
     }
 
     /// Registers a named render pass at a given phase. Replaces any existing pass with the same name.
     /// Marks the pass list dirty so it will be re-sorted before the next frame execution.
-    void RenderPipeline::RegisterPass(const std::string& name, PassPhase phase, PassSetupFn setupFn)
+    void RenderPipeline::RegisterPass(const std::string& name, PassPhase phase, PassSetupFn setupFn, int priority)
     {
         SPARK_VALIDATE_NOT_EMPTY(Spark::LogCategory::Graphics, name);
         SPARK_LOG_DEBUG(Spark::LogCategory::Graphics, "Registering render pass '%s'", name.c_str());
@@ -113,6 +150,7 @@ namespace Spark::Graphics
         pass.name = name;
         pass.phase = phase;
         pass.setupFn = std::move(setupFn);
+        pass.priority = priority;
         pass.enabled = true;
 
         m_passes.push_back(std::move(pass));
@@ -489,11 +527,11 @@ namespace Spark::Graphics
                      });
     }
 
-    /// Stable-sorts passes by phase enum value, preserving registration order within the same phase.
+    /// Stable sort keeps registration order for equal phase and priority.
     void RenderPipeline::SortPasses()
     {
         std::stable_sort(m_passes.begin(), m_passes.end(), [](const RegisteredPass& a, const RegisteredPass& b)
-                         { return static_cast<int>(a.phase) < static_cast<int>(b.phase); });
+                         { return a.phase == b.phase ? a.priority < b.priority : a.phase < b.phase; });
     }
 
 } // namespace Spark::Graphics

@@ -244,6 +244,12 @@ class GraphicsEngine
     void EndFrame();
 
     /**
+     * @brief Monotonic counter incremented on every accepted BeginFrame(), allowing the windowed host
+     *        to detect whether a loaded game module drove its own frame presentation this tick.
+     */
+    uint64_t GetPresentedFrameSequence() const noexcept { return m_beginFrameSequence.load(std::memory_order_relaxed); }
+
+    /**
      * @brief Render the scene with advanced pipeline
      * @param viewMatrix View transformation matrix
      * @param projMatrix Projection transformation matrix
@@ -1365,4 +1371,5 @@ class GraphicsEngine
 
     float m_nearPlane = 0.1f;
     float m_farPlane = 1000.0f;
+    std::atomic<uint64_t> m_beginFrameSequence{0};
 };

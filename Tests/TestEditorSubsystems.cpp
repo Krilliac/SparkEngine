@@ -1585,7 +1585,7 @@ TEST(ProjectManager_CreateProject_WritesLoadableReflectedScene)
     {
         std::ifstream input(cmakeFile);
         const std::string cmakeText((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        EXPECT_STR_CONTAINS(cmakeText, "find_package(SparkEngine CONFIG REQUIRED)");
+        EXPECT_STR_CONTAINS(cmakeText, "find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)");
         EXPECT_STR_CONTAINS(cmakeText, "spark_add_game_module(Playable");
     }
     {

@@ -1166,7 +1166,7 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp)
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner
@@ -4779,6 +4779,24 @@ if(SPARK_ENABLE_INSTALLED_SDK_TESTS)
     set_tests_properties(SparkInstalledTemplates PROPERTIES
         LABELS "installed-sdk"
         TIMEOUT 3600)
+
+    add_test(NAME SparkInstalledAllSDKTemplates
+        COMMAND ${CMAKE_COMMAND}
+            "-DSPARK_ENGINE_BUILD_DIR=${CMAKE_BINARY_DIR}"
+            "-DSPARK_SOURCE_ROOT=${CMAKE_SOURCE_DIR}"
+            "-DSPARK_CONFIG=$<CONFIG>"
+            "-DSPARK_TEST_ROOT=${CMAKE_BINARY_DIR}/installed-all-sdk-templates/$<CONFIG>"
+            "-DSPARK_CONSUMER_GENERATOR=${CMAKE_GENERATOR}"
+            "-DSPARK_CONSUMER_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DSPARK_CONSUMER_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DSPARK_CONSUMER_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DSPARK_CONSUMER_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            "-DSPARK_CONSUMER_TOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}"
+            -P "${CMAKE_SOURCE_DIR}/Tests/PackageSmoke/RunInstalledAllSDKTemplates.cmake")
+    set_tests_properties(SparkInstalledAllSDKTemplates PROPERTIES
+        LABELS "installed-sdk;sdk;package"
+        RUN_SERIAL TRUE
+        TIMEOUT 3600)
 endif()
 
 # ----------------------------------------------------------------------------
@@ -4976,6 +4994,14 @@ if(Python3_Interpreter_FOUND)
         FAIL_REGULAR_EXPRESSION "NO TESTS RAN;Ran 0 tests"
         LABELS "ui;unit;python"
         TIMEOUT 120)
+
+    add_test(
+        NAME WineRunnerContracts
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/Tests/Tools/test_wine_runner_contracts.py)
+    set_tests_properties(WineRunnerContracts PROPERTIES
+        FAIL_REGULAR_EXPRESSION "NO TESTS RAN;Ran 0 tests"
+        LABELS "wine;tools;unit;python"
+        TIMEOUT 60)
 endif()
 
 # RDY-020: every asset the FPS module source and level1.scene reference is

@@ -34,7 +34,6 @@ namespace Terrafront
     namespace
     {
 
-        constexpr float kRadToDeg = 57.2957795f;
         constexpr float kSlopeSampleM = 1.0f;  // central-difference half step
         constexpr float kOverlapLiftM = 0.15f; // probe clearance above the terrain
 
@@ -176,7 +175,7 @@ namespace Terrafront
         desc.shape.type = CollisionShapeType::Box;
         desc.shape.dimensions = {kWallHalfX, kWallHalfY, kWallHalfZ};
         desc.position = {rec.view.pos[0], rec.view.pos[1] + kWallHalfY, rec.view.pos[2]};
-        desc.rotation = {0.0f, rec.view.yaw * kRadToDeg, 0.0f};
+        desc.rotation = {0.0f, rec.view.yaw, 0.0f};
         desc.collisionGroup = CollisionLayers::Deployable;
         desc.collisionMask = CollisionLayers::All;
         desc.entityId = (rec.local != 0) ? rec.local : rec.view.entity;

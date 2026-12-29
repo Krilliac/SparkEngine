@@ -26,7 +26,7 @@ import docs_contract
 from docs_contract import validate_api_manifest
 
 MAX_DOCUMENTS = 3000
-MAX_DOCUMENT_BYTES = 8 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
 MAX_LINKS = 150000
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400

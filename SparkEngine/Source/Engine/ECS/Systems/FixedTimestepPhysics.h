@@ -61,9 +61,12 @@ namespace Spark::ECS
          * @param fixedTimestep  Physics step size in seconds (default 1/60).
          */
         explicit FixedTimestepPhysicsSystem(Spark::NonNull<PhysicsSystem*> physics, float fixedTimestep = 1.0f / 60.0f)
-            : m_physics(physics), m_syncSystem(physics, fixedTimestep), m_fixedTimestep(fixedTimestep)
+            : m_physics(physics),
+              m_syncSystem(physics,
+                           (std::isfinite(fixedTimestep) && fixedTimestep > 0.0f) ? fixedTimestep : (1.0f / 60.0f)),
+              m_fixedTimestep((std::isfinite(fixedTimestep) && fixedTimestep > 0.0f) ? fixedTimestep : (1.0f / 60.0f))
         {
-            SPARK_EXPECTS(fixedTimestep > 0.0f);
+            SPARK_EXPECTS(std::isfinite(fixedTimestep) && fixedTimestep > 0.0f);
         }
 
         /**
@@ -80,15 +83,26 @@ namespace Spark::ECS
          */
         void Update(World& world, float deltaTime) override
         {
+            m_stepCount = 0;
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f || !std::isfinite(m_fixedTimestep) ||
+                m_fixedTimestep <= 0.0f)
+            {
+                return;
+            }
+
             // Clamp to prevent spiral of death
             float clampedDt = std::min(deltaTime, m_maxAccumulator);
             m_accumulator += clampedDt;
 
-            m_stepCount = 0;
-            while (m_accumulator >= m_fixedTimestep)
+            constexpr uint32_t kMaxFixedStepsPerUpdate = 64;
+            while (m_accumulator >= m_fixedTimestep && m_stepCount < kMaxFixedStepsPerUpdate)
             {
                 m_accumulator -= m_fixedTimestep;
                 m_stepCount++;
+            }
+            if (m_accumulator >= m_fixedTimestep)
+            {
+                m_accumulator = 0.0f;
             }
 
             // Interpolation alpha for rendering between physics states
@@ -120,8 +134,14 @@ namespace Spark::ECS
         /** @brief The fixed timestep size in seconds. */
         float GetFixedTimestep() const { return m_fixedTimestep; }
 
-        /** @brief Set a new fixed timestep (e.g. for slow-motion). */
-        void SetFixedTimestep(float timestep) { m_fixedTimestep = timestep; }
+        /** @brief Set a new fixed timestep (e.g. for slow-motion). Non-finite or non-positive values are ignored. */
+        void SetFixedTimestep(float timestep)
+        {
+            if (std::isfinite(timestep) && timestep > 0.0f)
+            {
+                m_fixedTimestep = timestep;
+            }
+        }
 
         /** @brief Number of physics steps taken in the last Update(). */
         uint32_t GetLastStepCount() const { return m_stepCount; }

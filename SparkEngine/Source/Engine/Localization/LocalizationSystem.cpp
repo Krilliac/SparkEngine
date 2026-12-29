@@ -8,12 +8,80 @@
 #include "../../Utils/ContainerUtils.h"
 #include "../../Utils/Validate.h"
 
+#include "Utils/JsonUtils.h"
+#include "Utils/FileUtils.h"
+
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <optional>
 #include <sstream>
 #include <algorithm>
 #include <charconv>
 
 namespace Spark
 {
+
+    namespace
+    {
+        // Both lookup paths try regional parents before the configured fallback.
+        template <typename Lookup>
+        std::optional<std::string> ResolveLanguage(const std::string& current, const std::string& fallback,
+                                                   Lookup lookup)
+        {
+            for (const auto* locale : {&current, &fallback})
+            {
+                std::string candidate = *locale;
+                while (!candidate.empty())
+                {
+                    if (auto value = lookup(candidate))
+                    {
+                        return value;
+                    }
+                    const auto sep = candidate.find_last_of("-_");
+                    if (sep == std::string::npos)
+                    {
+                        break;
+                    }
+                    candidate.resize(sep);
+                }
+                if (current == fallback)
+                {
+                    break;
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::string SubstituteCount(std::string_view text, int64_t count)
+        {
+            const std::string number = std::to_string(count);
+            std::string result;
+            result.reserve(text.size());
+            while (!text.empty())
+            {
+                const size_t open = text.find('{');
+                if (open == std::string_view::npos)
+                {
+                    result += text;
+                    break;
+                }
+                result += text.substr(0, open);
+                text.remove_prefix(open);
+                if (text.starts_with("{count}") || text.starts_with("{0}"))
+                {
+                    result += number;
+                    text.remove_prefix(text[1] == '0' ? 3 : 7);
+                }
+                else
+                {
+                    result += '{';
+                    text.remove_prefix(1);
+                }
+            }
+            return result;
+        }
+    } // namespace
 
     // =============================================================================
     // LocalizationSystem
@@ -32,14 +100,175 @@ namespace Spark
                        filePath.c_str());
         // Read and parse without holding m_mutex; lookups from other threads only wait
         // for the final insert.
-        StringTable table;
-        if (!table.LoadFromFile(filePath))
+        // Parse a single bounded snapshot so nested categories never become ordinary keys.
+        std::error_code ec;
+        const auto path = FileUtils::PathFromUtf8(filePath);
+        const auto size = std::filesystem::file_size(path, ec);
+        if (ec || size > StringTable::kMaxFileBytes)
         {
             return false;
         }
+        std::ifstream file(path, std::ios::binary);
+        std::string bytes(static_cast<size_t>(size) + 1, '\0');
+        file.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (file.bad() || file.gcount() != static_cast<std::streamsize>(size))
+        {
+            return false;
+        }
+        std::string_view json(bytes.data(), static_cast<size_t>(size));
+        if (json.starts_with("\xEF\xBB\xBF"))
+        {
+            json.remove_prefix(3);
+        }
+        Json::Value root;
+        if (!Json::ParseStrict(json, &root) || !root.IsObject())
+        {
+            return false;
+        }
+
+        LanguageTable table;
+        constexpr std::array categories = {"zero", "one", "two", "few", "many", "other"};
+        for (const auto& key : root.GetKeys())
+        {
+            const auto& value = root[key];
+            if (value.IsString())
+            {
+                table.strings.SetEntry(key, value.AsString());
+            }
+            else if (value.IsObject())
+            {
+                for (size_t i = 0; i < categories.size(); ++i)
+                {
+                    const auto& form = value[categories[i]];
+                    if (form.IsString())
+                    {
+                        table.plurals[key][static_cast<PluralCategory>(i)] = form.AsString();
+                    }
+                }
+            }
+        }
+        if (table.strings.GetEntryCount() == 0 && table.plurals.empty())
+        {
+            return false;
+        }
+
         std::lock_guard<std::mutex> lock(m_mutex);
         m_languages[languageCode] = std::move(table);
         return true;
+    }
+
+    PluralCategory LocalizationSystem::EvaluatePluralCategory(std::string_view languageCode, int64_t count)
+    {
+        using enum PluralCategory;
+        const auto sep = languageCode.find_first_of("-_");
+        const auto base = languageCode.substr(0, sep);
+        if (base.size() != 2)
+        {
+            return Other;
+        }
+        auto lower = [](char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c); };
+        const char code[] = {lower(base[0]), lower(base[1])};
+        const std::string_view lang(code, 2);
+        std::string region;
+        if (sep != std::string_view::npos && sep + 1 < languageCode.size())
+        {
+            const auto tail = languageCode.substr(sep + 1);
+            const auto subEnd = tail.find_first_of("-_");
+            const auto sub = tail.substr(0, subEnd);
+            region.reserve(sub.size());
+            for (char c : sub)
+            {
+                region.push_back(lower(c));
+            }
+        }
+        // Unsigned subtraction also handles INT64_MIN.
+        const uint64_t n = count < 0 ? uint64_t{0} - static_cast<uint64_t>(count) : static_cast<uint64_t>(count);
+        const auto last = n % 10;
+        const auto pair = n % 100;
+        if (lang == "fr")
+        {
+            if (n <= 1)
+            {
+                return One;
+            }
+            return (n % 1'000'000 == 0) ? Many : Other;
+        }
+        if (lang == "pt")
+        {
+            // CLDR: European Portuguese (pt-PT) maps 0 -> Other, 1 -> One; Brazilian/default pt maps 0..1 -> One.
+            if (region == "pt")
+            {
+                return n == 1 ? One : Other;
+            }
+            return n <= 1 ? One : Other;
+        }
+        if (lang == "ru" || lang == "uk" || lang == "pl")
+        {
+            if (lang == "pl" ? n == 1 : last == 1 && pair != 11)
+            {
+                return One;
+            }
+            return last >= 2 && last <= 4 && (pair < 12 || pair > 14) ? Few : Many;
+        }
+        if (lang == "ar")
+        {
+            if (n <= 2)
+            {
+                return n == 0 ? Zero : (n == 1 ? One : Two);
+            }
+            if (pair >= 3 && pair <= 10)
+            {
+                return Few;
+            }
+            return pair >= 11 ? Many : Other;
+        }
+        if (lang == "en" || lang == "de" || lang == "es" || lang == "it")
+        {
+            return n == 1 ? One : Other;
+        }
+        return Other; // CJK and languages without a registered rule.
+    }
+
+    void LocalizationSystem::SetPluralString(const std::string& language, const std::string& key,
+                                             PluralCategory category, const std::string& text)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_languages[language].plurals[key][category] = text;
+    }
+
+    std::string LocalizationSystem::GetPluralString(const std::string& key, int64_t count) const
+    {
+        std::optional<std::string> text;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            auto lookup = [&](const std::string& lang) -> std::optional<std::string>
+            {
+                const auto table = m_languages.find(lang);
+                if (table == m_languages.end())
+                {
+                    return std::nullopt;
+                }
+                const auto& plurals = table->second.plurals;
+                const auto entry = plurals.find(key);
+                if (entry == plurals.end())
+                {
+                    return std::nullopt;
+                }
+                const auto& forms = entry->second;
+                auto form = forms.find(EvaluatePluralCategory(lang, count));
+                if (form == forms.end())
+                {
+                    form = forms.find(PluralCategory::Other);
+                }
+                if (form == forms.end())
+                {
+                    return std::nullopt;
+                }
+                return form->second;
+            };
+            text = ResolveLanguage(m_currentLanguage, m_fallbackLanguage, lookup);
+        }
+        return text ? SubstituteCount(*text, count) : "[" + key + "]";
     }
 
     bool LocalizationSystem::SetCurrentLanguage(const std::string& languageCode)
@@ -85,43 +314,16 @@ namespace Spark
     std::string LocalizationSystem::GetString(const std::string& key) const
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-
-        // Helper that walks a BCP-47 / POSIX locale hierarchy (e.g. "fr-CA" -> "fr",
-        // "zh-Hant-TW" -> "zh-Hant" -> "zh", supporting '-' and '_' separators).
-        auto tryLookupWithParents = [this, &key](const std::string& locale, std::string& outValue) -> bool
+        auto lookup = [&](const std::string& lang) -> std::optional<std::string>
         {
-            std::string candidate = locale;
-            while (!candidate.empty())
+            const auto it = m_languages.find(lang);
+            if (it != m_languages.end() && it->second.strings.HasEntry(key))
             {
-                auto it = m_languages.find(candidate);
-                if (it != m_languages.end() && it->second.HasEntry(key))
-                {
-                    outValue = it->second.GetEntry(key);
-                    return true;
-                }
-                const size_t sep = candidate.find_last_of("-_");
-                if (sep == std::string::npos)
-                {
-                    break;
-                }
-                candidate.resize(sep);
+                return it->second.strings.GetEntry(key);
             }
-            return false;
+            return std::nullopt;
         };
-
-        std::string resolved;
-        if (tryLookupWithParents(m_currentLanguage, resolved))
-        {
-            return resolved;
-        }
-
-        // Fall back to configured fallback language (and its parent tags, default "en")
-        if (m_currentLanguage != m_fallbackLanguage && tryLookupWithParents(m_fallbackLanguage, resolved))
-        {
-            return resolved;
-        }
-
-        return key; // Return the key itself
+        return ResolveLanguage(m_currentLanguage, m_fallbackLanguage, lookup).value_or(key);
     }
 
     std::string LocalizationSystem::FormatImpl(const std::string& tmpl, const std::vector<std::string>& args) const
@@ -183,7 +385,7 @@ namespace Spark
         oss << "Loaded languages: " << m_languages.size() << "\n";
         for (const auto& [code, table] : m_languages)
         {
-            oss << "  " << code << ": " << table.GetEntryCount() << " entries";
+            oss << "  " << code << ": " << (table.strings.GetEntryCount() + table.plurals.size()) << " entries";
             if (code == m_currentLanguage)
             {
                 oss << " (active)";
@@ -202,11 +404,24 @@ namespace Spark
             return "No language loaded.\n";
         }
         std::ostringstream oss;
-        auto keys = it->second.GetAllKeys();
+        auto keys = it->second.strings.GetAllKeys();
+        for (const auto& [key, forms] : it->second.plurals)
+        {
+            if (!it->second.strings.HasEntry(key))
+            {
+                keys.push_back(key);
+            }
+        }
+        std::sort(keys.begin(), keys.end());
         oss << "Keys for '" << m_currentLanguage << "' (" << keys.size() << " entries):\n";
         for (const auto& key : keys)
         {
-            oss << "  " << key << " = \"" << it->second.GetEntry(key) << "\"\n";
+            if (auto forms = it->second.plurals.find(key); forms != it->second.plurals.end())
+            {
+                oss << "  " << key << " (" << forms->second.size() << " plural forms)\n";
+                continue;
+            }
+            oss << "  " << key << " = \"" << it->second.strings.GetEntry(key) << "\"\n";
         }
         return oss.str();
     }

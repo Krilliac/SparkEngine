@@ -79,6 +79,7 @@ void GraphicsEngine::BeginFrame()
         SPARK_LOG_WARN(Spark::LogCategory::Graphics, "BeginFrame called while frame already in progress — skipping");
         return;
     }
+    m_beginFrameSequence.fetch_add(1, std::memory_order_relaxed);
 
     m_frameStartTime = std::chrono::high_resolution_clock::now();
 

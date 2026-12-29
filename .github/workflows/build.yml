@@ -211,6 +211,7 @@ jobs:
       run: |
         python3 Tests/PackageSmoke/package_runtime_probe_tests.py
         python3 Tests/Tools/test_package_smoke_artifacts.py
+        python3 Tests/Tools/test_wine_runner_contracts.py
         python3 .github/scripts/test-run-non-elevated-windows.py
 
     - name: Test exact release asset publication boundary

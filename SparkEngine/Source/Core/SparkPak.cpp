@@ -188,16 +188,38 @@ namespace Spark
         Close();
 
         SPARK_LOG_INFO(Spark::LogCategory::Core, "SparkPakReader::Open — '%s'", filePath.c_str());
-        m_filePath = filePath;
 #ifdef _WIN32
         const std::filesystem::path openPath = FileUtils::PathFromUtf8(filePath);
-        m_file = openPath.empty() ? nullptr : _wfopen(openPath.wstring().c_str(), L"rb");
+        FILE* opened = openPath.empty() ? nullptr : _wfopen(openPath.wstring().c_str(), L"rb");
 #else
-        m_file = std::fopen(filePath.c_str(), "rb");
+        FILE* opened = std::fopen(filePath.c_str(), "rb");
 #endif
+        if (!opened)
+        {
+            m_filePath = filePath;
+            SPARK_LOG_ERROR(Spark::LogCategory::Core, "SparkPakReader: failed to open '%s'", filePath.c_str());
+            return false;
+        }
+        return Open(opened, filePath);
+    }
+
+    bool SparkPakReader::Open(FILE* ownedFile, const std::string& displayPath)
+    {
+        if (m_file && m_file != ownedFile)
+        {
+            Close();
+        }
+        else
+        {
+            m_entries.clear();
+            m_entryList.clear();
+            m_header = {};
+        }
+        m_filePath = displayPath;
+        m_file = ownedFile;
         if (!m_file)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Core, "SparkPakReader: failed to open '%s'", filePath.c_str());
+            SPARK_LOG_ERROR(Spark::LogCategory::Core, "SparkPakReader: null stream for '%s'", displayPath.c_str());
             return false;
         }
 
@@ -213,17 +235,18 @@ namespace Spark
         catch (const std::bad_alloc&)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Core, "SparkPakReader: out of memory reading the TOC of '%s'",
-                            filePath.c_str());
+                            displayPath.c_str());
             parsed = false;
         }
         if (!parsed)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Core, "SparkPakReader: invalid header/TOC in '%s'", filePath.c_str());
+            SPARK_LOG_ERROR(Spark::LogCategory::Core, "SparkPakReader: invalid header/TOC in '%s'",
+                            displayPath.c_str());
             Close();
             return false;
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Core, "SparkPakReader: opened '%s' — %zu entries", filePath.c_str(),
+        SPARK_LOG_INFO(Spark::LogCategory::Core, "SparkPakReader: opened '%s' — %zu entries", displayPath.c_str(),
                        m_entryList.size());
         return true;
     }

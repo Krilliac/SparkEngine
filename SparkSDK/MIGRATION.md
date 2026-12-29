@@ -5,7 +5,20 @@ The SDK ABI is an exact-match contract. `SPARK_SDK_VERSION` is defined in
 rebuilt against the installed SDK before loading. There is no N-1 module load
 or automatic ABI migration.
 
-## Current version: SDK ABI v13
+## Current version: SDK ABI v14
+
+Rebuild the host, every module and the matching sidecars together. All 99
+`IEngineContext` virtual slots retain their v13 order. `ITemplateSceneService`
+appends 14 gameplay, visual-state, project-root and input slots, and
+`Spark/TemplateHud.h` publishes header-only ImGui overlay helpers over
+`Spark/UiTheme.h`. All nine starter templates (`EmptyProject`, `Blank3D`,
+`FPSStarter`, `MMOStarter`, `MultiplayerArena`, `PlatformerKit`, `RPGStarter`,
+`ThirdPersonStarter`, and `TopDownStarter`) now build purely against the
+public `GameModules` CMake component with zero private `SparkEngine` or
+`ThirdParty` include paths. The module descriptor remains at version 1 and 64
+bytes, the runtime ABI remains at 1, and save and network formats are unchanged.
+
+## Previous version: SDK ABI v13
 
 Rebuild the host, every module and the matching sidecars together. The first
 98 context slots retain their order. Slot 99 adds `GetTemplateSceneService()`.

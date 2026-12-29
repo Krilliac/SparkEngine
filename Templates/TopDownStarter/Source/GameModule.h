@@ -2,8 +2,6 @@
 
 #include <Spark/SparkSDK.h>
 
-#include "Game/TemplateRuntime.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -41,9 +39,9 @@ class TopDownStarterModule final : public Spark::IModule
 
     bool OnLoad(Spark::IEngineContext* context) override
     {
+        OnUnload();
         m_context = context;
         ResetSceneDefaults();
-        ResetEntityHandles();
         m_attackHeld = false;
         m_collectHeld = false;
         m_restartHeld = false;
@@ -51,36 +49,27 @@ class TopDownStarterModule final : public Spark::IModule
         m_controlsLegendHeld = false;
         m_controlsLegendVisible = true;
 
-        if (!m_runtime.Load(context, "TopDownStarter", {"Startup.sparkscene", "Scenes/Skirmish.sparkscene"},
-                            [this](const Spark::Templates::TemplateRuntimeScene& scene)
-                            {
-                                m_cameraEntity = scene.Find("Main Camera");
-                                m_playerEntity = scene.Find("Player");
-                                m_enemyEntity = scene.Find("Enemy");
-                                m_pickupEntity = scene.Find("Energy Pickup");
-                                return scene.Get<Transform>(m_cameraEntity) && scene.Get<Camera>(m_cameraEntity) &&
-                                       scene.Get<Transform>(m_playerEntity) &&
-                                       scene.Get<MeshRenderer>(m_playerEntity) && scene.Get<Transform>(m_enemyEntity) &&
-                                       scene.Get<MeshRenderer>(m_enemyEntity) && scene.Get<Transform>(m_pickupEntity) &&
-                                       scene.Get<MeshRenderer>(m_pickupEntity);
-                            }))
+        if (context)
         {
-            ResetEntityHandles();
-            m_context = nullptr;
-            return false;
+            m_scene = context->GetTemplateSceneService();
+            if (!m_scene || !LoadScene())
+            {
+                OnUnload();
+                return false;
+            }
         }
 
-        if (m_runtime.IsActive())
-            CaptureSceneState();
         Restart();
-        if (m_runtime.IsActive() && m_runtime.GetGraphics())
+        if (context && context->GetGraphics() != nullptr)
         {
-            m_hudEntity = m_runtime.CreateSprite("TopDown Status HUD", "Assets/top_down_runtime_sheet.png",
-                                                 Spark::Templates::TemplateRuntimeScene::SheetCell(0, 2));
-            m_enemyHudEntity = m_runtime.CreateSprite("TopDown Enemy HUD", "Assets/top_down_runtime_sheet.png",
-                                                      Spark::Templates::TemplateRuntimeScene::SheetCell(1, 0));
-            m_pickupHudEntity = m_runtime.CreateSprite("TopDown Pickup HUD", "Assets/top_down_runtime_sheet.png",
-                                                       Spark::Templates::TemplateRuntimeScene::SheetCell(2, 1));
+            m_hudEntity = m_scene->CreateHudSprite(m_session, "TopDown Status HUD", "Assets/top_down_runtime_sheet.png",
+                                                   Spark::MakeTemplateSheetCell(0, 2), {1.0f, 1.0f, 1.0f, 1.0f});
+            m_enemyHudEntity =
+                m_scene->CreateHudSprite(m_session, "TopDown Enemy HUD", "Assets/top_down_runtime_sheet.png",
+                                         Spark::MakeTemplateSheetCell(1, 0), {1.0f, 1.0f, 1.0f, 1.0f});
+            m_pickupHudEntity =
+                m_scene->CreateHudSprite(m_session, "TopDown Pickup HUD", "Assets/top_down_runtime_sheet.png",
+                                         Spark::MakeTemplateSheetCell(2, 1), {1.0f, 1.0f, 1.0f, 1.0f});
         }
         SyncRuntimeState();
         return true;
@@ -88,8 +77,8 @@ class TopDownStarterModule final : public Spark::IModule
 
     void OnUnload() override
     {
-        m_runtime.Unload();
-        ResetEntityHandles();
+        CloseScene();
+        m_scene = nullptr;
         m_controlsLegendHeld = false;
         m_context = nullptr;
     }
@@ -99,7 +88,9 @@ class TopDownStarterModule final : public Spark::IModule
     void OnUpdate(float deltaTime) override
     {
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
 
         m_enemyAttackCooldown = std::max(0.0f, m_enemyAttackCooldown - deltaTime);
         m_dashCooldown = std::max(0.0f, m_dashCooldown - deltaTime);
@@ -107,7 +98,9 @@ class TopDownStarterModule final : public Spark::IModule
         m_enemyHitFlashRemaining = std::max(0.0f, m_enemyHitFlashRemaining - deltaTime);
         UpdateRuntimeInput(deltaTime);
         if (!m_state.pickupCollected)
+        {
             m_pickupTime += deltaTime;
+        }
         if (!m_state.enemyDefeated && !m_state.playerDefeated && !m_state.won)
         {
             const float dx = m_state.playerX - m_state.enemyX;
@@ -130,20 +123,37 @@ class TopDownStarterModule final : public Spark::IModule
                 m_enemyAttackCooldown = kEnemyAttackInterval;
                 m_playerHitFlashRemaining = kHitFlashSeconds;
                 if (m_state.playerHealth == 0.0f)
+                {
                     m_state.playerDefeated = true;
+                }
             }
         }
         SyncRuntimeState();
     }
 
-    void OnRender() override { m_runtime.Render(m_cameraEntity); }
-    void OnResize(int width, int height) override { m_runtime.Resize(width, height); }
+    void OnRender() override
+    {
+        if (m_scene)
+        {
+            m_scene->RenderSession(m_session, m_cameraEntity);
+        }
+    }
+
+    void OnResize(int width, int height) override
+    {
+        if (m_scene)
+        {
+            m_scene->ResizeViewport(m_session, width, height);
+        }
+    }
 
     void OnImGui() override
     {
-#ifdef SPARK_HAS_IMGUI
-        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+        if (!m_scene || !m_scene->IsSessionActive(m_session) || ImGui::GetCurrentContext() == nullptr)
+        {
             return;
+        }
         RenderOverlay();
 #endif
     }
@@ -152,7 +162,9 @@ class TopDownStarterModule final : public Spark::IModule
     {
         if (!std::isfinite(xAxis) || !std::isfinite(zAxis) || !std::isfinite(deltaTime) || deltaTime <= 0.0f ||
             m_state.playerHealth <= 0.0f || m_state.playerDefeated || m_state.won)
+        {
             return;
+        }
 
         xAxis = std::clamp(xAxis, -1.0f, 1.0f);
         zAxis = std::clamp(zAxis, -1.0f, 1.0f);
@@ -164,14 +176,18 @@ class TopDownStarterModule final : public Spark::IModule
         const float movedX = m_state.playerX - previousX;
         const float movedZ = m_state.playerZ - previousZ;
         if (std::abs(movedX) > 0.0001f || std::abs(movedZ) > 0.0001f)
+        {
             m_playerYawDegrees = std::atan2(movedX, movedZ) * kRadiansToDegrees;
+        }
         UpdateCameraTracking();
     }
 
     void PanCamera(float xDelta, float zDelta)
     {
         if (!std::isfinite(xDelta) || !std::isfinite(zDelta))
+        {
             return;
+        }
         m_cameraPanX = std::clamp(m_cameraPanX + xDelta, -10.0f, 10.0f);
         m_cameraPanZ = std::clamp(m_cameraPanZ + zDelta, -10.0f, 10.0f);
         UpdateCameraTracking();
@@ -180,7 +196,9 @@ class TopDownStarterModule final : public Spark::IModule
     void ZoomCamera(float delta)
     {
         if (std::isfinite(delta))
+        {
             m_state.cameraHeight = std::clamp(m_state.cameraHeight + delta, 8.0f, 30.0f);
+        }
     }
 
     bool TryCollectPickup()
@@ -200,7 +218,9 @@ class TopDownStarterModule final : public Spark::IModule
     bool TryDash()
     {
         if (m_dashCooldown > 0.0f || m_state.playerDefeated || m_state.won || m_state.playerHealth <= 0.0f)
+        {
             return false;
+        }
         const float yawRad = m_playerYawDegrees / kRadiansToDegrees;
         m_state.playerX = std::clamp(m_state.playerX + std::sin(yawRad) * kDashDistance, -9.0f, 9.0f);
         m_state.playerZ = std::clamp(m_state.playerZ + std::cos(yawRad) * kDashDistance, -9.0f, 9.0f);
@@ -299,159 +319,238 @@ class TopDownStarterModule final : public Spark::IModule
 
     void UpdateRuntimeInput(float deltaTime)
     {
-        InputManager* input = m_runtime.GetInput();
-        if (!input)
+        if (!m_context || !m_context->GetInput())
+        {
             return;
+        }
 
         float xAxis = 0.0f;
         float zAxis = 0.0f;
-        if (input->IsKeyDown('D'))
+        if (m_scene->IsKeyDown('D'))
+        {
             xAxis += 1.0f;
-        if (input->IsKeyDown('A'))
+        }
+        if (m_scene->IsKeyDown('A'))
+        {
             xAxis -= 1.0f;
-        if (input->IsKeyDown('W'))
+        }
+        if (m_scene->IsKeyDown('W'))
+        {
             zAxis += 1.0f;
-        if (input->IsKeyDown('S'))
+        }
+        if (m_scene->IsKeyDown('S'))
+        {
             zAxis -= 1.0f;
+        }
         Move(xAxis, zAxis, deltaTime);
 
         float panX = 0.0f;
         float panZ = 0.0f;
-        if (input->IsKeyDown(VK_RIGHT))
+        if (m_scene->IsKeyDown(Spark::TemplateKey::Right))
+        {
             panX += 1.0f;
-        if (input->IsKeyDown(VK_LEFT))
+        }
+        if (m_scene->IsKeyDown(Spark::TemplateKey::Left))
+        {
             panX -= 1.0f;
-        if (input->IsKeyDown(VK_UP))
+        }
+        if (m_scene->IsKeyDown(Spark::TemplateKey::Up))
+        {
             panZ += 1.0f;
-        if (input->IsKeyDown(VK_DOWN))
+        }
+        if (m_scene->IsKeyDown(Spark::TemplateKey::Down))
+        {
             panZ -= 1.0f;
+        }
         PanCamera(panX * 6.0f * deltaTime, panZ * 6.0f * deltaTime);
-        if (input->IsKeyDown('Q'))
+        if (m_scene->IsKeyDown('Q'))
+        {
             ZoomCamera(-10.0f * deltaTime);
-        if (input->IsKeyDown('E'))
+        }
+        if (m_scene->IsKeyDown('E'))
+        {
             ZoomCamera(10.0f * deltaTime);
+        }
 
-        const bool attackDown = input->IsKeyDown(VK_SPACE);
+        const bool attackDown = m_scene->IsKeyDown(Spark::TemplateKey::Space);
         if (attackDown && !m_attackHeld)
+        {
             AttackEnemy();
+        }
         m_attackHeld = attackDown;
 
-        const bool collectDown = input->IsKeyDown('F');
+        const bool collectDown = m_scene->IsKeyDown('F');
         if (collectDown && !m_collectHeld)
+        {
             TryCollectPickup();
+        }
         m_collectHeld = collectDown;
 
-        const bool dashDown = input->IsKeyDown(VK_SHIFT);
+        const bool dashDown = m_scene->IsKeyDown(Spark::TemplateKey::Shift);
         if (dashDown && !m_dashHeld)
+        {
             TryDash();
+        }
         m_dashHeld = dashDown;
 
-        const bool restartDown = input->IsKeyDown('R');
+        const bool restartDown = m_scene->IsKeyDown('R');
         if (restartDown && !m_restartHeld)
+        {
             Restart();
+        }
         m_restartHeld = restartDown;
 
-        const bool legendDown = input->IsKeyDown(VK_F1);
+        const bool legendDown = m_scene->IsKeyDown(Spark::TemplateKey::F1);
         if (legendDown && !m_controlsLegendHeld)
+        {
             ToggleControlsLegend();
+        }
         m_controlsLegendHeld = legendDown;
     }
 
-    void CaptureSceneState()
+    bool LoadScene()
     {
-        if (const Transform* player = m_runtime.Get<Transform>(m_playerEntity))
+        // A loadable startup scene can still lack this game's required entities.
+        for (const char* path : {"Startup.sparkscene", "Scenes/Skirmish.sparkscene"})
         {
-            m_playerSpawnPosition = player->position;
-            m_playerSpawnRotation = player->rotation;
+            m_session = m_scene->OpenSession("TopDownStarter");
+            if (m_session == Spark::InvalidTemplateSceneSession)
+            {
+                return false;
+            }
+            if (m_scene->LoadSceneFromCandidates(m_session, &path, 1) && CaptureScene())
+            {
+                return true;
+            }
+            CloseScene();
         }
-        if (const Transform* enemy = m_runtime.Get<Transform>(m_enemyEntity))
+        return false;
+    }
+
+    void CloseScene()
+    {
+        if (m_scene && m_session != Spark::InvalidTemplateSceneSession)
         {
-            m_enemySpawnPosition = enemy->position;
-            m_enemySpawnRotation = enemy->rotation;
+            m_scene->CloseSession(m_session);
         }
-        if (const Transform* pickup = m_runtime.Get<Transform>(m_pickupEntity))
-            m_pickupPosition = pickup->position;
-        if (const Transform* camera = m_runtime.Get<Transform>(m_cameraEntity))
+        m_session = Spark::InvalidTemplateSceneSession;
+        ResetEntityHandles();
+    }
+
+    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform) const
+    {
+        return m_scene->HasMeshRenderer(m_session, entity) && m_scene->GetTransform(m_session, entity, transform);
+    }
+
+    bool CaptureScene()
+    {
+        m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
+        m_playerEntity = m_scene->FindEntity(m_session, "Player");
+        m_enemyEntity = m_scene->FindEntity(m_session, "Enemy");
+        m_pickupEntity = m_scene->FindEntity(m_session, "Energy Pickup");
+
+        Spark::TemplateTransform camera{}, player{}, enemy{}, pickup{};
+        if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
+            !m_scene->GetTransform(m_session, m_cameraEntity, camera) || !ReadVisual(m_playerEntity, player) ||
+            !ReadVisual(m_enemyEntity, enemy) || !ReadVisual(m_pickupEntity, pickup))
         {
-            m_cameraSpawnPosition = camera->position;
-            m_cameraPitchDegrees = std::clamp(camera->rotation.x, -89.0f, 89.0f);
-            m_cameraYawDegrees = camera->rotation.y;
+            return false;
         }
+
+        m_playerSpawnPosition = {player.posX, player.posY, player.posZ};
+        m_playerSpawnRotation = {player.rotX, player.rotY, player.rotZ};
+        m_enemySpawnPosition = {enemy.posX, enemy.posY, enemy.posZ};
+        m_enemySpawnRotation = {enemy.rotX, enemy.rotY, enemy.rotZ};
+        m_pickupPosition = {pickup.posX, pickup.posY, pickup.posZ};
+        m_cameraSpawnPosition = {camera.posX, camera.posY, camera.posZ};
+        m_cameraPitchDegrees = std::clamp(camera.rotX, -89.0f, 89.0f);
+        m_cameraYawDegrees = camera.rotY;
+        return true;
     }
 
     void SyncRuntimeState()
     {
-        if (Transform* player = m_runtime.Get<Transform>(m_playerEntity))
+        if (!m_scene)
         {
-            player->position = {m_state.playerX, m_playerSpawnPosition.y, m_state.playerZ};
-            player->rotation.y = m_playerYawDegrees;
-            m_runtime.MarkTransformDirty(m_playerEntity);
-        }
-        if (Transform* enemy = m_runtime.Get<Transform>(m_enemyEntity))
-        {
-            enemy->position = {m_state.enemyX, m_enemySpawnPosition.y, m_state.enemyZ};
-            enemy->rotation.y = m_enemyYawDegrees;
-            m_runtime.MarkTransformDirty(m_enemyEntity);
-        }
-        if (m_runtime.Get<Transform>(m_cameraEntity))
-        {
-            const DirectX::XMFLOAT3 camPos = {m_state.cameraX, m_state.cameraHeight, m_state.cameraZ};
-            const DirectX::XMFLOAT3 camRot = {m_cameraPitchDegrees, m_cameraYawDegrees, 0.0f};
-            m_runtime.SetTransform(m_cameraEntity, camPos, camRot);
-        }
-        if (MeshRenderer* player = m_runtime.Get<MeshRenderer>(m_playerEntity))
-        {
-            player->visible = !m_state.playerDefeated;
-            player->emissive = m_playerHitFlashRemaining > 0.0f ? 0.85f : 0.05f;
-        }
-        if (MeshRenderer* enemy = m_runtime.Get<MeshRenderer>(m_enemyEntity))
-        {
-            enemy->visible = !m_state.enemyDefeated;
-            enemy->emissive = m_enemyHitFlashRemaining > 0.0f ? 0.95f : 0.08f;
-        }
-        if (MeshRenderer* pickup = m_runtime.Get<MeshRenderer>(m_pickupEntity))
-            pickup->visible = !m_state.pickupCollected;
-        if (Transform* pickup = m_runtime.Get<Transform>(m_pickupEntity))
-        {
-            pickup->position.y = m_pickupPosition.y + 0.15f * std::sin(m_pickupTime * 2.5f);
-            pickup->rotation.y = std::fmod(m_pickupTime * 70.0f, 360.0f);
-            m_runtime.MarkTransformDirty(m_pickupEntity);
+            return;
         }
 
-        if (SpriteRenderer* hud = m_runtime.Get<SpriteRenderer>(m_hudEntity))
+        Spark::TemplateTransform t{};
+        if (m_scene->GetTransform(m_session, m_playerEntity, t))
+        {
+            t.posX = m_state.playerX;
+            t.posY = m_playerSpawnPosition.y;
+            t.posZ = m_state.playerZ;
+            t.rotY = m_playerYawDegrees;
+            m_scene->SetTransform(m_session, m_playerEntity, t);
+        }
+        if (m_scene->GetTransform(m_session, m_enemyEntity, t))
+        {
+            t.posX = m_state.enemyX;
+            t.posY = m_enemySpawnPosition.y;
+            t.posZ = m_state.enemyZ;
+            t.rotY = m_enemyYawDegrees;
+            m_scene->SetTransform(m_session, m_enemyEntity, t);
+        }
+        if (m_scene->GetTransform(m_session, m_cameraEntity, t))
+        {
+            t.posX = m_state.cameraX;
+            t.posY = m_state.cameraHeight;
+            t.posZ = m_state.cameraZ;
+            t.rotX = m_cameraPitchDegrees;
+            t.rotY = m_cameraYawDegrees;
+            t.rotZ = 0.0f;
+            m_scene->SetTransform(m_session, m_cameraEntity, t);
+        }
+        m_scene->SetEntityVisible(m_session, m_playerEntity, !m_state.playerDefeated);
+        m_scene->SetEntityEmissive(m_session, m_playerEntity, m_playerHitFlashRemaining > 0.0f ? 0.85f : 0.05f);
+        m_scene->SetEntityVisible(m_session, m_enemyEntity, !m_state.enemyDefeated);
+        m_scene->SetEntityEmissive(m_session, m_enemyEntity, m_enemyHitFlashRemaining > 0.0f ? 0.95f : 0.08f);
+        m_scene->SetEntityVisible(m_session, m_pickupEntity, !m_state.pickupCollected);
+        if (m_scene->GetTransform(m_session, m_pickupEntity, t))
+        {
+            t.posY = m_pickupPosition.y + 0.15f * std::sin(m_pickupTime * 2.5f);
+            t.rotY = std::fmod(m_pickupTime * 70.0f, 360.0f);
+            m_scene->SetTransform(m_session, m_pickupEntity, t);
+        }
+
+        if (m_hudEntity != Spark::InvalidTemplateEntity)
         {
             if (m_state.won)
             {
-                hud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(1, 2);
-                hud->color = {0.3f, 1.0f, 0.55f, 0.95f};
+                m_scene->SetSpriteUvRect(m_session, m_hudEntity, Spark::MakeTemplateSheetCell(1, 2));
+                m_scene->SetSpriteColor(m_session, m_hudEntity, {0.3f, 1.0f, 0.55f, 0.95f});
             }
             else if (m_state.playerDefeated)
             {
-                hud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(2, 2);
-                hud->color = {1.0f, 0.25f, 0.2f, 0.95f};
+                m_scene->SetSpriteUvRect(m_session, m_hudEntity, Spark::MakeTemplateSheetCell(2, 2));
+                m_scene->SetSpriteColor(m_session, m_hudEntity, {1.0f, 0.25f, 0.2f, 0.95f});
             }
             else
             {
-                hud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(0, 2);
-                hud->color = {1.0f, 1.0f, 1.0f, 0.95f};
+                m_scene->SetSpriteUvRect(m_session, m_hudEntity, Spark::MakeTemplateSheetCell(0, 2));
+                m_scene->SetSpriteColor(m_session, m_hudEntity, {1.0f, 1.0f, 1.0f, 0.95f});
             }
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudEntity, -0.13f, 0.09f, 0.32f, 0.085f, 0.055f);
         }
-        if (SpriteRenderer* enemyHud = m_runtime.Get<SpriteRenderer>(m_enemyHudEntity))
+        if (m_enemyHudEntity != Spark::InvalidTemplateEntity)
         {
             const float healthRatio = std::clamp(m_state.enemyHealth / 75.0f, 0.0f, 1.0f);
-            enemyHud->color = {1.0f, 0.25f + 0.75f * healthRatio, 0.25f + 0.75f * healthRatio, 0.95f};
-            enemyHud->visible = !m_state.enemyDefeated && !m_state.playerDefeated;
+            m_scene->SetSpriteColor(m_session, m_enemyHudEntity,
+                                    {1.0f, 0.25f + 0.75f * healthRatio, 0.25f + 0.75f * healthRatio, 0.95f});
+            m_scene->SetEntityVisible(m_session, m_enemyHudEntity, !m_state.enemyDefeated && !m_state.playerDefeated);
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_enemyHudEntity, 0.0f, 0.09f, 0.32f, 0.055f, 0.055f);
         }
-        if (SpriteRenderer* pickupHud = m_runtime.Get<SpriteRenderer>(m_pickupHudEntity))
+        if (m_pickupHudEntity != Spark::InvalidTemplateEntity)
         {
-            pickupHud->sourceRect = Spark::Templates::TemplateRuntimeScene::SheetCell(
-                m_state.pickupCollected ? 1u : 2u, m_state.pickupCollected ? 2u : 1u);
-            pickupHud->color = m_state.pickupCollected ? DirectX::XMFLOAT4{0.35f, 1.0f, 0.55f, 0.95f}
-                                                       : DirectX::XMFLOAT4{1.0f, 1.0f, 1.0f, 0.95f};
+            m_scene->SetSpriteUvRect(
+                m_session, m_pickupHudEntity,
+                Spark::MakeTemplateSheetCell(m_state.pickupCollected ? 1u : 2u, m_state.pickupCollected ? 2u : 1u));
+            m_scene->SetSpriteColor(m_session, m_pickupHudEntity,
+                                    m_state.pickupCollected ? Spark::TemplateColorRgba{0.35f, 1.0f, 0.55f, 0.95f}
+                                                            : Spark::TemplateColorRgba{1.0f, 1.0f, 1.0f, 0.95f});
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_pickupHudEntity, 0.13f, 0.09f, 0.32f, 0.055f, 0.055f);
         }
-        m_runtime.PlaceHud(m_cameraEntity, m_hudEntity, -0.13f, 0.09f, 0.32f, 0.085f, 0.055f);
-        m_runtime.PlaceHud(m_cameraEntity, m_enemyHudEntity, 0.0f, 0.09f, 0.32f, 0.055f, 0.055f);
-        m_runtime.PlaceHud(m_cameraEntity, m_pickupHudEntity, 0.13f, 0.09f, 0.32f, 0.055f, 0.055f);
     }
 
     void UpdateCameraTracking()
@@ -481,16 +580,16 @@ class TopDownStarterModule final : public Spark::IModule
 
     void ResetEntityHandles()
     {
-        m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_playerEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_enemyEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_pickupEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_hudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_enemyHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-        m_pickupHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+        m_cameraEntity = Spark::InvalidTemplateEntity;
+        m_playerEntity = Spark::InvalidTemplateEntity;
+        m_enemyEntity = Spark::InvalidTemplateEntity;
+        m_pickupEntity = Spark::InvalidTemplateEntity;
+        m_hudEntity = Spark::InvalidTemplateEntity;
+        m_enemyHudEntity = Spark::InvalidTemplateEntity;
+        m_pickupHudEntity = Spark::InvalidTemplateEntity;
     }
 
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
     void RenderOverlay() const
     {
         using Spark::Ui::Sdk::HudFont;
@@ -498,10 +597,14 @@ class TopDownStarterModule final : public Spark::IModule
 
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+        {
             return;
+        }
         ImDrawList* dl = ImGui::GetBackgroundDrawList();
         if (!dl)
+        {
             return;
+        }
 
         const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
         const float margin = p.Px(18.0f);
@@ -548,9 +651,13 @@ class TopDownStarterModule final : public Spark::IModule
 
         char dashBuf[64];
         if (m_dashCooldown <= 0.0f)
+        {
             std::snprintf(dashBuf, sizeof(dashBuf), "Dash [Shift]: READY");
+        }
         else
+        {
             std::snprintf(dashBuf, sizeof(dashBuf), "Dash [Shift]: %.1fs", m_dashCooldown);
+        }
         dl->AddText(HudFont(), p.Px(11.0f), ImVec2(rightMin.x + p.Px(12.0f), rightMin.y + p.Px(30.0f)),
                     m_dashCooldown <= 0.0f ? p.success : p.warn, dashBuf);
         Spark::Templates::Hud::DrawProgressBar(
@@ -579,14 +686,15 @@ class TopDownStarterModule final : public Spark::IModule
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
-    Spark::Templates::TemplateRuntimeScene m_runtime;
+    Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     TopDownStarterState m_state;
-    DirectX::XMFLOAT3 m_playerSpawnPosition{0.0f, 0.5f, 0.0f};
-    DirectX::XMFLOAT3 m_playerSpawnRotation{};
-    DirectX::XMFLOAT3 m_enemySpawnPosition{6.0f, 0.5f, 4.0f};
-    DirectX::XMFLOAT3 m_enemySpawnRotation{};
-    DirectX::XMFLOAT3 m_pickupPosition{-4.0f, 0.35f, 3.0f};
-    DirectX::XMFLOAT3 m_cameraSpawnPosition{0.0f, 20.0f, 0.0f};
+    Spark::Vec3 m_playerSpawnPosition{0.0f, 0.5f, 0.0f};
+    Spark::Vec3 m_playerSpawnRotation{};
+    Spark::Vec3 m_enemySpawnPosition{6.0f, 0.5f, 4.0f};
+    Spark::Vec3 m_enemySpawnRotation{};
+    Spark::Vec3 m_pickupPosition{-4.0f, 0.35f, 3.0f};
+    Spark::Vec3 m_cameraSpawnPosition{0.0f, 20.0f, 0.0f};
     float m_cameraPanX = 0.0f;
     float m_cameraPanZ = 0.0f;
     float m_cameraPitchDegrees = 89.0f;
@@ -602,13 +710,13 @@ class TopDownStarterModule final : public Spark::IModule
     uint32_t m_score = 0;
     uint32_t m_shotsFired = 0;
     uint32_t m_shotsHit = 0;
-    uint32_t m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_playerEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_enemyEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_pickupEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_hudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_enemyHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
-    uint32_t m_pickupHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+    Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_playerEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_enemyEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_pickupEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_hudEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_enemyHudEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_pickupHudEntity = Spark::InvalidTemplateEntity;
     bool m_attackHeld = false;
     bool m_collectHeld = false;
     bool m_restartHeld = false;

@@ -10,11 +10,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-if(WIN32)
-    find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
-else()
-    find_package(SparkEngine CONFIG REQUIRED)
-endif()
+find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
 
 set(GAME_SOURCES
     Source/GameModule.cpp
@@ -23,8 +19,3 @@ set(GAME_SOURCES
 
 spark_add_game_module(FPSStarter ${GAME_SOURCES})
 target_include_directories(FPSStarter PRIVATE "Source")
-if(WIN32)
-    target_include_directories(FPSStarter SYSTEM PRIVATE
-        "${SPARK_ENGINE_INCLUDE_DIR}/SparkEngine"
-        "${SPARK_ENGINE_INCLUDE_DIR}/SparkEngine/ThirdParty")
-endif()

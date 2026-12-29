@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -31,6 +32,7 @@
 
 namespace Spark
 {
+    class VirtualFileSystem;
 
     // =============================================================================
     // ModInfo
@@ -81,6 +83,12 @@ namespace Spark
         ModSystem();
         ~ModSystem() = default;
 
+        /// @brief Bind a non-owning VFS for subsequent loads. Null restores EngineContext lookup.
+        void SetVirtualFileSystem(VirtualFileSystem* vfs);
+
+        /// @brief Release mod resources, callbacks and the VFS binding.
+        void Shutdown();
+
         /**
      * @brief Scan a directory for available mods.
      * @details The mods directory is untrusted input. Thread affinity: game thread only
@@ -116,7 +124,7 @@ namespace Spark
         void DisableMod(const std::string& modId);
 
         /**
-     * @brief Load all enabled mods in dependency order.
+     * @brief Unload disabled mods, then load enabled mods in dependency order.
      * @return true if all mods loaded successfully.
      */
         bool LoadEnabledMods();
@@ -128,9 +136,8 @@ namespace Spark
 
         /**
      * @brief Load a single mod.
-     * @details The engine loads no mod content itself: a mod becomes Active once it
-     *          passes validation and is announced to the OnModLoaded subscribers, which
-     *          own loading its assets. A mod that ships script content (a Scripts/
+     * @details Mounts Assets and top-level .spk files before notifying subscribers
+     *          when a VFS is available. A mod that ships script content (a Scripts/
      *          directory or any .as file) is refused with ModState::Error, because no
      *          sandboxed mod-script loader exists and mod.allowScriptMods /
      *          mod.sandboxMods are not enforced.
@@ -228,6 +235,11 @@ namespace Spark
         /// Parses manifest bytes already read from the mod directory. @p path only labels
         /// log messages; nothing is reopened by it.
         bool ParseModJson(const std::string& content, const std::string& path, ModInfo& info);
+
+        struct MountSet;
+        bool MountModResources(const ModInfo& mod);
+        VirtualFileSystem* m_vfs = nullptr;
+        std::unordered_map<std::string, std::shared_ptr<MountSet>> m_mounts;
 
         std::function<void(const std::string&)> m_manifestOpenProbe;
         std::unordered_map<std::string, ModInfo> m_mods;

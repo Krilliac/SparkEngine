@@ -128,6 +128,9 @@ namespace Spark
         /// @return true on success.
         bool Open(const std::string& filePath);
 
+        /// @brief Adopt an already-verified open binary C stream (closed by SparkPakReader) and read its TOC.
+        bool Open(FILE* ownedFile, const std::string& displayPath);
+
         /// @brief Close the archive and release resources.
         void Close();
 
