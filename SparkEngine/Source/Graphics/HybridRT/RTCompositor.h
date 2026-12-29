@@ -59,7 +59,7 @@ namespace Spark::Graphics
 
         /// @brief Composite all RT + SS results into the final lighting buffer
         /// @param ssrSettings Current SSR config — used to set fallback weight
-        void Composite(RHI::IRHICommandList* cmd, RHI::IRHITexture* rtReflections, RHI::IRHITexture* rtGI,
+        bool Composite(RHI::IRHICommandList* cmd, RHI::IRHITexture* rtReflections, RHI::IRHITexture* rtGI,
                        RHI::IRHITexture* rtShadows, RHI::IRHITexture* ssReflections, RHI::IRHITexture* ssao,
                        RHI::IRHITexture* lightingBuffer, RHI::IRHITexture* gbufferNormals,
                        RHI::IRHITexture* gbufferAlbedo, RHI::IRHITexture* output, const SSRSettings& ssrSettings,
@@ -74,6 +74,8 @@ namespace Spark::Graphics
         std::unique_ptr<RHI::IRHIBuffer> m_constantBuffer;
         std::unique_ptr<RHI::IRHITexture> m_historyBuffer; ///< Previous frame for temporal accumulation
 
+        std::unique_ptr<RHI::IRHITexture> m_neutralAO;
+        bool m_historyValid = false;
         CompositeConstants m_constants;
         uint32_t m_width = 0;
         uint32_t m_height = 0;

@@ -39,6 +39,7 @@
 #endif
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -162,7 +163,7 @@ namespace Spark::Graphics::Neural
         std::unordered_map<uint32_t, std::vector<float>> m_cpuWeights;
 
         // SIMD-optimized weight layout for accelerated CPU inference
-        std::unordered_map<uint32_t, AlignedWeightLayout> m_alignedWeights;
+        std::unordered_map<uint32_t, std::shared_ptr<const AlignedWeightLayout>> m_alignedWeights;
 
 #ifdef SPARK_PLATFORM_WINDOWS
         ID3D11Device* m_device = nullptr;

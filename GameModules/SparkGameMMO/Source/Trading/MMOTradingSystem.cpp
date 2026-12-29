@@ -61,8 +61,9 @@ namespace MMO
                 if (listing.timeRemaining <= 0.0f)
                 {
                     listing.expired = true;
-                    // If there was a bid, the high bidder wins and seller receives proceeds
-                    if (listing.currentBid > 0 && listing.highBidderId != 0)
+                    // If there was an escrowed bid on an escrowed item, the high bidder wins and seller receives proceeds
+                    if (listing.itemEscrowed && listing.bidEscrowed && listing.currentBid > 0 &&
+                        listing.highBidderId != 0)
                     {
                         listing.sold = true;
                         CreditPendingCurrency(listing.sellerId, listing.currentBid);
@@ -70,11 +71,19 @@ namespace MMO
                         listing.bidEscrowed = false;
                         listing.itemEscrowed = false;
                     }
-                    else if (listing.itemEscrowed)
+                    else
                     {
-                        // Unsold listing: return escrowed item stack to seller
-                        QueuePendingItem(listing.sellerId, listing.itemDefId, listing.itemCount);
-                        listing.itemEscrowed = false;
+                        if (listing.bidEscrowed && listing.highBidderId != 0 && listing.currentBid > 0)
+                        {
+                            CreditPendingCurrency(listing.highBidderId, listing.currentBid);
+                            listing.bidEscrowed = false;
+                        }
+                        if (listing.itemEscrowed)
+                        {
+                            // Unsold or unbacked-bid listing: return escrowed item stack to seller
+                            QueuePendingItem(listing.sellerId, listing.itemDefId, listing.itemCount);
+                            listing.itemEscrowed = false;
+                        }
                     }
                 }
             }
@@ -555,7 +564,7 @@ namespace MMO
         {
             if (listing.listingId == listingId && !listing.sold && !listing.expired)
             {
-                if (listing.buyoutPrice <= 0 || buyerId == 0 || listing.sellerId == buyerId)
+                if (!listing.itemEscrowed || listing.buyoutPrice <= 0 || buyerId == 0 || listing.sellerId == buyerId)
                 {
                     return false;
                 }

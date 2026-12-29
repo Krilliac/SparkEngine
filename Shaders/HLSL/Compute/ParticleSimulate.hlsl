@@ -12,9 +12,9 @@
 struct GPUParticle
 {
     float3 position;
-    float  lifetime;      // remaining lifetime
-    float3 velocity;
     float  age;           // total age (lifetime_initial - lifetime)
+    float3 velocity;
+    float  lifetime;      // remaining lifetime
     float4 color;         // current RGBA
     float  size;          // current billboard size
     float  rotation;      // current rotation angle (radians)
@@ -25,27 +25,27 @@ struct GPUParticle
 // Simulation parameters uploaded per-frame
 cbuffer SimulationConstants : register(b0)
 {
-    float  deltaTime;
-    float  totalTime;
+    float3 emitterPosition;
+    float deltaTime;
     float3 gravity;
-    float  drag;
-    uint   maxParticles;
-    float  pad0;
-
-    // Wind
-    float3 windDirection;
-    float  windStrength;
-
-    // Turbulence
-    float  turbulenceStrength;
-    float  turbulenceFrequency;
-    float  turbulenceOctaves;
-    float  pad1;
-
-    // Camera for sorting
-    float3 cameraPosition;
-    float  pad2;
+    float drag;
+    float emissionRate;
+    float shapeRadius;
+    float coneAngle;
+    uint maxParticles;
+    float4 lifetimeRange;
+    float4 sizeRange;
+    float4 rotSpeedRange;
+    uint emitCount;
+    uint emitterShape;
+    float gravityMultiplier;
+    float totalTime;
 };
+
+static const float3 windDirection = float3(0, 0, 0);
+static const float windStrength = 0.0;
+static const float turbulenceStrength = 0.0;
+static const float turbulenceFrequency = 1.0;
 
 // Color gradient for "color over lifetime" (up to 8 keys)
 cbuffer ColorGradient : register(b1)
@@ -69,14 +69,11 @@ RWStructuredBuffer<GPUParticle> particles : register(u0);
 // Dead list: indices of dead particles available for reuse
 AppendStructuredBuffer<uint> deadList : register(u1);
 
-// Alive count + indirect draw args: [aliveCount, verticesPerInstance, startVertex, startInstance]
+// DrawInstancedIndirect args: [verticesPerInstance, aliveCount, startVertex, startInstance]
 RWBuffer<uint> indirectArgs : register(u2);
 
 // Alive particle indices for rendering (compacted)
 RWStructuredBuffer<uint> aliveList : register(u3);
-
-// Sort keys for back-to-front transparency (camera distance)
-RWStructuredBuffer<float> sortKeys : register(u4);
 
 // Simple pseudo-random noise based on particle index and time
 float Hash(uint seed)
@@ -175,7 +172,7 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
     float normalizedAge = p.age / initialLifetime;
 
     // Apply forces
-    float3 acceleration = gravity;
+    float3 acceleration = gravity * gravityMultiplier;
 
     // Wind
     acceleration += windDirection * windStrength;
@@ -205,10 +202,7 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     // Add to alive list for rendering (atomic append)
     uint aliveIndex;
-    InterlockedAdd(indirectArgs[0], 1, aliveIndex);
+    InterlockedAdd(indirectArgs[1], 1, aliveIndex);
     aliveList[aliveIndex] = index;
 
-    // Write sort key (distance to camera, negated for back-to-front)
-    float3 toCamera = cameraPosition - p.position;
-    sortKeys[aliveIndex] = -dot(toCamera, toCamera);
 }

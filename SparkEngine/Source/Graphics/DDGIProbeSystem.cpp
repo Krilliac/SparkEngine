@@ -51,7 +51,8 @@ namespace Spark::Graphics
 
     void DDGIProbeSystem::UpdateProbe(uint32_t ix, uint32_t iy, uint32_t iz, const DDGIRayResult* rays, int rayCount)
     {
-        if (!m_initialized || rayCount <= 0)
+        if (!m_initialized || !rays || rayCount <= 0 || ix >= m_settings.countX || iy >= m_settings.countY ||
+            iz >= m_settings.countZ)
             return;
 
         uint32_t idx = ProbeIndex(ix, iy, iz);
@@ -61,8 +62,6 @@ namespace Spark::Graphics
         std::array<float, DDGI_SH_COEFFICIENTS> newR{};
         std::array<float, DDGI_SH_COEFFICIENTS> newG{};
         std::array<float, DDGI_SH_COEFFICIENTS> newB{};
-
-        float validRayWeight = 0.0f;
 
         for (int r = 0; r < rayCount; ++r)
         {
@@ -78,24 +77,24 @@ namespace Spark::Graphics
             float basis[DDGI_SH_COEFFICIENTS];
             EvaluateSHBasis(dirX, dirY, dirZ, basis);
 
-            // Cosine-weight: radiance * max(dot(normal, direction), 0)
-            float cosWeight = std::max(0.0f, ray.hitNormalX * dirX + ray.hitNormalY * dirY + ray.hitNormalZ * dirZ);
-
-            validRayWeight += cosWeight;
+            // Incoming radiance comes from front faces. QueryIrradiance applies the cosine convolution.
+            if (ray.hitNormalX * dirX + ray.hitNormalY * dirY + ray.hitNormalZ * dirZ >= 0.0f)
+            {
+                continue;
+            }
 
             for (int c = 0; c < DDGI_SH_COEFFICIENTS; ++c)
             {
-                float bw = basis[c] * cosWeight;
+                float bw = basis[c];
                 newR[c] += ray.radianceR * bw;
                 newG[c] += ray.radianceG * bw;
                 newB[c] += ray.radianceB * bw;
             }
         }
 
-        // Normalize by total weight
-        if (validRayWeight > 0.0f)
+        // Uniform spherical samples have a solid angle of 4*pi / rayCount, including zero-radiance misses.
         {
-            float invWeight = (4.0f * 3.14159265f) / validRayWeight;
+            float invWeight = (4.0f * 3.14159265f) / static_cast<float>(rayCount);
             for (int c = 0; c < DDGI_SH_COEFFICIENTS; ++c)
             {
                 newR[c] *= invWeight;

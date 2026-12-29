@@ -14,11 +14,17 @@
 #pragma once
 
 #include "../../Core/Platform.h"
+#include "../RHI/RHIResources.h"
 
 #include <cstdint>
 #include <string>
-#include <unordered_map>
+#include <memory>
 #include <vector>
+
+namespace Spark::RHI
+{
+    class IRHIDevice;
+}
 
 namespace Spark::Graphics
 {
@@ -42,7 +48,7 @@ namespace Spark::Graphics
     };
 
     /**
-     * @brief A pooled resource entry with age tracking.
+     * @brief Render-thread-only entry owning its optional GPU resource. Move-only with noexcept implicit moves.
      */
     struct PooledResource
     {
@@ -50,6 +56,17 @@ namespace Spark::Graphics
         uint64_t handle = 0;
         uint32_t lastUsedFrame = 0;
         bool inUse = false;
+        enum class Kind
+        {
+            Metadata,
+            Texture,
+            Buffer
+        };
+        Kind kind = Kind::Metadata;
+        RHI::RHITextureDesc textureDesc;
+        RHI::RHIBufferDesc bufferDesc;
+        std::unique_ptr<RHI::IRHITexture> texture;
+        std::unique_ptr<RHI::IRHIBuffer> buffer;
     };
 
     /**
@@ -87,15 +104,26 @@ namespace Spark::Graphics
         /**
          * @brief Initialize the pool.
          * @param maxIdleFrames Number of frames a resource can be idle before being destroyed.
+         * @param device Borrowed device for typed acquisitions. Must outlive the initialized pool.
          * @return True if initialization succeeded.
          */
-        bool Initialize(uint32_t maxIdleFrames = 4);
+        bool Initialize(uint32_t maxIdleFrames = 4, RHI::IRHIDevice* device = nullptr);
+
+        /// Render-thread only. The pool owns resources until collection or Shutdown. The optional device
+        /// is borrowed and must outlive the pool. Null devices preserve descriptor-only analysis behavior.
+        /// Acquire scans reusable entries and allocates only when no idle descriptor matches.
+        uint64_t AcquireTexture(const RHI::RHITextureDesc& desc);
+        uint64_t AcquireBuffer(const RHI::RHIBufferDesc& desc);
+
+        /// Borrowed pointers remain valid until collection or Shutdown. Access from the render thread only.
+        RHI::IRHITexture* GetTexture(uint64_t handle) const;
+        RHI::IRHIBuffer* GetBuffer(uint64_t handle) const;
 
         /**
          * @brief Acquire a resource matching the given descriptor.
          *
-         * Returns an existing pooled resource if one with a matching descriptor
-         * is available, otherwise creates a new one.
+         * Legacy metadata-only acquisition. Returns an existing entry if a matching descriptor
+         * is available, otherwise creates a new entry. GPU passes use the typed acquisitions above.
          *
          * @param desc Resource descriptor to match.
          * @return Handle to the acquired resource.
@@ -144,6 +172,7 @@ namespace Spark::Graphics
         uint32_t m_maxIdleFrames = 4;
         uint32_t m_currentFrame = 0;
         uint64_t m_nextHandle = 1;
+        RHI::IRHIDevice* m_device = nullptr;
 
         std::vector<PooledResource> m_resources;
     };

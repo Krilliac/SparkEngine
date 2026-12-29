@@ -340,8 +340,13 @@ void InputManager::LogInputEvent(int key, bool isPressed)
 
 void InputManager::NotifyStateChange()
 {
-    if (m_stateCallback)
-        m_stateCallback();
+    std::function<void()> callback;
+    {
+        std::lock_guard<std::mutex> lock(m_inputMutex);
+        callback = m_stateCallback;
+    }
+    if (callback)
+        callback();
 }
 
 // ============================================================================
@@ -350,10 +355,11 @@ void InputManager::NotifyStateChange()
 
 void InputManager::Console_SetMouseSensitivity(float sensitivity)
 {
-    std::lock_guard<std::mutex> lock(m_inputMutex);
+    std::unique_lock<std::mutex> lock(m_inputMutex);
     if (sensitivity >= 0.1f && sensitivity <= 10.0f)
     {
         m_mouseSensitivity = sensitivity;
+        lock.unlock();
         NotifyStateChange();
         Spark::SimpleConsole::GetInstance().Log(
             "Mouse sensitivity set to " + std::to_string(sensitivity) + " via console", "SUCCESS");
@@ -366,10 +372,11 @@ void InputManager::Console_SetMouseSensitivity(float sensitivity)
 
 void InputManager::Console_SetMouseDeadZone(float deadZone)
 {
-    std::lock_guard<std::mutex> lock(m_inputMutex);
+    std::unique_lock<std::mutex> lock(m_inputMutex);
     if (deadZone >= 0.0f && deadZone <= 10.0f)
     {
         m_mouseDeadZone = deadZone;
+        lock.unlock();
         NotifyStateChange();
         Spark::SimpleConsole::GetInstance().Log("Mouse dead zone set to " + std::to_string(deadZone) + " via console",
                                                 "SUCCESS");
@@ -382,8 +389,9 @@ void InputManager::Console_SetMouseDeadZone(float deadZone)
 
 void InputManager::Console_SetMouseAcceleration(bool enabled)
 {
-    std::lock_guard<std::mutex> lock(m_inputMutex);
+    std::unique_lock<std::mutex> lock(m_inputMutex);
     m_mouseAcceleration = enabled;
+    lock.unlock();
     NotifyStateChange();
     Spark::SimpleConsole::GetInstance().Log(
         "Mouse acceleration " + std::string(enabled ? "enabled" : "disabled") + " via console", "SUCCESS");
@@ -391,8 +399,9 @@ void InputManager::Console_SetMouseAcceleration(bool enabled)
 
 void InputManager::Console_SetInvertMouseY(bool enabled)
 {
-    std::lock_guard<std::mutex> lock(m_inputMutex);
+    std::unique_lock<std::mutex> lock(m_inputMutex);
     m_invertMouseY = enabled;
+    lock.unlock();
     NotifyStateChange();
     Spark::SimpleConsole::GetInstance().Log(
         "Mouse Y inversion " + std::string(enabled ? "enabled" : "disabled") + " via console", "SUCCESS");
@@ -400,8 +409,9 @@ void InputManager::Console_SetInvertMouseY(bool enabled)
 
 void InputManager::Console_SetRawMouseInput(bool enabled)
 {
-    std::lock_guard<std::mutex> lock(m_inputMutex);
+    std::unique_lock<std::mutex> lock(m_inputMutex);
     m_rawMouseInput = enabled;
+    lock.unlock();
     NotifyStateChange();
     Spark::SimpleConsole::GetInstance().Log(
         "Raw mouse input " + std::string(enabled ? "enabled" : "disabled") + " via console", "SUCCESS");
@@ -409,10 +419,11 @@ void InputManager::Console_SetRawMouseInput(bool enabled)
 
 void InputManager::Console_SetInputLogging(bool enabled)
 {
-    std::lock_guard<std::mutex> lock(m_inputMutex);
+    std::unique_lock<std::mutex> lock(m_inputMutex);
     m_inputLogging = enabled;
     if (enabled)
         m_recentInputEvents.clear();
+    lock.unlock();
     NotifyStateChange();
     Spark::SimpleConsole::GetInstance().Log(
         "Input logging " + std::string(enabled ? "enabled" : "disabled") + " via console", "SUCCESS");
@@ -420,7 +431,7 @@ void InputManager::Console_SetInputLogging(bool enabled)
 
 bool InputManager::Console_BindKey(const std::string& action, const std::string& keyName)
 {
-    std::lock_guard<std::mutex> lock(m_inputMutex);
+    std::unique_lock<std::mutex> lock(m_inputMutex);
 
     int virtualKey = KeyNameToVirtualKey(keyName);
     if (virtualKey == 0)
@@ -441,6 +452,7 @@ bool InputManager::Console_BindKey(const std::string& action, const std::string&
     }
     m_reverseBindings[virtualKey] = action;
 
+    lock.unlock();
     NotifyStateChange();
     Spark::SimpleConsole::GetInstance().Log("Key '" + keyName + "' bound to action '" + action + "' via console",
                                             "SUCCESS");
@@ -449,13 +461,14 @@ bool InputManager::Console_BindKey(const std::string& action, const std::string&
 
 void InputManager::Console_UnbindKey(const std::string& action)
 {
-    std::lock_guard<std::mutex> lock(m_inputMutex);
+    std::unique_lock<std::mutex> lock(m_inputMutex);
 
     auto it = m_keyBindings.find(action);
     if (it != m_keyBindings.end())
     {
         m_reverseBindings.erase(it->second);
         m_keyBindings.erase(it);
+        lock.unlock();
         NotifyStateChange();
         Spark::SimpleConsole::GetInstance().Log("Action '" + action + "' unbound via console", "SUCCESS");
     }
@@ -649,7 +662,7 @@ InputManager::InputSettings InputManager::Console_GetSettings() const
 
 void InputManager::Console_ApplySettings(const InputSettings& settings)
 {
-    std::lock_guard<std::mutex> lock(m_inputMutex);
+    std::unique_lock<std::mutex> lock(m_inputMutex);
 
     m_mouseSensitivity = settings.mouseSensitivity;
     m_mouseDeadZone = settings.mouseDeadZone;
@@ -663,6 +676,7 @@ void InputManager::Console_ApplySettings(const InputSettings& settings)
     for (const auto& pair : m_keyBindings)
         m_reverseBindings[pair.second] = pair.first;
 
+    lock.unlock();
     NotifyStateChange();
     Spark::SimpleConsole::GetInstance().Log("Input settings applied via console", "SUCCESS");
 }

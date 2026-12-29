@@ -152,11 +152,13 @@ namespace Spark::Graphics::Neural
         std::string Console_GetStatus() const;
 
       private:
-        /** @brief Compute hash for a 3D position at a given resolution level. */
-        uint32_t HashPosition(const float* position, uint32_t level) const;
-
-        /** @brief Look up features from hash grid for a position. */
-        void LookupFeatures(const float* position, std::vector<float>& features) const;
+        struct GridCorner
+        {
+            size_t offset;
+            float weight;
+        };
+        std::array<GridCorner, 8> HashPosition(const float* position, uint32_t level) const;
+        void LookupFeatures(const float* position, float* features) const;
 
         /** @brief Build the full MLP input from position + direction features. */
         void BuildMLPInput(const float* position, const float* direction, std::vector<float>& mlpInput) const;

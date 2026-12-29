@@ -23,7 +23,7 @@ namespace Spark::Physics
         SPARK_WARN_IF(Spark::LogCategory::Physics, desc.width <= 0 || desc.height <= 0,
                       "ClothDescriptor has non-positive dimensions");
         SPARK_WARN_IF(Spark::LogCategory::Physics, desc.mass <= 0.0f, "ClothDescriptor has non-positive mass");
-        if (desc.width <= 0 || desc.height <= 0)
+        if (desc.width <= 0 || desc.height <= 0 || desc.width > 2048 || desc.height > 2048)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Physics, "ClothDescriptor has zero-size dimensions (%d x %d)",
                             desc.width, desc.height);
@@ -37,10 +37,11 @@ namespace Spark::Physics
         cloth.damping = desc.damping;
         cloth.solverIterations = desc.solverIterations;
 
-        float particleMass = desc.mass / static_cast<float>(desc.width * desc.height);
+        const size_t particleCount = static_cast<size_t>(desc.width) * static_cast<size_t>(desc.height);
+        float particleMass = desc.mass / static_cast<float>(particleCount);
 
         // Create particles in a grid
-        cloth.particles.resize(static_cast<size_t>(desc.width * desc.height));
+        cloth.particles.resize(particleCount);
         for (int y = 0; y < desc.height; ++y)
         {
             for (int x = 0; x < desc.width; ++x)

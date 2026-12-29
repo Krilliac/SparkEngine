@@ -222,6 +222,8 @@ class PhysicsSystem
     std::shared_ptr<PhysicsBody> CreateBody(const PhysicsBodyDesc& desc);
     void RemoveBody(std::shared_ptr<PhysicsBody> body);
     void RemoveAllBodies();
+    void RegisterVehicle(VehiclePhysics* vehicle);
+    void UnregisterVehicle(VehiclePhysics* vehicle);
     const std::vector<std::shared_ptr<PhysicsBody>>& GetBodies() const { return m_bodies; }
 
     // =========================================================================
@@ -708,6 +710,7 @@ class PhysicsSystem
 
     std::vector<std::shared_ptr<PhysicsBody>> m_bodies;
     std::vector<std::shared_ptr<PhysicsConstraint>> m_constraints;
+    std::vector<VehiclePhysics*> m_vehicles;
     std::unordered_map<std::string, std::shared_ptr<PhysicsBody>> m_namedBodies;
 
     /** @brief Maps Jolt BodyID raw values → PhysicsBody for fast collision lookups. */
@@ -780,7 +783,9 @@ class PhysicsSystem
     std::function<void(const ContactInfo&)> m_collisionCallback;
     std::function<void(PhysicsBody*, PhysicsBody*, bool)> m_triggerCallback;
     Spark::EventBus* m_eventBus = nullptr;
-    std::vector<std::pair<PhysicsBody*, PhysicsBody*>> m_activeTriggerPairs;
+    using TriggerPair = std::pair<uint32_t, uint32_t>;
+    std::vector<TriggerPair> m_activeTriggerPairs;
+    bool m_hasFactoryLease = false;
 
     // =========================================================================
     // Metrics
@@ -806,8 +811,8 @@ class PhysicsSystem
 
     void UpdateMetrics();
     void ProcessCollisions();
-    void DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody*, PhysicsBody*>>& outTriggerPairs);
-    void UpdateTriggerExitEvents(const std::vector<std::pair<PhysicsBody*, PhysicsBody*>>& currentTriggerPairs);
+    void DispatchCollisionCallbacks(std::vector<TriggerPair>& outTriggerPairs);
+    void UpdateTriggerExitEvents(const std::vector<TriggerPair>& currentTriggerPairs);
     size_t HashShape(const CollisionShapeDesc& desc) const;
 
     /** @brief Look up a PhysicsBody wrapper by its Jolt BodyID raw value. */

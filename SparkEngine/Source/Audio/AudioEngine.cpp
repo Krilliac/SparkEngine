@@ -86,6 +86,8 @@ HRESULT AudioEngine::Initialize(size_t maxSources)
     hr = m_xAudio2->CreateMasteringVoice(&m_masterVoice);
     if (FAILED(hr))
     {
+        m_xAudio2->Release();
+        m_xAudio2 = nullptr;
         SPARK_LOG_FATAL(Spark::LogCategory::Audio,
                         "CreateMasteringVoice failed HR=0x%08lX -- "
                         "No audio output device available?",
@@ -525,9 +527,10 @@ void AudioEngine::Console_SetMusicVolume(float volume)
 
 void AudioEngine::Console_SetListenerPosition(float x, float y, float z)
 {
-    std::lock_guard<std::mutex> lock(m_metricsMutex);
+    std::unique_lock<std::mutex> lock(m_metricsMutex);
     m_listenerPosition = XMFLOAT3(x, y, z);
     m_settings.listenerPosition = m_listenerPosition;
+    lock.unlock();
     NotifyStateChange();
 
     std::stringstream ss;
@@ -538,11 +541,12 @@ void AudioEngine::Console_SetListenerPosition(float x, float y, float z)
 void AudioEngine::Console_SetListenerOrientation(float forwardX, float forwardY, float forwardZ, float upX, float upY,
                                                  float upZ)
 {
-    std::lock_guard<std::mutex> lock(m_metricsMutex);
+    std::unique_lock<std::mutex> lock(m_metricsMutex);
     m_listenerForward = XMFLOAT3(forwardX, forwardY, forwardZ);
     m_listenerUp = XMFLOAT3(upX, upY, upZ);
     m_settings.listenerForward = m_listenerForward;
     m_settings.listenerUp = m_listenerUp;
+    lock.unlock();
     NotifyStateChange();
 
     std::stringstream ss;
@@ -553,11 +557,12 @@ void AudioEngine::Console_SetListenerOrientation(float forwardX, float forwardY,
 
 void AudioEngine::Console_SetDopplerScale(float scale)
 {
-    std::lock_guard<std::mutex> lock(m_metricsMutex);
+    std::unique_lock<std::mutex> lock(m_metricsMutex);
     if (scale >= 0.0f && scale <= 2.0f)
     {
         m_dopplerScale = scale;
         m_settings.dopplerScale = scale;
+        lock.unlock();
         NotifyStateChange();
         Spark::SimpleConsole::GetInstance().Log("Doppler scale set to " + std::to_string(scale) + " via console",
                                                 "SUCCESS");
@@ -570,11 +575,12 @@ void AudioEngine::Console_SetDopplerScale(float scale)
 
 void AudioEngine::Console_SetDistanceScale(float scale)
 {
-    std::lock_guard<std::mutex> lock(m_metricsMutex);
+    std::unique_lock<std::mutex> lock(m_metricsMutex);
     if (scale >= 0.1f && scale <= 10.0f)
     {
         m_distanceScale = scale;
         m_settings.distanceScale = scale;
+        lock.unlock();
         NotifyStateChange();
         Spark::SimpleConsole::GetInstance().Log("Distance scale set to " + std::to_string(scale) + " via console",
                                                 "SUCCESS");
@@ -587,9 +593,10 @@ void AudioEngine::Console_SetDistanceScale(float scale)
 
 void AudioEngine::Console_Set3DAudio(bool enabled)
 {
-    std::lock_guard<std::mutex> lock(m_metricsMutex);
+    std::unique_lock<std::mutex> lock(m_metricsMutex);
     m_3DEnabled = enabled;
     m_settings.enable3D = enabled;
+    lock.unlock();
     NotifyStateChange();
     Spark::SimpleConsole::GetInstance().Log(
         "3D audio " + std::string(enabled ? "enabled" : "disabled") + " via console", "SUCCESS");
@@ -759,7 +766,7 @@ AudioEngine::AudioSettings AudioEngine::Console_GetSettings() const
 
 void AudioEngine::Console_ApplySettings(const AudioSettings& settings)
 {
-    std::lock_guard<std::mutex> lock(m_metricsMutex);
+    std::unique_lock<std::mutex> lock(m_metricsMutex);
     m_settings = settings;
 
     // Apply settings to actual audio engine
@@ -782,6 +789,7 @@ void AudioEngine::Console_ApplySettings(const AudioSettings& settings)
     RefreshSourceGains(AudioCategory::SFX);
     RefreshSourceGains(AudioCategory::Music);
 
+    lock.unlock();
     NotifyStateChange();
     Spark::SimpleConsole::GetInstance().Log("Audio settings applied via console", "SUCCESS");
 }
@@ -1376,10 +1384,13 @@ IXAudio2SubmixVoice* AudioEngine::CreateSubmixVoice(uint32_t inputChannels, uint
 
 void AudioEngine::NotifyStateChange()
 {
-    if (m_stateCallback)
+    std::function<void()> callback;
     {
-        m_stateCallback();
+        std::lock_guard<std::mutex> lock(m_metricsMutex);
+        callback = m_stateCallback;
     }
+    if (callback)
+        callback();
 }
 
 AudioEngine::AudioMetrics AudioEngine::GetMetricsThreadSafe() const

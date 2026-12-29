@@ -97,7 +97,7 @@ namespace Spark
         uint64_t h = kOffsetBasis;
         for (char c : str)
         {
-            h ^= static_cast<uint64_t>(c);
+            h ^= static_cast<uint64_t>(static_cast<uint8_t>(c));
             h *= kPrime;
         }
         return h;

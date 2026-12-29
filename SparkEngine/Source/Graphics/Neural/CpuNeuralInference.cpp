@@ -218,6 +218,10 @@ namespace Spark::Graphics::Neural
     AlignedWeightLayout CpuNeuralInference::PrepareWeights(const NetworkDesc& desc, const float* weights)
     {
         AlignedWeightLayout layout;
+        if (!weights || desc.layers.size() > kMaxNetworkLayers)
+        {
+            return {};
+        }
         layout.layerCount = static_cast<uint32_t>(desc.layers.size());
 
         // First pass: compute total padded size
@@ -225,6 +229,10 @@ namespace Spark::Graphics::Neural
         for (uint32_t l = 0; l < layout.layerCount; ++l)
         {
             const auto& layer = desc.layers[l];
+            if (layer.inputSize > kMaxNeuronsPerLayer || !layer.outputSize || layer.outputSize > kMaxNeuronsPerLayer)
+            {
+                return {};
+            }
             uint32_t paddedInput = (layer.inputSize + 7u) & ~7u; // Round up to 8
             uint32_t weightCount = layer.outputSize * paddedInput;
             uint32_t biasCount = layer.outputSize;
@@ -275,6 +283,22 @@ namespace Spark::Graphics::Neural
 
     void CpuNeuralInference::EvaluateSingle(const AlignedWeightLayout& layout, const float* input, float* output)
     {
+        if (layout.layerCount == 0 || layout.layerCount > kMaxNetworkLayers || !input || !output || !s_evalLayerFunc)
+        {
+            return;
+        }
+        for (uint32_t l = 0; l < layout.layerCount; ++l)
+        {
+            const auto& info = layout.layers[l];
+            if (info.inputSize > info.paddedInputSize || info.paddedInputSize > kMaxNeuronsPerLayer ||
+                info.outputSize > kMaxNeuronsPerLayer || info.weightOffset > layout.data.size() ||
+                info.paddedInputSize * info.outputSize > layout.data.size() - info.weightOffset ||
+                info.biasOffset > layout.data.size() || info.outputSize > layout.data.size() - info.biasOffset)
+            {
+                return;
+            }
+        }
+
         // Thread-local scratch buffers to avoid per-call allocation
         thread_local std::vector<float> bufA(kMaxNeuronsPerLayer, 0.0f);
         thread_local std::vector<float> bufB(kMaxNeuronsPerLayer, 0.0f);
@@ -326,7 +350,8 @@ namespace Spark::Graphics::Neural
     void CpuNeuralInference::EvaluateBatch(const AlignedWeightLayout& layout, const float* input, float* output,
                                            uint32_t batchSize)
     {
-        if (batchSize == 0 || layout.layerCount == 0 || !s_evalLayerFunc)
+        if (batchSize == 0 || batchSize > INT32_MAX || !input || !output || layout.layerCount == 0 ||
+            layout.layerCount > kMaxNetworkLayers || !s_evalLayerFunc)
         {
             return;
         }
@@ -338,7 +363,8 @@ namespace Spark::Graphics::Neural
         {
             for (int s = begin; s < end; ++s)
             {
-                EvaluateSingle(layout, input + s * inputSize, output + s * outputSize);
+                EvaluateSingle(layout, input + static_cast<size_t>(s) * inputSize,
+                               output + static_cast<size_t>(s) * outputSize);
             }
         };
 
@@ -348,7 +374,10 @@ namespace Spark::Graphics::Neural
         {
             jobs.ParallelFor(
                 0, static_cast<int>(batchSize),
-                [&](int i) { EvaluateSingle(layout, input + i * inputSize, output + i * outputSize); },
+                [&](int i) {
+                    EvaluateSingle(layout, input + static_cast<size_t>(i) * inputSize,
+                                   output + static_cast<size_t>(i) * outputSize);
+                },
                 8); // min batch size of 8 samples per thread
         }
         else

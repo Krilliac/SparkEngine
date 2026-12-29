@@ -46,11 +46,18 @@
 #include <algorithm>
 #include <chrono>
 #include <thread>
+#include <mutex>
 
 JPH_SUPPRESS_WARNINGS
 #include "JoltWarningRestore.h"
 
 using namespace DirectX;
+
+namespace
+{
+    std::mutex s_factoryMutex;
+    size_t s_factoryUsers = 0;
+} // namespace
 
 // ============================================================================
 // JOLT OBJECT LAYERS AND BROADPHASE LAYERS
@@ -352,6 +359,8 @@ void PhysicsSystem::EnsureImageRuntime()
 
 HRESULT PhysicsSystem::Initialize()
 {
+    if (m_joltSystem)
+        return static_cast<HRESULT>(0);
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreInit, "Physics", 0.0);
     SPARK_LOG_INFO(Spark::LogCategory::Physics, "PhysicsSystem initializing (Jolt Physics)");
@@ -372,7 +381,12 @@ HRESULT PhysicsSystem::Initialize()
 
     // Register Jolt types and install callbacks (per-image guard — see
     // EnsureImageRuntime below for why this must also run inside module DLLs)
-    EnsureImageRuntime();
+    {
+        std::lock_guard<std::mutex> lock(s_factoryMutex);
+        EnsureImageRuntime();
+        ++s_factoryUsers;
+        m_hasFactoryLease = true;
+    }
     JPH::Trace = JoltTraceImpl;
 #ifdef JPH_ENABLE_ASSERTS
     JPH::AssertFailed = JoltAssertFailed;
@@ -428,11 +442,18 @@ HRESULT PhysicsSystem::Initialize()
 void PhysicsSystem::Shutdown()
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
-    if (!m_joltSystem && m_bodies.empty() && m_constraints.empty())
+    if (!m_joltSystem && m_bodies.empty() && m_constraints.empty() && !m_hasFactoryLease)
         return;
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreShutdown, "Physics", 0.0);
     SPARK_LOG_INFO(Spark::LogCategory::Physics, "PhysicsSystem shutting down");
+
+    for (VehiclePhysics* vehicle : m_vehicles)
+    {
+        if (vehicle)
+            vehicle->DetachFromPhysicsSystem();
+    }
+    m_vehicles.clear();
 
     // Remove all constraints
     if (m_joltSystem)
@@ -442,8 +463,14 @@ void PhysicsSystem::Shutdown()
             if (constraint && constraint->GetJoltConstraint())
             {
                 m_joltSystem->RemoveConstraint(constraint->GetJoltConstraint());
+                constraint->DetachFromJolt();
             }
         }
+    }
+    for (auto& constraint : m_constraints)
+    {
+        if (constraint)
+            constraint->DetachFromJolt();
     }
     m_constraints.clear();
 
@@ -478,6 +505,7 @@ void PhysicsSystem::Shutdown()
     m_bodies.clear();
     m_namedBodies.clear();
     m_bodyIDMap.clear();
+    m_activeTriggerPairs.clear();
 
     // Delete heap-allocated ShapeRefC entries before clearing the cache
     for (auto& [hash, shapePtr] : m_shapeCache)
@@ -514,9 +542,19 @@ void PhysicsSystem::Shutdown()
     m_tempAllocator.reset();
 
     // Cleanup Jolt factory — take ownership back from the global, then let unique_ptr delete
-    JPH::UnregisterTypes();
-    std::unique_ptr<JPH::Factory> factoryCleanup(JPH::Factory::sInstance);
-    JPH::Factory::sInstance = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(s_factoryMutex);
+        if (m_hasFactoryLease)
+        {
+            m_hasFactoryLease = false;
+            if (--s_factoryUsers == 0)
+            {
+                JPH::UnregisterTypes();
+                std::unique_ptr<JPH::Factory> factoryCleanup(JPH::Factory::sInstance);
+                JPH::Factory::sInstance = nullptr;
+            }
+        }
+    }
 
     Spark::SimpleConsole::GetInstance().LogInfo("PhysicsSystem shutdown complete");
     SPARK_DEBUG_HOOK_SYSTEM(SystemPostShutdown, "Physics", 0.0);
@@ -766,7 +804,7 @@ void PhysicsSystem::ProcessCollisions()
     if (!m_joltSystem)
         return;
 
-    std::vector<std::pair<PhysicsBody*, PhysicsBody*>> currentTriggerPairs;
+    std::vector<TriggerPair> currentTriggerPairs;
     currentTriggerPairs.reserve(m_activeTriggerPairs.size());
     DispatchCollisionCallbacks(currentTriggerPairs);
 
@@ -774,20 +812,24 @@ void PhysicsSystem::ProcessCollisions()
     // static, like most sensors) has no report this step although nothing moved. Keep such a pair active instead of
     // exiting it: the exit fires once a woken body is no longer reported inside, and waking inside the sensor
     // re-reports the overlap as the already-active pair, so no second enter fires either.
-    for (const auto& prev : m_activeTriggerPairs)
+    const auto previousPairs = m_activeTriggerPairs;
+    for (const auto& prev : previousPairs)
     {
         if (std::find(currentTriggerPairs.begin(), currentTriggerPairs.end(), prev) == currentTriggerPairs.end() &&
-            !prev.first->IsActive() && !prev.second->IsActive())
+            m_bodyIDMap.contains(prev.first) && m_bodyIDMap.contains(prev.second) &&
+            !m_bodyIDMap.at(prev.first)->IsActive() && !m_bodyIDMap.at(prev.second)->IsActive())
         {
             currentTriggerPairs.push_back(prev);
         }
     }
 
     UpdateTriggerExitEvents(currentTriggerPairs);
+    std::erase_if(currentTriggerPairs, [this](const TriggerPair& pair)
+                  { return !m_bodyIDMap.contains(pair.first) || !m_bodyIDMap.contains(pair.second); });
     m_activeTriggerPairs = std::move(currentTriggerPairs);
 }
 
-void PhysicsSystem::DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody*, PhysicsBody*>>& outTriggerPairs)
+void PhysicsSystem::DispatchCollisionCallbacks(std::vector<TriggerPair>& outTriggerPairs)
 {
     // Drain contacts collected by SparkContactListener during the simulation step
     auto* listener = static_cast<SparkContactListener*>(m_contactListener.get());
@@ -806,12 +848,10 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody
         // Handle trigger (sensor) contacts
         if (contact.isSensor)
         {
-            PhysicsBody* first = (bodyA < bodyB) ? bodyA : bodyB;
-            PhysicsBody* second = (bodyA < bodyB) ? bodyB : bodyA;
+            const TriggerPair pair = std::minmax(contact.bodyID1, contact.bodyID2);
 
             // A multi-tick StepFixed() drains both the add and the persist report of one overlap (and a compound
             // shape reports one manifold per sub-shape): record each pair once so it enters and exits once.
-            const std::pair<PhysicsBody*, PhysicsBody*> pair{first, second};
             if (std::find(outTriggerPairs.begin(), outTriggerPairs.end(), pair) != outTriggerPairs.end())
                 continue;
             outTriggerPairs.push_back(pair);
@@ -824,6 +864,8 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody
                 {
                     m_triggerCallback(bodyA, bodyB, true);
                 }
+                if (!m_bodyIDMap.contains(contact.bodyID1) || !m_bodyIDMap.contains(contact.bodyID2))
+                    continue;
 
                 // Published whether or not a trigger callback is installed: the EventBus is how engine-owned
                 // consumers (script OnTriggerEnter/OnTriggerExit dispatch) observe sensor overlaps.
@@ -851,25 +893,25 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody
             m_collisionCallback(info);
         }
 
-        if (m_eventBus)
+        if (m_eventBus && m_bodyIDMap.contains(contact.bodyID1) && m_bodyIDMap.contains(contact.bodyID2))
         {
             m_eventBus->Publish(Spark::CollisionEvent{bodyA->GetEntityID(), bodyB->GetEntityID(), 0.0f});
         }
     }
 }
 
-void PhysicsSystem::UpdateTriggerExitEvents(
-    const std::vector<std::pair<PhysicsBody*, PhysicsBody*>>& currentTriggerPairs)
+void PhysicsSystem::UpdateTriggerExitEvents(const std::vector<TriggerPair>& currentTriggerPairs)
 {
     if (!m_triggerCallback && !m_eventBus)
         return;
 
-    for (const auto& prev : m_activeTriggerPairs)
+    const auto previousPairs = m_activeTriggerPairs;
+    for (const auto& prev : previousPairs)
     {
         bool stillActive = false;
         for (const auto& curr : currentTriggerPairs)
         {
-            if (curr.first == prev.first && curr.second == prev.second)
+            if (curr == prev)
             {
                 stillActive = true;
                 break;
@@ -877,14 +919,18 @@ void PhysicsSystem::UpdateTriggerExitEvents(
         }
         if (!stillActive)
         {
+            PhysicsBody* first = FindBodyByJoltID(prev.first);
+            PhysicsBody* second = FindBodyByJoltID(prev.second);
+            if (!first || !second)
+                continue;
             if (m_triggerCallback)
             {
-                m_triggerCallback(prev.first, prev.second, false);
+                m_triggerCallback(first, second, false);
             }
 
-            if (m_eventBus)
+            if (m_eventBus && m_bodyIDMap.contains(prev.first) && m_bodyIDMap.contains(prev.second))
             {
-                const Spark::TriggerEnterEvent roles = MakeTriggerEnterEvent(*prev.first, *prev.second);
+                const Spark::TriggerEnterEvent roles = MakeTriggerEnterEvent(*first, *second);
                 m_eventBus->Publish(Spark::TriggerExitEvent{roles.entityId, roles.triggerId});
             }
         }

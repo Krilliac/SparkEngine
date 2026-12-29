@@ -243,7 +243,11 @@ namespace Spark
         for (auto& command : m_commandHistory)
             SecureClear(command);
         m_commandHistory.clear();
+        for (auto& [alias, expansion] : m_aliases)
+            SecureClear(expansion);
         m_aliases.clear();
+        m_sensitiveCommandNames.clear();
+        m_shadowedCommands.clear();
         m_registeredCommands.store(0, std::memory_order_relaxed);
         m_registeredAliases.store(0, std::memory_order_relaxed);
     }
@@ -420,10 +424,16 @@ namespace Spark
 
     bool SimpleConsole::RegisterSensitiveCommand(const std::string& name, CommandHandler handler,
                                                  const std::string& description, const std::string& category,
-                                                 const std::string& usage)
+                                                 const std::string& usage, CommandPermission permission)
     {
-        return RegisterCommandInternal(name, std::move(handler), description, category, usage,
-                                       CommandPermission::Player, std::string{}, /*sensitive=*/true);
+        // These existing account entry points must remain available before a player can authenticate.
+        // Their arguments are sensitive, but that does not make the actions administrative.
+        if (permission == CommandPermission::Admin &&
+            (name == "mmo_register" || name == "mmo_login" || name == "tf_quickplay" || name == "tf_register" ||
+             name == "tf_login"))
+            permission = CommandPermission::Player;
+        return RegisterCommandInternal(name, std::move(handler), description, category, usage, permission,
+                                       std::string{}, /*sensitive=*/true);
     }
 
     bool SimpleConsole::UnregisterCommand(const std::string& name)
@@ -569,7 +579,7 @@ namespace Spark
 
         // Sensitive commands keep only their name in history. Never retain a
         // recoverable credential merely to support command recall.
-        RecordCommandHistory(IsSensitiveCommand(outCommand) ? outCommand + " <arguments-redacted>" : commandLine);
+        RecordCommandHistory(RedactSensitiveArguments(commandLine));
         return true;
     }
 
@@ -590,12 +600,23 @@ namespace Spark
         // may still be a credential command, so its arguments are not trusted.
         const bool unrecognized =
             !sensitive && !HasCommand(effective) && CVarRegistry::Get().Find(effective) == nullptr;
-        if (!sensitive && !(unrecognized && typedTokens.size() > 1))
+        const auto secretToken = [](std::string token)
+        {
+            std::transform(token.begin(), token.end(), token.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return token.find("password") != std::string::npos || token.find("token") != std::string::npos ||
+                   token.find("secret") != std::string::npos || token.find("credential") != std::string::npos ||
+                   token.find("api_key") != std::string::npos || token.find("auth=") != std::string::npos;
+        };
+        const bool carriesSecret = std::any_of(typedTokens.begin(), typedTokens.end(), secretToken);
+        if (!sensitive && !carriesSecret && !(unrecognized && typedTokens.size() > 1))
             return commandLine;
 
         // Keep only the name the caller typed: an alias may itself embed the credential.
-        return typedTokens.empty() ? std::string("<arguments-redacted>")
-                                   : typedTokens.front() + " <arguments-redacted>";
+        return typedTokens.empty() || secretToken(typedTokens.front()) ||
+                       typedTokens.front().find('=') != std::string::npos
+                   ? std::string("<arguments-redacted>")
+                   : typedTokens.front() + " <arguments-redacted>";
     }
 
     bool SimpleConsole::IsSensitiveCommand(const std::string& command) const
@@ -640,6 +661,19 @@ namespace Spark
             else
             {
                 std::string newVal = args[0];
+                const auto flags = cvar->GetFlags();
+                const auto level = m_currentPermission.load(std::memory_order_acquire);
+                const auto required = (flags & CVarFlags::DeveloperOnly)    ? CommandPermission::Developer
+                                      : (flags & CVarFlags::AdminOnly)      ? CommandPermission::Admin
+                                      : (flags & CVarFlags::PlayerWritable) ? CommandPermission::Player
+                                                                            : CommandPermission::Admin;
+                if (level < required)
+                {
+                    LogError("Permission denied: '" + command + "' requires " + CommandPermissionToString(required) +
+                             " level");
+                    m_totalCommandsFailed.fetch_add(1, std::memory_order_relaxed);
+                    return false;
+                }
                 if (cvar->GetFlags() & CVarFlags::ReadOnly)
                 {
                     LogError(command + " is read-only");
@@ -673,6 +707,7 @@ namespace Spark
         }
 
         // Look up registered command — copy handler out so we don't hold the lock during callback
+        const std::string safeCommand = RedactSensitiveArguments(command);
         CommandInfo entry;
         {
             std::lock_guard<std::mutex> lock(m_commandMutex);
@@ -680,7 +715,7 @@ namespace Spark
             if (it == m_commands.end())
             {
                 std::string suggestion = FindClosestCommand(command);
-                std::string errorMsg = "Unknown command: '" + command + "'.";
+                std::string errorMsg = "Unknown command: '" + safeCommand + "'.";
                 if (!suggestion.empty())
                 {
                     errorMsg += " Did you mean '" + suggestion + "'?";
@@ -781,6 +816,8 @@ namespace Spark
         if (!m_initialized.load(std::memory_order_acquire))
             return;
         std::lock_guard<std::mutex> lock(m_commandMutex);
+        if (auto it = m_aliases.find(alias); it != m_aliases.end())
+            SecureClear(it->second);
         m_aliases[alias] = command;
         m_registeredAliases.store(static_cast<uint32_t>(m_aliases.size()), std::memory_order_relaxed);
     }
@@ -791,6 +828,8 @@ namespace Spark
         if (!m_initialized.load(std::memory_order_acquire))
             return;
         std::lock_guard<std::mutex> lock(m_commandMutex);
+        if (auto it = m_aliases.find(alias); it != m_aliases.end())
+            SecureClear(it->second);
         m_aliases.erase(alias);
         m_registeredAliases.store(static_cast<uint32_t>(m_aliases.size()), std::memory_order_relaxed);
     }

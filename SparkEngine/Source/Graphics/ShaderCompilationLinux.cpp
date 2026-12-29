@@ -20,6 +20,7 @@
 // consults the cache on every backend build.
 #include "ShaderDiskCache.h"
 #include "RHI/RHIFactory.h"
+#include "RHI/RHIDevice.h"
 #include "../Utils/Validate.h"
 #include "../Utils/SparkConsole.h"
 #include "Utils/LocalFileCache.h"
@@ -293,22 +294,69 @@ HRESULT Shader::LoadPixelShader(const std::wstring& filename, const ShaderCompil
     return S_OK;
 }
 
+namespace
+{
+    // Additional stages have no vertex/pixel source slot. Keep one compiled
+    // result per backend and stage in the Shader-owned cache for reloads.
+    class CompiledStage final : public ShaderResource
+    {
+      public:
+        CompiledStage(ShaderType type, uint64_t key, std::vector<uint8_t> code)
+            : ShaderResource(type), key(key), bytecode(std::move(code))
+        {
+        }
+
+        // Linux has no D3D11 binding context. This resource stores compilation output only.
+        void Bind(ID3D11DeviceContext*) override {}
+        void Unbind(ID3D11DeviceContext*) override {}
+        bool IsValid() const override { return !bytecode.empty(); }
+
+        uint64_t key;
+        std::vector<uint8_t> bytecode;
+    };
+} // namespace
+
 HRESULT Shader::LoadShaderFromSource(const std::string& source, ShaderType type, const ShaderCompilationFlags& flags)
 {
     auto startTime = std::chrono::high_resolution_clock::now();
 
-    // Phase V: disk-cache lookup. Construct the cache key from the
-    // hlsl source + defines + stage; on a hit we skip the RHI compile
-    // and reuse the stored bytecode directly. Target is pinned to DXBC
-    // as a canonical key — a future pass can switch per-backend when
-    // the RHI cross-compile pipeline wires all backends through this
-    // code path.
+    // Cache keys include the effective backend, stage and compilation flags.
     auto& diskCache = Spark::Graphics::GetShaderDiskCache();
-    const auto cacheSource = MakeCacheSource(source, type, flags);
-    constexpr auto kCacheTarget = Spark::Graphics::ShaderTarget::DXBC;
+    const auto backend = m_rhiDevice ? m_rhiDevice->GetBackendType() : Spark::RHI::GetRecommendedBackend();
+    const auto kCacheTarget = backend == Spark::RHI::GraphicsBackend::OpenGL   ? Spark::Graphics::ShaderTarget::GLSL
+                              : backend == Spark::RHI::GraphicsBackend::Vulkan ? Spark::Graphics::ShaderTarget::SPIRV
+                              : backend == Spark::RHI::GraphicsBackend::Metal  ? Spark::Graphics::ShaderTarget::MSL
+                              : backend == Spark::RHI::GraphicsBackend::D3D12  ? Spark::Graphics::ShaderTarget::DXIL
+                                                                               : Spark::Graphics::ShaderTarget::DXBC;
 
+    auto cacheSource = MakeCacheSource(source, type, flags);
+    cacheSource.defines.push_back("__SPARK_CACHE_BACKEND=" + std::to_string(static_cast<int>(backend)));
+    cacheSource.defines.push_back("__SPARK_CACHE_OPTIMIZE=" + std::to_string(flags.enableOptimization));
+    cacheSource.defines.push_back("__SPARK_CACHE_DEBUG=" + std::to_string(flags.enableDebug));
+    for (const auto& includePath : flags.includePaths)
+    {
+        cacheSource.defines.push_back("__SPARK_CACHE_INCLUDE=" + includePath);
+    }
     Spark::RHI::ShaderCompileResult result;
+    const bool standaloneStage = type != ShaderType::VERTEX_SHADER && type != ShaderType::PIXEL_SHADER;
+    const auto key = Spark::Graphics::ShaderDiskCache::HashSourceForDisk(cacheSource, kCacheTarget);
+    const std::string slot =
+        "stage/" + std::to_string(static_cast<int>(backend)) + "/" + std::to_string(static_cast<int>(type));
     bool cacheHit = false;
+    if (standaloneStage)
+    {
+        if (auto it = m_shaderCache.find(slot); it != m_shaderCache.end())
+        {
+            auto* cached = dynamic_cast<const CompiledStage*>(it->second.get());
+            if (cached && cached->key == key && cached->IsValid())
+            {
+                m_type = type;
+                m_isCompiled = true;
+                NotifyStateChange();
+                return S_OK;
+            }
+        }
+    }
     if (diskCache.IsInitialized())
     {
         if (auto cached = diskCache.Lookup(cacheSource, kCacheTarget); cached.has_value())
@@ -331,7 +379,7 @@ HRESULT Shader::LoadShaderFromSource(const std::string& source, ShaderType type,
         options.includePaths = flags.includePaths;
         options.sourceLanguage = Spark::RHI::ShaderLanguage::Auto;
         options.targetLanguage = Spark::RHI::ShaderLanguage::Auto;
-        options.targetBackend = Spark::RHI::GraphicsBackend::Auto;
+        options.targetBackend = backend;
 
         result = Spark::RHI::CompileShader(options);
     }
@@ -345,7 +393,7 @@ HRESULT Shader::LoadShaderFromSource(const std::string& source, ShaderType type,
         m_metrics.totalCompileTime += compileTimeMs;
     }
 
-    if (!result.success)
+    if (!result.success || result.bytecode.empty())
     {
         std::wstring wError(result.errorMessage.begin(), result.errorMessage.end());
         LOG_TO_CONSOLE_IMMEDIATE(L"Shader source compilation failed: " + wError, L"ERROR");
@@ -377,6 +425,25 @@ HRESULT Shader::LoadShaderFromSource(const std::string& source, ShaderType type,
 
     m_isCompiled = true;
     m_type = type;
+    if (standaloneStage)
+    {
+        m_shaderCache[slot] = std::make_unique<CompiledStage>(type, key, std::move(result.bytecode));
+    }
+    else
+    {
+        // SetShaders creates a fresh pipeline lazily from the current pair.
+        m_rhiPipeline.reset();
+        m_rhiVertexShader.reset();
+        m_rhiPixelShader.reset();
+    }
+    if (type == ShaderType::VERTEX_SHADER)
+    {
+        m_compiledVertexSource.assign(reinterpret_cast<const char*>(result.bytecode.data()), result.bytecode.size());
+    }
+    else if (type == ShaderType::PIXEL_SHADER)
+    {
+        m_compiledPixelSource.assign(reinterpret_cast<const char*>(result.bytecode.data()), result.bytecode.size());
+    }
 
     NotifyStateChange();
     return S_OK;

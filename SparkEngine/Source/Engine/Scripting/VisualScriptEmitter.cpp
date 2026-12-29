@@ -323,7 +323,7 @@ namespace Spark::Scripting::Detail
                 {
                 case ScriptNodeType::OnUpdate:
                 case ScriptNodeType::OnKeyPress:
-                    return "dt";
+                    return m_hasDeltaTimeParam ? "dt" : "getDeltaTime()";
                 case ScriptNodeType::OnCollision:
                     return "other";
                 case ScriptNodeType::OnTriggerEnter:

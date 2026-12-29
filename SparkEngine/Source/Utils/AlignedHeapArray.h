@@ -8,12 +8,12 @@
  */
 
 #pragma once
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <type_traits>
 #include <utility>
 
@@ -32,7 +32,7 @@ namespace Spark
             return _aligned_malloc(size, alignment);
 #else
             void* ptr = nullptr;
-            if (posix_memalign(&ptr, alignment, size) != 0)
+            if (posix_memalign(&ptr, (std::max)(alignment, sizeof(void*)), size) != 0)
                 return nullptr;
             return ptr;
 #endif
@@ -58,6 +58,7 @@ namespace Spark
     template <typename T, size_t SIZE, size_t ALIGNMENT = 32> class FixedHeapArray
     {
         static_assert(std::is_trivially_copyable_v<T>, "FixedHeapArray requires trivially copyable type");
+        static_assert(SIZE <= std::numeric_limits<size_t>::max() / sizeof(T), "Array byte size overflows");
         static_assert((ALIGNMENT & (ALIGNMENT - 1)) == 0, "Alignment must be power of 2");
         static_assert(ALIGNMENT >= alignof(T), "Alignment must be >= alignof(T)");
 
@@ -128,11 +129,18 @@ namespace Spark
 
         explicit DynamicHeapArray(size_t count) : m_size(count)
         {
+            if (count > std::numeric_limits<size_t>::max() / sizeof(T))
+            {
+                m_size = 0;
+                return;
+            }
             if (count > 0)
             {
                 m_data = static_cast<T*>(Detail::AlignedAlloc(count * sizeof(T), ALIGNMENT));
                 if (m_data)
                     std::memset(m_data, 0, count * sizeof(T));
+                else
+                    m_size = 0;
             }
         }
 
@@ -166,17 +174,23 @@ namespace Spark
         {
             if (newSize == m_size)
                 return;
-            Detail::AlignedFree(m_data);
-            m_size = newSize;
+            if (newSize > std::numeric_limits<size_t>::max() / sizeof(T))
+                return;
             if (newSize > 0)
             {
-                m_data = static_cast<T*>(Detail::AlignedAlloc(newSize * sizeof(T), ALIGNMENT));
-                if (m_data)
-                    std::memset(m_data, 0, newSize * sizeof(T));
+                T* replacement = static_cast<T*>(Detail::AlignedAlloc(newSize * sizeof(T), ALIGNMENT));
+                if (!replacement)
+                    return;
+                std::memset(replacement, 0, newSize * sizeof(T));
+                Detail::AlignedFree(m_data);
+                m_data = replacement;
+                m_size = newSize;
             }
             else
             {
+                Detail::AlignedFree(m_data);
                 m_data = nullptr;
+                m_size = 0;
             }
         }
 

@@ -73,7 +73,8 @@ namespace Spark::Graphics
         void UpdateGridOrigin(const DirectX::XMFLOAT3& cameraPos);
 
         /// @brief Dispatch probe update compute shader (traces rays from probes)
-        void UpdateProbes(RHI::IRHICommandList* cmd, const DirectX::XMFLOAT3& lightDir, float lightIntensity);
+        void UpdateProbes(RHI::IRHICommandList* cmd, const DirectX::XMFLOAT3& lightDir, float lightIntensity,
+                          RHI::IRHIBuffer* sdfPrimitives = nullptr, uint32_t primitiveCount = 0);
 
         /// @brief Dispatch probe interpolation for per-pixel GI
         void InterpolateProbes(RHI::IRHICommandList* cmd, RHI::IRHITexture* gbufferNormals,

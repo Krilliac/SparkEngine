@@ -370,14 +370,25 @@ TEST(Wave2GamesMMO_AuctionHousePrunesSoldListingsBeyondCap)
     MMO::MMOTradingSystem trading;
     ASSERT_TRUE(trading.Initialize(nullptr));
 
+    MMO::InventoryData seller;
+    seller.maxSlots = 100;
+    ASSERT_EQ(invSys.AddItem(seller, 10, 505), 505);
+
     MMO::InventoryData buyer;
     buyer.maxSlots = 100;
     buyer.currency = 100000;
 
-    // Complete 505 listings (> MAX_LISTINGS == 500); sold listings must be pruned instead of wedging.
+    // Unbacked legacy CreateListing must refuse Buyout so un-escrowed items can never be minted.
+    const uint32_t unbackedId = trading.CreateListing(1, "Seller", 10, 1, 5, 10, MMO::AuctionDuration::Short);
+    ASSERT_TRUE(unbackedId > 0u);
+    EXPECT_FALSE(trading.Buyout(unbackedId, 2, buyer, invSys));
+    EXPECT_TRUE(trading.CancelListing(unbackedId, 1));
+
+    // Complete 505 escrowed listings (> MAX_LISTINGS == 500); sold listings must be pruned instead of wedging.
     for (int i = 0; i < 505; ++i)
     {
-        const uint32_t listingId = trading.CreateListing(1, "Seller", 10, 1, 5, 10, MMO::AuctionDuration::Short);
+        const uint32_t listingId =
+            trading.CreateListing(1, "Seller", 10, 1, 5, 10, MMO::AuctionDuration::Short, seller, invSys);
         ASSERT_TRUE(listingId > 0u);
         ASSERT_TRUE(trading.Buyout(listingId, 2, buyer, invSys));
         if ((i % 25) == 0)

@@ -14,6 +14,7 @@
 #include "Utils/LogMacros.h"
 #include "Utils/Hash.h"
 #include "Utils/Validate.h"
+#include <algorithm>
 #include <sstream>
 
 // Legacy global removed — PhysicsBodyImpl now uses EngineContext::Get()->GetPhysics()
@@ -878,9 +879,19 @@ void PhysicsSystem::UpdateMetrics()
 
 void PhysicsSystem::ProcessCollisions() {}
 
-void PhysicsSystem::DispatchCollisionCallbacks(std::vector<std::pair<PhysicsBody*, PhysicsBody*>>&) {}
+void PhysicsSystem::DispatchCollisionCallbacks(std::vector<TriggerPair>&) {}
 
-void PhysicsSystem::UpdateTriggerExitEvents(const std::vector<std::pair<PhysicsBody*, PhysicsBody*>>&) {}
+void PhysicsSystem::UpdateTriggerExitEvents(const std::vector<TriggerPair>&) {}
+
+void PhysicsSystem::RegisterVehicle(VehiclePhysics* vehicle)
+{
+    m_vehicles.push_back(vehicle);
+}
+
+void PhysicsSystem::UnregisterVehicle(VehiclePhysics* vehicle)
+{
+    std::erase(m_vehicles, vehicle);
+}
 
 PhysicsBody* PhysicsSystem::FindBodyByJoltID(uint32_t /*joltBodyID*/) const
 {

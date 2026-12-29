@@ -21,10 +21,10 @@ cbuffer NeuralCB : register(b0)
     uint g_InputSize;
     uint g_OutputSize;
 
-    uint g_LayerInputSizes[MAX_LAYERS];
-    uint g_LayerOutputSizes[MAX_LAYERS];
-    uint g_LayerActivations[MAX_LAYERS];
-    uint g_LayerWeightOffsets[MAX_LAYERS];
+    uint4 g_LayerInputSizes[MAX_LAYERS / 4];
+    uint4 g_LayerOutputSizes[MAX_LAYERS / 4];
+    uint4 g_LayerActivations[MAX_LAYERS / 4];
+    uint4 g_LayerWeightOffsets[MAX_LAYERS / 4];
 };
 
 // ---- Resources ----
@@ -72,10 +72,10 @@ void CSNeuralForward(uint3 dispatchThreadId : SV_DispatchThreadID)
     // Forward pass through each layer
     for (uint layer = 0; layer < g_LayerCount; ++layer)
     {
-        uint inSize  = g_LayerInputSizes[layer];
-        uint outSize = g_LayerOutputSizes[layer];
-        uint activation = g_LayerActivations[layer];
-        uint weightOffset = g_LayerWeightOffsets[layer];
+        uint inSize  = g_LayerInputSizes[layer / 4][layer % 4];
+        uint outSize = g_LayerOutputSizes[layer / 4][layer % 4];
+        uint activation = g_LayerActivations[layer / 4][layer % 4];
+        uint weightOffset = g_LayerWeightOffsets[layer / 4][layer % 4];
 
         // Select source/destination buffers (ping-pong)
         // Even layers read from A, write to B; odd layers read from B, write to A

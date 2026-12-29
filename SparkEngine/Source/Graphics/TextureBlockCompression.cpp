@@ -1,12 +1,14 @@
 /**
  * @file TextureBlockCompression.cpp
- * @brief BC1 and BC7 block compression implementations
+ * @brief BC1/3/4/5 and BC7 mode 6 block codecs
  */
 
 #include "TextureBlockCompression.h"
+#include "TextureCompressor.h"
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 
@@ -78,7 +80,9 @@ namespace Spark::Graphics
                     bestIdx = j;
                 }
             }
-            indices |= (bestIdx << (i * 2));
+            // Equal quantized endpoints select BC1's transparent palette. Use opaque index zero.
+            if (color0 != color1)
+                indices |= bestIdx << (i * 2);
         }
 
         output[4] = static_cast<uint8_t>((indices >> 0) & 0xFF);
@@ -183,6 +187,168 @@ namespace Spark::Graphics
         writeBits(indices[0], 3);
         for (uint32_t texel = 1; texel < indices.size(); ++texel)
             writeBits(indices[texel], 4);
+    }
+
+    namespace
+    {
+        // BC3 alpha and each BC5 component use the BC4 UNORM bitstream.
+        std::array<uint8_t, 8> ChannelPalette(uint8_t a, uint8_t b)
+        {
+            std::array<uint8_t, 8> palette{a, b, 0, 0, 0, 0, 0, 255};
+            const int steps = a > b ? 7 : 5;
+            for (int i = 1; i < steps; ++i)
+                palette[i + 1] = static_cast<uint8_t>(((steps - i) * a + i * b) / steps);
+            return palette;
+        }
+
+        void DecodeChannel(const uint8_t* block, uint8_t* pixels)
+        {
+            const auto palette = ChannelPalette(block[0], block[1]);
+            uint64_t indices = 0;
+            for (int i = 0; i < 6; ++i)
+                indices |= static_cast<uint64_t>(block[2 + i]) << (8 * i);
+            for (int i = 0; i < 16; ++i)
+                pixels[i * 4] = palette[(indices >> (3 * i)) & 7];
+        }
+
+        void DecodeColors(const uint8_t* block, uint8_t* pixels, bool allowTransparency)
+        {
+            const uint16_t a = block[0] | (block[1] << 8);
+            const uint16_t b = block[2] | (block[3] << 8);
+            auto unpack = [](uint16_t rgb)
+            {
+                const int r = rgb >> 11;
+                const int g = (rgb >> 5) & 63;
+                const int blue = rgb & 31;
+                return std::array<int, 3>{(r << 3) | (r >> 2), (g << 2) | (g >> 4), (blue << 3) | (blue >> 2)};
+            };
+            const auto c0 = unpack(a);
+            const auto c1 = unpack(b);
+            const bool threeColors = allowTransparency && a <= b;
+            for (int i = 0; i < 16; ++i)
+            {
+                const int index = (block[4 + i / 4] >> (2 * (i % 4))) & 3;
+                if (threeColors && index == 3)
+                {
+                    std::fill_n(pixels + i * 4, 4, 0);
+                    continue;
+                }
+                for (int c = 0; c < 3; ++c)
+                {
+                    const int x = c0[c], y = c1[c];
+                    int value = index == 0 ? x : y;
+                    if (index >= 2)
+                        value = threeColors ? (x + y) / 2 : ((4 - index) * x + (index - 1) * y) / 3;
+                    pixels[i * 4 + c] = static_cast<uint8_t>(value);
+                }
+            }
+        }
+
+        bool DecodeMode6(const uint8_t* block, uint8_t* pixels)
+        {
+            if ((block[0] & 0x7f) != 0x40)
+                return false;
+            int bit = 7;
+            auto readBits = [&](int count)
+            {
+                int value = 0;
+                for (int i = 0; i < count; ++i, ++bit)
+                    value |= ((block[bit / 8] >> (bit % 8)) & 1) << i;
+                return value;
+            };
+            int endpoints[2][4];
+            for (int c = 0; c < 4; ++c)
+            {
+                endpoints[0][c] = readBits(7) << 1;
+                endpoints[1][c] = readBits(7) << 1;
+            }
+            for (auto& endpoint : endpoints)
+            {
+                const int pbit = readBits(1);
+                for (int& component : endpoint)
+                    component |= pbit;
+            }
+            constexpr int weights[] = {0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64};
+            for (int i = 0; i < 16; ++i)
+            {
+                const int w = weights[readBits(i == 0 ? 3 : 4)];
+                for (int c = 0; c < 4; ++c)
+                    pixels[i * 4 + c] =
+                        static_cast<uint8_t>(((64 - w) * endpoints[0][c] + w * endpoints[1][c] + 32) >> 6);
+            }
+            return true;
+        }
+    } // namespace
+
+    void TextureCompressor::CompressBlockBC4(const uint8_t* pixels, uint8_t* output)
+    {
+        uint8_t low = 255, high = 0;
+        for (int i = 0; i < 16; ++i)
+        {
+            low = std::min(low, pixels[4 * i]);
+            high = std::max(high, pixels[4 * i]);
+        }
+        output[0] = high;
+        output[1] = low;
+        const auto palette = ChannelPalette(high, low);
+        uint64_t indices = 0;
+        for (int i = 0; i < 16; ++i)
+        {
+            int bestError = 256;
+            uint64_t best = 0;
+            for (size_t j = 0; j < palette.size(); ++j)
+            {
+                const int error = std::abs(pixels[4 * i] - palette[j]);
+                if (error < bestError)
+                {
+                    bestError = error;
+                    best = j;
+                }
+            }
+            indices |= best << (3 * i);
+        }
+        for (int i = 0; i < 6; ++i)
+            output[2 + i] = static_cast<uint8_t>(indices >> (8 * i));
+    }
+
+    void TextureCompressor::CompressBlockBC3(const uint8_t* pixels, uint8_t* output)
+    {
+        CompressBlockBC4(pixels + 3, output);
+        CompressBlockBC1(pixels, output + 8);
+    }
+
+    void TextureCompressor::CompressBlockBC5(const uint8_t* pixels, uint8_t* output)
+    {
+        CompressBlockBC4(pixels, output);
+        CompressBlockBC4(pixels + 1, output + 8);
+    }
+
+    bool TextureCompressor::DecodeBlock(TextureCompressionFormat format, const uint8_t* block, uint8_t* pixels)
+    {
+        for (int i = 0; i < 16; ++i)
+            pixels[4 * i + 3] = 255;
+        switch (format)
+        {
+        case TextureCompressionFormat::BC1:
+            DecodeColors(block, pixels, true);
+            break;
+        case TextureCompressionFormat::BC3:
+            DecodeChannel(block, pixels + 3);
+            DecodeColors(block + 8, pixels, false);
+            break;
+        case TextureCompressionFormat::BC4:
+            DecodeChannel(block, pixels);
+            break;
+        case TextureCompressionFormat::BC5:
+            DecodeChannel(block, pixels);
+            DecodeChannel(block + 8, pixels + 1);
+            break;
+        case TextureCompressionFormat::BC7:
+            return DecodeMode6(block, pixels);
+        default:
+            return false;
+        }
+        return true;
     }
 
 } // namespace Spark::Graphics

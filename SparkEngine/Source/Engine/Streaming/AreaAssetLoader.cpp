@@ -24,6 +24,7 @@ namespace Spark::Streaming
         if (m_initialized)
             return;
 
+        m_aliveToken = std::make_shared<bool>(true);
         m_manifests.clear();
         m_loadStates.clear();
         m_initialized = true;
@@ -33,20 +34,25 @@ namespace Spark::Streaming
 
     void AreaAssetLoader::Shutdown()
     {
-        if (!m_initialized)
+        if (m_aliveToken)
+        {
+            *m_aliveToken = false;
+        }
+
+        if (!m_initialized && m_loadStates.empty())
             return;
 
-        // Cancel any in-flight loads
+        // Cancel in-flight loads and release all retained CPU buffers
         auto& loader = DirectStorageLoader::GetInstance();
         for (auto& [areaId, state] : m_loadStates)
         {
-            if (state.loading)
+            for (const auto& handle : state.handles)
             {
-                for (const auto& handle : state.handles)
+                if (state.loading)
                 {
                     loader.Cancel(handle);
-                    loader.ReleaseLoadedData(handle);
                 }
+                loader.ReleaseLoadedData(handle);
             }
         }
 
@@ -65,13 +71,21 @@ namespace Spark::Streaming
         // Poll DirectStorageLoader for completed requests
         DirectStorageLoader::GetInstance().ProcessCompletions();
 
-        // Check each loading area for completion
-        for (auto& [areaId, state] : m_loadStates)
+        // Snapshot loading area IDs first: onComplete callbacks may call BeginAreaUnload()
+        // or BeginAreaLoad(), mutating m_loadStates during iteration.
+        std::vector<AreaID> loadingAreas;
+        loadingAreas.reserve(m_loadStates.size());
+        for (const auto& [areaId, state] : m_loadStates)
         {
             if (state.loading)
             {
-                CheckAreaCompletion(areaId);
+                loadingAreas.push_back(areaId);
             }
+        }
+
+        for (AreaID areaId : loadingAreas)
+        {
+            CheckAreaCompletion(areaId);
         }
     }
 
@@ -152,11 +166,31 @@ namespace Spark::Streaming
             return;
         }
 
+        // Clean up any prior load state for this area before starting a new generation.
+        if (auto existingIt = m_loadStates.find(areaId); existingIt != m_loadStates.end())
+        {
+            auto& loader = DirectStorageLoader::GetInstance();
+            for (const auto& handle : existingIt->second.handles)
+            {
+                loader.Cancel(handle);
+                loader.ReleaseLoadedData(handle);
+            }
+            m_loadStates.erase(existingIt);
+        }
+
+        if (!m_aliveToken || !*m_aliveToken)
+        {
+            m_aliveToken = std::make_shared<bool>(true);
+        }
+        const std::shared_ptr<bool> alive = m_aliveToken;
+        const uint64_t loadGeneration = ++m_nextLoadGeneration;
+
         AreaLoadState state;
         state.manifest = manifest;
         state.totalAssets = static_cast<uint32_t>(safePaths.size());
         state.completedAssets = 0;
         state.failedAssets = 0;
+        state.generation = loadGeneration;
         state.onComplete = std::move(onComplete);
         state.loading = true;
 
@@ -170,11 +204,14 @@ namespace Spark::Streaming
             req.destination = LoadDestination::CPUMemory;
             req.priority = LoadPriority::Normal;
 
-            // Track completion per handle via callback
-            req.callback = [this, areaId](LoadRequestHandle /*handle*/, LoadStatus status)
+            // Guard callback against loader destruction/shutdown and stale generations.
+            req.callback = [this, alive, areaId, loadGeneration](LoadRequestHandle /*handle*/, LoadStatus status)
             {
+                if (!alive || !*alive)
+                    return;
+
                 auto it = m_loadStates.find(areaId);
-                if (it == m_loadStates.end())
+                if (it == m_loadStates.end() || it->second.generation != loadGeneration)
                     return;
 
                 if (status == LoadStatus::Completed)
@@ -241,6 +278,23 @@ namespace Spark::Streaming
         return it->second.completedAssets;
     }
 
+    size_t AreaAssetLoader::GetFailedAssetCount(AreaID areaId) const
+    {
+        auto it = m_loadStates.find(areaId);
+        if (it == m_loadStates.end())
+            return 0;
+        return it->second.failedAssets;
+    }
+
+    bool AreaAssetLoader::DidAreaLoadFail(AreaID areaId) const
+    {
+        auto it = m_loadStates.find(areaId);
+        if (it == m_loadStates.end())
+            return false;
+        const auto& state = it->second;
+        return state.totalAssets > 0 && state.completedAssets == 0 && state.failedAssets >= state.totalAssets;
+    }
+
     float AreaAssetLoader::GetAreaLoadProgress(AreaID areaId) const
     {
         auto it = m_loadStates.find(areaId);
@@ -297,8 +351,10 @@ namespace Spark::Streaming
                                state.totalAssets);
             }
 
-            if (state.onComplete)
-                state.onComplete(areaId);
+            auto callback = std::move(state.onComplete);
+            state.onComplete = nullptr;
+            if (callback)
+                callback(areaId);
         }
     }
 

@@ -12,6 +12,8 @@
 #include "EngineDiagnostics.h"
 #include "EngineContext.h"
 #include "EngineRuntime.h"
+#include <cmath>
+#include <limits>
 #include "AssetIntegration.h"
 #include "ModuleManager.h"
 #include "ModuleHotReload.h"
@@ -108,7 +110,7 @@ namespace Spark
                     return "Module '" + name + "' reloaded successfully";
                 return "Failed to reload module '" + name + "'";
             },
-            "Hot-reload a module (usage: module_reload [name])");
+            "Hot-reload a module (usage: module_reload [name])", "Modules", "", CommandPermission::Admin);
     }
 
     // ============================================================================
@@ -387,6 +389,8 @@ namespace Spark
                 try
                 {
                     float ts = std::stof(args[0]);
+                    if (!std::isfinite(ts) || ts <= 0.0f)
+                        return "Physics timestep must be positive and finite";
                     physics->Console_SetTimeStep(ts);
                     return "Physics timestep set to " + args[0] + "s";
                 }
@@ -395,7 +399,7 @@ namespace Spark
                     return std::string("Invalid numeric argument");
                 }
             },
-            "Set physics fixed timestep", "Physics");
+            "Set physics fixed timestep", "Physics", "", CommandPermission::Developer);
 
         console.RegisterCommand(
             "physics_raycast",
@@ -433,7 +437,7 @@ namespace Spark
                 physics->Console_Reset();
                 return "Physics world reset";
             },
-            "Reset physics world to initial state", "Physics");
+            "Reset physics world to initial state", "Physics", "", CommandPermission::Admin);
     }
 
     // ============================================================================
@@ -757,7 +761,7 @@ namespace Spark
                 bool ok = hotReload->ForceReload(args[0]);
                 return ok ? "Module '" + args[0] + "' reloaded" : "Failed to reload '" + args[0] + "'";
             },
-            "Force reload a specific module (usage: module.reload <name>)", "Modules");
+            "Force reload a specific module (usage: module.reload <name>)", "Modules", "", CommandPermission::Admin);
 
         console.RegisterCommand(
             "module.hotreload.status",
@@ -911,7 +915,7 @@ namespace Spark
                     return "Usage: memory_budget <category> <MB>  (0 to remove)";
 
                 const std::string& category = args[0];
-                size_t mb = 0;
+                unsigned long long mb = 0;
                 try
                 {
                     mb = std::stoull(args[1]);
@@ -920,13 +924,15 @@ namespace Spark
                 {
                     return "Invalid MB value";
                 }
+                if (mb > std::numeric_limits<size_t>::max() / (1024ULL * 1024ULL))
+                    return "MB value exceeds addressable budget";
 
-                MemoryMonitor::GetInstance().SetCategoryBudget(category, mb * 1024 * 1024);
+                MemoryMonitor::GetInstance().SetCategoryBudget(category, static_cast<size_t>(mb * 1024ULL * 1024ULL));
                 if (mb == 0)
                     return "Budget removed for " + category;
                 return "Budget set: " + category + " = " + args[1] + " MB";
             },
-            "Set memory budget for a category (MB)", "Memory");
+            "Set memory budget for a category (MB)", "Memory", "", CommandPermission::Admin);
 
         console.RegisterCommand(
             "memory_monitor",

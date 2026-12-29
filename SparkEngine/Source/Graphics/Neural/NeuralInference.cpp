@@ -92,7 +92,8 @@ namespace Spark::Graphics::Neural
 
         for (const auto& layer : desc.layers)
         {
-            if (layer.inputSize > kMaxNeuronsPerLayer || layer.outputSize > kMaxNeuronsPerLayer)
+            if (layer.inputSize > kMaxNeuronsPerLayer || layer.outputSize == 0 ||
+                layer.outputSize > kMaxNeuronsPerLayer)
             {
                 return NetworkHandle{};
             }
@@ -171,7 +172,8 @@ namespace Spark::Graphics::Neural
         m_cpuWeights[handle.id] = weights;
 
         // Prepare SIMD-optimized layout for accelerated CPU inference
-        m_alignedWeights[handle.id] = CpuNeuralInference::PrepareWeights(network.desc, weights.data());
+        m_alignedWeights[handle.id] = std::make_shared<const AlignedWeightLayout>(
+            CpuNeuralInference::PrepareWeights(network.desc, weights.data()));
 
 #ifdef SPARK_PLATFORM_WINDOWS
         // Upload to GPU buffer
@@ -189,7 +191,8 @@ namespace Spark::Graphics::Neural
 #ifdef SPARK_PLATFORM_WINDOWS
         std::lock_guard lock(m_mutex);
 
-        if (!m_gpuAvailable || !m_inferenceCS || !m_context)
+        if (!m_gpuAvailable || !m_inferenceCS || !m_context || !inputSRV || !outputUAV || batchSize == 0 ||
+            batchSize > 65535u * kNeuralThreadGroupSize)
         {
             return;
         }
@@ -207,11 +210,12 @@ namespace Spark::Graphics::Neural
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
         HRESULT hr = m_context->Map(m_constantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-        if (SUCCEEDED(hr))
+        if (FAILED(hr))
         {
-            std::memcpy(mapped.pData, &network.constantData, sizeof(NeuralInferenceCB));
-            m_context->Unmap(m_constantBuffer.Get(), 0);
+            return;
         }
+        std::memcpy(mapped.pData, &network.constantData, sizeof(NeuralInferenceCB));
+        m_context->Unmap(m_constantBuffer.Get(), 0);
 
         // Bind resources
         m_context->CSSetShader(m_inferenceCS.Get(), nullptr, 0);
@@ -252,7 +256,7 @@ namespace Spark::Graphics::Neural
     void NeuralInferenceEngine::EvaluateCPU(NetworkHandle handle, const float* input, float* output, uint32_t batchSize)
     {
         // Look up layout under lock, then release before parallel dispatch
-        const AlignedWeightLayout* layout = nullptr;
+        std::shared_ptr<const AlignedWeightLayout> layout;
         {
             std::lock_guard lock(m_mutex);
             auto it = m_alignedWeights.find(handle.id);
@@ -260,7 +264,7 @@ namespace Spark::Graphics::Neural
             {
                 return;
             }
-            layout = &it->second;
+            layout = it->second;
         }
 
         CpuNeuralInference::EvaluateBatch(*layout, input, output, batchSize);
@@ -339,10 +343,10 @@ cbuffer NeuralCB : register(b0)
     uint g_BatchSize;
     uint g_InputSize;
     uint g_OutputSize;
-    uint g_LayerInputSizes[MAX_LAYERS];
-    uint g_LayerOutputSizes[MAX_LAYERS];
-    uint g_LayerActivations[MAX_LAYERS];
-    uint g_LayerWeightOffsets[MAX_LAYERS];
+    uint4 g_LayerInputSizes[MAX_LAYERS / 4];
+    uint4 g_LayerOutputSizes[MAX_LAYERS / 4];
+    uint4 g_LayerActivations[MAX_LAYERS / 4];
+    uint4 g_LayerWeightOffsets[MAX_LAYERS / 4];
 };
 
 StructuredBuffer<float>   g_Weights : register(t0);
@@ -376,10 +380,10 @@ void CSNeuralForward(uint3 dtid : SV_DispatchThreadID)
 
     for (uint layer = 0; layer < g_LayerCount; ++layer)
     {
-        uint inSz  = g_LayerInputSizes[layer];
-        uint outSz = g_LayerOutputSizes[layer];
-        uint act   = g_LayerActivations[layer];
-        uint wOff  = g_LayerWeightOffsets[layer];
+        uint inSz  = g_LayerInputSizes[layer / 4][layer % 4];
+        uint outSz = g_LayerOutputSizes[layer / 4][layer % 4];
+        uint act   = g_LayerActivations[layer / 4][layer % 4];
+        uint wOff  = g_LayerWeightOffsets[layer / 4][layer % 4];
         bool readA = (layer % 2 == 0);
 
         for (uint j = 0; j < outSz; ++j)

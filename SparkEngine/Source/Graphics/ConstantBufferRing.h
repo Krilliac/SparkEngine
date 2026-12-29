@@ -42,6 +42,7 @@
 #include <d3d11_1.h>
 #include <wrl/client.h>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 using Microsoft::WRL::ComPtr;
@@ -106,7 +107,7 @@ namespace Spark::Graphics
         {
             // Null device / zero capacity are recoverable inputs: return false
             // gracefully (do NOT assert — callers and tests rely on the failure path).
-            if (!device || capacityBytes == 0)
+            if (!device || capacityBytes == 0 || capacityBytes > std::numeric_limits<uint32_t>::max() - 255u)
             {
                 return false;
             }
@@ -210,7 +211,8 @@ namespace Spark::Graphics
         {
             CBAllocation result;
 
-            if (!m_frameMapped || sizeBytes == 0)
+            if (!m_frameMapped || sizeBytes == 0 || alignment < 256 || (alignment & (alignment - 1)) != 0 ||
+                sizeBytes > 65536u || m_currentOffset > std::numeric_limits<uint32_t>::max() - (alignment - 1))
             {
                 return result;
             }
@@ -222,7 +224,7 @@ namespace Spark::Graphics
             uint32_t alignedSize = (sizeBytes + 255) & ~255u;
 
             // Check for overflow
-            if (alignedOffset + alignedSize > m_capacity)
+            if (alignedOffset > m_capacity || alignedSize > m_capacity - alignedOffset)
             {
                 return result; // Buffer full
             }

@@ -60,13 +60,22 @@ namespace Spark::Graphics
 
     size_t TextureCompressor::EstimateCompressedSize(uint32_t width, uint32_t height, TextureCompressionFormat format)
     {
+        if (width == 0 || height == 0)
+        {
+            return 0;
+        }
         if (format == TextureCompressionFormat::Uncompressed)
-            return static_cast<size_t>(width) * height * 4;
-
-        uint32_t blockSize = GetBlockSize(format);
-        uint32_t blocksX = (width + 3) / 4;
-        uint32_t blocksY = (height + 3) / 4;
-        return static_cast<size_t>(blocksX) * blocksY * blockSize;
+        {
+            return width > SIZE_MAX / height / 4 ? 0 : static_cast<size_t>(width) * height * 4;
+        }
+        const size_t blockSize = GetBlockSize(format);
+        const size_t blocksX = 1 + (width - 1) / 4;
+        const size_t blocksY = 1 + (height - 1) / 4;
+        if (!blockSize || blocksX > SIZE_MAX / blocksY / blockSize)
+        {
+            return 0;
+        }
+        return blocksX * blocksY * blockSize;
     }
 
     std::vector<uint8_t> TextureCompressor::GenerateMipLevel(const uint8_t* src, uint32_t srcW, uint32_t srcH)
@@ -80,15 +89,15 @@ namespace Spark::Graphics
             for (uint32_t x = 0; x < dstW; ++x)
             {
                 uint32_t sx = x * 2;
-                uint32_t sy = y * 2;
+                size_t sy = static_cast<size_t>(y) * 2;
                 uint32_t sx1 = std::min(sx + 1, srcW - 1);
-                uint32_t sy1 = std::min(sy + 1, srcH - 1);
+                size_t sy1 = std::min<size_t>(sy + 1, srcH - 1);
 
                 for (int c = 0; c < 4; ++c)
                 {
                     uint32_t sum = src[(sy * srcW + sx) * 4 + c] + src[(sy * srcW + sx1) * 4 + c] +
                                    src[(sy1 * srcW + sx) * 4 + c] + src[(sy1 * srcW + sx1) * 4 + c];
-                    dst[(y * dstW + x) * 4 + c] = static_cast<uint8_t>(sum / 4);
+                    dst[(static_cast<size_t>(y) * dstW + x) * 4 + c] = static_cast<uint8_t>(sum / 4);
                 }
             }
         }
@@ -105,7 +114,7 @@ namespace Spark::Graphics
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "TextureCompressor::Compress — null pixel data");
             return result;
         }
-        if (width == 0 || height == 0)
+        if (width == 0 || height == 0 || width > kMaxStexDimension || height > kMaxStexDimension)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "TextureCompressor::Compress — invalid dimensions %ux%u",
                             width, height);
@@ -123,6 +132,10 @@ namespace Spark::Graphics
         if (opts.isNormalMap && opts.format == TextureCompressionFormat::BC7)
             opts.format = TextureCompressionFormat::BC5;
 
+        if (opts.format > TextureCompressionFormat::BC7 && opts.format != TextureCompressionFormat::Uncompressed)
+        {
+            return {};
+        }
         result.format = opts.format;
 
         // Calculate mip levels
@@ -133,7 +146,7 @@ namespace Spark::Graphics
 
         // Generate mip chain
         std::vector<std::vector<uint8_t>> mipPixels;
-        mipPixels.emplace_back(rgba, rgba + width * height * 4);
+        mipPixels.emplace_back(rgba, rgba + result.originalSize);
 
         uint32_t mipW = width, mipH = height;
         for (uint32_t m = 1; m < mipCount; ++m)
@@ -174,15 +187,32 @@ namespace Spark::Graphics
                             {
                                 uint32_t sx = std::min(bx * 4 + px, mipW - 1);
                                 uint32_t sy = std::min(by * 4 + py, mipH - 1);
-                                std::memcpy(&block[(py * 4 + px) * 4], &mipPixels[m][(sy * mipW + sx) * 4], 4);
+                                std::memcpy(&block[(py * 4 + px) * 4],
+                                            &mipPixels[m][(static_cast<size_t>(sy) * mipW + sx) * 4], 4);
                             }
                         }
 
                         uint8_t* dst = &compressed[(static_cast<size_t>(by) * blocksX + bx) * blockSize];
-                        if (result.format == TextureCompressionFormat::BC1)
+                        switch (result.format)
+                        {
+                        case TextureCompressionFormat::BC1:
                             CompressBlockBC1(block, dst);
-                        else
+                            break;
+                        case TextureCompressionFormat::BC3:
+                            CompressBlockBC3(block, dst);
+                            break;
+                        case TextureCompressionFormat::BC4:
+                            CompressBlockBC4(block, dst);
+                            break;
+                        case TextureCompressionFormat::BC5:
+                            CompressBlockBC5(block, dst);
+                            break;
+                        case TextureCompressionFormat::BC7:
                             CompressBlockBC7(block, dst);
+                            break;
+                        default:
+                            return {};
+                        }
                     }
                 }
 
@@ -208,24 +238,69 @@ namespace Spark::Graphics
 
     std::vector<uint8_t> TextureCompressor::Decompress(const CompressedTexture& tex, uint32_t mipLevel)
     {
-        if (mipLevel >= tex.mipLevels || mipLevel >= tex.mipData.size())
+        if (mipLevel >= 32 || mipLevel >= tex.mipLevels || mipLevel >= tex.mipData.size() || !tex.width ||
+            !tex.height || tex.width > kMaxStexDimension || tex.height > kMaxStexDimension ||
+            mipLevel >= CalculateMipLevels(tex.width, tex.height))
+        {
             return {};
+        }
 
+        const uint32_t w = std::max(tex.width >> mipLevel, 1u);
+        const uint32_t h = std::max(tex.height >> mipLevel, 1u);
+        const auto& data = tex.mipData[mipLevel];
+        if (data.size() != EstimateCompressedSize(w, h, tex.format))
+        {
+            return {};
+        }
         if (tex.format == TextureCompressionFormat::Uncompressed)
-            return tex.mipData[mipLevel];
+        {
+            return data;
+        }
+        if (tex.format > TextureCompressionFormat::BC7)
+        {
+            return {};
+        }
 
-        uint32_t w = tex.width >> mipLevel;
-        uint32_t h = tex.height >> mipLevel;
-        w = std::max(w, 1u);
-        h = std::max(h, 1u);
-
-        // Simple decompression: return gray pixels as placeholder
-        std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4, 128);
+        std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4);
+        const auto blockSize = GetBlockSize(tex.format);
+        size_t offset = 0;
+        for (uint32_t y = 0; y < h; y += 4)
+        {
+            for (uint32_t x = 0; x < w; x += 4)
+            {
+                uint8_t pixels[64]{};
+                if (!DecodeBlock(tex.format, data.data() + offset, pixels))
+                {
+                    return {};
+                }
+                offset += blockSize;
+                for (uint32_t row = 0; row < std::min(4u, h - y); ++row)
+                {
+                    std::memcpy(&rgba[((static_cast<size_t>(y) + row) * w + x) * 4], pixels + row * 16,
+                                std::min(4u, w - x) * 4);
+                }
+            }
+        }
         return rgba;
     }
 
     bool TextureCompressor::SaveCompressed(const CompressedTexture& tex, const std::string& path)
     {
+        if (tex.mipLevels == 0 || tex.mipLevels > kMaxStexMipLevels || tex.mipLevels != tex.mipData.size() ||
+            !tex.width || !tex.height || tex.width > kMaxStexDimension || tex.height > kMaxStexDimension ||
+            tex.mipLevels > CalculateMipLevels(tex.width, tex.height))
+        {
+            return false;
+        }
+        for (uint32_t mip = 0; mip < tex.mipLevels; ++mip)
+        {
+            const auto expected =
+                EstimateCompressedSize(std::max(1u, tex.width >> mip), std::max(1u, tex.height >> mip), tex.format);
+            if (expected == 0 || expected != tex.mipData[mip].size() || expected > UINT32_MAX)
+            {
+                return false;
+            }
+        }
         std::ofstream file(path, std::ios::binary);
         if (!file.is_open())
         {

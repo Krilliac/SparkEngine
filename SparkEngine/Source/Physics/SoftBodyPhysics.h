@@ -195,5 +195,5 @@ class SoftBody
   private:
     PhysicsSystem* m_physicsSystem;
     SoftBodyDesc m_desc;
-    uint32_t m_joltBodyID = 0;
+    uint32_t m_joltBodyID = 0xFFFFFFFFu;
 };

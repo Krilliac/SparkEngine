@@ -11,6 +11,7 @@
  */
 
 #include "ProbeSystem.h"
+#include "HybridRTComputeBindings.h"
 #include "../RHI/RHIDevice.h"
 #include "../RHI/RHIResources.h"
 #include "../../Utils/LogMacros.h"
@@ -27,8 +28,12 @@ namespace Spark::Graphics
 
     bool ProbeSystem::Initialize(RHI::IRHIDevice* device, const ProbeGridConfig& config)
     {
-        if (!device)
+        if (!device || config.dimensionsX <= 0 || config.dimensionsY <= 0 || config.dimensionsZ <= 0 ||
+            uint64_t(config.dimensionsX) * config.dimensionsY >
+                uint64_t(INT32_MAX) / sizeof(ProbeData) / config.dimensionsZ)
+        {
             return false;
+        }
 
         m_device = device;
         m_config = config;
@@ -42,7 +47,7 @@ namespace Spark::Graphics
         probeBufDesc.size = sizeof(ProbeData) * probeCount;
         probeBufDesc.stride = sizeof(ProbeData);
         probeBufDesc.usage = RHI::RHIBufferUsage::Structured | RHI::RHIBufferUsage::Storage;
-        probeBufDesc.access = RHI::RHIBufferAccess::Dynamic;
+        probeBufDesc.access = RHI::RHIBufferAccess::Static;
         probeBufDesc.debugName = "ProbeGrid_Buffer";
         m_probeBuffer = device->CreateBuffer(probeBufDesc);
         if (!m_probeBuffer)
@@ -66,14 +71,14 @@ namespace Spark::Graphics
         updateCS.filePath = "Shaders/HLSL/RayTracing/ProbeUpdate.hlsl";
         updateCS.entryPoint = "CSUpdateProbes";
         updateCS.debugName = "ProbeUpdate_CS";
-        m_updateCS = device->CreateShader(updateCS);
+        m_updateCS = CreateHybridRTComputeShader(device, updateCS);
 
         RHI::RHIShaderDesc interpCS;
         interpCS.stage = RHI::RHIShaderStage::Compute;
         interpCS.filePath = "Shaders/HLSL/RayTracing/ProbeInterpolate.hlsl";
         interpCS.entryPoint = "CSInterpolateProbes";
         interpCS.debugName = "ProbeInterpolate_CS";
-        m_interpolateCS = device->CreateShader(interpCS);
+        m_interpolateCS = CreateHybridRTComputeShader(device, interpCS);
 
         // Generate hemisphere sample directions using existing SSAOKernel infrastructure
         // These are used as the ray directions for probe updates
@@ -82,7 +87,12 @@ namespace Spark::Graphics
         // Build initial probe grid positions
         BuildProbeGrid();
 
-        m_initialized = true;
+        m_initialized = m_updateConstants && m_interpConstants && m_updateCS && m_interpolateCS;
+        if (!m_initialized)
+        {
+            Shutdown();
+            return false;
+        }
         SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                        "ProbeSystem initialized: %dx%dx%d grid (%u probes), spacing=%.1f, %d rays/probe",
                        m_config.dimensionsX, m_config.dimensionsY, m_config.dimensionsZ, GetProbeCount(),
@@ -158,13 +168,20 @@ namespace Spark::Graphics
         }
     }
 
-    void ProbeSystem::UpdateProbes(RHI::IRHICommandList* cmd, const DirectX::XMFLOAT3& lightDir, float lightIntensity)
+    void ProbeSystem::UpdateProbes(RHI::IRHICommandList* cmd, const DirectX::XMFLOAT3& lightDir, float lightIntensity,
+                                   RHI::IRHIBuffer* sdfPrimitives, uint32_t primitiveCount)
     {
         if (!m_initialized || !cmd || !m_updateCS)
             return;
         SPARK_LOG_TRACE(Spark::LogCategory::Graphics, "Updating %u probes (lightIntensity=%.2f)", GetProbeCount(),
                         lightIntensity);
 
+        HybridRTComputeBindings bindings(m_device, cmd);
+        if (!bindings.BindShader(m_updateCS.get()) || !bindings.BindBufferOutput(m_probeBuffer.get()) ||
+            (primitiveCount != 0 && !bindings.BindBufferResource(0, sdfPrimitives)))
+        {
+            return;
+        }
         cmd->BeginEvent("ProbeUpdate");
 
         // Pack constant buffer
@@ -181,7 +198,7 @@ namespace Spark::Graphics
         } constants = {};
 
         constants.probeCount = static_cast<int32_t>(GetProbeCount());
-        constants.primitiveCount = 0; // Set by caller via SDF scene binding
+        constants.primitiveCount = static_cast<int32_t>(primitiveCount);
         constants.raysPerProbe = m_config.raysPerProbe;
         constants.maxTraceDistance = 50.0f;
         constants.lightDir = lightDir;
@@ -207,6 +224,18 @@ namespace Spark::Graphics
         if (!m_initialized || !cmd || !m_interpolateCS || !output)
             return;
 
+        if (!gbufferNormals || !gbufferDepth || output == gbufferNormals || output == gbufferDepth ||
+            screenWidth == 0 || screenHeight == 0 || output->GetWidth() < screenWidth ||
+            output->GetHeight() < screenHeight)
+        {
+            return;
+        }
+        HybridRTComputeBindings bindings(m_device, cmd);
+        if (!bindings.BindShader(m_interpolateCS.get()) || !bindings.BindBufferResource(0, m_probeBuffer.get()) ||
+            !bindings.BindTextureOutput(output))
+        {
+            return;
+        }
         cmd->BeginEvent("ProbeInterpolate");
 
         // Pack constant buffer (matches ProbeInterpolateConstants in HLSL)

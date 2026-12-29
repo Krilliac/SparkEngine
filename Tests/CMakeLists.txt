@@ -1166,7 +1166,7 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp)
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner

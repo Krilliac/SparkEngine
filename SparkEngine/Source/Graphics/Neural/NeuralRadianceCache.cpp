@@ -21,6 +21,16 @@ namespace Spark::Graphics::Neural
             return true;
         }
 
+        if (!config.hashTableSize || config.hashTableSize > UINT32_MAX / kFeaturesPerEntry ||
+            !std::isfinite(config.minResolution) || config.minResolution <= 0 || !std::isfinite(config.maxResolution) ||
+            config.maxResolution < config.minResolution ||
+            !std::isfinite(config.maxResolution / config.minResolution) || !config.mlpHiddenLayers ||
+            config.mlpHiddenLayers >= kMaxNetworkLayers || !config.mlpHiddenSize ||
+            config.mlpHiddenSize > kMaxNeuronsPerLayer)
+        {
+            return false;
+        }
+        m_mlpDesc.layers.clear();
         m_config = config;
         m_totalFeatureSize = kHashGridLevels * kFeaturesPerEntry;
 
@@ -62,7 +72,7 @@ namespace Spark::Graphics::Neural
         m_adamConfig.learningRate = config.learningRate;
 
         m_stats.memoryUsageBytes =
-            kHashGridLevels * config.hashTableSize * kFeaturesPerEntry * sizeof(float) + totalParams * sizeof(float);
+            static_cast<size_t>(kHashGridLevels) * entriesPerLevel * sizeof(float) + totalParams * sizeof(float);
 
         m_initialized = true;
         return true;
@@ -95,36 +105,54 @@ namespace Spark::Graphics::Neural
         return m_config.minResolution * std::pow(m_config.maxResolution / m_config.minResolution, t);
     }
 
-    uint32_t NeuralRadianceCache::HashPosition(const float* position, uint32_t level) const
+    std::array<NeuralRadianceCache::GridCorner, 8> NeuralRadianceCache::HashPosition(const float* position,
+                                                                                     uint32_t level) const
     {
-        float resolution = GetLevelResolution(level);
+        std::array<GridCorner, 8> corners{};
+        const uint32_t tableSize = m_config.hashTableSize;
+        if (tableSize == 0)
+        {
+            return corners;
+        }
 
-        // Quantize position to grid cell
-        int32_t ix = static_cast<int32_t>(std::floor(position[0] / resolution));
-        int32_t iy = static_cast<int32_t>(std::floor(position[1] / resolution));
-        int32_t iz = static_cast<int32_t>(std::floor(position[2] / resolution));
+        const double resolution = GetLevelResolution(level);
+        uint32_t base[3];
+        float fraction[3];
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            // Limit to exact integers in double, then use unsigned wrapping for the spatial hash.
+            const double scaled = position[axis] / resolution;
+            const double coord = std::isfinite(scaled) ? std::clamp(scaled, -0x1p52, 0x1p52) : 0.0;
+            const auto cell = static_cast<int64_t>(std::floor(coord));
+            base[axis] = static_cast<uint32_t>(cell);
+            fraction[axis] = static_cast<float>(coord - static_cast<double>(cell));
+        }
 
-        // Spatial hash (from Instant NGP paper — large primes)
-        uint32_t hash = static_cast<uint32_t>(ix) * 1u;
-        hash ^= static_cast<uint32_t>(iy) * 2654435761u;
-        hash ^= static_cast<uint32_t>(iz) * 805459861u;
-
-        return hash % m_config.hashTableSize;
+        for (uint32_t i = 0; i < corners.size(); ++i)
+        {
+            const uint32_t x = base[0] + (i & 1);
+            const uint32_t y = base[1] + ((i >> 1) & 1);
+            const uint32_t z = base[2] + (i >> 2);
+            const uint32_t hash = x ^ (y * 2654435761u) ^ (z * 805459861u);
+            const float wx = (i & 1) ? fraction[0] : 1.f - fraction[0];
+            const float wy = (i & 2) ? fraction[1] : 1.f - fraction[1];
+            const float wz = (i & 4) ? fraction[2] : 1.f - fraction[2];
+            corners[i] = {static_cast<size_t>(hash % tableSize) * kFeaturesPerEntry, wx * wy * wz};
+        }
+        return corners;
     }
 
-    void NeuralRadianceCache::LookupFeatures(const float* position, std::vector<float>& features) const
+    void NeuralRadianceCache::LookupFeatures(const float* position, float* features) const
     {
-        features.resize(m_totalFeatureSize);
-
+        std::fill_n(features, m_totalFeatureSize, 0.f);
         for (uint32_t level = 0; level < kHashGridLevels; ++level)
         {
-            uint32_t idx = HashPosition(position, level);
-            uint32_t featureOffset = level * kFeaturesPerEntry;
-            uint32_t gridOffset = idx * kFeaturesPerEntry;
-
-            for (uint32_t f = 0; f < kFeaturesPerEntry; ++f)
+            for (const auto& corner : HashPosition(position, level))
             {
-                features[featureOffset + f] = m_hashGrid[level][gridOffset + f];
+                for (uint32_t f = 0; f < kFeaturesPerEntry; ++f)
+                {
+                    features[level * kFeaturesPerEntry + f] += corner.weight * m_hashGrid[level][corner.offset + f];
+                }
             }
         }
     }
@@ -132,11 +160,8 @@ namespace Spark::Graphics::Neural
     void NeuralRadianceCache::BuildMLPInput(const float* position, const float* direction,
                                             std::vector<float>& mlpInput) const
     {
-        std::vector<float> features;
-        LookupFeatures(position, features);
-
         mlpInput.resize(m_totalFeatureSize + 3);
-        std::copy(features.begin(), features.end(), mlpInput.begin());
+        LookupFeatures(position, mlpInput.data());
         mlpInput[m_totalFeatureSize + 0] = direction[0];
         mlpInput[m_totalFeatureSize + 1] = direction[1];
         mlpInput[m_totalFeatureSize + 2] = direction[2];
@@ -169,7 +194,7 @@ namespace Spark::Graphics::Neural
     {
         if (!m_initialized || !m_mlpHandle.IsValid() || batchSize == 0)
         {
-            std::memset(outRadiance, 0, batchSize * 3 * sizeof(float));
+            std::memset(outRadiance, 0, static_cast<size_t>(batchSize) * 3 * sizeof(float));
             return;
         }
 
@@ -183,22 +208,9 @@ namespace Spark::Graphics::Neural
             // Look up hash grid features for this position
             float* dst = &batchInput[static_cast<size_t>(i) * mlpInputSize];
 
-            for (uint32_t level = 0; level < kHashGridLevels; ++level)
-            {
-                uint32_t idx = HashPosition(positions + i * 3, level);
-                uint32_t featureOffset = level * kFeaturesPerEntry;
-                uint32_t gridOffset = idx * kFeaturesPerEntry;
-
-                for (uint32_t f = 0; f < kFeaturesPerEntry; ++f)
-                {
-                    dst[featureOffset + f] = m_hashGrid[level][gridOffset + f];
-                }
-            }
-
-            // Append direction
-            dst[m_totalFeatureSize + 0] = directions[i * 3 + 0];
-            dst[m_totalFeatureSize + 1] = directions[i * 3 + 1];
-            dst[m_totalFeatureSize + 2] = directions[i * 3 + 2];
+            const size_t offset = static_cast<size_t>(i) * 3;
+            LookupFeatures(positions + offset, dst);
+            std::copy_n(directions + offset, 3, dst + m_totalFeatureSize);
         }
 
         // Single batched inference call
@@ -245,12 +257,13 @@ namespace Spark::Graphics::Neural
             const float lrFeatures = m_adamConfig.learningRate;
             for (uint32_t level = 0; level < kHashGridLevels; ++level)
             {
-                const uint32_t idx = HashPosition(sample.position, level);
-                const uint32_t gridOffset = idx * kFeaturesPerEntry;
-                const uint32_t featureOffset = level * kFeaturesPerEntry;
-                for (uint32_t f = 0; f < kFeaturesPerEntry; ++f)
+                for (const auto& corner : HashPosition(sample.position, level))
                 {
-                    m_hashGrid[level][gridOffset + f] -= lrFeatures * inputGrad[featureOffset + f];
+                    for (uint32_t f = 0; f < kFeaturesPerEntry; ++f)
+                    {
+                        m_hashGrid[level][corner.offset + f] -=
+                            lrFeatures * corner.weight * inputGrad[level * kFeaturesPerEntry + f];
+                    }
                 }
             }
         }

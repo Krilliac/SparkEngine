@@ -287,12 +287,21 @@ VehiclePhysics::VehiclePhysics(PhysicsSystem* physicsSystem, std::shared_ptr<Phy
     joltSystem->AddStepListener(constraint);
 
     m_joltConstraint = constraint;
+    physicsSystem->RegisterVehicle(this);
     m_joltController = constraint->GetController();
 
     SPARK_LOG_INFO(Spark::LogCategory::Physics, "Vehicle created successfully with %zu wheels", desc.wheels.size());
 }
 
 VehiclePhysics::~VehiclePhysics()
+{
+    PhysicsSystem* system = m_physicsSystem;
+    DetachFromPhysicsSystem();
+    if (system)
+        system->UnregisterVehicle(this);
+}
+
+void VehiclePhysics::DetachFromPhysicsSystem()
 {
     if (m_joltConstraint && m_physicsSystem && m_physicsSystem->GetJoltSystem())
     {
@@ -303,6 +312,7 @@ VehiclePhysics::~VehiclePhysics()
     }
     m_joltConstraint = nullptr;
     m_joltController = nullptr;
+    m_physicsSystem = nullptr;
 }
 
 void VehiclePhysics::SetInput(float throttle, float brake, float steerAngle, float handbrake)

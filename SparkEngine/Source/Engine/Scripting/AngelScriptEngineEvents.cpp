@@ -66,7 +66,7 @@ void AngelScriptEngine::DispatchContact(ContactCallback callback, EntityID first
         }
         // Destroying an entity does not remove its physics body, so a contact can still name an entity a script
         // already destroyed (possibly earlier in this same step); that entity's script must not run.
-        if (World* world = GetBoundWorld(); world && !world->GetRegistry().valid(target))
+        if (World* world = ResolveActiveScriptWorld(); world && !world->GetRegistry().valid(target))
         {
             return;
         }

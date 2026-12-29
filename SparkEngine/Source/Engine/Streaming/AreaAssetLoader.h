@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -43,6 +44,7 @@ namespace Spark::Streaming
         uint32_t totalAssets = 0;               ///< Total assets to load
         uint32_t completedAssets = 0;           ///< Assets that finished loading
         uint32_t failedAssets = 0;              ///< Assets that failed to load
+        uint64_t generation = 0;                ///< Monotonic load generation token
         AreaLoadCompleteCallback onComplete;    ///< Fires when all assets done
         bool loading = false;                   ///< Currently loading
     };
@@ -58,7 +60,14 @@ namespace Spark::Streaming
     {
       public:
         AreaAssetLoader() = default;
-        ~AreaAssetLoader() = default;
+        ~AreaAssetLoader()
+        {
+            if (m_aliveToken)
+            {
+                *m_aliveToken = false;
+            }
+            Shutdown();
+        }
 
         // -- Lifecycle --
 
@@ -132,6 +141,16 @@ namespace Spark::Streaming
         size_t GetLoadedAssetCount(AreaID areaId) const;
 
         /**
+         * @brief Get the number of failed assets for an area
+         */
+        size_t GetFailedAssetCount(AreaID areaId) const;
+
+        /**
+         * @brief True when an area had loadable assets and every single one failed
+         */
+        bool DidAreaLoadFail(AreaID areaId) const;
+
+        /**
          * @brief Get loading progress for an area (0.0 to 1.0)
          */
         float GetAreaLoadProgress(AreaID areaId) const;
@@ -146,6 +165,8 @@ namespace Spark::Streaming
 
         std::unordered_map<AreaID, SceneManifest> m_manifests;
         std::unordered_map<AreaID, AreaLoadState> m_loadStates;
+        std::shared_ptr<bool> m_aliveToken = std::make_shared<bool>(true);
+        uint64_t m_nextLoadGeneration = 0;
         bool m_initialized = false;
     };
 

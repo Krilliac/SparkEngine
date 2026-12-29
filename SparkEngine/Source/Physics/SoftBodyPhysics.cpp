@@ -13,6 +13,7 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/Body.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/SoftBody/SoftBodyCreationSettings.h>
@@ -41,6 +42,23 @@ SoftBody::SoftBody(PhysicsSystem* physicsSystem, const SoftBodyDesc& desc)
                    desc.vertices.size(), desc.edges.size(), desc.triangles.size());
 
     auto* joltSystem = physicsSystem->GetJoltSystem();
+    if (desc.triangles.size() % 3 != 0)
+        return;
+    for (uint32_t vertex : desc.triangles)
+    {
+        if (vertex >= desc.vertices.size())
+            return;
+    }
+    for (const auto& sc : desc.skinnedConstraints)
+    {
+        if (sc.vertexIndex >= desc.vertices.size())
+            return;
+        for (const auto& weight : sc.weights)
+        {
+            if (weight.weight > 0.0f && weight.boneIndex >= desc.invBindMatrices.size())
+                return;
+        }
+    }
 
     // Build shared settings (vertex positions, edges, faces)
     auto sharedSettings = new JPH::SoftBodySharedSettings; // Jolt ref-counted; body creation takes ownership
@@ -138,7 +156,7 @@ SoftBody::SoftBody(PhysicsSystem* physicsSystem, const SoftBodyDesc& desc)
 
 SoftBody::~SoftBody()
 {
-    if (m_joltBodyID != 0 && m_physicsSystem && m_physicsSystem->GetJoltSystem())
+    if (m_joltBodyID != JPH::BodyID::cInvalidBodyID && m_physicsSystem && m_physicsSystem->GetJoltSystem())
     {
         auto& bodyInterface = m_physicsSystem->GetJoltSystem()->GetBodyInterface();
         JPH::BodyID bodyID(m_joltBodyID);
@@ -162,8 +180,10 @@ XMFLOAT3 SoftBody::GetVertexPosition(uint32_t index) const
 
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
-    const JPH::Body* body = joltSystem->GetBodyLockInterface().TryGetBody(bodyID);
-    if (!body)
+    if (bodyID.IsInvalid())
+        return {0, 0, 0};
+    JPH::BodyLockRead lock(joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
     {
         SPARK_LOG_WARN(Spark::LogCategory::Physics, "SoftBody::GetVertexPosition: TryGetBody failed for bodyID=%u",
                        m_joltBodyID);
@@ -171,7 +191,7 @@ XMFLOAT3 SoftBody::GetVertexPosition(uint32_t index) const
     }
 
     const JPH::SoftBodyMotionProperties* mp =
-        static_cast<const JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
+        static_cast<const JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
     if (!mp || index >= mp->GetVertices().size())
         return {0, 0, 0};
 
@@ -235,8 +255,10 @@ void SoftBody::GetAllVertexPositions(std::vector<XMFLOAT3>& outPositions) const
 
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
-    const JPH::Body* body = joltSystem->GetBodyLockInterface().TryGetBody(bodyID);
-    if (!body)
+    if (bodyID.IsInvalid())
+        return;
+    JPH::BodyLockRead lock(joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
     {
         SPARK_LOG_WARN(Spark::LogCategory::Physics, "SoftBody::GetAllVertexPositions: TryGetBody failed for bodyID=%u",
                        m_joltBodyID);
@@ -244,7 +266,7 @@ void SoftBody::GetAllVertexPositions(std::vector<XMFLOAT3>& outPositions) const
     }
 
     const JPH::SoftBodyMotionProperties* mp =
-        static_cast<const JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
+        static_cast<const JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
     if (!mp)
         return;
 
@@ -263,15 +285,18 @@ void SoftBody::PinVertex(uint32_t index)
 
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
-    JPH::Body* body = const_cast<JPH::Body*>(joltSystem->GetBodyLockInterface().TryGetBody(bodyID));
-    if (!body)
+    if (bodyID.IsInvalid())
+        return;
+    JPH::BodyLockWrite lock(joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
     {
         SPARK_LOG_WARN(Spark::LogCategory::Physics, "SoftBody::PinVertex: TryGetBody failed for bodyID=%u",
                        m_joltBodyID);
         return;
     }
 
-    JPH::SoftBodyMotionProperties* mp = static_cast<JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
+    JPH::SoftBodyMotionProperties* mp =
+        static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
     if (mp && index < mp->GetVertices().size())
     {
         mp->GetVertex(index).mInvMass = 0.0f;
@@ -286,15 +311,18 @@ void SoftBody::UnpinVertex(uint32_t index)
 
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
-    JPH::Body* body = const_cast<JPH::Body*>(joltSystem->GetBodyLockInterface().TryGetBody(bodyID));
-    if (!body)
+    if (bodyID.IsInvalid())
+        return;
+    JPH::BodyLockWrite lock(joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
     {
         SPARK_LOG_WARN(Spark::LogCategory::Physics, "SoftBody::UnpinVertex: TryGetBody failed for bodyID=%u",
                        m_joltBodyID);
         return;
     }
 
-    JPH::SoftBodyMotionProperties* mp = static_cast<JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
+    JPH::SoftBodyMotionProperties* mp =
+        static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
     if (mp && index < mp->GetVertices().size() && index < m_desc.vertices.size())
     {
         mp->GetVertex(index).mInvMass = m_desc.vertices[index].invMass;
@@ -309,11 +337,14 @@ void SoftBody::SetPinnedVertexPosition(uint32_t index, const XMFLOAT3& position)
 
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
-    JPH::Body* body = const_cast<JPH::Body*>(joltSystem->GetBodyLockInterface().TryGetBody(bodyID));
-    if (!body)
+    if (bodyID.IsInvalid())
+        return;
+    JPH::BodyLockWrite lock(joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
         return;
 
-    JPH::SoftBodyMotionProperties* mp = static_cast<JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
+    JPH::SoftBodyMotionProperties* mp =
+        static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
     if (mp && index < mp->GetVertices().size())
     {
         mp->GetVertex(index).mPosition = JPH::Vec3(position.x, position.y, position.z);
@@ -322,16 +353,20 @@ void SoftBody::SetPinnedVertexPosition(uint32_t index, const XMFLOAT3& position)
 
 void SoftBody::UpdateSkeletonMatrices(const float* matrices, uint32_t count)
 {
-    if (!m_physicsSystem || !m_physicsSystem->GetJoltSystem() || !matrices || count == 0)
+    if (!m_physicsSystem || !m_physicsSystem->GetJoltSystem() || !matrices || count == 0 ||
+        count != m_desc.invBindMatrices.size())
         return;
 
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
-    JPH::Body* body = const_cast<JPH::Body*>(joltSystem->GetBodyLockInterface().TryGetBody(bodyID));
-    if (!body)
+    if (bodyID.IsInvalid())
+        return;
+    JPH::BodyLockWrite lock(joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
         return;
 
-    JPH::SoftBodyMotionProperties* mp = static_cast<JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
+    JPH::SoftBodyMotionProperties* mp =
+        static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
     if (!mp)
         return;
 
@@ -345,7 +380,7 @@ void SoftBody::UpdateSkeletonMatrices(const float* matrices, uint32_t count)
                                            JPH::Vec4(m[8], m[9], m[10], m[11]), JPH::Vec3(m[12], m[13], m[14])));
     }
 
-    JPH::RMat44 comTransform = body->GetCenterOfMassTransform();
+    JPH::RMat44 comTransform = lock.GetBody().GetCenterOfMassTransform();
     mp->SkinVertices(comTransform, joltMatrices.data(), static_cast<uint32_t>(joltMatrices.size()), true,
                      *m_physicsSystem->GetTempAllocator());
 }
@@ -357,11 +392,14 @@ void SoftBody::ApplyWindForce(const XMFLOAT3& windDirection, float windStrength)
 
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
-    JPH::Body* body = const_cast<JPH::Body*>(joltSystem->GetBodyLockInterface().TryGetBody(bodyID));
-    if (!body)
+    if (bodyID.IsInvalid())
+        return;
+    JPH::BodyLockWrite lock(joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || !lock.GetBody().IsSoftBody())
         return;
 
-    JPH::SoftBodyMotionProperties* mp = static_cast<JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
+    JPH::SoftBodyMotionProperties* mp =
+        static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
     if (!mp)
         return;
 

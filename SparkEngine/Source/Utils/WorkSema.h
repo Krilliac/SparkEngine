@@ -13,6 +13,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <limits>
 #include <mutex>
 #include <thread>
 
@@ -44,10 +45,16 @@ namespace Spark
          */
         void Post(uint32_t count = 1)
         {
-            m_count.fetch_add(static_cast<int32_t>(count), std::memory_order_release);
-            if (m_waiters.load(std::memory_order_acquire) > 0)
+            if (count == 0 || count > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()))
+                return;
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
+                if (m_count.load(std::memory_order_relaxed) >
+                    std::numeric_limits<int32_t>::max() - static_cast<int32_t>(count))
+                    return;
+                m_count.fetch_add(static_cast<int32_t>(count), std::memory_order_release);
+                if (m_waiters.load(std::memory_order_acquire) == 0)
+                    return;
                 if (count == 1)
                     m_cv.notify_one();
                 else
@@ -87,8 +94,7 @@ namespace Spark
             // Phase 3: Kernel sleep
             m_waiters.fetch_add(1, std::memory_order_relaxed);
             std::unique_lock<std::mutex> lock(m_mutex);
-            m_cv.wait(lock, [this] { return m_count.load(std::memory_order_acquire) > 0; });
-            m_count.fetch_sub(1, std::memory_order_relaxed);
+            m_cv.wait(lock, [this] { return TryAcquire(); });
             m_waiters.fetch_sub(1, std::memory_order_relaxed);
         }
 

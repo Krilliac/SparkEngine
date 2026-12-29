@@ -156,11 +156,17 @@ namespace Spark::Scripting
             size_t lastSize = 0;
         };
 
+        struct WatchDirectory
+        {
+            std::string path;
+            bool recursive = true;
+        };
+
         void ScanDirectory(const std::string& directory, bool recursive);
         bool IsWatchedExtension(const std::string& path) const;
         bool ProcessChange(const std::string& filePath);
 
-        std::vector<std::string> m_watchDirs;
+        std::vector<WatchDirectory> m_watchDirs;
         std::vector<std::string> m_extensions = {".as", ".angelscript"};
         std::unordered_map<std::string, FileState> m_fileStates;
         /// Scripts skipped because no narrow spelling reopens them; remembered so the

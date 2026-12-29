@@ -5,15 +5,15 @@
  * Spawns new particles by consuming indices from the dead list
  * and initializing particle data with randomized properties.
  *
- * Dispatch: ceil(emitCount / 64) groups of 64 threads each.
+ * Dispatch: ceil(emitCount / 256) groups of 256 threads each.
  */
 
 struct GPUParticle
 {
     float3 position;
-    float  lifetime;
-    float3 velocity;
     float  age;
+    float3 velocity;
+    float  lifetime;
     float4 color;
     float  size;
     float  rotation;
@@ -24,34 +24,41 @@ struct GPUParticle
 cbuffer EmitConstants : register(b0)
 {
     float3 emitterPosition;
-    float  emitCount;
-
-    float3 emitterDirection; // forward direction for cone emitters
-    float  emitShape;        // 0=point, 1=sphere, 2=cone, 3=box, 4=circle
-
-    float3 emitterExtents; // box half-extents or sphere radius
-    float  coneAngle;      // half-angle in radians for cone emitters
-
-    float  minLifetime;
-    float  maxLifetime;
-    float  minSpeed;
-    float  maxSpeed;
-
-    float  minSize;
-    float  maxSize;
-    float  minRotation;
-    float  maxRotation;
-
-    float  minRotationSpeed;
-    float  maxRotationSpeed;
-    float  randomSeed; // per-frame random offset
-    float  pad0;
-
-    float4 startColor;
+    float deltaTime;
+    float3 gravity;
+    float drag;
+    float emissionRate;
+    float shapeRadius;
+    float coneAngle;
+    uint maxParticles;
+    float4 lifetimeRange;
+    float4 sizeRange;
+    float4 rotSpeedRange;
+    uint emitCount;
+    uint emitterShape;
+    float gravityMultiplier;
+    float totalTime;
 };
+
+#define emitterDirection float3(0.0, 1.0, 0.0)
+#define emitShape emitterShape
+#define emitterExtents float3(shapeRadius, shapeRadius, shapeRadius)
+#define minLifetime lifetimeRange.x
+#define maxLifetime lifetimeRange.y
+#define minSpeed lifetimeRange.z
+#define maxSpeed lifetimeRange.w
+#define minSize sizeRange.x
+#define maxSize sizeRange.y
+#define minRotation sizeRange.z
+#define maxRotation sizeRange.w
+#define minRotationSpeed rotSpeedRange.x
+#define maxRotationSpeed rotSpeedRange.y
+#define randomSeed totalTime
+#define startColor float4(1.0, 1.0, 1.0, 1.0)
 
 RWStructuredBuffer<GPUParticle> particles : register(u0);
 ConsumeStructuredBuffer<uint>   deadList : register(u1);
+RWBuffer<uint> indirectArgs : register(u2);
 
 // PCG hash for deterministic randomness
 float PCGHash(inout uint state)
@@ -100,11 +107,11 @@ float3 RandomInCone(inout uint seed, float3 forward, float halfAngle)
     return normalize(right * localDir.x + up * localDir.y + forward * localDir.z);
 }
 
-[numthreads(64, 1, 1)]
+[numthreads(256, 1, 1)]
 void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     uint threadIndex = dispatchThreadId.x;
-    if (threadIndex >= (uint)emitCount)
+    if (threadIndex >= min(emitCount, indirectArgs[3]))
         return;
 
     // Consume a dead particle index
@@ -150,7 +157,7 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
     float speed = RandomRange(seed, minSpeed, maxSpeed);
     if (shape == 2) // Cone
     {
-        p.velocity = RandomInCone(seed, emitterDirection, coneAngle) * speed;
+        p.velocity = RandomInCone(seed, emitterDirection, radians(coneAngle)) * speed;
     }
     else
     {

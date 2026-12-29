@@ -76,8 +76,10 @@ struct asIScriptFunction;
 struct asSMessageInfo;
 #endif // SPARK_ANGELSCRIPT_SUPPORT
 
+#include <filesystem>
 #include <functional>
 #include <unordered_map>
+#include <unordered_set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -104,6 +106,13 @@ struct asSMessageInfo;
 class AngelScriptEngine
 {
   public:
+    AngelScriptEngine() = default;
+    ~AngelScriptEngine();
+    AngelScriptEngine(const AngelScriptEngine&) = delete;
+    AngelScriptEngine& operator=(const AngelScriptEngine&) = delete;
+    AngelScriptEngine(AngelScriptEngine&&) = delete;
+    AngelScriptEngine& operator=(AngelScriptEngine&&) = delete;
+
     /**
      * @brief Initialize the AngelScript engine and register the engine API
      *
@@ -366,6 +375,19 @@ class AngelScriptEngine
      */
     static World* GetBoundWorld();
 
+    /**
+     * @brief Resolve the active ECS World for script bindings.
+     *
+     * Prefers GetBoundWorld() when explicitly bound, falling back to
+     * EngineContext::Get()->GetSystem<World>() when unbound.
+     */
+    static World* ResolveActiveScriptWorld();
+
+    /**
+     * @brief Get the active Update(float) deltaTime on the current engine instance.
+     */
+    static float GetCurrentDeltaTime() noexcept;
+
   private:
     asIScriptEngine* m_engine = nullptr;                         ///< The core AngelScript engine
     std::unordered_map<std::string, asIScriptModule*> m_modules; ///< Compiled script modules by name
@@ -398,6 +420,7 @@ class AngelScriptEngine
     uint64_t m_nextScriptGeneration = 0;                          ///< Monotonic generation source for attachments
     std::string m_lastError;                                      ///< Last error message from AS engine
     std::string m_firstCompileError; ///< First compiler error of the current build (kept for diagnostics)
+    float m_currentDeltaTime = 0.0f; ///< Active Update(float) deltaTime exposed via getDeltaTime()
     std::unique_ptr<Spark::ScriptSandbox> m_sandbox;               ///< Script execution sandbox
     std::vector<Spark::SubscriptionHandle> m_contactSubscriptions; ///< ConnectEventBus() subscriptions
 
@@ -534,12 +557,27 @@ class AngelScriptEngine
 
     /**
      * @brief Shared body of HotReloadModule() and HotReloadModuleFromSource(): stage, commit, re-attach.
-     * @param moduleName Module to reload (its entity scripts are snapshotted and re-attached)
-     * @param origin     Source description for the abort diagnostic (file path or "module '<name>' source")
-     * @param addSection Adds the one source section to the staging builder; returns < 0 on failure
+     * @param moduleName          Module to reload (its entity scripts are snapshotted and re-attached)
+     * @param origin              Source description for the abort diagnostic (file path or "module '<name>' source")
+     * @param includeRootFilePath Root script file path for confined #include resolution (empty when disallowed)
+     * @param allowFileIncludes   Whether file-backed #include directives are permitted during staging
+     * @param addSection          Adds the one source section to the staging builder; returns < 0 on failure
      */
     bool StageAndCommitReload(const std::string& moduleName, const std::string& origin,
+                              const std::string& includeRootFilePath, bool allowFileIncludes,
                               const std::function<int(CScriptBuilder&)>& addSection);
+
+    struct IncludeBuildContext
+    {
+        AngelScriptEngine* engine = nullptr;
+        std::filesystem::path canonicalRoot;
+        std::unordered_set<std::string> includedFiles;
+        bool allowFileIncludes = false;
+    };
+
+    void ConfigureBuilderIncludes(CScriptBuilder& builder, IncludeBuildContext& includeCtx,
+                                  const std::string& rootFilePath, bool allowFileIncludes);
+    static int ScriptIncludeCallback(const char* include, const char* from, CScriptBuilder* builder, void* userParam);
 #endif
 
     // ========================================================================
@@ -899,6 +937,12 @@ void ASDebugTrace(uint32_t nodeId, const std::string& nodeName, const std::strin
 
 /** @brief Callback type for debug trace messages (editor hooks into this) */
 using DebugTraceCallback = void (*)(uint32_t nodeId, const char* nodeName, const char* output);
+
+/** @brief Return the EntityID of the currently executing script instance (callable as `getSelf()`) */
+EntityID ASGetSelf();
+
+/** @brief Return the active Update(float) deltaTime, or 0.0f outside Update (callable as `getDeltaTime()`) */
+float ASGetDeltaTime();
 
 /** @brief Set a callback to receive debug trace messages from running scripts */
 void ASSetDebugTraceCallback(DebugTraceCallback callback);

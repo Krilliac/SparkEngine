@@ -48,6 +48,7 @@ namespace Spark::Streaming
         m_areas.clear();
         m_loadedAreaIds.clear();
         m_loadQueue.clear();
+        m_failedAreaIds.clear();
         m_currentAreaId = INVALID_AREA_ID;
         m_activeLoadCount = 0;
         m_timeSinceLastUpdate = 0.0f;
@@ -122,7 +123,9 @@ namespace Spark::Streaming
         m_areas.clear();
         m_loadedAreaIds.clear();
         m_loadQueue.clear();
+        m_failedAreaIds.clear();
         m_stateCallbacks.clear();
+        m_activeLoadCount = 0;
 
         // Shutdown asset loader and DirectStorageLoader
         m_assetLoader.Shutdown();
@@ -140,10 +143,27 @@ namespace Spark::Streaming
 
     void SeamlessAreaManager::RegisterArea(const AreaDefinition& def)
     {
+        auto existingIt = m_areas.find(def.areaId);
+        if (existingIt != m_areas.end())
+        {
+            const bool wasLoading = (existingIt->second.state == AreaState::Loading);
+            if (existingIt->second.state == AreaState::Loaded || wasLoading)
+            {
+                m_assetLoader.BeginAreaUnload(def.areaId, {});
+            }
+            if (wasLoading && m_activeLoadCount > 0)
+            {
+                --m_activeLoadCount;
+            }
+            std::erase(m_loadedAreaIds, def.areaId);
+            std::erase(m_loadQueue, def.areaId);
+        }
+
         ManagedArea managed;
         managed.definition = def;
         managed.state = AreaState::Unloaded;
         m_areas[def.areaId] = std::move(managed);
+        m_failedAreaIds.erase(def.areaId);
         m_registeredHistory.insert(def.areaId);
     }
 
@@ -155,6 +175,7 @@ namespace Spark::Streaming
 
     void SeamlessAreaManager::SetManifest(AreaID areaId, SceneManifest manifest)
     {
+        m_failedAreaIds.erase(areaId);
         m_assetLoader.SetManifest(areaId, std::move(manifest));
     }
 
@@ -175,13 +196,21 @@ namespace Spark::Streaming
         // leaks until engine Shutdown. BeginAreaUnload cancels handles and frees
         // data; the empty callback is safe (the loader null-checks it). The
         // in-flight-load callback re-checks m_areas.find, so there is no double free.
-        if (it->second.state == AreaState::Loaded || it->second.state == AreaState::Loading)
+        const bool wasLoading = (it->second.state == AreaState::Loading);
+        if (it->second.state == AreaState::Loaded || wasLoading)
         {
             m_assetLoader.BeginAreaUnload(areaId, {});
+        }
+        if (wasLoading && m_activeLoadCount > 0)
+        {
+            --m_activeLoadCount;
         }
         // Drop the manifest regardless of load state — a registered-but-unloaded
         // area may still have one from RegisterArea(def, manifest).
         m_assetLoader.RemoveManifest(areaId);
+
+        std::erase(m_loadQueue, areaId);
+        m_failedAreaIds.erase(areaId);
 
         // Remove from loaded list if present
         if (it->second.state == AreaState::Loaded)

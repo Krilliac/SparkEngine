@@ -65,10 +65,10 @@ namespace Spark::Graphics
             return true;
         }
 
-        // Create intermediate RT output textures (half-res by default for Medium quality)
+        // The compositor uses full-resolution integer loads for all inputs.
         auto qualityParams = GetQualityParams(m_quality);
-        uint32_t rtWidth = static_cast<uint32_t>(static_cast<float>(width) * qualityParams.resolutionScale);
-        uint32_t rtHeight = static_cast<uint32_t>(static_cast<float>(height) * qualityParams.resolutionScale);
+        uint32_t rtWidth = width;
+        uint32_t rtHeight = height;
         rtWidth = std::max(rtWidth, 1u);
         rtHeight = std::max(rtHeight, 1u);
 
@@ -166,6 +166,7 @@ namespace Spark::Graphics
         m_rtReflections.reset();
         m_rtGI.reset();
         m_rtShadows.reset();
+        m_compositeOutput.reset();
         m_device = nullptr;
         m_initialized = false;
     }
@@ -178,9 +179,8 @@ namespace Spark::Graphics
         m_width = width;
         m_height = height;
 
-        auto qualityParams = GetQualityParams(m_quality);
-        uint32_t rtW = std::max(1u, static_cast<uint32_t>(static_cast<float>(width) * qualityParams.resolutionScale));
-        uint32_t rtH = std::max(1u, static_cast<uint32_t>(static_cast<float>(height) * qualityParams.resolutionScale));
+        uint32_t rtW = std::max(1u, width);
+        uint32_t rtH = std::max(1u, height);
 
         // Recreate RT textures at new resolution
         if (m_device)
@@ -222,7 +222,7 @@ namespace Spark::Graphics
 
     void HybridRTManager::FlushScene()
     {
-        if (m_sdfScene && !m_pendingPrimitives.empty())
+        if (m_sdfScene)
         {
             m_sdfScene->UpdateScene(m_pendingPrimitives);
         }
@@ -326,11 +326,7 @@ namespace Spark::Graphics
             return;
         m_quality = quality;
 
-        // Resize intermediate textures for new quality level
-        if (m_initialized)
-        {
-            Resize(m_width, m_height);
-        }
+        // Trace distance and step count change on the next frame. Output dimensions stay fixed.
     }
 
     void HybridRTManager::SetBackendOverride(RHI::RayTracingBackend backend)
@@ -377,7 +373,7 @@ namespace Spark::Graphics
             ss << "Override: " << RayTracingBackendToString(m_overrideBackend) << "\n";
 
         auto qp = GetQualityParams(m_quality);
-        ss << "Resolution scale: " << qp.resolutionScale << "x\n";
+        ss << "Resolution scale: 1x (full-resolution compositor inputs)\n";
         ss << "Max steps: " << qp.maxSteps << "\n";
         ss << "Max bounces: " << qp.maxBounces << "\n";
         ss << "Max distance: " << qp.maxDistance << "\n";

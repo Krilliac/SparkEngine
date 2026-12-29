@@ -230,6 +230,9 @@ namespace Spark::Streaming
 
         /// @brief History of all area IDs that have ever been registered (for diagnostics).
         std::unordered_set<AreaID> m_registeredHistory;
+
+        /// @brief Areas whose non-empty manifest completely failed to load (cleared on leave/re-register).
+        std::unordered_set<AreaID> m_failedAreaIds;
     };
 
 } // namespace Spark::Streaming

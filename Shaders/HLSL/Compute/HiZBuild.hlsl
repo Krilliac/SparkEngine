@@ -6,41 +6,45 @@
  * the maximum depth of the 2x2 block from the previous level. Used by
  * GPUCull.hlsl for occlusion queries.
  *
- * Dispatch per mip: ceil(mipWidth / 16), ceil(mipHeight / 16), 1
+ * Dispatch per mip: ceil(mipWidth / 8), ceil(mipHeight / 8), 1
  */
 
 cbuffer HiZConstants : register(b0)
 {
-    uint2 inputSize;  // dimensions of the source mip level
-    uint2 outputSize; // dimensions of the destination mip level
+    uint2 SrcMipDimensions;
+    float2 TexelSize; // Reciprocal source size. Integer loads avoid sampling across mip boundaries.
 };
 
 Texture2D<float>   inputMip : register(t0);
 RWTexture2D<float> outputMip : register(u0);
-SamplerState       pointSampler : register(s0);
 
-groupshared float sharedDepths[16][16];
-
-[numthreads(16, 16, 1)]
-void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID,
-            uint3 groupThreadId : SV_GroupThreadID)
+[numthreads(8, 8, 1)]
+void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     uint2 texel = dispatchThreadId.xy;
+    uint2 outputSize;
+    outputMip.GetDimensions(outputSize.x, outputSize.y);
 
     if (texel.x >= outputSize.x || texel.y >= outputSize.y)
         return;
 
-    // Sample 2x2 block from the source mip
-    uint2 srcBase = texel * 2;
+    // Mip zero copies depth without filtering.
+    if (all(SrcMipDimensions == outputSize))
+    {
+        outputMip[texel] = inputMip[texel];
+        return;
+    }
 
-    float d00 = inputMip[min(srcBase + uint2(0, 0), inputSize - 1)];
-    float d10 = inputMip[min(srcBase + uint2(1, 0), inputSize - 1)];
-    float d01 = inputMip[min(srcBase + uint2(0, 1), inputSize - 1)];
-    float d11 = inputMip[min(srcBase + uint2(1, 1), inputSize - 1)];
-
-    // Max of 2x2 block (conservative: farthest depth wins -> object must be
-    // closer than all 4 texels to be occluded)
-    float maxDepth = max(max(d00, d10), max(d01, d11));
-
+    // Include the final source row/column when an odd dimension halves.
+    uint2 srcBegin = texel * SrcMipDimensions / outputSize;
+    uint2 srcEnd = (texel + 1) * SrcMipDimensions / outputSize;
+    float maxDepth = 0.0;
+    for (uint y = srcBegin.y; y < srcEnd.y; ++y)
+    {
+        for (uint x = srcBegin.x; x < srcEnd.x; ++x)
+        {
+            maxDepth = max(maxDepth, inputMip[uint2(x, y)]);
+        }
+    }
     outputMip[texel] = maxDepth;
 }

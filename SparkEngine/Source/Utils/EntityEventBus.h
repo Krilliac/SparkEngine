@@ -62,7 +62,7 @@ namespace Spark
         EntitySubscriptionHandle& operator=(const EntitySubscriptionHandle&) = delete;
 
         EntitySubscriptionHandle(EntitySubscriptionHandle&& other) noexcept
-            : m_unsubscribeFn(std::move(other.m_unsubscribeFn)), m_id(other.m_id)
+            : m_unsubscribeFn(std::move(other.m_unsubscribeFn)), m_alive(std::move(other.m_alive)), m_id(other.m_id)
         {
             other.m_id = 0;
         }
@@ -73,6 +73,7 @@ namespace Spark
             {
                 Unsubscribe();
                 m_unsubscribeFn = std::move(other.m_unsubscribeFn);
+                m_alive = std::move(other.m_alive);
                 m_id = other.m_id;
                 other.m_id = 0;
             }
@@ -85,22 +86,30 @@ namespace Spark
         {
             if (m_unsubscribeFn && m_id != 0)
             {
-                m_unsubscribeFn(m_id);
+                if (m_alive.lock())
+                    m_unsubscribeFn(m_id);
                 m_unsubscribeFn = nullptr;
                 m_id = 0;
             }
         }
 
-        [[nodiscard]] bool IsActive() const noexcept { return m_id != 0 && m_unsubscribeFn != nullptr; }
+        [[nodiscard]] bool IsActive() const noexcept
+        {
+            return m_id != 0 && m_unsubscribeFn != nullptr && !m_alive.expired();
+        }
 
       private:
         friend class EntityEventBus;
 
         using UnsubscribeFn = std::function<void(uint64_t)>;
 
-        EntitySubscriptionHandle(UnsubscribeFn fn, uint64_t id) : m_unsubscribeFn(std::move(fn)), m_id(id) {}
+        EntitySubscriptionHandle(UnsubscribeFn fn, std::weak_ptr<bool> alive, uint64_t id)
+            : m_unsubscribeFn(std::move(fn)), m_alive(std::move(alive)), m_id(id)
+        {
+        }
 
         UnsubscribeFn m_unsubscribeFn;
+        std::weak_ptr<bool> m_alive;
         uint64_t m_id = 0;
     };
 
@@ -118,6 +127,7 @@ namespace Spark
     {
       public:
         EntityEventBus() = default;
+        ~EntityEventBus() { m_alive.reset(); }
 
         EntityEventBus(const EntityEventBus&) = delete;
         EntityEventBus& operator=(const EntityEventBus&) = delete;
@@ -148,14 +158,14 @@ namespace Spark
         template <typename E>
         [[nodiscard]] EntitySubscriptionHandle Subscribe(EventEntityID entityId, std::function<void(const E&)> handler)
         {
-            auto& ch = GetOrCreateChannel<E>();
-            std::lock_guard<std::mutex> lock(ch.mutex);
+            auto ch = GetOrCreateChannel<E>();
+            std::lock_guard<std::mutex> lock(ch->mutex);
 
             uint64_t id = ++m_nextId;
-            ch.entityHandlers[entityId].push_back({id, std::move(handler)});
+            ch->entityHandlers[entityId].push_back({id, std::move(handler)});
 
             return EntitySubscriptionHandle([this, entityId](uint64_t subId) { DoUnsubscribe<E>(entityId, subId); },
-                                            id);
+                                            m_alive, id);
         }
 
         /**
@@ -169,7 +179,7 @@ namespace Spark
          */
         template <typename E> void Publish(EventEntityID entityId, const E& event)
         {
-            auto* ch = FindChannel<E>();
+            auto ch = FindChannel<E>();
             if (!ch)
                 return;
 
@@ -199,7 +209,7 @@ namespace Spark
          */
         template <typename E> void Broadcast(const E& event)
         {
-            auto* ch = FindChannel<E>();
+            auto ch = FindChannel<E>();
             if (!ch)
                 return;
 
@@ -244,7 +254,7 @@ namespace Spark
         /// @brief Get the number of entities with handlers for event type E.
         template <typename E> [[nodiscard]] size_t EntityCount()
         {
-            auto* ch = FindChannel<E>();
+            auto ch = FindChannel<E>();
             if (!ch)
                 return 0;
             std::lock_guard<std::mutex> lock(ch->mutex);
@@ -254,7 +264,7 @@ namespace Spark
         /// @brief Get total handler count for a specific entity and event type.
         template <typename E> [[nodiscard]] size_t HandlerCount(EventEntityID entityId)
         {
-            auto* ch = FindChannel<E>();
+            auto ch = FindChannel<E>();
             if (!ch)
                 return 0;
             std::lock_guard<std::mutex> lock(ch->mutex);
@@ -291,34 +301,33 @@ namespace Spark
             }
         };
 
-        template <typename E> ChannelOf<E>& GetOrCreateChannel()
+        template <typename E> std::shared_ptr<ChannelOf<E>> GetOrCreateChannel()
         {
             std::type_index key = typeid(E);
             std::lock_guard<std::mutex> lock(m_channelsMutex);
             auto it = m_channels.find(key);
             if (it == m_channels.end())
             {
-                auto ch = std::make_unique<ChannelOf<E>>();
-                auto* raw = ch.get();
-                m_channels.emplace(key, std::move(ch));
-                return *raw;
+                auto ch = std::make_shared<ChannelOf<E>>();
+                m_channels.emplace(key, ch);
+                return ch;
             }
-            return *static_cast<ChannelOf<E>*>(it->second.get());
+            return std::static_pointer_cast<ChannelOf<E>>(it->second);
         }
 
-        template <typename E> ChannelOf<E>* FindChannel()
+        template <typename E> std::shared_ptr<ChannelOf<E>> FindChannel()
         {
             std::type_index key = typeid(E);
             std::lock_guard<std::mutex> lock(m_channelsMutex);
             auto it = m_channels.find(key);
             if (it == m_channels.end())
                 return nullptr;
-            return static_cast<ChannelOf<E>*>(it->second.get());
+            return std::static_pointer_cast<ChannelOf<E>>(it->second);
         }
 
         template <typename E> void DoUnsubscribe(EventEntityID entityId, uint64_t subId)
         {
-            auto* ch = FindChannel<E>();
+            auto ch = FindChannel<E>();
             if (!ch)
                 return;
             std::lock_guard<std::mutex> lock(ch->mutex);
@@ -334,8 +343,9 @@ namespace Spark
         }
 
         mutable std::mutex m_channelsMutex;
-        std::unordered_map<std::type_index, std::unique_ptr<IChannel>> m_channels;
+        std::unordered_map<std::type_index, std::shared_ptr<IChannel>> m_channels;
         std::atomic<uint64_t> m_nextId{0};
+        std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     };
 
 } // namespace Spark

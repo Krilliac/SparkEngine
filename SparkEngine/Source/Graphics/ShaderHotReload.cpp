@@ -1,4 +1,5 @@
 #include "../Core/Platform.h"
+#include <algorithm>
 #ifdef SPARK_PLATFORM_WINDOWS
 /**
  * @file ShaderHotReload.cpp
@@ -108,7 +109,10 @@ int Shader::HotReloadShaders()
 
     int reloadCount = 0;
 
-    for (const auto& watchedFile : m_watchedFiles)
+    std::sort(m_watchedFiles.begin(), m_watchedFiles.end());
+    m_watchedFiles.erase(std::unique(m_watchedFiles.begin(), m_watchedFiles.end()), m_watchedFiles.end());
+    const auto watchedSnapshot = m_watchedFiles;
+    for (const auto& watchedFile : watchedSnapshot)
     {
         HANDLE hFile =
             CreateFileW(watchedFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -336,7 +340,10 @@ int Shader::HotReloadShaders()
 
     int reloadCount = 0;
 
-    for (const auto& watchedFile : m_watchedFiles)
+    std::sort(m_watchedFiles.begin(), m_watchedFiles.end());
+    m_watchedFiles.erase(std::unique(m_watchedFiles.begin(), m_watchedFiles.end()), m_watchedFiles.end());
+    const auto watchedSnapshot = m_watchedFiles;
+    for (const auto& watchedFile : watchedSnapshot)
     {
         std::string narrowPath = WideToNarrow(watchedFile);
         uint64_t currentModTime = GetFileModTime(narrowPath);

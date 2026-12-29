@@ -44,6 +44,7 @@
 #include <type_traits>
 #include <new>
 #include <exception>
+#include <chrono>
 
 #include "LogMacros.h"
 
@@ -174,31 +175,32 @@ namespace Spark
          */
         void Initialize(uint32_t numThreads = 0)
         {
-            std::call_once(
-                m_initFlag,
-                [this, numThreads]()
+            std::unique_lock<std::mutex> lifecycleLock(m_lifecycleMutex);
+            m_lifecycleCondition.wait(lifecycleLock, [this] { return !m_shuttingDown; });
+            if (m_initialized)
+                return;
+
+            const uint32_t workerCount = ResolveWorkerCount(numThreads, std::thread::hardware_concurrency());
+            if (numThreads > workerCount)
+            {
+                SPARK_LOG_WARN(Spark::LogCategory::Core, "JobSystem: requested %u worker threads, capped at %u",
+                               numThreads, workerCount);
+            }
+
+            m_stop.store(false, std::memory_order_relaxed);
+            StartThreadsOrRollback(
+                m_workers, workerCount, [this] { return std::thread(&JobSystem::WorkerThread, this); },
+                [this]
                 {
-                    const uint32_t workerCount = ResolveWorkerCount(numThreads, std::thread::hardware_concurrency());
-                    if (numThreads > workerCount)
                     {
-                        SPARK_LOG_WARN(Spark::LogCategory::Core, "JobSystem: requested %u worker threads, capped at %u",
-                                       numThreads, workerCount);
+                        std::lock_guard<std::mutex> lock(m_queueMutex);
+                        m_stop.store(true, std::memory_order_release);
                     }
-
-                    m_stop.store(false, std::memory_order_relaxed);
-                    StartThreadsOrRollback(
-                        m_workers, workerCount, [this] { return std::thread(&JobSystem::WorkerThread, this); },
-                        [this]
-                        {
-                            {
-                                std::lock_guard<std::mutex> lock(m_queueMutex);
-                                m_stop.store(true, std::memory_order_release);
-                            }
-                            m_condition.notify_all();
-                        });
-
-                    m_initialized.store(true, std::memory_order_release);
+                    m_condition.notify_all();
                 });
+
+            m_workerCount.store(workerCount, std::memory_order_release);
+            m_initialized = true;
         }
 
         /**
@@ -206,10 +208,15 @@ namespace Spark
          */
         void Shutdown()
         {
-            if (!m_initialized.exchange(false, std::memory_order_acq_rel))
+            std::unique_lock<std::mutex> lifecycleLock(m_lifecycleMutex);
+            m_lifecycleCondition.wait(lifecycleLock, [this] { return !m_shuttingDown; });
+            if (!m_initialized)
             {
                 return;
             }
+            m_initialized = false;
+            m_shuttingDown = true;
+            m_workerCount.store(0, std::memory_order_release);
 
             {
                 std::lock_guard<std::mutex> lock(m_queueMutex);
@@ -217,14 +224,19 @@ namespace Spark
             }
             m_condition.notify_all();
 
-            for (auto& worker : m_workers)
+            auto workers = std::move(m_workers);
+            lifecycleLock.unlock();
+            for (auto& worker : workers)
             {
                 if (worker.joinable())
                 {
                     worker.join();
                 }
             }
-            m_workers.clear();
+            lifecycleLock.lock();
+            m_shuttingDown = false;
+            lifecycleLock.unlock();
+            m_lifecycleCondition.notify_all();
         }
 
         /**
@@ -246,7 +258,7 @@ namespace Spark
             bool runInline = false;
             {
                 std::lock_guard<std::mutex> lock(m_queueMutex);
-                if (m_workers.empty() || m_stop.load(std::memory_order_relaxed))
+                if (m_workerCount.load(std::memory_order_acquire) == 0 || m_stop.load(std::memory_order_relaxed))
                 {
                     runInline = true;
                 }
@@ -284,7 +296,7 @@ namespace Spark
                 return;
             }
 
-            int numWorkers = static_cast<int>(m_workers.size());
+            int numWorkers = static_cast<int>(m_workerCount.load(std::memory_order_acquire));
             if (numWorkers == 0 || totalItems <= minBatchSize)
             {
                 // Run inline if no workers or small range
@@ -327,6 +339,11 @@ namespace Spark
             {
                 try
                 {
+                    while (f.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
+                    {
+                        if (!TryExecuteOneJob())
+                            f.wait_for(std::chrono::milliseconds(1));
+                    }
                     f.get();
                 }
                 catch (...)
@@ -352,10 +369,14 @@ namespace Spark
         }
 
         /** @brief Get number of worker threads */
-        uint32_t GetWorkerCount() const { return static_cast<uint32_t>(m_workers.size()); }
+        uint32_t GetWorkerCount() const { return m_workerCount.load(std::memory_order_acquire); }
 
         /** @brief Check if the job system is initialized */
-        bool IsInitialized() const { return m_initialized.load(std::memory_order_acquire); }
+        bool IsInitialized() const
+        {
+            std::lock_guard<std::mutex> lock(m_lifecycleMutex);
+            return m_initialized;
+        }
 
         /** @brief Get the number of pending jobs in the queue */
         size_t GetPendingJobCount() const
@@ -369,6 +390,38 @@ namespace Spark
         ~JobSystem() { Shutdown(); }
         JobSystem(const JobSystem&) = delete;
         JobSystem& operator=(const JobSystem&) = delete;
+
+        bool TryExecuteOneJob()
+        {
+            std::function<void()> job;
+            {
+                std::lock_guard<std::mutex> lock(m_queueMutex);
+                if (m_jobQueue.empty())
+                    return false;
+                job = std::move(m_jobQueue.front());
+                m_jobQueue.pop();
+                ++m_activeJobs;
+            }
+            try
+            {
+                job();
+            }
+            catch (const std::exception& e)
+            {
+                SPARK_LOG_ERROR(Spark::LogCategory::Core, "JobSystem worker caught exception: %s", e.what());
+            }
+            catch (...)
+            {
+                SPARK_LOG_ERROR(Spark::LogCategory::Core, "JobSystem worker caught unknown exception");
+            }
+            {
+                std::lock_guard<std::mutex> lock(m_queueMutex);
+                --m_activeJobs;
+                if (m_activeJobs == 0 && m_jobQueue.empty())
+                    m_idleCondition.notify_all();
+            }
+            return true;
+        }
 
         /**
          * @brief Block until a job is queued or the pool is stopping.
@@ -435,8 +488,11 @@ namespace Spark
         std::condition_variable m_idleCondition;
         size_t m_activeJobs{0}; // guarded by m_queueMutex
         std::atomic<bool> m_stop{false};
-        std::atomic<bool> m_initialized{false};
-        std::once_flag m_initFlag;
+        mutable std::mutex m_lifecycleMutex;
+        std::condition_variable m_lifecycleCondition;
+        bool m_initialized{false};  // guarded by m_lifecycleMutex
+        bool m_shuttingDown{false}; // guarded by m_lifecycleMutex
+        std::atomic<uint32_t> m_workerCount{0};
     };
 
 } // namespace Spark

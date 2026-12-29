@@ -4,6 +4,7 @@
  */
 
 #include "ShaderDiskCache.h"
+#include "../Core/Platform.h"
 
 #include "../Utils/LogMacros.h"
 #include "../Utils/ShaderServiceClient.h"
@@ -14,6 +15,11 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#ifdef SPARK_PLATFORM_WINDOWS
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace Spark::Graphics
 {
@@ -130,9 +136,11 @@ namespace Spark::Graphics
         // the file length is untrusted: an oversized (or planted sparse) file
         // must not size the allocation below. The daemon path enforces the same
         // cap on its decoded bytecode.
-        std::error_code sizeError;
-        const auto fileSize = std::filesystem::file_size(path, sizeError);
-        if (sizeError || fileSize > kMaxShaderDaemonBytecodeBytes)
+        // Measure the open file itself. Another process can atomically replace the path during lookup.
+        ifs.seekg(0, std::ios::end);
+        const std::streamoff fileSize = ifs.tellg();
+        ifs.seekg(0, std::ios::beg);
+        if (!ifs || fileSize < 0 || static_cast<uint64_t>(fileSize) > kMaxShaderDaemonBytecodeBytes)
         {
             SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Graphics,
                            "ShaderDiskCache: cached blob '%s' is unreadable or larger than %u bytes — treating as miss",
@@ -152,7 +160,7 @@ namespace Spark::Graphics
         }
 
         CompiledShaderBlob blob;
-        blob.bytecode.resize(fileSize);
+        blob.bytecode.resize(static_cast<size_t>(fileSize));
         ifs.read(reinterpret_cast<char*>(blob.bytecode.data()), static_cast<std::streamsize>(fileSize));
 
         if (!ifs)
@@ -184,17 +192,40 @@ namespace Spark::Graphics
             daemon = m_daemonClient;
             auto path = GetBlobPath(hash, target, source.stage);
 
-            std::ofstream ofs(path, std::ios::binary);
+            static std::atomic<uint64_t> nextTemporaryId{0};
+#ifdef SPARK_PLATFORM_WINDOWS
+            const auto processId = GetCurrentProcessId();
+#else
+            const auto processId = getpid();
+#endif
+            auto temporaryPath = path;
+            temporaryPath += ".tmp." + std::to_string(processId) + "." +
+                             std::to_string(nextTemporaryId.fetch_add(1, std::memory_order_relaxed));
+            std::ofstream ofs(temporaryPath, std::ios::binary | std::ios::trunc);
             if (ofs)
             {
                 ofs.write(reinterpret_cast<const char*>(blob.bytecode.data()),
                           static_cast<std::streamsize>(blob.bytecode.size()));
-                if (!ofs.good())
+                ofs.close();
+                bool published = false;
+                if (ofs.good())
                 {
-                    SPARK_LOG_ONCE(
-                        Spark::LogLevel::Warn, Spark::LogCategory::Graphics,
-                        "ShaderDiskCache: write failure for '%s' (%zu bytes) — cache entry may be incomplete",
-                        PathForLog(path).c_str(), blob.bytecode.size());
+#ifdef SPARK_PLATFORM_WINDOWS
+                    published = MoveFileExW(temporaryPath.c_str(), path.c_str(),
+                                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+                    std::error_code renameError;
+                    std::filesystem::rename(temporaryPath, path, renameError);
+                    published = !renameError;
+#endif
+                }
+                if (!published)
+                {
+                    std::error_code removeError;
+                    std::filesystem::remove(temporaryPath, removeError);
+                    SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Graphics,
+                                   "ShaderDiskCache: failed to publish '%s' (%zu bytes), previous entry retained",
+                                   PathForLog(path).c_str(), blob.bytecode.size());
                 }
             }
             else
@@ -274,39 +305,39 @@ namespace Spark::Graphics
 
     uint64_t ShaderDiskCache::HashSourceForDisk(const ShaderSource& source, ShaderTarget target)
     {
-        // FNV-1a hash of source + defines + target + stage + entry point.
-        //
-        // Fix for Codex P2 review comment on PR #459: the previous hash
-        // omitted `entryPoint`, so two shaders compiled from the same HLSL
-        // source / target / stage / defines but with different entry-point
-        // functions (common when one .hlsl file exposes VSMain, VSShadowMain,
-        // etc.) would collide and reuse each other's cached bytecode. Mixing
-        // `entryPoint` into the FNV chain keeps the key-space separated.
+        // Lengths delimit source, define count, every define and entry point.
+        // Target and stage occupy one byte each. Old undelimited keys expire.
         uint64_t hash = 14695981039346656037ULL;
         constexpr uint64_t prime = 1099511628211ULL;
 
-        for (char c : source.hlslCode)
+        const auto appendLength = [&hash](uint64_t length)
         {
-            hash ^= static_cast<uint8_t>(c);
-            hash *= prime;
-        }
-        for (const auto& d : source.defines)
-        {
-            for (char c : d)
+            for (unsigned int byte = 0; byte < 8; ++byte)
             {
-                hash ^= static_cast<uint8_t>(c);
+                hash ^= static_cast<uint8_t>(length >> (byte * 8));
                 hash *= prime;
             }
+        };
+        const auto appendString = [&hash, &appendLength](const std::string& value)
+        {
+            appendLength(value.size());
+            for (unsigned char c : value)
+            {
+                hash ^= c;
+                hash *= prime;
+            }
+        };
+        appendString(source.hlslCode);
+        appendLength(source.defines.size());
+        for (const auto& d : source.defines)
+        {
+            appendString(d);
         }
         hash ^= static_cast<uint8_t>(target);
         hash *= prime;
         hash ^= static_cast<uint8_t>(source.stage);
         hash *= prime;
-        for (char c : source.entryPoint)
-        {
-            hash ^= static_cast<uint8_t>(c);
-            hash *= prime;
-        }
+        appendString(source.entryPoint);
 
         return hash;
     }

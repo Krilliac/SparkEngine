@@ -115,18 +115,43 @@ namespace Spark::Graphics2D
                            float borderBottom, const DirectX::XMFLOAT4& color = {1, 1, 1, 1}, int sortKey = 0,
                            bool fillCenter = true)
         {
+            // Legacy callers assume the source texture has the destination dimensions.
+            DrawNineSlice(texturePath, position, size, size.x, size.y, borderLeft, borderTop, borderRight, borderBottom,
+                          color, sortKey, fillCenter);
+        }
+
+        /// Render-thread only. Texture dimensions define UV borders independently of the destination size.
+        /// Appends up to nine owning commands, with the same allocation behavior as Draw.
+        void DrawNineSlice(const std::string& texturePath, const DirectX::XMFLOAT3& position,
+                           const DirectX::XMFLOAT2& size, float srcTexW, float srcTexH, float borderLeft,
+                           float borderTop, float borderRight, float borderBottom,
+                           const DirectX::XMFLOAT4& color = {1, 1, 1, 1}, int sortKey = 0, bool fillCenter = true)
+        {
+            if (!(srcTexW > 0.0f && srcTexH > 0.0f && size.x > 0.0f && size.y > 0.0f) || !std::isfinite(srcTexW) ||
+                !std::isfinite(srcTexH) || !std::isfinite(size.x) || !std::isfinite(size.y) ||
+                !std::isfinite(borderLeft) || !std::isfinite(borderTop) || !std::isfinite(borderRight) ||
+                !std::isfinite(borderBottom))
+            {
+                return;
+            }
+            borderLeft = std::clamp(borderLeft, 0.0f, srcTexW * 0.5f);
+            borderRight = std::clamp(borderRight, 0.0f, srcTexW * 0.5f);
+            borderTop = std::clamp(borderTop, 0.0f, srcTexH * 0.5f);
+            borderBottom = std::clamp(borderBottom, 0.0f, srcTexH * 0.5f);
             // Generate 9 quads for the 9-slice grid
             // Border sizes normalized to texture coordinates
-            float bl = borderLeft / size.x;
-            float bt = borderTop / size.y;
-            float br = borderRight / size.x;
-            float bb = borderBottom / size.y;
+            float bl = borderLeft / srcTexW;
+            float bt = borderTop / srcTexH;
+            float br = borderRight / srcTexW;
+            float bb = borderBottom / srcTexH;
 
-            // Clamp borders
-            bl = (std::min)(bl, 0.49f);
-            bt = (std::min)(bt, 0.49f);
-            br = (std::min)(br, 0.49f);
-            bb = (std::min)(bb, 0.49f);
+            // Shrink destination borders together if the target cannot contain them.
+            const float scaleX = (std::min)(1.0f, size.x / (std::max)(borderLeft + borderRight, 1e-6f));
+            const float scaleY = (std::min)(1.0f, size.y / (std::max)(borderTop + borderBottom, 1e-6f));
+            borderLeft *= scaleX;
+            borderRight *= scaleX;
+            borderTop *= scaleY;
+            borderBottom *= scaleY;
 
             float centerW = size.x - borderLeft - borderRight;
             float centerH = size.y - borderTop - borderBottom;
@@ -252,15 +277,16 @@ namespace Spark::Graphics2D
             m_vertices.reserve(m_commands.size() * 6); // 2 triangles per sprite
 
             std::string currentTexture;
+            bool hasBatch = false;
             BlendMode currentBlend = BlendMode::Alpha;
             uint32_t batchStart = 0;
 
             for (const auto& cmd : m_commands)
             {
-                if (cmd.texturePath != currentTexture || cmd.blendMode != currentBlend)
+                if (!hasBatch || cmd.texturePath != currentTexture || cmd.blendMode != currentBlend)
                 {
                     // Flush previous batch
-                    if (!currentTexture.empty() && m_vertices.size() > batchStart)
+                    if (hasBatch && m_vertices.size() > batchStart)
                     {
                         DrawCall dc;
                         dc.texturePath = currentTexture;
@@ -270,6 +296,7 @@ namespace Spark::Graphics2D
                         m_drawCalls.push_back(dc);
                     }
                     currentTexture = cmd.texturePath;
+                    hasBatch = true;
                     currentBlend = cmd.blendMode;
                     batchStart = static_cast<uint32_t>(m_vertices.size());
                 }
@@ -278,7 +305,7 @@ namespace Spark::Graphics2D
             }
 
             // Flush last batch
-            if (!currentTexture.empty() && m_vertices.size() > batchStart)
+            if (hasBatch && m_vertices.size() > batchStart)
             {
                 DrawCall dc;
                 dc.texturePath = currentTexture;

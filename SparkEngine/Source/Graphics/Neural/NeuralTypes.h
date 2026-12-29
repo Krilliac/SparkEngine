@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -120,7 +121,13 @@ namespace Spark::Graphics::Neural
         uint32_t layerInputSizes[kMaxNetworkLayers];    ///< Per-layer input sizes
         uint32_t layerOutputSizes[kMaxNetworkLayers];   ///< Per-layer output sizes
         uint32_t layerActivations[kMaxNetworkLayers];   ///< Per-layer activation type
-        uint32_t layerWeightOffsets[kMaxNetworkLayers]; ///< Byte offset into weight buffer
+        uint32_t layerWeightOffsets[kMaxNetworkLayers]; ///< Float index into weight buffer
     };
 
+    // HLSL uses two uint4 registers per array. Scalar arrays there would pad each element to 16 bytes.
+    static_assert(offsetof(NeuralInferenceCB, layerInputSizes) == 16);
+    static_assert(offsetof(NeuralInferenceCB, layerOutputSizes) == 48);
+    static_assert(offsetof(NeuralInferenceCB, layerActivations) == 80);
+    static_assert(offsetof(NeuralInferenceCB, layerWeightOffsets) == 112);
+    static_assert(sizeof(NeuralInferenceCB) == 144);
 } // namespace Spark::Graphics::Neural

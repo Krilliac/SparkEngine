@@ -137,6 +137,7 @@ namespace Spark
 
     void Logger::Initialize(bool enableAsync)
     {
+        std::lock_guard<std::mutex> lifecycleLock(m_lifecycleMutex);
         if (m_initialized.load(std::memory_order_acquire))
         {
             return;
@@ -173,6 +174,7 @@ namespace Spark
 
     void Logger::Shutdown()
     {
+        std::lock_guard<std::mutex> lifecycleLock(m_lifecycleMutex);
         if (!m_initialized.exchange(false, std::memory_order_acq_rel))
         {
             return;

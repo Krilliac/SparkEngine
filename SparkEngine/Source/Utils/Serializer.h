@@ -225,7 +225,10 @@ namespace Spark
          * @param data  Pointer to the first byte.
          * @param size  Total number of bytes available.
          */
-        BinaryReader(const uint8_t* data, size_t size) noexcept : m_data(data), m_size(size), m_cursor(0) {}
+        BinaryReader(const uint8_t* data, size_t size) noexcept
+            : m_data(data), m_size(data == nullptr ? 0 : size), m_cursor(0), m_error(data == nullptr && size > 0)
+        {
+        }
 
         /**
          * @brief Construct a reader from a `std::vector<uint8_t>`.

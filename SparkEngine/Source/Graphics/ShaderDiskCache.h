@@ -69,6 +69,9 @@ namespace Spark::Graphics
 
         bool IsInitialized() const { return m_initialized; }
 
+        /// Pure, thread-safe cache key computation over length-delimited input fields.
+        static uint64_t HashSourceForDisk(const ShaderSource& source, ShaderTarget target);
+
         /**
          * @brief Attach an optional daemon client for cross-process cache sharing.
          *
@@ -91,7 +94,6 @@ namespace Spark::Graphics
 
       private:
         std::filesystem::path GetBlobPath(uint64_t hash, ShaderTarget target, ShaderStage stage) const;
-        static uint64_t HashSourceForDisk(const ShaderSource& source, ShaderTarget target);
         static std::string TargetName(ShaderTarget target);
         static std::string StageName(ShaderStage stage);
 

@@ -571,6 +571,7 @@ void PhysicsSystem::RemoveConstraint(std::shared_ptr<PhysicsConstraint> constrai
     if (m_joltSystem && constraint->GetJoltConstraint())
     {
         m_joltSystem->RemoveConstraint(constraint->GetJoltConstraint());
+        constraint->DetachFromJolt();
     }
 
     auto it = std::find(m_constraints.begin(), m_constraints.end(), constraint);

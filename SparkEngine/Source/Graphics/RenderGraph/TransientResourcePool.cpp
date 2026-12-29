@@ -6,15 +6,17 @@
  */
 
 #include "TransientResourcePool.h"
+#include "../RHI/RHIDevice.h"
 #include "../../Utils/Validate.h"
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 
 namespace Spark::Graphics
 {
 
-    bool TransientResourcePool::Initialize(uint32_t maxIdleFrames)
+    bool TransientResourcePool::Initialize(uint32_t maxIdleFrames, RHI::IRHIDevice* device)
     {
         if (m_initialized)
         {
@@ -24,6 +26,7 @@ namespace Spark::Graphics
         m_maxIdleFrames = maxIdleFrames;
         m_currentFrame = 0;
         m_nextHandle = 1;
+        m_device = device;
         m_initialized = true;
 
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "TransientResourcePool initialized (maxIdleFrames=%u)",
@@ -41,7 +44,7 @@ namespace Spark::Graphics
         // Try to find an available resource with a matching descriptor
         for (auto& resource : m_resources)
         {
-            if (!resource.inUse && resource.desc == desc)
+            if (!resource.inUse && resource.kind == PooledResource::Kind::Metadata && resource.desc == desc)
             {
                 resource.inUse = true;
                 resource.lastUsedFrame = m_currentFrame;
@@ -59,6 +62,110 @@ namespace Spark::Graphics
         m_resources.push_back(std::move(newResource));
 
         return m_resources.back().handle;
+    }
+
+    uint64_t TransientResourcePool::AcquireTexture(const RHI::RHITextureDesc& desc)
+    {
+        if (!m_initialized || desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.mipLevels == 0 ||
+            desc.arraySize == 0 || desc.sampleCount == 0)
+        {
+            return 0;
+        }
+        for (auto& entry : m_resources)
+        {
+            const auto& candidate = entry.textureDesc;
+            if (!entry.inUse && entry.kind == PooledResource::Kind::Texture && candidate.width == desc.width &&
+                candidate.height == desc.height && candidate.depth == desc.depth &&
+                candidate.mipLevels == desc.mipLevels && candidate.arraySize == desc.arraySize &&
+                candidate.sampleCount == desc.sampleCount && candidate.format == desc.format &&
+                candidate.type == desc.type && candidate.usage == desc.usage &&
+                std::equal(std::begin(candidate.clearColor), std::end(candidate.clearColor),
+                           std::begin(desc.clearColor)) &&
+                candidate.clearDepth == desc.clearDepth && candidate.clearStencil == desc.clearStencil)
+            {
+                entry.inUse = true;
+                entry.lastUsedFrame = m_currentFrame;
+                return entry.handle;
+            }
+        }
+        PooledResource entry;
+        entry.kind = PooledResource::Kind::Texture;
+        entry.textureDesc = desc;
+        entry.desc.width = desc.width;
+        entry.desc.height = desc.height;
+        if (m_device)
+        {
+            entry.texture = m_device->CreateTexture(desc);
+            if (!entry.texture)
+            {
+                return 0;
+            }
+        }
+        entry.handle = m_nextHandle++;
+        entry.inUse = true;
+        entry.lastUsedFrame = m_currentFrame;
+        m_resources.push_back(std::move(entry));
+        return m_resources.back().handle;
+    }
+
+    uint64_t TransientResourcePool::AcquireBuffer(const RHI::RHIBufferDesc& desc)
+    {
+        // Pooled storage is uninitialized on acquire. Initial uploads belong to the consuming pass.
+        if (!m_initialized || desc.size == 0 || desc.initialData != nullptr)
+        {
+            return 0;
+        }
+        for (auto& entry : m_resources)
+        {
+            const auto& candidate = entry.bufferDesc;
+            if (!entry.inUse && entry.kind == PooledResource::Kind::Buffer && candidate.size == desc.size &&
+                candidate.stride == desc.stride && candidate.usage == desc.usage && candidate.access == desc.access)
+            {
+                entry.inUse = true;
+                entry.lastUsedFrame = m_currentFrame;
+                return entry.handle;
+            }
+        }
+        PooledResource entry;
+        entry.kind = PooledResource::Kind::Buffer;
+        entry.bufferDesc = desc;
+        if (m_device)
+        {
+            entry.buffer = m_device->CreateBuffer(desc);
+            if (!entry.buffer)
+            {
+                return 0;
+            }
+        }
+        entry.handle = m_nextHandle++;
+        entry.inUse = true;
+        entry.lastUsedFrame = m_currentFrame;
+        m_resources.push_back(std::move(entry));
+        return m_resources.back().handle;
+    }
+
+    RHI::IRHITexture* TransientResourcePool::GetTexture(uint64_t handle) const
+    {
+        for (const auto& entry : m_resources)
+        {
+            if (entry.handle == handle)
+            {
+                return entry.texture.get();
+            }
+        }
+        return nullptr;
+    }
+
+    RHI::IRHIBuffer* TransientResourcePool::GetBuffer(uint64_t handle) const
+    {
+        for (const auto& entry : m_resources)
+        {
+            if (entry.handle == handle)
+            {
+                return entry.buffer.get();
+            }
+        }
+        return nullptr;
     }
 
     void TransientResourcePool::ReleaseResource(uint64_t handle)
@@ -129,7 +236,8 @@ namespace Spark::Graphics
         size_t totalBytes = 0;
         for (const auto& resource : m_resources)
         {
-            totalBytes += EstimateResourceSize(resource.desc);
+            totalBytes += resource.kind == PooledResource::Kind::Buffer ? static_cast<size_t>(resource.bufferDesc.size)
+                                                                        : EstimateResourceSize(resource.desc);
         }
         return totalBytes;
     }
@@ -162,6 +270,7 @@ namespace Spark::Graphics
         m_nextHandle = 1;
         m_currentFrame = 0;
         m_initialized = false;
+        m_device = nullptr;
     }
 
     size_t TransientResourcePool::EstimateResourceSize(const TransientResourceDesc& desc)

@@ -23,12 +23,12 @@
  */
 
 #pragma once
-
 #include "Core/Contracts.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <type_traits>
 
@@ -112,6 +112,8 @@ namespace Spark
      */
         template <typename T> T* Alloc(size_t count = 1)
         {
+            if (count > std::numeric_limits<size_t>::max() / sizeof(T))
+                return nullptr;
             return static_cast<T*>(AllocRaw(sizeof(T) * count, alignof(T)));
         }
 

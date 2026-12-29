@@ -215,6 +215,7 @@ class PhysicsConstraint
     float GetBreakingThreshold() const;
 
     JPH::Constraint* GetJoltConstraint() const { return m_joltConstraint; }
+    void DetachFromJolt() { m_joltConstraint = nullptr; }
 
   private:
     ConstraintType m_type;

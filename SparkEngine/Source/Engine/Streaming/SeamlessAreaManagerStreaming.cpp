@@ -183,6 +183,18 @@ namespace Spark::Streaming
                 continue;
             }
 
+            if (m_failedAreaIds.contains(id))
+            {
+                if (area.distanceToPlayer > m_config.unloadRadius)
+                {
+                    m_failedAreaIds.erase(id);
+                }
+                else
+                {
+                    continue;
+                }
+            }
+
             // Check if within load radius from either current or predicted position.
             // Areas along the movement direction get a reduced effective distance
             // so they preload even if slightly beyond the raw radius.
@@ -235,8 +247,18 @@ namespace Spark::Streaming
                                             auto it = m_areas.find(loadedId);
                                             if (it != m_areas.end() && it->second.state == AreaState::Loading)
                                             {
-                                                TransitionAreaState(it->second, AreaState::Loaded);
-                                                m_loadedAreaIds.push_back(loadedId);
+                                                if (m_assetLoader.DidAreaLoadFail(loadedId))
+                                                {
+                                                    m_failedAreaIds.insert(loadedId);
+                                                    m_assetLoader.BeginAreaUnload(loadedId, {});
+                                                    TransitionAreaState(it->second, AreaState::Unloaded);
+                                                }
+                                                else
+                                                {
+                                                    m_failedAreaIds.erase(loadedId);
+                                                    TransitionAreaState(it->second, AreaState::Loaded);
+                                                    m_loadedAreaIds.push_back(loadedId);
+                                                }
                                             }
                                             if (m_activeLoadCount > 0)
                                                 --m_activeLoadCount;

@@ -1,6 +1,6 @@
 /**
  * @file TextureCompressor.h
- * @brief GPU texture compression pipeline (BC1/BC7/ASTC)
+ * @brief GPU texture compression pipeline (BC1/BC3/BC4/BC5/BC7 mode 6)
  * @author Spark Engine Team
  * @date 2026
  *
@@ -68,7 +68,7 @@ namespace Spark::Graphics
     /**
      * @brief GPU texture compression pipeline
      *
-     * Compresses raw RGBA pixel data into BC1/BC7/ASTC block formats.
+     * Compresses raw RGBA pixel data into BC1/BC3/BC4/BC5/BC7 mode 6 block formats.
      * Includes mipmap generation, .stex serialization, and quality metrics.
      */
     class TextureCompressor
@@ -86,8 +86,8 @@ namespace Spark::Graphics
         /**
          * @brief Compress raw RGBA pixels into a block-compressed texture
          * @param rgba RGBA pixel data (4 bytes per pixel, row-major)
-         * @param width Texture width (must be multiple of 4 for BC formats)
-         * @param height Texture height (must be multiple of 4 for BC formats)
+         * @param width Texture width (partial blocks replicate edge pixels)
+         * @param height Texture height in pixels
          * @param options Compression settings
          * @return Compressed texture with all mip levels
          */
@@ -98,7 +98,7 @@ namespace Spark::Graphics
          * @brief Decompress a single mip level back to RGBA
          * @param tex Compressed texture
          * @param mipLevel Mip level to decompress (0 = full resolution)
-         * @return RGBA pixel data
+         * @return RGBA pixels, or empty for malformed data or unsupported codecs. BC7 supports mode 6.
          */
         std::vector<uint8_t> Decompress(const CompressedTexture& tex, uint32_t mipLevel = 0);
 
@@ -155,6 +155,10 @@ namespace Spark::Graphics
 
       private:
         TextureCompressor() = default;
+        static void CompressBlockBC3(const uint8_t* pixels, uint8_t* output);
+        static void CompressBlockBC4(const uint8_t* pixels, uint8_t* output);
+        static void CompressBlockBC5(const uint8_t* pixels, uint8_t* output);
+        static bool DecodeBlock(TextureCompressionFormat format, const uint8_t* block, uint8_t* pixels);
 
         std::vector<uint8_t> GenerateMipLevel(const uint8_t* src, uint32_t srcW, uint32_t srcH);
 

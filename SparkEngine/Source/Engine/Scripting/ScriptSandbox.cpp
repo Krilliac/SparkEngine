@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <format>
+#include <limits>
 
 namespace Spark
 {
@@ -68,7 +69,7 @@ namespace Spark
         return true;
     }
 
-    void ScriptSandbox::SetInstructionLimit(uint32_t maxInstructions)
+    void ScriptSandbox::SetInstructionLimit(uint64_t maxInstructions)
     {
         m_maxInstructions = maxInstructions;
     }
@@ -204,7 +205,14 @@ namespace Spark
     {
         auto* sandbox = static_cast<ScriptSandbox*>(param);
 
-        sandbox->m_instructionCount += LINE_CALLBACK_WEIGHT;
+        if (std::numeric_limits<uint64_t>::max() - sandbox->m_instructionCount < LINE_CALLBACK_WEIGHT)
+        {
+            sandbox->m_instructionCount = std::numeric_limits<uint64_t>::max();
+        }
+        else
+        {
+            sandbox->m_instructionCount += LINE_CALLBACK_WEIGHT;
+        }
 
         // Memory integrity: prove sandbox enforcement checks actually run.
         // Bypassing these allows scripts to run indefinitely, exhaust memory,

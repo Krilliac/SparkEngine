@@ -6,6 +6,7 @@
 #include "SparkPak.h"
 
 #include "Engine/Modding/VirtualFileSystem.h"
+#include "Utils/FileUtils.h"
 #include "Utils/LogMacros.h"
 
 #include <algorithm>
@@ -25,10 +26,8 @@
 // Use 64-bit file offset functions on Windows (long is 32-bit on MSVC)
 #ifdef _WIN32
 #define PAK_FSEEK(f, off, whence) _fseeki64((f), static_cast<int64_t>(off), (whence))
-#define PAK_FTELL(f) static_cast<uint64_t>(_ftelli64((f)))
 #else
 #define PAK_FSEEK(f, off, whence) std::fseek((f), static_cast<long>(off), (whence))
-#define PAK_FTELL(f) static_cast<uint64_t>(std::ftell((f)))
 #endif
 
 namespace Spark
@@ -36,6 +35,20 @@ namespace Spark
 
     namespace
     {
+        bool PakTell(FILE* file, uint64_t& outOffset)
+        {
+            if (!file)
+                return false;
+#ifdef _WIN32
+            const int64_t pos = _ftelli64(file);
+#else
+            const long pos = std::ftell(file);
+#endif
+            if (pos < 0)
+                return false;
+            outOffset = static_cast<uint64_t>(pos);
+            return true;
+        }
         // TOC bounds. Every parsed entry becomes a hash-map node holding a
         // std::string, so the entry count, not the TOC byte size, drives mount-time
         // memory: 2M entries cost a few hundred MB of heap, 10M cost over a gigabyte.
@@ -177,7 +190,8 @@ namespace Spark
         SPARK_LOG_INFO(Spark::LogCategory::Core, "SparkPakReader::Open — '%s'", filePath.c_str());
         m_filePath = filePath;
 #ifdef _WIN32
-        m_file = _wfopen(std::filesystem::path(filePath).wstring().c_str(), L"rb");
+        const std::filesystem::path openPath = FileUtils::PathFromUtf8(filePath);
+        m_file = openPath.empty() ? nullptr : _wfopen(openPath.wstring().c_str(), L"rb");
 #else
         m_file = std::fopen(filePath.c_str(), "rb");
 #endif
@@ -256,7 +270,9 @@ namespace Spark
         // untrusted inputs from disk).
         if (PAK_FSEEK(m_file, 0, SEEK_END) != 0)
             return false;
-        const uint64_t fileSize = PAK_FTELL(m_file);
+        uint64_t fileSize = 0;
+        if (!PakTell(m_file, fileSize))
+            return false;
 
         // Hard upper bounds to reject pathological headers early.
         if (m_header.tocSize == 0 || m_header.tocSize > kMaxTocBytes)
@@ -514,10 +530,17 @@ namespace Spark
 
     std::vector<std::string> SparkPakReader::ListFiles(const std::string& directory, const std::string& extension) const
     {
+        std::string normalizedPrefix = directory;
+        std::replace(normalizedPrefix.begin(), normalizedPrefix.end(), '\\', '/');
+        if (!normalizedPrefix.empty() && normalizedPrefix.back() != '/')
+        {
+            normalizedPrefix.push_back('/');
+        }
+
         std::vector<std::string> result;
         for (const auto* entry : m_entryList)
         {
-            if (!directory.empty() && entry->virtualPath.find(directory) != 0)
+            if (!normalizedPrefix.empty() && !entry->virtualPath.starts_with(normalizedPrefix))
                 continue;
 
             if (!extension.empty())

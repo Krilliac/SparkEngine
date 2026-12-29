@@ -12,6 +12,7 @@
  */
 
 #include "SDFSceneManager.h"
+#include "HybridRTComputeBindings.h"
 #include "../RHI/RHIDevice.h"
 #include "../RHI/RHIResources.h"
 #include "../../Utils/Validate.h"
@@ -49,8 +50,8 @@ namespace Spark::Graphics
         RHI::RHIBufferDesc primBufDesc;
         primBufDesc.size = sizeof(SDFPrimitive) * kMaxPrimitives;
         primBufDesc.stride = sizeof(SDFPrimitive);
-        primBufDesc.usage = RHI::RHIBufferUsage::Structured | RHI::RHIBufferUsage::Storage;
-        primBufDesc.access = RHI::RHIBufferAccess::Dynamic;
+        primBufDesc.usage = RHI::RHIBufferUsage::Structured;
+        primBufDesc.access = RHI::RHIBufferAccess::Static;
         primBufDesc.debugName = "SDF_PrimitiveBuffer";
         m_primitiveBuffer = device->CreateBuffer(primBufDesc);
         if (!m_primitiveBuffer)
@@ -72,26 +73,31 @@ namespace Spark::Graphics
         reflCS.filePath = "Shaders/HLSL/RayTracing/SDFTrace.hlsl";
         reflCS.entryPoint = "CSTraceReflections";
         reflCS.debugName = "SDFGI_TraceReflections_CS";
-        m_traceReflectionsCS = device->CreateShader(reflCS);
+        m_traceReflectionsCS = CreateHybridRTComputeShader(device, reflCS);
 
         RHI::RHIShaderDesc giCS;
         giCS.stage = RHI::RHIShaderStage::Compute;
         giCS.filePath = "Shaders/HLSL/RayTracing/SDFTrace.hlsl";
         giCS.entryPoint = "CSTraceGI";
         giCS.debugName = "SDFGI_TraceGI_CS";
-        m_traceGICS = device->CreateShader(giCS);
+        m_traceGICS = CreateHybridRTComputeShader(device, giCS);
 
         RHI::RHIShaderDesc shadowCS;
         shadowCS.stage = RHI::RHIShaderStage::Compute;
         shadowCS.filePath = "Shaders/HLSL/RayTracing/SDFTrace.hlsl";
         shadowCS.entryPoint = "CSTraceShadows";
         shadowCS.debugName = "SDFGI_TraceShadows_CS";
-        m_traceShadowsCS = device->CreateShader(shadowCS);
+        m_traceShadowsCS = CreateHybridRTComputeShader(device, shadowCS);
 
         // Generate noise data using existing SSAOKernel utilities for trace jitter
         // This reuses the ScreenSpaceEffects infrastructure rather than duplicating it
         m_noiseData = SSAOKernel::GenerateNoiseTexture(4, 42);
 
+        if (!m_traceReflectionsCS || !m_traceGICS || !m_traceShadowsCS)
+        {
+            Shutdown();
+            return false;
+        }
         m_initialized = true;
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "SDFSceneManager initialized (%ux%u, max %u primitives)", width,
                        height, kMaxPrimitives);
@@ -132,46 +138,52 @@ namespace Spark::Graphics
         }
     }
 
-    void SDFSceneManager::TraceReflections(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
+    bool SDFSceneManager::TraceReflections(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
                                            RHI::IRHITexture* gbufferNormals, RHI::IRHITexture* gbufferDepth,
                                            RHI::IRHITexture* output)
     {
         if (!m_initialized || !m_traceReflectionsCS || m_primitiveCount == 0)
-            return;
+            return false;
 
         RHI::IRHITexture* srvs[] = {gbufferNormals, gbufferDepth};
-        DispatchTrace(cmd, m_traceReflectionsCS.get(), constants, srvs, 2, output);
+        return DispatchTrace(cmd, m_traceReflectionsCS.get(), constants, srvs, 2, output);
     }
 
-    void SDFSceneManager::TraceGI(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
+    bool SDFSceneManager::TraceGI(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
                                   RHI::IRHITexture* gbufferNormals, RHI::IRHITexture* gbufferDepth,
                                   RHI::IRHITexture* gbufferAlbedo, RHI::IRHITexture* output)
     {
         if (!m_initialized || !m_traceGICS || m_primitiveCount == 0)
-            return;
+            return false;
 
         RHI::IRHITexture* srvs[] = {gbufferNormals, gbufferDepth, gbufferAlbedo};
-        DispatchTrace(cmd, m_traceGICS.get(), constants, srvs, 3, output);
+        return DispatchTrace(cmd, m_traceGICS.get(), constants, srvs, 3, output);
     }
 
-    void SDFSceneManager::TraceShadows(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
+    bool SDFSceneManager::TraceShadows(RHI::IRHICommandList* cmd, const SDFTraceConstants& constants,
                                        RHI::IRHITexture* gbufferNormals, RHI::IRHITexture* gbufferDepth,
                                        RHI::IRHITexture* output)
     {
         if (!m_initialized || !m_traceShadowsCS || m_primitiveCount == 0)
-            return;
+            return false;
 
         RHI::IRHITexture* srvs[] = {gbufferNormals, gbufferDepth};
-        DispatchTrace(cmd, m_traceShadowsCS.get(), constants, srvs, 2, output);
+        return DispatchTrace(cmd, m_traceShadowsCS.get(), constants, srvs, 2, output);
     }
 
-    void SDFSceneManager::DispatchTrace(RHI::IRHICommandList* cmd, RHI::IRHIShader* shader,
+    bool SDFSceneManager::DispatchTrace(RHI::IRHICommandList* cmd, RHI::IRHIShader* shader,
                                         const SDFTraceConstants& constants, RHI::IRHITexture** srvs, uint32_t srvCount,
                                         RHI::IRHITexture* output)
     {
-        if (!cmd || !shader || !output)
-            return;
+        if (!cmd || !shader || !output || m_width == 0 || m_height == 0)
+            return false;
 
+        HybridRTComputeBindings bindings(m_device, cmd);
+        if (!bindings.BindShader(shader) || !bindings.BindBufferResource(0, m_primitiveBuffer.get()) ||
+            !bindings.BindTextureOutput(output))
+        {
+            return false;
+        }
         cmd->BeginEvent("SDFGI_Trace");
 
         // Update constant buffer with trace parameters
@@ -188,6 +200,11 @@ namespace Spark::Graphics
         // Bind GBuffer SRVs starting at slot 1 (slot 0 is the structured buffer, bound separately)
         for (uint32_t i = 0; i < srvCount; ++i)
         {
+            if (!srvs[i] || srvs[i] == output || srvs[i]->GetNativeHandle() == output->GetNativeHandle())
+            {
+                cmd->EndEvent();
+                return false;
+            }
             cmd->SetShaderResource(RHI::RHIShaderStage::Compute, i + 1, srvs[i]);
         }
 
@@ -197,6 +214,7 @@ namespace Spark::Graphics
         cmd->Dispatch(dispatchX, dispatchY, 1);
 
         cmd->EndEvent();
+        return true;
     }
 
 } // namespace Spark::Graphics

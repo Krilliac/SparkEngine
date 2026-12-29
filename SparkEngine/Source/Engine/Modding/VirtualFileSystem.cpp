@@ -182,7 +182,13 @@ namespace Spark
 
     bool LocalFileProvider::Exists(const std::string& virtualPath) const
     {
-        return fs::exists(ResolvePath(virtualPath));
+        const std::string resolved = ResolvePath(virtualPath);
+        if (resolved.empty())
+        {
+            return false;
+        }
+        std::error_code ec;
+        return fs::is_regular_file(fs::path(resolved), ec) && !ec;
     }
 
     void LocalFileProvider::SetOpenProbeForTesting(std::function<void(const std::string&)> probe)
@@ -400,23 +406,38 @@ namespace Spark
                                                           const std::string& extension) const
     {
         std::vector<std::string> results;
+        if (!directory.empty() && !IsVirtualPathSafe(directory))
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Core, "VFS: rejected unsafe directory '%s' in ListFiles",
+                           directory.c_str());
+            return results;
+        }
+
         // An empty directory means the mount root itself, which is not a path the
         // containment policy is asked about.
-        std::string fullDir = directory.empty() ? m_root.string() : ResolvePath(directory);
-
-        if (!fs::exists(fullDir) || !fs::is_directory(fullDir))
+        const std::string fullDir = directory.empty() ? m_root.string() : ResolvePath(directory);
+        if (fullDir.empty())
         {
             return results;
         }
 
-        for (const auto& entry : fs::directory_iterator(fullDir))
+        std::error_code ec;
+        if (!fs::exists(fullDir, ec) || ec || !fs::is_directory(fullDir, ec) || ec)
         {
-            if (!entry.is_regular_file())
+            return results;
+        }
+
+        fs::directory_iterator it(fullDir, fs::directory_options::skip_permission_denied, ec);
+        const fs::directory_iterator end;
+        for (; !ec && it != end; it.increment(ec))
+        {
+            std::error_code entryEc;
+            if (!it->is_regular_file(entryEc) || entryEc)
             {
                 continue;
             }
 
-            if (!extension.empty() && entry.path().extension() != fs::path(extension))
+            if (!extension.empty() && it->path().extension() != fs::path(extension))
             {
                 continue;
             }
@@ -425,12 +446,12 @@ namespace Spark
             // path from its narrow spelling. A name the Windows ANSI code page cannot
             // spell has none (path::string() throws std::system_error, which used to
             // abort the listing), and no virtual path could reopen it: leave it out.
-            const std::optional<std::string> narrowName = FileUtils::TryPathToNarrow(entry.path().filename());
+            const std::optional<std::string> narrowName = FileUtils::TryPathToNarrow(it->path().filename());
             if (!narrowName)
             {
                 SPARK_LOG_WARN(Spark::LogCategory::Core,
                                "VFS: not listing '%s': its name has no spelling in the active code page",
-                               FileUtils::TryPathToUtf8(entry.path().filename()).value_or("?").c_str());
+                               FileUtils::TryPathToUtf8(it->path().filename()).value_or("?").c_str());
                 continue;
             }
             const std::string& filename = *narrowName;
@@ -486,6 +507,12 @@ namespace Spark
     void VirtualFileSystem::Mount(const std::string& name, std::unique_ptr<IResourceProvider> provider,
                                   int32_t priority)
     {
+        if (!provider)
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Core, "VFS: refusing to mount '%s' with a null provider", name.c_str());
+            return;
+        }
+
         std::lock_guard<std::mutex> lock(m_mutex);
 
         // Remove existing mount with same name, if any
@@ -581,6 +608,12 @@ namespace Spark
     std::vector<std::string> VirtualFileSystem::ListFiles(const std::string& directory,
                                                           const std::string& extension) const
     {
+        if (!directory.empty() && !IsVirtualPathSafe(directory))
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Core, "VFS: refusing to list unsafe directory '%s'", directory.c_str());
+            return {};
+        }
+
         std::lock_guard<std::mutex> lock(m_mutex);
 
         // Merge results from all mounts, deduplicating by virtual path.

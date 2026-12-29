@@ -28,6 +28,8 @@
 #include <Jolt/Physics/Collision/CollisionGroup.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/MutableCompoundShape.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 
@@ -172,6 +174,33 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
     if (!body)
         return;
 
+    const JPH::BodyID removedBodyID(body->GetJoltBodyID());
+    for (auto* vehicle : m_vehicles)
+    {
+        if (vehicle && vehicle->GetBody() == body)
+            vehicle->DetachFromPhysicsSystem();
+    }
+    std::erase_if(m_vehicles,
+                  [body](VehiclePhysics* vehicle) { return vehicle == nullptr || vehicle->GetBody() == body; });
+
+    if (m_joltSystem && !removedBodyID.IsInvalid())
+    {
+        std::erase_if(m_constraints,
+                      [this, removedBodyID](const std::shared_ptr<PhysicsConstraint>& constraint)
+                      {
+                          if (!constraint || !constraint->GetJoltConstraint() ||
+                              constraint->GetJoltConstraint()->GetType() != JPH::EConstraintType::TwoBodyConstraint)
+                              return false;
+                          auto* twoBody = static_cast<JPH::TwoBodyConstraint*>(constraint->GetJoltConstraint());
+                          if (twoBody->GetBody1()->GetID() != removedBodyID &&
+                              twoBody->GetBody2()->GetID() != removedBodyID)
+                              return false;
+                          m_joltSystem->RemoveConstraint(constraint->GetJoltConstraint());
+                          constraint->DetachFromJolt();
+                          return true;
+                      });
+    }
+
     // Teardown guard (W10 exit AV): module destructors can release
     // shared_ptr<PhysicsBody> handles through here AFTER Shutdown() destroyed
     // the Jolt world (e.g. a module that failed OnLoad is only destroyed at
@@ -209,7 +238,7 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
     // Forget its trigger overlaps. The caller may drop the last reference right after this, and a stale pair
     // would hand the freed wrapper to the trigger-exit dispatch (or mask a later enter by a body reusing the
     // address). No exit fires for a removed body.
-    PhysicsBody* removed = body.get();
+    const uint32_t removed = body->GetJoltBodyID();
     std::erase_if(m_activeTriggerPairs,
                   [removed](const auto& pair) { return pair.first == removed || pair.second == removed; });
 
@@ -232,6 +261,29 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
 
 void PhysicsSystem::RemoveAllBodies()
 {
+    for (VehiclePhysics* vehicle : m_vehicles)
+    {
+        if (vehicle)
+            vehicle->DetachFromPhysicsSystem();
+    }
+    m_vehicles.clear();
+    if (m_joltSystem)
+    {
+        for (auto& constraint : m_constraints)
+        {
+            if (constraint && constraint->GetJoltConstraint())
+            {
+                m_joltSystem->RemoveConstraint(constraint->GetJoltConstraint());
+                constraint->DetachFromJolt();
+            }
+        }
+    }
+    for (auto& constraint : m_constraints)
+    {
+        if (constraint)
+            constraint->DetachFromJolt();
+    }
+    m_constraints.clear();
     if (m_joltSystem)
     {
         auto& bodyInterface = m_joltSystem->GetBodyInterface();
@@ -264,6 +316,16 @@ void PhysicsSystem::RemoveAllBodies()
     m_namedBodies.clear();
     m_bodyIDMap.clear();
     m_activeTriggerPairs.clear();
+}
+
+void PhysicsSystem::RegisterVehicle(VehiclePhysics* vehicle)
+{
+    m_vehicles.push_back(vehicle);
+}
+
+void PhysicsSystem::UnregisterVehicle(VehiclePhysics* vehicle)
+{
+    std::erase(m_vehicles, vehicle);
 }
 
 // ============================================================================
@@ -696,12 +758,12 @@ uint32_t PhysicsSystem::AddSubShape(std::shared_ptr<PhysicsBody> body, const Mut
     if (!bodyInterface.IsAdded(bodyID))
         return UINT32_MAX;
 
-    JPH::Body* joltBody = const_cast<JPH::Body*>(m_joltSystem->GetBodyLockInterface().TryGetBody(bodyID));
-    if (!joltBody)
+    JPH::BodyLockWrite lock(m_joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || lock.GetBody().GetShape()->GetSubType() != JPH::EShapeSubType::MutableCompound)
         return UINT32_MAX;
 
-    auto* compound =
-        const_cast<JPH::MutableCompoundShape*>(static_cast<const JPH::MutableCompoundShape*>(joltBody->GetShape()));
+    auto* compound = const_cast<JPH::MutableCompoundShape*>(
+        static_cast<const JPH::MutableCompoundShape*>(lock.GetBody().GetShape()));
     if (!compound)
         return UINT32_MAX;
 
@@ -720,6 +782,7 @@ uint32_t PhysicsSystem::AddSubShape(std::shared_ptr<PhysicsBody> body, const Mut
                                         shapeRef->GetPtr(), subShape.userData);
 
     compound->AdjustCenterOfMass();
+    lock.ReleaseLock();
     bodyInterface.NotifyShapeChanged(bodyID, JPH::Vec3::sZero(), true, JPH::EActivation::Activate);
 
     return index;
@@ -735,17 +798,18 @@ void PhysicsSystem::RemoveSubShape(std::shared_ptr<PhysicsBody> body, uint32_t i
     if (!bodyInterface.IsAdded(bodyID))
         return;
 
-    JPH::Body* joltBody = const_cast<JPH::Body*>(m_joltSystem->GetBodyLockInterface().TryGetBody(bodyID));
-    if (!joltBody)
+    JPH::BodyLockWrite lock(m_joltSystem->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || lock.GetBody().GetShape()->GetSubType() != JPH::EShapeSubType::MutableCompound)
         return;
 
-    auto* compound =
-        const_cast<JPH::MutableCompoundShape*>(static_cast<const JPH::MutableCompoundShape*>(joltBody->GetShape()));
-    if (!compound)
+    auto* compound = const_cast<JPH::MutableCompoundShape*>(
+        static_cast<const JPH::MutableCompoundShape*>(lock.GetBody().GetShape()));
+    if (!compound || index >= compound->GetNumSubShapes())
         return;
 
     compound->RemoveShape(index);
     compound->AdjustCenterOfMass();
+    lock.ReleaseLock();
     bodyInterface.NotifyShapeChanged(bodyID, JPH::Vec3::sZero(), true, JPH::EActivation::Activate);
 }
 

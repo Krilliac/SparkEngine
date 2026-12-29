@@ -7,7 +7,6 @@
 #include "../../Utils/ContainerUtils.h"
 #include "../../Utils/LogMacros.h"
 #include <algorithm>
-#include <functional>
 #include <iomanip>
 #include <sstream>
 
@@ -111,48 +110,47 @@ namespace Spark::Graphics
             return ss.str();
         }
 
-        std::unordered_map<uint32_t, const ShaderNode*> BuildNodeLookup(const ShaderGraphInput& graph)
-        {
-            std::unordered_map<uint32_t, const ShaderNode*> lookup;
-            lookup.reserve(graph.nodes.size());
-            for (const auto& n : graph.nodes)
-            {
-                lookup[n.id] = &n;
-            }
-            return lookup;
-        }
-
         std::vector<uint32_t> TopologicalSortChecked(const ShaderGraphInput& graph, uint32_t outputNodeID,
                                                      bool& outHasCycle)
         {
             outHasCycle = false;
-            // 0 = unvisited, 1 = visiting (on active recursion stack), 2 = visited
+            // Explicit DFS stack keeps deep material graphs off the native call stack.
             std::unordered_map<uint32_t, int> visitState;
-            std::vector<uint32_t> order;
-
-            std::function<void(uint32_t)> dfs = [&](uint32_t current)
+            std::unordered_map<uint32_t, std::vector<uint32_t>> dependencies;
+            for (const auto& connection : graph.connections)
             {
-                visitState[current] = 1;
-                for (const auto& conn : graph.connections)
+                dependencies[connection.toNodeID].push_back(connection.fromNodeID);
+            }
+            std::vector<uint32_t> order;
+            std::vector<std::pair<uint32_t, size_t>> stack;
+            stack.emplace_back(outputNodeID, 0);
+            visitState[outputNodeID] = 1;
+            while (!stack.empty())
+            {
+                auto& [current, nextDependency] = stack.back();
+                const auto& inputs = dependencies[current];
+                if (nextDependency < inputs.size())
                 {
-                    if (conn.toNodeID != current)
-                        continue;
-                    const int depState = visitState[conn.fromNodeID];
+                    const uint32_t dependency = inputs[nextDependency++];
+                    const int depState = visitState[dependency];
                     if (depState == 1)
                     {
                         outHasCycle = true;
-                        continue;
+                        return {};
                     }
                     if (depState == 0)
                     {
-                        dfs(conn.fromNodeID);
+                        visitState[dependency] = 1;
+                        stack.emplace_back(dependency, 0);
                     }
                 }
-                visitState[current] = 2;
-                order.push_back(current);
-            };
-
-            dfs(outputNodeID);
+                else
+                {
+                    visitState[current] = 2;
+                    order.push_back(current);
+                    stack.pop_back();
+                }
+            }
             return order;
         }
     } // namespace
@@ -176,6 +174,12 @@ namespace Spark::Graphics
     std::string ShaderGraphCompiler::ResolveInput(const ShaderNode& node, uint32_t inputIndex,
                                                   const ShaderGraphInput& graph)
     {
+        return ResolveInputTyped(node, inputIndex, graph, 4);
+    }
+
+    std::string ShaderGraphCompiler::ResolveInputTyped(const ShaderNode& node, uint32_t inputIndex,
+                                                       const ShaderGraphInput& graph, int targetArity)
+    {
         auto* conn = FindConnectionToInput(graph, node.id, inputIndex);
         if (conn)
         {
@@ -188,10 +192,10 @@ namespace Spark::Graphics
                     break;
                 }
             }
-            return CoerceArity(VarName(conn->fromNodeID, conn->fromSocketIndex), fromArity, 4);
+            return CoerceArity(VarName(conn->fromNodeID, conn->fromSocketIndex), fromArity, targetArity);
         }
 
-        return FormatDefaultLiteral(node, inputIndex, 4);
+        return FormatDefaultLiteral(node, inputIndex, targetArity);
     }
 
     std::vector<uint32_t> ShaderGraphCompiler::TopologicalSort(const ShaderGraphInput& graph, uint32_t outputNodeID)
@@ -200,15 +204,16 @@ namespace Spark::Graphics
         return TopologicalSortChecked(graph, outputNodeID, hasCycle);
     }
 
-    void ShaderGraphCompiler::EmitNode(const ShaderNode& node, const ShaderGraphInput& graph, std::ostringstream& code,
-                                       int& textureSlot)
+    void ShaderGraphCompiler::EmitNode(const ShaderNode& node, std::ostringstream& code, int& textureSlot,
+                                       const std::unordered_map<uint32_t, const ShaderNode*>& nodeMap,
+                                       const std::unordered_map<uint64_t, const ShaderConnection*>& inputConnections)
     {
-        const auto nodeMap = BuildNodeLookup(graph);
         auto resolveTyped = [&](uint32_t inputIdx, int targetArity) -> std::string
         {
-            auto* conn = FindConnectionToInput(graph, node.id, inputIdx);
-            if (conn)
+            const auto connection = inputConnections.find((uint64_t{node.id} << 32) | inputIdx);
+            if (connection != inputConnections.end())
             {
+                const auto* conn = connection->second;
                 int fromArity = 4;
                 auto it = nodeMap.find(conn->fromNodeID);
                 if (it != nodeMap.end())
@@ -287,8 +292,8 @@ namespace Spark::Graphics
             break;
 
         case ShaderNodeType::Divide:
-            code << "    float4 " << out0 << " = " << resolveTyped(0, 4) << " / max(" << resolveTyped(1, 4)
-                 << ", float4(0.001, 0.001, 0.001, 0.001));\n";
+            code << "    float4 " << out0 << " = " << resolveTyped(0, 4) << " / SafeDivideDenominator("
+                 << resolveTyped(1, 4) << ");\n";
             break;
 
         case ShaderNodeType::DotProduct:
@@ -425,6 +430,13 @@ namespace Spark::Graphics
             return output;
         }
 
+        std::unordered_map<uint64_t, const ShaderConnection*> inputConnections;
+        inputConnections.reserve(graph.connections.size());
+        for (const auto& connection : graph.connections)
+        {
+            inputConnections.try_emplace((uint64_t{connection.toNodeID} << 32) | connection.toSocketIndex, &connection);
+        }
+
         // DFS post-order topological sort with cycle detection
         bool hasCycle = false;
         auto sortedIDs = TopologicalSortChecked(graph, outputNodeID, hasCycle);
@@ -471,7 +483,22 @@ VSOutput main(VSInput input)
         // Pixel shader (generated from graph)
         // ================================================================
         std::ostringstream ps;
-        ps << "// Auto-generated pixel shader from material: " << graph.materialName << "\n\n";
+        std::string materialName;
+        for (char ch : graph.materialName)
+        {
+            if (ch == '/' && !materialName.empty() && materialName.back() == '*')
+            {
+                materialName.pop_back();
+            }
+            else if (ch != '\r' && ch != '\n' && ch != '\\')
+            {
+                materialName.push_back(ch);
+            }
+        }
+        ps << "// Auto-generated pixel shader from material: " << materialName << "\n\n";
+        ps << "float SafeDivideComponent(float b) { return abs(b) < 1e-5 ? (b < 0.0 ? -1e-5 : 1e-5) : b; }\n";
+        ps << "float4 SafeDivideDenominator(float4 b) { return float4(SafeDivideComponent(b.x), "
+              "SafeDivideComponent(b.y), SafeDivideComponent(b.z), SafeDivideComponent(b.w)); }\n\n";
 
         // Constant buffers
         ps << "cbuffer PerFrame : register(b0) { float4x4 ViewProjection; float3 CameraPos; float Time; };\n\n";
@@ -504,36 +531,57 @@ VSOutput main(VSInput input)
         {
             auto it = nodeMap.find(id);
             if (it != nodeMap.end() && id != outputNodeID)
-                EmitNode(*it->second, graph, ps, textureSlot);
+                EmitNode(*it->second, ps, textureSlot, nodeMap, inputConnections);
         }
 
         // Wire output
         if (isPBR)
         {
-            std::string baseColor = ResolveInput(*outputNode, 0, graph) + ".xyz";
-            std::string metallic = ResolveInput(*outputNode, 1, graph) + ".x";
-            std::string roughness = ResolveInput(*outputNode, 2, graph) + ".x";
+            std::string baseColor = ResolveInputTyped(*outputNode, 0, graph, 3);
+            std::string metallic = ResolveInputTyped(*outputNode, 1, graph, 1);
+            std::string roughness = ResolveInputTyped(*outputNode, 2, graph, 1);
+            std::string normal = ResolveInputTyped(*outputNode, 3, graph, 3);
+            if (!FindConnectionToInput(graph, outputNode->id, 3) && SafeInputDefault(*outputNode, 3, 0) == 0.0f &&
+                SafeInputDefault(*outputNode, 3, 1) == 0.0f && SafeInputDefault(*outputNode, 3, 2) == 0.0f)
+            {
+                normal = "input.Normal";
+            }
+            std::string emissive = ResolveInputTyped(*outputNode, 4, graph, 3);
+            std::string ao = outputNode->inputs.size() > 5 || FindConnectionToInput(graph, outputNode->id, 5)
+                                 ? ResolveInputTyped(*outputNode, 5, graph, 1)
+                                 : "1.0";
 
             ps << "\n    // PBR output\n";
             ps << "    float3 baseColor = " << baseColor << ";\n";
             ps << "    float metallic = " << metallic << ";\n";
             ps << "    float roughness = " << roughness << ";\n";
-            ps << "    float3 N = normalize(input.Normal);\n";
+            ps << "    float3 N = normalize(" << normal << ");\n";
             ps << "    float3 V = normalize(CameraPos - input.WorldPos);\n";
-            ps << "    float3 L = normalize(float3(0.5, -0.7, 0.5));\n";
+            ps << "    float3 L = normalize(float3(0.5, 0.7, -0.5));\n";
             ps << "    float3 H = normalize(V + L);\n";
             ps << "    float NdotL = max(dot(N, L), 0.0);\n";
+            ps << "    float NdotV = max(dot(N, V), 0.0);\n";
+            ps << "    float NdotH = max(dot(N, H), 0.0);\n";
+            ps << "    float alpha = max(roughness * roughness, 0.0025);\n";
+            ps << "    float alpha2 = alpha * alpha;\n";
+            ps << "    float denominator = NdotH * NdotH * (alpha2 - 1.0) + 1.0;\n";
+            ps << "    float D = alpha2 / max(3.14159 * denominator * denominator, 1e-7);\n";
+            ps << "    float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;\n";
+            ps << "    float G = (NdotL / max(NdotL * (1.0 - k) + k, 1e-5)) * "
+                  "(NdotV / max(NdotV * (1.0 - k) + k, 1e-5));\n";
             ps << "    float3 F0 = lerp(float3(0.04, 0.04, 0.04), baseColor, metallic);\n";
             ps << "    float3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);\n";
             ps << "    float3 kD = (1.0 - F) * (1.0 - metallic);\n";
             ps << "    float3 diffuse = kD * baseColor / 3.14159;\n";
-            ps << "    float3 color = (diffuse + F * 0.25) * NdotL + baseColor * 0.03;\n";
+            ps << "    float3 specular = D * G * F / max(4.0 * NdotL * NdotV, 1e-5);\n";
+            ps << "    float3 color = (diffuse + specular) * NdotL + baseColor * 0.03 * saturate(" << ao << ") + "
+               << emissive << ";\n";
             ps << "    return float4(color, 1.0);\n";
         }
         else
         {
-            std::string color = ResolveInput(*outputNode, 0, graph) + ".xyz";
-            std::string opacity = ResolveInput(*outputNode, 1, graph) + ".x";
+            std::string color = ResolveInputTyped(*outputNode, 0, graph, 3);
+            std::string opacity = ResolveInputTyped(*outputNode, 1, graph, 1);
             ps << "\n    return float4(" << color << ", " << opacity << ");\n";
         }
 

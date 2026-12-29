@@ -12,6 +12,7 @@
 
 #include "AngelScriptEngine.h"
 #include "../../Utils/LogMacros.h"
+#include <cmath>
 
 namespace
 {
@@ -27,16 +28,35 @@ namespace
 #endif
     }
 
-    /// The entity's Transform in the bound World, or nullptr when the World is
-    /// unbound, the entity is not alive in it or has no Transform.
+    /// The entity's Transform in the active World, or nullptr when no World is
+    /// active, the entity is not alive in it or has no Transform.
     Transform* FindLiveTransform(EntityID entity) noexcept
     {
-        World* world = AngelScriptEngine::GetBoundWorld();
+        World* world = AngelScriptEngine::ResolveActiveScriptWorld();
         if (!world || entity == entt::null || !world->GetRegistry().valid(entity))
         {
             return nullptr;
         }
         return world->GetRegistry().try_get<Transform>(entity);
+    }
+
+    bool IsFiniteTransformVector(const DirectX::XMFLOAT3& v) noexcept
+    {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    }
+
+    void MarkRendererDirty(EntityID entity) noexcept
+    {
+        if (World* world = AngelScriptEngine::ResolveActiveScriptWorld())
+        {
+            if (entity != entt::null && world->GetRegistry().valid(entity))
+            {
+                if (auto* renderer = world->GetRegistry().try_get<MeshRenderer>(entity))
+                {
+                    renderer->worldMatrixDirty = true;
+                }
+            }
+        }
     }
 } // namespace
 
@@ -76,10 +96,20 @@ DirectX::XMFLOAT3 ScriptTransformRef::GetPosition() const noexcept
 
 void ScriptTransformRef::SetPosition(const DirectX::XMFLOAT3& value) noexcept
 {
-    if (Transform* transform = Resolve())
+    Transform* transform = Resolve();
+    if (!transform)
     {
-        transform->position = value;
+        return;
     }
+    if (!IsFiniteTransformVector(value))
+    {
+        SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Scripting,
+                       "[Script] Transform.position assignment ignored: vector (%f, %f, %f) is not finite.", value.x,
+                       value.y, value.z);
+        return;
+    }
+    transform->position = value;
+    MarkRendererDirty(m_entity);
 }
 
 DirectX::XMFLOAT3 ScriptTransformRef::GetRotation() const noexcept
@@ -90,10 +120,20 @@ DirectX::XMFLOAT3 ScriptTransformRef::GetRotation() const noexcept
 
 void ScriptTransformRef::SetRotation(const DirectX::XMFLOAT3& value) noexcept
 {
-    if (Transform* transform = Resolve())
+    Transform* transform = Resolve();
+    if (!transform)
     {
-        transform->rotation = value;
+        return;
     }
+    if (!IsFiniteTransformVector(value))
+    {
+        SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Scripting,
+                       "[Script] Transform.rotation assignment ignored: vector (%f, %f, %f) is not finite.", value.x,
+                       value.y, value.z);
+        return;
+    }
+    transform->rotation = value;
+    MarkRendererDirty(m_entity);
 }
 
 DirectX::XMFLOAT3 ScriptTransformRef::GetScale() const noexcept
@@ -104,10 +144,20 @@ DirectX::XMFLOAT3 ScriptTransformRef::GetScale() const noexcept
 
 void ScriptTransformRef::SetScale(const DirectX::XMFLOAT3& value) noexcept
 {
-    if (Transform* transform = Resolve())
+    Transform* transform = Resolve();
+    if (!transform)
     {
-        transform->scale = value;
+        return;
     }
+    if (!IsFiniteTransformVector(value))
+    {
+        SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Scripting,
+                       "[Script] Transform.scale assignment ignored: vector (%f, %f, %f) is not finite.", value.x,
+                       value.y, value.z);
+        return;
+    }
+    transform->scale = value;
+    MarkRendererDirty(m_entity);
 }
 
 ScriptTransformRef* ASGetTransform(EntityID entity)

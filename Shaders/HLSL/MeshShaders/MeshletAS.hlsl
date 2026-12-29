@@ -89,48 +89,30 @@ void ASMain(uint groupId : SV_GroupID, uint threadId : SV_GroupThreadID)
     GroupMemoryBarrierWithGroupSync();
 
     uint groupIndex = groupId * 32 + threadId;
-    if (groupIndex >= groupCount)
+    if (groupIndex < groupCount)
     {
-        GroupMemoryBarrierWithGroupSync();
-        DispatchMesh(payloadCount, 1, 1, payload);
-        return;
-    }
-
-    MeshletGroup group = groups[groupIndex];
-
-    // Frustum cull the entire group
-    if (IsGroupOutsideFrustum(group))
-    {
-        GroupMemoryBarrierWithGroupSync();
-        DispatchMesh(payloadCount, 1, 1, payload);
-        return;
-    }
-
-    // LOD selection: render this group if its error is below threshold
-    // but its parent's error would be above threshold
-    float screenError = ScreenSpaceError(group.lodError, group.boundCenter, group.boundRadius);
-    float parentScreenError = ScreenSpaceError(group.parentLodError, group.boundCenter, group.boundRadius);
-
-    bool shouldRender = (screenError <= lodErrorThreshold) && (parentScreenError > lodErrorThreshold);
-
-    // Special case: finest LOD always renders if parent is too coarse
-    if (group.parentLodError == 0.0)
-        shouldRender = (screenError <= lodErrorThreshold);
-
-    if (shouldRender)
-    {
-        // Add all meshlets in this group to the dispatch payload
-        for (uint i = 0; i < group.meshletCount && i < 32; i++)
+        MeshletGroup group = groups[groupIndex];
+        if (!IsGroupOutsideFrustum(group))
         {
-            uint slot;
-            InterlockedAdd(payloadCount, 1, slot);
-            if (slot < 32)
+            float screenError = ScreenSpaceError(group.lodError, group.boundCenter, group.boundRadius);
+            float parentScreenError = ScreenSpaceError(group.parentLodError, group.boundCenter, group.boundRadius);
+            bool shouldRender = (screenError <= lodErrorThreshold) &&
+                                (group.parentLodError == 0.0 || parentScreenError > lodErrorThreshold);
+            if (shouldRender)
             {
-                payload.meshletIndices[slot] = group.meshletOffset + i;
+                for (uint i = 0; i < group.meshletCount && i < 32; ++i)
+                {
+                    uint slot;
+                    InterlockedAdd(payloadCount, 1, slot);
+                    if (slot < 32)
+                    {
+                        payload.meshletIndices[slot] = group.meshletOffset + i;
+                    }
+                }
             }
         }
     }
 
     GroupMemoryBarrierWithGroupSync();
-    DispatchMesh(payloadCount, 1, 1, payload);
+    DispatchMesh(min(payloadCount, 32u), 1, 1, payload);
 }

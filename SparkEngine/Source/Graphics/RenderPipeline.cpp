@@ -35,6 +35,18 @@ namespace Spark::Graphics
         return true;
     }
 
+    bool RenderPipeline::InitializeForGraphicsEngine(GraphicsEngine* engine)
+    {
+        if (!engine || !engine->m_context)
+        {
+            return false;
+        }
+        m_graphicsEngine = engine;
+        m_renderGraph = std::make_unique<RenderGraph>("MainPipeline");
+        BuildDefaultPasses(true);
+        return true;
+    }
+
     void RenderPipeline::Shutdown()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
@@ -42,16 +54,17 @@ namespace Spark::Graphics
         m_passes.clear();
         m_renderGraph.reset();
         m_device = nullptr;
+        m_graphicsEngine = nullptr;
     }
 
     /// Executes a single frame: re-sorts passes if dirty, builds the render graph
     /// from enabled passes, compiles it (dependency sort + dead-pass culling), then executes.
     void RenderPipeline::ExecuteFrame(const DirectX::XMMATRIX& viewMatrix, const DirectX::XMMATRIX& projMatrix,
-                                      const DirectX::XMFLOAT3& cameraPos)
+                                      const DirectX::XMFLOAT3& cameraPos,
+                                      const std::vector<GameObject*>& visibleObjects)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
-        SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Graphics, m_device);
-        if (!m_renderGraph)
+        if ((!m_device && !m_graphicsEngine) || !m_renderGraph)
             return;
 
         // Store per-frame camera state for pass lambdas
@@ -68,6 +81,7 @@ namespace Spark::Graphics
 
         // Build the render graph for this frame
         m_renderGraph->Clear();
+        m_renderGraph->GetBlackboard().Clear();
 
         for (const auto& pass : m_passes)
         {
@@ -81,7 +95,9 @@ namespace Spark::Graphics
         m_renderGraph->Compile();
 
         // Execute all passes in dependency order
+        m_frameObjects.assign(visibleObjects.begin(), visibleObjects.end());
         m_renderGraph->Execute();
+        m_frameObjects.clear();
     }
 
     /// Registers a named render pass at a given phase. Replaces any existing pass with the same name.
@@ -152,7 +168,7 @@ namespace Spark::Graphics
     /// GraphicsEngine's existing render methods. Each pass declares its
     /// transient resource dependencies via RenderGraphBuilder and calls
     /// the corresponding GraphicsEngine sub-pass in its execute lambda.
-    void RenderPipeline::BuildDefaultPasses()
+    void RenderPipeline::BuildDefaultPasses(bool forwardGeometry)
     {
         // ================================================================
         // Shadow pass — generates the shadow atlas / cascade maps
@@ -189,7 +205,7 @@ namespace Spark::Graphics
                     },
                     [this](const RenderGraphResourceRegistry& /*resources*/)
                     {
-                        if (!m_graphicsEngine)
+                        if (!m_graphicsEngine || !m_graphicsEngine->m_settings.shadows)
                             return;
 
                         // Rasterize the shadow casters from each shadow-casting
@@ -211,6 +227,41 @@ namespace Spark::Graphics
                             { RenderShadowCasterDepth(*m_graphicsEngine, drawList, lightView, lightProj); });
                     });
             });
+
+        if (forwardGeometry)
+        {
+            // The Windows resolve accepts only the dedicated Deferred pipeline.
+            // Submit both draw sources to the scene target here. RenderScene owns
+            // temporal effects and the single post-process pass after this graph.
+            RegisterPass("GeometryPass", PassPhase::Geometry,
+                         [this](RenderGraph& graph)
+                         {
+                             graph.AddPass(
+                                 "GeometryPass", RenderGraphPassType::Graphics,
+                                 [&graph](RenderGraphBuilder& builder)
+                                 {
+                                     if (auto* data = graph.GetBlackboard().TryGet<ShadowPassData>();
+                                         data && data->shadowAtlas.IsValid())
+                                     {
+                                         builder.Read(data->shadowAtlas);
+                                     }
+                                     builder.SideEffect();
+                                 },
+                                 [this](const RenderGraphResourceRegistry&)
+                                 {
+                                     if (!m_graphicsEngine || !m_graphicsEngine->m_context)
+                                     {
+                                         return;
+                                     }
+                                     auto& engine = *m_graphicsEngine;
+                                     engine.m_context->OMSetRenderTargets(1, engine.m_renderTargetView.GetAddressOf(),
+                                                                          engine.m_depthStencilView.Get());
+                                     engine.RenderForward(m_frameView, m_frameProj, m_frameObjects);
+                                     engine.ProcessDrawList(m_frameView, m_frameProj);
+                                 });
+                         });
+            return;
+        }
 
         // ================================================================
         // Geometry pass — fills the G-buffer (deferred) or renders
@@ -285,8 +336,7 @@ namespace Spark::Graphics
 
                                  // Fill G-buffer using GraphicsEngine's deferred geometry pass.
                                  // FillGBuffer renders all opaque objects into the MRT layout.
-                                 std::vector<GameObject*> emptyObjects;
-                                 m_graphicsEngine->FillGBuffer(emptyObjects, m_frameView, m_frameProj);
+                                 m_graphicsEngine->FillGBuffer(m_frameObjects, m_frameView, m_frameProj);
 
                                  // Process ECS-submitted mesh draws (SubmitMeshForRendering)
                                  m_graphicsEngine->ProcessDrawList(m_frameView, m_frameProj);

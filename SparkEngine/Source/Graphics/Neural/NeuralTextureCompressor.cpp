@@ -9,11 +9,41 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
+#include <fstream>
 
 namespace Spark::Graphics::Neural
 {
+
+    namespace
+    {
+        bool ValidOptions(uint32_t width, uint32_t height, const NTCOptions& options)
+        {
+            constexpr uint32_t kMaxHiddenSize = kMaxNeuronsPerLayer;
+            const uint32_t size = options.blockSize;
+            return width > 0 && height > 0 && width <= 16384 && height <= 16384 &&
+                   (size == 4 || size == 8 || size == 16 || size == 32) && options.hiddenLayers >= 1 &&
+                   options.hiddenLayers <= 4 && options.neuronsPerLayer >= 1 &&
+                   options.neuronsPerLayer <= kMaxHiddenSize &&
+                   options.positionalFrequencies <= (kMaxNeuronsPerLayer - 2) / 4;
+        }
+    } // namespace
+
+    bool NeuralTextureCompressor::ValidateHeader(const NTEXHeader& hdr, NetworkDesc& desc) const
+    {
+        const NTCOptions options{hdr.blockSize, hdr.hiddenLayers, hdr.neuronsPerLayer, hdr.positionalFrequencies};
+        if (hdr.magic != kNTEXMagic || hdr.version != kNTEXVersion || !ValidOptions(hdr.width, hdr.height, options) ||
+            hdr.blocksX != (hdr.width + hdr.blockSize - 1) / hdr.blockSize ||
+            hdr.blocksY != (hdr.height + hdr.blockSize - 1) / hdr.blockSize ||
+            static_cast<uint64_t>(hdr.blocksX) * hdr.blocksY != hdr.totalBlocks)
+        {
+            return false;
+        }
+
+        desc = BuildBlockNetwork(options);
+        return hdr.channels == 4 && hdr.inputSize == desc.GetInputSize() && hdr.outputSize == desc.GetOutputSize() &&
+               hdr.weightsPerBlock == desc.GetTotalParameters();
+    }
 
     bool NeuralTextureCompressor::Initialize()
     {
@@ -157,7 +187,11 @@ namespace Spark::Graphics::Neural
             return {};
         }
 
-        engine.UploadWeights(handle, weights);
+        if (!engine.UploadWeights(handle, weights))
+        {
+            engine.DestroyNetwork(handle);
+            return {};
+        }
 
         uint32_t numPixels = blockSize * blockSize;
         uint32_t inputSize = desc.GetInputSize();
@@ -185,12 +219,16 @@ namespace Spark::Graphics::Neural
         engine.DestroyNetwork(handle);
 
         // Convert float output to uint8 RGBA
-        std::vector<uint8_t> result(numPixels * 4);
+        std::vector<uint8_t> result(static_cast<size_t>(numPixels) * 4);
         for (uint32_t i = 0; i < numPixels; ++i)
         {
             for (uint32_t c = 0; c < 4; ++c)
             {
                 float val = std::clamp(outputBatch[i * outputSize + c], 0.0f, 1.0f);
+                if (!std::isfinite(val))
+                {
+                    return {};
+                }
                 result[i * 4 + c] = static_cast<uint8_t>(val * 255.0f + 0.5f);
             }
         }
@@ -203,7 +241,7 @@ namespace Spark::Graphics::Neural
     {
         NeuralCompressedTexture result;
 
-        if (!rgba || width == 0 || height == 0)
+        if (!rgba || !ValidOptions(width, height, options))
         {
             return result;
         }
@@ -246,7 +284,7 @@ namespace Spark::Graphics::Neural
                     {
                         uint32_t sx = std::min(bx * blockSize + px, width - 1);
                         uint32_t sy = std::min(by * blockSize + py, height - 1);
-                        uint32_t srcIdx = (sy * width + sx) * 4;
+                        size_t srcIdx = (static_cast<size_t>(sy) * width + sx) * 4;
                         uint32_t dstIdx = (py * blockSize + px) * 4;
                         std::memcpy(&blockPixels[dstIdx], &rgba[srcIdx], 4);
                     }
@@ -268,15 +306,14 @@ namespace Spark::Graphics::Neural
     std::vector<uint8_t> NeuralTextureCompressor::DecompressCPU(const NeuralCompressedTexture& compressed)
     {
         const auto& hdr = compressed.header;
-        if (hdr.totalBlocks == 0 || compressed.blockWeights.empty())
+        NetworkDesc desc;
+        if (!ValidateHeader(hdr, desc) || compressed.blockWeights.size() != hdr.totalBlocks ||
+            std::any_of(compressed.blockWeights.begin(), compressed.blockWeights.end(),
+                        [&](const auto& block) { return block.size() != hdr.weightsPerBlock; }))
         {
             return {};
         }
-
-        std::vector<uint8_t> result(static_cast<size_t>(hdr.width) * hdr.height * 4, 0);
-
-        NetworkDesc desc = BuildBlockNetwork(NTCOptions{hdr.blockSize, hdr.hiddenLayers, hdr.neuronsPerLayer,
-                                                        hdr.positionalFrequencies, hdr.qualityLevel, 0, 0.0f});
+        std::vector<uint8_t> result(static_cast<size_t>(hdr.width) * hdr.height * 4);
 
         for (uint32_t by = 0; by < hdr.blocksY; ++by)
         {
@@ -285,6 +322,10 @@ namespace Spark::Graphics::Neural
                 uint32_t blockIdx = by * hdr.blocksX + bx;
                 auto blockPixels =
                     DecodeBlockCPU(compressed.blockWeights[blockIdx], desc, hdr.blockSize, hdr.positionalFrequencies);
+                if (blockPixels.size() < static_cast<size_t>(hdr.blockSize) * hdr.blockSize * 4)
+                {
+                    return {};
+                }
 
                 // Copy block pixels into output (with boundary clamping)
                 for (uint32_t py = 0; py < hdr.blockSize; ++py)
@@ -299,7 +340,7 @@ namespace Spark::Graphics::Neural
                         }
 
                         uint32_t srcIdx = (py * hdr.blockSize + px) * 4;
-                        uint32_t dstIdx = (dy * hdr.width + dx) * 4;
+                        size_t dstIdx = (static_cast<size_t>(dy) * hdr.width + dx) * 4;
                         std::memcpy(&result[dstIdx], &blockPixels[srcIdx], 4);
                     }
                 }
@@ -311,63 +352,56 @@ namespace Spark::Graphics::Neural
 
     bool NeuralTextureCompressor::SaveNTEX(const NeuralCompressedTexture& tex, const std::string& path)
     {
-        if (tex.blockWeights.empty())
+        NetworkDesc desc;
+        if (!ValidateHeader(tex.header, desc) || tex.blockWeights.size() != tex.header.totalBlocks ||
+            std::any_of(tex.blockWeights.begin(), tex.blockWeights.end(),
+                        [&](const auto& block) { return block.size() != tex.header.weightsPerBlock; }))
         {
             return false;
         }
-
-        FILE* file = std::fopen(path.c_str(), "wb");
-        if (!file)
+        std::ofstream file(path, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(&tex.header), sizeof(NTEXHeader));
+        for (const auto& weights : tex.blockWeights)
         {
-            return false;
+            if (!file.write(reinterpret_cast<const char*>(weights.data()), desc.GetWeightDataSize()))
+            {
+                return false;
+            }
         }
-
-        std::fwrite(&tex.header, sizeof(NTEXHeader), 1, file);
-
-        for (const auto& blockWeights : tex.blockWeights)
-        {
-            std::fwrite(blockWeights.data(), sizeof(float), blockWeights.size(), file);
-        }
-
-        std::fclose(file);
-        return true;
+        file.close();
+        return file.good();
     }
 
     NeuralCompressedTexture NeuralTextureCompressor::LoadNTEX(const std::string& path)
     {
+        std::ifstream file(path, std::ios::binary);
+        file.seekg(0, std::ios::end);
+        const std::streamoff fileSize = file.tellg();
+        file.seekg(0, std::ios::beg);
+
         NeuralCompressedTexture result;
-
-        FILE* file = std::fopen(path.c_str(), "rb");
-        if (!file)
+        auto& hdr = result.header;
+        NetworkDesc desc;
+        if (fileSize < static_cast<std::streamoff>(sizeof(hdr)) ||
+            !file.read(reinterpret_cast<char*>(&hdr), sizeof(hdr)) || !ValidateHeader(hdr, desc))
         {
-            return result;
+            return {};
         }
-
-        if (std::fread(&result.header, sizeof(NTEXHeader), 1, file) != 1)
+        // Header validation bounds both factors before multiplying or allocating.
+        const uint64_t totalWeightBytes = static_cast<uint64_t>(hdr.totalBlocks) * desc.GetWeightDataSize();
+        if (sizeof(NTEXHeader) + totalWeightBytes > static_cast<uint64_t>(fileSize))
         {
-            std::fclose(file);
-            return NeuralCompressedTexture{};
+            return {};
         }
-
-        if (result.header.magic != kNTEXMagic || result.header.version != kNTEXVersion)
+        result.blockWeights.resize(hdr.totalBlocks);
+        for (auto& weights : result.blockWeights)
         {
-            std::fclose(file);
-            return NeuralCompressedTexture{};
-        }
-
-        result.blockWeights.resize(result.header.totalBlocks);
-        for (uint32_t i = 0; i < result.header.totalBlocks; ++i)
-        {
-            result.blockWeights[i].resize(result.header.weightsPerBlock);
-            if (std::fread(result.blockWeights[i].data(), sizeof(float), result.header.weightsPerBlock, file) !=
-                result.header.weightsPerBlock)
+            weights.resize(hdr.weightsPerBlock);
+            if (!file.read(reinterpret_cast<char*>(weights.data()), desc.GetWeightDataSize()))
             {
-                std::fclose(file);
-                return NeuralCompressedTexture{};
+                return {};
             }
         }
-
-        std::fclose(file);
         return result;
     }
 

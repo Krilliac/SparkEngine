@@ -7,9 +7,11 @@
  */
 
 #include "RTCompositor.h"
+#include "HybridRTComputeBindings.h"
 #include "../RHI/RHIDevice.h"
 #include "../RHI/RHIResources.h"
 #include "../../Utils/LogMacros.h"
+#include <vector>
 
 namespace Spark::Graphics
 {
@@ -34,7 +36,7 @@ namespace Spark::Graphics
         csDesc.filePath = "Shaders/HLSL/RayTracing/RTComposite.hlsl";
         csDesc.entryPoint = "CSComposite";
         csDesc.debugName = "RT_Composite_CS";
-        m_compositeCS = device->CreateShader(csDesc);
+        m_compositeCS = CreateHybridRTComputeShader(device, csDesc);
 
         // Constant buffer
         RHI::RHIBufferDesc cbDesc;
@@ -76,6 +78,8 @@ namespace Spark::Graphics
         m_compositeCS.reset();
         m_constantBuffer.reset();
         m_historyBuffer.reset();
+        m_neutralAO.reset();
+        m_historyValid = false;
         m_device = nullptr;
         m_initialized = false;
     }
@@ -91,6 +95,8 @@ namespace Spark::Graphics
         m_constants.screenWidth = static_cast<float>(width);
         m_constants.screenHeight = static_cast<float>(height);
 
+        m_historyValid = false;
+
         // Recreate history buffer at new size
         if (m_historyBuffer && m_device)
         {
@@ -104,15 +110,73 @@ namespace Spark::Graphics
         }
     }
 
-    void RTCompositor::Composite(RHI::IRHICommandList* cmd, RHI::IRHITexture* rtReflections, RHI::IRHITexture* rtGI,
+    bool RTCompositor::Composite(RHI::IRHICommandList* cmd, RHI::IRHITexture* rtReflections, RHI::IRHITexture* rtGI,
                                  RHI::IRHITexture* rtShadows, RHI::IRHITexture* ssReflections, RHI::IRHITexture* ssao,
                                  RHI::IRHITexture* lightingBuffer, RHI::IRHITexture* gbufferNormals,
                                  RHI::IRHITexture* gbufferAlbedo, RHI::IRHITexture* output,
                                  const SSRSettings& ssrSettings, float frameIndex)
     {
         if (!m_initialized || !cmd || !output)
-            return;
+            return false;
 
+        if (!lightingBuffer || output->GetWidth() != m_width || output->GetHeight() != m_height ||
+            lightingBuffer->GetFormat() != output->GetFormat() || lightingBuffer->GetWidth() != m_width ||
+            lightingBuffer->GetHeight() != m_height || lightingBuffer->GetDesc().sampleCount != 1 ||
+            output->GetDesc().sampleCount != 1)
+        {
+            return false;
+        }
+        if (!m_historyBuffer || m_historyBuffer->GetFormat() != output->GetFormat())
+        {
+            auto desc = output->GetDesc();
+            desc.usage = RHI::RHITextureUsage::ShaderResource | RHI::RHITextureUsage::UnorderedAccess;
+            desc.debugName = "RT_HistoryBuffer";
+            m_historyBuffer = m_device->CreateTexture(desc);
+            m_historyValid = false;
+            if (!m_historyBuffer)
+            {
+                return false;
+            }
+        }
+        if (!ssao)
+        {
+            if (!m_neutralAO || m_neutralAO->GetWidth() != m_width || m_neutralAO->GetHeight() != m_height)
+            {
+                RHI::RHITextureDesc desc;
+                desc.width = m_width;
+                desc.height = m_height;
+                desc.format = RHI::PixelFormat::R8_UNORM;
+                desc.usage = RHI::RHITextureUsage::ShaderResource;
+                desc.debugName = "RT_NeutralAO";
+                m_neutralAO = m_device->CreateTexture(desc);
+                if (!m_neutralAO)
+                {
+                    return false;
+                }
+                const std::vector<uint8_t> white(size_t(m_width) * m_height, 255);
+                m_device->UpdateTexture(m_neutralAO.get(), white.data());
+            }
+            ssao = m_neutralAO.get();
+        }
+        RHI::IRHITexture* inputs[] = {rtReflections,  rtGI,           rtShadows,     ssReflections,        ssao,
+                                      lightingBuffer, gbufferNormals, gbufferAlbedo, m_historyBuffer.get()};
+        for (auto* input : inputs)
+        {
+            if (input && (input == output || input->GetNativeHandle() == output->GetNativeHandle()))
+            {
+                return false;
+            }
+        }
+        HybridRTComputeBindings bindings(m_device, cmd);
+        if (!bindings.BindShader(m_compositeCS.get()) || !bindings.BindTextureOutput(output))
+        {
+            return false;
+        }
+        if (!m_historyValid)
+        {
+            cmd->CopyTexture(m_historyBuffer.get(), lightingBuffer);
+            m_historyValid = true;
+        }
         cmd->BeginEvent("RT_Composite");
 
         // Coordinate SSR fallback weight with existing screen-space settings:
@@ -121,7 +185,12 @@ namespace Spark::Graphics
         m_constants.frameIndex = frameIndex;
 
         // Update constant buffer
-        m_device->UpdateBuffer(m_constantBuffer.get(), &m_constants, sizeof(CompositeConstants));
+        auto constants = m_constants;
+        if (!rtShadows)
+        {
+            constants.shadowStrength = 0.0f;
+        }
+        m_device->UpdateBuffer(m_constantBuffer.get(), &constants, sizeof(constants));
 
         // Bind all inputs as SRVs (t0..t8)
         cmd->SetConstantBuffer(RHI::RHIShaderStage::Compute, 0, m_constantBuffer.get());
@@ -140,6 +209,8 @@ namespace Spark::Graphics
         uint32_t dispatchY = (m_height + 7) / 8;
         cmd->Dispatch(dispatchX, dispatchY, 1);
 
+        bindings.Unbind();
+
         // Copy composite output to history buffer for next frame's temporal accumulation
         if (m_historyBuffer)
         {
@@ -147,6 +218,7 @@ namespace Spark::Graphics
         }
 
         cmd->EndEvent();
+        return true;
     }
 
     void RTCompositor::SetStrengths(float reflections, float gi, float shadows)

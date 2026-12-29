@@ -10,6 +10,7 @@
 #include <iostream>
 #include <sstream>
 #include <thread>
+#include <type_traits>
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <conio.h>
 
@@ -51,6 +52,8 @@ static constexpr const char* ANSI_GRAY = "\033[90m";
 // keyboard helpers take the terminal descriptor explicitly (see PipeKeyboardThreadFunc).
 static bool LinuxKbhit(int fd)
 {
+    if (fd < 0 || fd >= FD_SETSIZE)
+        return false;
     struct timeval tv = {0, 0};
     fd_set fds;
     FD_ZERO(&fds);
@@ -98,6 +101,62 @@ namespace
 {
     constexpr const char* kConsoleVersion = SPARK_CONSOLE_VERSION;
     constexpr const wchar_t* kConsoleVersionW = SPARK_CONSOLE_VERSION_W;
+
+    template <typename Char> std::basic_string<Char> ScrubDisplayText(const std::basic_string<Char>& input)
+    {
+        std::basic_string<Char> safe;
+        safe.reserve(input.size());
+        for (Char ch : input)
+        {
+            const auto code = static_cast<uint32_t>(static_cast<std::make_unsigned_t<Char>>(ch));
+            if ((code >= 0x20 && code != 0x7F) || ch == '\n' || ch == '\t')
+                safe.push_back(ch);
+        }
+        return safe;
+    }
+
+    std::string WideToUtf8(const std::wstring& value)
+    {
+#ifdef SPARK_PLATFORM_WINDOWS
+        if (value.empty())
+            return {};
+        const int length =
+            WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+        if (length <= 0)
+            return {};
+        std::string output(static_cast<size_t>(length), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), output.data(), length, nullptr,
+                            nullptr);
+        return output;
+#else
+        std::string output;
+        for (wchar_t character : value)
+        {
+            const uint32_t cp = static_cast<uint32_t>(character);
+            if (cp <= 0x7F)
+                output.push_back(static_cast<char>(cp));
+            else if (cp <= 0x7FF)
+            {
+                output.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+                output.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+            else if (cp <= 0xFFFF)
+            {
+                output.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+                output.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                output.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+            else if (cp <= 0x10FFFF)
+            {
+                output.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+                output.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+                output.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                output.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+        }
+        return output;
+#endif
+    }
 
     void LocalTimeSafe(std::time_t timeVal, std::tm& outTm) noexcept
     {
@@ -361,12 +420,12 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
 #ifdef SPARK_PLATFORM_WINDOWS
         if (_kbhit())
         {
-            int rawKey = _getch();
+            int rawKey = _getwch();
             // Consume 2-byte Win32 console extended scan codes (0 or 0xE0) so arrow/function/delete
             // keys navigate history rather than injecting literal 'H'/'P'/'K'/'M'/'S' characters.
             if (rawKey == 0 || rawKey == 0xE0)
             {
-                int scanCode = _getch();
+                int scanCode = _getwch();
                 if (scanCode == 72) // Up arrow
                 {
                     HandleHistoryNavigation(input, historyCursor, savedDraft, -1);
@@ -375,6 +434,14 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
                 {
                     HandleHistoryNavigation(input, historyCursor, savedDraft, 1);
                 }
+                continue;
+            }
+            if (rawKey > 126 && rawKey <= 0xFFFF && (rawKey < 0xD800 || rawKey > 0xDFFF))
+            {
+                input += WideToUtf8(std::wstring(1, static_cast<wchar_t>(rawKey)));
+                std::lock_guard<std::mutex> outputLock(m_outputMutex);
+                const wchar_t wide = static_cast<wchar_t>(rawKey);
+                WriteConsoleW(DisplayHandle(), &wide, 1, nullptr, nullptr);
                 continue;
             }
             char ch = static_cast<char>(rawKey);
@@ -422,15 +489,24 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
                         keyboardThreadRunning = false;
                         break;
                     }
-                    std::cout << resolved << std::endl;
-                    std::cout.flush();
+                    {
+                        std::lock_guard<std::mutex> outputLock(m_outputMutex);
+                        std::cout << resolved << std::endl;
+                        std::cout.flush();
+                    }
                     input.clear();
                 }
 #ifdef SPARK_PLATFORM_WINDOWS
                 HANDLE hConsoleOut = DisplayHandle();
-                WriteConsoleW(hConsoleOut, L"\n", 1, NULL, NULL);
+                {
+                    std::lock_guard<std::mutex> outputLock(m_outputMutex);
+                    WriteConsoleW(hConsoleOut, L"\n", 1, NULL, NULL);
+                }
 #else
-                std::cerr << std::endl;
+                {
+                    std::lock_guard<std::mutex> outputLock(m_outputMutex);
+                    std::cerr << std::endl;
+                }
 #endif
                 PrintPipePrompt();
             }
@@ -723,7 +799,16 @@ void ConsoleApp::HandleBackspaceKey(std::string& input)
 {
     if (!input.empty())
     {
+        const unsigned char last = static_cast<unsigned char>(input.back());
         input.pop_back();
+        if ((last & 0xC0) == 0x80)
+        {
+            while (!input.empty() && (static_cast<unsigned char>(input.back()) & 0xC0) == 0x80)
+                input.pop_back();
+            if (!input.empty())
+                input.pop_back();
+        }
+        std::lock_guard<std::mutex> outputLock(m_outputMutex);
 #ifdef SPARK_PLATFORM_WINDOWS
         HANDLE hOut = DisplayHandle();
         WriteConsoleW(hOut, L"\b \b", 3, NULL, NULL);
@@ -736,6 +821,7 @@ void ConsoleApp::HandleBackspaceKey(std::string& input)
 void ConsoleApp::HandlePrintableChar(std::string& input, char ch)
 {
     input += ch;
+    std::lock_guard<std::mutex> outputLock(m_outputMutex);
 #ifdef SPARK_PLATFORM_WINDOWS
     HANDLE hOut = DisplayHandle();
     wchar_t wch = static_cast<wchar_t>(ch);
@@ -757,7 +843,7 @@ void ConsoleApp::ReplaceInputLine(std::string& input, const std::string& replace
     }
     if (!replacement.empty())
     {
-        std::wstring wide(replacement.begin(), replacement.end());
+        std::wstring wide = Utf8ToWide(replacement);
         WriteConsoleW(hOut, wide.c_str(), static_cast<DWORD>(wide.size()), NULL, NULL);
     }
 #else
@@ -896,13 +982,14 @@ std::string ConsoleApp::ResolveAlias(const std::string& input)
 
 void ConsoleApp::PrintLog(const std::wstring& msg)
 {
+    const std::wstring safeMsg = ScrubDisplayText(msg);
+    std::lock_guard<std::mutex> lock(m_outputMutex);
     if (m_batchMode)
     {
-        std::string narrow(msg.begin(), msg.end());
+        std::string narrow = WideToUtf8(safeMsg);
         std::cout << narrow << std::endl;
         return;
     }
-    std::lock_guard<std::mutex> lock(m_outputMutex);
 
     // Add thread-safe timestamp
     auto now = std::chrono::system_clock::now();
@@ -923,19 +1010,19 @@ void ConsoleApp::PrintLog(const std::wstring& msg)
     WriteConsoleW(hConsoleOut, timestamp.c_str(), static_cast<DWORD>(timestamp.length()), &written, NULL);
 
     SetConsoleTextAttribute(hConsoleOut, FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
-    WriteConsoleW(hConsoleOut, msg.c_str(), static_cast<DWORD>(msg.length()), &written, NULL);
+    WriteConsoleW(hConsoleOut, safeMsg.c_str(), static_cast<DWORD>(safeMsg.length()), &written, NULL);
     WriteConsoleW(hConsoleOut, L"\n", 1, &written, NULL);
 #else
     std::stringstream timeStr;
     timeStr << std::put_time(&localTm, "[%H:%M:%S] ");
 
-    std::string narrowMsg(msg.begin(), msg.end());
+    std::string narrowMsg = WideToUtf8(safeMsg);
     // stderr, not stdout — stdout is the command channel to the engine.
     std::cerr << ANSI_CYAN << timeStr.str() << ANSI_RESET << narrowMsg << std::endl;
 #endif
 
     // Manage buffer size
-    m_messageBuffer.push_back(msg);
+    m_messageBuffer.push_back(safeMsg);
     if (m_messageBuffer.size() > MAX_BUFFER_SIZE)
     {
         m_messageBuffer.pop_front();
@@ -969,13 +1056,14 @@ void ConsoleApp::PrintDuplicateSkipNotice(int skippedCount)
 
 void ConsoleApp::PrintEngineLog(const std::wstring& msg)
 {
+    const std::wstring safeMsg = ScrubDisplayText(msg);
     std::lock_guard<std::mutex> lock(m_outputMutex);
 
     // Instance-scoped duplicate burst filtering
     auto now = std::chrono::steady_clock::now();
     auto timeDiff = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastEngineLogTime).count();
 
-    if (!m_lastEngineMessage.empty() && msg == m_lastEngineMessage && timeDiff < 200)
+    if (!m_lastEngineMessage.empty() && safeMsg == m_lastEngineMessage && timeDiff < 200)
     {
         m_duplicateCount++;
         if (m_duplicateCount > 3)
@@ -990,7 +1078,7 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
             PrintDuplicateSkipNotice(m_duplicateCount - 3);
         }
         m_duplicateCount = 0;
-        m_lastEngineMessage = msg;
+        m_lastEngineMessage = safeMsg;
         m_lastEngineLogTime = now;
     }
 
@@ -999,7 +1087,7 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
     std::tm localTm{};
     LocalTimeSafe(time_t, localTm);
 
-    const std::string lower = WideToAsciiLower(msg);
+    const std::string lower = WideToAsciiLower(safeMsg);
     const bool isError = lower.find("[error") != std::string::npos || lower.find("[fatal") != std::string::npos ||
                          lower.find("[crash") != std::string::npos;
     const bool isWarn = !isError && lower.find("[warn") != std::string::npos;
@@ -1011,7 +1099,7 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
     HANDLE hConsoleOut = DisplayHandle();
 
     std::wstringstream fullMsg;
-    fullMsg << L"[" << std::put_time(&localTm, L"%H:%M:%S") << L"] ENGINE: " << msg << L"\n";
+    fullMsg << L"[" << std::put_time(&localTm, L"%H:%M:%S") << L"] ENGINE: " << safeMsg << L"\n";
 
     WORD attr = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
     if (isError)
@@ -1030,7 +1118,7 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
 
     SetConsoleTextAttribute(hConsoleOut, FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
 #else
-    std::string narrowMsg(msg.begin(), msg.end());
+    std::string narrowMsg = WideToUtf8(safeMsg);
     std::stringstream fullMsg;
     fullMsg << "[" << std::put_time(&localTm, "%H:%M:%S") << "] ENGINE: " << narrowMsg;
     const char* ansiColor = ANSI_RESET;
@@ -1051,20 +1139,21 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
 void ConsoleApp::PrintResult(const std::string& result)
 {
     std::lock_guard<std::mutex> lock(m_outputMutex);
+    const std::string safeResult = ScrubDisplayText(result);
 
-    if (!result.empty())
+    if (!safeResult.empty())
     {
 #ifdef SPARK_PLATFORM_WINDOWS
         if (m_batchMode)
         {
-            std::cout << result << std::endl;
+            std::cout << safeResult << std::endl;
             return;
         }
         HANDLE hConsoleOut = DisplayHandle();
 
         SetConsoleTextAttribute(hConsoleOut, FOREGROUND_GREEN | FOREGROUND_BLUE);
 
-        std::wstring wResult(result.begin(), result.end());
+        std::wstring wResult = Utf8ToWide(safeResult);
         DWORD written;
         WriteConsoleW(hConsoleOut, wResult.c_str(), static_cast<DWORD>(wResult.length()), &written, NULL);
         WriteConsoleW(hConsoleOut, L"\n", 1, &written, NULL);
@@ -1074,9 +1163,9 @@ void ConsoleApp::PrintResult(const std::string& result)
         // Batch mode reports results on stdout (its CLI contract); interactive
         // results are display text and must stay off the engine command channel.
         if (m_batchMode)
-            std::cout << result << std::endl;
+            std::cout << safeResult << std::endl;
         else
-            std::cerr << ANSI_CYAN << result << ANSI_RESET << std::endl;
+            std::cerr << ANSI_CYAN << safeResult << ANSI_RESET << std::endl;
 #endif
     }
 }
@@ -1400,7 +1489,7 @@ void ConsoleApp::RegisterDiagnosticCommands()
                                           for (size_t i = start; i < m_messageBuffer.size(); ++i)
                                           {
                                               const auto& wline = m_messageBuffer[i];
-                                              ss << "  " << std::string(wline.begin(), wline.end()) << "\n";
+                                              ss << "  " << WideToUtf8(wline) << "\n";
                                           }
                                           return ss.str();
                                       });
@@ -1431,7 +1520,7 @@ void ConsoleApp::RegisterDiagnosticCommands()
                 if (WideToAsciiLower(wline).find(lowerQuery) != std::string::npos)
                 {
                     ++matchCount;
-                    ss << "  " << std::string(wline.begin(), wline.end()) << "\n";
+                    ss << "  " << WideToUtf8(wline) << "\n";
                 }
             }
             if (matchCount == 0)

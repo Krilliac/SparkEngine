@@ -16,12 +16,18 @@
 #include "../../Core/Reflection.h"
 #include "../../Utils/LogMacros.h"
 #include "../../Utils/Assert.h"
+#include "../../Utils/FileUtils.h"
 #include "../../Utils/Validate.h"
 #include "../../Physics/PhysicsBody.h"
 #include "../Events/EventSystem.h"
+#include "../Modding/VirtualFileSystem.h"
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <random>
 #include <sstream>
 #include <iostream>
 #include <new>
@@ -50,6 +56,29 @@ World* AngelScriptEngine::GetBoundWorld()
 {
     const auto* binding = s_worldBindings.Current();
     return binding ? *binding : nullptr;
+}
+
+World* AngelScriptEngine::ResolveActiveScriptWorld()
+{
+    if (World* bound = GetBoundWorld())
+    {
+        return bound;
+    }
+    auto* ctx = EngineContext::Get();
+    return ctx ? ctx->GetSystem<World>() : nullptr;
+}
+
+float AngelScriptEngine::GetCurrentDeltaTime() noexcept
+{
+    return s_instance ? s_instance->m_currentDeltaTime : 0.0f;
+}
+
+AngelScriptEngine::~AngelScriptEngine()
+{
+    if (m_engine || !m_entityScripts.empty() || !m_contactSubscriptions.empty() || s_instance == this)
+    {
+        Shutdown();
+    }
 }
 
 // ============================================================================
@@ -87,20 +116,10 @@ EntityID ASCreateEntity(const std::string& name)
         LogWarning("ASCreateEntity: entity name should not be empty.");
     }
 
-    // Attempt to get the ECS World via EngineContext's generic registry.
-    // The World must be registered as a subsystem by the game/editor layer.
-    auto* ctx = EngineContext::Get();
-    if (!ctx)
-    {
-        LogError("ASCreateEntity: EngineContext not available.");
-        return entt::null;
-    }
-
-    auto* world = ctx->GetSystem<World>();
+    auto* world = AngelScriptEngine::ResolveActiveScriptWorld();
     if (!world)
     {
-        LogWarning("ASCreateEntity: no World registered in EngineContext. "
-                   "Register one via ctx->SetSystem<World>(&world) before calling scripts.");
+        LogWarning("ASCreateEntity: no active World bound or registered in EngineContext.");
         return entt::null;
     }
 
@@ -250,17 +269,17 @@ bool ASGetKey(const std::string& key)
 
 void ASDestroyEntity(EntityID entity)
 {
-    auto* world = AngelScriptEngine::GetBoundWorld();
-    if (world && entity != entt::null)
+    auto* world = AngelScriptEngine::ResolveActiveScriptWorld();
+    if (world && entity != entt::null && world->GetRegistry().valid(entity))
         world->DestroyEntity(entity);
 }
 
 namespace
 {
-    /// The bound World when @p entity is alive in it, else nullptr.
+    /// The active script World when @p entity is alive in it, else nullptr.
     World* FindBoundWorldFor(EntityID entity)
     {
-        auto* world = AngelScriptEngine::GetBoundWorld();
+        auto* world = AngelScriptEngine::ResolveActiveScriptWorld();
         if (!world || entity == entt::null || !world->GetRegistry().valid(entity))
             return nullptr;
         return world;
@@ -310,8 +329,24 @@ DirectX::XMFLOAT3 ASGetPosition(EntityID entity)
 
 void ASSetPosition(EntityID entity, const DirectX::XMFLOAT3& pos)
 {
-    if (auto* transform = FindScriptComponent<Transform>(entity))
-        transform->position = pos;
+    if (!IsFiniteVector(pos))
+    {
+        SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Scripting,
+                       "[Script] setPosition ignored: position (%f, %f, %f) is not finite.", pos.x, pos.y, pos.z);
+        return;
+    }
+    if (World* world = FindBoundWorldFor(entity))
+    {
+        auto& registry = world->GetRegistry();
+        if (auto* transform = registry.try_get<Transform>(entity))
+        {
+            transform->position = pos;
+            if (auto* renderer = registry.try_get<MeshRenderer>(entity))
+            {
+                renderer->worldMatrixDirty = true;
+            }
+        }
+    }
 }
 
 DirectX::XMFLOAT3 ASGetRotation(EntityID entity)
@@ -322,8 +357,24 @@ DirectX::XMFLOAT3 ASGetRotation(EntityID entity)
 
 void ASSetRotation(EntityID entity, const DirectX::XMFLOAT3& rot)
 {
-    if (auto* transform = FindScriptComponent<Transform>(entity))
-        transform->rotation = rot;
+    if (!IsFiniteVector(rot))
+    {
+        SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Scripting,
+                       "[Script] setRotation ignored: rotation (%f, %f, %f) is not finite.", rot.x, rot.y, rot.z);
+        return;
+    }
+    if (World* world = FindBoundWorldFor(entity))
+    {
+        auto& registry = world->GetRegistry();
+        if (auto* transform = registry.try_get<Transform>(entity))
+        {
+            transform->rotation = rot;
+            if (auto* renderer = registry.try_get<MeshRenderer>(entity))
+            {
+                renderer->worldMatrixDirty = true;
+            }
+        }
+    }
 }
 
 float ASGetHealth(EntityID entity)
@@ -334,8 +385,18 @@ float ASGetHealth(EntityID entity)
 
 void ASSetHealth(EntityID entity, float health)
 {
+    if (!std::isfinite(health))
+    {
+        SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Scripting,
+                       "[Script] setHealth ignored: health value %f is not finite.", health);
+        return;
+    }
     if (auto* component = FindScriptComponent<HealthComponent>(entity))
-        component->health = health;
+    {
+        const float maxHp =
+            (std::isfinite(component->maxHealth) && component->maxHealth > 0.0f) ? component->maxHealth : 0.0f;
+        component->SetHealth(std::clamp(health, 0.0f, maxHp));
+    }
 }
 
 float ASGetSpeed(EntityID entity)
@@ -481,7 +542,7 @@ void ASPlayAnimation(EntityID entity, const std::string& animName)
 
 EntityID ASGetEntityByName(const std::string& name)
 {
-    auto* world = AngelScriptEngine::GetBoundWorld();
+    auto* world = AngelScriptEngine::ResolveActiveScriptWorld();
     if (!world)
         return entt::null;
 
@@ -493,6 +554,16 @@ EntityID ASGetEntityByName(const std::string& name)
             return entity;
     }
     return entt::null;
+}
+
+EntityID ASGetSelf()
+{
+    return AngelScriptEngine::GetExecutingEntity();
+}
+
+float ASGetDeltaTime()
+{
+    return AngelScriptEngine::GetCurrentDeltaTime();
 }
 
 void ASFireEvent(const std::string& eventName)
@@ -664,6 +735,8 @@ bool AngelScriptEngine::Initialize()
     // Registration errors arrive through it too; the first one is kept for the
     // configuration probe below.
     m_engine->SetMessageCallback(asFUNCTION(MessageCallback), this, asCALL_CDECL);
+    m_engine->SetEngineProperty(asEP_MAX_NESTED_CALLS, 128);
+    m_engine->SetEngineProperty(asEP_MAX_STACK_SIZE, 256 * 1024);
     m_firstCompileError.clear();
 
     RegisterStandardLibrary();
@@ -740,6 +813,9 @@ void AngelScriptEngine::Shutdown()
     }
     m_entityScripts.clear();
     m_modules.clear();
+    m_moduleFilePaths.clear();
+    m_classContexts.clear();
+    m_currentDeltaTime = 0.0f;
 
     if (m_engine)
     {
@@ -758,21 +834,245 @@ void AngelScriptEngine::Shutdown()
 // Script Compilation
 // -------------------------------------------------------------------------
 
+namespace
+{
+    std::string NormalizeIncludeDedupKey(const fs::path& p)
+    {
+        std::string key = Spark::FileUtils::TryPathToUtf8(p).value_or("");
+        std::replace(key.begin(), key.end(), '\\', '/');
+#ifdef _WIN32
+        std::transform(key.begin(), key.end(), key.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+#endif
+        return key;
+    }
+
+    bool IsPathContainedInRoot(const fs::path& candidate, const fs::path& root)
+    {
+        if (root.empty() || candidate.empty())
+            return false;
+
+        auto rootIt = root.begin();
+        auto candIt = candidate.begin();
+        for (; rootIt != root.end(); ++rootIt, ++candIt)
+        {
+            if (candIt == candidate.end())
+                return false;
+#ifdef _WIN32
+            const std::string a = Spark::FileUtils::TryPathToUtf8(*rootIt).value_or("");
+            const std::string b = Spark::FileUtils::TryPathToUtf8(*candIt).value_or("");
+            if (a.empty() || a.size() != b.size())
+                return false;
+            const bool eq = std::equal(a.begin(), a.end(), b.begin(), [](unsigned char ca, unsigned char cb)
+                                       { return std::tolower(ca) == std::tolower(cb); });
+            if (!eq)
+                return false;
+#else
+            if (*rootIt != *candIt)
+                return false;
+#endif
+        }
+        return true;
+    }
+} // namespace
+
+void AngelScriptEngine::ConfigureBuilderIncludes(CScriptBuilder& builder, IncludeBuildContext& includeCtx,
+                                                 const std::string& rootFilePath, bool allowFileIncludes)
+{
+    includeCtx = IncludeBuildContext{};
+    includeCtx.engine = this;
+    includeCtx.allowFileIncludes = allowFileIncludes;
+
+    if (allowFileIncludes && !rootFilePath.empty())
+    {
+        std::error_code ec;
+        const fs::path parsedRootFile = Spark::FileUtils::PathFromUtf8(rootFilePath);
+        const fs::path absFile = fs::absolute(parsedRootFile, ec);
+        const fs::path effectiveFile = ec ? parsedRootFile : absFile;
+        fs::path parentDir = effectiveFile.parent_path();
+        if (parentDir.empty())
+        {
+            ec.clear();
+            parentDir = fs::current_path(ec);
+        }
+        ec.clear();
+        fs::path canonRoot = fs::weakly_canonical(parentDir, ec);
+        includeCtx.canonicalRoot = ec ? parentDir.lexically_normal() : std::move(canonRoot);
+
+        ec.clear();
+        const fs::path canonFile = fs::weakly_canonical(effectiveFile, ec);
+        includeCtx.includedFiles.insert(NormalizeIncludeDedupKey(ec ? effectiveFile.lexically_normal() : canonFile));
+    }
+
+    builder.SetIncludeCallback(&AngelScriptEngine::ScriptIncludeCallback, &includeCtx);
+}
+
+int AngelScriptEngine::ScriptIncludeCallback(const char* include, const char* from, CScriptBuilder* builder,
+                                             void* userParam)
+{
+    auto* ctx = static_cast<IncludeBuildContext*>(userParam);
+    const auto reject = [&](const std::string& reason) -> int
+    {
+        const char* section = (from && from[0] != '\0') ? from : "include";
+        if (ctx && ctx->engine && ctx->engine->m_engine)
+        {
+            ctx->engine->m_engine->WriteMessage(section, 0, 0, asMSGTYPE_ERROR, reason.c_str());
+        }
+        else if (ctx && ctx->engine)
+        {
+            ctx->engine->SetLastError(reason);
+        }
+        return -1;
+    };
+
+    if (!ctx || !ctx->engine || !builder)
+    {
+        return -1;
+    }
+
+    if (ctx->engine->m_sandbox && ctx->engine->m_sandbox->GetSecurityLevel() == Spark::ScriptSecurityLevel::Strict)
+    {
+        return reject("#include directives are forbidden under ScriptSecurityLevel::Strict.");
+    }
+
+    if (!ctx->allowFileIncludes || ctx->canonicalRoot.empty())
+    {
+        return reject("#include directives are disabled for in-memory script compilation.");
+    }
+
+    const std::string incStr = include ? include : "";
+    if (incStr.empty() || !Spark::IsVirtualPathSafe(incStr))
+    {
+        return reject("Rejected unsafe #include path '" + incStr + "'.");
+    }
+
+    fs::path baseDir = ctx->canonicalRoot;
+    if (from && from[0] != '\0')
+    {
+        const fs::path fromPath = Spark::FileUtils::PathFromUtf8(from);
+        if (fromPath.has_parent_path())
+        {
+            std::error_code fromEc;
+            const fs::path canonFromDir = fs::weakly_canonical(fromPath.parent_path(), fromEc);
+            if (!fromEc && IsPathContainedInRoot(canonFromDir, ctx->canonicalRoot))
+            {
+                baseDir = canonFromDir;
+            }
+        }
+    }
+
+    const fs::path relPath = Spark::FileUtils::PathFromUtf8(incStr).lexically_normal();
+    const fs::path lexicalCandidate = (baseDir / relPath).lexically_normal();
+    if (!IsPathContainedInRoot(lexicalCandidate, ctx->canonicalRoot))
+    {
+        return reject("#include path '" + incStr + "' escapes the script root directory.");
+    }
+
+    // Reject symlinks/reparse points along every relative component before opening.
+    fs::path walk = baseDir;
+    for (const auto& part : relPath)
+    {
+        if (part.empty() || part == ".")
+            continue;
+        walk /= part;
+        std::error_code symEc;
+        const fs::file_status symStatus = fs::symlink_status(walk, symEc);
+        if (symEc || fs::is_symlink(symStatus))
+        {
+            return reject("Rejected missing or symlinked #include path '" + incStr + "'.");
+        }
+    }
+
+    std::error_code canonEc;
+    const fs::path canonicalCandidate = fs::weakly_canonical(lexicalCandidate, canonEc);
+    if (canonEc || !IsPathContainedInRoot(canonicalCandidate, ctx->canonicalRoot))
+    {
+        return reject("#include path '" + incStr + "' resolves outside the script root directory.");
+    }
+
+    std::error_code statusEc;
+    const fs::file_status status = fs::symlink_status(canonicalCandidate, statusEc);
+    if (statusEc || fs::is_symlink(status) || !fs::is_regular_file(status))
+    {
+        return reject("#include target '" + incStr + "' is not a regular file.");
+    }
+
+    const std::string dedupKey = NormalizeIncludeDedupKey(canonicalCandidate);
+    if (!ctx->includedFiles.insert(dedupKey).second)
+    {
+        return 0; // Already included in this module build.
+    }
+
+    constexpr std::uintmax_t kMaxIncludeFileBytes = 4u * 1024u * 1024u;
+    std::error_code sizeEc;
+    const std::uintmax_t reportedBytes = fs::file_size(canonicalCandidate, sizeEc);
+    if (sizeEc || reportedBytes > kMaxIncludeFileBytes)
+    {
+        return reject("#include target '" + incStr + "' exceeds maximum allowed size (4 MiB).");
+    }
+
+    std::ifstream in(canonicalCandidate, std::ios::binary);
+    if (!in.is_open())
+    {
+        return reject("Failed to open #include target '" + incStr + "'.");
+    }
+
+    std::string content;
+    content.reserve(static_cast<size_t>(reportedBytes));
+    char chunk[16384];
+    while (in.read(chunk, sizeof(chunk)) || in.gcount() > 0)
+    {
+        const auto got = static_cast<size_t>(in.gcount());
+        if (content.size() + got > kMaxIncludeFileBytes)
+        {
+            return reject("#include target '" + incStr + "' exceeds maximum allowed size (4 MiB).");
+        }
+        content.append(chunk, got);
+        if (in.eof())
+        {
+            break;
+        }
+    }
+    if (in.bad())
+    {
+        return reject("I/O error while reading #include target '" + incStr + "'.");
+    }
+
+    std::string sectionName = Spark::FileUtils::TryPathToUtf8(canonicalCandidate).value_or(incStr);
+    std::replace(sectionName.begin(), sectionName.end(), '\\', '/');
+    return builder->AddSectionFromMemory(sectionName.c_str(), content.c_str(),
+                                         static_cast<unsigned int>(content.size()));
+}
+
 bool AngelScriptEngine::CompileScriptFile(const std::string& scriptPath)
 {
-    ASSERT_MSG(!scriptPath.empty(), "AngelScriptEngine::CompileScriptFile — scriptPath must not be empty");
+    if (scriptPath.empty())
+    {
+        SetLastError("Script file path must not be empty.");
+        LogError(m_lastError);
+        return false;
+    }
     if (!m_engine)
     {
         SetLastError("Engine not initialized.");
         return false;
     }
 
-    // Derive module name from the filename stem.
-    fs::path path(scriptPath);
-    std::string moduleName = path.stem().string();
+    // Derive module name from the filename stem without routing through Windows ANSI code page.
+    fs::path path = Spark::FileUtils::PathFromUtf8(scriptPath);
+    std::string moduleName = Spark::FileUtils::TryPathToUtf8(path.stem()).value_or("");
+    if (moduleName.empty())
+    {
+        SetLastError("Invalid script file path '" + scriptPath + "'.");
+        LogError(m_lastError);
+        return false;
+    }
 
     m_firstCompileError.clear();
     CScriptBuilder builder;
+    IncludeBuildContext includeCtx;
+    ConfigureBuilderIncludes(builder, includeCtx, scriptPath, true);
+
     int result = builder.StartNewModule(m_engine, moduleName.c_str());
     if (result < 0)
     {
@@ -822,8 +1122,18 @@ bool AngelScriptEngine::CompileScriptFile(const std::string& scriptPath)
 
 bool AngelScriptEngine::CompileScriptFromString(const std::string& script, const std::string& moduleName)
 {
-    ASSERT_MSG(!script.empty(), "AngelScriptEngine::CompileScriptFromString — script must not be empty");
-    ASSERT_MSG(!moduleName.empty(), "AngelScriptEngine::CompileScriptFromString — moduleName must not be empty");
+    if (moduleName.empty())
+    {
+        SetLastError("Module name must not be empty.");
+        LogError(m_lastError);
+        return false;
+    }
+    if (script.empty())
+    {
+        SetLastError("Inline script source must not be empty.");
+        LogError(m_lastError);
+        return false;
+    }
     if (!m_engine)
     {
         SetLastError("Engine not initialized.");
@@ -832,6 +1142,12 @@ bool AngelScriptEngine::CompileScriptFromString(const std::string& script, const
 
     m_firstCompileError.clear();
     CScriptBuilder builder;
+    IncludeBuildContext includeCtx;
+    ConfigureBuilderIncludes(builder, includeCtx, {}, false);
+
+    // An in-memory compile supersedes any prior file-backed module of the same name.
+    m_moduleFilePaths.erase(moduleName);
+
     int result = builder.StartNewModule(m_engine, moduleName.c_str());
     if (result < 0)
     {
@@ -943,8 +1259,12 @@ void AngelScriptEngine::RecordModuleContexts(CScriptBuilder& builder, const std:
 
 bool AngelScriptEngine::AttachScript(EntityID entity, const std::string& className, const std::string& moduleName)
 {
-    ASSERT_MSG(!className.empty(), "AngelScriptEngine::AttachScript — className must not be empty");
-    ASSERT_MSG(!moduleName.empty(), "AngelScriptEngine::AttachScript — moduleName must not be empty");
+    if (className.empty() || moduleName.empty())
+    {
+        SetLastError("Class name and module name must not be empty.");
+        LogError(m_lastError);
+        return false;
+    }
     if (!m_engine)
     {
         SetLastError("Engine not initialized.");
@@ -1027,7 +1347,8 @@ bool AngelScriptEngine::AttachScript(EntityID entity, const std::string& classNa
     // The constructor may call natives such as fireEvent(); expose the entity
     // being attached for its duration. DispatchCallback repoints the slot at
     // the stored ScriptInstance before every later call.
-    ctx->SetUserData(&entity, kExecutingEntityUserDataType);
+    const EntityID attachingEntity = entity;
+    ctx->SetUserData(const_cast<EntityID*>(&attachingEntity), kExecutingEntityUserDataType);
     ctx->Prepare(factory);
     int execResult = ctx->Execute();
 
@@ -1035,6 +1356,7 @@ bool AngelScriptEngine::AttachScript(EntityID entity, const std::string& classNa
     {
         m_sandbox->EndExecution();
     }
+    ctx->SetUserData(nullptr, kExecutingEntityUserDataType);
 
     if (execResult != asEXECUTION_FINISHED)
     {
@@ -1062,6 +1384,30 @@ bool AngelScriptEngine::AttachScript(EntityID entity, const std::string& classNa
         return false;
     }
     obj->AddRef();
+
+    // Populate VisualScript's generated `uint selfEntity` field when present so
+    // attached visual scripts address their own entity without string rewriting.
+    const asUINT propCount = obj->GetPropertyCount();
+    for (asUINT i = 0; i < propCount; ++i)
+    {
+        const char* propName = obj->GetPropertyName(i);
+        if (propName && std::strcmp(propName, "selfEntity") == 0 && obj->GetPropertyTypeId(i) == asTYPEID_UINT32)
+        {
+            if (void* propAddr = obj->GetAddressOfProperty(i))
+            {
+                *static_cast<asDWORD*>(propAddr) = static_cast<asDWORD>(entity);
+            }
+            break;
+        }
+    }
+
+    // Guard against re-entrant AttachScript(entity, ...) triggered inside the constructor.
+    auto reentrantIt = m_entityScripts.find(entity);
+    if (reentrantIt != m_entityScripts.end())
+    {
+        CleanupScriptInstance(reentrantIt->second);
+        m_entityScripts.erase(reentrantIt);
+    }
 
     // Build the ScriptInstance record.
     ScriptInstance instance;
@@ -1107,8 +1453,11 @@ void AngelScriptEngine::CallUpdate(EntityID entity, float deltaTime)
 {
     if (ScriptInstance* inst = GetScriptInstance(entity))
     {
+        const float previousDeltaTime = m_currentDeltaTime;
+        m_currentDeltaTime = std::isfinite(deltaTime) ? deltaTime : 0.0f;
         DispatchCallback(*inst, inst->updateMethod, "Update()",
                          [deltaTime](asIScriptContext* ctx) { ctx->SetArgFloat(0, deltaTime); });
+        m_currentDeltaTime = previousDeltaTime;
     }
 }
 
@@ -1175,53 +1524,75 @@ void AngelScriptEngine::CallOnTriggerExit(EntityID entity, EntityID other)
 void AngelScriptEngine::DispatchCallback(ScriptInstance& instance, asIScriptFunction* method, const char* callbackName,
                                          const std::function<void(asIScriptContext*)>& setArgs)
 {
-    if (instance.faulted || !method || !instance.context)
+    if (instance.faulted || !method || !instance.context || !instance.object)
         return;
 
-    const std::string where =
-        "Script '" + instance.className + "' (module '" + instance.moduleName + "') " + callbackName;
+    // Snapshot everything needed across Execute() on the stack and pin the COM-style
+    // context/object references: a callback may invoke fireEvent() whose subscribers
+    // call DetachScript() or AttachScript() on this or other entities, invalidating
+    // `instance` inside m_entityScripts while Execute() is still on the stack.
+    const EntityID executingEntity = instance.entity;
+    const uint64_t generation = instance.generation;
+    const std::string className = instance.className;
+    const std::string moduleName = instance.moduleName;
+    const std::string where = "Script '" + className + "' (module '" + moduleName + "') " + callbackName;
+
+    asIScriptContext* ctx = instance.context;
+    asIScriptObject* obj = instance.object;
+    ctx->AddRef();
+    obj->AddRef();
 
     // A re-entrant dispatch into the same instance (script -> native -> Call*)
     // finds its context still executing; Prepare() refuses instead of
     // clobbering the outer call, so skip this callback without faulting.
-    const int prepareResult = instance.context->Prepare(method);
+    const int prepareResult = ctx->Prepare(method);
     if (prepareResult < 0)
     {
         SetLastError(where + " skipped: context could not be prepared (AngelScript code " +
                      std::to_string(prepareResult) + ").");
         LogError(m_lastError);
+        obj->Release();
+        ctx->Release();
         return;
     }
-    instance.context->SetObject(instance.object);
-    // unordered_map nodes are address-stable, so this pointer outlives Execute().
-    instance.context->SetUserData(&instance.entity, kExecutingEntityUserDataType);
+    ctx->SetObject(obj);
+    void* previousUserData = ctx->SetUserData(const_cast<EntityID*>(&executingEntity), kExecutingEntityUserDataType);
     if (setArgs)
-        setArgs(instance.context);
+        setArgs(ctx);
 
     if (m_sandbox)
     {
-        m_sandbox->BeginExecution(instance.className + "::" + callbackName);
-        instance.context->SetLineCallback(asFUNCTION(Spark::ScriptSandbox::LineCallback), m_sandbox.get(),
-                                          asCALL_CDECL);
+        m_sandbox->BeginExecution(className + "::" + callbackName);
+        ctx->SetLineCallback(asFUNCTION(Spark::ScriptSandbox::LineCallback), m_sandbox.get(), asCALL_CDECL);
     }
 
-    const int result = instance.context->Execute();
+    const int result = ctx->Execute();
 
     if (m_sandbox)
     {
         m_sandbox->EndExecution();
     }
 
-    if (result == asEXECUTION_FINISHED)
-        return;
+    ctx->SetUserData(previousUserData, kExecutingEntityUserDataType);
 
-    // Disable the instance: re-running a faulting or runaway script every
-    // frame only repeats the fault (and, for a runaway, burns the whole
-    // sandbox budget each tick). Re-attaching the class clears the flag.
-    instance.faulted = true;
-    SetLastError(DescribeScriptFault(instance.context, result, where) +
-                 " Script disabled until it is re-attached or hot-reloaded.");
-    LogError(m_lastError);
+    if (result != asEXECUTION_FINISHED)
+    {
+        // Disable the instance only if the same attachment generation is still bound:
+        // a detached script is already gone, and a newly attached replacement script
+        // must not inherit the old instance's fault.
+        const std::string diagnostic =
+            DescribeScriptFault(ctx, result, where) + " Script disabled until it is re-attached or hot-reloaded.";
+        auto it = m_entityScripts.find(executingEntity);
+        if (it != m_entityScripts.end() && it->second.generation == generation)
+        {
+            it->second.faulted = true;
+        }
+        SetLastError(diagnostic);
+        LogError(m_lastError);
+    }
+
+    obj->Release();
+    ctx->Release();
 }
 
 std::string AngelScriptEngine::DescribeScriptFault(asIScriptContext* ctx, int execResult,
@@ -1297,6 +1668,43 @@ namespace
     {
         new (self) DirectX::XMFLOAT3(x, y, z);
     }
+
+    float ASAbs(float x)
+    {
+        return std::fabs(x);
+    }
+
+    int ASRand()
+    {
+        thread_local std::mt19937 rng{std::random_device{}()};
+        return static_cast<int>(rng() & 0x7FFFFFFFu);
+    }
+
+    DirectX::XMFLOAT3 ASNormalize(const DirectX::XMFLOAT3& v)
+    {
+        const float lenSq = v.x * v.x + v.y * v.y + v.z * v.z;
+        if (!std::isfinite(lenSq) || lenSq <= 1e-12f)
+        {
+            return DirectX::XMFLOAT3{0.0f, 0.0f, 0.0f};
+        }
+        const float invLen = 1.0f / std::sqrt(lenSq);
+        return DirectX::XMFLOAT3{v.x * invLen, v.y * invLen, v.z * invLen};
+    }
+
+    float ASDot(const DirectX::XMFLOAT3& a, const DirectX::XMFLOAT3& b)
+    {
+        const float d = a.x * b.x + a.y * b.y + a.z * b.z;
+        return std::isfinite(d) ? d : 0.0f;
+    }
+
+    float ASDistance(const DirectX::XMFLOAT3& a, const DirectX::XMFLOAT3& b)
+    {
+        const float dx = a.x - b.x;
+        const float dy = a.y - b.y;
+        const float dz = a.z - b.z;
+        const float lenSq = dx * dx + dy * dy + dz * dz;
+        return (std::isfinite(lenSq) && lenSq >= 0.0f) ? std::sqrt(lenSq) : 0.0f;
+    }
 } // namespace
 
 void AngelScriptEngine::RegisterMathTypes()
@@ -1317,6 +1725,16 @@ void AngelScriptEngine::RegisterMathTypes()
     // compiler emits `Vector3(x, y, z)` for Vector3 literals.
     m_engine->RegisterObjectBehaviour("Vector3", asBEHAVE_CONSTRUCT, "void f(float, float, float)",
                                       asFUNCTION(ConstructVector3), asCALL_CDECL_OBJLAST);
+
+    // Pure math intrinsics emitted by VisualScriptEmitNode (Abs, Random, RandomRange,
+    // Normalize, DotProduct, Distance).
+    m_engine->RegisterGlobalFunction("float abs(float)", asFUNCTION(ASAbs), asCALL_CDECL);
+    m_engine->RegisterGlobalFunction("int rand()", asFUNCTION(ASRand), asCALL_CDECL);
+    m_engine->RegisterGlobalFunction("Vector3 normalize(const Vector3 &in)", asFUNCTION(ASNormalize), asCALL_CDECL);
+    m_engine->RegisterGlobalFunction("float dot(const Vector3 &in, const Vector3 &in)", asFUNCTION(ASDot),
+                                     asCALL_CDECL);
+    m_engine->RegisterGlobalFunction("float distance(const Vector3 &in, const Vector3 &in)", asFUNCTION(ASDistance),
+                                     asCALL_CDECL);
 }
 
 void AngelScriptEngine::RegisterComponentTypes()
@@ -1414,6 +1832,8 @@ void AngelScriptEngine::RegisterGlobalFunctions()
     RegisterGuardedFunction("void playSound(EntityID, const string &in)", "playSound", asFUNCTION(ASPlaySound));
     RegisterGuardedFunction("void playAnimation(EntityID, const string &in)", "playAnimation",
                             asFUNCTION(ASPlayAnimation));
+    RegisterGuardedFunction("EntityID getSelf()", "getSelf", asFUNCTION(ASGetSelf));
+    RegisterGuardedFunction("float getDeltaTime()", "getDeltaTime", asFUNCTION(ASGetDeltaTime));
     RegisterGuardedFunction("EntityID getEntityByName(const string &in)", "getEntityByName",
                             asFUNCTION(ASGetEntityByName));
     RegisterGuardedFunction("void fireEvent(const string &in)", "fireEvent", asFUNCTION(ASFireEvent));
@@ -1543,6 +1963,10 @@ void AngelScriptEngine::CacheScriptMethods(ScriptInstance& instance)
 
 void AngelScriptEngine::CleanupScriptInstance(ScriptInstance& instance)
 {
+    if (instance.context && instance.context->GetState() != asEXECUTION_ACTIVE)
+    {
+        instance.context->SetUserData(nullptr, kExecutingEntityUserDataType);
+    }
     if (instance.object)
     {
         instance.object->Release();
@@ -1633,6 +2057,11 @@ void AngelScriptEngine::Shutdown()
     SPARK_TRACE_ENTER(Spark::LogCategory::Scripting);
     SPARK_LOG_INFO(Spark::LogCategory::Scripting, "AngelScriptEngine shutting down (stub)...");
     ConnectEventBus(nullptr);
+    m_entityScripts.clear();
+    m_modules.clear();
+    m_moduleFilePaths.clear();
+    m_classContexts.clear();
+    m_currentDeltaTime = 0.0f;
     LogWarning("AngelScript support is not compiled in. Shutdown is a no-op.");
     if (s_instance == this)
     {

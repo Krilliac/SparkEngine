@@ -36,10 +36,29 @@
 #include <map>
 #include <limits>
 #include <utility>
+#include "RenderPipeline.h"
 #ifdef SPARK_PLATFORM_WINDOWS
 
 
 using namespace DirectX;
+
+namespace
+{
+    // The buffer owns its bounds metadata, including across Mesh destruction.
+    constexpr GUID kMeshBoundsRadius = {0x6dbe0ab1, 0x5a7e, 0x4a39, {0xad, 0x62, 0x75, 0x45, 0xb8, 0x79, 0x17, 0x23}};
+} // namespace
+
+float Spark::Graphics::GetUploadedMeshBoundsRadius(const Mesh& mesh)
+{
+    float radius = 5.0f;
+    UINT bytes = sizeof(radius);
+    auto* buffer = mesh.GetVertexBuffer();
+    if (!buffer || FAILED(buffer->GetPrivateData(kMeshBoundsRadius, &bytes, &radius)) || bytes != sizeof(radius))
+    {
+        return 5.0f;
+    }
+    return radius;
+}
 
 Mesh::Mesh() {}
 Mesh::~Mesh()
@@ -259,7 +278,12 @@ bool Mesh::LoadFromFile(const std::wstring& path)
     }
 
     // Ensure we got geometry
-    ASSERT_ALWAYS_MSG(!verts.empty() && !inds.empty(), "tinyobj produced empty mesh data");
+    if (verts.empty() || inds.empty() || verts.size() > std::numeric_limits<UINT>::max() / sizeof(Vertex) ||
+        inds.size() > std::numeric_limits<UINT>::max() / sizeof(unsigned int))
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "OBJ mesh is empty or exceeds D3D11 buffer limits");
+        return false;
+    }
 
     m_vertices = std::move(verts);
     m_indices = std::move(inds);
@@ -327,6 +351,12 @@ void Mesh::CalculateNormals()
 /// previously allocated buffers first to prevent COM object leaks.
 HRESULT Mesh::CreateBuffers()
 {
+    if (!m_device || m_vertices.empty() || m_indices.empty() ||
+        m_vertices.size() > std::numeric_limits<UINT>::max() / sizeof(Vertex) ||
+        m_indices.size() > std::numeric_limits<UINT>::max() / sizeof(unsigned int))
+    {
+        return E_INVALIDARG;
+    }
     ASSERT(m_device);
     ASSERT(!m_vertices.empty() && !m_indices.empty());
 
@@ -360,6 +390,19 @@ HRESULT Mesh::CreateBuffers()
     if (FAILED(hr))
         return hr;
 
+    float radius = 0.0f;
+    for (const auto& vertex : m_vertices)
+    {
+        const auto& position = vertex.Position;
+        const float distance = std::hypot(position.x, position.y, position.z);
+        if (!std::isfinite(distance))
+        {
+            radius = std::numeric_limits<float>::infinity();
+            break;
+        }
+        radius = std::max(radius, distance);
+    }
+    m_vb->SetPrivateData(kMeshBoundsRadius, sizeof(radius), &radius);
     return S_OK;
 }
 
@@ -384,7 +427,7 @@ void Mesh::RenderRange(ID3D11DeviceContext* ctx, unsigned int indexStart, unsign
 {
     SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, ctx && m_vb && m_ib && indexCount > 0,
                       "Mesh::RenderRange — invalid render state");
-    if (indexStart + indexCount > m_indexCount)
+    if (indexStart > m_indexCount || indexCount > m_indexCount - indexStart)
         return;
 
     UINT stride = sizeof(Vertex), offset = 0;

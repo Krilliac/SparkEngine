@@ -392,11 +392,11 @@ namespace Spark
          */
         template <typename E> [[nodiscard]] SubscriptionHandle Subscribe(std::function<void(const E&)> handler)
         {
-            ChannelOf<E>& ch = GetOrCreateChannel<E>();
-            std::lock_guard<std::mutex> lock(ch.mutex);
+            auto ch = GetOrCreateChannel<E>();
+            std::lock_guard<std::mutex> lock(ch->mutex);
 
             uint64_t id = ++m_nextId;
-            ch.entries.push_back({id, std::move(handler)});
+            ch->entries.push_back({id, std::move(handler)});
 
             std::weak_ptr<LifetimeToken> lifetime = m_lifetime;
             return SubscriptionHandle(
@@ -419,7 +419,7 @@ namespace Spark
          */
         template <typename E> void Publish(const E& event)
         {
-            ChannelOf<E>* ch = FindChannel<E>();
+            auto ch = FindChannel<E>();
             if (!ch)
                 return;
 
@@ -427,7 +427,7 @@ namespace Spark
             // event type on this bus and thread, the nested Publish is silently
             // dropped.  The guard lives on the bus, not in a thread_local: a module
             // image that defines a thread-local variable is never unloaded by dyld.
-            const PublishingEntry self{std::this_thread::get_id(), ch};
+            const PublishingEntry self{std::this_thread::get_id(), ch.get()};
             {
                 std::lock_guard<std::mutex> lock(m_publishingMutex);
                 if (std::find(m_publishing.begin(), m_publishing.end(), self) != m_publishing.end())
@@ -469,7 +469,7 @@ namespace Spark
          */
         template <typename E> void ClearSubscribers()
         {
-            ChannelOf<E>* ch = FindChannel<E>();
+            auto ch = FindChannel<E>();
             if (!ch)
                 return;
             std::lock_guard<std::mutex> lock(ch->mutex);
@@ -492,7 +492,7 @@ namespace Spark
          */
         template <typename E> [[nodiscard]] size_t SubscriberCount()
         {
-            ChannelOf<E>* ch = FindChannel<E>();
+            auto ch = FindChannel<E>();
             if (!ch)
                 return 0;
             std::lock_guard<std::mutex> lock(ch->mutex);
@@ -568,7 +568,7 @@ namespace Spark
                 return *a.type == *b.type || (a.shared && b.shared && std::strcmp(a.type->name(), b.type->name()) == 0);
             }
         };
-        using ChannelMap = std::unordered_map<ChannelKey, std::unique_ptr<IChannel>, ChannelKeyHash, ChannelKeyEqual>;
+        using ChannelMap = std::unordered_map<ChannelKey, std::shared_ptr<IChannel>, ChannelKeyHash, ChannelKeyEqual>;
         template <typename E> static ChannelKey KeyOf() noexcept
         {
             // Parsed once per type per module image.
@@ -576,40 +576,39 @@ namespace Spark
             return ChannelKey{&typeid(E), shared};
         }
 #else
-        using ChannelMap = std::unordered_map<std::type_index, std::unique_ptr<IChannel>>;
+        using ChannelMap = std::unordered_map<std::type_index, std::shared_ptr<IChannel>>;
         template <typename E> static std::type_index KeyOf() noexcept { return std::type_index(typeid(E)); }
 #endif
 
         // Find the channel for E. The caller holds m_channelsMutex.
-        template <typename E> IChannel* FindChannelLocked() const
+        template <typename E> std::shared_ptr<ChannelOf<E>> FindChannelLocked() const
         {
             const auto it = m_channels.find(KeyOf<E>());
-            return it != m_channels.end() ? it->second.get() : nullptr;
+            return it != m_channels.end() ? std::static_pointer_cast<ChannelOf<E>>(it->second) : nullptr;
         }
 
         // Get or create the channel for E (acquires m_channelsMutex)
-        template <typename E> ChannelOf<E>& GetOrCreateChannel()
+        template <typename E> std::shared_ptr<ChannelOf<E>> GetOrCreateChannel()
         {
             std::lock_guard<std::mutex> lock(m_channelsMutex);
-            if (IChannel* existing = FindChannelLocked<E>())
-                return *static_cast<ChannelOf<E>*>(existing);
-            auto ch = std::make_unique<ChannelOf<E>>();
-            auto* raw = ch.get();
-            m_channels.emplace(KeyOf<E>(), std::move(ch));
-            return *raw;
+            if (auto existing = FindChannelLocked<E>())
+                return existing;
+            auto ch = std::make_shared<ChannelOf<E>>();
+            m_channels.emplace(KeyOf<E>(), ch);
+            return ch;
         }
 
         // Find the channel for E without creating it (acquires m_channelsMutex)
-        template <typename E> ChannelOf<E>* FindChannel()
+        template <typename E> std::shared_ptr<ChannelOf<E>> FindChannel()
         {
             std::lock_guard<std::mutex> lock(m_channelsMutex);
-            return static_cast<ChannelOf<E>*>(FindChannelLocked<E>());
+            return FindChannelLocked<E>();
         }
 
         // Remove a specific subscription by ID
         template <typename E> void DoUnsubscribe(uint64_t id)
         {
-            ChannelOf<E>* ch = FindChannel<E>();
+            auto ch = FindChannel<E>();
             if (!ch)
                 return;
             std::lock_guard<std::mutex> lock(ch->mutex);

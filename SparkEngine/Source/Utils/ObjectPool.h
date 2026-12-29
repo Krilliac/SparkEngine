@@ -104,11 +104,13 @@ namespace Spark
             if constexpr (ThreadSafe)
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
-                m_freeList.push_back(obj);
+                if (std::find(m_freeList.begin(), m_freeList.end(), obj) == m_freeList.end())
+                    m_freeList.push_back(obj);
             }
             else
             {
-                m_freeList.push_back(obj);
+                if (std::find(m_freeList.begin(), m_freeList.end(), obj) == m_freeList.end())
+                    m_freeList.push_back(obj);
             }
         }
 
@@ -120,12 +122,21 @@ namespace Spark
         /**
          * @brief Number of objects currently available for acquisition.
          */
-        [[nodiscard]] size_t GetAvailableCount() const { return m_freeList.size(); }
+        [[nodiscard]] size_t GetAvailableCount() const
+        {
+            if constexpr (ThreadSafe)
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                return m_freeList.size();
+            }
+            return m_freeList.size();
+        }
+        [[nodiscard]] size_t GetFreeCount() const { return GetAvailableCount(); }
 
         /**
          * @brief Number of objects currently in use (acquired, not released).
          */
-        [[nodiscard]] size_t GetActiveCount() const { return m_storage.size() - m_freeList.size(); }
+        [[nodiscard]] size_t GetActiveCount() const { return m_storage.size() - GetAvailableCount(); }
 
       private:
         T* AcquireImpl()
@@ -148,7 +159,7 @@ namespace Spark
         {
         };
 
-        [[no_unique_address]] std::conditional_t<ThreadSafe, std::mutex, EmptyMutex> m_mutex;
+        [[no_unique_address]] mutable std::conditional_t<ThreadSafe, std::mutex, EmptyMutex> m_mutex;
     };
 
 } // namespace Spark

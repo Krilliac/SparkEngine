@@ -154,18 +154,43 @@ namespace Spark::Graphics::Neural
 
         uint32_t w = m_colorInput.width;
         uint32_t h = m_colorInput.height;
-        m_output.resize(static_cast<size_t>(w) * h * 3);
+        const auto validBuffer = [w, h](const DenoiserBuffer& buf)
+        {
+            const uint64_t rowBytes = static_cast<uint64_t>(w) * buf.channels * sizeof(float);
+            const uint64_t stride = buf.rowStride ? buf.rowStride : rowBytes;
+            return buf.width == w && buf.height == h && (buf.channels == 3 || buf.channels == 4) &&
+                   stride >= rowBytes && stride % sizeof(float) == 0 && stride <= SIZE_MAX / h;
+        };
+        const bool useAlbedo = m_settings.useAlbedoGuide && m_albedoInput.data;
+        const bool useNormal = m_settings.useNormalGuide && m_normalInput.data;
+        if (!w || !h || !validBuffer(m_colorInput) || (useAlbedo && !validBuffer(m_albedoInput)) ||
+            (useNormal && !validBuffer(m_normalInput)) || static_cast<uint64_t>(w) * h > m_output.max_size() / 3)
+        {
+            return false;
+        }
 
-        // If no neural weights, fall back to pass-through
+        const auto pixel = [](const DenoiserBuffer& buf, size_t x, size_t y)
+        {
+            const size_t stride =
+                buf.rowStride ? buf.rowStride / sizeof(float) : static_cast<size_t>(buf.width) * buf.channels;
+            return buf.data + y * stride + x * buf.channels;
+        };
+        m_output.resize(static_cast<size_t>(w) * h * 3);
         if (!m_mlpHandle.IsValid())
         {
-            std::memcpy(m_output.data(), m_colorInput.data, static_cast<size_t>(w) * h * 3 * sizeof(float));
+            for (size_t y = 0; y < h; ++y)
+            {
+                for (size_t x = 0; x < w; ++x)
+                {
+                    std::copy_n(pixel(m_colorInput, x, y), 3, &m_output[(y * w + x) * 3]);
+                }
+            }
             return true;
         }
 
         uint32_t patchSize = kDenoisePatchSize;
-        uint32_t patchesX = (w + patchSize - 1) / patchSize;
-        uint32_t patchesY = (h + patchSize - 1) / patchSize;
+        uint32_t patchesX = 1 + (w - 1) / patchSize;
+        uint32_t patchesY = 1 + (h - 1) / patchSize;
 
         uint32_t patchPixels = patchSize * patchSize;
         std::vector<float> colorPatch(patchPixels * 3);
@@ -184,30 +209,20 @@ namespace Spark::Graphics::Neural
                     {
                         uint32_t sx = std::min(px * patchSize + dx, w - 1);
                         uint32_t sy = std::min(py * patchSize + dy, h - 1);
-                        uint32_t srcIdx = (sy * w + sx) * 3;
-                        uint32_t dstIdx = (dy * patchSize + dx) * 3;
-
-                        colorPatch[dstIdx + 0] = m_colorInput.data[srcIdx + 0];
-                        colorPatch[dstIdx + 1] = m_colorInput.data[srcIdx + 1];
-                        colorPatch[dstIdx + 2] = m_colorInput.data[srcIdx + 2];
-
-                        if (m_albedoInput.data)
+                        const size_t dstIdx = (dy * patchSize + dx) * 3;
+                        std::copy_n(pixel(m_colorInput, sx, sy), 3, &colorPatch[dstIdx]);
+                        if (useAlbedo)
                         {
-                            albedoPatch[dstIdx + 0] = m_albedoInput.data[srcIdx + 0];
-                            albedoPatch[dstIdx + 1] = m_albedoInput.data[srcIdx + 1];
-                            albedoPatch[dstIdx + 2] = m_albedoInput.data[srcIdx + 2];
+                            std::copy_n(pixel(m_albedoInput, sx, sy), 3, &albedoPatch[dstIdx]);
                         }
-                        if (m_normalInput.data)
+                        if (useNormal)
                         {
-                            normalPatch[dstIdx + 0] = m_normalInput.data[srcIdx + 0];
-                            normalPatch[dstIdx + 1] = m_normalInput.data[srcIdx + 1];
-                            normalPatch[dstIdx + 2] = m_normalInput.data[srcIdx + 2];
+                            std::copy_n(pixel(m_normalInput, sx, sy), 3, &normalPatch[dstIdx]);
                         }
                     }
                 }
 
-                DenoisePatch(colorPatch.data(), m_albedoInput.data ? albedoPatch.data() : nullptr,
-                             m_normalInput.data ? normalPatch.data() : nullptr, outputPatch.data());
+                DenoisePatch(colorPatch.data(), albedoPatch.data(), normalPatch.data(), outputPatch.data());
 
                 // Write back to output
                 for (uint32_t dy = 0; dy < patchSize; ++dy)
@@ -222,7 +237,7 @@ namespace Spark::Graphics::Neural
                         }
 
                         uint32_t srcIdx = (dy * patchSize + dx) * 3;
-                        uint32_t dstIdx = (dstY * w + dstX) * 3;
+                        size_t dstIdx = (static_cast<size_t>(dstY) * w + dstX) * 3;
                         m_output[dstIdx + 0] = outputPatch[srcIdx + 0];
                         m_output[dstIdx + 1] = outputPatch[srcIdx + 1];
                         m_output[dstIdx + 2] = outputPatch[srcIdx + 2];

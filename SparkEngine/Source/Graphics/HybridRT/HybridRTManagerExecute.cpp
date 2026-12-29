@@ -58,10 +58,11 @@ namespace Spark::Graphics
         }
 
         // Dispatch based on active backend
+        bool traced = false;
         switch (backend)
         {
         case RHI::RayTracingBackend::Software_SDFGI:
-            ExecuteSDFGI(cmd, params, gbufferNormals, gbufferDepth, gbufferAlbedo);
+            traced = ExecuteSDFGI(cmd, params, gbufferNormals, gbufferDepth, gbufferAlbedo);
             break;
 
         case RHI::RayTracingBackend::HardwareDXR:
@@ -87,7 +88,7 @@ namespace Spark::Graphics
 
         case RHI::RayTracingBackend::HardwareVKRT:
             // Vulkan RT: fall back to SDFGI until the backend matures.
-            ExecuteSDFGI(cmd, params, gbufferNormals, gbufferDepth, gbufferAlbedo);
+            traced = ExecuteSDFGI(cmd, params, gbufferNormals, gbufferDepth, gbufferAlbedo);
             break;
 
         case RHI::RayTracingBackend::HardwareMetalRT:
@@ -143,7 +144,7 @@ namespace Spark::Graphics
             // Any passes Metal RT didn't execute (or all of them if Metal
             // RT isn't available) still need data — run SDFGI as a blanket
             // fallback so the compositor has something to blend.
-            ExecuteSDFGI(cmd, params, gbufferNormals, gbufferDepth, gbufferAlbedo);
+            traced = ExecuteSDFGI(cmd, params, gbufferNormals, gbufferDepth, gbufferAlbedo);
             break;
 
         default:
@@ -153,36 +154,59 @@ namespace Spark::Graphics
         // Update probes with current SDF scene data
         if (m_probes)
         {
-            m_probes->UpdateProbes(cmd, lightDir, 1.0f);
+            m_probes->UpdateProbes(cmd, lightDir, 1.0f, m_sdfScene ? m_sdfScene->GetPrimitiveBuffer() : nullptr,
+                                   m_sdfScene ? m_sdfScene->GetPrimitiveCount() : 0);
         }
 
         // Composite RT results with screen-space effects
-        if (m_compositor && lightingOutput)
+        if (traced && m_compositor && lightingOutput && lightingOutput->GetDesc().sampleCount == 1)
         {
-            m_compositor->Composite(cmd, m_rtReflections.get(), m_rtGI.get(), m_rtShadows.get(), ssReflections, ssao,
-                                    lightingOutput, gbufferNormals, gbufferAlbedo, lightingOutput, ssrSettings,
-                                    static_cast<float>(m_frameIndex));
+            // Keep lighting input and compute output in separate resources.
+            if (!m_compositeOutput || m_compositeOutput->GetWidth() != lightingOutput->GetWidth() ||
+                m_compositeOutput->GetHeight() != lightingOutput->GetHeight() ||
+                m_compositeOutput->GetFormat() != lightingOutput->GetFormat())
+            {
+                auto desc = lightingOutput->GetDesc();
+                desc.usage = RHI::RHITextureUsage::ShaderResource | RHI::RHITextureUsage::UnorderedAccess;
+                desc.sampleCount = 1;
+                desc.debugName = "RT_CompositeOutput";
+                m_compositeOutput = m_device->CreateTexture(desc);
+            }
+            if (!m_compositeOutput)
+            {
+                cmd->EndEvent();
+                return;
+            }
+            // Never sample an effect texture left over from an earlier frame.
+            auto* reflections =
+                RHI::HasEffect(m_enabledEffects, RHI::RTEffect::Reflections) ? m_rtReflections.get() : nullptr;
+            auto* gi = RHI::HasEffect(m_enabledEffects, RHI::RTEffect::GlobalIllumination) ? m_rtGI.get() : nullptr;
+            auto* shadows = RHI::HasEffect(m_enabledEffects, RHI::RTEffect::Shadows) ? m_rtShadows.get() : nullptr;
+            if (m_compositor->Composite(cmd, reflections, gi, shadows, ssReflections, ssao, lightingOutput,
+                                        gbufferNormals, gbufferAlbedo, m_compositeOutput.get(), ssrSettings,
+                                        static_cast<float>(m_frameIndex)))
+            {
+                cmd->CopyTexture(lightingOutput, m_compositeOutput.get());
+            }
         }
 
         m_frameIndex++;
         cmd->EndEvent();
     }
 
-    void HybridRTManager::ExecuteSDFGI(RHI::IRHICommandList* cmd, const RTFrameParams& params,
+    bool HybridRTManager::ExecuteSDFGI(RHI::IRHICommandList* cmd, const RTFrameParams& params,
                                        RHI::IRHITexture* gbufferNormals, RHI::IRHITexture* gbufferDepth,
                                        RHI::IRHITexture* gbufferAlbedo)
     {
         if (!m_sdfScene)
-            return;
+            return false;
 
         // Flush pending primitives to GPU
         FlushScene();
 
         auto qualityParams = GetQualityParams(m_quality);
-        uint32_t rtW =
-            std::max(1u, static_cast<uint32_t>(static_cast<float>(params.width) * qualityParams.resolutionScale));
-        uint32_t rtH =
-            std::max(1u, static_cast<uint32_t>(static_cast<float>(params.height) * qualityParams.resolutionScale));
+        uint32_t rtW = std::max(1u, params.width);
+        uint32_t rtH = std::max(1u, params.height);
 
         // Build trace constants
         DirectX::XMMATRIX viewProj = DirectX::XMMatrixMultiply(params.view, params.proj);
@@ -198,24 +222,38 @@ namespace Spark::Graphics
         constants.outputWidth = static_cast<float>(rtW);
         constants.outputHeight = static_cast<float>(rtH);
 
+        bool submitted = false;
         // Dispatch enabled effects
         if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::Reflections) && m_rtReflections)
         {
             constants.traceMode = 0;
-            m_sdfScene->TraceReflections(cmd, constants, gbufferNormals, gbufferDepth, m_rtReflections.get());
+            if (!m_sdfScene->TraceReflections(cmd, constants, gbufferNormals, gbufferDepth, m_rtReflections.get()))
+            {
+                return false;
+            }
+            submitted = true;
         }
 
         if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::GlobalIllumination) && m_rtGI)
         {
             constants.traceMode = 1;
-            m_sdfScene->TraceGI(cmd, constants, gbufferNormals, gbufferDepth, gbufferAlbedo, m_rtGI.get());
+            if (!m_sdfScene->TraceGI(cmd, constants, gbufferNormals, gbufferDepth, gbufferAlbedo, m_rtGI.get()))
+            {
+                return false;
+            }
+            submitted = true;
         }
 
         if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::Shadows) && m_rtShadows)
         {
             constants.traceMode = 2;
-            m_sdfScene->TraceShadows(cmd, constants, gbufferNormals, gbufferDepth, m_rtShadows.get());
+            if (!m_sdfScene->TraceShadows(cmd, constants, gbufferNormals, gbufferDepth, m_rtShadows.get()))
+            {
+                return false;
+            }
+            submitted = true;
         }
+        return submitted;
     }
 
 } // namespace Spark::Graphics

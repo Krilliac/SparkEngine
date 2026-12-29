@@ -188,10 +188,13 @@ namespace Spark
         bool RegisterCommand(const std::string& name, CommandHandler handler, const std::string& description,
                              const std::string& category, const std::string& usage, CommandPermission permission,
                              const std::string& ownerId);
-        /** Register a command whose arguments must be redacted from history and scrubbed after dispatch. */
+        /** Register a command whose arguments are redacted and scrubbed after dispatch.
+         * Defaults to Admin permission; the existing player account entry points retain Player access.
+         */
         bool RegisterSensitiveCommand(const std::string& name, CommandHandler handler,
                                       const std::string& description = "", const std::string& category = "General",
-                                      const std::string& usage = "");
+                                      const std::string& usage = "",
+                                      CommandPermission permission = CommandPermission::Admin);
         bool UnregisterCommand(const std::string& name);
         /**
          * @brief Remove every command registered with this owner token.
@@ -292,7 +295,11 @@ namespace Spark
         std::string m_registrationOwner;
 
         std::unordered_map<std::string, std::string> m_aliases;
+#ifdef SPARK_SHIPPING
+        std::atomic<CommandPermission> m_currentPermission{CommandPermission::Player};
+#else
         std::atomic<CommandPermission> m_currentPermission{CommandPermission::Developer};
+#endif
 
         std::atomic<uint64_t> m_logSequence{0};
         std::atomic<uint64_t> m_totalLogsWritten{0};

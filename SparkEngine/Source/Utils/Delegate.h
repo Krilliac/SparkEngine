@@ -74,7 +74,8 @@ namespace Spark
          */
         void Broadcast(Args... args) const
         {
-            for (const auto& [id, handler] : m_handlers)
+            const auto handlers = m_handlers;
+            for (const auto& [id, handler] : handlers)
             {
                 try
                 {

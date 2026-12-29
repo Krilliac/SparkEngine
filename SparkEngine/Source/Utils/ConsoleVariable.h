@@ -41,6 +41,8 @@
 #include <type_traits>
 #include <cstdint>
 #include <utility>
+#include <atomic>
+#include <cmath>
 
 namespace Spark
 {
@@ -52,11 +54,14 @@ namespace Spark
     enum class CVarFlags : uint32_t
     {
         None = 0,
-        ReadOnly = 1 << 0,       ///< Cannot be modified at runtime via console
-        Save = 1 << 1,           ///< Persisted to config file
-        Cheat = 1 << 2,          ///< Only modifiable when cheats are enabled
-        Hidden = 1 << 3,         ///< Not shown in cvar_list output
-        RequiresRestart = 1 << 4 ///< Change takes effect after engine restart
+        ReadOnly = 1 << 0,        ///< Cannot be modified at runtime via console
+        Save = 1 << 1,            ///< Persisted to config file
+        Cheat = 1 << 2,           ///< Only modifiable when cheats are enabled
+        Hidden = 1 << 3,          ///< Not shown in cvar_list output
+        RequiresRestart = 1 << 4, ///< Change takes effect after engine restart
+        PlayerWritable = 1 << 5,  ///< Explicitly writable at player permission
+        AdminOnly = 1 << 6,       ///< Requires admin permission
+        DeveloperOnly = 1 << 7    ///< Requires developer permission
     };
 
     inline CVarFlags operator|(CVarFlags a, CVarFlags b)
@@ -143,19 +148,19 @@ namespace Spark
 
         void Register(ICVar* cvar)
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::lock_guard<std::recursive_mutex> lock(m_mutex);
             m_cvars[cvar->GetName()] = cvar;
         }
 
         void Unregister(const std::string& name)
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::lock_guard<std::recursive_mutex> lock(m_mutex);
             m_cvars.erase(name);
         }
 
         ICVar* Find(const std::string& name) const
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::lock_guard<std::recursive_mutex> lock(m_mutex);
             auto it = m_cvars.find(name);
             return (it != m_cvars.end()) ? it->second : nullptr;
         }
@@ -163,7 +168,7 @@ namespace Spark
         /** @brief Get all registered cvars sorted by name */
         std::vector<ICVar*> GetAll() const
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::lock_guard<std::recursive_mutex> lock(m_mutex);
             std::vector<ICVar*> result;
             result.reserve(m_cvars.size());
             for (const auto& pair : m_cvars)
@@ -178,7 +183,7 @@ namespace Spark
         /** @brief Find all cvars matching a prefix */
         std::vector<ICVar*> FindByPrefix(const std::string& prefix) const
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::lock_guard<std::recursive_mutex> lock(m_mutex);
             std::vector<ICVar*> result;
             for (const auto& pair : m_cvars)
             {
@@ -195,34 +200,40 @@ namespace Spark
         /** @brief Reset all non-readonly cvars to their defaults */
         void ResetAll()
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            for (auto& pair : m_cvars)
+            std::vector<std::string> names;
             {
-                if (!(pair.second->GetFlags() & CVarFlags::ReadOnly))
-                {
-                    pair.second->ResetToDefault();
-                }
+                std::lock_guard<std::recursive_mutex> lock(m_mutex);
+                names.reserve(m_cvars.size());
+                for (const auto& pair : m_cvars)
+                    names.push_back(pair.first);
+            }
+            for (const auto& name : names)
+            {
+                std::lock_guard<std::recursive_mutex> lock(m_mutex);
+                auto it = m_cvars.find(name);
+                if (it != m_cvars.end() && !(it->second->GetFlags() & CVarFlags::ReadOnly))
+                    it->second->ResetToDefault();
             }
         }
 
         /** @brief Get count of registered cvars */
         size_t Count() const
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::lock_guard<std::recursive_mutex> lock(m_mutex);
             return m_cvars.size();
         }
 
         /** @brief Check if cheats are enabled (controls Cheat-flagged cvars) */
-        bool AreCheatsEnabled() const { return m_cheatsEnabled; }
-        void SetCheatsEnabled(bool enabled) { m_cheatsEnabled = enabled; }
+        bool AreCheatsEnabled() const { return m_cheatsEnabled.load(std::memory_order_acquire); }
+        void SetCheatsEnabled(bool enabled) { m_cheatsEnabled.store(enabled, std::memory_order_release); }
 
       private:
         CVarRegistry() = default;
         ~CVarRegistry() = default;
 
-        mutable std::mutex m_mutex;
+        mutable std::recursive_mutex m_mutex;
         std::unordered_map<std::string, ICVar*> m_cvars;
-        bool m_cheatsEnabled = false;
+        std::atomic<bool> m_cheatsEnabled{false};
     };
 
     // ============================================================================
@@ -276,7 +287,11 @@ namespace Spark
 
         // ---- Value access ----
 
-        const T& Get() const { return m_value; }
+        T Get() const
+        {
+            std::lock_guard<std::mutex> lock(m_valueMutex);
+            return m_value;
+        }
 
         void Set(const T& newValue)
         {
@@ -288,23 +303,35 @@ namespace Spark
             T clamped = newValue;
             if constexpr (std::is_arithmetic_v<T>)
             {
+                if constexpr (std::is_floating_point_v<T>)
+                {
+                    if (!std::isfinite(newValue))
+                        return;
+                }
                 if (m_hasRange)
                 {
                     clamped = std::clamp(clamped, m_min, m_max);
                 }
             }
 
-            T oldValue = m_value;
-            m_value = clamped;
-
-            if (m_onChange)
+            T oldValue;
+            ChangeCallback callback;
             {
-                m_onChange(oldValue, m_value);
+                std::lock_guard<std::mutex> lock(m_valueMutex);
+                oldValue = m_value;
+                m_value = clamped;
+                callback = m_onChange;
             }
+            if (callback)
+                callback(oldValue, clamped);
         }
 
         /** @brief Register a callback invoked whenever the value changes */
-        void OnChange(ChangeCallback callback) { m_onChange = std::move(callback); }
+        void OnChange(ChangeCallback callback)
+        {
+            std::lock_guard<std::mutex> lock(m_valueMutex);
+            m_onChange = std::move(callback);
+        }
 
         // ---- ICVar interface ----
 
@@ -324,7 +351,7 @@ namespace Spark
                 return CVarType::String;
         }
 
-        std::string GetValueString() const override { return ToString(m_value); }
+        std::string GetValueString() const override { return ToString(Get()); }
 
         std::string GetDefaultString() const override { return ToString(m_defaultValue); }
 
@@ -345,14 +372,31 @@ namespace Spark
             {
                 return false;
             }
+            if constexpr (std::is_floating_point_v<T>)
+            {
+                if (!std::isfinite(parsed))
+                    return false;
+            }
 
             Set(parsed);
             return true;
         }
 
-        void ResetToDefault() override { m_value = m_defaultValue; }
+        void ResetToDefault() override
+        {
+            T oldValue;
+            ChangeCallback callback;
+            {
+                std::lock_guard<std::mutex> lock(m_valueMutex);
+                oldValue = m_value;
+                m_value = m_defaultValue;
+                callback = m_onChange;
+            }
+            if (callback)
+                callback(oldValue, m_defaultValue);
+        }
 
-        bool IsModified() const override { return !(m_value == m_defaultValue); }
+        bool IsModified() const override { return !(Get() == m_defaultValue); }
 
         /** @brief Get range info string (empty if no range) */
         std::string GetRangeString() const
@@ -447,6 +491,7 @@ namespace Spark
         std::string m_description;
         CVarFlags m_flags;
         T m_value;
+        mutable std::mutex m_valueMutex;
         T m_defaultValue;
         bool m_hasRange;
         T m_min;

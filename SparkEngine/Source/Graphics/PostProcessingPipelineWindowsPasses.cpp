@@ -53,6 +53,9 @@ namespace Spark::Graphics
         // The PS changes per-pass, so always set it.
         if (!m_vsAlreadyBound)
         {
+            // The D3D11 default rasterizer uses solid fill, independent of
+            // a preceding scene wireframe pass.
+            m_context->RSSetState(nullptr);
             m_context->VSSetShader(m_fullscreenVS.Get(), nullptr, 0);
             m_context->PSSetConstantBuffers(0, 1, m_constantBuffer.GetAddressOf());
             ID3D11SamplerState* samplers[] = {m_linearSampler.Get(), m_pointSampler.Get()};

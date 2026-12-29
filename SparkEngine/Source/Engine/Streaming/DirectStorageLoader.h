@@ -25,8 +25,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <queue>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace Spark::Streaming
@@ -214,7 +214,8 @@ namespace Spark::Streaming
 
         mutable std::mutex m_mutex;
         std::vector<std::shared_ptr<InternalRequest>> m_activeRequests;
-        std::queue<std::shared_ptr<InternalRequest>> m_pendingQueue;
+        std::deque<std::shared_ptr<InternalRequest>> m_pendingQueue;
+        std::unordered_map<uint64_t, std::shared_ptr<InternalRequest>> m_completedRequests;
         DirectStorageStats m_stats;
         uint64_t m_nextHandleId = 1;
         bool m_initialized = false;

@@ -210,6 +210,7 @@ namespace Spark::Scripting
         VisualScriptEmitter emitter(graph, debugMode, result.errors, budget);
         for (const auto& method : eventMethods)
         {
+            emitter.SetHasDeltaTimeParam(method.params == "float dt");
             source << "\n    void " << method.name << "(" << method.params << ")\n    {\n";
             for (const ScriptNode* eventNode : method.events)
             {

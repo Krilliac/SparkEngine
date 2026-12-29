@@ -60,6 +60,8 @@ namespace Spark::HotReload
         std::filesystem::path shadowPath;                       ///< Path to the shadow copy used for loading
         std::filesystem::file_time_type lastWriteTime{};        ///< Last known modification time
         uint32_t reloadCount = 0;                               ///< Number of successful reloads
+        uint32_t shadowGeneration = 0;                          ///< Monotonic shadow-copy generation counter
+        std::vector<std::filesystem::path> retiredShadowPaths;  ///< Prior shadow copies awaiting file-lock release
         bool enabled = true;                                    ///< Whether watching is enabled for this module
         std::chrono::steady_clock::time_point lastReloadTime{}; ///< Time of last reload attempt
     };
@@ -109,6 +111,7 @@ namespace Spark::HotReload
          */
         void Initialize(float pollIntervalSeconds = 1.0f)
         {
+            CleanupAllShadows();
             m_pollInterval = pollIntervalSeconds;
             m_timeSinceLastPoll = 0.0f;
             m_reloadCooldownSeconds = 2.0f;
@@ -124,6 +127,7 @@ namespace Spark::HotReload
         /** @brief Shut down and clear all watched modules */
         void Shutdown()
         {
+            CleanupAllShadows();
             m_modules.clear();
             m_history.clear();
             m_onUnload = nullptr;
@@ -149,10 +153,16 @@ namespace Spark::HotReload
             if (name.empty() || !m_initialized)
                 return false;
 
+            if (auto existingIt = m_modules.find(name); existingIt != m_modules.end())
+            {
+                CleanupModuleShadows(existingIt->second);
+            }
+
             WatchedModule mod;
             mod.name = name;
             mod.dllPath = dllPath;
-            mod.shadowPath = dllPath.parent_path() / (name + "_hotreload" + dllPath.extension().string());
+            mod.shadowGeneration = 0;
+            mod.shadowPath = BuildShadowPath(dllPath, name, 1);
 
             std::error_code ec;
             if (std::filesystem::exists(dllPath, ec))
@@ -169,7 +179,15 @@ namespace Spark::HotReload
          * @brief Unregister a module from hot-reload watching
          * @param name Module name to stop watching
          */
-        void UnregisterModule(const std::string& name) { m_modules.erase(name); }
+        void UnregisterModule(const std::string& name)
+        {
+            auto it = m_modules.find(name);
+            if (it != m_modules.end())
+            {
+                CleanupModuleShadows(it->second);
+                m_modules.erase(it);
+            }
+        }
 
         /**
          * @brief Set callbacks for the actual unload/reload operations
@@ -217,11 +235,16 @@ namespace Spark::HotReload
                 if (ec || currentWriteTime == mod.lastWriteTime)
                     continue;
 
-                // File changed — attempt reload
+                // File changed — attempt reload. Latch lastWriteTime ONLY when the
+                // reload succeeds so a transient CopyFailed/LoadFailed (e.g. linker
+                // still writing the DLL/sidecar) retries after the cooldown window.
                 SPARK_LOG_INFO(Spark::LogCategory::Core, "Module '%s' changed on disk, reloading...", name.c_str());
                 auto result = PerformReload(mod);
                 mod.lastReloadTime = now;
-                mod.lastWriteTime = currentWriteTime;
+                if (result == ReloadResult::Success)
+                {
+                    mod.lastWriteTime = currentWriteTime;
+                }
 
                 ReloadEvent event;
                 event.moduleName = name;
@@ -247,11 +270,25 @@ namespace Spark::HotReload
                 return ReloadResult::FileNotFound;
 
             auto result = PerformReload(it->second);
+            const auto now = std::chrono::steady_clock::now();
+            it->second.lastReloadTime = now;
+            if (result == ReloadResult::Success)
+            {
+                std::error_code ec;
+                if (std::filesystem::exists(it->second.dllPath, ec) && !ec)
+                {
+                    const auto writeTime = std::filesystem::last_write_time(it->second.dllPath, ec);
+                    if (!ec)
+                    {
+                        it->second.lastWriteTime = writeTime;
+                    }
+                }
+            }
 
             ReloadEvent event;
             event.moduleName = name;
             event.result = result;
-            event.timestamp = std::chrono::steady_clock::now();
+            event.timestamp = now;
             m_history.push_back(event);
 
             return result;
@@ -319,6 +356,71 @@ namespace Spark::HotReload
 
       private:
         ModuleHotReload() = default;
+        ~ModuleHotReload() { CleanupAllShadows(); }
+
+        static std::filesystem::path BuildShadowPath(const std::filesystem::path& dllPath, const std::string& name,
+                                                     uint32_t generation)
+        {
+            return dllPath.parent_path() /
+                   (name + "_hotreload_" + std::to_string(generation) + dllPath.extension().string());
+        }
+
+        static bool TryRemoveShadowArtifact(const std::filesystem::path& shadowPath)
+        {
+            if (shadowPath.empty())
+                return true;
+
+            std::error_code sidecarEc;
+            const std::filesystem::path sidecarPath = shadowPath.string() + ".sparkabi";
+            if (std::filesystem::exists(sidecarPath, sidecarEc))
+            {
+                std::filesystem::remove(sidecarPath, sidecarEc);
+            }
+
+            std::error_code dllEc;
+            if (std::filesystem::exists(shadowPath, dllEc))
+            {
+                std::filesystem::remove(shadowPath, dllEc);
+                if (dllEc)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        static void SweepRetiredShadows(WatchedModule& mod)
+        {
+            for (auto it = mod.retiredShadowPaths.begin(); it != mod.retiredShadowPaths.end();)
+            {
+                if (TryRemoveShadowArtifact(*it))
+                {
+                    it = mod.retiredShadowPaths.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+        }
+
+        static void CleanupModuleShadows(WatchedModule& mod)
+        {
+            SweepRetiredShadows(mod);
+            if (mod.reloadCount > 0)
+            {
+                TryRemoveShadowArtifact(mod.shadowPath);
+            }
+            mod.retiredShadowPaths.clear();
+        }
+
+        void CleanupAllShadows()
+        {
+            for (auto& [name, mod] : m_modules)
+            {
+                CleanupModuleShadows(mod);
+            }
+        }
 
         /**
          * @brief Perform the actual reload sequence for a module
@@ -327,45 +429,68 @@ namespace Spark::HotReload
          */
         ReloadResult PerformReload(WatchedModule& mod)
         {
-            // Step 1: Shadow-copy the DLL and mandatory compatibility sidecar
-            // so the original build outputs can be replaced by the compiler.
+            SweepRetiredShadows(mod);
+
+            std::error_code existsEc;
+            if (!std::filesystem::exists(mod.dllPath, existsEc) || existsEc)
+            {
+                return ReloadResult::FileNotFound;
+            }
+
+            // Step 1: Mint a unique generation-numbered shadow path so copying the
+            // new DLL never collides with a still-mapped previous shadow DLL on Windows
+            // (ERROR_SHARING_VIOLATION) or overwrites a live mmap'd .so on POSIX.
+            const uint32_t nextGen = ++mod.shadowGeneration;
+            const std::filesystem::path candidateShadow = BuildShadowPath(mod.dllPath, mod.name, nextGen);
+
             std::error_code ec;
-            std::filesystem::copy_file(mod.dllPath, mod.shadowPath, std::filesystem::copy_options::overwrite_existing,
+            std::filesystem::copy_file(mod.dllPath, candidateShadow, std::filesystem::copy_options::overwrite_existing,
                                        ec);
             if (!ec)
             {
-                std::filesystem::copy_file(mod.dllPath.string() + ".sparkabi", mod.shadowPath.string() + ".sparkabi",
+                std::filesystem::copy_file(mod.dllPath.string() + ".sparkabi", candidateShadow.string() + ".sparkabi",
                                            std::filesystem::copy_options::overwrite_existing, ec);
             }
             if (ec)
             {
                 SPARK_LOG_WARN(Spark::LogCategory::Core, "HotReload: Failed to copy DLL for module '%s'",
                                mod.name.c_str());
-                std::error_code cleanupError;
-                std::filesystem::remove(mod.shadowPath.string() + ".sparkabi", cleanupError);
-                std::filesystem::remove(mod.shadowPath, cleanupError);
+                TryRemoveShadowArtifact(candidateShadow);
                 return ReloadResult::CopyFailed;
             }
 
             // Step 2: Stage the replacement while the current module remains
             // live. A failed callback must not retire the working instance.
-            if (!m_onReload || !m_onReload(mod.name, mod.shadowPath))
+            if (!m_onReload || !m_onReload(mod.name, candidateShadow))
             {
                 SPARK_LOG_ERROR(Spark::LogCategory::Core, "HotReload: Failed to stage module '%s'", mod.name.c_str());
-                std::error_code cleanupError;
-                std::filesystem::remove(mod.shadowPath.string() + ".sparkabi", cleanupError);
-                std::filesystem::remove(mod.shadowPath, cleanupError);
+                TryRemoveShadowArtifact(candidateShadow);
                 return ReloadResult::LoadFailed;
             }
 
             // Step 3: Commit by retiring the previous instance only after the
-            // replacement callback reports it is fully usable.
+            // replacement callback reports it is fully usable, then clean up
+            // the retired shadow file once its handle has been unloaded.
+            const std::filesystem::path previousShadow =
+                (mod.reloadCount > 0) ? mod.shadowPath : std::filesystem::path{};
+
             if (m_onUnload)
                 m_onUnload(mod.name);
 
+            mod.shadowPath = candidateShadow;
             mod.reloadCount++;
-            SPARK_LOG_INFO(Spark::LogCategory::Core, "HotReload: Successfully reloaded module '%s' (count: %u)",
-                           mod.name.c_str(), mod.reloadCount);
+
+            if (!previousShadow.empty() && previousShadow != candidateShadow)
+            {
+                if (!TryRemoveShadowArtifact(previousShadow))
+                {
+                    mod.retiredShadowPaths.push_back(previousShadow);
+                }
+            }
+
+            SPARK_LOG_INFO(Spark::LogCategory::Core,
+                           "HotReload: Successfully reloaded module '%s' (count: %u, gen: %u)", mod.name.c_str(),
+                           mod.reloadCount, nextGen);
             return ReloadResult::Success;
         }
 

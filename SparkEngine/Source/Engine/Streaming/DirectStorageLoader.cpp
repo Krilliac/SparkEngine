@@ -6,14 +6,18 @@
  */
 
 #include "DirectStorageLoader.h"
+#include "../../Utils/FileUtils.h"
 #include "../../Utils/LogMacros.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <fstream>
+#include <new>
 #include <thread>
+#include <utility>
 
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <windows.h>
@@ -42,16 +46,15 @@ namespace Spark::Streaming
         m_stats.usingGPUDecompression = false;
 
 #ifdef SPARK_PLATFORM_WINDOWS
-        HMODULE dstorageModule = LoadLibraryA("dstorage.dll");
+        HMODULE dstorageModule = LoadLibraryExW(L"dstorage.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (dstorageModule != nullptr)
         {
-            // DirectStorage runtime is present on this system.
-            // Full integration would call DStorageGetFactory() here to create
-            // an IDStorageFactory, then CreateQueue() for an IDStorageQueue.
-            // Requires a valid ID3D12Device passed via graphicsDevice parameter.
-            m_stats.usingDirectStorage = (graphicsDevice != nullptr);
+            // DirectStorage runtime is present in System32, but no IDStorageQueue
+            // hardware pipeline is wired yet; keep usingDirectStorage = false until
+            // a real hardware queue is created.
             FreeLibrary(dstorageModule);
         }
+        static_cast<void>(graphicsDevice);
 #else
         // DirectStorage is Windows-only; Linux/macOS use async I/O fallback.
         static_cast<void>(graphicsDevice);
@@ -65,24 +68,22 @@ namespace Spark::Streaming
 
     void DirectStorageLoader::Shutdown()
     {
-        {
-            std::lock_guard lock(m_mutex);
-            // Idempotent: Shutdown is called from both the engine teardown path and
-            // static-destructor cleanup, producing duplicate log lines otherwise.
-            if (m_initialized)
-            {
-                SPARK_LOG_INFO(Spark::LogCategory::Scene,
-                               "DirectStorageLoader shutting down (%zu active, %llu total bytes)",
-                               m_activeRequests.size(), static_cast<unsigned long long>(m_stats.totalBytesLoaded));
-                m_activeRequests.clear();
-                while (!m_pendingQueue.empty())
-                    m_pendingQueue.pop();
-                m_initialized = false;
-            }
-        }
-        // Workers take m_mutex to publish stats, so they are joined after it is released.
-        // Flush may have started workers without Initialize, so this runs unconditionally.
+        // Stop and join workers before clearing containers: workers lock m_mutex to
+        // publish bandwidth stats, and Flush() may have started workers even without Initialize().
         StopIoWorkers();
+
+        std::lock_guard lock(m_mutex);
+        if (m_initialized)
+        {
+            SPARK_LOG_INFO(Spark::LogCategory::Scene,
+                           "DirectStorageLoader shutting down (%zu active, %llu total bytes)", m_activeRequests.size(),
+                           static_cast<unsigned long long>(m_stats.totalBytesLoaded));
+            m_initialized = false;
+        }
+        m_activeRequests.clear();
+        m_pendingQueue.clear();
+        m_completedRequests.clear();
+        m_stats.pendingRequests = 0;
     }
 
     LoadRequestHandle DirectStorageLoader::Submit(const LoadRequest& request)
@@ -97,7 +98,7 @@ namespace Spark::Streaming
         internal->handle = {newId};
         internal->status.store(LoadStatus::Pending, std::memory_order_relaxed);
 
-        m_pendingQueue.push(internal);
+        m_pendingQueue.push_back(internal);
         m_stats.totalRequests++;
         m_stats.pendingRequests++;
 
@@ -115,9 +116,13 @@ namespace Spark::Streaming
 
         while (!m_pendingQueue.empty())
         {
-            auto req = m_pendingQueue.front();
-            m_pendingQueue.pop();
-            req->status.store(LoadStatus::InProgress, std::memory_order_relaxed);
+            auto req = std::move(m_pendingQueue.front());
+            m_pendingQueue.pop_front();
+            if (req->cancelled.load(std::memory_order_acquire))
+            {
+                continue;
+            }
+            req->status.store(LoadStatus::InProgress, std::memory_order_release);
             m_activeRequests.push_back(req);
 
             // DirectStorage path would submit to IDStorageQueue here.
@@ -128,70 +133,138 @@ namespace Spark::Streaming
 
     void DirectStorageLoader::ProcessCompletions()
     {
-        std::lock_guard lock(m_mutex);
-
-        for (auto it = m_activeRequests.begin(); it != m_activeRequests.end();)
+        struct ReadyCallback
         {
-            auto& req = *it;
-            LoadStatus completionStatus = req->status.load(std::memory_order_acquire);
-            if (completionStatus == LoadStatus::Completed || completionStatus == LoadStatus::Failed)
-            {
-                m_stats.pendingRequests--;
-                if (req->cancelled.load())
-                {
-                    completionStatus = LoadStatus::Failed;
-                    req->status.store(completionStatus, std::memory_order_relaxed);
-                }
-                if (completionStatus == LoadStatus::Failed)
-                    m_stats.failedRequests++;
+            LoadCompletionCallback callback;
+            LoadRequestHandle handle;
+            LoadStatus status = LoadStatus::Failed;
+        };
+        std::vector<ReadyCallback> callbacksToInvoke;
 
-                if (req->request.callback && !req->cancelled.load())
-                {
-                    req->request.callback(req->handle, completionStatus);
-                }
-                it = m_activeRequests.erase(it);
-            }
-            else
+        {
+            std::lock_guard lock(m_mutex);
+
+            for (auto it = m_activeRequests.begin(); it != m_activeRequests.end();)
             {
-                ++it;
+                auto& req = *it;
+                LoadStatus completionStatus = req->status.load(std::memory_order_acquire);
+                if (completionStatus == LoadStatus::Completed || completionStatus == LoadStatus::Failed)
+                {
+                    if (m_stats.pendingRequests > 0)
+                        m_stats.pendingRequests--;
+
+                    const bool wasCancelled = req->cancelled.load(std::memory_order_acquire);
+                    if (wasCancelled)
+                    {
+                        completionStatus = LoadStatus::Failed;
+                        req->status.store(completionStatus, std::memory_order_release);
+                        req->cpuData.clear();
+                    }
+                    if (completionStatus == LoadStatus::Failed)
+                    {
+                        m_stats.failedRequests++;
+                    }
+
+                    LoadCompletionCallback cb = std::move(req->request.callback);
+                    req->request.callback = nullptr;
+
+                    if (completionStatus == LoadStatus::Completed &&
+                        req->request.destination == LoadDestination::CPUMemory)
+                    {
+                        m_completedRequests[req->handle.id] = req;
+                    }
+
+                    if (cb && !wasCancelled)
+                    {
+                        callbacksToInvoke.push_back({std::move(cb), req->handle, completionStatus});
+                    }
+                    it = m_activeRequests.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
             }
+        }
+
+        // Invoke user callbacks outside m_mutex so callbacks may safely call
+        // GetLoadedData(), ReleaseLoadedData(), Submit(), or Cancel().
+        for (auto& ready : callbacksToInvoke)
+        {
+            ready.callback(ready.handle, ready.status);
         }
     }
 
     bool DirectStorageLoader::Cancel(LoadRequestHandle handle)
     {
+        if (!handle.IsValid())
+            return false;
+
         std::lock_guard lock(m_mutex);
+
+        for (auto it = m_pendingQueue.begin(); it != m_pendingQueue.end(); ++it)
+        {
+            if ((*it)->handle.id == handle.id)
+            {
+                (*it)->cancelled.store(true, std::memory_order_release);
+                (*it)->status.store(LoadStatus::Failed, std::memory_order_release);
+                if (m_stats.pendingRequests > 0)
+                    m_stats.pendingRequests--;
+                m_stats.failedRequests++;
+                m_pendingQueue.erase(it);
+                return true;
+            }
+        }
 
         for (auto& req : m_activeRequests)
         {
             if (req->handle.id == handle.id)
             {
-                const LoadStatus status = req->status.load(std::memory_order_relaxed);
+                const LoadStatus status = req->status.load(std::memory_order_acquire);
                 if (status == LoadStatus::Pending)
                 {
-                    req->status.store(LoadStatus::Failed, std::memory_order_relaxed);
-                    req->cancelled.store(true);
+                    req->cancelled.store(true, std::memory_order_release);
+                    req->status.store(LoadStatus::Failed, std::memory_order_release);
                     return true;
                 }
                 if (status == LoadStatus::InProgress)
                 {
-                    req->cancelled.store(true);
+                    req->cancelled.store(true, std::memory_order_release);
                     return true;
                 }
+                return false;
             }
         }
+
         return false;
     }
 
     LoadStatus DirectStorageLoader::GetStatus(LoadRequestHandle handle) const
     {
+        if (!handle.IsValid())
+            return LoadStatus::Failed;
+
         std::lock_guard lock(m_mutex);
 
-        for (const auto& req : m_activeRequests)
+        for (const auto& req : m_pendingQueue)
         {
             if (req->handle.id == handle.id)
                 return req->status.load(std::memory_order_acquire);
         }
+
+        for (const auto& req : m_activeRequests)
+        {
+            if (req->handle.id == handle.id)
+            {
+                if (req->cancelled.load(std::memory_order_acquire))
+                    return LoadStatus::Failed;
+                return req->status.load(std::memory_order_acquire);
+            }
+        }
+
+        if (m_completedRequests.contains(handle.id))
+            return LoadStatus::Completed;
+
         return LoadStatus::Failed;
     }
 
@@ -199,9 +272,18 @@ namespace Spark::Streaming
     {
         std::lock_guard lock(m_mutex);
 
+        auto completedIt = m_completedRequests.find(handle.id);
+        if (completedIt != m_completedRequests.end())
+        {
+            if (outSize)
+                *outSize = completedIt->second->cpuData.size();
+            return completedIt->second->cpuData.data();
+        }
+
         for (const auto& req : m_activeRequests)
         {
-            if (req->handle.id == handle.id && req->status.load(std::memory_order_acquire) == LoadStatus::Completed)
+            if (req->handle.id == handle.id && !req->cancelled.load(std::memory_order_acquire) &&
+                req->status.load(std::memory_order_acquire) == LoadStatus::Completed)
             {
                 if (outSize)
                     *outSize = req->cpuData.size();
@@ -216,6 +298,15 @@ namespace Spark::Streaming
     void DirectStorageLoader::ReleaseLoadedData(LoadRequestHandle handle)
     {
         std::lock_guard lock(m_mutex);
+
+        auto completedIt = m_completedRequests.find(handle.id);
+        if (completedIt != m_completedRequests.end())
+        {
+            completedIt->second->cpuData.clear();
+            completedIt->second->cpuData.shrink_to_fit();
+            m_completedRequests.erase(completedIt);
+            return;
+        }
 
         for (auto it = m_activeRequests.begin(); it != m_activeRequests.end(); ++it)
         {
@@ -310,7 +401,24 @@ namespace Spark::Streaming
     {
         auto startTime = std::chrono::high_resolution_clock::now();
 
-        std::ifstream file(req.request.filePath, std::ios::binary | std::ios::ate);
+        if (req.request.destination != LoadDestination::CPUMemory)
+        {
+            SPARK_LOG_WARN(
+                Spark::LogCategory::Scene,
+                "DirectStorageLoader: GPU destination %u unsupported without hardware DirectStorage queue ('%s')",
+                static_cast<unsigned>(req.request.destination), req.request.filePath.c_str());
+            req.status.store(LoadStatus::Failed, std::memory_order_release);
+            return;
+        }
+
+        if (req.request.filePath.empty())
+        {
+            req.status.store(LoadStatus::Failed, std::memory_order_release);
+            return;
+        }
+
+        const std::filesystem::path fsPath = Spark::FileUtils::PathFromUtf8(req.request.filePath);
+        std::ifstream file(fsPath, std::ios::binary | std::ios::ate);
         if (!file.is_open())
         {
             // A missing asset is an *expected* failure mode for an
@@ -362,14 +470,48 @@ namespace Spark::Streaming
             return;
         }
 
-        file.seekg(static_cast<std::streamoff>(readOffset));
-
-        req.cpuData.resize(readSize);
-        file.read(reinterpret_cast<char*>(req.cpuData.data()), static_cast<std::streamsize>(readSize));
-
-        if (!file.good() && !file.eof())
+        constexpr uint64_t kMaxReadBytes = 512ull * 1024ull * 1024ull; // 512 MiB per-request safety cap
+        if (readSize > kMaxReadBytes)
         {
-            SPARK_LOG_DEBUG(Spark::LogCategory::Scene, "Read error on file: %s", req.request.filePath.c_str());
+            SPARK_LOG_WARN(Spark::LogCategory::Scene,
+                           "DirectStorageLoader: read size %llu exceeds 512 MiB cap for '%s'",
+                           static_cast<unsigned long long>(readSize), req.request.filePath.c_str());
+            req.status.store(LoadStatus::Failed, std::memory_order_release);
+            return;
+        }
+
+        file.seekg(static_cast<std::streamoff>(readOffset));
+        if (file.fail())
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Scene, "DirectStorageLoader: seekg(%llu) failed on '%s'",
+                           static_cast<unsigned long long>(readOffset), req.request.filePath.c_str());
+            req.status.store(LoadStatus::Failed, std::memory_order_release);
+            return;
+        }
+
+        try
+        {
+            req.cpuData.resize(static_cast<size_t>(readSize));
+        }
+        catch (const std::bad_alloc&)
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Scene,
+                            "DirectStorageLoader: out of memory allocating %llu bytes for '%s'",
+                            static_cast<unsigned long long>(readSize), req.request.filePath.c_str());
+            req.status.store(LoadStatus::Failed, std::memory_order_release);
+            return;
+        }
+
+        file.read(reinterpret_cast<char*>(req.cpuData.data()), static_cast<std::streamsize>(readSize));
+        const std::streamsize bytesRead = file.gcount();
+
+        if (file.bad() || bytesRead < 0 || static_cast<uint64_t>(bytesRead) != readSize)
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Scene,
+                           "DirectStorageLoader: short read or I/O error on '%s' (got=%lld, expected=%llu)",
+                           req.request.filePath.c_str(), static_cast<long long>(bytesRead),
+                           static_cast<unsigned long long>(readSize));
+            req.cpuData.clear();
             req.status.store(LoadStatus::Failed, std::memory_order_release);
             return;
         }

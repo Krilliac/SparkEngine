@@ -123,6 +123,9 @@ class VehiclePhysics
     /** @brief Get the underlying physics body. */
     std::shared_ptr<PhysicsBody> GetBody() const { return m_body; }
 
+    /** Detach the Jolt constraint before its chassis or world is destroyed. */
+    void DetachFromPhysicsSystem();
+
   private:
     PhysicsSystem* m_physicsSystem;
     std::shared_ptr<PhysicsBody> m_body;

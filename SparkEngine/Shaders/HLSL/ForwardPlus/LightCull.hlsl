@@ -143,10 +143,10 @@ void CSMain(
 
     // Build 4 side planes in view space (left, right, bottom, top)
     float4 frustumPlanes[4];
-    frustumPlanes[0] = float4( 1, 0, ndcMin.x * InvProjection._11, 0); // Left
-    frustumPlanes[1] = float4(-1, 0, -ndcMax.x * InvProjection._11, 0); // Right
-    frustumPlanes[2] = float4(0,  1, ndcMax.y * InvProjection._22, 0); // Bottom
-    frustumPlanes[3] = float4(0, -1, -ndcMin.y * InvProjection._22, 0); // Top
+    frustumPlanes[0] = float4( 1, 0, -ndcMin.x * InvProjection._11, 0); // Left
+    frustumPlanes[1] = float4(-1, 0, ndcMax.x * InvProjection._11, 0); // Right
+    frustumPlanes[2] = float4(0,  1, -ndcMax.y * InvProjection._22, 0); // Bottom
+    frustumPlanes[3] = float4(0, -1, ndcMin.y * InvProjection._22, 0); // Top
 
     // Normalize planes
     for (uint p = 0; p < 4; ++p)

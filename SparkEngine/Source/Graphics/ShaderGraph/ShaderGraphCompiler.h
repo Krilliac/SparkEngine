@@ -145,11 +145,16 @@ namespace Spark::Graphics
         static std::vector<uint32_t> TopologicalSort(const ShaderGraphInput& graph, uint32_t outputNodeID);
 
         /// Emit HLSL code for a single node
-        static void EmitNode(const ShaderNode& node, const ShaderGraphInput& graph, std::ostringstream& code,
-                             int& textureSlot);
+        static void EmitNode(const ShaderNode& node, std::ostringstream& code, int& textureSlot,
+                             const std::unordered_map<uint32_t, const ShaderNode*>& nodeMap,
+                             const std::unordered_map<uint64_t, const ShaderConnection*>& inputConnections);
 
         /// Get the HLSL expression for a node input (either connected variable or default value)
         static std::string ResolveInput(const ShaderNode& node, uint32_t inputIndex, const ShaderGraphInput& graph);
+
+        /// Compile-thread only. Returns an owning expression with scalar/vector coercion to the requested arity.
+        static std::string ResolveInputTyped(const ShaderNode& node, uint32_t inputIndex, const ShaderGraphInput& graph,
+                                             int targetArity);
 
         /// Find the node connected to a specific input socket
         static const ShaderConnection* FindConnectionToInput(const ShaderGraphInput& graph, uint32_t nodeID,

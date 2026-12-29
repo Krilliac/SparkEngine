@@ -26,9 +26,14 @@
 
 // Forward declarations
 class GraphicsEngine;
+class GameObject;
+class Mesh;
 
 namespace Spark::Graphics
 {
+    /// Main-thread query of bounds metadata owned by the uploaded vertex buffer.
+    /// Returns five units when the mesh has no uploaded bounds metadata.
+    float GetUploadedMeshBoundsRadius(const Mesh& mesh);
 
     /**
      * @brief Render pass configuration for the render graph.
@@ -95,6 +100,9 @@ namespace Spark::Graphics
          */
         bool Initialize(RenderDevice* device);
 
+        /// Main-thread initialization borrowing an existing engine and its device.
+        bool InitializeForGraphicsEngine(GraphicsEngine* engine);
+
         /**
          * @brief Set the graphics engine for pass delegation.
          *
@@ -121,9 +129,10 @@ namespace Spark::Graphics
          * @param viewMatrix  Camera view matrix.
          * @param projMatrix  Camera projection matrix.
          * @param cameraPos   Camera world-space position.
+         * @param visibleObjects Borrowed scene objects for the synchronous geometry pass.
          */
         void ExecuteFrame(const DirectX::XMMATRIX& viewMatrix, const DirectX::XMMATRIX& projMatrix,
-                          const DirectX::XMFLOAT3& cameraPos);
+                          const DirectX::XMFLOAT3& cameraPos, const std::vector<GameObject*>& visibleObjects = {});
 
         /**
          * @brief Register a custom render pass.
@@ -164,7 +173,7 @@ namespace Spark::Graphics
             bool enabled = true;
         };
 
-        void BuildDefaultPasses();
+        void BuildDefaultPasses(bool forwardGeometry = false);
         void SortPasses();
 
         RenderDevice* m_device = nullptr;
@@ -172,6 +181,8 @@ namespace Spark::Graphics
         std::unique_ptr<RenderGraph> m_renderGraph;
         std::vector<RegisteredPass> m_passes;
         bool m_passesDirty = true;
+
+        std::vector<GameObject*> m_frameObjects; ///< Borrowed only for synchronous graph execution.
 
         /// Per-frame camera state, stored by ExecuteFrame for use by pass lambdas.
         DirectX::XMMATRIX m_frameView = DirectX::XMMatrixIdentity();
