@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <set>
 #include <system_error>
 
@@ -22,6 +23,7 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #if defined(__linux__)
 #include <sys/syscall.h>
 #endif
@@ -51,6 +53,37 @@ namespace SparkBuild::ArchiveExtraction
         constexpr uint16_t kZip64ExtraFieldId = 0x0001;
 
         std::atomic<uint64_t> g_stagingSequence{0};
+
+        // File identity comes from the native regular-file metadata. The caller counts
+        // directory entries with that identity and compares them with its link
+        // count after the complete walk, permitting links wholly inside staging.
+        bool ReadFileIdentity(const fs::path& path, std::array<uint64_t, 3>& identity, uintmax_t& links)
+        {
+#ifdef SPARK_PLATFORM_WINDOWS
+            HANDLE file = ::CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+                return false;
+            BY_HANDLE_FILE_INFORMATION info{};
+            const bool valid = ::GetFileType(file) == FILE_TYPE_DISK && ::GetFileInformationByHandle(file, &info) &&
+                               (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
+            ::CloseHandle(file);
+            if (!valid)
+                return false;
+            identity = {info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow};
+            links = info.nNumberOfLinks;
+#else
+            struct stat info
+            {
+            };
+            if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+                return false;
+            identity = {static_cast<uint64_t>(info.st_dev), static_cast<uint64_t>(info.st_ino), 0};
+            links = static_cast<uintmax_t>(info.st_nlink);
+#endif
+            return links != 0;
+        }
 
         uint16_t ReadU16(const std::vector<unsigned char>& bytes, size_t offset)
         {
@@ -565,10 +598,16 @@ namespace SparkBuild::ArchiveExtraction
 #endif
             if (type == fs::file_type::regular)
             {
-                const auto links = fs::hard_link_count(entry, ec);
-                if (ec || links > 1)
+                std::array<uint64_t, 3> identity{};
+                uintmax_t links = 0;
+                if (!ReadFileIdentity(entry, identity, links))
                 {
-                    error = "archive produced a hard-linked or unreadable file: '" + entry.string() + "'";
+                    error = "archive produced an unreadable regular file: '" + entry.string() + "'";
+                    return false;
+                }
+                if (links > 1)
+                {
+                    error = "archive regular file has hard-link peers: '" + entry.string() + "'";
                     return false;
                 }
                 continue;

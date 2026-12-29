@@ -85,13 +85,13 @@ namespace Terrafront
                 // Subtle plate behind rows the local player is part of.
                 dl->AddRectFilled(ImVec2(x - 6.0f * scale, y - 2.0f * scale),
                                   ImVec2(right + 6.0f * scale, y + wK.y + 2.0f * scale),
-                                  ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 1.0f, 1.0f, 0.12f * a)), 3.0f * scale);
+                                  TFUi::FadedInk(TFUi::Role::Text, 0.12f * a), 3.0f * scale);
             }
             dl->AddText(ImVec2(x, y), HudDetail::FactionCol(e.killerF, a), e.killer.c_str());
             x += wK.x;
-            dl->AddText(ImVec2(x, y), ImGui::ColorConvertFloat4ToU32(ImVec4(0.75f, 0.75f, 0.75f, a)), mid.c_str());
+            dl->AddText(ImVec2(x, y), TFUi::FadedInk(TFUi::Role::TextSecondary, a), mid.c_str());
             x += wM.x;
-            dl->AddText(ImVec2(x, y), ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 0.35f, 0.25f, a)), hs);
+            dl->AddText(ImVec2(x, y), TFUi::FadedInk(TFUi::Role::Error, a), hs);
             x += wH.x;
             dl->AddText(ImVec2(x, y), HudDetail::FactionCol(e.victimF, a), e.victim.c_str());
             y += wK.y + 4.0f * scale;
@@ -117,7 +117,7 @@ namespace Terrafront
             const float center = -kPi * 0.5f + static_cast<float>(i) * (kPi * 0.25f);
             const float half = kPi * 0.125f * 0.8f;
             dl->PathArcTo(c, octRadius, center - half, center + half, 12);
-            dl->PathStroke(ImGui::ColorConvertFloat4ToU32(ImVec4(0.95f, 0.15f, 0.12f, a * 0.9f)), 0, 6.0f * scale);
+            dl->PathStroke(TFUi::FadedInk(TFUi::Role::Error, a * 0.9f), 0, 6.0f * scale);
         }
 
         // World-anchored pings rotate with the camera (direction stored world XZ).
@@ -136,12 +136,11 @@ namespace Terrafront
             const float center = -kPi * 0.5f + rel;
             const float half = 0.26f + 0.10f * a;
             dl->PathArcTo(c, pingRadius, center - half, center + half, 14);
-            dl->PathStroke(ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 0.42f, 0.10f, a)), 0, 7.0f * scale);
+            dl->PathStroke(TFUi::FadedInk(TFUi::Role::Warning, a), 0, 7.0f * scale);
             // Direction tip so the arc reads as an arrow, not a ring segment.
             const float tipX = c.x + std::cos(center) * (pingRadius + 9.0f * scale);
             const float tipY = c.y + std::sin(center) * (pingRadius + 9.0f * scale);
-            dl->AddCircleFilled(ImVec2(tipX, tipY), 3.0f * scale,
-                                ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 0.55f, 0.2f, a)));
+            dl->AddCircleFilled(ImVec2(tipX, tipY), 3.0f * scale, TFUi::FadedInk(TFUi::Role::Warning, a));
         }
     }
 
@@ -151,15 +150,17 @@ namespace Terrafront
         ImGuiViewport* vp = ImGui::GetMainViewport();
         const ImVec2 c(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f);
 
-        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(0, 0, 0, 140));
+        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
+                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 140));
         const float scale = TFUi::UiScale();
 
-        CombatTextCentered(dl, 40.0f * scale, ImVec2(c.x, c.y - 80.0f * scale), IM_COL32(235, 60, 55, 235),
+        CombatTextCentered(dl, 40.0f * scale, ImVec2(c.x, c.y - 80.0f * scale), TFUi::Ink(TFUi::Role::Error, 235),
                            "YOU ARE DOWN");
 
         char timer[32];
         std::snprintf(timer, sizeof(timer), "%.1f", m_respawnLeft);
-        CombatTextCentered(dl, 64.0f * scale, ImVec2(c.x, c.y - 10.0f * scale), IM_COL32(240, 240, 240, 240), timer);
+        CombatTextCentered(dl, 64.0f * scale, ImVec2(c.x, c.y - 10.0f * scale), TFUi::Ink(TFUi::Role::Text, 240),
+                           timer);
 
         // Death summary: who / weapon / distance (+ headshot marker).
         if (m_death.valid)
@@ -172,12 +173,13 @@ namespace Terrafront
                 std::snprintf(line, sizeof(line), "Killed by %s   [%s]%s", m_death.killerName.c_str(),
                               m_death.weaponName.c_str(), m_death.headshot ? "   HEADSHOT" : "");
             CombatTextCentered(dl, 18.0f * scale, ImVec2(c.x, c.y + 34.0f * scale),
-                               m_death.headshot ? IM_COL32(250, 120, 100, 235) : IM_COL32(215, 215, 220, 225), line);
+                               m_death.headshot ? TFUi::Ink(TFUi::Role::Error, 235) : TFUi::Ink(TFUi::Role::Text, 225),
+                               line);
         }
 
         if (m_deployCooldown > 0.0f)
         {
-            CombatTextCentered(dl, 22.0f * scale, ImVec2(c.x, c.y + 66.0f * scale), IM_COL32(160, 220, 160, 230),
+            CombatTextCentered(dl, 22.0f * scale, ImVec2(c.x, c.y + 66.0f * scale), TFUi::Ink(TFUi::Role::Success, 230),
                                "DEPLOY REQUESTED...");
         }
         else
@@ -185,8 +187,7 @@ namespace Terrafront
             const bool ready = m_respawnLeft <= 0.0f;
             const float pulse = ready ? 0.65f + 0.35f * std::sin(static_cast<float>(ImGui::GetTime()) * 4.0f) : 0.45f;
             CombatTextCentered(dl, 22.0f * scale, ImVec2(c.x, c.y + 66.0f * scale),
-                               ImGui::ColorConvertFloat4ToU32(ImVec4(0.95f, 0.95f, 0.95f, pulse)),
-                               "PRESS SPACE TO DEPLOY AT SKYANCHOR");
+                               TFUi::FadedInk(TFUi::Role::Text, pulse), "PRESS SPACE TO DEPLOY AT SKYANCHOR");
         }
 
         // SPACE -> skyanchor spawn request (server validates the respawn timer).

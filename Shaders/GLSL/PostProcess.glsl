@@ -204,7 +204,7 @@ void main()
 #endif
 
     // Gamma correction
-    color = pow(color, vec3(1.0 / u_Gamma));
+    color = pow(max(color, vec3(0.0)), vec3(1.0 / max(u_Gamma, 1e-4)));
 
     outColor = vec4(color, 1.0);
 }

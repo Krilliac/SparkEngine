@@ -623,7 +623,13 @@ namespace Spark
                 }
             }
 
-            void GLCommandList::Begin() {}
+            void GLCommandList::Begin()
+            {
+                // Another command list may have changed GL state since the previous recording.
+                m_lastBoundPipeline.reset();
+                m_currentVAO = 0;
+                m_currentProgram = 0;
+            }
             void GLCommandList::End()
             {
                 // Intentionally no glFlush() here — flushing every command list

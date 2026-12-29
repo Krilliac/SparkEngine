@@ -4,11 +4,9 @@
  * @author Spark Engine Team
  * @date 2025
  *
- * Compiles HLSL to DirectX bytecode (DXBC, SM 5.0/5.1) through
- * RHIFactory::CompileShader, which wraps d3dcompiler_47 on Windows. Backends
- * whose compiler is not integrated (Vulkan/SPIR-V, OpenGL/GLSL from HLSL) are
- * reported as failures with a non-zero exit status — the tool never writes an
- * output file that is just a copy of its input.
+ * Compiles HLSL to DXBC through D3DCompile or DXIL/SPIR-V through discovered DXC,
+ * and GLSL to SPIR-V through glslangValidator. Compiler processes receive discrete
+ * arguments without a command shell. Missing compilers and invalid output fail closed.
  *
  * Usage:
  *   SparkShaderCompiler <input> [options]
@@ -16,7 +14,7 @@
  * Options:
  *   -o <path>        Output file path
  *   -stage <stage>   Shader stage: vertex, pixel, geometry, hull, domain, compute
- *   -backend <api>   Target backend: d3d11, vulkan, opengl, auto (default: auto)
+ *   -backend <api>   Target backend: d3d11, d3d12, vulkan, opengl, auto (default: auto)
  *   -entry <name>    Entry point function name (default: main)
  *   -D<DEFINE>       Add preprocessor define
  *   -I<path>         Add include search path
@@ -66,6 +64,7 @@ static fs::path Utf8Path(const std::string& text)
 #include "../../SparkEngine/Source/Graphics/RHI/RHITypes.h"
 
 #include "BatchOutputPath.h"
+#include "OfflineShaderCompiler.h"
 
 #ifndef SPARK_SHADER_COMPILER_VERSION
 #error "SPARK_SHADER_COMPILER_VERSION must be supplied by the build system"
@@ -80,10 +79,10 @@ struct CompilerConfig
     std::string inputFile;
     std::string outputFile;
     std::string entryPoint = "main";
+    std::string profile;
     Spark::RHI::RHIShaderStage stage = Spark::RHI::RHIShaderStage::Vertex;
     bool stageExplicit = false;
     Spark::RHI::GraphicsBackend targetBackend = Spark::RHI::GraphicsBackend::Auto;
-    Spark::RHI::ShaderLanguage sourceLanguage = Spark::RHI::ShaderLanguage::Auto;
     std::vector<std::string> defines;
     std::vector<std::string> includePaths;
     bool optimization = true;
@@ -109,8 +108,8 @@ static void PrintUsage(const char* programName)
               << "  -stage <stage>   Shader stage: vertex, pixel, geometry, hull, domain, compute,\n"
               << "                   raygen, closesthit, miss, anyhit, intersection, callable\n"
               << "  -backend <api>   Target backend: d3d11, d3d12, vulkan, opengl, auto (default: auto,\n"
-              << "                   inferred from the source extension; only d3d11/d3d12 have an\n"
-              << "                   integrated compiler)\n"
+              << "                   inferred from the source extension)\n"
+              << "  -profile <sm>    Explicit shader profile (e.g. vs_6_0 or ps_5_0)\n"
               << "  -entry <name>    Entry point (default: main)\n"
               << "  -D<DEFINE>       Add preprocessor define\n"
               << "  -I<path>         Add include search path\n"
@@ -118,7 +117,7 @@ static void PrintUsage(const char* programName)
               << "  -Od              Disable optimization\n"
               << "  -Zi              Enable debug info\n"
               << "  -validate        Run the compiler but write nothing; non-zero unless the\n"
-              << "                   backend has an integrated compiler and the shader compiles\n"
+              << "                   backend has an available compiler and the shader compiles\n"
               << "  -reflect         Print shader reflection data (SPIR-V output only)\n"
               << "  -batch <dir>     Compile all shaders in directory (not with a positional input)\n"
               << "  -v               Verbose output\n"
@@ -128,7 +127,7 @@ static void PrintUsage(const char* programName)
               << "Examples:\n"
               << "  " << programName << " BasicVS.hlsl -stage vertex -backend d3d11 -o BasicVS.cso\n"
               << "  " << programName << " PBR.hlsl -stage pixel -backend vulkan -o PBR.spv\n"
-              << "  " << programName << " Water.glsl -stage vertex -backend opengl -validate\n"
+              << "  " << programName << " Water.glsl -stage vertex -backend vulkan -validate\n"
               << "  " << programName << " -batch Shaders/HLSL -backend vulkan\n";
 }
 
@@ -240,12 +239,16 @@ static Spark::RHI::GraphicsBackend ResolveBackend(Spark::RHI::GraphicsBackend re
     if (ext == ".hlsl" || ext == ".fx" || ext == ".vs" || ext == ".ps" || ext == ".gs" || ext == ".cs" ||
         ext == ".hs" || ext == ".ds")
     {
+#ifdef _WIN32
         return Spark::RHI::GraphicsBackend::D3D11;
+#else
+        return Spark::RHI::GraphicsBackend::Vulkan;
+#endif
     }
     if (ext == ".glsl" || ext == ".vert" || ext == ".frag" || ext == ".geom" || ext == ".comp" || ext == ".tesc" ||
         ext == ".tese")
     {
-        return Spark::RHI::GraphicsBackend::OpenGL;
+        return Spark::RHI::GraphicsBackend::Vulkan;
     }
     if (ext == ".rgen" || ext == ".rmiss" || ext == ".rchit" || ext == ".rahit" || ext == ".rint" || ext == ".rcall")
     {
@@ -253,19 +256,6 @@ static Spark::RHI::GraphicsBackend ResolveBackend(Spark::RHI::GraphicsBackend re
     }
 
     return Spark::RHI::GraphicsBackend::Auto;
-}
-
-/// True when a real compiler stands behind this backend. Only the Direct3D
-/// path is wired (d3dcompiler_47); everything else is a passthrough or a stub,
-/// which -validate must not report as a pass.
-static bool HasIntegratedCompiler(Spark::RHI::GraphicsBackend backend)
-{
-#ifdef _WIN32
-    return backend == Spark::RHI::GraphicsBackend::D3D11 || backend == Spark::RHI::GraphicsBackend::D3D12;
-#else
-    (void)backend;
-    return false;
-#endif
 }
 
 /// One planned batch compile: a discovered source and the artifact it writes.
@@ -341,7 +331,7 @@ static bool PlanBatchOutputs(const std::vector<std::string>& shaderFiles, const 
         const fs::path artifact = Utf8Path(InferOutputPath(PathUtf8(*relative), fileBackend));
         if (!CheckDestination(root, artifact))
         {
-            std::cerr << "Error: redirected or invalid batch destination '" << (root / artifact) << "'\n";
+            std::cerr << "Error: redirected or invalid batch destination '" << PathUtf8(root / artifact) << "'\n";
             return false;
         }
         item.output = PathUtf8(root / artifact);
@@ -493,11 +483,17 @@ static bool PublishShader(const fs::path& output, const std::vector<uint8_t>& by
             fs::remove(directory, ignored);
         }
     } cleanup{temporary, staging};
-    if (!Spark::RHI::SaveCompiledShader(PathUtf8(temporary), bytecode) ||
-        fs::file_size(temporary, ec) != bytecode.size() || ec)
+    std::ofstream stream(temporary, std::ios::binary);
+    stream.write(reinterpret_cast<const char*>(bytecode.data()), static_cast<std::streamsize>(bytecode.size()));
+    stream.close();
+    if (!stream || fs::file_size(temporary, ec) != bytecode.size() || ec)
         return false;
+#ifdef _WIN32
+    return MoveFileExW(temporary.c_str(), output.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+#else
     fs::rename(temporary, output, ec);
     return !ec;
+#endif
 }
 
 static int CompileSingleShader(const CompilerConfig& config)
@@ -507,13 +503,6 @@ static int CompileSingleShader(const CompilerConfig& config)
     {
         std::cerr << "ERROR: Cannot infer a target backend for " << config.inputFile
                   << ": pass -backend d3d11|d3d12|vulkan|opengl\n";
-        return 1;
-    }
-
-    if (!HasIntegratedCompiler(backend))
-    {
-        std::cout << config.inputFile << " - SKIPPED (no compiler backend integrated for "
-                  << Spark::RHI::GetBackendName(backend) << ")\n";
         return 1;
     }
 
@@ -529,22 +518,30 @@ static int CompileSingleShader(const CompilerConfig& config)
 
     auto startTime = std::chrono::high_resolution_clock::now();
 
-    // Build compile options
-    Spark::RHI::ShaderCompileOptions options;
-    options.stage = config.stage;
-    options.sourceFile = config.inputFile;
-    options.entryPoint = config.entryPoint;
-    options.targetBackend = backend;
-    options.sourceLanguage = config.sourceLanguage;
-    options.targetLanguage = Spark::RHI::ShaderLanguage::Auto;
-    options.optimizationEnabled = config.optimization;
-    options.debugInfoEnabled = config.debugInfo;
-    options.defines = config.defines;
-    options.includePaths = config.includePaths;
-    options.generateReflection = config.reflect;
-
-    // Compile through RHI pipeline
-    Spark::RHI::ShaderCompileResult result = Spark::RHI::CompileShader(options);
+    SparkShaderCompiler::Offline::Options offline;
+    std::error_code sourceError;
+    offline.sourceFile = fs::absolute(Utf8Path(config.inputFile), sourceError);
+    if (sourceError)
+    {
+        std::cerr << "ERROR: Cannot resolve input path\n";
+        return 1;
+    }
+    offline.filename = config.inputFile;
+    offline.stage = StageToString(config.stage);
+    std::transform(offline.stage.begin(), offline.stage.end(), offline.stage.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    offline.backend = backend == Spark::RHI::GraphicsBackend::Vulkan  ? "vulkan"
+                      : backend == Spark::RHI::GraphicsBackend::D3D12 ? "d3d12"
+                      : backend == Spark::RHI::GraphicsBackend::D3D11 ? "d3d11"
+                                                                      : "opengl";
+    offline.profile = config.profile;
+    offline.entryPoint = config.entryPoint;
+    offline.defines = config.defines;
+    offline.includePaths = config.includePaths;
+    offline.optimization = config.optimization;
+    offline.debugInfo = config.debugInfo;
+    Spark::RHI::ShaderCompileResult result;
+    result.success = SparkShaderCompiler::Offline::Compile(offline, result.bytecode, result.errorMessage);
 
     auto endTime = std::chrono::high_resolution_clock::now();
     float elapsed = std::chrono::duration<float, std::milli>(endTime - startTime).count();
@@ -647,8 +644,8 @@ static ParseResult ParseArgs(int argc, char* argv[], CompilerConfig& config)
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
-        const bool needsValue =
-            arg == "-o" || arg == "-stage" || arg == "-backend" || arg == "-entry" || arg == "-batch";
+        const bool needsValue = arg == "-o" || arg == "-stage" || arg == "-backend" || arg == "-entry" ||
+                                arg == "-batch" || arg == "-profile" || arg == "-T";
         if (needsValue && (i + 1 >= argc || argv[i + 1][0] == '\0' || argv[i + 1][0] == '-'))
         {
             std::cerr << "Error: missing value for " << arg << "\n";
@@ -679,6 +676,10 @@ static ParseResult ParseArgs(int argc, char* argv[], CompilerConfig& config)
         else if (arg == "-backend")
         {
             config.targetBackend = ParseBackend(argv[++i]);
+        }
+        else if (arg == "-profile" || arg == "-T")
+        {
+            config.profile = argv[++i];
         }
         else if (arg == "-entry")
         {
@@ -761,7 +762,7 @@ static ParseResult ParseArgs(int argc, char* argv[], CompilerConfig& config)
 // MAIN
 // ============================================================================
 
-int main(int argc, char* argv[])
+static int RunCompiler(int argc, char* argv[])
 try
 {
     if (argc == 2 && (std::string(argv[1]) == "--version" || std::string(argv[1]) == "-version"))
@@ -934,3 +935,54 @@ catch (const std::exception& error)
     std::cerr << "Error: " << error.what() << "\n";
     return 1;
 }
+
+#ifdef _WIN32
+static std::string WideArgumentToUtf8(const wchar_t* text)
+{
+    if (text == nullptr || *text == L'\0')
+    {
+        return {};
+    }
+    const int length = static_cast<int>(std::wcslen(text));
+    const int needed = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, length, nullptr, 0, nullptr, nullptr);
+    if (needed <= 0)
+    {
+        throw std::runtime_error("Invalid UTF-16 command-line argument");
+    }
+    std::string utf8(static_cast<std::size_t>(needed), '\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text, length, utf8.data(), needed, nullptr, nullptr) !=
+        needed)
+    {
+        throw std::runtime_error("Failed to convert UTF-16 command-line argument");
+    }
+    return utf8;
+}
+
+int wmain(int argc, wchar_t* argv[])
+try
+{
+    std::vector<std::string> arguments;
+    arguments.reserve(static_cast<std::size_t>(argc));
+    for (int i = 0; i < argc; ++i)
+    {
+        arguments.push_back(WideArgumentToUtf8(argv[i]));
+    }
+    std::vector<char*> utf8Arguments;
+    utf8Arguments.reserve(arguments.size());
+    for (auto& argument : arguments)
+    {
+        utf8Arguments.push_back(argument.data());
+    }
+    return RunCompiler(argc, utf8Arguments.data());
+}
+catch (const std::exception& error)
+{
+    std::cerr << "Error: " << error.what() << "\n";
+    return 1;
+}
+#else
+int main(int argc, char* argv[])
+{
+    return RunCompiler(argc, argv);
+}
+#endif

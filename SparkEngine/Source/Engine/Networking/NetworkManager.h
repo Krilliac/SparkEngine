@@ -46,7 +46,7 @@
 #include <array>
 #include "NetworkInterpolation.h"
 #include "NetworkTrustStore.h"
-#include "NetworkWireLimits.h"
+#include "GatewayWireProtocol.h"
 #include "PacketValidator.h"
 
 #ifdef ENABLE_NETWORKING
@@ -124,24 +124,6 @@ namespace Spark::Net
     /// [1, MAX_SERVER_CLIENTS] is a configuration error, never a runtime abort.
     constexpr int MAX_SERVER_CLIENTS = 256;
 
-    /// Magic that opens every Connect payload ("SPNH", Spark network handshake). A Connect
-    /// without it predates protocol negotiation and is rejected as ProtocolMissing.
-    constexpr uint32_t NETWORK_HANDSHAKE_MAGIC = 0x484E5053;
-
-    /// Session protocol version carried in Connect (inside the ClientHello, so it is bound into
-    /// the signed handshake transcript) and echoed in ConnectAccepted. Peers must match exactly;
-    /// bump it on every incompatible wire change (docs/specs/networking-wire-format.md).
-    /// Version 2 (NET-100): every datagram is framed, and everything but the handshake is sealed.
-    /// Version 3: a ReliableOrdered message carries its own ordered-stream sequence after the fixed
-    /// header, so ordered delivery no longer shares the per-peer reliability/ACK sequence.
-    constexpr uint16_t NETWORK_PROTOCOL_VERSION = 3;
-
-    /// Outer frame kind, the first byte of every v2 datagram (NET-100).
-    /// Handshake frames carry only Connect, ConnectAccepted and ConnectRejected in plaintext;
-    /// every other message travels in a Sealed frame: [0x02][SecureChannel packet], whose
-    /// plaintext is the serialized message and whose associated data is the frame-kind byte.
-    constexpr uint8_t NETWORK_FRAME_HANDSHAKE = 0x01;
-    constexpr uint8_t NETWORK_FRAME_SEALED = 0x02;
 
     /// Send-key rotation policy for a SecureChannel (NET-100 nonce discipline). A sender rotates
     /// after this many sealed packets or this much session time, whichever comes first; once the

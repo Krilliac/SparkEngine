@@ -70,6 +70,7 @@ namespace ARPG
         [[nodiscard]] bool IsRunComplete() const { return m_state.runComplete; }
         [[nodiscard]] const HeroData* GetHero() const;
         [[nodiscard]] const MonsterData* GetTarget() const;
+        [[nodiscard]] uint32_t GetFloorGoal() const;
         [[nodiscard]] std::string GetStatusString() const;
         [[nodiscard]] std::string SerializeState() const;
         [[nodiscard]] bool CanRestoreState(const std::string& serializedState) const;

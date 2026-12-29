@@ -172,12 +172,13 @@ namespace Spark::Gateway
         bool ReceiveFrameUntil(Daemon::NativeSocket socket, Daemon::FrameHeader& header, std::vector<uint8_t>& payload,
                                const std::atomic<bool>& stop)
         {
+            constexpr uint32_t kMaxGatewayWireFrameSize = static_cast<uint32_t>(GatewayMaximumBodySize * 2);
             const auto deadline = std::chrono::steady_clock::now() + LocalIoTimeout;
             uint8_t encoded[Daemon::kFrameHeaderSize];
             if (!ReceiveExactUntil(socket, encoded, sizeof(encoded), stop, deadline))
                 return false;
             header = Daemon::DecodeFrameHeader(encoded);
-            if (header.payloadSize > GatewayMaximumBodySize)
+            if (header.payloadSize > kMaxGatewayWireFrameSize)
                 return false;
             payload.resize(header.payloadSize);
             return payload.empty() || ReceiveExactUntil(socket, payload.data(), payload.size(), stop, deadline);
@@ -627,7 +628,7 @@ namespace Spark::Gateway
         {
             AreaControlPhase phase{};
             HandoffCommand command;
-            int64_t timestamp = 0;
+            uint64_t timestamp = 0;
             uint64_t nonce = 0;
             std::string_view signedBody;
             std::vector<uint8_t> mac;
@@ -662,8 +663,8 @@ namespace Spark::Gateway
                 return false;
             uint64_t minor = 0, timestamp = 0, nonce = 0, phase = 0, epoch = 0, source = 0, target = 0;
             if (!ParseUnsigned(fields[1], minor) || minor > GatewayProtocolMinor ||
-                !ParseUnsigned(fields[2], timestamp) || timestamp > static_cast<uint64_t>(INT64_MAX) ||
-                !ParseUnsigned(fields[3], nonce) || !ParseUnsigned(fields[4], phase) || phase < 1 ||
+                !ParseUnsigned(fields[2], timestamp) || !ParseUnsigned(fields[3], nonce) ||
+                !ParseUnsigned(fields[4], phase) || phase < 1 ||
                 phase > static_cast<uint64_t>(AreaControlPhase::Probe) || !ParseUnsigned(fields[5], epoch) ||
                 !ParseUnsigned(fields[6], source) || source > std::numeric_limits<Net::AreaID>::max() ||
                 !ParseUnsigned(fields[7], target) || target > std::numeric_limits<Net::AreaID>::max() ||
@@ -672,7 +673,7 @@ namespace Spark::Gateway
             request.phase = static_cast<AreaControlPhase>(phase);
             request.command = {std::string(fields[8]), epoch, static_cast<Net::AreaID>(source),
                                static_cast<Net::AreaID>(target)};
-            request.timestamp = static_cast<int64_t>(timestamp);
+            request.timestamp = timestamp;
             request.nonce = nonce;
             const size_t macDelimiter = text.rfind('\n');
             request.signedBody = text.substr(0, macDelimiter);
@@ -1112,11 +1113,14 @@ namespace Spark::Gateway
             return rejected;
         }
         const int64_t now = NowMilliseconds();
-        if (!IsGatewayTimestampFresh(request.timestamp, now, std::chrono::milliseconds(freshnessWindowMilliseconds)))
+        if (request.timestamp > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
+            !IsGatewayTimestampFresh(static_cast<int64_t>(request.timestamp), now,
+                                     std::chrono::milliseconds(freshnessWindowMilliseconds)))
         {
             RecordAudit(AreaControlAuditReason::TimestampWindow, phase, epoch, sessionId, rejected);
             return rejected;
         }
+        const auto verifiedTimestamp = static_cast<int64_t>(request.timestamp);
         if (!VerifyGatewayMac(m_key, request.signedBody, request.mac))
         {
             RecordAudit(AreaControlAuditReason::MacInvalid, phase, epoch, sessionId, rejected);
@@ -1135,7 +1139,7 @@ namespace Spark::Gateway
                 reason = AreaControlAuditReason::LedgerFull;
             else
             {
-                m_seenNonces.emplace(request.nonce, request.timestamp);
+                m_seenNonces.emplace(request.nonce, verifiedTimestamp);
                 result = Apply(request.command, request.phase);
             }
         }

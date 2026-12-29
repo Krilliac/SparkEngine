@@ -515,13 +515,15 @@ namespace RTS
                 Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning));
             const ImVec4 errCol =
                 ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Error, Spark::Ui::Sdk::kFallbackError));
-            const ImVec4 mineralCol = ImGui::ColorConvertU32ToFloat4(PackRtsCol(79, 218, 255));
-            const ImVec4 gasCol = ImGui::ColorConvertU32ToFloat4(PackRtsCol(87, 235, 143));
+            const ImVec4 mineralCol = ImGui::ColorConvertU32ToFloat4(
+                Spark::Ui::Sdk::Color(UiRole::Info, ImGui::GetColorU32(ImGuiCol_TextLink)));
+            const ImVec4 gasCol = okCol;
 
             // --- Tactical Top Resource & Match Bar ---
-            if (const PlayerResources* resources = m_resources->GetPlayerResources(PLAYER_FACTION))
+            const auto* resources = m_resources->GetPlayerResources(PLAYER_FACTION);
+            if (resources)
             {
-                const bool supplyBlocked = resources->currentSupply >= resources->maxSupply && resources->maxSupply > 0;
+                const bool supplyBlocked = resources->FreeSupply() == 0;
                 ImGui::TextColored(mineralCol, "MINERALS %d", resources->minerals);
                 ImGui::SameLine();
                 ImGui::TextColored(gasCol, "  |  VESPENE %d", resources->gas);
@@ -539,6 +541,12 @@ namespace RTS
             ImGui::SameLine();
             ImGui::TextColored(stateCol, "[%s]", MatchStateBadge(matchState));
 
+            if (resources)
+            {
+                ImGui::TextColored(resources->FreeSupply() == 0 ? errCol : warnCol,
+                                   "Free supply: %d  |  Next harvest: %.1f s", resources->FreeSupply(),
+                                   RTSResourceSystem::GATHER_INTERVAL - m_resources->GetGatherTimer());
+            }
             ImGui::TextDisabled("LMB Select (Shift+LMB Add) | RMB Move (Shift+RMB Queue) | 1 Workers | 2 Marines | 3 "
                                 "Tanks | M Waypoint | H Hold | S Stop | R Reset");
             if (!m_lastOrderFeedback.empty())

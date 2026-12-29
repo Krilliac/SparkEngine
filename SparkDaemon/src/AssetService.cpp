@@ -70,10 +70,18 @@ namespace Spark::Daemon
 
     void AssetService::SetMaxBytes(uint64_t maxBytes)
     {
-        std::lock_guard persistLock(m_persistMutex); // eviction deletes disk files
-        std::lock_guard lock(m_mutex);
-        m_maxBytes = maxBytes;
-        EvictUntilUnderBudget();
+        std::lock_guard persistLock(m_persistMutex);
+        std::vector<std::filesystem::path> evictedPaths;
+        {
+            std::lock_guard lock(m_mutex);
+            m_maxBytes = maxBytes;
+            EvictUntilUnderBudget(evictedPaths);
+        }
+        for (const auto& path : evictedPaths)
+        {
+            std::error_code error;
+            std::filesystem::remove(path, error);
+        }
     }
 
     std::optional<ServiceResponse> AssetService::HandleMessage(uint16_t messageType,
@@ -148,41 +156,22 @@ namespace Spark::Daemon
             return MakeError("malformed PutAsset request");
 
         Key key{req.key.path, req.key.platform};
-        std::vector<uint8_t> blobCopyForDisk;
-        bool entrySurvived = false;
+        // Mutations are serialized, while readers keep seeing the previous
+        // durable value until the atomic write succeeds (including empty blobs).
         std::lock_guard persistLock(m_persistMutex);
+        if (m_diskBacked && !WriteBlobFile(key, req.blob))
+            return MakeError("asset cache write failed");
+
+        std::vector<std::filesystem::path> evictedPaths;
         {
             std::lock_guard lock(m_mutex);
             InsertOrReplace(key, std::move(req.blob));
-            EvictUntilUnderBudget();
-            auto it = m_index.find(key);
-            entrySurvived = (it != m_index.end());
-            if (m_diskBacked && entrySurvived)
-                blobCopyForDisk = it->second->blob;
+            EvictUntilUnderBudget(evictedPaths);
         }
-
-        if (m_diskBacked)
+        for (const auto& path : evictedPaths)
         {
-            if (!entrySurvived)
-            {
-                DeleteBlobFile(key);
-            }
-            else if (!WriteBlobFile(key, blobCopyForDisk))
-            {
-                // Fail closed: never report success for a value that did not
-                // reach disk. Drop it from memory and remove any older file so
-                // a restart cannot resurrect a value the client replaced.
-                {
-                    std::lock_guard lock(m_mutex);
-                    auto it = m_index.find(key);
-                    if (it != m_index.end())
-                    {
-                        EraseByIterator(it->second);
-                    }
-                }
-                DeleteBlobFile(key);
-                return MakeError("asset cache write failed");
-            }
+            std::error_code error;
+            std::filesystem::remove(path, error);
         }
 
         ServiceResponse out;
@@ -285,7 +274,20 @@ namespace Spark::Daemon
             return;
         }
         m_lruList.push_front(Entry{std::move(key), std::move(blob)});
-        m_index.emplace(m_lruList.front().key, m_lruList.begin());
+        try
+        {
+            const bool inserted = m_index.emplace(m_lruList.front().key, m_lruList.begin()).second;
+            if (!inserted)
+            {
+                m_lruList.pop_front();
+                return;
+            }
+        }
+        catch (...)
+        {
+            m_lruList.pop_front();
+            throw;
+        }
         m_totalBytes += m_lruList.front().blob.size();
     }
 
@@ -296,18 +298,17 @@ namespace Spark::Daemon
         m_lruList.erase(it);
     }
 
-    void AssetService::EvictUntilUnderBudget()
+    void AssetService::EvictUntilUnderBudget(std::vector<std::filesystem::path>& evictedPaths)
     {
         if (m_maxBytes == 0)
             return;
         while (m_totalBytes > m_maxBytes && !m_lruList.empty())
         {
             auto victimIter = std::prev(m_lruList.end());
-            Key evictedKey = victimIter->key;
+            if (m_diskBacked)
+                evictedPaths.push_back(BlobPath(victimIter->key));
             EraseByIterator(victimIter);
             m_evictionCount.fetch_add(1, std::memory_order_relaxed);
-            if (m_diskBacked)
-                DeleteBlobFile(evictedKey);
         }
     }
 

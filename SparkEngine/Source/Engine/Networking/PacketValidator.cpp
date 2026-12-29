@@ -5,6 +5,7 @@
 
 #include "PacketValidator.h"
 #include "NetworkManager.h"
+#include "../../Utils/FileUtils.h"
 #include "../../Utils/LogMacros.h"
 #include "../../Utils/SparkConsole.h"
 #include "../Security/MemoryIntegrity.h"
@@ -169,7 +170,8 @@ namespace Spark::Net
                                                      .maxPayloadSize = 2 + 64,
                                                      .requiresAuth = true,
                                                      .allowedFromClient = true,
-                                                     .allowedFromServer = false});
+                                                     .allowedFromServer = false,
+                                                     .stringFieldOffset = 0});
 
         // Delta replication acknowledgement (client -> server only):
         // [4 bytes deltaSequence] echoed from an applied EntityStateUpdate
@@ -198,12 +200,13 @@ namespace Spark::Net
 
         // Global max payload size
         SPARK_BRANCH_GUARD_BEGIN("packet_size_check")
-        if (payloadSize > m_maxPayloadSize)
+        const size_t maxPayload = m_maxPayloadSize.load();
+        if (payloadSize > maxPayload)
         {
             m_stats.totalRejected++;
             m_stats.rejectedTooLarge++;
             return {false, PacketViolation::PayloadTooLarge,
-                    std::format("Payload {} bytes exceeds global max {}", payloadSize, m_maxPayloadSize)};
+                    std::format("Payload {} bytes exceeds global max {}", payloadSize, maxPayload)};
         }
         SPARK_BRANCH_GUARD_END("packet_size_check")
 
@@ -287,7 +290,7 @@ namespace Spark::Net
         // fields decoded and screened here. Without this the declaration is inert
         // and rejectedBadString reads as "checked, none found" forever.
         if (schema.stringFieldOffset != NO_STRING_FIELDS &&
-            !ValidateStringFields(msg.payload, schema.stringFieldOffset))
+            !ValidateTextFields(msg.payload, schema.stringFieldOffset, msg.type == MessageType::ClientFinished))
         {
             m_stats.totalRejected++;
             m_stats.rejectedBadString++;
@@ -300,6 +303,11 @@ namespace Spark::Net
     }
 
     bool PacketValidator::ValidateStringFields(const std::vector<uint8_t>& payload, size_t offset) const
+    {
+        return ValidateTextFields(payload, offset, false);
+    }
+
+    bool PacketValidator::ValidateTextFields(const std::vector<uint8_t>& payload, size_t offset, bool playerName) const
     {
         if (offset > payload.size())
             return false;
@@ -318,12 +326,28 @@ namespace Spark::Net
                 return false;
 
             const std::string field(reinterpret_cast<const char*>(payload.data() + pos), length);
-            if (!ValidateString(field))
+            if (!ValidateString(field) || (playerName && !IsSafePlayerName(field)))
                 return false;
 
             pos += length;
         }
 
+        return true;
+    }
+
+    bool PacketValidator::IsSafePlayerName(std::string_view name)
+    {
+        if (!FileUtils::IsValidUtf8(name))
+            return false;
+
+        // C1 controls are encoded as C2 80..9F. A continuation byte alone
+        // is not a control (many printable non-ASCII names contain one).
+        for (size_t i = 0; i < name.size(); ++i)
+        {
+            const auto byte = static_cast<unsigned char>(name[i]);
+            if (byte < 0x20 || byte == 0x7F || (byte == 0xC2 && static_cast<unsigned char>(name[i + 1]) <= 0x9F))
+                return false;
+        }
         return true;
     }
 
@@ -358,9 +382,9 @@ namespace Spark::Net
     void PacketValidator::SanitizeString(std::string& str) const
     {
         // Truncate to max length
-        if (str.size() > m_maxStringLength)
+        if (const size_t limit = m_maxStringLength.load(); str.size() > limit)
         {
-            str.resize(m_maxStringLength);
+            str.resize(limit);
         }
 
         // Remove control characters except newline, tab, carriage return
@@ -389,9 +413,10 @@ namespace Spark::Net
             "Packet Validator: max payload {} bytes | max string {} chars\n"
             "Validated: {} | Rejected: {} (large: {}, small: {}, type: {}, string: {}, auth: {}, dir: {})\n"
             "Registered schemas: {}",
-            m_maxPayloadSize, m_maxStringLength, m_stats.totalValidated, m_stats.totalRejected,
-            m_stats.rejectedTooLarge, m_stats.rejectedTooSmall, m_stats.rejectedInvalidType, m_stats.rejectedBadString,
-            m_stats.rejectedUnauthenticated, m_stats.rejectedDirection, m_schemas.size());
+            m_maxPayloadSize.load(), m_maxStringLength.load(), m_stats.totalValidated.load(),
+            m_stats.totalRejected.load(), m_stats.rejectedTooLarge.load(), m_stats.rejectedTooSmall.load(),
+            m_stats.rejectedInvalidType.load(), m_stats.rejectedBadString.load(),
+            m_stats.rejectedUnauthenticated.load(), m_stats.rejectedDirection.load(), m_schemas.size());
     }
 
     void PacketValidator::RegisterConsoleCommands()
@@ -408,14 +433,14 @@ namespace Spark::Net
             {
                 if (args.empty())
                 {
-                    return std::format("Max payload size: {} bytes", m_maxPayloadSize);
+                    return std::format("Max payload size: {} bytes", m_maxPayloadSize.load());
                 }
 
                 try
                 {
                     size_t newSize = std::stoull(args[0]);
                     SetMaxPayloadSize(newSize);
-                    return std::format("Max payload size set to {} bytes", m_maxPayloadSize);
+                    return std::format("Max payload size set to {} bytes", m_maxPayloadSize.load());
                 }
                 catch (...)
                 {

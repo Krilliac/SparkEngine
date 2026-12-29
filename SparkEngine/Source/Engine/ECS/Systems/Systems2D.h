@@ -382,7 +382,8 @@ namespace Spark::ECS
                 auto& transform = view.get<Transform>(entity);
                 auto& tilemap = view.get<TilemapComponent>(entity);
 
-                if (tilemap.width <= 0 || tilemap.height <= 0 || tilemap.tiles.empty())
+                if (tilemap.width <= 0 || tilemap.height <= 0 || tilemap.tiles.empty() ||
+                    !std::isfinite(tilemap.pixelsPerUnit) || tilemap.pixelsPerUnit <= 0.0f)
                     continue;
 
                 float tileWorldW = static_cast<float>(tilemap.tileset.tileWidth) / tilemap.pixelsPerUnit;
@@ -470,7 +471,18 @@ namespace Spark::ECS
                 // Smooth follow with dead zone
                 // Precompute smoothing factor once per camera (std::exp is faster than std::pow
                 // and avoids recomputing the same value for both axes)
-                float t = 1.0f - std::exp(std::log(cam.followSmoothing) * deltaTime);
+                float t = 0.0f;
+                if (std::isfinite(deltaTime) && deltaTime > 0.0f && std::isfinite(cam.followSmoothing))
+                {
+                    if (cam.followSmoothing <= 0.0f)
+                    {
+                        t = 1.0f;
+                    }
+                    else if (cam.followSmoothing < 1.0f)
+                    {
+                        t = -std::expm1(std::log(cam.followSmoothing) * deltaTime);
+                    }
+                }
                 float dx = targetTf->position.x - camTf.position.x;
                 float dy = targetTf->position.y - camTf.position.y;
 

@@ -406,6 +406,7 @@ namespace Platformer
         result += "Gems: " + std::to_string(stats.collectedGems) + "/" + std::to_string(stats.totalGems) + "\n";
         result += "Stars: " + std::to_string(stats.collectedStars) + "/" + std::to_string(stats.totalStars) + "\n";
         result += "Keys: " + std::to_string(stats.collectedKeys) + "/" + std::to_string(stats.totalKeys) + "\n";
+        result += "Level pickups left: " + std::to_string(stats.Remaining()) + "\n";
         result += "Total coins (all levels): " + std::to_string(m_coinsCollected) + "\n";
         result += "Total stars (all levels): " + std::to_string(m_starsCollected) + "\n";
         return result;

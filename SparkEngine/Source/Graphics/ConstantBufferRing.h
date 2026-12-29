@@ -19,6 +19,7 @@
  *
  *   auto alloc = ring.Allocate(sizeof(PerObjectCB));
  *   memcpy(alloc.cpuAddress, &objectCB, sizeof(PerObjectCB));
+ *   ring.UnmapBeforeDraw(); // Finish all CPU writes before the first bind.
  *   ring.BindVS(context, 0, alloc);
  *   ring.BindPS(context, 0, alloc);
  *
@@ -107,13 +108,14 @@ namespace Spark::Graphics
         {
             // Null device / zero capacity are recoverable inputs: return false
             // gracefully (do NOT assert — callers and tests rely on the failure path).
-            if (!device || capacityBytes == 0 || capacityBytes > std::numeric_limits<uint32_t>::max() - 255u)
+            if (m_initialized || !device || capacityBytes == 0 ||
+                capacityBytes > std::numeric_limits<uint32_t>::max() - 255u)
             {
                 return false;
             }
 
             // Capacity must be a multiple of 256 (D3D11 constant buffer alignment)
-            m_capacity = (capacityBytes + 255) & ~255u;
+            m_capacity = static_cast<uint32_t>(AlignSize(capacityBytes, 256));
 
             D3D11_BUFFER_DESC desc = {};
             desc.ByteWidth = m_capacity;
@@ -137,7 +139,9 @@ namespace Spark::Graphics
      */
         void Shutdown()
         {
+            EndFrame();
             m_buffer.Reset();
+            m_capacity = 0;
             m_mappedPtr = nullptr;
             m_currentOffset = 0;
             m_initialized = false;
@@ -181,7 +185,11 @@ namespace Spark::Graphics
         /**
      * @brief End the current frame — unmaps the buffer
      */
-        void EndFrame()
+        void EndFrame() { UnmapBeforeDraw(); }
+
+        /// Finalize all writes. Allocation pointers are no longer writable after this call
+        /// or after the first Bind* call. The same ranges can be bound repeatedly.
+        void UnmapBeforeDraw()
         {
             if (!m_frameMapped || !m_context)
             {
@@ -211,29 +219,23 @@ namespace Spark::Graphics
         {
             CBAllocation result;
 
-            if (!m_frameMapped || sizeBytes == 0 || alignment < 256 || (alignment & (alignment - 1)) != 0 ||
-                sizeBytes > 65536u || m_currentOffset > std::numeric_limits<uint32_t>::max() - (alignment - 1))
+            if (!m_frameMapped || sizeBytes == 0 || sizeBytes > m_capacity || sizeBytes > 65536u || alignment < 256 ||
+                (alignment & (alignment - 1)) != 0)
             {
                 return result;
             }
 
-            // Align the current offset
-            uint32_t alignedOffset = (m_currentOffset + alignment - 1) & ~(alignment - 1);
-
-            // Align the size to 256 bytes (D3D11 constant buffer size requirement)
-            uint32_t alignedSize = (sizeBytes + 255) & ~255u;
-
-            // Check for overflow
-            if (alignedOffset > m_capacity || alignedSize > m_capacity - alignedOffset)
+            const uint64_t alignedOffset = AlignSize(m_currentOffset, alignment);
+            const uint64_t alignedSize = AlignSize(sizeBytes, 256);
+            if (alignedOffset + alignedSize > m_capacity)
             {
-                return result; // Buffer full
+                return result;
             }
 
-            result.offset = alignedOffset;
-            result.size = alignedSize;
-            result.cpuAddress = m_mappedPtr + alignedOffset;
-
-            m_currentOffset = alignedOffset + alignedSize;
+            result.offset = static_cast<uint32_t>(alignedOffset);
+            result.size = static_cast<uint32_t>(alignedSize);
+            result.cpuAddress = m_mappedPtr + result.offset;
+            m_currentOffset = result.offset + result.size;
             m_metrics.usedThisFrame = m_currentOffset;
             m_metrics.allocationsThisFrame++;
 
@@ -246,13 +248,14 @@ namespace Spark::Graphics
      * @param slot Shader register slot (b0, b1, etc.)
      * @param alloc The allocation to bind
      */
-        void BindVS(ID3D11DeviceContext1* context, uint32_t slot, const CBAllocation& alloc) const
+        void BindVS(ID3D11DeviceContext1* context, uint32_t slot, const CBAllocation& alloc)
         {
-            if (!context || !alloc.IsValid())
+            if (!context || !m_buffer || !alloc.IsValid())
             {
                 return;
             }
 
+            UnmapBeforeDraw();
             ID3D11Buffer* buffers[] = {m_buffer.Get()};
             // Offsets and counts are in units of 16-byte constants
             UINT firstConstant = alloc.offset / 16;
@@ -266,13 +269,14 @@ namespace Spark::Graphics
      * @param slot Shader register slot (b0, b1, etc.)
      * @param alloc The allocation to bind
      */
-        void BindPS(ID3D11DeviceContext1* context, uint32_t slot, const CBAllocation& alloc) const
+        void BindPS(ID3D11DeviceContext1* context, uint32_t slot, const CBAllocation& alloc)
         {
-            if (!context || !alloc.IsValid())
+            if (!context || !m_buffer || !alloc.IsValid())
             {
                 return;
             }
 
+            UnmapBeforeDraw();
             ID3D11Buffer* buffers[] = {m_buffer.Get()};
             UINT firstConstant = alloc.offset / 16;
             UINT numConstants = alloc.size / 16;
@@ -282,13 +286,14 @@ namespace Spark::Graphics
         /**
      * @brief Bind a sub-range to a geometry shader constant buffer slot
      */
-        void BindGS(ID3D11DeviceContext1* context, uint32_t slot, const CBAllocation& alloc) const
+        void BindGS(ID3D11DeviceContext1* context, uint32_t slot, const CBAllocation& alloc)
         {
-            if (!context || !alloc.IsValid())
+            if (!context || !m_buffer || !alloc.IsValid())
             {
                 return;
             }
 
+            UnmapBeforeDraw();
             ID3D11Buffer* buffers[] = {m_buffer.Get()};
             UINT firstConstant = alloc.offset / 16;
             UINT numConstants = alloc.size / 16;
@@ -298,13 +303,14 @@ namespace Spark::Graphics
         /**
      * @brief Bind a sub-range to a compute shader constant buffer slot
      */
-        void BindCS(ID3D11DeviceContext1* context, uint32_t slot, const CBAllocation& alloc) const
+        void BindCS(ID3D11DeviceContext1* context, uint32_t slot, const CBAllocation& alloc)
         {
-            if (!context || !alloc.IsValid())
+            if (!context || !m_buffer || !alloc.IsValid())
             {
                 return;
             }
 
+            UnmapBeforeDraw();
             ID3D11Buffer* buffers[] = {m_buffer.Get()};
             UINT firstConstant = alloc.offset / 16;
             UINT numConstants = alloc.size / 16;
@@ -352,8 +358,13 @@ namespace Spark::Graphics
         }
 
       private:
+        static constexpr uint64_t AlignSize(uint64_t size, uint64_t alignment)
+        {
+            return (size + alignment - 1) & ~(alignment - 1);
+        }
+
         ComPtr<ID3D11Buffer> m_buffer;
-        ID3D11DeviceContext* m_context = nullptr; ///< Non-owning, valid only during frame
+        ComPtr<ID3D11DeviceContext> m_context; ///< Retained only while mapped
         uint8_t* m_mappedPtr = nullptr;
         uint32_t m_currentOffset = 0;
         uint32_t m_capacity = 0;

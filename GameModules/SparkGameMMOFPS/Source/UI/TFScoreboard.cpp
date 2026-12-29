@@ -22,6 +22,7 @@
 #include "Utils/LogMacros.h"
 
 #ifdef SPARK_HAS_IMGUI
+#include "UI/TFUiCommon.h"
 #include <imgui.h>
 #endif
 
@@ -290,7 +291,7 @@ namespace Terrafront
         const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
                                        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings |
                                        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus;
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.02f, 0.02f, 0.04f, 0.72f));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, TFUi::Tint(TFUi::Role::SurfaceOverlay, 0.72f));
         if (!ImGui::Begin("##TFScoreboard", nullptr, flags))
         {
             ImGui::End();
@@ -426,11 +427,11 @@ namespace Terrafront
             ImGui::TableNextRow();
             if (isLocal)
                 ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0,
-                                       ImGui::ColorConvertFloat4ToU32(ImVec4(0.9f, 0.8f, 0.3f, 0.22f)));
+                                       TFUi::Ink(TFUi::Role::Warning, static_cast<int>((0.22f) * 255.0f)));
 
             char name[16];
             PlayerLabel(id, m_ctx->localPlayer, name);
-            const ImVec4 rowCol = isLocal ? ImVec4(1.0f, 0.95f, 0.6f, 1.0f) : ImVec4(0.92f, 0.92f, 0.92f, 1.0f);
+            const ImVec4 rowCol = isLocal ? TFUi::Tint(TFUi::Role::Warning) : TFUi::Tint(TFUi::Role::Text);
 
             ImGui::TableSetColumnIndex(0);
             ImGui::TextColored(rowCol, "%s", name);

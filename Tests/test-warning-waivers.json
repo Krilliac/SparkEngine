@@ -78,6 +78,11 @@
       "kind": "environment"
     },
     {
+      "prefix": "External offline shader compiler unavailable",
+      "owner": "rendering",
+      "kind": "environment"
+    },
+    {
       "prefix": "First input step ran after the 250 ms release deadline",
       "owner": "input",
       "kind": "flaky",

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <format>
 
 #ifdef SPARK_HAS_IMGUI
 #include <Spark/UiTheme.h>
@@ -20,12 +21,6 @@ namespace Racing
 #ifdef SPARK_HAS_IMGUI
     namespace
     {
-        constexpr ImU32 PackRgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255)
-        {
-            return (static_cast<ImU32>(a) << IM_COL32_A_SHIFT) | (static_cast<ImU32>(b) << IM_COL32_B_SHIFT) |
-                   (static_cast<ImU32>(g) << IM_COL32_G_SHIFT) | (static_cast<ImU32>(r) << IM_COL32_R_SHIFT);
-        }
-
         float RacingUiScale()
         {
             if (const auto* block = Spark::Ui::Sdk::Runtime(); block != nullptr && block->scale > 0.0f)
@@ -84,18 +79,17 @@ namespace Racing
         m_initialized = false;
     }
 
+    std::string HUDData::LapSummary() const
+    {
+        auto summary = std::format("Lap {}/{} | {:.3f} s", currentLap, totalLaps, lapTime);
+        if (lastLapTime >= 0.0f && bestLapTime >= 0.0f)
+            summary += std::format(" | Last {:.3f} s | Best {:.3f} s | Split {:+.3f} s", lastLapTime, bestLapTime,
+                                   lastLapTime - bestLapTime);
+        return summary;
+    }
+
     void RacingHUDSystem::SetHUDData(const HUDData& data)
     {
-        if (data.currentLap > m_prevLap && m_prevLapTime > 0.1f)
-        {
-            m_lastCompletedLapTime = m_prevLapTime;
-        }
-        else if (data.currentLap < m_prevLap)
-        {
-            m_lastCompletedLapTime = -1.0f;
-        }
-        m_prevLap = data.currentLap;
-        m_prevLapTime = data.lapTime;
         m_data = data;
     }
 
@@ -135,7 +129,7 @@ namespace Racing
         const ImU32 okU32 = Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess);
         const ImU32 warnU32 = Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning);
         const ImU32 errU32 = Spark::Ui::Sdk::Color(UiRole::Error, Spark::Ui::Sdk::kFallbackError);
-        const ImU32 textU32 = Spark::Ui::Sdk::Color(UiRole::Text, PackRgba(240, 244, 248));
+        const ImU32 textU32 = Spark::Ui::Sdk::Color(UiRole::Text, ImGui::GetColorU32(ImGuiCol_Text));
 
         const float speedFraction = std::clamp(m_data.speed / std::max(1.0f, m_data.maxSpeed), 0.0f, 1.0f);
         const float rpmFraction = std::clamp(m_data.rpm, 0.0f, 1.0f);
@@ -154,7 +148,8 @@ namespace Racing
         constexpr float kSweepAngle = 4.1887902f; // 240 deg
 
         dl->PathArcTo(center, radius, kStartAngle, kStartAngle + kSweepAngle, 28);
-        dl->PathStroke(PackRgba(45, 52, 62, 210), 0, RacingPx(7.0f));
+        dl->PathStroke(Spark::Ui::Sdk::Color(UiRole::SurfaceOverlay, ImGui::GetColorU32(ImGuiCol_FrameBg)), 0,
+                       RacingPx(7.0f));
 
         if (rpmFraction > 0.01f)
         {
@@ -259,7 +254,8 @@ namespace Racing
             drawList->AddCircleFilled(ImVec2(dotX, dotY), dotRadius, color);
             if (entry.isPlayer)
             {
-                drawList->AddCircle(ImVec2(dotX, dotY), dotRadius + RacingPx(2.5f), PackRgba(255, 255, 255, 220));
+                drawList->AddCircle(ImVec2(dotX, dotY), dotRadius + RacingPx(2.5f),
+                                    Spark::Ui::Sdk::Color(UiRole::Text, ImGui::GetColorU32(ImGuiCol_Text)));
             }
         }
 
@@ -306,10 +302,13 @@ namespace Racing
                 Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess));
             ImGui::TextColored(bestCol, "Best:    %s", bestBuf);
         }
-        if (m_lastCompletedLapTime >= 0.0f && m_data.bestLapTime >= 0.0f)
+        if (m_data.lastLapTime >= 0.0f && m_data.bestLapTime >= 0.0f)
         {
-            const float delta = m_lastCompletedLapTime - m_data.bestLapTime;
-            ImGui::TextDisabled("Last Split: %+.3f s", delta);
+            const float delta = m_data.lastLapTime - m_data.bestLapTime;
+            const auto color = delta <= 0.0f ? Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess)
+                                             : Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(color), "Last %.3f s   vs best %+.3f s",
+                               m_data.lastLapTime, delta);
         }
         ImGui::Text("Race:    %s", totalBuf);
 #endif
@@ -322,7 +321,7 @@ namespace Racing
         const float nitroFraction = std::clamp(m_data.nitroLevel, 0.0f, 1.0f);
         const bool boosting = m_data.boostActive > 0.0f;
         const ImU32 nitroU32 = boosting ? Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess)
-                                        : Spark::Ui::Sdk::Color(UiRole::Info, PackRgba(80, 155, 245));
+                                        : Spark::Ui::Sdk::Color(UiRole::Info, ImGui::GetColorU32(ImGuiCol_TextLink));
         ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImGui::ColorConvertU32ToFloat4(nitroU32));
         const ImVec2 nitroSize(RacingPx(210.0f), RacingPx(15.0f));
         char nitroLabel[40];

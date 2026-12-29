@@ -158,6 +158,13 @@ namespace Spark::Graphics
             m_context->Unmap(m_hiZConstantBuffer.Get(), 0);
             ID3D11Buffer* constantBuffer = m_hiZConstantBuffer.Get();
             m_context->CSSetConstantBuffers(0, 1, &constantBuffer);
+            if (mip > 0)
+            {
+                // The previous dispatch has unbound its UAV. Read the completed mip
+                // from a separate resource while writing the next HiZ subresource.
+                m_context->CopySubresourceRegion(m_hiZScratchTexture.Get(), static_cast<UINT>(mip - 1), 0, 0, 0,
+                                                 m_hiZTexture.Get(), static_cast<UINT>(mip - 1), nullptr);
+            }
             ID3D11ShaderResourceView* inputSRV = (mip == 0) ? depthSRV : m_hiZMipSRVs[mip - 1].Get();
             ID3D11UnorderedAccessView* outputUAV = m_hiZMipUAVs[mip].Get();
             m_context->CSSetShaderResources(0, 1, &inputSRV);
@@ -415,6 +422,7 @@ namespace Spark::Graphics
     bool GPUDrivenRenderer::CreateHiZResources(uint32_t width, uint32_t height)
     {
         m_hiZTexture.Reset();
+        m_hiZScratchTexture.Reset();
         m_hiZSRV.Reset();
         for (int i = 0; i < kMaxHiZMips; ++i)
         {
@@ -442,6 +450,9 @@ namespace Spark::Graphics
         texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
         if (FAILED(m_device->CreateTexture2D(&texDesc, nullptr, m_hiZTexture.GetAddressOf())))
             return false;
+        texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(m_device->CreateTexture2D(&texDesc, nullptr, m_hiZScratchTexture.GetAddressOf())))
+            return false;
 
         D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
         srvDesc.Format = DXGI_FORMAT_R32_FLOAT;
@@ -454,8 +465,8 @@ namespace Spark::Graphics
         {
             srvDesc.Texture2D.MostDetailedMip = static_cast<UINT>(mip);
             srvDesc.Texture2D.MipLevels = 1;
-            if (FAILED(
-                    m_device->CreateShaderResourceView(m_hiZTexture.Get(), &srvDesc, m_hiZMipSRVs[mip].GetAddressOf())))
+            if (FAILED(m_device->CreateShaderResourceView(m_hiZScratchTexture.Get(), &srvDesc,
+                                                          m_hiZMipSRVs[mip].GetAddressOf())))
             {
                 return false;
             }
@@ -493,6 +504,7 @@ namespace Spark::Graphics
         m_cullConstantBuffer.Reset();
         m_hiZConstantBuffer.Reset();
         m_hiZTexture.Reset();
+        m_hiZScratchTexture.Reset();
         m_hiZSRV.Reset();
         for (int i = 0; i < kMaxHiZMips; ++i)
         {

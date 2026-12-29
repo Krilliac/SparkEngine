@@ -26,6 +26,7 @@
 
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
+#include <cmath>
 #include <string_view>
 #include <utility>
 
@@ -249,7 +250,7 @@ void SparkGameRacingModule::OnUnload()
 
 void SparkGameRacingModule::OnUpdate(float deltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         return;
 
     m_engineSystems->Update(deltaTime);
@@ -262,7 +263,7 @@ void SparkGameRacingModule::OnUpdate(float deltaTime)
 
 void SparkGameRacingModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
         return;
 
     // Sole physics stepping owner in the Racing process: one shared-world tick per engine fixed step.
@@ -338,6 +339,7 @@ void SparkGameRacingModule::RegisterConsoleCommands()
             status += "Race State: " +
                       std::string(m_raceManager->GetState() == Racing::RaceState::Racing ? "Racing" : "Not Racing") +
                       "\n";
+            status += m_hudSystem->GetHUDData().LapSummary() + "\n";
             status += "Camera: " + std::string(Racing::RacingCameraSystem::ModeToString(m_cameraSystem->GetMode()));
             return status;
         });

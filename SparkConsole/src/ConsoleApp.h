@@ -157,6 +157,8 @@ class ConsoleApp
     std::deque<std::wstring> m_messageBuffer; ///< Rolling log buffer for display.
     const size_t MAX_BUFFER_SIZE = 1000;      ///< Maximum retained log lines before oldest are discarded.
     PipeMessageFramer m_pipeMessageFramer;    ///< Retains partial records across byte-stream reads.
+    bool m_colorEnabled = true;               ///< Engine severity colors, guarded by m_outputMutex.
+    std::string m_logFilter;                  ///< Lowercase engine-log filter, guarded by m_outputMutex.
     std::wstring m_lastEngineMessage;         ///< Last engine log line for duplicate burst suppression.
     int m_duplicateCount = 0;                 ///< Consecutive duplicate count within burst window.
     std::chrono::steady_clock::time_point m_lastEngineLogTime{}; ///< Timestamp of last engine log line.

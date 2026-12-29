@@ -597,7 +597,7 @@ add_executable(SparkTests
     "${CMAKE_SOURCE_DIR}/SparkDaemon/src/ShaderService.cpp"
     # SparkDaemon Asset service (Phase 3a)
     TestAssetServiceClient.cpp
-    "${CMAKE_SOURCE_DIR}/SparkDaemon/src/AssetService.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkDaemon/src/AssetService.cpp" "${CMAKE_SOURCE_DIR}/SparkDaemon/src/OrchestrationJournal.cpp"
     # Engine-side daemon wiring (Phase 3b)
     TestShaderDiskCacheDaemon.cpp
     # Engine-level daemon lifecycle (Phase 3c)
@@ -712,7 +712,7 @@ add_executable(SparkTests
     TestMOD320MMOPersistenceReal.cpp
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Persistence/MMOPersistenceSystem.cpp"
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Persistence/MMOCharacterRecord.cpp"
-    "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Reputation/MMOReputationSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Reputation/MMOReputationSystem.cpp" "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Achievement/MMOAchievementSystem.cpp"
     # W7/W8 outfit persistence + secondary-motion chain math â€” both module
     # .cpps are deliberately minimal-dependency and link standalone into
     # SparkTests (the TFDatabase.cpp pattern above).
@@ -1087,7 +1087,7 @@ target_compile_definitions(SparkTests PRIVATE SPARK_HAS_LIBSODIUM=1)
 # surface. Keep these tests conditional so minimal engine configurations can
 # still disable the tool entirely.
 if(TARGET SparkBuildCore)
-    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp TestCodexPipelineUpgrades.cpp $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave2ToolchainAndServices.cpp>)
+    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp TestCodexPipelineUpgrades.cpp $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave2ToolchainAndServices.cpp> $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave3AssetCookingAndSpirv.cpp>)
     target_link_libraries(SparkTests PRIVATE SparkBuildCore $<$<TARGET_EXISTS:SparkAssetPipelineCore>:SparkAssetPipelineCore>)
 endif()
 
@@ -1166,7 +1166,7 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp)
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner

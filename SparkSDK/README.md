@@ -21,6 +21,21 @@ and `spark_add_game_module` in the Windows consumer. Deploy the game DLL and
 its generated `.sparkabi` file beside a matching host and `SparkRuntime.dll`.
 Install the runtime and samples separately to obtain the player and assets.
 
+### Build the public scene template
+
+SDK ABI v13 adds `ITemplateSceneService`. EmptyProject and SparkGameFPS both
+use the `GameModules` component. With a matching engine build and a fresh
+scratch directory, verify the minimal installation and both standalone
+module builds from the repository root.
+
+```powershell
+SparkAutomation --verify-installed-game-sdk --engine-build-dir <engine-build> --repo-root . `
+    --scratch-dir <scratch> --config Release --json-report <scratch>/report.json --junit-report <scratch>/report.xml
+```
+
+Use `--module EmptyProject` for just the template. These checks verify the
+binaries and their sidecars. Running a scene requires a matching host.
+
 ### Full development package
 
 Install the `sdk` component together with its declared `runtime` dependency

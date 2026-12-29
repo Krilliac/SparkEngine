@@ -41,6 +41,7 @@ namespace ARPG
         int floor = 0;
         uint32_t totalKills = 0;
         uint32_t killsOnFloor = 0;
+        uint32_t floorGoal = 0;
         std::string heroName;
         int heroLevel = 0;
         float heroHealth = 0.0f;

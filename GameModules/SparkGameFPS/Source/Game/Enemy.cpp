@@ -224,9 +224,8 @@ void Enemy::BuildBehaviorTree()
         root->AddChild(std::make_unique<ActionNode>("Patrol",
                                                     [this](float dt, Blackboard&) -> NodeStatus
                                                     {
-                                                        if (m_patrolPoints.empty())
+                                                        if (!FPS::PatrolTarget(m_patrolPoints, m_currentPatrolIndex))
                                                             return NodeStatus::Failure;
-
                                                         m_currentPatrolIndex %= m_patrolPoints.size();
                                                         const XMFLOAT3& target = m_patrolPoints[m_currentPatrolIndex];
                                                         float dist = Distance(GetPosition(), target);

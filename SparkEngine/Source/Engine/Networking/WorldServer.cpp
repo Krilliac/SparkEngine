@@ -45,6 +45,12 @@ namespace Spark::Net
             return false;
         }
 
+        if (!std::isfinite(config.tickRate) || config.tickRate < 1.0f)
+        {
+            SPARK_LOG_ERROR("WorldServer", "tickRate must be finite and at least 1 Hz.");
+            return false;
+        }
+
         m_config = config;
         m_startTime = std::chrono::steady_clock::now();
         {
@@ -86,12 +92,18 @@ namespace Spark::Net
             m_stats.totalPlayers = 0;
         }
 
+        {
+            std::lock_guard lock(m_messageMutex);
+            m_worldMessageQueue = {};
+            m_outboundBroadcastQueue = {};
+        }
         Log("World server stopped.");
     }
 
     void WorldServer::Tick(float deltaTime)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
+        SPARK_GUARDED_UPDATE("World:Outbound", "Network", { ProcessOutboundBroadcasts(); });
         SPARK_GUARDED_UPDATE("World:Messages", "Network", { ProcessWorldMessages(deltaTime); });
         SPARK_GUARDED_UPDATE("World:Heartbeats", "Network", { ProcessAreaHeartbeats(); });
         SPARK_GUARDED_UPDATE("World:Sessions", "Network", { UpdatePlayerSessions(deltaTime); });
@@ -399,7 +411,11 @@ namespace Spark::Net
         AreaID currentArea = INVALID_AREA;
         bool alreadyTransferring = false;
         {
-            std::lock_guard<std::mutex> lock(m_playerMutex);
+            // Keep availability stable until transfer state is published.
+            std::scoped_lock lock(m_areaMutex, m_playerMutex);
+            auto area = m_areas.find(targetArea);
+            if (area == m_areas.end() || !area->second.isOnline)
+                return false;
             auto it = m_playerSessions.find(clientId);
             if (it == m_playerSessions.end())
             {
@@ -540,24 +556,14 @@ namespace Spark::Net
 
         uint32_t queuedCount = 0;
         {
-            std::lock_guard<std::mutex> lock(m_areaMutex);
+            std::scoped_lock lock(m_areaMutex, m_messageMutex);
             for (const auto& [id, reg] : m_areas)
             {
-                if (reg.isOnline)
+                if (reg.isOnline && m_outboundBroadcastQueue.size() < kMaxOutboundBroadcasts)
                 {
+                    m_outboundBroadcastQueue.push({id, INVALID_CLIENT, msg});
                     ++queuedCount;
                 }
-            }
-        }
-
-        // Queue one copy for each online area without holding the area map lock.
-        {
-            std::lock_guard<std::mutex> msgLock(m_messageMutex);
-            for (uint32_t i = 0; i < queuedCount; ++i)
-            {
-                NetworkMessage areaCopy = msg;
-                areaCopy.senderID = INVALID_CLIENT; // Indicate world-server origin
-                m_worldMessageQueue.push(std::move(areaCopy));
             }
         }
 
@@ -573,50 +579,60 @@ namespace Spark::Net
             return;
         }
 
-        std::vector<ClientID> routedClients;
-        std::vector<std::pair<ClientID, std::string>> invalidAreaPlayers;
+        uint32_t queuedCount = 0;
         {
-            std::lock_guard<std::mutex> playerLock(m_playerMutex);
-            routedClients.reserve(m_playerSessions.size());
+            std::scoped_lock lock(m_playerMutex, m_areaMutex, m_messageMutex);
             for (const auto& [clientId, session] : m_playerSessions)
             {
-                if (session.currentArea == INVALID_AREA)
+                auto area = m_areas.find(session.currentArea);
+                if (area != m_areas.end() && area->second.isOnline &&
+                    m_outboundBroadcastQueue.size() < kMaxOutboundBroadcasts)
                 {
-                    invalidAreaPlayers.emplace_back(clientId, session.playerName);
+                    m_outboundBroadcastQueue.push({session.currentArea, clientId, msg});
+                    ++queuedCount;
                 }
-                else
-                {
-                    routedClients.push_back(clientId);
-                }
-            }
-        }
-
-        if (routedClients.empty() && invalidAreaPlayers.empty())
-        {
-            SPARK_LOG_INFO("WorldServer", "BroadcastToAllPlayers: no players connected; nothing to send.");
-            return;
-        }
-
-        for (const auto& [clientId, playerName] : invalidAreaPlayers)
-        {
-            SPARK_LOG_WARN("WorldServer", "Player '%s' (client=%u) has no valid area; skipping broadcast.",
-                           playerName.c_str(), clientId);
-        }
-
-        // Route through each player's current area server by queuing a copy
-        // addressed to that specific client.
-        {
-            std::lock_guard<std::mutex> msgLock(m_messageMutex);
-            for (ClientID clientId : routedClients)
-            {
-                NetworkMessage playerCopy = msg;
-                playerCopy.senderID = clientId;
-                m_worldMessageQueue.push(std::move(playerCopy));
             }
         }
 
         SPARK_LOG_INFO("WorldServer", "Broadcast message (type=%u) routed to %u player(s) across their area servers.",
-                       static_cast<unsigned>(msg.type), static_cast<uint32_t>(routedClients.size()));
+                       static_cast<unsigned>(msg.type), queuedCount);
+    }
+
+    void WorldServer::SetBroadcastDelivery(BroadcastDelivery delivery)
+    {
+        std::lock_guard<std::mutex> lock(m_messageMutex);
+        m_broadcastDelivery = std::move(delivery);
+    }
+
+    std::vector<WorldServer::OutboundBroadcast> WorldServer::DrainOutboundBroadcasts()
+    {
+        std::lock_guard<std::mutex> lock(m_messageMutex);
+        std::vector<OutboundBroadcast> deliveries;
+        deliveries.reserve(m_outboundBroadcastQueue.size());
+        while (!m_outboundBroadcastQueue.empty())
+        {
+            deliveries.push_back(std::move(m_outboundBroadcastQueue.front()));
+            m_outboundBroadcastQueue.pop();
+        }
+        return deliveries;
+    }
+
+    void WorldServer::ProcessOutboundBroadcasts()
+    {
+        BroadcastDelivery delivery;
+        std::queue<OutboundBroadcast> deliveries;
+        {
+            std::lock_guard<std::mutex> lock(m_messageMutex);
+            delivery = m_broadcastDelivery;
+            if (!delivery)
+                return; // Explicit transport pumps consume via DrainOutboundBroadcasts().
+            deliveries.swap(m_outboundBroadcastQueue);
+        }
+        while (!deliveries.empty())
+        {
+            SPARK_GUARDED_UPDATE("World:BroadcastDelivery", "Network", { delivery(deliveries.front()); });
+            deliveries.pop();
+        }
     }
 
     // ============================================================================

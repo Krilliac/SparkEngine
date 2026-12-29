@@ -6,25 +6,29 @@
  * proximity and priority. Only in-scope entities are replicated to a given client,
  * saving bandwidth and preventing information leaks (e.g. enemy positions behind walls).
  *
- * The server calls UpdateScopes() each tick, which evaluates every replicated entity
+ * The server calls EvaluateScope() for each client every tick to compare each replicated entity
  * against every connected client's viewpoint. Entities entering scope get a full
  * create packet; entities leaving scope get a destroy notification; entities staying
  * in scope get normal delta updates.
  *
  * ## Usage
  * @code
- *   ConnectionScope scope;
+ *   SpatialConnectionScope scope;
  *   scope.SetScopeRadius(500.0f);
  *
- *   // Each tick, update scoping for each client
- *   scope.SetClientViewpoint(clientId, playerPosition);
- *   scope.UpdateEntityPosition(entityNetId, entityPos);
+ *   scope.AddClient(clientId);
+ *   // Each tick, update the viewpoint and evaluate this client.
+ *   scope.SetClientViewpoint(clientId, x, y, z);
+ *   scope.AddEntity(entityNetId, ex, ey, ez);
  *   auto changes = scope.EvaluateScope(clientId);
  *
- *   for (auto id : changes.entered) { /* send create packet */ }
-*for (auto id :
-      changes.exited){/* send destroy notification */} * // Only replicate delta updates for changes.inScope entities
-    *@endcode* /
+ *   for (auto id : changes.entered) SendCreate(id);
+ *   for (auto id : changes.exited) SendDestroy(id);
+ * @endcode
+ *
+ * SpatialConnectionScope tracks proximity. ConnectionScope in ConnectionScopeFilter.h
+ * is the independent per-client replication filter.
+ */
 
 #pragma once
 
@@ -37,7 +41,7 @@
 #include <unordered_set>
 #include <vector>
 
-    namespace Spark::Net
+namespace Spark::Net
 {
 
     /// Result of scope evaluation for a single client
@@ -72,10 +76,10 @@
      *
      * Thread safety: Not thread-safe. Call only from the server's main tick thread.
      */
-    class ConnectionScope
+    class SpatialConnectionScope
     {
       public:
-        ConnectionScope() = default;
+        SpatialConnectionScope() = default;
 
         /// @brief Set the default scope radius (world units). Entities beyond this are out of scope.
         void SetScopeRadius(float radius) { m_scopeRadius = radius; }

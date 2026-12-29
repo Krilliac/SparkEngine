@@ -133,9 +133,9 @@ TEST(CoverageScripting_HotReloadTracksRealFilesAndProcessesChanges)
     additional.Write("nested/deep.as", "void deep() {}\n");
     manager.AddWatchDirectory(additional.Root().string(), false);
     EXPECT_EQ(manager.GetWatchedFileCount(), 4);
-    // Regular polling uses the manager's recursive watch policy and finds the nested file.
+    // Regular polling honors the directory's non-recursive watch policy.
     EXPECT_EQ(manager.PollChanges(), 0);
-    EXPECT_EQ(manager.GetWatchedFileCount(), 5);
+    EXPECT_EQ(manager.GetWatchedFileCount(), 4);
 
     EXPECT_STR_CONTAINS(manager.Console_GetStatus(), "Running");
     EXPECT_STR_CONTAINS(manager.Console_GetStatus(), "Recompiles: 3");
@@ -309,7 +309,7 @@ TEST(CoverageScripting_VisualCompilerEmitsAllDataAndActionFamilies)
         {{0, ScriptNodeType::LessEqual, floatInputs, boolOutput}, "<="},
         {{0, ScriptNodeType::GetKeyDown, {}, boolOutput, {{"key", "Enter"}}}, "getKeyDown(\"Enter\")"},
         {{0, ScriptNodeType::GetKey, {}, boolOutput}, "getKey(\"Space\")"},
-        {{0, ScriptNodeType::GetDeltaTime, {}, floatOutput}, "= dt"},
+        {{0, ScriptNodeType::GetDeltaTime, {}, floatOutput}, "= getDeltaTime()"},
         {{0, ScriptNodeType::GetSelf, {}, {Pin(PinKind::Entity)}}, "= selfEntity"},
         {{0, ScriptNodeType::GetPosition, {Pin(PinKind::Entity, 9)}, {Pin(PinKind::Vector3)}}, "getPosition(9)"},
         {{0, ScriptNodeType::GetRotation, {Pin(PinKind::Entity, 9)}, {Pin(PinKind::Vector3)}}, "getRotation(9)"},

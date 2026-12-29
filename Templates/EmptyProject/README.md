@@ -10,12 +10,15 @@ prefers `Scenes/RuntimePreview.sparkscene` - eight named preview entities - whet
 graphics, so a headless host exercises the same scene, ownership and cleanup path a graphical one does. The HUD sprite is
 the one graphics-only addition. The focused tests verify scene selection and entity ownership, not rendered pixels or a
 launched client window. The null-context path loads nothing at all and exercises only the module's lifecycle state.
-Unlike the eight gameplay packages, this module reads no input.
+Press F1 to toggle the controls legend, even while paused. Drawing the legend requires an ImGui-enabled build.
 
 The module also exposes a lifecycle clock through public accessors. Its state API is independent of graphics and input and
 is safe to exercise with a null engine context.
 
 ## Configure and build
+
+Use the SDK 13 `GameModules` component from a matching `game-sdk` or full `sdk` installation.
+The host provides scene loading, input and rendering through `Spark::ITemplateSceneService`.
 
 ```powershell
 cmake -S . -B build -DSparkEngine_DIR="<sdk>/lib/cmake/SparkEngine"
@@ -35,8 +38,7 @@ The installed-template verifier can optionally load EmptyProject headlessly thro
   guides, marker, camera, light, and beacon, and cleans up only the entities it owns. Its scene contract requires only
   an entity named `Preview Camera` carrying a `Transform` and a `Camera`; a removed decorative prop warns and degrades
   the preview. Only the HUD sprite is added when a graphics device is present.
-- Null-context fixture: no scene is resolved and no entity is created; `TemplateRuntimeScene::LastLoadResult()` reports
-  `Deterministic`, plus the deterministic lifecycle counter.
+- With a null context, `OnLoad` succeeds and `IsPreviewActive()` stays false. Updates still advance the lifecycle clock.
 
 To start a game, add entities to `Scenes/Default.sparkscene` and replace the preview candidate in `Source/GameModule.h`, or
 promote your authored scene ahead of `Scenes/RuntimePreview.sparkscene`. Whichever scene you promote has to satisfy the

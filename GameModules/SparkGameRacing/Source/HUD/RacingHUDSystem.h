@@ -46,6 +46,9 @@ namespace Racing
         // Race state
         RaceState raceState = RaceState::Countdown;
         float countdown = 3.0f;
+        float lastLapTime = -1.0f; ///< Recorded at the finish line, including the final lap.
+
+        [[nodiscard]] std::string LapSummary() const;
     };
 
     /**
@@ -106,9 +109,6 @@ namespace Racing
         Spark::IEngineContext* m_context{nullptr};
         HUDData m_data;
         std::vector<MinimapEntry> m_minimapEntries;
-        uint32_t m_prevLap{1};
-        float m_prevLapTime{0.0f};
-        float m_lastCompletedLapTime{-1.0f};
 
         bool m_showSpeedometer = true;
         bool m_showMinimap = true;

@@ -211,14 +211,15 @@ namespace Terrafront
         }
 
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(6, 8, 12, 215));
+        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
+                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 215));
 
         const float panelW = std::min(760.0f, vp->Size.x * 0.90f);
         const float panelH = std::min(560.0f, vp->Size.y * 0.86f);
         const float panelX = vp->Pos.x + (vp->Size.x - panelW) * 0.5f;
         const float panelY = vp->Pos.y + (vp->Size.y - panelH) * 0.5f;
-        dl->AddRectFilled(ImVec2(panelX, panelY), ImVec2(panelX + panelW, panelY + panelH), IM_COL32(16, 19, 25, 235),
-                          6.0f);
+        dl->AddRectFilled(ImVec2(panelX, panelY), ImVec2(panelX + panelW, panelY + panelH),
+                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 235), 6.0f);
         dl->AddRect(ImVec2(panelX, panelY), ImVec2(panelX + panelW, panelY + panelH),
                     TFUi::FactionCol(m_ctx->localFaction, 0.55f), 6.0f, 0, 2.0f);
 
@@ -237,7 +238,8 @@ namespace Terrafront
 
         char buf[160];
         std::snprintf(buf, sizeof(buf), "LOADOUT  -  %s", cd ? cd->name.c_str() : "?");
-        AddTextCentered(dl, 24.0f, ImVec2(panelX + panelW * 0.5f, panelY + 30.0f), IM_COL32(230, 230, 235, 235), buf);
+        AddTextCentered(dl, 24.0f, ImVec2(panelX + panelW * 0.5f, panelY + 30.0f), TFUi::Ink(TFUi::Role::Text, 235),
+                        buf);
 
         float rowY = panelY + 66.0f;
         const float rowH = 58.0f;
@@ -260,9 +262,9 @@ namespace Terrafront
         const float footY = panelY + panelH - 56.0f;
         ImGui::SetCursorScreenPos(ImVec2(x, footY));
         if (m_saveFlashSec > 0.0f)
-            ImGui::TextColored(ImVec4(0.55f, 0.95f, 0.55f, 1.0f), "Saved - takes effect on your next deploy");
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Success), "Saved - takes effect on your next deploy");
         else
-            ImGui::TextDisabled("Locked picks are shown greyed; SAVE stores your legal picks only.");
+            ImGui::TextDisabled("SAVE applies unlocked picks only.");
 
         ImGui::SetCursorScreenPos(ImVec2(panelX + panelW - 300.0f, footY - 4.0f));
         if (ImGui::Button("CLOSE", ImVec2(130.0f, 40.0f)))
@@ -295,7 +297,7 @@ namespace Terrafront
         }
 
         int idx = FindIndex(list, m_pick[slotIdx]);
-        AddTextCentered(dl, 14.0f, ImVec2(x + 78.0f, y + 12.0f), IM_COL32(170, 174, 180, 220), label);
+        AddTextCentered(dl, 14.0f, ImVec2(x + 78.0f, y + 12.0f), TFUi::Ink(TFUi::Role::TextSecondary, 220), label);
 
         ImGui::SetCursorScreenPos(ImVec2(x, y + 26.0f));
         ImGui::PushID(slotIdx);
@@ -308,7 +310,7 @@ namespace Terrafront
         const Candidate& cur = list[idx];
         char buf[96];
         std::snprintf(buf, sizeof(buf), "%s%s", cur.name.c_str(), cur.locked ? "  (locked)" : "");
-        ImGui::TextColored(cur.locked ? ImVec4(0.75f, 0.45f, 0.40f, 1.0f) : ImVec4(0.90f, 0.92f, 0.95f, 1.0f), "%s",
+        ImGui::TextColored(cur.locked ? TFUi::Tint(TFUi::Role::TextSecondary) : TFUi::Tint(TFUi::Role::Text), "%s",
                            buf);
         ImGui::SameLine(w - 40.0f);
         if (ImGui::ArrowButton("##next", ImGuiDir_Right))
@@ -339,7 +341,7 @@ namespace Terrafront
         }
 
         int idx = FindIndex(list, m_grenade);
-        AddTextCentered(dl, 14.0f, ImVec2(x + 78.0f, y + 12.0f), IM_COL32(170, 174, 180, 220), "GRENADE");
+        AddTextCentered(dl, 14.0f, ImVec2(x + 78.0f, y + 12.0f), TFUi::Ink(TFUi::Role::TextSecondary, 220), "GRENADE");
 
         ImGui::SetCursorScreenPos(ImVec2(x, y + 26.0f));
         ImGui::PushID("grenade");
@@ -352,7 +354,7 @@ namespace Terrafront
         const Candidate& cur = list[idx];
         char buf[96];
         std::snprintf(buf, sizeof(buf), "%s%s", cur.name.c_str(), cur.locked ? "  (locked)" : "");
-        ImGui::TextColored(cur.locked ? ImVec4(0.75f, 0.45f, 0.40f, 1.0f) : ImVec4(0.90f, 0.92f, 0.95f, 1.0f), "%s",
+        ImGui::TextColored(cur.locked ? TFUi::Tint(TFUi::Role::TextSecondary) : TFUi::Tint(TFUi::Role::Text), "%s",
                            buf);
         ImGui::SameLine(w - 40.0f);
         if (ImGui::ArrowButton("##next", ImGuiDir_Right))
@@ -385,7 +387,7 @@ namespace Terrafront
         }
 
         int idx = FindIndex(list, m_suit);
-        AddTextCentered(dl, 14.0f, ImVec2(x + 78.0f, y + 12.0f), IM_COL32(170, 174, 180, 220), "SUIT");
+        AddTextCentered(dl, 14.0f, ImVec2(x + 78.0f, y + 12.0f), TFUi::Ink(TFUi::Role::TextSecondary, 220), "SUIT");
 
         ImGui::SetCursorScreenPos(ImVec2(x, y + 26.0f));
         ImGui::PushID("suit");
@@ -398,7 +400,7 @@ namespace Terrafront
         const Candidate& cur = list[idx];
         char buf[128];
         std::snprintf(buf, sizeof(buf), "%s%s", cur.name.c_str(), cur.locked ? "  (locked)" : "");
-        ImGui::TextColored(cur.locked ? ImVec4(0.75f, 0.45f, 0.40f, 1.0f) : ImVec4(0.90f, 0.92f, 0.95f, 1.0f), "%s",
+        ImGui::TextColored(cur.locked ? TFUi::Tint(TFUi::Role::TextSecondary) : TFUi::Tint(TFUi::Role::Text), "%s",
                            buf);
         ImGui::SameLine(w - 40.0f);
         if (ImGui::ArrowButton("##next", ImGuiDir_Right))
@@ -414,7 +416,8 @@ namespace Terrafront
         using namespace TFUi;
         (void)rowH;
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        AddTextCentered(dl, 14.0f, ImVec2(x + 78.0f, y + 12.0f), IM_COL32(170, 174, 180, 220), "OPTIC (primary)");
+        AddTextCentered(dl, 14.0f, ImVec2(x + 78.0f, y + 12.0f), TFUi::Ink(TFUi::Role::TextSecondary, 220),
+                        "OPTIC (primary)");
 
         // The primary row above may be "Class Default" (m_pick[0] empty) — the
         // optic table is keyed by weapons.json key, so resolve the concrete

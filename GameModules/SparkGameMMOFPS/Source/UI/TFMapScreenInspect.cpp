@@ -115,7 +115,7 @@ namespace Terrafront
         ImGui::Text("Flux: %d / tick", rd->fluxPerTick);
         ImGui::Text("Friendlies here: %u", friendlies);
         if (squadmates > 0)
-            ImGui::TextColored(ImVec4(0.42f, 0.88f, 0.56f, 1.0f), "Squadmates here: %u", squadmates);
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Success), "Squadmates here: %u", squadmates);
 
         if (progress > 0.001f && capturing != FactionId::None)
         {
@@ -127,7 +127,7 @@ namespace Terrafront
         }
         else if (contested)
         {
-            ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.3f, 1.0f), "CONTESTED");
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Warning), "CONTESTED");
         }
 
         ImGui::Separator();
@@ -152,7 +152,7 @@ namespace Terrafront
         {
             char label[48];
             std::snprintf(label, sizeof(label), "REDEPLOYING IN %.1f s", std::max(0.0f, m_redeployCountdown));
-            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.24f, 1.0f), "%s", label);
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Warning), "%s", label);
             if (ImGui::Button("CANCEL", ImVec2(-1.0f, 28.0f)))
                 CancelRedeploy("by request");
         }

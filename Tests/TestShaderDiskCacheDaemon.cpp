@@ -285,10 +285,17 @@ TEST(ShaderDiskCache_OversizedBlobIsAMiss)
 
     EXPECT_FALSE(cache.Lookup(src, Spark::Graphics::ShaderTarget::DXBC).has_value());
 
-    // Exactly at the cap the blob is still served, so the bound is not an
-    // off-by-one that would reject legitimately large shaders.
+    // Resizing an unauthenticated file to the cap is rejected by digest validation, while a
+    // legitimately stored payload at the exact cap is served cleanly.
     std::filesystem::resize_file(blobPath, Spark::Graphics::kMaxShaderDaemonBytecodeBytes, ec);
     ASSERT_FALSE(static_cast<bool>(ec));
+    EXPECT_FALSE(cache.Lookup(src, Spark::Graphics::ShaderTarget::DXBC).has_value());
+    Spark::Graphics::CompiledShaderBlob maxBlob;
+    maxBlob.bytecode.assign(Spark::Graphics::kMaxShaderDaemonBytecodeBytes, 0xA5);
+    maxBlob.target = Spark::Graphics::ShaderTarget::DXBC;
+    maxBlob.stage = Spark::Graphics::ShaderStage::Vertex;
+    maxBlob.entryPoint = src.entryPoint;
+    cache.Store(src, Spark::Graphics::ShaderTarget::DXBC, maxBlob);
     auto atCap = cache.Lookup(src, Spark::Graphics::ShaderTarget::DXBC);
     ASSERT_TRUE(atCap.has_value());
     EXPECT_EQ(atCap->bytecode.size(), static_cast<size_t>(Spark::Graphics::kMaxShaderDaemonBytecodeBytes));

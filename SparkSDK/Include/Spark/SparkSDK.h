@@ -4,7 +4,7 @@
  *
  * Game modules can include this single header to get the full SDK surface:
  *   - IModule interface, ModuleInfo struct, and lifecycle hooks
- *   - IEngineContext service locator (26 subsystem getters)
+ *   - IEngineContext service locator and ITemplateSceneService
  *   - ILogger logging interface
  *   - IConsole console command registration
  *   - IStateValidation ECS invalid-state rule registration
@@ -22,6 +22,7 @@
 #include "Version.h"
 #include "SparkExport.h"
 #include "IEngineContext.h"
+#include "ITemplateSceneService.h"
 #include "IModule.h"
 #include "ILogger.h"
 #include "IConsole.h"

@@ -15,7 +15,8 @@ namespace Spark::Graphics
 
     bool ShadowAtlas::Initialize(uint32_t atlasSize, uint32_t minTileSize)
     {
-        if (atlasSize == 0 || minTileSize == 0)
+        // The atlas and the pixel counters must fit the D3D11 texture and uint32_t limits.
+        if (atlasSize == 0 || atlasSize > 16384 || minTileSize == 0)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                             "ShadowAtlas::Initialize: invalid size (atlas=%u, minTile=%u)", atlasSize, minTileSize);
@@ -37,6 +38,13 @@ namespace Spark::Graphics
                            atlasSize);
         }
 
+        const uint32_t gridSize = atlasSize / minTileSize;
+        if (static_cast<uint64_t>(gridSize) * gridSize > m_gridCells.max_size())
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "ShadowAtlas::Initialize: grid size overflow");
+            return false;
+        }
+
         m_atlasSize = atlasSize;
         m_minTileSize = minTileSize;
         m_tiles.clear();
@@ -44,8 +52,7 @@ namespace Spark::Graphics
         m_frameIndex = 0;
 
         // Pre-subdivide atlas into a grid of minimum-size tiles
-        uint32_t gridSize = atlasSize / minTileSize;
-        m_gridCells.resize(static_cast<size_t>(gridSize) * gridSize, false);
+        m_gridCells.assign(static_cast<size_t>(gridSize) * gridSize, false);
         m_gridSize = gridSize;
 
         m_initialized = true;
@@ -97,16 +104,16 @@ namespace Spark::Graphics
         }
 
         // Allocate new tile from grid
-        uint32_t cellsNeeded = desiredSize / m_minTileSize;
-        if (cellsNeeded == 0)
+        const uint32_t cellsNeeded = 1 + (desiredSize - 1) / m_minTileSize;
+        if (cellsNeeded > m_gridSize)
         {
-            cellsNeeded = 1;
+            return false;
         }
 
         // Find a free region in the grid (shelf-based scan: row by row, left to right)
-        for (uint32_t gy = 0; gy + cellsNeeded <= m_gridSize; ++gy)
+        for (uint32_t gy = 0; gy <= m_gridSize - cellsNeeded; ++gy)
         {
-            for (uint32_t gx = 0; gx + cellsNeeded <= m_gridSize; ++gx)
+            for (uint32_t gx = 0; gx <= m_gridSize - cellsNeeded; ++gx)
             {
                 if (IsRegionFree(gx, gy, cellsNeeded))
                 {
@@ -219,11 +226,15 @@ namespace Spark::Graphics
 
     bool ShadowAtlas::IsRegionFree(uint32_t gx, uint32_t gy, uint32_t cells) const
     {
+        if (cells == 0 || gx > m_gridSize || gy > m_gridSize || cells > m_gridSize - gx || cells > m_gridSize - gy)
+        {
+            return false;
+        }
         for (uint32_t dy = 0; dy < cells; ++dy)
         {
             for (uint32_t dx = 0; dx < cells; ++dx)
             {
-                if (m_gridCells[(gy + dy) * m_gridSize + (gx + dx)])
+                if (m_gridCells[static_cast<size_t>(gy + dy) * m_gridSize + (gx + dx)])
                 {
                     return false;
                 }
@@ -234,11 +245,15 @@ namespace Spark::Graphics
 
     void ShadowAtlas::MarkRegion(uint32_t gx, uint32_t gy, uint32_t cells, bool used)
     {
+        if (cells == 0 || gx > m_gridSize || gy > m_gridSize || cells > m_gridSize - gx || cells > m_gridSize - gy)
+        {
+            return;
+        }
         for (uint32_t dy = 0; dy < cells; ++dy)
         {
             for (uint32_t dx = 0; dx < cells; ++dx)
             {
-                m_gridCells[(gy + dy) * m_gridSize + (gx + dx)] = used;
+                m_gridCells[static_cast<size_t>(gy + dy) * m_gridSize + (gx + dx)] = used;
             }
         }
     }
@@ -262,7 +277,7 @@ namespace Spark::Graphics
         uint32_t gy = tile.y / m_minTileSize;
         uint32_t cells = tile.size / m_minTileSize;
 
-        if (gx + cells <= m_gridSize && gy + cells <= m_gridSize)
+        if (gx <= m_gridSize && gy <= m_gridSize && cells <= m_gridSize - gx && cells <= m_gridSize - gy)
         {
             MarkRegion(gx, gy, cells, false);
         }

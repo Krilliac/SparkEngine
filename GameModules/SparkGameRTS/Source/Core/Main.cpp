@@ -23,6 +23,7 @@
 
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
+#include <cmath>
 #include <Spark/ModuleLog.h>
 
 #include <array>
@@ -287,7 +288,7 @@ void SparkGameRTSModule::OnUnload()
 
 void SparkGameRTSModule::OnUpdate(float deltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         return;
 
     m_demoPresentation->UpdateInput();
@@ -374,7 +375,7 @@ void SparkGameRTSModule::RegisterConsoleCommands()
                         std::string status = "=== Spark RTS Status ===\n";
                         status += "Units: " + std::to_string(m_unitSystem->GetUnitCount()) + "\n";
                         status += "Buildings: " + std::to_string(m_buildingSystem->GetBuildingCount()) + "\n";
-                        status += "Resource nodes: " + std::to_string(m_resourceSystem->GetNodeCount()) + "\n";
+                        status += m_resourceSystem->GetResourceListString();
                         status += "Selected: " + std::to_string(m_commandSystem->GetSelectionCount()) + "\n";
                         status += "Map: " + std::to_string(m_fogOfWarSystem->GetMapWidth()) + "x" +
                                   std::to_string(m_fogOfWarSystem->GetMapHeight()) + "\n";

@@ -182,7 +182,9 @@ namespace Spark
             inline std::vector<SamplePoint> GenerateKernel(int sampleCount, uint32_t seed = 42)
             {
                 std::vector<SamplePoint> kernel;
-                kernel.reserve(sampleCount);
+                if (sampleCount <= 0 || static_cast<uint64_t>(sampleCount) * 16 > UINT32_MAX)
+                    return kernel;
+                kernel.reserve(static_cast<size_t>(sampleCount));
                 std::mt19937 rng(seed);
                 std::uniform_real_distribution<float> dist(0.0f, 1.0f);
 
@@ -212,11 +214,14 @@ namespace Spark
             inline std::vector<SamplePoint> GenerateNoiseTexture(int size, uint32_t seed = 123)
             {
                 std::vector<SamplePoint> noise;
-                noise.reserve(static_cast<size_t>(size) * size);
+                if (size <= 0 || size > 16384)
+                    return noise;
+                const size_t texelCount = static_cast<size_t>(size) * size;
+                noise.reserve(texelCount);
                 std::mt19937 rng(seed);
                 std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
 
-                for (int i = 0; i < size * size; ++i)
+                for (size_t i = 0; i < texelCount; ++i)
                 {
                     SamplePoint n = {dist(rng), dist(rng), 0.0f};
                     float len = std::sqrt(n.x * n.x + n.y * n.y);

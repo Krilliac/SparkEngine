@@ -28,6 +28,7 @@
 
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
+#include <cmath>
 
 #ifdef SPARK_HAS_IMGUI
 #include <Spark/UiTheme.h>
@@ -310,7 +311,7 @@ void SparkGameARPGModule::OnUnload()
 
 void SparkGameARPGModule::OnUpdate(float deltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         return;
 
     m_heroSystem->Update(deltaTime);
@@ -332,7 +333,7 @@ void SparkGameARPGModule::OnUpdate(float deltaTime)
 
 void SparkGameARPGModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
         return;
 
     m_combatSystem->FixedUpdate(fixedDeltaTime);
@@ -478,7 +479,12 @@ void SparkGameARPGModule::OnImGui()
             ImGui::TextColored(accentCol, "CRYPT FLOOR %d / %d", floor, ARPG::ARPGDemoEncounter::RunGoalFloor);
             ImGui::SameLine();
             ImGui::Text("  |  Floor Kills %u / %u  |  Total Slain %u", encState.killsOnFloor,
-                        ARPG::ARPGDemoEncounter::KillsPerFloor, encState.totalKills);
+                        m_demoEncounter->GetFloorGoal(), encState.totalKills);
+            const auto slots = ARPG::ARPGDemoEncounter::MaxCarriedLoot - encState.collectedLoot.size();
+            if (slots == 0)
+                ImGui::TextColored(warnCol, "Pack full - new drops will be left behind");
+            else
+                ImGui::TextColored(okCol, "Free loot slots: %zu", slots);
 
             if (encState.runComplete)
             {
@@ -729,6 +735,7 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                         status += "Items generated: " + std::to_string(m_lootSystem->GetGeneratedItemCount()) + "\n";
                         status += "Dungeon floor: " + std::to_string(m_dungeonSystem->GetCurrentFloorNumber()) + "\n";
                         status += "Attacks processed: " + std::to_string(m_combatSystem->GetAttacksProcessed()) + "\n";
+                        status += m_demoEncounter->GetStatusString() + "\n";
                         status += "Hero animation: " + m_engineSystems->GetHeroAnimationState() + "\n";
                         status += "Engine ability bridge: " +
                                   std::string(m_engineSystems->HasEngineAbilityBridge() ? "active\n" : "unavailable\n");

@@ -85,7 +85,7 @@ namespace MMO
         founder.rank = GuildRank::Leader;
         founder.isOnline = true;
         guild.members.push_back(founder);
-        guild.log.push_back(founderName + " founded the guild");
+        AppendLog(guild, founderName + " founded the guild");
 
         uint32_t guildId = guild.id;
         SPARK_LOG_INFO(Spark::LogCategory::Game, "Guild created: %s [%s] (ID %u)", name.c_str(), tag.c_str(), guildId);
@@ -119,7 +119,7 @@ namespace MMO
         m.isOnline = true;
         SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Guild member added: %s to guild %u", newMemberName.c_str(), guildId);
         guild->members.push_back(m);
-        guild->log.push_back(newMemberName + " joined");
+        AppendLog(*guild, newMemberName + " joined");
         return true;
     }
 
@@ -134,7 +134,7 @@ namespace MMO
         if (it == guild->members.end())
             return false;
 
-        guild->log.push_back(it->name + " was removed");
+        AppendLog(*guild, it->name + " was removed");
         guild->members.erase(it);
         return true;
     }
@@ -150,7 +150,7 @@ namespace MMO
             if (m.playerId == targetId && static_cast<int>(m.rank) < static_cast<int>(GuildRank::Officer))
             {
                 m.rank = static_cast<GuildRank>(static_cast<int>(m.rank) + 1);
-                guild->log.push_back(m.name + " promoted to rank " + std::to_string(static_cast<int>(m.rank)));
+                AppendLog(*guild, m.name + " promoted to rank " + std::to_string(static_cast<int>(m.rank)));
                 return true;
             }
         }
@@ -168,7 +168,7 @@ namespace MMO
             if (m.playerId == targetId && static_cast<int>(m.rank) > 0)
             {
                 m.rank = static_cast<GuildRank>(static_cast<int>(m.rank) - 1);
-                guild->log.push_back(m.name + " demoted");
+                AppendLog(*guild, m.name + " demoted");
                 return true;
             }
         }
@@ -189,7 +189,7 @@ namespace MMO
         if (it == guild->members.end())
             return false;
 
-        guild->log.push_back(it->name + " left");
+        AppendLog(*guild, it->name + " left");
         guild->members.erase(it);
 
         if (guild->members.empty())
@@ -207,12 +207,20 @@ namespace MMO
         return true;
     }
 
+    void MMOGuildSystem::AppendLog(Guild& guild, std::string entry)
+    {
+        guild.log.push_back(std::move(entry));
+        if (guild.log.size() > MAX_LOG)
+            guild.log.erase(guild.log.begin(), guild.log.end() - MAX_LOG);
+    }
+
     bool MMOGuildSystem::DepositCurrency(uint32_t guildId, int amount)
     {
         auto* guild = GetGuildMut(guildId);
         if (!guild || amount <= 0)
             return false;
-        guild->bankCurrency += amount;
+        guild->bankCurrency = static_cast<int>(
+            std::min<int64_t>(static_cast<int64_t>(guild->bankCurrency) + amount, std::numeric_limits<int>::max()));
         return true;
     }
 
@@ -316,6 +324,8 @@ namespace MMO
             {
                 return fail(label + ": leader " + std::to_string(guild.leaderId) + " is not its Leader-rank member");
             }
+            if (guild.log.size() > MAX_LOG)
+                guild.log.erase(guild.log.begin(), guild.log.end() - MAX_LOG);
             SetDefaultPermissions(guild);
             next = std::max(next, guild.id + 1);
             const uint32_t id = guild.id;

@@ -300,6 +300,10 @@ namespace RPG
 
         ImGui::Separator();
 
+        ImGui::PushStyleColor(ImGuiCol_Text, accentCol);
+        ImGui::TextWrapped("Objective: %s", GetObjectiveSummary().c_str());
+        ImGui::PopStyleColor();
+
         // --- Character Sheet, Quest Journal & Pack Tabs ---
         if (ImGui::BeginTabBar("##rpg_hud_tabs"))
         {

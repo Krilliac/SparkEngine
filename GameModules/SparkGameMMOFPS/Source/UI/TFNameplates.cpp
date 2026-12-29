@@ -13,7 +13,7 @@
 #include "Data/TFDataTables.h"
 #include "Game/TFAbilitySystem.h"
 #include "Game/TFGrenadeSystem.h" // loadout-depth wave: RenderFlashOverlay
-#include "Game/TFOpticsSystem.h" // W11: mirror the scoped-FOV zoom in the plate projection
+#include "Game/TFOpticsSystem.h"  // W11: mirror the scoped-FOV zoom in the plate projection
 #include "Game/TFOutfitSystem.h"
 #include "Game/TFPlayerSystem.h"
 #include "Game/TFSocialSystem.h"
@@ -319,14 +319,15 @@ namespace Terrafront
                                   sizeof(label));
 
                 const bool squadmate = friendly && m_ctx->squads && m_ctx->squads->IsLocalSquadMember(p.owner);
-                const ImU32 nameCol = squadmate ? IM_COL32(110, 235, 140, a8) : TFUi::FactionCol(p.faction, alpha);
+                const ImU32 nameCol =
+                    squadmate ? TFUi::Ink(TFUi::Role::Success, a8) : TFUi::FactionCol(p.faction, alpha);
 
                 // Name (1 px drop shadow for readability over bright terrain),
                 // slightly larger up close.
                 const float fontSize = ImGui::GetFontSize() * (1.15f - 0.35f * (dist / kTFNameplateMaxDistM));
                 const ImVec2 namePos(sp.x, sp.y - fontSize * 0.5f - 4.0f);
                 TFUi::AddTextCentered(dl, fontSize, ImVec2(namePos.x + 1.0f, namePos.y + 1.0f),
-                                      IM_COL32(0, 0, 0, (a8 * 3) / 4), label);
+                                      TFUi::Ink(TFUi::Role::SurfaceOverlay, (a8 * 3) / 4), label);
                 TFUi::AddTextCentered(dl, fontSize, namePos, nameCol, label);
 
                 // Vitals: class max pools from classes.json (HUD PawnView
@@ -346,13 +347,13 @@ namespace Terrafront
                 const float barW = 46.0f, barH = 4.0f;
                 const ImVec2 b0(sp.x - barW * 0.5f, sp.y + 3.0f);
                 const ImVec2 b1(sp.x + barW * 0.5f, sp.y + 3.0f + barH);
-                dl->AddRectFilled(b0, b1, IM_COL32(12, 14, 18, (a8 * 2) / 3), 1.0f);
+                dl->AddRectFilled(b0, b1, TFUi::Ink(TFUi::Role::SurfaceOverlay, (a8 * 2) / 3), 1.0f);
                 if (hp01 > 0.0f)
                     dl->AddRectFilled(b0, ImVec2(b0.x + barW * hp01, b1.y), TFUi::FactionCol(p.faction, 0.92f * alpha),
                                       1.0f);
                 if (sh01 > 0.0f) // thin shield strip above (HUD vitals cyan)
                     dl->AddRectFilled(ImVec2(b0.x, b0.y - 3.0f), ImVec2(b0.x + barW * sh01, b0.y - 1.0f),
-                                      IM_COL32(120, 210, 255, (a8 * 4) / 5), 1.0f);
+                                      TFUi::Ink(TFUi::Role::Info, (a8 * 4) / 5), 1.0f);
 
                 ++m_platesDrawn;
             });

@@ -33,6 +33,7 @@ namespace ARPG
         model.floor = dungeon.GetCurrentFloorNumber();
         model.totalKills = state.totalKills;
         model.killsOnFloor = state.killsOnFloor;
+        model.floorGoal = encounter.GetFloorGoal();
         model.lootCarried = state.collectedLoot.size();
         model.lootCapacity = ARPGDemoEncounter::MaxCarriedLoot;
         model.runComplete = state.runComplete;
@@ -106,7 +107,7 @@ namespace ARPG
         }
 
         m_labels[0]->SetText(std::format("Floor {} | Kills {} ({}/{})", model.floor, model.totalKills,
-                                         model.killsOnFloor, ARPGDemoEncounter::KillsPerFloor));
+                                         model.killsOnFloor, model.floorGoal));
         m_labels[1]->SetText(std::format("{} Lv{} | HP {:.0f}/{:.0f} | MP {:.0f}/{:.0f}", model.heroName,
                                          model.heroLevel, model.heroHealth, model.heroMaxHealth, model.heroMana,
                                          model.heroMaxMana));

@@ -6,7 +6,7 @@
  *
  * Provides procedural generation utilities for terrain heightmaps, cave systems,
  * dungeon layouts, and tile-based generation via Wave Function Collapse. Uses
- * FastNoiseLite (already bundled) for noise generation with seed-based determinism.
+ * seeded interpolated value or Perlin gradient noise for deterministic heightmaps.
  *
  * ## Usage
  * @code
@@ -31,8 +31,10 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <numeric>
 #include <random>
@@ -49,12 +51,13 @@ namespace Spark::Procedural
      */
     struct HeightmapParams
     {
-        int octaves = 6;          ///< Number of noise octaves (detail layers)
-        float frequency = 0.005f; ///< Base frequency (lower = larger features)
-        float lacunarity = 2.0f;  ///< Frequency multiplier per octave
-        float gain = 0.5f;        ///< Amplitude multiplier per octave (persistence)
-        float amplitude = 1.0f;   ///< Overall height scale
-        float exponent = 1.0f;    ///< Power curve for redistribution (>1 = sharper peaks)
+        int octaves = 6;             ///< Number of noise octaves (detail layers)
+        float frequency = 0.005f;    ///< Base frequency (lower = larger features)
+        float lacunarity = 2.0f;     ///< Frequency multiplier per octave
+        float gain = 0.5f;           ///< Amplitude multiplier per octave (persistence)
+        float amplitude = 1.0f;      ///< Overall height scale
+        float exponent = 1.0f;       ///< Power curve for redistribution (>1 = sharper peaks)
+        bool usePerlinNoise = false; ///< Use gradient noise instead of the original interpolated value noise.
     };
 
     /**
@@ -161,7 +164,8 @@ namespace Spark::Procedural
      *
      * Singleton providing noise-based heightmaps, dungeon layouts, and
      * Wave Function Collapse tile generation. All generation is deterministic
-     * given the same seed.
+     * given the same seed. The caller serializes access to this singleton because
+     * generation advances its owned random engine. Results own their allocations.
      */
     class ProceduralGenerator
     {
@@ -182,8 +186,7 @@ namespace Spark::Procedural
          */
         void Initialize(uint32_t seed = 42)
         {
-            m_seed = seed;
-            m_rng.seed(seed);
+            SetSeed(seed);
             m_initialized = true;
         }
 
@@ -200,6 +203,7 @@ namespace Spark::Procedural
         {
             m_seed = seed;
             m_rng.seed(seed);
+            SeedNoise(seed);
         }
 
         /**
@@ -230,14 +234,14 @@ namespace Spark::Procedural
                 for (int x = 0; x < width; ++x)
                 {
                     float value = 0.0f;
-                    float freq = params.frequency;
+                    double freq = params.frequency;
                     float amp = params.amplitude;
 
                     for (int oct = 0; oct < params.octaves; ++oct)
                     {
-                        float nx = static_cast<float>(x) * freq;
-                        float ny = static_cast<float>(y) * freq;
-                        float noise = SimplexNoise2D(nx + static_cast<float>(m_seed), ny + static_cast<float>(m_seed));
+                        const double nx = static_cast<double>(x) * freq + m_noisePhaseX;
+                        const double ny = static_cast<double>(y) * freq + m_noisePhaseY;
+                        const float noise = params.usePerlinNoise ? PerlinNoise2D(nx, ny) : SimplexNoise2D(nx, ny);
                         value += noise * amp;
                         freq *= params.lacunarity;
                         amp *= params.gain;
@@ -369,43 +373,49 @@ namespace Spark::Procedural
             std::vector<int> tileIds;
             for (const auto& rule : rules)
             {
-                if (rule.tileId == -1 || !byId.emplace(rule.tileId, &rule).second)
+                if (rule.tileId == -1 || !std::isfinite(rule.weight) || rule.weight < 0.0f ||
+                    !byId.emplace(rule.tileId, &rule).second)
                     return result;
                 tileIds.push_back(rule.tileId);
             }
             std::vector<std::vector<int>> possibilities(cellCount, tileIds);
-            std::vector<size_t> pending;
-            if (tileIds.size() == 1)
-            {
-                pending.resize(cellCount);
-                std::iota(pending.begin(), pending.end(), size_t{0});
-            }
+            std::deque<size_t> pending;
+            std::vector<uint8_t> inQueue(cellCount, 1);
+            for (size_t i = 0; i < cellCount; ++i)
+                pending.push_back(i);
 
+            // Establish arc consistency before the first collapse, including domains
+            // with several candidates. Every subsequent reduction schedules its cell.
             const size_t stride = static_cast<size_t>(width);
-            for (int iter = 0;; ++iter)
+            const auto propagate = [&]()
             {
-                // Each cell becomes a singleton once. Check all four directions, even
-                // against resolved neighbors, so both sides of every edge must agree.
                 while (!pending.empty())
                 {
-                    const size_t index = pending.back();
-                    pending.pop_back();
-                    const int tile = possibilities[index].front();
-                    result.tiles[index] = tile;
-                    const auto& rule = *byId.at(tile);
+                    const size_t index = pending.front();
+                    pending.pop_front();
+                    inQueue[index] = 0;
                     const size_t x = index % stride;
-                    if ((x > 0 && !Propagate(possibilities, index - 1, rule.allowedLeft, pending)) ||
-                        (x + 1 < stride && !Propagate(possibilities, index + 1, rule.allowedRight, pending)) ||
-                        (index >= stride && !Propagate(possibilities, index - stride, rule.allowedUp, pending)) ||
+                    if ((x > 0 && !Propagate(possibilities, index, index - 1, &WFCTileRule::allowedLeft,
+                                             &WFCTileRule::allowedRight, byId, pending, inQueue)) ||
+                        (x + 1 < stride && !Propagate(possibilities, index, index + 1, &WFCTileRule::allowedRight,
+                                                      &WFCTileRule::allowedLeft, byId, pending, inQueue)) ||
+                        (index >= stride && !Propagate(possibilities, index, index - stride, &WFCTileRule::allowedUp,
+                                                       &WFCTileRule::allowedDown, byId, pending, inQueue)) ||
                         (index + stride < cellCount &&
-                         !Propagate(possibilities, index + stride, rule.allowedDown, pending)))
-                        return result;
+                         !Propagate(possibilities, index, index + stride, &WFCTileRule::allowedDown,
+                                    &WFCTileRule::allowedUp, byId, pending, inQueue)))
+                        return false;
                 }
+                return true;
+            };
 
-                if (iter >= maxIterations)
-                    break;
+            if (!propagate())
+                return result;
 
-                // Choose a cell of minimum non-singleton entropy.
+            for (int iter = 0; iter < maxIterations; ++iter)
+            {
+                // Stable row-major tie-breaking and candidate order avoid depending
+                // on hash-container iteration or platform distribution algorithms.
                 size_t best = cellCount;
                 for (size_t i = 0; i < cellCount; ++i)
                 {
@@ -417,17 +427,22 @@ namespace Spark::Procedural
                     break;
 
                 auto& options = possibilities[best];
-                float totalWeight = 0.0f;
+                double totalWeight = 0.0;
                 for (int tile : options)
                     totalWeight += byId.at(tile)->weight;
 
-                const float pick = std::uniform_real_distribution<float>(0.0f, totalWeight)(m_rng);
-                float cumulative = 0.0f;
-                int chosen = options.front();
+                // A domain containing only zero-weight candidates has a uniform
+                // fallback. An integer engine sample makes selection reproducible.
+                const bool uniform = totalWeight == 0.0;
+                if (uniform)
+                    totalWeight = static_cast<double>(options.size());
+                const double pick = (static_cast<double>(m_rng()) / 4294967296.0) * totalWeight;
+                double cumulative = 0.0;
+                int chosen = options.back();
                 for (int tile : options)
                 {
-                    cumulative += byId.at(tile)->weight;
-                    if (cumulative >= pick)
+                    cumulative += uniform ? 1.0 : byId.at(tile)->weight;
+                    if (cumulative > pick)
                     {
                         chosen = tile;
                         break;
@@ -435,11 +450,19 @@ namespace Spark::Procedural
                 }
                 options = {chosen};
                 pending.push_back(best);
+                inQueue[best] = 1;
+                if (!propagate())
+                    return result;
             }
 
-            // Only fully propagated singletons have a tile ID. Exhausting the
-            // iteration budget with any unresolved domain is a failed collapse.
-            result.success = std::find(result.tiles.begin(), result.tiles.end(), -1) == result.tiles.end();
+            result.success = true;
+            for (size_t i = 0; i < cellCount; ++i)
+            {
+                if (possibilities[i].size() == 1)
+                    result.tiles[i] = possibilities[i].front();
+                else
+                    result.success = false;
+            }
             return result;
         }
 
@@ -450,7 +473,7 @@ namespace Spark::Procedural
         std::string Console_GetStatus() const { return "ProceduralGenerator: seed=" + std::to_string(m_seed); }
 
       private:
-        ProceduralGenerator() = default;
+        ProceduralGenerator() { SetSeed(m_seed); }
 
         static constexpr size_t GridCellCount(int width, int height)
         {
@@ -461,59 +484,124 @@ namespace Spark::Procedural
             return static_cast<size_t>(width) * static_cast<size_t>(height);
         }
 
-        static bool Propagate(std::vector<std::vector<int>>& possibilities, size_t index,
-                              const std::unordered_set<int>& allowed, std::vector<size_t>& pending)
-        {
-            auto& domain = possibilities[index];
-            if (domain.size() == 1)
-                return allowed.contains(domain.front());
+        using AllowedTiles = std::unordered_set<int> WFCTileRule::*;
 
-            std::erase_if(domain, [&allowed](int tile) { return !allowed.contains(tile); });
-            if (domain.size() == 1)
-                pending.push_back(index);
-            return !domain.empty();
+        // Generation-thread-only. Domains, queue and bitmap are owned by GenerateWFC.
+        // Pruning preserves candidate order and queues every changed domain, even
+        // when it still has multiple candidates. Queue nodes allocate as needed.
+        static bool Propagate(std::vector<std::vector<int>>& possibilities, size_t source, size_t target,
+                              AllowedTiles forward, AllowedTiles reverse,
+                              const std::unordered_map<int, const WFCTileRule*>& byId, std::deque<size_t>& pending,
+                              std::vector<uint8_t>& inQueue)
+        {
+            auto& domain = possibilities[target];
+            const size_t previousSize = domain.size();
+            std::erase_if(domain,
+                          [&](int candidate)
+                          {
+                              const auto& reverseAllowed = byId.at(candidate)->*reverse;
+                              return std::none_of(possibilities[source].begin(), possibilities[source].end(),
+                                                  [&](int tile) {
+                                                      return (byId.at(tile)->*forward).contains(candidate) &&
+                                                             reverseAllowed.contains(tile);
+                                                  });
+                          });
+            if (domain.empty())
+                return false;
+            if (domain.size() != previousSize && !inQueue[target])
+            {
+                pending.push_back(target);
+                inQueue[target] = 1;
+            }
+            return true;
         }
 
-        /**
-         * @brief Simple 2D simplex-like noise using value noise with smoothstep
-         *
-         * Not a true simplex implementation but sufficient for procedural generation.
-         * For production quality, use FastNoiseLite via the bundled header.
-         */
-        static float SimplexNoise2D(float x, float y)
+        static uint32_t MixSeed(uint32_t value)
         {
-            // Hash-based value noise with cosine interpolation
-            auto hash = [](int ix, int iy) -> float
+            value = (value ^ (value >> 16)) * 0x7feb352du;
+            value = (value ^ (value >> 15)) * 0x846ca68bu;
+            return value ^ (value >> 16);
+        }
+
+        // Owns its permutation and bounded phases. Uses a separate engine so noise
+        // initialization does not consume dungeon/WFC random samples. No allocation.
+        void SeedNoise(uint32_t seed)
+        {
+            std::array<uint8_t, 256> permutation{};
+            std::iota(permutation.begin(), permutation.end(), uint8_t{0});
+            std::mt19937 noiseRng(seed);
+            for (size_t i = permutation.size() - 1; i > 0; --i)
             {
-                uint32_t h = static_cast<uint32_t>(ix) * 374761393u + static_cast<uint32_t>(iy) * 668265263u;
-                h = (h ^ (h >> 13)) * 1274126177u;
-                h = h ^ (h >> 16);
-                return static_cast<float>(h & 0x7FFFFFFF) / static_cast<float>(0x7FFFFFFF);
+                const size_t selected = static_cast<size_t>(noiseRng()) % (i + 1);
+                std::swap(permutation[i], permutation[selected]);
+            }
+            for (size_t i = 0; i < m_permutation.size(); ++i)
+                m_permutation[i] = permutation[i & 255];
+            m_noisePhaseX = static_cast<double>(MixSeed(seed) & 0xffffu) / 2048.0;
+            m_noisePhaseY = static_cast<double>(MixSeed(seed ^ 0x9e3779b9u) & 0xffffu) / 2048.0;
+        }
+
+        float SimplexNoise2D(double x, double y) const { return LatticeNoise(x, y, false); }
+        float PerlinNoise2D(double x, double y) const { return LatticeNoise(x, y, true); }
+
+        /** @brief Smooth interpolated lattice noise, read-only and allocation-free.
+         * Double coordinates preserve fractional samples at every seed. Wrapping
+         * the integer lattice before conversion also handles extreme finite input
+         * without floating-to-integer overflow. Non-finite samples return zero.
+         */
+        float LatticeNoise(double x, double y, bool gradient) const
+        {
+            if (!std::isfinite(x) || !std::isfinite(y))
+                return 0.0f;
+            const double floorX = std::floor(x);
+            const double floorY = std::floor(y);
+            const auto latticeIndex = [](double value)
+            {
+                const double wrapped = std::fmod(value, 256.0);
+                return static_cast<size_t>(wrapped < 0.0 ? wrapped + 256.0 : wrapped);
             };
-
-            int ix = static_cast<int>(std::floor(x));
-            int iy = static_cast<int>(std::floor(y));
-            float fx = x - static_cast<float>(ix);
-            float fy = y - static_cast<float>(iy);
-
-            // Smoothstep interpolation
-            float sx = fx * fx * (3.0f - 2.0f * fx);
-            float sy = fy * fy * (3.0f - 2.0f * fy);
-
-            float n00 = hash(ix, iy);
-            float n10 = hash(ix + 1, iy);
-            float n01 = hash(ix, iy + 1);
-            float n11 = hash(ix + 1, iy + 1);
-
-            float nx0 = n00 + sx * (n10 - n00);
-            float nx1 = n01 + sx * (n11 - n01);
-
-            return nx0 + sy * (nx1 - nx0);
+            const size_t ix = latticeIndex(floorX);
+            const size_t iy = latticeIndex(floorY);
+            const double fx = x - floorX;
+            const double fy = y - floorY;
+            const auto fade = [gradient](double t)
+            { return gradient ? t * t * t * (t * (t * 6 - 15) + 10) : t * t * (3 - 2 * t); };
+            const double sx = fade(fx);
+            const double sy = fade(fy);
+            const auto sample = [&](size_t dx, size_t dy)
+            {
+                const auto hash = m_permutation[m_permutation[ix + dx] + iy + dy];
+                if (!gradient)
+                    return static_cast<double>(hash) / 255.0;
+                // Eight unit gradients. Map their signed contributions to a
+                // nonnegative range before applying the heightmap power curve.
+                constexpr double diagonal = 0.7071067811865475;
+                constexpr double directions[8][2] = {{1, 0},
+                                                     {0, 1},
+                                                     {-1, 0},
+                                                     {0, -1},
+                                                     {diagonal, diagonal},
+                                                     {-diagonal, diagonal},
+                                                     {-diagonal, -diagonal},
+                                                     {diagonal, -diagonal}};
+                const auto& direction = directions[hash & 7];
+                return 0.5 + 0.5 * diagonal * (direction[0] * (fx - dx) + direction[1] * (fy - dy));
+            };
+            const double n00 = sample(0, 0);
+            const double n10 = sample(1, 0);
+            const double n01 = sample(0, 1);
+            const double n11 = sample(1, 1);
+            const double nx0 = n00 + sx * (n10 - n00);
+            const double nx1 = n01 + sx * (n11 - n01);
+            return static_cast<float>(nx0 + sy * (nx1 - nx0));
         }
 
         bool m_initialized = false;
         uint32_t m_seed = 42;
         std::mt19937 m_rng;
+        std::array<uint8_t, 512> m_permutation{};
+        double m_noisePhaseX = 0.0;
+        double m_noisePhaseY = 0.0;
     };
 
 } // namespace Spark::Procedural

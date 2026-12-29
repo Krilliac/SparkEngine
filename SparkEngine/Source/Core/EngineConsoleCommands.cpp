@@ -26,6 +26,7 @@
 #include "Utils/SparkConsole.h"
 #include "Utils/MemoryMonitor.h"
 #include "EngineSetup.h"
+#include "EngineSettings.h"
 
 #include "Utils/LogMacros.h"
 
@@ -911,10 +912,26 @@ namespace Spark
             "memory_budget",
             [](const std::vector<std::string>& args) -> std::string
             {
-                if (args.size() < 2)
+                if (args.empty())
+                {
+                    const auto& mem = EngineSettings::GetInstance().Memory();
+                    std::ostringstream ss;
+                    ss << "Memory Budgets:\n"
+                       << "  Texture Streaming: " << mem.textureStreamingBudgetMB << " MB\n"
+                       << "  Mesh Streaming: " << mem.meshStreamingBudgetMB << " MB\n"
+                       << "  Audio Streaming: " << mem.audioStreamingBudgetMB << " MB\n"
+                       << "  Shader Cache: " << mem.shaderCacheSizeMB << " MB\n"
+                       << "  GC Interval: " << mem.gcInterval << " s\n"
+                       << "  GC Aggressiveness: " << mem.gcAggressiveness << "\n";
+                    return ss.str();
+                }
+                if (args.size() != 2)
                     return "Usage: memory_budget <category> <MB>  (0 to remove)";
 
                 const std::string& category = args[0];
+                if (args[1].empty() || args[1].front() == '-' ||
+                    args[1].find_first_not_of("0123456789") != std::string::npos)
+                    return "Invalid MB value";
                 unsigned long long mb = 0;
                 try
                 {
@@ -1038,12 +1055,14 @@ namespace Spark
         RegisterArchitectureCommands(console);
         RegisterHotReloadCommands(console, hotReload);
         RegisterTimeOfDayCommands(console);
-        RegisterMemoryMonitorCommands(console);
         RegisterPakCommands(console);
         RegisterOnlineServicesCommands(console);
         RegisterLogCommands(console);
         RegisterDiagnosticCommands(console);
         RegisterSubsystemConsoleCommands();
+        // The subsystem also registers a read-only memory_budget. Install the
+        // combined command last so arguments reach the checked Admin setter.
+        RegisterMemoryMonitorCommands(console);
         SPARK_LOG_INFO(Spark::LogCategory::Core, "Engine console commands registered successfully");
     }
 

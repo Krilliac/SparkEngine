@@ -21,38 +21,66 @@ RWStructuredBuffer<float> sortKeys : register(u0);
 RWStructuredBuffer<uint> aliveList : register(u1);
 RWBuffer<uint> indirectArgs : register(u2);
 
-[numthreads(256, 1, 1)]
-void BitonicSortCS(uint3 dispatchId : SV_DispatchThreadID)
+void GenerateKey(uint index)
 {
-    uint index = dispatchId.x;
-    // Generate keys once per view before running the compare stages.
+    if (index >= elementCount)
+        return;
+    if (index < min(elementCount, indirectArgs[1]))
+    {
+        float3 position = particles[aliveList[index]].positionAge.xyz;
+        sortKeys[index] = -dot(float4(position, 1.0), viewDepth);
+    }
+    else
+    {
+        sortKeys[index] = 3.402823466e+38;
+        aliveList[index] = 0;
+    }
+}
+
+void SortPair(uint pairIndex)
+{
     if (level == 0)
     {
-        if (index < min(elementCount, indirectArgs[1]))
-        {
-            float3 position = particles[aliveList[index]].positionAge.xyz;
-            sortKeys[index] = -dot(float4(position, 1.0), viewDepth);
-        }
-        else if (index < elementCount)
-        {
-            sortKeys[index] = 3.402823466e+38;
-            aliveList[index] = 0;
-        }
+        // One 512-thread group generates all 1024 keys.
+        GenerateKey(pairIndex * 2);
+        GenerateKey(pairIndex * 2 + 1);
         return;
     }
-    uint partner = index ^ descendMask;
-    if (index >= elementCount || partner <= index || partner >= elementCount)
-    {
+    if (descendMask == 0 || pairIndex >= elementCount / 2)
         return;
-    }
-    float keyA = sortKeys[index];
-    float keyB = sortKeys[partner];
-    uint valueA = aliveList[index];
-    uint valueB = aliveList[partner];
-    bool ascending = (index & level) == 0;
+    // Insert a zero bit at descendMask. Every thread owns a unique pair,
+    // including pairs in the upper half of a 1024-element block.
+    uint low = ((pairIndex & ~(descendMask - 1)) << 1) | (pairIndex & (descendMask - 1));
+    uint high = low | descendMask;
+    if (high >= elementCount)
+        return;
+    float keyA = sortKeys[low];
+    float keyB = sortKeys[high];
+    uint valueA = aliveList[low];
+    uint valueB = aliveList[high];
+    bool ascending = (low & level) == 0;
     bool exchange = ascending ? keyA > keyB : keyA < keyB;
-    sortKeys[index] = exchange ? keyB : keyA;
-    sortKeys[partner] = exchange ? keyA : keyB;
-    aliveList[index] = exchange ? valueB : valueA;
-    aliveList[partner] = exchange ? valueA : valueB;
+    sortKeys[low] = exchange ? keyB : keyA;
+    sortKeys[high] = exchange ? keyA : keyB;
+    aliveList[low] = exchange ? valueB : valueA;
+    aliveList[high] = exchange ? valueA : valueB;
+}
+
+[numthreads(512, 1, 1)]
+void CSBitonicSort(uint3 dispatchId : SV_DispatchThreadID)
+{
+    SortPair(dispatchId.x);
+}
+
+[numthreads(512, 1, 1)]
+void CSBitonicMerge(uint3 dispatchId : SV_DispatchThreadID)
+{
+    SortPair(dispatchId.x);
+}
+
+// Preserve the previous offline shader entry point.
+[numthreads(512, 1, 1)]
+void BitonicSortCS(uint3 dispatchId : SV_DispatchThreadID)
+{
+    SortPair(dispatchId.x);
 }

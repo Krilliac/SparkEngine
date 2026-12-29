@@ -385,6 +385,8 @@ void SparkGamePlatformerModule::OnImGui()
             ImGui::Text("Coins %d/%d  |  Gems %d/%d  |  Stars %d/%d  |  Checkpoints %zu", stats.collectedCoins,
                         stats.totalCoins, stats.collectedGems, stats.totalGems, stats.collectedStars, stats.totalStars,
                         m_checkpointSystem->GetActivatedCount());
+            ImGui::TextColored(stats.Remaining() == 0 ? okCol : accentCol, "Keys %d/%d  |  Level pickups left: %d",
+                               stats.collectedKeys, stats.totalKeys, stats.Remaining());
         }
 
         ImGui::Separator();
@@ -522,6 +524,8 @@ void SparkGamePlatformerModule::RegisterConsoleCommands()
                         status += "Coins: " + std::to_string(m_collectibleSystem->GetCoinsCollected()) + "\n";
                         status += "Stars: " + std::to_string(m_collectibleSystem->GetStarsCollected()) + "\n";
                         status += "Checkpoints: " + std::to_string(m_checkpointSystem->GetActivatedCount()) + "\n";
+                        status += "Level pickups left: " +
+                                  std::to_string(m_collectibleSystem->GetCurrentLevelStats().Remaining()) + "\n";
                         status += std::format("Level time: {:.2f}\n", m_levelSystem->GetLevelTimer());
                         return status;
                     });

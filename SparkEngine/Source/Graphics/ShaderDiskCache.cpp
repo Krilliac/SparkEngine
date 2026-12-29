@@ -25,6 +25,27 @@ namespace Spark::Graphics
 {
     namespace
     {
+        // Local on-disk format. Headerless or incompatible blobs are cache misses.
+        struct CacheHeader
+        {
+            uint32_t magic = 0x434B5053; // SPKC
+            uint32_t version = 1;
+            uint64_t length = 0;
+            uint64_t digest = 0;
+        };
+        static_assert(sizeof(CacheHeader) == 24);
+
+        uint64_t BytecodeDigest(const std::vector<uint8_t>& bytecode)
+        {
+            uint64_t hash = 14695981039346656037ULL;
+            for (uint8_t byte : bytecode)
+            {
+                hash ^= byte;
+                hash *= 1099511628211ULL;
+            }
+            return hash;
+        }
+
         std::string PathForLog(const std::filesystem::path& path)
         {
             constexpr size_t MaxPathLength = 512;
@@ -52,6 +73,7 @@ namespace Spark::Graphics
     void ShaderDiskCache::Initialize(const std::filesystem::path& cacheDir)
     {
         std::lock_guard lock(m_mutex);
+        m_initialized.store(false, std::memory_order_release);
         m_cacheDir = cacheDir;
 
         std::error_code ec;
@@ -63,20 +85,20 @@ namespace Spark::Graphics
             return;
         }
 
-        m_initialized = true;
+        m_initialized.store(true, std::memory_order_release);
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "ShaderDiskCache: initialized at '%s' (%zu entries)",
-                       PathForLog(m_cacheDir).c_str(), GetEntryCount());
+                       PathForLog(m_cacheDir).c_str(), GetEntryCountLocked());
     }
 
     void ShaderDiskCache::Shutdown()
     {
         std::lock_guard lock(m_mutex);
-        m_initialized = false;
+        m_initialized.store(false, std::memory_order_release);
     }
 
     std::optional<CompiledShaderBlob> ShaderDiskCache::Lookup(const ShaderSource& source, ShaderTarget target) const
     {
-        if (!m_initialized)
+        if (!m_initialized.load(std::memory_order_acquire))
             return std::nullopt;
 
         uint64_t hash = HashSourceForDisk(source, target);
@@ -124,7 +146,7 @@ namespace Spark::Graphics
         std::ifstream ifs(path, std::ios::binary);
         if (!ifs)
         {
-            // File existed at line 88 but we can't open it — likely a race
+            // File existed at the preceding check but we can't open it — likely a race
             // (concurrent cache clear) or permission problem. Log rate-limited
             // so a broken cache doesn't spam the log.
             SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Graphics,
@@ -137,37 +159,24 @@ namespace Spark::Graphics
         // must not size the allocation below. The daemon path enforces the same
         // cap on its decoded bytecode.
         // Measure the open file itself. Another process can atomically replace the path during lookup.
+        CacheHeader header;
+        if (!ifs.read(reinterpret_cast<char*>(&header), sizeof(header)) || header.magic != CacheHeader{}.magic ||
+            header.version != CacheHeader{}.version || header.length == 0 ||
+            header.length > kMaxShaderDaemonBytecodeBytes)
+        {
+            return std::nullopt;
+        }
         ifs.seekg(0, std::ios::end);
-        const std::streamoff fileSize = ifs.tellg();
-        ifs.seekg(0, std::ios::beg);
-        if (!ifs || fileSize < 0 || static_cast<uint64_t>(fileSize) > kMaxShaderDaemonBytecodeBytes)
+        if (ifs.tellg() != static_cast<std::streamoff>(sizeof(header) + header.length))
         {
-            SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Graphics,
-                           "ShaderDiskCache: cached blob '%s' is unreadable or larger than %u bytes — treating as miss",
-                           PathForLog(path).c_str(), kMaxShaderDaemonBytecodeBytes);
             return std::nullopt;
         }
-
-        // Store never writes an empty entry, so a zero-length file is a torn write (a crash
-        // between Store's truncating open and its write) or a planted file. Returning it as a
-        // successful blob handed the driver empty bytecode on every later run and the shader
-        // was never recompiled; treat it as a miss so the next compile rewrites the entry.
-        if (fileSize == 0)
-        {
-            SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Graphics,
-                           "ShaderDiskCache: cached blob '%s' is empty — treating as miss", PathForLog(path).c_str());
-            return std::nullopt;
-        }
-
+        ifs.seekg(sizeof(header), std::ios::beg);
         CompiledShaderBlob blob;
-        blob.bytecode.resize(static_cast<size_t>(fileSize));
-        ifs.read(reinterpret_cast<char*>(blob.bytecode.data()), static_cast<std::streamsize>(fileSize));
-
-        if (!ifs)
+        blob.bytecode.resize(static_cast<size_t>(header.length));
+        if (!ifs.read(reinterpret_cast<char*>(blob.bytecode.data()), static_cast<std::streamsize>(header.length)) ||
+            BytecodeDigest(blob.bytecode) != header.digest)
         {
-            SPARK_LOG_ONCE(Spark::LogLevel::Warn, Spark::LogCategory::Graphics,
-                           "ShaderDiskCache: short read on '%s' (expected %zu bytes) — treating as miss",
-                           PathForLog(path).c_str(), static_cast<size_t>(fileSize));
             return std::nullopt;
         }
 
@@ -181,7 +190,8 @@ namespace Spark::Graphics
 
     void ShaderDiskCache::Store(const ShaderSource& source, ShaderTarget target, const CompiledShaderBlob& blob)
     {
-        if (!m_initialized || !blob.success || blob.bytecode.empty())
+        if (!m_initialized.load(std::memory_order_acquire) || !blob.success || blob.bytecode.empty() ||
+            blob.bytecode.size() > kMaxShaderDaemonBytecodeBytes)
             return;
 
         uint64_t hash = HashSourceForDisk(source, target);
@@ -204,6 +214,10 @@ namespace Spark::Graphics
             std::ofstream ofs(temporaryPath, std::ios::binary | std::ios::trunc);
             if (ofs)
             {
+                CacheHeader header;
+                header.length = blob.bytecode.size();
+                header.digest = BytecodeDigest(blob.bytecode);
+                ofs.write(reinterpret_cast<const char*>(&header), sizeof(header));
                 ofs.write(reinterpret_cast<const char*>(blob.bytecode.data()),
                           static_cast<std::streamsize>(blob.bytecode.size()));
                 ofs.close();
@@ -254,7 +268,7 @@ namespace Spark::Graphics
     void ShaderDiskCache::Clear()
     {
         std::lock_guard lock(m_mutex);
-        if (!m_initialized)
+        if (!m_initialized.load(std::memory_order_relaxed))
             return;
 
         std::error_code ec;
@@ -265,9 +279,29 @@ namespace Spark::Graphics
         }
     }
 
+    size_t ShaderDiskCache::GetEntryCountLocked() const
+    {
+        if (!m_initialized.load(std::memory_order_relaxed))
+        {
+            return 0;
+        }
+
+        size_t count = 0;
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(m_cacheDir, ec))
+        {
+            if (entry.path().extension() == ".blob")
+            {
+                ++count;
+            }
+        }
+        return count;
+    }
+
     size_t ShaderDiskCache::GetEntryCount() const
     {
-        if (!m_initialized)
+        std::lock_guard lock(m_mutex);
+        if (!m_initialized.load(std::memory_order_relaxed))
             return 0;
 
         size_t count = 0;
@@ -282,7 +316,8 @@ namespace Spark::Graphics
 
     size_t ShaderDiskCache::GetDiskUsage() const
     {
-        if (!m_initialized)
+        std::lock_guard lock(m_mutex);
+        if (!m_initialized.load(std::memory_order_relaxed))
             return 0;
 
         size_t totalBytes = 0;
@@ -290,7 +325,12 @@ namespace Spark::Graphics
         for (const auto& entry : std::filesystem::directory_iterator(m_cacheDir, ec))
         {
             if (entry.path().extension() == ".blob")
-                totalBytes += entry.file_size(ec);
+            {
+                // Preserve the bytecode-usage metric across disk format versions.
+                const auto bytes = entry.file_size(ec);
+                if (!ec && bytes > sizeof(CacheHeader))
+                    totalBytes += static_cast<size_t>(bytes - sizeof(CacheHeader));
+            }
         }
         return totalBytes;
     }
@@ -305,7 +345,7 @@ namespace Spark::Graphics
 
     uint64_t ShaderDiskCache::HashSourceForDisk(const ShaderSource& source, ShaderTarget target)
     {
-        // Lengths delimit source, define count, every define and entry point.
+        // Lengths delimit source, define count, every define, model and entry point.
         // Target and stage occupy one byte each. Old undelimited keys expire.
         uint64_t hash = 14695981039346656037ULL;
         constexpr uint64_t prime = 1099511628211ULL;
@@ -337,6 +377,7 @@ namespace Spark::Graphics
         hash *= prime;
         hash ^= static_cast<uint8_t>(source.stage);
         hash *= prime;
+        appendString(source.shaderModel);
         appendString(source.entryPoint);
 
         return hash;

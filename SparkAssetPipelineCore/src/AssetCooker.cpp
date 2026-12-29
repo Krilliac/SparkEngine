@@ -7,6 +7,7 @@
 #include <climits>
 #include <cstdint>
 #include <cstring>
+#include <unordered_set>
 #include <cwctype>
 #include <fstream>
 #include <locale>
@@ -942,13 +943,136 @@ namespace Spark::AssetPipeline
         }
 
         bool ComputeFileSha256Opened(const std::filesystem::path& path, const std::filesystem::path& containmentRoot,
-                                     std::string& digest, std::string& error, bool& missing);
+                                     std::string& digest, std::string& error, bool& missing,
+                                     std::vector<uint8_t>* snapshot = nullptr);
+
+        // The same checked handle supplies the digest and the processor input. No second
+        // open by source name after validation. Raw pass-through keeps streaming large files.
+        bool ProduceFile(const std::filesystem::path& source, const std::filesystem::path& root,
+                         const std::filesystem::path& destination, const CookOptions& options, CookRecord& record,
+                         std::string& error, const std::string& expected = {})
+        {
+            std::string ext = PathText(source.extension());
+            for (char& ch : ext)
+            {
+                if (ch >= 'A' && ch <= 'Z')
+                {
+                    ch = static_cast<char>(ch + 32);
+                }
+            }
+            const bool texture =
+                ext == ".png" || ext == ".bmp" || ext == ".tga" || ext == ".hdr" || ext == ".rgba" || ext == ".raw";
+            const bool mesh = ext == ".obj" || ext == ".gltf" || ext == ".glb";
+            constexpr std::string_view shaders[] = {".hlsl", ".glsl",  ".vert",  ".frag",  ".comp", ".vs",
+                                                    ".ps",   ".cs",    ".gs",    ".geom",  ".tesc", ".tese",
+                                                    ".rgen", ".rmiss", ".rchit", ".rahit", ".rint", ".rcall"};
+            const bool shader = std::find(std::begin(shaders), std::end(shaders), ext) != std::end(shaders);
+            bool missing = false;
+            std::string variant;
+            if (options.profile == CookProfile::RawPassthrough || !(texture || mesh || shader))
+            {
+                if (!CopySourceAsset(source, root, destination, error))
+                {
+                    return false;
+                }
+                std::error_code ec;
+                record.size = std::filesystem::file_size(destination, ec);
+                if (ec ||
+                    !ComputeFileSha256Opened(destination, destination.parent_path(), record.sha256, error, missing) ||
+                    (!expected.empty() && expected != record.sha256))
+                {
+                    if (ec)
+                    {
+                        error = "failed to inspect staged asset: " + ec.message();
+                    }
+                    else if (error.empty())
+                    {
+                        error = "staged asset SHA-256 does not match the requested digest";
+                    }
+                    std::filesystem::remove(destination, ec);
+                    return false;
+                }
+                record.sourceSha256 = record.sha256;
+            }
+            else
+            {
+                std::vector<uint8_t> input, output;
+                if (!ComputeFileSha256Opened(source, root, record.sourceSha256, error, missing, &input))
+                {
+                    return false;
+                }
+                if (!expected.empty() && expected != record.sourceSha256)
+                {
+                    error = "source asset SHA-256 does not match the requested digest";
+                    return false;
+                }
+                if (texture)
+                {
+                    record.processorName = "TextureCookProcessor";
+                    record.processorVersion = TextureCookProcessor::Version;
+                    variant = ext + std::to_string(static_cast<unsigned>(options.textureFormat));
+                    if (!TextureCookProcessor::Cook(input, record.path, options.textureFormat, output, error))
+                    {
+                        return false;
+                    }
+                }
+                else if (mesh)
+                {
+                    record.processorName = "MeshOptimizeProcessor";
+                    record.processorVersion = MeshOptimizeProcessor::Version;
+                    variant = ext;
+                    if (!MeshOptimizeProcessor::Cook(input, record.path, output, error))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    record.processorName = "ShaderCookProcessor";
+                    record.processorVersion = ShaderCookProcessor::Version;
+                    auto settings = options.shader;
+                    if (settings.backend == "auto" && options.targetPlatform == TargetPlatform::Windows &&
+                        (ext == ".hlsl" || ext == ".vs" || ext == ".ps" || ext == ".cs" || ext == ".gs"))
+                    {
+                        settings.backend = "d3d12";
+                    }
+                    if (!ShaderCookProcessor::Cook(input, record.path, settings, output, error))
+                    {
+                        return false;
+                    }
+                    variant = ShaderCookProcessor::VariantKey(record.path, settings);
+                }
+                if (!ComputeSha256(output, record.sha256))
+                {
+                    return false;
+                }
+                record.size = output.size();
+                std::ofstream stream(destination, std::ios::binary | std::ios::noreplace);
+                if (!stream)
+                {
+                    error = "failed to exclusively create processed asset";
+                    return false;
+                }
+                stream.write(reinterpret_cast<const char*>(output.data()), static_cast<std::streamsize>(output.size()));
+                stream.close();
+                if (!stream)
+                {
+                    error = "failed to write processed asset";
+                    std::error_code ignored;
+                    std::filesystem::remove(destination, ignored);
+                    return false;
+                }
+            }
+            record.cacheKey = ComputeCacheKey(record.sourceSha256, options.profile, options.targetPlatform,
+                                              record.processorVersion, record.processorName + variant);
+            return true;
+        }
 
         bool CopyGenerationFile(const std::filesystem::path& source, const std::filesystem::path& sourceRoot,
                                 const std::filesystem::path& generationOutput,
                                 const std::filesystem::path& previousOutput,
-                                const std::filesystem::path& previousOutputRoot, bool& updated,
-                                std::string& actualSha256, std::uintmax_t& actualSize, std::string& error)
+                                const std::filesystem::path& previousOutputRoot, const CookOptions& options,
+                                CookRecord& record, std::string& error)
         {
             std::error_code ec;
             std::filesystem::create_directories(generationOutput.parent_path(), ec);
@@ -957,23 +1081,11 @@ namespace Spark::AssetPipeline
                 error = "failed to create generation output directory: " + ec.message();
                 return false;
             }
-            if (!CopySourceAsset(source, sourceRoot, generationOutput, error))
+            if (!ProduceFile(source, sourceRoot, generationOutput, options, record, error))
             {
                 return false;
             }
-            actualSize = std::filesystem::file_size(generationOutput, ec);
-            bool generationMissing = false;
-            if (ec || !ComputeFileSha256Opened(generationOutput, generationOutput.parent_path(), actualSha256, error,
-                                               generationMissing))
-            {
-                if (ec)
-                {
-                    error = "failed to inspect generated asset: " + ec.message();
-                }
-                return false;
-            }
-
-            updated = true;
+            record.updated = true;
             std::string validationError;
             const bool safePrevious =
                 ValidateOutputTarget(previousOutput, previousOutputRoot, validationError, "previous cooked output");
@@ -988,12 +1100,164 @@ namespace Spark::AssetPipeline
                 }
                 if (!missing)
                 {
-                    updated = previousSha256 != actualSha256;
+                    record.updated = previousSha256 != record.sha256;
                 }
                 else
                 {
                     error.clear();
                 }
+            }
+            return true;
+        }
+
+        uint64_t PathHash(std::string_view path)
+        {
+            uint64_t value = 14695981039346656037ULL;
+            for (unsigned char c : path)
+            {
+                value = (value ^ c) * 1099511628211ULL;
+            }
+            return value;
+        }
+
+        uint32_t Crc32(std::span<const uint8_t> bytes)
+        {
+            static constexpr auto table = []()
+            {
+                std::array<uint32_t, 256> entries{};
+                for (unsigned i = 0; i < entries.size(); ++i)
+                {
+                    uint32_t value = i;
+                    for (int bit = 0; bit < 8; ++bit)
+                    {
+                        value = (value >> 1) ^ ((value & 1) ? 0xedb88320u : 0);
+                    }
+                    entries[i] = value;
+                }
+                return entries;
+            }();
+            uint32_t crc = 0xffffffff;
+            for (uint8_t b : bytes)
+            {
+                crc = table[(crc ^ b) & 255] ^ (crc >> 8);
+            }
+            return ~crc;
+        }
+
+        // SPK1 stored entries and uncompressed TOC (SparkPakReader). Keep the CRC
+        // in the sidecar so the on-disk TOC remains readable by version 1 clients.
+        bool WriteRegistry(const std::filesystem::path& generation, const CookRequest& request,
+                           const std::vector<CookRecord>& records, std::string& error)
+        {
+            const bool pack = request.options.packSpkArchive;
+            if (!pack && request.options.profile == CookProfile::RawPassthrough)
+            {
+                return true;
+            }
+            uint64_t tocSize = 0;
+            uint64_t offset = 32;
+            std::unordered_set<uint64_t> hashes;
+            if (pack)
+            {
+                if (records.empty() || records.size() > 2000000)
+                {
+                    error = "SparkPak requires 1 to 2,000,000 assets";
+                    return false;
+                }
+                for (const auto& r : records)
+                {
+                    tocSize += 27 + r.path.size();
+                    offset += r.size;
+                    if (r.size > 256ULL * 1024 * 1024 || r.path.size() > 65535 || tocSize > 64ULL * 1024 * 1024 ||
+                        std::any_of(r.path.begin(), r.path.end(),
+                                    [](unsigned char c) { return c == ':' || c < 32 || c == 127; }) ||
+                        !hashes.insert(PathHash(r.path)).second)
+                    {
+                        error = "invalid, oversized or colliding SparkPak entry: " + r.path;
+                        return false;
+                    }
+                }
+            }
+            if (request.dryRun)
+            {
+                return true;
+            }
+
+            std::ofstream registry(generation / "asset_registry.json", std::ios::binary | std::ios::noreplace);
+            registry.imbue(std::locale::classic());
+            std::ofstream archive;
+            auto field = [&](uint64_t value, unsigned bytes)
+            {
+                for (unsigned i = 0; i < bytes; ++i)
+                {
+                    archive.put(static_cast<char>(value >> (8 * i)));
+                }
+            };
+            if (pack)
+            {
+                archive.open(generation / "assets.spk", std::ios::binary | std::ios::noreplace);
+                archive.write("SPK1", 4);
+                field(1, 4);
+                field(records.size(), 4);
+                field(0, 4);
+                field(offset, 8);
+                field(tocSize, 4);
+                field(tocSize, 4);
+            }
+            registry << "{\n  \"schema_version\": 1,\n  \"assets\": [\n";
+            for (const auto& r : records)
+            {
+                if (&r != &records.front())
+                {
+                    registry << ",\n";
+                }
+                registry << R"(    {"path": ")" << EscapeJson(r.path) << R"(", "source_sha256": ")" << r.sourceSha256
+                         << R"(", "processor_name": ")" << r.processorName << R"(", "processor_version": )"
+                         << r.processorVersion << R"(, "cache_key": ")" << r.cacheKey << R"(", "cooked_sha256": ")"
+                         << r.sha256 << R"(", "cooked_size": )" << r.size;
+                if (pack)
+                {
+                    std::vector<uint8_t> data;
+                    bool missing = false;
+                    std::string hash;
+                    if (!ComputeFileSha256Opened(generation / PathFromUtf8(r.path), generation, hash, error, missing,
+                                                 &data) ||
+                        hash != r.sha256 || data.size() != r.size)
+                    {
+                        error = "cooked asset changed before packing: " + r.path;
+                        return false;
+                    }
+                    registry << R"(, "crc32": )" << Crc32(data);
+                    if (!data.empty())
+                    {
+                        archive.write(reinterpret_cast<const char*>(data.data()),
+                                      static_cast<std::streamsize>(data.size()));
+                    }
+                }
+                registry << "}";
+            }
+            registry << "\n  ]\n}\n";
+            registry.close();
+            if (pack)
+            {
+                offset = 32;
+                for (const auto& r : records)
+                {
+                    field(PathHash(r.path), 8);
+                    field(offset, 8);
+                    field(r.size, 4);
+                    field(r.size, 4);
+                    field(0, 1);
+                    field(r.path.size(), 2);
+                    archive.write(r.path.data(), static_cast<std::streamsize>(r.path.size()));
+                    offset += r.size;
+                }
+                archive.close();
+            }
+            if (!registry || (pack && !archive))
+            {
+                error = "failed to write asset registry or SparkPak";
+                return false;
             }
             return true;
         }
@@ -1120,9 +1384,9 @@ namespace Spark::AssetPipeline
 
         bool StageAndCookFile(const std::filesystem::path& source, const std::filesystem::path& sourceRoot,
                               const std::filesystem::path& output, const std::string& expectedSha256, bool dryRun,
-                              bool& updated, std::string& actualSha256, std::uintmax_t& actualSize, std::string& error)
+                              CookRecord& record, const CookOptions& options, std::string& error)
         {
-            updated = true;
+            record.updated = true;
             std::error_code ec;
             std::filesystem::path stage;
             if (dryRun)
@@ -1149,7 +1413,7 @@ namespace Spark::AssetPipeline
                 stage = MakeStagePath(output);
             }
 
-            if (!CopySourceAsset(source, sourceRoot, stage, error))
+            if (!ProduceFile(source, sourceRoot, stage, options, record, error, expectedSha256))
             {
                 error = "failed to stage '" + PathText(source) + "': " + error;
                 return false;
@@ -1160,31 +1424,13 @@ namespace Spark::AssetPipeline
                 std::filesystem::remove(stage, ignored);
             };
 
-            actualSize = std::filesystem::file_size(stage, ec);
-            bool stagedMissing = false;
-            if (ec || !ComputeFileSha256Opened(stage, stage.parent_path(), actualSha256, error, stagedMissing))
-            {
-                if (ec)
-                {
-                    error = "failed to inspect staged asset: " + ec.message();
-                }
-                removeStage();
-                return false;
-            }
-            if (!expectedSha256.empty() && actualSha256 != expectedSha256)
-            {
-                error = "staged asset SHA-256 does not match the requested digest";
-                removeStage();
-                return false;
-            }
-
             std::string current;
             bool outputMissing = false;
             if (ComputeFileSha256Opened(output, output.parent_path(), current, error, outputMissing))
             {
-                if (current == actualSha256)
+                if (current == record.sha256)
                 {
-                    updated = false;
+                    record.updated = false;
                     removeStage();
                     return true;
                 }
@@ -1212,11 +1458,26 @@ namespace Spark::AssetPipeline
         }
 
         bool ComputeFileSha256Opened(const std::filesystem::path& path, const std::filesystem::path& containmentRoot,
-                                     std::string& digest, std::string& error, bool& missing)
+                                     std::string& digest, std::string& error, bool& missing,
+                                     std::vector<uint8_t>* snapshot)
         {
             missing = false;
             Sha256 sha;
             std::vector<uint8_t> buffer(static_cast<size_t>(64 * 1024));
+            const auto consume = [&](size_t count)
+            {
+                if (snapshot)
+                {
+                    if (count > 256u * 1024 * 1024 - snapshot->size())
+                    {
+                        error = "asset exceeds 256 MiB processing limit";
+                        return false;
+                    }
+                    snapshot->insert(snapshot->end(), buffer.data(), buffer.data() + count);
+                }
+                sha.Update(buffer.data(), count);
+                return true;
+            };
 #if defined(_WIN32)
             const DWORD openFlags =
                 FILE_FLAG_SEQUENTIAL_SCAN | (containmentRoot.empty() ? 0 : FILE_FLAG_OPEN_REPARSE_POINT);
@@ -1262,7 +1523,8 @@ namespace Spark::AssetPipeline
                 {
                     break;
                 }
-                sha.Update(buffer.data(), got);
+                if (!consume(got))
+                    return false;
             }
             BY_HANDLE_FILE_INFORMATION after{};
             if (!::GetFileInformationByHandle(input.Get(), &after) ||
@@ -1316,7 +1578,8 @@ namespace Spark::AssetPipeline
                 {
                     break;
                 }
-                sha.Update(buffer.data(), static_cast<size_t>(got));
+                if (!consume(static_cast<size_t>(got)))
+                    return false;
             }
             struct stat after = {};
             if (::fstat(input.Get(), &after) != 0 || after.st_dev != before.st_dev || after.st_ino != before.st_ino ||
@@ -1344,6 +1607,30 @@ namespace Spark::AssetPipeline
         }
     } // namespace
 
+    bool ComputeSha256(std::span<const uint8_t> data, std::string& digest)
+    {
+        Sha256 sha;
+        sha.Update(data.data(), data.size());
+        digest = sha.Finalize();
+        return true;
+    }
+
+    std::string ComputeCacheKey(std::string_view sourceSha256, CookProfile profile, TargetPlatform platform,
+                                uint32_t processorVersion, std::string_view variant)
+    {
+        std::string bytes = "spark-cook-v1/";
+        bytes += sourceSha256;
+        bytes.push_back('\0');
+        bytes.push_back(static_cast<char>(profile));
+        bytes.push_back(static_cast<char>(platform));
+        bytes += std::to_string(processorVersion);
+        bytes.push_back('\0');
+        bytes += variant;
+        Sha256 sha;
+        sha.Update(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
+        return sha.Finalize();
+    }
+
     bool ComputeFileSha256(const std::filesystem::path& path, std::string& digest, std::string& error)
     {
         bool missing = false;
@@ -1352,7 +1639,7 @@ namespace Spark::AssetPipeline
 
     static bool CookFileWithRoot(const std::filesystem::path& source, const std::filesystem::path& output,
                                  const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error,
-                                 const std::filesystem::path& sourceRoot)
+                                 const std::filesystem::path& sourceRoot, const CookOptions& options = {})
     {
         updated = false;
         error.clear();
@@ -1380,16 +1667,19 @@ namespace Spark::AssetPipeline
             return false;
         }
         absoluteOutput = outputParent / absoluteOutput.filename();
-        std::string actualSha256;
-        std::uintmax_t actualSize = 0;
-        // Read through the handle, checking the optional source root, and refuse special files.
-        const bool succeeded = StageAndCookFile(source, sourceRoot, absoluteOutput, expectedSha256, dryRun, updated,
-                                                actualSha256, actualSize, error);
-        if (!succeeded)
-        {
-            updated = false;
-        }
+        CookRecord record;
+        record.path = PathText(source.filename());
+        const bool succeeded =
+            StageAndCookFile(source, sourceRoot, absoluteOutput, expectedSha256, dryRun, record, options, error);
+        updated = succeeded && record.updated;
         return succeeded;
+    }
+
+    bool CookFile(const std::filesystem::path& source, const std::filesystem::path& output,
+                  const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error,
+                  const CookOptions& options)
+    {
+        return CookFileWithRoot(source, output, expectedSha256, dryRun, updated, error, {}, options);
     }
 
     bool CookFile(const std::filesystem::path& source, const std::filesystem::path& output,
@@ -1608,6 +1898,21 @@ namespace Spark::AssetPipeline
             }
         }
 
+        if (request.options.profile != CookProfile::RawPassthrough || request.options.packSpkArchive)
+        {
+            for (const std::filesystem::path reserved : {"asset_registry.json", "assets.spk"})
+            {
+                if (reserved == "assets.spk" && !request.options.packSpkArchive)
+                    continue;
+                if (IsContained(manifestRelative, reserved) ||
+                    std::any_of(files.begin(), files.end(), [&](const SourceEntry& file)
+                                { return IsContained(PathFromUtf8(file.portablePath), reserved); }))
+                {
+                    result.error = "reserved cook metadata path conflict: " + PathText(reserved);
+                    return result;
+                }
+            }
+        }
         std::filesystem::path generation;
         std::unique_ptr<ScopedDirectoryCleanup> generationCleanup;
         if (!request.dryRun)
@@ -1627,8 +1932,8 @@ namespace Spark::AssetPipeline
             if (request.dryRun)
             {
                 if (!ValidateOutputTarget(previousDestination, output, result.error, "cooked output") ||
-                    !StageAndCookFile(file.path, source, previousDestination, {}, true, record.updated, record.sha256,
-                                      record.size, result.error))
+                    !StageAndCookFile(file.path, source, previousDestination, {}, true, record, request.options,
+                                      result.error))
                 {
                     return result;
                 }
@@ -1638,7 +1943,7 @@ namespace Spark::AssetPipeline
                 const auto generationDestination = generation / relativePath;
                 if (!IsContained(generationDestination.lexically_normal(), generation) ||
                     !CopyGenerationFile(file.path, source, generationDestination, previousDestination, output,
-                                        record.updated, record.sha256, record.size, result.error))
+                                        request.options, record, result.error))
                 {
                     if (result.error.empty())
                     {
@@ -1654,6 +1959,8 @@ namespace Spark::AssetPipeline
                 request.onProgress(result.records.back(), result.records.size(), files.size());
             }
         }
+        if (!WriteRegistry(generation, request, result.records, result.error))
+            return result;
         result.manifestSha256 = HashRecords(result.records);
         if (!request.dryRun)
         {

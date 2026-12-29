@@ -435,13 +435,15 @@ void AudioEngine::ResumeAllSounds()
 
 void AudioEngine::SetMasterVolume(float volume)
 {
-    std::lock_guard<std::mutex> lock(m_metricsMutex);
-    m_masterVolume = std::clamp(volume, 0.0f, 1.0f);
-    m_settings.masterVolume = m_masterVolume;
-
-    if (m_masterVoice)
     {
-        m_masterVoice->SetVolume(m_masterVolume);
+        std::lock_guard<std::mutex> lock(m_metricsMutex);
+        m_masterVolume = std::clamp(volume, 0.0f, 1.0f);
+        m_settings.masterVolume = m_masterVolume;
+
+        if (m_masterVoice)
+        {
+            m_masterVoice->SetVolume(m_masterVolume);
+        }
     }
 
     NotifyStateChange();

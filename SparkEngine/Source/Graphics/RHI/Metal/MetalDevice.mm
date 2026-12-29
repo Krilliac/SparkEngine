@@ -1014,22 +1014,22 @@ namespace Spark
             {
                 auto* metalVS = dynamic_cast<MetalShader*>(vertexShader);
                 auto* metalPS = dynamic_cast<MetalShader*>(pixelShader);
-                if (metalVS == nullptr || metalPS == nullptr)
+                if (metalVS == nullptr || (pixelShader != nullptr && metalPS == nullptr))
                 {
                     return nullptr;
                 }
 
                 MTLRenderPipelineDescriptor* psoDesc = [[MTLRenderPipelineDescriptor alloc] init];
                 psoDesc.vertexFunction = metalVS->GetMTLFunction();
-                psoDesc.fragmentFunction = metalPS->GetMTLFunction();
+                psoDesc.fragmentFunction = metalPS ? metalPS->GetMTLFunction() : nil;
                 psoDesc.sampleCount = desc.sampleCount;
                 psoDesc.alphaToCoverageEnabled = desc.blend.alphaToCoverageEnable ? YES : NO;
 
-                const uint32_t numRTs = std::max<uint32_t>(1u, std::min<uint32_t>(desc.numRenderTargets, 8u));
+                const uint32_t numRTs = std::min<uint32_t>(desc.numRenderTargets, 8u);
                 for (uint32_t i = 0; i < numRTs; ++i)
                 {
-                    const auto& rtBlend = desc.blend.independentBlendEnable ? desc.blend.renderTargets[i]
-                                                                            : desc.blend.renderTargets[0];
+                    const auto& rtBlend =
+                        desc.blend.independentBlendEnable ? desc.blend.renderTargets[i] : desc.blend.renderTargets[0];
                     auto* attachment = psoDesc.colorAttachments[i];
                     attachment.pixelFormat = ConvertFormat(desc.renderTargetFormats[i]);
                     attachment.blendingEnabled = rtBlend.blendEnable ? YES : NO;
@@ -1163,7 +1163,10 @@ namespace Spark
 
                 id<MTLDepthStencilState> depthState = [m_device.Get() newDepthStencilStateWithDescriptor:depthDesc];
 
-                return std::make_unique<MetalPipelineState>(desc, renderPipeline, depthState, metalVS, metalPS);
+                RHIPipelineStateDesc normalizedDesc = desc;
+                normalizedDesc.numRenderTargets = numRTs;
+                return std::make_unique<MetalPipelineState>(normalizedDesc, renderPipeline, depthState, metalVS,
+                                                            metalPS);
             }
 
             void* MetalDevice::MapBuffer(IRHIBuffer* buffer)

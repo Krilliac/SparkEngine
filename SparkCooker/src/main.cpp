@@ -1,4 +1,4 @@
-#include "SparkAssetPipelineCore/AssetCooker.h"
+#include "SparkAssetPipelineCore/CookArguments.h"
 
 #include <algorithm>
 #include <atomic>
@@ -65,7 +65,8 @@ namespace
     {
         std::cout << "SparkCooker " SPARK_COOKER_VERSION "\n"
                      "Usage: SparkCooker --source <dir> --output <dir> [--manifest <file>] [--dry-run] "
-                     "[--worker <SparkWorker>] [--jobs <1-64>]\n";
+                     "[--worker <SparkWorker>] [--jobs <1-64>] [--pack-spk] "
+                  << Spark::AssetPipeline::CookOptionUsage << '\n';
     }
 
     bool ParseJobCount(std::string_view value, std::size_t& jobs)
@@ -315,7 +316,21 @@ namespace
         std::atomic<std::size_t> next{0};
         const std::size_t laneCount = std::min(concurrency, std::max<std::size_t>(jobs.size(), 1));
         // Joining ownership also covers a failure to start a later lane.
-        std::vector<std::jthread> lanes;
+        std::vector<std::thread> lanes;
+        struct ThreadGroupJoiner
+        {
+            std::vector<std::thread>& group;
+            ~ThreadGroupJoiner()
+            {
+                for (auto& workerThread : group)
+                {
+                    if (workerThread.joinable())
+                    {
+                        workerThread.join();
+                    }
+                }
+            }
+        } joiner{lanes};
         lanes.reserve(laneCount);
         for (std::size_t lane = 0; lane < laneCount; ++lane)
         {
@@ -326,7 +341,9 @@ namespace
                     {
                         const std::size_t index = next.fetch_add(1, std::memory_order_relaxed);
                         if (index >= jobs.size())
+                        {
                             return;
+                        }
                         try
                         {
                             results[index] = RunWorker(worker, jobs[index], dryRun);
@@ -339,7 +356,12 @@ namespace
                 });
         }
         for (auto& lane : lanes)
-            lane.join();
+        {
+            if (lane.joinable())
+            {
+                lane.join();
+            }
+        }
         for (std::size_t index = 0; index < jobs.size(); ++index)
         {
             if (results[index] != 0)
@@ -456,6 +478,10 @@ static int RunMain(int argc, char** argv)
                 }
             }
         }
+        else if (argument == "--pack-spk")
+            request.options.packSpkArchive = true;
+        else if (index + 1 < argc && Spark::AssetPipeline::ParseCookOption(argument, argv[index + 1], request.options))
+            ++index;
         else if (argument == "--dry-run")
         {
             request.dryRun = true;
@@ -526,6 +552,8 @@ static int RunMain(int argc, char** argv)
             std::cerr << "SparkCooker: " << workerError << '\n';
             return 1;
         }
+        // Worker output is a digest-verified input snapshot. Run processors exactly once
+        // during generation, keeping source provenance and the atomic batch publication.
         request.sourceRoot = workerScratch->Path() / (request.dryRun ? "source" : "output");
     }
 

@@ -425,10 +425,11 @@ void Mesh::Render(ID3D11DeviceContext* ctx)
 /// Binds buffers and draws a contiguous index range (one submesh).
 void Mesh::RenderRange(ID3D11DeviceContext* ctx, unsigned int indexStart, unsigned int indexCount)
 {
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, ctx && m_vb && m_ib && indexCount > 0,
-                      "Mesh::RenderRange — invalid render state");
-    if (indexStart > m_indexCount || indexCount > m_indexCount - indexStart)
+    if (!ctx || !m_vb || !m_ib || indexCount == 0 || indexStart > m_indexCount ||
+        indexCount > m_indexCount - indexStart)
+    {
         return;
+    }
 
     UINT stride = sizeof(Vertex), offset = 0;
     ID3D11Buffer* vb = m_vb.Get();

@@ -44,6 +44,7 @@
 #include <unordered_map>
 #include <memory>
 #include <cstdint>
+#include <functional>
 
 namespace Spark::Animation
 {
@@ -165,6 +166,14 @@ namespace Spark::Animation
  */
     struct RagdollInstance
     {
+        /// Game-thread state. Handles borrow backend bodies, callbacks own their captures.
+        struct BonePhysics
+        {
+            Spark::PhysicsHandle body;
+            std::function<bool(Spark::PhysicsHandle, const DirectX::XMFLOAT3&)> applyImpulse;
+            DirectX::XMFLOAT3 appliedImpulse{0, 0, 0};
+            DirectX::XMFLOAT3 linearVelocity{0, 0, 0};
+        };
         uint32_t entityId = 0;      ///< Owning entity
         std::string definitionName; ///< Name of the RagdollDefinition used
         RagdollState state = RagdollState::Inactive;
@@ -174,6 +183,7 @@ namespace Spark::Animation
         std::vector<Spark::PhysicsHandle> bodyHandles;  ///< Handles to physics bodies per bone
         std::vector<Spark::PhysicsHandle> jointHandles; ///< Handles to physics joints
         std::vector<std::string> partialBones;          ///< Bones active in partial mode
+        std::unordered_map<std::string, BonePhysics> bones;
     };
 
     // =============================================================================
@@ -243,6 +253,14 @@ namespace Spark::Animation
      */
         void ApplyImpulse(uint32_t entityId, const std::string& boneName, const DirectX::XMFLOAT3& impulse);
 
+        /// Game-thread only. Bind an existing body and an impulse callback that reports application success.
+        /// The caller keeps each body alive until rebound or the instance is discarded.
+        bool BindBonePhysics(uint32_t entityId, const std::string& boneName, Spark::PhysicsHandle body,
+                             std::function<bool(Spark::PhysicsHandle, const DirectX::XMFLOAT3&)> applyImpulse);
+        /// Returns the last applied impulse and the accumulated impulse-derived velocity, without gravity/contact forces.
+        bool GetBoneMotion(uint32_t entityId, const std::string& boneName, DirectX::XMFLOAT3& appliedImpulse,
+                           DirectX::XMFLOAT3& linearVelocity) const;
+
         // --- Query ---
 
         /** @brief Check if an entity has an active ragdoll. */
@@ -260,6 +278,7 @@ namespace Spark::Animation
         std::string Console_GetStatus() const;
 
       private:
+        bool HasBoundPhysics(const RagdollInstance& instance) const;
         void UpdateBlending(RagdollInstance& instance, float deltaTime);
 
         std::unordered_map<std::string, RagdollDefinition> m_definitions;

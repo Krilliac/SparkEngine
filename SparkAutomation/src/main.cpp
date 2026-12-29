@@ -1,10 +1,12 @@
 #include "AutomationValidation.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <charconv>
 #include <cerrno>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -65,43 +67,13 @@ namespace
     };
 
     using Spark::Automation::ParseInteger;
+    using Spark::Automation::PathFromUtf8;
+    using Spark::Automation::PathUtf8;
 
     std::string Escape(std::string_view input, bool xml)
     {
         return Spark::Automation::EscapeReportText(input, xml);
     }
-
-#ifdef _WIN32
-    std::string QuoteArgument(const std::string& argument)
-    {
-        if (!argument.empty() && argument.find_first_of(" \t\"") == std::string::npos)
-            return argument;
-        std::string result = "\"";
-        size_t slashes = 0;
-        for (const char value : argument)
-        {
-            if (value == '\\')
-            {
-                ++slashes;
-            }
-            else if (value == '"')
-            {
-                result.append(slashes * 2 + 1, '\\');
-                result.push_back(value);
-                slashes = 0;
-            }
-            else
-            {
-                result.append(slashes, '\\');
-                result.push_back(value);
-                slashes = 0;
-            }
-        }
-        result.append(slashes * 2, '\\');
-        result.push_back('"');
-        return result;
-    }
-#endif
 
 #ifndef _WIN32
     struct ProcessEntry
@@ -249,10 +221,10 @@ namespace
             result.error = "failed to create captured log";
             return result;
         }
-        std::string command = QuoteArgument(plan.executable.string());
+        std::wstring command = Spark::Automation::QuoteWindowsArgument(plan.executable.native());
         for (const auto& argument : plan.arguments)
-            command += " " + QuoteArgument(argument);
-        STARTUPINFOA startup{};
+            command += L" " + Spark::Automation::QuoteWindowsArgument(Spark::Automation::WideFromUtf8(argument));
+        STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
         startup.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
         startup.hStdOutput = log;
@@ -260,13 +232,14 @@ namespace
         startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
         startup.wShowWindow = SW_HIDE;
         PROCESS_INFORMATION process{};
-        const BOOL created =
-            CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
-                           nullptr, plan.workingDirectory.string().c_str(), &startup, &process);
+        const BOOL created = CreateProcessW(plan.executable.c_str(), command.data(), nullptr, nullptr, TRUE,
+                                            CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, plan.workingDirectory.c_str(),
+                                            &startup, &process);
+        const DWORD launchError = created ? ERROR_SUCCESS : GetLastError();
         CloseHandle(log);
         if (!created)
         {
-            result.error = "failed to launch process (Windows error " + std::to_string(GetLastError()) + ")";
+            result.error = "failed to launch process (Windows error " + std::to_string(launchError) + ")";
             return result;
         }
         HANDLE job = CreateJobObjectW(nullptr, nullptr);
@@ -435,17 +408,350 @@ namespace
         return Spark::Automation::DiagnosticTailUtf8(log, 12'000);
     }
 
+    // Synchronous supervisor-thread reader. Memory is bounded independently of child log size.
+    Spark::Automation::StreamingLog ReadCapturedLog(const std::filesystem::path& path,
+                                                    const std::vector<std::string>& expectations, bool& readable)
+    {
+        Spark::Automation::StreamingLog log(expectations);
+        std::ifstream input(path, std::ios::binary);
+        std::array<char, 64 * 1024> chunk{};
+        while (input.read(chunk.data(), chunk.size()) || input.gcount() > 0)
+            log.Append(std::string_view(chunk.data(), static_cast<size_t>(input.gcount())));
+        readable = input.is_open() && input.eof() && !input.bad();
+        return log;
+    }
+
+    struct InstalledGameSdkOptions
+    {
+        std::filesystem::path engineBuild;
+        std::filesystem::path repoRoot;
+        std::filesystem::path scratch;
+        std::string config = "Release";
+        std::vector<std::string> modules;
+        bool enabled = false;
+    };
+
+    // Resolve the build tool in the caller's environment so installed automation remains relocatable.
+    std::filesystem::path ResolveCMakeExecutable()
+    {
+#ifdef _WIN32
+        std::wstring buffer(32'768, L'\0');
+        const DWORD length =
+            SearchPathW(nullptr, L"cmake.exe", nullptr, static_cast<DWORD>(buffer.size()), buffer.data(), nullptr);
+        if (length != 0 && length < buffer.size())
+        {
+            buffer.resize(length);
+            return std::filesystem::path(buffer);
+        }
+#else
+        const char* environment = std::getenv("PATH");
+        std::istringstream paths(environment ? environment : "");
+        for (std::string directory; std::getline(paths, directory, ':');)
+        {
+            const auto candidate = PathFromUtf8(directory.empty() ? "." : directory) / "cmake";
+            if (access(candidate.c_str(), X_OK) == 0)
+                return std::filesystem::absolute(candidate);
+        }
+#endif
+        return {};
+    }
+
+    // Main-thread operation. Creates only fresh verifier directories and owns each child process until exit.
+    int VerifyInstalledGameSdk(const InstalledGameSdkOptions& options, const Plan& reportPlan)
+    {
+        if (!Spark::Automation::ValidateInstalledGameSdkOptions(options.engineBuild, options.repoRoot, options.scratch,
+                                                                options.config))
+        {
+            std::cerr << "Installed game SDK verification requires --engine-build-dir, --repo-root, --scratch-dir "
+                         "and --config Release|Debug with an existing configured engine build and source tree.\n";
+            return 2;
+        }
+        const auto modules =
+            options.modules.empty() ? std::vector<std::string>{"EmptyProject", "SparkGameFPS"} : options.modules;
+        std::error_code ec;
+        const auto scratch = std::filesystem::weakly_canonical(std::filesystem::absolute(options.scratch), ec);
+        if (ec)
+            return 2;
+        const auto stage = scratch / "game-sdk";
+        const auto cmake = ResolveCMakeExecutable();
+        if (cmake.empty())
+        {
+            std::cerr << "Installed game SDK verification requires cmake on PATH.\n";
+            return 2;
+        }
+        std::vector<std::filesystem::path> freshDirectories{stage, scratch / "logs"};
+        for (const auto& module : modules)
+            freshDirectories.push_back(scratch / (module + "-build"));
+        std::vector<std::filesystem::path> reports;
+        const auto repo = std::filesystem::canonical(options.repoRoot, ec);
+        if (ec)
+        {
+            return 2;
+        }
+        const auto engine = std::filesystem::canonical(options.engineBuild, ec);
+        if (ec)
+        {
+            return 2;
+        }
+        if (Spark::Automation::PathsOverlap(scratch, repo) || Spark::Automation::PathsOverlap(scratch, engine))
+        {
+            std::cerr << "Installed verifier scratch directory must not overlap the repository or engine build tree.\n";
+            return 2;
+        }
+        for (const auto& report : {reportPlan.jsonReport, reportPlan.junitReport})
+        {
+            if (report.empty())
+                continue;
+            const auto resolved = std::filesystem::weakly_canonical(std::filesystem::absolute(report), ec);
+            if (ec || resolved == repo || resolved == engine || resolved == cmake)
+                return 2;
+            // A new report in the working directory is fine. Never truncate an existing source or build input.
+            if ((std::filesystem::exists(resolved, ec) &&
+                 (Spark::Automation::IsConfinedScreenshot(repo, resolved) ||
+                  Spark::Automation::IsConfinedScreenshot(engine, resolved))) ||
+                ec)
+                return 2;
+            for (const auto& directory : freshDirectories)
+            {
+                if (resolved == directory || Spark::Automation::IsConfinedScreenshot(directory, resolved))
+                    return 2;
+            }
+            for (const auto& other : reports)
+            {
+                if (resolved == other || std::filesystem::equivalent(resolved, other, ec))
+                    return 2;
+                ec.clear();
+            }
+            reports.push_back(resolved);
+        }
+        for (const auto& directory : freshDirectories)
+        {
+            if (std::filesystem::exists(directory, ec) || ec)
+            {
+                std::cerr << "Installed verifier requires a fresh output directory: " << PathUtf8(directory) << '\n';
+                return 2;
+            }
+        }
+        std::filesystem::create_directories(scratch / "logs", ec);
+        if (ec)
+            return 2;
+
+        struct Step
+        {
+            std::string name;
+            ProcessResult process;
+            std::filesystem::path log;
+            std::string tail;
+        };
+        std::vector<Step> steps;
+        std::vector<std::string> failures;
+        std::vector<std::filesystem::path> artifacts;
+        const auto start = std::chrono::steady_clock::now();
+        auto run = [&](std::string name, std::vector<std::string> arguments)
+        {
+            Plan child;
+            child.executable = cmake;
+            child.workingDirectory = scratch;
+            child.capturedLog = scratch / "logs" / (name + ".log");
+            child.arguments = std::move(arguments);
+            child.timeoutMs = reportPlan.timeoutMs;
+            Step step{name, RunProcess(child), child.capturedLog, {}};
+            bool readable = false;
+            const auto captured = ReadCapturedLog(step.log, {}, readable);
+            step.tail = DiagnosticTail(captured.Tail());
+            const bool passed = step.process.launched && !step.process.timedOut && step.process.error.empty() &&
+                                step.process.exitCode == 0 && readable;
+            if (!passed)
+                failures.push_back(name + " failed" + (step.process.error.empty() ? "" : ": " + step.process.error));
+            steps.push_back(std::move(step));
+            return passed;
+        };
+
+        std::string generator;
+        std::string platform;
+        std::string toolset;
+        std::string compiler;
+        std::string makeProgram;
+        std::ifstream cache(options.engineBuild / "CMakeCache.txt");
+        for (std::string line; std::getline(cache, line);)
+        {
+            for (const auto& item : {std::pair{"CMAKE_GENERATOR:INTERNAL=", &generator},
+                                     std::pair{"CMAKE_GENERATOR_PLATFORM:INTERNAL=", &platform},
+                                     std::pair{"CMAKE_GENERATOR_TOOLSET:INTERNAL=", &toolset},
+                                     std::pair{"CMAKE_CXX_COMPILER:FILEPATH=", &compiler},
+                                     std::pair{"CMAKE_CXX_COMPILER:STRING=", &compiler},
+                                     std::pair{"CMAKE_MAKE_PROGRAM:FILEPATH=", &makeProgram}})
+            {
+                if (line.starts_with(item.first))
+                    *item.second = line.substr(std::strlen(item.first));
+            }
+        }
+#ifdef _WIN32
+        if (generator.find("Ninja") != std::string::npos)
+        {
+            // MinGW/WinLibs ninja.exe lacks a Windows UTF-8 activeCodePage manifest and fails
+            // chdir() on non-ACP Unicode scratch/repo directories. Prefer Visual Studio's
+            // UTF-8-manifested bundled Ninja binary whenever available on Windows.
+            std::vector<std::filesystem::path> candidates;
+            if (cmake.has_parent_path())
+                candidates.push_back(cmake.parent_path().parent_path().parent_path() / "Ninja" / "ninja.exe");
+            if (const wchar_t* pf = _wgetenv(L"ProgramFiles"))
+            {
+                const std::filesystem::path vsRoot = std::filesystem::path(pf) / L"Microsoft Visual Studio";
+                for (const wchar_t* year : {L"2026", L"2022", L"18"})
+                {
+                    for (const wchar_t* edition : {L"Enterprise", L"Professional", L"Community", L"BuildTools"})
+                    {
+                        candidates.push_back(vsRoot / year / edition /
+                                             L"Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe");
+                    }
+                }
+            }
+            for (const auto& candidate : candidates)
+            {
+                std::error_code ninjaEc;
+                if (std::filesystem::is_regular_file(candidate, ninjaEc) && !ninjaEc)
+                {
+                    makeProgram = PathUtf8(candidate);
+                    break;
+                }
+            }
+        }
+#endif
+        bool proceed = run("install", {"--install", PathUtf8(options.engineBuild), "--prefix", PathUtf8(stage),
+                                       "--component", "game-sdk", "--config", options.config});
+        if (proceed)
+        {
+            if (std::filesystem::exists(stage / "include/SparkEngine", ec) || ec)
+            {
+                failures.emplace_back("game-sdk installed private engine headers under include/SparkEngine");
+                proceed = false;
+            }
+            for (const auto& required : {"include/Spark/SparkSDK.h", "lib/cmake/SparkEngine/SparkEngineConfig.cmake"})
+            {
+                if (!std::filesystem::is_regular_file(stage / required, ec) || ec)
+                {
+                    failures.push_back(std::string("game-sdk is missing required installed file: ") + required);
+                    proceed = false;
+                }
+            }
+        }
+        for (const auto& module : modules)
+        {
+            if (!proceed)
+                break;
+            const auto source = options.repoRoot / (module == "EmptyProject" ? "Templates" : "GameModules") / module;
+            const auto build = scratch / (module + "-build");
+            std::vector<std::string> configure{"-S",
+                                               PathUtf8(source),
+                                               "-B",
+                                               PathUtf8(build),
+                                               "-DSparkEngine_DIR=" + PathUtf8(stage / "lib/cmake/SparkEngine"),
+                                               "-DCMAKE_BUILD_TYPE=" + options.config};
+            if (!generator.empty())
+                configure.insert(configure.end(), {"-G", generator});
+            if (!platform.empty())
+                configure.insert(configure.end(), {"-A", platform});
+            if (!toolset.empty())
+                configure.insert(configure.end(), {"-T", toolset});
+            if (!compiler.empty() && !generator.starts_with("Visual Studio"))
+                configure.push_back("-DCMAKE_CXX_COMPILER=" + compiler);
+            if (!makeProgram.empty() && !generator.starts_with("Visual Studio"))
+                configure.push_back("-DCMAKE_MAKE_PROGRAM=" + makeProgram);
+            // Avoid spawning additional MSBuild worker nodes for the standalone object-library build.
+            const char* jobs = generator.starts_with("Visual Studio") ? "1" : "2";
+            if (!run(module + "-configure", std::move(configure)) ||
+                !run(module + "-build",
+                     {"--build", PathUtf8(build), "--config", options.config, "--target", module, "--parallel", jobs}))
+            {
+                proceed = false;
+                continue;
+            }
+            bool found = false;
+            for (std::filesystem::recursive_directory_iterator entry(build, ec), end; !ec && entry != end;
+                 entry.increment(ec))
+            {
+                const auto& path = entry->path();
+                const auto extension = path.extension();
+                if (!entry->is_regular_file(ec) || (path.stem() != module && path.stem() != "lib" + module) ||
+                    (extension != ".dll" && extension != ".so" && extension != ".dylib"))
+                    continue;
+                const auto sidecar = PathFromUtf8(PathUtf8(path) + ".sparkabi");
+                if (std::filesystem::is_regular_file(sidecar, ec) && !ec && std::filesystem::file_size(path, ec) > 0 &&
+                    !ec && std::filesystem::file_size(sidecar, ec) > 0 && !ec)
+                {
+                    artifacts.push_back(path);
+                    artifacts.push_back(sidecar);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+            {
+                failures.push_back(module + " did not produce a module binary and .sparkabi sidecar");
+                proceed = false;
+            }
+        }
+        const bool passed = failures.empty();
+        const auto duration =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        std::ostringstream json;
+        json << "{\n  \"schemaVersion\": 1,\n  \"name\": \"verify-installed-game-sdk\",\n  \"passed\": "
+             << (passed ? "true" : "false") << ",\n  \"config\": \"" << options.config << "\",\n  \"sdkPrefix\": \""
+             << Escape(PathUtf8(stage), false) << "\",\n  \"durationMs\": " << duration << ",\n  \"steps\": [";
+        for (size_t index = 0; index < steps.size(); ++index)
+        {
+            const auto& step = steps[index];
+            json << (index ? "," : "") << "\n    {\"name\": \"" << Escape(step.name, false)
+                 << "\", \"launched\": " << (step.process.launched ? "true" : "false")
+                 << ", \"timedOut\": " << (step.process.timedOut ? "true" : "false")
+                 << ", \"exitCode\": " << step.process.exitCode << ", \"capturedLogPath\": \""
+                 << Escape(PathUtf8(step.log), false) << "\", \"capturedLogTail\": \"" << Escape(step.tail, false)
+                 << "\"}";
+        }
+        json << "\n  ],\n  \"artifacts\": [";
+        for (size_t index = 0; index < artifacts.size(); ++index)
+            json << (index ? ", " : "") << "\"" << Escape(PathUtf8(artifacts[index]), false) << "\"";
+        json << "],\n  \"failures\": [";
+        for (size_t index = 0; index < failures.size(); ++index)
+            json << (index ? ", " : "") << "\"" << Escape(failures[index], false) << "\"";
+        json << "]\n}\n";
+        std::ostringstream junit;
+        junit
+            << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"SparkAutomation\" tests=\"1\" failures=\""
+            << (passed ? 0 : 1) << "\"><testcase name=\"verify-installed-game-sdk\">";
+        if (!passed)
+        {
+            junit << "<failure message=\"installed game SDK verification failed\">";
+            for (const auto& failure : failures)
+                junit << Escape(failure + "\n", true);
+            junit << "</failure>";
+        }
+        junit << "<system-out>";
+        for (const auto& step : steps)
+            junit << Escape(step.name + "\n" + step.tail + "\n", true);
+        junit << "</system-out></testcase></testsuite>\n";
+        if (!WriteFile(reportPlan.jsonReport, json.str()) || !WriteFile(reportPlan.junitReport, junit.str()))
+            return 3;
+        std::cout << json.str();
+        return passed ? 0 : 1;
+    }
+
     void Usage()
     {
         std::cout << "SparkAutomation " SPARK_AUTOMATION_VERSION "\n"
                      "Usage: SparkAutomation --executable <path> [--working-dir <dir>] [--frames N] "
                      "[--timeout-ms N] [--expected-exit N] [--screenshot <path>] [--log-contains <text>] "
                      "[--captured-log <path>] [--json <path>] [--junit <path>] [--version] [-- <runtime args>]\n";
+        std::cout << "       SparkAutomation --verify-installed-game-sdk --engine-build-dir <dir> --repo-root <dir> "
+                     "--scratch-dir <dir> [--config Release|Debug] [--module EmptyProject|SparkGameFPS] "
+                     "[--json-report <path>] [--junit-report <path>]\n";
     }
 } // namespace
 
-int main(int argc, char** argv)
+int AutomationMain(const std::vector<std::string>& argv)
 {
+    const size_t argc = argv.size();
     if (argc == 2 && (std::string(argv[1]) == "--version" || std::string(argv[1]) == "-version"))
     {
         std::cout << "SparkAutomation " SPARK_AUTOMATION_VERSION "\n";
@@ -453,8 +759,12 @@ int main(int argc, char** argv)
     }
 
     Plan plan;
+    InstalledGameSdkOptions installed;
+    bool timeoutSpecified = false;
     bool runtimeArguments = false;
-    for (int index = 1; index < argc; ++index)
+    bool runtimeOption = false;
+    bool verifierOption = false;
+    for (size_t index = 1; index < argc; ++index)
     {
         const std::string argument = argv[index];
         if (runtimeArguments)
@@ -472,30 +782,62 @@ int main(int argc, char** argv)
             Usage();
             return 0;
         }
+        if (argument == "--verify-installed-game-sdk")
+        {
+            if (installed.enabled)
+                return 2;
+            installed.enabled = true;
+            continue;
+        }
         if (index + 1 >= argc)
         {
             Usage();
             return 2;
         }
-        const std::string value = argv[++index];
+        const std::string& value = argv[++index];
+        if (argument == "--engine-build-dir" || argument == "--repo-root" || argument == "--scratch-dir" ||
+            argument == "--config" || argument == "--module")
+        {
+            if (value.empty())
+                return 2;
+            verifierOption = true;
+        }
+        else if (argument != "--json" && argument != "--json-report" && argument != "--junit" &&
+                 argument != "--junit-report" && argument != "--timeout-ms")
+            runtimeOption = true;
         try
         {
             if (argument == "--name")
                 plan.name = value;
             else if (argument == "--executable")
-                plan.executable = value;
+                plan.executable = PathFromUtf8(value);
             else if (argument == "--working-dir")
-                plan.workingDirectory = value;
+                plan.workingDirectory = PathFromUtf8(value);
             else if (argument == "--captured-log")
-                plan.capturedLog = value;
-            else if (argument == "--json")
-                plan.jsonReport = value;
-            else if (argument == "--junit")
-                plan.junitReport = value;
+                plan.capturedLog = PathFromUtf8(value);
+            else if (argument == "--json" || argument == "--json-report")
+                plan.jsonReport = PathFromUtf8(value);
+            else if (argument == "--junit" || argument == "--junit-report")
+                plan.junitReport = PathFromUtf8(value);
             else if (argument == "--screenshot")
-                plan.screenshots.emplace_back(value);
+                plan.screenshots.push_back(PathFromUtf8(value));
             else if (argument == "--log-contains")
                 plan.logContains.push_back(value);
+            else if (argument == "--engine-build-dir")
+                installed.engineBuild = std::filesystem::absolute(PathFromUtf8(value));
+            else if (argument == "--repo-root")
+                installed.repoRoot = std::filesystem::absolute(PathFromUtf8(value));
+            else if (argument == "--scratch-dir")
+                installed.scratch = PathFromUtf8(value);
+            else if (argument == "--config")
+                installed.config = value;
+            else if (argument == "--module")
+            {
+                if ((value != "EmptyProject" && value != "SparkGameFPS") ||
+                    std::find(installed.modules.begin(), installed.modules.end(), value) != installed.modules.end())
+                    throw std::invalid_argument("invalid or duplicate module");
+                installed.modules.push_back(value);
+            }
             else if (argument == "--frames")
             {
                 if (!ParseInteger(value, plan.frames, false))
@@ -505,6 +847,7 @@ int main(int argc, char** argv)
             {
                 if (!ParseInteger(value, plan.timeoutMs, false))
                     throw std::invalid_argument("invalid timeout");
+                timeoutSpecified = true;
             }
             else if (argument == "--expected-exit")
             {
@@ -520,6 +863,16 @@ int main(int argc, char** argv)
             return 2;
         }
     }
+    if (installed.enabled)
+    {
+        if (!timeoutSpecified)
+            plan.timeoutMs = 600'000;
+        if (runtimeArguments || runtimeOption || plan.timeoutMs == 0)
+            return 2;
+        return VerifyInstalledGameSdk(installed, plan);
+    }
+    if (verifierOption)
+        return 2;
     std::error_code pathError;
     if (plan.executable.empty() || plan.capturedLog.empty() ||
         !std::filesystem::is_regular_file(plan.executable, pathError) || pathError || plan.timeoutMs == 0 ||
@@ -593,18 +946,18 @@ int main(int argc, char** argv)
             ec.clear();
         if (ec)
         {
-            failures.push_back("could not inspect pre-existing screenshot: " + screenshot.string());
+            failures.push_back("could not inspect pre-existing screenshot: " + PathUtf8(screenshot));
             continue;
         }
         if (!std::filesystem::exists(status))
             continue;
         if (!std::filesystem::is_regular_file(status))
         {
-            failures.push_back("refusing to replace non-regular screenshot path: " + screenshot.string());
+            failures.push_back("refusing to replace non-regular screenshot path: " + PathUtf8(screenshot));
             continue;
         }
         if (!std::filesystem::remove(screenshot, ec) || ec)
-            failures.push_back("could not remove stale screenshot before launch: " + screenshot.string());
+            failures.push_back("could not remove stale screenshot before launch: " + PathUtf8(screenshot));
     }
 
     const ProcessResult process = RunProcess(plan);
@@ -618,29 +971,21 @@ int main(int argc, char** argv)
         failures.push_back("exit code " + std::to_string(process.exitCode) +
                            " != " + std::to_string(plan.expectedExit));
 
-    std::ifstream logFile(plan.capturedLog, std::ios::binary);
-    constexpr size_t kMaximumCapturedLogBytes = 16 * 1024 * 1024;
-    std::string log(kMaximumCapturedLogBytes + 1, '\0');
-    logFile.read(log.data(), static_cast<std::streamsize>(log.size()));
-    if (!logFile.is_open() || logFile.bad())
+    bool readable = false;
+    const auto log = ReadCapturedLog(plan.capturedLog, plan.logContains, readable);
+    if (!readable)
         failures.emplace_back("captured log could not be read");
-    log.resize(static_cast<size_t>(logFile.gcount()));
-    if (log.size() > kMaximumCapturedLogBytes)
+    const std::string diagnosticTail = DiagnosticTail(log.Tail());
+    for (size_t index = 0; index < plan.logContains.size(); ++index)
     {
-        failures.emplace_back("captured log exceeds 16 MiB limit");
-        log.resize(kMaximumCapturedLogBytes);
-    }
-    const std::string diagnosticTail = DiagnosticTail(log);
-    for (const auto& expected : plan.logContains)
-    {
-        if (log.find(expected) == std::string::npos)
-            failures.push_back("log is missing: " + expected);
+        if (!log.Matches(index))
+            failures.push_back("log is missing: " + plan.logContains[index]);
     }
     for (const auto& screenshot : plan.screenshots)
     {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(screenshot, ec) || ec || std::filesystem::file_size(screenshot, ec) == 0)
-            failures.push_back("screenshot is missing or empty: " + screenshot.string());
+            failures.push_back("screenshot is missing or empty: " + PathUtf8(screenshot));
     }
     const bool passed = failures.empty();
 
@@ -650,8 +995,8 @@ int main(int argc, char** argv)
          << ",\n  \"timedOut\": " << (process.timedOut ? "true" : "false") << ",\n  \"exitCode\": " << process.exitCode
          << ",\n  \"expectedExit\": " << plan.expectedExit << ",\n  \"frameLimit\": " << plan.frames
          << ",\n  \"durationMs\": " << process.durationMs << ",\n  \"capturedLogPath\": \""
-         << Escape(plan.capturedLog.string(), false) << "\""
-         << ",\n  \"capturedLogTruncated\": " << (log.size() > diagnosticTail.size() ? "true" : "false")
+         << Escape(PathUtf8(plan.capturedLog), false) << "\""
+         << ",\n  \"capturedLogTruncated\": " << (log.BytesRead() > diagnosticTail.size() ? "true" : "false")
          << ",\n  \"capturedLogTail\": \"" << Escape(diagnosticTail, false) << "\"" << ",\n  \"failures\": [";
     for (size_t index = 0; index < failures.size(); ++index)
         json << (index ? ", " : "") << "\"" << Escape(failures[index], false) << "\"";
@@ -681,9 +1026,39 @@ int main(int argc, char** argv)
     std::cout << json.str();
     if (!passed && !diagnosticTail.empty())
     {
-        std::cerr << "--- captured log tail: " << plan.capturedLog.string() << " ---\n" << diagnosticTail;
+        std::cerr << "--- captured log tail: " << PathUtf8(plan.capturedLog) << " ---\n" << diagnosticTail;
         if (diagnosticTail.back() != '\n')
             std::cerr << '\n';
     }
     return passed ? 0 : 1;
+}
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv)
+#else
+int main(int argc, char** argv)
+#endif
+{
+#ifdef _WIN32
+    ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+#endif
+    try
+    {
+        std::vector<std::string> arguments;
+        arguments.reserve(static_cast<size_t>(argc));
+        for (int index = 0; index < argc; ++index)
+        {
+#ifdef _WIN32
+            arguments.push_back(Spark::Automation::Utf8FromWide(argv[index]));
+#else
+            arguments.emplace_back(argv[index]);
+#endif
+        }
+        return AutomationMain(arguments);
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Automation failed: " << error.what() << '\n';
+        return 2;
+    }
 }

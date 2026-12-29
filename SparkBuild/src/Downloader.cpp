@@ -471,10 +471,95 @@ namespace SparkBuild
 #endif
 
     // Common implementation
+    bool Downloader::ParseHttpEndpoint(const std::string& url, std::string& host, std::uint16_t& port, bool& isHttps)
+    {
+        if (!DownloadSecurity::IsValidHttpUrl(url))
+            return false;
+        std::string parsedHost;
+        std::uint16_t parsedPort = 0;
+        bool parsedHttps = false;
+#ifdef SPARK_PLATFORM_WINDOWS
+        std::wstring wideHost, path;
+        INTERNET_PORT nativePort = 0;
+        if (!ParseUrl(url, wideHost, path, parsedHttps, nativePort))
+            return false;
+        const int length = ::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wideHost.data(),
+                                                 static_cast<int>(wideHost.size()), nullptr, 0, nullptr, nullptr);
+        if (length <= 0)
+            return false;
+        parsedHost.resize(static_cast<size_t>(length));
+        if (::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wideHost.data(), static_cast<int>(wideHost.size()),
+                                  parsedHost.data(), length, nullptr, nullptr) != length)
+            return false;
+        parsedPort = nativePort;
+#else
+        const size_t authorityStart = url.find("://") + 3;
+        const size_t authorityEnd = url.find_first_of("/?#", authorityStart);
+        std::string authority = url.substr(authorityStart, authorityEnd - authorityStart);
+        const size_t userInfo = authority.rfind('@');
+        if (userInfo != std::string::npos)
+            authority.erase(0, userInfo + 1);
+        std::string portText;
+        if (!authority.empty() && authority.front() == '[')
+        {
+            const size_t end = authority.find(']');
+            if (end == std::string::npos)
+                return false;
+            parsedHost = authority.substr(0, end + 1);
+            if (end + 1 < authority.size())
+            {
+                if (authority[end + 1] != ':')
+                    return false;
+                portText = authority.substr(end + 2);
+                if (portText.empty())
+                    return false;
+            }
+        }
+        else
+        {
+            const size_t separator = authority.find(':');
+            parsedHost = authority.substr(0, separator);
+            if (separator != std::string::npos)
+            {
+                portText = authority.substr(separator + 1);
+                if (portText.empty())
+                    return false;
+            }
+        }
+        parsedHttps = url.size() >= 5 && std::tolower(static_cast<unsigned char>(url[4])) == 's';
+        unsigned value = parsedHttps ? 443 : 80;
+        if (!portText.empty())
+        {
+            value = 0;
+            for (unsigned char digit : portText)
+            {
+                if (digit < '0' || digit > '9' || value > 6553)
+                    return false;
+                value = value * 10 + digit - '0';
+                if (value > 65535)
+                    return false;
+            }
+        }
+        if (parsedHost.empty() || value == 0)
+            return false;
+        parsedPort = static_cast<std::uint16_t>(value);
+#endif
+        if (parsedPort == 0)
+            return false;
+        host = std::move(parsedHost);
+        port = parsedPort;
+        isHttps = parsedHttps;
+        return true;
+    }
+
     bool Downloader::DownloadFile(const std::string& url, const std::string& outputPath,
                                   DownloadProgressCallback progress)
     {
-        if (!DownloadSecurity::IsValidHttpUrl(url) || outputPath.empty() || outputPath.find('\0') != std::string::npos)
+        std::string host;
+        std::uint16_t port = 0;
+        bool isHttps = false;
+        if (!ParseHttpEndpoint(url, host, port, isHttps) || outputPath.empty() ||
+            outputPath.find('\0') != std::string::npos)
             return false;
         const std::filesystem::path destination(outputPath);
         const auto parent = destination.has_parent_path() ? destination.parent_path() : std::filesystem::path(".");

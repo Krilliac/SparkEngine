@@ -123,11 +123,17 @@ class SdkAbiSurfaceTests(unittest.TestCase):
         self.assertEqual(slots[1], "GraphicsEngine* GetGraphics()")
         # Retain the v9 and v10 slots in place and independently lock the v12 tail.
         self.assertEqual(slots[90:92], ["IStateValidation* GetStateValidation()", "IWeatherService* GetWeatherService()"])
-        self.assertEqual(slots[92:], [
+        self.assertEqual(slots[92:98], [
             "ISaveService* GetSaveService()", "Audio::IMusicService* GetMusicService()",
             "IDialogueService* GetDialogueService()", "IDestructionService* GetDestructionService()",
             "IReplayService* GetReplayService()", "Cinematic::ISequenceService* GetSequenceService()",
         ])
+        self.assertEqual(slots[98:], ["ITemplateSceneService* GetTemplateSceneService()"])
+        scene = golden["surface"]["interfaces"]["Spark::ITemplateSceneService"]["virtuals"]
+        self.assertEqual(scene[0], "~ITemplateSceneService()")
+        self.assertEqual(scene[-1], "bool IsKeyDown(int virtualKey) const")
+        for name, size in (("TemplateTransform", 36), ("TemplateSpriteUvRect", 16), ("TemplateColorRgba", 16)):
+            self.assertEqual(golden["surface"]["structs"]["Spark::" + name]["lp64_size"], size)
         weather = golden["surface"]["enums"]["Spark::WeatherPreset"]
         self.assertEqual(weather, {"underlying": "uint32_t", "values": [
             "Clear = 0", "Rain = 1", "Snow = 2", "Fog = 3", "Storm = 4"]})
@@ -157,6 +163,18 @@ class SdkAbiSurfaceTests(unittest.TestCase):
         self.sdk.append_engine_context_virtual()
         self.sdk.set_engine_context_count(GROWN_COUNT)
         self.assertFails(self.sdk.run("update"), "without a SPARK_SDK_VERSION bump")
+
+    def test_template_transform_reorder_requires_version_bump(self) -> None:
+        self.sdk.edit("ITemplateSceneService.h", "float posX;\n        float posY;", "float posY;\n        float posX;")
+        self.assertFails(self.sdk.run(), "Spark::TemplateTransform")
+
+    def test_template_handle_width_requires_version_bump(self) -> None:
+        self.sdk.edit("ITemplateSceneService.h", "TemplateEntityId = uint32_t", "TemplateEntityId = uint64_t")
+        self.assertFails(self.sdk.run(), "TemplateEntityId")
+
+    def test_template_service_signature_requires_version_bump(self) -> None:
+        self.sdk.edit("ITemplateSceneService.h", "float offsetRight", "double offsetRight")
+        self.assertFails(self.sdk.run(), "Spark::ITemplateSceneService")
 
     def test_weather_enum_change_requires_version_bump(self) -> None:
         self.sdk.edit("IWeatherService.h", "Rain = 1", "Rain = 5")

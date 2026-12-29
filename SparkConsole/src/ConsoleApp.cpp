@@ -6,6 +6,7 @@
 #include <chrono>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -102,17 +103,65 @@ namespace
     constexpr const char* kConsoleVersion = SPARK_CONSOLE_VERSION;
     constexpr const wchar_t* kConsoleVersionW = SPARK_CONSOLE_VERSION_W;
 
+    std::string WideToUtf8(const std::wstring& value);
+    std::wstring Utf8ToWide(const std::string& value);
+
+    // Pure display-boundary sanitizer. It owns its result and consumes complete
+    // terminal control sequences so their payload cannot alter the terminal.
     template <typename Char> std::basic_string<Char> ScrubDisplayText(const std::basic_string<Char>& input)
     {
-        std::basic_string<Char> safe;
-        safe.reserve(input.size());
-        for (Char ch : input)
+        if constexpr (std::is_same_v<Char, char>)
         {
-            const auto code = static_cast<uint32_t>(static_cast<std::make_unsigned_t<Char>>(ch));
-            if ((code >= 0x20 && code != 0x7F) || ch == '\n' || ch == '\t')
-                safe.push_back(ch);
+            return WideToUtf8(ScrubDisplayText(Utf8ToWide(input)));
         }
-        return safe;
+        else
+        {
+            enum class State
+            {
+                Text,
+                Escape,
+                Csi,
+                ControlString,
+                StringEscape
+            };
+            State state = State::Text;
+            std::basic_string<Char> safe;
+            safe.reserve(input.size());
+            for (Char ch : input)
+            {
+                const auto code = static_cast<uint32_t>(ch);
+                if (state == State::ControlString || state == State::StringEscape)
+                {
+                    if (code == 7 || code == 0x9C || (state == State::StringEscape && ch == '\\'))
+                        state = State::Text;
+                    else
+                        state = code == 0x1B ? State::StringEscape : State::ControlString;
+                    continue;
+                }
+                if (state == State::Csi)
+                {
+                    if (code >= 0x40 && code <= 0x7E)
+                        state = State::Text;
+                    continue;
+                }
+                if (state == State::Escape)
+                {
+                    state = ch == '['                                                         ? State::Csi
+                            : (ch == ']' || ch == 'P' || ch == 'X' || ch == '^' || ch == '_') ? State::ControlString
+                                                                                              : State::Text;
+                    continue;
+                }
+                if (code == 0x1B)
+                    state = State::Escape;
+                else if (code == 0x9B)
+                    state = State::Csi;
+                else if (code == 0x90 || code == 0x98 || code == 0x9D || code == 0x9E || code == 0x9F)
+                    state = State::ControlString;
+                else if ((code >= 0x20 && (code < 0x7F || code > 0x9F)) || ch == '\n' || ch == '\t')
+                    safe.push_back(ch);
+            }
+            return safe;
+        }
     }
 
     std::string WideToUtf8(const std::wstring& value)
@@ -180,20 +229,74 @@ namespace
             return wide;
         }
 #endif
-        return std::wstring(utf8.begin(), utf8.end());
+        std::wstring wide;
+        for (size_t offset = 0; offset < utf8.size();)
+        {
+            const auto lead = static_cast<unsigned char>(utf8[offset++]);
+            uint32_t code = lead;
+            size_t continuation = 0;
+            if (lead >= 0xC2 && lead <= 0xDF)
+            {
+                code = lead & 0x1F;
+                continuation = 1;
+            }
+            else if (lead >= 0xE0 && lead <= 0xEF)
+            {
+                code = lead & 0x0F;
+                continuation = 2;
+            }
+            else if (lead >= 0xF0 && lead <= 0xF4)
+            {
+                code = lead & 0x07;
+                continuation = 3;
+            }
+            else if (lead >= 0x80)
+            {
+                wide.push_back(L'\uFFFD');
+                continue;
+            }
+            const uint32_t minimum = continuation == 1   ? 0x80
+                                     : continuation == 2 ? 0x800
+                                     : continuation == 3 ? 0x10000
+                                                         : 0;
+            bool valid = continuation <= utf8.size() - offset;
+            for (size_t i = 0; valid && i < continuation; ++i)
+            {
+                const auto byte = static_cast<unsigned char>(utf8[offset + i]);
+                valid = (byte & 0xC0) == 0x80;
+                code = (code << 6) | (byte & 0x3F);
+            }
+            if (!valid || code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
+            {
+                wide.push_back(L'\uFFFD');
+                continue;
+            }
+            offset += continuation;
+            if constexpr (sizeof(wchar_t) == 2)
+            {
+                if (code > 0xFFFF)
+                {
+                    code -= 0x10000;
+                    wide.push_back(static_cast<wchar_t>(0xD800 + (code >> 10)));
+                    wide.push_back(static_cast<wchar_t>(0xDC00 + (code & 0x3FF)));
+                    continue;
+                }
+            }
+            wide.push_back(static_cast<wchar_t>(code));
+        }
+        return wide;
     }
 
-    std::string WideToAsciiLower(const std::wstring& wide)
+    std::string FoldAscii(std::string text)
     {
-        std::string out;
-        out.reserve(wide.size());
-        for (wchar_t wc : wide)
+        for (char& ch : text)
         {
-            const unsigned char ch =
-                (wc >= 0 && wc < 128) ? static_cast<unsigned char>(wc) : static_cast<unsigned char>('?');
-            out.push_back(static_cast<char>(std::tolower(ch)));
+            if (ch >= 'A' && ch <= 'Z')
+            {
+                ch = static_cast<char>(ch + ('a' - 'A'));
+            }
         }
-        return out;
+        return text;
     }
 } // namespace
 
@@ -414,6 +517,9 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
 #endif
     int historyCursor = -1;
     std::string savedDraft;
+#ifdef SPARK_PLATFORM_WINDOWS
+    wchar_t pendingHighSurrogate = 0;
+#endif
 
     while (keyboardThreadRunning && m_running)
     {
@@ -436,14 +542,33 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
                 }
                 continue;
             }
-            if (rawKey > 126 && rawKey <= 0xFFFF && (rawKey < 0xD800 || rawKey > 0xDFFF))
+            if (rawKey >= 0xD800 && rawKey <= 0xDBFF)
             {
-                input += WideToUtf8(std::wstring(1, static_cast<wchar_t>(rawKey)));
-                std::lock_guard<std::mutex> outputLock(m_outputMutex);
-                const wchar_t wide = static_cast<wchar_t>(rawKey);
-                WriteConsoleW(DisplayHandle(), &wide, 1, nullptr, nullptr);
+                pendingHighSurrogate = static_cast<wchar_t>(rawKey);
                 continue;
             }
+            if (rawKey >= 0xDC00 && rawKey <= 0xDFFF)
+            {
+                if (pendingHighSurrogate == 0)
+                    continue;
+                const std::wstring pair{pendingHighSurrogate, static_cast<wchar_t>(rawKey)};
+                pendingHighSurrogate = 0;
+                input += WideToUtf8(pair);
+                std::lock_guard<std::mutex> outputLock(m_outputMutex);
+                WriteConsoleW(DisplayHandle(), pair.data(), static_cast<DWORD>(pair.size()), nullptr, nullptr);
+                continue;
+            }
+            pendingHighSurrogate = 0;
+            if (rawKey >= 0xA0 && rawKey <= 0xFFFF)
+            {
+                const std::wstring wide(1, static_cast<wchar_t>(rawKey));
+                input += WideToUtf8(wide);
+                std::lock_guard<std::mutex> outputLock(m_outputMutex);
+                WriteConsoleW(DisplayHandle(), wide.data(), 1, nullptr, nullptr);
+                continue;
+            }
+            if (rawKey > 127)
+                continue;
             char ch = static_cast<char>(rawKey);
 #else
         if (LinuxKbhit(keyboardFd))
@@ -489,9 +614,17 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
                         keyboardThreadRunning = false;
                         break;
                     }
+                    std::string command;
+                    CommandArgs args;
+                    if (CommandParser::ParseCommandLine(resolved, command, args) &&
+                        m_commandRegistry.HasCommand(command))
+                    {
+                        ExecuteCommand(resolved);
+                    }
+                    else
                     {
                         std::lock_guard<std::mutex> outputLock(m_outputMutex);
-                        std::cout << resolved << std::endl;
+                        std::cout << resolved << '\n';
                         std::cout.flush();
                     }
                     input.clear();
@@ -527,7 +660,11 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
                 ReplaceInputLine(input, "");
             }
 #endif
-            else if (ch >= 32 && ch <= 126)
+            else if ((ch >= 32 && ch <= 126)
+#ifndef SPARK_PLATFORM_WINDOWS
+                     || static_cast<unsigned char>(ch) >= 0x80
+#endif
+            )
             {
                 historyCursor = -1;
                 HandlePrintableChar(input, ch);
@@ -618,7 +755,7 @@ void ConsoleApp::ProcessPipeMessages(const std::string& message)
         OutputDebugStringA(("ReadEngineInput: Processing line: " + pipeLine + "\n").c_str());
 #endif
 
-        std::wstring wMessage = Utf8ToWide(pipeLine);
+        std::wstring wMessage = ScrubDisplayText(Utf8ToWide(pipeLine));
         PrintEngineLog(wMessage);
 
         // PrintEngineLog above takes m_outputMutex and releases it before returning,
@@ -1087,7 +1224,9 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
     std::tm localTm{};
     LocalTimeSafe(time_t, localTm);
 
-    const std::string lower = WideToAsciiLower(safeMsg);
+    const std::string lower = FoldAscii(WideToUtf8(safeMsg));
+    if (!m_logFilter.empty() && lower.find(m_logFilter) == std::string::npos)
+        return;
     const bool isError = lower.find("[error") != std::string::npos || lower.find("[fatal") != std::string::npos ||
                          lower.find("[crash") != std::string::npos;
     const bool isWarn = !isError && lower.find("[warn") != std::string::npos;
@@ -1111,6 +1250,8 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
     else if (isDebug)
         attr = FOREGROUND_INTENSITY;
 
+    if (!m_colorEnabled)
+        attr = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
     SetConsoleTextAttribute(hConsoleOut, attr);
     std::wstring fullStr = fullMsg.str();
     DWORD written;
@@ -1132,7 +1273,7 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
         ansiColor = ANSI_GRAY;
     // stderr: echoing engine logs on stdout sent every log line back to the
     // engine as a command, which logged "Unknown command", which was echoed...
-    std::cerr << ansiColor << fullMsg.str() << ANSI_RESET << std::endl;
+    std::cerr << (m_colorEnabled ? ansiColor : "") << fullMsg.str() << (m_colorEnabled ? ANSI_RESET : "") << std::endl;
 #endif
 }
 
@@ -1195,13 +1336,8 @@ void ConsoleApp::ExecuteCommand(const std::string& cmdLine)
     if (!CommandParser::ParseCommandLine(cmdLine, command, args))
         return;
 
-    // Engine commands travel only on the engine-pipe keyboard path, which
-    // forwards EVERY line to the engine's full SimpleConsole registry
-    // (PipeKeyboardThreadFunc -> ConsoleProcessManager::DispatchConsoleCommand).
-    // This path serves standalone and batch mode, where stdout is not an engine
-    // channel, so only console-local commands can run here. The old hard-coded
-    // "forward these 20 names" list only echoed the line (credentials included)
-    // to a stdout nobody read.
+    // Pipe keyboard input dispatches registered client commands here. Other
+    // pipe commands are forwarded to the engine's SimpleConsole registry.
     PrintResult(m_commandRegistry.ExecuteCommand(command, args));
 }
 
@@ -1251,6 +1387,7 @@ void ConsoleApp::RegisterCoreCommands()
         "clear", "Clear the console screen and refresh display", "clear",
         [this](const std::vector<std::string>& args) -> std::string
         {
+            std::lock_guard<std::mutex> lock(m_outputMutex);
 #ifdef SPARK_PLATFORM_WINDOWS
             // Display only: stdout carries commands to the engine.
             ClearDisplay();
@@ -1265,7 +1402,7 @@ void ConsoleApp::RegisterCoreCommands()
             WriteDisplay(L"Type 'help' for available commands\n");
             WriteDisplay(L"Type 'info' to test engine connection\n\n");
 #else
-            [[maybe_unused]] int rc_ = system("clear"); // Intentional: side-effect only
+            std::cerr << "\033[2J\033[H";
 
             std::cerr << "========================================\n";
             std::cerr << "   Spark Engine Console v" << kConsoleVersion << "\n";
@@ -1304,6 +1441,61 @@ void ConsoleApp::RegisterCoreCommands()
 
 void ConsoleApp::RegisterDiagnosticCommands()
 {
+    m_commandRegistry.RegisterCommand(
+        "theme", "Select engine log colors", "theme [default|mono]",
+        [this](const CommandArgs& args) -> std::string
+        {
+            if (args.size() > 1 || (!args.empty() && args[0] != "default" && args[0] != "mono"))
+                return "Usage: theme [default|mono]";
+            std::lock_guard<std::mutex> lock(m_outputMutex);
+            if (!args.empty())
+                m_colorEnabled = args[0] == "default";
+            return m_colorEnabled ? "Engine log theme: default" : "Engine log theme: mono";
+        });
+    m_commandRegistry.RegisterCommand(
+        "filter", "Filter displayed engine logs by case-insensitive text", "filter [text|off]",
+        [this](const CommandArgs& args) -> std::string
+        {
+            std::string filter;
+            for (const auto& arg : args)
+            {
+                if (!filter.empty())
+                    filter += ' ';
+                filter += arg;
+            }
+            filter = FoldAscii(std::move(filter));
+            std::lock_guard<std::mutex> lock(m_outputMutex);
+            if (!args.empty())
+                m_logFilter = filter == "off" ? "" : filter;
+            return m_logFilter.empty() ? "Engine log filter: off" : "Engine log filter: " + m_logFilter;
+        });
+    m_commandRegistry.RegisterCommand(
+        "export", "Export buffered logs as UTF-8", "export <path>",
+        [this](const CommandArgs& args) -> std::string
+        {
+            if (args.size() != 1)
+                return "Usage: export <path>";
+            std::deque<std::wstring> snapshot;
+            {
+                std::lock_guard<std::mutex> lock(m_outputMutex);
+                snapshot = m_messageBuffer;
+            }
+            std::ofstream file(std::filesystem::u8path(args[0]), std::ios::binary | std::ios::trunc);
+            if (!file)
+                return "Unable to open log export";
+            for (const auto& line : snapshot)
+                file << WideToUtf8(line) << '\n';
+            file.close();
+            return file ? "Exported " + std::to_string(snapshot.size()) + " log messages" : "Log export failed";
+        });
+    m_commandRegistry.RegisterCommand("stats", "Show console buffer, history and alias counts", "stats",
+                                      [this](const CommandArgs&) -> std::string
+                                      {
+                                          std::scoped_lock lock(m_outputMutex, m_historyMutex, m_aliasMutex);
+                                          return "Buffered logs: " + std::to_string(m_messageBuffer.size()) +
+                                                 "\nHistory entries: " + std::to_string(m_commandHistory.size()) +
+                                                 "\nAliases: " + std::to_string(m_aliases.size());
+                                      });
     m_commandRegistry.RegisterCommand("status", "Show console status information", "status",
                                       [this](const std::vector<std::string>& args) -> std::string
                                       {
@@ -1431,6 +1623,7 @@ void ConsoleApp::RegisterDiagnosticCommands()
     m_commandRegistry.RegisterCommand("refresh", "Refresh console display", "refresh",
                                       [this](const std::vector<std::string>& args) -> std::string
                                       {
+                                          std::lock_guard<std::mutex> lock(m_outputMutex);
 #ifdef SPARK_PLATFORM_WINDOWS
                                           SetConsoleColor(FOREGROUND_BLUE | FOREGROUND_GREEN | FOREGROUND_INTENSITY);
                                           WriteDisplay(L"\nConsole display refreshed.\n");
@@ -1494,39 +1687,36 @@ void ConsoleApp::RegisterDiagnosticCommands()
                                           return ss.str();
                                       });
 
-    m_commandRegistry.RegisterCommand(
-        "search", "Search buffered log messages (case-insensitive)", "search <query>",
-        [this](const std::vector<std::string>& args) -> std::string
-        {
-            if (args.empty())
-                return "Usage: search <query>";
+    m_commandRegistry.RegisterCommand("search", "Search buffered log messages (case-insensitive)", "search <query>",
+                                      [this](const std::vector<std::string>& args) -> std::string
+                                      {
+                                          if (args.empty())
+                                              return "Usage: search <query>";
 
-            std::string query;
-            for (size_t i = 0; i < args.size(); ++i)
-            {
-                if (i > 0)
-                    query += " ";
-                query += args[i];
-            }
-            std::string lowerQuery = query;
-            std::transform(lowerQuery.begin(), lowerQuery.end(), lowerQuery.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-            std::lock_guard<std::mutex> lock(m_outputMutex);
-            std::stringstream ss;
-            size_t matchCount = 0;
-            for (const auto& wline : m_messageBuffer)
-            {
-                if (WideToAsciiLower(wline).find(lowerQuery) != std::string::npos)
-                {
-                    ++matchCount;
-                    ss << "  " << WideToUtf8(wline) << "\n";
-                }
-            }
-            if (matchCount == 0)
-                return "No buffered log messages matching '" + query + "'.";
-            return "Matches for '" + query + "' (" + std::to_string(matchCount) + "):\n" + ss.str();
-        });
+                                          std::string query;
+                                          for (size_t i = 0; i < args.size(); ++i)
+                                          {
+                                              if (i > 0)
+                                                  query += " ";
+                                              query += args[i];
+                                          }
+                                          const std::string lowerQuery = FoldAscii(query);
+                                          std::lock_guard<std::mutex> lock(m_outputMutex);
+                                          std::stringstream ss;
+                                          size_t matchCount = 0;
+                                          for (const auto& wline : m_messageBuffer)
+                                          {
+                                              if (FoldAscii(WideToUtf8(wline)).find(lowerQuery) != std::string::npos)
+                                              {
+                                                  ++matchCount;
+                                                  ss << "  " << WideToUtf8(wline) << "\n";
+                                              }
+                                          }
+                                          if (matchCount == 0)
+                                              return "No buffered log messages matching '" + query + "'.";
+                                          return "Matches for '" + query + "' (" + std::to_string(matchCount) + "):\n" +
+                                                 ss.str();
+                                      });
 }
 
 void ConsoleApp::RegisterAliasCommands()
@@ -1550,6 +1740,9 @@ void ConsoleApp::RegisterAliasCommands()
                                           return ss.str();
                                       });
 
+    m_commandRegistry.RegisterCommand("aliases", "List command aliases", "aliases", [this](const CommandArgs&)
+                                      { return m_commandRegistry.ExecuteCommand("alias", {}); });
+
     m_commandRegistry.RegisterCommand("alias", "Create or list command aliases", "alias [name] [command]",
                                       [this](const std::vector<std::string>& args) -> std::string
                                       {
@@ -1562,7 +1755,7 @@ void ConsoleApp::RegisterAliasCommands()
                                               ss << "Defined Aliases:\n";
                                               for (const auto& pair : m_aliases)
                                               {
-                                                  ss << "  " << pair.first << " -> " << pair.second << "\n";
+                                                  ss << "  " << pair.first << " -> <arguments-redacted>\n";
                                               }
                                               return ss.str();
                                           }
@@ -1570,7 +1763,7 @@ void ConsoleApp::RegisterAliasCommands()
                                           {
                                               auto it = m_aliases.find(args[0]);
                                               if (it != m_aliases.end())
-                                                  return "Alias '" + args[0] + "' -> '" + it->second + "'";
+                                                  return "Alias '" + args[0] + "' -> <arguments-redacted>";
                                               return "No alias '" + args[0] + "'. Usage: alias <name> <command>";
                                           }
                                           std::string cmd;
@@ -1581,7 +1774,7 @@ void ConsoleApp::RegisterAliasCommands()
                                               cmd += args[i];
                                           }
                                           m_aliases[args[0]] = cmd;
-                                          return "Alias set: " + args[0] + " -> " + cmd;
+                                          return "Alias set: " + args[0];
                                       });
 
     m_commandRegistry.RegisterCommand("unalias", "Remove a command alias", "unalias <name|all>",

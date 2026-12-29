@@ -27,6 +27,7 @@
 #endif
 
 #ifdef SPARK_HAS_IMGUI
+#include "UI/TFUiCommon.h"
 #include <imgui.h>
 #endif
 
@@ -407,7 +408,7 @@ namespace Terrafront
 
             // Title line: name + tier tally.
             ImGui::PushStyleColor(ImGuiCol_Text,
-                                  complete ? IM_COL32(140, 235, 160, 255) : IM_COL32(235, 235, 235, 255));
+                                  complete ? TFUi::Ink(TFUi::Role::Success) : TFUi::Ink(TFUi::Role::Text));
             ImGui::TextUnformatted(def.name);
             ImGui::PopStyleColor();
             if (ImGui::IsItemHovered())
@@ -421,7 +422,7 @@ namespace Terrafront
             if (complete)
             {
                 std::snprintf(overlay, sizeof(overlay), "%u — COMPLETE", row.progress);
-                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, IM_COL32(90, 190, 110, 255));
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, TFUi::Ink(TFUi::Role::Success));
                 ImGui::ProgressBar(1.0f, ImVec2(-1.0f, 0.0f), overlay);
                 ImGui::PopStyleColor();
             }
@@ -442,9 +443,9 @@ namespace Terrafront
                 char chip[64];
                 std::snprintf(chip, sizeof(chip), "%s%u: %u  +%uXP +%uF%s", paid ? "" : (active ? "> " : ""),
                               static_cast<unsigned>(t) + 1u, tier.goal, tier.xp, tier.flux, paid ? "  PAID" : "");
-                const ImU32 col = paid     ? IM_COL32(140, 235, 160, 255)
-                                  : active ? IM_COL32(230, 200, 110, 255)
-                                           : IM_COL32(140, 140, 140, 255);
+                const ImU32 col = paid     ? TFUi::Ink(TFUi::Role::Success)
+                                  : active ? TFUi::Ink(TFUi::Role::Warning)
+                                           : TFUi::Ink(TFUi::Role::TextSecondary);
                 if (t > 0)
                     ImGui::SameLine();
                 ImGui::PushStyleColor(ImGuiCol_Text, col);

@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -98,7 +99,10 @@ namespace Spark::Graphics
          * @brief Decompress a single mip level back to RGBA
          * @param tex Compressed texture
          * @param mipLevel Mip level to decompress (0 = full resolution)
-         * @return RGBA pixels, or empty for malformed data or unsupported codecs. BC7 supports mode 6.
+         * @return RGBA pixels, or empty for malformed data or unsupported codecs. All eight BC7 modes are supported.
+         * BC4 fills unused green/blue channels with zero. BC5 fills blue with zero. Both fill alpha with 255.
+         * The returned buffer owns its pixels. This operation is reentrant with immutable input and allocates
+         * one output buffer using size_t byte counts. The mip index is checked before any bit shift.
          */
         std::vector<uint8_t> Decompress(const CompressedTexture& tex, uint32_t mipLevel = 0);
 

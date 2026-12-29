@@ -261,7 +261,7 @@ class GPUParticleSystem
     void DispatchBitonicSort(GPUEmitterResources& emitter);
 
     // Update the emitter constant buffer
-    void UpdateEmitterCB(GPUEmitterResources& emitter, float deltaTime);
+    bool UpdateEmitterCB(GPUEmitterResources& emitter, float deltaTime, uint32_t emitCount);
 
     // Compute dispatch helper
     void DispatchCS(ID3D11ComputeShader* shader, uint32_t threadGroupCountX);
@@ -277,6 +277,7 @@ class GPUParticleSystem
     ComPtr<ID3D11ComputeShader> m_emitCS;
     ComPtr<ID3D11ComputeShader> m_simulateCS;
     ComPtr<ID3D11ComputeShader> m_bitonicSortCS;
+    ComPtr<ID3D11ComputeShader> m_bitonicMergeCS;
     ComPtr<ID3D11ComputeShader> m_clearAliveCS;
 
     // Emitter storage

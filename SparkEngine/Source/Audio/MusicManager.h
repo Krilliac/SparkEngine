@@ -22,6 +22,7 @@
 #include "Core/Platform.h"
 #endif // SPARK_PLATFORM_WINDOWS
 #include <string>
+#include <cstdint>
 #include <vector>
 #include <unordered_map>
 #include <memory>
@@ -58,6 +59,9 @@ namespace Spark::Audio
 
         /// Get effective volume (cascaded through parent buses)
         float GetEffectiveVolume(AudioBus bus) const;
+
+        /// Game-thread only. Reject invalid indices and parent cycles without changing settings.
+        bool SetBusParent(AudioBus bus, AudioBus parent);
 
         /// Apply settings to a bus
         void SetBusSettings(AudioBus bus, const MixerBusSettings& settings);
@@ -189,6 +193,16 @@ namespace Spark::Audio
         static MusicManager& GetInstance();
         void SetBusVolume(AudioBus bus, float volume) override;
 
+        /// Owned callbacks run on the game thread. The backend keeps its resources alive until detached.
+        struct BackendCallbacks
+        {
+            std::function<void(const MusicTrack&, float)> play;
+            std::function<void(float)> stop;
+            std::function<void(bool)> pause;
+            std::function<void(float)> volume;
+        };
+        void SetBackendCallbacks(BackendCallbacks callbacks);
+
         void Initialize();
         void Update(float deltaTime);
         void Shutdown();
@@ -242,6 +256,9 @@ namespace Spark::Audio
 
         // Tracks
         std::unordered_map<std::string, MusicTrack> m_tracks;
+
+        BackendCallbacks m_backend;
+        void NotifyBackendVolume();
 
         // Playback state
         std::string m_currentTrack;

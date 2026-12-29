@@ -662,12 +662,12 @@ namespace Spark::RHI::Metal
                 }
                 MTLAccelerationStructureInstanceDescriptor& d = raw[instanceCount++];
                 d = {};
-                // Metal stores transforms column-major 3x4.
+                // TLASInstance stores row-major 3x4, while Metal stores packed columns.
                 for (int c = 0; c < 4; ++c)
                 {
-                    d.transformationMatrix.columns[c][0] = in.transform[c * 3 + 0];
-                    d.transformationMatrix.columns[c][1] = in.transform[c * 3 + 1];
-                    d.transformationMatrix.columns[c][2] = in.transform[c * 3 + 2];
+                    d.transformationMatrix.columns[c][0] = in.transform[c];
+                    d.transformationMatrix.columns[c][1] = in.transform[4 + c];
+                    d.transformationMatrix.columns[c][2] = in.transform[8 + c];
                 }
                 d.options = in.instanceMask == 0xFF ? MTLAccelerationStructureInstanceOptionOpaque
                                                     : MTLAccelerationStructureInstanceOptionNone;

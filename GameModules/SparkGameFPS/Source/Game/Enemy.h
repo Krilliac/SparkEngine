@@ -24,6 +24,18 @@
 
 class Player;
 
+namespace FPS
+{
+    /// A route can be shortened between behavior tree ticks.
+    inline const DirectX::XMFLOAT3* PatrolTarget(const std::vector<DirectX::XMFLOAT3>& points, size_t& index)
+    {
+        if (points.empty())
+            return nullptr;
+        index %= points.size();
+        return &points[index];
+    }
+} // namespace FPS
+
 /**
  * @brief Enemy archetype presets
  */

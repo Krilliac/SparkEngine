@@ -709,12 +709,20 @@ namespace SparkLauncher
         {
             return std::unexpected(std::string("getrlimit failed: ") + std::strerror(errno));
         }
-        const rlim_t descriptorMaximum = descriptorLimit.rlim_max == RLIM_INFINITY
-                                             ? static_cast<rlim_t>(sysconf(_SC_OPEN_MAX))
-                                             : descriptorLimit.rlim_max;
-        const rlim_t maxDescriptor =
-            std::min<rlim_t>(descriptorMaximum, static_cast<rlim_t>(std::numeric_limits<int>::max()));
+        constexpr rlim_t kFallbackMaxDescriptor = 65536;
+        const long configuredOpenMax = sysconf(_SC_OPEN_MAX);
+        const rlim_t sysconfCap =
+            configuredOpenMax > 0 ? static_cast<rlim_t>(configuredOpenMax) : kFallbackMaxDescriptor;
+        const rlim_t softLimit = (descriptorLimit.rlim_cur == RLIM_INFINITY || descriptorLimit.rlim_cur == 0)
+                                     ? sysconfCap
+                                     : descriptorLimit.rlim_cur;
+        const rlim_t maxDescriptor = std::min<rlim_t>(softLimit, kFallbackMaxDescriptor);
         int statusPipe[2];
+#if defined(__linux__) && defined(O_CLOEXEC) && defined(_GNU_SOURCE)
+        // Publish neither end to a concurrent exec between pipe creation and fcntl.
+        if (pipe2(statusPipe, O_CLOEXEC) != 0)
+            return std::unexpected(std::string("status pipe failed: ") + std::strerror(errno));
+#else
         if (pipe(statusPipe) != 0)
         {
             return std::unexpected(std::string("status pipe failed: ") + std::strerror(errno));
@@ -730,6 +738,7 @@ namespace SparkLauncher
                 return std::unexpected(std::string("status pipe configuration failed: ") + std::strerror(error));
             }
         }
+#endif
         const pid_t child = fork();
         if (child < 0)
         {

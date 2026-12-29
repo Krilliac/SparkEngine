@@ -10,6 +10,7 @@
 #include "Utils/LogMacros.h"
 
 #ifdef SPARK_HAS_IMGUI
+#include <Spark/UiTheme.h>
 #include <imgui.h>
 #endif
 
@@ -18,6 +19,17 @@
 
 namespace MMO
 {
+#ifdef SPARK_HAS_IMGUI
+    namespace
+    {
+        using namespace Spark::Ui::Sdk;
+
+        ImVec4 LoginText(UiRole role, ImU32 fallback)
+        {
+            return ImGui::ColorConvertU32ToFloat4(Color(role, fallback));
+        }
+    } // namespace
+#endif
 
     bool MMOLoginUI::Initialize(Spark::IEngineContext* context, MMOAccountSystem* accountSys,
                                 MMOCharacterSystem* charSys)
@@ -129,7 +141,7 @@ namespace MMO
         ImGui::Begin("Spark MMO - Login", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize);
 
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Welcome to Spark MMO");
+        ImGui::TextColored(LoginText(UiRole::Accent, kFallbackWarning), "Welcome to Spark MMO");
         ImGui::Separator();
         ImGui::Spacing();
 
@@ -160,11 +172,11 @@ namespace MMO
 
         if (!m_loginError.empty())
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "%s", m_loginError.c_str());
+            ImGui::TextColored(LoginText(UiRole::Error, kFallbackError), "%s", m_loginError.c_str());
         }
         if (!m_loginSuccess.empty())
         {
-            ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "%s", m_loginSuccess.c_str());
+            ImGui::TextColored(LoginText(UiRole::Success, kFallbackSuccess), "%s", m_loginSuccess.c_str());
         }
 
         ImGui::Spacing();
@@ -255,7 +267,7 @@ namespace MMO
         ImGui::Begin("Spark MMO - Character Select", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
 
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Select Your Character");
+        ImGui::TextColored(LoginText(UiRole::Accent, kFallbackWarning), "Select Your Character");
         ImGui::Text("Account: %s", m_loginUsername);
         ImGui::Separator();
         ImGui::Spacing();
@@ -264,7 +276,8 @@ namespace MMO
 
         if (characters.empty())
         {
-            ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "No characters found. Create one to begin!");
+            ImGui::TextColored(LoginText(UiRole::TextSecondary, ImGui::GetColorU32(ImGuiCol_TextDisabled)),
+                               "No characters found. Create one to begin!");
         }
         else
         {
@@ -287,7 +300,8 @@ namespace MMO
                 if (selected)
                 {
                     ImGui::SameLine(ImGui::GetWindowWidth() - 160);
-                    ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "@ %s", ch.areaName.c_str());
+                    ImGui::TextColored(LoginText(UiRole::Info, ImGui::GetColorU32(ImGuiCol_TextLink)), "@ %s",
+                                       ch.areaName.c_str());
                 }
             }
         }
@@ -345,7 +359,8 @@ namespace MMO
             }
             else
             {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.2f, 0.2f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, Color(UiRole::Error, kFallbackError));
+                ImGui::PushStyleColor(ImGuiCol_Text, Color(UiRole::TextOnAccent, kFallbackTextOnAccent));
                 if (ImGui::Button("Confirm?", ImVec2(80, 35)))
                 {
                     const auto& ch = characters[m_selectedCharIndex];
@@ -353,7 +368,7 @@ namespace MMO
                     m_selectedCharIndex = -1;
                     m_confirmDelete = false;
                 }
-                ImGui::PopStyleColor();
+                ImGui::PopStyleColor(2);
                 ImGui::SameLine();
                 if (ImGui::Button("Cancel", ImVec2(60, 35)))
                 {
@@ -386,7 +401,7 @@ namespace MMO
         ImGui::Begin("Spark MMO - Character Creation", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
 
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Create Your Character");
+        ImGui::TextColored(LoginText(UiRole::Accent, kFallbackWarning), "Create Your Character");
         ImGui::Separator();
         ImGui::Spacing();
 
@@ -409,7 +424,8 @@ namespace MMO
             bool selected = (m_selectedRace == i);
             if (selected)
             {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.3f, 0.6f, 0.9f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, Color(UiRole::Accent, kFallbackWarning));
+                ImGui::PushStyleColor(ImGuiCol_Text, Color(UiRole::TextOnAccent, kFallbackTextOnAccent));
             }
             if (ImGui::Button(races[i].name.c_str(), ImVec2(80, 30)))
             {
@@ -426,14 +442,15 @@ namespace MMO
             }
             if (selected)
             {
-                ImGui::PopStyleColor();
+                ImGui::PopStyleColor(2);
             }
         }
 
         if (m_selectedRace < static_cast<int>(races.size()))
         {
             ImGui::TextWrapped("  %s", races[m_selectedRace].description.c_str());
-            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "  %s", races[m_selectedRace].lore.c_str());
+            ImGui::TextColored(LoginText(UiRole::TextSecondary, ImGui::GetColorU32(ImGuiCol_TextDisabled)), "  %s",
+                               races[m_selectedRace].lore.c_str());
         }
 
         ImGui::Spacing();
@@ -459,7 +476,8 @@ namespace MMO
             bool selected = (m_selectedClass == i);
             if (selected)
             {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.3f, 0.6f, 0.9f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, Color(UiRole::Accent, kFallbackWarning));
+                ImGui::PushStyleColor(ImGuiCol_Text, Color(UiRole::TextOnAccent, kFallbackTextOnAccent));
             }
             if (ImGui::Button(classes[i].name.c_str(), ImVec2(80, 30)))
             {
@@ -467,7 +485,7 @@ namespace MMO
             }
             if (selected)
             {
-                ImGui::PopStyleColor();
+                ImGui::PopStyleColor(2);
             }
             btnCount++;
         }
@@ -525,7 +543,7 @@ namespace MMO
         // === Error ===
         if (!m_createError.empty())
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "%s", m_createError.c_str());
+            ImGui::TextColored(LoginText(UiRole::Error, kFallbackError), "%s", m_createError.c_str());
         }
 
         // === Buttons ===
@@ -581,7 +599,7 @@ namespace MMO
 
         ImGui::Spacing();
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize("Entering World...").x) * 0.5f);
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Entering World...");
+        ImGui::TextColored(LoginText(UiRole::Accent, kFallbackWarning), "Entering World...");
         ImGui::Spacing();
 
         float progress = 1.0f - (m_enterWorldTimer / 2.0f);

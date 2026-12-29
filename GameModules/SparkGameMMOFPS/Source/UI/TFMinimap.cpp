@@ -80,7 +80,7 @@ namespace Terrafront
         const ImVec2 tl(vp->Pos.x + vp->Size.x - mapSz - pad, vp->Pos.y + pad);
         const ImVec2 br(tl.x + mapSz, tl.y + mapSz);
         const ImVec2 mid(tl.x + mapSz * 0.5f, tl.y + mapSz * 0.5f);
-        dl->AddRectFilled(tl, br, IM_COL32(8, 10, 14, 150), 6.0f);
+        dl->AddRectFilled(tl, br, TFUi::Ink(TFUi::Role::SurfaceOverlay, 150), 6.0f);
 
         // Zoom cycle (TFKeys seam, ImGui route so typing in chat never eats the
         // key — TFDirectivePanel's toggleKey precedent). `inputLocked` is the
@@ -118,7 +118,7 @@ namespace Terrafront
         // out once a zoom level makes it too big (or too small) to be useful.
         const float ringR = kTFMinimapRingM[st.zoomIdx] * scale;
         if (ringR > 3.0f && ringR < mapSz * 0.62f)
-            dl->AddCircle(mid, ringR, IM_COL32(255, 255, 255, 35), 28, 1.0f);
+            dl->AddCircle(mid, ringR, TFUi::Ink(TFUi::Role::Text, 35), 28, 1.0f);
 
         TFRegionSystem* rs = ctx.regions;
 
@@ -140,7 +140,7 @@ namespace Terrafront
                 if (std::fabs(nd->centerX - cx) > half + 60.0f || std::fabs(nd->centerZ - cz) > half + 60.0f)
                     continue;
                 const ImVec2 b = toMini(nd->centerX, nd->centerZ);
-                ImU32 col = IM_COL32(120, 128, 140, 70);
+                ImU32 col = TFUi::Ink(TFUi::Role::TextSecondary, 70);
                 if (rs)
                 {
                     const FactionId fa = rs->OwnerOf(rd.id);
@@ -191,11 +191,11 @@ namespace Terrafront
                 fillA = 0.35f + 0.25f * std::sin(nowT * 6.0f); // capture-point pulse
             dl->AddConvexPolyFilled(corners, 6, MinimapFactionCol(owner, fillA));
 
-            ImU32 outline = IM_COL32(210, 214, 220, 110);
+            ImU32 outline = TFUi::Ink(TFUi::Role::Text, 110);
             float outlineThick = 1.2f;
             if (contested)
             {
-                outline = IM_COL32(255, 255, 255, static_cast<int>(130.0f + 100.0f * std::sin(nowT * 6.0f)));
+                outline = TFUi::Ink(TFUi::Role::Text, static_cast<int>(130.0f + 100.0f * std::sin(nowT * 6.0f)));
                 outlineThick = 2.0f;
             }
             dl->AddPolyline(corners, 6, outline, ImDrawFlags_Closed, outlineThick);
@@ -211,8 +211,8 @@ namespace Terrafront
             if (alertActive && alertTarget != kInvalidRegion && alertTarget == r.id)
             {
                 const float pulse = 0.5f + 0.5f * std::sin(nowT * 5.0f);
-                dl->AddCircle(p, hexR + 3.0f + pulse * 3.0f, IM_COL32(255, 175, 40, static_cast<int>(140 + 100 * pulse)),
-                              0, 2.2f);
+                dl->AddCircle(p, hexR + 3.0f + pulse * 3.0f,
+                              TFUi::Ink(TFUi::Role::Warning, static_cast<int>(140 + 100 * pulse)), 0, 2.2f);
             }
         }
 
@@ -231,7 +231,7 @@ namespace Terrafront
                     dl->AddRectFilled(ImVec2(p.x - 2.5f, p.y - 2.5f), ImVec2(p.x + 2.5f, p.y + 2.5f),
                                       MinimapFactionCol(myFaction, 0.95f), 1.0f);
                     dl->AddRect(ImVec2(p.x - 2.5f, p.y - 2.5f), ImVec2(p.x + 2.5f, p.y + 2.5f),
-                                IM_COL32(240, 240, 240, 160), 1.0f);
+                                TFUi::Ink(TFUi::Role::Text, 160), 1.0f);
                 });
         }
 
@@ -255,17 +255,19 @@ namespace Terrafront
                         dl->AddRectFilled(ImVec2(vp2.x - 3.5f, vp2.y - 3.5f), ImVec2(vp2.x + 3.5f, vp2.y + 3.5f), col,
                                           1.0f);
                         dl->AddRect(ImVec2(vp2.x - 3.5f, vp2.y - 3.5f), ImVec2(vp2.x + 3.5f, vp2.y + 3.5f),
-                                    IM_COL32(20, 20, 24, 200), 1.0f);
+                                    TFUi::Ink(TFUi::Role::SurfaceOverlay, 200), 1.0f);
                     }
                     else
                     {
                         const ImVec2 fwd(std::sin(v.yaw), -std::cos(v.yaw));
                         const ImVec2 right(fwd.y, -fwd.x);
                         const ImVec2 vtip(vp2.x + fwd.x * 5.5f, vp2.y + fwd.y * 5.5f);
-                        const ImVec2 backL(vp2.x - fwd.x * 3.5f + right.x * 3.5f, vp2.y - fwd.y * 3.5f + right.y * 3.5f);
-                        const ImVec2 backR(vp2.x - fwd.x * 3.5f - right.x * 3.5f, vp2.y - fwd.y * 3.5f - right.y * 3.5f);
+                        const ImVec2 backL(vp2.x - fwd.x * 3.5f + right.x * 3.5f,
+                                           vp2.y - fwd.y * 3.5f + right.y * 3.5f);
+                        const ImVec2 backR(vp2.x - fwd.x * 3.5f - right.x * 3.5f,
+                                           vp2.y - fwd.y * 3.5f - right.y * 3.5f);
                         dl->AddTriangleFilled(vtip, backL, backR, col);
-                        dl->AddTriangle(vtip, backL, backR, IM_COL32(20, 20, 24, 200), 1.2f);
+                        dl->AddTriangle(vtip, backL, backR, TFUi::Ink(TFUi::Role::SurfaceOverlay, 200), 1.2f);
                     }
                 });
         }
@@ -290,8 +292,8 @@ namespace Terrafront
                         const float wr = 3.6f;
                         const ImVec2 dia[4] = {ImVec2(mp.x, mp.y - wr), ImVec2(mp.x + wr, mp.y),
                                                ImVec2(mp.x, mp.y + wr), ImVec2(mp.x - wr, mp.y)};
-                        dl->AddConvexPolyFilled(dia, 4, IM_COL32(110, 235, 140, 240));
-                        dl->AddPolyline(dia, 4, IM_COL32(10, 40, 15, 200), ImDrawFlags_Closed, 1.2f);
+                        dl->AddConvexPolyFilled(dia, 4, TFUi::Ink(TFUi::Role::Success, 240));
+                        dl->AddPolyline(dia, 4, TFUi::Ink(TFUi::Role::SurfaceOverlay, 200), ImDrawFlags_Closed, 1.2f);
                     }
                     else
                     {
@@ -327,11 +329,12 @@ namespace Terrafront
                     }
                 }
                 const float wr = 5.0f;
-                const ImVec2 dia[4] = {ImVec2(wp2.x, wp2.y - wr), ImVec2(wp2.x + wr, wp2.y),
-                                       ImVec2(wp2.x, wp2.y + wr), ImVec2(wp2.x - wr, wp2.y)};
-                dl->AddConvexPolyFilled(dia, 4, IM_COL32(110, 235, 140, offscreen ? 200 : 235));
-                dl->AddPolyline(dia, 4, IM_COL32(16, 40, 24, 230), ImDrawFlags_Closed, 1.6f);
-                dl->AddCircle(wp2, wr + 2.5f + 1.5f * std::sin(nowT * 5.0f), IM_COL32(255, 215, 90, 150), 0, 1.3f);
+                const ImVec2 dia[4] = {ImVec2(wp2.x, wp2.y - wr), ImVec2(wp2.x + wr, wp2.y), ImVec2(wp2.x, wp2.y + wr),
+                                       ImVec2(wp2.x - wr, wp2.y)};
+                dl->AddConvexPolyFilled(dia, 4, TFUi::Ink(TFUi::Role::Success, offscreen ? 200 : 235));
+                dl->AddPolyline(dia, 4, TFUi::Ink(TFUi::Role::SurfaceOverlay, 230), ImDrawFlags_Closed, 1.6f);
+                dl->AddCircle(wp2, wr + 2.5f + 1.5f * std::sin(nowT * 5.0f), TFUi::Ink(TFUi::Role::Warning, 150), 0,
+                              1.3f);
             }
         }
 
@@ -350,7 +353,7 @@ namespace Terrafront
                     const ImVec2 pts[4] = {ImVec2(p.x, p.y - 4.5f), ImVec2(p.x + 4.5f, p.y), ImVec2(p.x, p.y + 4.5f),
                                            ImVec2(p.x - 4.5f, p.y)};
                     dl->AddConvexPolyFilled(pts, 4, col);
-                    dl->AddPolyline(pts, 4, IM_COL32(15, 15, 20, 220), ImDrawFlags_Closed, 1.0f);
+                    dl->AddPolyline(pts, 4, TFUi::Ink(TFUi::Role::SurfaceOverlay, 220), ImDrawFlags_Closed, 1.0f);
                 });
         }
 
@@ -363,21 +366,21 @@ namespace Terrafront
         const ImVec2 tip(mid.x + fwd.x * 10.0f, mid.y + fwd.y * 10.0f);
         const ImVec2 baseL(mid.x - fwd.x * 4.0f + right.x * 3.5f, mid.y - fwd.y * 4.0f + right.y * 3.5f);
         const ImVec2 baseR(mid.x - fwd.x * 4.0f - right.x * 3.5f, mid.y - fwd.y * 4.0f - right.y * 3.5f);
-        dl->AddTriangleFilled(tip, baseL, baseR, IM_COL32(255, 255, 255, 240));
-        dl->AddTriangle(tip, baseL, baseR, IM_COL32(15, 15, 20, 220), 1.5f);
-        dl->AddCircleFilled(mid, 2.0f, IM_COL32(255, 255, 255, 255));
+        dl->AddTriangleFilled(tip, baseL, baseR, TFUi::Ink(TFUi::Role::Text, 240));
+        dl->AddTriangle(tip, baseL, baseR, TFUi::Ink(TFUi::Role::SurfaceOverlay, 220), 1.5f);
+        dl->AddCircleFilled(mid, 2.0f, TFUi::Ink(TFUi::Role::Text));
 
         dl->PopClipRect();
 
-        dl->AddRect(tl, br, IM_COL32(90, 100, 110, 180), 6.0f);
-        dl->AddText(ImVec2(mid.x - 4.0f, tl.y + 3.0f), IM_COL32(220, 225, 230, 200), "N");
+        dl->AddRect(tl, br, TFUi::Ink(TFUi::Role::TextSecondary, 180), 6.0f);
+        dl->AddText(ImVec2(mid.x - 4.0f, tl.y + 3.0f), TFUi::Ink(TFUi::Role::Text, 200), "N");
 
         // Continent-alert border flash — any running alert pulses the frame
         // (TerritoryRush's only cue, since it has no single target region).
         if (alertActive)
         {
             const float pulse = 0.5f + 0.5f * std::sin(nowT * 5.0f);
-            dl->AddRect(tl, br, IM_COL32(255, 175, 40, static_cast<int>(110 + 120 * pulse)), 6.0f, 0,
+            dl->AddRect(tl, br, TFUi::Ink(TFUi::Role::Warning, static_cast<int>(110 + 120 * pulse)), 6.0f, 0,
                         2.0f + pulse * 1.5f);
         }
 
@@ -388,8 +391,8 @@ namespace Terrafront
             const float alpha = std::min(1.0f, st.zoomLabelTtl / kZoomLabelFadeSec);
             char zoomLabel[8];
             std::snprintf(zoomLabel, sizeof(zoomLabel), "%.0fm", span);
-            dl->AddText(ImVec2(tl.x + 4.0f, br.y - 14.0f), IM_COL32(200, 205, 210, static_cast<int>(210 * alpha)),
-                        zoomLabel);
+            dl->AddText(ImVec2(tl.x + 4.0f, br.y - 14.0f),
+                        TFUi::Ink(TFUi::Role::TextSecondary, static_cast<int>(210 * alpha)), zoomLabel);
         }
     }
 

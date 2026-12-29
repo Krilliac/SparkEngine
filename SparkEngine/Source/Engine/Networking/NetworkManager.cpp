@@ -361,7 +361,7 @@ namespace Spark::Net
                 if (msg.sensitive)
                     buf.SecureReset();
             });
-        buf.WriteUint32(0x5350524B); // Magic
+        buf.WriteUint32(NETWORK_PACKET_MAGIC);
         buf.WriteUint16(static_cast<uint16_t>(msg.type));
         // Sensitivity is deliberately process-local ownership metadata. Keep
         // the version-1 channel byte byte-for-byte compatible with older peers.
@@ -409,9 +409,10 @@ namespace Spark::Net
         const auto clearWireCopy = Spark::MakeScopeExit([&buf] { buf.SecureReset(); });
 
         uint32_t magic = buf.ReadUint32();
-        if (magic != 0x5350524B)
+        if (magic != NETWORK_PACKET_MAGIC)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Network, "Invalid packet magic 0x%08X (expected 0x5350524B)", magic);
+            SPARK_LOG_WARN(Spark::LogCategory::Network, "Invalid packet magic 0x%08X (expected 0x%08X)", magic,
+                           NETWORK_PACKET_MAGIC);
             return false;
         }
 

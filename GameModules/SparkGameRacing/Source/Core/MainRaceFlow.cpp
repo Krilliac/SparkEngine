@@ -107,6 +107,8 @@ void SparkGameRacingModule::UpdatePresentationState()
     {
         hud.currentLap = std::min(racer->currentLap + 1u, std::max(1u, hud.totalLaps));
         hud.lapTime = racer->currentLapTime;
+        if (!racer->lapTimes.empty())
+            hud.lastLapTime = racer->lapTimes.back();
     }
     m_hudSystem->SetHUDData(hud);
 

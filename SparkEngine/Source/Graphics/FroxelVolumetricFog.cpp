@@ -84,12 +84,14 @@ namespace Spark::Graphics
             return false;
         }
 
-        const uint64_t total64 = static_cast<uint64_t>(settings.gridWidth) * settings.gridHeight * settings.gridDepth;
-        if (total64 > UINT32_MAX / 4u)
+        uint64_t total64 = static_cast<uint64_t>(settings.gridWidth) * settings.gridHeight;
+        // Check before the third multiplication, which can overflow even uint64_t.
+        if (total64 > (UINT32_MAX / 4u) / settings.gridDepth)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "FroxelVolumetricFog::Initialize: grid size overflow");
             return false;
         }
+        total64 *= settings.gridDepth;
 
         m_settings = settings;
         m_settings.nearPlane = std::max(settings.nearPlane, 1.0e-4f);

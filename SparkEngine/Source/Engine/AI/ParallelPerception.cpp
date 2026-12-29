@@ -11,6 +11,7 @@
 #include "../../Utils/Validate.h"
 
 #include <cmath>
+#include <numbers>
 #include <algorithm>
 
 namespace Spark::AI
@@ -142,8 +143,8 @@ namespace Spark::AI
     {
         // rotation.x = pitch, rotation.y = yaw, rotation.z = roll
         // Forward vector from pitch and yaw (standard FPS convention)
-        const float pitch = rotation.x;
-        const float yaw = rotation.y;
+        const float pitch = rotation.x * (std::numbers::pi_v<float> / 180.0f);
+        const float yaw = rotation.y * (std::numbers::pi_v<float> / 180.0f);
 
         const float cosPitch = std::cos(pitch);
         DirectX::XMFLOAT3 forward;

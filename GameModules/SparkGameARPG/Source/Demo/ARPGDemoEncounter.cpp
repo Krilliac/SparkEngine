@@ -492,6 +492,11 @@ namespace ARPG
         m_state.targetMonsterId = target.monsterId;
     }
 
+    uint32_t ARPGDemoEncounter::GetFloorGoal() const
+    {
+        return m_dungeon && IsBossFloor(m_dungeon->GetCurrentFloorNumber()) ? 1u : KillsPerFloor;
+    }
+
     std::string ARPGDemoEncounter::GetStatusString() const
     {
         std::ostringstream status;
@@ -499,7 +504,7 @@ namespace ARPG
         const MonsterData* target = GetTarget();
         status << "=== ARPG Demo Encounter ===\n";
         status << "Floor: " << (m_dungeon ? m_dungeon->GetCurrentFloorNumber() : 0)
-               << " | Kills: " << m_state.totalKills << " (" << m_state.killsOnFloor << "/" << KillsPerFloor << ")\n";
+               << " | Kills: " << m_state.totalKills << " (" << m_state.killsOnFloor << "/" << GetFloorGoal() << ")\n";
         if (hero)
             status << "Hero: " << hero->name << " Lv" << hero->level << " HP " << hero->health << "/" << hero->maxHealth
                    << " MP " << hero->mana << "/" << hero->maxMana << "\n";

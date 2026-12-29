@@ -9,6 +9,7 @@
 #include "Utils/SparkConsole.h"
 
 #ifdef SPARK_HAS_IMGUI
+#include "UI/TFUiCommon.h"
 #include <imgui.h>
 #endif
 
@@ -127,9 +128,9 @@ namespace Terrafront
         if (!mir.hasResult)
             return;
         if (mir.lastResult == TFOutfitResult::Ok)
-            ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.35f, 1.0f), "OK: %s", OutfitResultText(mir.lastResult));
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Success), "OK: %s", OutfitResultText(mir.lastResult));
         else
-            ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1.0f), "Failed: %s", OutfitResultText(mir.lastResult));
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Warning), "Failed: %s", OutfitResultText(mir.lastResult));
         ImGui::Separator();
     }
 
@@ -163,9 +164,9 @@ namespace Terrafront
         const bool nameOk = TFOutfitSystem::ValidateOutfitName(name);
         const bool tagOk = TFOutfitSystem::ValidateOutfitTag(tag);
         if (!name.empty() && !nameOk)
-            ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1.0f), "Name: 3-24 letters/digits, single spaces");
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Warning), "Name: 3-24 letters/digits, single spaces");
         if (!tag.empty() && !tagOk)
-            ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1.0f), "Tag: 2-5 letters/digits");
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Warning), "Tag: 2-5 letters/digits");
 
         ImGui::BeginDisabled(!nameOk || !tagOk);
         if (ImGui::Button("Create Outfit"))
@@ -217,7 +218,7 @@ namespace Terrafront
 
             const bool self = m.charId == mir.yourCharId;
             if (m.online)
-                ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.55f, 1.0f), "%s", m.name.c_str());
+                ImGui::TextColored(TFUi::Tint(TFUi::Role::Success), "%s", m.name.c_str());
             else
                 ImGui::TextDisabled("%s", m.name.c_str());
             ImGui::SameLine(180.0f);
@@ -268,7 +269,7 @@ namespace Terrafront
         }
         else
         {
-            ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.30f, 1.0f), "Leave '%s'?", mir.name.c_str());
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Warning), "Leave '%s'?", mir.name.c_str());
             ImGui::SameLine();
             if (ImGui::Button("Confirm Leave"))
             {
@@ -361,14 +362,14 @@ namespace Terrafront
                 ImGui::TableNextRow();
                 if (you)
                     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0,
-                                           ImGui::GetColorU32(ImVec4(0.18f, 0.42f, 0.24f, 0.55f)));
+                                           ImGui::GetColorU32(TFUi::Tint(TFUi::Role::Success, 0.55f)));
                 ImGui::TableSetColumnIndex(0);
                 ImGui::Text("%u", r.rank);
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("[%s]", r.tag.c_str());
                 ImGui::TableSetColumnIndex(2);
                 if (you)
-                    ImGui::TextColored(ImVec4(0.55f, 0.95f, 0.60f, 1.0f), "%s (yours)", r.name.c_str());
+                    ImGui::TextColored(TFUi::Tint(TFUi::Role::Success), "%s (yours)", r.name.c_str());
                 else
                     ImGui::TextUnformatted(r.name.c_str());
                 ImGui::TableSetColumnIndex(3);

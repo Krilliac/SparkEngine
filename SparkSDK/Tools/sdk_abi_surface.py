@@ -52,6 +52,8 @@ DEFAULT_GOLDEN = SDK_ROOT / "ABI" / "sdk-abi-surface.json"
 EXCLUDED_HEADERS = {"PluginABI.h"}
 
 ABI_STRUCTS = ("Spark::ModuleInfo", "SparkModuleCompatibilityDescriptor")
+SDK13_RECORDS = ("Spark::TemplateTransform", "Spark::TemplateSpriteUvRect", "Spark::TemplateColorRgba")
+SDK13_TYPEDEFS = ("TemplateSceneSessionId", "TemplateEntityId")
 ABI_ENUMS = ("Spark::ModuleKind", "Spark::WeatherPreset")
 ABI_MACROS = (
     "SPARK_MODULE_ABI_MAGIC",
@@ -271,7 +273,7 @@ def walk_scope(text: str, prefix: str, header_name: str, surface: Surface) -> No
         header = clean_header(raw_header)
         if body is None:
             using = re.match(r"^using\s+(\w+)\s*=\s*(.+)$", header, re.DOTALL)
-            if using and using.group(1) in ABI_TYPEDEFS:
+            if using and using.group(1) in ABI_TYPEDEFS + SDK13_TYPEDEFS:
                 surface.typedefs[using.group(1)] = normalize_signature(using.group(2))
             continue
         if header.startswith("namespace"):
@@ -543,6 +545,15 @@ def extract(include_root: Path) -> tuple[dict, dict]:
             if name not in surface.enums:
                 raise ParseError(f"ABI enum {name} was not found")
             enums[name] = surface.enums[name]
+    if facts["sdk_version"] >= 13:
+        for name in SDK13_RECORDS:
+            if name not in surface.classes:
+                raise ParseError(f"ABI struct {name} was not found")
+            structs[name] = lp64_layout(surface.classes[name], surface.enums, name)
+        for name in SDK13_TYPEDEFS:
+            if name not in surface.typedefs:
+                raise ParseError(f"ABI typedef {name} was not found")
+            typedefs[name] = surface.typedefs[name]
     return surface_json, facts
 
 

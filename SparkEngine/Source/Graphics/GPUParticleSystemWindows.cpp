@@ -123,7 +123,10 @@ HRESULT GPUParticleSystem::CompileComputeShaders()
     hr = CompileCSFromFile(kSimulateShaderPath, m_device, m_simulateCS);
     if (FAILED(hr))
         return hr;
-    hr = CompileCSFromFile(kBitonicSortShaderPath, m_device, m_bitonicSortCS, "BitonicSortCS");
+    hr = CompileCSFromFile(kBitonicSortShaderPath, m_device, m_bitonicSortCS, "CSBitonicSort");
+    if (FAILED(hr))
+        return hr;
+    hr = CompileCSFromFile(kBitonicSortShaderPath, m_device, m_bitonicMergeCS, "CSBitonicMerge");
     if (FAILED(hr))
         return hr;
     m_clearAliveCS = nullptr;
@@ -139,6 +142,7 @@ void GPUParticleSystem::Shutdown()
     m_emitCS.Reset();
     m_simulateCS.Reset();
     m_bitonicSortCS.Reset();
+    m_bitonicMergeCS.Reset();
     m_clearAliveCS.Reset();
     m_device = nullptr;
     m_context = nullptr;
@@ -311,7 +315,8 @@ void GPUParticleSystem::DispatchEmitter(GPUEmitterResources& emitter, float delt
     // The CB and dispatch use the same pending count before retaining the fraction.
     const double pending = double(emitter.emissionAccumulator) + double(emitter.desc.emissionRate) * deltaTime;
     const uint32_t emitCount = static_cast<uint32_t>(std::min(pending, double(emitter.capacity)));
-    UpdateEmitterCB(emitter, deltaTime);
+    if (!UpdateEmitterCB(emitter, deltaTime, emitCount))
+        return;
     emitter.emissionAccumulator = static_cast<float>(pending - std::floor(pending));
     emitter.elapsedTime += deltaTime;
 
@@ -349,7 +354,7 @@ void GPUParticleSystem::DispatchBitonicSort(GPUEmitterResources& emitter)
     // Render-thread only. Reuse this emitter's dynamic CB after simulation.
     // Each dispatch handles disjoint compare pairs, with dispatch boundaries
     // providing synchronization for the next global bitonic stage.
-    m_context->CSSetShader(m_bitonicSortCS.Get(), nullptr, 0);
+    m_context->CSSetShader(m_bitonicMergeCS.Get(), nullptr, 0);
     ID3D11Buffer* cb = emitter.emitterCBBuffer.Get();
     m_context->CSSetConstantBuffers(0, 1, &cb);
     ID3D11UnorderedAccessView* uavs[] = {emitter.sortKeysUAV.Get(), emitter.aliveListUAV.Get(),
@@ -369,22 +374,24 @@ void GPUParticleSystem::DispatchBitonicSort(GPUEmitterResources& emitter)
             }
             std::memcpy(mapped.pData, constants, sizeof(constants));
             m_context->Unmap(cb, 0);
-            m_context->Dispatch((emitter.capacity + 255) / 256, 1, 1);
+            m_context->Dispatch((emitter.capacity + 1023) / 1024, 1, 1);
         }
     }
     ID3D11UnorderedAccessView* nullUAVs[3] = {};
     m_context->CSSetUnorderedAccessViews(0, 3, nullUAVs, nullptr);
 }
 
-void GPUParticleSystem::UpdateEmitterCB(GPUEmitterResources& emitter, float deltaTime)
+bool GPUParticleSystem::UpdateEmitterCB(GPUEmitterResources& emitter, float deltaTime, uint32_t emitCount)
 {
     D3D11_MAPPED_SUBRESOURCE mapped = {};
     HRESULT hr = m_context->Map(emitter.emitterCBBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-    if (FAILED(hr) || !mapped.pData)
-        return;
-
-    const double pendingEmission = double(emitter.emissionAccumulator) + double(emitter.desc.emissionRate) * deltaTime;
-    const uint32_t emitCountCB = static_cast<uint32_t>(std::min(pendingEmission, double(emitter.capacity)));
+    if (FAILED(hr))
+        return false;
+    if (!mapped.pData)
+    {
+        m_context->Unmap(emitter.emitterCBBuffer.Get(), 0);
+        return false;
+    }
 
     GPUParticleEmitterCB cb = {};
     cb.emitterPosition = emitter.position;
@@ -400,13 +407,14 @@ void GPUParticleSystem::UpdateEmitterCB(GPUEmitterResources& emitter, float delt
     cb.sizeRange = {emitter.desc.startSize.min, emitter.desc.startSize.max, emitter.desc.startRotation.min,
                     emitter.desc.startRotation.max};
     cb.rotSpeedRange = {emitter.desc.rotationSpeed.min, emitter.desc.rotationSpeed.max, 0.0f, 0.0f};
-    cb.emitCount = emitCountCB;
+    cb.emitCount = emitCount;
     cb.emitterShape = static_cast<uint32_t>(emitter.desc.shape);
     cb.gravityMultiplier = emitter.desc.gravityMultiplier;
     cb.totalTime = emitter.elapsedTime;
 
     std::memcpy(mapped.pData, &cb, sizeof(GPUParticleEmitterCB));
     m_context->Unmap(emitter.emitterCBBuffer.Get(), 0);
+    return true;
 }
 
 void GPUParticleSystem::DispatchCS(ID3D11ComputeShader* shader, uint32_t threadGroupCountX)
@@ -452,7 +460,7 @@ void GPUParticleSystem::Render(const XMMATRIX& view, const XMMATRIX& projection)
         ID3D11UnorderedAccessView* views[] = {emitter->sortKeysUAV.Get(), emitter->aliveListUAV.Get(),
                                               emitter->indirectArgsUAV.Get()};
         m_context->CSSetUnorderedAccessViews(0, 3, views, nullptr);
-        DispatchCS(m_bitonicSortCS.Get(), (emitter->capacity + 255) / 256);
+        DispatchCS(m_bitonicSortCS.Get(), (emitter->capacity + 1023) / 1024);
         DispatchBitonicSort(*emitter);
         ID3D11ShaderResourceView* nullResource = nullptr;
         m_context->CSSetShaderResources(0, 1, &nullResource);

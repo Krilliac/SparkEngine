@@ -59,6 +59,7 @@
 #include "NavMesh.h"
 #include "SteeringBehaviors.h"
 #include <algorithm>
+#include <atomic>
 #include <unordered_map>
 #include <memory>
 #include <vector>
@@ -317,6 +318,10 @@ namespace Spark::AI
          */
         bool UnregisterBehavior(const std::string& name)
         {
+            if (m_updating.load(std::memory_order_acquire))
+            {
+                return false; // Template retirement is a main-thread operation between updates.
+            }
             auto it = m_behaviorTemplates.find(name);
             if (it == m_behaviorTemplates.end())
             {
@@ -468,6 +473,10 @@ namespace Spark::AI
      * @brief Per-agent NavMeshQuery instances owned by AISystem (zero per-agent leak, AU-MED-42).
      */
         std::unordered_map<uint32_t, std::unique_ptr<NavMeshQuery>> m_navQueries;
+
+        // Update runs on the game thread. Worker callbacks may request deferred clearing.
+        std::atomic<bool> m_updating{false};
+        std::atomic<bool> m_clearRequested{false};
 
         /**
      * @brief Tracks handles assigned by AISystem so cleared/unregistered handles are safely invalidated.

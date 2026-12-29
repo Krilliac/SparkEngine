@@ -60,7 +60,8 @@ namespace Terrafront
         }
 
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), IM_COL32(6, 8, 12, 215));
+        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
+                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 215));
 
         // 960 x 600 logical, narrowed to the viewport; every offset below scales with TFUi::UiScale().
         const float panelW = std::min(TFUi::Px(960.0f), vp->Size.x * 0.92f);
@@ -68,8 +69,8 @@ namespace Terrafront
         const float panelX = vp->Pos.x + (vp->Size.x - panelW) * 0.5f;
         const float panelY = vp->Pos.y + (vp->Size.y - panelH) * 0.5f;
         const float rounding = TFUi::Px(6.0f);
-        dl->AddRectFilled(ImVec2(panelX, panelY), ImVec2(panelX + panelW, panelY + panelH), IM_COL32(16, 19, 25, 235),
-                          rounding);
+        dl->AddRectFilled(ImVec2(panelX, panelY), ImVec2(panelX + panelW, panelY + panelH),
+                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 235), rounding);
         dl->AddRect(ImVec2(panelX, panelY), ImVec2(panelX + panelW, panelY + panelH),
                     TFUi::FactionCol(m_ctx->localFaction, 0.55f), rounding, 0, std::max(1.0f, TFUi::Px(2.0f)));
 
@@ -86,9 +87,10 @@ namespace Terrafront
         using namespace TFUi;
         ImDrawList* dl = ImGui::GetWindowDrawList();
 
-        AddTextCentered(dl, Px(30.0f), ImVec2(panelX + panelW * 0.5f, panelY + Px(44.0f)), IM_COL32(235, 235, 235, 235),
-                        "CHOOSE YOUR FACTION");
-        AddTextCentered(dl, Px(15.0f), ImVec2(panelX + panelW * 0.5f, panelY + Px(76.0f)), IM_COL32(170, 174, 180, 210),
+        AddTextCentered(dl, Px(30.0f), ImVec2(panelX + panelW * 0.5f, panelY + Px(44.0f)),
+                        TFUi::Ink(TFUi::Role::Text, 235), "CHOOSE YOUR FACTION");
+        AddTextCentered(dl, Px(15.0f), ImVec2(panelX + panelW * 0.5f, panelY + Px(76.0f)),
+                        TFUi::Ink(TFUi::Role::TextSecondary, 210),
                         "Veyra is shattered. Three powers war over its flux wells.");
 
         const float pad = Px(22.0f);
@@ -146,7 +148,8 @@ namespace Terrafront
                 std::snprintf(buf, sizeof(buf), "Killed by %s   [%s]%s", d.killerName.c_str(), d.weaponName.c_str(),
                               d.headshot ? "   HEADSHOT" : "");
             AddTextCentered(dl, Px(14.0f), ImVec2(panelX + panelW * 0.5f, panelY + Px(52.0f)),
-                            d.headshot ? IM_COL32(245, 130, 110, 225) : IM_COL32(185, 188, 194, 210), buf);
+                            d.headshot ? TFUi::Ink(TFUi::Role::Error, 225) : TFUi::Ink(TFUi::Role::TextSecondary, 210),
+                            buf);
         }
 
         // W10 sanctuary-v2: class-terminal mode while alive — the server denies
@@ -374,12 +377,11 @@ namespace Terrafront
 
         ImGui::SetCursorScreenPos(ImVec2(panelX + pad, statusY));
         if (aliveTerminal)
-            ImGui::TextColored(ImVec4(0.55f, 0.80f, 0.95f, 1.0f),
-                               "Class terminal - selection applies on your next deploy");
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Info), "Class terminal - selection applies on your next deploy");
         else if (effRespawnLeft > 0.0f)
-            ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "Respawn in %.1fs", effRespawnLeft);
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Warning), "Respawn in %.1fs", effRespawnLeft);
         else
-            ImGui::TextColored(ImVec4(0.55f, 0.95f, 0.55f, 1.0f), "Ready to deploy");
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Success), "Ready to deploy");
 
         ImGui::SetCursorScreenPos(ImVec2(panelX + pad, statusY + hintOffsetY));
         ImGui::TextDisabled("%s", hint);

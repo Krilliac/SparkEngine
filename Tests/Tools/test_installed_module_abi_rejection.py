@@ -190,8 +190,12 @@ class Abi11OrchestrationTests(OrchestrationTests):
 
 
 class Abi12OrchestrationTests(OrchestrationTests):
-    """The current host rejects both earlier and later module declarations."""
     SDK_VERSION = 12
+
+
+class Abi13OrchestrationTests(OrchestrationTests):
+    """The scene-service host rejects both earlier and later module declarations."""
+    SDK_VERSION = 13
 
 
 if __name__ == "__main__":

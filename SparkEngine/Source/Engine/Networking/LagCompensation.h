@@ -29,6 +29,7 @@
 
 #ifdef ENABLE_NETWORKING
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -45,10 +46,12 @@ namespace Spark::Net
      */
     struct RewindPose
     {
-        uint32_t entityId; ///< Opaque entity id; 0 is reserved (ignored)
-        float pos[3];      ///< Capsule bottom-center (world space)
-        float radius;      ///< Capsule radius
-        float height;      ///< Total capsule height (feet to head)
+        uint32_t entityId;                               ///< Opaque entity id; 0 is reserved (ignored)
+        float pos[3];                                    ///< Capsule bottom-center (world space)
+        float radius;                                    ///< Capsule radius
+        float height;                                    ///< Total capsule height (feet to head)
+        float orientation[4] = {0.0f, 0.0f, 0.0f, 1.0f}; ///< Quaternion (x,y,z,w), normalized on recording.
+        // Orientation is available to pose consumers. Raycasts retain the vertical capsule contract.
     };
 
     /**
@@ -65,6 +68,8 @@ namespace Spark::Net
          *
          * Clears any recorded history. Capacity is ceil(windowSec * tickHz)+1
          * so a rewind exactly windowSec into the past can still be bracketed.
+         * Finite values are clamped to [0,10] seconds and [1,1000] Hz, bounding allocation.
+         * Non-finite configuration falls back to 250 ms / 60 Hz.
          */
         void Configure(float windowSec, float tickHz);
 
@@ -96,6 +101,11 @@ namespace Spark::Net
         uint32_t RewindRaycast(double rewindTime, const float origin[3], const float dir[3], float maxDist,
                                uint32_t ignoreEntity, float outHitPoint[3], float* outDist) const;
 
+        /// Sample one entity using the same two-frame bracket and rewind limit as raycasts.
+        /// The caller owns outPose. Uses normalized shortest-path quaternion slerp, with no allocation.
+        /// Simulation-thread only, like RecordSnapshot and RewindRaycast.
+        bool SamplePose(uint32_t entityId, double rewindTime, RewindPose& outPose) const;
+
         /// Drop all recorded history (configuration is kept).
         void Clear();
 
@@ -107,6 +117,7 @@ namespace Spark::Net
         };
 
         const Snapshot& At(size_t logicalIndex) const; ///< 0 == oldest
+        bool FindBracket(double rewindTime, const Snapshot*& before, const Snapshot*& after, float& alpha) const;
 
         float m_windowSec = 0.25f;
         float m_tickHz = 60.0f;

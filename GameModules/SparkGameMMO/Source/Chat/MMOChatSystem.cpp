@@ -207,7 +207,7 @@ namespace MMO
 
     void MMOChatSystem::SendMessage(ChatChannel channel, const std::string& text, uint32_t targetId)
     {
-        if (!m_initialized || text.empty() ||
+        if (!m_initialized || !IsChatTextValid(text) ||
             static_cast<uint8_t>(channel) > static_cast<uint8_t>(ChatChannel::Whisper))
         {
             return;

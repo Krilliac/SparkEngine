@@ -93,8 +93,17 @@ namespace SparkEditor::Utils
             CoTaskMemFree(pidl);
             if (valid)
             {
-                const auto utf8 = std::filesystem::path(path).u8string();
-                outPath.assign(utf8.begin(), utf8.end());
+                // Reject malformed UTF-16 instead of silently substituting a different folder name.
+                const int bytes =
+                    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1, nullptr, 0, nullptr, nullptr);
+                if (bytes <= 1)
+                    return false;
+                std::string utf8(static_cast<size_t>(bytes), '\0');
+                if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1, utf8.data(), bytes, nullptr,
+                                        nullptr) != bytes)
+                    return false;
+                utf8.pop_back();
+                outPath.swap(utf8);
                 return true;
             }
         }

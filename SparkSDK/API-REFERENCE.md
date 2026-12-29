@@ -28,6 +28,28 @@ check before use. Use the public service interfaces in the SDK for logging,
 console commands, state validation, networking, and telemetry. The context is
 borrowed and does not transfer ownership to the module.
 
+### SDK 13 template scenes
+
+`GetTemplateSceneService()` returns a borrowed `Spark::ITemplateSceneService*`
+or null. Use it on the game thread. Call `OpenSession(moduleName)` and pass
+the returned nonzero ID to `LoadSceneFromCandidates` with an array of UTF-8
+project-relative `.sparkscene` paths. The service tries candidates in order,
+requires a camera with a transform and appends the staged entities to the
+host world. It rejects rooted paths and parent traversal. An active session
+cannot be loaded again. Use a new session to replace a scene.
+
+`FindEntity` returns `InvalidTemplateEntity` (0xFFFFFFFF) on failure. Check
+the required named components before rendering. `GetTransform` and
+`SetTransform` exchange local position, Euler degrees and scale. Both
+`SetTransform` and `PlaceHudSprite` invalidate cached mesh transforms.
+`CreateHudSprite` takes normalized UVs and RGBA tint. Forward resize and
+render callbacks to `ResizeViewport` and `RenderSession`. `IsKeyDown` returns
+false without an input device.
+
+Call `CloseSession` on every failure and during unload, before the host
+detaches its world. The host releases that session's mesh cache and
+entities. IDs from a closed session must be discarded.
+
 ### SDK 12 game-thread services
 
 Include the corresponding `Spark/I…Service.h` header before using a getter.

@@ -130,19 +130,19 @@ namespace Terrafront
             switch (cls)
             {
             case ClassId::Ghost:
-                return IM_COL32(168, 140, 220, a8); // recon violet
+                return TFUi::Ink(TFUi::Role::Text, a8);
             case ClassId::Striker:
-                return IM_COL32(235, 160, 80, a8); // jump-jet orange
+                return TFUi::Ink(TFUi::Role::Accent, a8);
             case ClassId::Medtech:
-                return IM_COL32(120, 220, 130, a8); // heal green
+                return TFUi::Ink(TFUi::Role::Success, a8);
             case ClassId::Fabricator:
-                return IM_COL32(225, 205, 95, a8); // engineer yellow
+                return TFUi::Ink(TFUi::Role::Warning, a8);
             case ClassId::Bulwark:
-                return IM_COL32(110, 170, 240, a8); // shield blue
+                return TFUi::Ink(TFUi::Role::Info, a8);
             case ClassId::Colossus:
-                return IM_COL32(230, 105, 100, a8); // exosuit red
+                return TFUi::Ink(TFUi::Role::Error, a8);
             default:
-                return IM_COL32(160, 160, 160, a8);
+                return TFUi::Ink(TFUi::Role::TextSecondary, a8);
             }
         }
 
@@ -231,9 +231,7 @@ namespace Terrafront
         const float listW = TFUi::Px(244.0f);
         const float rowH = TFUi::Px(36.0f);
         ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + TFUi::Px(10.0f), vp->Pos.y + vp->Size.y * kTFSquadHudListAnchorY01));
-        ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                              ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(
-                                  Spark::Ui::Sdk::UiRole::SurfaceOverlay, IM_COL32(13, 15, 20, 128))));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, TFUi::Ink(TFUi::Role::SurfaceOverlay, 128));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, TFUi::Px(4.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(TFUi::Px(8.0f), TFUi::Px(6.0f)));
         if (!ImGui::Begin("##tf_squadhud", nullptr,
@@ -310,14 +308,14 @@ namespace Terrafront
             // Leader star.
             if (member == view.leader)
                 AddLeaderStar(dl, ImVec2(rowX + TFUi::Px(5.0f), row.y + TFUi::Px(9.0f)), TFUi::Px(6.0f),
-                              IM_COL32(255, 208, 70, a8));
+                              TFUi::Ink(TFUi::Role::Warning, a8));
             rowX += TFUi::Px(14.0f);
 
             // Class tag box (last replicated class; unknown when no pawn).
             const ClassId cls = hasPawn ? pi.cls : ClassId::COUNT;
             const ImVec2 tb0(rowX, row.y + TFUi::Px(2.0f));
             const ImVec2 tb1(rowX + TFUi::Px(24.0f), row.y + TFUi::Px(16.0f));
-            dl->AddRectFilled(tb0, tb1, IM_COL32(16, 18, 22, (a8 * 3) / 4), TFUi::Px(2.0f));
+            dl->AddRectFilled(tb0, tb1, TFUi::Ink(TFUi::Role::SurfaceOverlay, (a8 * 3) / 4), TFUi::Px(2.0f));
             dl->AddRect(tb0, tb1, ClassCol(cls, a8), TFUi::Px(2.0f));
             TFUi::AddTextCentered(dl, ImGui::GetFontSize() * 0.78f,
                                   ImVec2((tb0.x + tb1.x) * 0.5f, (tb0.y + tb1.y) * 0.5f), ClassCol(cls, a8),
@@ -327,7 +325,7 @@ namespace Terrafront
             // Name (squad green; gray when dead/offline; YOU marker for self).
             char label[48];
             std::snprintf(label, sizeof(label), "%s%s", base, member == local ? " (YOU)" : "");
-            const ImU32 nameCol = (alive && !offline) ? SquadCol(255) : IM_COL32(170, 174, 180, 150);
+            const ImU32 nameCol = (alive && !offline) ? SquadCol(255) : TFUi::Ink(TFUi::Role::TextSecondary, 150);
             dl->AddText(ImVec2(rowX, row.y + TFUi::Px(1.0f)), nameCol, label);
 
             // Shield + Health bars (nameplates vitals pattern) or DOWN/OFFLINE state.
@@ -348,13 +346,13 @@ namespace Terrafront
                         maxShield = cd->shield;
                     }
                 }
-                dl->AddRectFilled(s0, s1, IM_COL32(12, 14, 18, 170), TFUi::Px(1.0f));
+                dl->AddRectFilled(s0, s1, TFUi::Ink(TFUi::Role::SurfaceOverlay, 170), TFUi::Px(1.0f));
                 const float sh01 = maxShield > 0.0f ? std::clamp(pi.shield / maxShield, 0.0f, 1.0f) : 0.0f;
                 if (sh01 > 0.0f)
-                    dl->AddRectFilled(s0, ImVec2(s0.x + barLen * sh01, s1.y), IM_COL32(115, 205, 255, 225),
+                    dl->AddRectFilled(s0, ImVec2(s0.x + barLen * sh01, s1.y), TFUi::Ink(TFUi::Role::Info, 225),
                                       TFUi::Px(1.0f));
 
-                dl->AddRectFilled(b0, b1, IM_COL32(12, 14, 18, 170), TFUi::Px(1.0f));
+                dl->AddRectFilled(b0, b1, TFUi::Ink(TFUi::Role::SurfaceOverlay, 170), TFUi::Px(1.0f));
                 const float hp01 = maxHealth > 0.0f ? std::clamp(pi.health / maxHealth, 0.0f, 1.0f) : 0.0f;
                 if (hp01 > 0.0f)
                     dl->AddRectFilled(b0, ImVec2(b0.x + barLen * hp01, b1.y), SquadCol(230), TFUi::Px(1.0f));
@@ -362,7 +360,7 @@ namespace Terrafront
             else
             {
                 dl->AddText(ImVec2(rowX, row.y + TFUi::Px(16.0f)),
-                            offline ? IM_COL32(150, 152, 156, 170) : IM_COL32(235, 96, 80, 200),
+                            offline ? TFUi::Ink(TFUi::Role::TextSecondary, 170) : TFUi::Ink(TFUi::Role::Error, 200),
                             offline ? "OFFLINE" : "DOWN");
             }
 
@@ -376,7 +374,7 @@ namespace Terrafront
                 std::snprintf(dtxt, sizeof(dtxt), "%.0fm", dist);
                 const ImVec2 dsz = ImGui::CalcTextSize(dtxt);
                 dl->AddText(ImVec2(row.x + listW - TFUi::Px(34.0f) - dsz.x, row.y + TFUi::Px(1.0f)),
-                            IM_COL32(208, 212, 218, a8), dtxt);
+                            TFUi::Ink(TFUi::Role::Text, a8), dtxt);
                 if (haveCamDir && dist > 1.0f)
                 {
                     // Signed angle from camera forward to the member (XZ):
@@ -384,7 +382,7 @@ namespace Terrafront
                     const float nx = dx / dist, nz = dz / dist;
                     const float rel = std::atan2(nx * camFZ - nz * camFX, nx * camFX + nz * camFZ);
                     AddChevron(dl, ImVec2(row.x + listW - TFUi::Px(24.0f), row.y + TFUi::Px(9.0f)), TFUi::Px(6.0f), rel,
-                               IM_COL32(208, 212, 218, a8));
+                               TFUi::Ink(TFUi::Role::Text, a8));
                 }
             }
 
@@ -405,7 +403,7 @@ namespace Terrafront
             }
             else
                 std::snprintf(wtxt, sizeof(wtxt), "WAYPOINT");
-            ImGui::TextColored(ImVec4(0.43f, 0.92f, 0.55f, 0.95f), "%s", wtxt);
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Success, 0.95f), "%s", wtxt);
             if (isLeader)
             {
                 ImGui::SameLine();
@@ -427,7 +425,7 @@ namespace Terrafront
             {
                 ImGui::Separator();
                 const float blink = 0.75f + 0.25f * std::sin(m_clock * 5.0f);
-                ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.30f, blink), "WAYPOINT REQUESTS");
+                ImGui::TextColored(TFUi::Tint(TFUi::Role::Warning, blink), "WAYPOINT REQUESTS");
                 for (size_t i = 0; i < requests.size(); ++i)
                 {
                     const TFSquadSystem::WaypointRequest& rq = requests[i];

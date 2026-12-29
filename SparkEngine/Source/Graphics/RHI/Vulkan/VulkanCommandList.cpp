@@ -300,6 +300,8 @@ namespace Spark
             void VulkanCommandList::SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count,
                                                      IRHITexture* depthStencil)
             {
+                if (count > 8 || (count != 0 && !renderTargets))
+                    return;
                 SuspendRendering();
                 m_colorTargets.clear();
                 for (uint32_t i = 0; i < count; ++i)
@@ -409,7 +411,7 @@ namespace Spark
 
             void VulkanCommandList::SetVertexBuffer(IRHIBuffer* buffer, uint32_t slot, uint32_t offset)
             {
-                if (!buffer)
+                if (!buffer || offset >= buffer->GetSize())
                     return;
                 auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
                 VkBuffer buffers[] = {vkBuf->GetVkBuffer()};
@@ -419,7 +421,7 @@ namespace Spark
 
             void VulkanCommandList::SetIndexBuffer(IRHIBuffer* buffer, uint32_t offset)
             {
-                if (!buffer)
+                if (!buffer || offset >= buffer->GetSize())
                     return;
                 auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
                 VkIndexType indexType;

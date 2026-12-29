@@ -1554,13 +1554,15 @@ namespace Spark::Net
         buf.WriteBytes(finished.payload.data(), finished.payload.size());
         std::string playerName = buf.ReadString();
         constexpr size_t kMaxPlayerNameBytes = 64;
-        if (buf.HasError() || buf.RemainingBytes() != 0 || playerName.size() > kMaxPlayerNameBytes)
+        if (buf.HasError() || buf.RemainingBytes() != 0 || playerName.size() > kMaxPlayerNameBytes ||
+            !PacketValidator::IsSafePlayerName(playerName))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Network, "Malformed ClientFinished from securing client %u", clientID);
             return false;
         }
 
         std::string admittedName;
+        int slotCount = 0;
         {
             std::lock_guard<std::mutex> lock(m_clientsMutex);
             auto it = m_clients.find(clientID);
@@ -1572,13 +1574,14 @@ namespace Spark::Net
             it->second.lastHeartbeatTime = m_serverTime;
             it->second.name = playerName.empty() ? "Player_" + std::to_string(clientID) : std::move(playerName);
             admittedName = it->second.name;
+            slotCount = static_cast<int>(m_clients.size());
         }
         m_pendingAccepts.erase(clientID);
 
         // Register the new connection for delta snapshot tracking
         DeltaSnapshotManager::GetInstance().RegisterConnection(clientID);
         SPARK_LOG_INFO(Spark::LogCategory::Network, "Client %u accepted ('%s'), %d/%d slots used", clientID,
-                       admittedName.c_str(), static_cast<int>(m_clients.size()), m_maxClients);
+                       admittedName.c_str(), slotCount, m_maxClients);
         return true;
     }
 
@@ -1976,8 +1979,8 @@ namespace Spark::Net
                 // A pre-v2 peer sends an unframed "SPRK" message. Its Connect gets one unframed,
                 // typed ConnectRejected it can parse; nothing else from it is read.
                 m_stats.plaintextFramesDropped++;
-                constexpr uint8_t kLegacyMagic[4] = {0x4B, 0x52, 0x50, 0x53}; // "SPRK" little-endian
-                const bool legacyShaped = rawData.size() >= sizeof(kLegacyMagic) &&
+                constexpr auto& kLegacyMagic = NETWORK_PACKET_MAGIC_BYTES;
+                const bool legacyShaped = rawData.size() >= kLegacyMagic.size() &&
                                           std::equal(std::begin(kLegacyMagic), std::end(kLegacyMagic), rawData.begin());
                 if (role == NetworkRole::Server && trustedSender == INVALID_CLIENT && legacyShaped &&
                     DeserializeMessage(rawData.data(), rawData.size(), msg) && msg.type == MessageType::Connect)
@@ -2089,6 +2092,10 @@ namespace Spark::Net
                     if (it != m_clients.end())
                     {
                         senderState = it->second.state;
+                        // Any validated packet on an admitted channel proves liveness.
+                        // Keep the independent pre-admission timeout for securing slots.
+                        if (senderState == ConnectionState::Connected)
+                            it->second.lastHeartbeatTime = m_serverTime;
                     }
                 }
                 if (senderState == ConnectionState::Securing)

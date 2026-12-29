@@ -31,6 +31,8 @@ namespace Spark
             bool DescriptorHeapAllocator::Initialize(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type,
                                                      uint32_t descriptorCount, bool shaderVisible)
             {
+                if (!device || descriptorCount == 0)
+                    return false;
                 D3D12_DESCRIPTOR_HEAP_DESC desc = {};
                 desc.Type = type;
                 desc.NumDescriptors = descriptorCount;
@@ -50,6 +52,7 @@ namespace Spark
                 if (shaderVisible)
                     m_gpuStart = m_heap->GetGPUDescriptorHandleForHeapStart();
                 m_descriptorSize = device->GetDescriptorHandleIncrementSize(type);
+                m_freeList.clear();
                 m_capacity = descriptorCount;
                 m_nextFreeIndex = 0;
                 return true;
@@ -59,6 +62,8 @@ namespace Spark
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
                 DescriptorAllocation alloc = {};
+                if (count == 0 || count > m_capacity)
+                    return alloc;
 
                 // A CPU-only heap has no GPU address: leave gpuHandle null rather than an offset from 0.
                 const auto gpuHandleAt = [this](uint32_t index)
@@ -90,7 +95,7 @@ namespace Spark
                 }
 
                 // Bump allocator
-                if (m_nextFreeIndex + count > m_capacity)
+                if (m_nextFreeIndex > m_capacity || count > m_capacity - m_nextFreeIndex)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "D3D12: Descriptor heap exhausted");
                     return alloc;
@@ -109,6 +114,8 @@ namespace Spark
                 if (!allocation.IsValid())
                     return;
                 std::lock_guard<std::mutex> lock(m_mutex);
+                if (allocation.index >= m_capacity || allocation.count > m_capacity - allocation.index)
+                    return;
                 for (uint32_t i = 0; i < allocation.count; i++)
                     m_freeList.push_back(allocation.index + i);
             }
@@ -120,6 +127,8 @@ namespace Spark
             bool D3D12DescriptorPagePool::Initialize(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type,
                                                      uint32_t pageSize, uint32_t pageCount, ID3D12Fence* fence)
             {
+                if (!device || pageSize == 0 || pageCount == 0 || pageSize > UINT32_MAX / pageCount)
+                    return false;
                 D3D12_DESCRIPTOR_HEAP_DESC desc = {};
                 desc.Type = type;
                 desc.NumDescriptors = pageSize * pageCount;
@@ -326,7 +335,10 @@ namespace Spark
                                              D3D12_CPU_DESCRIPTOR_HANDLE nullDescriptor,
                                              D3D12_DESCRIPTOR_HEAP_TYPE heapType, uint32_t rootParameter)
             {
-                if (cursor.page == UINT32_MAX || cursor.used + slotCount > pool.GetPageSize())
+                if (!slots || slotCount == 0 || slotCount > DefaultRootLayout::kShaderResourceSlots ||
+                    slotCount > pool.GetPageSize())
+                    return false;
+                if (cursor.page == UINT32_MAX || cursor.used > pool.GetPageSize() - slotCount)
                 {
                     uint32_t page = 0;
                     if (heldCount >= kMaxHeldPages || !pool.Acquire(page))

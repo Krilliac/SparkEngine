@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -51,7 +52,7 @@ namespace Spark::RHI
         void Enqueue(std::function<void()> deletionFunc)
         {
             std::lock_guard<std::mutex> lock(m_mutex);
-            m_pending.push_back({std::move(deletionFunc), m_currentFrame + m_framesToDefer});
+            m_pending.push_back({std::move(deletionFunc), GetCurrentFrame() + m_framesToDefer});
         }
 
         /**
@@ -65,9 +66,9 @@ namespace Spark::RHI
             std::vector<DeferredEntry> ready;
             {
                 std::lock_guard lock(m_mutex);
-                ++m_currentFrame;
+                const auto frame = m_currentFrame.fetch_add(1, std::memory_order_relaxed) + 1;
                 // The delay is fixed, so deadlines are ordered by insertion.
-                while (!m_pending.empty() && m_pending.front().deleteAtFrame <= m_currentFrame)
+                while (!m_pending.empty() && m_pending.front().deleteAtFrame <= frame)
                 {
                     ready.push_back(std::move(m_pending.front()));
                     m_pending.pop_front();
@@ -107,11 +108,7 @@ namespace Spark::RHI
         }
 
         /** @brief Get the current internal frame counter. */
-        uint64_t GetCurrentFrame() const
-        {
-            std::lock_guard lock(m_mutex);
-            return m_currentFrame;
-        }
+        uint64_t GetCurrentFrame() const { return m_currentFrame.load(std::memory_order_relaxed); }
 
       private:
         struct DeferredEntry
@@ -122,7 +119,7 @@ namespace Spark::RHI
 
         mutable std::mutex m_mutex;
         std::deque<DeferredEntry> m_pending;
-        uint64_t m_currentFrame = 0;
+        std::atomic<uint64_t> m_currentFrame{0};
         uint32_t m_framesToDefer = 3;
     };
 

@@ -155,15 +155,6 @@ namespace MMO
                              0});
     }
 
-    void MMOAchievementSystem::RegisterAchievement(const AchievementDef& def)
-    {
-        m_achievements[def.id] = def;
-        for (const auto& crit : def.criteria)
-        {
-            m_statToAch[crit.trackingKey].push_back(def.id);
-        }
-    }
-
     const AchievementDef* MMOAchievementSystem::GetAchievement(uint32_t id) const
     {
         auto it = m_achievements.find(id);
@@ -175,58 +166,12 @@ namespace MMO
         SyncPlayerState(state);
     }
 
-    void MMOAchievementSystem::SyncPlayerState(AchievementState& state) const
-    {
-        int points = 0;
-        for (const auto& [id, def] : m_achievements)
-        {
-            const bool done = state.completedIds.count(id) > 0;
-            AchievementProgress* entry = nullptr;
-            for (auto& prog : state.progress)
-            {
-                if (prog.achievementId == id)
-                {
-                    entry = &prog;
-                    break;
-                }
-            }
-            if (!entry)
-            {
-                AchievementProgress prog;
-                prog.achievementId = id;
-                state.progress.push_back(std::move(prog));
-                entry = &state.progress.back();
-            }
-            entry->criteriaProgress.resize(def.criteria.size());
-            entry->completed = done;
-            for (size_t i = 0; i < def.criteria.size(); ++i)
-            {
-                auto& cp = entry->criteriaProgress[i];
-                if (const auto statIt = state.stats.find(def.criteria[i].trackingKey); statIt != state.stats.end())
-                    cp.current = statIt->second;
-                cp.completed = done || cp.current >= def.criteria[i].requiredCount;
-            }
-
-            if (done)
-            {
-                points += def.reward.points;
-                if (!def.reward.title.empty() && std::find(state.earnedTitles.begin(), state.earnedTitles.end(),
-                                                           def.reward.title) == state.earnedTitles.end())
-                {
-                    state.earnedTitles.push_back(def.reward.title);
-                    if (state.activeTitle.empty())
-                        state.activeTitle = def.reward.title;
-                }
-            }
-        }
-        state.totalPoints = points;
-    }
-
     void MMOAchievementSystem::IncrementStat(AchievementState& state, const std::string& statKey, int increment)
     {
         SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Achievement stat: %s += %d", statKey.c_str(), increment);
-        state.stats[statKey] += increment;
-        int value = state.stats[statKey];
+        auto& value = state.stats[statKey];
+        value = static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(value) + increment,
+                                                     std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
 
         auto it = m_statToAch.find(statKey);
         if (it == m_statToAch.end())
@@ -270,40 +215,9 @@ namespace MMO
         if (!def)
             return;
 
-        state.completedIds.insert(achId);
-        state.totalPoints += def->reward.points;
-
-        bool foundProgress = false;
-        for (auto& prog : state.progress)
-        {
-            if (prog.achievementId == achId)
-            {
-                prog.completed = true;
-                prog.criteriaProgress.resize(def->criteria.size());
-                for (auto& cp : prog.criteriaProgress)
-                    cp.completed = true;
-                foundProgress = true;
-                break;
-            }
-        }
-        if (!foundProgress)
-        {
-            AchievementProgress prog;
-            prog.achievementId = achId;
-            prog.completed = true;
-            prog.criteriaProgress.resize(def->criteria.size());
-            for (auto& cp : prog.criteriaProgress)
-                cp.completed = true;
-            state.progress.push_back(std::move(prog));
-        }
-
-        if (!def->reward.title.empty() && std::find(state.earnedTitles.begin(), state.earnedTitles.end(),
-                                                    def->reward.title) == state.earnedTitles.end())
-        {
-            state.earnedTitles.push_back(def->reward.title);
-            if (state.activeTitle.empty())
-                state.activeTitle = def->reward.title;
-        }
+        if (!state.completedIds.insert(achId).second)
+            return;
+        SyncPlayerState(state);
 
         SPARK_LOG_INFO(Spark::LogCategory::Game, "Achievement unlocked: %s (+%d pts)", def->name.c_str(),
                        def->reward.points);

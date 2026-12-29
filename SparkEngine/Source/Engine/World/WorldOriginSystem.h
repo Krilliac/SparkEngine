@@ -48,7 +48,7 @@ namespace Spark::World
 {
 
     /**
-     * @brief Double-precision 3D vector for large-world origin offsets (> 50 km without ULP drift).
+     * @brief Value-owned double-precision vector retaining small origin shifts beyond 50 km.
      */
     struct Double3
     {
@@ -84,6 +84,9 @@ namespace Spark::World
      * Tracks the accumulated world origin offset and triggers rebasing when
      * the reference position (typically the player camera) exceeds a distance
      * threshold from the current local origin.
+     * Access is serialized on the owning game thread. The system owns callbacks and offset
+     * state and borrows the registry during updates. Rebases allocate a callback snapshot,
+     * while transform traversal and coordinate conversion allocate no memory.
      */
     class WorldOriginSystem
     {

@@ -24,7 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <functional>
+#include <optional>
 
 namespace Spark::Graphics2D
 {
@@ -92,7 +92,7 @@ namespace Spark::Graphics2D
         void Draw(const std::string& texturePath, const DirectX::XMFLOAT3& position, const DirectX::XMFLOAT2& size,
                   const DirectX::XMFLOAT4& sourceRect = {0, 0, 1, 1}, const DirectX::XMFLOAT4& color = {1, 1, 1, 1},
                   float rotation = 0.0f, const DirectX::XMFLOAT2& origin = {0.5f, 0.5f}, bool flipX = false,
-                  bool flipY = false, int sortKey = 0, BlendMode blend = BlendMode::Alpha)
+                  bool flipY = false, int sortKey = 0, std::optional<BlendMode> blend = std::nullopt)
         {
             SpriteDrawCommand cmd;
             cmd.texturePath = texturePath;
@@ -105,7 +105,7 @@ namespace Spark::Graphics2D
             cmd.flipX = flipX;
             cmd.flipY = flipY;
             cmd.sortKey = sortKey;
-            cmd.blendMode = blend;
+            cmd.blendMode = blend.value_or(m_defaultBlend);
             m_commands.push_back(std::move(cmd));
         }
 
@@ -153,8 +153,8 @@ namespace Spark::Graphics2D
             borderTop *= scaleY;
             borderBottom *= scaleY;
 
-            float centerW = size.x - borderLeft - borderRight;
-            float centerH = size.y - borderTop - borderBottom;
+            float centerW = (std::max)(0.0f, size.x - borderLeft - borderRight);
+            float centerH = (std::max)(0.0f, size.y - borderTop - borderBottom);
 
             // Corners
             auto addSlice = [&](float x, float y, float w, float h, float u0, float v0, float u1, float v1)

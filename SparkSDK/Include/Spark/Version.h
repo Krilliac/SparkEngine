@@ -49,7 +49,8 @@
 //      canonical behavior tree, movement prediction, camera, network types
 //      and scene types. Add native graphics, input, physics and diagnostics.
 //      All v11 hosts and modules must be rebuilt. Save formats are unchanged.
-#define SPARK_SDK_VERSION 12
+// v13: Append GetTemplateSceneService() and ITemplateSceneService for pure game-sdk scene templates.
+#define SPARK_SDK_VERSION 13
 
 // Packed engine version for runtime comparisons: 0xMMmmpp
 #define SPARK_ENGINE_VERSION_PACKED                                                                                    \

@@ -711,6 +711,30 @@ namespace RPG
                    : "Quest " + std::to_string(questId) + " is unavailable or already active";
     }
 
+    std::string RPGDemoSession::GetObjectiveSummary() const
+    {
+        auto& quests = Spark::Gameplay::QuestSystem::GetInstance();
+        const auto progress = quests.CaptureEntityState(m_playerCharacterId);
+        for (const auto& quest : progress)
+        {
+            if (quest.state != Spark::Gameplay::QuestState::Active)
+                continue;
+            const auto* def = quests.GetQuestDef(quest.questId);
+            if (!def)
+                continue;
+            for (size_t i = 0; i < def->objectives.size(); ++i)
+            {
+                const auto& objective = def->objectives[i];
+                const auto count = i < quest.objectiveCounts.size() ? quest.objectiveCounts[i] : 0u;
+                if (count < objective.requiredCount)
+                    return def->name + " - " + objective.description + " (" + std::to_string(count) + "/" +
+                           std::to_string(objective.requiredCount) + ")";
+            }
+            return def->name + " - objectives met";
+        }
+        return "Check nearby townsfolk for quests";
+    }
+
     std::string RPGDemoSession::GetStatusString() const
     {
         const auto* character = m_characters ? m_characters->GetCharacter(m_playerCharacterId) : nullptr;
@@ -730,6 +754,7 @@ namespace RPG
         status << "Area: " << area->name << " | Gold: " << m_playerInventory.currency
                << " | Carry: " << m_inventory->GetTotalWeight(m_playerInventory) << '/' << m_playerInventory.maxWeight
                << " kg\n";
+        status << "Objective: " << GetObjectiveSummary() << '\n';
         status << "Active quests: "
                << Spark::Gameplay::QuestSystem::GetInstance().GetActiveQuests(m_playerCharacterId).size() << '\n';
         if (m_activeEncounterId != 0)

@@ -166,6 +166,7 @@ namespace MMO
 #endif
 
       private:
+        static bool IsChatTextValid(std::string_view text);
         void SetupNetworkHandlers();
 #ifdef ENABLE_NETWORKING
         /// A received chat datagram awaiting game-thread processing.

@@ -23,6 +23,7 @@
 #endif
 
 #ifdef SPARK_HAS_IMGUI
+#include "UI/TFUiCommon.h"
 #include <imgui.h>
 #endif
 
@@ -266,7 +267,7 @@ namespace Terrafront
             return;
         }
 
-        ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.30f, 1.0f), "DEATH RECAP");
+        ImGui::TextColored(TFUi::Tint(TFUi::Role::Error), "DEATH RECAP");
         ImGui::Separator();
 
         // --- killer summary ---------------------------------------------------
@@ -313,18 +314,18 @@ namespace Terrafront
             }
 
             if (m_recap.killerHealth != 0xFFFFu && m_recap.killerShield != 0xFFFFu)
-                ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "Killer left at %u HP + %u shield",
+                ImGui::TextColored(TFUi::Tint(TFUi::Role::Text), "Killer left at %u HP + %u shield",
                                    m_recap.killerHealth, m_recap.killerShield);
 
             if (m_recap.hitsOnKiller > 0)
-                ImGui::TextColored(ImVec4(0.65f, 0.85f, 1.0f, 1.0f), "You dealt %u damage in %u hit%s",
+                ImGui::TextColored(TFUi::Tint(TFUi::Role::Info), "You dealt %u damage in %u hit%s",
                                    m_recap.damageToKiller, m_recap.hitsOnKiller, m_recap.hitsOnKiller == 1 ? "" : "s");
             else
                 ImGui::TextDisabled("You didn't damage your killer");
         }
         else
         {
-            ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, 1.0f), "Killed by the environment");
+            ImGui::TextColored(TFUi::Tint(TFUi::Role::Text), "Killed by the environment");
         }
 
         // --- hit timeline (oldest first; ids resolve client-side) -------------
@@ -360,10 +361,10 @@ namespace Terrafront
                 const char* weaponName = (wd && !wd->name.empty()) ? wd->name.c_str() : "-";
 
                 if (e.headshot)
-                    ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.45f, 1.0f), "-%4.1fs  %s  %s  %u  HEADSHOT",
+                    ImGui::TextColored(TFUi::Tint(TFUi::Role::Error), "-%4.1fs  %s  %s  %u  HEADSHOT",
                                        static_cast<float>(e.ageDeciSec) * 0.1f, attacker, weaponName, e.damage);
                 else
-                    ImGui::TextColored(ImVec4(0.88f, 0.88f, 0.90f, 1.0f), "-%4.1fs  %s  %s  %u",
+                    ImGui::TextColored(TFUi::Tint(TFUi::Role::Text), "-%4.1fs  %s  %s  %u",
                                        static_cast<float>(e.ageDeciSec) * 0.1f, attacker, weaponName, e.damage);
             }
         }

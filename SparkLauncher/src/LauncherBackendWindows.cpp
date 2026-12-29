@@ -180,7 +180,7 @@ namespace SparkLauncher
             switch (msg)
             {
             case WM_SIZE:
-                if (g_d3dDevice && g_swapChain && wParam != SIZE_MINIMIZED && LOWORD(lParam) != 0 &&
+                if (g_d3dDevice && g_d3dContext && g_swapChain && wParam != SIZE_MINIMIZED && LOWORD(lParam) != 0 &&
                     HIWORD(lParam) != 0)
                 {
                     g_d3dContext->OMSetRenderTargets(0, nullptr, nullptr);
@@ -373,7 +373,7 @@ namespace SparkLauncher
         ImGui::Render();
         const Spark::Ui::Rgba sunken = Spark::Ui::Get(Spark::Ui::ActiveTokens(), Spark::Ui::Role::SurfaceSunken);
         const float clear[] = {sunken.r, sunken.g, sunken.b, 1.0f};
-        if (!g_d3dContext || !g_mainRTV)
+        if (!g_d3dContext || !g_swapChain || !g_mainRTV)
         {
             return;
         }

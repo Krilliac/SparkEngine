@@ -27,7 +27,7 @@
  * its in-memory update and its disk write or delete, so the on-disk state is
  * always produced in the same mutation order as memory. Gets and stats take
  * only `m_mutex` and never wait on disk I/O. Lock order: `m_persistMutex`
- * before `m_mutex`. A Put whose disk write fails drops the entry and returns
+ * before `m_mutex`. A Put whose disk write fails preserves the previous entry and returns
  * an error instead of reporting success for a value that is not durable.
  */
 
@@ -118,8 +118,9 @@ namespace Spark::Daemon
 
         ServiceResponse MakeError(const std::string& message) const;
 
-        // Requires m_mutex held.
-        void EvictUntilUnderBudget();
+        // Requires m_mutex held. Owns no files. Collects paths for the caller
+        // to unlink after unlocking, while still holding m_persistMutex.
+        void EvictUntilUnderBudget(std::vector<std::filesystem::path>& evictedPaths);
         void InsertOrReplace(Key key, std::vector<uint8_t> blob);
         void EraseByIterator(EntryIter it);
 

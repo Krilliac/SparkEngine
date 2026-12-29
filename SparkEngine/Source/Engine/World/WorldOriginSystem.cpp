@@ -157,7 +157,8 @@ namespace Spark::World
 
             // Shift root entities (no parent, or stale/destroyed parent handle treated as root);
             // valid children inherit the shift via hierarchy.
-            const bool isRoot = (transform.parent == entt::null) || !registry.valid(transform.parent);
+            const bool isRoot = (transform.parent == entt::null) || !registry.valid(transform.parent) ||
+                                !registry.all_of<Transform>(transform.parent);
             if (isRoot)
             {
                 transform.position.x -= offset.x;

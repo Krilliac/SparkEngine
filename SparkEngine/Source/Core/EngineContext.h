@@ -35,6 +35,7 @@
 #include <shared_mutex>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <typeinfo>
 #include <unordered_map>
 #include <vector>
@@ -290,6 +291,7 @@ class EngineContext : public Spark::IEngineContext
     Spark::IDestructionService* GetDestructionService() override;
     Spark::IReplayService* GetReplayService() override;
     Spark::Cinematic::ISequenceService* GetSequenceService() override;
+    Spark::ITemplateSceneService* GetTemplateSceneService() override;
 
     // =========================================================================
     // Named setters — delegate to generic registry (R1.1)
@@ -358,6 +360,13 @@ class EngineContext : public Spark::IEngineContext
      */
     template <typename T> bool RegisterSystem(T* system)
     {
+        // A scene holds a borrowed World. Retire its entities on the game thread
+        // before replacement, outside the registry lock (ECS observers can re-enter).
+        if constexpr (std::is_same_v<T, ::World>)
+        {
+            if (m_templateSceneService && GetSystem<::World>() != system)
+                m_templateSceneService->DetachWorld();
+        }
         const auto key = SystemKey<T>();
         std::unique_lock<std::shared_mutex> lock(m_systemsMutex);
         if (system == nullptr)
@@ -456,4 +465,12 @@ class EngineContext : public Spark::IEngineContext
     EngineSdkStateValidation m_sdkStateValidation;
     // Resolves the registry on each command; never retains a subsystem pointer.
     EngineSdkWeather m_sdkWeather{*this};
+    // The host-only detach hook keeps the borrowed SDK service pointer stable.
+    class SceneAdapter : public Spark::ITemplateSceneService
+    {
+      public:
+        virtual void DetachWorld() = 0;
+    };
+    class TemplateSceneService;
+    std::unique_ptr<SceneAdapter> m_templateSceneService;
 };

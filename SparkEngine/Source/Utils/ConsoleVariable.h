@@ -319,6 +319,8 @@ namespace Spark
             {
                 std::lock_guard<std::mutex> lock(m_valueMutex);
                 oldValue = m_value;
+                if (oldValue == clamped)
+                    return;
                 m_value = clamped;
                 callback = m_onChange;
             }
@@ -389,6 +391,8 @@ namespace Spark
             {
                 std::lock_guard<std::mutex> lock(m_valueMutex);
                 oldValue = m_value;
+                if (oldValue == m_defaultValue)
+                    return;
                 m_value = m_defaultValue;
                 callback = m_onChange;
             }

@@ -96,10 +96,11 @@ namespace Terrafront
             const TFClientNet::ChatLine& line = **it;
             char prefix[48]{};
             std::snprintf(prefix, sizeof(prefix), "[%s] p%u: ", ChatChannelName(line.channel), line.from);
-            const ImU32 channelColor = line.channel == ChatChannel::Squad     ? IM_COL32(110, 225, 150, 255)
+            const ImU32 channelColor = line.channel == ChatChannel::Squad     ? TFUi::Ink(TFUi::Role::Success)
                                        : line.channel == ChatChannel::Faction ? FactionCol(m_ctx->localFaction)
-                                       : line.channel == ChatChannel::Yell    ? IM_COL32(255, 180, 90, 255)
-                                                                              : IM_COL32(130, 205, 255, 255);
+                                       : line.channel == ChatChannel::Yell    ? TFUi::Ink(TFUi::Role::Warning)
+                                       : line.channel == ChatChannel::Outfit  ? TFUi::Ink(TFUi::Role::Accent)
+                                                                              : TFUi::Ink(TFUi::Role::Info);
             ImGui::PushStyleColor(ImGuiCol_Text, channelColor);
             ImGui::TextUnformatted(prefix);
             ImGui::PopStyleColor();

@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*747 test-bearing `.cpp`/`.mm` files, 8673 source-level test definitions*
+*770 test-bearing `.cpp`/`.mm` files, 9071 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1186,6 +1186,11 @@ extents; this does not change plane order or clip-space calculations.
 | `TestClientPrediction` | 12 |
 | `TestClothSimulation` | 7 |
 | `TestClusteredLightGPU` | 7 |
+| `TestCodexCritEngineFixes` | 10 |
+| `TestCodexCritRhiEditorFixes` | 7 |
+| `TestCodexDaybreakSecFixes` | 5 |
+| `TestCodexPipelineUpgrades` | 8 |
+| `TestCodexServicesUpgrades` | 12 |
 | `TestCollaborativeEditing` | 33 |
 | `TestCollisionAvoidance` | 8 |
 | `TestCollisionLayers` | 10 |
@@ -1739,6 +1744,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestStringUtilsReal` | 9 |
 | `TestSubTickInput` | 5 |
 | `TestSubsystemConsoleCommands` | 14 |
+| `TestSwarmEngineAndGames` | 30 |
 | `TestSystemManagerIntegration` | 11 |
 | `TestTF120HandoffReservation` | 3 |
 | `TestTF120Migration` | 6 |
@@ -1815,6 +1821,23 @@ extents; this does not change plane order or clip-space calculations.
 | `TestVulkanLavapipe` | 5 |
 | `TestWARPRendering` | 4 |
 | `TestWaterRenderer` | 6 |
+| `TestWave2AnimAiSubsystems` | 17 |
+| `TestWave2EditorAndLauncher` | 21 |
+| `TestWave2GamesAndMMO` | 16 |
+| `TestWave2GraphicsAndShaders` | 22 |
+| `TestWave2NetSaveReplay` | 14 |
+| `TestWave2PhysicsUtilsConsole` | 22 |
+| `TestWave2RhiBackends` | 21 |
+| `TestWave2ScriptStreamPak` | 14 |
+| `TestWave2SdkAndPackager` | 7 |
+| `TestWave2TemplatesUpgrades` | 15 |
+| `TestWave2ToolchainAndServices` | 14 |
+| `TestWave3AssetCookingAndSpirv` | 24 |
+| `TestWave3GamesAndEditorPolish` | 28 |
+| `TestWave3GraphicsShaderPolish` | 25 |
+| `TestWave3NavMeshAndHlod` | 23 |
+| `TestWave3NetCoreMediums` | 27 |
+| `TestWave3PublicSdkSceneService` | 16 |
 | `TestWeaponMechanicsReal` | 22 |
 | `TestWeaponSystem` | 18 |
 | `TestWeatherSystem` | 8 |

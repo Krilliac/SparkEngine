@@ -110,7 +110,7 @@ static const float GOLDEN_RATIO = 1.6180339887;
 float3 FibonacciSphereDirection(int index, int total)
 {
     float theta = 2.0 * 3.14159265 * float(index) / GOLDEN_RATIO;
-    float phi = acos(1.0 - 2.0 * (float(index) + 0.5) / float(total));
+    float phi = acos(clamp(1.0 - 2.0 * (float(index) + 0.5) / float(max(total, 1)), -1.0f, 1.0f));
     return float3(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta));
 }
 

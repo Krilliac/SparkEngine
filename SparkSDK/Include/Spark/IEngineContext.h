@@ -16,6 +16,7 @@
 #include <cstdint>
 #include "Spark/ServiceInterfaces.h"
 #include "Spark/IWeatherService.h"
+#include "Spark/ITemplateSceneService.h"
 
 #include "Spark/Version.h"
 
@@ -395,6 +396,9 @@ namespace Spark
         virtual IDestructionService* GetDestructionService() { return nullptr; }
         virtual IReplayService* GetReplayService() { return nullptr; }
         virtual Cinematic::ISequenceService* GetSequenceService() { return nullptr; }
+
+        /// SDK 13. Borrowed game-thread service for scene-backed public SDK templates.
+        virtual ITemplateSceneService* GetTemplateSceneService() { return nullptr; }
     };
 
     /**
@@ -410,9 +414,9 @@ namespace Spark
      * vtable changed without a SPARK_SDK_VERSION bump re-pinned in
      * SparkSDK/ABI/sdk-abi-surface.json.
      */
-    inline constexpr uint32_t EngineContextVirtualCount = 98;
+    inline constexpr uint32_t EngineContextVirtualCount = 99;
 
-    static_assert(EngineContextVirtualCount == 98 && SPARK_SDK_VERSION == 12,
+    static_assert(EngineContextVirtualCount == 99 && SPARK_SDK_VERSION == 13,
                   "IEngineContext's vtable layout changed: bump SPARK_SDK_VERSION and update "
                   "EngineContextVirtualCount together, or an old host will accept a module that "
                   "calls off the end of its vtable.");

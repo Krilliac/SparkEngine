@@ -43,6 +43,7 @@ namespace RPG
         std::string Talk(uint32_t npcId);
         std::string UseItem(uint32_t itemId);
         std::string AcceptQuest(uint32_t questId);
+        [[nodiscard]] std::string GetObjectiveSummary() const;
         [[nodiscard]] std::string GetStatusString() const;
         [[nodiscard]] std::string SerializeState() const;
         [[nodiscard]] bool CanRestoreState(const std::string& serializedState) const;

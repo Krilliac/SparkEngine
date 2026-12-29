@@ -18,8 +18,11 @@
 #pragma once
 
 #include "NetworkWireLimits.h"
+#include "SnapshotAtomic.h"
 
+#include <atomic>
 #include <cstdint>
+#include <string_view>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -90,14 +93,15 @@ namespace Spark::Net
      */
     struct PacketValidationStats
     {
-        uint64_t totalValidated = 0;
-        uint64_t totalRejected = 0;
-        uint64_t rejectedTooLarge = 0;
-        uint64_t rejectedTooSmall = 0;
-        uint64_t rejectedInvalidType = 0;
-        uint64_t rejectedBadString = 0;
-        uint64_t rejectedUnauthenticated = 0;
-        uint64_t rejectedDirection = 0;
+        using Counter = SnapshotAtomic<uint64_t>;
+        Counter totalValidated = 0;
+        Counter totalRejected = 0;
+        Counter rejectedTooLarge = 0;
+        Counter rejectedTooSmall = 0;
+        Counter rejectedInvalidType = 0;
+        Counter rejectedBadString = 0;
+        Counter rejectedUnauthenticated = 0;
+        Counter rejectedDirection = 0;
     };
 
     /**
@@ -107,7 +111,7 @@ namespace Spark::Net
      * ValidatePacket() on each incoming message before dispatching.
      *
      * Thread safety: RegisterSchema() is not thread-safe (call during init).
-     * ValidatePacket() is safe to call from any thread (read-only after init).
+     * ValidatePacket() is safe to call from any thread (atomic counters and limits).
      */
     class PacketValidator
     {
@@ -150,6 +154,9 @@ namespace Spark::Net
          * @return true if the string is safe
          */
         [[nodiscard]] bool ValidateString(const std::string& str) const;
+
+        /// Player names are single-line UTF-8, including during pre-dispatch admission.
+        [[nodiscard]] static bool IsSafePlayerName(std::string_view name);
 
         /**
          * @brief Validate the length-prefixed text fields of a payload.
@@ -195,9 +202,10 @@ namespace Spark::Net
         [[nodiscard]] std::string GetStatusString() const;
 
       private:
+        bool ValidateTextFields(const std::vector<uint8_t>& payload, size_t offset, bool playerName) const;
         // May be configured lower, but never above the UDP wire contract.
-        size_t m_maxPayloadSize = MAX_NETWORK_MESSAGE_PAYLOAD_SIZE;
-        size_t m_maxStringLength = 1024;
+        std::atomic<size_t> m_maxPayloadSize = MAX_NETWORK_MESSAGE_PAYLOAD_SIZE;
+        std::atomic<size_t> m_maxStringLength = 1024;
 
         std::unordered_map<MessageType, MessageSchema> m_schemas;
         mutable PacketValidationStats m_stats;

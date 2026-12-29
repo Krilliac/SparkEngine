@@ -10,6 +10,7 @@
 #include "ServiceConfigValidation.h"
 #include "ServiceJson.h"
 
+#include "Engine/Networking/GatewayWireProtocol.h"
 #include "Utils/SaveFileDurability.h"
 #include "Utils/ConfigParser.h"
 
@@ -454,7 +455,10 @@ namespace Spark::Gateway
                << ",\"controlPlaneReady\":" << (health.controlPlaneReady ? "true" : "false")
                << ",\"ingressReady\":" << (health.ingressReady ? "true" : "false") << ",\"port\":" << health.port
                << ",\"activeAreas\":" << health.activeAreas << ",\"players\":" << health.players
-               << ",\"sessions\":" << health.sessions;
+               << ",\"sessions\":" << health.sessions << ",\"udpProtocolVersion\":" << Net::NETWORK_PROTOCOL_VERSION
+               << ",\"udpPacketMagic\":" << Net::NETWORK_PACKET_MAGIC
+               << ",\"udpHeaderBytes\":" << Net::NETWORK_WIRE_HEADER_SIZE
+               << ",\"udpMaxPayloadBytes\":" << Net::MAX_NETWORK_MESSAGE_PAYLOAD_SIZE;
         const GatewayAuthenticatorHealth& auth = health.authentication;
         stream << ",\"authentication\":{\"accepted\":" << auth.accepted << ",\"rejected\":" << auth.rejected
                << ",\"faults\":" << auth.faults << ",\"budgetOverruns\":" << auth.budgetOverruns

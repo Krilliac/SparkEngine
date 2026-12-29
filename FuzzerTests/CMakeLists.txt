@@ -3831,6 +3831,10 @@ add_executable(SparkFuzzUILayout
 add_executable(SparkFuzzAssetCooker
     FuzzAssetCooker.cpp FuzzAssetCookerProduction.cpp
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/AssetCooker.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/ShaderCookProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/TextureCookProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/TextureImage.cpp"
     # Spark::Json (the accepted-output oracle) logs through Spark::Logger.
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp")
 add_executable(SparkFuzzLauncherTemplate
@@ -3872,7 +3876,7 @@ target_link_libraries(SparkFuzzAssetMigration PRIVATE Threads::Threads c++ c++ab
 target_link_libraries(SparkFuzzAchievement PRIVATE Threads::Threads c++ c++abi)
 target_link_libraries(SparkFuzzEventResponse PRIVATE Threads::Threads c++ c++abi)
 target_link_libraries(SparkFuzzUILayout PRIVATE Threads::Threads c++ c++abi)
-target_link_libraries(SparkFuzzAssetCooker PRIVATE Threads::Threads c++ c++abi)
+target_link_libraries(SparkFuzzAssetCooker PRIVATE SparkFuzzMiniz Threads::Threads c++ c++abi)
 target_link_libraries(SparkFuzzLauncherTemplate PRIVATE Threads::Threads c++ c++abi)
 target_link_libraries(SparkFuzzLauncherModuleManifest PRIVATE Threads::Threads c++ c++abi)
 target_compile_definitions(SparkFuzzRuntimePrefab PRIVATE SPARK_SHIPPING=1)
@@ -3892,6 +3896,10 @@ set_source_files_properties(FuzzRuntimePrefabProduction.cpp FuzzAssetMigrationPr
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Engine/UI/UIWidgets.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source/Utils/Logger.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/AssetCooker.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/ShaderCookProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/TextureCookProcessor.cpp"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkAssetPipelineCore/src/TextureImage.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkLauncher/src/LauncherTemplates.cpp"
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkLauncher/src/LauncherProcess.cpp"
     PROPERTIES COMPILE_OPTIONS "-stdlib=libc++")

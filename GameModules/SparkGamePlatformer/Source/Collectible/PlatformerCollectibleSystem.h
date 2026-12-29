@@ -58,6 +58,12 @@ namespace Platformer
         int collectedStars = 0;
         int totalKeys = 0;
         int collectedKeys = 0;
+
+        [[nodiscard]] int Remaining() const
+        {
+            return (totalCoins - collectedCoins) + (totalGems - collectedGems) + (totalStars - collectedStars) +
+                   (totalKeys - collectedKeys);
+        }
     };
 
     /// @brief Gameplay effect emitted when an item is collected.

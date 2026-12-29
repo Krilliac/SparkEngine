@@ -890,7 +890,8 @@
       "description": "Standalone shader source compiler input reader.",
       "trust_boundary": "untrusted-file",
       "source_files": [
-        "SparkShaderCompiler/src/main.cpp"
+        "SparkShaderCompiler/src/main.cpp",
+        "SparkShaderCompiler/src/OfflineShaderCompiler.h"
       ],
       "formats": [
         ".hlsl",
@@ -970,6 +971,30 @@
         "entry_symbol": "Spark::AssetPipeline::CookAssets",
         "binding_source": "FuzzerTests/FuzzAssetCookerProduction.cpp",
         "harness_entry_symbol": "SparkFuzzCookAssetTree"
+      }
+    },
+    {
+      "id": "asset-cooker-format-processors",
+      "description": "Asset cooker texture (PNG/BMP/TGA/HDR/RGBA) and mesh (OBJ/glTF/GLB) format processors.",
+      "trust_boundary": "untrusted-file",
+      "source_files": [
+        "SparkAssetPipelineCore/src/MeshOptimizeProcessor.cpp",
+        "SparkAssetPipelineCore/src/TextureImage.cpp"
+      ],
+      "formats": [
+        ".obj",
+        ".gltf",
+        ".glb",
+        ".png",
+        ".bmp",
+        ".tga",
+        ".hdr",
+        ".rgba"
+      ],
+      "status": "blocked",
+      "blocker": {
+        "reason": "No production-entry-point fuzz harness and bounded seed corpus are committed for non-passthrough texture and mesh cook processors.",
+        "ticket": "SEC-120"
       }
     },
     {
@@ -1921,7 +1946,8 @@
       "description": "Editor OBJ mesh loader used for LOD generation.",
       "trust_boundary": "untrusted-file",
       "source_files": [
-        "SparkEditor/Source/AssetPipeline/AssetProcessors.cpp"
+        "SparkEditor/Source/AssetPipeline/AssetProcessors.cpp",
+        "SparkEditor/Source/AssetPipeline/ObjMeshLoader.h"
       ],
       "formats": [
         ".obj"
@@ -3209,14 +3235,6 @@
       ]
     },
     {
-      "source_file": "SparkAutomation/src/main.cpp",
-      "classification": "not-a-parser",
-      "justification": "QA harness that substring-searches the captured log of the engine child it launched and reads kernel-owned /proc/<pid>/stat; it extracts no fields from any user, mod, or network input.",
-      "detected_by": [
-        "stream-slurp"
-      ]
-    },
-    {
       "source_file": "SparkBuild/src/DownloadSecurity.cpp",
       "classification": "helper",
       "justification": "Streams a file through SHA-256 and compares the digest; it interprets no structure. The downloaded archive itself is the inventoried sparkbuild-archive-download boundary.",
@@ -3640,6 +3658,14 @@
       ]
     },
     {
+      "source_file": "SparkEngine/Source/Engine/Build/GamePackager.cpp",
+      "classification": "not-a-parser",
+      "justification": "GamePackager::CompressAssetsToPak reads already-staged asset files as raw uninterpreted byte buffers to append into SparkPakWriter::AddFile during build-time game packaging; no format structure or fields are decoded.",
+      "detected_by": [
+        "binary-stream-read"
+      ]
+    },
+    {
       "source_file": "SparkEngine/Source/Engine/Editor/CoreComponentSerializers.cpp",
       "classification": "same-process-data",
       "justification": "Play-mode snapshot codec: PlayModeManager serializes the live registry into an in-memory vector at Play and restores that same vector at Stop; the bytes are never written to or read from disk, network, or another process.",
@@ -3899,6 +3925,14 @@
       ]
     },
     {
+      "source_file": "SparkEngine/Source/Graphics/HybridRT/HybridRTComputeBindings.h",
+      "classification": "not-a-parser",
+      "justification": "CreateHybridRTComputeShader slurps shipped engine HLSL shader source files verbatim into RHIShaderDesc::sourceCode and hands them to the OS/driver shader compiler via IRHIDevice::CreateShader; it decodes no user, mod, package, or network input.",
+      "detected_by": [
+        "stream-slurp"
+      ]
+    },
+    {
       "source_file": "SparkEngine/Source/Graphics/Neural/NeuralFunctionApproximator.cpp",
       "classification": "delegating-call-site",
       "justification": "Loads a trained network through Neural::LoadWeights, the fuzzed neural-weights-nnw entry.",
@@ -4088,17 +4122,6 @@
       ]
     },
     {
-      "source_file": "SparkSDK/Include/Spark/Mesh.h",
-      "classification": "delegating-call-site",
-      "justification": "Installed-SDK copy of the Mesh declarations (moved from SparkEngine/Source/Graphics/Mesh.h for SDK ABI 11); declares Mesh::LoadFromFile, implemented in the inventoried MeshLinux.cpp and MeshWindows.cpp.",
-      "detected_by": [
-        "parse-entry"
-      ],
-      "delegates_to": [
-        "mesh-obj-tinyobj"
-      ]
-    },
-    {
       "source_file": "SparkSDK/Include/Spark/IReplayService.h",
       "classification": "delegating-call-site",
       "justification": "Public SDK service interface declaring pure-virtual IReplayService::LoadFromFile, implemented by the inventoried ReplaySystem.",
@@ -4107,6 +4130,17 @@
       ],
       "delegates_to": [
         "replay-system"
+      ]
+    },
+    {
+      "source_file": "SparkSDK/Include/Spark/Mesh.h",
+      "classification": "delegating-call-site",
+      "justification": "Installed-SDK copy of the Mesh declarations (moved from SparkEngine/Source/Graphics/Mesh.h for SDK ABI 11); declares Mesh::LoadFromFile, implemented in the inventoried MeshLinux.cpp and MeshWindows.cpp.",
+      "detected_by": [
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "mesh-obj-tinyobj"
       ]
     },
     {

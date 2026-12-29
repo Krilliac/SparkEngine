@@ -1261,9 +1261,8 @@ namespace Spark::Core::Lifecycle
     // Replay capture: the engine-side RecordFrame producer
     // ------------------------------------------------------------------------
 
-    static void CaptureReplayFrame(::World& world, float dt)
+    void CaptureReplayFrame(::World& world, Spark::ReplaySystem& replay, float dt)
     {
-        auto& replay = Spark::ReplaySystem::GetInstance();
         if (!replay.IsRecording())
             return;
 
@@ -1287,13 +1286,11 @@ namespace Spark::Core::Lifecycle
             XMStoreFloat4(&state.rotation, q);
             if (const auto* rb = reg.try_get<RigidBodyComponent>(entity))
                 state.velocity = rb->linearVelocity;
-            state.flags = Spark::ReplayFlags::Alive;
-            if (const auto* health = reg.try_get<HealthComponent>(entity))
-            {
-                state.health = health->health;
-                if (health->isDead || health->health <= 0.0f)
-                    state.flags &= ~Spark::ReplayFlags::Alive;
-            }
+            const auto* hc = reg.try_get<HealthComponent>(entity);
+            if (hc)
+                state.health = hc->health;
+            if (!hc || (!hc->isDead && hc->health > 0.0f))
+                state.flags |= Spark::ReplayFlags::Alive;
             states.push_back(state);
         }
         // ReplaySystem owns the capture clock (StartRecording resets it) and
@@ -1366,7 +1363,8 @@ namespace Spark::Core::Lifecycle
 
         SPARK_GUARDED_UPDATE("ProximityTriggers", "Core", { UpdateProximityTriggers(ctx, *world); });
 
-        SPARK_GUARDED_UPDATE("ReplayCapture", "Core", { CaptureReplayFrame(*world, dt); });
+        SPARK_GUARDED_UPDATE("ReplayCapture", "Core",
+                             { CaptureReplayFrame(*world, Spark::ReplaySystem::GetInstance(), dt); });
 
         SPARK_GUARDED_UPDATE("Destruction", "Core", {
             SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Destruction", 0.0);

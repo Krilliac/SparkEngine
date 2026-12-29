@@ -12,29 +12,50 @@
 #include "MMOChatSystem.h"
 
 #ifdef ENABLE_NETWORKING
-
 #include "Engine/Networking/NetworkManager.h"
+#endif
 
 namespace MMO
 {
-    namespace
+    bool MMOChatSystem::IsChatTextValid(std::string_view text)
     {
-        bool HasDisallowedControlChars(std::string_view text)
-        {
-            for (const char c : text)
-            {
-                const auto byte = static_cast<unsigned char>(c);
-                // Reject ASCII control characters (including ESC 0x1B for ANSI escape sequences,
-                // NUL, CR, LF, BEL, BS) and DEL 0x7F; allow printable text and horizontal tab.
-                if ((byte < 0x20 && c != '\t') || byte == 0x7F)
-                {
-                    return true;
-                }
-            }
+        if (text.empty())
             return false;
-        }
-    } // namespace
 
+        // Decode scalar values so a continuation byte in ordinary UTF-8 never looks like a C1 control.
+        for (size_t i = 0; i < text.size();)
+        {
+            const auto lead = static_cast<uint8_t>(text[i++]);
+            uint32_t code = lead;
+            if (lead >= 0x80)
+            {
+                if (lead < 0xC2 || lead > 0xF4)
+                    return false;
+                const unsigned extra = lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
+                if (text.size() - i < extra)
+                    return false;
+                code = lead & (0x3Fu >> extra);
+                for (unsigned n = 0; n < extra; ++n)
+                {
+                    const auto next = static_cast<uint8_t>(text[i++]);
+                    if ((next & 0xC0) != 0x80)
+                        return false;
+                    code = (code << 6) | (next & 0x3F);
+                }
+                if ((extra == 2 && code < 0x800) || (extra == 3 && code < 0x10000) ||
+                    (code >= 0xD800 && code <= 0xDFFF) || code > 0x10FFFF)
+                    return false;
+            }
+
+            // Keep horizontal tabs, but reject line separators, directional marks, overrides and isolates.
+            if ((code < 0x20 && code != '\t') || (code >= 0x7F && code <= 0x9F) || code == 0x61C || code == 0x200E ||
+                code == 0x200F || (code >= 0x2028 && code <= 0x202E) || (code >= 0x2066 && code <= 0x2069))
+                return false;
+        }
+        return true;
+    }
+
+#ifdef ENABLE_NETWORKING
     std::optional<MMOChatSystem::WirePayload> MMOChatSystem::DecodeWirePayload(const std::vector<uint8_t>& payload)
     {
         if (payload.size() < 2)
@@ -48,9 +69,8 @@ namespace MMO
         WirePayload decoded;
         decoded.senderName = buf.ReadString();
         decoded.text = buf.ReadString();
-        if (buf.HasError() || channelValue > static_cast<uint8_t>(ChatChannel::Whisper) || decoded.senderName.empty() ||
-            decoded.text.empty() || HasDisallowedControlChars(decoded.senderName) ||
-            HasDisallowedControlChars(decoded.text))
+        if (buf.HasError() || channelValue > static_cast<uint8_t>(ChatChannel::Whisper) ||
+            !IsChatTextValid(decoded.senderName) || !IsChatTextValid(decoded.text))
         {
             return std::nullopt;
         }
@@ -108,6 +128,5 @@ namespace MMO
         return EncodeWirePayload(decoded->channel, ServerAttributedSenderName(connectionName, senderClientId),
                                  decoded->text);
     }
-} // namespace MMO
-
 #endif // ENABLE_NETWORKING
+} // namespace MMO

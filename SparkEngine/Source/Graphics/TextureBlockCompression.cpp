@@ -1,9 +1,10 @@
 /**
  * @file TextureBlockCompression.cpp
- * @brief BC1/3/4/5 and BC7 mode 6 block codecs
+ * @brief BC1/3/4/5 block codecs and BC7 mode 6 encoding with all-mode decoding
  */
 
 #include "TextureBlockCompression.h"
+#include "TextureBC7Decoder.h"
 #include "TextureCompressor.h"
 
 #include <algorithm>
@@ -344,7 +345,7 @@ namespace Spark::Graphics
             DecodeChannel(block + 8, pixels + 1);
             break;
         case TextureCompressionFormat::BC7:
-            return DecodeMode6(block, pixels);
+            return DecodeMode6(block, pixels) || Detail::DecodeBC7(block, pixels);
         default:
             return false;
         }

@@ -12,6 +12,8 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <sstream>
 
 namespace MMO
@@ -165,24 +167,18 @@ namespace MMO
     int MMOInventorySystem::AddItem(InventoryData& inv, uint32_t itemId, int count)
     {
         const ItemDef* def = GetItem(itemId);
-        if (!def || count <= 0)
+        if (!def || count <= 0 || def->maxStackSize <= 0 || !std::isfinite(def->weight) || def->weight < 0)
         {
             SPARK_LOG_WARN(Spark::LogCategory::Game, "AddItem failed: item %u not found or count=%d", itemId, count);
             return 0;
         }
 
-        // Weight check
-        float currentWeight = GetTotalWeight(inv);
-        float addWeight = def->weight * count;
-        if (currentWeight + addWeight > inv.maxWeight)
-        {
-            if (def->weight <= 0.0f)
-                return 0; // Zero-weight items can't reduce over-weight
-            int fittable = static_cast<int>((inv.maxWeight - currentWeight) / def->weight);
-            if (fittable <= 0)
-                return 0;
-            count = std::min(count, fittable);
-        }
+        // Bound the quotient before conversion. Even INT_MAX rounds up when stored as a float.
+        const double available = static_cast<double>(inv.maxWeight) - GetTotalWeight(inv);
+        if (!(available >= 0.0))
+            return 0;
+        if (def->weight > 0.0f)
+            count = static_cast<int>(std::min<double>(count, available / def->weight));
 
         int remaining = count;
 
@@ -191,7 +187,7 @@ namespace MMO
         {
             if (remaining <= 0)
                 break;
-            if (slot.itemDefId == itemId && slot.count < def->maxStackSize)
+            if (slot.itemDefId == itemId && slot.count >= 0 && slot.count < def->maxStackSize)
             {
                 int canAdd = std::min(remaining, def->maxStackSize - slot.count);
                 slot.count += canAdd;
@@ -218,7 +214,7 @@ namespace MMO
 
         for (auto it = inv.slots.begin(); it != inv.slots.end() && remaining > 0;)
         {
-            if (it->itemDefId == itemId)
+            if (it->itemDefId == itemId && it->count > 0)
             {
                 int toRemove = std::min(remaining, it->count);
                 it->count -= toRemove;
@@ -236,13 +232,17 @@ namespace MMO
 
     int MMOInventorySystem::CountItem(const InventoryData& inv, uint32_t itemId) const
     {
-        int total = 0;
+        int64_t total = 0;
         for (const auto& slot : inv.slots)
         {
-            if (slot.itemDefId == itemId)
+            if (slot.itemDefId == itemId && slot.count > 0)
+            {
                 total += slot.count;
+                if (total >= std::numeric_limits<int>::max())
+                    return std::numeric_limits<int>::max();
+            }
         }
-        return total;
+        return static_cast<int>(total);
     }
 
     bool MMOInventorySystem::HasItem(const InventoryData& inv, uint32_t itemId, int minCount) const

@@ -158,8 +158,13 @@ namespace Spark::Graphics::Neural
         {
             const uint64_t rowBytes = static_cast<uint64_t>(w) * buf.channels * sizeof(float);
             const uint64_t stride = buf.rowStride ? buf.rowStride : rowBytes;
-            return buf.width == w && buf.height == h && (buf.channels == 3 || buf.channels == 4) &&
-                   stride >= rowBytes && stride % sizeof(float) == 0 && stride <= SIZE_MAX / h;
+            if (buf.width != w || buf.height != h || (buf.channels != 3 && buf.channels != 4) || stride < rowBytes ||
+                stride % sizeof(float) != 0 || stride > SIZE_MAX / h)
+            {
+                return false;
+            }
+            const uint64_t requiredBytes = stride * (h - 1) + rowBytes;
+            return buf.sizeBytes == 0 || requiredBytes <= buf.sizeBytes;
         };
         const bool useAlbedo = m_settings.useAlbedoGuide && m_albedoInput.data;
         const bool useNormal = m_settings.useNormalGuide && m_normalInput.data;

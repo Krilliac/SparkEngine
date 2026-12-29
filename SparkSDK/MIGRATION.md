@@ -5,7 +5,20 @@ The SDK ABI is an exact-match contract. `SPARK_SDK_VERSION` is defined in
 rebuilt against the installed SDK before loading. There is no N-1 module load
 or automatic ABI migration.
 
-## Current version: SDK ABI v12
+## Current version: SDK ABI v13
+
+Rebuild the host, every module and the matching sidecars together. The first
+98 context slots retain their order. Slot 99 adds `GetTemplateSceneService()`.
+The module descriptor remains at version 1 and 64 bytes. The runtime ABI
+remains at 1. Save and network formats are unchanged.
+
+EmptyProject now uses `Spark/ITemplateSceneService.h` through the public
+`GameModules` CMake component. Remove private include paths when migrating
+a similar template. Check the borrowed service for null, open a session,
+load a camera scene and close the session on failure or unload. Keep hot
+reload disabled while retaining scene handles.
+
+## Previous version: SDK ABI v12
 
 Rebuild the host and all modules together, including their ABI sidecars.
 The first 92 context slots retain their order. The six new optional getters

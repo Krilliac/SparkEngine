@@ -301,6 +301,24 @@ namespace Spark::Net
          */
         void BroadcastToAllPlayers(const NetworkMessage& msg);
 
+        /// Owned outbound delivery metadata. targetClient == INVALID_CLIENT addresses the whole area.
+        /// Message sender identity is preserved independently of its destination.
+        struct OutboundBroadcast
+        {
+            AreaID targetArea = INVALID_AREA;
+            ClientID targetClient = INVALID_CLIENT;
+            NetworkMessage message;
+        };
+        using BroadcastDelivery = std::function<void(const OutboundBroadcast&)>;
+
+        /// Publish a transport callback, copied under the message mutex and invoked on the tick thread.
+        /// Reentrant broadcasts are safe. Detach and stop ticks before destroying callback captures.
+        void SetBroadcastDelivery(BroadcastDelivery delivery);
+
+        /// Thread-safe transport pump alternative. Returns owned deliveries and empties the bounded queue.
+        std::vector<OutboundBroadcast> DrainOutboundBroadcasts();
+        static constexpr size_t kMaxOutboundBroadcasts = 4096;
+
         // -- Queries --
 
         const WorldServerConfig& GetConfig() const { return m_config; }
@@ -324,6 +342,7 @@ namespace Spark::Net
       private:
         void TickLoop();
         void ProcessWorldMessages(float deltaTime);
+        void ProcessOutboundBroadcasts();
         void ProcessAreaHeartbeats();
         void UpdatePlayerSessions(float deltaTime);
         void ProcessEntityMigrations();
@@ -355,6 +374,8 @@ namespace Spark::Net
 
         // Message queue
         std::queue<NetworkMessage> m_worldMessageQueue;
+        std::queue<OutboundBroadcast> m_outboundBroadcastQueue;
+        BroadcastDelivery m_broadcastDelivery;
         mutable std::mutex m_messageMutex;
         float m_messageLogTimer = 0.0f; ///< Timer for periodic message processing stats
 

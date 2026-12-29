@@ -44,9 +44,18 @@ namespace Spark::Net
             return false;
         }
 
+        if (!std::isfinite(config.tickRate) || config.tickRate < 1.0f)
+        {
+            SPARK_LOG_ERROR("AreaServer", "tickRate must be finite and at least 1 Hz.");
+            return false;
+        }
+
         m_config = config;
         m_startTime = std::chrono::steady_clock::now();
-        m_stats = {};
+        {
+            std::lock_guard<std::mutex> lock(m_statsMutex);
+            m_stats = {};
+        }
         m_running.store(true, std::memory_order_release);
 
         m_tickThread = std::thread(&AreaServer::TickLoop, this);
@@ -70,12 +79,17 @@ namespace Spark::Net
             m_tickThread.join();
         }
 
+        {
+            std::lock_guard lock(m_crossAreaMutex);
+            m_crossAreaMessageQueue = {};
+        }
         SPARK_LOG_INFO("AreaServer", "Area '%s' stopped.", m_config.areaName.c_str());
     }
 
     void AreaServer::Tick(float deltaTime)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
+        SPARK_GUARDED_UPDATE("Area:CrossAreaMessages", "Network", { ProcessCrossAreaMessages(); });
         SPARK_GUARDED_UPDATE("Area:ClientMessages", "Network", { ProcessClientMessages(deltaTime); });
         SPARK_GUARDED_UPDATE("Area:Simulation", "Network", { UpdateSimulation(deltaTime); });
         SPARK_GUARDED_UPDATE("Area:Boundaries", "Network", { CheckEntityBoundaries(); });
@@ -288,36 +302,89 @@ namespace Spark::Net
             return;
         }
 
-        // If the target is ourselves, dispatch directly to registered handlers
+        // Copy the callback before dispatch, allowing handlers to register or send reentrantly.
         if (targetAreaId == m_config.areaId)
         {
-            std::lock_guard<std::mutex> lock(m_crossAreaMutex);
-            auto handlerIt = m_crossAreaHandlers.find(static_cast<uint16_t>(msg.type));
-            if (handlerIt != m_crossAreaHandlers.end())
+            CrossAreaHandler handler;
             {
-                SPARK_LOG_INFO("AreaServer",
-                               "Area '%s' dispatching self-targeted cross-area message type %u to local handler.",
-                               m_config.areaName.c_str(), static_cast<uint16_t>(msg.type));
-                handlerIt->second(m_config.areaId, msg);
+                std::lock_guard<std::mutex> lock(m_crossAreaMutex);
+                auto found = m_crossAreaHandlers.find(static_cast<uint16_t>(msg.type));
+                if (found != m_crossAreaHandlers.end())
+                    handler = found->second;
             }
-            else
-            {
-                SPARK_LOG_WARN("AreaServer",
-                               "Area '%s' received self-targeted cross-area message type %u but no handler registered.",
-                               m_config.areaName.c_str(), static_cast<uint16_t>(msg.type));
-            }
+            if (handler)
+                handler(m_config.areaId, msg);
             return;
         }
 
         // Queue the message for delivery to the remote area server
         {
             std::lock_guard<std::mutex> lock(m_crossAreaMutex);
+            if (m_crossAreaMessageQueue.size() >= kMaxCrossAreaQueue)
+                return;
             m_crossAreaMessageQueue.push({targetAreaId, msg});
         }
 
-        SPARK_LOG_INFO(
+        SPARK_LOG_DEBUG(
             "AreaServer", "Area '%s' queued cross-area message to area %u: type=%u, payload=%zu bytes, sender=%u.",
             m_config.areaName.c_str(), targetAreaId, static_cast<uint16_t>(msg.type), msg.payload.size(), msg.senderID);
+    }
+
+    bool AreaServer::ReceiveClientMessage(const NetworkMessage& msg)
+    {
+        std::lock_guard<std::mutex> lock(m_clientMutex);
+        auto found = m_connectedClients.find(msg.senderID);
+        if (found == m_connectedClients.end())
+            return false;
+        found->second.lastHeartbeatTime = std::chrono::steady_clock::now();
+        return true;
+    }
+
+    std::optional<std::chrono::steady_clock::time_point> AreaServer::GetLastHeartbeatTime(ClientID id) const
+    {
+        std::lock_guard lock(m_clientMutex);
+        const auto it = m_connectedClients.find(id);
+        if (it == m_connectedClients.end())
+            return std::nullopt;
+        return it->second.lastHeartbeatTime;
+    }
+
+    void AreaServer::SetCrossAreaSender(CrossAreaHandler sender)
+    {
+        std::lock_guard<std::mutex> lock(m_crossAreaMutex);
+        m_crossAreaSender = std::move(sender);
+    }
+
+    std::vector<std::pair<AreaID, NetworkMessage>> AreaServer::DrainCrossAreaMessages()
+    {
+        std::lock_guard<std::mutex> lock(m_crossAreaMutex);
+        std::vector<std::pair<AreaID, NetworkMessage>> deliveries;
+        deliveries.reserve(m_crossAreaMessageQueue.size());
+        while (!m_crossAreaMessageQueue.empty())
+        {
+            deliveries.push_back(std::move(m_crossAreaMessageQueue.front()));
+            m_crossAreaMessageQueue.pop();
+        }
+        return deliveries;
+    }
+
+    void AreaServer::ProcessCrossAreaMessages()
+    {
+        CrossAreaHandler sender;
+        std::queue<std::pair<AreaID, NetworkMessage>> deliveries;
+        {
+            std::lock_guard<std::mutex> lock(m_crossAreaMutex);
+            sender = m_crossAreaSender;
+            if (!sender)
+                return; // The coordinator can consume this bounded queue through DrainCrossAreaMessages().
+            deliveries.swap(m_crossAreaMessageQueue);
+        }
+        while (!deliveries.empty())
+        {
+            const auto& [target, message] = deliveries.front();
+            SPARK_GUARDED_UPDATE("Area:CrossAreaDelivery", "Network", { sender(target, message); });
+            deliveries.pop();
+        }
     }
 
     void AreaServer::RegisterCrossAreaHandler(MessageType type, CrossAreaHandler handler)
@@ -382,25 +449,21 @@ namespace Spark::Net
 
     void AreaServer::AddClient(ClientID clientId)
     {
-        float uptime;
-        {
-            std::lock_guard<std::mutex> lock(m_statsMutex);
-            uptime = m_stats.uptimeSeconds;
-        }
-
+        uint32_t count;
         std::lock_guard<std::mutex> lock(m_clientMutex);
         ClientRecord record;
         record.clientId = clientId;
-        record.lastHeartbeatTime = uptime;
+        record.lastHeartbeatTime = std::chrono::steady_clock::now();
         m_connectedClients[clientId] = record;
 
         {
             std::lock_guard<std::mutex> slock(m_statsMutex);
-            m_stats.clientCount = static_cast<uint32_t>(m_connectedClients.size());
+            count = static_cast<uint32_t>(m_connectedClients.size());
+            m_stats.clientCount = count;
         }
 
         SPARK_LOG_INFO("AreaServer", "Area '%s' added client %u (total: %u/%d).", m_config.areaName.c_str(), clientId,
-                       m_stats.clientCount, m_config.maxClients);
+                       count, m_config.maxClients);
     }
 
     void AreaServer::RemoveClient(ClientID clientId)
@@ -424,21 +487,17 @@ namespace Spark::Net
         return static_cast<uint32_t>(m_connectedClients.size());
     }
 
-    void AreaServer::ProcessClientMessages(float deltaTime)
+    void AreaServer::ProcessClientMessages(float /*deltaTime*/)
     {
         // Check heartbeat timeouts for connected clients
         std::vector<ClientID> timedOut;
         {
             std::lock_guard<std::mutex> lock(m_clientMutex);
-            float currentUptime;
-            {
-                std::lock_guard<std::mutex> slock(m_statsMutex);
-                currentUptime = m_stats.uptimeSeconds;
-            }
+            const auto now = std::chrono::steady_clock::now();
 
             for (auto& [clientId, record] : m_connectedClients)
             {
-                float elapsed = currentUptime - record.lastHeartbeatTime;
+                float elapsed = std::chrono::duration<float>(now - record.lastHeartbeatTime).count();
                 if (elapsed > HEARTBEAT_TIMEOUT)
                 {
                     SPARK_LOG_WARN("AreaServer", "Area '%s' client %u timed out (%.1fs since last heartbeat).",

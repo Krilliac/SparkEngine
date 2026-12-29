@@ -144,7 +144,7 @@ namespace Terrafront
             const ImVec2 pos = ImGui::GetCursorScreenPos();
             const float r = ImGui::GetTextLineHeight() * 0.28f;
             const ImVec2 c(pos.x + r + 1.0f, pos.y + ImGui::GetTextLineHeight() * 0.55f);
-            dl->AddCircleFilled(c, r, online ? IM_COL32(90, 220, 110, 255) : IM_COL32(110, 110, 110, 255));
+            dl->AddCircleFilled(c, r, online ? TFUi::Ink(TFUi::Role::Success) : TFUi::Ink(TFUi::Role::TextSecondary));
             ImGui::Dummy(ImVec2(r * 2.0f + 4.0f, ImGui::GetTextLineHeight()));
             ImGui::SameLine();
         }
@@ -212,7 +212,7 @@ namespace Terrafront
         if (m_social && !m_social->LastOpFeedback().empty())
         {
             ImGui::Separator();
-            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(200, 200, 140, 255));
+            ImGui::PushStyleColor(ImGuiCol_Text, TFUi::Ink(TFUi::Role::Warning));
             ImGui::TextWrapped("%s", m_social->LastOpFeedback().c_str());
             ImGui::PopStyleColor();
         }

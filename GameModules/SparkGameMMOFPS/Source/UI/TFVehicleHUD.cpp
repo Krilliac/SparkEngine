@@ -123,7 +123,7 @@ namespace Terrafront
         const ImVec2 sc(cx, vp->Pos.y + vp->Size.y * 0.5f);
         if (armed)
         {
-            const ImU32 col = IM_COL32(255, 235, 170, 220);
+            const ImU32 col = TFUi::Ink(TFUi::Role::Warning, 220);
             const float r = 13.0f, tick = 6.0f;
             fg->AddCircle(sc, r, col, 24, 1.5f);
             fg->AddLine(ImVec2(sc.x, sc.y - r - tick), ImVec2(sc.x, sc.y - r + 2.0f), col, 2.0f);
@@ -133,42 +133,44 @@ namespace Terrafront
             fg->AddCircleFilled(sc, 1.5f, col);
             const WeaponDef* w = ctx.data->GetWeaponByKey(def->seats[static_cast<size_t>(mySeat)].weaponKey);
             std::snprintf(buf, sizeof(buf), "%s", w ? w->name.c_str() : "turret");
-            TFUi::AddTextCentered(fg, 14.0f, ImVec2(sc.x, sc.y + r + tick + 12.0f), IM_COL32(255, 235, 170, 190), buf);
+            TFUi::AddTextCentered(fg, 14.0f, ImVec2(sc.x, sc.y + r + tick + 12.0f), TFUi::Ink(TFUi::Role::Warning, 190),
+                                  buf);
         }
         else
         {
-            fg->AddCircleFilled(sc, 2.0f, IM_COL32(255, 255, 255, 170));
+            fg->AddCircleFilled(sc, 2.0f, TFUi::Ink(TFUi::Role::Text, 170));
         }
 
         // --- cockpit widget (bottom-center) -------------------------------------
         const float panelX = cx - kPanelW * 0.5f;
         float y = vp->Pos.y + vp->Size.y - 148.0f;
         fg->AddRectFilled(ImVec2(panelX - 10.0f, y - 8.0f),
-                          ImVec2(panelX + kPanelW + 10.0f, vp->Pos.y + vp->Size.y - 40.0f), IM_COL32(10, 12, 16, 150),
-                          5.0f);
+                          ImVec2(panelX + kPanelW + 10.0f, vp->Pos.y + vp->Size.y - 40.0f),
+                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 150), 5.0f);
 
         // name (+ my role)
         const char* myRole = (def && static_cast<size_t>(mySeat) < def->seats.size())
                                  ? def->seats[static_cast<size_t>(mySeat)].role.c_str()
                                  : "seat";
         std::snprintf(buf, sizeof(buf), "%s  -  %s", def ? def->name.c_str() : "VEHICLE", myRole);
-        TFUi::AddTextCentered(fg, 16.0f, ImVec2(cx, y), IM_COL32(235, 235, 235, 230), buf);
+        TFUi::AddTextCentered(fg, 16.0f, ImVec2(cx, y), TFUi::Ink(TFUi::Role::Text, 230), buf);
         y += 14.0f;
 
         // hull HP bar (style carried over from the W3 seated bar)
         if (info.maxHp > 0.0f)
         {
             const float frac = std::clamp(info.hp / info.maxHp, 0.0f, 1.0f);
-            fg->AddRectFilled(ImVec2(panelX, y), ImVec2(panelX + kPanelW, y + kHpBarH), IM_COL32(10, 12, 16, 200),
-                              3.0f);
-            const ImU32 fill = frac > 0.5f    ? IM_COL32(120, 200, 130, 230)
-                               : frac > 0.25f ? IM_COL32(230, 190, 80, 230)
-                                              : IM_COL32(220, 80, 70, 230);
+            fg->AddRectFilled(ImVec2(panelX, y), ImVec2(panelX + kPanelW, y + kHpBarH),
+                              TFUi::Ink(TFUi::Role::SurfaceOverlay, 200), 3.0f);
+            const ImU32 fill = frac > 0.5f    ? TFUi::Ink(TFUi::Role::Success, 230)
+                               : frac > 0.25f ? TFUi::Ink(TFUi::Role::Warning, 230)
+                                              : TFUi::Ink(TFUi::Role::Error, 230);
             fg->AddRectFilled(ImVec2(panelX + 2.0f, y + 2.0f),
                               ImVec2(panelX + 2.0f + (kPanelW - 4.0f) * frac, y + kHpBarH - 2.0f), fill, 2.0f);
-            fg->AddRect(ImVec2(panelX, y), ImVec2(panelX + kPanelW, y + kHpBarH), IM_COL32(200, 200, 200, 120), 3.0f);
+            fg->AddRect(ImVec2(panelX, y), ImVec2(panelX + kPanelW, y + kHpBarH),
+                        TFUi::Ink(TFUi::Role::TextSecondary, 120), 3.0f);
             std::snprintf(buf, sizeof(buf), "%.0f / %.0f", info.hp, info.maxHp);
-            TFUi::AddTextCentered(fg, 12.0f, ImVec2(cx, y + kHpBarH * 0.5f), IM_COL32(240, 240, 240, 230), buf);
+            TFUi::AddTextCentered(fg, 12.0f, ImVec2(cx, y + kHpBarH * 0.5f), TFUi::Ink(TFUi::Role::Text, 230), buf);
         }
         y += kHpBarH + 10.0f;
 
@@ -179,13 +181,14 @@ namespace Terrafront
             const float agl = info.pos[1] - ctx.world->TerrainHeightAt(info.pos[0], info.pos[2]);
             std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), "   ALT %.0f m", std::max(0.0f, agl));
         }
-        TFUi::AddTextCentered(fg, 14.0f, ImVec2(cx, y), IM_COL32(210, 220, 235, 220), buf);
+        TFUi::AddTextCentered(fg, 14.0f, ImVec2(cx, y), TFUi::Ink(TFUi::Role::Text, 220), buf);
         y += 15.0f;
         if (def && def->hasDeploySpawn)
         {
             std::snprintf(buf, sizeof(buf), "%s", info.deployed ? "DEPLOYED - mobile spawn active" : "not deployed");
-            TFUi::AddTextCentered(fg, 13.0f, ImVec2(cx, y),
-                                  info.deployed ? IM_COL32(140, 235, 160, 230) : IM_COL32(170, 170, 170, 180), buf);
+            TFUi::AddTextCentered(
+                fg, 13.0f, ImVec2(cx, y),
+                info.deployed ? TFUi::Ink(TFUi::Role::Success, 230) : TFUi::Ink(TFUi::Role::TextSecondary, 180), buf);
             y += 15.0f;
         }
 
@@ -203,20 +206,23 @@ namespace Terrafront
                 anyFree = true;
             const ImVec2 a(bx, y), b(bx + kSeatBoxW, y + kSeatBoxH);
             const ImU32 bg = mine       ? TFUi::FactionCol(info.faction, 0.85f)
-                             : occupied ? IM_COL32(90, 110, 140, 220)
-                                        : IM_COL32(40, 44, 52, 180);
+                             : occupied ? TFUi::Ink(TFUi::Role::Info, 220)
+                                        : TFUi::Ink(TFUi::Role::SurfaceOverlay, 180);
             fg->AddRectFilled(a, b, bg, 3.0f);
-            fg->AddRect(a, b, mine ? IM_COL32(255, 255, 255, 230) : IM_COL32(160, 160, 160, 120), 3.0f, 0,
-                        mine ? 2.0f : 1.0f);
+            fg->AddRect(a, b, mine ? TFUi::Ink(TFUi::Role::Text, 230) : TFUi::Ink(TFUi::Role::TextSecondary, 120), 3.0f,
+                        0, mine ? 2.0f : 1.0f);
             const char role = (def && static_cast<size_t>(i) < def->seats.size())
                                   ? RoleInitial(def->seats[static_cast<size_t>(i)].role)
                                   : 'S';
             std::snprintf(buf, sizeof(buf), "%d%c", i + 1, role);
             TFUi::AddTextCentered(fg, 12.0f, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f),
-                                  occupied || mine ? IM_COL32(250, 250, 250, 240) : IM_COL32(150, 150, 150, 160), buf);
+                                  mine       ? TFUi::Ink(TFUi::Role::Text, 240)
+                                  : occupied ? TFUi::Ink(TFUi::Role::TextOnAccent, 240)
+                                             : TFUi::Ink(TFUi::Role::TextSecondary, 160),
+                                  buf);
             if (mine)
-                TFUi::AddTextCentered(fg, 10.0f, ImVec2((a.x + b.x) * 0.5f, b.y + 7.0f), IM_COL32(255, 255, 255, 200),
-                                      "YOU");
+                TFUi::AddTextCentered(fg, 10.0f, ImVec2((a.x + b.x) * 0.5f, b.y + 7.0f),
+                                      TFUi::Ink(TFUi::Role::Text, 200), "YOU");
             bx += kSeatBoxW + kSeatBoxGap;
         }
         y += kSeatBoxH + 16.0f;
@@ -226,7 +232,7 @@ namespace Terrafront
             std::snprintf(buf, sizeof(buf), "[1-%d] seat   [F] cycle   [E] exit", seatN);
         else
             std::snprintf(buf, sizeof(buf), "[E] exit");
-        TFUi::AddTextCentered(fg, 12.0f, ImVec2(cx, y), IM_COL32(160, 165, 175, 180), buf);
+        TFUi::AddTextCentered(fg, 12.0f, ImVec2(cx, y), TFUi::Ink(TFUi::Role::TextSecondary, 180), buf);
     }
 
 #else // !SPARK_HAS_IMGUI — headless builds keep the symbol, drop the pixels

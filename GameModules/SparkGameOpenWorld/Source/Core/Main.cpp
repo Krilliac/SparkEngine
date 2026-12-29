@@ -290,7 +290,7 @@ void SparkGameOpenWorldModule::OnUnload()
 
 void SparkGameOpenWorldModule::OnUpdate(float deltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         return;
 
     m_playerController->Update(deltaTime);
@@ -311,7 +311,7 @@ void SparkGameOpenWorldModule::OnUpdate(float deltaTime)
 
 void SparkGameOpenWorldModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
         return;
 
     m_playerController->FixedUpdate(fixedDeltaTime);
@@ -354,12 +354,6 @@ void SparkGameOpenWorldModule::OnImGui()
         uiScale = block->scale;
     }
     const auto px = [uiScale](float logical) { return logical * uiScale; };
-    const auto packCol = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) -> ImU32
-    {
-        return (static_cast<ImU32>(a) << IM_COL32_A_SHIFT) | (static_cast<ImU32>(b) << IM_COL32_B_SHIFT) |
-               (static_cast<ImU32>(g) << IM_COL32_G_SHIFT) | (static_cast<ImU32>(r) << IM_COL32_R_SHIFT);
-    };
-
     const auto biomeName = [](OpenWorld::Biome biome) -> const char*
     {
         switch (biome)
@@ -399,13 +393,14 @@ void SparkGameOpenWorldModule::OnImGui()
         const ImU32 okU32 = Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess);
         const ImU32 warnU32 = Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning);
         const ImU32 errU32 = Spark::Ui::Sdk::Color(UiRole::Error, Spark::Ui::Sdk::kFallbackError);
-        const ImU32 textU32 = Spark::Ui::Sdk::Color(UiRole::Text, packCol(236, 240, 245));
+        const ImU32 textU32 = Spark::Ui::Sdk::Color(UiRole::Text, ImGui::GetColorU32(ImGuiCol_Text));
 
         const ImVec4 accentCol = ImGui::ColorConvertU32ToFloat4(accentU32);
         const ImVec4 okCol = ImGui::ColorConvertU32ToFloat4(okU32);
         const ImVec4 warnCol = ImGui::ColorConvertU32ToFloat4(warnU32);
         const ImVec4 errCol = ImGui::ColorConvertU32ToFloat4(errU32);
-        const ImVec4 hydrationCol = ImGui::ColorConvertU32ToFloat4(packCol(76, 178, 255));
+        const ImVec4 hydrationCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Info, ImGui::GetColorU32(ImGuiCol_TextLink)));
 
         if (m_playerSystem && m_worldSetup)
         {
@@ -421,10 +416,11 @@ void SparkGameOpenWorldModule::OnImGui()
             ImGui::Dummy(stripReserve);
 
             ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddRectFilled(stripPos, ImVec2(stripPos.x + stripW, stripPos.y + stripH), packCol(14, 18, 24, 210),
+            dl->AddRectFilled(stripPos, ImVec2(stripPos.x + stripW, stripPos.y + stripH),
+                              Spark::Ui::Sdk::Color(UiRole::SurfaceOverlay, ImGui::GetColorU32(ImGuiCol_WindowBg)),
                               px(4.0f));
-            dl->AddRect(stripPos, ImVec2(stripPos.x + stripW, stripPos.y + stripH), packCol(110, 128, 145, 110),
-                        px(4.0f));
+            dl->AddRect(stripPos, ImVec2(stripPos.x + stripW, stripPos.y + stripH),
+                        Spark::Ui::Sdk::Color(UiRole::TextSecondary, ImGui::GetColorU32(ImGuiCol_Border)), px(4.0f));
 
             const float heading = m_playerSystem->GetCompassBearing();
             const float cx = stripPos.x + stripW * 0.5f;
@@ -533,6 +529,8 @@ void SparkGameOpenWorldModule::OnImGui()
             ImGui::ProgressBar(thirstFrac, vitalBarSz, thLabel);
             ImGui::PopStyleColor();
 
+            ImGui::TextColored(surv.hunger <= 20.0f || surv.thirst <= 20.0f ? warnCol : okCol, "Supplies: %s",
+                               surv.SupplyAdvice());
             if (ImGui::SmallButton("Eat Ration (+30)"))
                 m_playerSystem->Eat(30.0f);
             ImGui::SameLine();
@@ -649,6 +647,7 @@ void SparkGameOpenWorldModule::RegisterConsoleCommands()
             s += "Nodes: " + std::to_string(m_gatheringSystem->GetNodeCount()) +
                  " | Recipes: " + std::to_string(m_gatheringSystem->GetRecipeCount()) + "\n";
             s += "Active Events: " + std::to_string(m_eventSystem->GetActiveEventCount()) + "\n";
+            s += m_playerSystem->GetStatusString() + "\n";
             s += m_worldSetup->GetWorldStatusString() + "\n";
             return s;
         },

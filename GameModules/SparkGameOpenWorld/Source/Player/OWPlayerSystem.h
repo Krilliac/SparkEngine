@@ -33,6 +33,15 @@ namespace OpenWorld
         float thirst = 100.0f;     ///< 100 = hydrated, 0 = dehydrated
         float temperature = 20.0f; ///< Current body temperature (Celsius)
         float warmth = 0.5f;       ///< Clothing/shelter warmth factor (0-1)
+
+        [[nodiscard]] const char* SupplyAdvice() const
+        {
+            if (thirst <= 20.0f && hunger <= 20.0f)
+                return "Find water and food";
+            if (thirst <= 20.0f)
+                return "Find water";
+            return hunger <= 20.0f ? "Find food" : "Stable";
+        }
     };
 
     /// @brief Player world position and movement state
@@ -125,7 +134,7 @@ namespace OpenWorld
         PlayerWorldState m_worldState;
         std::vector<FastTravelPoint> m_fastTravelPoints;
         std::unordered_set<uint32_t> m_unlockedPointIds;
-        float m_survivalTickTimer{0.0f};
+        double m_survivalTickTimer{0.0};
         bool m_initialized{false};
     };
 

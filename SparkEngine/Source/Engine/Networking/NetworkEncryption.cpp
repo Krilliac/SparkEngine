@@ -316,15 +316,22 @@ namespace Spark::Net
 
     bool RateLimiter::AllowPacket(uint64_t addressHash)
     {
-        auto now = std::chrono::steady_clock::now();
-        auto& info = m_clients[addressHash];
-
-        // Check if window has expired (1 second sliding window)
-        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - info.windowStart);
-        if (elapsed.count() >= 1000)
+        const auto now = std::chrono::steady_clock::now();
+        auto it = m_clients.find(addressHash);
+        if (it == m_clients.end())
         {
+            if (m_clients.size() >= kMaxTrackedClients)
+                ResetClient(m_windows.begin()->second);
+            it = m_clients.emplace(addressHash, ClientRateInfo{0, now}).first;
+            m_windows.emplace(now, addressHash);
+        }
+        auto& info = it->second;
+        if (now - info.windowStart >= std::chrono::seconds(1))
+        {
+            m_windows.erase({info.windowStart, addressHash});
             info.packetCount = 0;
             info.windowStart = now;
+            m_windows.emplace(now, addressHash);
         }
 
         info.packetCount++;
@@ -341,11 +348,16 @@ namespace Spark::Net
 
     void RateLimiter::ResetClient(uint64_t addressHash)
     {
-        m_clients.erase(addressHash);
+        if (const auto it = m_clients.find(addressHash); it != m_clients.end())
+        {
+            m_windows.erase({it->second.windowStart, addressHash});
+            m_clients.erase(it);
+        }
     }
 
     void RateLimiter::Clear()
     {
+        m_windows.clear();
         m_clients.clear();
     }
 

@@ -134,6 +134,8 @@ namespace Spark::Graphics
 
         if (opts.format > TextureCompressionFormat::BC7 && opts.format != TextureCompressionFormat::Uncompressed)
         {
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "TextureCompressor::Compress unsupported format %u",
+                            static_cast<unsigned>(opts.format));
             return {};
         }
         result.format = opts.format;
@@ -247,6 +249,12 @@ namespace Spark::Graphics
 
         const uint32_t w = std::max(tex.width >> mipLevel, 1u);
         const uint32_t h = std::max(tex.height >> mipLevel, 1u);
+        if (tex.format > TextureCompressionFormat::BC7 && tex.format != TextureCompressionFormat::Uncompressed)
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "TextureCompressor::Decompress unsupported format %u",
+                            static_cast<unsigned>(tex.format));
+            return {};
+        }
         const auto& data = tex.mipData[mipLevel];
         if (data.size() != EstimateCompressedSize(w, h, tex.format))
         {
@@ -256,11 +264,6 @@ namespace Spark::Graphics
         {
             return data;
         }
-        if (tex.format > TextureCompressionFormat::BC7)
-        {
-            return {};
-        }
-
         std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4);
         const auto blockSize = GetBlockSize(tex.format);
         size_t offset = 0;
@@ -271,6 +274,8 @@ namespace Spark::Graphics
                 uint8_t pixels[64]{};
                 if (!DecodeBlock(tex.format, data.data() + offset, pixels))
                 {
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                                    "TextureCompressor::Decompress invalid compressed block at byte %zu", offset);
                     return {};
                 }
                 offset += blockSize;

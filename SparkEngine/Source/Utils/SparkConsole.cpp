@@ -608,8 +608,10 @@ namespace Spark
                    token.find("secret") != std::string::npos || token.find("credential") != std::string::npos ||
                    token.find("api_key") != std::string::npos || token.find("auth=") != std::string::npos;
         };
-        const bool carriesSecret = std::any_of(typedTokens.begin(), typedTokens.end(), secretToken);
-        if (!sensitive && !carriesSecret && !(unrecognized && typedTokens.size() > 1))
+        const bool carriesSecret = std::any_of(typedTokens.begin(), typedTokens.end(), secretToken) ||
+                                   std::any_of(resolvedTokens.begin(), resolvedTokens.end(), secretToken);
+        const bool definesAlias = effective == "alias" && resolvedTokens.size() > 1;
+        if (!sensitive && !carriesSecret && !definesAlias && !(unrecognized && resolvedTokens.size() > 1))
             return commandLine;
 
         // Keep only the name the caller typed: an alias may itself embed the credential.
@@ -878,7 +880,7 @@ namespace Spark
                 inQuotes = !inQuotes;
                 continue;
             }
-            if (c == ' ' && !inQuotes)
+            if ((c == ' ' || (c >= '\t' && c <= '\r')) && !inQuotes)
             {
                 if (!current.empty())
                 {
@@ -949,8 +951,11 @@ namespace Spark
         std::string resolved = cmd;
         for (int depth = 0; depth < 10; ++depth)
         {
-            auto spacePos = resolved.find(' ');
-            std::string firstWord = (spacePos != std::string::npos) ? resolved.substr(0, spacePos) : resolved;
+            const auto start = resolved.find_first_not_of(" \t\n\r\f\v");
+            if (start == std::string::npos)
+                break;
+            const auto spacePos = resolved.find_first_of(" \t\n\r\f\v", start);
+            const std::string firstWord = resolved.substr(start, spacePos - start);
             auto it = m_aliases.find(firstWord);
             if (it == m_aliases.end())
             {

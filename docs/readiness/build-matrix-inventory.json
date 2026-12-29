@@ -2282,7 +2282,7 @@
       "target": "EmptyProject",
       "kind": "shared_library",
       "file": "Templates/EmptyProject/CMakeLists.txt",
-      "line": 24,
+      "line": 20,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -2491,13 +2491,33 @@
       "target": "SparkAssetPipelineCoreTests",
       "kind": "executable",
       "file": "SparkAssetPipelineCore/CMakeLists.txt",
-      "line": 18,
+      "line": 48,
       "conditionFrames": [
         {
-          "id": "SparkAssetPipelineCore/CMakeLists.txt:16",
+          "id": "SparkAssetPipelineCore/CMakeLists.txt:46",
           "branch": 0,
           "branches": [
             "BUILD_TESTS"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "SparkAssetPipelineMiniz",
+      "kind": "static_library",
+      "file": "SparkAssetPipelineCore/CMakeLists.txt",
+      "line": 17,
+      "conditionFrames": [
+        {
+          "id": "SparkAssetPipelineCore/CMakeLists.txt:10",
+          "branch": 2,
+          "branches": [
+            "WIN32",
+            "TARGET miniz",
+            null
           ]
         }
       ],
@@ -3123,7 +3143,7 @@
       "target": "SparkFuzzBenchmarkBaselineJson",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3998,
+      "line": 4006,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3383,7 +3403,7 @@
       "target": "SparkFuzzFreezeBufferBlob",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3947,
+      "line": 3955,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3433,7 +3453,7 @@
       "target": "SparkFuzzLauncherModuleManifest",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3841,
+      "line": 3845,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3443,7 +3463,7 @@
       "target": "SparkFuzzLauncherTemplate",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3836,
+      "line": 3840,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -5286,7 +5306,7 @@
       "declarations": [
         {
           "file": "Templates/EmptyProject/CMakeLists.txt",
-          "line": 24,
+          "line": 20,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -5524,8 +5544,26 @@
       "declarations": [
         {
           "file": "SparkAssetPipelineCore/CMakeLists.txt",
-          "line": 18,
+          "line": 48,
           "kind": "executable",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkAssetPipelineMiniz",
+      "kind": "static_library",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "SparkAssetPipelineCore/CMakeLists.txt",
+          "line": 17,
+          "kind": "static_library",
           "origin": "declaration",
           "definitionScope": [],
           "resolved": true
@@ -6266,7 +6304,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3998,
+          "line": 4006,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6734,7 +6772,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3947,
+          "line": 3955,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6824,7 +6862,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3841,
+          "line": 3845,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6842,7 +6880,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3836,
+          "line": 3840,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],

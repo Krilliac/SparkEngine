@@ -24,6 +24,7 @@
 
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
+#include <cmath>
 
 #include <algorithm>
 #include <array>
@@ -297,7 +298,7 @@ void SparkGameRPGModule::OnUnload()
 
 void SparkGameRPGModule::OnUpdate(float deltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         return;
 
     m_worldSetup->Update(deltaTime);

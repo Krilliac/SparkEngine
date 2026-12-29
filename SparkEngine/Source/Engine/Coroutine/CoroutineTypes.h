@@ -15,6 +15,8 @@
 
 #pragma once
 #include <functional>
+#include <cmath>
+#include <concepts>
 #include <string>
 #include <vector>
 #include <memory>
@@ -56,11 +58,12 @@ namespace Spark
     class WaitForSeconds : public YieldInstruction
     {
       public:
-        explicit WaitForSeconds(float seconds) : m_target(seconds) {}
+        explicit WaitForSeconds(float seconds) : m_target(std::isfinite(seconds) && seconds > 0.0f ? seconds : 0.0f) {}
 
         bool IsReady(float deltaTime) override
         {
-            m_elapsed += deltaTime;
+            if (std::isfinite(deltaTime) && deltaTime > 0.0f)
+                m_elapsed += deltaTime;
             return m_elapsed >= m_target;
         }
 
@@ -414,7 +417,7 @@ namespace Spark
             if (m_cancelled || IsFinished())
                 return;
 
-            while (m_currentStep < static_cast<int>(m_steps.size()))
+            while (!m_cancelled && m_currentStep < static_cast<int>(m_steps.size()))
             {
                 auto& step = m_steps[m_currentStep];
 

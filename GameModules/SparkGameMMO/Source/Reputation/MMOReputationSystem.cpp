@@ -11,6 +11,9 @@
 #include <imgui.h>
 #endif
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <sstream>
 
 namespace MMO
@@ -204,7 +207,17 @@ namespace MMO
         auto& standing = state.standings[factionId];
         standing.factionId = factionId;
         ReputationTier oldTier = standing.tier;
-        standing.reputation += amount;
+        // Clamp the scaled delta before conversion, allowing the full distance between int endpoints.
+        const auto apply = [amount](int& value, double multiplier)
+        {
+            if (!std::isfinite(multiplier))
+                return;
+            constexpr int64_t low = std::numeric_limits<int>::min();
+            constexpr int64_t high = std::numeric_limits<int>::max();
+            const auto delta = static_cast<int64_t>(std::clamp<double>(amount * multiplier, low - high, high - low));
+            value = static_cast<int>(std::clamp<int64_t>(value + delta, low, high));
+        };
+        apply(standing.reputation, 1.0);
         UpdateTier(standing);
 
         if (standing.tier != oldTier)
@@ -221,7 +234,7 @@ namespace MMO
         {
             auto& allyStanding = state.standings[allyId];
             allyStanding.factionId = allyId;
-            allyStanding.reputation += static_cast<int>(amount * mult);
+            apply(allyStanding.reputation, mult);
             UpdateTier(allyStanding);
         }
 
@@ -230,7 +243,7 @@ namespace MMO
         {
             auto& enemyStanding = state.standings[enemyId];
             enemyStanding.factionId = enemyId;
-            enemyStanding.reputation -= static_cast<int>(amount * mult);
+            apply(enemyStanding.reputation, -mult);
             UpdateTier(enemyStanding);
         }
     }

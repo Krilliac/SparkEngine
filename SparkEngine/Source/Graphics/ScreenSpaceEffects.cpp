@@ -20,6 +20,13 @@ namespace Spark::Graphics
 {
     namespace
     {
+        bool ValidSamplingDimensions(const SSAOSettings& settings)
+        {
+            // A float4 per sample must fit in a 64 KiB constant buffer.
+            return settings.noiseSize > 0 && settings.noiseSize <= 16384 && settings.kernelSize > 0 &&
+                   settings.kernelSize <= 4096;
+        }
+
         uint16_t FloatToHalfBits(float value) noexcept
         {
             if (!std::isfinite(value))
@@ -60,6 +67,9 @@ namespace Spark::Graphics
                             width, height);
             return false;
         }
+
+        if (!ValidSamplingDimensions(m_ssaoSettings))
+            return false;
 
         m_width = width;
         m_height = height;
@@ -233,6 +243,9 @@ namespace Spark::Graphics
             return false;
         }
 
+        if (!ValidSamplingDimensions(m_ssaoSettings))
+            return false;
+
         // SSAO render target (half-res or full-res according to m_ssaoSettings.halfResolution, clamped >= 1x1)
         const uint32_t ssaoWidth = std::max(1u, m_ssaoSettings.halfResolution ? (width / 2) : width);
         const uint32_t ssaoHeight = std::max(1u, m_ssaoSettings.halfResolution ? (height / 2) : height);
@@ -255,7 +268,7 @@ namespace Spark::Graphics
         }
 
         // Kernel constant buffer (each sample is 3 floats + 1 padding = 16 bytes)
-        if (m_ssaoKernel.empty())
+        if (m_ssaoKernel.size() != static_cast<size_t>(m_ssaoSettings.kernelSize))
         {
             m_ssaoKernel = SSAOKernel::GenerateKernel(m_ssaoSettings.kernelSize);
         }
@@ -290,20 +303,15 @@ namespace Spark::Graphics
         device->UpdateBuffer(m_gpuKernelBuffer.get(), kernelData.data(), kernelData.size() * sizeof(float));
 
         // Noise texture (noiseSize x noiseSize, R16G16_FLOAT for rotation vectors)
-        if (m_noiseTexture.empty())
-        {
-            m_noiseTexture = SSAOKernel::GenerateNoiseTexture(m_ssaoSettings.noiseSize);
-        }
-
-        const int noiseSize = std::max(1, m_ssaoSettings.noiseSize);
-        if (m_noiseTexture.size() != static_cast<size_t>(noiseSize * noiseSize))
+        const int noiseSize = m_ssaoSettings.noiseSize;
+        if (m_noiseTexture.size() != static_cast<size_t>(noiseSize) * noiseSize)
         {
             m_noiseTexture = SSAOKernel::GenerateNoiseTexture(noiseSize);
         }
 
         // Pack noise rotation vectors into true IEEE-754 R16G16_FLOAT (4 bytes/texel)
         std::vector<uint16_t> noiseFp16;
-        noiseFp16.reserve(static_cast<size_t>(noiseSize * noiseSize) * 2);
+        noiseFp16.reserve(static_cast<size_t>(noiseSize) * noiseSize * 2);
         for (const auto& n : m_noiseTexture)
         {
             noiseFp16.push_back(FloatToHalfBits(n.x));

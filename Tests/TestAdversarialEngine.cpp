@@ -475,9 +475,14 @@ TEST(Adversarial_CVar_ChangeCallback_FiresOnSet)
     EXPECT_EQ(lastOld, 0);
     EXPECT_EQ(lastNew, 10);
 
-    // ReadOnly — callback must NOT fire
-    cv.Set(10); // same value; still fires (value replaced)
+    // Setting an identical value suppresses duplicate change notifications
+    cv.Set(10);
+    EXPECT_EQ(callCount, 1);
+
+    cv.Set(20);
     EXPECT_EQ(callCount, 2);
+    EXPECT_EQ(lastOld, 10);
+    EXPECT_EQ(lastNew, 20);
 }
 
 TEST(Adversarial_CVar_SetFromString_EmptyStringCVar)

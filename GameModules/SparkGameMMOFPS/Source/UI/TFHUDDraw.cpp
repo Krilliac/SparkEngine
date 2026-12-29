@@ -46,20 +46,6 @@ namespace Terrafront
 
     namespace
     {
-        constexpr ImU32 PackHudCol(int r, int g, int b, int a = 255)
-        {
-            return (static_cast<ImU32>(a & 0xFF) << IM_COL32_A_SHIFT) |
-                   (static_cast<ImU32>(b & 0xFF) << IM_COL32_B_SHIFT) |
-                   (static_cast<ImU32>(g & 0xFF) << IM_COL32_G_SHIFT) |
-                   (static_cast<ImU32>(r & 0xFF) << IM_COL32_R_SHIFT);
-        }
-
-        ImU32 FloatHudCol(float r, float g, float b, float a)
-        {
-            const auto toByte = [](float v) { return static_cast<int>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-            return PackHudCol(toByte(r), toByte(g), toByte(b), toByte(a));
-        }
-
         const char* NetRoleTag(const TFGameContext* ctx)
         {
             if (!ctx)
@@ -82,10 +68,11 @@ namespace Terrafront
         {
             frac = std::clamp(frac, 0.0f, 1.0f);
             const float rounding = TFUi::Px(2.0f);
-            dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), PackHudCol(10, 10, 12, 170), rounding);
+            dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), TFUi::Ink(TFUi::Role::SurfaceOverlay, 170),
+                              rounding);
             if (frac > 0.0f)
                 dl->AddRectFilled(pos, ImVec2(pos.x + size.x * frac, pos.y + size.y), fill, rounding);
-            dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), PackHudCol(220, 220, 220, 90), rounding);
+            dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), TFUi::Ink(TFUi::Role::Text, 90), rounding);
         }
 
         void AddTextCentered(ImDrawList* dl, float fontSize, ImVec2 center, ImU32 col, const char* text)
@@ -134,12 +121,12 @@ namespace Terrafront
             const float scale = TFUi::UiScale();
             const ImVec2 c(vp->Pos.x + vp->Size.x * 0.5f + 190.0f * scale, vp->Pos.y + vp->Size.y - 92.0f * scale);
             const float r = 22.0f * scale;
-            ImU32 ring = IM_COL32(140, 205, 255, 235); // ready / fuel
+            ImU32 ring = TFUi::Ink(TFUi::Role::Info, 235); // ready / fuel
             if (v.phase == TFAbilityPhase::Active)
-                ring = IM_COL32(120, 255, 160, 240);
+                ring = TFUi::Ink(TFUi::Role::Success, 240);
             else if (v.phase == TFAbilityPhase::Cooldown)
-                ring = IM_COL32(255, 190, 80, 220);
-            dl->AddCircleFilled(c, r, IM_COL32(16, 20, 26, 200));
+                ring = TFUi::Ink(TFUi::Role::Warning, 220);
+            dl->AddCircleFilled(c, r, TFUi::Ink(TFUi::Role::SurfaceOverlay, 200));
             const float frac = v.fraction01 < 0.0f ? 0.0f : (v.fraction01 > 1.0f ? 1.0f : v.fraction01);
             if (frac > 0.001f)
             {
@@ -149,16 +136,16 @@ namespace Terrafront
             // Text is centred on the slot from its measured size, so it stays centred at any font size.
             const char key[2] = {v.hotkey, '\0'};
             const ImVec2 keySize = ImGui::CalcTextSize(key);
-            dl->AddText(ImVec2(c.x - keySize.x * 0.5f, c.y - keySize.y * 0.5f), IM_COL32(235, 235, 235, 255), key);
+            dl->AddText(ImVec2(c.x - keySize.x * 0.5f, c.y - keySize.y * 0.5f), TFUi::Ink(TFUi::Role::Text), key);
             const ImVec2 nameSize = ImGui::CalcTextSize(v.name.c_str());
             dl->AddText(ImVec2(c.x - nameSize.x * 0.5f, c.y - r - 4.0f * scale - nameSize.y),
-                        IM_COL32(200, 210, 220, 210), v.name.c_str());
+                        TFUi::Ink(TFUi::Role::TextSecondary, 210), v.name.c_str());
             if (v.phase == TFAbilityPhase::Cooldown && v.remainingSec > 0.05f)
             {
                 char cd[16];
                 std::snprintf(cd, sizeof(cd), "%.0fs", v.remainingSec);
                 const ImVec2 cdSize = ImGui::CalcTextSize(cd);
-                dl->AddText(ImVec2(c.x - cdSize.x * 0.5f, c.y + r + 4.0f * scale), IM_COL32(255, 190, 80, 255), cd);
+                dl->AddText(ImVec2(c.x - cdSize.x * 0.5f, c.y + r + 4.0f * scale), TFUi::Ink(TFUi::Role::Warning), cd);
             }
         }
     } // namespace
@@ -235,7 +222,7 @@ namespace Terrafront
                               std::max(0.0f, m_ctx->map->RedeployCountdown()));
                 AddTextCentered(dl, TFUi::Px(20.0f),
                                 ImVec2(vp2->Pos.x + vp2->Size.x * 0.5f, vp2->Pos.y + vp2->Size.y * 0.22f),
-                                IM_COL32(255, 200, 60, 230), line);
+                                TFUi::Ink(TFUi::Role::Warning, 230), line);
             }
         }
         ImGui::End();
@@ -266,7 +253,7 @@ namespace Terrafront
         const float halfFov = 60.0f; // degrees mapped across half the strip
 
         dl->AddRectFilled(ImVec2(cx - stripW * 0.5f, top), ImVec2(cx + stripW * 0.5f, top + stripH),
-                          IM_COL32(10, 12, 16, 130), 4.0f * scale);
+                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 130), 4.0f * scale);
 
         struct Tick
         {
@@ -287,14 +274,15 @@ namespace Terrafront
                 continue;
             const float x = cx + (d / halfFov) * (stripW * 0.5f);
             const bool cardinal = (t.deg == 0 || t.deg == 90 || t.deg == 180 || t.deg == 270);
-            const ImU32 col = cardinal ? IM_COL32(255, 235, 180, 240) : IM_COL32(190, 190, 200, 200);
+            const ImU32 col =
+                cardinal ? TFUi::Ink(TFUi::Role::Warning, 240) : TFUi::Ink(TFUi::Role::TextSecondary, 200);
             dl->AddLine(ImVec2(x, top + 2.0f * scale), ImVec2(x, top + 8.0f * scale), col, 1.5f * scale);
             const ImVec2 sz = ImGui::CalcTextSize(t.label);
             dl->AddText(ImVec2(x - sz.x * 0.5f, top + labelY), col, t.label);
         }
         // Center heading marker.
         dl->AddTriangleFilled(ImVec2(cx - 5.0f * scale, top), ImVec2(cx + 5.0f * scale, top),
-                              ImVec2(cx, top + 6.0f * scale), PackHudCol(255, 255, 255, 230));
+                              ImVec2(cx, top + 6.0f * scale), TFUi::Ink(TFUi::Role::Text, 230));
 
         // Tactical Continent Territory Tally & Network Link Strip directly under compass
         if (m_ctx && m_ctx->regions)
@@ -309,8 +297,8 @@ namespace Terrafront
             const float tallyH = 18.0f * scale;
             const float tx0 = cx - tallyW * 0.5f;
 
-            dl->AddRectFilled(ImVec2(tx0, tallyY), ImVec2(tx0 + tallyW, tallyY + tallyH), PackHudCol(10, 13, 18, 175),
-                              3.0f * scale);
+            dl->AddRectFilled(ImVec2(tx0, tallyY), ImVec2(tx0 + tallyW, tallyY + tallyH),
+                              TFUi::Ink(TFUi::Role::SurfaceOverlay, 175), 3.0f * scale);
 
             // 3-faction proportional control ribbon along top edge of the tactical pill
             const float barH = 3.0f * scale;
@@ -336,7 +324,7 @@ namespace Terrafront
                               hlx, NetRoleTag(m_ctx));
             }
             AddTextCentered(dl, TFUi::Px(12.0f), ImVec2(cx, tallyY + barH + (tallyH - barH) * 0.5f),
-                            PackHudCol(220, 228, 236, 230), stripText);
+                            TFUi::Ink(TFUi::Role::Text, 230), stripText);
         }
     }
 
@@ -358,12 +346,12 @@ namespace Terrafront
         DrawBar(dl, ImVec2(base.x, base.y), ImVec2(barW, healthH),
                 m_view.maxHealth > 0 ? m_view.health / m_view.maxHealth : 0.0f, FactionCol(fac, 0.95f));
         DrawBar(dl, ImVec2(base.x, base.y - healthH), ImVec2(barW, shieldH),
-                m_view.maxShield > 0 ? m_view.shield / m_view.maxShield : 0.0f, IM_COL32(120, 210, 255, 230));
+                m_view.maxShield > 0 ? m_view.shield / m_view.maxShield : 0.0f, TFUi::Ink(TFUi::Role::Info, 230));
 
         char txt[96];
         std::snprintf(txt, sizeof(txt), "%.0f / %.0f", std::max(0.0f, m_view.health), m_view.maxHealth);
         dl->AddText(ImVec2(base.x + barW + 8.0f * scale, base.y + (healthH - ImGui::GetTextLineHeight()) * 0.5f),
-                    IM_COL32(235, 235, 235, 220), txt);
+                    TFUi::Ink(TFUi::Role::Text, 220), txt);
 
         // Class + rank + faction tag line above the bars.
         const char* clsName = ClassFallbackName(m_view.valid ? m_view.cls : m_lastClass);
@@ -376,7 +364,7 @@ namespace Terrafront
         std::snprintf(txt, sizeof(txt), "%s  |  Rank %u", clsName, static_cast<unsigned>(m_rank));
         // Above the shield bar with a small gap, measured from the font so the line never overlaps the bars.
         const float classLineY = base.y - healthH - 6.0f * scale - ImGui::GetTextLineHeight();
-        dl->AddText(ImVec2(base.x, classLineY), IM_COL32(220, 220, 220, 220), txt);
+        dl->AddText(ImVec2(base.x, classLineY), TFUi::Ink(TFUi::Role::Text, 220), txt);
         dl->AddText(ImVec2(base.x + ImGui::CalcTextSize(txt).x + 10.0f * scale, classLineY), FactionCol(fac),
                     FactionTag(fac));
     }
@@ -405,18 +393,19 @@ namespace Terrafront
         }
         const ImVec2 nameSz = ImGui::CalcTextSize(headerBuf);
         dl->AddText(ImVec2(corner.x - nameSz.x, corner.y - 54.0f * scale),
-                    m_weapName.empty() ? PackHudCol(150, 150, 150, 180) : PackHudCol(230, 235, 240, 235), headerBuf);
+                    m_weapName.empty() ? TFUi::Ink(TFUi::Role::TextSecondary, 180) : TFUi::Ink(TFUi::Role::Text, 235),
+                    headerBuf);
 
         // Color-shift magazine readout on low / empty ammo
-        ImU32 ammoCol = PackHudCol(240, 242, 245, 238);
+        ImU32 ammoCol = TFUi::Ink(TFUi::Role::Text, 238);
         float magFrac = 1.0f;
         if (m_weapMag >= 0 && magCap > 0)
         {
             magFrac = std::clamp(static_cast<float>(m_weapMag) / static_cast<float>(magCap), 0.0f, 1.0f);
             if (m_weapMag == 0)
-                ammoCol = PackHudCol(250, 88, 82, 245);
+                ammoCol = TFUi::Ink(TFUi::Role::Error, 245);
             else if (magFrac <= 0.25f)
-                ammoCol = PackHudCol(255, 196, 76, 245);
+                ammoCol = TFUi::Ink(TFUi::Role::Warning, 245);
         }
 
         char ammo[48];
@@ -448,7 +437,8 @@ namespace Terrafront
                 std::snprintf(gr, sizeof(gr), "FRAG x%d", frags);
                 const ImVec2 grSz = ImGui::CalcTextSize(gr);
                 dl->AddText(ImVec2(corner.x - grSz.x, corner.y - 72.0f * scale),
-                            frags > 0 ? PackHudCol(220, 224, 230, 225) : PackHudCol(150, 150, 150, 180), gr);
+                            frags > 0 ? TFUi::Ink(TFUi::Role::Text, 225) : TFUi::Ink(TFUi::Role::TextSecondary, 180),
+                            gr);
             }
         }
 
@@ -456,7 +446,7 @@ namespace Terrafront
         {
             const float pulse = 0.65f + 0.35f * std::sin(static_cast<float>(ImGui::GetTime()) * 8.0f);
             const float reloadProg = (m_ctx && m_ctx->weapons) ? m_ctx->weapons->ReloadProgress01Local() : 0.5f;
-            const ImU32 reloadCol = FloatHudCol(1.0f, 0.76f, 0.24f, pulse);
+            const ImU32 reloadCol = TFUi::FadedInk(TFUi::Role::Warning, pulse);
             DrawBar(dl, ImVec2(corner.x - magBarW, corner.y - 3.0f * scale), ImVec2(magBarW, 5.0f * scale), reloadProg,
                     reloadCol);
             char rl[32];
@@ -468,7 +458,8 @@ namespace Terrafront
         {
             const char* emptyPrompt = "[R] RELOAD";
             const ImVec2 empSz = ImGui::CalcTextSize(emptyPrompt);
-            dl->AddText(ImVec2(corner.x - empSz.x, corner.y + 4.0f * scale), PackHudCol(250, 96, 86, 235), emptyPrompt);
+            dl->AddText(ImVec2(corner.x - empSz.x, corner.y + 4.0f * scale), TFUi::Ink(TFUi::Role::Error, 235),
+                        emptyPrompt);
         }
     }
 
@@ -488,7 +479,7 @@ namespace Terrafront
             const float gap = (4.0f + std::clamp(m_view.speed * 1.4f, 0.0f, 18.0f)) * scale;
             const float len = 8.0f * scale;
             const float thickness = 2.0f * scale;
-            const ImU32 col = IM_COL32(255, 255, 255, 210);
+            const ImU32 col = TFUi::Ink(TFUi::Role::Text, 210);
             dl->AddLine(ImVec2(c.x, c.y - gap - len), ImVec2(c.x, c.y - gap), col, thickness);
             dl->AddLine(ImVec2(c.x, c.y + gap), ImVec2(c.x, c.y + gap + len), col, thickness);
             dl->AddLine(ImVec2(c.x - gap - len, c.y), ImVec2(c.x - gap, c.y), col, thickness);
@@ -500,8 +491,7 @@ namespace Terrafront
         {
             const float dur = m_hitKilled ? kHitmarkerDuration * 2.0f : kHitmarkerDuration;
             const float a = std::clamp(m_hitTimer / dur, 0.0f, 1.0f);
-            const ImU32 hcol = m_hitKilled ? ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 0.25f, 0.2f, a))
-                                           : ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 1.0f, 1.0f, a));
+            const ImU32 hcol = m_hitKilled ? TFUi::FadedInk(TFUi::Role::Error, a) : TFUi::FadedInk(TFUi::Role::Text, a);
             const float g = (m_hitKilled ? 7.0f : 5.0f) * scale;  // inner gap
             const float l = (m_hitKilled ? 12.0f : 9.0f) * scale; // stroke length
             const float d = 0.70710678f;                          // 45 degrees
@@ -527,8 +517,8 @@ namespace Terrafront
 
         // Tactical backing plate so region title & capture state stay legible over bright terrain
         dl->AddRectFilled(ImVec2(pos.x - 12.0f * scale, pos.y - 38.0f * scale),
-                          ImVec2(pos.x + w + 12.0f * scale, pos.y + 18.0f * scale), PackHudCol(10, 13, 18, 185),
-                          4.0f * scale);
+                          ImVec2(pos.x + w + 12.0f * scale, pos.y + 18.0f * scale),
+                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 185), 4.0f * scale);
 
         if (!m_captureRegionName.empty())
         {
@@ -536,23 +526,23 @@ namespace Terrafront
             std::snprintf(regionHeader, sizeof(regionHeader), "[%s] %s  |  Owner: %s",
                           TFUi::TierTag(m_captureRegionTier), m_captureRegionName.c_str(), FactionTag(m_captureOwner));
             AddTextCentered(dl, TFUi::Px(13.0f), ImVec2(pos.x + w * 0.5f, pos.y - 26.0f * scale),
-                            PackHudCol(195, 206, 218, 225), regionHeader);
+                            TFUi::Ink(TFUi::Role::TextSecondary, 225), regionHeader);
         }
 
         const float pulse = 0.70f + 0.30f * std::sin(static_cast<float>(ImGui::GetTime()) * 7.0f);
         const ImU32 barFill = m_captureContested
-                                  ? FloatHudCol(1.0f, 0.68f, 0.16f, pulse)
+                                  ? TFUi::FadedInk(TFUi::Role::Warning, pulse)
                                   : (m_captureFaction != FactionId::None ? FactionCol(m_captureFaction, 0.92f)
                                                                          : FactionCol(m_captureOwner, 0.80f));
         DrawBar(dl, pos, ImVec2(w, 11.0f * scale), m_captureProgress, barFill);
 
         char label[96];
-        ImU32 labelCol = PackHudCol(238, 240, 244, 235);
+        ImU32 labelCol = TFUi::Ink(TFUi::Role::Text, 235);
         if (m_captureContested)
         {
             std::snprintf(label, sizeof(label), "CONTESTED — CAPTURE FROZEN (%d%%)",
                           static_cast<int>(m_captureProgress * 100.0f));
-            labelCol = FloatHudCol(1.0f, 0.78f, 0.25f, pulse);
+            labelCol = TFUi::FadedInk(TFUi::Role::Warning, pulse);
         }
         else if (m_captureFaction == FactionId::None)
         {

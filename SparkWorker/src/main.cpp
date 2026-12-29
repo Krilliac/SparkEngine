@@ -1,4 +1,4 @@
-#include "SparkAssetPipelineCore/AssetCooker.h"
+#include "SparkAssetPipelineCore/CookArguments.h"
 
 #include <filesystem>
 #include <iostream>
@@ -9,6 +9,7 @@ int main(int argc, char** argv)
     std::filesystem::path source;
     std::filesystem::path output;
     std::string expected;
+    Spark::AssetPipeline::CookOptions options;
     bool dryRun = false;
     bool sourceSeen = false;
     bool outputSeen = false;
@@ -39,11 +40,14 @@ int main(int argc, char** argv)
                 expected = value;
             }
         }
+        else if (index + 1 < argc && Spark::AssetPipeline::ParseCookOption(argument, argv[index + 1], options))
+            ++index;
         else if (argument == "--dry-run")
             dryRun = true;
         else
         {
-            std::cerr << "Usage: SparkWorker --source <file> --output <file> --sha256 <digest> [--dry-run]\n";
+            std::cerr << "Usage: SparkWorker --source <file> --output <file> --sha256 <digest> [--dry-run] "
+                      << Spark::AssetPipeline::CookOptionUsage << '\n';
             return argument == "--help" || argument == "-h" ? 0 : 2;
         }
     }
@@ -60,7 +64,7 @@ int main(int argc, char** argv)
         return 1;
     }
     bool updated = false;
-    if (!Spark::AssetPipeline::CookFile(source, output, expected, dryRun, updated, error))
+    if (!Spark::AssetPipeline::CookFile(source, output, expected, dryRun, updated, error, options))
     {
         std::cerr << error << '\n';
         return 1;

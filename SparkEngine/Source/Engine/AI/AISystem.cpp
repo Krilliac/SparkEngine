@@ -87,7 +87,30 @@ namespace Spark::AI
         SPARK_WARN_IF(Spark::LogCategory::AI, deltaTime < 0.0f, "Negative deltaTime in AISystem::Update");
         SPARK_WARN_IF(Spark::LogCategory::AI, deltaTime > 0.5f, "Large deltaTime (>0.5s) in AISystem::Update");
 
-        m_elapsedTime += std::max(0.0f, deltaTime);
+        if (m_updating.exchange(true, std::memory_order_acq_rel))
+        {
+            return;
+        }
+        // Keep snapshots alive until every worker and re-entrant callback has returned.
+        struct UpdateGuard
+        {
+            AISystem& system;
+            std::atomic<bool>& updating;
+            std::atomic<bool>& clearRequested;
+            ~UpdateGuard()
+            {
+                updating.store(false, std::memory_order_release);
+                if (clearRequested.exchange(false, std::memory_order_acq_rel))
+                {
+                    system.ClearBehaviors();
+                }
+            }
+        } updateGuard{*this, m_updating, m_clearRequested};
+        if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
+            deltaTime = 0.0f;
+        }
+        m_elapsedTime += deltaTime;
 
         auto& registry = world.GetRegistry();
         auto view = world.GetEntitiesWith<Transform, AIComponent>();
@@ -160,6 +183,7 @@ namespace Spark::AI
             if (ai.state == AIComponent::State::Dead)
             {
                 m_navQueries.erase(entityKey);
+                ai.navQueryHandle = nullptr;
                 continue;
             }
 
@@ -170,6 +194,7 @@ namespace Spark::AI
                 ai.currentPath.clear();
                 ai.currentPathIndex = 0;
                 m_navQueries.erase(entityKey);
+                ai.navQueryHandle = nullptr;
                 continue;
             }
 
@@ -376,6 +401,11 @@ namespace Spark::AI
 
     void AISystem::ClearBehaviors()
     {
+        if (m_updating.load(std::memory_order_acquire))
+        {
+            m_clearRequested.store(true, std::memory_order_release);
+            return;
+        }
         for (auto& [entityId, binding] : m_entityBindings)
         {
             binding.btInvalidated = true;
