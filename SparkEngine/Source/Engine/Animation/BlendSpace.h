@@ -142,6 +142,23 @@ namespace Spark::Animation
          */
         BlendSpaceResult Evaluate(float paramX, float paramY) const;
 
+        /**
+         * @brief Clamp negative/non-finite weights to 0.0f and normalize positive weights to sum to 1.0f.
+         * @param animations  In/out weighted animation list; zero-weight entries are pruned.
+         * @return            Total positive weight prior to normalization (0.0f when all weights <= 1e-6f).
+         */
+        static float NormalizeWeights(std::vector<WeightedAnimation>& animations);
+
+        /**
+         * @brief Blend multiple sampled poses using unnormalized/possibly-degenerate weights.
+         *
+         * Clamps negative and non-finite weights to 0.0f, normalizes positive weights,
+         * and preserves `basePose` when total positive weight <= 1e-6f.
+         */
+        static void BlendPoses(const std::vector<XMFLOAT4X4>& basePose,
+                               const std::vector<std::vector<XMFLOAT4X4>>& samplePoses,
+                               const std::vector<float>& weights, std::vector<XMFLOAT4X4>& outLocalTransforms);
+
         /** @brief Get the blend space name. */
         const std::string& GetName() const { return m_name; }
 

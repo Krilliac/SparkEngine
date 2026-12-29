@@ -56,8 +56,12 @@ namespace OpenWorld
 
         void Update(const OWPlayerSystem& player, float dt)
         {
-            if (!m_scene)
+            if (!m_scene || !std::isfinite(dt) || dt <= 0.0f)
+            {
                 return;
+            }
+            constexpr float kMaxFrameDeltaSeconds = 0.25f;
+            const float clampedDt = (std::min)(dt, kMaxFrameDeltaSeconds);
             if (!m_scene->IsSessionActive(m_session))
             {
                 Open(m_scene, player);
@@ -69,7 +73,7 @@ namespace OpenWorld
             // Exponential damping gives the same response at different frame rates. Cut on fast travel.
             const float distance =
                 std::hypot(target.posX - m_view.posX, target.posY - m_view.posY, target.posZ - m_view.posZ);
-            const float blend = distance > 30 ? 1.0f : -std::expm1(-5.0f * dt);
+            const float blend = distance > 30 ? 1.0f : -std::expm1(-5.0f * clampedDt);
             m_view.posX = std::lerp(m_view.posX, target.posX, blend);
             m_view.posY = std::lerp(m_view.posY, target.posY, blend);
             m_view.posZ = std::lerp(m_view.posZ, target.posZ, blend);
@@ -80,21 +84,27 @@ namespace OpenWorld
                 return;
             }
 
-            m_elapsed += dt;
+            m_elapsed += clampedDt;
             for (size_t i = 0; i < m_grazers.size(); ++i)
+            {
                 UpdateGrazer(i);
+            }
         }
 
         void Render() const
         {
             if (m_scene)
+            {
                 m_scene->RenderSession(m_session, m_camera);
+            }
         }
 
         void Resize(int width, int height) const
         {
-            if (m_scene)
+            if (m_scene && width > 0 && height > 0)
+            {
                 m_scene->ResizeViewport(m_session, width, height);
+            }
         }
 
         void Close()

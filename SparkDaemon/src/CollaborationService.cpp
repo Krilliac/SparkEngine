@@ -61,6 +61,10 @@ namespace Spark::Daemon
     std::optional<ServiceResponse> CollaborationService::HandleMessage(uint16_t messageType,
                                                                        const std::vector<uint8_t>& payload)
     {
+        if (payload.size() > kMaxPayloadSize)
+        {
+            return MakeError("collaboration request exceeds frame bound");
+        }
         switch (static_cast<CollaborationMessage>(messageType))
         {
         case CollaborationMessage::CreateSessionRequest:

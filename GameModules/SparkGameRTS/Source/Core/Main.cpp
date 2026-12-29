@@ -27,6 +27,7 @@
 #include <cmath>
 #include <Spark/ModuleLog.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <format>
@@ -84,6 +85,11 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
         return false;
     }
 
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
+
     m_context = context;
 
     Spark::ModuleLog::Info(context, "[RTS] Loading Spark RTS module (7 subsystems)...");
@@ -93,6 +99,7 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
     if (!m_unitSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(context, "[RTS] Failed to initialize unit system");
+        OnUnload();
         return false;
     }
 
@@ -101,6 +108,7 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
     if (!m_resourceSystem->Initialize(context, m_unitSystem.get()))
     {
         Spark::ModuleLog::Error(context, "[RTS] Failed to initialize resource system");
+        OnUnload();
         return false;
     }
 
@@ -109,6 +117,7 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
     if (!m_buildingSystem->Initialize(context, m_unitSystem.get(), m_resourceSystem.get()))
     {
         Spark::ModuleLog::Error(context, "[RTS] Failed to initialize building system");
+        OnUnload();
         return false;
     }
 
@@ -117,6 +126,7 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
     if (!m_commandSystem->Initialize(context, m_unitSystem.get(), m_buildingSystem.get()))
     {
         Spark::ModuleLog::Error(context, "[RTS] Failed to initialize command system");
+        OnUnload();
         return false;
     }
 
@@ -125,6 +135,7 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
     if (!m_fogOfWarSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(context, "[RTS] Failed to initialize fog of war system");
+        OnUnload();
         return false;
     }
 
@@ -133,6 +144,7 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
     if (!m_matchSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(context, "[RTS] Failed to initialize match system");
+        OnUnload();
         return false;
     }
 
@@ -143,6 +155,7 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
     if (!m_simulation->Initialize(context, gameplaySystems))
     {
         Spark::ModuleLog::Error(context, "[RTS] Failed to initialize skirmish simulation");
+        OnUnload();
         return false;
     }
 
@@ -160,6 +173,7 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
                                         m_simulation.get()))
     {
         Spark::ModuleLog::Error(context, "[RTS] Failed to initialize playable demo");
+        OnUnload();
         return false;
     }
 
@@ -266,6 +280,7 @@ void SparkGameRTSModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "[RTS] Spark RTS module unloaded");
     m_context = nullptr;
     m_initialized = false;
+    m_paused = false;
 }
 
 void SparkGameRTSModule::OnUpdate(float deltaTime)
@@ -275,19 +290,22 @@ void SparkGameRTSModule::OnUpdate(float deltaTime)
         return;
     }
 
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
     m_demoPresentation->UpdateInput();
     // Frame time only decides how many whole fixed ticks run; the simulated outcome never depends on it.
-    m_simulation->Advance(deltaTime);
+    m_simulation->Advance(clampedDelta);
     m_demoPresentation->SyncKitProps();
     if (m_engineSystems)
     {
-        m_engineSystems->Update(deltaTime, m_demoPresentation.get());
+        m_engineSystems->Update(clampedDelta, m_demoPresentation.get());
     }
 }
 
 void SparkGameRTSModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
     {
         return;
     }
@@ -307,10 +325,11 @@ void SparkGameRTSModule::OnRender()
 
 void SparkGameRTSModule::OnResize(int width, int height)
 {
-    if (m_initialized)
+    if (!m_initialized || width <= 0 || height <= 0)
     {
-        m_demoPresentation->ResizeViewport(width, height);
+        return;
     }
+    m_demoPresentation->ResizeViewport(width, height);
 }
 
 void SparkGameRTSModule::OnPause()

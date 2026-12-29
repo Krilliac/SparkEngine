@@ -93,8 +93,10 @@ bool SparkGameVisualScriptModule::OnLoad(Spark::IEngineContext* context)
     if (!context)
         return false;
 
-    if (m_initialized)
-        return true;
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
     Spark::ModuleLog::Info(m_context, "[VisualScript] Loading visual-script-only game module...");
@@ -169,12 +171,18 @@ void SparkGameVisualScriptModule::OnUnload()
 
     m_context = nullptr;
     m_initialized = false;
+    m_checkStageCamera = false;
     m_paused = false;
     m_pausedScripts.clear();
 }
 
 void SparkGameVisualScriptModule::OnUpdate(float deltaTime)
 {
+    if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+    {
+        return;
+    }
+
     // Script dispatch stays in ECS. The outgoing module can own the camera
     // during OnLoad and release it before this instance receives its first frame.
     if (m_checkStageCamera && m_demo)
@@ -182,20 +190,30 @@ void SparkGameVisualScriptModule::OnUpdate(float deltaTime)
         m_demo->EnsureStageCamera();
         m_checkStageCamera = false;
     }
-    (void)deltaTime;
 }
 
 void SparkGameVisualScriptModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    (void)fixedDeltaTime;
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
+        return;
+    }
 }
 
-void SparkGameVisualScriptModule::OnRender() {}
+void SparkGameVisualScriptModule::OnRender()
+{
+    if (!m_initialized)
+    {
+        return;
+    }
+}
 
 void SparkGameVisualScriptModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
 }
 
 void SparkGameVisualScriptModule::OnPause()

@@ -68,6 +68,21 @@ namespace Spark::Animation
                                     float blendFactor, std::vector<XMFLOAT4X4>& outResult);
 
         /**
+     * @brief Blend an arbitrary set of weighted bone poses safely.
+     *
+     * Clamps negative or non-finite weights to 0.0f, normalizes positive weights so
+     * they sum to 1.0f, and preserves `basePose` when total positive weight <= 1e-6f.
+     *
+     * @param basePose   Fallback/bind pose preserved when total weight is zero or invalid.
+     * @param poses      Candidate local bone poses.
+     * @param weights    Per-pose weights (may be unnormalized, negative, zero, or non-finite).
+     * @param outResult  Output blended local transforms.
+     */
+        static void BlendWeightedTransforms(const std::vector<XMFLOAT4X4>& basePose,
+                                            const std::vector<std::vector<XMFLOAT4X4>>& poses,
+                                            const std::vector<float>& weights, std::vector<XMFLOAT4X4>& outResult);
+
+        /**
      * @brief Compute final GPU-ready skinning matrices from local bone transforms.
      *
      * Walks the hierarchy parent-before-child, multiplies up the chain, then

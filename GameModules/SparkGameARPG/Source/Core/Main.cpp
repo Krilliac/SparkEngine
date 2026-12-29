@@ -76,7 +76,14 @@ Spark::ModuleInfo SparkGameARPGModule::GetModuleInfo() const
 bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
 
@@ -213,8 +220,10 @@ void SparkGameARPGModule::OnUnload()
 {
     if (!m_initialized && !m_context && !m_heroSystem && !m_combatSystem && !m_lootSystem && !m_dungeonSystem &&
         !m_skillSystem && !m_monsterSystem && !m_engineSystems && !m_demoEncounter && !m_actorPresentation && !m_hud &&
-        !m_cryptFloorEntity && !m_mainCameraEntity)
+        !m_cryptFloorEntity && !m_mainCameraEntity && m_registeredConsoleCommands.empty())
+    {
         return;
+    }
 
     // Validation callbacks belong to this module's category; drop them before unload.
     if (Spark::IStateValidation* stateRules = m_context ? m_context->GetStateValidation() : nullptr)
@@ -288,12 +297,21 @@ void SparkGameARPGModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "[ARPG] Spark ARPG module unloaded");
     m_context = nullptr;
     m_initialized = false;
+    m_paused = false;
+    m_attackHeld = false;
+    m_skillHeld = false;
+    m_restartHeld = false;
 }
 
 void SparkGameARPGModule::OnUpdate(float deltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
         return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
 
     ::World* world = m_context ? m_context->GetWorld() : nullptr;
     if (world != m_ownedWorld || !m_mainCameraEntity ||
@@ -302,13 +320,13 @@ void SparkGameARPGModule::OnUpdate(float deltaTime)
         EnsureDungeonShowcase();
     }
 
-    m_heroSystem->Update(deltaTime);
-    m_combatSystem->Update(deltaTime);
-    m_skillSystem->Update(deltaTime);
-    m_dungeonSystem->Update(deltaTime);
+    m_heroSystem->Update(clampedDelta);
+    m_combatSystem->Update(clampedDelta);
+    m_skillSystem->Update(clampedDelta);
+    m_dungeonSystem->Update(clampedDelta);
     m_demoEncounter->Update();
-    m_monsterSystem->Update(deltaTime);
-    m_engineSystems->Update(deltaTime);
+    m_monsterSystem->Update(clampedDelta);
+    m_engineSystems->Update(clampedDelta);
     UpdateDemoInput();
     // Last, so the World reflects this frame's attacks, kills, spawns and any console-driven restart or load.
     m_actorPresentation->SyncActors();
@@ -322,21 +340,29 @@ void SparkGameARPGModule::OnUpdate(float deltaTime)
 void SparkGameARPGModule::OnFixedUpdate(float fixedDeltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
 
-    m_combatSystem->FixedUpdate(fixedDeltaTime);
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(fixedDeltaTime, kMaxFrameDeltaSeconds);
+    m_combatSystem->FixedUpdate(clampedDelta);
 }
 
 void SparkGameARPGModule::OnRender()
 {
     if (!m_initialized)
+    {
         return;
+    }
 }
 
 void SparkGameARPGModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
 }
 
 void SparkGameARPGModule::OnPause()

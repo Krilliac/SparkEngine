@@ -610,6 +610,10 @@ namespace RTS
 
     void RTSDemoPresentation::ResizeViewport(int width, int height)
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
         auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
         if (scene && m_session != Spark::InvalidTemplateSceneSession)
         {

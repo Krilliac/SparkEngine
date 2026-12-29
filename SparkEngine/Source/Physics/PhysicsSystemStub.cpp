@@ -15,7 +15,16 @@
 #include "Utils/Hash.h"
 #include "Utils/Validate.h"
 #include <algorithm>
+#include <cmath>
 #include <sstream>
+
+namespace
+{
+    bool IsFiniteStubVec3(const DirectX::XMFLOAT3& v) noexcept
+    {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    }
+} // namespace
 
 // Legacy global removed — PhysicsBodyImpl now uses EngineContext::Get()->GetPhysics()
 
@@ -147,7 +156,7 @@ ConstraintType StringToConstraintType(const std::string& str)
 // PhysicsBody — stub
 // ============================================================================
 
-PhysicsBody::PhysicsBody(const PhysicsBodyDesc& desc, uint32_t /*joltBodyID*/) : m_desc(desc), m_joltBodyID(0) {}
+PhysicsBody::PhysicsBody(const PhysicsBodyDesc& desc, uint32_t joltBodyID) : m_desc(desc), m_joltBodyID(joltBodyID) {}
 
 PhysicsBody::~PhysicsBody() = default;
 
@@ -158,6 +167,10 @@ XMFLOAT3 PhysicsBody::GetPosition() const
 
 void PhysicsBody::SetPosition(const XMFLOAT3& position)
 {
+    if (!IsFiniteStubVec3(position))
+    {
+        return;
+    }
     m_desc.position = position;
 }
 
@@ -168,6 +181,10 @@ XMFLOAT3 PhysicsBody::GetRotation() const
 
 void PhysicsBody::SetRotation(const XMFLOAT3& rotation)
 {
+    if (!IsFiniteStubVec3(rotation))
+    {
+        return;
+    }
     m_desc.rotation = rotation;
 }
 
@@ -185,6 +202,10 @@ XMFLOAT3 PhysicsBody::GetLinearVelocity() const
 
 void PhysicsBody::SetLinearVelocity(const XMFLOAT3& velocity)
 {
+    if (!IsFiniteStubVec3(velocity))
+    {
+        return;
+    }
     m_desc.linearVelocity = velocity;
 }
 
@@ -195,6 +216,10 @@ XMFLOAT3 PhysicsBody::GetAngularVelocity() const
 
 void PhysicsBody::SetAngularVelocity(const XMFLOAT3& velocity)
 {
+    if (!IsFiniteStubVec3(velocity))
+    {
+        return;
+    }
     m_desc.angularVelocity = velocity;
 }
 
@@ -213,11 +238,21 @@ float PhysicsBody::GetMass() const
 
 void PhysicsBody::SetMass(float mass)
 {
+    if (!std::isfinite(mass) || mass < 0.0f)
+    {
+        return;
+    }
     m_desc.mass = mass;
 }
 
 void PhysicsBody::SetMaterial(const PhysicsMaterial& material)
 {
+    if (!std::isfinite(material.friction) || !std::isfinite(material.restitution) ||
+        !std::isfinite(material.linearDamping) || !std::isfinite(material.angularDamping) ||
+        !std::isfinite(material.density))
+    {
+        return;
+    }
     m_desc.material = material;
 }
 
@@ -363,6 +398,32 @@ HRESULT PhysicsSystem::Initialize()
     return S_OK;
 }
 
+void PhysicsSystem::PurgeBodyTracking(uint32_t joltBodyID)
+{
+    m_bodyIDMap.erase(joltBodyID);
+    m_bodyInstanceIds.erase(joltBodyID);
+    std::erase_if(m_activeTriggerPairs, [joltBodyID](const TriggerPair& pair)
+                  { return pair.bodyIdA == joltBodyID || pair.bodyIdB == joltBodyID; });
+    if (m_inFlightTriggerPairs != nullptr)
+    {
+        std::erase_if(*m_inFlightTriggerPairs, [joltBodyID](const TriggerPair& pair)
+                      { return pair.bodyIdA == joltBodyID || pair.bodyIdB == joltBodyID; });
+    }
+    m_surfaceVelocities.erase(joltBodyID);
+}
+
+void PhysicsSystem::PurgeAllBodyTracking()
+{
+    m_bodyIDMap.clear();
+    m_bodyInstanceIds.clear();
+    m_activeTriggerPairs.clear();
+    if (m_inFlightTriggerPairs != nullptr)
+    {
+        m_inFlightTriggerPairs->clear();
+    }
+    m_surfaceVelocities.clear();
+}
+
 void PhysicsSystem::Shutdown()
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
@@ -377,22 +438,34 @@ void PhysicsSystem::Shutdown()
     m_bodies.clear();
     m_constraints.clear();
     m_namedBodies.clear();
-    m_bodyIDMap.clear();
+    PurgeAllBodyTracking();
+    m_collisionCallback = nullptr;
+    m_triggerCallback = nullptr;
+    m_eventBus = nullptr;
+    m_accumulator = 0.0f;
+    m_interpolationAlpha = 1.0f;
     m_shapeCache.clear();
     m_materials.clear();
 }
 
-void PhysicsSystem::Update(float /*deltaTime*/) {}
+void PhysicsSystem::Update(float deltaTime)
+{
+    if (m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f || !std::isfinite(m_timeStep) || m_timeStep <= 0.0f)
+    {
+        return;
+    }
+    m_interpolationAlpha = std::clamp(m_interpolationAlpha, 0.0f, 1.0f);
+}
 
 uint32_t PhysicsSystem::StepFixed(uint32_t /*stepCount*/, float interpolationAlpha)
 {
+    if (m_paused || !std::isfinite(m_timeStep) || m_timeStep <= 0.0f)
+    {
+        return 0;
+    }
     // Mirror the real implementation: refresh the interpolation alpha even with no
     // simulation so interpolated transform reads stay well-defined without Jolt.
-    if (interpolationAlpha < 0.0f)
-        interpolationAlpha = 0.0f;
-    else if (interpolationAlpha > 1.0f)
-        interpolationAlpha = 1.0f;
-    m_interpolationAlpha = interpolationAlpha;
+    m_interpolationAlpha = std::isfinite(interpolationAlpha) ? std::clamp(interpolationAlpha, 0.0f, 1.0f) : 1.0f;
     return 0;
 }
 
@@ -408,11 +481,18 @@ XMFLOAT3 PhysicsSystem::GetGravity() const
 
 std::shared_ptr<PhysicsBody> PhysicsSystem::CreateBody(const PhysicsBodyDesc& desc)
 {
-    auto body = std::make_shared<PhysicsBody>(desc, 0);
+    if (!IsFiniteStubVec3(desc.position) || !IsFiniteStubVec3(desc.rotation))
+    {
+        return nullptr;
+    }
+    const uint32_t stubId = static_cast<uint32_t>(m_nextBodyInstanceId & 0x7FFFFFFFu);
+    auto body = std::make_shared<PhysicsBody>(desc, stubId);
     body->SetOwningSystem(this);
     body->SetCollisionGroup(desc.collisionGroup);
     body->SetCollisionMask(desc.collisionMask);
     m_bodies.push_back(body);
+    m_bodyIDMap[stubId] = body.get();
+    m_bodyInstanceIds[stubId] = m_nextBodyInstanceId++;
     if (!desc.name.empty())
     {
         m_namedBodies[desc.name] = body;
@@ -422,8 +502,12 @@ std::shared_ptr<PhysicsBody> PhysicsSystem::CreateBody(const PhysicsBodyDesc& de
 
 void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
 {
-    SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Physics, body);
+    if (!body)
+    {
+        return;
+    }
 
+    PurgeBodyTracking(body->GetJoltBodyID());
     if (!body->GetName().empty())
     {
         m_namedBodies.erase(body->GetName());
@@ -443,7 +527,7 @@ void PhysicsSystem::RemoveAllBodies()
     }
     m_bodies.clear();
     m_namedBodies.clear();
-    m_bodyIDMap.clear();
+    PurgeAllBodyTracking();
 }
 
 std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateHingeConstraint(

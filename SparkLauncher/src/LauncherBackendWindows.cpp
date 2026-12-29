@@ -8,7 +8,12 @@
 
 #ifdef _WIN32
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "LauncherBackend.h"
+#include "LauncherPaths.h"
 #include "LauncherViews.h"
 
 #include "SparkUI/Dpi.h"
@@ -29,6 +34,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -63,7 +69,10 @@ namespace SparkLauncher
 
         LONG ScaleToDevice(int logical, float scale)
         {
-            return static_cast<LONG>(std::lround(static_cast<float>(logical) * scale));
+            const double pixels = static_cast<double>(std::max(1, logical)) * SanitizeLauncherScale(scale);
+            // Leave headroom for AdjustWindowRectEx's frame additions before converting to LONG.
+            return static_cast<LONG>(
+                std::round(std::min(pixels, static_cast<double>((std::numeric_limits<LONG>::max)() / 4))));
         }
 
         std::wstring Utf8ToWide(const char* text)
@@ -169,7 +178,7 @@ namespace SparkLauncher
             sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
 
             UINT createFlags = 0;
-            D3D_FEATURE_LEVEL featureLevel;
+            D3D_FEATURE_LEVEL featureLevel{};
             const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
             if (D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createFlags, levels, 2,
                                               D3D11_SDK_VERSION, &sd, &g_swapChain, &g_d3dDevice, &featureLevel,
@@ -185,12 +194,14 @@ namespace SparkLauncher
         LRESULT WINAPI WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         {
             if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam))
+            {
                 return true;
+            }
             switch (msg)
             {
             case WM_SIZE:
-                if (g_d3dDevice && g_d3dContext && g_swapChain && wParam != SIZE_MINIMIZED && LOWORD(lParam) != 0 &&
-                    HIWORD(lParam) != 0)
+                if (g_d3dDevice && g_d3dContext && g_swapChain && wParam != SIZE_MINIMIZED && !IsIconic(hwnd) &&
+                    IsLauncherExtentUsable(static_cast<float>(LOWORD(lParam)), static_cast<float>(HIWORD(lParam))))
                 {
                     g_d3dContext->OMSetRenderTargets(0, nullptr, nullptr);
                     CleanupRenderTarget();
@@ -218,11 +229,15 @@ namespace SparkLauncher
                 // Windows suggests a rectangle that keeps the window's logical size on the new monitor;
                 // the UI scale follows at the start of the next frame (Spark::Ui::BeginFrameScale).
                 const auto* suggested = reinterpret_cast<const RECT*>(lParam);
-                SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
-                             suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+                if (suggested != nullptr && suggested->right > suggested->left && suggested->bottom > suggested->top)
+                {
+                    SetWindowPos(hwnd, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
+                                 suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
                 if (ImGui::GetCurrentContext())
                 {
-                    Spark::Ui::RequestScale(static_cast<float>(HIWORD(wParam)) / kBaseDpi, Spark::Ui::UserScale());
+                    Spark::Ui::RequestScale(SanitizeLauncherScale(static_cast<float>(HIWORD(wParam)) / kBaseDpi),
+                                            SanitizeLauncherScale(Spark::Ui::UserScale()));
                 }
                 return 0;
             }
@@ -243,7 +258,9 @@ namespace SparkLauncher
                 break;
             case WM_SYSCOMMAND:
                 if ((wParam & 0xfff0) == SC_KEYMENU)
+                {
                     return 0;
+                }
                 break;
             case WM_DESTROY:
                 g_quit = true;
@@ -287,11 +304,15 @@ namespace SparkLauncher
                 SystemParametersInfoW(SPI_GETWORKAREA, 0, &monitorInfo.rcWork, 0);
             }
             const RECT& work = monitorInfo.rcWork;
-            const float scale = ImGui_ImplWin32_GetDpiScaleForMonitor(monitor);
+            const float scale = SanitizeLauncherScale(ImGui_ImplWin32_GetDpiScaleForMonitor(monitor));
             RECT frame{0, 0, ScaleToDevice(spec.width, scale), ScaleToDevice(spec.height, scale)};
             AdjustWindowRectEx(&frame, kWindowStyle, FALSE, 0);
             const LONG workWidth = work.right - work.left;
             const LONG workHeight = work.bottom - work.top;
+            if (workWidth <= 0 || workHeight <= 0)
+            {
+                return false;
+            }
             const LONG width = (std::min)(frame.right - frame.left, workWidth);
             const LONG height = (std::min)(frame.bottom - frame.top, workHeight);
             const LONG x = work.left + (workWidth - width) / 2;
@@ -311,14 +332,16 @@ namespace SparkLauncher
 
     bool Backend_Init(const BackendWindowSpec& spec)
     {
+        g_quit = false;
+        g_systemAppearanceChanged = false;
         if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS))
         {
             return false;
         }
         // Before any window class exists, so every window of the process is per-monitor aware.
         Spark::Ui::EnableProcessDpiAwareness();
-        g_minClientWidth = spec.minWidth;
-        g_minClientHeight = spec.minHeight;
+        g_minClientWidth = std::max(1, spec.minWidth);
+        g_minClientHeight = std::max(1, spec.minHeight);
 
         const HINSTANCE instance = GetModuleHandleW(nullptr);
         if (!RegisterWindowClass(instance) || !CreateCentredWindow(spec, instance) || !CreateDeviceAndSwapChain())
@@ -352,16 +375,27 @@ namespace SparkLauncher
 
     bool Backend_BeginFrame()
     {
-        MSG msg;
+        MSG msg{};
         while (PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE))
         {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
             if (msg.message == WM_QUIT)
+            {
                 g_quit = true;
+            }
         }
         if (g_quit)
+        {
             return false;
+        }
+        RECT client{};
+        if (IsIconic(g_hwnd) || !GetClientRect(g_hwnd, &client) || client.right <= client.left ||
+            client.bottom <= client.top)
+        {
+            // A minimized launcher has no swap/present throttle. Wait for input instead of spinning.
+            MsgWaitForMultipleObjectsEx(0, nullptr, 100, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        }
 
         // A light/dark or High Contrast switch made while the launcher runs is followed between frames,
         // where SetTokens rebuilds the style at once, so the caption reads the new SurfaceSunken.
@@ -377,6 +411,15 @@ namespace SparkLauncher
         Spark::Ui::BeginFrameScale();
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
+        ImGuiIO& io = ImGui::GetIO();
+        if (IsIconic(g_hwnd) || !IsLauncherExtentUsable(io.DisplaySize.x, io.DisplaySize.y))
+        {
+            io.DisplaySize = ImVec2(0.0f, 0.0f);
+        }
+        if (!IsLauncherExtentUsable(io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y))
+        {
+            io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+        }
         ImGui::NewFrame();
         return true;
     }
@@ -384,7 +427,9 @@ namespace SparkLauncher
     void Backend_EndFrame()
     {
         ImGui::Render();
-        if (!g_d3dContext || !g_swapChain)
+        const ImGuiIO& io = ImGui::GetIO();
+        if (!g_d3dContext || !g_swapChain || IsIconic(g_hwnd) ||
+            !IsLauncherExtentUsable(io.DisplaySize.x, io.DisplaySize.y))
         {
             return;
         }

@@ -763,7 +763,7 @@ namespace SparkEditor
         const std::string& editorDataDir = m_editorDataDirectory;
         try
         {
-            fs::create_directories(editorDataDir);
+            fs::create_directories(PathFromUtf8(editorDataDir));
         }
         catch (const std::exception& e)
         {
@@ -1835,10 +1835,10 @@ namespace SparkEditor
 
             m_recentProjects.insert(m_recentProjects.begin(), rp);
 
-            // Keep max 10
-            if (m_recentProjects.size() > 10)
+            // Use the same limit as the shared recent-project document.
+            if (m_recentProjects.size() > kMaxRecentProjects)
             {
-                m_recentProjects.resize(10);
+                m_recentProjects.resize(kMaxRecentProjects);
             }
         }
         SaveRecentProjectsList();
@@ -2397,6 +2397,10 @@ namespace SparkEditor
             return;
         }
 
+        if (content.starts_with("\xef\xbb\xbf"))
+        {
+            content.erase(0, 3);
+        }
         for (RecentProject& rp : ReadRecentProjectsDocument(content))
         {
             if (m_recentProjects.size() >= kMaxRecentProjects)
@@ -2427,18 +2431,22 @@ namespace SparkEditor
 
     void ProjectManager::SaveRecentProjectsList()
     {
-        std::string filePath = GetRecentProjectsFilePath();
+        std::lock_guard<std::mutex> lock(m_recentProjectsMutex);
+        const std::string filePath = GetRecentProjectsFilePath();
 
         try
         {
             const fs::path nativeFilePath = PathFromUtf8(filePath);
             fs::create_directories(nativeFilePath.parent_path());
 
-            std::ofstream file(nativeFilePath);
-            if (!file.is_open())
+            std::error_code saveEc;
+            if (!Spark::SaveFileDurability::WriteFileAtomically(nativeFilePath,
+                                                                WriteRecentProjectsDocument(m_recentProjects),
+                                                                /*retainBackup=*/false, saveEc))
+            {
+                std::cerr << "Error saving recent projects: " << saveEc.message() << "\n";
                 return;
-            file << WriteRecentProjectsDocument(m_recentProjects);
-            file.close();
+            }
 
             if (m_fileCache)
             {

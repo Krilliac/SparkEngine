@@ -22,21 +22,31 @@ namespace Spark::Animation
     namespace
     {
 
+        bool IsFinitePoseVec3(const XMFLOAT3& v) noexcept
+        {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+
         /** @brief Compute quaternion dot product. */
         float QuatDot(const XMFLOAT4& a, const XMFLOAT4& b)
         {
             return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
         }
 
-        /** @brief Normalize a quaternion. */
+        /** @brief Normalize a quaternion safely (identity fallback on zero/non-finite norm). */
         XMFLOAT4 QuatNormalize(const XMFLOAT4& q)
         {
-            float len = std::sqrt(QuatDot(q, q));
-            if (len < 0.0001f)
+            if (!std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z) || !std::isfinite(q.w))
             {
                 return {0.0f, 0.0f, 0.0f, 1.0f};
             }
-            float inv = 1.0f / len;
+            const double lenSq = static_cast<double>(q.x) * q.x + static_cast<double>(q.y) * q.y +
+                                 static_cast<double>(q.z) * q.z + static_cast<double>(q.w) * q.w;
+            if (!std::isfinite(lenSq) || lenSq <= 1.0e-12)
+            {
+                return {0.0f, 0.0f, 0.0f, 1.0f};
+            }
+            const float inv = static_cast<float>(1.0 / std::sqrt(lenSq));
             return {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
         }
 
@@ -134,6 +144,11 @@ namespace Spark::Animation
         }
 
         auto& bone = pose.boneTransforms[m_boneIndex];
+        if (!IsFinitePoseVec3(m_target) || !IsFinitePoseVec3(bone.position) || !std::isfinite(m_weight))
+        {
+            return;
+        }
+        bone.rotation = QuatNormalize(bone.rotation);
 
         // Direction from bone position to target
         XMFLOAT3 toTarget = {m_target.x - bone.position.x, m_target.y - bone.position.y, m_target.z - bone.position.z};
@@ -191,7 +206,8 @@ namespace Spark::Animation
         // Validate bone indices
         auto boneCount = static_cast<int32_t>(pose.boneTransforms.size());
         if (m_shoulderIndex < 0 || m_shoulderIndex >= boneCount || m_elbowIndex < 0 || m_elbowIndex >= boneCount ||
-            m_handIndex < 0 || m_handIndex >= boneCount)
+            m_handIndex < 0 || m_handIndex >= boneCount || m_shoulderIndex == m_elbowIndex ||
+            m_elbowIndex == m_handIndex || m_shoulderIndex == m_handIndex)
         {
             SPARK_LOG_WARN(LogCategory::Animation,
                            "AimIKModifier: invalid bone indices (shoulder=%d, elbow=%d, hand=%d, boneCount=%d)",
@@ -200,6 +216,10 @@ namespace Spark::Animation
         }
 
         auto& hand = pose.boneTransforms[m_handIndex];
+        if (!IsFinitePoseVec3(m_target) || !IsFinitePoseVec3(hand.position) || !std::isfinite(m_weight))
+        {
+            return;
+        }
 
         // Direction from hand to aim target
         XMFLOAT3 toTarget = {m_target.x - hand.position.x, m_target.y - hand.position.y, m_target.z - hand.position.z};
@@ -251,17 +271,30 @@ namespace Spark::Animation
 
     void FootPlacementModifier::SetGroundHeights(float leftGroundY, float rightGroundY)
     {
-        m_leftGroundY = leftGroundY;
-        m_rightGroundY = rightGroundY;
+        if (std::isfinite(leftGroundY))
+        {
+            m_leftGroundY = leftGroundY;
+        }
+        if (std::isfinite(rightGroundY))
+        {
+            m_rightGroundY = rightGroundY;
+        }
     }
 
     void FootPlacementModifier::Apply(PoseContext& pose)
     {
+        if (!std::isfinite(m_weight) || !std::isfinite(m_maxAdjustment) || m_maxAdjustment < 0.0f)
+        {
+            return;
+        }
         auto boneCount = static_cast<int32_t>(pose.boneTransforms.size());
 
-        bool hasLeftFoot = (m_leftFootIndex >= 0 && m_leftFootIndex < boneCount);
-        bool hasRightFoot = (m_rightFootIndex >= 0 && m_rightFootIndex < boneCount);
-        bool hasPelvis = (m_pelvisIndex >= 0 && m_pelvisIndex < boneCount);
+        bool hasLeftFoot = (m_leftFootIndex >= 0 && m_leftFootIndex < boneCount) &&
+                           std::isfinite(pose.boneTransforms[m_leftFootIndex].position.y);
+        bool hasRightFoot = (m_rightFootIndex >= 0 && m_rightFootIndex < boneCount) &&
+                            std::isfinite(pose.boneTransforms[m_rightFootIndex].position.y);
+        bool hasPelvis = (m_pelvisIndex >= 0 && m_pelvisIndex < boneCount) &&
+                         std::isfinite(pose.boneTransforms[m_pelvisIndex].position.y);
 
         if (!hasLeftFoot && !hasRightFoot)
         {
@@ -322,6 +355,10 @@ namespace Spark::Animation
 
     bool PoseModifierStack::RemoveModifier(const char* name)
     {
+        if (name == nullptr)
+        {
+            return false;
+        }
         auto it =
             std::remove_if(m_modifiers.begin(), m_modifiers.end(), [name](const std::unique_ptr<IPoseModifier>& mod)
                            { return std::strcmp(mod->GetName(), name) == 0; });

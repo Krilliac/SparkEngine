@@ -77,7 +77,7 @@ namespace Spark::AssetPipeline
         static constexpr uint32_t Version = 1;
         [[nodiscard]] static bool Cook(std::span<const uint8_t> source, std::string_view filename,
                                        const ShaderCookOptions& options, std::vector<uint8_t>& output,
-                                       std::string& error);
+                                       std::string& error, std::string* normalizedSourceSha256 = nullptr);
     };
 
     [[nodiscard]] bool ComputeSha256(std::span<const uint8_t> data, std::string& digest);
@@ -91,7 +91,7 @@ namespace Spark::AssetPipeline
         std::string sha256;
         std::uintmax_t size = 0;
         bool updated = false;
-        std::string sourceSha256;
+        std::string sourceSha256; ///< Effective input bytes (LF-normalized for processed shaders only).
         std::string processorName = "RawPassthrough";
         uint32_t processorVersion = 1;
         std::string cacheKey;

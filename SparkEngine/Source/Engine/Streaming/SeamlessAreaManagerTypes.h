@@ -101,6 +101,9 @@ namespace Spark::Streaming
 
         /** @brief Only areas with a forward dot product >= this threshold get the bias. */
         float directionalDotThreshold = 0.25f;
+
+        /// @brief Minimum gap between load and unload radii, in world units (at least 1).
+        float hysteresisMargin = 25.0f;
     };
 
     // ========================================================================

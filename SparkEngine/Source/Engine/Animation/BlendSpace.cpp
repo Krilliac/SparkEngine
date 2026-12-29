@@ -10,6 +10,7 @@
  */
 
 #include "BlendSpace.h"
+#include "AnimationEvaluator.h"
 #include "../../Utils/Validate.h"
 
 #include <algorithm>
@@ -19,6 +20,16 @@
 namespace Spark::Animation
 {
 
+    namespace
+    {
+        constexpr float kMinBlendSpaceWeightSum = 1.0e-6f;
+
+        float SanitizePlaybackSpeed(float speed) noexcept
+        {
+            return std::isfinite(speed) ? speed : 1.0f;
+        }
+    } // namespace
+
     // =========================================================================
     // BlendSpace2D
     // =========================================================================
@@ -27,14 +38,79 @@ namespace Spark::Animation
 
     void BlendSpace2D::AddSample(const XMFLOAT2& position, const std::string& animName, float playbackSpeed)
     {
+        if (!std::isfinite(position.x) || !std::isfinite(position.y))
+        {
+            SPARK_LOG_WARN(LogCategory::Animation, "BlendSpace '%s': rejected sample '%s' with non-finite coordinates",
+                           m_name.c_str(), animName.c_str());
+            return;
+        }
+
         BlendSpaceSample sample;
         sample.position = position;
         sample.animationName = animName;
-        sample.playbackSpeed = playbackSpeed;
+        sample.playbackSpeed = SanitizePlaybackSpeed(playbackSpeed);
         m_samples.push_back(std::move(sample));
         m_dirty = true;
         SPARK_LOG_INFO(LogCategory::Animation, "BlendSpace '%s': added sample '%s' at (%.2f, %.2f)", m_name.c_str(),
                        animName.c_str(), position.x, position.y);
+    }
+
+    float BlendSpace2D::NormalizeWeights(std::vector<WeightedAnimation>& animations)
+    {
+        double totalPositive = 0.0;
+        for (auto& entry : animations)
+        {
+            entry.playbackSpeed = SanitizePlaybackSpeed(entry.playbackSpeed);
+            if (!std::isfinite(entry.weight) || entry.weight <= 0.0f)
+            {
+                entry.weight = 0.0f;
+                continue;
+            }
+            totalPositive += static_cast<double>(entry.weight);
+        }
+
+        if (!std::isfinite(totalPositive) || totalPositive <= static_cast<double>(kMinBlendSpaceWeightSum))
+        {
+            animations.clear();
+            return 0.0f;
+        }
+
+        const float invTotal = static_cast<float>(1.0 / totalPositive);
+        std::erase_if(animations,
+                      [invTotal](WeightedAnimation& entry)
+                      {
+                          entry.weight *= invTotal;
+                          return !std::isfinite(entry.weight) || entry.weight <= kMinBlendSpaceWeightSum;
+                      });
+
+        // Re-normalize if any sub-threshold entry was pruned.
+        double postSum = 0.0;
+        for (const auto& entry : animations)
+        {
+            postSum += static_cast<double>(entry.weight);
+        }
+        if (postSum > static_cast<double>(kMinBlendSpaceWeightSum) && std::isfinite(postSum))
+        {
+            const float invPost = static_cast<float>(1.0 / postSum);
+            for (auto& entry : animations)
+            {
+                entry.weight *= invPost;
+            }
+        }
+        else
+        {
+            animations.clear();
+            return 0.0f;
+        }
+
+        return static_cast<float>(totalPositive);
+    }
+
+    void BlendSpace2D::BlendPoses(const std::vector<XMFLOAT4X4>& basePose,
+                                  const std::vector<std::vector<XMFLOAT4X4>>& samplePoses,
+                                  const std::vector<float>& weights, std::vector<XMFLOAT4X4>& outLocalTransforms)
+    {
+        AnimationEvaluator::BlendWeightedTransforms(basePose, samplePoses, weights, outLocalTransforms);
     }
 
     bool BlendSpace2D::RemoveSample(const std::string& animName)
@@ -68,15 +144,26 @@ namespace Spark::Animation
             return result;
         }
 
-        // Single sample: return it with weight 1.0
-        if (m_samples.size() == 1)
+        auto makeFallbackResult = [this]()
         {
+            BlendSpaceResult fallback;
             WeightedAnimation wa;
             wa.animationName = m_samples[0].animationName;
             wa.weight = 1.0f;
-            wa.playbackSpeed = m_samples[0].playbackSpeed;
-            result.animations.push_back(std::move(wa));
-            return result;
+            wa.playbackSpeed = SanitizePlaybackSpeed(m_samples[0].playbackSpeed);
+            fallback.animations.push_back(std::move(wa));
+            return fallback;
+        };
+
+        if (!std::isfinite(paramX) || !std::isfinite(paramY))
+        {
+            return makeFallbackResult();
+        }
+
+        // Single sample: return it with weight 1.0
+        if (m_samples.size() == 1)
+        {
+            return makeFallbackResult();
         }
 
         // Two samples: interpolate along the line between them
@@ -114,6 +201,10 @@ namespace Spark::Animation
                 result.animations.push_back(std::move(wa));
             }
 
+            if (NormalizeWeights(result.animations) <= kMinBlendSpaceWeightSum)
+            {
+                return makeFallbackResult();
+            }
             return result;
         }
 
@@ -201,9 +292,17 @@ namespace Spark::Animation
                     const auto& sA = m_samples[sorted[i].idx];
                     const auto& sB = m_samples[sorted[i + 1].idx];
                     if ((1.0f - t) > 0.001f)
+                    {
                         result.animations.push_back({sA.animationName, 1.0f - t, sA.playbackSpeed});
+                    }
                     if (t > 0.001f)
+                    {
                         result.animations.push_back({sB.animationName, t, sB.playbackSpeed});
+                    }
+                    if (NormalizeWeights(result.animations) <= kMinBlendSpaceWeightSum)
+                    {
+                        return makeFallbackResult();
+                    }
                     return result;
                 }
             }
@@ -342,6 +441,10 @@ namespace Spark::Animation
             }
         }
 
+        if (NormalizeWeights(result.animations) <= kMinBlendSpaceWeightSum)
+        {
+            return makeFallbackResult();
+        }
         return result;
     }
 

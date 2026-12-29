@@ -63,7 +63,14 @@ Spark::ModuleInfo SparkGameOpenWorldModule::GetModuleInfo() const
 bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
 
@@ -187,7 +194,8 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
 void SparkGameOpenWorldModule::OnUnload()
 {
     if (!m_initialized && !m_context && !m_worldSetup && !m_playerSystem && !m_explorationSystem && !m_wildlifeSystem &&
-        !m_settlementSystem && !m_gatheringSystem && !m_eventSystem && !m_engineSystems && !m_playerController)
+        !m_settlementSystem && !m_gatheringSystem && !m_eventSystem && !m_engineSystems && !m_playerController &&
+        m_registeredConsoleCommands.empty())
     {
         return;
     }
@@ -256,49 +264,65 @@ void SparkGameOpenWorldModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "Open World module unloaded");
     Spark::ModuleLog::Info(m_context, "[OpenWorld] Module unloaded");
     m_initialized = false;
+    m_paused = false;
     m_context = nullptr;
 }
 
 void SparkGameOpenWorldModule::OnUpdate(float deltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
         return;
+    }
 
-    m_playerController->Update(deltaTime);
-    m_worldSetup->Update(deltaTime);
-    m_playerSystem->Update(deltaTime);
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
+    m_playerController->Update(clampedDelta);
+    m_worldSetup->Update(clampedDelta);
+    m_playerSystem->Update(clampedDelta);
     const auto& position = m_playerSystem->GetWorldState();
     const OpenWorld::BiomeRegion* region =
         m_worldSetup->GetRegionAtPosition(position.posX, position.posY, position.posZ);
     m_playerSystem->SetCurrentRegion(region ? region->regionId : 0);
     const auto& playerState = m_playerSystem->GetWorldState();
-    m_explorationSystem->Update(deltaTime, playerState.posX, playerState.posY, playerState.posZ);
-    m_wildlifeSystem->Update(deltaTime, playerState.posX, playerState.posZ, playerState.currentRegionId);
-    m_settlementSystem->Update(deltaTime);
-    m_gatheringSystem->Update(deltaTime);
-    m_eventSystem->Update(deltaTime, playerState.posX, playerState.posZ, playerState.currentRegionId);
-    m_engineSystems->Update(deltaTime);
+    m_explorationSystem->Update(clampedDelta, playerState.posX, playerState.posY, playerState.posZ);
+    m_wildlifeSystem->Update(clampedDelta, playerState.posX, playerState.posZ, playerState.currentRegionId);
+    m_settlementSystem->Update(clampedDelta);
+    m_gatheringSystem->Update(clampedDelta);
+    m_eventSystem->Update(clampedDelta, playerState.posX, playerState.posZ, playerState.currentRegionId);
+    m_engineSystems->Update(clampedDelta);
 }
 
 void SparkGameOpenWorldModule::OnFixedUpdate(float fixedDeltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
 
-    m_playerController->FixedUpdate(fixedDeltaTime);
-    m_playerSystem->FixedUpdate(fixedDeltaTime);
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(fixedDeltaTime, kMaxFrameDeltaSeconds);
+
+    m_playerController->FixedUpdate(clampedDelta);
+    m_playerSystem->FixedUpdate(clampedDelta);
 }
 
 void SparkGameOpenWorldModule::OnRender()
 {
     if (m_initialized)
+    {
         m_engineSystems->Render();
+    }
 }
 
 void SparkGameOpenWorldModule::OnResize(int width, int height)
 {
-    if (m_initialized)
-        m_engineSystems->Resize(width, height);
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
+    m_engineSystems->Resize(width, height);
 }
 
 void SparkGameOpenWorldModule::OnPause()

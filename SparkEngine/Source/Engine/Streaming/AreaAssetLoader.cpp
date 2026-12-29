@@ -22,7 +22,9 @@ namespace Spark::Streaming
     void AreaAssetLoader::Initialize()
     {
         if (m_initialized)
+        {
             return;
+        }
 
         m_aliveToken = std::make_shared<bool>(true);
         m_manifests.clear();
@@ -40,7 +42,10 @@ namespace Spark::Streaming
         }
 
         if (!m_initialized && m_loadStates.empty())
+        {
+            m_manifests.clear();
             return;
+        }
 
         // Cancel in-flight loads and release all retained CPU buffers
         auto& loader = DirectStorageLoader::GetInstance();
@@ -48,11 +53,7 @@ namespace Spark::Streaming
         {
             for (const auto& handle : state.handles)
             {
-                if (state.loading)
-                {
-                    loader.Cancel(handle);
-                }
-                loader.ReleaseLoadedData(handle);
+                loader.Retire(handle);
             }
         }
 
@@ -66,7 +67,9 @@ namespace Spark::Streaming
     void AreaAssetLoader::Update()
     {
         if (!m_initialized)
+        {
             return;
+        }
 
         // Poll DirectStorageLoader for completed requests
         DirectStorageLoader::GetInstance().ProcessCompletions();
@@ -100,6 +103,7 @@ namespace Spark::Streaming
 
     void AreaAssetLoader::RemoveManifest(AreaID areaId)
     {
+        BeginAreaUnload(areaId, {});
         m_manifests.erase(areaId);
     }
 
@@ -120,6 +124,13 @@ namespace Spark::Streaming
 
     void AreaAssetLoader::BeginAreaLoad(AreaID areaId, AreaLoadCompleteCallback onComplete)
     {
+        if (!m_initialized)
+        {
+            return;
+        }
+
+        // Retire the previous generation even if the new manifest has no assets.
+        BeginAreaUnload(areaId, {});
         auto manifestIt = m_manifests.find(areaId);
 
         // No manifest or empty manifest — complete immediately
@@ -128,7 +139,9 @@ namespace Spark::Streaming
             SPARK_LOG_DEBUG(Spark::LogCategory::Scene, "AreaAssetLoader: area %u has no assets, completing immediately",
                             areaId);
             if (onComplete)
+            {
                 onComplete(areaId);
+            }
             return;
         }
 
@@ -162,20 +175,10 @@ namespace Spark::Streaming
             SPARK_LOG_WARN(Spark::LogCategory::Scene,
                            "AreaAssetLoader: area %u has no loadable assets after path validation", areaId);
             if (onComplete)
-                onComplete(areaId);
-            return;
-        }
-
-        // Clean up any prior load state for this area before starting a new generation.
-        if (auto existingIt = m_loadStates.find(areaId); existingIt != m_loadStates.end())
-        {
-            auto& loader = DirectStorageLoader::GetInstance();
-            for (const auto& handle : existingIt->second.handles)
             {
-                loader.Cancel(handle);
-                loader.ReleaseLoadedData(handle);
+                onComplete(areaId);
             }
-            m_loadStates.erase(existingIt);
+            return;
         }
 
         if (!m_aliveToken || !*m_aliveToken)
@@ -208,16 +211,24 @@ namespace Spark::Streaming
             req.callback = [this, alive, areaId, loadGeneration](LoadRequestHandle /*handle*/, LoadStatus status)
             {
                 if (!alive || !*alive)
+                {
                     return;
+                }
 
                 auto it = m_loadStates.find(areaId);
                 if (it == m_loadStates.end() || it->second.generation != loadGeneration)
+                {
                     return;
+                }
 
                 if (status == LoadStatus::Completed)
+                {
                     it->second.completedAssets++;
+                }
                 else
+                {
                     it->second.failedAssets++;
+                }
             };
 
             auto handle = loader.Submit(req);
@@ -243,8 +254,7 @@ namespace Spark::Streaming
             // Cancel pending loads and release completed data
             for (const auto& handle : it->second.handles)
             {
-                loader.Cancel(handle);
-                loader.ReleaseLoadedData(handle);
+                loader.Retire(handle);
             }
 
             m_loadStates.erase(it);
@@ -253,7 +263,9 @@ namespace Spark::Streaming
 
         // Unload is synchronous — callback fires immediately
         if (onComplete)
+        {
             onComplete(areaId);
+        }
     }
 
     // ========================================================================
@@ -264,7 +276,9 @@ namespace Spark::Streaming
     {
         auto it = m_loadStates.find(areaId);
         if (it == m_loadStates.end())
+        {
             return false;
+        }
 
         const auto& state = it->second;
         return !state.loading || (state.completedAssets + state.failedAssets >= state.totalAssets);
@@ -274,7 +288,9 @@ namespace Spark::Streaming
     {
         auto it = m_loadStates.find(areaId);
         if (it == m_loadStates.end())
+        {
             return 0;
+        }
         return it->second.completedAssets;
     }
 
@@ -282,7 +298,9 @@ namespace Spark::Streaming
     {
         auto it = m_loadStates.find(areaId);
         if (it == m_loadStates.end())
+        {
             return 0;
+        }
         return it->second.failedAssets;
     }
 
@@ -290,7 +308,9 @@ namespace Spark::Streaming
     {
         auto it = m_loadStates.find(areaId);
         if (it == m_loadStates.end())
+        {
             return false;
+        }
         const auto& state = it->second;
         return state.totalAssets > 0 && state.completedAssets == 0 && state.failedAssets >= state.totalAssets;
     }
@@ -299,11 +319,15 @@ namespace Spark::Streaming
     {
         auto it = m_loadStates.find(areaId);
         if (it == m_loadStates.end())
+        {
             return 0.0f;
+        }
 
         const auto& state = it->second;
         if (state.totalAssets == 0)
+        {
             return 1.0f;
+        }
 
         return static_cast<float>(state.completedAssets + state.failedAssets) / static_cast<float>(state.totalAssets);
     }
@@ -331,7 +355,9 @@ namespace Spark::Streaming
     {
         auto it = m_loadStates.find(areaId);
         if (it == m_loadStates.end() || !it->second.loading)
+        {
             return;
+        }
 
         auto& state = it->second;
         uint32_t finished = state.completedAssets + state.failedAssets;
@@ -354,7 +380,9 @@ namespace Spark::Streaming
             auto callback = std::move(state.onComplete);
             state.onComplete = nullptr;
             if (callback)
+            {
                 callback(areaId);
+            }
         }
     }
 

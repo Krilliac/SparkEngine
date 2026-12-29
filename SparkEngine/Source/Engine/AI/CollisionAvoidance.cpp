@@ -17,9 +17,9 @@ namespace Spark::AI
     // Helpers
     // =========================================================================
 
-    static float Dot2D(float ax, float az, float bx, float bz)
+    static bool IsFiniteAvoidanceVector(const XMFLOAT3& value)
     {
-        return ax * bx + az * bz;
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
 
     static float Length2D(float x, float z)
@@ -30,12 +30,18 @@ namespace Spark::AI
     /// Clamp a 2D velocity vector to a maximum magnitude
     static void ClampSpeed(float& vx, float& vz, float maxSpeed)
     {
-        float speed = Length2D(vx, vz);
-        if (speed > maxSpeed && speed > 0.0001f)
+        if (!std::isfinite(vx) || !std::isfinite(vz) || !std::isfinite(maxSpeed) || maxSpeed < 0.0f)
         {
-            float scale = maxSpeed / speed;
-            vx *= scale;
-            vz *= scale;
+            vx = 0.0f;
+            vz = 0.0f;
+            return;
+        }
+        const double speed = std::hypot(static_cast<double>(vx), static_cast<double>(vz));
+        if (speed > maxSpeed && speed > 0.0001)
+        {
+            const double scale = maxSpeed / speed;
+            vx = static_cast<float>(vx * scale);
+            vz = static_cast<float>(vz * scale);
         }
     }
 
@@ -62,12 +68,12 @@ namespace Spark::AI
 
     void CollisionAvoidanceSystem::RegisterAgent(uint32_t entityID, float radius, float maxSpeed)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(radius) || radius <= 0.0f || !std::isfinite(maxSpeed) || maxSpeed < 0.0f)
         {
             return;
         }
 
-        AvoidanceAgent agent;
+        AvoidanceAgent agent{};
         agent.entityID = entityID;
         agent.radius = radius;
         agent.maxSpeed = maxSpeed;
@@ -88,7 +94,7 @@ namespace Spark::AI
         auto it = m_agents.find(entityID);
         if (it != m_agents.end())
         {
-            it->second.preferredVelocity = velocity;
+            it->second.preferredVelocity = IsFiniteAvoidanceVector(velocity) ? velocity : XMFLOAT3{0.0f, 0.0f, 0.0f};
         }
     }
 
@@ -96,7 +102,7 @@ namespace Spark::AI
                                                     const XMFLOAT3& currentVelocity)
     {
         auto it = m_agents.find(entityID);
-        if (it != m_agents.end())
+        if (it != m_agents.end() && IsFiniteAvoidanceVector(position) && IsFiniteAvoidanceVector(currentVelocity))
         {
             it->second.position = position;
             it->second.velocity = currentVelocity;
@@ -117,15 +123,25 @@ namespace Spark::AI
         std::vector<AvoidanceResult> results;
         results.reserve(m_agents.size());
 
-        if (!m_initialized || m_agents.empty())
+        if (!m_initialized || m_agents.empty() || !std::isfinite(deltaTime) || deltaTime < 0.0f)
         {
             return results;
         }
 
-        // Collect agents into a flat deterministic list and index into a 2D spatial hash grid
-        // of cell size kInteractionRange so crowd avoidance scales in O(N) instead of O(N^2).
-        std::vector<const AvoidanceAgent*> agentList;
+        // Const solves share no writable system state. Each calling thread owns its reusable scratch,
+        // with capacity growing only to the largest crowd solved on that thread. Registration and
+        // state updates remain game-thread operations and must finish before concurrent const solves.
+        struct CellEntry
+        {
+            uint64_t key = 0;
+            size_t index = 0;
+        };
+        thread_local std::vector<const AvoidanceAgent*> agentList;
+        thread_local std::vector<CellEntry> spatialCells;
+        agentList.clear();
+        spatialCells.clear();
         agentList.reserve(m_agents.size());
+        spatialCells.reserve(m_agents.size());
         for (const auto& [id, agent] : m_agents)
         {
             (void)id;
@@ -149,17 +165,19 @@ namespace Spark::AI
         auto packCell = [](int32_t cx, int32_t cz) -> uint64_t
         { return (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz); };
 
-        std::unordered_map<uint64_t, std::vector<size_t>> spatialBuckets;
-        spatialBuckets.reserve(agentList.size());
+        // Sorting flat cells avoids allocating one bucket vector per occupied cell every frame.
         for (size_t i = 0; i < agentList.size(); ++i)
         {
             const auto& a = *agentList[i];
             const int32_t cx = quantizeCell(a.position.x);
             const int32_t cz = quantizeCell(a.position.z);
-            spatialBuckets[packCell(cx, cz)].push_back(i);
+            spatialCells.push_back({packCell(cx, cz), i});
         }
 
-        const float timeHorizon = (deltaTime > 0.0f) ? std::clamp(deltaTime * 30.0f, 1.0f, 3.0f) : 2.0f;
+        std::sort(spatialCells.begin(), spatialCells.end(), [](const CellEntry& a, const CellEntry& b)
+                  { return a.key < b.key || (a.key == b.key && a.index < b.index); });
+
+        const float timeHorizon = (deltaTime > 0.0f) ? std::clamp(deltaTime, 1.0f / 30.0f, 0.1f) * 30.0f : 2.0f;
         const float interactionRangeSq = kInteractionRange * kInteractionRange;
 
         // For each agent, accumulate avoidance adjustments from agents in the 3x3 cell neighborhood
@@ -177,14 +195,13 @@ namespace Spark::AI
             {
                 for (int32_t dcz = -1; dcz <= 1; ++dcz)
                 {
-                    auto bucketIt = spatialBuckets.find(packCell(baseCx + dcx, baseCz + dcz));
-                    if (bucketIt == spatialBuckets.end())
+                    const uint64_t key = packCell(baseCx + dcx, baseCz + dcz);
+                    auto cellIt =
+                        std::lower_bound(spatialCells.begin(), spatialCells.end(), key,
+                                         [](const CellEntry& cell, uint64_t value) { return cell.key < value; });
+                    for (; cellIt != spatialCells.end() && cellIt->key == key; ++cellIt)
                     {
-                        continue;
-                    }
-
-                    for (size_t j : bucketIt->second)
-                    {
+                        const size_t j = cellIt->index;
                         if (i == j)
                         {
                             continue;
@@ -253,12 +270,14 @@ namespace Spark::AI
             // Clamp to max speed
             ClampSpeed(safeVx, safeVz, self.maxSpeed);
 
-            AvoidanceResult result;
+            AvoidanceResult result{};
             result.entityID = self.entityID;
             result.safeVelocity = {safeVx, self.preferredVelocity.y, safeVz};
             results.push_back(result);
         }
 
+        agentList.clear();
+        spatialCells.clear();
         return results;
     }
 

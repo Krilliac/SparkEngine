@@ -35,6 +35,8 @@ namespace Racing
 
         m_activeMode = CameraMode::Chase;
         m_state = {};
+        m_cinematicAngle = 0.0f;
+        m_shakePhase = 0.0f;
         m_hasTarget = false;
         m_initialized = true;
         SyncWorldCameraEntity();
@@ -46,39 +48,42 @@ namespace Racing
 
     void RacingCameraSystem::Update(float deltaTime)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         {
             return;
         }
 
+        constexpr float kMaxFrameDeltaSeconds = 0.25f;
+        const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
         switch (m_activeMode)
         {
         case CameraMode::Chase:
-            UpdateChase(deltaTime);
+            UpdateChase(clampedDelta);
             break;
         case CameraMode::Cockpit:
-            UpdateCockpit(deltaTime);
+            UpdateCockpit(clampedDelta);
             break;
         case CameraMode::Hood:
-            UpdateHood(deltaTime);
+            UpdateHood(clampedDelta);
             break;
         case CameraMode::Orbit:
-            UpdateOrbit(deltaTime);
+            UpdateOrbit(clampedDelta);
             break;
         case CameraMode::Cinematic:
-            UpdateCinematic(deltaTime);
+            UpdateCinematic(clampedDelta);
             break;
         default:
             break;
         }
 
         // Speed-dependent camera effects
-        ApplySpeedShake(m_vehicleSpeed, deltaTime);
+        ApplySpeedShake(m_vehicleSpeed, clampedDelta);
 
         // Transition blending
         if (m_transitionProgress < 1.0f)
         {
-            m_transitionProgress = std::min(1.0f, m_transitionProgress + deltaTime * 3.0f);
+            m_transitionProgress = (std::min)(1.0f, m_transitionProgress + clampedDelta * 3.0f);
         }
 
         SyncWorldCameraEntity();
@@ -87,6 +92,8 @@ namespace Racing
     void RacingCameraSystem::Shutdown()
     {
         DestroyWorldCameraEntity();
+        m_cinematicAngle = 0.0f;
+        m_shakePhase = 0.0f;
         m_hasTarget = false;
         m_context = nullptr;
         m_initialized = false;
@@ -231,12 +238,12 @@ namespace Racing
     {
         // Cinematic: slow-orbiting wide-angle shot
         const auto& cfg = m_configs[static_cast<size_t>(CameraMode::Cinematic)];
-        static float cinematicAngle = 0.0f;
-        cinematicAngle += dt * 0.3f; // Slow rotation
+        constexpr float kTwoPi = 6.28318530718f;
+        m_cinematicAngle = std::fmod(m_cinematicAngle + dt * 0.3f, kTwoPi); // Slow rotation
 
         float dist = cfg.distance * 1.5f;
-        float camX = m_state.targetX + std::sin(cinematicAngle) * dist;
-        float camZ = m_state.targetZ + std::cos(cinematicAngle) * dist;
+        float camX = m_state.targetX + std::sin(m_cinematicAngle) * dist;
+        float camZ = m_state.targetZ + std::cos(m_cinematicAngle) * dist;
 
         SmoothFollow(camX, m_state.targetY + cfg.height * 2.0f, camZ, cfg.smoothSpeed * 0.5f, dt);
 
@@ -257,11 +264,11 @@ namespace Racing
 
         // Speed-proportional camera shake
         float intensity = cfg.shakeIntensity * std::clamp(speed / 250.0f, 0.0f, 1.0f);
-        static float shakePhase = 0.0f;
-        shakePhase += dt * 30.0f;
+        constexpr float kTwoPi = 6.28318530718f;
+        m_shakePhase = std::fmod(m_shakePhase + dt * 30.0f, kTwoPi * 100.0f);
 
-        m_state.posX += std::sin(shakePhase * 1.3f) * intensity * 0.05f;
-        m_state.posY += std::cos(shakePhase * 1.7f) * intensity * 0.03f;
+        m_state.posX += std::sin(m_shakePhase * 1.3f) * intensity * 0.05f;
+        m_state.posY += std::cos(m_shakePhase * 1.7f) * intensity * 0.03f;
     }
 
     void RacingCameraSystem::SmoothFollow(float targetX, float targetY, float targetZ, float speed, float dt)

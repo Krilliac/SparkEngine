@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -26,19 +27,29 @@ namespace Spark
 
     void TimeOfDaySystem::Update(float deltaTime)
     {
-        if (m_paused || deltaTime <= 0.0f)
-            return;
-
-        // Advance game time: timeScale converts real seconds to game seconds,
-        // then divide by 3600 to get hours
-        float gameSeconds = deltaTime * m_timeScale;
-        m_hour += gameSeconds / 3600.0f;
-
-        // Wrap past midnight
-        while (m_hour >= 24.0f)
+        if (m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f || m_timeScale == 0.0f)
         {
-            m_hour -= 24.0f;
-            m_dayCount++;
+            return;
+        }
+
+        // Reduce before adding the current hour so even very large steps preserve the starting phase.
+        constexpr double secondsPerDay = 86400.0;
+        const double elapsed = static_cast<double>(deltaTime) * m_timeScale;
+        double days = std::floor(elapsed / secondsPerDay);
+        const double hour = m_hour + std::fmod(elapsed, secondsPerDay) / 3600.0;
+        m_hour = static_cast<float>(std::fmod(hour, 24.0));
+        if (hour >= 24.0 || m_hour >= 24.0f)
+        {
+            days += 1.0;
+            if (m_hour >= 24.0f)
+            {
+                m_hour = 0.0f;
+            }
+        }
+        if (days > 0.0)
+        {
+            const double remaining = std::numeric_limits<int>::max() - m_dayCount;
+            m_dayCount += static_cast<int>(std::min(days, remaining));
             SPARK_LOG_INFO(Spark::LogCategory::Scene, "Day cycle advanced to day %d", m_dayCount);
         }
 
@@ -47,6 +58,10 @@ namespace Spark
 
     void TimeOfDaySystem::SetTimeOfDay(float hour)
     {
+        if (!std::isfinite(hour))
+        {
+            return;
+        }
         float oldHour = m_hour;
         m_hour = std::fmod(std::max(0.0f, hour), 24.0f);
         SPARK_LOG_INFO(Spark::LogCategory::Scene, "TimeOfDay set from %.2f to %.2f", oldHour, m_hour);
@@ -56,19 +71,33 @@ namespace Spark
     DayPeriod TimeOfDaySystem::GetDayPeriod() const
     {
         if (m_hour < 5.0f)
+        {
             return DayPeriod::Night;
+        }
         if (m_hour < 7.0f)
+        {
             return DayPeriod::Dawn;
+        }
         if (m_hour < 10.0f)
+        {
             return DayPeriod::Morning;
+        }
         if (m_hour < 14.0f)
+        {
             return DayPeriod::Midday;
+        }
         if (m_hour < 17.0f)
+        {
             return DayPeriod::Afternoon;
+        }
         if (m_hour < 19.0f)
+        {
             return DayPeriod::Dusk;
+        }
         if (m_hour < 21.0f)
+        {
             return DayPeriod::Evening;
+        }
         return DayPeriod::LateNight;
     }
 

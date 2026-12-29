@@ -36,12 +36,14 @@ namespace SparkLauncher
      * The file is read as bytes through ReadBoundedRegularFile (LauncherProcess.h), so a FIFO,
      * a directory or anything else that is not a regular file of at most
      * kMaxTemplateManifestBytes is refused without blocking, and then reads as empty text.
-     * Each field is the first quoted string after the first `"<key>"` and the ':' that follows
-     * it, without escape processing (name, description, genre, gameModule); an empty name
-     * falls back to the directory name.
+     * A complete JSON object (optionally UTF-8 BOM-prefixed) supplies top-level string fields;
+     * escapes are decoded and control-bearing fields are ignored. Invalid documents retain the
+     * directory-name fallback. directoryName and nonempty gameModule must be single safe path
+     * components; an unsafe directory is omitted, and an unsafe module is cleared.
      *
      * Thread affinity: none (it only reads the file).
-     * Allocation: the file's bytes and the extracted strings.
+     * Ownership: borrowed directory, owning result strings moved by value. No shared state.
+     * Allocation: the bounded file's bytes, JSON values and extracted strings; not a hot path.
      *
      * @return std::nullopt when the directory holds no template.json.
      */

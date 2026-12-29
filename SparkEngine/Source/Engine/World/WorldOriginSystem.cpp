@@ -10,10 +10,25 @@
 #include "../../Utils/Validate.h"
 
 #include <cmath>
+#include <limits>
 #include <entt/entt.hpp>
 
 namespace Spark::World
 {
+    namespace
+    {
+        bool FitsFloat(const Double3& value)
+        {
+            constexpr double limit = std::numeric_limits<float>::max();
+            return std::abs(value.x) <= limit && std::abs(value.y) <= limit && std::abs(value.z) <= limit;
+        }
+
+        bool IsRootTransform(const entt::registry& registry, const Transform& transform)
+        {
+            return transform.parent == entt::null || !registry.valid(transform.parent) ||
+                   !registry.all_of<Transform>(transform.parent);
+        }
+    } // namespace
 
     // ============================================================================
     // Callbacks
@@ -50,11 +65,13 @@ namespace Spark::World
         }
 
         // Calculate distance from current local origin
-        float distSq =
-            referencePos.x * referencePos.x + referencePos.y * referencePos.y + referencePos.z * referencePos.z;
-        float dist = std::sqrt(distSq);
-
-        // Track peak distance
+        const double distance = std::hypot(static_cast<double>(referencePos.x), static_cast<double>(referencePos.y),
+                                           static_cast<double>(referencePos.z));
+        if (distance > std::numeric_limits<float>::max())
+        {
+            return false;
+        }
+        const float dist = static_cast<float>(distance);
         if (dist > m_stats.maxDistanceFromOrigin)
         {
             m_stats.maxDistanceFromOrigin = dist;
@@ -67,7 +84,10 @@ namespace Spark::World
         }
 
         // Rebase: shift everything so the reference position is near the origin
-        ForceRebase(registry, referencePos);
+        if (!TryRebase(registry, referencePos))
+        {
+            return false;
+        }
         m_stats.lastRebaseDistance = dist;
         return true;
     }
@@ -76,32 +96,40 @@ namespace Spark::World
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Scene);
         // Validate offset
-        if (!std::isfinite(offset.x) || !std::isfinite(offset.y) || !std::isfinite(offset.z))
-        {
-            SPARK_LOG_ERROR("WorldOrigin", "ForceRebase called with non-finite offset (%.1f, %.1f, %.1f). Aborting.",
-                            offset.x, offset.y, offset.z);
-            return;
-        }
+        TryRebase(registry, offset);
+    }
 
-        // Skip zero-offset rebases
+    // Take a copy because callers can pass a reference to a Transform in this registry.
+    bool WorldOriginSystem::TryRebase(entt::registry& registry, DirectX::XMFLOAT3 offset)
+    {
         if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f)
         {
-            SPARK_LOG_DEBUG("WorldOrigin", "ForceRebase called with zero offset. Skipping.");
-            return;
+            return false;
+        }
+        const Double3 next{m_accumulatedOffsetDouble.x + offset.x, m_accumulatedOffsetDouble.y + offset.y,
+                           m_accumulatedOffsetDouble.z + offset.z};
+        if (!FitsFloat(next))
+        {
+            return false;
         }
 
-        // Shift all entity transforms
+        // Preflight all roots before shifting any entity or notifying external systems.
+        auto view = registry.view<Transform>();
+        for (auto entity : view)
+        {
+            const auto& transform = view.get<Transform>(entity);
+            const auto& pos = transform.position;
+            if (IsRootTransform(registry, transform) &&
+                !FitsFloat({static_cast<double>(pos.x) - offset.x, static_cast<double>(pos.y) - offset.y,
+                            static_cast<double>(pos.z) - offset.z}))
+            {
+                return false;
+            }
+        }
+
         ShiftAllTransforms(registry, offset);
-
-        // Accumulate the offset in double precision so repeated rebases past 50 km never drift
-        m_accumulatedOffsetDouble.x += static_cast<double>(offset.x);
-        m_accumulatedOffsetDouble.y += static_cast<double>(offset.y);
-        m_accumulatedOffsetDouble.z += static_cast<double>(offset.z);
-
-        m_accumulatedOffset.x = static_cast<float>(m_accumulatedOffsetDouble.x);
-        m_accumulatedOffset.y = static_cast<float>(m_accumulatedOffsetDouble.y);
-        m_accumulatedOffset.z = static_cast<float>(m_accumulatedOffsetDouble.z);
-
+        m_accumulatedOffsetDouble = next;
+        m_accumulatedOffset = ToFloatOrZero(next);
         m_stats.totalRebases++;
         m_stats.currentOffset = m_accumulatedOffset;
 
@@ -111,6 +139,7 @@ namespace Spark::World
         SPARK_LOG_INFO("WorldOrigin", "Rebased origin by (%.1f, %.1f, %.1f). Total offset: (%.1f, %.1f, %.1f)",
                        offset.x, offset.y, offset.z, m_accumulatedOffsetDouble.x, m_accumulatedOffsetDouble.y,
                        m_accumulatedOffsetDouble.z);
+        return true;
     }
 
     // ============================================================================
@@ -119,16 +148,21 @@ namespace Spark::World
 
     DirectX::XMFLOAT3 WorldOriginSystem::LocalToAbsolute(const DirectX::XMFLOAT3& localPos) const
     {
-        return {static_cast<float>(static_cast<double>(localPos.x) + m_accumulatedOffsetDouble.x),
-                static_cast<float>(static_cast<double>(localPos.y) + m_accumulatedOffsetDouble.y),
-                static_cast<float>(static_cast<double>(localPos.z) + m_accumulatedOffsetDouble.z)};
+        return ToFloatOrZero(LocalToAbsoluteDouble(localPos));
+    }
+
+    DirectX::XMFLOAT3 WorldOriginSystem::ToFloatOrZero(const Double3& position)
+    {
+        if (!FitsFloat(position))
+        {
+            return {};
+        }
+        return {static_cast<float>(position.x), static_cast<float>(position.y), static_cast<float>(position.z)};
     }
 
     DirectX::XMFLOAT3 WorldOriginSystem::AbsoluteToLocal(const DirectX::XMFLOAT3& absolutePos) const
     {
-        return {static_cast<float>(static_cast<double>(absolutePos.x) - m_accumulatedOffsetDouble.x),
-                static_cast<float>(static_cast<double>(absolutePos.y) - m_accumulatedOffsetDouble.y),
-                static_cast<float>(static_cast<double>(absolutePos.z) - m_accumulatedOffsetDouble.z)};
+        return AbsoluteDoubleToLocal({absolutePos.x, absolutePos.y, absolutePos.z});
     }
 
     // ============================================================================
@@ -142,6 +176,7 @@ namespace Spark::World
         m_accumulatedOffsetDouble = {0.0, 0.0, 0.0};
         m_accumulatedOffset = {0.0f, 0.0f, 0.0f};
         m_stats = {};
+        m_callbacks.clear();
     }
 
     // ============================================================================
@@ -157,9 +192,7 @@ namespace Spark::World
 
             // Shift root entities (no parent, or stale/destroyed parent handle treated as root);
             // valid children inherit the shift via hierarchy.
-            const bool isRoot = (transform.parent == entt::null) || !registry.valid(transform.parent) ||
-                                !registry.all_of<Transform>(transform.parent);
-            if (isRoot)
+            if (IsRootTransform(registry, transform))
             {
                 transform.position.x -= offset.x;
                 transform.position.y -= offset.y;

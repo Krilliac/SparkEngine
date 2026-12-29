@@ -5,11 +5,13 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace Spark::Daemon::Wire
@@ -61,6 +63,11 @@ namespace Spark::Daemon::Wire
         std::vector<uint8_t> m_bytes;
     };
 
+    /// Borrows bytes for its lifetime; caller-confined cursor. Copy/move construction
+    /// shares the input view and copies cursor state; assignment is disabled.
+    /// Fixed-width reads allocate nothing. Strings and byte arrays allocate only after
+    /// their declared length fits both the caller's bound and the remaining input.
+    /// A failed read is sticky and never permits a successful completion afterward.
     class Reader
     {
       public:
@@ -71,11 +78,16 @@ namespace Spark::Daemon::Wire
             static_assert(std::is_integral_v<T> || std::is_enum_v<T>);
             using Raw = typename RawInteger<T>::Type;
             using Unsigned = std::make_unsigned_t<Raw>;
-            if (Remaining() < sizeof(Raw))
+            if (m_failed || Remaining() < sizeof(Raw))
+            {
+                m_failed = true;
                 return false;
+            }
             Unsigned bits = 0;
             for (size_t i = 0; i < sizeof(Raw); ++i)
+            {
                 bits |= static_cast<Unsigned>(m_bytes[m_position++]) << (i * 8);
+            }
             value = static_cast<T>(bits);
             return true;
         }
@@ -84,7 +96,10 @@ namespace Spark::Daemon::Wire
         {
             uint32_t size = 0;
             if (!Read(size) || size > maximum || Remaining() < size)
+            {
+                m_failed = true;
                 return false;
+            }
             value.assign(reinterpret_cast<const char*>(m_bytes.data() + m_position), size);
             m_position += size;
             return true;
@@ -94,7 +109,10 @@ namespace Spark::Daemon::Wire
         {
             uint32_t size = 0;
             if (!Read(size) || size > maximum || Remaining() < size)
+            {
+                m_failed = true;
                 return false;
+            }
             value.assign(m_bytes.begin() + static_cast<std::ptrdiff_t>(m_position),
                          m_bytes.begin() + static_cast<std::ptrdiff_t>(m_position + size));
             m_position += size;
@@ -102,19 +120,20 @@ namespace Spark::Daemon::Wire
         }
 
         [[nodiscard]] size_t Remaining() const noexcept { return m_bytes.size() - m_position; }
-        [[nodiscard]] bool Finished() const noexcept { return m_position == m_bytes.size(); }
+        [[nodiscard]] bool Finished() const noexcept { return !m_failed && m_position == m_bytes.size(); }
 
         /// True when @p count records of at least @p minimumRecordBytes each still fit
         /// in the unread bytes. Decoders check a wire count with it before reserving,
         /// so a few bytes claiming thousands of records allocate nothing.
         [[nodiscard]] bool CanHold(uint32_t count, size_t minimumRecordBytes) const noexcept
         {
-            return minimumRecordBytes != 0 && count <= Remaining() / minimumRecordBytes;
+            return !m_failed && minimumRecordBytes != 0 && count <= Remaining() / minimumRecordBytes;
         }
 
       private:
         const std::vector<uint8_t>& m_bytes;
         size_t m_position = 0;
+        bool m_failed = false;
     };
 
     inline constexpr uint16_t kSchemaVersion = 1;

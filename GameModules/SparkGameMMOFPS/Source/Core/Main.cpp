@@ -15,6 +15,7 @@
 
 #include "Data/TFDataTables.h"
 #include "Game/TFOpticsSystem.h"
+#include "Game/TFServerValidation.h"
 #include "World/TFAssetPaths.h"
 #include "World/TFWorldSetup.h"
 #include "Net/TFReplication.h"
@@ -107,15 +108,29 @@ Spark::ModuleInfo TerrafrontModule::GetModuleInfo() const
 bool TerrafrontModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized)
+    {
+        if (!CanUnload())
+        {
+            return false;
+        }
+        OnUnload();
+    }
 
     m_context = context;
+    m_ctx = TFGameContext{};
     m_ctx.engine = context;
     m_ctx.contentRoot.clear();
     m_ctx.contentRootUtf8.clear();
     if (!EnsureContextContentRoot(m_ctx))
     {
         Spark::ModuleLog::Error(context, "[TF] content root discovery failed during OnLoad");
+        m_context = nullptr;
+        m_ctx = TFGameContext{};
         return false;
     }
     TFOpticsSystem::Get().SetContentRoot(m_ctx.contentRootUtf8);
@@ -445,8 +460,12 @@ void TerrafrontModule::OnUnload()
     m_data->Shutdown();
 
     m_events.Clear();
-    m_ctx.contentRoot.clear();
-    m_ctx.contentRootUtf8.clear();
+    TFOpticsSystem::Get().NotifyInactive();
+    TFServerValidation::Get().Reset();
+    m_ctx = TFGameContext{};
+    m_context = nullptr;
+    m_paused = false;
+    m_debugPanels = false;
     Spark::ModuleLog::Bind(nullptr);
     m_initialized = false;
 }

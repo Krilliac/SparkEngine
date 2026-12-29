@@ -46,6 +46,16 @@ namespace Spark::AI
 
     namespace SteeringDetail
     {
+        /// Stateless helpers are safe for concurrent callers and allocate no memory.
+        inline bool IsFinite(const XMFLOAT3& value)
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+        }
+
+        inline XMFLOAT3 FiniteOrZero(const XMFLOAT3& value)
+        {
+            return IsFinite(value) ? value : XMFLOAT3{0.0f, 0.0f, 0.0f};
+        }
 
         /// Compute the squared length of a 3D vector
         inline float LengthSq(const XMFLOAT3& v)
@@ -62,29 +72,35 @@ namespace Spark::AI
         /// Normalize a 3D vector; returns zero vector if length is near zero
         inline XMFLOAT3 Normalize(const XMFLOAT3& v)
         {
-            float len = Length(v);
-            if (len < 1e-6f)
-                return XMFLOAT3(0.0f, 0.0f, 0.0f);
-            float inv = 1.0f / len;
-            return XMFLOAT3(v.x * inv, v.y * inv, v.z * inv);
+            if (!IsFinite(v))
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+            const double len = std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
+                                         static_cast<double>(v.z) * v.z);
+            if (len < 1e-6)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+            return {static_cast<float>(v.x / len), static_cast<float>(v.y / len), static_cast<float>(v.z / len)};
         }
 
         /// Subtract two 3D vectors: a - b
         inline XMFLOAT3 Sub(const XMFLOAT3& a, const XMFLOAT3& b)
         {
-            return XMFLOAT3(a.x - b.x, a.y - b.y, a.z - b.z);
+            return FiniteOrZero(XMFLOAT3(a.x - b.x, a.y - b.y, a.z - b.z));
         }
 
         /// Add two 3D vectors: a + b
         inline XMFLOAT3 Add(const XMFLOAT3& a, const XMFLOAT3& b)
         {
-            return XMFLOAT3(a.x + b.x, a.y + b.y, a.z + b.z);
+            return FiniteOrZero(XMFLOAT3(a.x + b.x, a.y + b.y, a.z + b.z));
         }
 
         /// Scale a 3D vector by a scalar
         inline XMFLOAT3 Scale(const XMFLOAT3& v, float s)
         {
-            return XMFLOAT3(v.x * s, v.y * s, v.z * s);
+            return FiniteOrZero(XMFLOAT3(v.x * s, v.y * s, v.z * s));
         }
 
         /// Dot product of two 3D vectors
@@ -96,11 +112,15 @@ namespace Spark::AI
         /// Truncate a vector to a maximum magnitude
         inline XMFLOAT3 Truncate(const XMFLOAT3& v, float maxMagnitude)
         {
-            float lenSq = LengthSq(v);
-            if (lenSq > maxMagnitude * maxMagnitude)
+            if (!IsFinite(v) || !std::isfinite(maxMagnitude) || maxMagnitude <= 0.0f)
             {
-                float inv = maxMagnitude / std::sqrt(lenSq);
-                return XMFLOAT3(v.x * inv, v.y * inv, v.z * inv);
+                return {0.0f, 0.0f, 0.0f};
+            }
+            const double len = std::sqrt(static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y +
+                                         static_cast<double>(v.z) * v.z);
+            if (len > maxMagnitude)
+            {
+                return Scale(Normalize(v), maxMagnitude);
             }
             return v;
         }
@@ -125,6 +145,12 @@ namespace Spark::AI
         /// @return Desired velocity vector
         inline XMFLOAT3 Seek(const XMFLOAT3& position, const XMFLOAT3& target, float maxSpeed)
         {
+            if (!SteeringDetail::IsFinite(position) || !SteeringDetail::IsFinite(target) || !std::isfinite(maxSpeed) ||
+                maxSpeed <= 0.0f)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+
             XMFLOAT3 desired = SteeringDetail::Sub(target, position);
             desired = SteeringDetail::Normalize(desired);
             return SteeringDetail::Scale(desired, maxSpeed);
@@ -141,6 +167,12 @@ namespace Spark::AI
         /// @return Desired velocity vector
         inline XMFLOAT3 Flee(const XMFLOAT3& position, const XMFLOAT3& threat, float maxSpeed)
         {
+            if (!SteeringDetail::IsFinite(position) || !SteeringDetail::IsFinite(threat) || !std::isfinite(maxSpeed) ||
+                maxSpeed <= 0.0f)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+
             XMFLOAT3 desired = SteeringDetail::Sub(position, threat);
             desired = SteeringDetail::Normalize(desired);
             return SteeringDetail::Scale(desired, maxSpeed);
@@ -159,6 +191,12 @@ namespace Spark::AI
         /// @return Desired velocity vector with deceleration applied
         inline XMFLOAT3 Arrive(const XMFLOAT3& position, const XMFLOAT3& target, float maxSpeed, float slowRadius)
         {
+            if (!SteeringDetail::IsFinite(position) || !SteeringDetail::IsFinite(target) || !std::isfinite(maxSpeed) ||
+                maxSpeed <= 0.0f || !std::isfinite(slowRadius) || slowRadius <= 0.0f)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+
             XMFLOAT3 toTarget = SteeringDetail::Sub(target, position);
             float distance = SteeringDetail::Length(toTarget);
 
@@ -193,6 +231,12 @@ namespace Spark::AI
         inline XMFLOAT3 Pursue(const XMFLOAT3& position, const XMFLOAT3& targetPos, const XMFLOAT3& targetVelocity,
                                float maxSpeed)
         {
+            if (!SteeringDetail::IsFinite(position) || !SteeringDetail::IsFinite(targetPos) ||
+                !SteeringDetail::IsFinite(targetVelocity) || !std::isfinite(maxSpeed) || maxSpeed <= 0.0f)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+
             XMFLOAT3 toTarget = SteeringDetail::Sub(targetPos, position);
             float distance = SteeringDetail::Length(toTarget);
 
@@ -220,6 +264,12 @@ namespace Spark::AI
         inline XMFLOAT3 Evade(const XMFLOAT3& position, const XMFLOAT3& threatPos, const XMFLOAT3& threatVelocity,
                               float maxSpeed)
         {
+            if (!SteeringDetail::IsFinite(position) || !SteeringDetail::IsFinite(threatPos) ||
+                !SteeringDetail::IsFinite(threatVelocity) || !std::isfinite(maxSpeed) || maxSpeed <= 0.0f)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+
             XMFLOAT3 toThreat = SteeringDetail::Sub(threatPos, position);
             float distance = SteeringDetail::Length(toThreat);
 
@@ -247,9 +297,17 @@ namespace Spark::AI
         inline XMFLOAT3 ObstacleAvoidance(const XMFLOAT3& position, const XMFLOAT3& velocity,
                                           const std::vector<Obstacle>& obstacles, float avoidRadius)
         {
+            if (!SteeringDetail::IsFinite(position) || !SteeringDetail::IsFinite(velocity) ||
+                !std::isfinite(avoidRadius) || avoidRadius <= 0.0f)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+
             float speed = SteeringDetail::Length(velocity);
             if (speed < 1e-6f)
+            {
                 return velocity;
+            }
 
             XMFLOAT3 forward = SteeringDetail::Normalize(velocity);
 
@@ -263,6 +321,11 @@ namespace Spark::AI
 
             for (int i = 0; i < static_cast<int>(obstacles.size()); ++i)
             {
+                if (!SteeringDetail::IsFinite(obstacles[i].position) || !std::isfinite(obstacles[i].radius) ||
+                    obstacles[i].radius <= 0.0f)
+                {
+                    continue;
+                }
                 XMFLOAT3 toObs = SteeringDetail::Sub(obstacles[i].position, position);
 
                 // Project obstacle center onto the forward axis
@@ -270,7 +333,9 @@ namespace Spark::AI
 
                 // Skip obstacles behind the agent or beyond the feeler
                 if (forwardProj < 0.0f || forwardProj > feelerLength)
+                {
                     continue;
+                }
 
                 // Compute lateral distance from the feeler line
                 XMFLOAT3 projPoint = SteeringDetail::Add(position, SteeringDetail::Scale(forward, forwardProj));
@@ -291,7 +356,9 @@ namespace Spark::AI
 
             // No intersection found -- return original velocity
             if (closestIdx < 0)
+            {
                 return velocity;
+            }
 
             // Compute avoidance steering force
             // Steer laterally away from the obstacle, inversely proportional to distance
@@ -340,6 +407,13 @@ namespace Spark::AI
         inline XMFLOAT3 Wander(const XMFLOAT3& position, const XMFLOAT3& velocity, float wanderRadius,
                                float wanderDistance, float wanderJitter, std::mt19937& rng)
         {
+            if (!SteeringDetail::IsFinite(position) || !SteeringDetail::IsFinite(velocity) ||
+                !std::isfinite(wanderRadius) || wanderRadius <= 0.0f || !std::isfinite(wanderDistance) ||
+                wanderDistance < 0.0f || !std::isfinite(wanderJitter) || wanderJitter < 0.0f)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+
             (void)position; // position not needed directly; we work relative to velocity
 
             float speed = SteeringDetail::Length(velocity);
@@ -398,16 +472,27 @@ namespace Spark::AI
         inline XMFLOAT3 Separation(const XMFLOAT3& position, const std::vector<XMFLOAT3>& neighbors,
                                    float separationRadius)
         {
+            if (!SteeringDetail::IsFinite(position) || !std::isfinite(separationRadius) || separationRadius <= 0.0f)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+
             XMFLOAT3 force(0.0f, 0.0f, 0.0f);
             int count = 0;
 
             for (const auto& neighbor : neighbors)
             {
+                if (!SteeringDetail::IsFinite(neighbor))
+                {
+                    continue;
+                }
                 XMFLOAT3 toAgent = SteeringDetail::Sub(position, neighbor);
                 float dist = SteeringDetail::Length(toAgent);
 
                 if (dist < 1e-6f || dist > separationRadius)
+                {
                     continue;
+                }
 
                 // Weight inversely by distance: closer neighbors push harder
                 XMFLOAT3 normalized = SteeringDetail::Normalize(toAgent);
@@ -434,21 +519,39 @@ namespace Spark::AI
         /// @return Desired velocity aligned with neighbor headings
         inline XMFLOAT3 Alignment(const XMFLOAT3& velocity, const std::vector<XMFLOAT3>& neighborVelocities)
         {
-            if (neighborVelocities.empty())
-                return velocity;
-
-            XMFLOAT3 avgVelocity(0.0f, 0.0f, 0.0f);
-            for (const auto& nv : neighborVelocities)
+            if (!SteeringDetail::IsFinite(velocity))
             {
-                avgVelocity = SteeringDetail::Add(avgVelocity, nv);
+                return {0.0f, 0.0f, 0.0f};
             }
 
-            float invCount = 1.0f / static_cast<float>(neighborVelocities.size());
-            avgVelocity = SteeringDetail::Scale(avgVelocity, invCount);
+            if (neighborVelocities.empty())
+            {
+                return velocity;
+            }
 
-            // Return the difference between average heading and current velocity
-            // This acts as a steering force toward alignment
-            return SteeringDetail::Sub(avgVelocity, velocity);
+            double x = 0.0;
+            double y = 0.0;
+            double z = 0.0;
+            size_t count = 0;
+            for (const auto& neighbor : neighborVelocities)
+            {
+                if (!SteeringDetail::IsFinite(neighbor))
+                {
+                    continue;
+                }
+                x += neighbor.x;
+                y += neighbor.y;
+                z += neighbor.z;
+                ++count;
+            }
+            if (count == 0)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+            const double divisor = static_cast<double>(count);
+            const XMFLOAT3 average{static_cast<float>(x / divisor), static_cast<float>(y / divisor),
+                                   static_cast<float>(z / divisor)};
+            return SteeringDetail::Sub(average, velocity);
         }
 
         /// Cohesion: steer toward the average position of nearby neighbors.
@@ -462,20 +565,38 @@ namespace Spark::AI
         /// @return Steering force toward the flock centroid
         inline XMFLOAT3 Cohesion(const XMFLOAT3& position, const std::vector<XMFLOAT3>& neighborPositions)
         {
-            if (neighborPositions.empty())
-                return XMFLOAT3(0.0f, 0.0f, 0.0f);
-
-            XMFLOAT3 centroid(0.0f, 0.0f, 0.0f);
-            for (const auto& np : neighborPositions)
+            if (!SteeringDetail::IsFinite(position))
             {
-                centroid = SteeringDetail::Add(centroid, np);
+                return {0.0f, 0.0f, 0.0f};
             }
 
-            float invCount = 1.0f / static_cast<float>(neighborPositions.size());
-            centroid = SteeringDetail::Scale(centroid, invCount);
+            if (neighborPositions.empty())
+            {
+                return XMFLOAT3(0.0f, 0.0f, 0.0f);
+            }
 
-            // Return the direction toward the centroid (unnormalized so magnitude
-            // encodes how far the agent is from the flock center)
+            double x = 0.0;
+            double y = 0.0;
+            double z = 0.0;
+            size_t count = 0;
+            for (const auto& neighbor : neighborPositions)
+            {
+                if (!SteeringDetail::IsFinite(neighbor))
+                {
+                    continue;
+                }
+                x += neighbor.x;
+                y += neighbor.y;
+                z += neighbor.z;
+                ++count;
+            }
+            if (count == 0)
+            {
+                return {0.0f, 0.0f, 0.0f};
+            }
+            const double divisor = static_cast<double>(count);
+            const XMFLOAT3 centroid{static_cast<float>(x / divisor), static_cast<float>(y / divisor),
+                                    static_cast<float>(z / divisor)};
             return SteeringDetail::Sub(centroid, position);
         }
 

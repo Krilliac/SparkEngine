@@ -44,7 +44,10 @@
 #include "Core/Platform.h"
 #endif
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -136,7 +139,31 @@ namespace Spark::Streaming
 
         // -- Configuration --
 
-        void SetConfig(const StreamingConfig& config) { m_config = config; }
+        /// @brief Apply finite, nonnegative tuning with a positive unload hysteresis gap (main thread).
+        void SetConfig(const StreamingConfig& config)
+        {
+            m_config = config;
+            constexpr float kMaxRadius = std::numeric_limits<float>::max() / 4.0f;
+            const auto nonnegative = [](float value, float fallback, float maximum)
+            { return std::isfinite(value) ? std::clamp(value, 0.0f, maximum) : fallback; };
+            m_config.hysteresisMargin = std::max(1.0f, nonnegative(config.hysteresisMargin, 25.0f, kMaxRadius));
+            m_config.loadRadius = nonnegative(config.loadRadius, 500.0f, kMaxRadius);
+            // Compute in double and round upward so float precision cannot erase the gap.
+            const double minimumUnload = static_cast<double>(m_config.loadRadius) + m_config.hysteresisMargin;
+            m_config.unloadRadius = std::max(nonnegative(config.unloadRadius, 800.0f, 2.0f * kMaxRadius),
+                                             static_cast<float>(minimumUnload));
+            if (static_cast<double>(m_config.unloadRadius) < minimumUnload ||
+                m_config.unloadRadius <= m_config.loadRadius)
+            {
+                m_config.unloadRadius = std::nextafter(m_config.unloadRadius, std::numeric_limits<float>::infinity());
+            }
+            m_config.lookaheadTime = nonnegative(config.lookaheadTime, 3.0f, 3600.0f);
+            m_config.updateInterval = nonnegative(config.updateInterval, 0.25f, 3600.0f);
+            m_config.directionalBias = nonnegative(config.directionalBias, 0.4f, 1.0f);
+            m_config.directionalDotThreshold = std::isfinite(config.directionalDotThreshold)
+                                                   ? std::clamp(config.directionalDotThreshold, -1.0f, 1.0f)
+                                                   : 0.25f;
+        }
         const StreamingConfig& GetConfig() const { return m_config; }
 
         // -- Queries --
@@ -220,6 +247,7 @@ namespace Spark::Streaming
         // Timing
         float m_timeSinceLastUpdate = 0.0f;
         bool m_initialized = false;
+        uint64_t m_lifecycleGeneration = 0; ///< Invalidates callbacks across shutdown/re-initialization.
 
         // State change callbacks
         std::vector<AreaStateChangedCallback> m_stateCallbacks;

@@ -7,7 +7,7 @@
  * - Thread affinity: async-safe. The functions keep no state; concurrent calls on
  *   distinct paths are independent. Callers serialize writes to the same slot.
  * - Ownership: callers own every path; nothing is retained after a call returns.
- * - Allocation: path temporaries only. These run on save/load, never per frame, except
+ * - Allocation: path temporaries, directory handles and copy buffers. These run on save/load, never per frame, except
  *   PublishFileAtomically, which never flushes to stable storage so it can.
  * - Failures are reported through the return value and @p error. Only std::bad_alloc
  *   from building a staging path can escape.
@@ -20,6 +20,8 @@
  *
  * Link safety: staging files are created exclusively and never through a link, so a
  * symlink or hard link planted at the predictable `.tmp` name cannot redirect a write.
+ * Windows holds directory handles without delete sharing through staging, commit and cleanup.
+ * Name-surrogate reparse points redirect paths. Cloud placeholders without that flag are allowed.
  */
 
 #pragma once
@@ -170,4 +172,37 @@ namespace Spark::SaveFileDurability
      */
     [[nodiscard]] bool PublishFileAtomically(const std::filesystem::path& destination, std::string_view bytes,
                                              std::error_code& error);
+
+    /**
+     * @brief True when @p text contains an embedded NUL or ASCII control character (< 0x20 or 0x7F).
+     */
+    [[nodiscard]] bool HasControlOrNullChars(std::string_view text) noexcept;
+    [[nodiscard]] bool HasControlOrNullChars(std::wstring_view text) noexcept;
+
+    /**
+     * @brief True when @p filename names a Windows reserved DOS device (CON, PRN, AUX, NUL,
+     *        CONIN$, CONOUT$, COM0..9, LPT0..9, case-insensitive, with or without extensions
+     *        or trailing spaces/dots).
+     */
+    [[nodiscard]] bool IsWindowsReservedDeviceName(std::string_view filename) noexcept;
+    [[nodiscard]] bool IsWindowsReservedDeviceName(std::wstring_view filename) noexcept;
+
+    /**
+     * @brief True when @p path is empty, contains control/NUL characters, contains a Windows
+     *        reserved device component, has trailing dots/spaces on a component, or (when
+     *        @p rejectTraversalSegments is true) contains "." or ".." segments.
+     */
+    [[nodiscard]] bool HasUnsafePathComponents(const std::filesystem::path& path,
+                                               bool rejectTraversalSegments) noexcept;
+
+    /**
+     * @brief True for a symlink, NTFS junction, or other name-surrogate reparse point.
+     */
+    [[nodiscard]] bool IsLinkOrReparsePoint(const std::filesystem::path& path) noexcept;
+
+    /**
+     * @brief True when @p path or any confined directory component leading to it is a symlink,
+     *        NTFS junction, or other name-surrogate reparse point.
+     */
+    [[nodiscard]] bool PathContainsLinkOrReparseEscape(const std::filesystem::path& path) noexcept;
 } // namespace Spark::SaveFileDurability

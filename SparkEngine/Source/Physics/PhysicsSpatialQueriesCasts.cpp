@@ -38,17 +38,38 @@ using namespace DirectX;
 static RaycastHit PerformShapeCast(JPH::PhysicsSystem* joltSystem, const JPH::Shape* shape, const XMFLOAT3& from,
                                    const XMFLOAT3& to, const JPH::BodyFilter& bodyFilter = {})
 {
-    RaycastHit hit;
+    RaycastHit hit{};
     hit.hasHit = false;
 
-    if (!joltSystem)
+    if (!joltSystem || !shape || !IsFiniteFloat3(from) || !IsFiniteFloat3(to))
+    {
         return hit;
+    }
 
-    JPH::RVec3 startPos(from.x, from.y, from.z);
-    JPH::Vec3 direction(to.x - from.x, to.y - from.y, to.z - from.z);
+    const XMFLOAT3 delta(to.x - from.x, to.y - from.y, to.z - from.z);
+    if (!IsFiniteFloat3(delta))
+    {
+        return hit;
+    }
 
-    JPH::RShapeCast shapeCast = JPH::RShapeCast::sFromWorldTransform(shape, JPH::Vec3::sReplicate(1.0f),
-                                                                     JPH::RMat44::sTranslation(startPos), direction);
+    const double lenSq = static_cast<double>(delta.x) * delta.x + static_cast<double>(delta.y) * delta.y +
+                         static_cast<double>(delta.z) * delta.z;
+    if (!std::isfinite(lenSq) || lenSq <= kMinDirectionLengthSq)
+    {
+        return hit;
+    }
+
+    const float sweepLength = static_cast<float>(std::sqrt(lenSq));
+    if (!std::isfinite(sweepLength) || sweepLength <= 0.0f)
+    {
+        return hit;
+    }
+
+    const JPH::RVec3 startPos(from.x, from.y, from.z);
+    const JPH::Vec3 direction(delta.x, delta.y, delta.z);
+
+    const JPH::RShapeCast shapeCast = JPH::RShapeCast::sFromWorldTransform(
+        shape, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sTranslation(startPos), direction);
 
     JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
     const auto& narrowPhase = joltSystem->GetNarrowPhaseQuery();
@@ -56,27 +77,27 @@ static RaycastHit PerformShapeCast(JPH::PhysicsSystem* joltSystem, const JPH::Sh
 
     if (collector.HadHit())
     {
-        hit.hasHit = true;
-
         // Contact point on the surface of the hit body (world space — base offset is zero).
-        JPH::Vec3 contactPoint = collector.mHit.mContactPointOn2;
-        hit.point = XMFLOAT3(contactPoint.GetX(), contactPoint.GetY(), contactPoint.GetZ());
+        const JPH::Vec3 contactPoint = collector.mHit.mContactPointOn2;
+        const XMFLOAT3 point(contactPoint.GetX(), contactPoint.GetY(), contactPoint.GetZ());
+        const float distance = collector.mHit.mFraction * sweepLength;
+        if (!IsFiniteFloat3(point) || !std::isfinite(distance) || distance < 0.0f)
+        {
+            return RaycastHit{};
+        }
+
+        hit.hasHit = true;
+        hit.point = point;
+        hit.distance = distance;
 
         // Jolt convention: -mPenetrationAxis.Normalized() is the contact normal on the
         // hit surface (unit length, facing back toward the cast shape).
-        JPH::Vec3 penetrationAxis = collector.mHit.mPenetrationAxis;
-        if (penetrationAxis.LengthSq() > 1.0e-12f)
-        {
-            JPH::Vec3 normal = -penetrationAxis.Normalized();
-            hit.normal = XMFLOAT3(normal.GetX(), normal.GetY(), normal.GetZ());
-        }
-
-        hit.distance = collector.mHit.mFraction * direction.Length();
+        hit.normal = SanitizeQueryNormal(-collector.mHit.mPenetrationAxis);
 
         auto& bodyInterface = joltSystem->GetBodyInterface();
         if (bodyInterface.IsAdded(collector.mHit.mBodyID2))
         {
-            uint64_t userData = bodyInterface.GetUserData(collector.mHit.mBodyID2);
+            const uint64_t userData = bodyInterface.GetUserData(collector.mHit.mBodyID2);
             if (userData != 0)
             {
                 hit.body = reinterpret_cast<PhysicsBody*>(userData);
@@ -93,8 +114,10 @@ RaycastHit PhysicsSystem::SphereCast(float radius, const XMFLOAT3& from, const X
 {
     SPARK_LOG_TRACE(Spark::LogCategory::Physics, "SphereCast radius=%.2f from (%.2f,%.2f,%.2f) to (%.2f,%.2f,%.2f)",
                     radius, from.x, from.y, from.z, to.x, to.y, to.z);
-    if (!std::isfinite(radius) || radius <= 0.0f)
+    if (!m_joltSystem || !std::isfinite(radius) || radius <= 0.0f)
+    {
         return {};
+    }
     JPH::SphereShape sphereShape(radius);
     return PerformShapeCast(m_joltSystem.get(), &sphereShape, from, to);
 }
@@ -104,18 +127,24 @@ RaycastHit PhysicsSystem::BoxCast(const XMFLOAT3& halfExtents, const XMFLOAT3& f
     SPARK_LOG_TRACE(Spark::LogCategory::Physics,
                     "BoxCast halfExtents=(%.2f,%.2f,%.2f) from (%.2f,%.2f,%.2f) to (%.2f,%.2f,%.2f)", halfExtents.x,
                     halfExtents.y, halfExtents.z, from.x, from.y, from.z, to.x, to.y, to.z);
-    if (!std::isfinite(halfExtents.x) || !std::isfinite(halfExtents.y) || !std::isfinite(halfExtents.z) ||
-        halfExtents.x <= 0.0f || halfExtents.y <= 0.0f || halfExtents.z <= 0.0f)
+    if (!m_joltSystem || !IsFiniteFloat3(halfExtents) || halfExtents.x <= 0.0f || halfExtents.y <= 0.0f ||
+        halfExtents.z <= 0.0f)
+    {
         return {};
-    JPH::BoxShape boxShape(JPH::Vec3(halfExtents.x, halfExtents.y, halfExtents.z));
+    }
+    const float convexRadius = ComputeSafeBoxConvexRadius(halfExtents);
+    JPH::BoxShape boxShape(JPH::Vec3(halfExtents.x, halfExtents.y, halfExtents.z), convexRadius);
     return PerformShapeCast(m_joltSystem.get(), &boxShape, from, to);
 }
 
 RaycastHit PhysicsSystem::CapsuleCast(float radius, float height, const XMFLOAT3& from, const XMFLOAT3& to)
 {
-    if (!std::isfinite(radius) || !std::isfinite(height) || radius <= 0.0f || height < 0.0f)
+    if (!m_joltSystem || !std::isfinite(radius) || !std::isfinite(height) || !std::isfinite(radius + height) ||
+        radius <= 0.0f || height < 0.0f)
+    {
         return {};
-    JPH::CapsuleShape capsuleShape(std::max(0.001f, height * 0.5f), radius);
+    }
+    JPH::CapsuleShape capsuleShape((std::max)(0.001f, height * 0.5f), radius);
     return PerformShapeCast(m_joltSystem.get(), &capsuleShape, from, to);
 }
 
@@ -126,8 +155,10 @@ RaycastHit PhysicsSystem::CapsuleCast(float radius, float height, const XMFLOAT3
 RaycastHit PhysicsSystem::SphereCastFiltered(float radius, const XMFLOAT3& from, const XMFLOAT3& to, uint16_t layerMask,
                                              const PhysicsBody* ignoreBody)
 {
-    if (!std::isfinite(radius) || radius <= 0.0f)
+    if (!m_joltSystem || !std::isfinite(radius) || radius <= 0.0f)
+    {
         return {};
+    }
     JPH::SphereShape sphereShape(radius);
     LayerMaskBodyFilter bodyFilter(layerMask, ignoreBody);
     return PerformShapeCast(m_joltSystem.get(), &sphereShape, from, to, bodyFilter);
@@ -136,10 +167,13 @@ RaycastHit PhysicsSystem::SphereCastFiltered(float radius, const XMFLOAT3& from,
 RaycastHit PhysicsSystem::BoxCastFiltered(const XMFLOAT3& halfExtents, const XMFLOAT3& from, const XMFLOAT3& to,
                                           uint16_t layerMask, const PhysicsBody* ignoreBody)
 {
-    if (!std::isfinite(halfExtents.x) || !std::isfinite(halfExtents.y) || !std::isfinite(halfExtents.z) ||
-        halfExtents.x <= 0.0f || halfExtents.y <= 0.0f || halfExtents.z <= 0.0f)
+    if (!m_joltSystem || !IsFiniteFloat3(halfExtents) || halfExtents.x <= 0.0f || halfExtents.y <= 0.0f ||
+        halfExtents.z <= 0.0f)
+    {
         return {};
-    JPH::BoxShape boxShape(JPH::Vec3(halfExtents.x, halfExtents.y, halfExtents.z));
+    }
+    const float convexRadius = ComputeSafeBoxConvexRadius(halfExtents);
+    JPH::BoxShape boxShape(JPH::Vec3(halfExtents.x, halfExtents.y, halfExtents.z), convexRadius);
     LayerMaskBodyFilter bodyFilter(layerMask, ignoreBody);
     return PerformShapeCast(m_joltSystem.get(), &boxShape, from, to, bodyFilter);
 }
@@ -147,9 +181,12 @@ RaycastHit PhysicsSystem::BoxCastFiltered(const XMFLOAT3& halfExtents, const XMF
 RaycastHit PhysicsSystem::CapsuleCastFiltered(float radius, float height, const XMFLOAT3& from, const XMFLOAT3& to,
                                               uint16_t layerMask, const PhysicsBody* ignoreBody)
 {
-    if (!std::isfinite(radius) || !std::isfinite(height) || radius <= 0.0f || height < 0.0f)
+    if (!m_joltSystem || !std::isfinite(radius) || !std::isfinite(height) || !std::isfinite(radius + height) ||
+        radius <= 0.0f || height < 0.0f)
+    {
         return {};
-    JPH::CapsuleShape capsuleShape(std::max(0.001f, height * 0.5f), radius);
+    }
+    JPH::CapsuleShape capsuleShape((std::max)(0.001f, height * 0.5f), radius);
     LayerMaskBodyFilter bodyFilter(layerMask, ignoreBody);
     return PerformShapeCast(m_joltSystem.get(), &capsuleShape, from, to, bodyFilter);
 }

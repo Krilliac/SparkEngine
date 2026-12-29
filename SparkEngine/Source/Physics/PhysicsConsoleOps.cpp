@@ -27,6 +27,7 @@ void PhysicsSystem::Console_PausePhysics(bool paused)
 {
     SPARK_LOG_INFO(Spark::LogCategory::Physics, "Physics simulation %s", paused ? "paused" : "resumed");
     m_paused = paused;
+    m_accumulator = 0.0f;
     Spark::SimpleConsole::GetInstance().LogSuccess("Physics simulation " + std::string(paused ? "paused" : "resumed"));
 }
 

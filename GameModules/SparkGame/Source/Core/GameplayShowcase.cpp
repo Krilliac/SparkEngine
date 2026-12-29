@@ -126,17 +126,20 @@ void GameplayShowcase::Update(float deltaTime)
         EnsureStageCamera();
         m_checkStageCamera = false;
     }
-    if (std::isfinite(deltaTime) && deltaTime > 0.0f)
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta =
+        (!std::isfinite(deltaTime) || deltaTime <= 0.0f) ? 0.0f : (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+    if (clampedDelta > 0.0f)
     {
-        m_lastFrameDelta = deltaTime;
-        m_elapsedSeconds += deltaTime;
+        m_lastFrameDelta = clampedDelta;
+        m_elapsedSeconds += clampedDelta;
     }
 
     // Automatic weather cycling on a timer
     auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
-    if (weather && std::isfinite(deltaTime) && deltaTime > 0.0f)
+    if (weather && clampedDelta > 0.0f)
     {
-        m_weatherTimer += deltaTime;
+        m_weatherTimer += clampedDelta;
         if (m_weatherTimer >= WeatherCycleInterval)
         {
             m_weatherTimer = 0.0f;
@@ -144,7 +147,7 @@ void GameplayShowcase::Update(float deltaTime)
         }
     }
 
-    UpdateCameraFocus(deltaTime);
+    UpdateCameraFocus(clampedDelta);
 }
 
 void GameplayShowcase::PushTelemetryEvent(std::string entry)

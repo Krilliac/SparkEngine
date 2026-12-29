@@ -11,6 +11,7 @@
 #pragma once
 #include "../../../Core/Platform.h"
 
+#include "GLCommandStream.h"
 #include "../RHIDevice.h"
 #include "../RHIDeviceBase.h"
 #include "../RHIResources.h"
@@ -367,7 +368,7 @@ namespace Spark
                 /// Single-writer recording is CPU-only. Resources are borrowed through
                 /// submission. Arrays, viewport/scissor values and labels are copied.
                 bool IsImmediate() const { return m_isImmediate; }
-                bool IsRecording() const { return m_isRecording; }
+                bool IsRecording() const { return m_stream.IsRecording(); }
                 size_t GetRecordedCommandCount() const;
                 bool Replay(GLCommandList& immediateTarget) const;
 
@@ -426,9 +427,8 @@ namespace Spark
                 struct RecordedCommand;
                 template <auto Method, typename... Args> bool Defer(Args&&... args);
 
-                std::vector<RecordedCommand> m_recordedCommands;
-                bool m_isRecording = false;
-                bool m_closed = false;
+                GLCommandStream<RecordedCommand> m_stream;
+                GLfloat m_viewportLimits[2]{};
                 bool m_isImmediate;
                 RHIStatistics* m_statistics = nullptr;
                 GLenum m_currentTopology = GL_TRIANGLES;

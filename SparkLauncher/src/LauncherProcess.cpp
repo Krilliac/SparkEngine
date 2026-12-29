@@ -39,6 +39,12 @@ namespace SparkLauncher
 {
     namespace
     {
+        // Any thread, allocation-free; borrows the path's native string and keeps no state.
+        bool HasNativeNul(const std::filesystem::path& path) noexcept
+        {
+            return path.native().find(std::filesystem::path::value_type{}) != std::filesystem::path::string_type::npos;
+        }
+
 #ifdef _WIN32
         // Strict UTF-8 -> UTF-16 without exceptions: std::filesystem::u8path throws
         // std::system_error on invalid input, and nothing on the launcher's UI path
@@ -487,10 +493,15 @@ namespace SparkLauncher
         {
             *missing = false;
         }
+        if (HasNativeNul(path))
+        {
+            return std::unexpected("path contains an embedded NUL character");
+        }
         const std::string tooLarge = "exceeds the " + std::to_string(maxBytes) + "-byte limit";
 #ifdef _WIN32
-        const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                        OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        const HANDLE file =
+            CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                        OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
         if (file == INVALID_HANDLE_VALUE)
         {
             if (missing != nullptr)
@@ -607,6 +618,10 @@ namespace SparkLauncher
                                                                  const std::filesystem::path& projectFile,
                                                                  LaunchTarget target)
     {
+        if (HasNativeNul(binaryDirectory) || HasNativeNul(projectFile))
+        {
+            return std::unexpected("Launch path contains an embedded NUL character");
+        }
         std::error_code error;
         if (!std::filesystem::is_regular_file(projectFile, error))
             return std::unexpected("Project file not found: " + PathToUtf8(projectFile));
@@ -658,6 +673,10 @@ namespace SparkLauncher
 
     std::expected<void, std::string> LaunchDetached(const LaunchRequest& request)
     {
+        if (HasNativeNul(request.executable) || HasNativeNul(request.workingDirectory))
+        {
+            return std::unexpected("Launch path contains an embedded NUL character");
+        }
         // Arguments are validated before anything is started: an embedded NUL would
         // silently truncate the child's command line, and invalid UTF-8 is refused
         // as an error instead of escaping as an exception.

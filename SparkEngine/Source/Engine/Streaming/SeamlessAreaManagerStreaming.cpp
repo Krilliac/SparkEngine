@@ -27,11 +27,11 @@ namespace Spark::Streaming
         std::lock_guard<std::mutex> lock(m_playerMutex);
 
         // Extrapolate using velocity * lookahead, biased toward camera direction
-        float vx = m_playerVelocity.x;
-        float vy = m_playerVelocity.y;
-        float vz = m_playerVelocity.z;
+        double vx = m_playerVelocity.x;
+        double vy = m_playerVelocity.y;
+        double vz = m_playerVelocity.z;
 
-        float speed = std::sqrt(vx * vx + vy * vy + vz * vz);
+        const double speed = std::hypot(vx, vy, vz);
 
         // If the player is nearly stationary, predict along camera direction
         // with a small default speed to still pre-load what they're looking at
@@ -39,41 +39,62 @@ namespace Spark::Streaming
         constexpr float CAMERA_BIAS_SPEED = 5.0f;
         if (speed < MIN_SPEED)
         {
-            vx = m_cameraDirection.x * CAMERA_BIAS_SPEED;
-            vy = m_cameraDirection.y * CAMERA_BIAS_SPEED;
-            vz = m_cameraDirection.z * CAMERA_BIAS_SPEED;
+            vx = static_cast<double>(m_cameraDirection.x) * CAMERA_BIAS_SPEED;
+            vy = static_cast<double>(m_cameraDirection.y) * CAMERA_BIAS_SPEED;
+            vz = static_cast<double>(m_cameraDirection.z) * CAMERA_BIAS_SPEED;
         }
 
-        float t = m_config.lookaheadTime;
-        return XMFLOAT3{m_playerPosition.x + vx * t, m_playerPosition.y + vy * t, m_playerPosition.z + vz * t};
+        const auto predict = [this](float position, double velocity)
+        {
+            const double value = static_cast<double>(position) + velocity * m_config.lookaheadTime;
+            const double limit = std::numeric_limits<float>::max();
+            return static_cast<float>(std::clamp(value, -limit, limit));
+        };
+        return XMFLOAT3{predict(m_playerPosition.x, vx), predict(m_playerPosition.y, vy),
+                        predict(m_playerPosition.z, vz)};
     }
 
     float SeamlessAreaManager::DistanceToArea(const XMFLOAT3& point, const AreaDefinition& area) const
     {
         // Signed distance from point to AABB (0 if inside)
-        float dx = std::max(0.0f, std::max(area.boundsMin.x - point.x, point.x - area.boundsMax.x));
-        float dy = std::max(0.0f, std::max(area.boundsMin.y - point.y, point.y - area.boundsMax.y));
-        float dz = std::max(0.0f, std::max(area.boundsMin.z - point.z, point.z - area.boundsMax.z));
-        return std::sqrt(dx * dx + dy * dy + dz * dz);
+        const double dx = std::max(0.0, std::max(static_cast<double>(area.boundsMin.x) - point.x,
+                                                 static_cast<double>(point.x) - area.boundsMax.x));
+        const double dy = std::max(0.0, std::max(static_cast<double>(area.boundsMin.y) - point.y,
+                                                 static_cast<double>(point.y) - area.boundsMax.y));
+        const double dz = std::max(0.0, std::max(static_cast<double>(area.boundsMin.z) - point.z,
+                                                 static_cast<double>(point.z) - area.boundsMax.z));
+        return static_cast<float>(
+            std::min(std::hypot(dx, dy, dz), static_cast<double>(std::numeric_limits<float>::max())));
     }
 
     SeamlessAreaManager::DirectionalSnapshot SeamlessAreaManager::SnapshotPlayerDirection() const
     {
-        DirectionalSnapshot snap;
+        DirectionalSnapshot snap{};
         std::lock_guard<std::mutex> lock(m_playerMutex);
         snap.position = m_playerPosition;
-        const float speedSq = m_playerVelocity.x * m_playerVelocity.x + m_playerVelocity.y * m_playerVelocity.y +
-                              m_playerVelocity.z * m_playerVelocity.z;
-        if (speedSq > 0.25f)
+        const double speed =
+            std::hypot(static_cast<double>(m_playerVelocity.x), static_cast<double>(m_playerVelocity.y),
+                       static_cast<double>(m_playerVelocity.z));
+        if (speed > 0.5)
         {
-            const float inv = 1.0f / std::sqrt(speedSq);
-            snap.direction = {m_playerVelocity.x * inv, m_playerVelocity.y * inv, m_playerVelocity.z * inv};
+            snap.direction = {static_cast<float>(m_playerVelocity.x / speed),
+                              static_cast<float>(m_playerVelocity.y / speed),
+                              static_cast<float>(m_playerVelocity.z / speed)};
         }
         else
         {
-            snap.direction = m_cameraDirection;
+            const double length =
+                std::hypot(static_cast<double>(m_cameraDirection.x), static_cast<double>(m_cameraDirection.y),
+                           static_cast<double>(m_cameraDirection.z));
+            if (length > 0.0)
+            {
+                snap.direction = {static_cast<float>(m_cameraDirection.x / length),
+                                  static_cast<float>(m_cameraDirection.y / length),
+                                  static_cast<float>(m_cameraDirection.z / length)};
+            }
         }
-        snap.valid = true;
+        snap.valid =
+            speed > 0.5 || m_cameraDirection.x != 0.0f || m_cameraDirection.y != 0.0f || m_cameraDirection.z != 0.0f;
         return snap;
     }
 
@@ -81,22 +102,29 @@ namespace Spark::Streaming
                                                             const DirectionalSnapshot& snap) const
     {
         if (m_config.directionalBias <= 0.0f || rawDistance <= 0.0f || !snap.valid)
+        {
             return rawDistance;
+        }
 
         // Vector from player to area centre
-        const float cx = 0.5f * (area.boundsMin.x + area.boundsMax.x);
-        const float cy = 0.5f * (area.boundsMin.y + area.boundsMax.y);
-        const float cz = 0.5f * (area.boundsMin.z + area.boundsMax.z);
-        const float vx = cx - snap.position.x;
-        const float vy = cy - snap.position.y;
-        const float vz = cz - snap.position.z;
-        const float vlen = std::sqrt(vx * vx + vy * vy + vz * vz);
+        const double cx = 0.5 * (static_cast<double>(area.boundsMin.x) + area.boundsMax.x);
+        const double cy = 0.5 * (static_cast<double>(area.boundsMin.y) + area.boundsMax.y);
+        const double cz = 0.5 * (static_cast<double>(area.boundsMin.z) + area.boundsMax.z);
+        const double vx = cx - snap.position.x;
+        const double vy = cy - snap.position.y;
+        const double vz = cz - snap.position.z;
+        const double vlen = std::hypot(vx, vy, vz);
         if (vlen < 1e-4f)
+        {
             return rawDistance;
+        }
 
-        const float dot = (snap.direction.x * vx + snap.direction.y * vy + snap.direction.z * vz) / vlen;
+        const float dot =
+            static_cast<float>((snap.direction.x * vx + snap.direction.y * vy + snap.direction.z * vz) / vlen);
         if (dot < m_config.directionalDotThreshold)
+        {
             return rawDistance;
+        }
 
         // Map dot in [threshold, 1] to bias in [0, directionalBias].
         const float t =
@@ -126,15 +154,16 @@ namespace Spark::Streaming
 
     void SeamlessAreaManager::UpdateAreaDistances()
     {
-        XMFLOAT3 playerPos;
-        XMFLOAT3 playerVel;
+        XMFLOAT3 playerPos{};
+        XMFLOAT3 playerVel{};
         {
             std::lock_guard<std::mutex> lock(m_playerMutex);
             playerPos = m_playerPosition;
             playerVel = m_playerVelocity;
         }
 
-        float speed = std::sqrt(playerVel.x * playerVel.x + playerVel.y * playerVel.y + playerVel.z * playerVel.z);
+        const double speed = std::hypot(static_cast<double>(playerVel.x), static_cast<double>(playerVel.y),
+                                        static_cast<double>(playerVel.z));
 
         for (auto& [id, area] : m_areas)
         {
@@ -147,7 +176,8 @@ namespace Spark::Streaming
             }
             else if (speed > 0.1f)
             {
-                area.predictedArrivalTime = area.distanceToPlayer / speed;
+                area.predictedArrivalTime = static_cast<float>(
+                    std::min(area.distanceToPlayer / speed, static_cast<double>(std::numeric_limits<float>::max())));
             }
             else
             {
@@ -158,6 +188,7 @@ namespace Spark::Streaming
 
     void SeamlessAreaManager::ProcessLoadQueue()
     {
+        const uint64_t generation = m_lifecycleGeneration;
         XMFLOAT3 predicted = PredictFuturePosition();
 
         // Snapshot player direction once for this tick. SetPlayerState() may run
@@ -183,9 +214,16 @@ namespace Spark::Streaming
                 continue;
             }
 
+            // Check if within load radius from either current or predicted position.
+            // Areas along the movement direction get a reduced effective distance
+            // so they preload even if slightly beyond the raw radius.
+            float distCurrent = area.distanceToPlayer;
+            float distPredicted = DistanceToArea(predicted, area.definition);
+            float biased = DirectionalEffectiveDistance(std::min(distCurrent, distPredicted), area.definition, snap);
+
             if (m_failedAreaIds.contains(id))
             {
-                if (area.distanceToPlayer > m_config.unloadRadius)
+                if (biased > m_config.unloadRadius)
                 {
                     m_failedAreaIds.erase(id);
                 }
@@ -194,13 +232,6 @@ namespace Spark::Streaming
                     continue;
                 }
             }
-
-            // Check if within load radius from either current or predicted position.
-            // Areas along the movement direction get a reduced effective distance
-            // so they preload even if slightly beyond the raw radius.
-            float distCurrent = area.distanceToPlayer;
-            float distPredicted = DistanceToArea(predicted, area.definition);
-            float biased = DirectionalEffectiveDistance(std::min(distCurrent, distPredicted), area.definition, snap);
 
             if (biased <= m_config.loadRadius)
             {
@@ -216,37 +247,64 @@ namespace Spark::Streaming
                   [](const Candidate& a, const Candidate& b)
                   {
                       if (a.priority != b.priority)
+                      {
                           return a.priority > b.priority;
-                      return a.effectiveDistance < b.effectiveDistance;
+                      }
+                      if (a.effectiveDistance != b.effectiveDistance)
+                      {
+                          return a.effectiveDistance < b.effectiveDistance;
+                      }
+                      return a.id < b.id;
                   });
 
         m_loadQueue.clear();
         m_loadQueue.reserve(candidates.size());
         for (const Candidate& c : candidates)
+        {
             m_loadQueue.push_back(c.id);
+        }
 
         // Start loading up to the concurrent limit
-        for (AreaID id : m_loadQueue)
+        // Candidates are local so callbacks can unregister areas or shut down safely.
+        for (const Candidate& candidate : candidates)
         {
-            if (m_activeLoadCount >= m_config.maxConcurrentLoads)
+            if (!m_initialized || generation != m_lifecycleGeneration ||
+                m_activeLoadCount >= m_config.maxConcurrentLoads)
             {
                 break;
             }
 
+            const AreaID id = candidate.id;
             auto areaIt = m_areas.find(id);
             if (areaIt == m_areas.end())
+            {
                 continue;
+            }
             auto& area = areaIt->second;
-            TransitionAreaState(area, AreaState::Loading);
             ++m_activeLoadCount;
+            TransitionAreaState(area, AreaState::Loading);
+            areaIt = m_areas.find(id);
+            if (!m_initialized || generation != m_lifecycleGeneration || areaIt == m_areas.end() ||
+                areaIt->second.state != AreaState::Loading)
+            {
+                continue;
+            }
 
             // Submit async load via AreaAssetLoader — callback fires when done
             m_assetLoader.BeginAreaLoad(id,
-                                        [this](AreaID loadedId)
+                                        [this, generation](AreaID loadedId)
                                         {
+                                            if (!m_initialized || generation != m_lifecycleGeneration)
+                                            {
+                                                return;
+                                            }
                                             auto it = m_areas.find(loadedId);
                                             if (it != m_areas.end() && it->second.state == AreaState::Loading)
                                             {
+                                                if (m_activeLoadCount > 0)
+                                                {
+                                                    --m_activeLoadCount;
+                                                }
                                                 if (m_assetLoader.DidAreaLoadFail(loadedId))
                                                 {
                                                     m_failedAreaIds.insert(loadedId);
@@ -256,50 +314,50 @@ namespace Spark::Streaming
                                                 else
                                                 {
                                                     m_failedAreaIds.erase(loadedId);
-                                                    TransitionAreaState(it->second, AreaState::Loaded);
                                                     m_loadedAreaIds.push_back(loadedId);
+                                                    TransitionAreaState(it->second, AreaState::Loaded);
                                                 }
                                             }
-                                            if (m_activeLoadCount > 0)
-                                                --m_activeLoadCount;
                                         });
         }
     }
 
     void SeamlessAreaManager::ProcessUnloadQueue()
     {
+        const uint64_t generation = m_lifecycleGeneration;
+        const XMFLOAT3 predicted = PredictFuturePosition();
+        const DirectionalSnapshot snap = SnapshotPlayerDirection();
+        const auto loadedIds = m_loadedAreaIds;
         // Unload areas that are beyond the unload radius
-        for (auto it = m_loadedAreaIds.begin(); it != m_loadedAreaIds.end();)
+        for (AreaID id : loadedIds)
         {
-            auto areaIt = m_areas.find(*it);
+            if (!m_initialized || generation != m_lifecycleGeneration)
+            {
+                return;
+            }
+            auto areaIt = m_areas.find(id);
             if (areaIt == m_areas.end())
             {
-                it = m_loadedAreaIds.erase(it);
+                std::erase(m_loadedAreaIds, id);
                 continue;
             }
 
             auto& area = areaIt->second;
-            if (area.distanceToPlayer > m_config.unloadRadius && *it != m_currentAreaId)
+            // Match the load metric so a forward preload cannot unload in the
+            // same tick solely because its raw distance exceeds the outer radius.
+            const float distance = DirectionalEffectiveDistance(
+                std::min(area.distanceToPlayer, DistanceToArea(predicted, area.definition)), area.definition, snap);
+            if (distance > m_config.unloadRadius && id != m_currentAreaId)
             {
+                std::erase(m_loadedAreaIds, id);
+                m_assetLoader.BeginAreaUnload(id, {});
                 TransitionAreaState(area, AreaState::Unloading);
-
-                // Release loaded assets via AreaAssetLoader
-                AreaID unloadId = *it;
-                m_assetLoader.BeginAreaUnload(unloadId,
-                                              [this, unloadId](AreaID /*id*/)
-                                              {
-                                                  auto aIt = m_areas.find(unloadId);
-                                                  if (aIt != m_areas.end())
-                                                  {
-                                                      TransitionAreaState(aIt->second, AreaState::Unloaded);
-                                                  }
-                                              });
-
-                it = m_loadedAreaIds.erase(it);
-            }
-            else
-            {
-                ++it;
+                areaIt = m_areas.find(id);
+                if (m_initialized && generation == m_lifecycleGeneration && areaIt != m_areas.end() &&
+                    areaIt->second.state == AreaState::Unloading)
+                {
+                    TransitionAreaState(areaIt->second, AreaState::Unloaded);
+                }
             }
         }
     }
@@ -307,11 +365,17 @@ namespace Spark::Streaming
     void SeamlessAreaManager::TransitionAreaState(ManagedArea& area, AreaState newState)
     {
         area.state = newState;
-
-        for (const auto& callback : m_stateCallbacks)
+        const AreaID id = area.definition.areaId;
+        const uint64_t generation = m_lifecycleGeneration;
+        // Callbacks may unregister this area, add callbacks, or reset the world.
+        const auto callbacks = m_stateCallbacks;
+        for (const auto& callback : callbacks)
         {
-            SPARK_GUARDED_UPDATE("SeamlessArea:StateCallback", "Streaming",
-                                 { callback(area.definition.areaId, newState); });
+            if (generation != m_lifecycleGeneration)
+            {
+                return;
+            }
+            SPARK_GUARDED_UPDATE("SeamlessArea:StateCallback", "Streaming", { callback(id, newState); });
         }
     }
 

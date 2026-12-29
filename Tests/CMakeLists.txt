@@ -1087,7 +1087,7 @@ target_compile_definitions(SparkTests PRIVATE SPARK_HAS_LIBSODIUM=1)
 # surface. Keep these tests conditional so minimal engine configurations can
 # still disable the tool entirely.
 if(TARGET SparkBuildCore)
-    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp TestCodexPipelineUpgrades.cpp $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave2ToolchainAndServices.cpp> $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave3AssetCookingAndSpirv.cpp>)
+    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp TestCodexPipelineUpgrades.cpp $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave2ToolchainAndServices.cpp> $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave3AssetCookingAndSpirv.cpp> $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave9AssetDaemonLauncher.cpp>)
     target_link_libraries(SparkTests PRIVATE SparkBuildCore $<$<TARGET_EXISTS:SparkAssetPipelineCore>:SparkAssetPipelineCore>)
 endif()
 
@@ -1166,7 +1166,25 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp TestWave5DirectXRhiAndMesh.cpp TestWave5VulkanMetalRhi.cpp TestWave5CoreDaemonReplayEcs.cpp TestWave5PublicSdkRts.cpp TestWave5PublicSdkPlatformer.cpp TestWave5MmoAndWin32Hardening.cpp TestWave6Sdk16VisualScriptAndSparkGame.cpp TestWave6PublicSdkOpenWorld.cpp TestWave6PublicSdkRpg.cpp TestWave6PublicSdkArpg.cpp TestWave6PublicSdkRacing.cpp TestWave6Mmo3dShowcases.cpp TestWave7Sdk17HostBridges.cpp TestWave7PublicSdkMmo.cpp TestWave7PublicSdkMmofpsNetData.cpp TestWave7PublicSdkMmofpsWorldUi.cpp TestWave7PublicSdkMmofpsGameplay.cpp TestWave7EngineHardening.cpp TestWave8RhiHybridParity.cpp TestWave8RuntimeLifecycle.cpp TestWave8WorldRendering.cpp TestWave8EditorWorkflow.cpp TestWave8NetworkingStress.cpp TestWave8HotpathPerf.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp TestWave5DirectXRhiAndMesh.cpp TestWave5VulkanMetalRhi.cpp TestWave5CoreDaemonReplayEcs.cpp TestWave5PublicSdkRts.cpp TestWave5PublicSdkPlatformer.cpp TestWave5MmoAndWin32Hardening.cpp TestWave6Sdk16VisualScriptAndSparkGame.cpp TestWave6PublicSdkOpenWorld.cpp TestWave6PublicSdkRpg.cpp TestWave6PublicSdkArpg.cpp TestWave6PublicSdkRacing.cpp TestWave6Mmo3dShowcases.cpp TestWave7Sdk17HostBridges.cpp TestWave7PublicSdkMmo.cpp TestWave7PublicSdkMmofpsNetData.cpp TestWave7PublicSdkMmofpsWorldUi.cpp TestWave7PublicSdkMmofpsGameplay.cpp TestWave7EngineHardening.cpp TestWave8RhiHybridParity.cpp TestWave8RuntimeLifecycle.cpp TestWave8WorldRendering.cpp TestWave8EditorWorkflow.cpp TestWave8NetworkingStress.cpp TestWave8HotpathPerf.cpp TestWave9RhiRenderGraph.cpp TestWave9PhysicsAnimation.cpp TestWave9AiStreamingWorld.cpp TestWave9PersistenceReplay.cpp TestWave9ShippedGamesPolish.cpp)
+
+# The binary lifecycle suite needs the complete catalog. Subset builds still run the source and subsystem tests.
+if(BUILD_GAME_MODULES)
+    set(_w9_all_game_modules TRUE)
+    foreach(_w9_game_mod IN ITEMS SparkGame SparkGameARPG SparkGameFPS SparkGameMMO SparkGameMMOFPS
+                                  SparkGameOpenWorld SparkGamePlatformer SparkGameRPG SparkGameRTS
+                                  SparkGameRacing SparkGameVisualScript)
+        if(TARGET ${_w9_game_mod})
+            add_dependencies(SparkTests ${_w9_game_mod})
+        else()
+            set(_w9_all_game_modules FALSE)
+        endif()
+    endforeach()
+    if(_w9_all_game_modules)
+        target_compile_definitions(SparkTests PRIVATE SPARK_TEST_HAS_GAME_MODULES=1)
+    endif()
+    unset(_w9_all_game_modules)
+endif()
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner

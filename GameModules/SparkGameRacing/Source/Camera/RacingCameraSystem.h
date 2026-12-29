@@ -114,6 +114,8 @@ namespace Racing
         float m_orbitYaw = 0.0f;
         float m_orbitPitch = 20.0f;
         float m_vehicleSpeed = 0.0f;
+        float m_cinematicAngle = 0.0f;
+        float m_shakePhase = 0.0f;
         ::World* m_cameraWorld{nullptr};
         uint32_t m_cameraEntity{UINT32_MAX};
         Spark::TemplateSceneSessionId m_cameraSession{Spark::InvalidTemplateSceneSession};

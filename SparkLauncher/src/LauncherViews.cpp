@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -1060,7 +1061,7 @@ namespace SparkLauncher
             return;
         }
         const Ui::Tokens tokens = LauncherTokens(appearance);
-        Ui::Install(context, tokens, dpiScale, 1.0f, false);
+        Ui::Install(context, tokens, SanitizeLauncherScale(dpiScale), 1.0f, false);
         Ui::InstallFocusRing(context);
 
         const std::filesystem::path fontDirectory = Ui::FindFontDirectory(GetLauncherExecutablePath().parent_path());
@@ -1078,7 +1079,21 @@ namespace SparkLauncher
 
     void DrawLauncher(LauncherApp& app)
     {
+        if (ImGui::GetCurrentContext() == nullptr)
+        {
+            return;
+        }
+        const ImGuiIO& io = ImGui::GetIO();
+        if (!IsLauncherExtentUsable(io.DisplaySize.x, io.DisplaySize.y))
+        {
+            return;
+        }
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        if (viewport == nullptr || !IsLauncherExtentUsable(viewport->WorkSize.x, viewport->WorkSize.y) ||
+            !std::isfinite(viewport->WorkPos.x) || !std::isfinite(viewport->WorkPos.y))
+        {
+            return;
+        }
         ImGui::SetNextWindowPos(viewport->WorkPos);
         ImGui::SetNextWindowSize(viewport->WorkSize);
         const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |

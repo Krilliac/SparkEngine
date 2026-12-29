@@ -8,6 +8,7 @@
 #include "Graphics/Mesh.h"
 #include "Graphics/ProjectAssetPath.h"
 #include "Utils/LogMacros.h"
+#include "Utils/SaveFileDurability.h"
 
 #include <nlohmann_json.h>
 #include <cstdio>
@@ -32,7 +33,21 @@ bool SceneManager::LoadReflected(const std::wstring& filepath)
         }
         return false;
     };
+    if (filepath.empty() || Spark::SaveFileDurability::HasControlOrNullChars(filepath))
+    {
+        return reject("primary scene path is empty or contains control characters");
+    }
     const std::filesystem::path path(filepath);
+    if (Spark::SaveFileDurability::HasUnsafePathComponents(path, /*rejectTraversalSegments=*/true) ||
+        Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(path))
+    {
+        return reject("primary scene path is unsafe or traverses a link");
+    }
+    std::error_code statusError;
+    if (std::filesystem::symlink_status(path, statusError).type() != std::filesystem::file_type::regular || statusError)
+    {
+        return reject("primary scene is not a regular file");
+    }
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     if (!input)
     {

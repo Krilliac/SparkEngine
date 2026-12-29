@@ -23,6 +23,7 @@
 #include <Spark/ITemplateSceneService.h>
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
+#include <algorithm>
 #include <cmath>
 #include <string_view>
 #include <utility>
@@ -57,7 +58,14 @@ Spark::ModuleInfo SparkGameRacingModule::GetModuleInfo() const
 bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
 
@@ -160,7 +168,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
 void SparkGameRacingModule::OnUnload()
 {
     if (!m_initialized && !m_context && !m_trackSystem && !m_vehicleSystem && !m_raceManager && !m_aiDriver &&
-        !m_cameraSystem && !m_hudSystem && !m_engineSystems)
+        !m_cameraSystem && !m_hudSystem && !m_engineSystems && m_registeredConsoleCommands.empty())
     {
         return;
     }
@@ -223,35 +231,51 @@ void SparkGameRacingModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "Racing module unloaded");
     Spark::ModuleLog::Info(m_context, "[Racing] Spark Racing module unloaded");
     m_initialized = false;
+    m_paused = false;
+    m_cameraCycleHeld = false;
+    m_restartHeld = false;
+    m_autopilot = false;
     m_context = nullptr;
 }
 
 void SparkGameRacingModule::OnUpdate(float deltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
         return;
+    }
 
-    m_engineSystems->Update(deltaTime);
-    m_trackSystem->Update(deltaTime);
-    StepRace(deltaTime);
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
+    m_engineSystems->Update(clampedDelta);
+    m_trackSystem->Update(clampedDelta);
+    StepRace(clampedDelta);
     UpdatePresentationState();
-    m_cameraSystem->Update(deltaTime);
-    m_hudSystem->Update(deltaTime);
+    m_cameraSystem->Update(clampedDelta);
+    m_hudSystem->Update(clampedDelta);
 }
 
 void SparkGameRacingModule::OnFixedUpdate(float fixedDeltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(fixedDeltaTime, kMaxFrameDeltaSeconds);
 
     // Sole physics stepping owner in the Racing process: one shared-world tick per engine fixed step.
-    m_vehicleSystem->FixedUpdate(fixedDeltaTime);
+    m_vehicleSystem->FixedUpdate(clampedDelta);
 }
 
 void SparkGameRacingModule::OnRender()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     // Rendering is handled by the engine's render pipeline;
     // systems register their renderables during Update.
@@ -259,8 +283,10 @@ void SparkGameRacingModule::OnRender()
 
 void SparkGameRacingModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
 }
 
 void SparkGameRacingModule::OnPause()

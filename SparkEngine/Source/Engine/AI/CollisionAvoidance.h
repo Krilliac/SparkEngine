@@ -97,6 +97,10 @@ namespace Spark::AI
      * For each pair of agents within interaction range, computes a velocity
      * obstacle and adjusts each agent's velocity to avoid collision while
      * remaining as close to the preferred velocity as possible.
+     *
+     * Registration, lifecycle and state updates are game-thread-only. Concurrent const Solve calls
+     * are permitted while the agent map is unchanged. Solve reuses scratch owned by each calling
+     * thread and allocates its returned vector. Scratch stores non-owning pointers only during a solve.
      */
     class CollisionAvoidanceSystem
     {

@@ -132,7 +132,8 @@ namespace Spark::Graphics
 
         /**
          * @brief Release a resource back to the pool (does not destroy it).
-         * @param handle Resource handle previously returned by AcquireResource.
+         * Discard the handle on release. Reacquiring matching storage may return the same handle.
+         * @param handle Currently acquired metadata, texture or buffer handle.
          */
         void ReleaseResource(uint64_t handle);
 
@@ -141,6 +142,9 @@ namespace Spark::Graphics
          * @param frameIndex Current frame number.
          */
         void BeginFrame(uint32_t frameIndex);
+
+        /// Render-thread only. Collect idle resources without implicitly releasing outstanding acquisitions.
+        void EndFrame();
 
         /**
          * @brief Destroy resources that have been idle for more than maxIdleFrames.
@@ -171,6 +175,7 @@ namespace Spark::Graphics
         bool m_initialized = false;
         uint32_t m_maxIdleFrames = 4;
         uint32_t m_currentFrame = 0;
+        // Never recycled across Shutdown/Initialize, so handles from an old pool session stay invalid.
         uint64_t m_nextHandle = 1;
         RHI::IRHIDevice* m_device = nullptr;
 

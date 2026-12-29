@@ -22,6 +22,20 @@
 
 namespace Spark::Streaming
 {
+    namespace
+    {
+        bool IsFinite(const XMFLOAT3& value)
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+        }
+
+        bool IsValidArea(const AreaDefinition& def)
+        {
+            return def.areaId != INVALID_AREA_ID && IsFinite(def.boundsMin) && IsFinite(def.boundsMax) &&
+                   def.boundsMin.x <= def.boundsMax.x && def.boundsMin.y <= def.boundsMax.y &&
+                   def.boundsMin.z <= def.boundsMax.z;
+        }
+    } // namespace
 
 #if defined(_WIN32)
     SeamlessAreaManager& SeamlessAreaManager::GetInstance()
@@ -44,11 +58,13 @@ namespace Spark::Streaming
             return;
         }
         SPARK_LOG_INFO(Spark::LogCategory::Scene, "SeamlessAreaManager::Initialize");
+        ++m_lifecycleGeneration;
 
         m_areas.clear();
         m_loadedAreaIds.clear();
         m_loadQueue.clear();
         m_failedAreaIds.clear();
+        m_registeredHistory.clear();
         m_currentAreaId = INVALID_AREA_ID;
         m_activeLoadCount = 0;
         m_timeSinceLastUpdate = 0.0f;
@@ -68,15 +84,21 @@ namespace Spark::Streaming
     void SeamlessAreaManager::Update(float dt)
     {
         SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Streaming", 0.0);
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(dt) || dt < 0.0f)
         {
             return;
         }
 
         // Poll async I/O completions every frame (not gated by updateInterval)
+        const uint64_t generation = m_lifecycleGeneration;
         m_assetLoader.Update();
+        if (!m_initialized || generation != m_lifecycleGeneration)
+        {
+            return;
+        }
 
-        m_timeSinceLastUpdate += dt;
+        m_timeSinceLastUpdate = static_cast<float>(
+            std::min(static_cast<double>(m_timeSinceLastUpdate) + dt, static_cast<double>(m_config.updateInterval)));
         if (m_timeSinceLastUpdate < m_config.updateInterval)
         {
             SPARK_DEBUG_HOOK_SYSTEM(SystemPostUpdate, "Streaming", 0.0);
@@ -85,7 +107,7 @@ namespace Spark::Streaming
         m_timeSinceLastUpdate = 0.0f;
 
         // Determine which area the player is currently in
-        XMFLOAT3 playerPos;
+        XMFLOAT3 playerPos{};
         {
             std::lock_guard<std::mutex> lock(m_playerMutex);
             playerPos = m_playerPosition;
@@ -97,6 +119,10 @@ namespace Spark::Streaming
 
         // Queue areas that are within load range but not yet loaded
         ProcessLoadQueue();
+        if (!m_initialized || generation != m_lifecycleGeneration)
+        {
+            return;
+        }
 
         // Unload areas that are beyond the unload radius
         ProcessUnloadQueue();
@@ -106,32 +132,33 @@ namespace Spark::Streaming
     void SeamlessAreaManager::Shutdown()
     {
         SPARK_DEBUG_HOOK_SYSTEM(SystemPreShutdown, "Streaming", 0.0);
-        if (!m_initialized)
+        const bool wasInitialized = m_initialized;
+        // Disable callbacks before retiring requests. Shutdown does not publish state
+        // notifications that could re-enter the manager while its areas are erased.
+        m_initialized = false;
+        ++m_lifecycleGeneration;
+        m_assetLoader.Shutdown();
+        if (wasInitialized)
         {
-            return;
-        }
-
-        // Transition all loaded areas to unloaded
-        for (auto& [id, area] : m_areas)
-        {
-            if (area.state == AreaState::Loaded || area.state == AreaState::Loading)
-            {
-                TransitionAreaState(area, AreaState::Unloaded);
-            }
+            DirectStorageLoader::GetInstance().Shutdown();
         }
 
         m_areas.clear();
         m_loadedAreaIds.clear();
         m_loadQueue.clear();
         m_failedAreaIds.clear();
+        m_registeredHistory.clear();
         m_stateCallbacks.clear();
         m_activeLoadCount = 0;
-
-        // Shutdown asset loader and DirectStorageLoader
-        m_assetLoader.Shutdown();
-        DirectStorageLoader::GetInstance().Shutdown();
-
-        m_initialized = false;
+        m_currentAreaId = INVALID_AREA_ID;
+        m_timeSinceLastUpdate = 0.0f;
+        m_config = StreamingConfig{};
+        {
+            std::lock_guard<std::mutex> lock(m_playerMutex);
+            m_playerPosition = {0, 0, 0};
+            m_playerVelocity = {0, 0, 0};
+            m_cameraDirection = {0, 0, 1};
+        }
 
         Spark::SimpleConsole::GetInstance().LogInfo("[SeamlessAreaManager] Shutdown");
         SPARK_DEBUG_HOOK_SYSTEM(SystemPostShutdown, "Streaming", 0.0);
@@ -143,14 +170,15 @@ namespace Spark::Streaming
 
     void SeamlessAreaManager::RegisterArea(const AreaDefinition& def)
     {
+        if (!IsValidArea(def))
+        {
+            return;
+        }
         auto existingIt = m_areas.find(def.areaId);
         if (existingIt != m_areas.end())
         {
             const bool wasLoading = (existingIt->second.state == AreaState::Loading);
-            if (existingIt->second.state == AreaState::Loaded || wasLoading)
-            {
-                m_assetLoader.BeginAreaUnload(def.areaId, {});
-            }
+            m_assetLoader.BeginAreaUnload(def.areaId, {});
             if (wasLoading && m_activeLoadCount > 0)
             {
                 --m_activeLoadCount;
@@ -159,7 +187,7 @@ namespace Spark::Streaming
             std::erase(m_loadQueue, def.areaId);
         }
 
-        ManagedArea managed;
+        ManagedArea managed{};
         managed.definition = def;
         managed.state = AreaState::Unloaded;
         m_areas[def.areaId] = std::move(managed);
@@ -169,6 +197,10 @@ namespace Spark::Streaming
 
     void SeamlessAreaManager::RegisterArea(const AreaDefinition& def, SceneManifest manifest)
     {
+        if (!IsValidArea(def))
+        {
+            return;
+        }
         RegisterArea(def);
         m_assetLoader.SetManifest(def.areaId, std::move(manifest));
     }
@@ -184,6 +216,7 @@ namespace Spark::Streaming
         auto it = m_areas.find(areaId);
         if (it == m_areas.end())
         {
+            m_assetLoader.RemoveManifest(areaId);
             bool wasEverRegistered = m_registeredHistory.contains(areaId);
             SPARK_LOG_WARN(Spark::LogCategory::Scene,
                            "[SeamlessAreaManager] UnregisterArea: area %u not found. Was it ever registered? %s",
@@ -191,16 +224,8 @@ namespace Spark::Streaming
             return;
         }
 
-        // Release any assets/DirectStorage state the loader still holds for this
-        // area, otherwise its load state (submitted handles + loaded CPU data)
-        // leaks until engine Shutdown. BeginAreaUnload cancels handles and frees
-        // data; the empty callback is safe (the loader null-checks it). The
-        // in-flight-load callback re-checks m_areas.find, so there is no double free.
+        // RemoveManifest retires any retained handles, including pending loads.
         const bool wasLoading = (it->second.state == AreaState::Loading);
-        if (it->second.state == AreaState::Loaded || wasLoading)
-        {
-            m_assetLoader.BeginAreaUnload(areaId, {});
-        }
         if (wasLoading && m_activeLoadCount > 0)
         {
             --m_activeLoadCount;
@@ -213,13 +238,10 @@ namespace Spark::Streaming
         m_failedAreaIds.erase(areaId);
 
         // Remove from loaded list if present
-        if (it->second.state == AreaState::Loaded)
+        std::erase(m_loadedAreaIds, areaId);
+        if (m_currentAreaId == areaId)
         {
-            auto loadedIt = std::find(m_loadedAreaIds.begin(), m_loadedAreaIds.end(), areaId);
-            if (loadedIt != m_loadedAreaIds.end())
-            {
-                m_loadedAreaIds.erase(loadedIt);
-            }
+            m_currentAreaId = INVALID_AREA_ID;
         }
 
         m_areas.erase(it);
@@ -232,6 +254,10 @@ namespace Spark::Streaming
     void SeamlessAreaManager::SetPlayerState(const XMFLOAT3& position, const XMFLOAT3& velocity,
                                              const XMFLOAT3& cameraDir)
     {
+        if (!IsFinite(position) || !IsFinite(velocity) || !IsFinite(cameraDir))
+        {
+            return;
+        }
         std::lock_guard<std::mutex> lock(m_playerMutex);
         m_playerPosition = position;
         m_playerVelocity = velocity;
@@ -254,7 +280,10 @@ namespace Spark::Streaming
 
     void SeamlessAreaManager::RegisterStateCallback(AreaStateChangedCallback callback)
     {
-        m_stateCallbacks.push_back(std::move(callback));
+        if (callback)
+        {
+            m_stateCallbacks.push_back(std::move(callback));
+        }
     }
 
     // Prediction and streaming logic (PredictFuturePosition, DistanceToArea,
@@ -273,7 +302,7 @@ namespace Spark::Streaming
         result += std::format("  Areas loaded: {}\n", m_loadedAreaIds.size());
         result += std::format("  Current area: {}\n", m_currentAreaId);
 
-        XMFLOAT3 pos;
+        XMFLOAT3 pos{};
         {
             std::lock_guard<std::mutex> lock(m_playerMutex);
             pos = m_playerPosition;

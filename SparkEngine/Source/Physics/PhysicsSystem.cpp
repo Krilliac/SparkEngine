@@ -284,6 +284,19 @@ class SparkContactListener final : public JPH::ContactListener
         result.swap(m_pendingContacts);
         return result;
     }
+
+    void PurgeBodyContacts(uint32_t joltBodyID)
+    {
+        std::lock_guard<std::mutex> lock(m_contactMutex);
+        std::erase_if(m_pendingContacts, [joltBodyID](const PendingContact& c)
+                      { return c.bodyID1 == joltBodyID || c.bodyID2 == joltBodyID; });
+    }
+
+    void ClearContacts()
+    {
+        std::lock_guard<std::mutex> lock(m_contactMutex);
+        m_pendingContacts.clear();
+    }
 };
 
 // Body activation listener — tracks sleep/wake state changes
@@ -443,8 +456,13 @@ HRESULT PhysicsSystem::Initialize()
 void PhysicsSystem::Shutdown()
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
-    if (!m_joltSystem && m_bodies.empty() && m_constraints.empty() && !m_hasFactoryLease)
+    const bool hasCallbacksOrPairs = static_cast<bool>(m_collisionCallback) || static_cast<bool>(m_triggerCallback) ||
+                                     (m_eventBus != nullptr) || !m_activeTriggerPairs.empty() ||
+                                     !m_bodyInstanceIds.empty();
+    if (!m_joltSystem && m_bodies.empty() && m_constraints.empty() && !m_hasFactoryLease && !hasCallbacksOrPairs)
+    {
         return;
+    }
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreShutdown, "Physics", 0.0);
     SPARK_LOG_INFO(Spark::LogCategory::Physics, "PhysicsSystem shutting down");
@@ -452,7 +470,9 @@ void PhysicsSystem::Shutdown()
     for (VehiclePhysics* vehicle : m_vehicles)
     {
         if (vehicle)
+        {
             vehicle->DetachFromPhysicsSystem();
+        }
     }
     m_vehicles.clear();
 
@@ -471,7 +491,9 @@ void PhysicsSystem::Shutdown()
     for (auto& constraint : m_constraints)
     {
         if (constraint)
+        {
             constraint->DetachFromJolt();
+        }
     }
     m_constraints.clear();
 
@@ -505,8 +527,12 @@ void PhysicsSystem::Shutdown()
     }
     m_bodies.clear();
     m_namedBodies.clear();
-    m_bodyIDMap.clear();
-    m_activeTriggerPairs.clear();
+    PurgeAllBodyTracking();
+    m_collisionCallback = nullptr;
+    m_triggerCallback = nullptr;
+    m_eventBus = nullptr;
+    m_accumulator = 0.0f;
+    m_interpolationAlpha = 1.0f;
 
     // Delete heap-allocated ShapeRefC entries before clearing the cache
     for (auto& [hash, shapePtr] : m_shapeCache)
@@ -527,7 +553,9 @@ void PhysicsSystem::Shutdown()
     if (m_contactListener)
     {
         auto* cl = static_cast<SparkContactListener*>(m_contactListener.get());
+        cl->ClearContacts();
         std::lock_guard<std::mutex> lock(m_surfaceVelocityMutex);
+        cl->m_physicsSystem = nullptr;
         cl->m_surfaceVelocities = nullptr;
         cl->m_surfaceVelocityMutex = nullptr;
     }
@@ -639,7 +667,9 @@ void PhysicsSystem::Update(float deltaTime)
     }
 
     constexpr int kFallbackMaxSubsteps = 8;
-    const int effectiveMaxSubsteps = (m_maxSubsteps > 0) ? m_maxSubsteps : kFallbackMaxSubsteps;
+    constexpr int kHardMaxSubsteps = 64;
+    const int effectiveMaxSubsteps =
+        std::clamp((m_maxSubsteps > 0) ? m_maxSubsteps : kFallbackMaxSubsteps, 1, kHardMaxSubsteps);
 
     auto startTime = std::chrono::high_resolution_clock::now();
     uint32_t executedSubsteps = 0;
@@ -745,7 +775,9 @@ uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
 
     // Safety clamp mirroring the caller-side accumulator cap (spiral-of-death guard).
     constexpr uint32_t kFallbackMaxSubsteps = 8;
-    const uint32_t maxSubsteps = (m_maxSubsteps > 0) ? static_cast<uint32_t>(m_maxSubsteps) : kFallbackMaxSubsteps;
+    constexpr uint32_t kHardMaxSubsteps = 64;
+    const uint32_t configuredMax = (m_maxSubsteps > 0) ? static_cast<uint32_t>(m_maxSubsteps) : kFallbackMaxSubsteps;
+    const uint32_t maxSubsteps = std::clamp(configuredMax, uint32_t{1}, kHardMaxSubsteps);
     const uint32_t steps = std::min(stepCount, maxSubsteps);
 
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Physics", 0.0);
@@ -823,13 +855,102 @@ namespace
     }
 } // namespace
 
+void PhysicsSystem::PurgeBodyTracking(uint32_t joltBodyID)
+{
+    uint64_t removedInstanceId = 0;
+    const auto instIt = m_bodyInstanceIds.find(joltBodyID);
+    if (instIt != m_bodyInstanceIds.end())
+    {
+        removedInstanceId = instIt->second;
+        m_bodyInstanceIds.erase(instIt);
+    }
+
+    m_bodyIDMap.erase(joltBodyID);
+
+    auto matchesRemoved = [joltBodyID, removedInstanceId](const TriggerPair& pair)
+    {
+        if (pair.bodyIdA == joltBodyID || pair.bodyIdB == joltBodyID)
+        {
+            return true;
+        }
+        if (removedInstanceId != 0 && (pair.instanceA == removedInstanceId || pair.instanceB == removedInstanceId))
+        {
+            return true;
+        }
+        return false;
+    };
+
+    std::erase_if(m_activeTriggerPairs, matchesRemoved);
+    if (m_inFlightTriggerPairs != nullptr)
+    {
+        std::erase_if(*m_inFlightTriggerPairs, matchesRemoved);
+    }
+
+    if (m_contactListener)
+    {
+        static_cast<SparkContactListener*>(m_contactListener.get())->PurgeBodyContacts(joltBodyID);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(m_surfaceVelocityMutex);
+        m_surfaceVelocities.erase(joltBodyID);
+    }
+}
+
+void PhysicsSystem::PurgeAllBodyTracking()
+{
+    m_bodyIDMap.clear();
+    m_bodyInstanceIds.clear();
+    m_activeTriggerPairs.clear();
+    if (m_inFlightTriggerPairs != nullptr)
+    {
+        m_inFlightTriggerPairs->clear();
+    }
+    if (m_contactListener)
+    {
+        static_cast<SparkContactListener*>(m_contactListener.get())->ClearContacts();
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_surfaceVelocityMutex);
+        m_surfaceVelocities.clear();
+    }
+}
+
 void PhysicsSystem::ProcessCollisions()
 {
     if (!m_joltSystem)
+    {
         return;
+    }
+
+    auto hasLivePairInstances = [this](const TriggerPair& pair)
+    {
+        if (!m_bodyIDMap.contains(pair.bodyIdA) || !m_bodyIDMap.contains(pair.bodyIdB))
+        {
+            return false;
+        }
+        const auto instA = m_bodyInstanceIds.find(pair.bodyIdA);
+        const auto instB = m_bodyInstanceIds.find(pair.bodyIdB);
+        return instA != m_bodyInstanceIds.end() && instB != m_bodyInstanceIds.end() &&
+               instA->second == pair.instanceA && instB->second == pair.instanceB;
+    };
 
     std::vector<TriggerPair> currentTriggerPairs;
     currentTriggerPairs.reserve(m_activeTriggerPairs.size());
+
+    struct ScopedInFlightTriggerPairs
+    {
+        std::vector<TriggerPair>*& slot;
+        std::vector<TriggerPair>* previous = nullptr;
+        ScopedInFlightTriggerPairs(std::vector<TriggerPair>*& targetSlot, std::vector<TriggerPair>* current)
+            : slot(targetSlot), previous(targetSlot)
+        {
+            slot = current;
+        }
+        ~ScopedInFlightTriggerPairs() { slot = previous; }
+    };
+    const ScopedInFlightTriggerPairs inFlightGuard(m_inFlightTriggerPairs, &currentTriggerPairs);
+
     DispatchCollisionCallbacks(currentTriggerPairs);
 
     // Jolt stops reporting contacts for a body that goes to sleep, so an overlap whose bodies are all asleep (or
@@ -840,16 +961,16 @@ void PhysicsSystem::ProcessCollisions()
     for (const auto& prev : previousPairs)
     {
         if (std::find(currentTriggerPairs.begin(), currentTriggerPairs.end(), prev) == currentTriggerPairs.end() &&
-            m_bodyIDMap.contains(prev.first) && m_bodyIDMap.contains(prev.second) &&
-            !m_bodyIDMap.at(prev.first)->IsActive() && !m_bodyIDMap.at(prev.second)->IsActive())
+            hasLivePairInstances(prev) && !m_bodyIDMap.at(prev.bodyIdA)->IsActive() &&
+            !m_bodyIDMap.at(prev.bodyIdB)->IsActive())
         {
             currentTriggerPairs.push_back(prev);
         }
     }
 
     UpdateTriggerExitEvents(currentTriggerPairs);
-    std::erase_if(currentTriggerPairs, [this](const TriggerPair& pair)
-                  { return !m_bodyIDMap.contains(pair.first) || !m_bodyIDMap.contains(pair.second); });
+    std::erase_if(currentTriggerPairs,
+                  [&hasLivePairInstances](const TriggerPair& pair) { return !hasLivePairInstances(pair); });
     m_activeTriggerPairs = std::move(currentTriggerPairs);
 }
 
@@ -858,26 +979,64 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<TriggerPair>& outTrig
     // Drain contacts collected by SparkContactListener during the simulation step
     auto* listener = static_cast<SparkContactListener*>(m_contactListener.get());
     if (!listener)
+    {
         return;
+    }
 
     auto contacts = listener->DrainContacts();
 
+    // Snapshot the whole batch before user code can recycle a Jolt ID (including its sequence byte).
+    // The drained vector owns the contact data and stays unchanged throughout dispatch.
+    struct ResolvedContact
+    {
+        const SparkContactListener::PendingContact& contact;
+        TriggerPair pair;
+    };
+    std::vector<ResolvedContact> batch;
+    batch.reserve(contacts.size());
     for (const auto& contact : contacts)
     {
+        const auto [firstId, secondId] = std::minmax(contact.bodyID1, contact.bodyID2);
+        const auto instItA = m_bodyInstanceIds.find(firstId);
+        const auto instItB = m_bodyInstanceIds.find(secondId);
+        if (!m_bodyIDMap.contains(firstId) || !m_bodyIDMap.contains(secondId) || instItA == m_bodyInstanceIds.end() ||
+            instItB == m_bodyInstanceIds.end())
+        {
+            continue;
+        }
+        batch.push_back({contact, {firstId, secondId, instItA->second, instItB->second}});
+    }
+
+    const auto isLive = [this](const TriggerPair& pair)
+    {
+        const auto a = m_bodyInstanceIds.find(pair.bodyIdA);
+        const auto b = m_bodyInstanceIds.find(pair.bodyIdB);
+        return m_bodyIDMap.contains(pair.bodyIdA) && m_bodyIDMap.contains(pair.bodyIdB) &&
+               a != m_bodyInstanceIds.end() && b != m_bodyInstanceIds.end() && a->second == pair.instanceA &&
+               b->second == pair.instanceB;
+    };
+    for (const auto& [contact, pair] : batch)
+    {
+        if (!isLive(pair))
+        {
+            continue;
+        }
         PhysicsBody* bodyA = FindBodyByJoltID(contact.bodyID1);
         PhysicsBody* bodyB = FindBodyByJoltID(contact.bodyID2);
         if (!bodyA || !bodyB)
+        {
             continue;
+        }
 
         // Handle trigger (sensor) contacts
         if (contact.isSensor)
         {
-            const TriggerPair pair = std::minmax(contact.bodyID1, contact.bodyID2);
-
             // A multi-tick StepFixed() drains both the add and the persist report of one overlap (and a compound
             // shape reports one manifold per sub-shape): record each pair once so it enters and exits once.
             if (std::find(outTriggerPairs.begin(), outTriggerPairs.end(), pair) != outTriggerPairs.end())
+            {
                 continue;
+            }
             outTriggerPairs.push_back(pair);
 
             const bool wasActive =
@@ -888,8 +1047,12 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<TriggerPair>& outTrig
                 {
                     m_triggerCallback(bodyA, bodyB, true);
                 }
-                if (!m_bodyIDMap.contains(contact.bodyID1) || !m_bodyIDMap.contains(contact.bodyID2))
+
+                // Re-verify both original body instances are still live after user callback before publishing EventBus.
+                if (!isLive(pair))
+                {
                     continue;
+                }
 
                 // Published whether or not a trigger callback is installed: the EventBus is how engine-owned
                 // consumers (script OnTriggerEnter/OnTriggerExit dispatch) observe sensor overlaps.
@@ -904,7 +1067,7 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<TriggerPair>& outTrig
         // Fire collision callback for non-trigger contacts
         if (m_collisionCallback)
         {
-            ContactInfo info;
+            ContactInfo info{};
             info.bodyA = bodyA;
             info.bodyB = bodyB;
             info.contactPoint = contact.contactPoint;
@@ -917,7 +1080,7 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<TriggerPair>& outTrig
             m_collisionCallback(info);
         }
 
-        if (m_eventBus && m_bodyIDMap.contains(contact.bodyID1) && m_bodyIDMap.contains(contact.bodyID2))
+        if (m_eventBus && isLive(pair))
         {
             m_eventBus->Publish(Spark::CollisionEvent{bodyA->GetEntityID(), bodyB->GetEntityID(), 0.0f});
         }
@@ -927,7 +1090,9 @@ void PhysicsSystem::DispatchCollisionCallbacks(std::vector<TriggerPair>& outTrig
 void PhysicsSystem::UpdateTriggerExitEvents(const std::vector<TriggerPair>& currentTriggerPairs)
 {
     if (!m_triggerCallback && !m_eventBus)
+    {
         return;
+    }
 
     const auto previousPairs = m_activeTriggerPairs;
     for (const auto& prev : previousPairs)
@@ -943,16 +1108,30 @@ void PhysicsSystem::UpdateTriggerExitEvents(const std::vector<TriggerPair>& curr
         }
         if (!stillActive)
         {
-            PhysicsBody* first = FindBodyByJoltID(prev.first);
-            PhysicsBody* second = FindBodyByJoltID(prev.second);
-            if (!first || !second)
+            const auto instA = m_bodyInstanceIds.find(prev.bodyIdA);
+            const auto instB = m_bodyInstanceIds.find(prev.bodyIdB);
+            if (instA == m_bodyInstanceIds.end() || instB == m_bodyInstanceIds.end() ||
+                instA->second != prev.instanceA || instB->second != prev.instanceB)
+            {
                 continue;
+            }
+
+            PhysicsBody* first = FindBodyByJoltID(prev.bodyIdA);
+            PhysicsBody* second = FindBodyByJoltID(prev.bodyIdB);
+            if (!first || !second)
+            {
+                continue;
+            }
             if (m_triggerCallback)
             {
                 m_triggerCallback(first, second, false);
             }
 
-            if (m_eventBus && m_bodyIDMap.contains(prev.first) && m_bodyIDMap.contains(prev.second))
+            const auto postA = m_bodyInstanceIds.find(prev.bodyIdA);
+            const auto postB = m_bodyInstanceIds.find(prev.bodyIdB);
+            if (m_eventBus && m_bodyIDMap.contains(prev.bodyIdA) && m_bodyIDMap.contains(prev.bodyIdB) &&
+                postA != m_bodyInstanceIds.end() && postB != m_bodyInstanceIds.end() &&
+                postA->second == prev.instanceA && postB->second == prev.instanceB)
             {
                 const Spark::TriggerEnterEvent roles = MakeTriggerEnterEvent(*first, *second);
                 m_eventBus->Publish(Spark::TriggerExitEvent{roles.entityId, roles.triggerId});
@@ -963,8 +1142,10 @@ void PhysicsSystem::UpdateTriggerExitEvents(const std::vector<TriggerPair>& curr
 
 void PhysicsSystem::SetGravity(const XMFLOAT3& gravity)
 {
-    if (!m_joltSystem)
+    if (!m_joltSystem || !std::isfinite(gravity.x) || !std::isfinite(gravity.y) || !std::isfinite(gravity.z))
+    {
         return;
+    }
     m_joltSystem->SetGravity(JPH::Vec3(gravity.x, gravity.y, gravity.z));
 }
 

@@ -116,6 +116,9 @@ namespace Terrafront
         /// Process-wide instance (see the singleton note in the file header).
         static TFWeatherFx& Get();
 
+        /// Bind context and register module-scoped console callbacks during OnLoad.
+        void Initialize(TFGameContext& ctx);
+
         /// Release callbacks and presentation resources owned by the singleton.
         /// Must run before TFWorldSetup tears down networking or the module DLL.
         void Shutdown();

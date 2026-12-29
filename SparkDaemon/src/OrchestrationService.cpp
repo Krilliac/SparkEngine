@@ -181,6 +181,10 @@ namespace Spark::Daemon
     std::optional<ServiceResponse> OrchestrationService::HandleMessage(uint16_t messageType,
                                                                        const std::vector<uint8_t>& payload)
     {
+        if (payload.size() > kMaxPayloadSize)
+        {
+            return MakeError("orchestration request exceeds frame bound");
+        }
         switch (static_cast<OrchestrationMessage>(messageType))
         {
         case OrchestrationMessage::DefineRequest:

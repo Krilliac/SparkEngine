@@ -37,6 +37,8 @@
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleRegistry.h>
 
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -109,6 +111,10 @@ bool SparkGameModule::OnLoad(Spark::IEngineContext* context)
         FPS_LOG_ERROR("{}: 'context' must not be null", __func__);
         return false;
     }
+    if (m_initialized || m_context != nullptr)
+    {
+        Shutdown();
+    }
     m_context = context;
     // Every FPS_LOG_*/FPS_CONSOLE call (Core/FPSLog.h) reaches the host through this context until
     // Shutdown or a failed load unbinds it.
@@ -139,6 +145,7 @@ bool SparkGameModule::OnLoad(Spark::IEngineContext* context)
             // data, respawn table and match rules, all without a render path.
             if (!LoadHeadlessArena())
             {
+                ShutdownHeadlessArena();
                 m_context = nullptr;
                 Spark::ModuleLog::Bind(nullptr);
                 return false;
@@ -199,51 +206,76 @@ void SparkGameModule::OnUnload()
 
 void SparkGameModule::OnUpdate(float deltaTime)
 {
+    if (!m_initialized || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
+        return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
     if (m_headlessMode && m_headlessRespawn)
     {
-        m_headlessRespawn->Update(deltaTime);
-        m_headlessMode->Update(deltaTime);
+        m_headlessRespawn->Update(clampedDelta);
+        m_headlessMode->Update(clampedDelta);
         ++m_headlessArenaTicks;
-        m_headlessPlayTime += deltaTime;
+        m_headlessPlayTime += clampedDelta;
         return;
     }
 
     if (g_game && !g_game->IsPaused())
-        g_game->Update(deltaTime);
+    {
+        g_game->Update(clampedDelta);
+    }
 }
 
 void SparkGameModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!g_game || g_game->IsPaused())
+    if (!m_initialized || !g_game || g_game->IsPaused() || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(fixedDeltaTime, kMaxFrameDeltaSeconds);
 
     // Vehicle motion is owned by the fixed-timestep path in SDK-v2 modules.
     if (auto* vehicleSystem = g_game->GetVehicleSystem())
-        vehicleSystem->Update(fixedDeltaTime);
+    {
+        vehicleSystem->Update(clampedDelta);
+    }
 }
 
 void SparkGameModule::OnRender()
 {
-    if (g_game)
+    if (m_initialized && g_game)
+    {
         g_game->Render();
+    }
 }
 
 void SparkGameModule::OnPause()
 {
-    if (g_game)
+    if (m_initialized && g_game)
+    {
         g_game->Pause();
+    }
 }
 
 void SparkGameModule::OnResume()
 {
-    if (g_game)
+    if (m_initialized && g_game)
+    {
         g_game->Resume();
+    }
 }
 
 void SparkGameModule::OnImGui()
 {
-    if (!g_game)
+    if (!m_initialized || !g_game)
+    {
         return;
+    }
 
     g_game->RenderHUD();
     g_game->RenderDebugUI();
@@ -346,8 +378,11 @@ bool SparkGameModule::InitializeFromContext()
 
 void SparkGameModule::Shutdown()
 {
-    if (!m_initialized)
+    if (!m_initialized && m_context == nullptr && g_game == nullptr && !m_headlessMode && !m_headlessRespawn &&
+        !m_headlessProgression && m_registeredConsoleCommands.empty() && !m_weatherAdapter)
+    {
         return;
+    }
 
     FPS_LOG_INFO("Shutting down SparkGameFPS module");
 
@@ -382,10 +417,12 @@ void SparkGameModule::Shutdown()
 
 void SparkGameModule::OnResize(int width, int height)
 {
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
     // Rendering resolution is owned by the engine's GraphicsEngine; the module
     // keeps no resolution-dependent state of its own.
-    (void)width;
-    (void)height;
 }
 
 // ===================================================================================

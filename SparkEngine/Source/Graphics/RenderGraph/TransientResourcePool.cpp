@@ -7,14 +7,54 @@
 
 #include "TransientResourcePool.h"
 #include "../RHI/RHIDevice.h"
+#include "../RHI/RHIFormatUtils.h"
 #include "../../Utils/Validate.h"
 
 #include <algorithm>
+#include <bit>
 #include <format>
 #include <iterator>
+#include <limits>
 
 namespace Spark::Graphics
 {
+    namespace
+    {
+        // Pure descriptor validation. No allocation or device access. Callers retain descriptor ownership.
+        bool TextureByteSize(const RHI::RHITextureDesc& desc, size_t& bytes) noexcept
+        {
+            bytes = 0;
+            const uint32_t largestExtent = std::max({desc.width, desc.height, desc.depth});
+            if (desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.arraySize == 0 ||
+                desc.sampleCount == 0 || desc.mipLevels == 0 ||
+                desc.mipLevels > static_cast<uint32_t>(std::bit_width(largestExtent)))
+            {
+                return false;
+            }
+            constexpr size_t limit = std::numeric_limits<size_t>::max();
+            for (uint32_t mip = 0; mip < desc.mipLevels; ++mip)
+            {
+                const auto layout = RHI::GetTextureUploadLayout(desc, mip);
+                uint64_t levelBytes = layout.rowBytes;
+                const uint32_t factors[] = {layout.rows, std::max(1u, desc.depth >> mip), desc.arraySize,
+                                            desc.sampleCount};
+                for (const uint32_t factor : factors)
+                {
+                    if (levelBytes > limit / factor)
+                    {
+                        return false;
+                    }
+                    levelBytes *= factor;
+                }
+                if (levelBytes > limit - bytes)
+                {
+                    return false;
+                }
+                bytes += static_cast<size_t>(levelBytes);
+            }
+            return true;
+        }
+    } // namespace
 
     bool TransientResourcePool::Initialize(uint32_t maxIdleFrames, RHI::IRHIDevice* device)
     {
@@ -25,7 +65,6 @@ namespace Spark::Graphics
 
         m_maxIdleFrames = maxIdleFrames;
         m_currentFrame = 0;
-        m_nextHandle = 1;
         m_device = device;
         m_initialized = true;
 
@@ -36,7 +75,8 @@ namespace Spark::Graphics
 
     uint64_t TransientResourcePool::AcquireResource(const TransientResourceDesc& desc)
     {
-        if (!m_initialized)
+        if (!m_initialized || desc.width == 0 || desc.height == 0 ||
+            EstimateResourceSize(desc) == std::numeric_limits<size_t>::max())
         {
             return 0;
         }
@@ -53,6 +93,10 @@ namespace Spark::Graphics
         }
 
         // No match found — create a new pooled resource
+        if (m_nextHandle == 0)
+        {
+            return 0;
+        }
         PooledResource newResource;
         newResource.desc = desc;
         newResource.handle = m_nextHandle++;
@@ -66,8 +110,8 @@ namespace Spark::Graphics
 
     uint64_t TransientResourcePool::AcquireTexture(const RHI::RHITextureDesc& desc)
     {
-        if (!m_initialized || desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.mipLevels == 0 ||
-            desc.arraySize == 0 || desc.sampleCount == 0)
+        size_t byteSize = 0;
+        if (!m_initialized || !TextureByteSize(desc, byteSize))
         {
             return 0;
         }
@@ -87,6 +131,10 @@ namespace Spark::Graphics
                 entry.lastUsedFrame = m_currentFrame;
                 return entry.handle;
             }
+        }
+        if (m_nextHandle == 0)
+        {
+            return 0;
         }
         PooledResource entry;
         entry.kind = PooledResource::Kind::Texture;
@@ -111,7 +159,8 @@ namespace Spark::Graphics
     uint64_t TransientResourcePool::AcquireBuffer(const RHI::RHIBufferDesc& desc)
     {
         // Pooled storage is uninitialized on acquire. Initial uploads belong to the consuming pass.
-        if (!m_initialized || desc.size == 0 || desc.initialData != nullptr)
+        if (!m_initialized || desc.size == 0 || desc.size > std::numeric_limits<size_t>::max() ||
+            desc.initialData != nullptr)
         {
             return 0;
         }
@@ -125,6 +174,10 @@ namespace Spark::Graphics
                 entry.lastUsedFrame = m_currentFrame;
                 return entry.handle;
             }
+        }
+        if (m_nextHandle == 0)
+        {
+            return 0;
         }
         PooledResource entry;
         entry.kind = PooledResource::Kind::Buffer;
@@ -177,7 +230,7 @@ namespace Spark::Graphics
 
         for (auto& resource : m_resources)
         {
-            if (resource.handle == handle)
+            if (resource.handle == handle && resource.inUse)
             {
                 resource.inUse = false;
                 resource.lastUsedFrame = m_currentFrame;
@@ -188,7 +241,25 @@ namespace Spark::Graphics
 
     void TransientResourcePool::BeginFrame(uint32_t frameIndex)
     {
+        if (!m_initialized)
+        {
+            return;
+        }
+        // Small modular deltas include UINT32_MAX -> 0. A backward seek starts a new age baseline.
+        const uint32_t delta = frameIndex - m_currentFrame;
+        if (frameIndex < m_currentFrame && delta > std::numeric_limits<uint32_t>::max() / 2)
+        {
+            for (auto& resource : m_resources)
+            {
+                resource.lastUsedFrame = frameIndex;
+            }
+        }
         m_currentFrame = frameIndex;
+    }
+
+    void TransientResourcePool::EndFrame()
+    {
+        GarbageCollect();
     }
 
     void TransientResourcePool::GarbageCollect()
@@ -206,10 +277,8 @@ namespace Spark::Graphics
                           {
                               return false;
                           }
-                          // Guard against a decreased frame index (scene reset / replay seek):
-                          // unsigned subtraction would otherwise underflow and evict everything.
-                          return resource.lastUsedFrame <= m_currentFrame &&
-                                 (m_currentFrame - resource.lastUsedFrame) > m_maxIdleFrames;
+                          const uint32_t age = m_currentFrame - resource.lastUsedFrame;
+                          return age > m_maxIdleFrames;
                       });
     }
 
@@ -236,8 +305,25 @@ namespace Spark::Graphics
         size_t totalBytes = 0;
         for (const auto& resource : m_resources)
         {
-            totalBytes += resource.kind == PooledResource::Kind::Buffer ? static_cast<size_t>(resource.bufferDesc.size)
-                                                                        : EstimateResourceSize(resource.desc);
+            size_t resourceBytes = 0;
+            if (resource.kind == PooledResource::Kind::Texture)
+            {
+                if (!TextureByteSize(resource.textureDesc, resourceBytes))
+                {
+                    return std::numeric_limits<size_t>::max();
+                }
+            }
+            else
+            {
+                resourceBytes = resource.kind == PooledResource::Kind::Buffer
+                                    ? static_cast<size_t>(resource.bufferDesc.size)
+                                    : EstimateResourceSize(resource.desc);
+            }
+            if (resourceBytes > std::numeric_limits<size_t>::max() - totalBytes)
+            {
+                return std::numeric_limits<size_t>::max();
+            }
+            totalBytes += resourceBytes;
         }
         return totalBytes;
     }
@@ -267,7 +353,6 @@ namespace Spark::Graphics
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "TransientResourcePool shutting down (%u resources)",
                        GetPooledResourceCount());
         m_resources.clear();
-        m_nextHandle = 1;
         m_currentFrame = 0;
         m_initialized = false;
         m_device = nullptr;
@@ -302,6 +387,11 @@ namespace Spark::Graphics
             break;
         }
 
+        constexpr size_t limit = std::numeric_limits<size_t>::max();
+        if (desc.height != 0 && static_cast<size_t>(desc.width) > limit / desc.height / bytesPerPixel)
+        {
+            return limit;
+        }
         return static_cast<size_t>(desc.width) * desc.height * bytesPerPixel;
     }
 

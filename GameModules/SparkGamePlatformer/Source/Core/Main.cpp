@@ -70,7 +70,14 @@ Spark::ModuleInfo SparkGamePlatformerModule::GetModuleInfo() const
 bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
 
@@ -183,8 +190,10 @@ void SparkGamePlatformerModule::OnUnload()
 {
     if (!m_initialized && !m_context && !m_levelSystem && !m_checkpointSystem && !m_playerController &&
         !m_collectibleSystem && !m_hazardSystem && !m_cameraSystem && !m_engineSystems && !m_levelFlow &&
-        !m_routeRunner)
+        !m_routeRunner && m_consoleCommands.empty())
+    {
         return;
+    }
 
     // Validation callbacks are std::functions implemented in this DLL. Drop
     // them before the module image is unmapped during hot unload/reload.
@@ -247,36 +256,51 @@ void SparkGamePlatformerModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "[Platformer] Spark Platformer module unloaded");
     m_context = nullptr;
     m_initialized = false;
+    m_paused = false;
 }
 
 void SparkGamePlatformerModule::OnUpdate(float deltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
         return;
+    }
 
-    if (m_levelFlow->StepFrame(deltaTime).goalReached)
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
+    if (m_levelFlow->StepFrame(clampedDelta).goalReached)
+    {
         Spark::ModuleLog::Info(m_context, "[Platformer] Goal reached. Use platformer_next to continue.");
+    }
 
-    m_cameraSystem->Update(deltaTime, m_playerController->GetPlayerPosition());
-    m_engineSystems->Update(deltaTime);
+    m_cameraSystem->Update(clampedDelta, m_playerController->GetPlayerPosition());
+    m_engineSystems->Update(clampedDelta);
 }
 
 void SparkGamePlatformerModule::OnFixedUpdate(float fixedDeltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(fixedDeltaTime, kMaxFrameDeltaSeconds);
 
     if (m_routeRunner)
     {
         m_routeRunner->Drive(*m_levelSystem, *m_playerController);
     }
-    m_levelFlow->StepFixed(fixedDeltaTime);
+    m_levelFlow->StepFixed(clampedDelta);
 }
 
 void SparkGamePlatformerModule::OnRender()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     m_levelSystem->Render();
     m_collectibleSystem->Render();
@@ -286,8 +310,10 @@ void SparkGamePlatformerModule::OnRender()
 
 void SparkGamePlatformerModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
 }
 
 void SparkGamePlatformerModule::OnPause()

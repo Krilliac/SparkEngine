@@ -71,6 +71,7 @@
 #include <functional>
 #include <queue>
 #include <algorithm>
+#include <mutex>
 
 
 namespace Spark::AI
@@ -87,7 +88,8 @@ namespace Spark::AI
  * Each AI agent should hold its own NavMeshQuery instance (the AISystem creates
  * them and stores the pointer in `AIComponent::navQueryHandle`). Multiple query
  * objects may reference the same underlying `NavMeshData` concurrently because
- * all operations are read-only with respect to the NavMesh.
+ * all operations are read-only with respect to the NavMesh. Search scratch is
+ * local to each call. Cached queries synchronize their cache on the same instance.
  *
  * ### Available operations
  * - **FindNearestPoint** – snap any world position to the closest NavMesh surface.
@@ -257,6 +259,8 @@ namespace Spark::AI
         };
 
         mutable std::unordered_map<PathKey, CachedPath, PathKeyHash> m_pathCache;
+        // Shared lock preserves query copy/move support. Allocated once at construction.
+        std::shared_ptr<std::mutex> m_pathCacheMutex = std::make_shared<std::mutex>();
 
         /// Maximum number of cached paths before LRU eviction.
         static constexpr size_t MAX_CACHED_PATHS = 64;
@@ -279,10 +283,18 @@ namespace Spark::AI
         PathResult FindPathCached(const PathRequest& request, float currentTime) const;
 
         /** @brief Clear all cached paths (call when NavMesh changes). */
-        void ClearPathCache() { m_pathCache.clear(); }
+        void ClearPathCache()
+        {
+            const std::lock_guard lock(*m_pathCacheMutex);
+            m_pathCache.clear();
+        }
 
         /** @brief Get current cache size. */
-        size_t GetPathCacheSize() const { return m_pathCache.size(); }
+        size_t GetPathCacheSize() const
+        {
+            const std::lock_guard lock(*m_pathCacheMutex);
+            return m_pathCache.size();
+        }
     };
 
     // =============================================================================

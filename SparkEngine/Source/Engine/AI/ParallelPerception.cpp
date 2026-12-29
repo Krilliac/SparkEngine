@@ -11,6 +11,7 @@
 #include "../../Utils/Validate.h"
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <algorithm>
 
@@ -27,9 +28,26 @@ namespace Spark::AI
         SPARK_TRACE_ENTER(Spark::LogCategory::AI);
         SPARK_LOG_INFO(Spark::LogCategory::AI, "ParallelPerceptionSystem::Initialize (octreeMaxDepth=%d).",
                        octreeMaxDepth);
+        if (!IsFinitePerceptionPosition(worldMin) || !IsFinitePerceptionPosition(worldMax) ||
+            worldMin.x >= worldMax.x || worldMin.y >= worldMax.y || worldMin.z >= worldMax.z)
+        {
+            m_initialized = false;
+            m_lastAgentCount = 0;
+#ifdef SPARK_PLATFORM_WINDOWS
+            m_spatialIndex.reset();
+#endif
+            m_perceivableEntities.clear();
+            m_agentJobs.clear();
+            m_activeSounds.clear();
+            return;
+        }
+        m_perceivableEntities.clear();
+        m_agentJobs.clear();
+        m_activeSounds.clear();
+        m_lastAgentCount = 0;
         m_worldMin = worldMin;
         m_worldMax = worldMax;
-        m_octreeMaxDepth = octreeMaxDepth;
+        m_octreeMaxDepth = std::clamp(octreeMaxDepth, 1, 16);
 
 #ifdef SPARK_PLATFORM_WINDOWS
         m_spatialIndex = std::make_unique<Octree<uint32_t>>(m_worldMin, m_worldMax, m_octreeMaxDepth);
@@ -55,7 +73,7 @@ namespace Spark::AI
         m_activeSounds.clear();
 
 #ifdef SPARK_PLATFORM_WINDOWS
-        m_spatialIndex = std::make_unique<Octree<uint32_t>>(m_worldMin, m_worldMax, m_octreeMaxDepth);
+        m_spatialIndex->Clear();
 #endif
 
         // Insert all entities that have a Transform into the spatial index.
@@ -64,14 +82,14 @@ namespace Spark::AI
         for (auto entity : view)
         {
             const auto* transform = world.GetComponent<Transform>(entity);
-            if (transform == nullptr)
+            if (transform == nullptr || !IsFinitePerceptionPosition(transform->position))
             {
                 continue;
             }
 
             auto index = static_cast<uint32_t>(m_perceivableEntities.size());
 
-            PerceivableEntity pe;
+            PerceivableEntity pe{};
             pe.entityId = static_cast<EntityID>(entity);
             pe.position = transform->position;
             m_perceivableEntities.push_back(pe);
@@ -80,7 +98,7 @@ namespace Spark::AI
             // Create a small AABB around the entity position for Octree insertion.
             // Using a 0.5m half-extent as a reasonable default for point entities.
             constexpr float kHalfExtent = 0.5f;
-            Graphics::AABB entityBounds;
+            Graphics::AABB entityBounds{};
             entityBounds.min = {transform->position.x - kHalfExtent, transform->position.y - kHalfExtent,
                                 transform->position.z - kHalfExtent};
             entityBounds.max = {transform->position.x + kHalfExtent, transform->position.y + kHalfExtent,
@@ -94,6 +112,10 @@ namespace Spark::AI
     void ParallelPerceptionSystem::AddActiveSound(PerceptionEntityID sourceId, const DirectX::XMFLOAT3& position,
                                                   float radius)
     {
+        if (!m_initialized || !IsFinitePerceptionPosition(position) || !std::isfinite(radius) || radius <= 0.0f)
+        {
+            return;
+        }
         m_activeSounds.push_back({sourceId, position, radius});
     }
 
@@ -114,25 +136,30 @@ namespace Spark::AI
 
     void ParallelPerceptionSystem::GatherAgentData(World& world)
     {
-        m_agentJobs.clear();
+        size_t jobCount = 0;
 
         auto view = world.GetEntitiesWith<PerceptionComponent, Transform>();
         for (auto entity : view)
         {
             const auto* perception = world.GetComponent<PerceptionComponent>(entity);
             const auto* transform = world.GetComponent<Transform>(entity);
-            if (perception == nullptr || transform == nullptr)
+            if (perception == nullptr || transform == nullptr || !IsFinitePerceptionPosition(transform->position) ||
+                !IsFinitePerceptionPosition(transform->rotation))
             {
                 continue;
             }
 
-            AgentPerceptionJob job;
+            if (jobCount == m_agentJobs.size())
+            {
+                m_agentJobs.emplace_back();
+            }
+            auto& job = m_agentJobs[jobCount++];
             job.entityId = static_cast<EntityID>(entity);
             job.position = transform->position;
             job.forward = ComputeForwardFromRotation(transform->rotation);
             job.perception = *perception; // snapshot copy
-            m_agentJobs.push_back(std::move(job));
         }
+        m_agentJobs.resize(jobCount);
     }
 
     // =========================================================================
@@ -147,7 +174,7 @@ namespace Spark::AI
         const float yaw = rotation.y * (std::numbers::pi_v<float> / 180.0f);
 
         const float cosPitch = std::cos(pitch);
-        DirectX::XMFLOAT3 forward;
+        DirectX::XMFLOAT3 forward{};
         forward.x = std::sin(yaw) * cosPitch;
         forward.y = -std::sin(pitch);
         forward.z = std::cos(yaw) * cosPitch;
@@ -173,6 +200,7 @@ namespace Spark::AI
     // Brute-force spatial query helper (non-Windows fallback)
     // =========================================================================
 
+#ifndef SPARK_PLATFORM_WINDOWS
     namespace
     {
         /**
@@ -181,29 +209,28 @@ namespace Spark::AI
          * Returns indices of entities within the given radius of the center.
          * Used on non-Windows platforms where the Octree is not available.
          */
-        std::vector<uint32_t> BruteForceSphereQuery(const std::vector<PerceivableEntity>& entities,
-                                                    const DirectX::XMFLOAT3& center, float radius)
+        void BruteForceSphereQuery(const std::vector<PerceivableEntity>& entities, const DirectX::XMFLOAT3& center,
+                                   float radius, std::vector<uint32_t>& results)
         {
-            std::vector<uint32_t> results;
-            const float radiusSq = radius * radius;
+            results.clear();
+            const double radiusSq = static_cast<double>(radius) * radius;
 
             for (uint32_t i = 0; i < static_cast<uint32_t>(entities.size()); ++i)
             {
                 const auto& pos = entities[i].position;
-                const float dx = pos.x - center.x;
-                const float dy = pos.y - center.y;
-                const float dz = pos.z - center.z;
-                const float distSq = dx * dx + dy * dy + dz * dz;
+                const double dx = static_cast<double>(pos.x) - center.x;
+                const double dy = static_cast<double>(pos.y) - center.y;
+                const double dz = static_cast<double>(pos.z) - center.z;
+                const double distSq = dx * dx + dy * dy + dz * dz;
 
                 if (distSq <= radiusSq)
                 {
                     results.push_back(i);
                 }
             }
-
-            return results;
         }
     } // anonymous namespace
+#endif
 
     // =========================================================================
     // Per-Agent Perception (worker thread safe)
@@ -211,66 +238,63 @@ namespace Spark::AI
 
     void ParallelPerceptionSystem::ProcessAgentPerception(AgentPerceptionJob& job, float currentTime) const
     {
-        // Determine the maximum perception radius for this agent (max of sight and hearing).
-        const float maxRadius = std::max(job.perception.sightRange, job.perception.hearingRange);
-
-        // --- Spatial query: find nearby candidates ---
+        if (!IsFinitePerceptionPosition(job.position) || !std::isfinite(currentTime))
+        {
+            return;
+        }
+        const float sightRange = (std::isfinite(job.perception.sightRange) && job.perception.sightRange > 0.0f)
+                                     ? job.perception.sightRange
+                                     : 0.0f;
+        const float hearingRange = (std::isfinite(job.perception.hearingRange) && job.perception.hearingRange > 0.0f)
+                                       ? job.perception.hearingRange
+                                       : 0.0f;
+        // Hearing uses the sound list below. Only sight needs a spatial broad phase.
+        if (sightRange > 0.0f)
+        {
+            auto& nearbyIndices = job.nearbyIndices;
 #ifdef SPARK_PLATFORM_WINDOWS
-        auto nearbyIndices = m_spatialIndex->QuerySphere(job.position, maxRadius);
+            // The visitor fills job-local storage. CanSee performs the exact distance and cone checks.
+            const auto bound = [](float center, float delta)
+            {
+                constexpr double limit = std::numeric_limits<float>::max();
+                return static_cast<float>(std::clamp(static_cast<double>(center) + delta, -limit, limit));
+            };
+            const auto& pos = job.position;
+            Graphics::AABB box{};
+            box.min = {bound(pos.x, -sightRange), bound(pos.y, -sightRange), bound(pos.z, -sightRange)};
+            box.max = {bound(pos.x, sightRange), bound(pos.y, sightRange), bound(pos.z, sightRange)};
+            nearbyIndices.clear();
+            m_spatialIndex->ForEachInAABB(box, [&nearbyIndices](uint32_t index) { nearbyIndices.push_back(index); });
 #else
-        auto nearbyIndices = BruteForceSphereQuery(m_perceivableEntities, job.position, maxRadius);
+            BruteForceSphereQuery(m_perceivableEntities, job.position, sightRange, nearbyIndices);
 #endif
-
-        // Build target lists from the spatial query results
-        std::vector<PerceptionEntityID> targetIds;
-        std::vector<DirectX::XMFLOAT3> targetPositions;
-        targetIds.reserve(nearbyIndices.size());
-        targetPositions.reserve(nearbyIndices.size());
-
-        for (uint32_t index : nearbyIndices)
-        {
-            if (index >= m_perceivableEntities.size())
+            for (uint32_t index : nearbyIndices)
             {
-                continue;
-            }
-
-            const auto& pe = m_perceivableEntities[index];
-
-            // Skip self-perception
-            if (pe.entityId == job.entityId)
-            {
-                continue;
-            }
-
-            targetIds.push_back(static_cast<PerceptionEntityID>(pe.entityId));
-            targetPositions.push_back(pe.position);
-        }
-
-        // --- Filter active sounds by hearing range ---
-        std::vector<DirectX::XMFLOAT3> soundPositions;
-        std::vector<float> soundRadii;
-        std::vector<PerceptionEntityID> soundSourceIds;
-
-        for (const auto& sound : m_activeSounds)
-        {
-            // Quick distance check: skip sounds that are clearly out of range
-            const float dx = sound.position.x - job.position.x;
-            const float dy = sound.position.y - job.position.y;
-            const float dz = sound.position.z - job.position.z;
-            const float distSq = dx * dx + dy * dy + dz * dz;
-            const float combinedRange = sound.radius + job.perception.hearingRange;
-
-            if (distSq <= combinedRange * combinedRange)
-            {
-                soundPositions.push_back(sound.position);
-                soundRadii.push_back(sound.radius);
-                soundSourceIds.push_back(sound.sourceId);
+                if (index >= m_perceivableEntities.size())
+                {
+                    continue;
+                }
+                const auto& target = m_perceivableEntities[index];
+                if (target.entityId != job.entityId &&
+                    Perception::CanSee(job.position, job.forward, target.position, job.perception.sightFOV, sightRange))
+                {
+                    job.perception.Remember(target.entityId, target.position, currentTime);
+                }
             }
         }
 
-        // --- Run the standard perception update ---
-        Perception::UpdatePerception(job.perception, job.position, job.forward, currentTime, targetIds, targetPositions,
-                                     soundPositions, soundRadii, soundSourceIds);
+        if (hearingRange > 0.0f)
+        {
+            for (const auto& sound : m_activeSounds)
+            {
+                // Both the listener's range and the emitter's radius must admit the observation.
+                if (Perception::CanHear(job.position, sound.position, std::min(sound.radius, hearingRange)))
+                {
+                    job.perception.Remember(sound.sourceId, sound.position, currentTime);
+                }
+            }
+        }
+        job.perception.DecayAndPrune(currentTime);
     }
 
     // =========================================================================
@@ -280,7 +304,7 @@ namespace Spark::AI
     void ParallelPerceptionSystem::UpdateAllAgents(World& world, float currentTime)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::AI);
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(currentTime))
         {
             return;
         }

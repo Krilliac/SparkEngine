@@ -7,6 +7,7 @@
  */
 
 #include "AISystem.h"
+#include "BehaviorTreeNodes.h"
 #include "CoverSystem.h"
 #include "PerceptionSystem.h"
 #include "SteeringBehaviors.h"
@@ -15,7 +16,7 @@
 #include <sstream>
 #include <cmath>
 #include <numbers>
-#include <unordered_set>
+#include <functional>
 
 using namespace DirectX;
 namespace Spark::AI
@@ -60,13 +61,7 @@ namespace Spark::AI
     /// Smoothly interpolate an angle (degrees) toward a target angle.
     static float SmoothTurnToward(float currentYaw, float targetYaw, float turnSpeed, float deltaTime)
     {
-        float diff = targetYaw - currentYaw;
-        // Wrap to [-180, 180]
-        while (diff > 180.0f)
-            diff -= 360.0f;
-        while (diff < -180.0f)
-            diff += 360.0f;
-
+        const float diff = std::remainder(targetYaw - currentYaw, 360.0f);
         float maxTurn = turnSpeed * deltaTime;
         if (std::abs(diff) < maxTurn)
         {
@@ -123,9 +118,14 @@ namespace Spark::AI
         {
             const auto& targetHealth = potentialTargets.get<HealthComponent>(targetEntity);
             if (targetHealth.isDead || registry.all_of<AIComponent>(targetEntity))
+            {
                 continue;
+            }
             const auto& targetTransform = potentialTargets.get<Transform>(targetEntity);
-            m_perceptionTargets.push_back({targetEntity, targetTransform.position});
+            if (SteeringDetail::IsFinite(targetTransform.position))
+            {
+                m_perceptionTargets.push_back({targetEntity, targetTransform.position});
+            }
         }
 
         // Prune owned NavMeshQueries and entity bindings for destroyed or non-AI entities (AU-MED-42)
@@ -147,7 +147,7 @@ namespace Spark::AI
         // Neither m_behaviorInstances, m_navQueries, nor World/registry pools are touched
         // inside ParallelFor workers (S4-HIGH-07).
         m_liveAgents.clear();
-        std::unordered_set<const BehaviorTree*> seenBehaviorTrees;
+        m_behaviorScratch.clear();
 
         for (auto entity : view)
         {
@@ -198,7 +198,25 @@ namespace Spark::AI
                 continue;
             }
 
-            // Lazily initialize behavior tree instance from template
+            // Reject malformed snapshots before they can enter worker jobs or steer a rigid body.
+            if (!SteeringDetail::IsFinite(transform.position) || !std::isfinite(transform.rotation.y) ||
+                !SteeringDetail::IsFinite(ai.lastKnownTargetPos) || !SteeringDetail::IsFinite(ai.moveTarget) ||
+                !std::isfinite(ai.config.moveSpeed) || ai.config.moveSpeed < 0.0f ||
+                !std::isfinite(ai.config.turnSpeed) || ai.config.turnSpeed < 0.0f ||
+                (ai.currentPathIndex < ai.currentPath.size() &&
+                 !SteeringDetail::IsFinite(ai.currentPath[ai.currentPathIndex])))
+            {
+                ai.state = AIComponent::State::Idle;
+                ai.targetEntity = entt::null;
+                ai.lastKnownTargetPos = {};
+                ai.moveTarget = {};
+                ai.currentPath.clear();
+                ai.currentPathIndex = 0;
+                UpdateMovement(world, entity, ai, transform, deltaTime);
+                continue;
+            }
+
+            // Lazily initialize behavior tree instance from template.
             if (!ai.behaviorTreeHandle && !ai.behaviorTreeName.empty())
             {
                 SPARK_LOG_DEBUG(Spark::LogCategory::AI, "AISystem: lazy-initializing behavior tree '%s' for entity %u",
@@ -236,7 +254,7 @@ namespace Spark::AI
                 }
             }
 
-            // Push health percent to blackboard on main thread
+            // Snapshot health so shared trees receive the correct value just before each tick.
             float healthPct = 1.0f;
             const bool hasHealth = (health != nullptr && health->maxHealth > 0.0f);
             if (hasHealth)
@@ -245,21 +263,13 @@ namespace Spark::AI
             }
 
             auto* btPtr = ai.behaviorTreeHandle ? ai.behaviorTreeHandle.As<BehaviorTree>() : nullptr;
-            if (btPtr && health)
-            {
-                btPtr->GetBlackboard().Set("healthPercent", healthPct);
-            }
 
-            bool btShared = false;
             if (btPtr)
             {
-                if (!seenBehaviorTrees.insert(btPtr).second)
-                {
-                    btShared = true;
-                }
+                m_behaviorScratch.push_back(btPtr);
             }
 
-            LiveAgentEntry entry;
+            LiveAgentEntry entry{};
             entry.entity = entity;
             entry.position = transform.position;
             entry.yaw = transform.rotation.y;
@@ -275,26 +285,25 @@ namespace Spark::AI
             entry.currentPathEmpty = ai.currentPath.empty();
             entry.clearPath = false;
             entry.behaviorTree = btPtr;
-            entry.behaviorTreeShared = btShared;
             m_liveAgents.push_back(entry);
         }
 
         const int agentCount = static_cast<int>(m_liveAgents.size());
         if (agentCount == 0)
-            return;
-
-        // If any external caller shared a single BehaviorTree across multiple agents,
-        // mark all agents referencing that BT as shared so it runs serially on main thread.
-        for (int i = 0; i < agentCount; ++i)
         {
-            if (m_liveAgents[i].behaviorTreeShared && m_liveAgents[i].behaviorTree)
+            return;
+        }
+
+        // Detect shared trees without allocating hash nodes every frame.
+        const std::less<const BehaviorTree*> less{};
+        std::sort(m_behaviorScratch.begin(), m_behaviorScratch.end(), less);
+        for (auto& agent : m_liveAgents)
+        {
+            if (agent.behaviorTree)
             {
-                const BehaviorTree* sharedPtr = m_liveAgents[i].behaviorTree;
-                for (int j = 0; j < agentCount; ++j)
-                {
-                    if (m_liveAgents[j].behaviorTree == sharedPtr)
-                        m_liveAgents[j].behaviorTreeShared = true;
-                }
+                const auto range =
+                    std::equal_range(m_behaviorScratch.begin(), m_behaviorScratch.end(), agent.behaviorTree, less);
+                agent.behaviorTreeShared = range.second - range.first > 1;
             }
         }
 
@@ -344,8 +353,10 @@ namespace Spark::AI
 
     void AISystem::RegisterBehavior(const std::string& name, std::unique_ptr<BehaviorTree> tree)
     {
-        SPARK_VALIDATE_NOT_EMPTY(Spark::LogCategory::AI, name);
-        SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::AI, tree);
+        if (name.empty() || !tree || !ValidateBehaviorTree(tree->GetRoot()))
+        {
+            return;
+        }
         SPARK_LOG_INFO(Spark::LogCategory::AI, "AISystem: registered behavior template '%s'", name.c_str());
         m_behaviorTemplates[name] = std::move(tree);
     }
@@ -361,37 +372,21 @@ namespace Spark::AI
             return nullptr;
         }
 
-        // Clone the template: create a new BehaviorTree with the same name.
-        // The tree structure (root node hierarchy) is shared via the template's
-        // design; each instance gets its own Blackboard for per-agent state.
-        // In a full deep-copy system the root node tree would be duplicated too,
-        // but since our BT nodes are stateless (state lives in the Blackboard),
-        // sharing the template's structure via a fresh BehaviorTree with copied
-        // blackboard entries is sufficient.
-        auto instance = std::make_unique<BehaviorTree>(templateName + "_instance");
-
-        // Copy blackboard defaults from the template
-        const auto& templateBB = it->second->GetBlackboard();
-        auto& instanceBB = instance->GetBlackboard();
-
-        // Copy all known template blackboard keys
-        // The Blackboard::Get is templated, so we copy standard AI keys
-        instanceBB.Set("patrolCount", templateBB.Get<int>("patrolCount", 0));
-        int patrolCount = templateBB.Get<int>("patrolCount", 0);
-        for (int i = 0; i < patrolCount; ++i)
+        if (!ValidateBehaviorTree(it->second->GetRoot()))
         {
-            std::string key = "patrol_" + std::to_string(i);
-            instanceBB.Set(key, templateBB.Get<XMFLOAT3>(key, XMFLOAT3{0, 0, 0}));
+            return nullptr;
         }
-        instanceBB.Set("guardPosition", templateBB.Get<XMFLOAT3>("guardPosition", XMFLOAT3{0, 0, 0}));
-        instanceBB.Set("fleeDistance", templateBB.Get<float>("fleeDistance", 30.0f));
-        instanceBB.Set("currentPatrolIndex", 0);
+        auto instance = std::make_unique<BehaviorTree>(templateName + "_instance");
+        // Copy typed defaults directly. Reconstructing keys from patrolCount both loses types
+        // and allows a corrupt count to drive an unbounded loop.
+        instance->GetBlackboard() = it->second->GetBlackboard();
 
         // Deep-copy the template's node tree into the instance so the clone has a
         // real, independently-owned root (BTNode::Clone recurses through children).
-        if (it->second->GetRoot())
+        instance->SetRoot(it->second->GetRoot()->Clone());
+        if (!ValidateBehaviorTree(instance->GetRoot()))
         {
-            instance->SetRoot(it->second->GetRoot()->Clone());
+            return nullptr;
         }
 
         BehaviorTree* ptr = instance.get();
@@ -431,11 +426,15 @@ namespace Spark::AI
         for (const auto& candidate : m_perceptionTargets)
         {
             if (candidate.entity == agent.entity)
+            {
                 continue;
+            }
 
             float distSq = DistanceSq(agent.position, candidate.position);
             if (distSq >= closestThreatDistSq)
+            {
                 continue;
+            }
 
             // Vision cone check using PerceptionSystem
             bool canSee = Perception::CanSee(agent.position, agentForward, candidate.position, kVisionFOV,
@@ -526,7 +525,9 @@ namespace Spark::AI
     void AISystem::UpdateBehaviorSnapshot(LiveAgentEntry& agent, float deltaTime) const
     {
         if (!agent.behaviorTree)
+        {
             return;
+        }
 
         BehaviorTree* bt = agent.behaviorTree;
         auto& bb = bt->GetBlackboard();
@@ -535,6 +536,7 @@ namespace Spark::AI
         const bool enemyVisible = hasTarget && (agent.timeSinceLastSeen <= 0.0001f);
 
         // Push AI state to blackboard (both canonical keys and BehaviorTree.h documented aliases)
+        bb.Set("healthPercent", agent.healthPercent);
         bb.Set("state", static_cast<int>(agent.state));
         bb.Set("selfPosition", agent.position);
         bb.Set("hasTarget", hasTarget);
@@ -552,26 +554,46 @@ namespace Spark::AI
         bb.Set("targetDistance", targetDist);
         bb.Set("distToTarget", targetDist);
 
-        XMFLOAT3 guardPos = bb.Get<XMFLOAT3>("guardPosition", XMFLOAT3{0, 0, 0});
-        float distFromPost = SteeringDetail::Length(SteeringDetail::Sub(agent.position, guardPos));
-        bb.Set("distFromPost", distFromPost);
+        const auto stop = [&agent]()
+        {
+            agent.state = AIComponent::State::Idle;
+            agent.clearPath = true;
+            agent.moveTarget = agent.position;
+        };
+        XMFLOAT3 guardPos{};
+        if (bb.Has("guardPosition") && !ReadBehaviorPosition(bb, "guardPosition", guardPos))
+        {
+            stop();
+            return;
+        }
+        bb.Set("distFromPost", Distance(agent.position, guardPos));
 
-        // Tick the behavior tree
-        bt->Tick(deltaTime);
-
-        int newState = bb.Get<int>("requestedState", -1);
+        // Commands live for a single tick, including when several agents share a tree.
+        bb.Set("requestedState", -1);
+        bb.Set("newPathRequested", false);
+        bb.Remove("pathGoal");
+        // SDK callers can append children without changing the root address. Check each evaluation,
+        // including subsequent ticks on shared trees, before entering the SDK's recursive Tick.
+        if (!ValidateBehaviorTree(bt->GetRoot()) || bt->Tick(deltaTime) == NodeStatus::Failure)
+        {
+            stop();
+            return;
+        }
+        const int newState = bb.Get<int>("requestedState", -2);
+        if (newState < -1 || newState > static_cast<int>(AIComponent::State::Dead) ||
+            bb.Get<bool>("newPathRequested", true) != bb.Get<bool>("newPathRequested", false))
+        {
+            stop();
+            return;
+        }
         if (newState >= 0)
         {
             agent.state = static_cast<AIComponent::State>(newState);
-            bb.Set("requestedState", -1);
         }
-
-        bool pathRequested = bb.Get<bool>("newPathRequested", false);
-        if (pathRequested)
+        if (bb.Get<bool>("newPathRequested", false) && !ReadBehaviorPosition(bb, "pathGoal", agent.moveTarget))
         {
-            XMFLOAT3 pathGoal = bb.Get<XMFLOAT3>("pathGoal", agent.lastKnownTargetPos);
-            agent.moveTarget = pathGoal;
-            bb.Set("newPathRequested", false);
+            stop();
+            return;
         }
 
         switch (agent.state)
@@ -590,12 +612,20 @@ namespace Spark::AI
         case AIComponent::State::Patrolling:
         {
             int patrolCount = bb.Get<int>("patrolCount", 0);
+            if (bb.Has("patrolCount") && patrolCount <= 0)
+            {
+                stop();
+                return;
+            }
             if (patrolCount > 0 && agent.currentPathEmpty)
             {
-                int patrolIdx = bb.Get<int>("currentPatrolIndex", 0);
-                std::string key = "patrol_" + std::to_string(patrolIdx);
-                XMFLOAT3 waypoint = bb.Get<XMFLOAT3>(key, XMFLOAT3{0, 0, 0});
-                agent.moveTarget = waypoint;
+                int patrolIdx = bb.Get<int>("currentPatrolIndex", -1);
+                if (patrolIdx < 0 || patrolIdx >= patrolCount ||
+                    !ReadBehaviorPosition(bb, "patrol_" + std::to_string(patrolIdx), agent.moveTarget))
+                {
+                    stop();
+                    return;
+                }
 
                 patrolIdx = (patrolIdx + 1) % patrolCount;
                 bb.Set("currentPatrolIndex", patrolIdx);
@@ -644,8 +674,10 @@ namespace Spark::AI
         {
             auto* navQuery = ai.navQueryHandle.As<NavMeshQuery>();
             if (!navQuery)
+            {
                 return;
-            PathRequest request;
+            }
+            PathRequest request{};
             request.start = transform.position;
             request.end = moveGoal;
             request.agentRadius = 0.6f;
@@ -678,12 +710,14 @@ namespace Spark::AI
 
         // Nothing to follow
         if (ai.currentPath.empty() || ai.currentPathIndex >= ai.currentPath.size())
+        {
             return;
+        }
 
         const auto& waypointTarget = ai.currentPath[ai.currentPathIndex];
 
         // Handle fleeing: override movement direction to go away from the threat
-        XMFLOAT3 desiredVelocity;
+        XMFLOAT3 desiredVelocity{};
         if (ai.state == AIComponent::State::Fleeing && ai.targetEntity != entt::null)
         {
             desiredVelocity = SteeringBehaviors::Flee(transform.position, ai.lastKnownTargetPos, ai.config.moveSpeed);
@@ -704,11 +738,15 @@ namespace Spark::AI
         for (const auto& peer : m_liveAgents)
         {
             if (peer.entity == entity)
+            {
                 continue;
+            }
 
             float distSq = DistanceSq(peer.position, transform.position);
             if (distSq <= 1e-6f || distSq >= kMaxAvoidRangeSq)
+            {
                 continue;
+            }
 
             m_nearbyObstaclesScratch.push_back({peer.position, 0.5f});
         }
@@ -725,7 +763,7 @@ namespace Spark::AI
         // Apply movement — prefer physics-driven velocity when a RigidBodyComponent
         // exists, otherwise fall back to direct transform manipulation.
         float speed = SteeringDetail::Length(desiredVelocity);
-        if (speed > kMinMovementEpsilon)
+        if (std::isfinite(speed) && speed > kMinMovementEpsilon)
         {
             // Physics-driven path: write to RigidBodyComponent::linearVelocity
             // and let the PhysicsUpdateSystem integrate position next frame.
@@ -743,13 +781,22 @@ namespace Spark::AI
                 // No rigid body — fall back to direct transform update
                 float moveX = desiredVelocity.x * deltaTime;
                 float moveZ = desiredVelocity.z * deltaTime;
-                transform.position.x += moveX;
-                transform.position.z += moveZ;
+                const XMFLOAT3 next{transform.position.x + moveX, transform.position.y, transform.position.z + moveZ};
+                if (!SteeringDetail::IsFinite(next))
+                {
+                    return;
+                }
+                transform.position = next;
             }
 
             // Smoothly rotate to face movement direction
             float targetYaw = std::atan2(desiredVelocity.x, desiredVelocity.z) * (180.0f / std::numbers::pi_v<float>);
             transform.rotation.y = SmoothTurnToward(transform.rotation.y, targetYaw, ai.config.turnSpeed, deltaTime);
+        }
+        else if (auto* body = world.GetComponent<RigidBodyComponent>(entity))
+        {
+            body->linearVelocity.x = 0.0f;
+            body->linearVelocity.z = 0.0f;
         }
 
         // Check if we reached the current waypoint
@@ -814,7 +861,9 @@ namespace Spark::AI
     {
         auto* ai = world.GetComponent<AIComponent>(entity);
         if (!ai)
+        {
             return "Entity has no AIComponent\n";
+        }
 
         std::ostringstream ss;
         ss << "=== AI Agent " << static_cast<uint32_t>(entity) << " ===\n";
@@ -869,41 +918,198 @@ namespace Spark::AI
     namespace FPSBehaviors
     {
 
+        namespace
+        {
+            enum class BehaviorKind
+            {
+                Patrol,
+                Combat,
+                Guard,
+                Flee
+            };
+
+            // Validate before the selector. A failed action alone would allow a fallback branch
+            // to consume a different goal, and a Running sequence skips earlier conditions.
+            bool ValidInputs(const Blackboard& bb, BehaviorKind kind)
+            {
+                constexpr float invalid = std::numeric_limits<float>::quiet_NaN();
+                XMFLOAT3 position{};
+                if ((bb.Has("selfPosition") && !ReadBehaviorPosition(bb, "selfPosition", position)) ||
+                    (bb.Has("targetPos") && !ReadBehaviorPosition(bb, "targetPos", position)) ||
+                    (bb.Has("targetPosition") && !ReadBehaviorPosition(bb, "targetPosition", position)))
+                {
+                    return false;
+                }
+                const bool hasTarget = bb.Get<bool>("hasTarget", false);
+                if (bb.Has("hasTarget") && hasTarget != bb.Get<bool>("hasTarget", true))
+                {
+                    return false;
+                }
+                if (hasTarget || kind == BehaviorKind::Combat)
+                {
+                    if (!bb.Has("targetPosition") && !bb.Has("targetPos"))
+                    {
+                        return false;
+                    }
+                    if (kind == BehaviorKind::Combat && bb.Has("hasTarget") && !hasTarget)
+                    {
+                        return false;
+                    }
+                }
+                if (bb.Has("targetDistance"))
+                {
+                    const float distance = bb.Get<float>("targetDistance", -1.0f);
+                    if (!std::isfinite(distance) || distance < 0.0f)
+                    {
+                        return false;
+                    }
+                }
+
+                switch (kind)
+                {
+                case BehaviorKind::Patrol:
+                {
+                    const float radius =
+                        bb.Get<float>("patrolRadius", bb.Has("patrolRadius") ? invalid : kWaypointArrivalRadius);
+                    if (!std::isfinite(radius) || radius <= 0.0f)
+                    {
+                        return false;
+                    }
+                    const int count = bb.Get<int>("patrolCount", -1);
+                    const int index = bb.Get<int>("currentPatrolIndex", -1);
+                    return index >= 0 && index < count &&
+                           ReadBehaviorPosition(bb, "patrol_" + std::to_string(index), position);
+                }
+                case BehaviorKind::Guard:
+                    return ReadBehaviorPosition(bb, "guardPosition", position) &&
+                           (!bb.Has("distFromPost") || std::isfinite(bb.Get<float>("distFromPost", invalid)));
+                case BehaviorKind::Flee:
+                {
+                    const float distance = bb.Get<float>("fleeDistance", -1.0f);
+                    return std::isfinite(distance) && distance > 0.0f && bb.Has("hasTarget") &&
+                           (!hasTarget || bb.Has("targetDistance"));
+                }
+                case BehaviorKind::Combat:
+                    return (!bb.Has("healthPercent") || std::isfinite(bb.Get<float>("healthPercent", invalid))) &&
+                           (!bb.Has("underFire") ||
+                            bb.Get<bool>("underFire", false) == bb.Get<bool>("underFire", true)) &&
+                           (!bb.Get<bool>("underFire", false) || bb.Has("selfPosition"));
+                }
+                return false;
+            }
+
+            class CheckedBehavior final : public BTNode
+            {
+              public:
+                CheckedBehavior(BehaviorKind kind, std::unique_ptr<BTNode> child)
+                    : m_kind(kind), m_child(std::move(child))
+                {
+                }
+
+                NodeStatus Tick(float dt, Blackboard& bb) override
+                {
+                    bb.Remove("pathGoal");
+                    bb.Set("newPathRequested", false);
+                    bb.Set("requestedState", -1);
+                    if (!std::isfinite(dt) || dt < 0.0f || !ValidInputs(bb, m_kind))
+                    {
+                        Reset();
+                        return m_status = NodeStatus::Failure;
+                    }
+                    const bool hasTarget = bb.Get<bool>("hasTarget", false);
+                    if (hasTarget != m_hadTarget)
+                    {
+                        // Running sequences skip earlier conditions. Reconsider engagement on target changes.
+                        m_child->Reset();
+                        m_hadTarget = hasTarget;
+                    }
+                    const NodeStatus status = m_child->Tick(dt, bb);
+                    XMFLOAT3 goal{};
+                    if (bb.Get<bool>("newPathRequested", false) && !ReadBehaviorPosition(bb, "pathGoal", goal))
+                    {
+                        bb.Remove("pathGoal");
+                        bb.Set("newPathRequested", false);
+                        bb.Set("requestedState", -1);
+                        Reset();
+                        return m_status = NodeStatus::Failure;
+                    }
+                    return m_status = status;
+                }
+
+                void Reset() override
+                {
+                    BTNode::Reset();
+                    m_child->Reset();
+                }
+
+                const BTNode* GetChild() const { return m_child.get(); }
+
+                const char* GetName() const override { return m_child->GetName(); }
+
+                std::unique_ptr<BTNode> Clone() const override
+                {
+                    return std::make_unique<CheckedBehavior>(m_kind, m_child->Clone());
+                }
+
+              private:
+                bool m_hadTarget = false;
+                BehaviorKind m_kind;
+                std::unique_ptr<BTNode> m_child;
+            };
+
+            XMFLOAT3 TargetPosition(const Blackboard& bb)
+            {
+                return bb.Get<XMFLOAT3>(bb.Has("targetPosition") ? "targetPosition" : "targetPos");
+            }
+        } // namespace
+
         std::unique_ptr<BehaviorTree> CreatePatrolBehavior(const std::vector<XMFLOAT3>& patrolPoints)
         {
             auto tree = std::make_unique<BehaviorTree>("PatrolBehavior");
+            if (patrolPoints.size() > static_cast<size_t>(std::numeric_limits<int>::max()) ||
+                !std::all_of(patrolPoints.begin(), patrolPoints.end(),
+                             [](const XMFLOAT3& point) { return SteeringDetail::IsFinite(point); }))
+            {
+                return tree;
+            }
             auto root = std::make_unique<SelectorNode>("Root");
 
             // Combat sub-tree: if enemy detected, engage
             auto combatSeq = std::make_unique<SequenceNode>("CombatSequence");
             combatSeq->AddChild(std::make_unique<ConditionNode>("HasTarget", [](const Blackboard& bb)
                                                                 { return bb.Get<bool>("hasTarget", false); }));
-            combatSeq->AddChild(std::make_unique<ActionNode>(
-                "EngageTarget",
-                [](float dt, Blackboard& bb)
-                {
-                    // Request combat state
-                    bb.Set("requestedState", static_cast<int>(AIComponent::State::Combat));
-                    // Request path to target
-                    bb.Set("newPathRequested", true);
-                    bb.Set("pathGoal", bb.Get<XMFLOAT3>("targetPosition", XMFLOAT3{0, 0, 0}));
-                    return NodeStatus::Running;
-                }));
+            combatSeq->AddChild(std::make_unique<ActionNode>("EngageTarget",
+                                                             [](float /*dt*/, Blackboard& bb)
+                                                             {
+                                                                 // Request combat state
+                                                                 bb.Set("requestedState",
+                                                                        static_cast<int>(AIComponent::State::Combat));
+                                                                 // Request path to target
+                                                                 bb.Set("newPathRequested", true);
+                                                                 bb.Set("pathGoal", TargetPosition(bb));
+                                                                 return NodeStatus::Running;
+                                                             }));
 
             // Patrol sub-tree: walk between waypoints
             auto patrolSeq = std::make_unique<SequenceNode>("PatrolSequence");
             patrolSeq->AddChild(std::make_unique<ActionNode>(
                 "MoveToWaypoint",
-                [](float dt, Blackboard& bb)
+                [](float /*dt*/, Blackboard& bb)
                 {
                     bb.Set("requestedState", static_cast<int>(AIComponent::State::Patrolling));
                     int patrolCount = bb.Get<int>("patrolCount", 0);
                     if (patrolCount <= 0)
+                    {
                         return NodeStatus::Failure;
+                    }
 
                     int idx = bb.Get<int>("currentPatrolIndex", 0);
                     std::string key = "patrol_" + std::to_string(idx);
-                    XMFLOAT3 waypoint = bb.Get<XMFLOAT3>(key, XMFLOAT3{0, 0, 0});
+                    XMFLOAT3 waypoint{};
+                    if (!ReadBehaviorPosition(bb, key, waypoint))
+                    {
+                        return NodeStatus::Failure;
+                    }
                     bb.Set("newPathRequested", true);
                     bb.Set("pathGoal", waypoint);
                     return NodeStatus::Running;
@@ -912,7 +1118,7 @@ namespace Spark::AI
 
             root->AddChild(std::move(combatSeq));
             root->AddChild(std::move(patrolSeq));
-            tree->SetRoot(std::move(root));
+            tree->SetRoot(std::make_unique<CheckedBehavior>(BehaviorKind::Patrol, std::move(root)));
 
             // Store patrol points in blackboard
             for (size_t i = 0; i < patrolPoints.size(); ++i)
@@ -928,6 +1134,10 @@ namespace Spark::AI
         std::unique_ptr<BehaviorTree> CreateCombatBehavior(const AIAgentConfig& config)
         {
             auto tree = std::make_unique<BehaviorTree>("CombatBehavior");
+            if (!std::isfinite(config.attackRange) || config.attackRange <= 0.0f)
+            {
+                return tree;
+            }
             auto root = std::make_unique<SelectorNode>("Root");
 
             // Flee if low health
@@ -936,7 +1146,7 @@ namespace Spark::AI
                 "LowHealth",
                 [](const Blackboard& bb) { return bb.Get<float>("healthPercent", 1.0f) < kFleeHealthThreshold; }));
             fleeSeq->AddChild(std::make_unique<ActionNode>("Flee",
-                                                           [](float dt, Blackboard& bb)
+                                                           [](float /*dt*/, Blackboard& bb)
                                                            {
                                                                bb.Set("requestedState",
                                                                       static_cast<int>(AIComponent::State::Fleeing));
@@ -953,7 +1163,7 @@ namespace Spark::AI
                 {
                     bb.Set("requestedState", static_cast<int>(AIComponent::State::Alert));
                     const XMFLOAT3 selfPos = bb.Get<XMFLOAT3>("selfPosition", XMFLOAT3{0, 0, 0});
-                    const XMFLOAT3 threatPos = bb.Get<XMFLOAT3>("targetPosition", selfPos);
+                    const XMFLOAT3 threatPos = TargetPosition(bb);
                     const auto covers = CoverSystem::GetInstance().FindCoverFromThreat(selfPos, threatPos, 25.0f, 1);
                     if (!covers.empty() && covers[0] != nullptr)
                     {
@@ -979,7 +1189,7 @@ namespace Spark::AI
                 "InAttackRange", [attackRange = config.attackRange](const Blackboard& bb)
                 { return bb.Get<float>("targetDistance", 999.0f) < attackRange; }));
             attackSeq->AddChild(std::make_unique<ActionNode>("Attack",
-                                                             [](float dt, Blackboard& bb)
+                                                             [](float /*dt*/, Blackboard& bb)
                                                              {
                                                                  bb.Set("requestedState",
                                                                         static_cast<int>(AIComponent::State::Combat));
@@ -987,43 +1197,47 @@ namespace Spark::AI
                                                              }));
 
             // Chase target
-            auto chaseAction = std::make_unique<ActionNode>(
-                "ChaseTarget",
-                [](float dt, Blackboard& bb)
-                {
-                    bb.Set("requestedState", static_cast<int>(AIComponent::State::Combat));
-                    bb.Set("newPathRequested", true);
-                    bb.Set("pathGoal", bb.Get<XMFLOAT3>("targetPosition", XMFLOAT3{0, 0, 0}));
-                    return NodeStatus::Running;
-                });
+            auto chaseAction =
+                std::make_unique<ActionNode>("ChaseTarget",
+                                             [](float /*dt*/, Blackboard& bb)
+                                             {
+                                                 bb.Set("requestedState", static_cast<int>(AIComponent::State::Combat));
+                                                 bb.Set("newPathRequested", true);
+                                                 bb.Set("pathGoal", TargetPosition(bb));
+                                                 return NodeStatus::Running;
+                                             });
 
             root->AddChild(std::move(fleeSeq));
             root->AddChild(std::move(coverSeq));
             root->AddChild(std::move(attackSeq));
             root->AddChild(std::move(chaseAction));
 
-            tree->SetRoot(std::move(root));
+            tree->SetRoot(std::make_unique<CheckedBehavior>(BehaviorKind::Combat, std::move(root)));
             return tree;
         }
 
         std::unique_ptr<BehaviorTree> CreateGuardBehavior(const XMFLOAT3& guardPosition, float guardRadius)
         {
             auto tree = std::make_unique<BehaviorTree>("GuardBehavior");
+            if (!SteeringDetail::IsFinite(guardPosition) || !std::isfinite(guardRadius) || guardRadius <= 0.0f)
+            {
+                return tree;
+            }
             auto root = std::make_unique<SelectorNode>("Root");
 
             // Combat if enemy in range
             auto combatSeq = std::make_unique<SequenceNode>("CombatSequence");
             combatSeq->AddChild(std::make_unique<ConditionNode>("EnemyDetected", [](const Blackboard& bb)
                                                                 { return bb.Get<bool>("hasTarget", false); }));
-            combatSeq->AddChild(std::make_unique<ActionNode>(
-                "Engage",
-                [](float dt, Blackboard& bb)
-                {
-                    bb.Set("requestedState", static_cast<int>(AIComponent::State::Combat));
-                    bb.Set("newPathRequested", true);
-                    bb.Set("pathGoal", bb.Get<XMFLOAT3>("targetPosition", XMFLOAT3{0, 0, 0}));
-                    return NodeStatus::Running;
-                }));
+            combatSeq->AddChild(std::make_unique<ActionNode>("Engage",
+                                                             [](float /*dt*/, Blackboard& bb)
+                                                             {
+                                                                 bb.Set("requestedState",
+                                                                        static_cast<int>(AIComponent::State::Combat));
+                                                                 bb.Set("newPathRequested", true);
+                                                                 bb.Set("pathGoal", TargetPosition(bb));
+                                                                 return NodeStatus::Running;
+                                                             }));
 
             // Return to guard position if far
             auto returnSeq = std::make_unique<SequenceNode>("ReturnToPost");
@@ -1032,7 +1246,7 @@ namespace Spark::AI
                                                 { return bb.Get<float>("distFromPost", 0.0f) > guardRadius; }));
             returnSeq->AddChild(std::make_unique<ActionNode>(
                 "MoveToPost",
-                [](float dt, Blackboard& bb)
+                [](float /*dt*/, Blackboard& bb)
                 {
                     bb.Set("requestedState", static_cast<int>(AIComponent::State::Patrolling));
                     bb.Set("newPathRequested", true);
@@ -1043,7 +1257,7 @@ namespace Spark::AI
             // Idle at post
             auto idle =
                 std::make_unique<ActionNode>("Idle",
-                                             [](float dt, Blackboard& bb)
+                                             [](float /*dt*/, Blackboard& bb)
                                              {
                                                  bb.Set("requestedState", static_cast<int>(AIComponent::State::Idle));
                                                  return NodeStatus::Running;
@@ -1053,7 +1267,7 @@ namespace Spark::AI
             root->AddChild(std::move(returnSeq));
             root->AddChild(std::move(idle));
 
-            tree->SetRoot(std::move(root));
+            tree->SetRoot(std::make_unique<CheckedBehavior>(BehaviorKind::Guard, std::move(root)));
             tree->GetBlackboard().Set("guardPosition", guardPosition);
             return tree;
         }
@@ -1061,6 +1275,10 @@ namespace Spark::AI
         std::unique_ptr<BehaviorTree> CreateFleeBehavior(float fleeDistance)
         {
             auto tree = std::make_unique<BehaviorTree>("FleeBehavior");
+            if (!std::isfinite(fleeDistance) || fleeDistance <= 0.0f)
+            {
+                return tree;
+            }
 
             auto root = std::make_unique<SelectorNode>("FleeRoot");
             auto safeSeq = std::make_unique<SequenceNode>("SafeIdleSequence");
@@ -1089,11 +1307,94 @@ namespace Spark::AI
 
             root->AddChild(std::move(safeSeq));
             root->AddChild(std::move(runAway));
-            tree->SetRoot(std::move(root));
+            tree->SetRoot(std::make_unique<CheckedBehavior>(BehaviorKind::Flee, std::move(root)));
             tree->GetBlackboard().Set("fleeDistance", fleeDistance);
             return tree;
         }
 
     } // namespace FPSBehaviors
+
+    namespace
+    {
+        // SDK v17 has no visitor or child accessors. Explicit instantiation ([temp.explicit])
+        // permits naming the private member without changing a public class or its definition.
+        // Typed pointers to members avoid layout assumptions and fail to compile on SDK drift.
+        using Children = std::vector<std::unique_ptr<BTNode>>;
+        using Child = std::unique_ptr<BTNode>;
+
+        const Children& ReadField(const SequenceNode&);
+        const Children& ReadField(const SelectorNode&);
+        const Children& ReadField(const ParallelNode&);
+        const Child& ReadField(const InverterNode&);
+        const Child& ReadField(const RepeaterNode&);
+        const float& ReadField(const WaitNode&);
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-template-friend"
+#endif
+        template <typename Node, typename Value, Value Node::*Member> struct BindField
+        {
+            friend const Value& ReadField(const Node& node) { return node.*Member; }
+        };
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+        template struct BindField<SequenceNode, Children, &SequenceNode::m_children>;
+        template struct BindField<SelectorNode, Children, &SelectorNode::m_children>;
+        template struct BindField<ParallelNode, Children, &ParallelNode::m_children>;
+        template struct BindField<InverterNode, Child, &InverterNode::m_child>;
+        template struct BindField<RepeaterNode, Child, &RepeaterNode::m_child>;
+        template struct BindField<WaitNode, float, &WaitNode::m_duration>;
+
+        bool ValidateNode(const BTNode* node, size_t depth)
+        {
+            if (!node || depth > kMaxBehaviorTreeDepth)
+            {
+                return false;
+            }
+            const auto validChildren = [depth](const Children& children)
+            {
+                return std::all_of(children.begin(), children.end(),
+                                   [depth](const auto& child) { return ValidateNode(child.get(), depth + 1); });
+            };
+            if (const auto* checked = dynamic_cast<const FPSBehaviors::CheckedBehavior*>(node))
+            {
+                return ValidateNode(checked->GetChild(), depth + 1);
+            }
+            if (const auto* sequence = dynamic_cast<const SequenceNode*>(node))
+            {
+                return validChildren(ReadField(*sequence));
+            }
+            if (const auto* selector = dynamic_cast<const SelectorNode*>(node))
+            {
+                return validChildren(ReadField(*selector));
+            }
+            if (const auto* parallel = dynamic_cast<const ParallelNode*>(node))
+            {
+                return validChildren(ReadField(*parallel));
+            }
+            if (const auto* inverter = dynamic_cast<const InverterNode*>(node))
+            {
+                return ValidateNode(ReadField(*inverter).get(), depth + 1);
+            }
+            if (const auto* repeater = dynamic_cast<const RepeaterNode*>(node))
+            {
+                return ValidateNode(ReadField(*repeater).get(), depth + 1);
+            }
+            if (const auto* wait = dynamic_cast<const WaitNode*>(node))
+            {
+                const float duration = ReadField(*wait);
+                return std::isfinite(duration) && duration >= 0.0f;
+            }
+            return true; // Opaque user actions own their internal execution.
+        }
+    } // namespace
+
+    bool ValidateBehaviorTree(const BTNode* root)
+    {
+        return ValidateNode(root, 1);
+    }
 
 } // namespace Spark::AI

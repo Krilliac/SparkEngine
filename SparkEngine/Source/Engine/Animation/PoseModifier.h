@@ -31,6 +31,7 @@
 #include "../../Core/Platform.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -119,10 +120,22 @@ namespace Spark::Animation
         const char* GetName() const override { return "LookAt"; }
         int GetPriority() const override { return 100; }
 
-        void SetTargetPosition(const XMFLOAT3& target) { m_target = target; }
+        void SetTargetPosition(const XMFLOAT3& target)
+        {
+            if (std::isfinite(target.x) && std::isfinite(target.y) && std::isfinite(target.z))
+            {
+                m_target = target;
+            }
+        }
         void SetBoneIndex(int32_t boneIndex) { m_boneIndex = boneIndex; }
-        void SetWeight(float weight) { m_weight = std::clamp(weight, 0.0f, 1.0f); }
-        void SetMaxAngle(float radians) { m_maxAngle = radians; }
+        void SetWeight(float weight) { m_weight = std::isfinite(weight) ? std::clamp(weight, 0.0f, 1.0f) : 0.0f; }
+        void SetMaxAngle(float radians)
+        {
+            if (std::isfinite(radians) && radians >= 0.0f)
+            {
+                m_maxAngle = radians;
+            }
+        }
 
       private:
         XMFLOAT3 m_target = {0.0f, 0.0f, 1.0f};
@@ -149,9 +162,15 @@ namespace Spark::Animation
         const char* GetName() const override { return "AimIK"; }
         int GetPriority() const override { return 200; }
 
-        void SetTargetPosition(const XMFLOAT3& target) { m_target = target; }
+        void SetTargetPosition(const XMFLOAT3& target)
+        {
+            if (std::isfinite(target.x) && std::isfinite(target.y) && std::isfinite(target.z))
+            {
+                m_target = target;
+            }
+        }
         void SetBoneChain(int32_t shoulder, int32_t elbow, int32_t hand);
-        void SetWeight(float weight) { m_weight = std::clamp(weight, 0.0f, 1.0f); }
+        void SetWeight(float weight) { m_weight = std::isfinite(weight) ? std::clamp(weight, 0.0f, 1.0f) : 0.0f; }
 
       private:
         XMFLOAT3 m_target = {0.0f, 0.0f, 1.0f};
@@ -183,8 +202,14 @@ namespace Spark::Animation
         void SetLeftFootIndex(int32_t index) { m_leftFootIndex = index; }
         void SetRightFootIndex(int32_t index) { m_rightFootIndex = index; }
         void SetGroundHeights(float leftGroundY, float rightGroundY);
-        void SetWeight(float weight) { m_weight = std::clamp(weight, 0.0f, 1.0f); }
-        void SetMaxAdjustment(float maxDelta) { m_maxAdjustment = maxDelta; }
+        void SetWeight(float weight) { m_weight = std::isfinite(weight) ? std::clamp(weight, 0.0f, 1.0f) : 0.0f; }
+        void SetMaxAdjustment(float maxDelta)
+        {
+            if (std::isfinite(maxDelta) && maxDelta >= 0.0f)
+            {
+                m_maxAdjustment = maxDelta;
+            }
+        }
 
       private:
         int32_t m_pelvisIndex = -1;

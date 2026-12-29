@@ -384,6 +384,7 @@ namespace Spark
                 transforms.push_back(FindTransformRecord(entity));
             }
 
+            std::vector<long long> parentIndices(transforms.size(), -1);
             for (size_t entityIndex = 0; entityIndex < transforms.size(); ++entityIndex)
             {
                 if (!transforms[entityIndex])
@@ -411,6 +412,44 @@ namespace Spark
                                    "entity with a Transform",
                                    operation, entityIndex, parentIndex);
                     return false;
+                }
+                parentIndices[entityIndex] = parentIndex;
+            }
+
+            // Reject multi-entity hierarchy cycles (A -> B -> A) linearly so neither
+            // DecodeSaveFileBytes nor EncodeSaveFileBytes can accept an unrestorable cycle.
+            enum class WalkState : uint8_t
+            {
+                Unvisited,
+                OnPath,
+                ReachesRoot
+            };
+            std::vector<WalkState> walkStates(transforms.size(), WalkState::Unvisited);
+            std::vector<size_t> walkPath;
+            for (size_t start = 0; start < transforms.size(); ++start)
+            {
+                if (walkStates[start] != WalkState::Unvisited)
+                {
+                    continue;
+                }
+                walkPath.clear();
+                long long current = static_cast<long long>(start);
+                while (current >= 0 && walkStates[static_cast<size_t>(current)] == WalkState::Unvisited)
+                {
+                    const auto idx = static_cast<size_t>(current);
+                    walkStates[idx] = WalkState::OnPath;
+                    walkPath.push_back(idx);
+                    current = parentIndices[idx];
+                }
+                if (current >= 0 && walkStates[static_cast<size_t>(current)] == WalkState::OnPath)
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Save,
+                                   "%s: entity %zu participates in a cyclic Transform hierarchy", operation, start);
+                    return false;
+                }
+                for (const size_t visited : walkPath)
+                {
+                    walkStates[visited] = WalkState::ReachesRoot;
                 }
             }
             return true;

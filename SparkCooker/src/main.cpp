@@ -460,14 +460,31 @@ static int RunMain(int argc, char** argv)
                 std::cerr << "SparkCooker: missing or invalid value for " << argument << '\n';
                 return 2;
             }
+            using Spark::AssetPipeline::CookPathKind;
+            using Spark::AssetPipeline::IsSafeCookPath;
+            if ((argument == "--source" && !IsSafeCookPath(value)) ||
+                (argument == "--output" && !IsSafeCookPath(value, CookPathKind::OutputRoot)) ||
+                (argument == "--manifest" && !IsSafeCookPath(value, CookPathKind::Manifest)))
+            {
+                std::cerr << "SparkCooker: unsafe path for " << argument << '\n';
+                return 2;
+            }
             if (argument == "--source")
+            {
                 request.sourceRoot = value;
+            }
             else if (argument == "--output")
+            {
                 request.outputRoot = value;
+            }
             else if (argument == "--manifest")
+            {
                 request.manifestPath = value;
+            }
             else if (argument == "--worker")
+            {
                 worker = value;
+            }
             else
             {
                 jobsSpecified = true;

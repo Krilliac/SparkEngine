@@ -60,7 +60,7 @@ namespace Terrafront
         const float w = static_cast<float>(ngfx.GetWindowWidth());
         const float h = static_cast<float>(ngfx.GetWindowHeight());
         m_camera = std::make_unique<SparkEngineCamera>();
-        m_camera->Initialize(h > 0.0f ? w / h : 16.0f / 9.0f);
+        m_camera->Initialize((w > 0.0f && h > 0.0f) ? (w / h) : (16.0f / 9.0f));
         // 4 km continent: the 1000 m default far plane clips most of the map.
         m_camera->Console_SetClippingPlanes(0.3f, 6000.0f);
         DirectX::XMFLOAT3 overviewEye{};
@@ -104,9 +104,12 @@ namespace Terrafront
                 if (GraphicsEngine* gfx = m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr)
                 {
                     const Spark::NativeGraphics ngfx(*gfx);
+                    const float w = static_cast<float>(ngfx.GetWindowWidth());
                     const float h = static_cast<float>(ngfx.GetWindowHeight());
-                    if (h > 0.0f)
-                        aspect = static_cast<float>(ngfx.GetWindowWidth()) / h;
+                    if (w > 0.0f && h > 0.0f)
+                    {
+                        aspect = w / h;
+                    }
                 }
                 // W11 weapon-optics: ADS FOV zoom (1x hip -> 0.9x red dot / 0.25x 4x scope,
                 // blended). TFNameplates mirrors this factor in its matching hardcoded
@@ -130,9 +133,12 @@ namespace Terrafront
         if (GraphicsEngine* gfx = m_ctx && m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr)
         {
             const Spark::NativeGraphics ngfx(*gfx);
+            const float w = static_cast<float>(ngfx.GetWindowWidth());
             const float h = static_cast<float>(ngfx.GetWindowHeight());
-            if (h > 0.0f)
-                aspect = static_cast<float>(ngfx.GetWindowWidth()) / h;
+            if (w > 0.0f && h > 0.0f)
+            {
+                aspect = w / h;
+            }
         }
         outProj = XMMatrixPerspectiveFovLH(XMConvertToRadians(60.0f), aspect, 0.3f, 6000.0f);
     }

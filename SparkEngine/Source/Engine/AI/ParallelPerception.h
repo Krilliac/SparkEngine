@@ -99,6 +99,9 @@ namespace Spark::AI
         DirectX::XMFLOAT3 position{0.0f, 0.0f, 0.0f};
         DirectX::XMFLOAT3 forward{0.0f, 0.0f, 1.0f};
         PerceptionComponent perception;
+        // Owned by this job and reused on each spatial query across ticks.
+        // Each worker processes a distinct job after main-thread gathering has completed.
+        std::vector<uint32_t> nearbyIndices;
     };
 
     /**
@@ -194,7 +197,7 @@ namespace Spark::AI
          *
          * @param batchSize  Minimum agents per parallel batch (default 4).
          */
-        void SetMinBatchSize(int batchSize) { m_minBatchSize = batchSize; }
+        void SetMinBatchSize(int batchSize) { m_minBatchSize = (batchSize > 0) ? batchSize : 1; }
 
       private:
         /**

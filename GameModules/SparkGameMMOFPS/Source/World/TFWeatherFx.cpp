@@ -56,6 +56,12 @@ namespace Terrafront
         return s_instance;
     }
 
+    void TFWeatherFx::Initialize(TFGameContext& ctx)
+    {
+        m_ctx = &ctx;
+        EnsureConsoleCommand();
+    }
+
     void TFWeatherFx::Shutdown()
     {
         if (m_debugCmd)

@@ -17,8 +17,15 @@
 #include <Spark/ModuleDllMain.h>
 #include <Spark/ModuleLog.h>
 
+#include <algorithm>
+#include <cmath>
 #include <string_view>
 #include <utility>
+
+namespace
+{
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+} // namespace
 
 // =============================================================================
 // Module exports
@@ -51,7 +58,14 @@ Spark::ModuleInfo SparkGameDefaultModule::GetModuleInfo() const
 bool SparkGameDefaultModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
 
@@ -129,23 +143,31 @@ void SparkGameDefaultModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "[Default] Spark Engine Showcase module unloaded");
     m_context = nullptr;
     m_initialized = false;
+    m_paused = false;
 }
 
 void SparkGameDefaultModule::OnUpdate(float deltaTime)
 {
     if (!m_initialized || m_paused)
+    {
         return;
+    }
+
+    const float clampedDelta =
+        (!std::isfinite(deltaTime) || deltaTime <= 0.0f) ? 0.0f : (std::min)(deltaTime, kMaxFrameDeltaSeconds);
 
     if (m_showcase)
     {
-        m_showcase->Update(deltaTime);
+        m_showcase->Update(clampedDelta);
     }
 }
 
 void SparkGameDefaultModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
 
     (void)fixedDeltaTime;
 }
@@ -153,13 +175,17 @@ void SparkGameDefaultModule::OnFixedUpdate(float fixedDeltaTime)
 void SparkGameDefaultModule::OnRender()
 {
     if (!m_initialized)
+    {
         return;
+    }
 }
 
 void SparkGameDefaultModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
 }
 
 void SparkGameDefaultModule::OnPause()

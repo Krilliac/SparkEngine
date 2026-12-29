@@ -60,7 +60,15 @@ namespace RPG
         // Release event subscriptions (RAII handles auto-unsubscribe)
         m_eventHandles.clear();
 
-        // The host builds and owns the named behavior templates. They contain no module callbacks.
+        // Unregister RPG NPC behavior trees so host AI state returns cleanly to baseline on unload.
+        if (auto* aiSystem = m_context ? m_context->GetAI() : nullptr)
+        {
+            for (const char* name : {"rpg_villager", "rpg_merchant", "rpg_guard", "rpg_companion"})
+            {
+                Spark::NativeDiagnostics::UnregisterBehaviorTree(aiSystem, name);
+            }
+        }
+
         m_initialized = false;
         Spark::ModuleLog::Info(m_context, "RPG engine systems integration shut down");
         Spark::ModuleLog::Info(m_context, "[RPG] Engine systems integration shut down");

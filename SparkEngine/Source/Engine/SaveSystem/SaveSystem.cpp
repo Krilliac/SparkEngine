@@ -62,11 +62,213 @@ namespace Spark
         /// Suffix of the retained last-good copy written next to each slot file.
         constexpr const char* kSaveBackupSuffix = ".bak";
 
+        bool IsAsciiSlotChar(char c) noexcept
+        {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        }
+
+        bool IsConfinedSaveDirectory(const std::string& saveDir) noexcept
+        {
+            if (saveDir.empty() || SaveFileDurability::HasControlOrNullChars(saveDir))
+            {
+                return false;
+            }
+            try
+            {
+                const fs::path dirPath = fs::u8path(saveDir);
+                if (SaveFileDurability::HasUnsafePathComponents(dirPath, /*rejectTraversalSegments=*/true))
+                {
+                    return false;
+                }
+                if (SaveFileDurability::PathContainsLinkOrReparseEscape(dirPath))
+                {
+                    return false;
+                }
+                return true;
+            }
+            catch (...)
+            {
+                return false;
+            }
+        }
+
+        bool IsConfinedSaveFilePath(const std::string& filepath) noexcept
+        {
+            if (filepath.empty() || SaveFileDurability::HasControlOrNullChars(filepath))
+            {
+                return false;
+            }
+            try
+            {
+                const fs::path nativePath = fs::u8path(filepath);
+                if (SaveFileDurability::HasUnsafePathComponents(nativePath, /*rejectTraversalSegments=*/true))
+                {
+                    return false;
+                }
+                if (SaveFileDurability::PathContainsLinkOrReparseEscape(nativePath))
+                {
+                    return false;
+                }
+                return true;
+            }
+            catch (...)
+            {
+                return false;
+            }
+        }
+
+        bool ValidateLiveWorldPersistedFloats(World& world)
+        {
+            auto isFinite3 = [](const XMFLOAT3& v)
+            { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+            auto isFinite4 = [](const XMFLOAT4& v)
+            { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w); };
+
+            auto& registry = world.GetRegistry();
+            const auto& componentFactory = Spark::ComponentFactory::Get();
+            const auto& typeRegistry = Spark::TypeRegistry::Get();
+            const auto& serializerRegistry = ComponentSerializerRegistry::GetInstance();
+            const auto& saveSys = SaveSystem::GetInstance();
+
+            auto&& entityStorage = registry.storage<entt::entity>();
+            for (auto&& [entity] : entityStorage.each())
+            {
+                if (const auto* t = world.GetComponent<Transform>(entity))
+                {
+                    if (!isFinite3(t->position) || !isFinite3(t->rotation) || !isFinite3(t->scale))
+                    {
+                        return false;
+                    }
+                }
+                if (const auto* h = world.GetComponent<HealthComponent>(entity))
+                {
+                    if (!std::isfinite(h->health) || !std::isfinite(h->maxHealth))
+                    {
+                        return false;
+                    }
+                }
+                if (const auto* rb = world.GetComponent<RigidBodyComponent>(entity))
+                {
+                    if (!std::isfinite(rb->mass) || !std::isfinite(rb->friction) || !std::isfinite(rb->restitution) ||
+                        !std::isfinite(rb->linearDamping) || !std::isfinite(rb->angularDamping) ||
+                        !std::isfinite(rb->gravityFactor) || !isFinite3(rb->linearVelocity) ||
+                        !isFinite3(rb->angularVelocity))
+                    {
+                        return false;
+                    }
+                }
+                if (const auto* col = world.GetComponent<ColliderComponent>(entity))
+                {
+                    if (!isFinite3(col->halfExtents) || !std::isfinite(col->radius) || !std::isfinite(col->height) ||
+                        !isFinite3(col->offset))
+                    {
+                        return false;
+                    }
+                }
+                if (const auto* l = world.GetComponent<LightComponent>(entity))
+                {
+                    if (!isFinite3(l->color) || !std::isfinite(l->intensity) || !std::isfinite(l->range) ||
+                        !std::isfinite(l->spotAngle) || !std::isfinite(l->spotInnerAngle))
+                    {
+                        return false;
+                    }
+                }
+                if (const auto* pe = world.GetComponent<ParticleEmitterComponent>(entity))
+                {
+                    if (!std::isfinite(pe->emissionRate) || !std::isfinite(pe->lifetime) ||
+                        !isFinite4(pe->startColor) || !std::isfinite(pe->startSize) || !std::isfinite(pe->startSpeed))
+                    {
+                        return false;
+                    }
+                }
+                if (const auto* ac = world.GetComponent<AnimationController>(entity))
+                {
+                    if (!std::isfinite(ac->playbackSpeed) || !std::isfinite(ac->currentTime))
+                    {
+                        return false;
+                    }
+                }
+
+                const uint32_t rawId = static_cast<uint32_t>(entity);
+                for (const std::string& typeName : componentFactory.GetRegisteredNames())
+                {
+                    if (typeName == "NameComponent" || saveSys.IsComponentTransient(typeName) ||
+                        !serializerRegistry.HasSerializer(typeName))
+                    {
+                        continue;
+                    }
+                    const Spark::ComponentOps* ops = componentFactory.GetOperations(typeName);
+                    if (!ops || !ops->has || !ops->getRaw || !ops->has(&world, rawId))
+                    {
+                        continue;
+                    }
+                    const void* comp = ops->getRaw(&world, rawId);
+                    const auto* ti = typeRegistry.FindTypeByName(typeName);
+                    if (!comp || !ti)
+                    {
+                        continue;
+                    }
+                    for (const auto& field : ti->fields)
+                    {
+                        if (!field.serialized)
+                        {
+                            continue;
+                        }
+                        const auto* src = static_cast<const char*>(comp) + field.offset;
+                        auto checkFloats = [src](size_t count)
+                        {
+                            for (size_t i = 0; i < count; ++i)
+                            {
+                                float val = 0.0f;
+                                std::memcpy(&val, src + i * sizeof(float), sizeof(float));
+                                if (!std::isfinite(val))
+                                {
+                                    return false;
+                                }
+                            }
+                            return true;
+                        };
+                        if ((field.type == Spark::FieldType::Float && !checkFloats(1)) ||
+                            (field.type == Spark::FieldType::Vector2 && !checkFloats(2)) ||
+                            (field.type == Spark::FieldType::Vector3 && !checkFloats(3)) ||
+                            (field.type == Spark::FieldType::Vector4 && !checkFloats(4)))
+                        {
+                            return false;
+                        }
+                        if (field.type == Spark::FieldType::Double)
+                        {
+                            double val = 0.0;
+                            std::memcpy(&val, src, sizeof(double));
+                            if (!std::isfinite(val))
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
         bool ReadSaveFileSnapshot(const std::string& filepath, LocalFileCache* fileCache, const char* operation,
                                   std::vector<uint8_t>& outBytes)
         {
+            if (!IsConfinedSaveFilePath(filepath))
+            {
+                SPARK_LOG_WARN(Spark::LogCategory::Save, "%s: rejected unsafe or link-escaping save path '%s'",
+                               operation, filepath.c_str());
+                return false;
+            }
+            const fs::path nativeFilepath = fs::u8path(filepath);
+            std::error_code statusError;
+            const fs::file_status fileStatus = fs::symlink_status(nativeFilepath, statusError);
+            if (statusError || fileStatus.type() != fs::file_type::regular)
+            {
+                return false;
+            }
+
             std::error_code sizeError;
-            const uintmax_t onDiskSize = std::filesystem::file_size(filepath, sizeError);
+            const uintmax_t onDiskSize = std::filesystem::file_size(nativeFilepath, sizeError);
             if (!sizeError && onDiskSize > static_cast<uintmax_t>(SaveRepresentationLimits::maxWireBytes))
             {
                 SPARK_LOG_WARN(Spark::LogCategory::Core, "Save file too large: %llu bytes",
@@ -91,7 +293,7 @@ namespace Spark
 
             if (!fromCache)
             {
-                std::ifstream file(filepath, std::ios::binary);
+                std::ifstream file(nativeFilepath, std::ios::binary);
                 if (!file.is_open())
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Save, "%s: failed to open save file '%s' (errno=%d)", operation,
@@ -150,12 +352,22 @@ namespace Spark
             outVersion = 0;
             try
             {
+                if (!IsConfinedSaveFilePath(filepath))
+                {
+                    return false;
+                }
+                const fs::path nativeFilepath = fs::u8path(filepath);
+                std::error_code statusError;
+                if (fs::symlink_status(nativeFilepath, statusError).type() != fs::file_type::regular || statusError)
+                {
+                    return false;
+                }
                 std::error_code sizeError;
-                const uintmax_t size = std::filesystem::file_size(filepath, sizeError);
+                const uintmax_t size = std::filesystem::file_size(nativeFilepath, sizeError);
                 if (sizeError || size < 8u || size > static_cast<uintmax_t>(SaveRepresentationLimits::maxWireBytes))
                     return false;
 
-                std::ifstream file(filepath, std::ios::binary);
+                std::ifstream file(nativeFilepath, std::ios::binary);
                 if (!file.is_open())
                     return false;
                 std::vector<uint8_t> fileData(static_cast<size_t>(size));
@@ -891,13 +1103,23 @@ namespace Spark
     bool SaveSystem::Initialize(const std::string& saveDirectory)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Save);
-        SPARK_REQUIRE_MSG(Spark::LogCategory::Save, !saveDirectory.empty(),
-                          "SaveSystem::Initialize — saveDirectory must not be empty");
+        if (!IsConfinedSaveDirectory(saveDirectory))
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Save,
+                           "SaveSystem::Initialize — rejected unsafe or link-escaping save directory '%s'",
+                           saveDirectory.c_str());
+            return false;
+        }
         SPARK_LOG_INFO(Spark::LogCategory::Save, "SaveSystem initializing with directory '%s'", saveDirectory.c_str());
         m_saveDirectory = saveDirectory;
         try
         {
-            fs::create_directories(m_saveDirectory);
+            const fs::path dirPath = fs::u8path(m_saveDirectory);
+            fs::create_directories(dirPath);
+            if (!fs::is_directory(fs::symlink_status(dirPath)) || !IsConfinedSaveDirectory(m_saveDirectory))
+            {
+                return false;
+            }
             ComponentSerializerRegistry::GetInstance().RegisterBuiltins();
             return true;
         }
@@ -922,9 +1144,17 @@ namespace Spark
                           const std::unordered_map<std::string, std::string>& customState)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Save);
-        SPARK_REQUIRE_MSG(Spark::LogCategory::Save, !slotName.empty(), "SaveSystem::Save — slotName must not be empty");
-        if (!IsValidSlotName(slotName))
+        if (!IsValidSlotName(slotName) || !IsConfinedSaveDirectory(m_saveDirectory))
+        {
             return false;
+        }
+        if (!ValidateLiveWorldPersistedFloats(world))
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Save,
+                           "SaveSystem::Save — refusing to save slot '%s' containing non-finite component floats",
+                           slotName.c_str());
+            return false;
+        }
         EventBus::Global().Publish<SaveBeginEvent>({slotName});
         SaveData data = SerializeWorld(world, metadata);
         data.customState = customState;
@@ -950,9 +1180,10 @@ namespace Spark
                           const CustomStateValidator& customStateValidator)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Save);
-        SPARK_REQUIRE_MSG(Spark::LogCategory::Save, !slotName.empty(), "SaveSystem::Load — slotName must not be empty");
-        if (!IsValidSlotName(slotName))
+        if (!IsValidSlotName(slotName) || !IsConfinedSaveDirectory(m_saveDirectory))
+        {
             return false;
+        }
         EventBus::Global().Publish<LoadBeginEvent>({slotName});
         SaveData data;
         const std::string savePath = GetSavePath(slotName);
@@ -978,8 +1209,7 @@ namespace Spark
             // A corrupt or interrupted write must not cost the player the slot: fall
             // back to the copy retained by the previous successful Save.
             const std::string backupPath = savePath + kSaveBackupSuffix;
-            std::error_code backupError;
-            if (!std::filesystem::exists(backupPath, backupError) || backupError || !ReadFromFile(backupPath, data))
+            if (!IsConfinedSaveFilePath(backupPath) || !ReadFromFile(backupPath, data))
             {
                 EventBus::Global().Publish<LoadCompleteEvent>({slotName, false});
                 return false;
@@ -1053,35 +1283,45 @@ namespace Spark
     bool SaveSystem::DeleteSave(const std::string& slotName)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Save);
-        SPARK_REQUIRE_MSG(Spark::LogCategory::Save, !slotName.empty(),
-                          "SaveSystem::DeleteSave — slotName must not be empty");
-        if (!IsValidSlotName(slotName))
+        if (!IsValidSlotName(slotName) || !IsConfinedSaveDirectory(m_saveDirectory))
+        {
             return false;
+        }
         try
         {
             std::string path = GetSavePath(slotName);
             if (path.empty())
-                return true;
+            {
+                return false;
+            }
+            const std::string backupPath = path + kSaveBackupSuffix;
+            if (!IsConfinedSaveFilePath(path) || !IsConfinedSaveFilePath(backupPath))
+            {
+                return false;
+            }
 
             // Remove the primary file first. Removing the retained last-good copy first
             // would destroy the only recoverable revision even when the primary remove
             // fails (locked file, permission denied) and DeleteSave reports "nothing was
             // deleted".
-            if (fs::exists(path) && !fs::remove(path))
+            const fs::path nativePath = fs::u8path(path);
+            const fs::path nativeBackupPath = fs::u8path(backupPath);
+            if (fs::exists(fs::symlink_status(nativePath)) && !fs::remove(nativePath))
+            {
                 return false;
+            }
 
             // The primary is gone, so the retained copy must go too: Load() would
             // otherwise recover a slot the player just deleted. If it survives, the slot
             // is still listed and loadable, so the delete did not happen and must not be
             // reported as one.
-            const std::string backupPath = path + kSaveBackupSuffix;
             std::error_code backupError;
-            fs::remove(backupPath, backupError);
+            fs::remove(nativeBackupPath, backupError);
             // libstdc++ reports ENOENT through the error code as well as not_found, so only
             // the file type decides whether the copy is gone.
             std::error_code backupStatusError;
             const bool backupGone =
-                fs::symlink_status(backupPath, backupStatusError).type() == fs::file_type::not_found;
+                fs::symlink_status(nativeBackupPath, backupStatusError).type() == fs::file_type::not_found;
             if (backupError || !backupGone)
             {
                 const std::string reason = backupError         ? backupError.message()
@@ -1130,6 +1370,10 @@ namespace Spark
     std::vector<SaveMetadata> SaveSystem::GetSaveSlots() const
     {
         std::vector<SaveMetadata> slots;
+        if (!IsConfinedSaveDirectory(m_saveDirectory))
+        {
+            return slots;
+        }
         try
         {
             // A listed slot must be one Load()/DeleteSave()/GetSaveMetadata() accept, so
@@ -1147,9 +1391,13 @@ namespace Spark
             };
 
             std::vector<std::string> retainedSlots;
-            for (const auto& entry : fs::directory_iterator(m_saveDirectory))
+            for (const auto& entry : fs::directory_iterator(fs::u8path(m_saveDirectory)))
             {
                 const fs::path& entryPath = entry.path();
+                if (SaveFileDurability::IsLinkOrReparsePoint(entryPath))
+                {
+                    continue;
+                }
                 if (entryPath.extension() == ".spark_save")
                 {
                     const std::optional<std::string> slotName = slotNameOf(entryPath.stem());
@@ -1217,6 +1465,10 @@ namespace Spark
 
     bool SaveSystem::GetSaveMetadata(const std::string& slotName, SaveMetadata& outMetadata) const
     {
+        if (!IsValidSlotName(slotName) || !IsConfinedSaveDirectory(m_saveDirectory))
+        {
+            return false;
+        }
         // Fast path: read only the metadata header, not the full entity payload.
         if (!ReadMetadataOnly(GetSavePath(slotName), outMetadata))
             return false;
@@ -1241,18 +1493,32 @@ namespace Spark
 
     bool SaveSystem::SaveExists(const std::string& slotName) const
     {
-        const std::string path = GetSavePath(slotName);
-        if (path.empty())
+        if (!IsValidSlotName(slotName) || !IsConfinedSaveDirectory(m_saveDirectory))
+        {
             return false;
-        if (fs::exists(path))
+        }
+        const std::string path = GetSavePath(slotName);
+        if (path.empty() || !IsConfinedSaveFilePath(path))
+        {
+            return false;
+        }
+        std::error_code statusError;
+        if (fs::symlink_status(fs::u8path(path), statusError).type() == fs::file_type::regular && !statusError)
+        {
             return true;
+        }
 
         // A slot whose primary file was lost but whose retained last-good copy is
         // still present is loadable: Load() recovers from the .bak file. Reporting
         // it as missing here would hide a recoverable slot from the save UI and from
         // every SaveExists()-gated quickload.
+        const std::string backupPath = path + kSaveBackupSuffix;
+        if (!IsConfinedSaveFilePath(backupPath))
+        {
+            return false;
+        }
         std::error_code backupError;
-        return fs::exists(path + kSaveBackupSuffix, backupError) && !backupError;
+        return fs::symlink_status(fs::u8path(backupPath), backupError).type() == fs::file_type::regular && !backupError;
     }
 
     SaveData SaveSystem::SerializeWorld(World& world, const SaveMetadata& metadata) const
@@ -1631,15 +1897,27 @@ namespace Spark
             if (!EncodeSaveFileBytes(data, encoded))
                 return false;
 
+            if (!IsConfinedSaveFilePath(filepath) || !IsConfinedSaveFilePath(filepath + kSaveBackupSuffix))
+            {
+                SPARK_LOG_ERROR(Spark::LogCategory::Save,
+                                "WriteToFile: refusing unsafe or link-escaping destination '%s'", filepath.c_str());
+                return false;
+            }
+
             // SetSaveDirectory() promises the directory is created on the next Save.
             // Without this the temp-file open failed and every Save returned false with
             // a misleading "cannot open temp file" error.
-            const std::filesystem::path outputPath(filepath);
+            const std::filesystem::path outputPath = std::filesystem::u8path(filepath);
             if (outputPath.has_parent_path())
             {
+                if (SaveFileDurability::PathContainsLinkOrReparseEscape(outputPath.parent_path()))
+                {
+                    return false;
+                }
                 std::error_code directoryError;
                 std::filesystem::create_directories(outputPath.parent_path(), directoryError);
-                if (!std::filesystem::is_directory(outputPath.parent_path()))
+                if (!std::filesystem::is_directory(std::filesystem::symlink_status(outputPath.parent_path())) ||
+                    SaveFileDurability::PathContainsLinkOrReparseEscape(outputPath.parent_path()))
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Save, "WriteToFile: cannot create save directory '%s': %s",
                                     outputPath.parent_path().string().c_str(), directoryError.message().c_str());
@@ -1651,10 +1929,12 @@ namespace Spark
             // (prevents corruption on crash). The staging file is created exclusively and
             // never through a link planted at its predictable name.
             const std::string tmpPath = filepath + ".tmp";
+            const std::filesystem::path nativeTmpPath = std::filesystem::u8path(tmpPath);
+            const std::filesystem::path nativeBackupPath = std::filesystem::u8path(filepath + kSaveBackupSuffix);
 
             // WriteStagingFile removes the staging file it created when it fails.
             std::error_code ec;
-            if (!SaveFileDurability::WriteStagingFile(tmpPath, encoded, ec))
+            if (!SaveFileDurability::WriteStagingFile(nativeTmpPath, encoded, ec))
             {
                 SPARK_LOG_ERROR(Spark::LogCategory::Save, "WriteToFile: cannot write temp file '%s': %s",
                                 tmpPath.c_str(), ec.message().c_str());
@@ -1671,14 +1951,22 @@ namespace Spark
             // SaveExists()/GetSaveSlots() even though the data survived in the .bak file.
             // Copying leaves a valid slot file on disk at every step of the write.
             std::error_code backupError;
-            const bool destinationExists = std::filesystem::exists(filepath, backupError);
-            if (backupError)
+            const auto existingStatus = std::filesystem::symlink_status(outputPath, backupError);
+            const bool destinationMissing = existingStatus.type() == std::filesystem::file_type::not_found;
+            if (!destinationMissing && backupError)
             {
                 SPARK_LOG_WARN(Spark::LogCategory::Save,
                                "WriteToFile: could not inspect the existing save '%s': %s; aborting replace",
                                filepath.c_str(), backupError.message().c_str());
                 std::error_code removeError;
-                std::filesystem::remove(tmpPath, removeError);
+                std::filesystem::remove(nativeTmpPath, removeError);
+                return false;
+            }
+            const bool destinationExists = !destinationMissing;
+            if (destinationExists && existingStatus.type() != std::filesystem::file_type::regular)
+            {
+                std::error_code removeError;
+                std::filesystem::remove(nativeTmpPath, removeError);
                 return false;
             }
             if (destinationExists)
@@ -1690,13 +1978,13 @@ namespace Spark
                     // the retained file first, so a process killed mid-copy destroyed the
                     // last-good copy (found by the AtomicWrite_ SIGKILL rehearsal).
                     std::error_code rotateError;
-                    if (!SaveFileDurability::CopyFileAtomically(filepath, filepath + kSaveBackupSuffix, rotateError))
+                    if (!SaveFileDurability::CopyFileAtomically(outputPath, nativeBackupPath, rotateError))
                     {
                         SPARK_LOG_WARN(Spark::LogCategory::Save,
                                        "WriteToFile: could not retain the last-good copy of '%s': %s; aborting replace",
                                        filepath.c_str(), rotateError.message().c_str());
                         std::error_code removeError;
-                        std::filesystem::remove(tmpPath, removeError);
+                        std::filesystem::remove(nativeTmpPath, removeError);
                         return false;
                     }
                 }
@@ -1711,7 +1999,7 @@ namespace Spark
                                     "delete this slot explicitly to discard the newer data",
                                     filepath.c_str(), newerVersion, kCurrentSaveVersion);
                     std::error_code removeError;
-                    std::filesystem::remove(tmpPath, removeError);
+                    std::filesystem::remove(nativeTmpPath, removeError);
                     return false;
                 }
                 else
@@ -1729,13 +2017,13 @@ namespace Spark
             // replace an existing file on Windows, which broke every second save to
             // the same slot (including QuickSave).
             const SaveFileDurability::ReplaceOutcome replaced =
-                SaveFileDurability::ReplaceFileAtomically(tmpPath, filepath, ec);
+                SaveFileDurability::ReplaceFileAtomically(nativeTmpPath, outputPath, ec);
             if (replaced == SaveFileDurability::ReplaceOutcome::NotCommitted)
             {
                 SPARK_LOG_WARN(Spark::LogCategory::Core, "Save system: atomic replace failed %s -> %s: %s",
                                tmpPath.c_str(), filepath.c_str(), ec.message().c_str());
                 std::error_code removeError;
-                std::filesystem::remove(tmpPath, removeError);
+                std::filesystem::remove(nativeTmpPath, removeError);
                 return false;
             }
             if (replaced == SaveFileDurability::ReplaceOutcome::CommittedNotDurable)
@@ -1763,14 +2051,14 @@ namespace Spark
             SPARK_LOG_WARN(Spark::LogCategory::Core, "Save system error (WriteToFile): %s", e.what());
             // Clean up temp file on failure
             std::error_code ec;
-            std::filesystem::remove(filepath + ".tmp", ec);
+            std::filesystem::remove(std::filesystem::u8path(filepath + ".tmp"), ec);
             return false;
         }
         catch (...)
         {
             SPARK_LOG_WARN(Spark::LogCategory::Core, "Save system: unknown exception in WriteToFile");
             std::error_code ec;
-            std::filesystem::remove(filepath + ".tmp", ec);
+            std::filesystem::remove(std::filesystem::u8path(filepath + ".tmp"), ec);
             return false;
         }
     }
@@ -1820,11 +2108,20 @@ namespace Spark
     bool SaveSystem::IsValidSlotName(const std::string& slotName)
     {
         if (slotName.empty() || slotName.size() > 64)
+        {
             return false;
+        }
+        if (SaveFileDurability::HasControlOrNullChars(slotName) ||
+            SaveFileDurability::IsWindowsReservedDeviceName(slotName))
+        {
+            return false;
+        }
         for (char c : slotName)
         {
-            if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-')
+            if (!IsAsciiSlotChar(c))
+            {
                 return false;
+            }
         }
         return true;
     }

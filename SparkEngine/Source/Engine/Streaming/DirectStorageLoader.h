@@ -159,6 +159,14 @@ namespace Spark::Streaming
         /// @return true if the request was cancelled before completion
         bool Cancel(LoadRequestHandle handle);
 
+        /**
+         * @brief Retire a request and suppress its callback, releasing retained data.
+         * @details Game thread only. Removes loader ownership immediately. An in-flight
+         * worker retains its own shared ownership until its read returns, then frees
+         * its buffer. No waiting or allocation is required by this operation.
+         */
+        void Retire(LoadRequestHandle handle);
+
         /// @brief Check the status of a request
         LoadStatus GetStatus(LoadRequestHandle handle) const;
 
@@ -183,6 +191,13 @@ namespace Spark::Streaming
 
         /// @brief Number of fallback I/O worker threads currently owned (diagnostics and tests)
         size_t GetIoWorkerCount() const;
+
+        /// @brief Number of completed CPU buffers still retained by the loader.
+        size_t GetRetainedBufferCount() const
+        {
+            std::lock_guard lock(m_mutex);
+            return m_completedRequests.size();
+        }
 
       private:
         DirectStorageLoader() = default;
@@ -216,6 +231,8 @@ namespace Spark::Streaming
         std::vector<std::shared_ptr<InternalRequest>> m_activeRequests;
         std::deque<std::shared_ptr<InternalRequest>> m_pendingQueue;
         std::unordered_map<uint64_t, std::shared_ptr<InternalRequest>> m_completedRequests;
+        /// @brief Game-thread callbacks extracted by ProcessCompletions, still cancellable by Retire/Shutdown.
+        std::unordered_map<uint64_t, std::shared_ptr<InternalRequest>> m_callbackRequests;
         DirectStorageStats m_stats;
         uint64_t m_nextHandleId = 1;
         bool m_initialized = false;

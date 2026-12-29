@@ -8,6 +8,7 @@
 #include "DirectStorageLoader.h"
 #include "../../Utils/FileUtils.h"
 #include "../../Utils/LogMacros.h"
+#include "../../Utils/ScopeGuard.h"
 
 #include <algorithm>
 #include <chrono>
@@ -35,7 +36,9 @@ namespace Spark::Streaming
     {
         std::lock_guard lock(m_mutex);
         if (m_initialized)
+        {
             return true;
+        }
 
         // Probe for DirectStorage runtime (dstorage.dll) on Windows.
         // When the DLL is present (Windows 11+ with DirectStorage SDK installed),
@@ -83,6 +86,11 @@ namespace Spark::Streaming
         m_activeRequests.clear();
         m_pendingQueue.clear();
         m_completedRequests.clear();
+        for (const auto& [id, request] : m_callbackRequests)
+        {
+            request->cancelled.store(true, std::memory_order_release);
+        }
+        m_callbackRequests.clear();
         m_stats.pendingRequests = 0;
     }
 
@@ -94,7 +102,9 @@ namespace Spark::Streaming
         internal->request = request;
         uint64_t newId = m_nextHandleId++;
         if (m_nextHandleId == 0)
+        {
             m_nextHandleId = 1;
+        }
         internal->handle = {newId};
         internal->status.store(LoadStatus::Pending, std::memory_order_relaxed);
 
@@ -138,8 +148,23 @@ namespace Spark::Streaming
             LoadCompletionCallback callback;
             LoadRequestHandle handle;
             LoadStatus status = LoadStatus::Failed;
+            std::shared_ptr<InternalRequest> request;
         };
-        std::vector<ReadyCallback> callbacksToInvoke;
+        std::vector<ReadyCallback> callbacksToInvoke{};
+        // A callback may throw, retire a different request or recursively poll completions.
+        // Drop only this batch's tracking entries, including on exceptional exit.
+        auto cleanup = Spark::MakeScopeExit(
+            [this, &callbacksToInvoke]()
+            {
+                if (!callbacksToInvoke.empty())
+                {
+                    std::lock_guard lock(m_mutex);
+                    for (const auto& ready : callbacksToInvoke)
+                    {
+                        m_callbackRequests.erase(ready.handle.id);
+                    }
+                }
+            });
 
         {
             std::lock_guard lock(m_mutex);
@@ -151,7 +176,9 @@ namespace Spark::Streaming
                 if (completionStatus == LoadStatus::Completed || completionStatus == LoadStatus::Failed)
                 {
                     if (m_stats.pendingRequests > 0)
+                    {
                         m_stats.pendingRequests--;
+                    }
 
                     const bool wasCancelled = req->cancelled.load(std::memory_order_acquire);
                     if (wasCancelled)
@@ -176,7 +203,8 @@ namespace Spark::Streaming
 
                     if (cb && !wasCancelled)
                     {
-                        callbacksToInvoke.push_back({std::move(cb), req->handle, completionStatus});
+                        callbacksToInvoke.push_back({std::move(cb), req->handle, completionStatus, req});
+                        m_callbackRequests[req->handle.id] = req;
                     }
                     it = m_activeRequests.erase(it);
                 }
@@ -191,14 +219,19 @@ namespace Spark::Streaming
         // GetLoadedData(), ReleaseLoadedData(), Submit(), or Cancel().
         for (auto& ready : callbacksToInvoke)
         {
-            ready.callback(ready.handle, ready.status);
+            if (!ready.request->cancelled.load(std::memory_order_acquire))
+            {
+                ready.callback(ready.handle, ready.status);
+            }
         }
     }
 
     bool DirectStorageLoader::Cancel(LoadRequestHandle handle)
     {
         if (!handle.IsValid())
+        {
             return false;
+        }
 
         std::lock_guard lock(m_mutex);
 
@@ -209,7 +242,9 @@ namespace Spark::Streaming
                 (*it)->cancelled.store(true, std::memory_order_release);
                 (*it)->status.store(LoadStatus::Failed, std::memory_order_release);
                 if (m_stats.pendingRequests > 0)
+                {
                     m_stats.pendingRequests--;
+                }
                 m_stats.failedRequests++;
                 m_pendingQueue.erase(it);
                 return true;
@@ -239,17 +274,60 @@ namespace Spark::Streaming
         return false;
     }
 
+    void DirectStorageLoader::Retire(LoadRequestHandle handle)
+    {
+        if (!handle.IsValid())
+        {
+            return;
+        }
+
+        std::lock_guard lock(m_mutex);
+        const auto retire = [this, handle](auto& requests)
+        {
+            for (auto it = requests.begin(); it != requests.end(); ++it)
+            {
+                if ((*it)->handle.id == handle.id)
+                {
+                    (*it)->cancelled.store(true, std::memory_order_release);
+                    (*it)->request.callback = nullptr;
+                    requests.erase(it);
+                    if (m_stats.pendingRequests > 0)
+                    {
+                        --m_stats.pendingRequests;
+                    }
+                    return;
+                }
+            }
+        };
+        retire(m_pendingQueue);
+        retire(m_activeRequests);
+        m_completedRequests.erase(handle.id);
+        if (auto it = m_callbackRequests.find(handle.id); it != m_callbackRequests.end())
+        {
+            it->second->cancelled.store(true, std::memory_order_release);
+            m_callbackRequests.erase(it);
+        }
+
+        // Match Flush's lock order. Never touch cpuData while a worker may write it.
+        std::lock_guard threadLock(m_threadsMutex);
+        std::erase_if(m_ioQueue, [handle](const auto& request) { return request->handle.id == handle.id; });
+    }
+
     LoadStatus DirectStorageLoader::GetStatus(LoadRequestHandle handle) const
     {
         if (!handle.IsValid())
+        {
             return LoadStatus::Failed;
+        }
 
         std::lock_guard lock(m_mutex);
 
         for (const auto& req : m_pendingQueue)
         {
             if (req->handle.id == handle.id)
+            {
                 return req->status.load(std::memory_order_acquire);
+            }
         }
 
         for (const auto& req : m_activeRequests)
@@ -257,13 +335,17 @@ namespace Spark::Streaming
             if (req->handle.id == handle.id)
             {
                 if (req->cancelled.load(std::memory_order_acquire))
+                {
                     return LoadStatus::Failed;
+                }
                 return req->status.load(std::memory_order_acquire);
             }
         }
 
         if (m_completedRequests.contains(handle.id))
+        {
             return LoadStatus::Completed;
+        }
 
         return LoadStatus::Failed;
     }
@@ -276,7 +358,9 @@ namespace Spark::Streaming
         if (completedIt != m_completedRequests.end())
         {
             if (outSize)
+            {
                 *outSize = completedIt->second->cpuData.size();
+            }
             return completedIt->second->cpuData.data();
         }
 
@@ -286,12 +370,16 @@ namespace Spark::Streaming
                 req->status.load(std::memory_order_acquire) == LoadStatus::Completed)
             {
                 if (outSize)
+                {
                     *outSize = req->cpuData.size();
+                }
                 return req->cpuData.data();
             }
         }
         if (outSize)
+        {
             *outSize = 0;
+        }
         return nullptr;
     }
 
@@ -356,7 +444,9 @@ namespace Spark::Streaming
                 std::unique_lock threadLock(m_threadsMutex);
                 m_ioCv.wait(threadLock, [this]() { return m_stopIoWorkers || !m_ioQueue.empty(); });
                 if (m_stopIoWorkers)
+                {
                     return;
+                }
                 req = std::move(m_ioQueue.front());
                 m_ioQueue.pop_front();
             }
@@ -385,7 +475,9 @@ namespace Spark::Streaming
         for (auto& worker : workers)
         {
             if (worker.joinable())
+            {
                 worker.join();
+            }
         }
         std::lock_guard threadLock(m_threadsMutex);
         m_stopIoWorkers = false; // a later Initialize/Flush may start a fresh pool
@@ -456,7 +548,9 @@ namespace Spark::Streaming
         }
 
         if (readSize == 0)
+        {
             readSize = fileSize - readOffset;
+        }
 
         // Check for arithmetic overflow before bounds check
         if (readSize > fileSize || readOffset > fileSize - readSize)

@@ -21,6 +21,7 @@
 #include "RenderGraphBlackboard.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <functional>
@@ -29,6 +30,7 @@
 #include <stdexcept>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -123,6 +125,7 @@ namespace Spark::Graphics
                 bool hasVersionConflict;
             };
 
+            m_frameStarted = true;
             const size_t originalResourceCount = m_resources.size();
             const size_t originalAliasCount = m_aliasPairs.size();
             std::vector<ResourceMutationSnapshot> originalResources;
@@ -164,6 +167,21 @@ namespace Spark::Graphics
         }
 
         // ========================================================================
+        // Explicit ordering is also a liveness dependency for the consumer.
+        // ========================================================================
+
+        void AddDependency(const RenderGraphPass& producer, RenderGraphPass& consumer)
+        {
+            m_compiled = false;
+            if (producer.GetIndex() >= m_passes.size() || consumer.GetIndex() >= m_passes.size() ||
+                m_passes[producer.GetIndex()].get() != &producer || m_passes[consumer.GetIndex()].get() != &consumer)
+            {
+                throw std::logic_error("RenderGraph dependency references a foreign pass");
+            }
+            consumer.m_dependencies.push_back(producer.GetIndex());
+        }
+
+        // ========================================================================
         // Resource Import
         // ========================================================================
 
@@ -202,12 +220,7 @@ namespace Spark::Graphics
                 node.textureDesc.clearStencil = desc.clearStencil;
             }
 
-            RenderGraphResource handle;
-            handle.index = static_cast<uint32_t>(m_resources.size());
-            handle.version = 0;
-
-            m_resources.push_back(std::move(node));
-            return handle;
+            return RegisterResource(std::move(node));
         }
 
         // ========================================================================
@@ -236,9 +249,15 @@ namespace Spark::Graphics
             m_compiled = false;
             try
             {
+                if (m_invalidPipeline)
+                {
+                    throw std::logic_error("RenderGraph has invalid scaled render dimensions or render scale");
+                }
                 ValidateResourceVersions();
-                CullUnreferencedPasses();
+                // Check the entire graph, including cycles in otherwise dead branches.
                 TopologicalSort();
+                CullUnreferencedPasses();
+                std::erase_if(m_executionOrder, [&](uint32_t index) { return m_passes[index]->IsCulled(); });
                 ComputeResourceLifetimes();
                 AnalyzeResourceAliasing();
                 ScheduleAsyncCompute();
@@ -255,8 +274,7 @@ namespace Spark::Graphics
                 {
                     resource.aliasTarget = RenderGraphResource::INVALID_INDEX;
                 }
-                m_stats.aliasedResources = 0;
-                m_stats.savedByAliasing = 0;
+                m_stats = {};
                 throw;
             }
         }
@@ -329,17 +347,31 @@ namespace Spark::Graphics
         /**
      * @brief Clear all passes and resources so the graph can be rebuilt.
      *
-     * The blackboard is preserved. Call blackboard.Clear() separately
-     * if you want to reset inter-pass data too.
+     * Preserve pre-frame blackboard configuration on an untouched graph only.
+     * Reset() also discards pre-frame data.
      */
         void Clear()
         {
             m_passes.clear();
+            if (m_frameStarted || m_invalidPipeline || m_compiled)
+            {
+                m_blackboard.Clear();
+            }
+            m_frameStarted = false;
+            m_invalidPipeline = false;
             m_resources.clear();
+            m_positions.clear();
+            m_inDegree.clear();
             m_executionOrder.clear();
             m_aliasPairs.clear();
             m_compiled = false;
             m_stats = {};
+        }
+
+        void Reset()
+        {
+            Clear();
+            m_blackboard.Clear();
         }
 
         // ========================================================================
@@ -563,12 +595,7 @@ namespace Spark::Graphics
             node.producerPass = producerPass;
             node.versionProducers.push_back(producerPass);
 
-            RenderGraphResource handle;
-            handle.index = static_cast<uint32_t>(m_resources.size());
-            handle.version = 0;
-
-            m_resources.push_back(std::move(node));
-            return handle;
+            return RegisterResource(std::move(node));
         }
 
         /**
@@ -585,12 +612,7 @@ namespace Spark::Graphics
             node.producerPass = producerPass;
             node.versionProducers.push_back(producerPass);
 
-            RenderGraphResource handle;
-            handle.index = static_cast<uint32_t>(m_resources.size());
-            handle.version = 0;
-
-            m_resources.push_back(std::move(node));
-            return handle;
+            return RegisterResource(std::move(node));
         }
 
         /**
@@ -599,7 +621,7 @@ namespace Spark::Graphics
      */
         void AddResourceRef(RenderGraphResource handle)
         {
-            if (handle.IsValid() && handle.index < m_resources.size())
+            if (Owns(handle))
             {
                 m_resources[handle.index].refCount++;
             }
@@ -610,14 +632,15 @@ namespace Spark::Graphics
      */
         RenderGraphResource IncrementVersion(RenderGraphResource handle, uint32_t producerPass)
         {
-            RenderGraphResource newHandle = handle;
-            newHandle.version++;
-
-            if (!handle.IsValid() || handle.index >= m_resources.size())
+            m_compiled = false;
+            if (!Owns(handle) || handle.version >= m_resources[handle.index].versionProducers.size() ||
+                handle.version == UINT32_MAX)
             {
-                return newHandle;
+                // The builder records this invalid write for Compile(). Never resize from a supplied version.
+                return {};
             }
-
+            auto newHandle = handle;
+            ++newHandle.version;
             auto& resource = m_resources[handle.index];
             if (newHandle.version < resource.versionProducers.size())
             {
@@ -625,9 +648,7 @@ namespace Spark::Graphics
             }
             else
             {
-                resource.versionProducers.resize(static_cast<size_t>(newHandle.version) + 1,
-                                                 RenderGraphResource::INVALID_INDEX);
-                resource.versionProducers[newHandle.version] = producerPass;
+                resource.versionProducers.push_back(producerPass);
             }
             return newHandle;
         }
@@ -635,12 +656,34 @@ namespace Spark::Graphics
         /**
      * @brief Record an alias hint between two resources.
      */
-        void RecordAlias(RenderGraphResource from, RenderGraphResource to) { m_aliasPairs.push_back({from, to}); }
+        void RecordAlias(RenderGraphResource from, RenderGraphResource to)
+        {
+            m_compiled = false;
+            m_aliasPairs.push_back({from, to});
+        }
 
       private:
         // ========================================================================
         // Compilation Steps
         // ========================================================================
+
+        friend class StandardPipelineBuilder;
+
+        RenderGraphResource RegisterResource(RenderGraphResourceNode node)
+        {
+            static std::atomic<uint64_t> nextIdentity{1};
+            node.identity = nextIdentity.fetch_add(1, std::memory_order_relaxed);
+            const RenderGraphResource handle{static_cast<uint32_t>(m_resources.size()), 0, node.identity};
+            m_resources.push_back(std::move(node));
+            m_frameStarted = true;
+            m_compiled = false;
+            return handle;
+        }
+
+        bool Owns(RenderGraphResource handle) const
+        {
+            return handle.index < m_resources.size() && handle.identity == m_resources[handle.index].identity;
+        }
 
         uint32_t GetVersionProducer(RenderGraphResource handle) const
         {
@@ -654,37 +697,63 @@ namespace Spark::Graphics
 
         void ValidateResourceVersions() const
         {
+            std::unordered_set<std::string_view> names;
+            names.reserve(m_resources.size());
             for (const auto& resource : m_resources)
             {
+                if (!names.insert(resource.name).second)
+                {
+                    throw std::logic_error("RenderGraph duplicate resource name: " + resource.name);
+                }
+                if (resource.lifetime == RenderGraphResourceLifetime::Transient)
+                {
+                    const auto& texture = resource.textureDesc;
+                    if (resource.type == RenderGraphResourceType::Texture &&
+                        (!texture.width || !texture.height || !texture.depth || !texture.arraySize ||
+                         !texture.mipLevels || !texture.sampleCount || texture.EstimateMemoryBytes() == SIZE_MAX))
+                    {
+                        throw std::logic_error("RenderGraph invalid transient texture extent: " + resource.name);
+                    }
+                    if (resource.type == RenderGraphResourceType::Buffer &&
+                        (!resource.bufferDesc.sizeBytes || resource.bufferDesc.sizeBytes > UINT32_MAX ||
+                         resource.bufferDesc.stride > UINT32_MAX))
+                    {
+                        throw std::logic_error("RenderGraph invalid transient buffer size: " + resource.name);
+                    }
+                }
                 if (resource.hasVersionConflict)
                 {
                     throw std::logic_error("RenderGraph resource version has multiple producers: " + resource.name);
                 }
-                for (size_t version = 1; version < resource.versionProducers.size(); ++version)
+                const size_t first = resource.lifetime == RenderGraphResourceLifetime::Imported ? 1 : 0;
+                for (size_t version = first; version < resource.versionProducers.size(); ++version)
                 {
-                    if (resource.versionProducers[version] == RenderGraphResource::INVALID_INDEX)
+                    const auto producer = resource.versionProducers[version];
+                    if (producer >= m_passes.size())
                     {
-                        throw std::logic_error("RenderGraph resource has a missing version producer: " + resource.name);
+                        throw std::logic_error("RenderGraph missing producer: " + resource.name);
+                    }
+                    const auto& pass = *m_passes[producer];
+                    const auto& outputs = version == 0 ? pass.GetCreates() : pass.GetWrites();
+                    if (std::none_of(outputs.begin(), outputs.end(), [&](const auto& output)
+                                     { return output.identity == resource.identity && output.version == version; }))
+                    {
+                        throw std::logic_error("RenderGraph undeclared producer: " + resource.name);
                     }
                 }
             }
 
             auto validateHandle = [&](RenderGraphResource handle, const char* operation)
             {
-                if (!handle.IsValid() || handle.index >= m_resources.size())
+                if (!Owns(handle))
                 {
-                    throw std::logic_error(std::string("RenderGraph ") + operation + " uses an invalid resource");
+                    throw std::logic_error(std::string("RenderGraph ") + operation +
+                                           " uses an invalid or foreign resource");
                 }
                 const auto& resource = m_resources[handle.index];
                 if (handle.version >= resource.versionProducers.size())
                 {
                     throw std::logic_error(std::string("RenderGraph ") + operation + " uses an unknown version of " +
-                                           resource.name);
-                }
-                if (handle.version > 0 &&
-                    resource.versionProducers[handle.version] == RenderGraphResource::INVALID_INDEX)
-                {
-                    throw std::logic_error(std::string("RenderGraph ") + operation + " uses an unproduced version of " +
                                            resource.name);
                 }
             };
@@ -725,10 +794,10 @@ namespace Spark::Graphics
                 res.lastUsePass = 0;
             }
 
-            std::vector<uint32_t> executionPosition(m_passes.size(), RenderGraphResource::INVALID_INDEX);
+            m_positions.assign(m_passes.size(), RenderGraphResource::INVALID_INDEX);
             for (uint32_t position = 0; position < m_executionOrder.size(); ++position)
             {
-                executionPosition[m_executionOrder[position]] = position;
+                m_positions[m_executionOrder[position]] = position;
             }
 
             for (const auto& pass : m_passes)
@@ -737,7 +806,7 @@ namespace Spark::Graphics
                 {
                     continue;
                 }
-                uint32_t pi = executionPosition[pass->GetIndex()];
+                uint32_t pi = m_positions[pass->GetIndex()];
 
                 auto updateLifetime = [&](RenderGraphResource handle)
                 {
@@ -823,6 +892,14 @@ namespace Spark::Graphics
                 uint32_t passIdx = workQueue.front();
                 workQueue.pop();
                 const auto& pass = *m_passes[passIdx];
+                for (const auto producer : pass.m_dependencies)
+                {
+                    if (m_passes[producer]->IsCulled())
+                    {
+                        m_passes[producer]->SetCulled(false);
+                        workQueue.push(producer);
+                    }
+                }
 
                 for (const auto& r : pass.GetReads())
                 {
@@ -848,7 +925,7 @@ namespace Spark::Graphics
                     {
                         continue;
                     }
-                    uint32_t producer = GetVersionProducer({w.index, w.version - 1});
+                    uint32_t producer = GetVersionProducer({w.index, w.version - 1, w.identity});
                     if (producer != RenderGraphResource::INVALID_INDEX && producer < m_passes.size() &&
                         m_passes[producer]->IsCulled())
                     {
@@ -860,7 +937,7 @@ namespace Spark::Graphics
         }
 
         /**
-     * @brief Topological sort of non-culled passes based on data dependencies.
+     * @brief Topological sort of all passes based on data dependencies.
      *
      * Uses Kahn's algorithm. The result is stored in m_executionOrder.
      */
@@ -872,17 +949,15 @@ namespace Spark::Graphics
 
             // Build adjacency: pass A -> pass B means B depends on A
             // (A writes a resource that B reads)
-            std::vector<std::vector<uint32_t>> adjacency(passCount);
-            std::vector<uint32_t> inDegree(passCount, 0);
-
-            std::vector<std::unordered_set<uint32_t>> edges(passCount);
+            m_inDegree.assign(passCount, 0);
+            m_adjacency.resize(passCount);
+            for (auto& neighbors : m_adjacency)
+            {
+                neighbors.clear();
+            }
             std::unordered_map<RenderGraphResource, std::vector<uint32_t>, RenderGraphResourceHash> versionReaders;
             for (const auto& pass : m_passes)
             {
-                if (pass->IsCulled())
-                {
-                    continue;
-                }
                 for (const auto& read : pass->GetReads())
                 {
                     versionReaders[read].push_back(pass->GetIndex());
@@ -891,22 +966,19 @@ namespace Spark::Graphics
 
             auto addDependency = [&](uint32_t producer, uint32_t consumer)
             {
-                if (producer == RenderGraphResource::INVALID_INDEX || producer == consumer || producer >= passCount ||
-                    m_passes[producer]->IsCulled())
+                if (producer == RenderGraphResource::INVALID_INDEX || producer == consumer)
                 {
                     return;
                 }
-                if (edges[producer].insert(consumer).second)
-                {
-                    inDegree[consumer]++;
-                }
+                m_adjacency[producer].push_back(consumer);
             };
 
             for (const auto& pass : m_passes)
             {
-                if (pass->IsCulled())
+                for (const auto producer : pass->m_dependencies)
                 {
-                    continue;
+                    // Explicit self-dependencies are cycles. Same-pass create/write chains are legal.
+                    m_adjacency[producer].push_back(pass->GetIndex());
                 }
                 for (const auto& r : pass->GetReads())
                 {
@@ -920,7 +992,7 @@ namespace Spark::Graphics
                 {
                     if (w.version > 0)
                     {
-                        const RenderGraphResource previous{w.index, w.version - 1};
+                        const RenderGraphResource previous{w.index, w.version - 1, w.identity};
                         addDependency(GetVersionProducer(previous), pass->GetIndex());
                         const auto readers = versionReaders.find(previous);
                         if (readers != versionReaders.end())
@@ -934,18 +1006,20 @@ namespace Spark::Graphics
                 }
             }
 
-            for (uint32_t producer = 0; producer < passCount; ++producer)
+            for (auto& neighbors : m_adjacency)
             {
-                adjacency[producer].assign(edges[producer].begin(), edges[producer].end());
-                std::sort(adjacency[producer].begin(), adjacency[producer].end());
+                std::sort(neighbors.begin(), neighbors.end());
+                neighbors.erase(std::unique(neighbors.begin(), neighbors.end()), neighbors.end());
+                for (const auto consumer : neighbors)
+                {
+                    ++m_inDegree[consumer];
+                }
             }
 
-            // Kahn's algorithm. Lowest registration index wins ties so the
-            // schedule is stable across builds and standard library versions.
             std::priority_queue<uint32_t, std::vector<uint32_t>, std::greater<>> ready;
             for (const auto& pass : m_passes)
             {
-                if (!pass->IsCulled() && inDegree[pass->GetIndex()] == 0)
+                if (m_inDegree[pass->GetIndex()] == 0)
                 {
                     ready.push(pass->GetIndex());
                 }
@@ -957,18 +1031,16 @@ namespace Spark::Graphics
                 ready.pop();
                 m_executionOrder.push_back(current);
 
-                for (uint32_t neighbor : adjacency[current])
+                for (uint32_t neighbor : m_adjacency[current])
                 {
-                    if (--inDegree[neighbor] == 0)
+                    if (--m_inDegree[neighbor] == 0)
                     {
                         ready.push(neighbor);
                     }
                 }
             }
 
-            const auto activePasses = static_cast<size_t>(
-                std::count_if(m_passes.begin(), m_passes.end(), [](const auto& pass) { return !pass->IsCulled(); }));
-            if (m_executionOrder.size() != activePasses)
+            if (m_executionOrder.size() != passCount)
             {
                 m_executionOrder.clear();
                 throw std::logic_error("RenderGraph contains a dependency cycle");
@@ -1017,8 +1089,7 @@ namespace Spark::Graphics
             // silently constructing an overlapping or incompatible allocation.
             for (const auto& [from, to] : m_aliasPairs)
             {
-                if (!from.IsValid() || !to.IsValid() || from.index >= m_resources.size() ||
-                    to.index >= m_resources.size() || from.index == to.index)
+                if (!Owns(from) || !Owns(to) || from.index == to.index)
                 {
                     throw std::logic_error("RenderGraph has an invalid explicit alias");
                 }
@@ -1358,7 +1429,7 @@ namespace Spark::Graphics
 
         std::string ResourceToString(RenderGraphResource handle) const
         {
-            if (!handle.IsValid() || handle.index >= m_resources.size())
+            if (!Owns(handle))
             {
                 return "<invalid>";
             }
@@ -1381,6 +1452,12 @@ namespace Spark::Graphics
 
         RenderGraphBlackboard m_blackboard;
         RenderGraphStats m_stats = {};
+        // Index-only compile scratch. No pass pointers or callback captures survive Clear().
+        std::vector<std::vector<uint32_t>> m_adjacency;
+        std::vector<uint32_t> m_inDegree;
+        std::vector<uint32_t> m_positions;
+        bool m_frameStarted = false;
+        bool m_invalidPipeline = false;
         bool m_compiled = false;
     };
 

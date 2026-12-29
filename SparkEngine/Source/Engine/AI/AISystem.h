@@ -306,6 +306,12 @@ namespace Spark::AI
      */
         void RegisterBehavior(const std::string& name, std::unique_ptr<BehaviorTree> tree);
 
+        const BehaviorTree* GetBehaviorTemplate(const std::string& name) const
+        {
+            auto it = m_behaviorTemplates.find(name);
+            return it != m_behaviorTemplates.end() ? it->second.get() : nullptr;
+        }
+
         /**
          * @brief Unregister a behavior tree template and retire its cloned instances.
          *
@@ -485,6 +491,7 @@ namespace Spark::AI
 
         /// Reusable contiguous per-frame buffers (zero steady-state heap allocations).
         std::vector<LiveAgentEntry> m_liveAgents;
+        std::vector<const BehaviorTree*> m_behaviorScratch;
         std::vector<PerceptionTargetEntry> m_perceptionTargets;
         std::vector<Obstacle> m_nearbyObstaclesScratch;
         float m_elapsedTime = 0.0f;

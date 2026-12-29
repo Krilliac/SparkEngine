@@ -609,20 +609,32 @@ namespace Spark::Daemon
 
     void DaemonServer::ReapFinishedWorkers()
     {
-        std::lock_guard lock(m_threadsMutex);
+        // Run is the only writer of the worker list. Keep its iterator while
+        // joining without the lock so thread-local teardown can take a snapshot.
+        // Moving a thread out also avoids allocating an intermediate container.
+        std::unique_lock lock(m_threadsMutex);
         for (auto it = m_clientWorkers.begin(); it != m_clientWorkers.end();)
         {
-            if (it->done.load(std::memory_order_acquire))
-            {
-                if (it->thread.joinable())
-                    it->thread.join();
-                it = m_clientWorkers.erase(it);
-            }
-            else
+            if (!it->done.load(std::memory_order_acquire))
             {
                 ++it;
+                continue;
             }
+            std::thread finishedThread = std::move(it->thread);
+            it = m_clientWorkers.erase(it);
+            lock.unlock();
+            if (finishedThread.joinable())
+            {
+                finishedThread.join();
+            }
+            lock.lock();
         }
+    }
+
+    size_t DaemonServer::GetClientWorkerCount() const
+    {
+        std::lock_guard lock(m_threadsMutex);
+        return m_clientWorkers.size();
     }
 
     DaemonStats DaemonServer::SnapshotStats() const
@@ -659,7 +671,7 @@ namespace Spark::Daemon
         {
             while (!m_shouldStop.load(std::memory_order_acquire))
             {
-                FrameHeader header;
+                FrameHeader header{};
                 std::vector<uint8_t> payload;
                 if (!RecvFrame(s, header, payload, m_shouldStop))
                     break;

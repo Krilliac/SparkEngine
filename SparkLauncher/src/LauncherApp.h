@@ -14,18 +14,97 @@
 #pragma once
 
 #include "Core/ProjectManager.h"
+#include "LauncherPaths.h"
 #include "LauncherProcess.h"
 #include "LauncherTemplates.h"
 #include "LauncherViews.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <cwctype>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 namespace SparkLauncher
 {
+    // Shared with headless tests: ProjectManager writes its own cached list during
+    // each operation, so capture other windows' changes before calling it.
+    namespace RecentHistory
+    {
+        using List = std::vector<SparkEditor::RecentProject>;
+
+        inline List Snapshot(const std::filesystem::path& file, const List& cached)
+        {
+            std::error_code ec;
+            return std::filesystem::is_regular_file(file, ec) ? ReadLauncherRecentProjects(file) : cached;
+        }
+
+        inline void Erase(List& projects, const std::string& path)
+        {
+            const auto key = [](const std::string& text)
+            {
+                namespace fs = std::filesystem;
+                const auto native = PathFromUtf8(text);
+                if (!native)
+                {
+                    return fs::path{};
+                }
+                std::error_code ec;
+                const auto absolute = fs::absolute(*native, ec);
+                const auto canonical = ec ? *native : fs::weakly_canonical(absolute, ec);
+                auto normalized = (ec ? *native : canonical).lexically_normal();
+#if defined(_WIN32)
+                auto wide = normalized.wstring();
+                std::transform(wide.begin(), wide.end(), wide.begin(),
+                               [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+                return fs::path(std::move(wide));
+#else
+                return normalized;
+#endif
+            };
+            const auto target = key(path);
+            std::erase_if(projects, [&](const auto& entry)
+                          { return entry.path == path || (!target.empty() && key(entry.path) == target); });
+        }
+
+        inline void RecordOpen(List& projects, const SparkEditor::ProjectManager& manager)
+        {
+            const auto& current = manager.GetCurrentProject();
+            SparkEditor::RecentProject opened{};
+            // The manager preserves the normalized document path even when its
+            // filename differs from the project's display name.
+            const auto file = PathFromUtf8(manager.GetProjectFilePath());
+            if (!file)
+            {
+                return;
+            }
+            opened.path = PathToUtf8(file->lexically_normal());
+            opened.name = current.name.empty() ? PathToUtf8(file->stem()) : current.name;
+            opened.engineVersion = current.engineVersion;
+            if (opened.engineVersion.empty())
+            {
+                const SparkEditor::EngineVersion version{EDITOR_VERSION_MAJOR, EDITOR_VERSION_MINOR,
+                                                         EDITOR_VERSION_PATCH};
+                opened.engineVersion = version.ToString();
+            }
+            opened.lastOpened = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+                    .count());
+            opened.valid = true;
+            Erase(projects, opened.path);
+            projects.insert(projects.begin(), std::move(opened));
+            if (projects.size() > kMaxLauncherRecentProjects)
+            {
+                projects.resize(kMaxLauncherRecentProjects);
+            }
+        }
+    } // namespace RecentHistory
+
     /// @brief Page shown in the content area; the left rail selects it.
     enum class LauncherView
     {
@@ -88,7 +167,7 @@ namespace SparkLauncher
         const std::string& EngineDirectory() const { return m_engineDirectory; }
 
         // --- recent projects ---
-        /// @brief Cached recent projects; refreshed by RefreshRecentProjects() only.
+        /// @brief Recent projects as of the last refresh or launcher action.
         const std::vector<SparkEditor::RecentProject>& RecentProjects() const { return m_recentProjects; }
         /// @brief Re-check which recent projects still exist and reload the cache.
         void RefreshRecentProjects();
@@ -117,11 +196,16 @@ namespace SparkLauncher
       private:
         void LoadTemplates();
         void DefaultNewProjectLocation();
+        bool OpenAndRemember(const std::string& path, const std::string& originalPath = {});
+        void RememberCurrentProject(RecentHistory::List projects);
+        /// UI thread; atomically write the launcher's merged history.
+        void PersistRecentProjects();
         /** Build and start @p target for @p projectFile. Reports every failure in the status line; never throws. */
         bool SpawnTarget(const std::filesystem::path& projectFile, LaunchTarget target);
 
         std::unique_ptr<SparkEditor::ProjectManager> m_projectManager;
         std::vector<SparkEditor::RecentProject> m_recentProjects;
+        std::filesystem::path m_recentProjectsFile;
         std::vector<TemplateEntry> m_templates;
         int m_selectedTemplate = 0;
         NewProjectForm m_form;

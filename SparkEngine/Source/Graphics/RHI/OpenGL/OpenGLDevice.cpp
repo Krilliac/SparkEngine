@@ -17,6 +17,8 @@
 #ifdef SPARK_OPENGL_SUPPORT
 
 #include "OpenGLDevice.h"
+#include "RHIValidation.h"
+#include <limits>
 #include "../RHIFormatUtils.h"
 #include "../../../Utils/Validate.h"
 #ifdef SPARK_SDL2_AVAILABLE
@@ -791,25 +793,25 @@ namespace Spark
                 {
                     return false;
                 }
-                if (m_isRecording)
+                if (m_stream.IsRecording())
                 {
-                    m_recordedCommands.push_back({GLCall<Method>{std::forward<Args>(args)...}});
+                    m_stream.Record({GLCall<Method>{std::forward<Args>(args)...}});
                 }
                 return true;
             }
 
             size_t GLCommandList::GetRecordedCommandCount() const
             {
-                return m_recordedCommands.size();
+                return m_stream.Packets().size();
             }
 
             bool GLCommandList::Replay(GLCommandList& immediateTarget) const
             {
-                if (m_isImmediate || !m_closed || m_isRecording || !immediateTarget.IsImmediate())
+                if (m_isImmediate || !m_stream.IsClosed() || !immediateTarget.IsImmediate())
                 {
                     return false;
                 }
-                for (const auto& command : m_recordedCommands)
+                for (const auto& command : m_stream.Packets())
                 {
                     std::visit([&](const auto& call) { call.Execute(immediateTarget); }, command.packet);
                 }
@@ -833,8 +835,7 @@ namespace Spark
             {
                 if (!m_isImmediate)
                 {
-                    Reset();
-                    m_isRecording = true;
+                    m_stream.Begin();
                     return;
                 }
                 // Another command list may have changed GL state since the previous recording.
@@ -844,20 +845,20 @@ namespace Spark
             }
             void GLCommandList::End()
             {
-                if (m_isRecording)
-                {
-                    m_isRecording = false;
-                    m_closed = true;
-                }
+                m_stream.Close();
                 // Intentionally no glFlush() here — flushing every command list
                 // submission causes severe GPU pipeline stalls. GL commands are
                 // flushed implicitly by swap or explicitly by WaitForIdle().
             }
             void GLCommandList::Reset()
             {
-                m_recordedCommands.clear();
-                m_isRecording = false;
-                m_closed = false;
+                m_stream.Reset();
+                m_defaultFramebufferDepth = nullptr;
+                m_vertexBuffers = {};
+                m_boundIndexBuffer = 0;
+                m_indexOffset = 0;
+                m_indexStride = 4;
+                m_currentTopology = GL_TRIANGLES;
                 m_lastBoundPipeline.reset();
                 m_currentVAO = 0;
                 m_currentProgram = 0;
@@ -1012,22 +1013,42 @@ namespace Spark
 
             void GLCommandList::SetViewport(const RHIViewport& viewport)
             {
-                if (Defer<&IRHICommandList::SetViewport>(viewport))
+                auto vp = viewport;
+                // Recording needs no GL context. Replay applies the actual context limits.
+                if (!Validation::SanitizeViewport(vp, Validation::MaxSignedExtent, Validation::MaxSignedExtent) ||
+                    vp.width < 1 || vp.height < 1 || Defer<&IRHICommandList::SetViewport>(vp))
                 {
                     return;
                 }
-                glViewport(static_cast<GLint>(viewport.x), static_cast<GLint>(viewport.y),
-                           static_cast<GLsizei>(viewport.width), static_cast<GLsizei>(viewport.height));
-                glDepthRange(viewport.minDepth, viewport.maxDepth);
+                if (m_viewportLimits[0] == 0)
+                {
+                    GLfloat bounds[2]{};
+                    glGetFloatv(GL_VIEWPORT_BOUNDS_RANGE, bounds);
+                    glGetFloatv(GL_MAX_VIEWPORT_DIMS, m_viewportLimits);
+                    for (auto& limit : m_viewportLimits)
+                    {
+                        limit = std::min(limit, bounds[1]);
+                    }
+                }
+                if (!Validation::SanitizeViewport(vp, m_viewportLimits[0], m_viewportLimits[1]) || vp.width < 1 ||
+                    vp.height < 1)
+                {
+                    return;
+                }
+                glViewport(static_cast<GLint>(vp.x), static_cast<GLint>(vp.y), static_cast<GLsizei>(vp.width),
+                           static_cast<GLsizei>(vp.height));
+                glDepthRange(vp.minDepth, vp.maxDepth);
             }
 
             void GLCommandList::SetScissorRect(const RHIScissorRect& rect)
             {
-                if (Defer<&IRHICommandList::SetScissorRect>(rect))
+                const auto safe = Validation::SanitizeScissor(rect);
+                if (Defer<&IRHICommandList::SetScissorRect>(safe))
                 {
                     return;
                 }
-                glScissor(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+                glScissor(safe.left, safe.top, static_cast<GLsizei>(int64_t{safe.right} - safe.left),
+                          static_cast<GLsizei>(int64_t{safe.bottom} - safe.top));
             }
 
             void GLCommandList::SetPipelineState(IRHIPipelineState* pipelineState)
@@ -2107,8 +2128,16 @@ namespace Spark
 
             std::unique_ptr<IRHIBuffer> GLDevice::CreateBuffer(const RHIBufferDesc& desc)
             {
-                GLuint buffer;
+                if (desc.size == 0 || desc.size > static_cast<uint64_t>(std::numeric_limits<GLsizeiptr>::max()))
+                {
+                    return nullptr;
+                }
+                GLuint buffer = 0;
                 glCreateBuffers(1, &buffer);
+                if (!buffer)
+                {
+                    return nullptr;
+                }
 
                 GLenum usage = GL_STATIC_DRAW;
                 GLbitfield flags = 0;
@@ -2542,7 +2571,12 @@ namespace Spark
 
             void* GLDevice::MapBuffer(IRHIBuffer* buffer)
             {
-                auto* glBuf = static_cast<GLBuffer*>(buffer);
+                auto* glBuf = dynamic_cast<GLBuffer*>(buffer);
+                if (!glBuf || !glBuf->IsValid() || glBuf->GetSize() == 0 ||
+                    glBuf->GetSize() > static_cast<uint64_t>(std::numeric_limits<GLsizeiptr>::max()))
+                {
+                    return nullptr;
+                }
                 // Map access must be a subset of the immutable storage flags chosen in CreateBuffer
                 GLbitfield access = GL_MAP_WRITE_BIT;
                 switch (glBuf->GetDesc().access)
@@ -2571,16 +2605,21 @@ namespace Spark
 
             void GLDevice::UnmapBuffer(IRHIBuffer* buffer)
             {
-                auto* glBuf = static_cast<GLBuffer*>(buffer);
-                glUnmapNamedBuffer(glBuf->GetGLBuffer());
+                auto* glBuf = dynamic_cast<GLBuffer*>(buffer);
+                if (glBuf && glBuf->IsValid())
+                {
+                    glUnmapNamedBuffer(glBuf->GetGLBuffer());
+                }
             }
 
             void GLDevice::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
-                auto* glBuf = static_cast<GLBuffer*>(buffer);
+                auto* glBuf = dynamic_cast<GLBuffer*>(buffer);
                 // Same contract as the other backends: drop an out-of-range or null upload
                 // rather than hand the driver a pointer it would read past.
-                if (!glBuf || !data || !IsBufferRangeValid(glBuf->GetSize(), offset, size))
+                if (!glBuf || !glBuf->IsValid() || glBuf->GetDesc().access == RHIBufferAccess::ReadBack ||
+                    glBuf->GetSize() > static_cast<uint64_t>(std::numeric_limits<GLsizeiptr>::max()) ||
+                    !Validation::ValidUpdate(glBuf->GetSize(), offset, size, data))
                 {
                     return;
                 }

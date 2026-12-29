@@ -45,6 +45,9 @@ namespace Terrafront
     bool TFChaosHarness::Initialize(TFGameContext& ctx, TFEventBus& events)
     {
         m_ctx = &ctx;
+        g_alertStarts = 0;
+        g_alertEnds = 0;
+        g_alertTopScore = 0;
         events.Subscribe<EvPlayerKilled>([this](const EvPlayerKilled&) { ++m_kills; });
         events.Subscribe<EvRegionCaptured>([this](const EvRegionCaptured&) { ++m_regionFlips; });
         // W9 bots-v2: every EvVehicleSpawned is a validated ServerPurchaseVehicle

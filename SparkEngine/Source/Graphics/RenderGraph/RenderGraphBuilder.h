@@ -37,6 +37,7 @@
 #include "../RHI/RHIAdapter.h"
 #include "../../Core/Platform.h"
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -104,11 +105,19 @@ namespace Spark::Graphics
         /**
          * @brief Compute effective internal resolution with render scale.
          */
-        uint32_t GetScaledWidth() const { return static_cast<uint32_t>(static_cast<float>(renderWidth) * renderScale); }
+        uint32_t GetScaledWidth() const { return ScaledExtent(renderWidth); }
+        uint32_t GetScaledHeight() const { return ScaledExtent(renderHeight); }
 
-        uint32_t GetScaledHeight() const
+      private:
+        uint32_t ScaledExtent(uint32_t dimension) const
         {
-            return static_cast<uint32_t>(static_cast<float>(renderHeight) * renderScale);
+            // Check before narrowing. Even UINT32_MAX rounds to 2^32 in single precision.
+            const double scaled = static_cast<double>(dimension) * renderScale;
+            if (!std::isfinite(scaled) || scaled < 1.0 || scaled > UINT32_MAX)
+            {
+                return 0;
+            }
+            return static_cast<uint32_t>(scaled);
         }
     };
 

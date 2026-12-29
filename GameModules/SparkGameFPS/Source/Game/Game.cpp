@@ -131,9 +131,10 @@ HRESULT Game::Initialize(GraphicsEngine* graphics, InputManager* input)
     m_camera = std::make_unique<SparkEngineCamera>();
     FPS_ASSERT(m_camera);
 
-    UINT winHeight = NativeRenderer().GetWindowHeight();
-    float aspect = (winHeight > 0) ? float(NativeRenderer().GetWindowWidth()) / float(winHeight)
-                                   : 16.0f / 9.0f; // Safe fallback if window is minimized
+    const UINT winWidth = NativeRenderer().GetWindowWidth();
+    const UINT winHeight = NativeRenderer().GetWindowHeight();
+    float aspect = (winWidth > 0 && winHeight > 0) ? float(winWidth) / float(winHeight)
+                                                   : 16.0f / 9.0f; // Safe fallback if window is minimized
     FPS_ASSERT_MSG(aspect > 0.0f, "Invalid aspect ratio");
 
     m_camera->Initialize(aspect);

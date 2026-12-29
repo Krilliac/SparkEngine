@@ -760,7 +760,12 @@ namespace Spark
         // All four built-in factories delegate here. Count each successful registration once.
         const std::string key(name);
         std::lock_guard lock(behaviorMutex);
+        const AI::BehaviorTree* rawTree = tree.get();
         ai->RegisterBehavior(key, std::move(tree));
+        if (ai->GetBehaviorTemplate(key) != rawTree)
+        {
+            return false;
+        }
         ++behaviorRegistrations[ai][key];
         return true;
     }
@@ -790,14 +795,14 @@ namespace Spark
     bool NativeDiagnostics::RegisterGuardBehaviorTree(AI::AISystem* ai, std::string_view name, const float guardPos[3],
                                                       float guardRadius)
     {
-        return ai && FinitePoint(guardPos) && std::isfinite(guardRadius) && guardRadius >= 0 &&
+        return ai && FinitePoint(guardPos) && std::isfinite(guardRadius) && guardRadius > 0.0f &&
                RegisterCustomBehaviorTree(ai, name,
                                           AI::FPSBehaviors::CreateGuardBehavior(Point(guardPos), guardRadius));
     }
 
     bool NativeDiagnostics::RegisterFleeBehaviorTree(AI::AISystem* ai, std::string_view name, float fleeDistance)
     {
-        return ai && std::isfinite(fleeDistance) && fleeDistance >= 0 &&
+        return ai && std::isfinite(fleeDistance) && fleeDistance > 0.0f &&
                RegisterCustomBehaviorTree(ai, name, AI::FPSBehaviors::CreateFleeBehavior(fleeDistance));
     }
 

@@ -98,7 +98,14 @@ Spark::ModuleInfo SparkGameRPGModule::GetModuleInfo() const
 bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
+
+    if (m_initialized || m_context)
+    {
+        OnUnload();
+    }
 
     m_context = context;
 
@@ -110,6 +117,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_worldSetup->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize world setup");
+        OnUnload();
         return false;
     }
 
@@ -118,6 +126,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_characterSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize character system");
+        OnUnload();
         return false;
     }
 
@@ -126,6 +135,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_combatSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize combat system");
+        OnUnload();
         return false;
     }
 
@@ -134,6 +144,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_gameplayBridge->Initialize(context, m_characterSystem.get()))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize gameplay bridge");
+        OnUnload();
         return false;
     }
 
@@ -142,6 +153,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_inventorySystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize inventory system");
+        OnUnload();
         return false;
     }
 
@@ -150,6 +162,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_npcSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize NPC system");
+        OnUnload();
         return false;
     }
 
@@ -157,6 +170,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_npcSystem->BuildAreaNavigation(m_worldSetup->GetAreas()))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to build NPC area navigation");
+        OnUnload();
         return false;
     }
 
@@ -172,6 +186,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
                                    m_npcSystem.get(), m_worldSetup.get()))
     {
         Spark::ModuleLog::Error(m_context, "[RPG] Failed to initialize playable demo session");
+        OnUnload();
         return false;
     }
 
@@ -275,39 +290,52 @@ void SparkGameRPGModule::OnUnload()
     Spark::ModuleLog::Info(m_context, "[RPG] Spark RPG module unloaded");
     m_context = nullptr;
     m_initialized = false;
+    m_paused = false;
 }
 
 void SparkGameRPGModule::OnUpdate(float deltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
         return;
+    }
 
-    m_worldSetup->Update(deltaTime);
-    m_combatSystem->Update(deltaTime);
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+
+    m_worldSetup->Update(clampedDelta);
+    m_combatSystem->Update(clampedDelta);
     // After the combat update, so an attack this frame sees this frame's cooldown progress.
     if (m_questAutopilot)
     {
         m_questAutopilot->Step(*m_demoSession);
     }
-    m_npcSystem->Update(deltaTime);
+    m_npcSystem->Update(clampedDelta);
     m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(), m_demoSession->IsInCombat(), m_npcSystem.get());
 }
 
 void SparkGameRPGModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    (void)fixedDeltaTime;
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
+        return;
+    }
 }
 
 void SparkGameRPGModule::OnRender()
 {
     if (!m_initialized)
+    {
         return;
+    }
 }
 
 void SparkGameRPGModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
 }
 
 void SparkGameRPGModule::OnPause()

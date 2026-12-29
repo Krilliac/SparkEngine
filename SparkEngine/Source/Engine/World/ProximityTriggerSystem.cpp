@@ -11,6 +11,11 @@
 
 namespace Spark::World
 {
+    static bool IsFinitePosition(const XMFLOAT3& position)
+    {
+        return std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z);
+    }
+
 
     // ============================================================================
     // Initialization / Shutdown
@@ -40,9 +45,13 @@ namespace Spark::World
     uint32_t ProximityTriggerSystem::CreateSphereTrigger(const XMFLOAT3& center, float radius, TriggerCallback onEnter,
                                                          TriggerCallback onExit)
     {
+        if (!IsFinitePosition(center) || !std::isfinite(radius) || radius <= 0.0f)
+        {
+            return 0;
+        }
         uint32_t id = m_nextID++;
 
-        TriggerVolume trigger;
+        TriggerVolume trigger{};
         trigger.id = id;
         trigger.shape = TriggerShape::Sphere;
         trigger.center = center;
@@ -61,9 +70,14 @@ namespace Spark::World
     uint32_t ProximityTriggerSystem::CreateAABBTrigger(const XMFLOAT3& center, const XMFLOAT3& halfExtents,
                                                        TriggerCallback onEnter, TriggerCallback onExit)
     {
+        if (!IsFinitePosition(center) || !IsFinitePosition(halfExtents) || halfExtents.x < 0.0f ||
+            halfExtents.y < 0.0f || halfExtents.z < 0.0f)
+        {
+            return 0;
+        }
         uint32_t id = m_nextID++;
 
-        TriggerVolume trigger;
+        TriggerVolume trigger{};
         trigger.id = id;
         trigger.shape = TriggerShape::AABB;
         trigger.center = center;
@@ -149,7 +163,8 @@ namespace Spark::World
             std::unordered_set<uint32_t> nowInside;
             for (const auto& ep : entityPositions)
             {
-                if (IsInsideTrigger(trigger, ep.position))
+                if (IsFinitePosition(ep.position) ? IsInsideTrigger(trigger, ep.position)
+                                                  : currentOccupants.contains(ep.entityID))
                 {
                     nowInside.insert(ep.entityID);
                 }
@@ -214,11 +229,11 @@ namespace Spark::World
         {
         case TriggerShape::Sphere:
         {
-            float dx = position.x - trigger.center.x;
-            float dy = position.y - trigger.center.y;
-            float dz = position.z - trigger.center.z;
-            float distSq = dx * dx + dy * dy + dz * dz;
-            return distSq <= (trigger.radius * trigger.radius);
+            const double dx = static_cast<double>(position.x) - trigger.center.x;
+            const double dy = static_cast<double>(position.y) - trigger.center.y;
+            const double dz = static_cast<double>(position.z) - trigger.center.z;
+            const double distSq = dx * dx + dy * dy + dz * dz;
+            return distSq <= static_cast<double>(trigger.radius) * trigger.radius;
         }
 
         case TriggerShape::AABB:

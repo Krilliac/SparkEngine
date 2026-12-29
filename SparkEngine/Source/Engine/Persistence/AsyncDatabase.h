@@ -166,6 +166,8 @@ namespace Spark::Persistence
         /// Largest store file Open() accepts and a write may publish; a bigger file fails the
         /// load instead of exhausting memory, and a bigger revision fails the write.
         static constexpr std::uintmax_t kMaxStoreFileBytes = std::uintmax_t{1} << 30;
+        static constexpr std::size_t kMaxBindParameters = 4096;
+        static constexpr std::size_t kMaxParameterBytes = std::size_t{16} * 1024u * 1024u;
 
         SQLiteConnection() = default;
         /// @param maxStoreFileBytes store budget for both load and publish; values above
@@ -221,9 +223,9 @@ namespace Spark::Persistence
     /**
  * @brief Thread-pool based async database with connection pooling.
  *
- * Each worker thread owns a dedicated database connection. Queries are
- * enqueued from any thread and executed asynchronously. Results are
- * delivered via std::future or callback.
+ * Workers and synchronous callers serialize access to one file-backed connection.
+ * Queries can be enqueued from any thread. Asynchronous results are delivered
+ * via std::future or callback.
  *
  * Call ProcessCallbacks() each frame on the main thread if using the
  * callback-based API, so callbacks run on the main thread.
@@ -240,8 +242,8 @@ namespace Spark::Persistence
 
         /**
      * @brief Open the pool with the given connection string and thread count.
-     * @param connectionString Database file path (SQLite) or connection URL.
-     * @param poolSize Number of worker threads and connections to create.
+     * @param connectionString UTF-8 database file path for the file-backed store.
+     * @param poolSize Number of worker threads to create.
      * @return True if all connections opened successfully.
      */
         bool Open(const std::string& connectionString, int poolSize = 2);
@@ -268,7 +270,8 @@ namespace Spark::Persistence
 
         /**
      * @brief Execute a query synchronously on the calling thread.
-     * Uses a dedicated synchronous connection. Blocks the caller.
+     * Shares the workers' connection. A query racing Close either runs before teardown
+     * or returns the pool-closed result.
      */
         QueryResult SyncQuery(PreparedStatementID id, std::vector<PreparedStatementParam> params = {});
 
@@ -306,11 +309,11 @@ namespace Spark::Persistence
         std::string m_connectionString;
         std::unordered_map<PreparedStatementID, std::string> m_preparedSQL;
 
-        // Worker threads, each owning one connection
+        // Workers drain accepted work before connection teardown.
         std::vector<std::thread> m_workers;
         std::vector<std::unique_ptr<IDatabaseConnection>> m_connections;
 
-        // Synchronous connection (used by SyncQuery on the main thread)
+        // Serializes workers, synchronous calls, statement registration and connection teardown.
         std::unique_ptr<IDatabaseConnection> m_syncConnection;
         std::mutex m_syncMutex;
 

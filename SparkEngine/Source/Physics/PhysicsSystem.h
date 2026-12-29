@@ -780,11 +780,22 @@ class PhysicsSystem
     // Callbacks
     // =========================================================================
 
+    struct TriggerPair
+    {
+        uint32_t bodyIdA = 0;
+        uint32_t bodyIdB = 0;
+        uint64_t instanceA = 0;
+        uint64_t instanceB = 0;
+        bool operator==(const TriggerPair&) const = default;
+    };
+
     std::function<void(const ContactInfo&)> m_collisionCallback;
     std::function<void(PhysicsBody*, PhysicsBody*, bool)> m_triggerCallback;
     Spark::EventBus* m_eventBus = nullptr;
-    using TriggerPair = std::pair<uint32_t, uint32_t>;
     std::vector<TriggerPair> m_activeTriggerPairs;
+    std::vector<TriggerPair>* m_inFlightTriggerPairs = nullptr;
+    std::unordered_map<uint32_t, uint64_t> m_bodyInstanceIds;
+    uint64_t m_nextBodyInstanceId = 1;
     bool m_hasFactoryLease = false;
 
     // =========================================================================
@@ -809,6 +820,8 @@ class PhysicsSystem
     void* CreateConvexHullShape(const std::vector<XMFLOAT3>& vertices);
 #endif // SPARK_JOLT_PHYSICS_AVAILABLE
 
+    void PurgeBodyTracking(uint32_t joltBodyID);
+    void PurgeAllBodyTracking();
     void UpdateMetrics();
     void ProcessCollisions();
     void DispatchCollisionCallbacks(std::vector<TriggerPair>& outTriggerPairs);

@@ -365,7 +365,8 @@ namespace Spark
                 VulkanCommandList(VkDevice device, const VulkanLoader::DeviceFunctions& functions,
                                   VkCommandPool commandPool, bool isImmediate, RHIStatistics* statistics = nullptr,
                                   VkDescriptorPool descriptorPool = VK_NULL_HANDLE,
-                                  VkDescriptorSetLayout bindingLayout = VK_NULL_HANDLE);
+                                  VkDescriptorSetLayout bindingLayout = VK_NULL_HANDLE,
+                                  float maxViewportWidth = 4096.0f, float maxViewportHeight = 4096.0f);
                 ~VulkanCommandList() override;
 
                 void Begin() override;
@@ -450,6 +451,9 @@ namespace Spark
 
                 VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
                 VkDescriptorSetLayout m_bindingLayout = VK_NULL_HANDLE;
+                // Owned limits copied from the physical device, used on the recording thread.
+                float m_maxViewportWidth = 4096.0f;
+                float m_maxViewportHeight = 4096.0f;
                 // Pool-path sets referenced by the recording; freed only after the submission completes.
                 std::vector<VkDescriptorSet> m_liveDescriptorSets;
 
@@ -585,6 +589,8 @@ namespace Spark
                 VkInstance m_instance = VK_NULL_HANDLE;
                 VkDebugUtilsMessengerEXT m_debugMessenger = VK_NULL_HANDLE;
                 VkPhysicalDevice m_physicalDevice = VK_NULL_HANDLE;
+                float m_maxViewportWidth = 4096.0f;
+                float m_maxViewportHeight = 4096.0f;
                 VkDevice m_device = VK_NULL_HANDLE;
                 VkQueue m_graphicsQueue = VK_NULL_HANDLE;
                 VkQueue m_presentQueue = VK_NULL_HANDLE;

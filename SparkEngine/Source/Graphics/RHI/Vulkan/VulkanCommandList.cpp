@@ -9,6 +9,7 @@
 
 #include "VulkanDevice.h"
 #include "../RHIFormatUtils.h"
+#include "../OpenGL/RHIValidation.h"
 #include "../../../Utils/Validate.h"
 #include <algorithm>
 #include <cstring>
@@ -84,9 +85,11 @@ namespace Spark
 
             VulkanCommandList::VulkanCommandList(VkDevice device, const VulkanLoader::DeviceFunctions& functions,
                                                  VkCommandPool commandPool, bool isImmediate, RHIStatistics* statistics,
-                                                 VkDescriptorPool descriptorPool, VkDescriptorSetLayout bindingLayout)
+                                                 VkDescriptorPool descriptorPool, VkDescriptorSetLayout bindingLayout,
+                                                 float maxViewportWidth, float maxViewportHeight)
                 : m_device(device), m_deviceFns(functions), m_commandPool(commandPool), m_isImmediate(isImmediate),
-                  m_statistics(statistics), m_descriptorPool(descriptorPool), m_bindingLayout(bindingLayout)
+                  m_statistics(statistics), m_descriptorPool(descriptorPool), m_bindingLayout(bindingLayout),
+                  m_maxViewportWidth(maxViewportWidth), m_maxViewportHeight(maxViewportHeight)
             {
                 VkCommandBufferAllocateInfo allocInfo = {};
                 allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -389,24 +392,28 @@ namespace Spark
 
             void VulkanCommandList::SetViewport(const RHIViewport& viewport)
             {
-                VkViewport vp;
-                vp.x = viewport.x;
-                vp.y = viewport.y;
-                vp.width = viewport.width;
-                vp.height = viewport.height;
-                vp.minDepth = viewport.minDepth;
-                vp.maxDepth = viewport.maxDepth;
+                RHIViewport sanitized = viewport;
+                if (!Validation::SanitizeViewport(sanitized, m_maxViewportWidth, m_maxViewportHeight))
+                {
+                    return;
+                }
+                VkViewport vp{};
+                vp.x = sanitized.x;
+                vp.y = sanitized.y;
+                vp.width = sanitized.width;
+                vp.height = sanitized.height;
+                vp.minDepth = sanitized.minDepth;
+                vp.maxDepth = sanitized.maxDepth;
                 m_deviceFns.CmdSetViewport(m_commandBuffer, 0, 1, &vp);
             }
 
             void VulkanCommandList::SetScissorRect(const RHIScissorRect& rect)
             {
-                VkRect2D scissor;
-                const int32_t left = std::max(0, rect.left);
-                const int32_t top = std::max(0, rect.top);
-                scissor.offset = {left, top};
-                scissor.extent = {static_cast<uint32_t>(std::max(left, rect.right) - left),
-                                  static_cast<uint32_t>(std::max(top, rect.bottom) - top)};
+                const RHIScissorRect sanitized = Validation::SanitizeScissor(rect);
+                VkRect2D scissor{};
+                scissor.offset = {sanitized.left, sanitized.top};
+                scissor.extent = {static_cast<uint32_t>(int64_t{sanitized.right} - sanitized.left),
+                                  static_cast<uint32_t>(int64_t{sanitized.bottom} - sanitized.top)};
                 m_deviceFns.CmdSetScissor(m_commandBuffer, 0, 1, &scissor);
             }
 

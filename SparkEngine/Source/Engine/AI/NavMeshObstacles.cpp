@@ -6,6 +6,7 @@
  */
 
 #include "NavMeshObstacles.h"
+#include "NavMeshValidation.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -56,10 +57,24 @@ namespace Spark::AI
         }
         if (desc.shape == ObstacleShape::Box)
         {
-            return std::isfinite(desc.yawRadians) && dimension(desc.halfExtents.x) && dimension(desc.halfExtents.y) &&
-                   dimension(desc.halfExtents.z);
+            if (!std::isfinite(desc.yawRadians) || !dimension(desc.halfExtents.x) || !dimension(desc.halfExtents.y) ||
+                !dimension(desc.halfExtents.z))
+            {
+                return false;
+            }
         }
-        return desc.shape == ObstacleShape::Cylinder && dimension(desc.radius) && dimension(desc.height);
+        else if (desc.shape != ObstacleShape::Cylinder || !dimension(desc.radius) || !dimension(desc.height))
+        {
+            return false;
+        }
+        const bool box = desc.shape == ObstacleShape::Box;
+        const double horizontalExtent =
+            box ? static_cast<double>(desc.halfExtents.x) + desc.halfExtents.z : static_cast<double>(desc.radius);
+        const double verticalExtent = box ? static_cast<double>(desc.halfExtents.y) : desc.height * 0.5;
+        const double limit = (std::numeric_limits<float>::max)();
+        return std::abs(static_cast<double>(pos.x)) + horizontalExtent + desc.margin <= limit &&
+               std::abs(static_cast<double>(pos.z)) + horizontalExtent + desc.margin <= limit &&
+               std::abs(static_cast<double>(pos.y)) + verticalExtent + desc.margin <= limit;
     }
 
     ObstacleHandle NavMeshObstacleManager::AddObstacle(const ObstacleDesc& desc)
@@ -403,6 +418,10 @@ namespace Spark::AI
                 return;
             }
             const double length = std::sqrt(cross.Dot(cross));
+            if (!std::isfinite(length) || length * 0.5 > (std::numeric_limits<float>::max)())
+            {
+                return;
+            }
             NavTriangle triangle{};
             triangle.indices[0] = i;
             triangle.indices[1] = j;
@@ -471,6 +490,10 @@ namespace Spark::AI
 
         Polygon Face(const NavMeshData& mesh, const NavTriangle& tri)
         {
+            if (!NavMeshValidation::IsValidTriangle(mesh, tri))
+            {
+                return {};
+            }
             Polygon face;
             face.reserve(3);
             for (uint32_t i : tri.indices)
@@ -650,6 +673,11 @@ namespace Spark::AI
             return;
         }
         const auto& base = m_original ? *m_original : *m_navMesh;
+        if (!std::isfinite(base.agentRadius) || base.agentRadius < 0.0f || !std::isfinite(base.agentHeight) ||
+            base.agentHeight <= 0.0f || !std::isfinite(base.agentMaxClimb) || base.agentMaxClimb < 0.0f)
+        {
+            return;
+        }
         std::vector<Footprint> obstacles;
         for (auto& [handle, record] : m_obstacles)
         {

@@ -263,4 +263,16 @@ namespace Terrafront
         // the session that was kicked for it.
     }
 
+    void TFServerValidation::Reset()
+    {
+        m_stats.clear();
+        m_exemptOnce.clear();
+        m_lastSpikeLog.clear();
+        m_inputTokens.clear();
+        m_inputLastRefill.clear();
+        m_lastInputRejectLog.clear();
+        m_lastForgedLog.clear();
+        m_audit.clear();
+    }
+
 } // namespace Terrafront

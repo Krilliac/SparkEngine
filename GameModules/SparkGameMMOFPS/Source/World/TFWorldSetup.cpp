@@ -15,6 +15,7 @@
 #include "World/TFWorldSetup.h"
 
 #include "World/TFAssetPaths.h"
+#include "World/TFWeatherFx.h"
 #include "World/TFWorldCollision.h"
 
 #include "Data/TFDataTables.h"
@@ -110,6 +111,7 @@ namespace Terrafront
         m_sanctuaryCollision->Build(ctx, kSanctuaryScenePath);
 
         SyncShowcaseOutpost();
+        TFWeatherFx::Get().Initialize(ctx);
 
         m_initialized = true;
         Spark::ModuleLog::Info("[TF] TFWorldSetup initialized (scene={}, loaded={})", m_scenePath,

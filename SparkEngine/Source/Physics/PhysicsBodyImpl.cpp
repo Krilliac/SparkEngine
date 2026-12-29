@@ -23,6 +23,7 @@
 JPH_SUPPRESS_WARNINGS
 #include "JoltWarningRestore.h"
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 
@@ -32,6 +33,31 @@ using namespace DirectX;
 #include "../Core/EngineContext.h"
 #include "../Utils/Assert.h"
 #include "../Utils/LogMacros.h"
+
+namespace
+{
+    bool IsFiniteBodyVec3(const XMFLOAT3& v) noexcept
+    {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    }
+
+    bool IsFiniteBodyMatrix(const XMMATRIX& m) noexcept
+    {
+        XMFLOAT4X4 stored{};
+        XMStoreFloat4x4(&stored, m);
+        for (int r = 0; r < 4; ++r)
+        {
+            for (int c = 0; c < 4; ++c)
+            {
+                if (!std::isfinite(stored.m[r][c]))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+} // namespace
 
 static PhysicsSystem* GetContextPhysicsSystem()
 {
@@ -189,6 +215,11 @@ XMMATRIX PhysicsBody::GetTransform() const
 
 void PhysicsBody::SetTransform(const XMMATRIX& transform)
 {
+    if (!IsFiniteBodyMatrix(transform))
+    {
+        return;
+    }
+
     XMVECTOR scale{};
     XMVECTOR rotation{};
     XMVECTOR translation{};
@@ -199,21 +230,29 @@ void PhysicsBody::SetTransform(const XMMATRIX& transform)
 
     XMFLOAT3 pos{};
     XMStoreFloat3(&pos, translation);
-    if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z))
+    if (!IsFiniteBodyVec3(pos))
     {
         return;
     }
 
-    rotation = XMQuaternionNormalize(rotation);
-    XMFLOAT4 rotQuat{};
-    XMStoreFloat4(&rotQuat, rotation);
-    if (!std::isfinite(rotQuat.x) || !std::isfinite(rotQuat.y) || !std::isfinite(rotQuat.z) ||
-        !std::isfinite(rotQuat.w))
+    XMFLOAT4 rawQuat{};
+    XMStoreFloat4(&rawQuat, rotation);
+    if (!std::isfinite(rawQuat.x) || !std::isfinite(rawQuat.y) || !std::isfinite(rawQuat.z) ||
+        !std::isfinite(rawQuat.w))
     {
         return;
     }
 
-    const JPH::Quat joltQuat = JPH::Quat(rotQuat.x, rotQuat.y, rotQuat.z, rotQuat.w).Normalized();
+    const double qLenSq = static_cast<double>(rawQuat.x) * rawQuat.x + static_cast<double>(rawQuat.y) * rawQuat.y +
+                          static_cast<double>(rawQuat.z) * rawQuat.z + static_cast<double>(rawQuat.w) * rawQuat.w;
+    if (!std::isfinite(qLenSq) || qLenSq <= 1.0e-12)
+    {
+        return;
+    }
+
+    const float invLen = static_cast<float>(1.0 / std::sqrt(qLenSq));
+    const JPH::Quat joltQuat =
+        JPH::Quat(rawQuat.x * invLen, rawQuat.y * invLen, rawQuat.z * invLen, rawQuat.w * invLen).Normalized();
 
     m_desc.position = pos;
     m_desc.rotation = QuatToEulerRadians(joltQuat);
@@ -236,25 +275,27 @@ void PhysicsBody::SetTransform(const XMMATRIX& transform)
 
 XMFLOAT3 PhysicsBody::GetInterpolatedPosition(float alpha) const
 {
+    const float safeAlpha = std::isfinite(alpha) ? std::clamp(alpha, 0.0f, 1.0f) : 1.0f;
     XMVECTOR prev = XMLoadFloat3(&m_previousPosition);
     XMVECTOR curr = XMLoadFloat3(&m_currentPosition);
-    XMFLOAT3 result;
-    XMStoreFloat3(&result, XMVectorLerp(prev, curr, alpha));
+    XMFLOAT3 result{};
+    XMStoreFloat3(&result, XMVectorLerp(prev, curr, safeAlpha));
     return result;
 }
 
 XMMATRIX PhysicsBody::GetInterpolatedTransform(float alpha) const
 {
+    const float safeAlpha = std::isfinite(alpha) ? std::clamp(alpha, 0.0f, 1.0f) : 1.0f;
     XMVECTOR prevPos = XMLoadFloat3(&m_previousPosition);
     XMVECTOR currPos = XMLoadFloat3(&m_currentPosition);
-    XMVECTOR interpPos = XMVectorLerp(prevPos, currPos, alpha);
+    XMVECTOR interpPos = XMVectorLerp(prevPos, currPos, safeAlpha);
 
     XMVECTOR prevRot = XMLoadFloat4(&m_previousRotation);
     XMVECTOR currRot = XMLoadFloat4(&m_currentRotation);
-    XMVECTOR interpRot = XMQuaternionSlerp(prevRot, currRot, alpha);
+    XMVECTOR interpRot = XMQuaternionSlerp(prevRot, currRot, safeAlpha);
 
     XMMATRIX rotMatrix = XMMatrixRotationQuaternion(interpRot);
-    XMFLOAT3 pos;
+    XMFLOAT3 pos{};
     XMStoreFloat3(&pos, interpPos);
     XMMATRIX transMatrix = XMMatrixTranslation(pos.x, pos.y, pos.z);
 
@@ -317,10 +358,16 @@ XMFLOAT3 PhysicsBody::GetLinearVelocity() const
 
 void PhysicsBody::SetLinearVelocity(const XMFLOAT3& velocity)
 {
+    if (!IsFiniteBodyVec3(velocity))
+    {
+        return;
+    }
     m_desc.linearVelocity = velocity;
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
     bi->SetLinearVelocity(JPH::BodyID(m_joltBodyID), JPH::Vec3(velocity.x, velocity.y, velocity.z));
 }
@@ -329,7 +376,9 @@ XMFLOAT3 PhysicsBody::GetAngularVelocity() const
 {
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return m_desc.angularVelocity;
+    }
 
     JPH::Vec3 vel = bi->GetAngularVelocity(JPH::BodyID(m_joltBodyID));
     return XMFLOAT3(vel.GetX(), vel.GetY(), vel.GetZ());
@@ -337,19 +386,31 @@ XMFLOAT3 PhysicsBody::GetAngularVelocity() const
 
 void PhysicsBody::SetAngularVelocity(const XMFLOAT3& velocity)
 {
+    if (!IsFiniteBodyVec3(velocity))
+    {
+        return;
+    }
     m_desc.angularVelocity = velocity;
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
     bi->SetAngularVelocity(JPH::BodyID(m_joltBodyID), JPH::Vec3(velocity.x, velocity.y, velocity.z));
 }
 
 void PhysicsBody::ApplyForce(const XMFLOAT3& force, const XMFLOAT3& relativePos)
 {
+    if (!IsFiniteBodyVec3(force) || !IsFiniteBodyVec3(relativePos))
+    {
+        return;
+    }
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
     if (IsZeroRelativeOffset(relativePos))
     {
@@ -366,9 +427,15 @@ void PhysicsBody::ApplyForce(const XMFLOAT3& force, const XMFLOAT3& relativePos)
 
 void PhysicsBody::ApplyImpulse(const XMFLOAT3& impulse, const XMFLOAT3& relativePos)
 {
+    if (!IsFiniteBodyVec3(impulse) || !IsFiniteBodyVec3(relativePos))
+    {
+        return;
+    }
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
     if (IsZeroRelativeOffset(relativePos))
     {
@@ -384,18 +451,30 @@ void PhysicsBody::ApplyImpulse(const XMFLOAT3& impulse, const XMFLOAT3& relative
 
 void PhysicsBody::ApplyTorque(const XMFLOAT3& torque)
 {
+    if (!IsFiniteBodyVec3(torque))
+    {
+        return;
+    }
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
     bi->AddTorque(JPH::BodyID(m_joltBodyID), JPH::Vec3(torque.x, torque.y, torque.z));
 }
 
 void PhysicsBody::ApplyTorqueImpulse(const XMFLOAT3& torque)
 {
+    if (!IsFiniteBodyVec3(torque))
+    {
+        return;
+    }
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
     bi->AddAngularImpulse(JPH::BodyID(m_joltBodyID), JPH::Vec3(torque.x, torque.y, torque.z));
 }
@@ -403,30 +482,46 @@ void PhysicsBody::ApplyTorqueImpulse(const XMFLOAT3& torque)
 float PhysicsBody::GetMass() const
 {
     if (!ResolveAddedBodyInterface(*this, m_joltBodyID))
+    {
         return m_desc.mass;
+    }
 
     auto* sys = ResolveJoltSystem();
     if (!sys)
+    {
         return {};
+    }
     JPH::BodyID bodyID(m_joltBodyID);
     JPH::BodyLockRead lock(sys->GetBodyLockInterface(), bodyID);
     if (!lock.Succeeded() || !lock.GetBody().IsDynamic())
+    {
         return 0.0f;
+    }
     float invMass = lock.GetBody().GetMotionProperties()->GetInverseMass();
     if (invMass == 0.0f)
+    {
         return 0.0f;
+    }
     return 1.0f / invMass;
 }
 
 void PhysicsBody::SetMass(float mass)
 {
+    if (!std::isfinite(mass) || mass < 0.0f)
+    {
+        return;
+    }
     m_desc.mass = mass;
     if (!ResolveAddedBodyInterface(*this, m_joltBodyID))
+    {
         return;
+    }
 
     auto* sys = ResolveJoltSystem();
     if (!sys)
+    {
         return;
+    }
     JPH::BodyID bodyID(m_joltBodyID);
     JPH::BodyLockWrite lock(sys->GetBodyLockInterface(), bodyID);
     if (lock.Succeeded() && lock.GetBody().IsDynamic() && mass > 0.0f)
@@ -437,10 +532,18 @@ void PhysicsBody::SetMass(float mass)
 
 void PhysicsBody::SetMaterial(const PhysicsMaterial& material)
 {
+    if (!std::isfinite(material.friction) || !std::isfinite(material.restitution) ||
+        !std::isfinite(material.linearDamping) || !std::isfinite(material.angularDamping) ||
+        !std::isfinite(material.density))
+    {
+        return;
+    }
     m_desc.material = material;
     auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
     if (!bi)
+    {
         return;
+    }
 
     JPH::BodyID bodyID(m_joltBodyID);
     bi->SetFriction(bodyID, material.friction);
@@ -448,7 +551,9 @@ void PhysicsBody::SetMaterial(const PhysicsMaterial& material)
 
     auto* sys = ResolveJoltSystem();
     if (!sys)
+    {
         return;
+    }
     JPH::BodyLockWrite lock(sys->GetBodyLockInterface(), bodyID);
     if (lock.Succeeded() && lock.GetBody().IsDynamic())
     {
@@ -568,6 +673,10 @@ std::string PhysicsBody::GetInfo() const
 
 void PhysicsBody::Console_SetProperty(const std::string& property, float value)
 {
+    if (!std::isfinite(value))
+    {
+        return;
+    }
     if (property == "mass")
     {
         SetMass(value);
@@ -576,13 +685,17 @@ void PhysicsBody::Console_SetProperty(const std::string& property, float value)
     {
         m_desc.material.friction = value;
         if (auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID))
+        {
             bi->SetFriction(JPH::BodyID(m_joltBodyID), value);
+        }
     }
     else if (property == "restitution")
     {
         m_desc.material.restitution = value;
         if (auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID))
+        {
             bi->SetRestitution(JPH::BodyID(m_joltBodyID), value);
+        }
     }
 }
 

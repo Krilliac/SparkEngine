@@ -31,6 +31,10 @@
 namespace Spark::Daemon
 {
 
+    /// Owns its registered services and client threads; copy and move are disabled.
+    /// Run is single-caller; Stop, stats, and worker snapshots are any-thread safe.
+    /// Destruction requests cancellation and waits for Run and all client workers.
+    /// Requests allocate bounded payload buffers; worker records are capped per server.
     class DaemonServer
     {
       public:
@@ -56,6 +60,10 @@ namespace Spark::Daemon
         /// Produce a DaemonStats snapshot (uptime + registered service IDs).
         /// Used by ControlService to answer `StatsRequest`.
         [[nodiscard]] DaemonStats SnapshotStats() const;
+
+        /// Any thread; allocation-free snapshot of retained worker records, including
+        /// completed workers awaiting the next accept-loop reap. No ownership escapes.
+        [[nodiscard]] size_t GetClientWorkerCount() const;
 
         /**
          * @brief Bind, listen, accept, dispatch. Blocks until `Stop()` or a
@@ -102,13 +110,13 @@ namespace Spark::Daemon
         std::mutex m_runMutex;
         mutable std::mutex m_stateMutex;
         bool m_running = false;
-        std::mutex m_threadsMutex;
+        mutable std::mutex m_threadsMutex;
         std::list<ClientWorker> m_clientWorkers;
         size_t m_maximumClientWorkers = kDefaultMaximumClientWorkers;
         std::atomic<bool> m_shouldStop{false};
         std::intptr_t m_listenFd = -1;
         std::string m_boundPath;
-        std::chrono::steady_clock::time_point m_runStartedAt;
+        std::chrono::steady_clock::time_point m_runStartedAt{};
     };
 
 } // namespace Spark::Daemon

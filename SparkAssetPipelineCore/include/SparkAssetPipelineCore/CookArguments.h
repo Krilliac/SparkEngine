@@ -3,6 +3,16 @@
 
 namespace Spark::AssetPipeline
 {
+    // Validate original spellings before CLI worker snapshotting or canonicalization.
+    enum class CookPathKind
+    {
+        FileOrSource,
+        OutputRoot,
+        Manifest
+    };
+    [[nodiscard]] bool IsSafeCookPath(const std::filesystem::path& path,
+                                      CookPathKind kind = CookPathKind::FileOrSource);
+
     // Shared by the batch and one-file front ends. Unknown values are errors, never raw fallback.
     inline bool ParseCookOption(std::string_view name, std::string_view value, CookOptions& options)
     {

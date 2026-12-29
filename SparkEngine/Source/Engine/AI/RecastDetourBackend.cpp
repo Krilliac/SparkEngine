@@ -5,6 +5,7 @@
 
 #include "RecastDetourBackend.h"
 #include "NavMesh.h"
+#include "NavMeshValidation.h"
 #include "../../Utils/Validate.h"
 
 #ifdef SPARK_RECAST_AVAILABLE
@@ -31,9 +32,10 @@ namespace Spark::AI
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::AI);
 
-        if (vertices.empty() || indices.size() < 3)
+        if (!NavMeshValidation::AreValidBuildInputs(vertices, indices) ||
+            !NavMeshValidation::AreValidBuildSettings(settings))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::AI, "BuildNavMeshWithRecast: empty geometry");
+            SPARK_LOG_WARN(Spark::LogCategory::AI, "BuildNavMeshWithRecast: invalid geometry or build settings");
             return std::make_unique<NavMeshData>();
         }
 
@@ -48,12 +50,25 @@ namespace Spark::AI
         }
 
         // Convert indices to int array
-        const int ntris = static_cast<int>(indices.size()) / 3;
-        std::vector<int> tris(indices.size());
-        for (size_t i = 0; i < indices.size(); ++i)
+        std::vector<int> tris;
+        tris.reserve(indices.size());
+        for (size_t i = 0; i < indices.size(); i += 3)
         {
-            tris[i] = static_cast<int>(indices[i]);
+            const double area = NavMeshValidation::TriangleArea(vertices[indices[i]], vertices[indices[i + 1]],
+                                                                vertices[indices[i + 2]]);
+            if (area <= 1e-10 || area > (std::numeric_limits<float>::max)())
+            {
+                continue;
+            }
+            tris.push_back(static_cast<int>(indices[i]));
+            tris.push_back(static_cast<int>(indices[i + 1]));
+            tris.push_back(static_cast<int>(indices[i + 2]));
         }
+        if (tris.empty())
+        {
+            return std::make_unique<NavMeshData>();
+        }
+        const int walkableTriangleCount = static_cast<int>(tris.size() / 3);
 
         // Compute bounds
         float bmin[3] = {verts[0], verts[1], verts[2]};
@@ -69,26 +84,49 @@ namespace Spark::AI
         }
 
         // Configure Recast
+        // Check in double before any signed-int conversion or grid multiplication.
+        // Recast's rasterization offsets and allocation sizes use signed int.
+        const auto fitsInt = [](double value)
+        { return std::isfinite(value) && value >= 0.0 && value <= (std::numeric_limits<int>::max)(); };
+        const double walkableHeight = std::ceil(static_cast<double>(settings.agentHeight) / settings.cellHeight);
+        const double walkableClimb = std::floor(static_cast<double>(settings.agentMaxClimb) / settings.cellHeight);
+        const double walkableRadius = std::ceil(static_cast<double>(settings.agentRadius) / settings.cellSize);
+        const double maxEdgeLength = static_cast<double>(settings.edgeMaxLen) / settings.cellSize;
+        const double minRegionArea = static_cast<double>(settings.regionMinSize) * settings.regionMinSize;
+        const double mergeRegionArea = static_cast<double>(settings.regionMergeSize) * settings.regionMergeSize;
+        const double gridWidth = (static_cast<double>(bmax[0]) - bmin[0]) / settings.cellSize + 0.5;
+        const double gridHeight = (static_cast<double>(bmax[2]) - bmin[2]) / settings.cellSize + 0.5;
+        constexpr double kMaxRasterCells = static_cast<double>((std::numeric_limits<int>::max)());
+        if (!fitsInt(walkableHeight) || !fitsInt(walkableClimb) || !fitsInt(walkableRadius) ||
+            !fitsInt(maxEdgeLength) || !fitsInt(minRegionArea) || !fitsInt(mergeRegionArea) || !fitsInt(gridWidth) ||
+            !fitsInt(gridHeight) || gridWidth * gridHeight > kMaxRasterCells ||
+            !std::isfinite(settings.cellSize * settings.detailSampleDist) ||
+            !std::isfinite(settings.cellHeight * settings.detailSampleMaxError) || !std::isfinite(bmax[0] - bmin[0]) ||
+            !std::isfinite(bmax[1] - bmin[1]) || !std::isfinite(bmax[2] - bmin[2]))
+        {
+            return nullptr;
+        }
         rcConfig cfg{};
         cfg.cs = settings.cellSize;
         cfg.ch = settings.cellHeight;
         cfg.walkableSlopeAngle = settings.agentMaxSlope;
-        cfg.walkableHeight = static_cast<int>(std::ceil(settings.agentHeight / settings.cellHeight));
-        cfg.walkableClimb = static_cast<int>(std::floor(settings.agentMaxClimb / settings.cellHeight));
-        cfg.walkableRadius = static_cast<int>(std::ceil(settings.agentRadius / settings.cellSize));
-        cfg.maxEdgeLen = static_cast<int>(settings.edgeMaxLen / settings.cellSize);
+        cfg.walkableHeight = static_cast<int>(walkableHeight);
+        cfg.walkableClimb = static_cast<int>(walkableClimb);
+        cfg.walkableRadius = static_cast<int>(walkableRadius);
+        cfg.maxEdgeLen = static_cast<int>(maxEdgeLength);
         cfg.maxSimplificationError = settings.edgeMaxError;
-        cfg.minRegionArea = static_cast<int>(settings.regionMinSize * settings.regionMinSize);
-        cfg.mergeRegionArea = static_cast<int>(settings.regionMergeSize * settings.regionMergeSize);
+        cfg.minRegionArea = static_cast<int>(minRegionArea);
+        cfg.mergeRegionArea = static_cast<int>(mergeRegionArea);
         cfg.maxVertsPerPoly = settings.vertsPerPoly;
         cfg.detailSampleDist = settings.detailSampleDist < 0.9f ? 0.0f : settings.cellSize * settings.detailSampleDist;
         cfg.detailSampleMaxError = settings.cellHeight * settings.detailSampleMaxError;
         rcVcopy(cfg.bmin, bmin);
         rcVcopy(cfg.bmax, bmax);
-        rcCalcGridSize(cfg.bmin, cfg.bmax, cfg.cs, &cfg.width, &cfg.height);
+        cfg.width = static_cast<int>(gridWidth);
+        cfg.height = static_cast<int>(gridHeight);
 
         SPARK_LOG_INFO(Spark::LogCategory::AI, "Recast build: %d verts, %d tris, grid %dx%d, cs=%.2f, ch=%.2f", nverts,
-                       ntris, cfg.width, cfg.height, cfg.cs, cfg.ch);
+                       walkableTriangleCount, cfg.width, cfg.height, cfg.cs, cfg.ch);
 
         // Allocate build context
         rcContext ctx;
@@ -103,13 +141,13 @@ namespace Spark::AI
         }
 
         // Mark walkable triangles
-        std::vector<unsigned char> triAreas(ntris, 0);
-        rcMarkWalkableTriangles(&ctx, cfg.walkableSlopeAngle, verts.data(), nverts, tris.data(), ntris,
+        std::vector<unsigned char> triAreas(walkableTriangleCount, 0);
+        rcMarkWalkableTriangles(&ctx, cfg.walkableSlopeAngle, verts.data(), nverts, tris.data(), walkableTriangleCount,
                                 triAreas.data());
 
         // Rasterize triangles into heightfield
-        if (!rcRasterizeTriangles(&ctx, verts.data(), nverts, tris.data(), triAreas.data(), ntris, *solid,
-                                  cfg.walkableClimb))
+        if (!rcRasterizeTriangles(&ctx, verts.data(), nverts, tris.data(), triAreas.data(), walkableTriangleCount,
+                                  *solid, cfg.walkableClimb))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::AI, "Recast: rasterization failed");
             rcFreeHeightField(solid);
@@ -214,9 +252,24 @@ namespace Spark::AI
             const unsigned int btris = meshDef[2];
             const unsigned int ntrisMesh = meshDef[3];
 
+            if (static_cast<uint64_t>(bverts) + meshDef[1] > static_cast<uint64_t>(dmesh->nverts) ||
+                static_cast<uint64_t>(btris) + ntrisMesh > static_cast<uint64_t>(dmesh->ntris))
+            {
+                rcFreePolyMesh(pmesh);
+                rcFreePolyMeshDetail(dmesh);
+                return nullptr;
+            }
+
             for (unsigned int j = 0; j < ntrisMesh; ++j)
             {
-                const unsigned char* t = &dmesh->tris[(btris + j) * 4];
+                const unsigned char* t = &dmesh->tris[(static_cast<size_t>(btris) + j) * 4];
+                if (t[0] >= meshDef[1] || t[1] >= meshDef[1] || t[2] >= meshDef[1] ||
+                    navMesh->vertices.size() > UINT32_MAX - 3)
+                {
+                    rcFreePolyMesh(pmesh);
+                    rcFreePolyMeshDetail(dmesh);
+                    return nullptr;
+                }
 
                 uint32_t baseIdx = static_cast<uint32_t>(navMesh->vertices.size());
 
@@ -224,8 +277,8 @@ namespace Spark::AI
                 {
                     // All detail mesh vertices (both poly-sourced and detail-only)
                     // are stored as floats in dmesh->verts
-                    const float* v = &dmesh->verts[(bverts + t[k]) * 3];
-                    NavVertex nv;
+                    const float* v = &dmesh->verts[(static_cast<size_t>(bverts) + t[k]) * 3];
+                    NavVertex nv{};
                     nv.position = {v[0], v[1], v[2]};
                     navMesh->vertices.push_back(nv);
                 }
@@ -242,9 +295,9 @@ namespace Spark::AI
                 const auto& v1 = navMesh->vertices[baseIdx + 1].position;
                 const auto& v2 = navMesh->vertices[baseIdx + 2].position;
 
-                tri.centroid.x = (v0.x + v1.x + v2.x) / 3.0f;
-                tri.centroid.y = (v0.y + v1.y + v2.y) / 3.0f;
-                tri.centroid.z = (v0.z + v1.z + v2.z) / 3.0f;
+                tri.centroid.x = static_cast<float>((static_cast<double>(v0.x) + v1.x + v2.x) / 3.0);
+                tri.centroid.y = static_cast<float>((static_cast<double>(v0.y) + v1.y + v2.y) / 3.0);
+                tri.centroid.z = static_cast<float>((static_cast<double>(v0.z) + v1.z + v2.z) / 3.0);
 
                 // Compute normal
                 float e1x = v1.x - v0.x, e1y = v1.y - v0.y, e1z = v1.z - v0.z;
@@ -265,6 +318,12 @@ namespace Spark::AI
                 // Area from cross product
                 tri.area = len * 0.5f;
                 tri.flags = 0xFFFF; // All walkable
+
+                if (!NavMeshValidation::IsValidTriangle(*navMesh, tri))
+                {
+                    navMesh->vertices.resize(baseIdx);
+                    continue;
+                }
 
                 navMesh->triangles.push_back(tri);
             }

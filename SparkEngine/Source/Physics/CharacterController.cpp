@@ -19,7 +19,55 @@
 JPH_SUPPRESS_WARNINGS
 #include "JoltWarningRestore.h"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace DirectX;
+
+namespace
+{
+    /// Maximum single-frame simulation step for CharacterController (bounds pause/resume spikes).
+    constexpr float kMaxCharacterStepDt = 0.25f;
+
+    bool IsFiniteControllerVec3(const XMFLOAT3& v) noexcept
+    {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    }
+
+    bool TryNormalizeControllerVec3(const XMFLOAT3& v, JPH::Vec3& outUnit) noexcept
+    {
+        if (!IsFiniteControllerVec3(v))
+        {
+            return false;
+        }
+        const double lenSq =
+            static_cast<double>(v.x) * v.x + static_cast<double>(v.y) * v.y + static_cast<double>(v.z) * v.z;
+        if (!std::isfinite(lenSq) || lenSq <= 1.0e-12)
+        {
+            return false;
+        }
+        const float invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
+        outUnit = JPH::Vec3(v.x * invLen, v.y * invLen, v.z * invLen);
+        return true;
+    }
+
+    bool TryNormalizeControllerQuat(const XMFLOAT4& q, JPH::Quat& outQuat) noexcept
+    {
+        if (!std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z) || !std::isfinite(q.w))
+        {
+            return false;
+        }
+        const double lenSq = static_cast<double>(q.x) * q.x + static_cast<double>(q.y) * q.y +
+                             static_cast<double>(q.z) * q.z + static_cast<double>(q.w) * q.w;
+        if (!std::isfinite(lenSq) || lenSq <= 1.0e-12)
+        {
+            return false;
+        }
+        const float invLen = static_cast<float>(1.0 / std::sqrt(lenSq));
+        outQuat = JPH::Quat(q.x * invLen, q.y * invLen, q.z * invLen, q.w * invLen).Normalized();
+        return true;
+    }
+} // namespace
 
 // ============================================================================
 // CHARACTER CONTROLLER IMPLEMENTATION
@@ -43,40 +91,66 @@ CharacterController::CharacterController(PhysicsSystem* physicsSystem, const Cha
 bool CharacterController::TryInitialize()
 {
     if (!m_physicsSystem || !m_physicsSystem->GetJoltSystem())
+    {
         return false;
+    }
 
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
 
+    const float safeRadius = (std::isfinite(m_desc.radius) && m_desc.radius > 0.0f) ? m_desc.radius : 0.3f;
+    const float safeHeight = (std::isfinite(m_desc.height) && m_desc.height > 0.0f) ? m_desc.height : 1.75f;
+
     // Create a capsule shape for the character
     // Jolt's capsule is centered at origin along Y, so we offset it upward
-    float capsuleHalfHeight = (m_desc.height - 2.0f * m_desc.radius) / 2.0f;
-    if (capsuleHalfHeight < 0.0f)
+    float capsuleHalfHeight = (safeHeight - 2.0f * safeRadius) / 2.0f;
+    if (!std::isfinite(capsuleHalfHeight) || capsuleHalfHeight < 0.01f)
+    {
         capsuleHalfHeight = 0.01f;
+    }
 
-    JPH::RefConst<JPH::Shape> capsuleShape = new JPH::CapsuleShape(capsuleHalfHeight, m_desc.radius);
+    JPH::RefConst<JPH::Shape> capsuleShape = new JPH::CapsuleShape(capsuleHalfHeight, safeRadius);
 
     // Offset the shape so the bottom of the capsule is at the character's feet
-    float shapeOffset = capsuleHalfHeight + m_desc.radius;
+    float shapeOffset = capsuleHalfHeight + safeRadius;
     JPH::RefConst<JPH::Shape> standingShape =
-        new JPH::RotatedTranslatedShape(JPH::Vec3(0, shapeOffset, 0), JPH::Quat::sIdentity(), capsuleShape);
+        new JPH::RotatedTranslatedShape(JPH::Vec3(0.0f, shapeOffset, 0.0f), JPH::Quat::sIdentity(), capsuleShape);
+
+    JPH::Vec3 safeUp(0.0f, 1.0f, 0.0f);
+    if (!TryNormalizeControllerVec3(m_desc.up, safeUp))
+    {
+        safeUp = JPH::Vec3(0.0f, 1.0f, 0.0f);
+    }
+
+    JPH::Quat safeRot = JPH::Quat::sIdentity();
+    if (!TryNormalizeControllerQuat(m_desc.rotation, safeRot))
+    {
+        safeRot = JPH::Quat::sIdentity();
+    }
+
+    const XMFLOAT3 safePos = IsFiniteControllerVec3(m_desc.position) ? m_desc.position : XMFLOAT3(0.0f, 0.0f, 0.0f);
 
     // Configure the character
     JPH::CharacterVirtualSettings settings;
     settings.mShape = standingShape;
-    settings.mMaxSlopeAngle = m_desc.maxSlopeAngle;
-    settings.mMass = m_desc.mass;
-    settings.mMaxStrength = m_desc.maxStrength;
-    settings.mCharacterPadding = m_desc.characterPadding;
-    settings.mPenetrationRecoverySpeed = m_desc.penetrationRecovery;
-    settings.mPredictiveContactDistance = m_desc.predictiveContactDistance;
-    settings.mUp = JPH::Vec3(m_desc.up.x, m_desc.up.y, m_desc.up.z);
-    settings.mSupportingVolume =
-        JPH::Plane(JPH::Vec3(m_desc.up.x, m_desc.up.y, m_desc.up.z), -capsuleHalfHeight); // Inside the character
+    settings.mMaxSlopeAngle =
+        (std::isfinite(m_desc.maxSlopeAngle) && m_desc.maxSlopeAngle >= 0.0f) ? m_desc.maxSlopeAngle : 0.78f;
+    settings.mMass = (std::isfinite(m_desc.mass) && m_desc.mass > 0.0f) ? m_desc.mass : 80.0f;
+    settings.mMaxStrength =
+        (std::isfinite(m_desc.maxStrength) && m_desc.maxStrength >= 0.0f) ? m_desc.maxStrength : 100.0f;
+    settings.mCharacterPadding =
+        (std::isfinite(m_desc.characterPadding) && m_desc.characterPadding >= 0.0f) ? m_desc.characterPadding : 0.02f;
+    settings.mPenetrationRecoverySpeed =
+        std::isfinite(m_desc.penetrationRecovery) ? std::clamp(m_desc.penetrationRecovery, 0.0f, 1.0f) : 1.0f;
+    settings.mPredictiveContactDistance =
+        (std::isfinite(m_desc.predictiveContactDistance) && m_desc.predictiveContactDistance >= 0.0f)
+            ? m_desc.predictiveContactDistance
+            : 0.1f;
+    settings.mUp = safeUp;
+    settings.mSupportingVolume = JPH::Plane(safeUp, -capsuleHalfHeight); // Inside the character
 
     // Create the character (RAII-owned via unique_ptr)
-    m_joltCharacter = std::make_unique<JPH::CharacterVirtual>(
-        &settings, JPH::RVec3(m_desc.position.x, m_desc.position.y, m_desc.position.z),
-        JPH::Quat(m_desc.rotation.x, m_desc.rotation.y, m_desc.rotation.z, m_desc.rotation.w), 0, joltSystem);
+    m_joltCharacter = std::make_unique<JPH::CharacterVirtual>(&settings, JPH::RVec3(safePos.x, safePos.y, safePos.z),
+                                                              safeRot, 0, joltSystem);
 
     m_pendingInit = false;
     SPARK_LOG_INFO(Spark::LogCategory::Physics, "CharacterController: deferred initialization succeeded");
@@ -100,15 +174,18 @@ void CharacterController::Update(float deltaTime, const XMFLOAT3& gravity)
         }
     }
 
-    if (deltaTime <= 0.0f || !std::isfinite(deltaTime))
+    if (!std::isfinite(deltaTime) || deltaTime <= 0.0f || !IsFiniteControllerVec3(gravity))
     {
         return;
     }
 
-    if (!m_joltCharacter || !m_physicsSystem || !m_physicsSystem->GetJoltSystem())
+    if (!m_joltCharacter || !m_physicsSystem || !m_physicsSystem->GetJoltSystem() ||
+        !m_physicsSystem->GetTempAllocator())
     {
         return;
     }
+
+    const float clampedDt = (std::min)(deltaTime, kMaxCharacterStepDt);
 
     auto* character = m_joltCharacter.get();
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
@@ -130,14 +207,16 @@ void CharacterController::Update(float deltaTime, const XMFLOAT3& gravity)
                                                        1 /* MOVING layer */);
     JPH::DefaultObjectLayerFilter objectFilter(joltSystem->GetObjectLayerPairFilter(), 1 /* MOVING layer */);
 
-    character->ExtendedUpdate(deltaTime, JPH::Vec3(gravity.x, gravity.y, gravity.z), updateSettings, broadPhaseFilter,
+    character->ExtendedUpdate(clampedDt, JPH::Vec3(gravity.x, gravity.y, gravity.z), updateSettings, broadPhaseFilter,
                               objectFilter, {}, {}, *m_physicsSystem->GetTempAllocator());
 }
 
 XMFLOAT3 CharacterController::GetPosition() const
 {
     if (!m_joltCharacter)
+    {
         return m_desc.position;
+    }
 
     auto* character = m_joltCharacter.get();
     JPH::RVec3 pos = character->GetPosition();
@@ -146,8 +225,10 @@ XMFLOAT3 CharacterController::GetPosition() const
 
 void CharacterController::SetPosition(const XMFLOAT3& position)
 {
-    if (!m_joltCharacter)
+    if (!IsFiniteControllerVec3(position) || !m_joltCharacter)
+    {
         return;
+    }
 
     auto* character = m_joltCharacter.get();
     character->SetPosition(JPH::RVec3(position.x, position.y, position.z));
@@ -156,7 +237,9 @@ void CharacterController::SetPosition(const XMFLOAT3& position)
 XMFLOAT4 CharacterController::GetRotation() const
 {
     if (!m_joltCharacter)
+    {
         return m_desc.rotation;
+    }
 
     auto* character = m_joltCharacter.get();
     JPH::Quat rot = character->GetRotation();
@@ -165,17 +248,22 @@ XMFLOAT4 CharacterController::GetRotation() const
 
 void CharacterController::SetRotation(const XMFLOAT4& rotation)
 {
-    if (!m_joltCharacter)
+    JPH::Quat safeRot = JPH::Quat::sIdentity();
+    if (!TryNormalizeControllerQuat(rotation, safeRot) || !m_joltCharacter)
+    {
         return;
+    }
 
     auto* character = m_joltCharacter.get();
-    character->SetRotation(JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w));
+    character->SetRotation(safeRot);
 }
 
 XMFLOAT3 CharacterController::GetLinearVelocity() const
 {
     if (!m_joltCharacter)
-        return {0, 0, 0};
+    {
+        return {0.0f, 0.0f, 0.0f};
+    }
 
     auto* character = m_joltCharacter.get();
     JPH::Vec3 vel = character->GetLinearVelocity();
@@ -184,8 +272,10 @@ XMFLOAT3 CharacterController::GetLinearVelocity() const
 
 void CharacterController::SetLinearVelocity(const XMFLOAT3& velocity)
 {
-    if (!m_joltCharacter)
+    if (!IsFiniteControllerVec3(velocity) || !m_joltCharacter)
+    {
         return;
+    }
 
     auto* character = m_joltCharacter.get();
     character->SetLinearVelocity(JPH::Vec3(velocity.x, velocity.y, velocity.z));
@@ -194,7 +284,9 @@ void CharacterController::SetLinearVelocity(const XMFLOAT3& velocity)
 CharacterGroundState CharacterController::GetGroundState() const
 {
     if (!m_joltCharacter)
+    {
         return CharacterGroundState::InAir;
+    }
 
     auto* character = m_joltCharacter.get();
     switch (character->GetGroundState())
@@ -219,7 +311,9 @@ bool CharacterController::IsOnGround() const
 XMFLOAT3 CharacterController::GetGroundNormal() const
 {
     if (!m_joltCharacter)
-        return {0, 1, 0};
+    {
+        return {0.0f, 1.0f, 0.0f};
+    }
 
     auto* character = m_joltCharacter.get();
     JPH::Vec3 normal = character->GetGroundNormal();
@@ -229,7 +323,9 @@ XMFLOAT3 CharacterController::GetGroundNormal() const
 XMFLOAT3 CharacterController::GetGroundVelocity() const
 {
     if (!m_joltCharacter)
-        return {0, 0, 0};
+    {
+        return {0.0f, 0.0f, 0.0f};
+    }
 
     auto* character = m_joltCharacter.get();
     JPH::Vec3 vel = character->GetGroundVelocity();
@@ -239,7 +335,9 @@ XMFLOAT3 CharacterController::GetGroundVelocity() const
 XMFLOAT3 CharacterController::GetUp() const
 {
     if (!m_joltCharacter)
+    {
         return m_desc.up;
+    }
 
     auto* character = m_joltCharacter.get();
     JPH::Vec3 up = character->GetUp();
@@ -248,9 +346,12 @@ XMFLOAT3 CharacterController::GetUp() const
 
 void CharacterController::SetUp(const XMFLOAT3& up)
 {
-    if (!m_joltCharacter)
+    JPH::Vec3 safeUp = JPH::Vec3::sZero();
+    if (!TryNormalizeControllerVec3(up, safeUp) || !m_joltCharacter)
+    {
         return;
+    }
 
     auto* character = m_joltCharacter.get();
-    character->SetUp(JPH::Vec3(up.x, up.y, up.z));
+    character->SetUp(safeUp);
 }

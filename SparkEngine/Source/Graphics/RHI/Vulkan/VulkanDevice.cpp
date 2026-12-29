@@ -19,10 +19,12 @@
 
 #include "VulkanDevice.h"
 #include "../RHIFormatUtils.h"
+#include "../OpenGL/RHIValidation.h"
 #include "../../../Utils/Validate.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <limits>
 #include <set>
 
 #if defined(SPARK_SDL2_AVAILABLE) && !defined(_WIN32)
@@ -382,9 +384,10 @@ namespace Spark
 
                 // Create immediate command list with statistics tracking. It is created after the push
                 // function is loaded; it used to capture a null pointer and never bind any descriptor.
-                m_immediateCommandList = std::make_unique<VulkanCommandList>(
-                    m_device, m_deviceFns, m_commandPool, true, &m_statistics,
-                    m_pushDescriptorSupported ? VK_NULL_HANDLE : m_descriptorPool, m_bindingLayout);
+                m_immediateCommandList =
+                    std::make_unique<VulkanCommandList>(m_device, m_deviceFns, m_commandPool, true, &m_statistics,
+                                                        m_pushDescriptorSupported ? VK_NULL_HANDLE : m_descriptorPool,
+                                                        m_bindingLayout, m_maxViewportWidth, m_maxViewportHeight);
 
                 // Create per-frame synchronization primitives
                 m_frameFences.resize(MAX_FRAMES_IN_FLIGHT);
@@ -985,8 +988,14 @@ namespace Spark
 
             void VulkanDevice::QueryCapabilities()
             {
-                VkPhysicalDeviceProperties properties;
+                VkPhysicalDeviceProperties properties{};
                 m_instanceFns.GetPhysicalDeviceProperties(m_physicalDevice, &properties);
+
+                // Keep both the dimensions and their positive endpoints inside the device's limits.
+                m_maxViewportWidth = std::min(static_cast<float>(properties.limits.maxViewportDimensions[0]),
+                                              properties.limits.viewportBoundsRange[1]);
+                m_maxViewportHeight = std::min(static_cast<float>(properties.limits.maxViewportDimensions[1]),
+                                               properties.limits.viewportBoundsRange[1]);
 
                 m_capabilities.deviceName = properties.deviceName;
                 // Report the effective API version (what we requested, not device max)
@@ -1424,7 +1433,8 @@ namespace Spark
 
             std::unique_ptr<IRHIBuffer> VulkanDevice::CreateBuffer(const RHIBufferDesc& desc)
             {
-                if (m_device == VK_NULL_HANDLE)
+                if (m_device == VK_NULL_HANDLE || desc.size == 0 ||
+                    (desc.initialData != nullptr && desc.size > std::numeric_limits<size_t>::max()))
                 {
                     return nullptr;
                 }
@@ -1930,17 +1940,24 @@ namespace Spark
 
             void* VulkanDevice::MapBuffer(IRHIBuffer* buffer)
             {
-                auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
-                if (!vkBuf || !vkBuf->IsHostVisible())
+                auto* vkBuf = dynamic_cast<VulkanBuffer*>(buffer);
+                if (m_device == VK_NULL_HANDLE || !vkBuf || !vkBuf->IsValid() ||
+                    vkBuf->GetVkMemory() == VK_NULL_HANDLE || !vkBuf->IsHostVisible() || vkBuf->GetSize() == 0 ||
+                    vkBuf->GetSize() > std::numeric_limits<size_t>::max())
                 {
                     // Mapping device-local memory is invalid; Static buffers are written with UpdateBuffer.
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                                     "VulkanDevice::MapBuffer: buffer is not host-visible (Static access)");
                     return nullptr;
                 }
+                if (vkBuf->GetMappedPtr())
+                {
+                    return vkBuf->GetMappedPtr();
+                }
                 void* mapped = nullptr;
                 if (m_deviceFns.MapMemory(m_device, vkBuf->GetVkMemory(), 0, vkBuf->GetSize(), 0, &mapped) !=
-                    VK_SUCCESS)
+                        VK_SUCCESS ||
+                    !mapped)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "VulkanDevice::MapBuffer: vkMapMemory failed");
                     vkBuf->SetMappedPtr(nullptr);
@@ -1952,7 +1969,7 @@ namespace Spark
 
             void VulkanDevice::UnmapBuffer(IRHIBuffer* buffer)
             {
-                auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
+                auto* vkBuf = dynamic_cast<VulkanBuffer*>(buffer);
                 if (!vkBuf || !vkBuf->GetMappedPtr())
                 {
                     return;
@@ -1963,9 +1980,9 @@ namespace Spark
 
             void VulkanDevice::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
-                auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
-                // IsBufferRangeValid avoids `offset + size`, which wrapped for a huge offset.
-                if (!vkBuf || !data || !IsBufferRangeValid(vkBuf->GetSize(), offset, size))
+                auto* vkBuf = dynamic_cast<VulkanBuffer*>(buffer);
+                if (m_device == VK_NULL_HANDLE || !vkBuf || !vkBuf->IsValid() ||
+                    !Validation::ValidUpdate(vkBuf->GetSize(), offset, size, data))
                 {
                     return;
                 }
@@ -1974,11 +1991,15 @@ namespace Spark
                     UploadViaStaging(vkBuf->GetVkBuffer(), data, size, offset);
                     return;
                 }
+                const bool alreadyMapped = vkBuf->GetMappedPtr() != nullptr;
                 void* mapped = MapBuffer(buffer);
                 if (mapped)
                 {
                     memcpy(static_cast<uint8_t*>(mapped) + offset, data, size);
-                    UnmapBuffer(buffer);
+                    if (!alreadyMapped)
+                    {
+                        UnmapBuffer(buffer);
+                    }
                 }
             }
 
@@ -2181,6 +2202,11 @@ namespace Spark
             bool VulkanDevice::UploadViaStaging(VkBuffer destination, const void* data, VkDeviceSize size,
                                                 VkDeviceSize offset)
             {
+                if (destination == VK_NULL_HANDLE || data == nullptr || size == 0 ||
+                    size > std::numeric_limits<size_t>::max() || offset > UINT64_MAX - size)
+                {
+                    return false;
+                }
                 VkBuffer stagingBuffer = VK_NULL_HANDLE;
                 VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
                 if (!CreateHostBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, stagingBuffer, stagingMemory))
@@ -2292,9 +2318,10 @@ namespace Spark
 
             std::unique_ptr<IRHICommandList> VulkanDevice::CreateDeferredCommandList()
             {
-                return std::make_unique<VulkanCommandList>(
-                    m_device, m_deviceFns, m_commandPool, false, nullptr,
-                    m_pushDescriptorSupported ? VK_NULL_HANDLE : m_descriptorPool, m_bindingLayout);
+                return std::make_unique<VulkanCommandList>(m_device, m_deviceFns, m_commandPool, false, nullptr,
+                                                           m_pushDescriptorSupported ? VK_NULL_HANDLE
+                                                                                     : m_descriptorPool,
+                                                           m_bindingLayout, m_maxViewportWidth, m_maxViewportHeight);
             }
 
             void VulkanDevice::ExecuteCommandList(IRHICommandList* commandList)

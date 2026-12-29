@@ -7,6 +7,7 @@
 
 #include "MetalDevice.h"
 #include "../RHIFormatUtils.h"
+#include "../OpenGL/RHIValidation.h"
 
 #include "../../../Utils/Logger.h"
 #include "../../../Utils/LogMacros.h"
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <utility>
 
 namespace Spark
 {
@@ -29,6 +31,29 @@ namespace Spark
                 static NSString* ToNSString(const std::string& value)
                 {
                     return [NSString stringWithUTF8String:value.c_str()];
+                }
+
+                // Borrows the current descriptor on the recording thread. No allocation or ownership transfer.
+                static std::pair<uint32_t, uint32_t> RenderExtent(MTLRenderPassDescriptor* descriptor)
+                {
+                    uint32_t width = 16384;
+                    uint32_t height = 16384;
+                    for (NSUInteger i = 0; i < 8; ++i)
+                    {
+                        id<MTLTexture> texture = descriptor.colorAttachments[i].texture;
+                        if (texture != nil)
+                        {
+                            width = static_cast<uint32_t>(std::min<NSUInteger>(width, texture.width));
+                            height = static_cast<uint32_t>(std::min<NSUInteger>(height, texture.height));
+                        }
+                    }
+                    id<MTLTexture> depth = descriptor.depthAttachment.texture;
+                    if (depth != nil)
+                    {
+                        width = static_cast<uint32_t>(std::min<NSUInteger>(width, depth.width));
+                        height = static_cast<uint32_t>(std::min<NSUInteger>(height, depth.height));
+                    }
+                    return {width, height};
                 }
             } // namespace
 
@@ -421,19 +446,25 @@ namespace Spark
 
             void MetalCommandList::SetViewport(const RHIViewport& viewport)
             {
+                // The viewport defines the transform. Only the scissor clips to the active attachments.
+                RHIViewport sanitized = viewport;
+                if (!Validation::SanitizeViewport(sanitized))
+                {
+                    return;
+                }
                 EnsureRenderEncoder();
                 if (!m_renderEncoder)
                 {
                     return;
                 }
 
-                MTLViewport metalViewport;
-                metalViewport.originX = viewport.x;
-                metalViewport.originY = viewport.y;
-                metalViewport.width = viewport.width;
-                metalViewport.height = viewport.height;
-                metalViewport.znear = viewport.minDepth;
-                metalViewport.zfar = viewport.maxDepth;
+                MTLViewport metalViewport{};
+                metalViewport.originX = sanitized.x;
+                metalViewport.originY = sanitized.y;
+                metalViewport.width = sanitized.width;
+                metalViewport.height = sanitized.height;
+                metalViewport.znear = sanitized.minDepth;
+                metalViewport.zfar = sanitized.maxDepth;
                 [m_renderEncoder.Get() setViewport:metalViewport];
             }
 
@@ -445,11 +476,13 @@ namespace Spark
                     return;
                 }
 
-                MTLScissorRect scissorRect;
-                scissorRect.x = static_cast<NSUInteger>(std::max(0, rect.left));
-                scissorRect.y = static_cast<NSUInteger>(std::max(0, rect.top));
-                scissorRect.width = static_cast<NSUInteger>(std::max(0, rect.right - rect.left));
-                scissorRect.height = static_cast<NSUInteger>(std::max(0, rect.bottom - rect.top));
+                const auto [width, height] = RenderExtent(m_currentRenderPassDesc);
+                const RHIScissorRect sanitized = Validation::SanitizeScissor(rect, width, height);
+                MTLScissorRect scissorRect{};
+                scissorRect.x = static_cast<NSUInteger>(sanitized.left);
+                scissorRect.y = static_cast<NSUInteger>(sanitized.top);
+                scissorRect.width = static_cast<NSUInteger>(int64_t{sanitized.right} - sanitized.left);
+                scissorRect.height = static_cast<NSUInteger>(int64_t{sanitized.bottom} - sanitized.top);
                 [m_renderEncoder.Get() setScissorRect:scissorRect];
             }
 
@@ -870,12 +903,19 @@ namespace Spark
 
             std::unique_ptr<IRHIBuffer> MetalDevice::CreateBuffer(const RHIBufferDesc& desc)
             {
+                if (desc.size == 0 || desc.size > std::numeric_limits<NSUInteger>::max() ||
+                    desc.size > std::numeric_limits<size_t>::max())
+                {
+                    return nullptr;
+                }
                 MTLResourceOptions options = ConvertBufferAccess(desc.access);
                 if (desc.initialData != nullptr)
                 {
                     options = MTLResourceStorageModeShared;
                 }
-                id<MTLBuffer> buffer = [m_device.Get() newBufferWithLength:desc.size options:options];
+                auto allocation =
+                    ObjCHandle<id<MTLBuffer>>::Adopt([m_device.Get() newBufferWithLength:desc.size options:options]);
+                id<MTLBuffer> buffer = allocation.Get();
                 if (buffer == nil)
                 {
                     return nullptr;
@@ -883,7 +923,12 @@ namespace Spark
 
                 if (desc.initialData != nullptr && desc.size > 0)
                 {
-                    std::memcpy([buffer contents], desc.initialData, static_cast<size_t>(desc.size));
+                    void* mapped = [buffer contents];
+                    if (mapped == nullptr)
+                    {
+                        return nullptr;
+                    }
+                    std::memcpy(mapped, desc.initialData, static_cast<size_t>(desc.size));
                 }
 
                 if (!desc.debugName.empty())
@@ -1192,7 +1237,11 @@ namespace Spark
             void* MetalDevice::MapBuffer(IRHIBuffer* buffer)
             {
                 auto* metalBuffer = dynamic_cast<MetalBuffer*>(buffer);
-                if (metalBuffer == nullptr || [metalBuffer->GetMTLBuffer() storageMode] == MTLStorageModePrivate)
+                if (metalBuffer == nullptr || !metalBuffer->IsValid() ||
+                    metalBuffer->GetSize() == 0 ||
+                    metalBuffer->GetSize() > std::numeric_limits<size_t>::max() ||
+                    metalBuffer->GetSize() > [metalBuffer->GetMTLBuffer() length] ||
+                    [metalBuffer->GetMTLBuffer() storageMode] == MTLStorageModePrivate)
                 {
                     return nullptr;
                 }
@@ -1204,8 +1253,8 @@ namespace Spark
             void MetalDevice::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
                 auto* metalBuffer = dynamic_cast<MetalBuffer*>(buffer);
-                if (metalBuffer == nullptr || data == nullptr ||
-                    !IsBufferRangeValid(metalBuffer->GetSize(), offset, size))
+                if (metalBuffer == nullptr || !metalBuffer->IsValid() ||
+                    !Validation::ValidUpdate(metalBuffer->GetSize(), offset, size, data))
                 {
                     return;
                 }
@@ -1216,6 +1265,10 @@ namespace Spark
                     return; // Private storage has no CPU mapping.
                 }
                 std::memcpy(base + offset, data, size);
+                if ([metalBuffer->GetMTLBuffer() storageMode] == MTLStorageModeManaged)
+                {
+                    [metalBuffer->GetMTLBuffer() didModifyRange:NSMakeRange(offset, size)];
+                }
             }
 
             void MetalDevice::UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel,

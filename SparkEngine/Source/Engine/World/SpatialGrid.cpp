@@ -45,6 +45,10 @@ namespace Spark::World
 
     void SpatialGrid::AddEntity(entt::entity entity, float x, float z)
     {
+        if (!std::isfinite(x) || !std::isfinite(z))
+        {
+            return;
+        }
         // Remove first if already tracked (idempotent add)
         RemoveEntity(entity);
 
@@ -79,6 +83,10 @@ namespace Spark::World
 
     void SpatialGrid::MoveEntity(entt::entity entity, float newX, float newZ)
     {
+        if (!std::isfinite(newX) || !std::isfinite(newZ))
+        {
+            return;
+        }
         CellCoord newCoord = WorldToCell(newX, newZ);
 
         auto it = m_entityCells.find(entity);
@@ -198,14 +206,22 @@ namespace Spark::World
     {
         // Convert player positions to cell coordinates with the activation range
         // expressed in cell units for faster distance checks
-        float cellActivationRange = activationRange / m_cellSize;
-        float cellActivationRangeSq = cellActivationRange * cellActivationRange;
+        if (!std::isfinite(activationRange) || activationRange < 0.0f || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
+            return;
+        }
+        const double cellActivationRange = static_cast<double>(activationRange) / m_cellSize;
+        const double cellActivationRangeSq = cellActivationRange * cellActivationRange;
 
         // Precompute player cell coordinates
         std::vector<CellCoord> playerCells;
         playerCells.reserve(playerPositions.size());
         for (const auto& [px, pz] : playerPositions)
         {
+            if (!std::isfinite(px) || !std::isfinite(pz))
+            {
+                return; // An incomplete player snapshot cannot safely deactivate cells.
+            }
             playerCells.push_back(WorldToCell(px, pz));
         }
 
@@ -231,7 +247,7 @@ namespace Spark::World
             }
             else
             {
-                cell.timeSincePlayerNearby += deltaTime;
+                cell.timeSincePlayerNearby = std::min(m_unloadDelay, cell.timeSincePlayerNearby + deltaTime);
 
                 if (cell.timeSincePlayerNearby >= m_unloadDelay)
                 {

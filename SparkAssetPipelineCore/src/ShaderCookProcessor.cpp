@@ -217,13 +217,35 @@ namespace Spark::AssetPipeline
     // Borrows inputs for this call and replaces output only after all permutations succeed.
     // Any thread. Owns offline buffers and child compiler lifetime, with no retained state.
     bool ShaderCookProcessor::Cook(std::span<const uint8_t> source, std::string_view filename,
-                                   const ShaderCookOptions& options, std::vector<uint8_t>& output, std::string& error)
+                                   const ShaderCookOptions& options, std::vector<uint8_t>& output, std::string& error,
+                                   std::string* normalizedSourceSha256)
     {
         output.clear();
         error.clear();
         if (source.empty() || source.size() > 64ULL * 1024 * 1024 || filename.empty() || options.entryPoint.empty())
         {
             error = "Invalid or oversized shader input";
+            return false;
+        }
+        // The compiler, source fallback and cache must all see the same bytes.
+        // Keep lone CR bytes intact and leave raw passthrough to the caller.
+        std::vector<uint8_t> normalized;
+        if (std::find(source.begin(), source.end(), '\r') != source.end())
+        {
+            normalized.reserve(source.size());
+            for (size_t i = 0; i < source.size(); ++i)
+            {
+                if (source[i] == '\r' && i + 1 < source.size() && source[i + 1] == '\n')
+                {
+                    continue;
+                }
+                normalized.push_back(source[i]);
+            }
+            source = normalized;
+        }
+        if (normalizedSourceSha256 && !ComputeSha256(source, *normalizedSourceSha256))
+        {
+            error = "Cannot hash shader source";
             return false;
         }
         const std::string_view text(reinterpret_cast<const char*>(source.data()), source.size());

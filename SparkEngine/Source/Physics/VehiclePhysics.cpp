@@ -317,8 +317,11 @@ void VehiclePhysics::DetachFromPhysicsSystem()
 
 void VehiclePhysics::SetInput(float throttle, float brake, float steerAngle, float handbrake)
 {
-    if (!m_joltController)
+    if (!m_joltController || !std::isfinite(throttle) || !std::isfinite(brake) || !std::isfinite(steerAngle) ||
+        !std::isfinite(handbrake))
+    {
         return;
+    }
 
     throttle = std::clamp(throttle, -1.0f, 1.0f);
     brake = std::clamp(brake, 0.0f, 1.0f);

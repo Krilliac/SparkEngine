@@ -638,11 +638,18 @@ void SparkGameMMOModule::ShutdownSystems()
 
 void SparkGameMMOModule::OnUpdate(float deltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
         return;
+    }
+
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
 
     if (m_engineSystems)
-        m_engineSystems->Update(deltaTime);
+    {
+        m_engineSystems->Update(clampedDelta);
+    }
 
 #ifdef ENABLE_NETWORKING
     if (m_networkStartPending && m_context && m_context->GetNetwork())
@@ -654,39 +661,41 @@ void SparkGameMMOModule::OnUpdate(float deltaTime)
     }
     if (m_sessionGate)
     {
-        m_sessionGate->Update(deltaTime);
+        m_sessionGate->Update(clampedDelta);
     }
 #endif
 
 #ifdef ENABLE_NETWORKING
     // Drive the network server tick (processes socket I/O, bridges to WorldServer)
-    m_worldSetup->ServerTick(deltaTime);
+    m_worldSetup->ServerTick(clampedDelta);
 #endif
 
-    m_worldSetup->Update(deltaTime);
-    m_playerSystem->Update(deltaTime);
-    m_chatSystem->Update(deltaTime);
+    m_worldSetup->Update(clampedDelta);
+    m_playerSystem->Update(clampedDelta);
+    m_chatSystem->Update(clampedDelta);
 
-    m_loginUI->Update(deltaTime);
-    m_gameplaySession->Update(deltaTime);
+    m_loginUI->Update(clampedDelta);
+    m_gameplaySession->Update(clampedDelta);
     SyncShowcaseWorld();
 
     // Update gameplay systems
-    m_tradingSystem->Update(deltaTime);
-    m_partySystem->Update(deltaTime);
-    m_dungeonSystem->Update(deltaTime);
-    m_worldBossSystem->Update(deltaTime);
+    m_tradingSystem->Update(clampedDelta);
+    m_partySystem->Update(clampedDelta);
+    m_dungeonSystem->Update(clampedDelta);
+    m_worldBossSystem->Update(clampedDelta);
 
-    m_accountSystem->Update(deltaTime);
+    m_accountSystem->Update(clampedDelta);
 
     if (m_persistenceSystem)
     {
-        m_persistenceSystem->Update(deltaTime);
+        m_persistenceSystem->Update(clampedDelta);
         if (m_persistenceSystem->IsAutoSaveDue())
         {
             const auto save = m_gameplaySession->BuildSaveData();
             if (save.accountId != 0 && save.characterId != 0)
+            {
                 m_persistenceSystem->SaveCharacterAsync(save);
+            }
             m_persistenceSystem->SaveWorldAsync(CaptureWorld(*m_guildSystem));
             m_persistenceSystem->ResetAutoSaveTimer();
         }
@@ -695,24 +704,32 @@ void SparkGameMMOModule::OnUpdate(float deltaTime)
 
 void SparkGameMMOModule::OnFixedUpdate(float fixedDeltaTime)
 {
-    if (!m_initialized || m_paused)
+    if (!m_initialized || m_paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+    {
         return;
+    }
 
-    m_playerSystem->FixedUpdate(fixedDeltaTime);
+    constexpr float kMaxFrameDeltaSeconds = 0.25f;
+    const float clampedDelta = (std::min)(fixedDeltaTime, kMaxFrameDeltaSeconds);
+    m_playerSystem->FixedUpdate(clampedDelta);
 }
 
 void SparkGameMMOModule::OnRender()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     m_playerSystem->Render();
 }
 
 void SparkGameMMOModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (!m_initialized || width <= 0 || height <= 0)
+    {
+        return;
+    }
 }
 
 void SparkGameMMOModule::OnPause()

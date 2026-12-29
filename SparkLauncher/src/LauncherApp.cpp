@@ -6,13 +6,13 @@
  */
 
 #include "LauncherApp.h"
-#include "LauncherPaths.h"
 
 #include "Utils/FolderDialog.h"
 
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -39,22 +39,6 @@ namespace SparkLauncher
             return true;
         }
 
-        /// The single .sparkproject file in @p folder, or an empty path when there is none.
-        fs::path FindProjectFileIn(const fs::path& folder)
-        {
-            std::error_code iterateError;
-            for (fs::directory_iterator it(folder, iterateError), end; !iterateError && it != end;
-                 it.increment(iterateError))
-            {
-                std::error_code entryError;
-                if (it->is_regular_file(entryError) && it->path().extension() == ".sparkproject")
-                {
-                    return it->path();
-                }
-            }
-            return {};
-        }
-
         /// Characters ProjectManager refuses in a project name (it is also a folder name).
         bool HasForbiddenNameCharacter(std::string_view name)
         {
@@ -77,6 +61,11 @@ namespace SparkLauncher
             return false;
         }
         m_engineDirectory = PathToUtf8(GetLauncherExecutablePath().parent_path());
+        const auto recentDirectory = PathFromUtf8(SparkEditor::ProjectManager::GetEditorDataDirectory());
+        if (recentDirectory)
+        {
+            m_recentProjectsFile = *recentDirectory / "RecentProjects.json";
+        }
         LoadTemplates();
         DefaultNewProjectLocation();
         RefreshRecentProjects();
@@ -156,8 +145,39 @@ namespace SparkLauncher
 
     void LauncherApp::RefreshRecentProjects()
     {
-        m_projectManager->RefreshRecentProjects();
-        m_recentProjects = m_projectManager->GetRecentProjects();
+        m_recentProjects = ReadLauncherRecentProjects(m_recentProjectsFile);
+    }
+
+    bool LauncherApp::OpenAndRemember(const std::string& path, const std::string& originalPath)
+    {
+        auto projects = RecentHistory::Snapshot(m_recentProjectsFile, m_recentProjects);
+        if (!m_projectManager->OpenProject(path))
+        {
+            ReportStatus("Failed to open " + path, true);
+            return false;
+        }
+        if (!originalPath.empty() && originalPath != path)
+        {
+            m_projectManager->RemoveRecentProject(originalPath);
+            RecentHistory::Erase(projects, originalPath);
+        }
+        RememberCurrentProject(std::move(projects));
+        return true;
+    }
+
+    void LauncherApp::RememberCurrentProject(RecentHistory::List projects)
+    {
+        RecentHistory::RecordOpen(projects, *m_projectManager);
+        m_recentProjects = std::move(projects);
+        PersistRecentProjects();
+    }
+
+    void LauncherApp::PersistRecentProjects()
+    {
+        if (!WriteLauncherRecentProjects(m_recentProjectsFile, m_recentProjects))
+        {
+            std::fprintf(stderr, "SparkLauncher: could not save recent projects\n");
+        }
     }
 
     void LauncherApp::OpenExistingProject()
@@ -172,30 +192,19 @@ namespace SparkLauncher
         // it only becomes text again as UTF-8 (ProjectManager, status line).
         const fs::path folderPath(folder);
         // A project directory contains a single .sparkproject file.
-        const fs::path chosen = FindProjectFileIn(folderPath);
+        const fs::path chosen = FindLauncherProjectFile(folderPath);
         if (chosen.empty())
         {
             ReportStatus("No .sparkproject file found in " + PathToUtf8(folderPath), true);
         }
-        else if (!m_projectManager->OpenProject(PathToUtf8(chosen)))
-        {
-            ReportStatus("Failed to open " + PathToUtf8(chosen), true);
-        }
-        else
+        else if (OpenAndRemember(PathToUtf8(chosen)))
         {
             SpawnTarget(chosen, LaunchTarget::Editor);
         }
-        RefreshRecentProjects();
     }
 
     void LauncherApp::OpenRecentProject(const SparkEditor::RecentProject& project, LaunchTarget target)
     {
-        if (target == LaunchTarget::Editor && !m_projectManager->OpenProject(project.path))
-        {
-            ReportStatus("Failed to open " + project.path, true);
-            RefreshRecentProjects();
-            return;
-        }
         // ProjectManager stores recent-project paths as UTF-8 text.
         auto projectFile = PathFromUtf8(project.path);
         if (!projectFile)
@@ -203,43 +212,49 @@ namespace SparkLauncher
             ReportStatus(projectFile.error() + ": " + project.path, true);
             return;
         }
+        if (target == LaunchTarget::Editor && !OpenAndRemember(project.path))
+        {
+            RefreshRecentProjects();
+            return;
+        }
         SpawnTarget(*projectFile, target);
-        RefreshRecentProjects();
+        if (target != LaunchTarget::Editor)
+        {
+            RefreshRecentProjects();
+        }
     }
 
     void LauncherApp::LocateRecentProject(const SparkEditor::RecentProject& project)
     {
+        // Refresh replaces the vector that may own the supplied reference.
+        const std::string originalPath = project.path;
+        const std::string projectName = project.name;
         std::string folder;
         if (!SparkEditor::Utils::BrowseForFolder(folder, "Locate Project Folder"))
         {
             return;
         }
         const fs::path folderPath(folder);
-        const fs::path chosen = FindProjectFileIn(folderPath);
+        const fs::path chosen = FindLauncherProjectFile(folderPath);
         if (chosen.empty())
         {
             ReportStatus("No .sparkproject file found in " + PathToUtf8(folderPath), true);
             return;
         }
         const std::string chosenText = PathToUtf8(chosen);
-        if (!m_projectManager->OpenProject(chosenText))
+        if (OpenAndRemember(chosenText, originalPath))
         {
-            ReportStatus("Failed to open " + chosenText, true);
-            return;
+            ReportStatus("Located " + projectName + " at " + chosenText, false);
         }
-        // OpenProject recorded the new location; drop the stale entry unless it is the same file.
-        if (project.path != chosenText)
-        {
-            m_projectManager->RemoveRecentProject(project.path);
-        }
-        RefreshRecentProjects();
-        ReportStatus("Located " + project.name + " at " + chosenText, false);
     }
 
     void LauncherApp::RemoveRecentProject(const std::string& path)
     {
+        auto projects = RecentHistory::Snapshot(m_recentProjectsFile, m_recentProjects);
         m_projectManager->RemoveRecentProject(path);
-        RefreshRecentProjects();
+        RecentHistory::Erase(projects, path);
+        m_recentProjects = std::move(projects);
+        PersistRecentProjects();
     }
 
     void LauncherApp::SelectTemplate(int index)
@@ -333,12 +348,14 @@ namespace SparkLauncher
             return;
         }
 
+        auto projects = RecentHistory::Snapshot(m_recentProjectsFile, m_recentProjects);
         if (!m_projectManager->CreateProjectFromTemplate(m_form.name, PathToUtf8(projectRoot), tpl.directoryName))
         {
             ReportStatus("CreateProjectFromTemplate failed for " + tpl.directoryName, true);
             return;
         }
 
+        RememberCurrentProject(std::move(projects));
         fs::path projectFileName = projectRoot.filename();
         projectFileName += ".sparkproject";
         const fs::path sparkproj = projectRoot / projectFileName;
@@ -350,7 +367,6 @@ namespace SparkLauncher
         }
 
         SpawnTarget(sparkproj, LaunchTarget::Editor);
-        RefreshRecentProjects();
     }
 
     bool LauncherApp::SpawnTarget(const fs::path& projectFile, LaunchTarget target)

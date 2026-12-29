@@ -9,6 +9,7 @@
 #ifndef _WIN32
 
 #include "LauncherBackend.h"
+#include "LauncherPaths.h"
 #include "LauncherViews.h"
 
 #include "SparkUI/Dpi.h"
@@ -101,7 +102,7 @@ namespace SparkLauncher
         SDL_GL_MakeCurrent(g_window, g_glContext);
         SDL_GL_SetSwapInterval(1);
 
-        const float dpiScale = Spark::Ui::WindowDpiScale(g_window);
+        const float dpiScale = SanitizeLauncherScale(Spark::Ui::WindowDpiScale(g_window));
         ApplyScaledGeometry(spec, dpiScale);
 
         IMGUI_CHECKVERSION();
@@ -125,28 +126,47 @@ namespace SparkLauncher
 
     bool Backend_BeginFrame()
     {
-        SDL_Event e;
+        SDL_Event e{};
         while (SDL_PollEvent(&e))
         {
             ImGui_ImplSDL2_ProcessEvent(&e);
             if (e.type == SDL_QUIT)
+            {
                 g_quit = true;
+            }
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
                      e.window.windowID == SDL_GetWindowID(g_window))
+            {
                 g_quit = true;
+            }
 #if SDL_VERSION_ATLEAST(2, 0, 18)
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED &&
                      e.window.windowID == SDL_GetWindowID(g_window))
-                Spark::Ui::RequestScale(Spark::Ui::WindowDpiScale(g_window), Spark::Ui::UserScale());
+            {
+                Spark::Ui::RequestScale(SanitizeLauncherScale(Spark::Ui::WindowDpiScale(g_window)),
+                                        SanitizeLauncherScale(Spark::Ui::UserScale()));
+            }
 #endif
         }
         if (g_quit)
+        {
             return false;
+        }
 
         // A display change received above is applied here, between frames.
         Spark::Ui::BeginFrameScale();
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL2_NewFrame();
+        ImGuiIO& io = ImGui::GetIO();
+        if ((SDL_GetWindowFlags(g_window) & SDL_WINDOW_MINIMIZED) != 0 ||
+            !IsLauncherExtentUsable(io.DisplaySize.x, io.DisplaySize.y))
+        {
+            io.DisplaySize = ImVec2(0.0f, 0.0f);
+        }
+        if (!IsLauncherExtentUsable(io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y))
+        {
+            io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+        }
         ImGui::NewFrame();
         return true;
     }
@@ -156,6 +176,12 @@ namespace SparkLauncher
         ImGui::Render();
         int w = 0, h = 0;
         SDL_GL_GetDrawableSize(g_window, &w, &h);
+        const ImGuiIO& io = ImGui::GetIO();
+        if (w <= 0 || h <= 0 || !IsLauncherExtentUsable(io.DisplaySize.x, io.DisplaySize.y))
+        {
+            SDL_Delay(50);
+            return;
+        }
         glViewport(0, 0, w, h);
         const Spark::Ui::Rgba sunken = Spark::Ui::Get(Spark::Ui::ActiveTokens(), Spark::Ui::Role::SurfaceSunken);
         glClearColor(sunken.r, sunken.g, sunken.b, 1.0f);

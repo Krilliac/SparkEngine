@@ -33,9 +33,9 @@ namespace Spark::Animation
      *
      * Keyframes within a `BoneAnimation` must be sorted in ascending time order.
      */
-        float time;
+        float time = 0.0f;
         /** @brief 3D vector value at this keyframe (position or scale). */
-        XMFLOAT3 value;
+        XMFLOAT3 value{0.0f, 0.0f, 0.0f};
     };
 
     /**
@@ -47,14 +47,14 @@ namespace Spark::Animation
     struct QuatKey
     {
         /** @brief Time in seconds at which this keyframe occurs. Sorted ascending within a BoneAnimation. */
-        float time;
+        float time = 0.0f;
 
         /**
      * @brief Quaternion rotation value at this keyframe stored as (X, Y, Z, W).
      *
      * Must be normalized. SLERP is used for interpolation.
      */
-        XMFLOAT4 value; ///< Quaternion rotation (x, y, z, w)
+        XMFLOAT4 value{0.0f, 0.0f, 0.0f, 1.0f}; ///< Quaternion rotation (x, y, z, w)
     };
 
     /**
@@ -187,8 +187,12 @@ namespace Spark::Animation
         const BoneAnimation* FindChannel(const std::string& boneName) const
         {
             for (const auto& ch : channels)
+            {
                 if (ch.boneName == boneName)
+                {
                     return &ch;
+                }
+            }
             return nullptr;
         }
     };

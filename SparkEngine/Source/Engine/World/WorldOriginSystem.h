@@ -38,6 +38,7 @@
 #include "../../Core/Platform.h"
 #endif
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -100,7 +101,13 @@ namespace Spark::World
          * @brief Set the distance threshold that triggers origin rebasing
          * @param threshold Distance in world units (default: 5000.0)
          */
-        void SetRebasingThreshold(float threshold) { m_threshold = threshold > 0.0f ? threshold : m_threshold; }
+        void SetRebasingThreshold(float threshold)
+        {
+            if (std::isfinite(threshold))
+            {
+                m_threshold = threshold >= 1.0f ? threshold : 1.0f;
+            }
+        }
 
         /**
          * @brief Get the current rebasing threshold
@@ -152,7 +159,7 @@ namespace Spark::World
          */
         void ForceRebase(entt::registry& registry, const DirectX::XMFLOAT3& offset);
 
-        // -- Coordinate conversion --
+        // -- Coordinate conversion (invalid inputs or unrepresentable results return zero) --
 
         /**
          * @brief Convert a local-space position to absolute world coordinates
@@ -173,6 +180,10 @@ namespace Spark::World
          */
         Double3 LocalToAbsoluteDouble(const DirectX::XMFLOAT3& localPos) const
         {
+            if (!std::isfinite(localPos.x) || !std::isfinite(localPos.y) || !std::isfinite(localPos.z))
+            {
+                return {};
+            }
             return {static_cast<double>(localPos.x) + m_accumulatedOffsetDouble.x,
                     static_cast<double>(localPos.y) + m_accumulatedOffsetDouble.y,
                     static_cast<double>(localPos.z) + m_accumulatedOffsetDouble.z};
@@ -183,9 +194,9 @@ namespace Spark::World
          */
         DirectX::XMFLOAT3 AbsoluteDoubleToLocal(const Double3& absolutePos) const
         {
-            return {static_cast<float>(absolutePos.x - m_accumulatedOffsetDouble.x),
-                    static_cast<float>(absolutePos.y - m_accumulatedOffsetDouble.y),
-                    static_cast<float>(absolutePos.z - m_accumulatedOffsetDouble.z)};
+            return ToFloatOrZero({absolutePos.x - m_accumulatedOffsetDouble.x,
+                                  absolutePos.y - m_accumulatedOffsetDouble.y,
+                                  absolutePos.z - m_accumulatedOffsetDouble.z});
         }
 
         /**
@@ -208,11 +219,14 @@ namespace Spark::World
         const OriginRebasingStats& GetStats() const { return m_stats; }
 
         /**
-         * @brief Reset the origin system to initial state
+         * @brief Clear world offsets, statistics and callbacks, retaining configuration.
          */
         void Reset();
 
       private:
+        static DirectX::XMFLOAT3 ToFloatOrZero(const Double3& position);
+        bool TryRebase(entt::registry& registry, DirectX::XMFLOAT3 offset);
+
         /**
          * @brief Apply an offset to all entity transforms in the registry
          */

@@ -463,6 +463,28 @@ namespace Spark
                 uint32_t parentId;
             };
             std::vector<PendingParent> pending;
+            std::vector<entt::entity> createdEntities;
+            createdEntities.reserve(entities.size());
+            bool committed = false;
+            struct CreatedEntityRollback
+            {
+                World& targetWorld;
+                std::vector<entt::entity>& created;
+                bool& done;
+                ~CreatedEntityRollback()
+                {
+                    if (!done)
+                    {
+                        for (auto it = created.rbegin(); it != created.rend(); ++it)
+                        {
+                            if (targetWorld.GetRegistry().valid(*it))
+                            {
+                                targetWorld.DestroyEntity(*it);
+                            }
+                        }
+                    }
+                }
+            } rollbackGuard{world, createdEntities, committed};
 
             size_t entityIndex = 0;
             for (const json& ent : entities)
@@ -477,6 +499,7 @@ namespace Spark
                                                      DescribeEntity(entityIndex - 1, ent), sid));
                 }
                 const entt::entity e = registry.create(hint);
+                createdEntities.push_back(e);
                 if (!name.empty())
                     registry.emplace<NameComponent>(e, NameComponent{name});
                 idMap.emplace(sid, e);
@@ -591,13 +614,18 @@ namespace Spark
                 auto it = idMap.find(p.parentId);
                 if (it == idMap.end())
                 {
-                    if (strictRecovery)
+                    if (!trustedSnapshot)
+                    {
                         return Reject(error, std::format("parent id {} is not in the scene", p.parentId));
+                    }
                     continue;
                 }
-                if (!world.SetParent(p.child, it->second) && strictRecovery)
+                if (!world.SetParent(p.child, it->second))
+                {
                     return Reject(error, std::format("parent id {} would create an invalid hierarchy", p.parentId));
+                }
             }
+            committed = true;
             return true;
         }
         catch (const std::exception& ex)
