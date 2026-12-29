@@ -111,7 +111,7 @@ Spark::Net::AreaServer AreaServer Start Stop ~AreaServer
 Spark::Net::DedicatedServer DedicatedServer GetStats Start Stop ~DedicatedServer
 Spark::Net::InstabilitySimulator GetInstance GetSettings InstabilitySimulator
 Spark::Net::InstabilitySimulator::DelayedPacket ~DelayedPacket
-Spark::Net::LagCompensation Clear Configure RecordSnapshot RewindRaycast
+Spark::Net::LagCompensation Clear Configure RecordSnapshot RewindRaycast SamplePose
 Spark::Net::NetBuffer ReadString ReadUint16 ReadUint32 ReadUint8 ReadVector3 WriteBytes WriteString WriteUint16
 Spark::Net::NetBuffer WriteUint32 WriteUint8 WriteVector3
 Spark::Net::NetworkManager BroadcastMessage ClearHandlers Connect Disconnect GetDiscoveryConfiguration

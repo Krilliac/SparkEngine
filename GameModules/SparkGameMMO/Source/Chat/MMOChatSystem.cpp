@@ -4,16 +4,18 @@
  */
 
 #include "MMOChatSystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
 #endif
+
+#include <algorithm>
 
 // Windows.h defines SendMessage as SendMessageA/SendMessageW — undo that
 #ifdef SendMessage
@@ -64,9 +66,8 @@ namespace MMO
 
         m_initialized = true;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO chat system initialized (4 channels)");
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO Chat] Chat system initialized (4 channels)");
+        Spark::ModuleLog::Info(m_context, "MMO chat system initialized (4 channels)");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO Chat] Chat system initialized (4 channels)");
         return true;
     }
 
@@ -81,17 +82,8 @@ namespace MMO
             return;
         }
 
-        // Register the module's OWN type, leaving the engine's built-in
-        // ChatMessage schema untouched (see kMMOChatMessageType above).
-        netMgr->GetPacketValidator().RegisterSchema(kMMOChatMessageType, {.minPayloadSize = 1,
-                                                                          .maxPayloadSize = 1024,
-                                                                          .requiresAuth = true,
-                                                                          .allowedFromClient = true,
-                                                                          .allowedFromServer = true,
-                                                                          .stringFieldOffset = 1});
-
-        netMgr->RegisterHandler(
-            kMMOChatMessageType,
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            *netMgr, kMMOChatMessageType,
             [weakInbox = std::weak_ptr<PendingNetworkInbox>(m_pendingInbox)](const Spark::Net::NetworkMessage& netMsg)
             {
                 if (auto inbox = weakInbox.lock())
@@ -106,6 +98,10 @@ namespace MMO
     void MMOChatSystem::EnqueueNetworkChat(PendingNetworkInbox& inbox, const Spark::Net::NetworkMessage& netMsg)
     {
         // Any thread (the DedicatedServer tick thread pumps NetworkManager): copy only.
+        if (netMsg.payload.empty() || netMsg.payload.size() > 1024)
+        {
+            return;
+        }
         std::lock_guard lock(inbox.mutex);
         if (inbox.messages.size() >= MAX_PENDING_NETWORK)
         {
@@ -146,7 +142,7 @@ namespace MMO
             return;
         }
 
-        if (netMgr.GetRole() == Spark::Net::NetworkRole::Server)
+        if (Spark::Net::NativeNetwork::InstanceGetRole(netMgr) == Spark::Net::NativeNetworkRole::Server)
         {
             if (!AllowsSender(senderId))
             {
@@ -156,21 +152,23 @@ namespace MMO
             // client-chosen and unauthenticated, so the relayed name always carries the server-assigned id.
             std::string connectionName;
             {
-                const auto clients = netMgr.GetClients();
-                const auto client = clients.find(senderId);
+                const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(netMgr);
+                const auto client =
+                    std::find_if(clients.begin(), clients.end(),
+                                 [senderId](const Spark::Net::NativeClientInfo& info) { return info.id == senderId; });
                 if (client == clients.end())
                 {
                     return;
                 }
-                connectionName = client->second.name;
+                connectionName = client->name;
             }
             std::optional<std::vector<uint8_t>> relayPayload =
                 BuildServerRelayPayload(received.payload, connectionName, senderId);
             if (!relayPayload)
             {
-                SPARK_LOG_WARN(Spark::LogCategory::Network,
-                               "MMO chat: dropped %s message from client %u (no server-side routing for it)",
-                               ChannelToString(decoded->channel), static_cast<unsigned>(senderId));
+                Spark::ModuleLog::Warn(m_context,
+                                       "MMO chat: dropped {} message from client {} (no server-side routing for it)",
+                                       ChannelToString(decoded->channel), senderId);
                 return;
             }
             Spark::Net::NetworkMessage relay;
@@ -178,7 +176,7 @@ namespace MMO
             relay.channel = received.channel;
             relay.senderID = senderId;
             relay.payload = std::move(*relayPayload);
-            netMgr.SendToAllExcept(senderId, relay);
+            Spark::Net::NativeNetwork::InstanceSendToAllExcept(netMgr, senderId, relay);
             decoded->senderName = ServerAttributedSenderName(connectionName, senderId);
         }
 
@@ -195,8 +193,8 @@ namespace MMO
             m_history.pop_front();
         }
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[" + std::string(ChannelToString(msg.channel)) + "] " + msg.senderName + ": " + msg.text);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[" + std::string(ChannelToString(msg.channel)) + "] " +
+                                                                msg.senderName + ": " + msg.text);
     }
 #endif
 
@@ -216,11 +214,12 @@ namespace MMO
 #ifdef ENABLE_NETWORKING
         // Refuse to put a "private" message on the wire when nothing can route it privately.
         if (auto* netMgr = m_context ? m_context->GetNetwork() : nullptr;
-            netMgr && netMgr->GetRole() != Spark::Net::NetworkRole::None && !IsNetworkRoutableChannel(channel))
+            netMgr && Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) != Spark::Net::NativeNetworkRole::None &&
+            !IsNetworkRoutableChannel(channel))
         {
-            Spark::SimpleConsole::GetInstance().LogWarning(
-                "[MMO Chat] " + std::string(ChannelToString(channel)) +
-                " chat is not available in networked sessions yet; message not sent");
+            Spark::NativeDiagnostics::ConsoleLogWarning(
+                m_context, "[MMO Chat] " + std::string(ChannelToString(channel)) +
+                               " chat is not available in networked sessions yet; message not sent");
             return;
         }
 #endif
@@ -233,7 +232,7 @@ namespace MMO
         msg.timestamp = m_time;
         msg.targetAreaId = targetId;
 
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Chat message sent on channel %d", static_cast<int>(channel));
+        Spark::ModuleLog::Debug(m_context, "Chat message sent on channel {}", static_cast<int>(channel));
         m_history.push_back(msg);
         if (m_history.size() > MAX_HISTORY)
         {
@@ -244,26 +243,27 @@ namespace MMO
         // Send over the network on the reliable ordered channel, using the
         // NetworkManager provided by the injected engine context.
         auto* netMgr = m_context ? m_context->GetNetwork() : nullptr;
-        if (netMgr && netMgr->GetRole() != Spark::Net::NetworkRole::None)
+        if (netMgr && Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) != Spark::Net::NativeNetworkRole::None)
         {
             Spark::Net::NetworkMessage netMsg;
             netMsg.type = kMMOChatMessageType;
             netMsg.channel = Spark::Net::ChannelType::ReliableOrdered;
             netMsg.payload = EncodeWirePayload(channel, msg.senderName, text);
 
-            if (channel == ChatChannel::Global && netMgr->GetRole() == Spark::Net::NetworkRole::Server)
+            if (channel == ChatChannel::Global &&
+                Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) == Spark::Net::NativeNetworkRole::Server)
             {
-                netMgr->BroadcastMessage(netMsg);
+                Spark::Net::NativeNetwork::InstanceBroadcastMessage(*netMgr, netMsg);
             }
             else
             {
-                netMgr->SendMessage(netMsg);
+                Spark::Net::NativeNetwork::InstanceSendMessage(*netMgr, netMsg);
             }
         }
 #endif
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[" + std::string(ChannelToString(channel)) + "] " + msg.senderName + ": " + text);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[" + std::string(ChannelToString(channel)) + "] " +
+                                                                msg.senderName + ": " + text);
     }
 
     void MMOChatSystem::Update(float deltaTime)
@@ -292,7 +292,7 @@ namespace MMO
             // code in this image, and during hot reload it overwrote the replacement module's
             // handler. Inside the module's teardown scope NetworkManager leaves a slot the
             // replacement already owns untouched.
-            netMgr->UnregisterHandler(kMMOChatMessageType);
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(*netMgr, kMMOChatMessageType);
         }
         if (auto inbox = std::move(m_pendingInbox))
         {

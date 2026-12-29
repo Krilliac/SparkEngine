@@ -1166,7 +1166,7 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp TestWave5DirectXRhiAndMesh.cpp TestWave5VulkanMetalRhi.cpp TestWave5CoreDaemonReplayEcs.cpp TestWave5PublicSdkRts.cpp TestWave5PublicSdkPlatformer.cpp TestWave5MmoAndWin32Hardening.cpp TestWave6Sdk16VisualScriptAndSparkGame.cpp TestWave6PublicSdkOpenWorld.cpp TestWave6PublicSdkRpg.cpp TestWave6PublicSdkArpg.cpp TestWave6PublicSdkRacing.cpp TestWave6Mmo3dShowcases.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp TestWave5DirectXRhiAndMesh.cpp TestWave5VulkanMetalRhi.cpp TestWave5CoreDaemonReplayEcs.cpp TestWave5PublicSdkRts.cpp TestWave5PublicSdkPlatformer.cpp TestWave5MmoAndWin32Hardening.cpp TestWave6Sdk16VisualScriptAndSparkGame.cpp TestWave6PublicSdkOpenWorld.cpp TestWave6PublicSdkRpg.cpp TestWave6PublicSdkArpg.cpp TestWave6PublicSdkRacing.cpp TestWave6Mmo3dShowcases.cpp TestWave7Sdk17HostBridges.cpp TestWave7PublicSdkMmo.cpp TestWave7PublicSdkMmofpsNetData.cpp TestWave7PublicSdkMmofpsWorldUi.cpp TestWave7PublicSdkMmofpsGameplay.cpp TestWave7EngineHardening.cpp)
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner
@@ -1535,6 +1535,12 @@ if(TARGET imgui)
         ENVIRONMENT "SPARK_TEST_NAME_PREFIX=EditorSubsystemsReal_MaterialSave_;SPARK_TEST_EXPECT_COUNT=10"
         LABELS "editor;editor-integration;unit"
         RUN_SERIAL TRUE
+        TIMEOUT 60)
+
+    add_test(NAME EditorPanelsRealBackends COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
+    set_tests_properties(EditorPanelsRealBackends PROPERTIES
+        ENVIRONMENT "SPARK_TEST_NAME_PREFIX=EditorPanels_"
+        LABELS "editor;editor-integration;unit"
         TIMEOUT 60)
     message(STATUS "[Tests] ImGui available â€” gated editor + 6 game module tests enabled")
 else()

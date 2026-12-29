@@ -25,6 +25,10 @@ namespace Spark
         /// Deliver an in-process key transition through the host message path.
         void SetKeyHeld(int key, bool held) const;
 
+        void CaptureMouse(bool capture) const;
+        bool WasMouseButtonPressed(int button) const;
+        bool WasMouseButtonReleased(int button) const;
+
       private:
         ::InputManager& m_input;
     };

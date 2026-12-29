@@ -17,9 +17,9 @@
 #include "World/TFWorldCollisionInternal.h" // WorldCollisionDetail: kMaxBodies, kMinHalfExtentM, kDegToRad
 #include "World/TFWorldSetup.h"
 
-#include "Physics/PhysicsSystem.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativePhysics.h>
 
 #include <algorithm>
 #include <array>
@@ -178,9 +178,8 @@ namespace Terrafront
         if (resolvedSceneFile.empty())
         {
             m_physics = nullptr;
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] world collision: rejected or missing scene '%s' - no static bodies built",
-                           scenePath.c_str());
+            Spark::ModuleLog::Warn("[TF] world collision: rejected or missing scene '{}' - no static bodies built",
+                                   scenePath);
             return false;
         }
         const std::string resolvedScenePath = resolvedSceneFile.string();
@@ -189,11 +188,10 @@ namespace Terrafront
         // Jolt-live probe: the no-Jolt stub returns valid dummy bodies, so the
         // only trustworthy signal is the Jolt world itself (TFVehiclePhysics
         // uses the identical probe).
-        if (!physics || !physics->GetJoltSystem())
+        if (!physics || !Spark::NativePhysics(*physics).HasJoltBackend())
         {
             m_physics = nullptr;
-            SPARK_LOG_INFO(Spark::LogCategory::Game,
-                           "[TF] world collision: no live Jolt world - terrain-clamp-only movement");
+            Spark::ModuleLog::Info("[TF] world collision: no live Jolt world - terrain-clamp-only movement");
             return false;
         }
 
@@ -201,11 +199,11 @@ namespace Terrafront
         if (!ParseScene(resolvedScenePath, objs) || objs.empty())
         {
             m_physics = nullptr;
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] world collision: cannot parse %s - no static bodies built",
-                           resolvedScenePath.c_str());
+            Spark::ModuleLog::Warn("[TF] world collision: cannot parse {} - no static bodies built", resolvedScenePath);
             return false;
         }
         m_physics = physics;
+        const Spark::NativePhysics nphys(*m_physics);
 
         // Local AABB per unique OBJ (streamed once; deterministic file order).
         std::unordered_map<std::string, std::pair<std::array<float, 3>, std::array<float, 3>>> objAabbs;
@@ -215,7 +213,7 @@ namespace Terrafront
         {
             if (m_bodies.size() >= kMaxBodies)
             {
-                SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] world collision: body cap %zu reached", kMaxBodies);
+                Spark::ModuleLog::Warn("[TF] world collision: body cap {} reached", kMaxBodies);
                 break;
             }
 
@@ -239,9 +237,8 @@ namespace Terrafront
                                                                   std::array<float, 3>{mx[0], mx[1], mx[2]}))
                                  .first;
                     else
-                        SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                       "[TF] world collision: OBJ %s unreadable - unit-cube fallback for %s",
-                                       o.model.c_str(), o.name.c_str());
+                        Spark::ModuleLog::Warn("[TF] world collision: OBJ {} unreadable - unit-cube fallback for {}",
+                                               o.model, o.name);
                 }
                 if (it != objAabbs.end())
                 {
@@ -253,10 +250,9 @@ namespace Terrafront
                 }
             }
 
-            PhysicsBodyDesc desc;
-            desc.type = PhysicsBodyType::Static;
-            desc.mass = 0.0f;
-            desc.shape.type = CollisionShapeType::Box;
+            XMFLOAT3 position{0.0f, 0.0f, 0.0f};
+            XMFLOAT3 dimensions{kMinHalfExtentM, kMinHalfExtentM, kMinHalfExtentM};
+            XMFLOAT3 rotationRad{0.0f, 0.0f, 0.0f};
 
             // collision-v2: yaw-only diagonal nodes (35/45/135-degree barriers)
             // get a properly ROTATED box — the baked world-AABB was up to ~40%
@@ -282,12 +278,12 @@ namespace Terrafront
                 // yaw mapping (x' = x*c + z*s, z' = -x*s + z*c) is the same
                 // convention the baked corner path used, which play-testing
                 // already validated against the rendered walls.
-                desc.position = {ctr[0] * cyaw + ctr[2] * syaw + o.pos[0], ctr[1] + o.pos[1],
-                                 -ctr[0] * syaw + ctr[2] * cyaw + o.pos[2]};
-                desc.shape.dimensions = {std::max(std::fabs((lmax[0] - lmin[0]) * 0.5f * o.scale[0]), kMinHalfExtentM),
-                                         std::max(std::fabs((lmax[1] - lmin[1]) * 0.5f * o.scale[1]), kMinHalfExtentM),
-                                         std::max(std::fabs((lmax[2] - lmin[2]) * 0.5f * o.scale[2]), kMinHalfExtentM)};
-                desc.rotation = {0.0f, ryRad, 0.0f}; // radians (see comment above)
+                position = {ctr[0] * cyaw + ctr[2] * syaw + o.pos[0], ctr[1] + o.pos[1],
+                            -ctr[0] * syaw + ctr[2] * cyaw + o.pos[2]};
+                dimensions = {std::max(std::fabs((lmax[0] - lmin[0]) * 0.5f * o.scale[0]), kMinHalfExtentM),
+                              std::max(std::fabs((lmax[1] - lmin[1]) * 0.5f * o.scale[1]), kMinHalfExtentM),
+                              std::max(std::fabs((lmax[2] - lmin[2]) * 0.5f * o.scale[2]), kMinHalfExtentM)};
+                rotationRad = {0.0f, ryRad, 0.0f}; // radians (see comment above)
             }
             else
             {
@@ -333,38 +329,28 @@ namespace Terrafront
                     }
                 }
 
-                desc.position = {(wmin[0] + wmax[0]) * 0.5f, (wmin[1] + wmax[1]) * 0.5f, (wmin[2] + wmax[2]) * 0.5f};
-                desc.shape.dimensions = {std::max((wmax[0] - wmin[0]) * 0.5f, kMinHalfExtentM),
-                                         std::max((wmax[1] - wmin[1]) * 0.5f, kMinHalfExtentM),
-                                         std::max((wmax[2] - wmin[2]) * 0.5f, kMinHalfExtentM)};
+                position = {(wmin[0] + wmax[0]) * 0.5f, (wmin[1] + wmax[1]) * 0.5f, (wmin[2] + wmax[2]) * 0.5f};
+                dimensions = {std::max((wmax[0] - wmin[0]) * 0.5f, kMinHalfExtentM),
+                              std::max((wmax[1] - wmin[1]) * 0.5f, kMinHalfExtentM),
+                              std::max((wmax[2] - wmin[2]) * 0.5f, kMinHalfExtentM)};
             }
 
-            desc.material.friction = 0.7f;
-            desc.material.restitution = 0.0f;
-            // desc.collisionGroup defaults to WorldStatic but set it explicitly
-            // anyway (engine fact: never rely on the default).
-            desc.collisionGroup = CollisionLayers::WorldStatic;
-            desc.collisionMask = CollisionLayers::All;
-            desc.name = "TF_WCol_" + (o.name.empty() ? std::string("anon") : o.name);
-
-            std::shared_ptr<PhysicsBody> body = m_physics->CreateBody(desc);
+            const std::string bodyName = "TF_WCol_" + (o.name.empty() ? std::string("anon") : o.name);
+            std::shared_ptr<::PhysicsBody> body = nphys.CreateStaticLayerBoxBody(
+                bodyName, 0u, position, rotationRad, dimensions, 0.7f, 0.0f, Spark::NativeCollisionLayers::WorldStatic,
+                Spark::NativeCollisionLayers::All, false);
             if (!body)
                 continue;
-            // Defensive: push the gameplay layer bits onto the wrapper so the
-            // filtered queries always see them (mirrors TFVehiclePhysics).
-            body->SetCollisionGroup(CollisionLayers::WorldStatic);
-            body->SetCollisionMask(CollisionLayers::All);
             m_bodies.push_back(std::move(body));
             ++created;
         }
 
         // Bulk static-body creation done — compact the Jolt broadphase once so
         // the first movement sweeps don't pay the unsorted-tree cost.
-        m_physics->OptimizeBroadPhase();
+        nphys.OptimizeBroadPhase();
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game,
-                       "[TF] world collision: %zu static bodies from %s (terrain stays analytic)", created,
-                       scenePath.c_str());
+        Spark::ModuleLog::Info("[TF] world collision: {} static bodies from {} (terrain stays analytic)", created,
+                               scenePath);
         return created > 0;
     }
 
@@ -372,10 +358,11 @@ namespace Terrafront
     {
         if (m_physics)
         {
+            const Spark::NativePhysics nphys(*m_physics);
             for (auto& body : m_bodies)
             {
                 if (body)
-                    m_physics->RemoveBody(body);
+                    nphys.RemoveBody(body);
             }
         }
         m_bodies.clear();

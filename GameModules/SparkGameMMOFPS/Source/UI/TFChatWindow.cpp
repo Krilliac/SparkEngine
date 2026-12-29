@@ -12,9 +12,9 @@
 #include "UI/TFKeybinds.h" // ui-map-keys seam: Action::FocusChat / CloseOverlay
 #include "UI/TFUiCommon.h"
 
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeInput.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -88,7 +88,7 @@ namespace Terrafront
             ctx.clientNet->SetChatUI(this);
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFChatWindow initialized");
+        Spark::ModuleLog::Info("[TF] TFChatWindow initialized");
         return true;
     }
 
@@ -146,10 +146,10 @@ namespace Terrafront
         m_focusInput = true;
         if (m_ctx && m_ctx->engine && m_ctx->engine->GetInput())
         {
-            InputManager* input = m_ctx->engine->GetInput();
-            m_releasedMouse = input->IsMouseCaptured();
+            const Spark::NativeInput input(*m_ctx->engine->GetInput());
+            m_releasedMouse = input.IsMouseCaptured();
             if (m_releasedMouse)
-                input->CaptureMouse(false);
+                input.CaptureMouse(false);
         }
     }
 
@@ -158,7 +158,7 @@ namespace Terrafront
         m_open = false;
         m_focusInput = false;
         if (m_releasedMouse && m_ctx && m_ctx->engine && m_ctx->engine->GetInput() && LocalPawnAlive())
-            m_ctx->engine->GetInput()->CaptureMouse(true);
+            Spark::NativeInput(*m_ctx->engine->GetInput()).CaptureMouse(true);
         m_releasedMouse = false;
     }
 

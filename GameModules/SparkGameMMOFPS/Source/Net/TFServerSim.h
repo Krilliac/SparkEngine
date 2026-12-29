@@ -35,8 +35,8 @@
 #include "Net/TFRepProtocol.h"
 #include "Net/TFHandoffParticipant.h"
 
-#include "Engine/Networking/IAreaSimulation.h"
-#include "Engine/Networking/LagCompensation.h"
+#include <Spark/IAreaSimulation.h>
+#include <Spark/LagCompensation.h>
 
 #include <deque>
 #include <memory>

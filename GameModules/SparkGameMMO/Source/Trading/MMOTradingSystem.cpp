@@ -4,9 +4,8 @@
  */
 
 #include "MMOTradingSystem.h"
-#include "Engine/Security/MemoryIntegrity.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -23,8 +22,8 @@ namespace MMO
     bool MMOTradingSystem::Initialize(Spark::IEngineContext* context)
     {
         m_context = context;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO trading system initialized");
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Trading system initialized");
+        Spark::ModuleLog::Info(m_context, "MMO trading system initialized");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Trading system initialized");
         return true;
     }
 
@@ -116,8 +115,7 @@ namespace MMO
         session.sideB.playerId = targetId;
         session.state = TradeState::Proposed;
         uint32_t id = session.tradeId;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Trade proposed: ID %u (player %u -> player %u)", id, initiatorId,
-                       targetId);
+        Spark::ModuleLog::Info(m_context, "Trade proposed: ID {} (player {} -> player {})", id, initiatorId, targetId);
         m_trades[id] = std::move(session);
         return id;
     }
@@ -148,7 +146,7 @@ namespace MMO
         {
             return false;
         }
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Trade cancelled: ID %u by player %u", tradeId, playerId);
+        Spark::ModuleLog::Debug(m_context, "Trade cancelled: ID {} by player {}", tradeId, playerId);
         trade->state = TradeState::Cancelled;
         m_trades.erase(tradeId);
         return true;
@@ -253,12 +251,13 @@ namespace MMO
         // Memory integrity: bypassing trade state validation allows executing
         // trades that weren't confirmed, or re-executing completed trades (dupe)
         auto* trade = GetTradeMut(tradeId);
-        SPARK_BRANCH_GUARD_BEGIN("mmo_trade_state_validation")
-        if (!trade || trade->state != TradeState::Locked)
+        static const Spark::NativeBranchGuard guard("mmo_trade_state_validation");
+        bool validState = false;
+        guard.Run([&] { validState = (trade != nullptr && trade->state == TradeState::Locked); });
+        if (!validState)
         {
             return false;
         }
-        SPARK_BRANCH_GUARD_END("mmo_trade_state_validation")
 
         InventoryData nextA = invA;
         InventoryData nextB = invB;
@@ -313,7 +312,7 @@ namespace MMO
         invA = std::move(nextA);
         invB = std::move(nextB);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Trade completed: ID %u", tradeId);
+        Spark::ModuleLog::Info(m_context, "Trade completed: ID {}", tradeId);
         trade->state = TradeState::Completed;
         m_trades.erase(tradeId);
         return true;

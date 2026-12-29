@@ -14,7 +14,7 @@
 #include "World/TFWorldSetup.h"
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <cstring>
@@ -30,10 +30,10 @@ namespace Terrafront
                                                      WeaponId weapon, const float muzzle[3], const float dir[3])
     {
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return; // Standalone / client role: no remote clients can exist
-        const auto& clients = nm.GetClients();
+        const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(nm);
         if (clients.empty())
             return;
 
@@ -53,8 +53,9 @@ namespace Terrafront
 
         constexpr float kRange2 = kTFRemoteFireFxRangeM * kTFRemoteFireFxRangeM;
         bool sentAny = false;
-        for (const auto& [clientId, info] : clients)
+        for (const auto& info : clients)
         {
+            const auto clientId = info.id;
             if (clientId == shooter || info.state != Spark::Net::ConnectionState::Connected)
                 continue; // never echo the shooter's own shot back
             PawnInfo listener;
@@ -62,7 +63,7 @@ namespace Terrafront
                 continue; // not entered world / no pawn yet — nothing to hear with
             if (WeaponMath::Dist2(listener.pos, muzzle) > kRange2)
                 continue;
-            nm.SendToClient(clientId, msg);
+            Spark::Net::NativeNetwork::InstanceSendToClient(nm, clientId, msg);
             sentAny = true;
         }
         if (sentAny)
@@ -142,8 +143,8 @@ namespace Terrafront
             delivered |= TFImpactFx::Get().OnServerImpact(*m_ctx, point, surface);
 
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server && !nm.GetClients().empty())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server)
         {
             const TF_ImpactFx fx = TF_ImpactFx::From(point, static_cast<TFImpactSurface>(surface));
             Spark::Net::NetworkMessage msg;
@@ -153,8 +154,9 @@ namespace Terrafront
             std::memcpy(msg.payload.data(), &fx, sizeof(fx));
 
             constexpr float kRange2 = kTFImpactFxRangeM * kTFImpactFxRangeM;
-            for (const auto& [clientId, info] : nm.GetClients())
+            for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
             {
+                const auto clientId = info.id;
                 if (clientId == shooter || info.state != Spark::Net::ConnectionState::Connected)
                     continue; // the shooter's own puff is client-predicted
                 PawnInfo listener;
@@ -162,7 +164,7 @@ namespace Terrafront
                     continue; // not entered world / no pawn yet — nothing to see with
                 if (WeaponMath::Dist2(listener.pos, point) > kRange2)
                     continue;
-                nm.SendToClient(clientId, msg);
+                Spark::Net::NativeNetwork::InstanceSendToClient(nm, clientId, msg);
                 delivered = true;
             }
         }

@@ -1,9 +1,9 @@
 /** @file TFAssetPaths.h @brief TerraFront content-root discovery and confined render/data asset resolution. */
 #pragma once
 
-#include "Core/RuntimePackage.h"
 #include "Core/TFTypes.h"
-#include "Graphics/ProjectAssetPath.h"
+
+#include <Spark/NativeDiagnostics.h>
 
 #include <filesystem>
 #include <optional>
@@ -19,8 +19,15 @@ namespace Terrafront
         std::string utf8Path;
     };
 
-    inline std::optional<Spark::ResolvedProjectAssetPath> ResolveContentAssetPath(std::string_view contentRoot,
-                                                                                  std::string_view declaredPath)
+    struct ResolvedContentAssetPath
+    {
+        std::filesystem::path nativePath;
+        std::string virtualPath;
+        std::string cacheKey;
+    };
+
+    inline std::optional<ResolvedContentAssetPath> ResolveContentAssetPath(std::string_view contentRoot,
+                                                                           std::string_view declaredPath)
     {
         if (contentRoot.empty() || declaredPath.empty())
             return std::nullopt;
@@ -36,7 +43,14 @@ namespace Terrafront
             const auto relativeUtf8 = relative.generic_u8string();
             confinedPath.assign(relativeUtf8.begin(), relativeUtf8.end());
         }
-        return Spark::ResolveProjectAssetPath(contentRoot, confinedPath);
+        std::string nativeUtf8;
+        std::string virtualUtf8;
+        if (!Spark::NativeDiagnostics::ResolveConfinedProjectAssetPath(contentRoot, confinedPath, nativeUtf8,
+                                                                       virtualUtf8))
+        {
+            return std::nullopt;
+        }
+        return ResolvedContentAssetPath{std::filesystem::u8path(nativeUtf8), virtualUtf8, virtualUtf8};
     }
 
     /**
@@ -71,7 +85,8 @@ namespace Terrafront
      */
     inline std::optional<ResolvedContentRoot> ResolveModuleContentRoot(
         const std::filesystem::path& workingDirectory,
-        const std::filesystem::path& executableDirectory = Spark::RuntimePackage::GetExecutableDirectory())
+        const std::filesystem::path& executableDirectory =
+            std::filesystem::u8path(Spark::NativeDiagnostics::GetExecutableDirectoryUtf8()))
     {
         namespace fs = std::filesystem;
 
@@ -99,7 +114,8 @@ namespace Terrafront
         };
 
         fs::path chosen;
-        const std::string resolvedModuleRoot = Spark::ResolveModuleProjectRoot(workingDirectory, executableDirectory);
+        const std::string resolvedModuleRoot = Spark::NativeDiagnostics::ResolveModuleProjectRootUtf8(
+            toUtf8(workingDirectory), toUtf8(executableDirectory));
         if (!resolvedModuleRoot.empty())
         {
             const fs::path moduleRootPath = fs::u8path(resolvedModuleRoot);
@@ -149,8 +165,9 @@ namespace Terrafront
     /**
      * @brief Populate `ctx.contentRoot` and `ctx.contentRootUtf8` once if not yet resolved.
      */
-    inline bool EnsureContextContentRoot(TFGameContext& ctx, const std::filesystem::path& executableDirectory =
-                                                                 Spark::RuntimePackage::GetExecutableDirectory())
+    inline bool EnsureContextContentRoot(TFGameContext& ctx,
+                                         const std::filesystem::path& executableDirectory = std::filesystem::u8path(
+                                             Spark::NativeDiagnostics::GetExecutableDirectoryUtf8()))
     {
         if (!ctx.contentRoot.empty() && !ctx.contentRootUtf8.empty())
         {
@@ -249,7 +266,7 @@ namespace Terrafront
         }
         const auto cwdU8 = cwd.generic_u8string();
         const std::string cwdUtf8(reinterpret_cast<const char*>(cwdU8.data()), cwdU8.size());
-        if (const auto resolved = Spark::ResolveProjectAssetPath(cwdUtf8, declaredPath))
+        if (const auto resolved = ResolveContentAssetPath(cwdUtf8, declaredPath))
         {
             std::error_code fileEc;
             if (std::filesystem::is_regular_file(resolved->nativePath, fileEc) && !fileEc)
@@ -265,7 +282,7 @@ namespace Terrafront
      */
     inline std::wstring LoaderWidePathFromNative(const std::filesystem::path& nativePath)
     {
-#ifdef SPARK_PLATFORM_WINDOWS
+#if defined(_WIN32) || defined(_WIN64)
         return nativePath.wstring();
 #else
         const std::string bytes = nativePath.string();

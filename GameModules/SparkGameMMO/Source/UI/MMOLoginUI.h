@@ -17,8 +17,8 @@
 
 #include "Account/MMOAccountSystem.h"
 #include "Character/MMOCharacterSystem.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/SecureMemory.h>
 
 #include <cstdint>
 #include <functional>

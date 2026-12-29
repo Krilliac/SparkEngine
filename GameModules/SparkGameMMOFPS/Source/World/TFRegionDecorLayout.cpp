@@ -16,7 +16,7 @@
 #include "Data/TFDataTables.h"
 #include "World/TFWorldSetup.h" // TerrainHeightAt
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <array>
 #include <cmath>
@@ -197,9 +197,8 @@ namespace Terrafront
         EnforceCollisionClearance();
 
         m_layoutDone = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game,
-                       "[TF] decor: layout %u regions, %zu pieces (skipped %u clearance, %u budget; %u demoted)",
-                       stampedRegions, m_layout.size(), m_skippedClearance, m_skippedBudget, m_colDemoted);
+        Spark::ModuleLog::Info("[TF] decor: layout {} regions, {} pieces (skipped {} clearance, {} budget; {} demoted)",
+                               stampedRegions, m_layout.size(), m_skippedClearance, m_skippedBudget, m_colDemoted);
         return true;
     }
 
@@ -241,11 +240,10 @@ namespace Terrafront
                 {
                     if (ClearOfGameplay(r, q[0], q[1]))
                         continue;
-                    SPARK_LOG_ERROR(
-                        Spark::LogCategory::Game,
-                        "[TF] decor: CLEARANCE VIOLATION — collidable '%s' (region %u) within %.1fm of region "
-                        "%u gameplay point; demoted to visual-only (fix decor.json offsets)",
-                        p.model.c_str(), static_cast<unsigned>(p.region), static_cast<double>(m_clearanceM),
+                    Spark::ModuleLog::Error(
+                        "[TF] decor: CLEARANCE VIOLATION — collidable '{}' (region {}) within {:.1f}m of region "
+                        "{} gameplay point; demoted to visual-only (fix decor.json offsets)",
+                        p.model, static_cast<unsigned>(p.region), static_cast<double>(m_clearanceM),
                         static_cast<unsigned>(r.id));
                     p.collide = false;
                     ++m_colDemoted;
@@ -348,11 +346,11 @@ namespace Terrafront
                 if (gap <= kTouchEpsM || gap >= kCorridorMinM)
                     continue;
                 LayoutPiece& loser = (pieceArea[fa.piece] < pieceArea[fb.piece]) ? pa : pb;
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF] decor: CORRIDOR POCKET — parts of '%s' and '%s' (region %u) pinch a %.2fm "
-                               "gap (< %.1fm); '%s' demoted to visual-only (re-author decor.json offsets)",
-                               pa.model.c_str(), pb.model.c_str(), static_cast<unsigned>(pa.region),
-                               static_cast<double>(gap), static_cast<double>(kCorridorMinM), loser.model.c_str());
+                Spark::ModuleLog::Warn(
+                    "[TF] decor: CORRIDOR POCKET — parts of '{}' and '{}' (region {}) pinch a {:.2f}m "
+                    "gap (< {:.1f}m); '{}' demoted to visual-only (re-author decor.json offsets)",
+                    pa.model, pb.model, static_cast<unsigned>(pa.region), static_cast<double>(gap),
+                    static_cast<double>(kCorridorMinM), loser.model);
                 loser.collide = false;
                 ++m_colDemoted;
             }
@@ -410,11 +408,11 @@ namespace Terrafront
                 {
                     if (!isBlocker[i] || !m_layout[i].collide)
                         continue;
-                    SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                   "[TF] decor: APPROACH BLOCKED — capture point (%.0f, %.0f) of region %u keeps "
-                                   "< 120 degrees of open approach; '%s' (region %u) demoted to visual-only",
-                                   static_cast<double>(cp[0]), static_cast<double>(cp[1]), static_cast<unsigned>(r.id),
-                                   m_layout[i].model.c_str(), static_cast<unsigned>(m_layout[i].region));
+                    Spark::ModuleLog::Warn(
+                        "[TF] decor: APPROACH BLOCKED — capture point ({:.0f}, {:.0f}) of region {} keeps "
+                        "< 120 degrees of open approach; '{}' (region {}) demoted to visual-only",
+                        static_cast<double>(cp[0]), static_cast<double>(cp[1]), static_cast<unsigned>(r.id),
+                        m_layout[i].model, static_cast<unsigned>(m_layout[i].region));
                     m_layout[i].collide = false;
                     ++m_colDemoted;
                 }

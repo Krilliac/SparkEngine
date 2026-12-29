@@ -1196,6 +1196,27 @@ XMFLOAT3 AudioEngine::GetListenerVelocity() const
 
 bool AudioEngine::IsSourceLive(const AudioSource* source, uint32_t generation) const
 {
+    return FindLiveSource(source, generation) != nullptr;
+}
+
+const AudioSource* AudioEngine::FindLiveSource(const AudioSource* source, uint32_t generation) const
+{
+    if (!source)
+    {
+        return nullptr;
+    }
+    for (const auto& owned : m_audioSources)
+    {
+        if (owned.get() == source)
+        {
+            return (owned->IsPlaying && owned->Generation == generation) ? owned.get() : nullptr;
+        }
+    }
+    return nullptr;
+}
+
+bool AudioEngine::StopSourceIfLive(AudioSource* source, uint32_t generation)
+{
     if (!source)
     {
         return false;
@@ -1204,7 +1225,34 @@ bool AudioEngine::IsSourceLive(const AudioSource* source, uint32_t generation) c
     {
         if (owned.get() == source)
         {
-            return source->IsPlaying && source->Generation == generation;
+            if (!owned->IsPlaying || owned->Generation != generation)
+            {
+                return false;
+            }
+            StopSound(owned.get());
+            return true;
+        }
+    }
+    return false;
+}
+
+bool AudioEngine::SetSourceVolumeIfLive(AudioSource* source, uint32_t generation, float requestedVolume)
+{
+    if (!source || !std::isfinite(requestedVolume) || requestedVolume < 0.0f)
+    {
+        return false;
+    }
+    for (const auto& owned : m_audioSources)
+    {
+        if (owned.get() == source)
+        {
+            if (!owned->IsPlaying || owned->Generation != generation)
+            {
+                return false;
+            }
+            owned->RequestedVolume = requestedVolume;
+            ApplySourceGain(*owned);
+            return true;
         }
     }
     return false;

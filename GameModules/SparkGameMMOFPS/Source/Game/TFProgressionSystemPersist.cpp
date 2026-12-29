@@ -16,8 +16,8 @@
 #include "Persistence/TFDatabase.h" // W6: SaveCharacterMeta flush target
 #include "Persistence/TFSavePaths.h"
 #include "Persistence/TFWorldSave.h"
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -54,9 +54,8 @@ namespace Terrafront
         if (m_saveLease.LockedTarget() != saveFile && !m_saveLease.TryLock(saveFile, leaseEc))
         {
             m_persistenceBlocked = true;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] progression save %s is owned by another authority; writes latched off (%s)",
-                            SavePaths::Utf8ForLog(saveFile).c_str(), leaseEc.message().c_str());
+            Spark::ModuleLog::Error("[TF] progression save {} is owned by another authority; writes latched off ({})",
+                                    SavePaths::Utf8ForLog(saveFile).c_str(), leaseEc.message().c_str());
             return false;
         }
 
@@ -86,9 +85,8 @@ namespace Terrafront
                     break;
                 }
                 if (legacyStatus != ReadStatus::Missing && legacyStatus != ReadStatus::WrongContinent)
-                    SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                   "[TF] legacy progression %s was not migrated (%s); original preserved",
-                                   SavePaths::Utf8ForLog(candidate).c_str(), legacyDetail.c_str());
+                    Spark::ModuleLog::Warn("[TF] legacy progression {} was not migrated ({}); original preserved",
+                                           SavePaths::Utf8ForLog(candidate).c_str(), legacyDetail.c_str());
             }
         }
         if (status == ReadStatus::Missing)
@@ -96,16 +94,15 @@ namespace Terrafront
         if (status == ReadStatus::WrongContinent)
         {
             m_persistenceBlocked = true;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] qualified progression %s belongs to another continent; writes latched off",
-                            SavePaths::Utf8ForLog(saveFile).c_str());
+            Spark::ModuleLog::Error("[TF] qualified progression {} belongs to another continent; writes latched off",
+                                    SavePaths::Utf8ForLog(saveFile).c_str());
             return false;
         }
         if (status != ReadStatus::Loaded)
         {
             m_persistenceBlocked = true;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] progression %s unreadable/corrupt (%s); writes latched off",
-                            SavePaths::Utf8ForLog(saveFile).c_str(), detail.c_str());
+            Spark::ModuleLog::Error("[TF] progression {} unreadable/corrupt ({}); writes latched off",
+                                    SavePaths::Utf8ForLog(saveFile).c_str(), detail.c_str());
             return false;
         }
 
@@ -130,9 +127,9 @@ namespace Terrafront
                 loaded.contains(static_cast<PlayerId>(rawId)))
             {
                 m_persistenceBlocked = !migratingLegacy;
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] progression row %zu in %s is malformed; %s", i,
-                                SavePaths::Utf8ForLog(source).c_str(),
-                                migratingLegacy ? "legacy preserved" : "writes latched off");
+                Spark::ModuleLog::Error("[TF] progression row {} in {} is malformed; {}", i,
+                                        SavePaths::Utf8ForLog(source).c_str(),
+                                        migratingLegacy ? "legacy preserved" : "writes latched off");
                 return false;
             }
             const auto id = static_cast<PlayerId>(rawId);
@@ -154,8 +151,8 @@ namespace Terrafront
             }
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] progression loaded: %zu players from %s", m_players.size(),
-                       SavePaths::Utf8ForLog(source).c_str());
+        Spark::ModuleLog::Info("[TF] progression loaded: {} players from {}", m_players.size(),
+                               SavePaths::Utf8ForLog(source).c_str());
         return true;
     }
 
@@ -177,9 +174,8 @@ namespace Terrafront
         else if (read != WorldSave::ReadStatus::Loaded)
         {
             m_persistenceBlocked = true;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] progression save refused because %s is unreadable/corrupt (%s)",
-                            SavePaths::Utf8ForLog(saveFile).c_str(), detail.c_str());
+            Spark::ModuleLog::Error("[TF] progression save refused because {} is unreadable/corrupt ({})",
+                                    SavePaths::Utf8ForLog(saveFile).c_str(), detail.c_str());
             return false;
         }
         root["continentKey"] = Spark::Json::Value(continent.key);
@@ -229,22 +225,21 @@ namespace Terrafront
             for (const uint64_t charId : m_meta.TakeResolvedParked())
             {
                 if (m_ctx->characters && !m_ctx->characters->LeaveWorld(charId))
-                    SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                    "[TF] character %llu stays resident here: releasing it after its parked meta "
-                                    "was resolved failed",
-                                    static_cast<unsigned long long>(charId));
+                    Spark::ModuleLog::Error("[TF] character {} stays resident here: releasing it after its parked meta "
+                                            "was resolved failed",
+                                            static_cast<unsigned long long>(charId));
             }
         }
         if (!characterWritesOk)
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] progression save failed: character database flush failed");
+            Spark::ModuleLog::Error("[TF] progression save failed: character database flush failed");
             return false;
         }
 
         if (!WorldSave::WriteJson(m_saveLease, saveFile, root, detail))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] progression save failed for %s (%s)",
-                            SavePaths::Utf8ForLog(saveFile).c_str(), detail.c_str());
+            Spark::ModuleLog::Error("[TF] progression save failed for {} ({})", SavePaths::Utf8ForLog(saveFile).c_str(),
+                                    detail.c_str());
             return false;
         }
 

@@ -589,7 +589,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2805,
+      "line": 2802,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -625,7 +625,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3823,
+      "line": 3820,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1369,7 +1369,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2805,
+      "line": 2802,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1378,7 +1378,7 @@
       "description": "Register the slow installed-SDK template verification as a CTest",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4762,
+      "line": 4768,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1387,10 +1387,10 @@
       "description": "Register real-time installed-package objective runs for experimental game modules",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4128,
+      "line": 4134,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:4123",
+          "id": "Tests/CMakeLists.txt:4129",
           "branch": 0,
           "branches": [
             "BUILD_GAME_MODULES AND NOT CMAKE_CROSSCOMPILING AND TARGET SparkEngine"
@@ -1404,7 +1404,7 @@
       "description": "Register the slow Linux installed-package consumer test (PackageConsumer_*)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4818,
+      "line": 4824,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1413,7 +1413,7 @@
       "description": "Register installed CPack tree repeatability qualification",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 5059,
+      "line": 5065,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1422,10 +1422,10 @@
       "description": "Register the ten-minute headless FPS/NullRHI soak (label soak)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 4071,
+      "line": 4077,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:3999",
+          "id": "Tests/CMakeLists.txt:4005",
           "branch": 0,
           "branches": [
             "Python3_Interpreter_FOUND"
@@ -1439,7 +1439,7 @@
       "description": "Register the TF-110 dedicated server + two-client run (label terrafront-multiclient)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 5325,
+      "line": 5331,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1457,7 +1457,7 @@
       "description": "Register the OpenGL hardware-row lane (needs a GPU-backed GL 4.5 context)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 1994,
+      "line": 2000,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1517,7 +1517,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3823,
+      "line": 3820,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1544,7 +1544,7 @@
       "description": "Run the ctest SparkTests lanes with --warn-is-error (known-flaky waivers become failures)",
       "default": "OFF",
       "file": "Tests/CMakeLists.txt",
-      "line": 1852,
+      "line": 1858,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -2693,10 +2693,10 @@
       "target": "SparkCrashArtifactSandboxProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 2352,
+      "line": 2358,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:2351",
+          "id": "Tests/CMakeLists.txt:2357",
           "branch": 0,
           "branches": [
             "MSVC AND NOT CMAKE_CROSSCOMPILING"
@@ -2829,10 +2829,10 @@
       "target": "SparkCrashSymbolicationProbe",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 6083,
+      "line": 6089,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:6081",
+          "id": "Tests/CMakeLists.txt:6087",
           "branch": 0,
           "branches": [
             "CMAKE_SYSTEM_NAME STREQUAL \"Linux\" AND NOT CMAKE_CROSSCOMPILING AND MINIZ_FOUND\n   AND Python3_Interpreter_FOUND AND CMAKE_OBJCOPY AND CMAKE_ADDR2LINE"
@@ -3045,10 +3045,10 @@
       "target": "SparkFPSLANLoopbackPeer",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 1583,
+      "line": 1589,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:1545",
+          "id": "Tests/CMakeLists.txt:1551",
           "branch": 0,
           "branches": [
             "ENABLE_NETWORKING"
@@ -3073,7 +3073,7 @@
       "target": "SparkFuzzAchievement",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3819,
+      "line": 3820,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3083,7 +3083,7 @@
       "target": "SparkFuzzAnimationBinary",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2503,
+      "line": 2504,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3093,7 +3093,7 @@
       "target": "SparkFuzzArchive",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 297,
+      "line": 298,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3103,7 +3103,7 @@
       "target": "SparkFuzzAssetCooker",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3831,
+      "line": 3832,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3113,7 +3113,7 @@
       "target": "SparkFuzzAssetMigration",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3817,
+      "line": 3818,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3123,7 +3123,7 @@
       "target": "SparkFuzzAssetServiceProtocol",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 472,
+      "line": 473,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3133,7 +3133,7 @@
       "target": "SparkFuzzAsyncDatabase",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2606,
+      "line": 2607,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3143,7 +3143,7 @@
       "target": "SparkFuzzBenchmarkBaselineJson",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 4006,
+      "line": 4007,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3153,7 +3153,7 @@
       "target": "SparkFuzzBinaryReader",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 634,
+      "line": 635,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3163,7 +3163,7 @@
       "target": "SparkFuzzConfigParser",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 688,
+      "line": 689,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3173,7 +3173,7 @@
       "target": "SparkFuzzCrashManifest",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 111,
+      "line": 112,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3183,7 +3183,7 @@
       "target": "SparkFuzzDaemonFrame",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 526,
+      "line": 527,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3193,7 +3193,7 @@
       "target": "SparkFuzzDaemonWire",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 579,
+      "line": 580,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3203,7 +3203,7 @@
       "target": "SparkFuzzDataTable",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2035,
+      "line": 2036,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3213,7 +3213,7 @@
       "target": "SparkFuzzDialogue",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2186,
+      "line": 2187,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3223,7 +3223,7 @@
       "target": "SparkFuzzEditorCollaboration",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2085,
+      "line": 2086,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3233,7 +3233,7 @@
       "target": "SparkFuzzEditorLayout",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3767,
+      "line": 3768,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3243,7 +3243,7 @@
       "target": "SparkFuzzEditorPrefab",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 859,
+      "line": 860,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3253,7 +3253,7 @@
       "target": "SparkFuzzEditorPreferences",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3668,
+      "line": 3669,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3263,7 +3263,7 @@
       "target": "SparkFuzzEditorProjectFile",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3459,
+      "line": 3460,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3273,7 +3273,7 @@
       "target": "SparkFuzzEditorRecovery",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3508,
+      "line": 3509,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3283,7 +3283,7 @@
       "target": "SparkFuzzEditorSceneImport",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3570,
+      "line": 3571,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3293,7 +3293,7 @@
       "target": "SparkFuzzEditorSceneJson",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3343,
+      "line": 3344,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3303,7 +3303,7 @@
       "target": "SparkFuzzEditorSceneLoad",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3398,
+      "line": 3399,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3313,7 +3313,7 @@
       "target": "SparkFuzzEditorThemeImport",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3621,
+      "line": 3622,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3323,7 +3323,7 @@
       "target": "SparkFuzzEditorWindowLayout",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3719,
+      "line": 3720,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3333,7 +3333,7 @@
       "target": "SparkFuzzEngineSettings",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2969,
+      "line": 2970,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3343,7 +3343,7 @@
       "target": "SparkFuzzEntityArchetype",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3076,
+      "line": 3077,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3353,7 +3353,7 @@
       "target": "SparkFuzzEventResponse",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3821,
+      "line": 3822,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3363,7 +3363,7 @@
       "target": "SparkFuzzExecScript",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1741,
+      "line": 1742,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3373,7 +3373,7 @@
       "target": "SparkFuzzExr",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1263,
+      "line": 1264,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3383,7 +3383,7 @@
       "target": "SparkFuzzFbx",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1064,
+      "line": 1065,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3393,7 +3393,7 @@
       "target": "SparkFuzzFpsSnapshot",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2236,
+      "line": 2237,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3403,7 +3403,7 @@
       "target": "SparkFuzzFreezeBufferBlob",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3955,
+      "line": 3956,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3413,7 +3413,7 @@
       "target": "SparkFuzzGatewayAreaControlState",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2712,
+      "line": 2713,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3423,7 +3423,7 @@
       "target": "SparkFuzzGltf",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1129,
+      "line": 1130,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3433,7 +3433,7 @@
       "target": "SparkFuzzInstallState",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2326,
+      "line": 2327,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3453,7 +3453,7 @@
       "target": "SparkFuzzLauncherModuleManifest",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3845,
+      "line": 3846,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3463,7 +3463,7 @@
       "target": "SparkFuzzLauncherTemplate",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3840,
+      "line": 3841,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3473,7 +3473,7 @@
       "target": "SparkFuzzLocalization",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2135,
+      "line": 2136,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3483,7 +3483,7 @@
       "target": "SparkFuzzMMOCharacterRecord",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2661,
+      "line": 2662,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3493,7 +3493,7 @@
       "target": "SparkFuzzMMOChatWire",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1503,
+      "line": 1504,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3503,7 +3503,7 @@
       "target": "SparkFuzzMMOClientState",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1562,
+      "line": 1563,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3513,7 +3513,7 @@
       "target": "SparkFuzzMMOEntityEvents",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1618,
+      "line": 1619,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3523,7 +3523,7 @@
       "target": "SparkFuzzMaterialEditorFiles",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2916,
+      "line": 2917,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3533,7 +3533,7 @@
       "target": "SparkFuzzMaterialLoader",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2869,
+      "line": 2870,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3543,7 +3543,7 @@
       "target": "SparkFuzzMiniz",
       "kind": "static_library",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 272,
+      "line": 273,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3553,7 +3553,7 @@
       "target": "SparkFuzzModManifest",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2387,
+      "line": 2388,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3563,7 +3563,7 @@
       "target": "SparkFuzzModuleSidecar",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3124,
+      "line": 3125,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3573,7 +3573,7 @@
       "target": "SparkFuzzNavMesh",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1921,
+      "line": 1922,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3583,7 +3583,7 @@
       "target": "SparkFuzzNeuralWeights",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 54,
+      "line": 55,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3593,7 +3593,7 @@
       "target": "SparkFuzzObjStatic",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1382,
+      "line": 1383,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3603,7 +3603,7 @@
       "target": "SparkFuzzOrchestrationJournal",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2555,
+      "line": 2556,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3613,7 +3613,7 @@
       "target": "SparkFuzzOrchestratorIdentity",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2761,
+      "line": 2762,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3623,7 +3623,7 @@
       "target": "SparkFuzzPluginMetadata",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3175,
+      "line": 3176,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3633,7 +3633,7 @@
       "target": "SparkFuzzRTSPersistence",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2814,
+      "line": 2815,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3643,7 +3643,7 @@
       "target": "SparkFuzzReflectedScene",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 946,
+      "line": 947,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3653,7 +3653,7 @@
       "target": "SparkFuzzReflectionBinary",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3229,
+      "line": 3230,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3663,7 +3663,7 @@
       "target": "SparkFuzzReplay",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2451,
+      "line": 2452,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3759,7 +3759,7 @@
       "target": "SparkFuzzRuntimePrefab",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3815,
+      "line": 3816,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3769,7 +3769,7 @@
       "target": "SparkFuzzSaveSystem",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 796,
+      "line": 797,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3779,7 +3779,7 @@
       "target": "SparkFuzzSceneManagerText",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1012,
+      "line": 1013,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3789,7 +3789,7 @@
       "target": "SparkFuzzSceneManifest",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 210,
+      "line": 211,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3799,7 +3799,7 @@
       "target": "SparkFuzzSessionGateProtocol",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 2287,
+      "line": 2288,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3809,7 +3809,7 @@
       "target": "SparkFuzzShaderBlob",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 362,
+      "line": 363,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3819,7 +3819,7 @@
       "target": "SparkFuzzShaderDiskCache",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3278,
+      "line": 3279,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3829,7 +3829,7 @@
       "target": "SparkFuzzShaderServiceProtocol",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 418,
+      "line": 419,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3839,7 +3839,7 @@
       "target": "SparkFuzzSoundWav",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1191,
+      "line": 1192,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3849,7 +3849,7 @@
       "target": "SparkFuzzSparkBuildConfig",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1797,
+      "line": 1798,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3859,7 +3859,7 @@
       "target": "SparkFuzzSparkTerrain",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1978,
+      "line": 1979,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3869,7 +3869,7 @@
       "target": "SparkFuzzTFLanBeacon",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1450,
+      "line": 1451,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3879,7 +3879,7 @@
       "target": "SparkFuzzTelemetrySpool",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 739,
+      "line": 740,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3889,7 +3889,7 @@
       "target": "SparkFuzzTextureLinux",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1321,
+      "line": 1322,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3899,7 +3899,7 @@
       "target": "SparkFuzzTextureStex",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 150,
+      "line": 151,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3909,7 +3909,7 @@
       "target": "SparkFuzzUILayout",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3825,
+      "line": 3826,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3919,7 +3919,7 @@
       "target": "SparkFuzzVirtualFileSystem",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 3023,
+      "line": 3024,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3929,7 +3929,7 @@
       "target": "SparkFuzzVisualScriptGraph",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1857,
+      "line": 1858,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3939,7 +3939,7 @@
       "target": "SparkFuzzZipListing",
       "kind": "executable",
       "file": "FuzzerTests/CMakeLists.txt",
-      "line": 1679,
+      "line": 1680,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -3991,20 +3991,20 @@
       "target": "SparkGameMMO",
       "kind": "shared_library",
       "file": "GameModules/SparkGameMMO/CMakeLists.txt",
-      "line": 87,
+      "line": 15,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
       "target": "SparkGameMMOFPS",
       "kind": "shared_library",
       "file": "GameModules/SparkGameMMOFPS/CMakeLists.txt",
-      "line": 106,
+      "line": 34,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
@@ -4260,10 +4260,10 @@
       "target": "SparkMMOSessionGatePeer",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 1552,
+      "line": 1558,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:1545",
+          "id": "Tests/CMakeLists.txt:1551",
           "branch": 0,
           "branches": [
             "ENABLE_NETWORKING"
@@ -4543,10 +4543,10 @@
       "target": "SparkSharedRuntimeRegistry",
       "kind": "executable",
       "file": "Tests/CMakeLists.txt",
-      "line": 5914,
+      "line": 5920,
       "conditionFrames": [
         {
-          "id": "Tests/CMakeLists.txt:5913",
+          "id": "Tests/CMakeLists.txt:5919",
           "branch": 0,
           "branches": [
             "WIN32 AND TARGET SparkRuntime"
@@ -4763,17 +4763,17 @@
       "target": "glad",
       "kind": "static_library",
       "file": "CMakeLists.txt",
-      "line": 2522,
+      "line": 2519,
       "conditionFrames": [
         {
-          "id": "CMakeLists.txt:2517",
+          "id": "CMakeLists.txt:2514",
           "branch": 0,
           "branches": [
             "SPARK_OPENGL_AVAILABLE"
           ]
         },
         {
-          "id": "CMakeLists.txt:2521",
+          "id": "CMakeLists.txt:2518",
           "branch": 0,
           "branches": [
             "GLAD_FOUND"
@@ -5227,7 +5227,7 @@
       "target": "uninstall",
       "kind": "utility",
       "file": "CMakeLists.txt",
-      "line": 2868,
+      "line": 2865,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -5843,7 +5843,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 2352,
+          "line": 2358,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -5951,7 +5951,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 6083,
+          "line": 6089,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6185,7 +6185,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1583,
+          "line": 1589,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6221,7 +6221,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3819,
+          "line": 3820,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6239,7 +6239,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2503,
+          "line": 2504,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6257,7 +6257,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 297,
+          "line": 298,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6275,7 +6275,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3831,
+          "line": 3832,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6293,7 +6293,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3817,
+          "line": 3818,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6311,7 +6311,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 472,
+          "line": 473,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6329,7 +6329,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2606,
+          "line": 2607,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6347,7 +6347,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 4006,
+          "line": 4007,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6365,7 +6365,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 634,
+          "line": 635,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6383,7 +6383,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 688,
+          "line": 689,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6401,7 +6401,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 111,
+          "line": 112,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6419,7 +6419,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 526,
+          "line": 527,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6437,7 +6437,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 579,
+          "line": 580,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6455,7 +6455,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2035,
+          "line": 2036,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6473,7 +6473,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2186,
+          "line": 2187,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6491,7 +6491,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2085,
+          "line": 2086,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6509,7 +6509,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3767,
+          "line": 3768,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6527,7 +6527,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 859,
+          "line": 860,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6545,7 +6545,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3668,
+          "line": 3669,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6563,7 +6563,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3459,
+          "line": 3460,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6581,7 +6581,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3508,
+          "line": 3509,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6599,7 +6599,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3570,
+          "line": 3571,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6617,7 +6617,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3343,
+          "line": 3344,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6635,7 +6635,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3398,
+          "line": 3399,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6653,7 +6653,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3621,
+          "line": 3622,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6671,7 +6671,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3719,
+          "line": 3720,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6689,7 +6689,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2969,
+          "line": 2970,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6707,7 +6707,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3076,
+          "line": 3077,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6725,7 +6725,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3821,
+          "line": 3822,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6743,7 +6743,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1741,
+          "line": 1742,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6761,7 +6761,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1263,
+          "line": 1264,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6779,7 +6779,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1064,
+          "line": 1065,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6797,7 +6797,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2236,
+          "line": 2237,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6815,7 +6815,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3955,
+          "line": 3956,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6833,7 +6833,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2712,
+          "line": 2713,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6851,7 +6851,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1129,
+          "line": 1130,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6869,7 +6869,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2326,
+          "line": 2327,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6905,7 +6905,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3845,
+          "line": 3846,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6923,7 +6923,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3840,
+          "line": 3841,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6941,7 +6941,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2135,
+          "line": 2136,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6959,7 +6959,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2661,
+          "line": 2662,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6977,7 +6977,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1503,
+          "line": 1504,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -6995,7 +6995,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1562,
+          "line": 1563,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7013,7 +7013,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1618,
+          "line": 1619,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7031,7 +7031,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2916,
+          "line": 2917,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7049,7 +7049,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2869,
+          "line": 2870,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7067,7 +7067,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 272,
+          "line": 273,
           "kind": "static_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -7085,7 +7085,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2387,
+          "line": 2388,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7103,7 +7103,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3124,
+          "line": 3125,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7121,7 +7121,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1921,
+          "line": 1922,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7139,7 +7139,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 54,
+          "line": 55,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7157,7 +7157,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1382,
+          "line": 1383,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7175,7 +7175,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2555,
+          "line": 2556,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7193,7 +7193,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2761,
+          "line": 2762,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7211,7 +7211,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3175,
+          "line": 3176,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7229,7 +7229,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2814,
+          "line": 2815,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7247,7 +7247,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 946,
+          "line": 947,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7265,7 +7265,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3229,
+          "line": 3230,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7283,7 +7283,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2451,
+          "line": 2452,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7427,7 +7427,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3815,
+          "line": 3816,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7445,7 +7445,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 796,
+          "line": 797,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7463,7 +7463,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1012,
+          "line": 1013,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7481,7 +7481,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 210,
+          "line": 211,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7499,7 +7499,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 2287,
+          "line": 2288,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7517,7 +7517,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 362,
+          "line": 363,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7535,7 +7535,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3278,
+          "line": 3279,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7553,7 +7553,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 418,
+          "line": 419,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7571,7 +7571,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1191,
+          "line": 1192,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7589,7 +7589,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1797,
+          "line": 1798,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7607,7 +7607,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1978,
+          "line": 1979,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7625,7 +7625,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1450,
+          "line": 1451,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7643,7 +7643,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 739,
+          "line": 740,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7661,7 +7661,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1321,
+          "line": 1322,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7679,7 +7679,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 150,
+          "line": 151,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7697,7 +7697,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3825,
+          "line": 3826,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7715,7 +7715,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 3023,
+          "line": 3024,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7733,7 +7733,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1857,
+          "line": 1858,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7751,7 +7751,7 @@
       "declarations": [
         {
           "file": "FuzzerTests/CMakeLists.txt",
-          "line": 1679,
+          "line": 1680,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -7838,14 +7838,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGameMMO/CMakeLists.txt",
-          "line": 87,
+          "line": 15,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -7856,14 +7856,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGameMMOFPS/CMakeLists.txt",
-          "line": 106,
+          "line": 34,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -8203,7 +8203,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 1552,
+          "line": 1558,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8537,7 +8537,7 @@
       "declarations": [
         {
           "file": "Tests/CMakeLists.txt",
-          "line": 5914,
+          "line": 5920,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8829,7 +8829,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2522,
+          "line": 2519,
           "kind": "static_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -9431,7 +9431,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2868,
+          "line": 2865,
           "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],

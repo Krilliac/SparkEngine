@@ -18,19 +18,16 @@
 #include "UI/TFNameplates.h" // kTFNameplateAimConeCos (reused aim-cone helper constant)
 #include "UI/TFSocialPanel.h"
 #include "UI/TFSpawnScreen.h"
+#include "World/TFAssetPaths.h"
 #include "World/TFWorldSetup.h"
 
-#include "Audio/AudioEngine.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Input/InputManager.h"
-#include "Physics/PhysicsSystem.h" // engine umbrella header; stub-safe when Jolt is absent
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
+#include <Spark/NativePhysics.h>
+#include <Spark/NativeTypes.h>
+#include <Spark/SparkEngineCamera.h>
 
 #include <algorithm>
 #include <string>
@@ -65,13 +62,18 @@ namespace Terrafront
             if (!s_loaded)
             {
                 s_loaded = true;
-                const std::string full = std::string("Assets/") + kPingBleep;
-                s_ok = SUCCEEDED(audio->LoadSound(kPingBleep, std::wstring(full.begin(), full.end())));
+                std::string full = std::string("Assets/") + kPingBleep;
+                if (const auto resolved = ResolveContentAssetPath(ctx->contentRootUtf8, full))
+                {
+                    const auto u8 = resolved->nativePath.u8string();
+                    full.assign(reinterpret_cast<const char*>(u8.data()), u8.size());
+                }
+                s_ok = Spark::NativeDiagnostics::AudioLoadSound(audio, kPingBleep, full);
                 if (!s_ok)
-                    SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] ping bleep load FAIL %s", kPingBleep);
+                    Spark::ModuleLog::Warn("[TF] ping bleep load FAIL {}", kPingBleep);
             }
             if (s_ok)
-                audio->PlaySound(kPingBleep, vol, pitch);
+                (void)Spark::NativeDiagnostics::AudioPlaySound(audio, kPingBleep, vol, pitch);
         }
     } // namespace
 
@@ -93,7 +95,7 @@ namespace Terrafront
         m_events = &events;
         m_pings = &pings;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFPingUI initialized");
+        Spark::ModuleLog::Info("[TF] TFPingUI initialized");
         return true;
     }
 
@@ -158,17 +160,18 @@ namespace Terrafront
 
     void TFPingUI::PollPingKey(float dt)
     {
-        InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
-        if (!input)
+        InputManager* rawInput = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
+        if (!rawInput)
             return;
+        const Spark::NativeInput input(*rawInput);
 
-        if (input->WasKeyPressed(m_pingVk))
+        if (input.WasKeyPressed(m_pingVk))
         {
             m_armed = true;
             m_holdSec = 0.0f;
         }
 
-        if (m_armed && input->IsKeyDown(m_pingVk))
+        if (m_armed && input.IsKeyDown(m_pingVk))
         {
             m_holdSec += dt;
             if (!m_wheelOpen && m_holdSec >= kTFPingHoldSec)
@@ -178,7 +181,7 @@ namespace Terrafront
         if (m_wheelOpen)
             PollWheelSelection();
 
-        if (input->WasKeyReleased(m_pingVk))
+        if (input.WasKeyReleased(m_pingVk))
         {
             if (m_armed && !m_wheelOpen)
                 PlaceContextPing();
@@ -189,20 +192,21 @@ namespace Terrafront
 
     void TFPingUI::PollWheelSelection()
     {
-        InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
-        if (!input)
+        InputManager* rawInput = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
+        if (!rawInput)
             return;
-        if (input->WasKeyPressed('1'))
+        const Spark::NativeInput input(*rawInput);
+        if (input.WasKeyPressed('1'))
         {
             PlaceWheelPing(TFPingType::Location);
             ResetInputState();
         }
-        else if (input->WasKeyPressed('2'))
+        else if (input.WasKeyPressed('2'))
         {
             PlaceWheelPing(TFPingType::Enemy);
             ResetInputState();
         }
-        else if (input->WasKeyPressed('3'))
+        else if (input.WasKeyPressed('3'))
         {
             PlaceWheelPing(TFPingType::NeedSupport);
             ResetInputState();
@@ -226,9 +230,10 @@ namespace Terrafront
             {
                 const DirectX::XMFLOAT3 o{camPos[0], camPos[1], camPos[2]};
                 const DirectX::XMFLOAT3 d{fwd[0], fwd[1], fwd[2]};
-                const RaycastHit rc = physics->RaycastFiltered(o, d, kTFPingMaxRangeM,
-                                                               CollisionLayers::WorldStatic | CollisionLayers::Vehicle |
-                                                                   CollisionLayers::Deployable);
+                const Spark::NativeRaycastHit rc = Spark::NativePhysics(*physics).RaycastFiltered(
+                    o, d, kTFPingMaxRangeM,
+                    Spark::NativeCollisionLayers::WorldStatic | Spark::NativeCollisionLayers::Vehicle |
+                        Spark::NativeCollisionLayers::Deployable);
                 if (rc.hasHit && rc.distance <= kTFPingMaxRangeM)
                 {
                     bestDist = rc.distance;

@@ -19,18 +19,16 @@
 
 #include "Data/TFDataTables.h"
 
-#include "Spark/IEngineContext.h"
-#include "SceneManager/SceneManager.h"
-#include "Engine/World/WorldOriginSystem.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/Mesh.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeGraphics.h>
+#include <Spark/SceneManager.h>
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/WorldServer.h"
-#include "Engine/Networking/AreaServer.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <string>
@@ -55,6 +53,23 @@ namespace Terrafront
     {
         if (m_initialized)
             Shutdown();
+        if (m_origin)
+        {
+            Spark::NativeDiagnostics::WorldOriginDestroy(m_origin);
+            m_origin = nullptr;
+        }
+#ifdef ENABLE_NETWORKING
+        if (m_areaServer)
+        {
+            Spark::Net::NativeNetwork::DestroyAreaServer(m_areaServer);
+            m_areaServer = nullptr;
+        }
+        if (m_worldServer)
+        {
+            Spark::Net::NativeNetwork::DestroyWorldServer(m_worldServer);
+            m_worldServer = nullptr;
+        }
+#endif
     }
 
     bool TFWorldSetup::Initialize(TFGameContext& ctx, TFEventBus& events)
@@ -64,15 +79,17 @@ namespace Terrafront
 
         if (!EnsureContextContentRoot(ctx))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] content root canonicalization failed");
+            Spark::ModuleLog::Error("[TF] content root canonicalization failed");
             return false;
         }
         m_contentRoot = ctx.contentRoot;
         m_contentRootUtf8 = ctx.contentRootUtf8;
 
-        m_origin = std::make_unique<Spark::World::WorldOriginSystem>();
-        m_origin->SetRebasingThreshold(kOriginRebaseThreshold);
-        m_origin->SetEnabled(true);
+        if (m_origin)
+            Spark::NativeDiagnostics::WorldOriginDestroy(m_origin);
+        m_origin = Spark::NativeDiagnostics::WorldOriginCreate();
+        Spark::NativeDiagnostics::WorldOriginSetThreshold(m_origin, kOriginRebaseThreshold);
+        Spark::NativeDiagnostics::WorldOriginSetEnabled(m_origin, true);
 
         LoadSceneAndTerrain();
         LoadSanctuaryScene();
@@ -95,8 +112,8 @@ namespace Terrafront
         SyncShowcaseOutpost();
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFWorldSetup initialized (scene=%s, loaded=%s)",
-                       m_scenePath.c_str(), m_sceneLoaded ? "yes" : "no");
+        Spark::ModuleLog::Info("[TF] TFWorldSetup initialized (scene={}, loaded={})", m_scenePath,
+                               m_sceneLoaded ? "yes" : "no");
         return true;
     }
 
@@ -112,9 +129,8 @@ namespace Terrafront
         {
             m_terrainLoaded = false;
             m_sceneLoaded = false;
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] Rejected or missing scene path '%s' under content root; refusing load",
-                           m_scenePath.c_str());
+            Spark::ModuleLog::Warn("[TF] Rejected or missing scene path '{}' under content root; refusing load",
+                                   m_scenePath);
             return;
         }
         const std::string resolvedSceneUtf8 = resolvedSceneFile.string();
@@ -124,9 +140,9 @@ namespace Terrafront
         m_terrainLoaded = TFLoadTerrainParams(resolvedSceneUtf8, m_terrain);
         if (!m_terrainLoaded)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] Cannot read %s for terrain params; using defaults (continent handoffs refused)",
-                           resolvedSceneUtf8.c_str());
+            Spark::ModuleLog::Warn(
+                "[TF] Cannot read {} for terrain params; using defaults (continent handoffs refused)",
+                resolvedSceneUtf8);
         }
 
         // The engine registers NO SceneManager in module mode (the FPS module
@@ -144,17 +160,16 @@ namespace Terrafront
         {
             const std::wstring wpath = LoaderWidePathFromNative(resolvedSceneFile);
             m_sceneLoaded = sm->LoadScene(wpath);
-            Spark::SimpleConsole::GetInstance().LogInfo(std::string("[TF] scene ") + m_scenePath +
-                                                        (m_sceneLoaded ? " loaded (" : " FAILED (") +
-                                                        std::to_string(sm->GetObjects().size()) + " objects)");
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_ctx ? m_ctx->engine : nullptr,
+                                                     std::string("[TF] scene ") + m_scenePath +
+                                                         (m_sceneLoaded ? " loaded (" : " FAILED (") +
+                                                         std::to_string(sm->GetObjects().size()) + " objects)");
             if (!m_sceneLoaded)
-                SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] Scene load failed: %s (headless or missing file?)",
-                               resolvedSceneUtf8.c_str());
+                Spark::ModuleLog::Warn("[TF] Scene load failed: {} (headless or missing file?)", resolvedSceneUtf8);
         }
         else
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Game,
-                           "[TF] No SceneManager (headless server) - skipping visual scene load");
+            Spark::ModuleLog::Info("[TF] No SceneManager (headless server) - skipping visual scene load");
         }
         // TF-W2: feed the heightfield into ClipmapTerrain/TerrainRenderer so the
         // visual terrain matches TerrainHeightAt instead of the flat ground plane.
@@ -176,18 +191,18 @@ namespace Terrafront
         {
             m_sanctuaryLoaded = false;
             m_sanctuaryScene.reset();
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] Sanctuary scene path rejected or missing: %s", path.c_str());
+            Spark::ModuleLog::Warn("[TF] Sanctuary scene path rejected or missing: {}", path);
             return;
         }
         m_sanctuaryScene = std::make_unique<SceneManager>(gfx, m_ctx->engine->GetInput());
         m_sanctuaryLoaded = m_sanctuaryScene->LoadScene(LoaderWidePathFromNative(resolvedSanctuaryFile));
-        Spark::SimpleConsole::GetInstance().LogInfo(
-            std::string("[TF] scene ") + path + (m_sanctuaryLoaded ? " loaded (" : " FAILED (") +
-            std::to_string(m_sanctuaryScene->GetObjects().size()) + " objects)");
+        Spark::NativeDiagnostics::ConsoleLogInfo(
+            m_ctx ? m_ctx->engine : nullptr, std::string("[TF] scene ") + path +
+                                                 (m_sanctuaryLoaded ? " loaded (" : " FAILED (") +
+                                                 std::to_string(m_sanctuaryScene->GetObjects().size()) + " objects)");
         if (!m_sanctuaryLoaded)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] Sanctuary scene load failed: %s",
-                           resolvedSanctuaryFile.string().c_str());
+            Spark::ModuleLog::Warn("[TF] Sanctuary scene load failed: {}", resolvedSanctuaryFile.string());
             m_sanctuaryScene.reset();
         }
     }

@@ -20,13 +20,13 @@
 #include "UI/TFSocialPanel.h"
 #include "UI/TFSpawnScreen.h"
 
-#include "Engine/ECS/Components.h"
-#include "Input/InputManager.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -76,31 +76,31 @@ namespace Terrafront
 
     bool TFAbilitySystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFAbilitySystem::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgAbilityState),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_AbilityState))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_AbilityState st{};
-                               std::memcpy(&st, m.payload.data(), sizeof(st));
-                               ClientHandleState(st);
-                           });
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgAbilityState),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_AbilityState))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_AbilityState st{};
+                                                               std::memcpy(&st, m.payload.data(), sizeof(st));
+                                                               ClientHandleState(st);
+                                                           });
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] ability mirror handlers registered");
+        Spark::ModuleLog::Info("[TF] ability mirror handlers registered");
     }
 
     void TFAbilitySystem::ReleaseClientHandlers()
@@ -109,8 +109,9 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgAbilityState));
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                             static_cast<Spark::Net::MessageType>(kTFMsgAbilityState));
         m_clientHandlers = false;
     }
 
@@ -188,7 +189,7 @@ namespace Terrafront
         PawnInfo pi{};
         if (!m_ctx->players || !m_ctx->players->GetPawnByPlayer(m_ctx->localPlayer, pi) || !pi.alive)
             return;
-        if (!input->WasKeyPressed('F'))
+        if (!Spark::NativeInput(*input).WasKeyPressed('F'))
             return;
 
         const bool on = !(m_mirror.valid && m_mirror.phase == TFAbilityPhase::Active);
@@ -272,12 +273,12 @@ namespace Terrafront
         if (!m_ctx->players->ResolveEntity(pawnNetEntity, local))
             return;
         World* world = m_ctx->engine->GetWorld();
-        const auto e = static_cast<EntityID>(local);
-        if (!world || !world->GetRegistry().valid(e))
+        const auto e = static_cast<uint32_t>(local);
+        if (!world || !Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
             return;
-        if (MeshRenderer* mr = world->GetComponent<MeshRenderer>(e))
+        if (Spark::NativeDiagnostics::WorldHasMesh(*world, e))
         {
-            mr->visible = visible;
+            Spark::NativeDiagnostics::WorldSetMeshVisible(*world, e, visible);
             if (!visible)
                 m_hiddenMeshes[pawnNetEntity] = local;
         }

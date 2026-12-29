@@ -36,9 +36,9 @@
 #include "UI/TFSpawnScreen.h"
 #include "World/TFRegionSystem.h"
 
-#include "Input/InputManager.h"
+#include <Spark/NativeInput.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -186,17 +186,18 @@ namespace Terrafront
         InputManager* input = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetInput() : nullptr;
         if (!input)
             return;
+        const Spark::NativeInput controls(*input);
         if (open)
         {
-            if (input->IsMouseCaptured())
-                input->CaptureMouse(false);
+            if (controls.IsMouseCaptured())
+                controls.CaptureMouse(false);
         }
         else
         {
             bool alive = false;
             float pos[3];
             if (LocalPlayerPawn(pos, alive) && alive)
-                input->CaptureMouse(true);
+                controls.CaptureMouse(true);
         }
     }
 
@@ -228,6 +229,7 @@ namespace Terrafront
             return;
         }
 
+        const Spark::NativeInput controls(*input);
         const bool seated = IsSeated(pid);
 
         // ---- seated: E exits, B toggles Aegis deploy, 1-8/F swap seats ---------
@@ -238,13 +240,13 @@ namespace Terrafront
             uint8_t mySeat = 0;
             GetSeatOf(pid, myVeh, mySeat);
 
-            if (input->WasKeyPressed('E') && m_interactDebounce <= 0.0f)
+            if (controls.WasKeyPressed('E') && m_interactDebounce <= 0.0f)
             {
                 m_interactDebounce = kInteractDebounceSec;
                 ClientRequestSeatOp(myVeh, mySeat, false);
                 return;
             }
-            if (mySeat == 0 && input->WasKeyPressed('B') && m_interactDebounce <= 0.0f)
+            if (mySeat == 0 && controls.WasKeyPressed('B') && m_interactDebounce <= 0.0f)
             {
                 TFVehicleInfo info;
                 const VehicleDef* def = nullptr;
@@ -273,9 +275,9 @@ namespace Terrafront
                     int want = -1;
                     for (uint8_t i = 0; i < info.seatCount && i < 8; ++i)
                         if (i != mySeat && info.seats[i] == kInvalidPlayer &&
-                            input->WasKeyPressed('1' + static_cast<int>(i)))
+                            controls.WasKeyPressed('1' + static_cast<int>(i)))
                             want = i;
-                    if (want < 0 && input->WasKeyPressed('F'))
+                    if (want < 0 && controls.WasKeyPressed('F'))
                     {
                         for (uint8_t step = 1; step < info.seatCount; ++step)
                         {
@@ -329,7 +331,7 @@ namespace Terrafront
         if (m_promptVehicle != 0)
         {
             SetShopOpen(false);
-            if (input->WasKeyPressed('E') && m_interactDebounce <= 0.0f)
+            if (controls.WasKeyPressed('E') && m_interactDebounce <= 0.0f)
             {
                 m_interactDebounce = kInteractDebounceSec;
                 ClientRequestSeatOp(m_promptVehicle, m_promptSeat, true);
@@ -346,7 +348,7 @@ namespace Terrafront
         {
             m_shopTerminal[0] = pad[0];
             m_shopTerminal[1] = pad[1];
-            if (input->WasKeyPressed('E') && m_interactDebounce <= 0.0f)
+            if (controls.WasKeyPressed('E') && m_interactDebounce <= 0.0f)
             {
                 m_interactDebounce = kInteractDebounceSec;
                 SetShopOpen(!m_shopOpen);

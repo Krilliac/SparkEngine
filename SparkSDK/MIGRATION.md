@@ -5,7 +5,18 @@ The SDK ABI is an exact-match contract. `SPARK_SDK_VERSION` is defined in
 rebuilt against the installed SDK before loading. There is no N-1 module load
 or automatic ABI migration.
 
-## Current version: SDK ABI v16
+## Current version: SDK ABI v17
+
+Rebuild the host, modules and sidecars together. All 99 `IEngineContext` slots
+retain their v16 order. Use `<Spark/...>` headers for utilities, JSON and area
+networking. Native bridges now expose filtered physics, basic rendering, mouse
+input, server lifecycles, and host services. Release handles and unregister
+commands with the same owner before unload. Drain database callbacks before
+unloading their module. Custom components must be trivially copyable, use a
+stable key and size, and fit within `std::max_align_t` alignment. Their pointers
+expire on removal, entity destruction or world teardown.
+
+## Previous version: SDK ABI v16
 
 Rebuild the host, modules and sidecars together. All 99 `IEngineContext` slots
 and the first 43 `ITemplateSceneService` slots retain their v15 order. Scene

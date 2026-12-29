@@ -22,7 +22,7 @@
 #include "Net/TFServerSim.h"
 #include "UI/TFHUD.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <cstdio>
 #include <cstring>
@@ -114,8 +114,7 @@ namespace Terrafront
                 // could team-swap mid-life in a way real networked clients cannot.
                 if (m_ctx->serverSim && m_ctx->serverSim->IsPlayerAlive(me))
                 {
-                    SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                   "[TF] player %u tried to switch faction while alive - ignored", me);
+                    Spark::ModuleLog::Warn("[TF] player {} tried to switch faction while alive - ignored", me);
                     break;
                 }
                 if (m_ctx->serverSim)

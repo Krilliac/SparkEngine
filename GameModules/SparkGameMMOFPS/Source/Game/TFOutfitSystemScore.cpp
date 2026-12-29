@@ -11,7 +11,7 @@
 #include "Game/TFOutfitSystemInternal.h"
 #include "Game/TFPlayerSystem.h"      // FactionOf — the kill-credit team filter
 #include "Game/TFProgressionSystem.h" // kXPReasonCapture* (score hooks)
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 #include "World/TFAlertSystem.h" // kXPReasonAlert (alert-win score hook)
 
 #include <algorithm>
@@ -34,8 +34,7 @@ namespace Terrafront
             return; // still inside the week RolloverWeek last stamped
         const size_t stamped = m_store.RolloverWeek(wk);
         if (stamped > 0)
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] outfit weekly scores rolled to ISO week %u (%zu outfits)",
-                           wk, stamped);
+            Spark::ModuleLog::Info("[TF] outfit weekly scores rolled to ISO week {} ({} outfits)", wk, stamped);
         m_lastWeekKey = wk;
     }
 

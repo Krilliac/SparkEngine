@@ -416,7 +416,7 @@ namespace Spark
      */
     inline constexpr uint32_t EngineContextVirtualCount = 99;
 
-    static_assert(EngineContextVirtualCount == 99 && SPARK_SDK_VERSION == 16,
+    static_assert(EngineContextVirtualCount == 99 && SPARK_SDK_VERSION == 17,
                   "IEngineContext's vtable layout changed: bump SPARK_SDK_VERSION and update "
                   "EngineContextVirtualCount together, or an old host will accept a module that "
                   "calls off the end of its vtable.");

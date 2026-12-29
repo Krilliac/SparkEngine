@@ -22,11 +22,11 @@
 #include "Game/TFTransparentPass.h"
 #include "Game/TFVisualUtils.h"
 
-#include "Engine/ECS/Components.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
+#include "Game/TFWorldAccess.h"
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -122,7 +122,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFDeployableSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFDeployableSystem initialized");
         return true;
     }
 
@@ -149,7 +149,7 @@ namespace Terrafront
         // nothing ever queues without a Flush. Lazy plane/SRV lookup only when a
         // wall actually exists this frame.
         if (GraphicsEngine* gfx = m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr;
-            gfx && gfx->GetDevice() && gfx->GetContext())
+            gfx && Spark::NativeGraphics(*gfx).GetDevice() && Spark::NativeGraphics(*gfx).GetContext())
         {
             Mesh* plane = nullptr;
             ID3D11ShaderResourceView* srv = nullptr;
@@ -162,7 +162,7 @@ namespace Terrafront
                 {
                     resolved = true;
                     plane = TFTransparentPass::Get().GetUnitPlane(*gfx);
-                    srv = gfx->GetOrLoadTextureSRV(kShieldPlaneTexture);
+                    srv = Spark::NativeGraphics(*gfx).GetOrLoadTextureSRV(kShieldPlaneTexture);
                 }
                 if (!plane)
                     break; // quad creation failed — visual-only, skip quietly
@@ -227,28 +227,31 @@ namespace Terrafront
         if (!world)
             return 0;
 
-        EntityID e = world->CreateEntity("TF_Deploy_K" + std::to_string(static_cast<unsigned>(view.kind)));
-        if (static_cast<uint32_t>(e) == 0) // id 0 is reserved (same dodge as pawns)
-            e = world->CreateEntity("TF_Deploy_K" + std::to_string(static_cast<unsigned>(view.kind)));
+        uint32_t e = Spark::NativeDiagnostics::WorldCreateEntity(
+            *world, "TF_Deploy_K" + std::to_string(static_cast<unsigned>(view.kind)));
+        if (e == 0) // id 0 is reserved (same dodge as pawns)
+            e = Spark::NativeDiagnostics::WorldCreateEntity(
+                *world, "TF_Deploy_K" + std::to_string(static_cast<unsigned>(view.kind)));
 
-        Transform& t = world->AddComponent<Transform>(e);
+        TFTransformState t;
         t.position = {view.pos[0], view.pos[1], view.pos[2]};
         t.rotation.y = view.yaw * kRadToDeg;
+        t.Save(*world, e);
 
-        NetworkIdentity& ni = world->AddComponent<NetworkIdentity>(e);
-        ni.networkID = (view.entity != 0) ? view.entity : static_cast<uint32_t>(e);
-        ni.ownerClientID = view.owner;
-        ni.isLocalAuthority = m_ctx->IsAuthority();
+        Spark::NativeDiagnostics::WorldSetNetworkIdentity(*world, e, (view.entity != 0) ? view.entity : e, view.owner,
+                                                          m_ctx->IsAuthority());
 
-        TFDeployableComp& dc = world->AddComponent<TFDeployableComp>(e);
+        TFDeployableComp& dc =
+            Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFDeployableComp>(*world, e, "TF::TFDeployableComp");
         dc.kind = view.kind;
         dc.owner = view.owner;
         dc.life = view.life;
 
-        world->AddComponent<TFFactionComp>(e).faction = view.faction;
+        Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFFactionComp>(*world, e, "TF::TFFactionComp").faction =
+            view.faction;
 
-        AttachDeployableVisual(static_cast<uint32_t>(e), view.kind, view.faction);
-        return static_cast<uint32_t>(e);
+        AttachDeployableVisual(e, view.kind, view.faction);
+        return e;
     }
 
     void TFDeployableSystem::DestroyLocalEntity(uint32_t local)
@@ -256,16 +259,17 @@ namespace Terrafront
         if (local == 0)
             return;
         World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
-        const auto e = static_cast<EntityID>(local);
-        if (world && world->GetRegistry().valid(e))
-            world->DestroyEntity(e);
+        const auto e = static_cast<uint32_t>(local);
+        if (world && Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+            Spark::NativeDiagnostics::WorldDestroyEntity(*world, e);
     }
 
     void TFDeployableSystem::AttachDeployableVisual(uint32_t local, DeployableKind kind, FactionId faction)
     {
         World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
-        const auto e = static_cast<EntityID>(local);
-        if (!world || !world->GetRegistry().valid(e) || world->HasComponent<MeshRenderer>(e))
+        const auto e = static_cast<uint32_t>(local);
+        if (!world || !Spark::NativeDiagnostics::WorldIsEntityValid(*world, e) ||
+            Spark::NativeDiagnostics::WorldHasMesh(*world, e))
             return;
 
         // Prop stand-ins (Assets/Models/MMOFPS/props, W1 asset staging): turret =
@@ -288,18 +292,22 @@ namespace Terrafront
         if (!dv)
             return; // no data table loaded (e.g. headless harness) - nothing to draw
 
-        MeshRenderer& mr = world->AddComponent<MeshRenderer>(e);
+        TFMeshState mr;
         mr.meshPath = "Assets/" + dv->model;
         mr.materialPath = FactionStructureMaterial(*m_ctx, faction);
         mr.castShadows = true;
+        mr.Save(*world, e);
 
         // visualScaleMult only compensates the ALIASED base row; a bespoke data
         // row already carries its final scale (integration note: never stack both).
         const TFDeployableSpec* spec = TFDeploySpecOf(kind);
         const float* mult = (aliased && spec) ? spec->visualScaleMult : nullptr;
-        if (Transform* t = world->GetComponent<Transform>(e))
-            t->scale = {dv->scale[0] * (mult ? mult[0] : 1.0f), dv->scale[1] * (mult ? mult[1] : 1.0f),
-                        dv->scale[2] * (mult ? mult[2] : 1.0f)};
+        if (TFTransformState t; t.Load(*world, e))
+        {
+            t.scale = {dv->scale[0] * (mult ? mult[0] : 1.0f), dv->scale[1] * (mult ? mult[1] : 1.0f),
+                       dv->scale[2] * (mult ? mult[2] : 1.0f)};
+            t.Save(*world, e);
+        }
     }
 
     // ---------------------------------------------------------------------------

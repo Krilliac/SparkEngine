@@ -10,6 +10,7 @@
 #include "Engine/Dialogue/DialogueSystem.h"
 #include "Engine/Localization/LocalizationSystem.h"
 #include "Engine/Replay/ReplaySystem.h"
+#include "Engine/Persistence/AsyncDatabase.h"
 #include "Engine/SaveSystem/SaveSystem.h"
 #include "Core/RuntimePackage.h"
 #include "Engine/World/TimeOfDaySystem.h"
@@ -25,7 +26,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <chrono>
+#include <future>
+#include <limits>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <unordered_set>
 
 Spark::ISaveService* EngineContext::GetSaveService()
@@ -1052,3 +1059,558 @@ Spark::ITemplateSceneService* EngineContext::GetTemplateSceneService()
     }
     return m_templateSceneService.get();
 }
+
+namespace Spark
+{
+    // Host-owned handles. Creation/destruction, configuration and callback dispatch
+    // stay on the game thread. The pool owns its worker threads and queued values.
+    // Handles are neither copied nor moved across the SDK boundary.
+    struct NativeAsyncDatabase
+    {
+        struct Completion
+        {
+            std::future<Persistence::QueryResult> future;
+            NativeDbCallbackFn callback = nullptr;
+            void* userData = nullptr;
+        };
+        Persistence::AsyncDatabasePool pool;
+        std::vector<Completion> pending;
+        std::shared_ptr<void> lifetime = std::make_shared<int>(0);
+
+        void Track(std::future<Persistence::QueryResult> result, NativeDbCallbackFn callback, void* userData)
+        {
+            pending.push_back({std::move(result), callback, userData});
+        }
+    };
+
+    struct NativeWorldOriginSystem
+    {
+        World::WorldOriginSystem system;
+        float currentDistance = 0.0f;
+    };
+
+    namespace
+    {
+        NativeDbQueryResult ToNativeDbResult(Persistence::QueryResult result)
+        {
+            NativeDbQueryResult converted;
+            converted.success = result.success;
+            converted.errorMessage = std::move(result.errorMessage);
+            converted.affectedRows = result.affectedRows;
+            converted.lastInsertId = result.lastInsertId;
+            converted.rows.reserve(result.rows.size());
+            for (auto& row : result.rows)
+            {
+                converted.rows.push_back({std::move(row.columns)});
+            }
+            return converted;
+        }
+
+        std::vector<Persistence::PreparedStatementParam> ToDbParams(const std::vector<NativeDbValue>& params)
+        {
+            std::vector<Persistence::PreparedStatementParam> converted;
+            converted.reserve(params.size());
+            for (const auto& value : params)
+            {
+                converted.push_back({value});
+            }
+            return converted;
+        }
+
+        Persistence::Transaction ToDbTransaction(const NativeDbTransaction& transaction)
+        {
+            Persistence::Transaction converted;
+            converted.queries.reserve(transaction.queries.size());
+            for (const auto& [id, params] : transaction.queries)
+            {
+                converted.Append(id, ToDbParams(params));
+            }
+            return converted;
+        }
+
+        bool ValidBridgeString(std::string_view value)
+        {
+            return !value.empty() && !value.contains('\0');
+        }
+
+        std::filesystem::path BridgeUtf8Path(std::string_view value)
+        {
+            return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(value.data()), value.size()));
+        }
+    } // namespace
+
+    NativeAsyncDatabase* NativeDiagnostics::DbCreate()
+    {
+        return new NativeAsyncDatabase;
+    }
+
+    void NativeDiagnostics::DbDestroy(NativeAsyncDatabase* db)
+    {
+        delete db;
+    }
+
+    bool NativeDiagnostics::DbOpen(NativeAsyncDatabase* db, std::string_view connectionString, std::size_t poolSize)
+    {
+        return db && ValidBridgeString(connectionString) && poolSize > 0 &&
+               poolSize <= static_cast<std::size_t>(std::numeric_limits<int>::max()) &&
+               db->pool.Open(std::string(connectionString), static_cast<int>(poolSize));
+    }
+
+    void NativeDiagnostics::DbClose(NativeAsyncDatabase* db)
+    {
+        if (db)
+        {
+            db->pool.Close();
+            db->pending.clear();
+        }
+    }
+
+    void NativeDiagnostics::DbDrain(NativeAsyncDatabase* db)
+    {
+        if (!db)
+        {
+            return;
+        }
+        const std::weak_ptr<void> lifetime = db->lifetime;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!lifetime.expired() && std::chrono::steady_clock::now() < deadline)
+        {
+            DbProcessCallbacks(db);
+            if (lifetime.expired())
+            {
+                break;
+            }
+            if (db->pending.empty() && db->pool.GetPendingQueryCount() == 0)
+            {
+                break;
+            }
+            if (!db->pending.empty())
+            {
+                db->pending.front().future.wait_for(std::chrono::milliseconds(2));
+            }
+            else
+            {
+                std::this_thread::yield();
+            }
+        }
+    }
+
+    void NativeDiagnostics::DbProcessCallbacks(NativeAsyncDatabase* db)
+    {
+        if (!db)
+        {
+            return;
+        }
+        // A callback may enqueue more work or destroy the handle. Detach both
+        // kinds of completions before dispatch and never revisit the handle.
+        const std::weak_ptr<void> lifetime = db->lifetime;
+        std::vector<NativeAsyncDatabase::Completion> ready;
+        auto pending = db->pending.begin();
+        for (auto it = db->pending.begin(); it != db->pending.end(); ++it)
+        {
+            if (it->future.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                ready.push_back(std::move(*it));
+            else
+            {
+                if (it != pending)
+                    *pending = std::move(*it);
+                ++pending;
+            }
+        }
+        db->pending.erase(pending, db->pending.end());
+        for (auto& completion : ready)
+        {
+            auto result = completion.future.get();
+            if (!completion.callback)
+                continue;
+            if (lifetime.expired())
+                break;
+            completion.callback(ToNativeDbResult(std::move(result)), completion.userData);
+        }
+    }
+
+    int NativeDiagnostics::DbGetPendingWrites(const NativeAsyncDatabase* db)
+    {
+        return db ? db->pool.GetPendingQueryCount() : 0;
+    }
+
+    void NativeDiagnostics::DbPrepareStatement(NativeAsyncDatabase* db, uint32_t stmtId, std::string_view sql)
+    {
+        if (db && ValidBridgeString(sql))
+        {
+            db->pool.PrepareStatement(stmtId, std::string(sql));
+        }
+    }
+
+    NativeDbQueryResult NativeDiagnostics::DbSyncQuery(NativeAsyncDatabase* db, uint32_t stmtId,
+                                                       const std::vector<NativeDbValue>& params)
+    {
+        if (!db)
+        {
+            NativeDbQueryResult result;
+            result.errorMessage = "Database handle is null";
+            return result;
+        }
+        return ToNativeDbResult(db->pool.SyncQuery(stmtId, ToDbParams(params)));
+    }
+
+    void NativeDiagnostics::DbAsyncQuery(NativeAsyncDatabase* db, uint32_t stmtId,
+                                         const std::vector<NativeDbValue>& params, NativeDbCallbackFn callback,
+                                         void* userData)
+    {
+        if (!db)
+        {
+            if (callback)
+            {
+                callback(DbSyncQuery(nullptr, stmtId, params), userData);
+            }
+            return;
+        }
+        db->Track(db->pool.AsyncQuery(stmtId, ToDbParams(params)), callback, userData);
+    }
+
+    bool NativeDiagnostics::DbSyncTransaction(NativeAsyncDatabase* db, const NativeDbTransaction& tx)
+    {
+        return db && db->pool.AsyncTransaction(ToDbTransaction(tx)).get().success;
+    }
+
+    void NativeDiagnostics::DbAsyncTransaction(NativeAsyncDatabase* db, const NativeDbTransaction& tx,
+                                               NativeDbCallbackFn callback, void* userData)
+    {
+        if (!db)
+        {
+            if (callback)
+            {
+                callback(DbSyncQuery(nullptr, 0, {}), userData);
+            }
+            return;
+        }
+        db->Track(db->pool.AsyncTransaction(ToDbTransaction(tx)), callback, userData);
+    }
+
+    namespace
+    {
+        struct BorrowedAudioHandleEntry
+        {
+            ::AudioEngine* engine = nullptr;
+            ::AudioSource* source = nullptr;
+            uint32_t generation = 0;
+        };
+
+        struct BorrowedAudioHandleRegistry
+        {
+            std::mutex mutex;
+            uintptr_t nextToken = 1;
+            std::unordered_map<uintptr_t, BorrowedAudioHandleEntry> entries;
+        };
+
+        BorrowedAudioHandleRegistry& AudioHandles()
+        {
+            static BorrowedAudioHandleRegistry registry;
+            return registry;
+        }
+
+        void* RegisterBorrowedAudioHandle(::AudioEngine* engine, ::AudioSource* source)
+        {
+            if (!engine || !source)
+            {
+                return nullptr;
+            }
+            const uint32_t generation = source->Generation;
+            auto& reg = AudioHandles();
+            std::lock_guard<std::mutex> lock(reg.mutex);
+            if (reg.entries.size() >= 128)
+            {
+                for (auto it = reg.entries.begin(); it != reg.entries.end();)
+                {
+                    if (it->second.engine == engine &&
+                        engine->FindLiveSource(it->second.source, it->second.generation) == nullptr)
+                    {
+                        it = reg.entries.erase(it);
+                    }
+                    else
+                    {
+                        ++it;
+                    }
+                }
+            }
+            uintptr_t token = reg.nextToken++;
+            if (token == 0)
+            {
+                token = reg.nextToken++;
+            }
+            reg.entries[token] = {engine, source, generation};
+            return reinterpret_cast<void*>(token);
+        }
+
+        bool LookupBorrowedAudioHandle(const void* handle, BorrowedAudioHandleEntry& outEntry)
+        {
+            if (!handle)
+            {
+                return false;
+            }
+            const auto token = reinterpret_cast<uintptr_t>(handle);
+            auto& reg = AudioHandles();
+            std::lock_guard<std::mutex> lock(reg.mutex);
+            const auto it = reg.entries.find(token);
+            if (it == reg.entries.end())
+            {
+                return false;
+            }
+            outEntry = it->second;
+            return true;
+        }
+
+        void EraseBorrowedAudioHandle(const void* handle)
+        {
+            if (!handle)
+            {
+                return;
+            }
+            const auto token = reinterpret_cast<uintptr_t>(handle);
+            auto& reg = AudioHandles();
+            std::lock_guard<std::mutex> lock(reg.mutex);
+            reg.entries.erase(token);
+        }
+    } // namespace
+
+    // Audio handles encode an engine-validated (AudioEngine*, AudioSource*, Generation)
+    // token so pool membership is checked before any AudioSource dereference.
+    void* NativeDiagnostics::AudioPlaySound(::AudioEngine* audio, std::string_view name, float volume, float pitch,
+                                            bool loop)
+    {
+        if (!audio || !ValidBridgeString(name) || !std::isfinite(volume) || volume < 0.0f || !std::isfinite(pitch) ||
+            pitch <= 0.0f)
+        {
+            return nullptr;
+        }
+        return RegisterBorrowedAudioHandle(audio, audio->PlaySound(std::string(name), volume, pitch, loop));
+    }
+
+    void* NativeDiagnostics::AudioPlaySound3D(::AudioEngine* audio, std::string_view name, const float position[3],
+                                              float volume, float pitch, bool loop)
+    {
+        if (!audio || !ValidBridgeString(name) || !position || !std::isfinite(position[0]) ||
+            !std::isfinite(position[1]) || !std::isfinite(position[2]) || !std::isfinite(volume) || volume < 0.0f ||
+            !std::isfinite(pitch) || pitch <= 0.0f)
+        {
+            return nullptr;
+        }
+        return RegisterBorrowedAudioHandle(
+            audio, audio->PlaySound3D(std::string(name), {position[0], position[1], position[2]}, volume, pitch, loop));
+    }
+
+    void NativeDiagnostics::AudioStopSound(::AudioEngine* audio, void* sourceHandle)
+    {
+        BorrowedAudioHandleEntry entry{};
+        if (!audio || !LookupBorrowedAudioHandle(sourceHandle, entry) || entry.engine != audio)
+        {
+            return;
+        }
+        (void)audio->StopSourceIfLive(entry.source, entry.generation);
+        EraseBorrowedAudioHandle(sourceHandle);
+    }
+
+    bool NativeDiagnostics::AudioIsSourcePlayingForSound(const ::AudioEngine* audio, const void* sourceHandle,
+                                                         std::string_view soundName, bool requireLooping)
+    {
+        BorrowedAudioHandleEntry entry{};
+        if (!audio || !ValidBridgeString(soundName) || !LookupBorrowedAudioHandle(sourceHandle, entry) ||
+            entry.engine != audio)
+        {
+            return false;
+        }
+        const ::AudioSource* live = audio->FindLiveSource(entry.source, entry.generation);
+        if (!live)
+        {
+            EraseBorrowedAudioHandle(sourceHandle);
+            return false;
+        }
+        return (!requireLooping || live->IsLooping) &&
+               live->Sound == const_cast<::AudioEngine*>(audio)->GetSound(std::string(soundName));
+    }
+
+    void NativeDiagnostics::AudioSetSourceVolume(::AudioEngine* audio, void* sourceHandle, float requestedVolume)
+    {
+        BorrowedAudioHandleEntry entry{};
+        if (!audio || !std::isfinite(requestedVolume) || requestedVolume < 0.0f ||
+            !LookupBorrowedAudioHandle(sourceHandle, entry) || entry.engine != audio)
+        {
+            return;
+        }
+        if (!audio->SetSourceVolumeIfLive(entry.source, entry.generation, requestedVolume))
+        {
+            EraseBorrowedAudioHandle(sourceHandle);
+        }
+    }
+
+    void NativeDiagnostics::AudioSetSourceEffectiveVolume(void* sourceHandle, float finalVolume)
+    {
+        BorrowedAudioHandleEntry entry{};
+        if (!std::isfinite(finalVolume) || finalVolume < 0.0f || !LookupBorrowedAudioHandle(sourceHandle, entry) ||
+            !entry.engine)
+        {
+            return;
+        }
+        if (!entry.engine->SetSourceVolumeIfLive(entry.source, entry.generation, finalVolume))
+        {
+            EraseBorrowedAudioHandle(sourceHandle);
+        }
+    }
+
+    bool NativeDiagnostics::AudioHasSound(const ::AudioEngine* audio, std::string_view name)
+    {
+        return audio && ValidBridgeString(name) && const_cast<::AudioEngine*>(audio)->GetSound(std::string(name));
+    }
+
+    float NativeDiagnostics::AudioGetMasterVolume(const ::AudioEngine* audio)
+    {
+        return audio ? audio->GetMasterVolume() : 0.0f;
+    }
+
+    float NativeDiagnostics::AudioGetSFXVolume(const ::AudioEngine* audio)
+    {
+        return audio ? audio->GetSFXVolume() : 0.0f;
+    }
+
+    std::string NativeDiagnostics::ResolveModuleProjectRootUtf8(std::string_view workingDirUtf8,
+                                                                std::string_view executableDirUtf8)
+    {
+        if (workingDirUtf8.contains('\0') || executableDirUtf8.contains('\0'))
+        {
+            return {};
+        }
+        try
+        {
+            return ResolveModuleProjectRoot(BridgeUtf8Path(workingDirUtf8), BridgeUtf8Path(executableDirUtf8));
+        }
+        catch (const std::filesystem::filesystem_error&)
+        {
+            return {};
+        }
+    }
+
+    bool NativeDiagnostics::ResolveConfinedProjectAssetPath(std::string_view projectRootUtf8,
+                                                            std::string_view declaredPathUtf8,
+                                                            std::string& outNativePathUtf8,
+                                                            std::string& outVirtualPathUtf8)
+    {
+        outNativePathUtf8.clear();
+        outVirtualPathUtf8.clear();
+        if (!ValidBridgeString(projectRootUtf8) || !ValidBridgeString(declaredPathUtf8))
+        {
+            return false;
+        }
+        const auto resolved = ResolveProjectAssetPath(projectRootUtf8, declaredPathUtf8);
+        if (!resolved)
+        {
+            return false;
+        }
+        const auto native = resolved->nativePath.u8string();
+        outNativePathUtf8.assign(reinterpret_cast<const char*>(native.data()), native.size());
+        const auto virtualPath = BridgeUtf8Path(declaredPathUtf8).lexically_normal().generic_u8string();
+        outVirtualPathUtf8.assign(reinterpret_cast<const char*>(virtualPath.data()), virtualPath.size());
+        return true;
+    }
+
+    void NativeDiagnostics::TimeOfDayGetSunState(IEngineContext* context, float& outHour, float outSunDir[3],
+                                                 float outSunColor[3], float& outSunIntensity)
+    {
+        const auto* time = context ? context->GetTimeOfDay() : nullptr;
+        outHour = time ? time->GetTimeOfDay() : 12.0f;
+        outSunIntensity = time ? time->GetSunIntensity() : 1.0f;
+        const auto direction = time ? time->GetSunDirection() : DirectX::XMFLOAT3{0.0f, 1.0f, 0.0f};
+        const auto color = time ? time->GetSunColor() : DirectX::XMFLOAT3{1.0f, 1.0f, 1.0f};
+        if (outSunDir)
+        {
+            outSunDir[0] = direction.x;
+            outSunDir[1] = direction.y;
+            outSunDir[2] = direction.z;
+        }
+        if (outSunColor)
+        {
+            outSunColor[0] = color.x;
+            outSunColor[1] = color.y;
+            outSunColor[2] = color.z;
+        }
+    }
+
+    void NativeDiagnostics::TimeOfDaySetState(IEngineContext* context, float hour, float timeScale, bool paused)
+    {
+        auto* time = context ? context->GetTimeOfDay() : nullptr;
+        if (time && std::isfinite(hour) && std::isfinite(timeScale) && timeScale >= 0.0f)
+        {
+            time->SetTimeOfDay(hour);
+            time->SetTimeScale(timeScale);
+            time->SetPaused(paused);
+        }
+    }
+
+    void NativeDiagnostics::TimeOfDayTick(IEngineContext* context, float deltaTime)
+    {
+        auto* time = context ? context->GetTimeOfDay() : nullptr;
+        if (time && std::isfinite(deltaTime) && deltaTime >= 0.0f)
+        {
+            time->Update(deltaTime);
+        }
+    }
+
+    NativeWorldOriginSystem* NativeDiagnostics::WorldOriginCreate()
+    {
+        return new NativeWorldOriginSystem;
+    }
+
+    void NativeDiagnostics::WorldOriginDestroy(NativeWorldOriginSystem* handle)
+    {
+        delete handle;
+    }
+
+    void NativeDiagnostics::WorldOriginSetEnabled(NativeWorldOriginSystem* handle, bool enabled)
+    {
+        if (handle)
+        {
+            handle->system.SetEnabled(enabled);
+        }
+    }
+
+    void NativeDiagnostics::WorldOriginSetThreshold(NativeWorldOriginSystem* handle, float threshold)
+    {
+        if (handle && std::isfinite(threshold) && threshold > 0.0f)
+        {
+            handle->system.SetRebasingThreshold(threshold);
+        }
+    }
+
+    bool NativeDiagnostics::WorldOriginUpdate(NativeWorldOriginSystem* handle, ::World& world,
+                                              const float referencePos[3])
+    {
+        if (!handle || !referencePos || !std::isfinite(referencePos[0]) || !std::isfinite(referencePos[1]) ||
+            !std::isfinite(referencePos[2]))
+        {
+            return false;
+        }
+        const bool rebased =
+            handle->system.Update(world.GetRegistry(), {referencePos[0], referencePos[1], referencePos[2]});
+        handle->currentDistance = rebased ? 0.0f : std::hypot(referencePos[0], referencePos[1], referencePos[2]);
+        return rebased;
+    }
+
+    NativeWorldOriginStats NativeDiagnostics::WorldOriginGetStats(const NativeWorldOriginSystem* handle)
+    {
+        NativeWorldOriginStats result;
+        if (handle)
+        {
+            const auto& stats = handle->system.GetStats();
+            const auto& offset = handle->system.GetAccumulatedOffset();
+            result.totalRebases = stats.totalRebases;
+            result.accumulatedOffset[0] = offset.x;
+            result.accumulatedOffset[1] = offset.y;
+            result.accumulatedOffset[2] = offset.z;
+            result.currentDistanceFromOrigin = handle->currentDistance;
+            result.maxDistanceObserved = stats.maxDistanceFromOrigin;
+            result.rebasingThreshold = handle->system.GetRebasingThreshold();
+            result.enabled = handle->system.IsEnabled();
+        }
+        return result;
+    }
+} // namespace Spark

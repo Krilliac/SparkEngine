@@ -23,8 +23,8 @@
 
 #pragma once
 
-#include "Spark/IEngineContext.h"
-#include "Engine/Persistence/AsyncDatabase.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include "Achievement/MMOAchievementSystem.h"
 #include "Crafting/MMOCraftingSystem.h"
@@ -192,7 +192,9 @@ namespace MMO
     {
       public:
         MMOPersistenceSystem() = default;
-        ~MMOPersistenceSystem() = default;
+        ~MMOPersistenceSystem();
+        MMOPersistenceSystem(const MMOPersistenceSystem&) = delete;
+        MMOPersistenceSystem& operator=(const MMOPersistenceSystem&) = delete;
 
         bool Initialize(Spark::IEngineContext* context, const std::string& dbPath = "mmo_data.db");
         void Update(float dt);
@@ -263,13 +265,14 @@ namespace MMO
         std::string GetStatusString() const;
 
       private:
-        using Transaction = Spark::Persistence::Transaction;
-        using Params = std::vector<Spark::Persistence::PreparedStatementParam>;
+        using Transaction = Spark::NativeDbTransaction;
+        using Params = std::vector<Spark::NativeDbValue>;
         /// A stored record: its key family's table index and the key text after
         /// the family prefix and owner ID.
         using StoredKey = std::pair<size_t, std::string>;
         using KeySet = std::set<StoredKey>;
 
+        void DrainPendingAsyncOperations();
         void RegisterPreparedStatements();
         void CreateSchema();
         void SeedCharacterIdCounter();
@@ -301,7 +304,7 @@ namespace MMO
         void LoadLockouts(uint32_t charId, DungeonPlayerState& state);
 
         Spark::IEngineContext* m_context{nullptr};
-        std::unique_ptr<Spark::Persistence::AsyncDatabasePool> m_db;
+        Spark::NativeAsyncDatabase* m_db{nullptr};
         bool m_initialized{false};
         uint64_t m_nextCharacterId = 1; ///< next ID AllocateCharacterId hands out; > UINT32_MAX when exhausted
         /// Per character saved this run: every record it may have in the store

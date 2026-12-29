@@ -11,16 +11,16 @@
  */
 #include "UI/TFPingUI.h"
 
-#include "Camera/SparkEngineCamera.h"
 #include "Game/TFPingSystem.h"
 #include "Game/TFWeaponMath.h"
 #include "UI/TFScoreboard.h"
 #include "World/TFWorldSetup.h"
 
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
+#include <Spark/NativeTypes.h>
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef SPARK_HAS_IMGUI
-#include "Spark/UiTheme.h" // Spark::Ui::Sdk::HudFont
+#include <Spark/UiTheme.h> // Spark::Ui::Sdk::HudFont
 #include "UI/TFUiCommon.h" // TFUi::UiScale
 
 #include <imgui.h>

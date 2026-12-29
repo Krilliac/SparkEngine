@@ -22,7 +22,7 @@
 
 #include "Core/TFTypes.h"
 #include "Data/TFDataTables.h"
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
 #include "Net/TFClientNet.h"
 #include "Net/TFNetProtocol.h"
 #include "UI/TFHUDInternal.h" // HudDetail::FactionCol, Spark::Ui::Sdk (HudFont, PushSuccessButton)

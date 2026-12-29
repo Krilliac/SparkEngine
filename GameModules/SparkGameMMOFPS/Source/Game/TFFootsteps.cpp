@@ -10,11 +10,10 @@
 #include "Game/TFVehicleSystem.h" // IsSeated — riding pawns never step
 #include "World/TFSanctuaryZone.h"
 #include "World/TFWorldSetup.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
-#include "Audio/AudioEngine.h"
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
 #include "Spark/IEngineContext.h"
 
 #ifdef SPARK_HAS_IMGUI
@@ -78,7 +77,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFFootsteps initialized");
+        Spark::ModuleLog::Info("[TF] TFFootsteps initialized");
         return true;
     }
 
@@ -210,7 +209,7 @@ namespace Terrafront
 
         std::uniform_real_distribution<float> jitter(0.94f, 1.06f);
         EnsureLoaded(audio, path);
-        audio.PlaySound(path, vol, jitter(m_rng));
+        Spark::NativeDiagnostics::AudioPlaySound(&audio, path, vol, jitter(m_rng));
 
         ++m_stepsPlayed;
         m_lastMetal = metal;
@@ -262,8 +261,8 @@ namespace Terrafront
         if (!m_loaded.insert(assetPath).second)
             return;
         const std::string full = "Assets/" + assetPath; // module paths are Assets-relative
-        if (FAILED(audio.LoadSound(assetPath, std::wstring(full.begin(), full.end()))))
-            Spark::SimpleConsole::GetInstance().LogWarning("[TFAudio] footstep load FAIL " + assetPath);
+        if (!Spark::NativeDiagnostics::AudioLoadSound(&audio, assetPath, full))
+            Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, "[TFAudio] footstep load FAIL " + assetPath);
     }
 
     // ---------------------------------------------------------------------------

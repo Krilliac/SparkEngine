@@ -27,12 +27,7 @@
  *
  * Every role with a live NetworkManager also prints one "[TF-OBSERVE] net" line:
  * the transport counters the TF-110 soak budgets are computed from, and the
- * impairment settings of the InstabilitySimulator compiled into THIS module
- * image. The module links the engine statically, so that simulator is a
- * separate object from the one the engine's net_* commands configure, and
- * module-side sends (TFServerSim -> NetworkManager::SendToClient) are impaired
- * by this one. The impaired-convergence run requires both to report the
- * requested values.
+ * impairment settings of the shared host transport.
  */
 
 #include "Console/TFCommandsInternal.h"
@@ -52,12 +47,10 @@
 #include "World/TFSanctuaryZone.h"
 #include "World/TFWorldSetup.h"
 
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/InstabilitySimulator.h"
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -255,19 +248,18 @@ namespace Terrafront::CommandDetail
         }
 
         /// "[TF-OBSERVE] net" line (file comment): cumulative transport counters
-        /// plus this module image's impairment settings. Empty without a live
+        /// plus the host transport's impairment settings. Empty without a live
         /// NetworkManager.
         std::string FormatNetView()
         {
 #ifdef ENABLE_NETWORKING
-            auto& network = Spark::Net::NetworkManager::GetInstance();
-            if (!network.IsInitialized())
+            auto& network = Spark::Net::NativeNetwork::GlobalManager();
+            if (Spark::Net::NativeNetwork::InstanceGetRole(network) == Spark::Net::NativeNetworkRole::None)
             {
                 return {};
             }
-            const Spark::Net::NetworkStats stats = network.GetStats();
-            const Spark::Net::InstabilitySettings impair =
-                Spark::Net::InstabilitySimulator::GetInstance().GetSettings();
+            const Spark::Net::NetworkStats stats = Spark::Net::NativeNetwork::InstanceGetStats(network);
+            const auto impair = Spark::Net::NativeNetwork::GetInstabilitySettings();
             return std::format("\n[TF-OBSERVE] net bytesSent={} bytesReceived={} packetsSent={} packetsReceived={} "
                                "packetsDropped={} impair={} lagMs={:.1f} jitterMs={:.1f} lossPct={:.1f} dupPct={:.1f} "
                                "reorderPct={:.1f} seed={} sealedSent={} sealedReceived={} plaintextFramesDropped={} "
@@ -360,7 +352,7 @@ namespace Terrafront::CommandDetail
             return pawns;
         }
 
-        void RegisterObserveAndInput(Spark::SimpleConsole& console, TFGameContext* context, const char* cat)
+        void RegisterObserveAndInput(TFConsoleCommands& console, TFGameContext* context, const char* cat)
         {
             console.RegisterCommand(
                 "tf_observe",
@@ -368,7 +360,7 @@ namespace Terrafront::CommandDetail
                 {
                     const std::string text = FormatObservation(BuildObservation(*context)) +
                                              FormatPlayerProgress(*context) + FormatNetView();
-                    SPARK_LOG_INFO(Spark::LogCategory::Game, "%s", text.c_str());
+                    Spark::ModuleLog::Info("{}", text.c_str());
                     return text;
                 },
                 "TF-110 harness: print this process's world view as sorted [TF-OBSERVE] lines", cat, "tf_observe");
@@ -521,7 +513,7 @@ namespace Terrafront::CommandDetail
                 "tf_give_raw <primaryId> [secondaryId] [toolId]");
         }
 
-        void RegisterVehicleVerbs(Spark::SimpleConsole& console, TFGameContext* context, const char* cat)
+        void RegisterVehicleVerbs(TFConsoleCommands& console, TFGameContext* context, const char* cat)
         {
             console.RegisterCommand(
                 "tf_vehicle_buy",
@@ -613,7 +605,7 @@ namespace Terrafront::CommandDetail
                 "tf_vehicle_seat <enter|exit>");
         }
 
-        void RegisterAuthorityVerbs(Spark::SimpleConsole& console, TFGameContext* context, const char* cat)
+        void RegisterAuthorityVerbs(TFConsoleCommands& console, TFGameContext* context, const char* cat)
         {
             console.RegisterCommand(
                 "tf_place_faction",
@@ -721,9 +713,8 @@ namespace Terrafront::CommandDetail
         }
     } // namespace
 
-    void RegisterConsoleCommandsHarness(TFGameContext& ctx)
+    void RegisterConsoleCommandsHarness(TFConsoleCommands& console, TFGameContext& ctx)
     {
-        auto& console = Spark::SimpleConsole::GetInstance();
         const char* cat = "TERRAFRONT";
         TFGameContext* context = &ctx;
 

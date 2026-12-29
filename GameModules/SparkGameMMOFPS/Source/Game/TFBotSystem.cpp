@@ -41,8 +41,8 @@
 #include "Net/TFServerSim.h"
 #include "Utils/TFPerfCounters.h" // TF-W13 server-perf lane: AI phase timing
 
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -91,49 +91,49 @@ namespace Terrafront
 
         // Console wiring inside the owning system (the TFRegionSystem
         // tf_capture_debug pattern) — TFCommands.cpp is a contended file.
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_chaos"))
-        {
-            console.RegisterCommand(
-                "tf_chaos",
-                [this](const std::vector<std::string>& args) -> std::string
-                {
-                    if (!m_initialized || !m_ctx)
-                        return "[TF] bot system not ready";
-                    if (!m_ctx->IsAuthority())
-                        return "[TF] tf_chaos: authority only (tf_dedicated / tf_host first)";
-                    if (args.empty())
-                        return std::string("[TF] chaos ") + (m_chaosActive ? "ACTIVE" : "idle") +
-                               "  bots=" + std::to_string(BotCount()) + "  (tf_chaos <0-" + std::to_string(kTFMaxBots) +
-                               "> [seconds])";
-                    const int n = std::atoi(args[0].c_str());
-                    if (n < 0 || n > static_cast<int>(kTFMaxBots))
-                        return "[TF] tf_chaos: count must be 0-" + std::to_string(kTFMaxBots);
-                    float seconds = 300.0f;
-                    if (args.size() > 1)
-                        seconds = static_cast<float>(std::atof(args[1].c_str()));
-                    ServerStartChaos(static_cast<uint32_t>(n), seconds);
-                    if (n == 0)
-                        return "[TF] chaos stopped, bots despawned";
-                    return "[TF] chaos started: " + std::to_string(n) + " bots, " +
-                           std::to_string(static_cast<int>(seconds)) + " s (tf_validate for the report)";
-                },
-                "Chaos exercise mode: spawn N bots across all factions that scatter onto capture "
-                "points, fight, capture, place deployables and try vehicles to stress-test the server",
-                "TERRAFRONT", "tf_chaos <botcount 0-" + std::to_string(kTFMaxBots) + "> [seconds=300]");
-            m_chaosCmds = true;
-        }
-        if (!console.HasCommand("tf_validate"))
-        {
-            console.RegisterCommand(
-                "tf_validate", [this](const std::vector<std::string>&) -> std::string { return ValidationReport(); },
-                "Print machine-greppable [TF-VALIDATE] PASS/FAIL lines for the last/current chaos "
-                "run: physics, collision, capture, kills, terrain",
-                "TERRAFRONT", "tf_validate");
-            m_chaosCmds = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_chaos",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto& self = *static_cast<TFBotSystem*>(userData);
+                if (!self.m_initialized || !self.m_ctx)
+                    return "[TF] bot system not ready";
+                if (!self.m_ctx->IsAuthority())
+                    return "[TF] tf_chaos: authority only (tf_dedicated / tf_host first)";
+                if (args.empty())
+                    return std::string("[TF] chaos ") + (self.m_chaosActive ? "ACTIVE" : "idle") +
+                           "  bots=" + std::to_string(self.BotCount()) + "  (tf_chaos <0-" +
+                           std::to_string(kTFMaxBots) + "> [seconds])";
+                const int n = std::atoi(args[0].c_str());
+                if (n < 0 || n > static_cast<int>(kTFMaxBots))
+                    return "[TF] tf_chaos: count must be 0-" + std::to_string(kTFMaxBots);
+                float seconds = 300.0f;
+                if (args.size() > 1)
+                    seconds = static_cast<float>(std::atof(args[1].c_str()));
+                self.ServerStartChaos(static_cast<uint32_t>(n), seconds);
+                if (n == 0)
+                    return "[TF] chaos stopped, bots despawned";
+                return "[TF] chaos started: " + std::to_string(n) + " bots, " +
+                       std::to_string(static_cast<int>(seconds)) + " s (tf_validate for the report)";
+            },
+            this,
+            "Chaos exercise mode: spawn N bots across all factions that scatter onto capture "
+            "points, fight, capture, place deployables and try vehicles to stress-test the server",
+            "TERRAFRONT", "tf_chaos <botcount 0-" + std::to_string(kTFMaxBots) + "> [seconds=300]", false, this);
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_validate",
+            [](const std::vector<std::string>&, void* userData) -> std::string
+            {
+                auto& self = *static_cast<TFBotSystem*>(userData);
+                return self.ValidationReport();
+            },
+            this,
+            "Print machine-greppable [TF-VALIDATE] PASS/FAIL lines for the last/current chaos "
+            "run: physics, collision, capture, kills, terrain",
+            "TERRAFRONT", "tf_validate", false, this);
+        m_chaosCmds = true;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFBotSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFBotSystem initialized");
         return true;
     }
 
@@ -144,9 +144,8 @@ namespace Terrafront
         m_chaosActive = false;
         if (m_chaosCmds)
         {
-            auto& console = Spark::SimpleConsole::GetInstance();
-            console.UnregisterCommand("tf_chaos");
-            console.UnregisterCommand("tf_validate");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, "tf_chaos", this);
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, "tf_validate", this);
             m_chaosCmds = false;
         }
         for (Bot& b : m_bots)
@@ -174,7 +173,7 @@ namespace Terrafront
                 for (Bot& b : m_bots)
                     DespawnBot(b);
                 m_bots.clear();
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] no longer authority — all bots despawned");
+                Spark::ModuleLog::Info("[TF] no longer authority — all bots despawned");
             }
             return;
         }
@@ -198,7 +197,7 @@ namespace Terrafront
             if (m_chaosEndsAt > 0.0 && now >= m_chaosEndsAt)
             {
                 m_chaosActive = false;
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] chaos run complete — run tf_validate for the report");
+                Spark::ModuleLog::Info("[TF] chaos run complete — run tf_validate for the report");
             }
         }
     }
@@ -236,7 +235,7 @@ namespace Terrafront
             return;
         if (!m_ctx->IsAuthority())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] ServerSetBotCount ignored — not the authority");
+            Spark::ModuleLog::Warn("[TF] ServerSetBotCount ignored — not the authority");
             return;
         }
 
@@ -250,7 +249,7 @@ namespace Terrafront
         while (m_bots.size() < n)
             SpawnBotSlot(static_cast<uint32_t>(m_bots.size()));
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] bot count -> %u", BotCount());
+        Spark::ModuleLog::Info("[TF] bot count -> {}", BotCount());
     }
 
     void TFBotSystem::SpawnBotSlot(uint32_t slot)

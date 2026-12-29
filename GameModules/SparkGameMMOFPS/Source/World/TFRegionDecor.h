@@ -49,7 +49,7 @@
 #include "Core/TFTypes.h"
 #include "World/TFDecorCulling.h" // W10 distance-culling lane: cull entry + ranges
 
-#include "Core/Platform.h" // W12 decor-instancing: view/proj + per-instance world matrices
+#include <Spark/NativeTypes.h> // W12 decor-instancing: view/proj + per-instance world matrices
 
 #include <cstdint>
 #include <memory>
@@ -61,7 +61,7 @@ class PhysicsBody;    // Physics/PhysicsBody.h (engine, global namespace)
 class GraphicsEngine; // Graphics/GraphicsEngine.h (W12 decor-instancing)
 namespace Spark
 {
-    class WorldMeshCache; // Graphics/WorldBasicRenderer.h (W12 decor-instancing)
+    struct NativeWorldMeshCache; // <Spark/NativeGraphics.h> (W12 decor-instancing)
 } // namespace Spark
 
 namespace Terrafront
@@ -223,14 +223,14 @@ namespace Terrafront
         /// fallback). Used if a DrawMeshInstanced call fails at runtime.
         void DissolveInstanceGroups();
 
-        std::vector<DecorInstanceGroup> m_groups;           ///< instanced groups (empty = per-entity)
-        std::vector<uint8_t> m_grouped;                     ///< parallel to m_cull: 1 = consumed by a group
-        std::vector<DirectX::XMFLOAT4X4> m_instScratch;     ///< per-frame visible-subset fill buffer
-        std::unique_ptr<Spark::WorldMeshCache> m_meshCache; ///< group meshes (tinyobjloader path)
-        bool m_groupsBuilt{false};                          ///< build latch (tf_decor_inst can re-arm)
-        bool m_instCmd{false};                              ///< tf_decor_inst registered by this instance
-        uint32_t m_instDrawsLast{0};                        ///< instanced draw calls last frame (debug)
-        uint32_t m_instInstancesLast{0};                    ///< instances drawn last frame (debug)
+        std::vector<DecorInstanceGroup> m_groups;          ///< instanced groups (empty = per-entity)
+        std::vector<uint8_t> m_grouped;                    ///< parallel to m_cull: 1 = consumed by a group
+        std::vector<DirectX::XMFLOAT4X4> m_instScratch;    ///< per-frame visible-subset fill buffer
+        Spark::NativeWorldMeshCache* m_meshCache{nullptr}; ///< group meshes (NativeGraphics mesh cache)
+        bool m_groupsBuilt{false};                         ///< build latch (tf_decor_inst can re-arm)
+        bool m_instCmd{false};                             ///< tf_decor_inst registered by this instance
+        uint32_t m_instDrawsLast{0};                       ///< instanced draw calls last frame (debug)
+        uint32_t m_instInstancesLast{0};                   ///< instances drawn last frame (debug)
 
         TFGameContext* m_ctx{nullptr};
         bool m_initialized{false};

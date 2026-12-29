@@ -7,7 +7,7 @@
 #include "Data/TFDataTables.h"
 #include "Persistence/TFJsonStrict.h"
 #include "Persistence/TFSavePaths.h"
-#include "Utils/JsonUtils.h"
+#include <Spark/JsonUtils.h>
 
 #include <cmath>
 #include <cstdint>

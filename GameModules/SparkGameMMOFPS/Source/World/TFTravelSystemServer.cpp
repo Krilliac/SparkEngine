@@ -16,7 +16,7 @@
 #include "World/TFTravelSystemInternal.h"
 #include "World/TFWorldSetup.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 namespace Terrafront
 {
@@ -67,8 +67,8 @@ namespace Terrafront
             ServerSanctuaryPadOf(pid, pos);
             m_ctx->serverSim->TeleportPawn(pid, pos[0], pos[1], pos[2]);
             ++m_placements;
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] player %u placed in %s (%.0f, %.0f)", pid,
-                           m_sanctuaryDisplayName.c_str(), pos[0], pos[2]);
+            Spark::ModuleLog::Info("[TF] player {} placed in {} ({:.0f}, {:.0f})", pid, m_sanctuaryDisplayName, pos[0],
+                                   pos[2]);
         }
         m_pendingPlace.clear();
     }
@@ -175,8 +175,8 @@ namespace Terrafront
                     rep.posX = dest[0];
                     rep.posY = dest[1];
                     rep.posZ = dest[2];
-                    SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] player %u traveled to %s (%.0f, %.0f)", sender,
-                                   TFTravel_MapName(req.mapId), dest[0], dest[2]);
+                    Spark::ModuleLog::Info("[TF] player {} traveled to {} ({:.0f}, {:.0f})", sender,
+                                           TFTravel_MapName(req.mapId), dest[0], dest[2]);
                 }
             }
         }

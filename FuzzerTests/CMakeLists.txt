@@ -29,6 +29,7 @@ set_source_files_properties(
 
 target_include_directories(SparkFuzzJsonUtils PRIVATE
     "${SPARK_FUZZ_PROJECT_ROOT}/SparkEngine/Source"
+    "${SPARK_FUZZ_PROJECT_ROOT}/SparkSDK/Include"
 )
 target_compile_features(SparkFuzzJsonUtils PRIVATE cxx_std_23)
 target_compile_definitions(SparkFuzzJsonUtils PRIVATE SPARK_SHIPPING=1)

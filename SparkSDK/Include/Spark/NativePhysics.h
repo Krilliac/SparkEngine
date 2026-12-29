@@ -45,6 +45,32 @@ namespace Spark
         std::vector<NativeVehicleWheelSpec> wheels;
     };
 
+    namespace NativeCollisionLayers
+    {
+        inline constexpr uint16_t None = 0;
+        inline constexpr uint16_t WorldStatic = 1 << 0;
+        inline constexpr uint16_t Player = 1 << 1;
+        inline constexpr uint16_t Vehicle = 1 << 2;
+        inline constexpr uint16_t Projectile = 1 << 3;
+        inline constexpr uint16_t Deployable = 1 << 4;
+        inline constexpr uint16_t Trigger = 1 << 5;
+        inline constexpr uint16_t Debris = 1 << 6;
+        inline constexpr uint16_t All = 0xFFFF;
+        inline constexpr uint16_t HitscanMask = WorldStatic | Player | Vehicle | Deployable;
+        inline constexpr uint16_t MovementMask = WorldStatic | Vehicle | Deployable;
+        inline constexpr uint16_t PlacementMask = WorldStatic | Vehicle | Deployable | Player;
+    } // namespace NativeCollisionLayers
+
+    struct NativeRaycastHit
+    {
+        bool hasHit = false;
+        XMFLOAT3 point{0.0f, 0.0f, 0.0f};
+        XMFLOAT3 normal{0.0f, 1.0f, 0.0f};
+        float distance = 0.0f;
+        ::PhysicsBody* body = nullptr;
+        uint32_t entityId = 0;
+    };
+
     class NativePhysics
     {
       public:
@@ -93,6 +119,32 @@ namespace Spark
         static void SetVehicleInput(::VehiclePhysics& vehicle, float throttle, float brake, float steerRadians,
                                     float handBrake);
         static float GetVehicleEngineRPM(const ::VehiclePhysics& vehicle);
+
+        NativeRaycastHit RaycastFiltered(const XMFLOAT3& origin, const XMFLOAT3& direction, float maxDistance,
+                                         uint16_t layerMask, const ::PhysicsBody* ignoreBody = nullptr) const;
+        NativeRaycastHit CapsuleCastFiltered(float radius, float height, const XMFLOAT3& from, const XMFLOAT3& to,
+                                             uint16_t layerMask, const ::PhysicsBody* ignoreBody = nullptr) const;
+        bool SphereOverlapFiltered(const XMFLOAT3& center, float radius, uint16_t layerMask,
+                                   std::vector<::PhysicsBody*>& results,
+                                   const ::PhysicsBody* ignoreBody = nullptr) const;
+        std::shared_ptr<::PhysicsBody> CreateDynamicBoxBody(
+            std::string_view name, uint32_t entityId, float mass, const XMFLOAT3& position,
+            const XMFLOAT3& rotationRadians, const XMFLOAT3& fullDimensions, float friction, float restitution,
+            float linearDamping, float angularDamping, uint16_t collisionGroup = NativeCollisionLayers::WorldStatic,
+            uint16_t collisionMask = NativeCollisionLayers::All) const;
+        std::shared_ptr<::PhysicsBody> CreateStaticLayerBoxBody(
+            std::string_view name, uint32_t entityId, const XMFLOAT3& position, const XMFLOAT3& rotationRadians,
+            const XMFLOAT3& fullDimensions, float friction, float restitution, uint16_t collisionGroup,
+            uint16_t collisionMask = NativeCollisionLayers::All, bool isTrigger = false) const;
+        std::shared_ptr<::PhysicsBody> CreateStaticLayerMeshBody(
+            std::string_view name, uint32_t entityId, const XMFLOAT3* vertices, std::size_t vertexCount,
+            const uint32_t* indices, std::size_t indexCount, float friction, float restitution, uint16_t collisionGroup,
+            uint16_t collisionMask = NativeCollisionLayers::All) const;
+        static XMFLOAT3 GetAngularVelocity(const ::PhysicsBody& body);
+        static void SetCollisionGroup(::PhysicsBody& body, uint16_t group);
+        static void SetCollisionMask(::PhysicsBody& body, uint16_t mask);
+        static void SetKinematic(::PhysicsBody& body, bool kinematic);
+        static void ApplyTorque(::PhysicsBody& body, const XMFLOAT3& torque);
 
       private:
         ::PhysicsSystem& m_physics;

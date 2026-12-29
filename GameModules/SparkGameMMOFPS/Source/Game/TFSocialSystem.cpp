@@ -14,8 +14,8 @@
 #include "Net/TFServerSim.h"
 #include "Persistence/TFSavePaths.h"
 
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -39,8 +39,7 @@ namespace Terrafront
     TFSocialSystem::~TFSocialSystem()
     {
         if (m_initialized && !Shutdown())
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] social system destroyed after its final persistence flush failed");
+            Spark::ModuleLog::Error("[TF] social system destroyed after its final persistence flush failed");
     }
 
     bool TFSocialSystem::Initialize(TFGameContext& ctx, TFEventBus& events)
@@ -50,7 +49,7 @@ namespace Terrafront
         m_storePath = SavePaths::File("terrafront_social.json");
         if (m_storePath.empty())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] social store path is invalid");
+            Spark::ModuleLog::Error("[TF] social store path is invalid");
             return false;
         }
         if (ctx.IsAuthority())
@@ -59,16 +58,15 @@ namespace Terrafront
             std::filesystem::create_directories(m_storePath.parent_path(), directoryError);
             if (directoryError)
             {
-                SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] social store directory creation failed: %s",
-                                directoryError.message().c_str());
+                Spark::ModuleLog::Error("[TF] social store directory creation failed: {}",
+                                        directoryError.message().c_str());
                 return false;
             }
             std::error_code lockError;
             if (!m_storeLock.TryLock(m_storePath, lockError))
             {
-                SPARK_LOG_ERROR(
-                    Spark::LogCategory::Game,
-                    "[TF] social store open refused: another authority owns the persistence lock for %s (%s)",
+                Spark::ModuleLog::Error(
+                    "[TF] social store open refused: another authority owns the persistence lock for {} ({})",
                     SavePaths::Utf8ForLog(m_storePath).c_str(), lockError.message().c_str());
                 return false;
             }
@@ -81,7 +79,7 @@ namespace Terrafront
         RegisterConsoleCommands();
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFSocialSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFSocialSystem initialized");
         return true;
     }
 
@@ -145,8 +143,8 @@ namespace Terrafront
         // and call Shutdown() again.
         if (!Checkpoint())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] social shutdown refused: persistence flush failed; state remains initialized");
+            Spark::ModuleLog::Error(
+                "[TF] social shutdown refused: persistence flush failed; state remains initialized");
             return false;
         }
 #ifdef ENABLE_NETWORKING
@@ -157,12 +155,12 @@ namespace Terrafront
 #endif
         if (m_friendCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_friend");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, "tf_friend", this);
             m_friendCmd = false;
         }
         if (m_blockCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_block");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, "tf_block", this);
             m_blockCmd = false;
         }
         m_store.clear();
@@ -264,9 +262,8 @@ namespace Terrafront
 
     void TFSocialSystem::RegisterConsoleCommands()
     {
-        auto& console = Spark::SimpleConsole::GetInstance();
 
-        auto joinedName = [](const std::vector<std::string>& args, size_t firstIndex) -> std::string
+        static constexpr auto joinedName = [](const std::vector<std::string>& args, size_t firstIndex) -> std::string
         {
             std::string name;
             for (size_t i = firstIndex; i < args.size(); ++i)
@@ -278,52 +275,49 @@ namespace Terrafront
             return name;
         };
 
-        if (!console.HasCommand("tf_friend"))
-        {
-            console.RegisterCommand(
-                "tf_friend",
-                [this, joinedName](const std::vector<std::string>& args) -> std::string
-                {
-                    if (!m_initialized)
-                        return "[TF] social system not ready";
-                    if (args.size() < 2)
-                        return "usage: tf_friend <add|remove> <character name>";
-                    const std::string name = joinedName(args, 1);
-                    if (args[0] == "add")
-                        ClientSendOp(SocialOp::FriendAdd, name);
-                    else if (args[0] == "remove")
-                        ClientSendOp(SocialOp::FriendRemove, name);
-                    else
-                        return "usage: tf_friend <add|remove> <character name>";
-                    return "[TF] friend " + args[0] + " '" + name + "' requested";
-                },
-                "Add or remove a friend by character name", "TERRAFRONT", "tf_friend <add|remove> <name>");
-            m_friendCmd = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_friend",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto& self = *static_cast<TFSocialSystem*>(userData);
+                if (!self.m_initialized)
+                    return "[TF] social system not ready";
+                if (args.size() < 2)
+                    return "usage: tf_friend <add|remove> <character name>";
+                const std::string name = joinedName(args, 1);
+                if (args[0] == "add")
+                    self.ClientSendOp(SocialOp::FriendAdd, name);
+                else if (args[0] == "remove")
+                    self.ClientSendOp(SocialOp::FriendRemove, name);
+                else
+                    return "usage: tf_friend <add|remove> <character name>";
+                return "[TF] friend " + args[0] + " '" + name + "' requested";
+            },
+            this, "Add or remove a friend by character name", "TERRAFRONT", "tf_friend <add|remove> <name>", false,
+            this);
+        m_friendCmd = true;
 
-        if (!console.HasCommand("tf_block"))
-        {
-            console.RegisterCommand(
-                "tf_block",
-                [this, joinedName](const std::vector<std::string>& args) -> std::string
-                {
-                    if (!m_initialized)
-                        return "[TF] social system not ready";
-                    if (args.size() < 2)
-                        return "usage: tf_block <add|remove> <character name>";
-                    const std::string name = joinedName(args, 1);
-                    if (args[0] == "add")
-                        ClientSendOp(SocialOp::BlockAdd, name);
-                    else if (args[0] == "remove")
-                        ClientSendOp(SocialOp::BlockRemove, name);
-                    else
-                        return "usage: tf_block <add|remove> <character name>";
-                    return "[TF] block " + args[0] + " '" + name + "' requested";
-                },
-                "Block or unblock a character by name (blocked players' chat is hidden)", "TERRAFRONT",
-                "tf_block <add|remove> <name>");
-            m_blockCmd = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_block",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto& self = *static_cast<TFSocialSystem*>(userData);
+                if (!self.m_initialized)
+                    return "[TF] social system not ready";
+                if (args.size() < 2)
+                    return "usage: tf_block <add|remove> <character name>";
+                const std::string name = joinedName(args, 1);
+                if (args[0] == "add")
+                    self.ClientSendOp(SocialOp::BlockAdd, name);
+                else if (args[0] == "remove")
+                    self.ClientSendOp(SocialOp::BlockRemove, name);
+                else
+                    return "usage: tf_block <add|remove> <character name>";
+                return "[TF] block " + args[0] + " '" + name + "' requested";
+            },
+            this, "Block or unblock a character by name (blocked players' chat is hidden)", "TERRAFRONT",
+            "tf_block <add|remove> <name>", false, this);
+        m_blockCmd = true;
     }
 
     // ---------------------------------------------------------------------------

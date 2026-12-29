@@ -13,13 +13,14 @@
 #include "Net/TFClientNet.h"
 #include "UI/TFMapScreen.h"
 #include "UI/TFSpawnScreen.h"
+#include "World/TFAssetPaths.h"
 
-#include "Graphics/GraphicsEngine.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeGraphics.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -83,7 +84,7 @@ namespace Terrafront
             ctx.damage->SetDeathRecapMirror([this](const TF_DeathRecap& rc) { ClientHandleRecap(rc); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFDeathRecap initialized");
+        Spark::ModuleLog::Info("[TF] TFDeathRecap initialized");
         return true;
     }
 
@@ -190,31 +191,31 @@ namespace Terrafront
 
     bool TFDeathRecap::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx && m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFDeathRecap::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgDeathRecap),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_DeathRecap))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_DeathRecap rc{};
-                               std::memcpy(&rc, m.payload.data(), sizeof(rc));
-                               ClientHandleRecap(rc);
-                           });
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgDeathRecap),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_DeathRecap))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_DeathRecap rc{};
+                                                               std::memcpy(&rc, m.payload.data(), sizeof(rc));
+                                                               ClientHandleRecap(rc);
+                                                           });
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] death-recap mirror handler registered");
+        Spark::ModuleLog::Info("[TF] death-recap mirror handler registered");
     }
 
     void TFDeathRecap::ReleaseClientHandlers()
@@ -223,8 +224,9 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgDeathRecap));
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                             static_cast<Spark::Net::MessageType>(kTFMsgDeathRecap));
         m_clientHandlers = false;
     }
 
@@ -249,7 +251,20 @@ namespace Terrafront
             return;
 
         GraphicsEngine* gfx = m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr;
-        const bool canDrawIcons = gfx && gfx->GetDevice() && gfx->GetContext();
+        const bool canDrawIcons =
+            gfx && Spark::NativeGraphics(*gfx).GetDevice() && Spark::NativeGraphics(*gfx).GetContext();
+        const auto loadIconSrv = [&](const char* declaredPath) -> ID3D11ShaderResourceView*
+        {
+            if (!canDrawIcons)
+                return nullptr;
+            std::string path = declaredPath;
+            if (const auto resolved = ResolveContentAssetPath(m_ctx->contentRootUtf8, declaredPath))
+            {
+                const auto u8 = resolved->nativePath.u8string();
+                path.assign(reinterpret_cast<const char*>(u8.data()), u8.size());
+            }
+            return Spark::NativeGraphics(*gfx).GetOrLoadTextureSRV(path);
+        };
 
         // Below the HUD death overlay (center text) and the DEPLOY/MAP buttons
         // (center+96): top-anchored at center+150 so nothing overlaps.
@@ -283,7 +298,7 @@ namespace Terrafront
                 {
                     char iconPath[80];
                     std::snprintf(iconPath, sizeof(iconPath), "Assets/Textures/MMOFPS/ui/64/class_%s.png", key);
-                    if (ID3D11ShaderResourceView* srv = gfx->GetOrLoadTextureSRV(iconPath))
+                    if (ID3D11ShaderResourceView* srv = loadIconSrv(iconPath))
                     {
                         ImGui::Image(static_cast<void*>(srv), ImVec2(18.0f, 18.0f));
                         ImGui::SameLine();
@@ -346,7 +361,7 @@ namespace Terrafront
                     char iconPath[96];
                     std::snprintf(iconPath, sizeof(iconPath), "Assets/Textures/MMOFPS/ui/128/wpn_%s.png",
                                   wd->key.c_str());
-                    if (ID3D11ShaderResourceView* srv = gfx->GetOrLoadTextureSRV(iconPath))
+                    if (ID3D11ShaderResourceView* srv = loadIconSrv(iconPath))
                     {
                         ImGui::Image(static_cast<void*>(srv), ImVec2(20.0f, 20.0f));
                         drewIcon = true;

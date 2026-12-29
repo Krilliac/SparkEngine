@@ -4,8 +4,8 @@
  */
 #include "Net/TFScramWire.h"
 
-#include "Utils/SecureMemory.h"
-#include "Utils/SecureRandom.h"
+#include <Spark/SecureMemory.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <cstring>
@@ -94,7 +94,7 @@ namespace Terrafront
             wipePassword();
             return std::nullopt;
         }
-        const std::string clientNonce = Spark::SecureRandom::HexToken(kClientNonceBytes);
+        const std::string clientNonce = Spark::NativeDiagnostics::SecureRandomHexToken(kClientNonceBytes);
         if (clientNonce.empty())
         {
             wipePassword();

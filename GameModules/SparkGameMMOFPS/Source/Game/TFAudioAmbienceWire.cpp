@@ -14,10 +14,10 @@
 #include "Game/TFWeaponSystem.h"
 #include "Net/TFFireFxProtocol.h" // W9 remote-fire-events: 0x54F4 wire struct
 #include "World/TFWorldSetup.h"   // W9: SpawnMuzzleFx (remote flash quad)
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <cstring>
@@ -79,39 +79,41 @@ namespace Terrafront
 
     bool TFAudioAmbience::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx && m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx && m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFAudioAmbience::EnsureNetHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
-        nm.RegisterHandler(static_cast<MessageType>(kTFFxMsg_RemoteFire),
-                           [this](const NetworkMessage& m) { OnNetRemoteFireFx(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFFxMsg_RemoteFire),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnNetRemoteFireFx(m.payload.data(), m.payload.size()); });
 
         // W11 impact-broadcast: 0x54F5 authoritative impact point -> the
         // surface-flavored puff (Game/TFImpactFx). Registered here because this
         // system already owns the pure-client fx handler lifecycle (and its
         // Shutdown UnregisterHandler keeps module unload dangle-free).
-        nm.RegisterHandler(static_cast<MessageType>(kTFFxMsg_ImpactFx),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_ImpactFx) || !m_ctx)
-                                   return; // malformed — drop
-                               TF_ImpactFx fx;
-                               std::memcpy(&fx, m.payload.data(), sizeof(fx));
-                               float pos[3];
-                               fx.DecodePos(pos);
-                               TFImpactFx::Get().OnServerImpact(*m_ctx, pos, fx.surface);
-                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFFxMsg_ImpactFx),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_ImpactFx) || !m_ctx)
+                                                                   return; // malformed — drop
+                                                               TF_ImpactFx fx;
+                                                               std::memcpy(&fx, m.payload.data(), sizeof(fx));
+                                                               float pos[3];
+                                                               fx.DecodePos(pos);
+                                                               TFImpactFx::Get().OnServerImpact(*m_ctx, pos,
+                                                                                                fx.surface);
+                                                           });
 
         m_netHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] remote-fire/impact fx handlers registered");
+        Spark::ModuleLog::Info("[TF] remote-fire/impact fx handlers registered");
     }
 
     void TFAudioAmbience::ReleaseNetHandlers()
@@ -120,9 +122,11 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFFxMsg_RemoteFire));
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFFxMsg_ImpactFx));
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                             static_cast<Spark::Net::MessageType>(kTFFxMsg_RemoteFire));
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                             static_cast<Spark::Net::MessageType>(kTFFxMsg_ImpactFx));
         m_netHandlers = false;
     }
 

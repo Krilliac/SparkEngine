@@ -4,8 +4,8 @@
  */
 
 #include "MMOInventorySystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -25,10 +25,10 @@ namespace MMO
         RegisterDefaultItems();
         RegisterDefaultLootTables();
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO inventory system initialized: %zu items, %zu loot tables",
-                       m_items.size(), m_lootTables.size());
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO] Inventory system initialized (" + std::to_string(m_items.size()) + " items)");
+        Spark::ModuleLog::Info(m_context, "MMO inventory system initialized: {} items, {} loot tables", m_items.size(),
+                               m_lootTables.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Inventory system initialized (" +
+                                                                std::to_string(m_items.size()) + " items)");
         return true;
     }
 
@@ -169,7 +169,7 @@ namespace MMO
         const ItemDef* def = GetItem(itemId);
         if (!def || count <= 0 || def->maxStackSize <= 0 || !std::isfinite(def->weight) || def->weight < 0)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "AddItem failed: item %u not found or count=%d", itemId, count);
+            Spark::ModuleLog::Warn(m_context, "AddItem failed: item {} not found or count={}", itemId, count);
             return 0;
         }
 

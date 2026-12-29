@@ -21,10 +21,9 @@
 #include "World/TFRegionSystem.h"
 #include "World/TFWorldSetup.h"
 
-#include "Audio/AudioEngine.h"
-#include "Engine/ECS/Components.h"
+#include <Spark/NativeDiagnostics.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -67,7 +66,7 @@ namespace Terrafront
             m_joltDrive = std::move(joltDrive);
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFVehicleSystem initialized (W3)");
+        Spark::ModuleLog::Info("[TF] TFVehicleSystem initialized (W3)");
         return true;
     }
 
@@ -136,16 +135,16 @@ namespace Terrafront
         for (VehicleRec& v : m_vehicles)
         {
             DestroyTurretRig(v.rig); // rig children (incl. grandchild barrel) first
-            const auto e = static_cast<EntityID>(v.local);
-            if (world && v.local != 0 && world->GetRegistry().valid(e))
-                world->DestroyEntity(e);
+            const auto e = static_cast<uint32_t>(v.local);
+            if (world && v.local != 0 && Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, e);
         }
         // W13: leftover wreck entities (module teardown; no despawn timer wait).
         for (WreckRec& w : m_wrecks)
         {
-            const auto e = static_cast<EntityID>(w.local);
-            if (world && w.local != 0 && world->GetRegistry().valid(e))
-                world->DestroyEntity(e);
+            const auto e = static_cast<uint32_t>(w.local);
+            if (world && w.local != 0 && Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, e);
         }
         m_wrecks.clear();
         ClientDropMirror();
@@ -270,9 +269,9 @@ namespace Terrafront
         if (m_loadedSounds.insert(assetsRelPath).second)
         {
             const std::string full = "Assets/" + assetsRelPath; // vehicles.json paths are Assets-relative
-            audio->LoadSound(assetsRelPath, std::wstring(full.begin(), full.end()));
+            Spark::NativeDiagnostics::AudioLoadSound(audio, assetsRelPath, full);
         }
-        audio->PlaySound(assetsRelPath, 0.9f);
+        Spark::NativeDiagnostics::AudioPlaySound(audio, assetsRelPath, 0.9f);
     }
 
     // ---------------------------------------------------------------------------

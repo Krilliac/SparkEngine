@@ -14,8 +14,8 @@
  * raw non-blocking UDP socket emits one TF_LanBeacon every 2 s. Loopback policy
  * uses local unicast; an explicit RFC1918 CIDR policy binds one interface and
  * derives the one directed subnet broadcast from that captured prefix.
- * The beacon carries ONLY public info: name (`tf_server_name` cvar), player
- * count / max, map name, advertised game port (`tf_lan_port` cvar, default
+ * The beacon carries ONLY public info: name (`tf_server_name` command), player
+ * count / max, map name, advertised game port (`tf_lan_port` command, default
  * 27020 — set it if the server was hosted on a non-default port).
  *
  * SCANNER (client side): TFLoginFlow starts the scanner only while its login /
@@ -29,7 +29,7 @@
  * runs on every datagram; the SEC-120 fuzz target drives the same two functions.
  *
  * SAFETY:
- *  - All bind/socket failures are NON-FATAL: one SPARK_LOG_WARN, then the
+ *  - All bind/socket failures are NON-FATAL: one warning, then the
  *    feature turns itself off for the session (no retry spam).
  *  - Self-contained WinSock/BSD sockets consume NetworkManager's immutable
  *    discovery configuration; they never recapture server configuration.
@@ -43,7 +43,7 @@
 
 #include "Core/TFTypes.h"
 #include "Core/TFEvents.h"
-#include "Engine/Networking/NetworkBindPolicy.h"
+#include <Spark/NetworkBindPolicy.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -145,6 +145,7 @@ namespace Terrafront
         bool IsBeaconActive() const;
 
       private:
+        void RegisterConsoleCommands();
         void UpdateBeacon(float dt);
         void UpdateScanner();
         void StartBeacon();
@@ -165,6 +166,11 @@ namespace Terrafront
         // -1 == invalid on both platforms (INVALID_SOCKET is ~0 == -1 as intptr).
         intptr_t m_beaconSock{-1};
         intptr_t m_scanSock{-1};
+
+        // Game-thread preferences. The host policy always takes precedence.
+        std::string m_serverName{"TERRAFRONT Server"};
+        uint16_t m_gamePort{27020};
+        bool m_advertise{true};
 
         // beacon state
         float m_beaconTimer{0.0f};

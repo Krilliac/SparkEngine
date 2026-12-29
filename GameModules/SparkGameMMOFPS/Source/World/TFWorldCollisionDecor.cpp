@@ -11,8 +11,8 @@
 #include "World/TFAssetPaths.h"
 #include "World/TFWorldCollisionInternal.h" // WorldCollisionDetail: kMaxBodies, kMinHalfExtentM, kDegToRad
 
-#include "Physics/PhysicsSystem.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativePhysics.h>
 
 #include <algorithm>
 #include <array>
@@ -37,8 +37,7 @@ namespace Terrafront
             return nullptr; // Jolt absent: decor stays walk-through, like the scene set
         if (m_bodies.size() >= kMaxBodies)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] world collision: body cap %zu reached - no body for %s",
-                           kMaxBodies, name.c_str());
+            Spark::ModuleLog::Warn("[TF] world collision: body cap {} reached - no body for {}", kMaxBodies, name);
             return nullptr;
         }
 
@@ -52,9 +51,8 @@ namespace Terrafront
                 // NO unit-cube fallback here (unlike scene models, which must
                 // mirror the engine's placeholder mesh): a wrong-size invisible
                 // wall around decor is worse than leaving the piece walk-through.
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF] world collision: OBJ %s unreadable - decor piece %s stays walk-through",
-                               objPath.c_str(), name.c_str());
+                Spark::ModuleLog::Warn("[TF] world collision: OBJ {} unreadable - decor piece {} stays walk-through",
+                                       objPath, name);
                 return nullptr;
             }
             it = m_modelAabbCache
@@ -64,11 +62,6 @@ namespace Terrafront
         }
         const std::array<float, 3>& lmin = it->second.first;
         const std::array<float, 3>& lmax = it->second.second;
-
-        PhysicsBodyDesc desc;
-        desc.type = PhysicsBodyType::Static;
-        desc.mass = 0.0f;
-        desc.shape.type = CollisionShapeType::Box;
 
         // Tight OBB at scale 1 — the Build() diagonal-yaw math verbatim (also
         // exact for 0/90/180/270: the rotated box degenerates to the same AABB).
@@ -81,24 +74,20 @@ namespace Terrafront
         // Body center = piece pos + Ry(yaw) * local center; the yaw mapping
         // (x' = x*c + z*s, z' = -x*s + z*c) is the play-test-validated Build()
         // convention.
-        desc.position = {ctr[0] * cyaw + ctr[2] * syaw + pos[0], ctr[1] + pos[1],
-                         -ctr[0] * syaw + ctr[2] * cyaw + pos[2]};
-        desc.shape.dimensions = {std::max(std::fabs((lmax[0] - lmin[0]) * 0.5f), kMinHalfExtentM),
-                                 std::max(std::fabs((lmax[1] - lmin[1]) * 0.5f), kMinHalfExtentM),
-                                 std::max(std::fabs((lmax[2] - lmin[2]) * 0.5f), kMinHalfExtentM)};
-        desc.rotation = {0.0f, ryRad, 0.0f}; // radians (see comment above)
-        desc.material.friction = 0.7f;
-        desc.material.restitution = 0.0f;
-        desc.collisionGroup = CollisionLayers::WorldStatic;
-        desc.collisionMask = CollisionLayers::All;
-        desc.name = name;
+        const XMFLOAT3 position{ctr[0] * cyaw + ctr[2] * syaw + pos[0], ctr[1] + pos[1],
+                                -ctr[0] * syaw + ctr[2] * cyaw + pos[2]};
+        const XMFLOAT3 dimensions{std::max(std::fabs((lmax[0] - lmin[0]) * 0.5f), kMinHalfExtentM),
+                                  std::max(std::fabs((lmax[1] - lmin[1]) * 0.5f), kMinHalfExtentM),
+                                  std::max(std::fabs((lmax[2] - lmin[2]) * 0.5f), kMinHalfExtentM)};
+        const XMFLOAT3 rotationRad{0.0f, ryRad, 0.0f}; // radians (see comment above)
 
-        std::shared_ptr<PhysicsBody> body = m_physics->CreateBody(desc);
+        std::shared_ptr<::PhysicsBody> body =
+            Spark::NativePhysics(*m_physics)
+                .CreateStaticLayerBoxBody(name, 0u, position, rotationRad, dimensions, 0.7f, 0.0f,
+                                          Spark::NativeCollisionLayers::WorldStatic, Spark::NativeCollisionLayers::All,
+                                          false);
         if (!body)
             return nullptr;
-        // Defensive layer push, mirroring Build() (never rely on the default).
-        body->SetCollisionGroup(CollisionLayers::WorldStatic);
-        body->SetCollisionMask(CollisionLayers::All);
         m_bodies.push_back(body);
         return body;
     }
@@ -111,15 +100,9 @@ namespace Terrafront
             return nullptr; // Jolt absent: decor stays walk-through, like the scene set
         if (m_bodies.size() >= kMaxBodies)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] world collision: body cap %zu reached - no body for %s",
-                           kMaxBodies, name.c_str());
+            Spark::ModuleLog::Warn("[TF] world collision: body cap {} reached - no body for {}", kMaxBodies, name);
             return nullptr;
         }
-
-        PhysicsBodyDesc desc;
-        desc.type = PhysicsBodyType::Static;
-        desc.mass = 0.0f;
-        desc.shape.type = CollisionShapeType::Box;
 
         // W11 gate-passages: the part box is authored MODEL-LOCAL (center =
         // partOffset, FULL size = partSize, local yaw = partYawDeg) and gets
@@ -131,24 +114,20 @@ namespace Terrafront
         // both yaw arguments arrive in the scene/Transform DEGREES convention.
         const float ryPieceRad = pieceYawDeg * kDegToRad;
         const float cyaw = std::cos(ryPieceRad), syaw = std::sin(ryPieceRad);
-        desc.position = {partOffset[0] * cyaw + partOffset[2] * syaw + piecePos[0], partOffset[1] + piecePos[1],
-                         -partOffset[0] * syaw + partOffset[2] * cyaw + piecePos[2]};
-        desc.shape.dimensions = {std::max(std::fabs(partSize[0]) * 0.5f, kMinHalfExtentM),
-                                 std::max(std::fabs(partSize[1]) * 0.5f, kMinHalfExtentM),
-                                 std::max(std::fabs(partSize[2]) * 0.5f, kMinHalfExtentM)};
-        desc.rotation = {0.0f, (pieceYawDeg + partYawDeg) * kDegToRad, 0.0f}; // radians (see comment above)
-        desc.material.friction = 0.7f;
-        desc.material.restitution = 0.0f;
-        desc.collisionGroup = CollisionLayers::WorldStatic;
-        desc.collisionMask = CollisionLayers::All;
-        desc.name = name;
+        const XMFLOAT3 position{partOffset[0] * cyaw + partOffset[2] * syaw + piecePos[0], partOffset[1] + piecePos[1],
+                                -partOffset[0] * syaw + partOffset[2] * cyaw + piecePos[2]};
+        const XMFLOAT3 dimensions{std::max(std::fabs(partSize[0]) * 0.5f, kMinHalfExtentM),
+                                  std::max(std::fabs(partSize[1]) * 0.5f, kMinHalfExtentM),
+                                  std::max(std::fabs(partSize[2]) * 0.5f, kMinHalfExtentM)};
+        const XMFLOAT3 rotationRad{0.0f, (pieceYawDeg + partYawDeg) * kDegToRad, 0.0f}; // radians (see comment above)
 
-        std::shared_ptr<PhysicsBody> body = m_physics->CreateBody(desc);
+        std::shared_ptr<::PhysicsBody> body =
+            Spark::NativePhysics(*m_physics)
+                .CreateStaticLayerBoxBody(name, 0u, position, rotationRad, dimensions, 0.7f, 0.0f,
+                                          Spark::NativeCollisionLayers::WorldStatic, Spark::NativeCollisionLayers::All,
+                                          false);
         if (!body)
             return nullptr;
-        // Defensive layer push, mirroring Build() (never rely on the default).
-        body->SetCollisionGroup(CollisionLayers::WorldStatic);
-        body->SetCollisionMask(CollisionLayers::All);
         m_bodies.push_back(body);
         return body;
     }
@@ -161,14 +140,14 @@ namespace Terrafront
         if (it == m_bodies.end())
             return; // foreign / already removed
         if (m_physics)
-            m_physics->RemoveBody(*it);
+            Spark::NativePhysics(*m_physics).RemoveBody(*it);
         m_bodies.erase(it);
     }
 
     void TFWorldCollision::OptimizeBroadPhase()
     {
         if (m_physics)
-            m_physics->OptimizeBroadPhase();
+            Spark::NativePhysics(*m_physics).OptimizeBroadPhase();
     }
 
 } // namespace Terrafront

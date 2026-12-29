@@ -10,7 +10,7 @@
 #pragma once
 
 #include "Data/TFDataTables.h"
-#include "Utils/JsonUtils.h"
+#include <Spark/JsonUtils.h>
 #include "World/TFAssetPaths.h"
 
 #include <filesystem>

@@ -15,12 +15,12 @@
 #include "Game/TFVehiclePhysics.h"
 #include "Game/TFVehicleSystemInternal.h"
 
-#include "Engine/ECS/Components.h"
+#include "Game/TFWorldAccess.h"
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -79,8 +79,8 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         if (attackerPlayer != kInvalidPlayer && m_ctx->role != NetRole::Standalone)
         {
-            auto& nm = Spark::Net::NetworkManager::GetInstance();
-            if (nm.IsInitialized())
+            auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+            if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::None)
             {
                 TF_HitConfirm hc{};
                 hc.victimEntity = vehicle;
@@ -92,7 +92,7 @@ namespace Terrafront
                 msg.channel = Spark::Net::ChannelType::Reliable;
                 msg.payload.resize(sizeof(hc));
                 std::memcpy(msg.payload.data(), &hc, sizeof(hc));
-                nm.SendToClient(attackerPlayer, msg);
+                Spark::Net::NativeNetwork::InstanceSendToClient(nm, attackerPlayer, msg);
             }
         }
 #endif
@@ -142,8 +142,8 @@ namespace Terrafront
         const FactionId faction = v.faction;
         ++m_destroyed;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] vehicle %u (%s) destroyed by player %u", entity,
-                       def ? def->name.c_str() : "?", destroyer);
+        Spark::ModuleLog::Info("[TF] vehicle {} ({}) destroyed by player {}", entity, def ? def->name.c_str() : "?",
+                               destroyer);
 
         // 1) Eject occupants ALIVE with 50% max-pool damage (DESIGN W3: no
         //    guaranteed occupant kill). Excluded from this vehicle's death splash.
@@ -220,25 +220,12 @@ namespace Terrafront
         if (m_joltDrive)
             m_joltDrive->DetachVehicle(entity);
 
-        // W8: rig children first — the barrel is a GRANDCHILD (turret-parented),
-        // which the direct hull child-sweep below would miss.
+        // Remove the turret, barrel and deployed pylons before retaining the hull as a wreck.
         DestroyTurretRig(v.rig);
 
         World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
         if (world && v.local != 0)
         {
-            const auto e = static_cast<EntityID>(v.local);
-            // Destroy any hull-parented children (turret) first so the render
-            // pass never walks a dangling parent chain after the hull is gone.
-            auto& registry = world->GetRegistry();
-            std::vector<EntityID> children;
-            for (auto child : world->GetEntitiesWith<Transform>())
-            {
-                if (registry.get<Transform>(child).parent == e)
-                    children.push_back(child);
-            }
-            for (auto child : children)
-                world->DestroyEntity(child);
             // W13: leave a charred, static wreck in place instead of an
             // immediate despawn -- kills leave a mark. This vehicle is removed
             // from m_vehicles/m_lastSent below, so ServerDamageVehicle,
@@ -265,11 +252,14 @@ namespace Terrafront
         World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
         if (!world)
             return;
-        const auto e = static_cast<EntityID>(local);
-        if (!world->GetRegistry().valid(e))
+        const auto e = static_cast<uint32_t>(local);
+        if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
             return;
-        if (MeshRenderer* mr = world->GetComponent<MeshRenderer>(e))
-            mr->materialPath = kTFVehWreckMaterial; // charred/darkened tint, same mesh
+        if (TFMeshState mr; mr.Load(*world, e))
+        {
+            mr.materialPath = kTFVehWreckMaterial; // charred/darkened tint, same mesh
+            mr.Save(*world, e);
+        }
         m_wrecks.push_back({local, m_clock + kTFVehWreckLifeSec});
     }
 
@@ -287,9 +277,9 @@ namespace Terrafront
             }
             if (world && it->local != 0)
             {
-                const auto e = static_cast<EntityID>(it->local);
-                if (world->GetRegistry().valid(e))
-                    world->DestroyEntity(e);
+                const auto e = static_cast<uint32_t>(it->local);
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, e);
             }
             it = m_wrecks.erase(it);
         }

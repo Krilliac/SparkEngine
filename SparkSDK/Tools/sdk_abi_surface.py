@@ -90,6 +90,25 @@ SDK12_ENUMS = (
     "Spark::Cinematic::InterpolationMode", "Spark::Net::MessageType",
 )
 
+SDK17_RECORDS = (
+    "Spark::Gateway::AdmissionRequest", "Spark::Gateway::AuthenticationResult",
+    "Spark::Gateway::GatewayAuthenticatorHealth", "Spark::Gateway::GatewayAuthenticatorPolicy",
+    "Spark::Gateway::GuardedGatewayAuthenticator", "Spark::Json::JsonLimits", "Spark::Json::Value",
+    "Spark::NativeBasicMaterialView", "Spark::NativeDbQueryResult", "Spark::NativeDbRow",
+    "Spark::NativeDbTransaction", "Spark::NativeRaycastHit", "Spark::NativeWorldBasicRenderStats",
+    "Spark::NativeWorldOriginStats", "Spark::Net::AreaHandoffParticipantChanged",
+    "Spark::Net::AreaServerConfig", "Spark::Net::AreaServerStats", "Spark::Net::HandoffRequest",
+    "Spark::Net::LagCompensation", "Spark::Net::MigratingEntity", "Spark::Net::NativeClientInfo",
+    "Spark::Net::NativeDiscoveryConfiguration", "Spark::Net::NativeInstabilitySettings",
+    "Spark::Net::NativeMessageSchema", "Spark::Net::NativeReplicatedEntityInfo",
+    "Spark::Net::NativeWorldServerConfig", "Spark::Net::NetworkEndpointPolicy", "Spark::Net::RewindPose",
+)
+SDK17_ENUMS = (
+    "Spark::Json::Type", "Spark::NativeBasicBlendMode", "Spark::NativeBasicDepthMode",
+    "Spark::Net::HandoffPhase", "Spark::Net::HandoffResult", "Spark::Net::NativeNetworkRole",
+    "Spark::Net::NetworkEndpointPolicyError", "Spark::Net::NetworkPeerScope",
+)
+
 # LP64 (Linux/macOS x64/arm64) size and alignment of the scalar types the ABI
 # structs use. An unknown field type is a hard error: extend this table
 # deliberately rather than guess a layout.
@@ -299,7 +318,7 @@ def walk_scope(text: str, prefix: str, header_name: str, surface: Surface) -> No
             surface.classes[name] = parse_class(body, klass.group(3), header_name)
             if name in NATIVE_CLASSES:
                 surface.classes[name]["native"] = parse_native_class(body, klass.group(3), header_name, name)
-            if name in SDK12_RECORDS:
+            if name in SDK12_RECORDS or name in SDK17_RECORDS:
                 surface.classes[name]["declarations"] = record_declarations(body)
 
 
@@ -554,6 +573,17 @@ def extract(include_root: Path) -> tuple[dict, dict]:
             if name not in surface.typedefs:
                 raise ParseError(f"ABI typedef {name} was not found")
             typedefs[name] = surface.typedefs[name]
+    if facts["sdk_version"] >= 17:
+        records = surface_json.setdefault("native_records", {})
+        for name in SDK17_RECORDS:
+            if name not in surface.classes or not surface.classes[name].get("declarations"):
+                raise ParseError(f"required SDK record {name} was not found or was empty")
+            info = surface.classes[name]
+            records[name] = {"bases": info["bases"], "declarations": info["declarations"]}
+        for name in SDK17_ENUMS:
+            if name not in surface.enums:
+                raise ParseError(f"ABI enum {name} was not found")
+            enums[name] = surface.enums[name]
     return surface_json, facts
 
 

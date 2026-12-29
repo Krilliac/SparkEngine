@@ -14,7 +14,7 @@
 
 #ifdef SPARK_HAS_IMGUI
 
-#include "Spark/UiTheme.h" // Spark::Ui::Sdk::HudFont: the host's HUD face (dynamic, crisp at any size)
+#include <Spark/UiTheme.h> // Spark::Ui::Sdk::HudFont: the host's HUD face (dynamic, crisp at any size)
 
 #include <imgui.h>
 #include <algorithm>

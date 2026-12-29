@@ -23,7 +23,11 @@ Install the runtime and samples separately to obtain the player and assets.
 
 ### Build the public scene templates
 
-SDK ABI v16 adds scene controls for time, weather, audio and streaming, ten
+SDK ABI v17 publishes utility, JSON and area networking headers and extends
+the native input, graphics, physics, networking and diagnostics bridges. The
+99 context slots retain their order. Rebuild modules and sidecars with the host.
+
+SDK ABI v16 added scene controls for time, weather, audio and streaming, ten
 built-in state rules, and native physics and gameplay bridges. `SparkGame`,
 `SparkGameVisualScript`, `SparkGameOpenWorld`, `SparkGameRPG`, `SparkGameARPG`,
 and `SparkGameRacing` join `SparkGameRTS`, `SparkGamePlatformer`, `SparkGameFPS`

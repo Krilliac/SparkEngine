@@ -16,8 +16,8 @@
 #include "UI/TFSpawnScreen.h"
 #include "UI/TFUiCommon.h"
 
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -94,7 +94,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFLoadoutScreen initialized");
+        Spark::ModuleLog::Info("[TF] TFLoadoutScreen initialized");
         return true;
     }
 

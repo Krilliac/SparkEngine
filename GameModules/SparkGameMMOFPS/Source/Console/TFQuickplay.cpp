@@ -11,11 +11,11 @@
 #include "Net/TFClientNet.h"
 #include "Net/TFNetProtocol.h"
 #include "Net/TFServerSim.h"
-#include "Utils/ScopeGuard.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/ScopeGuard.h>
+#include <Spark/SecureMemory.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <cstring>
@@ -28,10 +28,12 @@ namespace Terrafront
         bool IsLocalListenHostReady(const TFGameContext& ctx)
         {
 #ifdef ENABLE_NETWORKING
-            const auto& network = Spark::Net::NetworkManager::GetInstance();
+            const auto& network = Spark::Net::NativeNetwork::GlobalManager();
+            const auto role = Spark::Net::NativeNetwork::InstanceGetRole(network);
             const bool runtimeReady = IsQuickplayListenHostRuntime(
-                ctx.role, network.IsInitialized(), network.GetRole() == Spark::Net::NetworkRole::Server,
-                network.GetConnectionState() == Spark::Net::ConnectionState::Connected);
+                ctx.role, role != Spark::Net::NativeNetworkRole::None, role == Spark::Net::NativeNetworkRole::Server,
+                Spark::Net::NativeNetwork::InstanceGetConnectionState(network) ==
+                    Spark::Net::ConnectionState::Connected);
             return runtimeReady && ctx.clientNet && ctx.clientNet->IsConnected() && ctx.serverSim && ctx.players;
 #else
             (void)ctx;

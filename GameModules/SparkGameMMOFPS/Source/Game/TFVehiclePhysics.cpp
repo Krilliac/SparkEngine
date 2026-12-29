@@ -21,9 +21,9 @@
 
 #include "World/TFWorldSetup.h"
 
-#include "Physics/PhysicsSystem.h"
+#include <Spark/NativePhysics.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -78,16 +78,16 @@ namespace Terrafront
     {
         m_ctx = &ctx;
         ::PhysicsSystem* physics = ctx.engine ? ctx.engine->GetPhysics() : nullptr;
-        // GetJoltSystem() is null both in the no-Jolt stub build and before the
-        // engine world exists — either way there is nothing to simulate against.
-        if (!physics || !physics->GetJoltSystem())
+        // The bridge reports false in stub builds and before the engine world
+        // exists — either way there is nothing to simulate against.
+        if (!physics || !Spark::NativePhysics(*physics).HasJoltBackend())
         {
             m_physics = nullptr;
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] vehicle physics: no live Jolt world — math driving model");
+            Spark::ModuleLog::Info("[TF] vehicle physics: no live Jolt world — math driving model");
             return false;
         }
         m_physics = physics;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] vehicle physics: Jolt live — rigid-body driving model");
+        Spark::ModuleLog::Info("[TF] vehicle physics: Jolt live — rigid-body driving model");
         return true;
     }
 
@@ -98,7 +98,7 @@ namespace Terrafront
             for (auto& [entity, rec] : m_bodies)
             {
                 if (rec.body)
-                    m_physics->RemoveBody(rec.body);
+                    Spark::NativePhysics(*m_physics).RemoveBody(rec.body);
             }
         }
         m_bodies.clear();
@@ -138,38 +138,21 @@ namespace Terrafront
         DetachVehicle(vehicle); // defensive: re-create for a reused id
 
         const Hull hull = HullOf(vehId);
-        constexpr uint16_t kHullMask = CollisionLayers::WorldStatic | CollisionLayers::Player |
-                                       CollisionLayers::Vehicle | CollisionLayers::Deployable;
+        constexpr uint16_t kHullMask = Spark::NativeCollisionLayers::WorldStatic |
+                                       Spark::NativeCollisionLayers::Player | Spark::NativeCollisionLayers::Vehicle |
+                                       Spark::NativeCollisionLayers::Deployable;
 
-        PhysicsBodyDesc desc;
-        desc.type = PhysicsBodyType::Dynamic;
-        desc.mass = hull.mass;
-        desc.position = {basePos[0], basePos[1] + hull.hover + hull.halfY, basePos[2]};
-        desc.rotation = {0.0f, yaw, 0.0f}; // radians (see file header)
-        desc.shape.type = CollisionShapeType::Box;
-        desc.shape.dimensions = {hull.halfX, hull.halfY, hull.halfZ};
-        desc.material.friction = 0.4f;
-        desc.material.restitution = 0.05f;
-        desc.material.linearDamping = 0.05f;
-        desc.material.angularDamping = 0.3f;
-        desc.collisionGroup = CollisionLayers::Vehicle;
-        desc.collisionMask = kHullMask;
-        desc.maxAngularVelocity = 10.0f; // a hovercraft never needs to tumble faster
-        desc.name = "TF_VehHull_" + std::to_string(vehicle);
-        desc.entityId = localEntity;
-
-        std::shared_ptr<PhysicsBody> body = m_physics->CreateBody(desc);
+        std::shared_ptr<PhysicsBody> body =
+            Spark::NativePhysics(*m_physics)
+                .CreateDynamicBoxBody("TF_VehHull_" + std::to_string(vehicle), localEntity, hull.mass,
+                                      {basePos[0], basePos[1] + hull.hover + hull.halfY, basePos[2]}, {0.0f, yaw, 0.0f},
+                                      {hull.halfX, hull.halfY, hull.halfZ}, 0.4f, 0.05f, 0.05f, 0.3f,
+                                      Spark::NativeCollisionLayers::Vehicle, kHullMask);
         if (!body)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] vehicle %u: hull body creation failed — math fallback",
-                           vehicle);
+            Spark::ModuleLog::Warn("[TF] vehicle {}: hull body creation failed — math fallback", vehicle);
             return false;
         }
-        // Push the gameplay layer to the broadphase explicitly (CreateBody does not
-        // forward the desc bitmasks to the PhysicsBody wrapper).
-        body->SetCollisionGroup(CollisionLayers::Vehicle);
-        body->SetCollisionMask(kHullMask);
-
         BodyRec rec;
         rec.body = std::move(body);
         rec.hull = hull;
@@ -183,7 +166,7 @@ namespace Terrafront
         if (it == m_bodies.end())
             return;
         if (m_physics && it->second.body)
-            m_physics->RemoveBody(it->second.body);
+            Spark::NativePhysics(*m_physics).RemoveBody(it->second.body);
         m_bodies.erase(it);
     }
 
@@ -196,9 +179,9 @@ namespace Terrafront
         if (rec.kinematic == deployed)
             return;
         rec.kinematic = deployed;
-        rec.body->SetLinearVelocity({0.0f, 0.0f, 0.0f});
-        rec.body->SetAngularVelocity({0.0f, 0.0f, 0.0f});
-        rec.body->SetKinematic(deployed);
+        Spark::NativePhysics::SetLinearVelocity(*rec.body, {0.0f, 0.0f, 0.0f});
+        Spark::NativePhysics::SetAngularVelocity(*rec.body, {0.0f, 0.0f, 0.0f});
+        Spark::NativePhysics::SetKinematic(*rec.body, deployed);
     }
 
     // ---------------------------------------------------------------------------
@@ -215,8 +198,10 @@ namespace Terrafront
             const float castLen = (y - ground) + 1.0f;
             if (castLen > 0.0f)
             {
-                const RaycastHit hit = m_physics->RaycastFiltered({x, y, z}, {0.0f, -1.0f, 0.0f}, castLen,
-                                                                  CollisionLayers::WorldStatic, ignore);
+                const Spark::NativeRaycastHit hit =
+                    Spark::NativePhysics(*m_physics)
+                        .RaycastFiltered({x, y, z}, {0.0f, -1.0f, 0.0f}, castLen,
+                                         Spark::NativeCollisionLayers::WorldStatic, ignore);
                 if (hit.hasHit && hit.point.y > ground)
                     ground = hit.point.y;
             }
@@ -230,7 +215,7 @@ namespace Terrafront
         if (!m_physics || it == m_bodies.end() || !it->second.body)
             return false;
         const PhysicsBody& body = *it->second.body;
-        const XMFLOAT3 c = body.GetPosition();
+        const XMFLOAT3 c = Spark::NativePhysics::GetPosition(body);
         const float ground = GroundHeightAt(c.x, c.y, c.z, &body);
         outClearanceM = (c.y - it->second.hull.halfY) - ground;
         return true;
@@ -250,12 +235,21 @@ namespace Terrafront
         const Hull& hull = rec.hull;
 
         // ---- 1) read back the pose produced by the last world step ------------
-        XMFLOAT3 c = body.GetPosition();
-        XMFLOAT3 vel = body.GetLinearVelocity();
-        const XMFLOAT3 angVel = body.GetAngularVelocity();
+        XMFLOAT3 c = Spark::NativePhysics::GetPosition(body);
+        XMFLOAT3 vel = Spark::NativePhysics::GetLinearVelocity(body);
+        XMFLOAT3 angVel = Spark::NativePhysics::GetAngularVelocity(body);
+        // The SDK creation bridge has no per-body angular-speed limit. Clamp
+        // readback once per fixed tick; this cannot cap intermediate Jolt substeps.
+        const float angularSpeedSquared = angVel.x * angVel.x + angVel.y * angVel.y + angVel.z * angVel.z;
+        if (angularSpeedSquared > 100.0f)
+        {
+            const float scale = 10.0f / std::sqrt(angularSpeedSquared);
+            angVel = {angVel.x * scale, angVel.y * scale, angVel.z * scale};
+            Spark::NativePhysics::SetAngularVelocity(body, angVel);
+        }
 
         // Body basis from the Jolt Euler angles (radians, R = Rz*Ry*Rx).
-        const XMFLOAT3 e = body.GetRotation();
+        const XMFLOAT3 e = Spark::NativePhysics::GetRotation(body);
         const float cx = std::cos(e.x), sx = std::sin(e.x);
         const float cy = std::cos(e.y), sy = std::sin(e.y);
         const float cz = std::cos(e.z), sz = std::sin(e.z);
@@ -308,8 +302,8 @@ namespace Terrafront
         }
         if (poked)
         {
-            body.SetPosition(fixedPos);
-            body.SetLinearVelocity(vel);
+            Spark::NativePhysics::SetPosition(body, fixedPos);
+            Spark::NativePhysics::SetLinearVelocity(body, vel);
             c = fixedPos;
         }
 
@@ -349,7 +343,10 @@ namespace Terrafront
             const float pointVelY = vel.y + angVel.z * off.x - angVel.x * off.z;
             float force = quarterWeight * 2.0f * compress - kSuspensionDamp * pointVelY * hull.mass * 0.25f;
             force = std::clamp(force, 0.0f, hull.mass * kGravity);
-            body.ApplyForce({0.0f, force, 0.0f}, off);
+            // The public bridge applies force at the center. Add r x F to
+            // preserve the world-space suspension application point.
+            Spark::NativePhysics::ApplyForce(body, {0.0f, force, 0.0f});
+            Spark::NativePhysics::ApplyTorque(body, {-off.z * force, 0.0f, off.x * force});
         }
 
         // VTOL lift: servo the vertical velocity toward the lift input (hold
@@ -370,7 +367,7 @@ namespace Terrafront
             {
                 float liftForce = hull.mass * (kGravity + (targetVy - vel.y) * kVtolVyGain);
                 liftForce = std::clamp(liftForce, 0.0f, hull.mass * kGravity * 2.0f);
-                body.ApplyForce({0.0f, liftForce, 0.0f});
+                Spark::NativePhysics::ApplyForce(body, {0.0f, liftForce, 0.0f});
             }
         }
 
@@ -381,7 +378,7 @@ namespace Terrafront
             float drive = s.throttle * s.accel * hull.mass;
             if ((drive > 0.0f && fwdSpeed >= s.topSpeed) || (drive < 0.0f && fwdSpeed <= -s.topSpeed * kReverseFactor))
                 drive = 0.0f;
-            body.ApplyForce({fwdH[0] * drive, 0.0f, fwdH[2] * drive});
+            Spark::NativePhysics::ApplyForce(body, {fwdH[0] * drive, 0.0f, fwdH[2] * drive});
 
             if (hull.vtol)
             {
@@ -398,17 +395,17 @@ namespace Terrafront
         }
         else
         {
-            body.ApplyForce(
-                {-fwdH[0] * fwdSpeed * hull.mass * kDriveDrag, 0.0f, -fwdH[2] * fwdSpeed * hull.mass * kDriveDrag});
+            Spark::NativePhysics::ApplyForce(body, {-fwdH[0] * fwdSpeed * hull.mass * kDriveDrag, 0.0f,
+                                                    -fwdH[2] * fwdSpeed * hull.mass * kDriveDrag});
         }
 
         const float yawInertia = hull.mass * (hull.halfX * hull.halfX + hull.halfZ * hull.halfZ) / 3.0f;
-        body.ApplyTorque({0.0f, (targetYawRate - angVel.y) * yawInertia * kYawGain, 0.0f});
+        Spark::NativePhysics::ApplyTorque(body, {0.0f, (targetYawRate - angVel.y) * yawInertia * kYawGain, 0.0f});
 
         // Lateral grip: kill sideways slip so the hull tracks its nose.
         const float latSpeed = vel.x * rightH[0] + vel.z * rightH[2];
-        body.ApplyForce(
-            {-rightH[0] * latSpeed * hull.mass * kLateralGrip, 0.0f, -rightH[2] * latSpeed * hull.mass * kLateralGrip});
+        Spark::NativePhysics::ApplyForce(body, {-rightH[0] * latSpeed * hull.mass * kLateralGrip, 0.0f,
+                                                -rightH[2] * latSpeed * hull.mass * kLateralGrip});
 
         // Upright righting (flip recovery) + pitch/roll damping. Near the ground
         // the suspension dominates, so the hull still tilts with the terrain. The
@@ -432,8 +429,9 @@ namespace Terrafront
         const float rightingX = up[1] * tUp[2] - up[2] * tUp[1];
         const float rightingZ = up[0] * tUp[1] - up[1] * tUp[0];
         const float tiltInertia = hull.mass * (hull.halfY * hull.halfY + hull.halfZ * hull.halfZ) / 3.0f;
-        body.ApplyTorque({rightingX * tiltInertia * kUprightGain - angVel.x * tiltInertia * kTiltDamp, 0.0f,
-                          rightingZ * tiltInertia * kUprightGain - angVel.z * tiltInertia * kTiltDamp});
+        Spark::NativePhysics::ApplyTorque(
+            body, {rightingX * tiltInertia * kUprightGain - angVel.x * tiltInertia * kTiltDamp, 0.0f,
+                   rightingZ * tiltInertia * kUprightGain - angVel.z * tiltInertia * kTiltDamp});
         return true;
     }
 

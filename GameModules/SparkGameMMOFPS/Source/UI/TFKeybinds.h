@@ -22,7 +22,7 @@
  */
 #pragma once
 
-#include "Input/InputManager.h"
+#include <Spark/NativeInput.h>
 
 #include <array>
 #include <cstdint>
@@ -79,18 +79,28 @@ namespace Terrafront::TFKeys
             Detail::g_binds[i] = vk;
     }
 
-    /// Edge-triggered press of the key bound to `action` (InputManager route).
-    inline bool WasActionPressed(InputManager& input, Action action)
+    /// Edge-triggered press of the key bound to `action` (NativeInput route).
+    inline bool WasActionPressed(const Spark::NativeInput& input, Action action)
     {
         const int vk = KeyFor(action);
         return vk != 0 && input.WasKeyPressed(vk);
     }
 
+    inline bool WasActionPressed(::InputManager& input, Action action)
+    {
+        return WasActionPressed(Spark::NativeInput(input), action);
+    }
+
     /// Level check of the key bound to `action` (hold-style, e.g. scoreboard).
-    inline bool IsActionDown(InputManager& input, Action action)
+    inline bool IsActionDown(const Spark::NativeInput& input, Action action)
     {
         const int vk = KeyFor(action);
         return vk != 0 && input.IsKeyDown(vk);
+    }
+
+    inline bool IsActionDown(::InputManager& input, Action action)
+    {
+        return IsActionDown(Spark::NativeInput(input), action);
     }
 
 #ifdef SPARK_HAS_IMGUI

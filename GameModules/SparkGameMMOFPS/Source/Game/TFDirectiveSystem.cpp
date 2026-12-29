@@ -14,8 +14,8 @@
 #include "Game/TFDeployableSystem.h"
 #include "Game/TFPlayerSystem.h"
 #include "Game/TFProgressionSystem.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -59,8 +59,8 @@ namespace Terrafront
         events.Subscribe<EvDeployablePlaced>([this](const EvDeployablePlaced& ev) { OnDeployablePlaced(ev); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFDirectiveSystem initialized (%zu directives, %zu tiers each)",
-                       kTFDirectiveCount, kTFDirectiveTiers);
+        Spark::ModuleLog::Info("[TF] TFDirectiveSystem initialized ({} directives, {} tiers each)", kTFDirectiveCount,
+                               kTFDirectiveTiers);
         return true;
     }
 
@@ -290,11 +290,12 @@ namespace Terrafront
         }
         ++m_tiersGranted;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] player %u completed directive '%s' tier %u (+%u XP, +%u flux)",
-                       player, def.name, static_cast<unsigned>(tierIdx) + 1u, tier.xp, tier.flux);
-        Spark::SimpleConsole::GetInstance().LogInfo(
-            std::string("[TF] DIRECTIVE: '") + def.name + "' tier " + std::to_string(tierIdx + 1) + " complete (+" +
-            std::to_string(tier.xp) + " XP, +" + std::to_string(tier.flux) + " flux)");
+        Spark::ModuleLog::Info("[TF] player {} completed directive '{}' tier {} (+{} XP, +{} flux)", player, def.name,
+                               static_cast<unsigned>(tierIdx) + 1u, tier.xp, tier.flux);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_ctx->engine, std::string("[TF] DIRECTIVE: '") + def.name +
+                                                                    "' tier " + std::to_string(tierIdx + 1) +
+                                                                    " complete (+" + std::to_string(tier.xp) +
+                                                                    " XP, +" + std::to_string(tier.flux) + " flux)");
     }
 
     // ---------------------------------------------------------------------------

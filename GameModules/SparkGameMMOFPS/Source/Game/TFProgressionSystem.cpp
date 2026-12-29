@@ -27,10 +27,10 @@
 #include "Net/TFServerSim.h"        // W5 onboarding (Task 6): ActiveCharacterOf
 #include "Persistence/TFDatabase.h" // W5 onboarding (Task 6): TFCharacterRecord re-attach
 #include "World/TFRegionSystem.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -65,8 +65,7 @@ namespace Terrafront
             // dependencies may already be tearing down. Keep this path
             // diagnostic-only; normal destruction follows a successful
             // Shutdown() and arrives with m_initialized == false.
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] progression system destroyed without a successful module unload checkpoint");
+            Spark::ModuleLog::Error("[TF] progression system destroyed without a successful module unload checkpoint");
         }
     }
 
@@ -90,9 +89,8 @@ namespace Terrafront
         LoadSuitTable(); // loadout-depth wave
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game,
-                       "[TF] TFProgressionSystem initialized (%zu persisted players, rank30=%u XP)", m_players.size(),
-                       m_rankXP[kTFMaxRank]);
+        Spark::ModuleLog::Info("[TF] TFProgressionSystem initialized ({} persisted players, rank30={} XP)",
+                               m_players.size(), m_rankXP[kTFMaxRank]);
         return true;
     }
 
@@ -147,8 +145,7 @@ namespace Terrafront
             return true;
         if (!Checkpoint())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] progression shutdown checkpoint failed; in-memory state retained for retry");
+            Spark::ModuleLog::Error("[TF] progression shutdown checkpoint failed; in-memory state retained for retry");
             return false;
         }
         m_players.clear();
@@ -202,7 +199,7 @@ namespace Terrafront
                 m_events->Fire(EvRankUp{player, newRank});
         }
         if (rankedUp)
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] player %u ranked up to %u (%u XP)", player, newRank, rec.xp);
+            Spark::ModuleLog::Info("[TF] player {} ranked up to {} ({} XP)", player, newRank, rec.xp);
 
         SendXPEvent(player, amount, reasonCode);
     }
@@ -266,10 +263,9 @@ namespace Terrafront
         rec.rank = std::clamp<uint16_t>(rank, 1, kTFMaxRank);
         rec.flux = std::min<uint32_t>(kFluxWalletCap, flux);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game,
-                       "[TF] progression seeded from character record for player %u: "
-                       "xp=%u rank=%u flux=%u",
-                       player, rec.xp, rec.rank, rec.flux);
+        Spark::ModuleLog::Info("[TF] progression seeded from character record for player {}: "
+                               "xp={} rank={} flux={}",
+                               player, rec.xp, rec.rank, rec.flux);
 
         // W6: seed unlocks / loadout / per-weapon stats from the same durable
         // character. TFServerSim::HandleEnterWorld binds m_activeCharacter BEFORE
@@ -291,9 +287,8 @@ namespace Terrafront
         // the time it calls us the m_activeCharacter binding is gone (we rely on
         // the charId cached in the meta record at seed time instead).
         if (!m_meta.Detach(player, m_ctx ? m_ctx->db : nullptr, progressDurable))
-            SPARK_LOG_ERROR(
-                Spark::LogCategory::Game,
-                "[TF] queued dirty metadata by character after disconnect persistence failure for player %u", player);
+            Spark::ModuleLog::Error(
+                "[TF] queued dirty metadata by character after disconnect persistence failure for player {}", player);
         m_players.erase(player);
     }
 
@@ -413,15 +408,15 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         if (owner == kInvalidPlayer || !m_ctx || m_ctx->role == NetRole::Standalone)
             return;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
-        nm.SendToClient(owner, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, owner, msg);
 #else
         (void)owner;
         (void)msgId;

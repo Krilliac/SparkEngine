@@ -8,7 +8,7 @@
  */
 #pragma once
 
-#include "Engine/Networking/AreaHandoffParticipant.h"
+#include <Spark/AreaHandoffParticipant.h>
 #include "Net/TFHandoffState.h"
 #include "Persistence/TFDatabase.h"
 

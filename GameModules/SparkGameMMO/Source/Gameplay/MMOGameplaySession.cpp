@@ -9,7 +9,6 @@
 #include "Player/MMOPlayerSystem.h"
 #include "World/MMOWorldSetup.h"
 #include "WorldBoss/MMOWorldBossSystem.h"
-#include "Utils/SparkConsole.h"
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>

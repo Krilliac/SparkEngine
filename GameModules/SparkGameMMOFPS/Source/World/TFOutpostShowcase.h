@@ -15,8 +15,10 @@
  */
 #pragma once
 
-#include "Engine/ECS/Components.h"
-#include "Spark/IEngineContext.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeTypes.h>
+
 #include "World/TFSanctuaryZone.h"
 
 #include <atomic>
@@ -33,31 +35,6 @@ namespace Terrafront
     namespace OutpostShowcaseDetail
     {
         constexpr float kRadToDeg = 57.29577951308232f;
-
-        struct TFShowcaseAliveSentinel
-        {
-            std::shared_ptr<bool> alive;
-
-            explicit TFShowcaseAliveSentinel(std::shared_ptr<bool> flag) : alive(std::move(flag)) {}
-
-            ~TFShowcaseAliveSentinel()
-            {
-                if (alive)
-                {
-                    *alive = false;
-                }
-            }
-        };
-
-        struct TFShowcaseOwnerTag
-        {
-            uint64_t nonce = 0;
-        };
-
-        struct TFShowcaseWorldProbe
-        {
-            std::shared_ptr<TFShowcaseAliveSentinel> sentinel;
-        };
 
         inline uint64_t NextShowcaseNonce()
         {
@@ -129,7 +106,7 @@ namespace Terrafront
             const bool anchorValid = worldAlive && IsOwnedEntityValid(*world, m_holoTreeEntity);
             const bool cameraValid =
                 !m_ownsCamera || (worldAlive && IsOwnedEntityValid(*world, m_cameraEntity) &&
-                                  world->GetComponent<Camera>(static_cast<EntityID>(m_cameraEntity)) != nullptr);
+                                  Spark::NativeDiagnostics::WorldHasCamera(*world, m_cameraEntity));
 
             if (!m_built || !worldAlive || !anchorValid || !cameraValid)
             {
@@ -149,20 +126,16 @@ namespace Terrafront
                 float yawDeg = 0.0f;
                 ComputeLookAtEulerDegrees(eye, target, pitchDeg, yawDeg);
 
-                if (auto* camTr = world->GetComponent<Transform>(static_cast<EntityID>(m_cameraEntity)))
-                {
-                    camTr->position = eye;
-                    camTr->rotation = {pitchDeg, yawDeg, 0.0f};
-                }
+                const float pos[3] = {eye.x, eye.y, eye.z};
+                const float rotDeg[3] = {pitchDeg, yawDeg, 0.0f};
+                const float scale[3] = {1.0f, 1.0f, 1.0f};
+                Spark::NativeDiagnostics::WorldSetTransform(*world, m_cameraEntity, pos, rotDeg, scale);
             }
 
             if (IsOwnedEntityValid(*world, m_holoTreeEntity))
             {
                 const float pulse = 0.65f + 0.20f * std::sin(static_cast<float>(timeSec) * 2.0f);
-                if (auto* holoMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_holoTreeEntity)))
-                {
-                    holoMr->emissive = pulse;
-                }
+                Spark::NativeDiagnostics::WorldSetMeshEmissive(*world, m_holoTreeEntity, pulse);
             }
         }
 
@@ -171,19 +144,9 @@ namespace Terrafront
             (void)engine;
             if (m_showcaseWorld != nullptr && m_showcaseWorldAlive && *m_showcaseWorldAlive && m_showcaseNonce != 0)
             {
-                auto& reg = m_showcaseWorld->GetRegistry();
                 for (const uint32_t rawId : m_entities)
                 {
-                    const auto entity = static_cast<EntityID>(rawId);
-                    if (!reg.valid(entity))
-                    {
-                        continue;
-                    }
-                    const auto* tag = reg.try_get<OutpostShowcaseDetail::TFShowcaseOwnerTag>(entity);
-                    if (tag != nullptr && tag->nonce == m_showcaseNonce)
-                    {
-                        m_showcaseWorld->DestroyEntity(entity);
-                    }
+                    Spark::NativeDiagnostics::WorldDestroyOwnedByNonce(*m_showcaseWorld, rawId, m_showcaseNonce);
                 }
             }
             m_showcaseWorld = nullptr;
@@ -202,20 +165,13 @@ namespace Terrafront
         ::World* OwningWorld() const { return m_showcaseWorld; }
 
       private:
-        bool IsOwnedEntityValid(::World& world, uint32_t rawId) const
+        bool IsOwnedEntityValid(const ::World& world, uint32_t rawId) const
         {
             if (rawId == UINT32_MAX || m_showcaseNonce == 0)
             {
                 return false;
             }
-            const auto entity = static_cast<EntityID>(rawId);
-            auto& reg = world.GetRegistry();
-            if (!reg.valid(entity))
-            {
-                return false;
-            }
-            const auto* tag = reg.try_get<OutpostShowcaseDetail::TFShowcaseOwnerTag>(entity);
-            return tag != nullptr && tag->nonce == m_showcaseNonce;
+            return Spark::NativeDiagnostics::WorldIsOwnedByNonce(world, rawId, m_showcaseNonce);
         }
 
         void Build(::World* world)
@@ -230,56 +186,30 @@ namespace Terrafront
             m_showcaseWorld = world;
             m_showcaseNonce = OutpostShowcaseDetail::NextShowcaseNonce();
             m_showcaseWorldAlive = std::make_shared<bool>(true);
-            auto sentinel = std::make_shared<OutpostShowcaseDetail::TFShowcaseAliveSentinel>(m_showcaseWorldAlive);
-
-            auto tagOwnedEntity = [&](EntityID entity)
-            {
-                world->AddComponent<OutpostShowcaseDetail::TFShowcaseOwnerTag>(
-                    entity, OutpostShowcaseDetail::TFShowcaseOwnerTag{m_showcaseNonce});
-                world->AddComponent<OutpostShowcaseDetail::TFShowcaseWorldProbe>(
-                    entity, OutpostShowcaseDetail::TFShowcaseWorldProbe{sentinel});
-            };
+            const Spark::NativeWorldLifetimeToken token =
+                Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_showcaseWorldAlive);
 
             auto spawnProp = [&](const char* name, const std::string& meshPath, const DirectX::XMFLOAT3& pos,
                                  float yawDeg, const DirectX::XMFLOAT3& scale, const DirectX::XMFLOAT4& tint,
                                  float emissive = 0.0f) -> uint32_t
             {
-                const EntityID entity = world->CreateEntity(name);
-                world->AddComponent<Transform>(entity, Transform{pos, {0.0f, yawDeg, 0.0f}, scale});
-                MeshRenderer& mr = world->AddComponent<MeshRenderer>(entity);
-                mr.meshPath = meshPath;
-                mr.baseColorTint = tint;
-                mr.emissive = emissive;
-                mr.visible = true;
-                mr.worldMatrixDirty = true;
-                mr.castShadows = true;
-                tagOwnedEntity(entity);
-                const auto rawId = static_cast<uint32_t>(entity);
+                const uint32_t rawId = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
+                const float posArr[3] = {pos.x, pos.y, pos.z};
+                const float rotArr[3] = {0.0f, yawDeg, 0.0f};
+                const float scaleArr[3] = {scale.x, scale.y, scale.z};
+                const float tintArr[4] = {tint.x, tint.y, tint.z, tint.w};
+                Spark::NativeDiagnostics::WorldSetTransform(*world, rawId, posArr, rotArr, scaleArr);
+                Spark::NativeDiagnostics::WorldSetMeshProperties(*world, rawId, meshPath, "", tintArr, emissive, true,
+                                                                 true);
+                Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, rawId, m_showcaseNonce, token);
                 m_entities.push_back(rawId);
                 return rawId;
             };
 
             // 1. Main Camera framing the Tactical Outpost Wing & Sanctuary Haven Plaza Spire
             //    (created only if the host/editor World does not already own a primary Camera).
-            bool hasForeignMainCamera = false;
-            {
-                auto existingCameras = world->GetRegistry().view<Camera>();
-                for (const auto existingEntity : existingCameras)
-                {
-                    if (!existingCameras.get<Camera>(existingEntity).isMainCamera)
-                    {
-                        continue;
-                    }
-                    const auto* tag =
-                        world->GetRegistry().try_get<OutpostShowcaseDetail::TFShowcaseOwnerTag>(existingEntity);
-                    if (tag != nullptr && tag->nonce == m_showcaseNonce)
-                    {
-                        continue;
-                    }
-                    hasForeignMainCamera = true;
-                    break;
-                }
-            }
+            const bool hasForeignMainCamera =
+                Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, m_showcaseNonce);
 
             if (!hasForeignMainCamera)
             {
@@ -290,15 +220,11 @@ namespace Terrafront
                 float yawDeg = 0.0f;
                 ComputeLookAtEulerDegrees(eye, target, pitchDeg, yawDeg);
 
-                const EntityID camEntity = world->CreateEntity("TF_MainCamera");
-                world->AddComponent<Transform>(camEntity, Transform{eye, {pitchDeg, yawDeg, 0.0f}, {1.0f, 1.0f, 1.0f}});
-                Camera& cam = world->AddComponent<Camera>(camEntity);
-                cam.fov = 60.0f;
-                cam.nearPlane = 0.3f;
-                cam.farPlane = 6000.0f;
-                cam.isMainCamera = true;
-                tagOwnedEntity(camEntity);
-                m_cameraEntity = static_cast<uint32_t>(camEntity);
+                const float posArr[3] = {eye.x, eye.y, eye.z};
+                const float rotArr[3] = {pitchDeg, yawDeg, 0.0f};
+                m_cameraEntity = Spark::NativeDiagnostics::WorldCreateCameraEntity(*world, "TF_MainCamera", posArr,
+                                                                                   rotArr, 60.0f, 0.3f, 6000.0f, true);
+                Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, m_cameraEntity, m_showcaseNonce, token);
                 m_ownsCamera = true;
                 m_entities.push_back(m_cameraEntity);
             }

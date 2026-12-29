@@ -14,7 +14,7 @@
 #include "Game/TFPlayerSystem.h"
 #include "World/TFWorldSetup.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -162,8 +162,8 @@ namespace Terrafront
             SendCreate(kInvalidPlayer, m_deployables[view.entity].view);
 #endif
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] deployable %u (kind %u) placed by player %u at (%.0f %.0f %.0f)",
-                       view.entity, static_cast<unsigned>(kind), player, view.pos[0], view.pos[1], view.pos[2]);
+        Spark::ModuleLog::Info("[TF] deployable {} (kind {}) placed by player {} at ({:.0f} {:.0f} {:.0f})",
+                               view.entity, static_cast<unsigned>(kind), player, view.pos[0], view.pos[1], view.pos[2]);
 
         // W8: server-side placement bus event (synchronous, authority-only by
         // construction -- this whole function early-outs on non-authority).
@@ -258,7 +258,7 @@ namespace Terrafront
 
         ReleaseWallBody(rec);
         DestroyLocalEntity(rec.local);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] deployable %u removed (%s)", entity, why);
+        Spark::ModuleLog::Info("[TF] deployable {} removed ({})", entity, why);
         m_deployables.erase(it);
     }
 

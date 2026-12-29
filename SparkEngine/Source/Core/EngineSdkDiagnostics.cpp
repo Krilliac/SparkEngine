@@ -5,6 +5,15 @@
 #include <Spark/NativeDiagnostics.h>
 #include <Spark/SparkExport.h>
 #include "Core/FaultIsolation.h"
+#include "Core/EngineSdkConsole.h"
+#include "Utils/PasswordHash.h"
+#include "Utils/SecureRandom.h"
+#include "Utils/SparkConsole.h"
+#include <Spark/SecureMemory.h>
+#include <Spark/ScopeGuard.h>
+#include <sodium.h>
+#include <cstring>
+#include <new>
 #include "Engine/Security/MemoryIntegrity.h"
 #include "Utils/SparkError.h"
 #include <Spark/IEngineContext.h>
@@ -483,13 +492,9 @@ namespace Spark
         for (auto e : world.GetEntitiesWith<Camera>())
             if (world.GetComponent<Camera>(e)->isMainCamera)
                 return static_cast<uint32_t>(e);
-        if (!FinitePoint(pos) || !FinitePoint(rotDeg) ||
-            !(fovDeg > 0 && fovDeg < 180 && nearPlane > 0 && farPlane > nearPlane && std::isfinite(farPlane)))
+        if (!pos || !rotDeg)
             return static_cast<uint32_t>(static_cast<EntityID>(entt::null));
-        const auto id = WorldCreateEntity(world, name);
-        WorldSetTransform(world, id, pos, rotDeg, nullptr);
-        world.AddComponent<Camera>(static_cast<EntityID>(id), Camera{fovDeg, nearPlane, farPlane, true});
-        return id;
+        return WorldCreateCameraEntity(world, name, pos, rotDeg, fovDeg, nearPlane, farPlane, true);
     }
 
     std::vector<uint32_t> NativeDiagnostics::WorldGetCameraEntities(const ::World& world)
@@ -1434,4 +1439,525 @@ namespace Spark
     }
 
 
+    bool NativeDiagnostics::CryptoSha256(const uint8_t* data, std::size_t len, uint8_t outDigest[32])
+    {
+        if (!outDigest || (len && !data) || sodium_init() < 0)
+            return false;
+        crypto_hash_sha256_state state{};
+        const auto wipe = MakeScopeExit([&] { SecureErase(&state, sizeof(state)); });
+        return crypto_hash_sha256_init(&state) == 0 && (!len || crypto_hash_sha256_update(&state, data, len) == 0) &&
+               crypto_hash_sha256_final(&state, outDigest) == 0;
+    }
+
+    namespace
+    {
+        using HmacState = crypto_auth_hmacsha256_state;
+
+        bool FinishHmac(const HmacState& prepared, const uint8_t* data, std::size_t len, uint8_t* digest)
+        {
+            auto state = prepared;
+            const auto wipe = MakeScopeExit([&] { SecureErase(&state, sizeof(state)); });
+            return (!len || crypto_auth_hmacsha256_update(&state, data, len) == 0) &&
+                   crypto_auth_hmacsha256_final(&state, digest) == 0;
+        }
+
+        bool PrepareHmac(HmacState& state, const uint8_t* key, std::size_t len)
+        {
+            constexpr uint8_t empty = 0;
+            return (key || !len) && sodium_init() >= 0 &&
+                   crypto_auth_hmacsha256_init(&state, len ? key : &empty, len) == 0;
+        }
+    } // namespace
+
+    bool NativeDiagnostics::CryptoHmacSha256(const uint8_t* key, std::size_t keyLen, const uint8_t* data,
+                                             std::size_t dataLen, uint8_t outDigest[32])
+    {
+        HmacState prepared{};
+        const auto wipe = MakeScopeExit([&] { SecureErase(&prepared, sizeof(prepared)); });
+        return outDigest && (data || !dataLen) && PrepareHmac(prepared, key, keyLen) &&
+               FinishHmac(prepared, data, dataLen, outDigest);
+    }
+
+    bool NativeDiagnostics::CryptoPbkdf2HmacSha256(const uint8_t* password, std::size_t passwordLen,
+                                                   const uint8_t* salt, std::size_t saltLen, uint32_t iterations,
+                                                   uint8_t* outDerivedKey, std::size_t dkLen)
+    {
+        constexpr std::size_t width = crypto_auth_hmacsha256_BYTES;
+        if (!outDerivedKey || !iterations || !dkLen || (dkLen - 1) / width >= UINT32_MAX || (!salt && saltLen))
+            return false;
+
+        HmacState keyed{}, salted{};
+        uint8_t u[width]{}, block[width]{};
+        const auto wipe = MakeScopeExit(
+            [&]
+            {
+                SecureErase(&keyed, sizeof(keyed));
+                SecureErase(&salted, sizeof(salted));
+                SecureErase(u, sizeof(u));
+                SecureErase(block, sizeof(block));
+            });
+        if (!PrepareHmac(keyed, password, passwordLen))
+            return false;
+        salted = keyed;
+        if (saltLen && crypto_auth_hmacsha256_update(&salted, salt, saltLen) != 0)
+            return false;
+
+        // RFC 8018 section 5.2: U1 uses salt || INT_32_BE(i), subsequent rounds use Uj-1.
+        for (uint32_t i = 1; dkLen; ++i)
+        {
+            const uint8_t counter[] = {static_cast<uint8_t>(i >> 24), static_cast<uint8_t>(i >> 16),
+                                       static_cast<uint8_t>(i >> 8), static_cast<uint8_t>(i)};
+            if (!FinishHmac(salted, counter, sizeof(counter), u))
+                return false;
+            std::memcpy(block, u, width);
+            for (uint32_t round = 1; round < iterations; ++round)
+            {
+                if (!FinishHmac(keyed, u, width, u))
+                    return false;
+                for (std::size_t k = 0; k < width; ++k)
+                    block[k] ^= u[k];
+            }
+            const auto bytes = (std::min)(dkLen, width);
+            std::memcpy(outDerivedKey, block, bytes);
+            outDerivedKey += bytes;
+            dkLen -= bytes;
+        }
+        return true;
+    }
+
+    void NativeDiagnostics::SecureRandomFill(void* buffer, std::size_t size)
+    {
+        if (size && buffer && !SecureRandom::Fill(buffer, size))
+            throw std::runtime_error("Secure random generation failed");
+    }
+
+    std::string NativeDiagnostics::SecureRandomHexToken(std::size_t byteCount)
+    {
+        return SecureRandom::HexToken(byteCount);
+    }
+
+    std::string NativeDiagnostics::PasswordHashCreate(std::string_view password)
+    {
+        return PasswordHash::Create(password);
+    }
+
+    bool NativeDiagnostics::PasswordHashVerify(std::string_view password, std::string_view encodedHash)
+    {
+        return PasswordHash::Verify(password, encodedHash);
+    }
+
+    namespace
+    {
+        // EngineSdkConsole and the null-context fallback share the same registry.
+        // Injected consoles are independent, even when the command names coincide.
+        IConsole* InjectedConsole(IEngineContext* context)
+        {
+            auto* console = context ? context->GetConsole() : nullptr;
+            return dynamic_cast<::EngineSdkConsole*>(console) ? nullptr : console;
+        }
+
+        struct CommandBinding
+        {
+            NativeConsoleCommandFn fn;
+            void* userData;
+        };
+
+        struct CommandOwner
+        {
+            const void* owner;
+            std::weak_ptr<CommandBinding> binding;
+        };
+
+        struct CommandOwners
+        {
+            std::mutex mutex;
+            using History = std::vector<CommandOwner>;
+            std::unordered_map<IConsole*, std::unordered_map<std::string, History>> byConsole;
+
+            // SimpleConsole retains shadowed handlers until commit, or restores
+            // them on rollback. Follow actual handler lifetimes even when the
+            // module manager sweeps a failed replacement without calling us.
+            static void Prune(History& entries)
+            {
+                std::erase_if(entries, [](const auto& entry) { return entry.binding.expired(); });
+            }
+        };
+
+        CommandOwners& ConsoleOwners()
+        {
+            static CommandOwners owners;
+            return owners;
+        }
+
+        void PrintConsole(IEngineContext* context, std::string_view message, const char* severity)
+        {
+            if (auto* console = context ? context->GetConsole() : nullptr)
+                console->Print(message, severity);
+            else
+                SimpleConsole::GetInstance().Log(std::string(message), severity);
+        }
+    } // namespace
+
+    void NativeDiagnostics::ConsoleRegisterCommand(IEngineContext* context, std::string_view name,
+                                                   NativeConsoleCommandFn fn, void* userData,
+                                                   std::string_view description, std::string_view category,
+                                                   std::string_view usage, bool sensitive, const void* owner)
+    {
+        if (!fn || name.empty())
+            return;
+        auto* console = InjectedConsole(context);
+        const std::string command(name);
+        const auto binding = std::make_shared<CommandBinding>(fn, userData);
+        auto handler = [binding](const std::vector<std::string>& args) { return binding->fn(args, binding->userData); };
+        // Registration and removal are game-thread operations. Never take the
+        // host lifecycle lock or call an injected console under the index mutex.
+        bool registered;
+        if (console)
+            registered = console->RegisterCommand(name, handler, description, category, usage);
+        else if (sensitive)
+            registered = SimpleConsole::GetInstance().RegisterSensitiveCommand(
+                command, handler, std::string(description), std::string(category), std::string(usage));
+        else
+            registered = SimpleConsole::GetInstance().RegisterCommand(command, handler, std::string(description),
+                                                                      std::string(category), std::string(usage));
+        if (!registered)
+            return;
+        auto& owners = ConsoleOwners();
+        std::lock_guard guard(owners.mutex);
+        auto& entries = owners.byConsole[console][command];
+        if (console)
+            entries.clear();
+        else
+            CommandOwners::Prune(entries);
+        entries.push_back({owner, binding});
+    }
+
+    void NativeDiagnostics::ConsoleUnregisterCommand(IEngineContext* context, std::string_view name, const void* owner)
+    {
+        auto* console = InjectedConsole(context);
+        const std::string command(name);
+        {
+            auto& owners = ConsoleOwners();
+            std::lock_guard guard(owners.mutex);
+            auto registry = owners.byConsole.find(console);
+            if (registry == owners.byConsole.end())
+                return;
+            auto entry = registry->second.find(command);
+            if (entry == registry->second.end())
+                return;
+            auto& entries = entry->second;
+            if (!console)
+                CommandOwners::Prune(entries);
+            // Replacement OnLoad can precede outgoing OnUnload.
+            if (entries.empty() || entries.back().owner != owner)
+                return;
+            entries.pop_back();
+            if (entries.empty())
+                registry->second.erase(entry);
+            if (registry->second.empty())
+                owners.byConsole.erase(registry);
+        }
+        if (console)
+            console->UnregisterCommand(name);
+        else
+            SimpleConsole::GetInstance().UnregisterCommand(command);
+    }
+
+    bool NativeDiagnostics::ConsoleHasCommand(IEngineContext* context, std::string_view name)
+    {
+        auto* console = InjectedConsole(context);
+        if (!console)
+            return SimpleConsole::GetInstance().HasCommand(std::string(name));
+        auto& owners = ConsoleOwners();
+        std::lock_guard guard(owners.mutex);
+        auto registry = owners.byConsole.find(console);
+        return registry != owners.byConsole.end() && registry->second.contains(std::string(name));
+    }
+
+    void NativeDiagnostics::ConsoleLogInfo(IEngineContext* context, std::string_view message)
+    {
+        PrintConsole(context, message, "INFO");
+    }
+
+    void NativeDiagnostics::ConsoleLogWarning(IEngineContext* context, std::string_view message)
+    {
+        PrintConsole(context, message, "WARNING");
+    }
+
+    void NativeDiagnostics::ConsoleLogError(IEngineContext* context, std::string_view message)
+    {
+        PrintConsole(context, message, "ERROR");
+    }
+
+    namespace
+    {
+        struct WorldLifetime
+        {
+            std::shared_ptr<bool> aliveFlag;
+            ~WorldLifetime()
+            {
+                if (aliveFlag)
+                    *aliveFlag = false;
+            }
+        };
+
+        struct OwnerProbe
+        {
+            uint64_t nonce = 0;
+            NativeWorldLifetimeToken token;
+        };
+
+        struct CustomPods
+        {
+            std::unordered_map<std::string, std::pair<std::size_t, std::shared_ptr<void>>> slots;
+        };
+
+        template <typename... Components> std::vector<uint32_t> CollectEntities(const ::World& world)
+        {
+            std::vector<uint32_t> ids;
+            for (auto entity : world.GetEntitiesWith<const Components...>())
+                ids.push_back(static_cast<uint32_t>(entity));
+            return ids;
+        }
+    } // namespace
+
+    NativeWorldLifetimeToken NativeDiagnostics::WorldCreateLifetimeToken(const std::shared_ptr<bool>& aliveFlag)
+    {
+        auto lifetime = std::make_shared<WorldLifetime>();
+        lifetime->aliveFlag = aliveFlag;
+        return lifetime;
+    }
+
+    void NativeDiagnostics::WorldAttachOwnerProbe(::World& world, uint32_t entityId, uint64_t ownerNonce,
+                                                  const NativeWorldLifetimeToken& token)
+    {
+        if (auto* probe = EnsureComponent<OwnerProbe>(world, entityId))
+            *probe = {ownerNonce, token};
+    }
+
+    bool NativeDiagnostics::WorldIsOwnedByNonce(const ::World& world, uint32_t entityId, uint64_t ownerNonce)
+    {
+        const auto* probe = ReadComponent<OwnerProbe>(world, entityId);
+        return probe && probe->nonce == ownerNonce;
+    }
+
+    bool NativeDiagnostics::WorldDestroyOwnedByNonce(::World& world, uint32_t entityId, uint64_t ownerNonce)
+    {
+        if (!WorldIsOwnedByNonce(world, entityId, ownerNonce))
+            return false;
+        WorldDestroyEntity(world, entityId);
+        return true;
+    }
+
+    bool NativeDiagnostics::WorldHasForeignMainCamera(const ::World& world, uint64_t ignoreOwnerNonce)
+    {
+        for (auto entity : world.GetEntitiesWith<const Camera>())
+        {
+            if (world.GetComponent<Camera>(entity)->isMainCamera &&
+                !WorldIsOwnedByNonce(world, static_cast<uint32_t>(entity), ignoreOwnerNonce))
+                return true;
+        }
+        return false;
+    }
+
+    uint32_t NativeDiagnostics::WorldCreateCameraEntity(::World& world, std::string_view name, const float pos[3],
+                                                        const float rotDeg[3], float fovDeg, float nearPlane,
+                                                        float farPlane, bool isMainCamera)
+    {
+        if ((pos && !FinitePoint(pos)) || (rotDeg && !FinitePoint(rotDeg)) ||
+            !(fovDeg > 0 && fovDeg < 180 && nearPlane > 0 && farPlane > nearPlane && std::isfinite(farPlane)))
+            return static_cast<uint32_t>(static_cast<EntityID>(entt::null));
+        const auto id = WorldCreateEntity(world, name);
+        WorldSetTransform(world, id, pos, rotDeg, nullptr);
+        world.AddComponent<Camera>(static_cast<EntityID>(id), Camera{fovDeg, nearPlane, farPlane, isMainCamera});
+        return id;
+    }
+
+    bool NativeDiagnostics::WorldHasCamera(const ::World& world, uint32_t entityId)
+    {
+        return ReadComponent<Camera>(world, entityId) != nullptr;
+    }
+
+    bool NativeDiagnostics::WorldHasTransform(const ::World& world, uint32_t entityId)
+    {
+        return ReadComponent<Transform>(world, entityId) != nullptr;
+    }
+
+    bool NativeDiagnostics::WorldHasMesh(const ::World& world, uint32_t entityId)
+    {
+        return ReadComponent<MeshRenderer>(world, entityId) != nullptr;
+    }
+
+    void NativeDiagnostics::WorldSetMeshProperties(::World& world, uint32_t entityId, std::string_view meshPath,
+                                                   std::string_view materialPath, const float baseColorTint[4],
+                                                   float emissive, bool visible, bool castShadows)
+    {
+        if (auto* mesh = EnsureComponent<MeshRenderer>(world, entityId))
+        {
+            mesh->meshPath = meshPath;
+            mesh->materialPath = materialPath;
+            if (baseColorTint)
+                mesh->baseColorTint = {baseColorTint[0], baseColorTint[1], baseColorTint[2], baseColorTint[3]};
+            mesh->emissive = emissive;
+            mesh->visible = visible;
+            mesh->castShadows = castShadows;
+            mesh->worldMatrixDirty = true;
+        }
+    }
+
+    bool NativeDiagnostics::WorldGetMeshProperties(const ::World& world, uint32_t entityId, std::string& outMeshPath,
+                                                   std::string& outMaterialPath, float outBaseColorTint[4],
+                                                   float& outEmissive, bool& outVisible, bool& outCastShadows)
+    {
+        const auto* mesh = ReadComponent<MeshRenderer>(world, entityId);
+        if (!mesh)
+            return false;
+        outMeshPath = mesh->meshPath;
+        outMaterialPath = mesh->materialPath;
+        if (outBaseColorTint)
+        {
+            outBaseColorTint[0] = mesh->baseColorTint.x;
+            outBaseColorTint[1] = mesh->baseColorTint.y;
+            outBaseColorTint[2] = mesh->baseColorTint.z;
+            outBaseColorTint[3] = mesh->baseColorTint.w;
+        }
+        outEmissive = mesh->emissive;
+        outVisible = mesh->visible;
+        outCastShadows = mesh->castShadows;
+        return true;
+    }
+
+    void NativeDiagnostics::WorldSetMeshVisible(::World& world, uint32_t entityId, bool visible)
+    {
+        if (WorldHasMesh(world, entityId))
+            world.GetComponent<MeshRenderer>(static_cast<EntityID>(entityId))->visible = visible;
+    }
+
+    void NativeDiagnostics::WorldSetMeshEmissive(::World& world, uint32_t entityId, float emissive)
+    {
+        if (WorldHasMesh(world, entityId))
+            world.GetComponent<MeshRenderer>(static_cast<EntityID>(entityId))->emissive = emissive;
+    }
+
+    void NativeDiagnostics::WorldRemoveMesh(::World& world, uint32_t entityId)
+    {
+        if (WorldHasMesh(world, entityId))
+            world.RemoveComponent<MeshRenderer>(static_cast<EntityID>(entityId));
+    }
+
+    std::vector<uint32_t> NativeDiagnostics::WorldGetMeshEntities(const ::World& world)
+    {
+        return CollectEntities<MeshRenderer>(world);
+    }
+
+    void NativeDiagnostics::WorldSetParent(::World& world, uint32_t childId, uint32_t parentId)
+    {
+        if (world.SetParent(static_cast<EntityID>(childId), static_cast<EntityID>(parentId)) &&
+            WorldHasMesh(world, childId))
+            world.GetComponent<MeshRenderer>(static_cast<EntityID>(childId))->worldMatrixDirty = true;
+    }
+
+    bool NativeDiagnostics::WorldGetWorldMatrix(::World& world, uint32_t entityId, float outRowMajor4x4[16])
+    {
+        const auto* transform = ReadComponent<Transform>(world, entityId);
+        if (!transform || !outRowMajor4x4)
+            return false;
+        DirectX::XMFLOAT4X4 matrix;
+        DirectX::XMStoreFloat4x4(&matrix, transform->GetWorldMatrix(world.GetRegistry()));
+        std::memcpy(outRowMajor4x4, matrix.m, sizeof(float) * 16);
+        return true;
+    }
+
+    void NativeDiagnostics::WorldSetActive(::World& world, uint32_t entityId, bool active)
+    {
+        if (auto* component = EnsureComponent<ActiveComponent>(world, entityId))
+            component->active = active;
+    }
+
+    bool NativeDiagnostics::WorldIsActive(const ::World& world, uint32_t entityId)
+    {
+        if (const auto* component = ReadComponent<ActiveComponent>(world, entityId))
+            return component->active;
+        return WorldIsEntityValid(world, entityId);
+    }
+
+    void NativeDiagnostics::WorldSetNetworkIdentity(::World& world, uint32_t entityId, uint32_t networkId,
+                                                    uint32_t ownerClientId, bool isLocalAuthority,
+                                                    bool replicateTransform, bool replicateHealth)
+    {
+        if (auto* identity = EnsureComponent<NetworkIdentity>(world, entityId))
+            *identity = {networkId, ownerClientId, isLocalAuthority, replicateTransform, replicateHealth};
+    }
+
+    bool NativeDiagnostics::WorldGetNetworkIdentity(const ::World& world, uint32_t entityId, uint32_t& outNetworkId,
+                                                    uint32_t& outOwnerClientId, bool& outIsLocalAuthority)
+    {
+        const auto* identity = ReadComponent<NetworkIdentity>(world, entityId);
+        if (!identity)
+            return false;
+        outNetworkId = identity->networkID;
+        outOwnerClientId = identity->ownerClientID;
+        outIsLocalAuthority = identity->isLocalAuthority;
+        return true;
+    }
+
+    std::vector<uint32_t> NativeDiagnostics::WorldGetHealthEntities(const ::World& world)
+    {
+        return CollectEntities<HealthComponent>(world);
+    }
+
+    std::vector<uint32_t> NativeDiagnostics::WorldGetReplicatedHealthEntities(const ::World& world)
+    {
+        return CollectEntities<HealthComponent, NetworkIdentity>(world);
+    }
+
+    void* NativeDiagnostics::WorldEnsureCustomPodPtr(::World& world, uint32_t entityId, std::string_view typeKey,
+                                                     std::size_t sizeBytes)
+    {
+        if (!sizeBytes || typeKey.empty())
+            return nullptr;
+        auto* pods = EnsureComponent<CustomPods>(world, entityId);
+        if (!pods)
+            return nullptr;
+        const std::string key(typeKey);
+        if (auto it = pods->slots.find(key); it != pods->slots.end())
+            return it->second.first == sizeBytes ? it->second.second.get() : nullptr;
+
+        // Allocate each slot independently so registry moves and map rehashes preserve pointers.
+        std::shared_ptr<void> storage(::operator new(sizeBytes, std::align_val_t{alignof(std::max_align_t)}),
+                                      [](void* p)
+                                      { ::operator delete(p, std::align_val_t{alignof(std::max_align_t)}); });
+        std::memset(storage.get(), 0, sizeBytes);
+        return pods->slots.emplace(key, std::make_pair(sizeBytes, std::move(storage))).first->second.second.get();
+    }
+
+    const void* NativeDiagnostics::WorldTryGetCustomPodConstPtr(const ::World& world, uint32_t entityId,
+                                                                std::string_view typeKey, std::size_t sizeBytes)
+    {
+        const auto* pods = ReadComponent<CustomPods>(world, entityId);
+        if (!pods)
+            return nullptr;
+        const auto it = pods->slots.find(std::string(typeKey));
+        return it != pods->slots.end() && it->second.first == sizeBytes ? it->second.second.get() : nullptr;
+    }
+
+    void* NativeDiagnostics::WorldTryGetCustomPodPtr(::World& world, uint32_t entityId, std::string_view typeKey,
+                                                     std::size_t sizeBytes)
+    {
+        return const_cast<void*>(WorldTryGetCustomPodConstPtr(world, entityId, typeKey, sizeBytes));
+    }
+
+    bool NativeDiagnostics::WorldHasCustomPod(const ::World& world, uint32_t entityId, std::string_view typeKey,
+                                              std::size_t sizeBytes)
+    {
+        return WorldTryGetCustomPodConstPtr(world, entityId, typeKey, sizeBytes) != nullptr;
+    }
+
+    void NativeDiagnostics::WorldRemoveCustomPod(::World& world, uint32_t entityId, std::string_view typeKey)
+    {
+        if (!WorldIsEntityValid(world, entityId))
+            return;
+        if (auto* pods = world.GetComponent<CustomPods>(static_cast<EntityID>(entityId)))
+            pods->slots.erase(std::string(typeKey));
+    }
 } // namespace Spark

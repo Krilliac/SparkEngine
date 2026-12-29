@@ -25,11 +25,10 @@
 #include "World/TFSanctuaryZone.h"
 #include "World/TFWorldSetup.h"
 
-#include "Engine/ECS/Components.h" // Transform, MeshRenderer
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include "UI/TFUiCommon.h"
@@ -189,26 +188,24 @@ namespace Terrafront
         m_ctx = &ctx;
         m_initialized = true;
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_sanctuary_debug"))
-        {
-            console.RegisterCommand(
-                "tf_sanctuary_debug",
-                [this](const std::vector<std::string>&) -> std::string
-                {
-                    char buf[192];
-                    std::snprintf(buf, sizeof(buf),
-                                  "[TF] sanctuary decor: spawned=%d entities=%u (layout %zu) nearClassTerm=%d",
-                                  m_spawned ? 1 : 0, SpawnedCount(), std::size(kLayout), m_nearClassTerm ? 1 : 0);
-                    return std::string(buf);
-                },
-                "Sanctuary decor status: spawn state, entity total, class-terminal proximity", "TERRAFRONT",
-                "tf_sanctuary_debug");
-            m_debugCmd = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            ctx.engine, "tf_sanctuary_debug",
+            [](const std::vector<std::string>&, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFSanctuaryDecor*>(userData);
+                char buf[192];
+                std::snprintf(buf, sizeof(buf),
+                              "[TF] sanctuary decor: spawned=%d entities=%u (layout %zu) nearClassTerm=%d",
+                              (self && self->m_spawned) ? 1 : 0, self ? self->SpawnedCount() : 0u, std::size(kLayout),
+                              (self && self->m_nearClassTerm) ? 1 : 0);
+                return std::string(buf);
+            },
+            this, "Sanctuary decor status: spawn state, entity total, class-terminal proximity", "TERRAFRONT",
+            "tf_sanctuary_debug", false, this);
+        m_debugCmd = true;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFSanctuaryDecor initialized (class terminal %.0f/%.0f)",
-                       kClassTermX, kClassTermZ);
+        Spark::ModuleLog::Info("[TF] TFSanctuaryDecor initialized (class terminal {:.0f}/{:.0f})", kClassTermX,
+                               kClassTermZ);
         return true;
     }
 
@@ -219,7 +216,8 @@ namespace Terrafront
 
         if (m_debugCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_sanctuary_debug");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_sanctuary_debug",
+                                                               this);
             m_debugCmd = false;
         }
 
@@ -228,9 +226,8 @@ namespace Terrafront
         {
             for (const uint32_t ent : m_entities)
             {
-                const auto e = static_cast<EntityID>(ent);
-                if (ent != 0u && world->GetRegistry().valid(e))
-                    world->DestroyEntity(e);
+                if (ent != 0u && Spark::NativeDiagnostics::WorldIsEntityValid(*world, ent))
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, ent);
             }
         }
         m_spawnedWorld = nullptr;
@@ -262,24 +259,22 @@ namespace Terrafront
 
         m_spawnedWorld = world;
         m_entities.reserve(std::size(kLayout));
+        const float tint[4] = {1.0f, 1.0f, 1.0f, 1.0f};
         for (const Piece& p : kLayout)
         {
             const float y = m_ctx->world->TerrainHeightAt(p.x, p.z) + p.yOff;
-            const auto ent = world->CreateEntity("TF_SancDecor");
-            Transform& tr = world->AddComponent<Transform>(ent);
-            tr.position = {p.x, y, p.z};
-            tr.rotation.y = p.yawDeg; // Transform Euler is DEGREES
-            tr.scale = {p.sx, p.sy, p.sz};
-            MeshRenderer& mr = world->AddComponent<MeshRenderer>(ent);
-            mr.meshPath = p.model;
-            mr.materialPath = p.material;
-            mr.castShadows = p.castShadows;
-            mr.emissive = p.emissive;
-            m_entities.push_back(static_cast<uint32_t>(ent));
+            const uint32_t ent = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_SancDecor");
+            const float pos[3] = {p.x, y, p.z};
+            const float rot[3] = {0.0f, p.yawDeg, 0.0f}; // Transform Euler is DEGREES
+            const float scl[3] = {p.sx, p.sy, p.sz};
+            Spark::NativeDiagnostics::WorldSetTransform(*world, ent, pos, rot, scl);
+            Spark::NativeDiagnostics::WorldSetMeshProperties(*world, ent, p.model, p.material, tint, p.emissive, true,
+                                                             p.castShadows);
+            m_entities.push_back(ent);
         }
 
         m_spawned = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] sanctuary decor: stamped %zu entities", m_entities.size());
+        Spark::ModuleLog::Info("[TF] sanctuary decor: stamped {} entities", m_entities.size());
     }
 
     void TFSanctuaryDecor::Update(float deltaTime)
@@ -298,10 +293,11 @@ namespace Terrafront
         if (m_ctx->map && m_ctx->map->IsOpen())
             return;
 
-        InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
+        InputManager* rawInput = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
         float pos[3];
-        if (!input || !LocalPawn(pos))
+        if (!rawInput || !LocalPawn(pos))
             return;
+        const Spark::NativeInput input(*rawInput);
 
         const float dx = pos[0] - kClassTermX;
         const float dz = pos[2] - kClassTermZ;
@@ -312,7 +308,7 @@ namespace Terrafront
         {
             // We only toggle-close the screen when WE opened it (terminal
             // mode); the death/deploy screen keeps its own lifecycle.
-            if (spawnUI->IsTerminalMode() && nearTerm && input->WasKeyPressed('E') && m_interactDebounce <= 0.0f)
+            if (spawnUI->IsTerminalMode() && nearTerm && input.WasKeyPressed('E') && m_interactDebounce <= 0.0f)
             {
                 m_interactDebounce = kInteractDebounceSec;
                 spawnUI->Close();
@@ -324,7 +320,7 @@ namespace Terrafront
         if (nearTerm)
         {
             m_nearClassTerm = true;
-            if (spawnUI && input->WasKeyPressed('E') && m_interactDebounce <= 0.0f)
+            if (spawnUI && input.WasKeyPressed('E') && m_interactDebounce <= 0.0f)
             {
                 m_interactDebounce = kInteractDebounceSec;
                 spawnUI->OpenClassTerminal();

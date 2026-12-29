@@ -11,9 +11,10 @@
 #include "Data/TFDataTables.h"
 #include "World/TFRegionDecor.h"          // W9: per-tier building-kit decor (owned member)
 #include "World/TFRegionSystemInternal.h" // RegionDetail: IsPlayableFaction
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/TFPerfCounters.h" // TF-W13 server-perf lane: Capture phase timing
+#include "Utils/TFPerfCounters.h"         // TF-W13 server-perf lane: Capture phase timing
+
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <deque>
@@ -51,17 +52,19 @@ namespace Terrafront
 
         // Diagnosability (2026-07-10 play-test "indicator shows, progress frozen"):
         // per-region occupancy/progress/replication-age dump, valid on any role.
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_capture_debug"))
-        {
-            console.RegisterCommand(
-                "tf_capture_debug", [this](const std::vector<std::string>&) -> std::string
-                { return m_initialized ? DebugCaptureReport() : std::string("[TF] region system not ready"); },
-                "Capture diagnosis: per-region occupants by faction, capturing/progress/"
-                "contested, replicated-progress age",
-                "TERRAFRONT", "tf_capture_debug");
-            m_debugCmd = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            ctx.engine, "tf_capture_debug",
+            [](const std::vector<std::string>&, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFRegionSystem*>(userData);
+                return (self && self->m_initialized) ? self->DebugCaptureReport()
+                                                     : std::string("[TF] region system not ready");
+            },
+            this,
+            "Capture diagnosis: per-region occupants by faction, capturing/progress/"
+            "contested, replicated-progress age",
+            "TERRAFRONT", "tf_capture_debug", false, this);
+        m_debugCmd = true;
 
         // W9 world-decor lane / W10 decor-collision: role-agnostic decor layout
         // + static OBBs on BOTH roles (the visual stamp stays viewer-only
@@ -69,7 +72,7 @@ namespace Terrafront
         m_decor = std::make_unique<TFRegionDecor>();
         m_decor->Initialize(ctx);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFRegionSystem initialized (%zu regions)", m_state.size());
+        Spark::ModuleLog::Info("[TF] TFRegionSystem initialized ({} regions)", m_state.size());
         return true;
     }
 
@@ -160,8 +163,8 @@ namespace Terrafront
             return true;
         if (!Checkpoint())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] region shutdown refused: territory checkpoint failed; state remains initialized");
+            Spark::ModuleLog::Error(
+                "[TF] region shutdown refused: territory checkpoint failed; state remains initialized");
             return false;
         }
         if (m_decor)
@@ -171,7 +174,8 @@ namespace Terrafront
         }
         if (m_debugCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_capture_debug");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_capture_debug",
+                                                               this);
             m_debugCmd = false;
         }
 #ifdef ENABLE_NETWORKING
@@ -233,8 +237,8 @@ namespace Terrafront
         const size_t n = m_ctx->data->GetContinent().regions.size();
         const bool preserve = (n == m_state.size());
         RebuildFromData(preserve);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] regions: data reload — %zu regions, ownership %s", n,
-                       preserve ? "preserved" : "reseeded from initialOwnership");
+        Spark::ModuleLog::Info("[TF] regions: data reload — {} regions, ownership {}", n,
+                               preserve ? "preserved" : "reseeded from initialOwnership");
     }
 
     // ---------------------------------------------------------------------------

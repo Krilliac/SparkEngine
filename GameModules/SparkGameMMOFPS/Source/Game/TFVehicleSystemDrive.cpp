@@ -16,7 +16,7 @@
 #include "Game/TFVisualUtils.h"
 #include "Net/TFServerSim.h"
 
-#include "Engine/ECS/Components.h"
+#include "Game/TFWorldAccess.h"
 #include "Spark/IEngineContext.h"
 
 #include <algorithm>
@@ -226,56 +226,54 @@ namespace Terrafront
         World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
         if (!world || v.local == 0)
             return;
-        const auto e = static_cast<EntityID>(v.local);
-        if (!world->GetRegistry().valid(e))
+        const auto e = static_cast<uint32_t>(v.local);
+        if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
             return;
-        if (Transform* t = world->GetComponent<Transform>(e))
+        if (TFTransformState t; t.Load(*world, e))
         {
-            t->position = {v.pos[0], v.pos[1], v.pos[2]};
-            t->rotation = {v.pitch * kRadToDeg, v.yaw * kRadToDeg, v.roll * kRadToDeg};
+            t.position = {v.pos[0], v.pos[1], v.pos[2]};
+            t.rotation = {v.pitch * kRadToDeg, v.yaw * kRadToDeg, v.roll * kRadToDeg};
+            t.Save(*world, e);
         }
-        if (HealthComponent* hc = world->GetComponent<HealthComponent>(e))
-        {
-            hc->SetHealth(v.hp);
-        }
-        if (TFVehicleComp* vc = world->GetComponent<TFVehicleComp>(e))
+        TFUpdateHealth(*world, e, v.hp);
+        if (TFVehicleComp* vc =
+                Spark::NativeDiagnostics::WorldTryGetCustomComponent<TFVehicleComp>(*world, e, "TF::TFVehicleComp"))
             std::memcpy(vc->seats, v.seats, sizeof(vc->seats));
-        if (TFAegisDeployComp* dc = world->GetComponent<TFAegisDeployComp>(e))
+        if (TFAegisDeployComp* dc = Spark::NativeDiagnostics::WorldTryGetCustomComponent<TFAegisDeployComp>(
+                *world, e, "TF::TFAegisDeployComp"))
         {
             const bool was = dc->active;
             dc->active = v.deployed;
             // Toggle the deployed-state pylon child on state change. The child is
-            // hull-parented, so DestroyVehicle's child-sweep also cleans it up.
-            TFVehicleComp* vc = world->GetComponent<TFVehicleComp>(e);
+            // tracked in the rig so vehicle teardown also cleans it up.
+            TFVehicleComp* vc =
+                Spark::NativeDiagnostics::WorldTryGetCustomComponent<TFVehicleComp>(*world, e, "TF::TFVehicleComp");
             const VehicleDef* def = vc ? DefOf(vc->vehId) : nullptr;
             if (v.deployed != was && def && !def->deployMesh.empty())
             {
                 const std::string pylonPath = "Assets/" + def->deployMesh;
-                auto& registry = world->GetRegistry();
                 if (v.deployed)
                 {
                     FactionId fac = FactionId::None;
-                    if (TFFactionComp* fc = world->GetComponent<TFFactionComp>(e))
+                    if (TFFactionComp* fc = Spark::NativeDiagnostics::WorldTryGetCustomComponent<TFFactionComp>(
+                            *world, e, "TF::TFFactionComp"))
                         fac = fc->faction;
-                    const auto pylon = world->CreateEntity("TF_AegisPylons");
-                    Transform& pt = world->AddComponent<Transform>(pylon);
-                    world->SetParent(pylon, e);
-                    MeshRenderer& pmr = world->AddComponent<MeshRenderer>(pylon);
+                    const auto pylon = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_AegisPylons");
+                    v.rig.pylonChild = pylon;
+                    TFTransformState pt;
+                    pt.Save(*world, pylon);
+                    Spark::NativeDiagnostics::WorldSetParent(*world, pylon, e);
+                    TFMeshState pmr;
                     pmr.meshPath = pylonPath;
                     pmr.materialPath = FactionStructureMaterial(*m_ctx, fac);
                     pmr.castShadows = true;
+                    pmr.Save(*world, pylon);
                 }
                 else
                 {
-                    std::vector<EntityID> pylons;
-                    for (auto child : world->GetEntitiesWith<Transform, MeshRenderer>())
-                    {
-                        if (registry.get<Transform>(child).parent == e &&
-                            registry.get<MeshRenderer>(child).meshPath == pylonPath)
-                            pylons.push_back(child);
-                    }
-                    for (auto child : pylons)
-                        world->DestroyEntity(child);
+                    if (v.rig.pylonChild != 0)
+                        Spark::NativeDiagnostics::WorldDestroyEntity(*world, v.rig.pylonChild);
+                    v.rig.pylonChild = 0;
                 }
             }
         }

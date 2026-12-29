@@ -29,8 +29,7 @@
 #include "UI/TFMapScreen.h"
 #include "UI/TFSpawnScreen.h"
 
-#include "Camera/SparkEngineCamera.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/SparkEngineCamera.h>
 #include "Utils/TFPerfCounters.h" // TF-W13 server-perf lane: tf_perf
 
 #include <algorithm>
@@ -58,7 +57,7 @@ namespace
 
 void TerrafrontModule::RegisterConsoleCommandsGameplay()
 {
-    auto& console = Spark::SimpleConsole::GetInstance();
+    auto& console = m_consoleCommands;
     const char* cat = "TERRAFRONT";
 
     // -------------------------------------------------------------- data/world

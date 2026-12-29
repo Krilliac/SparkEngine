@@ -24,13 +24,13 @@
 #include "UI/TFSpawnScreen.h"
 #include "World/TFWorldSetup.h"
 
-#include "Input/InputManager.h"
+#include <Spark/NativeInput.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/SecureMemory.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -62,7 +62,7 @@ namespace Terrafront
         events.Subscribe<EvPlayerDamaged>([this](const EvPlayerDamaged& ev) { OnBusPlayerDamaged(ev); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFClientNet initialized");
+        Spark::ModuleLog::Info("[TF] TFClientNet initialized");
         return true;
     }
 
@@ -105,12 +105,12 @@ namespace Terrafront
         {
             RefreshClassSpeeds(pawn.cls);
             if (InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr)
-                input->CaptureMouse(true);
+                Spark::NativeInput(*input).CaptureMouse(true);
         }
         else if (!alive && m_wasAlive)
         {
             if (InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr)
-                input->CaptureMouse(false);
+                Spark::NativeInput(*input).CaptureMouse(false);
         }
         m_wasAlive = alive;
 
@@ -146,8 +146,7 @@ namespace Terrafront
         if (m_ctx->localPlayer == kInvalidPlayer)
         {
             m_ctx->localPlayer = kTFLocalHostPlayer;
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] local host player registered (id 0x%08X)",
-                           kTFLocalHostPlayer);
+            Spark::ModuleLog::Info("[TF] local host player registered (id 0x{:08X})", kTFLocalHostPlayer);
         }
         m_localPlayer = m_ctx->localPlayer;
 
@@ -165,9 +164,10 @@ namespace Terrafront
     void TFClientNet::UpdateConnectionState()
     {
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        const bool clientUp = nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Client &&
-                              nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        const bool clientUp =
+            Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+            Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
 
         if (m_ctx->role == NetRole::Client && clientUp)
         {
@@ -177,7 +177,7 @@ namespace Terrafront
                 RegisterClientHandlers();
                 m_predActive = false;
                 m_interp.clear();
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] client link up — awaiting TF_WorldWelcome");
+                Spark::ModuleLog::Info("[TF] client link up — awaiting TF_WorldWelcome");
             }
         }
         else if (m_connected)
@@ -188,7 +188,7 @@ namespace Terrafront
             m_predActive = false;
             m_interp.clear();
             ResetSessionState();
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] client link down");
+            Spark::ModuleLog::Info("[TF] client link down");
         }
 #endif
 
@@ -216,10 +216,11 @@ namespace Terrafront
         if (m_ctx && m_ctx->world)
             return m_ctx->world->Connect(ip, port);
 
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() && !nm.Initialize())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (!Spark::Net::NativeNetwork::InstanceInitialize(nm))
             return false;
-        if (!nm.UseDefaultSecurityConfig(Spark::Net::NetworkRole::Client) || !nm.Connect(ip, port, "TerrafrontPlayer"))
+        if (!Spark::Net::NativeNetwork::InstanceUseDefaultSecurityConfig(nm, Spark::Net::NativeNetworkRole::Client) ||
+            !Spark::Net::NativeNetwork::InstanceConnect(nm, ip, port, "TerrafrontPlayer"))
             return false;
         if (m_ctx)
             m_ctx->role = NetRole::Client;
@@ -227,7 +228,7 @@ namespace Terrafront
 #else
         (void)ip;
         (void)port;
-        SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] Connect: built without ENABLE_NETWORKING");
+        Spark::ModuleLog::Warn("[TF] Connect: built without ENABLE_NETWORKING");
         return false;
 #endif
     }
@@ -342,8 +343,8 @@ namespace Terrafront
         }
 
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(static_cast<uint16_t>(id));
@@ -355,7 +356,7 @@ namespace Terrafront
         msg.payload.resize(size);
         if (size > 0)
             std::memcpy(msg.payload.data(), payload, size);
-        nm.SendMessage(msg);
+        Spark::Net::NativeNetwork::InstanceSendMessage(nm, msg);
 #endif
     }
 

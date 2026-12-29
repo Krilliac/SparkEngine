@@ -14,7 +14,7 @@
  */
 #include "Game/TFSquadSystem.h"
 #include "Game/TFPlayerSystem.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -44,7 +44,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFSquadSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFSquadSystem initialized");
         return true;
     }
 

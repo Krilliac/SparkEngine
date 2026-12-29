@@ -14,14 +14,10 @@
 #include "World/TFWorldCollision.h" // RemoveBody (Shutdown)
 #include "World/TFWorldSetup.h"     // Collision() accessor
 
-#include "Engine/ECS/Components.h" // World (registry access in Shutdown)
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
-
-// Complete Spark::WorldMeshCache: Shutdown (and the ~TFRegionDecor it runs
-// from) resets the m_meshCache unique_ptr, which needs the full type here.
-#include "Graphics/WorldBasicRenderer.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeGraphics.h>
 
 #include <cstdio>
 
@@ -33,6 +29,11 @@ namespace Terrafront
     {
         if (m_initialized)
             Shutdown();
+        if (m_meshCache)
+        {
+            Spark::NativeGraphics::DestroyWorldMeshCache(m_meshCache);
+            m_meshCache = nullptr;
+        }
     }
 
     bool TFRegionDecor::Initialize(TFGameContext& ctx)
@@ -40,60 +41,61 @@ namespace Terrafront
         m_ctx = &ctx;
         m_initialized = true;
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_decor_debug"))
-        {
-            console.RegisterCommand(
-                "tf_decor_debug",
-                [this](const std::vector<std::string>&) -> std::string
-                {
-                    char buf[448];
-                    std::snprintf(buf, sizeof(buf),
-                                  "[TF] decor: layout=%d pieces=%zu visuals=%u colBodies=%u colSkipped=%u "
-                                  "colDemoted=%u skipped(clearance)=%u skipped(budget)=%u templates=%zu "
-                                  "cullVisible=%u cullHidden=%u instGroups=%zu instDraws=%u instInstances=%u",
-                                  m_layoutDone ? 1 : 0, m_layout.size(), SpawnedCount(), CollisionBodyCount(),
-                                  m_colSkipped, m_colDemoted, m_skippedClearance, m_skippedBudget, m_templates.size(),
-                                  VisibleDecorCount(), CulledDecorCount(), m_groups.size(), m_instDrawsLast,
-                                  m_instInstancesLast);
-                    return std::string(buf);
-                },
-                "Region decor status: layout pieces, visual entities, collision bodies, clearance/budget skips, "
-                "distance-cull visible/hidden counts, instanced-draw groups/calls",
-                "TERRAFRONT", "tf_decor_debug");
-            m_debugCmd = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            ctx.engine, "tf_decor_debug",
+            [](const std::vector<std::string>&, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFRegionDecor*>(userData);
+                if (!self)
+                    return "[TF] decor not ready";
+                char buf[448];
+                std::snprintf(buf, sizeof(buf),
+                              "[TF] decor: layout=%d pieces=%zu visuals=%u colBodies=%u colSkipped=%u "
+                              "colDemoted=%u skipped(clearance)=%u skipped(budget)=%u templates=%zu "
+                              "cullVisible=%u cullHidden=%u instGroups=%zu instDraws=%u instInstances=%u",
+                              self->m_layoutDone ? 1 : 0, self->m_layout.size(), self->SpawnedCount(),
+                              self->CollisionBodyCount(), self->m_colSkipped, self->m_colDemoted,
+                              self->m_skippedClearance, self->m_skippedBudget, self->m_templates.size(),
+                              self->VisibleDecorCount(), self->CulledDecorCount(), self->m_groups.size(),
+                              self->m_instDrawsLast, self->m_instInstancesLast);
+                return std::string(buf);
+            },
+            this,
+            "Region decor status: layout pieces, visual entities, collision bodies, clearance/budget skips, "
+            "distance-cull visible/hidden counts, instanced-draw groups/calls",
+            "TERRAFRONT", "tf_decor_debug", false, this);
+        m_debugCmd = true;
 
         // W12 decor-instancing lane: A/B toggle — the visual sanity gate is
         // "tf_decor_inst off" vs "on" looking pixel-identical (same meshes,
         // materials, world matrices and lighting through both paths).
-        if (!console.HasCommand("tf_decor_inst"))
-        {
-            console.RegisterCommand(
-                "tf_decor_inst",
-                [this](const std::vector<std::string>& args) -> std::string
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            ctx.engine, "tf_decor_inst",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFRegionDecor*>(userData);
+                if (!self)
+                    return "[TF] decor not ready";
+                if (!args.empty() && (args[0] == "off" || args[0] == "0"))
                 {
-                    if (!args.empty() && (args[0] == "off" || args[0] == "0"))
-                    {
-                        DissolveInstanceGroups();
-                        return "[TF] decor instancing OFF (per-entity path restored)";
-                    }
-                    if (!args.empty() && (args[0] == "on" || args[0] == "1"))
-                    {
-                        m_groupsBuilt = false; // re-partition on the next RenderInstanced
-                        return "[TF] decor instancing re-armed (groups rebuild next frame)";
-                    }
-                    char buf[96];
-                    std::snprintf(buf, sizeof(buf), "[TF] decor instancing: %s (%zu groups) — tf_decor_inst on|off",
-                                  m_groups.empty() ? "inactive" : "active", m_groups.size());
-                    return std::string(buf);
-                },
-                "A/B toggle for instanced decor rendering (visual sanity: on and off must look identical)",
-                "TERRAFRONT", "tf_decor_inst");
-            m_instCmd = true;
-        }
+                    self->DissolveInstanceGroups();
+                    return "[TF] decor instancing OFF (per-entity path restored)";
+                }
+                if (!args.empty() && (args[0] == "on" || args[0] == "1"))
+                {
+                    self->m_groupsBuilt = false; // re-partition on the next RenderInstanced
+                    return "[TF] decor instancing re-armed (groups rebuild next frame)";
+                }
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "[TF] decor instancing: %s (%zu groups) — tf_decor_inst on|off",
+                              self->m_groups.empty() ? "inactive" : "active", self->m_groups.size());
+                return std::string(buf);
+            },
+            this, "A/B toggle for instanced decor rendering (visual sanity: on and off must look identical)",
+            "TERRAFRONT", "tf_decor_inst", false, this);
+        m_instCmd = true;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFRegionDecor initialized");
+        Spark::ModuleLog::Info("[TF] TFRegionDecor initialized");
         return true;
     }
 
@@ -118,23 +120,22 @@ namespace Terrafront
 
         if (m_debugCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_decor_debug");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_decor_debug", this);
             m_debugCmd = false;
         }
         if (m_instCmd) // W12 decor-instancing lane
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_decor_inst");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_decor_inst", this);
             m_instCmd = false;
         }
 
-        World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
+        ::World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
         if (world)
         {
             for (const uint32_t ent : m_entities)
             {
-                const auto e = static_cast<EntityID>(ent);
-                if (ent != 0u && world->GetRegistry().valid(e))
-                    world->DestroyEntity(e);
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, ent))
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, ent);
             }
         }
         m_entities.clear();
@@ -150,7 +151,11 @@ namespace Terrafront
         m_groups.clear();
         m_grouped.clear();
         m_instScratch.clear();
-        m_meshCache.reset();
+        if (m_meshCache)
+        {
+            Spark::NativeGraphics::DestroyWorldMeshCache(m_meshCache);
+            m_meshCache = nullptr;
+        }
         m_groupsBuilt = false;
         m_instDrawsLast = 0;
         m_instInstancesLast = 0;

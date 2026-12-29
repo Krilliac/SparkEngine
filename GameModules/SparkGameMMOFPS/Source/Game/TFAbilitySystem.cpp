@@ -18,11 +18,11 @@
 #include "Game/TFPlayerSystem.h"
 #include "Net/TFServerSim.h"
 
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -79,7 +79,7 @@ namespace Terrafront
         RegisterConsoleCommands();
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFAbilitySystem initialized");
+        Spark::ModuleLog::Info("[TF] TFAbilitySystem initialized");
         return true;
     }
 
@@ -99,9 +99,8 @@ namespace Terrafront
 
         if (m_cmdsRegistered)
         {
-            auto& console = Spark::SimpleConsole::GetInstance();
-            console.UnregisterCommand("tf_ability");
-            console.UnregisterCommand("tf_ability_status");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, "tf_ability", this);
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, "tf_ability_status", this);
             m_cmdsRegistered = false;
         }
 
@@ -147,11 +146,13 @@ namespace Terrafront
         if (m_ctx->IsAuthority())
         {
             m_sweepAccum += deltaTime; // FixedUpdate's idle-record sweep cadence
-            auto& nm = Spark::Net::NetworkManager::GetInstance();
-            if (nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server)
+            auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+            if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server)
             {
-                for (const auto& [id, info] : nm.GetClients())
+                const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(nm);
+                for (const auto& info : clients)
                 {
+                    const auto id = info.id;
                     if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
                         continue;
                     m_knownClients.insert(id);
@@ -173,7 +174,9 @@ namespace Terrafront
                         SendStateWire(id, st);
                     }
                 }
-                std::erase_if(m_knownClients, [&nm](PlayerId id) { return !nm.GetClients().contains(id); });
+                std::erase_if(
+                    m_knownClients, [&clients](PlayerId id)
+                    { return std::ranges::find(clients, id, &Spark::Net::NativeClientInfo::id) == clients.end(); });
             }
         }
 #else
@@ -358,13 +361,13 @@ namespace Terrafront
     {
         if (m_cmdsRegistered)
             return;
-        auto& console = Spark::SimpleConsole::GetInstance();
 
-        console.RegisterCommand(
-            "tf_ability",
-            [this](const std::vector<std::string>& args) -> std::string
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_ability",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
             {
-                bool on = !(m_mirror.valid && m_mirror.phase == TFAbilityPhase::Active);
+                auto& self = *static_cast<TFAbilitySystem*>(userData);
+                bool on = !(self.m_mirror.valid && self.m_mirror.phase == TFAbilityPhase::Active);
                 if (!args.empty())
                 {
                     if (args[0] == "on")
@@ -374,16 +377,18 @@ namespace Terrafront
                     else
                         return "usage: tf_ability [on|off]";
                 }
-                SendRequest(on);
+                self.SendRequest(on);
                 return std::string("[TF] ability request sent (") + (on ? "on" : "off") + ")";
             },
-            "Activate/toggle your class ability (same as the F key)", "TERRAFRONT", "tf_ability [on|off]");
+            this, "Activate/toggle your class ability (same as the F key)", "TERRAFRONT", "tf_ability [on|off]", false,
+            this);
 
-        console.RegisterCommand(
-            "tf_ability_status",
-            [this](const std::vector<std::string>&) -> std::string
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_ability_status",
+            [](const std::vector<std::string>&, void* userData) -> std::string
             {
-                const HudView v = GetLocalHudView();
+                auto& self = *static_cast<TFAbilitySystem*>(userData);
+                const HudView v = self.GetLocalHudView();
                 if (!v.valid)
                     return "[TF] no ability state yet (spawn first)";
                 char buf[160];
@@ -391,7 +396,7 @@ namespace Terrafront
                               PhaseText(v.phase), v.remainingSec, v.fuelBased ? "fuel" : "fill", v.fraction01 * 100.0f);
                 return buf;
             },
-            "Show your class ability phase/cooldown/fuel", "TERRAFRONT", "tf_ability_status");
+            this, "Show your class ability phase/cooldown/fuel", "TERRAFRONT", "tf_ability_status", false, this);
 
         m_cmdsRegistered = true;
     }

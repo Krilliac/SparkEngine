@@ -14,9 +14,8 @@
 #include "Game/TFSecondaryMotion.h"
 #include "Game/TFViewModelInternal.h"
 
-#include "Game/PlaceholderMesh.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
 
 #include <algorithm>
 
@@ -93,8 +92,9 @@ namespace Terrafront
         // Same tinyobjloader path TFWorldSetup uses for scene/ECS meshes (the
         // engine AssetPipeline OBJ loader is unreliable on Windows); falls back to
         // a unit cube when the OBJ is missing.
-        LoadOrPlaceholderMesh(*mesh, gfx->GetDevice(), gfx->GetContext(),
-                              std::wstring(assetPath.begin(), assetPath.end()));
+        Spark::NativeGraphics::LoadOrPlaceholderMesh(*mesh, Spark::NativeGraphics(*gfx).GetDevice(),
+                                                     Spark::NativeGraphics(*gfx).GetContext(),
+                                                     std::wstring(assetPath.begin(), assetPath.end()));
         Mesh* raw = mesh.get();
         m_weaponMeshCache.emplace(assetPath, std::move(mesh));
         return raw;

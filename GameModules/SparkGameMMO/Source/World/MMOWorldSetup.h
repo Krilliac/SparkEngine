@@ -17,17 +17,15 @@
 
 #pragma once
 
-#include "Spark/IEngineContext.h"
-#include "Engine/World/WorldOriginSystem.h"
+#include <Spark/AreaServerTypes.h>
+#include <Spark/IEngineContext.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeNetwork.h>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
-
-#ifdef ENABLE_NETWORKING
-#include "Engine/Networking/WorldServer.h"
-#endif
 
 namespace MMO
 {
@@ -91,7 +89,7 @@ namespace MMO
         void StopNetworkServer();
 
         /// Get the WorldServer instance (for tests)
-        Spark::Net::WorldServer* GetWorldServer() const { return m_worldServer.get(); }
+        Spark::Net::WorldServer* GetWorldServer() const { return m_worldServer; }
 
         /// Require the MMO session gate to admit clients before world services observe them.
         void SetSessionGateRequired(bool required) { m_sessionGateRequired = required; }
@@ -153,9 +151,9 @@ namespace MMO
 
         Spark::IEngineContext* m_context{nullptr};
         std::vector<MMOAreaInfo> m_areas;
-        Spark::World::WorldOriginSystem m_originSystem;
+        Spark::NativeWorldOriginSystem* m_originSystem{nullptr};
 #ifdef ENABLE_NETWORKING
-        std::unique_ptr<Spark::Net::WorldServer> m_worldServer;
+        Spark::Net::WorldServer* m_worldServer{nullptr};
         std::unordered_map<Spark::Net::ClientID, bool> m_knownClients; ///< Clients we've seen (for delta detection)
         /// Server-owned player entity per admitted client (entries for departed clients are pruned in ServerTick).
         std::unordered_map<Spark::Net::ClientID, uint32_t> m_serverPlayerEntities;

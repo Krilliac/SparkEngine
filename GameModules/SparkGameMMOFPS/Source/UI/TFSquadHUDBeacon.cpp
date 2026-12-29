@@ -16,9 +16,8 @@
 #include "UI/TFSquadHUDInternal.h"
 #include "UI/TFUiCommon.h"
 #include "World/TFWorldSetup.h"
-#include "Camera/SparkEngineCamera.h"
-
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs elsewhere
+#include <Spark/NativeTypes.h>
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>

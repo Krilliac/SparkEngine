@@ -16,10 +16,10 @@
 #include "World/TFRegionDecor.h"          // W9: per-tier building-kit decor (owned member)
 #include "World/TFRegionSystemInternal.h" // RegionDetail: IsPlayableFaction, InCaptureRadius
 #include "World/TFWorldSetup.h"           // TerrainHeightAt for landmark placement
-#include "Engine/ECS/Components.h"        // Transform, MeshRenderer for capture landmarks
 #include "UI/TFHUD.h"
 
-#include "Spark/IEngineContext.h" // tf_capture_debug: GetWorld() null-probe (headless ECS gap)
+#include <Spark/IEngineContext.h> // tf_capture_debug: GetWorld() null-probe (headless ECS gap)
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -63,6 +63,10 @@ namespace Terrafront
                 const float x = r.centerX, z = r.centerZ;
                 const float y = m_ctx->world->TerrainHeightAt(x, z);
 
+                const float rot[3] = {0.0f, 0.0f, 0.0f};
+                const float scl[3] = {1.0f, 1.0f, 1.0f};
+                const float tint[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+
                 // Skyanchors are the faction warpgates: place the big faction
                 // gate structure and no capture tower/banner (they never flip).
                 if (r.tier == "skyanchor")
@@ -84,35 +88,29 @@ namespace Terrafront
                     }
                     if (gate)
                     {
-                        const auto wg = world->CreateEntity("TF_Warpgate");
-                        Transform& wt = world->AddComponent<Transform>(wg);
-                        wt.position = {x, y, z};
-                        MeshRenderer& wmr = world->AddComponent<MeshRenderer>(wg);
-                        wmr.meshPath = gate;
-                        wmr.materialPath = FactionStructureMaterial(*m_ctx, r.homeFaction);
-                        wmr.castShadows = true;
-                        wmr.emissive = 0.45f; // warpgate reads as a lit faction beacon
+                        const uint32_t wg = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_Warpgate");
+                        const float wgPos[3] = {x, y, z};
+                        Spark::NativeDiagnostics::WorldSetTransform(*world, wg, wgPos, rot, scl);
+                        Spark::NativeDiagnostics::WorldSetMeshProperties(
+                            *world, wg, gate, FactionStructureMaterial(*m_ctx, r.homeFaction), tint, 0.45f, true, true);
                     }
                     continue;
                 }
 
-                const auto tower = world->CreateEntity("TF_CapTower");
-                Transform& tt = world->AddComponent<Transform>(tower);
-                tt.position = {x, y, z};
-                MeshRenderer& tmr = world->AddComponent<MeshRenderer>(tower);
-                tmr.meshPath = "Assets/Models/MMOFPS/buildings/cap_tower.obj";
-                tmr.materialPath = FactionStructureMaterial(*m_ctx, FactionId::None);
-                tmr.castShadows = true;
+                const uint32_t tower = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_CapTower");
+                const float towerPos[3] = {x, y, z};
+                Spark::NativeDiagnostics::WorldSetTransform(*world, tower, towerPos, rot, scl);
+                Spark::NativeDiagnostics::WorldSetMeshProperties(
+                    *world, tower, "Assets/Models/MMOFPS/buildings/cap_tower.obj",
+                    FactionStructureMaterial(*m_ctx, FactionId::None), tint, 0.0f, true, true);
 
-                const auto banner = world->CreateEntity("TF_CapBanner");
-                Transform& bt = world->AddComponent<Transform>(banner);
-                bt.position = {x, y + kBannerHeightM, z};
-                MeshRenderer& bmr = world->AddComponent<MeshRenderer>(banner);
-                bmr.meshPath = "Assets/Models/MMOFPS/buildings/cap_banner_ring.obj";
-                bmr.materialPath = FactionStructureMaterial(*m_ctx, FactionId::None);
-                bmr.castShadows = false;
-                bmr.emissive = 0.55f; // owner-colored banner glows so it reads at range
-                m_capBannerEnt[i] = static_cast<uint32_t>(banner);
+                const uint32_t banner = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_CapBanner");
+                const float bannerPos[3] = {x, y + kBannerHeightM, z};
+                Spark::NativeDiagnostics::WorldSetTransform(*world, banner, bannerPos, rot, scl);
+                Spark::NativeDiagnostics::WorldSetMeshProperties(
+                    *world, banner, "Assets/Models/MMOFPS/buildings/cap_banner_ring.obj",
+                    FactionStructureMaterial(*m_ctx, FactionId::None), tint, 0.55f, true, false);
+                m_capBannerEnt[i] = banner;
             }
             m_capVisualsSpawned = true;
         }
@@ -121,33 +119,45 @@ namespace Terrafront
         // and drive the W13 capture-fx lane's tower progress beam + one-shot
         // owner-flip burst off the same banner entity (capture-fx section of
         // this file; TFCaptureFx.h/.cpp own the actual FX).
-        auto& registry = world->GetRegistry();
         for (size_t i = 0; i < m_capBannerEnt.size() && i < m_state.size(); ++i)
         {
-            if (m_capBannerEnt[i] == 0u)
+            const uint32_t e = m_capBannerEnt[i];
+            if (e == 0u || !Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
                 continue;
-            const auto e = static_cast<EntityID>(m_capBannerEnt[i]);
-            if (!registry.valid(e))
-                continue;
-            Transform* t = registry.try_get<Transform>(e);
-            if (t)
-                t->rotation.y += kBannerSpinDegPerSec * dt;
+            float pos[3]{}, rot[3]{}, scl[3]{1.0f, 1.0f, 1.0f};
+            const bool haveTr = Spark::NativeDiagnostics::WorldGetTransform(*world, e, pos, rot, scl);
+            if (haveTr)
+            {
+                rot[1] += kBannerSpinDegPerSec * dt;
+                Spark::NativeDiagnostics::WorldSetTransform(*world, e, pos, rot, scl);
+            }
             const int owner = static_cast<int>(m_state[i].owner);
             if (owner != m_capBannerOwner[i])
             {
                 const bool firstPaint = (m_capBannerOwner[i] == -2); // spawn-time sentinel, not a real flip
                 m_capBannerOwner[i] = owner;
-                if (MeshRenderer* mr = registry.try_get<MeshRenderer>(e))
-                    mr->materialPath = FactionStructureMaterial(*m_ctx, m_state[i].owner);
-                if (!firstPaint && t)
+                std::string meshPath;
+                std::string matPath;
+                float tint[4]{1.0f, 1.0f, 1.0f, 1.0f};
+                float emissive = 0.55f;
+                bool visible = true;
+                bool castShadows = false;
+                if (Spark::NativeDiagnostics::WorldGetMeshProperties(*world, e, meshPath, matPath, tint, emissive,
+                                                                     visible, castShadows))
                 {
-                    const float towerBase[3] = {t->position.x, t->position.y - kBannerHeightM, t->position.z};
+                    Spark::NativeDiagnostics::WorldSetMeshProperties(*world, e, meshPath,
+                                                                     FactionStructureMaterial(*m_ctx, m_state[i].owner),
+                                                                     tint, emissive, visible, castShadows);
+                }
+                if (!firstPaint && haveTr)
+                {
+                    const float towerBase[3] = {pos[0], pos[1] - kBannerHeightM, pos[2]};
                     TFCaptureFx::Get().SpawnOwnerFlipBurst(*m_ctx, towerBase, m_state[i].owner);
                 }
             }
-            if (t)
+            if (haveTr)
             {
-                const float towerBase[3] = {t->position.x, t->position.y - kBannerHeightM, t->position.z};
+                const float towerBase[3] = {pos[0], pos[1] - kBannerHeightM, pos[2]};
                 TFCaptureFx::Get().SubmitTowerBeam(*m_ctx, towerBase, m_state[i].progress, m_state[i].capturing,
                                                    m_state[i].contested);
             }

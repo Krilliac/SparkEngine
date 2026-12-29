@@ -657,6 +657,11 @@ class AudioEngine
      */
     std::string Console_GetSourceInfo(uint32_t sourceID) const;
 
+    /// Validate pool ownership BEFORE dereferencing @p source, then match playing state and generation.
+    const AudioSource* FindLiveSource(const AudioSource* source, uint32_t generation) const;
+    bool StopSourceIfLive(AudioSource* source, uint32_t generation);
+    bool SetSourceVolumeIfLive(AudioSource* source, uint32_t generation, float requestedVolume);
+
   private:
     /**
      * @brief Create an XAudio2 source voice for audio playback

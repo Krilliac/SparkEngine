@@ -23,10 +23,9 @@
 #include "Game/TFPlayerSystem.h"
 #include "Game/TFProgressionSystem.h"
 
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
-#include "Utils/ScopeGuard.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/ScopeGuard.h>
+#include <Spark/SecureMemory.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -100,24 +99,23 @@ namespace
             {
                 ++passCount;
                 os << "\n  PASS: " << what;
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF-ACCEPTANCE] PASS: %s", what);
+                Spark::ModuleLog::Info("[TF-ACCEPTANCE] PASS: {}", what);
             }
             else
             {
                 ++failCount;
                 os << "\n  FAIL: " << what;
-                SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF-ACCEPTANCE] FAIL: %s", what);
+                Spark::ModuleLog::Warn("[TF-ACCEPTANCE] FAIL: {}", what);
             }
         };
 
         os << "[TF-ACCEPTANCE] W5 onboarding loopback acceptance (T7)";
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF-ACCEPTANCE] starting onboarding loopback acceptance self-test");
+        Spark::ModuleLog::Info("[TF-ACCEPTANCE] starting onboarding loopback acceptance self-test");
 
         if (!ctx.clientNet || !ctx.serverSim || !ctx.players || !ClientConnected(ctx))
         {
             os << "\n  ABORT: requires clientNet+serverSim+players and a connection (tf_host first)";
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF-ACCEPTANCE] ABORT: missing systems or not connected - run tf_host first");
+            Spark::ModuleLog::Warn("[TF-ACCEPTANCE] ABORT: missing systems or not connected - run tf_host first");
             return os.str();
         }
 
@@ -307,7 +305,7 @@ namespace
         }
 
         os << "\n[TF-ACCEPTANCE] RESULT: " << passCount << " passed, " << failCount << " failed";
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF-ACCEPTANCE] RESULT: %d passed, %d failed", passCount, failCount);
+        Spark::ModuleLog::Info("[TF-ACCEPTANCE] RESULT: {} passed, {} failed", passCount, failCount);
         return os.str();
     }
 #endif // ENABLE_NETWORKING
@@ -316,7 +314,7 @@ namespace
 
 void TerrafrontModule::RegisterConsoleCommandsNet()
 {
-    auto& console = Spark::SimpleConsole::GetInstance();
+    auto& console = m_consoleCommands;
     const char* cat = "TERRAFRONT";
 
     console.RegisterCommand(
@@ -350,13 +348,13 @@ void TerrafrontModule::RegisterConsoleCommandsNet()
     // (TFServerSim::SendToPlayer's local-player short-circuit, T7), so these
     // commands can report the outcome inline instead of "sent, check later".
 #ifdef ENABLE_NETWORKING
-    console.RegisterSensitiveCommand(
+    console.RegisterCommand(
         "tf_quickplay", [this](const std::vector<std::string>& args) -> std::string
         { return RunLocalQuickplay(m_ctx, m_bots.get(), args); },
         "Register/login, enter, deploy, and populate a local listen-host war", cat,
-        "tf_quickplay <user> <pass> [mra|auc|hlx] [class] [bots=0..32]");
+        "tf_quickplay <user> <pass> [mra|auc|hlx] [class] [bots=0..32]", /*sensitive=*/true);
 
-    console.RegisterSensitiveCommand(
+    console.RegisterCommand(
         "tf_register",
         [this](const std::vector<std::string>& args) -> std::string
         {
@@ -378,9 +376,9 @@ void TerrafrontModule::RegisterConsoleCommandsNet()
             return err == TFAuthErr::Ok ? "[TF] register '" + args[0] + "': ok"
                                         : "[TF] register '" + args[0] + "': err=" + std::to_string((int)err);
         },
-        "Register a new account (onboarding)", cat, "tf_register <user> <pass>");
+        "Register a new account (onboarding)", cat, "tf_register <user> <pass>", /*sensitive=*/true);
 
-    console.RegisterSensitiveCommand(
+    console.RegisterCommand(
         "tf_login",
         [this](const std::vector<std::string>& args) -> std::string
         {
@@ -398,7 +396,7 @@ void TerrafrontModule::RegisterConsoleCommandsNet()
                        ? "[TF] login ok: account " + std::to_string(m_ctx.clientNet->AccountId())
                        : "[TF] login failed: err=" + std::to_string((int)m_ctx.clientNet->LastAuthError());
         },
-        "Log in to an account (onboarding)", cat, "tf_login <user> <pass>");
+        "Log in to an account (onboarding)", cat, "tf_login <user> <pass>", /*sensitive=*/true);
 
     console.RegisterCommand(
         "tf_char_create",

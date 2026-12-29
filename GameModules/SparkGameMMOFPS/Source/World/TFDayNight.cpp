@@ -12,11 +12,10 @@
 
 #include "World/TFSanctuaryZone.h"
 
-#include "Engine/World/TimeOfDaySystem.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeGraphics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -44,34 +43,6 @@ namespace Terrafront
             if (len < 0.0001f)
                 return {0.0f, -1.0f, 0.0f};
             return {x / len, y / len, z / len};
-        }
-
-        /// Push through the GraphicsEngine::SetEnvironmentLighting seam when the
-        /// engine-side wiring has landed; compile-time no-op (false) before it
-        /// has. The template parameter keeps the member lookup dependent, so
-        /// this file builds against both engine states (C++23 requires-expr).
-        template <typename Gfx>
-        bool TrySetEnvLighting(Gfx* gfx, const DirectX::XMFLOAT3& lightDir, const DirectX::XMFLOAT3& lightColor,
-                               float lightIntensity, const DirectX::XMFLOAT3& ambientColor, float ambientIntensity)
-        {
-            if constexpr (requires {
-                              gfx->SetEnvironmentLighting(lightDir, lightColor, lightIntensity, ambientColor,
-                                                          ambientIntensity);
-                          })
-            {
-                gfx->SetEnvironmentLighting(lightDir, lightColor, lightIntensity, ambientColor, ambientIntensity);
-                return true;
-            }
-            else
-            {
-                (void)gfx;
-                (void)lightDir;
-                (void)lightColor;
-                (void)lightIntensity;
-                (void)ambientColor;
-                (void)ambientIntensity;
-                return false;
-            }
         }
 
         /// Parse "0.42" (day fraction) or "HH:MM" into a day fraction.
@@ -133,38 +104,35 @@ namespace Terrafront
 
         // Console self-registration (TFAlertSystem tf_alert pattern — no
         // TFCommands.cpp edit needed).
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_time"))
-        {
-            console.RegisterCommand(
-                "tf_time",
-                [this](const std::vector<std::string>& args) -> std::string
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            ctx.engine, "tf_time",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFDayNight*>(userData);
+                if (!self || !self->m_initialized)
+                    return "[TF] day/night system not ready";
+                if (args.empty() || args[0] == "status" || args[0] == "get")
+                    return self->StatusString();
+                if (args[0] == "set")
                 {
-                    if (!m_initialized)
-                        return "[TF] day/night system not ready";
-                    if (args.empty() || args[0] == "status" || args[0] == "get")
-                        return StatusString();
-                    if (args[0] == "set")
-                    {
-                        if (args.size() < 2)
-                            return "[TF] usage: tf_time set <dayFrac 0..1 | HH:MM>";
-                        float frac = 0.0f;
-                        if (!ParseTimeArg(args[1], frac))
-                            return "[TF] tf_time set: could not parse '" + args[1] + "' (dayFrac 0..1 or HH:MM)";
-                        if (!ServerSetDayFrac(frac))
-                            return "[TF] tf_time set: authority roles only";
-                        return "[TF] time set to " + ClockString(frac);
-                    }
-                    return "[TF] usage: tf_time [set <dayFrac|HH:MM>]";
-                },
-                "Continent day/night clock: show or set the time of day", "TERRAFRONT",
-                "tf_time [set <dayFrac 0..1 | HH:MM>]");
-            m_consoleCmd = true;
-        }
+                    if (args.size() < 2)
+                        return "[TF] usage: tf_time set <dayFrac 0..1 | HH:MM>";
+                    float frac = 0.0f;
+                    if (!ParseTimeArg(args[1], frac))
+                        return "[TF] tf_time set: could not parse '" + args[1] + "' (dayFrac 0..1 or HH:MM)";
+                    if (!self->ServerSetDayFrac(frac))
+                        return "[TF] tf_time set: authority roles only";
+                    return "[TF] time set to " + ClockString(frac);
+                }
+                return "[TF] usage: tf_time [set <dayFrac|HH:MM>]";
+            },
+            this, "Continent day/night clock: show or set the time of day", "TERRAFRONT",
+            "tf_time [set <dayFrac 0..1 | HH:MM>]", false, this);
+        m_consoleCmd = true;
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFDayNight initialized (day=%.0fs, boot time %s)",
-                       static_cast<double>(kTFDayLengthSec), ClockString(m_dayFrac).c_str());
+        Spark::ModuleLog::Info("[TF] TFDayNight initialized (day={:.0f}s, boot time {})",
+                               static_cast<double>(kTFDayLengthSec), ClockString(m_dayFrac));
         return true;
     }
 
@@ -177,7 +145,7 @@ namespace Terrafront
 #endif
         if (m_consoleCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_time");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_time", this);
             m_consoleCmd = false;
         }
         m_mirrorValid = false;
@@ -287,8 +255,8 @@ namespace Terrafront
         m_dayFrac = WrapFrac(dayFrac);
         m_syncAccum = 0.0f;
         BroadcastTime();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] time of day set to %s (dayFrac %.3f)",
-                       ClockString(m_dayFrac).c_str(), static_cast<double>(m_dayFrac));
+        Spark::ModuleLog::Info("[TF] time of day set to {} (dayFrac {:.3f})", ClockString(m_dayFrac),
+                               static_cast<double>(m_dayFrac));
         return true;
     }
 
@@ -328,23 +296,30 @@ namespace Terrafront
 
     void TFDayNight::DriveEngineClock(const TF_TimeOfDay& view, float dt)
     {
-        auto& tod = Spark::TimeOfDaySystem::GetInstance();
+        Spark::IEngineContext* engine = m_ctx ? m_ctx->engine : nullptr;
+        float currentHour = 0.0f;
+        float sunDir[3]{};
+        float sunColor[3]{};
+        float sunIntensity = 0.0f;
+        Spark::NativeDiagnostics::TimeOfDayGetSunState(engine, currentHour, sunDir, sunColor, sunIntensity);
 
         // Keep the engine clock free-running in lockstep with dayFrac: rate is
         // day-fractions/sec, the engine wants game-seconds per real second.
-        tod.SetPaused(view.rate <= 0.0f);
-        tod.SetTimeScale(view.rate * 86400.0f);
-        tod.Update(dt);
+        const bool paused = view.rate <= 0.0f;
+        const float timeScale = view.rate * 86400.0f;
+        Spark::NativeDiagnostics::TimeOfDaySetState(engine, currentHour, timeScale, paused);
+        Spark::NativeDiagnostics::TimeOfDayTick(engine, dt);
 
-        // Snap only on genuine divergence (join, tf_time set, long hitch) —
-        // SetTimeOfDay logs at INFO, so per-frame calls would spam the log.
+        Spark::NativeDiagnostics::TimeOfDayGetSunState(engine, currentHour, sunDir, sunColor, sunIntensity);
+
+        // Snap only on genuine divergence (join, tf_time set, long hitch).
         const float targetHour = WrapFrac(view.dayFrac) * 24.0f;
-        float delta = std::fabs(tod.GetTimeOfDay() - targetHour);
+        float delta = std::fabs(currentHour - targetHour);
         if (delta > 12.0f)
             delta = 24.0f - delta;
         if (delta > kTFTodSnapHours)
         {
-            tod.SetTimeOfDay(targetHour);
+            Spark::NativeDiagnostics::TimeOfDaySetState(engine, targetHour, timeScale, paused);
             ++m_engineSnaps;
         }
     }
@@ -357,9 +332,11 @@ namespace Terrafront
         if (!gfx)
             return; // headless (dedicated server): nothing to light
 
+        Spark::NativeGraphics ngfx(*gfx);
+
         // Zone check mirrors TFWorldSetup::DrawSky's per-zone sky selection —
         // both key off the camera position, so sky and lighting always agree.
-        const XMFLOAT3 cam = gfx->GetFrameCameraPosition();
+        const XMFLOAT3 cam = ngfx.GetFrameCameraPosition();
         m_sanctuaryOverride = TFTravel_IsInSanctuary(cam.x, cam.z);
 
         XMFLOAT3 lightDir;
@@ -381,9 +358,14 @@ namespace Terrafront
         }
         else
         {
-            auto& tod = Spark::TimeOfDaySystem::GetInstance();
-            const XMFLOAT3 sun = tod.GetSunDirection(); // unit vector TOWARD the sun (z == 0 arc)
-            const float sunI = tod.GetSunIntensity();   // 0 below horizon .. 1 full day
+            float currentHour = 0.0f;
+            float sunDirArr[3]{0.0f, 1.0f, 0.0f};
+            float sunColArr[3]{1.0f, 1.0f, 1.0f};
+            float sunI = 0.0f;
+            Spark::NativeDiagnostics::TimeOfDayGetSunState(m_ctx ? m_ctx->engine : nullptr, currentHour, sunDirArr,
+                                                           sunColArr, sunI);
+            const XMFLOAT3 sun{sunDirArr[0], sunDirArr[1], sunDirArr[2]}; // unit vector TOWARD the sun (z == 0 arc)
+            const XMFLOAT3 sunCol{sunColArr[0], sunColArr[1], sunColArr[2]};
 
             // Sun-vs-moon crossfade over the first ~6 elevation degrees so the
             // light never flips direction discontinuously at the horizon.
@@ -399,7 +381,7 @@ namespace Terrafront
             // Color: engine curve during the day (warm horizon -> white noon),
             // cool moonlight at night.
             constexpr XMFLOAT3 kMoonColor{0.45f, 0.50f, 0.65f};
-            lightColor = Lerp3(kMoonColor, tod.GetSunColor(), w);
+            lightColor = Lerp3(kMoonColor, sunCol, w);
 
             // PS2 rule: a faint directional survives the night so shapes read.
             lightIntensity = std::max(kTFMoonIntensity, sunI);
@@ -412,7 +394,8 @@ namespace Terrafront
             ambientColor = Lerp3(kNightAmbColor, kDayAmbColor, sunI);
         }
 
-        m_seamPresent = TrySetEnvLighting(gfx, lightDir, lightColor, lightIntensity, ambientColor, ambientIntensity);
+        ngfx.SetEnvironmentLighting(lightDir, lightColor, lightIntensity, ambientColor, ambientIntensity);
+        m_seamPresent = true;
         m_pushedDirIntensity = lightIntensity;
         m_pushedAmbient = ambientIntensity;
     }

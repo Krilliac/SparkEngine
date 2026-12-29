@@ -24,9 +24,8 @@
 
 #include "Core/TFTypes.h"
 
-#include "Audio/AudioEngine.h"
 #include "Spark/IEngineContext.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/NativeDiagnostics.h>
 
 #include <cstdint>
 #include <iterator>
@@ -84,10 +83,11 @@ namespace Terrafront
         if (s_loaded.insert(cue.path).second)
         {
             const std::string full = std::string("Assets/") + cue.path; // module paths are Assets-relative
-            if (FAILED(audio->LoadSound(cue.path, std::wstring(full.begin(), full.end()))))
-                Spark::SimpleConsole::GetInstance().LogWarning(std::string("[TFAudio] ui bleep load FAIL ") + cue.path);
+            if (!Spark::NativeDiagnostics::AudioLoadSound(audio, cue.path, full))
+                Spark::NativeDiagnostics::ConsoleLogWarning(ctx->engine,
+                                                            std::string("[TFAudio] ui bleep load FAIL ") + cue.path);
         }
-        audio->PlaySound(cue.path, cue.vol, cue.pitch);
+        Spark::NativeDiagnostics::AudioPlaySound(audio, cue.path, cue.vol, cue.pitch);
     }
 
     /// Rising/falling edge helper for the local ability mirror: plays

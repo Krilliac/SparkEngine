@@ -5,8 +5,6 @@
 
 #include "LagCompensation.h"
 
-#ifdef ENABLE_NETWORKING
-
 #include <algorithm>
 #include <cmath>
 
@@ -376,5 +374,3 @@ namespace Spark::Net
     }
 
 } // namespace Spark::Net
-
-#endif // ENABLE_NETWORKING

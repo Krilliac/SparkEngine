@@ -14,12 +14,11 @@
 #include "Net/TFClientNet.h"
 #include "UI/TFHUD.h"
 #include "World/TFWorldSetup.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
-#include "Audio/AudioEngine.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Input/InputManager.h"
+#include <Spark/SparkEngineCamera.h>
+#include <Spark/NativeInput.h>
 #include "Spark/IEngineContext.h"
 
 #ifdef SPARK_HAS_IMGUI
@@ -59,7 +58,7 @@ namespace Terrafront
         events.Subscribe<EvDataReloaded>([this](const EvDataReloaded&) { m_localPawn = kNoPawnEntity; });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFWeaponSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFWeaponSystem initialized");
         return true;
     }
 
@@ -286,10 +285,10 @@ namespace Terrafront
         m_nextFireTime = m_clock;
         m_swapEndTime = m_clock;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] Loadout: %s / %s (class %u, %s)",
-                       m_slots[SlotPrimary].IsValid() ? m_slots[SlotPrimary].def.name.c_str() : "-",
-                       m_slots[SlotSecondary].IsValid() ? m_slots[SlotSecondary].def.name.c_str() : "-",
-                       static_cast<unsigned>(pawn.cls), FactionTag(pawn.faction));
+        Spark::ModuleLog::Info("[TF] Loadout: {} / {} (class {}, {})",
+                               m_slots[SlotPrimary].IsValid() ? m_slots[SlotPrimary].def.name.c_str() : "-",
+                               m_slots[SlotSecondary].IsValid() ? m_slots[SlotSecondary].def.name.c_str() : "-",
+                               static_cast<unsigned>(pawn.cls), FactionTag(pawn.faction));
     }
 
     WeaponId TFWeaponSystem::FindWeaponForSlotKey(const std::string& slotKey, FactionId faction) const
@@ -343,14 +342,15 @@ namespace Terrafront
         if (!input)
             return;
 
-        m_ads = input->IsMouseButtonDown(1); // RMB = ADS (mirrors TFB_AltFire)
+        const Spark::NativeInput controls(*input);
+        m_ads = controls.IsMouseButtonDown(1); // RMB = ADS (mirrors TFB_AltFire)
 
-        if (input->WasKeyPressed('R'))
+        if (controls.WasKeyPressed('R'))
             StartReload();
 
         for (int i = 0; i < SlotCount; ++i)
         {
-            if (input->WasKeyPressed('1' + i))
+            if (controls.WasKeyPressed('1' + i))
                 SwitchSlot(i);
         }
     }
@@ -450,7 +450,7 @@ namespace Terrafront
             if (!s_warnedNoAudio)
             {
                 s_warnedNoAudio = true;
-                Spark::SimpleConsole::GetInstance().LogWarning("[TFAudio] no audio system (GetAudio null)");
+                Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, "[TFAudio] no audio system (GetAudio null)");
             }
             return;
         }
@@ -458,11 +458,11 @@ namespace Terrafront
         if (m_loadedSounds.insert(assetPath).second)
         {
             const std::string full = "Assets/" + assetPath; // weapons.json paths are Assets-relative
-            if (FAILED(audio->LoadSound(assetPath, std::wstring(full.begin(), full.end()))))
-                Spark::SimpleConsole::GetInstance().LogWarning("[TFAudio] load FAIL " + assetPath);
+            if (!Spark::NativeDiagnostics::AudioLoadSound(audio, assetPath, full))
+                Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, "[TFAudio] load FAIL " + assetPath);
         }
-        if (!audio->PlaySound(assetPath, volume))
-            Spark::SimpleConsole::GetInstance().LogWarning("[TFAudio] play FAIL " + assetPath);
+        if (!Spark::NativeDiagnostics::AudioPlaySound(audio, assetPath, volume))
+            Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, "[TFAudio] play FAIL " + assetPath);
     }
 
     // ---------------------------------------------------------------------------

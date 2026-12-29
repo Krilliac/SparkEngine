@@ -487,6 +487,7 @@ ThirdParty/dxvk/
 Saves/*.db.lock
 # TERRAFRONT test databases written by SparkTests runs started from the repository root.
 Saves/test_*.db
+/Saves/
 # libFuzzer writes crash-/leak-/timeout- reproducers into its working directory; keep the
 # minimized ones as seeds under FuzzerTests/corpora instead.
 /crash-*

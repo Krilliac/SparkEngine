@@ -57,10 +57,7 @@
 
 #include "Core/TFTypes.h"
 
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/NativeTypes.h> // DirectXMath on Windows / vector-math stubs on Linux
 
 #include <cstddef>
 #include <cstdint>

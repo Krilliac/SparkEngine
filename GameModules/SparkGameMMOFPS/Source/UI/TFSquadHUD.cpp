@@ -25,13 +25,9 @@
 #include "UI/TFSquadHUDInternal.h"
 #include "UI/TFUiCommon.h"
 #include "World/TFWorldSetup.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Utils/LogMacros.h"
-
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs elsewhere
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeTypes.h>
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -61,7 +57,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFSquadHUD initialized");
+        Spark::ModuleLog::Info("[TF] TFSquadHUD initialized");
         return true;
     }
 

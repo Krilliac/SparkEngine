@@ -4,10 +4,8 @@
  */
 
 #include "MMOAccountSystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
-#include "Utils/PasswordHash.h"
-#include "Utils/SecureRandom.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -33,8 +31,8 @@ namespace MMO
     {
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         m_context = context;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO account system initialized");
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Account system initialized");
+        Spark::ModuleLog::Info(m_context, "MMO account system initialized");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Account system initialized");
         return true;
     }
 
@@ -70,7 +68,7 @@ namespace MMO
 
     std::string MMOAccountSystem::GenerateSessionToken()
     {
-        return Spark::SecureRandom::HexToken(16);
+        return Spark::NativeDiagnostics::SecureRandomHexToken(16);
     }
 
     uint64_t MMOAccountSystem::GetTimestamp()
@@ -117,7 +115,7 @@ namespace MMO
         }
 
         // Create account
-        const std::string passwordHash = Spark::PasswordHash::Create(password);
+        const std::string passwordHash = Spark::NativeDiagnostics::PasswordHashCreate(password);
         if (passwordHash.empty())
         {
             result.errorMessage = "Secure password hashing is unavailable";
@@ -140,9 +138,9 @@ namespace MMO
 
         result.success = true;
         result.accountId = id;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Account registered: %s (ID %u)", username.c_str(), id);
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Account registered: " + username + " (ID " +
-                                                    std::to_string(id) + ")");
+        Spark::ModuleLog::Info(m_context, "Account registered: {} (ID {})", username, id);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Account registered: " + username + " (ID " +
+                                                                std::to_string(id) + ")");
         return result;
     }
 
@@ -297,8 +295,8 @@ namespace MMO
         result.accountId = account->accountId;
         result.sessionToken = token;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Account login: %s (ID %u)", username.c_str(), account->accountId);
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Login: " + username);
+        Spark::ModuleLog::Info(m_context, "Account login: {} (ID {})", username, account->accountId);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Login: " + username);
         return result;
     }
 
@@ -313,8 +311,8 @@ namespace MMO
         if (acctIt != m_accounts.end())
             acctIt->second.totalPlayTimeHours += it->second.sessionDuration / 3600.0f;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Account logout: %s", it->second.username.c_str());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Logout: " + it->second.username);
+        Spark::ModuleLog::Info(m_context, "Account logout: {}", it->second.username);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Logout: " + it->second.username);
         m_sessions.erase(it);
     }
 
@@ -388,13 +386,13 @@ namespace MMO
             return false;
 
         auto& acct = it->second;
-        if (!Spark::PasswordHash::Verify(oldPass, acct.passwordHash))
+        if (!Spark::NativeDiagnostics::PasswordHashVerify(oldPass, acct.passwordHash))
             return false;
 
         if (newPass.size() < 6 || newPass.size() > 1024)
             return false;
 
-        const std::string passwordHash = Spark::PasswordHash::Create(newPass);
+        const std::string passwordHash = Spark::NativeDiagnostics::PasswordHashCreate(newPass);
         if (passwordHash.empty())
             return false;
         acct.salt.clear();
@@ -441,10 +439,9 @@ namespace MMO
             }
         }
 
-        SPARK_LOG_WARN(Spark::LogCategory::Game, "Account banned: %s (%s)", it->second.username.c_str(),
-                       reason.c_str());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Account banned: " + it->second.username + " (" + reason +
-                                                    ")");
+        Spark::ModuleLog::Warn(m_context, "Account banned: {} ({})", it->second.username, reason);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context,
+                                                 "[MMO] Account banned: " + it->second.username + " (" + reason + ")");
         return true;
     }
 
@@ -605,7 +602,7 @@ namespace MMO
             return m_passwordVerifier(password, encodedHash);
         }
 #endif
-        return Spark::PasswordHash::Verify(password, encodedHash);
+        return Spark::NativeDiagnostics::PasswordHashVerify(password, encodedHash);
     }
 
     size_t MMOAccountSystem::GetOnlineCount() const

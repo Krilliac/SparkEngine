@@ -11,7 +11,7 @@
 #include "Game/TFSocialSystemInternal.h"
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -44,8 +44,8 @@ namespace Terrafront
             return;
         }
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
@@ -53,7 +53,7 @@ namespace Terrafront
         msg.payload.resize(size);
         if (size > 0)
             std::memcpy(msg.payload.data(), data, size);
-        nm.SendToClient(player, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, player, msg);
 #else
         (void)data;
         (void)size;

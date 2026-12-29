@@ -37,11 +37,11 @@
 #include "World/TFSanctuaryDecor.h" // sanctuary-v2 lane (W10): decor + class terminal
 #include "World/TFWorldSetup.h"
 
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
 
 #include <algorithm>
 #include <fstream>
@@ -108,9 +108,8 @@ namespace Terrafront
         m_tutorial->AttachRange(m_targetRange.get());
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game,
-                       "[TF] TFTravelSystem initialized (sanctuary pad %.0f/%.0f, terminal %.0f/%.0f)",
-                       kTFSanctuaryCenterX, kTFSanctuaryCenterZ, kTFSanctuaryTerminalX, kTFSanctuaryTerminalZ);
+        Spark::ModuleLog::Info("[TF] TFTravelSystem initialized (sanctuary pad {:.0f}/{:.0f}, terminal {:.0f}/{:.0f})",
+                               kTFSanctuaryCenterX, kTFSanctuaryCenterZ, kTFSanctuaryTerminalX, kTFSanctuaryTerminalZ);
         return true;
     }
 
@@ -137,13 +136,13 @@ namespace Terrafront
             m_sanctuaryDecor->Shutdown();
             m_sanctuaryDecor.reset();
         }
-        auto& console = Spark::SimpleConsole::GetInstance();
+        Spark::IEngineContext* engine = m_ctx ? m_ctx->engine : nullptr;
         if (m_travelCommandRegistered)
-            console.UnregisterCommand("tf_travel");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(engine, "tf_travel", this);
         if (m_hopCommandRegistered)
-            console.UnregisterCommand("tf_travel_hop");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(engine, "tf_travel_hop", this);
         if (m_debugCommandRegistered)
-            console.UnregisterCommand("tf_travel_debug");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(engine, "tf_travel_debug", this);
         m_travelCommandRegistered = false;
         m_hopCommandRegistered = false;
         m_debugCommandRegistered = false;
@@ -179,15 +178,13 @@ namespace Terrafront
         const std::filesystem::path resolvedContinentsFile = ResolveContentFilesystemPath(contentRoot, kContinentsJson);
         if (resolvedContinentsFile.empty())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] %s rejected or missing; using built-in continent names",
-                           kContinentsJson);
+            Spark::ModuleLog::Warn("[TF] {} rejected or missing; using built-in continent names", kContinentsJson);
             return;
         }
         std::ifstream f(resolvedContinentsFile, std::ios::binary);
         if (!f.is_open())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] %s missing; using built-in continent names",
-                           kContinentsJson);
+            Spark::ModuleLog::Warn("[TF] {} missing; using built-in continent names", kContinentsJson);
             return;
         }
         std::ostringstream ss;
@@ -195,8 +192,7 @@ namespace Terrafront
         const Spark::Json::Value root = Spark::Json::Parse(ss.str());
         if (!root.IsObject() || !root.HasKey("continents") || !root["continents"].IsArray())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] %s malformed; using built-in continent names",
-                           kContinentsJson);
+            Spark::ModuleLog::Warn("[TF] {} malformed; using built-in continent names", kContinentsJson);
             return;
         }
         const Spark::Json::Value& arr = root["continents"];
@@ -266,75 +262,71 @@ namespace Terrafront
 
     void TFTravelSystem::RegisterConsoleCommands()
     {
-        auto& console = Spark::SimpleConsole::GetInstance();
+        Spark::IEngineContext* engine = m_ctx ? m_ctx->engine : nullptr;
 
-        if (!console.HasCommand("tf_travel"))
-        {
-            console.RegisterCommand(
-                "tf_travel",
-                [this](const std::vector<std::string>& args) -> std::string
-                {
-                    if (!m_initialized)
-                        return "[TF] travel system not ready";
-                    if (args.empty())
-                        return "usage: tf_travel <sanctuary|cindral>";
-                    const std::string& a = args[0];
-                    uint8_t dest;
-                    if (a == "sanctuary" || a == "haven" || a == "0")
-                        dest = kTFMapSanctuary;
-                    else if (a == "cindral" || a == "wastes" || a == "continent" || a == "1")
-                        dest = kTFMapCindralWastes;
-                    else
-                        return "usage: tf_travel <sanctuary|cindral>";
-                    ClientRequestTravel(dest);
-                    return std::string("[TF] travel requested -> ") + TFTravel_MapName(dest) +
-                           " (server validates; see reply in log/menu)";
-                },
-                "Request travel to a map (server validates: alive, entered world, terminal proximity for "
-                "sanctuary departures)",
-                "TERRAFRONT", "tf_travel <sanctuary|cindral>");
-            m_travelCommandRegistered = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            engine, "tf_travel",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFTravelSystem*>(userData);
+                if (!self || !self->m_initialized)
+                    return "[TF] travel system not ready";
+                if (args.empty())
+                    return "usage: tf_travel <sanctuary|cindral>";
+                const std::string& a = args[0];
+                uint8_t dest;
+                if (a == "sanctuary" || a == "haven" || a == "0")
+                    dest = kTFMapSanctuary;
+                else if (a == "cindral" || a == "wastes" || a == "continent" || a == "1")
+                    dest = kTFMapCindralWastes;
+                else
+                    return "usage: tf_travel <sanctuary|cindral>";
+                self->ClientRequestTravel(dest);
+                return std::string("[TF] travel requested -> ") + TFTravel_MapName(dest) +
+                       " (server validates; see reply in log/menu)";
+            },
+            this,
+            "Request travel to a map (server validates: alive, entered world, terminal proximity for "
+            "sanctuary departures)",
+            "TERRAFRONT", "tf_travel <sanctuary|cindral>", false, this);
+        m_travelCommandRegistered = true;
 
         // multimap-plumbing lane (W13): console-testable hop to a continent
         // hosted by a different process (mirrors the terminal menu button —
         // see docs/TERRAFRONT_MULTIMAP.md).
-        if (!console.HasCommand("tf_travel_hop"))
-        {
-            console.RegisterCommand(
-                "tf_travel_hop",
-                [this](const std::vector<std::string>& args) -> std::string
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            engine, "tf_travel_hop",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFTravelSystem*>(userData);
+                if (!self || !self->m_initialized)
+                    return "[TF] travel system not ready";
+                if (args.empty())
+                    return "usage: tf_travel_hop <continent key>";
+                for (const ContinentMeta& c : self->m_continentList)
                 {
-                    if (!m_initialized)
-                        return "[TF] travel system not ready";
-                    if (args.empty())
-                        return "usage: tf_travel_hop <continent key>";
-                    for (const ContinentMeta& c : m_continentList)
-                    {
-                        if (c.active || c.key != args[0])
-                            continue;
-                        ClientRequestContinentHop(c);
-                        return std::string("[TF] ") + m_lastTravelMsg;
-                    }
-                    return "[TF] unknown or already-active continent key: " + args[0];
-                },
-                "Hop to a different continent's server (needs continents.json host/port for that key)", "TERRAFRONT",
-                "tf_travel_hop <key>");
-            m_hopCommandRegistered = true;
-        }
+                    if (c.active || c.key != args[0])
+                        continue;
+                    self->ClientRequestContinentHop(c);
+                    return std::string("[TF] ") + self->m_lastTravelMsg;
+                }
+                return "[TF] unknown or already-active continent key: " + args[0];
+            },
+            this, "Hop to a different continent's server (needs continents.json host/port for that key)", "TERRAFRONT",
+            "tf_travel_hop <key>", false, this);
+        m_hopCommandRegistered = true;
 
-        if (!console.HasCommand("tf_travel_debug"))
-        {
-            console.RegisterCommand(
-                "tf_travel_debug",
-                [this](const std::vector<std::string>&) -> std::string
-                {
-                    ToggleDebugUI();
-                    return "[TF] travel debug panel toggled (needs tf_debug panels on)";
-                },
-                "Toggle the TF Travel debug panel", "TERRAFRONT", "tf_travel_debug");
-            m_debugCommandRegistered = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            engine, "tf_travel_debug",
+            [](const std::vector<std::string>&, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFTravelSystem*>(userData);
+                if (self)
+                    self->ToggleDebugUI();
+                return "[TF] travel debug panel toggled (needs tf_debug panels on)";
+            },
+            this, "Toggle the TF Travel debug panel", "TERRAFRONT", "tf_travel_debug", false, this);
+        m_debugCommandRegistered = true;
     }
 
     // ---------------------------------------------------------------------------
@@ -452,7 +444,7 @@ namespace Terrafront
         if (nearTerm)
         {
             m_nearTerminal = true;
-            if (input->WasKeyPressed('E') && m_interactDebounce <= 0.0f)
+            if (Spark::NativeInput(*input).WasKeyPressed('E') && m_interactDebounce <= 0.0f)
             {
                 m_interactDebounce = kInteractDebounceSec;
                 SetMenuOpen(!m_menuOpen);

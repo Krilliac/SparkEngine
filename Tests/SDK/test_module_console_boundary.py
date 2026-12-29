@@ -27,6 +27,8 @@ import module_content  # noqa: E402
 MODULES = (
     "SparkGame",
     "SparkGameARPG",
+    "SparkGameMMO",
+    "SparkGameMMOFPS",
     "SparkGameOpenWorld",
     "SparkGamePlatformer",
     "SparkGameRacing",
@@ -190,7 +192,7 @@ class ModuleConsoleBoundaryTests(unittest.TestCase):
             with self.subTest(module=name):
                 main = ROOT / "GameModules" / name / "Source" / "Core" / "Main.cpp"
                 _, code = module_content._lex_cpp(main.read_text(encoding="utf-8", errors="replace"))
-                for pattern in (r"GetStateValidation\(\)", r"->AddRule\(", r"->RemoveRulesByCategory\("):
+                for pattern in (r"GetStateValidation\(\)", r"->(?:AddRule|AddBuiltinStateRule)\(", r"->RemoveRulesByCategory\("):
                     self.assertIsNotNone(re.search(pattern, code), f"{name} Core/Main.cpp never calls {pattern}")
 
     def test_private_state_validation_include_mutation_fails_by_header_name(self) -> None:

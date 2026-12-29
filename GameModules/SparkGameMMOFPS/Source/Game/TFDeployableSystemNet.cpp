@@ -14,7 +14,8 @@
 #include "Net/TFRepProtocol.h"
 #include "Net/TFServerSim.h"
 
-#include "Engine/Networking/NetworkManager.h"
+#include <algorithm>
+#include <Spark/NativeNetwork.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -29,25 +30,27 @@ namespace Terrafront
 
     bool TFDeployableSystem::ServerNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server && m_ctx->IsAuthority();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server &&
+               m_ctx->IsAuthority();
     }
 
     bool TFDeployableSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Client;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client;
     }
 
     void TFDeployableSystem::ServerPollNewClients()
     {
         // No join callback slot on NetworkManager — diff GetClients() like
         // TFServerSim/TFReplication so late joiners get the current set.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        const auto& clients = nm.GetClients();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(nm);
 
-        for (const auto& [id, info] : clients)
+        for (const auto& info : clients)
         {
+            const auto id = info.id;
             if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
                 continue;
             if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(id))
@@ -58,7 +61,8 @@ namespace Terrafront
         }
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
-            if (!clients.contains(*it) || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
+            if (std::ranges::find(clients, *it, &Spark::Net::NativeClientInfo::id) == clients.end() ||
+                (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
                 it = m_knownClients.erase(it);
             else
                 ++it;
@@ -99,7 +103,7 @@ namespace Terrafront
 
     void TFDeployableSystem::SendRep(PlayerId target, uint16_t msgId, const void* payload, size_t size, bool reliable)
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = reliable ? Spark::Net::ChannelType::Reliable : Spark::Net::ChannelType::Unreliable;
@@ -109,18 +113,19 @@ namespace Terrafront
         {
             if (m_ctx && m_ctx->serverSim)
             {
-                for (const auto& [id, info] : nm.GetClients())
+                for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
                 {
+                    const auto id = info.id;
                     if (info.state == Spark::Net::ConnectionState::Connected && m_ctx->serverSim->IsEnteredWorld(id))
-                        nm.SendToClient(id, msg);
+                        Spark::Net::NativeNetwork::InstanceSendToClient(nm, id, msg);
                 }
                 return;
             }
-            nm.SendToAll(msg);
+            Spark::Net::NativeNetwork::InstanceSendToAll(nm, msg);
         }
         else
         {
-            nm.SendToClient(target, msg);
+            Spark::Net::NativeNetwork::InstanceSendToClient(nm, target, msg);
         }
     }
 
@@ -132,14 +137,17 @@ namespace Terrafront
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_DeployCreate),
-                           [this](const NetworkMessage& m) { OnDeployCreate(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_DeployUpdate),
-                           [this](const NetworkMessage& m) { OnDeployUpdate(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFRepMsg_DeployDestroy),
-                           [this](const NetworkMessage& m) { OnDeployDestroy(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_DeployCreate),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnDeployCreate(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_DeployUpdate),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnDeployUpdate(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFRepMsg_DeployDestroy),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnDeployDestroy(m.payload.data(), m.payload.size()); });
         m_clientHandlers = true;
     }
 
@@ -150,9 +158,9 @@ namespace Terrafront
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
         using Spark::Net::MessageType;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (uint16_t id : {kTFRepMsg_DeployCreate, kTFRepMsg_DeployUpdate, kTFRepMsg_DeployDestroy})
-            nm.UnregisterHandler(static_cast<MessageType>(id));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<MessageType>(id));
         m_clientHandlers = false;
     }
 

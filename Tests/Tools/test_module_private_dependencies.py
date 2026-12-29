@@ -38,6 +38,8 @@ PURE_SDK_GAMEMODULES = (
     "SparkGame",
     "SparkGameARPG",
     "SparkGameFPS",
+    "SparkGameMMO",
+    "SparkGameMMOFPS",
     "SparkGameOpenWorld",
     "SparkGamePlatformer",
     "SparkGameRPG",
@@ -162,7 +164,7 @@ class CommittedInventoryTests(unittest.TestCase):
     def test_copied_infrastructure_is_measured(self) -> None:
         entry = _committed_entries(ROOT)[MUTATION_MODULE]
         self.assertEqual([f"GameModules/{MUTATION_MODULE}/Source/Core/MMOEngineSystems.cpp"], entry["copiedInfrastructureFiles"])
-        self.assertIn("Engine/AI/AISystem.h", entry["privateEngineHeaders"])
+        self.assertEqual([], entry["privateEngineHeaders"])
 
 
 class FPSPrivateIncludeRatchetTests(unittest.TestCase):
@@ -374,11 +376,18 @@ class RatchetMutationTests(unittest.TestCase):
         shutil.copytree(ROOT / "GameModules" / MUTATION_MODULE / "Source", self.module / "Source")
         shutil.copytree(ROOT / module_content.SDK_INCLUDE_ROOT, self.root / module_content.SDK_INCLUDE_ROOT)
         # Only the engine headers the committed entry names, plus the mutation
-        # target, so the copy stays small and resolution stays exact.
-        for header in self.entry["privateEngineHeaders"] + ["Graphics/Shader.h"]:
+        # targets, so the copy stays small and resolution stays exact.
+        for header in set(self.entry["privateEngineHeaders"]) | {"Engine/AI/AISystem.h", "Graphics/Shader.h"}:
             target = self.root / module_content.ENGINE_PRIVATE_ROOT / header
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / module_content.ENGINE_PRIVATE_ROOT / header, target)
+
+    def _seed_private_headers(self, *headers: str) -> None:
+        main = self._source("Main.cpp")
+        prefix = "".join(f'#include "{header}"\n' for header in headers)
+        main.write_text(prefix + main.read_text(encoding="utf-8"), encoding="utf-8")
+        self.entry["privateEngineHeaders"] = sorted(headers)
+        self.entry["privateEngineHeaderCount"] = len(self.entry["privateEngineHeaders"])
 
     def findings(self) -> list[str]:
         return [message for _, message in module_content._validate_private_dependencies(self.root, self.module, self.entry, LOCATION)]
@@ -399,12 +408,14 @@ class RatchetMutationTests(unittest.TestCase):
 
     def test_unlisting_a_header_without_removing_the_include_fails(self) -> None:
         header = "Engine/AI/AISystem.h"
+        self._seed_private_headers(header)
         self.entry["privateEngineHeaders"].remove(header)
         self.entry["privateEngineHeaderCount"] -= 1
         self.assertIn(f"{MUTATION_MODULE} gained engine-private header not listed in its committed inventory: {header}", self.findings())
 
     def test_removed_include_requires_the_list_to_shrink(self) -> None:
         header = "Engine/AI/AISystem.h"
+        self._seed_private_headers(header)
         for path in (self.module / "Source").rglob("*"):
             if path.is_file() and path.suffix in module_content.INCLUDE_SOURCE_SUFFIXES:
                 text = path.read_text(encoding="utf-8")
@@ -416,6 +427,7 @@ class RatchetMutationTests(unittest.TestCase):
         self.assertTrue(any("privateEngineHeaderCount" in message for message in self.findings()))
 
     def test_unsorted_list_is_rejected(self) -> None:
+        self._seed_private_headers("Engine/AI/AISystem.h", "Graphics/Shader.h")
         self.entry["privateEngineHeaders"].reverse()
         self.assertTrue(any("must be sorted and unique" in message for message in self.findings()))
 

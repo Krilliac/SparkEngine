@@ -13,10 +13,10 @@
 #include "Net/TFFireFxProtocol.h" // W11 impact-broadcast: TFImpactSurface + kTFImpactFxRangeM
 #include "World/TFWorldSetup.h"
 
-#include "Camera/SparkEngineCamera.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
-#include "Physics/PhysicsSystem.h" // engine umbrella header; stub-safe when Jolt is absent
+#include <Spark/SparkEngineCamera.h>
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
+#include <Spark/NativePhysics.h> // engine umbrella header; stub-safe when Jolt is absent
 #include "Spark/IEngineContext.h"
 
 #include <algorithm>
@@ -170,14 +170,15 @@ namespace Terrafront
         //    no-Jolt stub hands out valid dummy bodies, so the Jolt world itself
         //    is the only trustworthy signal (TFWorldCollision precedent).
         ::PhysicsSystem* physics = ctx.engine ? ctx.engine->GetPhysics() : nullptr;
-        if (physics && physics->GetJoltSystem())
+        if (physics && Spark::NativePhysics(*physics).HasJoltBackend())
         {
-            const uint16_t mask =
-                static_cast<uint16_t>(includePawns ? CollisionLayers::HitscanMask
-                                                   : (CollisionLayers::WorldStatic | CollisionLayers::Vehicle));
+            const uint16_t mask = static_cast<uint16_t>(
+                includePawns ? Spark::NativeCollisionLayers::HitscanMask
+                             : (Spark::NativeCollisionLayers::WorldStatic | Spark::NativeCollisionLayers::Vehicle));
             const DirectX::XMFLOAT3 o{origin[0] + d[0] * kMuzzleClearM, origin[1] + d[1] * kMuzzleClearM,
                                       origin[2] + d[2] * kMuzzleClearM};
-            const RaycastHit rh = physics->RaycastFiltered(o, {d[0], d[1], d[2]}, maxDist - kMuzzleClearM, mask);
+            const Spark::NativeRaycastHit rh =
+                Spark::NativePhysics(*physics).RaycastFiltered(o, {d[0], d[1], d[2]}, maxDist - kMuzzleClearM, mask);
             if (rh.hasHit && rh.distance + kMuzzleClearM < bestT)
             {
                 bestT = rh.distance + kMuzzleClearM;
@@ -372,7 +373,7 @@ namespace Terrafront
         using namespace DirectX;
         (void)ctx; // reserved for future context-dependent culling; keeps the TFGroundFx-shaped signature
 
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext())
+        if (!gfx || !Spark::NativeGraphics(*gfx).GetDevice() || !Spark::NativeGraphics(*gfx).GetContext())
             return;
 
         // ------------------------------------------------------------ time step
@@ -399,17 +400,17 @@ namespace Terrafront
         if (!m_quad)
         {
             m_quad = std::make_unique<Mesh>();
-            m_quad->Initialize(gfx->GetDevice(), gfx->GetContext());
+            m_quad->Initialize(Spark::NativeGraphics(*gfx).GetDevice(), Spark::NativeGraphics(*gfx).GetContext());
             m_quad->CreatePlane(1.0f, 1.0f); // XZ plane, +Y normal, 0..1 UVs
         }
         if (!m_quad || m_quad->GetIndexCount() == 0)
             return;
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
+        ID3D11DeviceContext* dc = Spark::NativeGraphics(*gfx).GetContext();
+        Spark::NativeGraphics(*gfx).SetBasicShaders();
         // Depth READ-ONLY: impacts test against the scene but never write, so
         // overlapping FX billboards can't occlude each other or later passes.
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::ReadOnly);
 
         // Billboard basis from inv(view) rows (camera axes in world space) —
         // identical construction to TFGroundFx: local X -> camera right, local
@@ -420,7 +421,7 @@ namespace Terrafront
         const XMVECTOR up = XMVector3Normalize(invView.r[1]);
         const XMVECTOR toward = XMVectorNegate(XMVector3Normalize(invView.r[2]));
 
-        const auto drawBatch = [&](Kind kind, const char* sheet, GraphicsEngine::BasicBlendMode blend,
+        const auto drawBatch = [&](Kind kind, const char* sheet, Spark::NativeBasicBlendMode blend,
                                    const float color[3], float peakAlpha, float grow)
         {
             bool bound = false;
@@ -430,8 +431,8 @@ namespace Terrafront
                     continue;
                 if (!bound)
                 {
-                    gfx->SetBasicTexture(gfx->GetOrLoadTextureSRV(sheet));
-                    gfx->SetBasicBlendMode(blend);
+                    Spark::NativeGraphics(*gfx).SetBasicTexture(Spark::NativeGraphics(*gfx).GetOrLoadTextureSRV(sheet));
+                    Spark::NativeGraphics(*gfx).SetBasicBlendMode(blend);
                     bound = true;
                 }
 
@@ -448,22 +449,22 @@ namespace Terrafront
 
                 // Fully emissive (unlit FX reads at any sun angle); fade rides
                 // the alpha term for both blend modes.
-                gfx->UpdateBasicConstants(bb, view, proj, XMFLOAT4(color[0], color[1], color[2], 1.0f),
-                                          {1.0f / kFxFrames, 1.0f}, /*emissive*/ 1.0f, /*alpha*/ fade,
-                                          XMFLOAT2(static_cast<float>(frame) / kFxFrames, 0.0f));
+                Spark::NativeGraphics(*gfx).UpdateBasicConstants(
+                    bb, view, proj, XMFLOAT4(color[0], color[1], color[2], 1.0f), {1.0f / kFxFrames, 1.0f},
+                    /*emissive*/ 1.0f, /*alpha*/ fade, XMFLOAT2(static_cast<float>(frame) / kFxFrames, 0.0f));
                 m_quad->Render(dc);
             }
         };
 
         // Dust first (alpha), sparks after (additive) — grouped to keep blend
         // state changes to at most two per frame.
-        drawBatch(Kind::Dust, kDustSheet, GraphicsEngine::BasicBlendMode::Alpha, kDustColor, kDustAlpha, kDustGrow);
-        drawBatch(Kind::Spark, kSparkSheet, GraphicsEngine::BasicBlendMode::Additive, kSparkColor, kSparkAlpha,
+        drawBatch(Kind::Dust, kDustSheet, Spark::NativeBasicBlendMode::Alpha, kDustColor, kDustAlpha, kDustGrow);
+        drawBatch(Kind::Spark, kSparkSheet, Spark::NativeBasicBlendMode::Additive, kSparkColor, kSparkAlpha,
                   kSparkGrow);
 
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::Default);
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Opaque);
-        gfx->SetBasicTexture(nullptr);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+        Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr);
     }
 
 } // namespace Terrafront

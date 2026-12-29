@@ -160,6 +160,25 @@ class SdkAbiSurfaceTests(unittest.TestCase):
                          ["name", "version", "sdkVersion", "loadOrder", "dependencies", "dependencyCount", "kind"])
         self.assertEqual(golden["surface"]["structs"]["SparkModuleCompatibilityDescriptor"]["lp64_size"], 64)
 
+    def test_promoted_network_interfaces_preserve_slot_order(self) -> None:
+        interfaces = json.loads(GOLDEN.read_text(encoding="utf-8"))["surface"]["interfaces"]
+        self.assertEqual(interfaces["Spark::Net::IAreaSimulation"]["virtuals"], [
+            "~IAreaSimulation()", "void OnAreaTick(float fixedDt)",
+        ])
+        self.assertEqual(interfaces["Spark::Net::IAreaHandoffParticipant"]["virtuals"], [
+            "~IAreaHandoffParticipant()",
+            *(f"HandoffResult {method}(const HandoffRequest& request)"
+              for method in ("Prepare", "Transfer", "Commit", "Acknowledge", "Abort")),
+        ])
+        self.assertEqual(interfaces["Spark::Gateway::IGatewayAuthenticator"]["virtuals"], [
+            "~IGatewayAuthenticator()", "AuthenticationResult Authenticate(const AdmissionRequest& request)",
+            "bool IsReady() const",
+        ])
+
+    def test_native_graphics_overload_removal_requires_version_bump(self) -> None:
+        self.sdk.edit("NativeGraphics.h", "void UpdateBasicConstants(", "void RenamedBasicConstants(")
+        self.assertFails(self.sdk.run(), "native_records.Spark::NativeGraphics")
+
     def test_appended_virtual_without_version_bump_fails(self) -> None:
         # The exact change the old literal-vs-literal static_assert let through.
         self.sdk.append_engine_context_virtual()
@@ -268,6 +287,14 @@ class SdkAbiSurfaceTests(unittest.TestCase):
     def test_sequence_definition_fields_are_pinned(self) -> None:
         self.sdk.edit("ISequenceService.h", "std::vector<EventCue> events;", "std::vector<SubtitleCue> events;")
         self.assertFails(self.sdk.run(), "native_records.Spark::Cinematic::SequenceDefinition")
+
+    def test_v17_record_field_change_requires_version_bump(self) -> None:
+        self.sdk.edit("NativeNetwork.h", "bool requiresAuth = false;", "int requiresAuth = 0;")
+        self.assertFails(self.sdk.run(), "native_records.Spark::Net::NativeMessageSchema")
+
+    def test_v17_enum_change_requires_version_bump(self) -> None:
+        self.sdk.edit("AreaHandoffParticipant.h", "Commit = 3", "Commit = 9")
+        self.assertFails(self.sdk.run(), "enums.Spark::Net::HandoffPhase")
 
     def test_older_sdk_without_native_classes_retains_legacy_schema(self) -> None:
         for name in ("GameObject", "Model", "CubeObject", "PlaneObject", "SphereObject", "WallObject", "Mesh",

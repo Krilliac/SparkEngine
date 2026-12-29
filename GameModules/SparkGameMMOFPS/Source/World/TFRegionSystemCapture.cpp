@@ -11,8 +11,9 @@
 #include "Game/TFPlayerSystem.h"
 #include "Game/TFProgressionSystem.h"
 #include "World/TFRegionSystemInternal.h" // RegionDetail: IsPlayableFaction, InCaptureRadius
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <bit>
@@ -157,13 +158,13 @@ namespace Terrafront
         st.contested = false;
         ++m_flips;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] region %u '%s' captured: %s -> %s", static_cast<unsigned>(idx),
-                       def ? def->name.c_str() : "?", FactionTag(oldOwner), FactionTag(newOwner));
+        Spark::ModuleLog::Info("[TF] region {} '{}' captured: {} -> {}", static_cast<unsigned>(idx),
+                               def ? def->name.c_str() : "?", FactionTag(oldOwner), FactionTag(newOwner));
         // Console echo: flips are the war's headline events and the automated
         // smoke reads them from exec_results.log (SPARK_LOG goes to the file log).
-        Spark::SimpleConsole::GetInstance().LogInfo(std::string("[TF] REGION FLIP: ") +
-                                                    (def ? def->name.c_str() : "?") + " " + FactionTag(oldOwner) +
-                                                    " -> " + FactionTag(newOwner));
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_ctx ? m_ctx->engine : nullptr,
+                                                 std::string("[TF] REGION FLIP: ") + (def ? def->name.c_str() : "?") +
+                                                     " " + FactionTag(oldOwner) + " -> " + FactionTag(newOwner));
 
         if (m_events)
             m_events->Fire(EvRegionCaptured{static_cast<RegionId>(idx), newOwner, oldOwner});
@@ -229,9 +230,8 @@ namespace Terrafront
         m_domEndsAt = m_time + kDominionHoldSec;
 
         // W2 ceremony = the log line + the lock itself; TF-W4: fireworks.
-        SPARK_LOG_INFO(Spark::LogCategory::Game,
-                       "[TF] ===== DOMINION: %s locks the Cindral Wastes for %.0f min =====", FactionName(faction),
-                       kDominionHoldSec / 60.0f);
+        Spark::ModuleLog::Info("[TF] ===== DOMINION: {} locks the Cindral Wastes for {:.0f} min =====",
+                               FactionName(faction), kDominionHoldSec / 60.0f);
 
         if (m_events)
             m_events->Fire(EvDominion{faction});
@@ -247,8 +247,7 @@ namespace Terrafront
 
     void TFRegionSystem::SoftResetToInitial(const char* reason)
     {
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] territory soft reset (%s) — reseeding from initialOwnership",
-                       reason);
+        Spark::ModuleLog::Info("[TF] territory soft reset ({}) — reseeding from initialOwnership", reason);
         m_domActive = false;
         m_domFaction = FactionId::None;
         RebuildFromData(/*preserveOwners*/ false);

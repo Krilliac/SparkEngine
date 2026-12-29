@@ -19,10 +19,10 @@
 #include "Game/TFServerValidation.h" // W13 anti-cheat lane: movement/fire-origin sanity (see file header)
 #include "Game/TFVehicleSystem.h"    // TF-W3: seat routing + seated-pawn ride sync
 
-#include "Engine/ECS/Components.h"
-#include "Engine/Networking/LagCompensation.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/LagCompensation.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -69,9 +69,8 @@ namespace Terrafront
                         else if (m_serverTime - m_lastViolationLog > 5.0)
                         {
                             m_lastViolationLog = m_serverTime;
-                            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                           "[TF] movement validation: rejected non-finite view angle (seated, seq=%u)",
-                                           in.seq);
+                            Spark::ModuleLog::Warn(
+                                "[TF] movement validation: rejected non-finite view angle (seated, seq={})", in.seq);
                         }
                         ++consumed;
                     }
@@ -157,8 +156,8 @@ namespace Terrafront
                 if (m_serverTime - m_lastViolationLog > 5.0)
                 {
                     m_lastViolationLog = m_serverTime;
-                    SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                   "[TF] movement validation: clamped over-unit move input (%u total)", m_speedClamps);
+                    Spark::ModuleLog::Warn("[TF] movement validation: clamped over-unit move input ({} total)",
+                                           m_speedClamps);
                 }
             }
             // Reject non-finite view angles before they reach WrapPi/clamp: WrapPi's
@@ -174,8 +173,7 @@ namespace Terrafront
             else if (m_serverTime - m_lastViolationLog > 5.0)
             {
                 m_lastViolationLog = m_serverTime;
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF] movement validation: rejected non-finite view angle (seq=%u)", in->seq);
+                Spark::ModuleLog::Warn("[TF] movement validation: rejected non-finite view angle (seq={})", in->seq);
             }
             buttons = in->buttons;
         }
@@ -259,15 +257,18 @@ namespace Terrafront
         World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
         if (!world)
             return;
-        const auto e = static_cast<EntityID>(ms.pawn);
-        if (!world->GetRegistry().valid(e))
+        const auto e = ms.pawn;
+        if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
             return;
-        if (Transform* t = world->GetComponent<Transform>(e))
+
+        float position[3], rotation[3], scale[3];
+        if (Spark::NativeDiagnostics::WorldGetTransform(*world, e, position, rotation, scale))
         {
-            t->position = {ms.pos[0], ms.pos[1], ms.pos[2]};
-            t->rotation.y = ms.yaw * kRadToDeg;
+            rotation[1] = ms.yaw * kRadToDeg;
+            Spark::NativeDiagnostics::WorldSetTransform(*world, e, ms.pos, rotation, scale);
         }
-        if (TFPawnMoveComp* mv = world->GetComponent<TFPawnMoveComp>(e))
+        if (auto* mv =
+                Spark::NativeDiagnostics::WorldTryGetCustomComponent<TFPawnMoveComp>(*world, e, "TF::TFPawnMoveComp"))
         {
             mv->vel[0] = ms.vel[0];
             mv->vel[1] = ms.vel[1];

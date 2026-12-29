@@ -740,7 +740,7 @@ namespace
         return passed ? 0 : 1;
     }
 
-    constexpr std::array<std::string_view, 18> kSupportedInstalledSdkModules = {
+    constexpr std::array<std::string_view, 20> kSupportedInstalledSdkModules = {
         "Blank3D",
         "EmptyProject",
         "FPSStarter",
@@ -759,6 +759,8 @@ namespace
         "SparkGameRPG",
         "SparkGameARPG",
         "SparkGameRacing",
+        "SparkGameMMO",
+        "SparkGameMMOFPS",
     };
 
     void Usage()

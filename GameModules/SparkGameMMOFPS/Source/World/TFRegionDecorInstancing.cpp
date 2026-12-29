@@ -13,13 +13,11 @@
 
 #include "Game/TFVisualUtils.h" // FactionStructureMaterial (neutral/faction tint)
 
-#include "Engine/ECS/Components.h" // MeshRenderer
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
-#include "Graphics/WorldBasicRenderer.h" // Spark::WorldMeshCache (tinyobjloader path)
+#include <Spark/IEngineContext.h>
+#include <Spark/Mesh.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeGraphics.h>
 #include "World/TFWorldSetup.h"
 
 #include <cstdio>
@@ -33,11 +31,14 @@ namespace Terrafront
 
     namespace
     {
-        ID3D11ShaderResourceView* LoadProjectTexture(GraphicsEngine& gfx, std::string_view root,
+        ID3D11ShaderResourceView* LoadProjectTexture(const Spark::NativeGraphics& gfx, std::string_view root,
                                                      std::string_view declaredPath)
         {
             const auto resolved = ResolveContentAssetPath(root, declaredPath);
-            return resolved ? gfx.GetOrLoadTextureSRV(resolved->cacheKey) : nullptr;
+            if (!resolved)
+                return nullptr;
+            const auto u8 = resolved->nativePath.u8string();
+            return gfx.GetOrLoadTextureSRV(std::string(reinterpret_cast<const char*>(u8.data()), u8.size()));
         }
     } // namespace
 
@@ -64,14 +65,13 @@ namespace Terrafront
 
         // Feature probe: engines without the basic instanced pipeline (compile
         // failure, Linux) keep the per-entity path — zero behavior change.
-        if (!gfx || !gfx->HasInstancedBasicPipeline())
+        if (!gfx || !Spark::NativeGraphics(*gfx).HasInstancedBasicPipeline())
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Game,
-                           "[TF] decor: instanced pipeline unavailable — per-entity draw path kept");
+            Spark::ModuleLog::Info("[TF] decor: instanced pipeline unavailable — per-entity draw path kept");
             return;
         }
 
-        World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
+        ::World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
         if (!world)
             return;
 
@@ -81,9 +81,8 @@ namespace Terrafront
         // than group the wrong transforms under the wrong mesh.
         if (m_layout.size() != m_cull.size() || m_entities.size() != m_cull.size())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] decor: layout/visuals index mismatch (%zu/%zu/%zu) — instancing skipped",
-                           m_layout.size(), m_entities.size(), m_cull.size());
+            Spark::ModuleLog::Warn("[TF] decor: layout/visuals index mismatch ({}/{}/{}) — instancing skipped",
+                                   m_layout.size(), m_entities.size(), m_cull.size());
             return;
         }
 
@@ -130,7 +129,6 @@ namespace Terrafront
 
         // Keep only groups worth instancing; hide their entities from the
         // per-entity ECS loop (the instanced path draws them from now on).
-        auto& registry = world->GetRegistry();
         uint32_t groupedPieces = 0;
         for (auto& g : groups)
         {
@@ -139,20 +137,19 @@ namespace Terrafront
             for (const uint32_t idx : g.cullIdx)
             {
                 m_grouped[idx] = 1u;
-                const auto ent = static_cast<EntityID>(m_cull[idx].entity);
-                if (m_cull[idx].entity != 0u && registry.valid(ent))
+                const uint32_t ent = m_cull[idx].entity;
+                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, ent) &&
+                    Spark::NativeDiagnostics::WorldHasMesh(*world, ent))
                 {
-                    if (MeshRenderer* mr = registry.try_get<MeshRenderer>(ent))
-                        mr->visible = false;
+                    Spark::NativeDiagnostics::WorldSetMeshVisible(*world, ent, false);
                 }
             }
             groupedPieces += static_cast<uint32_t>(g.cullIdx.size());
             m_groups.push_back(std::move(g));
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game,
-                       "[TF] decor: instancing %u pieces in %zu groups (%zu pieces stay per-entity)", groupedPieces,
-                       m_groups.size(), m_layout.size() - groupedPieces);
+        Spark::ModuleLog::Info("[TF] decor: instancing {} pieces in {} groups ({} pieces stay per-entity)",
+                               groupedPieces, m_groups.size(), m_layout.size() - groupedPieces);
     }
 
     void TFRegionDecor::DissolveInstanceGroups()
@@ -161,19 +158,18 @@ namespace Terrafront
         // hand every grouped entity back to the per-entity ECS loop with its
         // current cull state, then drop the groups (m_groupsBuilt stays set —
         // no rebuild unless tf_decor_inst re-arms it).
-        World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
+        ::World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
         if (world)
         {
-            auto& registry = world->GetRegistry();
             for (const DecorInstanceGroup& g : m_groups)
             {
                 for (const uint32_t idx : g.cullIdx)
                 {
-                    const auto ent = static_cast<EntityID>(m_cull[idx].entity);
-                    if (m_cull[idx].entity != 0u && registry.valid(ent))
+                    const uint32_t ent = m_cull[idx].entity;
+                    if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, ent) &&
+                        Spark::NativeDiagnostics::WorldHasMesh(*world, ent))
                     {
-                        if (MeshRenderer* mr = registry.try_get<MeshRenderer>(ent))
-                            mr->visible = m_cull[idx].visible;
+                        Spark::NativeDiagnostics::WorldSetMeshVisible(*world, ent, m_cull[idx].visible);
                     }
                 }
             }
@@ -182,7 +178,7 @@ namespace Terrafront
         m_grouped.clear();
         m_instDrawsLast = 0;
         m_instInstancesLast = 0;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] decor: instance groups dissolved — per-entity path active");
+        Spark::ModuleLog::Info("[TF] decor: instance groups dissolved — per-entity path active");
     }
 
     void TFRegionDecor::RenderInstanced(GraphicsEngine* gfx, const DirectX::XMMATRIX& view,
@@ -196,14 +192,18 @@ namespace Terrafront
             return;
 
         if (!m_meshCache)
-            m_meshCache = std::make_unique<Spark::WorldMeshCache>();
+            m_meshCache = Spark::NativeGraphics::CreateWorldMeshCache();
+        if (!m_meshCache)
+            return;
 
         m_instDrawsLast = 0;
         m_instInstancesLast = 0;
 
+        Spark::NativeGraphics ngfx(*gfx);
+
         // Instanced VS + the SHARED basic PS; b1 (view*proj, lighting) was set
         // by RenderWorld's UpdateFrameConstants for this exact view/proj.
-        gfx->SetBasicShadersInstanced();
+        ngfx.SetBasicShadersInstanced();
 
         bool drawFailed = false;
         const std::string_view contentRoot = m_ctx && m_ctx->world ? m_ctx->world->ContentRoot() : std::string_view{};
@@ -220,18 +220,18 @@ namespace Terrafront
             if (m_instScratch.empty())
                 continue;
 
-            Mesh* mesh = m_meshCache->GetOrLoad(*gfx, g.model, contentRoot);
+            ::Mesh* mesh = ngfx.WorldMeshCacheGetOrLoad(m_meshCache, g.model, contentRoot);
             if (!mesh || mesh->GetIndexCount() == 0)
                 continue;
 
             // Material resolution mirrors the per-entity ECS loop in
             // TFWorldSetup::RenderWorld (decor materials are always JSON).
-            const GraphicsEngine::BasicMaterial* mat =
-                g.material.empty() ? nullptr : gfx->GetOrLoadBasicMaterial(g.material, contentRoot);
-            ID3D11ShaderResourceView* matSrv = mat ? mat->srv.Get() : nullptr;
-            const DirectX::XMFLOAT2 matTiling = mat ? mat->tiling : DirectX::XMFLOAT2{1.0f, 1.0f};
-            gfx->SetBasicMaterialTextures(mat ? mat->normalSrv.Get() : nullptr,
-                                          mat ? mat->roughnessSrv.Get() : nullptr);
+            const Spark::NativeBasicMaterialView mat = g.material.empty()
+                                                           ? Spark::NativeBasicMaterialView{}
+                                                           : ngfx.GetOrLoadBasicMaterial(g.material, contentRoot);
+            ID3D11ShaderResourceView* matSrv = mat.valid ? mat.srv : nullptr;
+            const DirectX::XMFLOAT2 matTiling = mat.valid ? mat.tiling : DirectX::XMFLOAT2{1.0f, 1.0f};
+            ngfx.SetBasicMaterialTextures(mat.valid ? mat.normalSrv : nullptr, mat.valid ? mat.roughnessSrv : nullptr);
 
             const uint32_t count = static_cast<uint32_t>(m_instScratch.size());
             const DirectX::XMFLOAT4X4* worlds = m_instScratch.data();
@@ -242,10 +242,10 @@ namespace Terrafront
                 // b0 world part is ignored by the instanced VS (identity is
                 // just a placeholder); color/tiling/emissive ride b0 per group
                 // exactly as the per-entity path sets them per entity.
-                gfx->UpdateBasicConstants(identity, view, proj, DirectX::XMFLOAT4{1.0f, 1.0f, 1.0f, 1.0f}, matTiling,
+                ngfx.UpdateBasicConstants(identity, view, proj, DirectX::XMFLOAT4{1.0f, 1.0f, 1.0f, 1.0f}, matTiling,
                                           g.emissive);
-                gfx->SetBasicTexture(matSrv);
-                if (!gfx->DrawMeshInstanced(*mesh, worlds, count))
+                ngfx.SetBasicTexture(matSrv);
+                if (!ngfx.DrawMeshInstanced(*mesh, worlds, count))
                 {
                     drawFailed = true;
                     break;
@@ -262,16 +262,16 @@ namespace Terrafront
                 {
                     ID3D11ShaderResourceView* srv = smesh.diffuseTexture.empty()
                                                         ? nullptr
-                                                        : LoadProjectTexture(*gfx, contentRoot, smesh.diffuseTexture);
+                                                        : LoadProjectTexture(ngfx, contentRoot, smesh.diffuseTexture);
                     DirectX::XMFLOAT2 tiling{1.0f, 1.0f};
                     if (!srv)
                     {
                         srv = matSrv;
                         tiling = matTiling;
                     }
-                    gfx->UpdateBasicConstants(identity, view, proj, smesh.diffuseColor, tiling, g.emissive);
-                    gfx->SetBasicTexture(srv);
-                    if (!gfx->DrawMeshInstanced(*mesh, worlds, count, smesh.indexStart, smesh.indexCount))
+                    ngfx.UpdateBasicConstants(identity, view, proj, smesh.diffuseColor, tiling, g.emissive);
+                    ngfx.SetBasicTexture(srv);
+                    if (!ngfx.DrawMeshInstanced(*mesh, worlds, count, smesh.indexStart, smesh.indexCount))
                     {
                         drawFailed = true;
                         break;
@@ -287,14 +287,13 @@ namespace Terrafront
         // Hand the pipeline back to the per-entity basic path (viewmodel, FX
         // and later passes rebind SetBasicShaders anyway — this keeps the
         // frame's state invariants explicit).
-        gfx->SetBasicShaders();
-        gfx->SetBasicTexture(nullptr);
-        gfx->SetBasicMaterialTextures(nullptr, nullptr);
+        ngfx.SetBasicShaders();
+        ngfx.SetBasicTexture(nullptr);
+        ngfx.SetBasicMaterialTextures(nullptr, nullptr);
 
         if (drawFailed)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] decor: DrawMeshInstanced failed — falling back to the per-entity path");
+            Spark::ModuleLog::Warn("[TF] decor: DrawMeshInstanced failed — falling back to the per-entity path");
             DissolveInstanceGroups();
         }
     }

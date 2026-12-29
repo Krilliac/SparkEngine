@@ -5,9 +5,9 @@
  */
 #include "Game/TFTransparentPass.h"
 
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
-#include "Utils/LogMacros.h"
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 
@@ -31,10 +31,9 @@ namespace Terrafront
             if (!m_warnedDrop)
             {
                 m_warnedDrop = true;
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF] TFTransparentPass: > %zu items queued without a Flush — dropping "
-                               "(is the flush call site wired into RenderWorld?)",
-                               kMaxItems);
+                Spark::ModuleLog::Warn("[TF] TFTransparentPass: > {} items queued without a Flush — dropping "
+                                       "(is the flush call site wired into RenderWorld?)",
+                                       kMaxItems);
             }
             return;
         }
@@ -54,7 +53,7 @@ namespace Terrafront
 
         if (m_items.empty())
             return;
-        if (!gfx || !gfx->GetContext())
+        if (!gfx || !Spark::NativeGraphics(*gfx).GetContext())
         {
             // No device this frame (headless / teardown): never let the queue grow.
             m_items.clear();
@@ -78,13 +77,13 @@ namespace Terrafront
         std::stable_sort(m_items.begin(), m_items.end(),
                          [](const Item& a, const Item& b) { return a.dist2 > b.dist2; });
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Alpha);
+        ID3D11DeviceContext* dc = Spark::NativeGraphics(*gfx).GetContext();
+        Spark::NativeGraphics(*gfx).SetBasicShaders();
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Alpha);
         // Depth READ-ONLY (W9): test against opaque geometry but never write,
         // so transparent surfaces stop occluding anything drawn after Flush
         // (the W8 artifact class the header's depth policy note describes).
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::ReadOnly);
 
         m_drawnLastFlush = 0;
         for (const Item& it : m_items)
@@ -96,16 +95,17 @@ namespace Terrafront
             // (the basic PS multiplies texAlpha * ObjectColor.a * MatProps.w).
             const XMFLOAT4 color{it.tint.x, it.tint.y, it.tint.z, 1.0f};
             const XMMATRIX worldM = XMLoadFloat4x4(&it.world);
-            gfx->UpdateBasicConstants(worldM, view, proj, color, XMFLOAT2(1.0f, 1.0f), it.emissive, it.tint.w);
-            gfx->SetBasicTexture(it.srv);
+            Spark::NativeGraphics(*gfx).UpdateBasicConstants(worldM, view, proj, color, XMFLOAT2(1.0f, 1.0f),
+                                                             it.emissive, it.tint.w);
+            Spark::NativeGraphics(*gfx).SetBasicTexture(it.srv);
             it.mesh->Render(dc);
             ++m_drawnLastFlush;
         }
 
         // Restore the opaque defaults for whatever draws after us (HUD, next frame).
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::Default);
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Opaque);
-        gfx->SetBasicTexture(nullptr);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+        Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr);
         m_items.clear();
     }
 
@@ -115,7 +115,7 @@ namespace Terrafront
 
         if (m_unitPlane)
             return (m_unitPlane->GetIndexCount() > 0) ? m_unitPlane.get() : nullptr;
-        if (m_planeBuildFailed || !gfx.GetDevice() || !gfx.GetContext())
+        if (m_planeBuildFailed || !Spark::NativeGraphics(gfx).GetDevice() || !Spark::NativeGraphics(gfx).GetContext())
             return nullptr;
 
         // Two-sided unit quad in the XY plane at z = 0 (see header). Both
@@ -148,11 +148,11 @@ namespace Terrafront
         };
 
         auto mesh = std::make_unique<Mesh>();
-        if (FAILED(mesh->Initialize(gfx.GetDevice(), gfx.GetContext())) ||
+        if (FAILED(mesh->Initialize(Spark::NativeGraphics(gfx).GetDevice(), Spark::NativeGraphics(gfx).GetContext())) ||
             FAILED(mesh->CreateFromVertices(verts, inds)))
         {
             m_planeBuildFailed = true;
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] TFTransparentPass: unit plane creation failed");
+            Spark::ModuleLog::Warn("[TF] TFTransparentPass: unit plane creation failed");
             return nullptr;
         }
         m_unitPlane = std::move(mesh);

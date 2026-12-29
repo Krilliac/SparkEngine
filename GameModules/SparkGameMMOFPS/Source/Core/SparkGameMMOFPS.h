@@ -13,6 +13,7 @@
 #pragma once
 
 #include "Spark/SparkSDK.h"
+#include "Console/TFConsoleCommands.h"
 #include "Core/TFTypes.h"
 #include "Core/TFEvents.h"
 #include <memory>
@@ -71,7 +72,7 @@ class TerrafrontModule : public Spark::IModule
     Spark::IEngineContext* m_context{nullptr};
     bool m_initialized{false};
     bool m_paused{false};
-    bool m_consoleCommandsRegistered{false};
+    Terrafront::TFConsoleCommands m_consoleCommands;
 
   public:
     /// Master toggle for the aggregated "TERRAFRONT Debug" ImGui window

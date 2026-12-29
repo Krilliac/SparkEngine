@@ -11,26 +11,26 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 373953 |
+| **SparkEngine/Source** | 376384 |
 | **SparkEditor/Source** | 116450 |
-| **GameModules** | 177730 |
+| **GameModules** | 178607 |
 | **External services** | 13782 |
-| **Asset pipeline** | 6624 |
-| **Tests** | 306009 |
+| **Asset pipeline** | 6626 |
+| **Tests** | 311152 |
 | **SparkConsole/src** | 2544 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1026632** |
+| **Total C++ (excl. ThirdParty)** | **~1035085** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1337 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2084 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1353 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2090 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 780 |
+| Test-bearing implementation files (.cpp/.mm) | 786 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
@@ -43,12 +43,12 @@ Graphics contains 132645 lines, or 35% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 132645 | 35.4% |
-| Engine (all subsystems) | 106213 | 28.4% |
-| Utils | 49202 | 13.1% |
-| Core | 36923 | 9.8% |
+| Graphics | 132645 | 35.2% |
+| Engine (all subsystems) | 104943 | 27.8% |
+| Utils | 47042 | 12.4% |
+| Core | 38830 | 10.3% |
 | Physics | 11550 | 3.0% |
-| Audio | 7077 | 1.8% |
+| Audio | 7130 | 1.8% |
 | Input | 3986 | 1.0% |
 | SceneManager | 4065 | 1.0% |
 | Enums | 1025 | 0.2% |
@@ -59,7 +59,7 @@ Graphics contains 132645 lines, or 35% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines |
 |-----------|------:|
-| Networking | 19411 |
+| Networking | 18141 |
 | AI | 13565 |
 | ECS | 9423 |
 | Scripting | 8831 |
@@ -110,8 +110,8 @@ It does not measure registration, runtime use, support, or readiness.
 
 | Metric | Count |
 |--------|------:|
-| Test files | 780 |
-| TEST() definitions | 9291 |
+| Test files | 786 |
+| TEST() definitions | 9435 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics
@@ -121,7 +121,7 @@ It does not measure registration, runtime use, support, or readiness.
 | CMake option() declarations | 35 |
 | ENABLE_* feature toggles | 24 |
 | Game modules | 11 |
-| SDK public headers | 64 |
+| SDK public headers | 77 |
 | Documented build compiler paths | MSVC v143/v145, GCC 13+, Clang 17+, Apple Clang, MinGW-w64 |
 | Platforms | Windows, Linux, macOS (experimental) |
 
@@ -165,8 +165,8 @@ inventory is implementation evidence, not support certification.
 | `VulkanDevice.cpp` | 2417 |
 | `D3D12Device.cpp` | 2269 |
 | `AngelScriptEngine.cpp` | 2199 |
+| `EngineSdkDiagnostics.cpp` | 1963 |
 | `GameplayLifecycleShared.cpp` | 1903 |
-| `SaveSystem.cpp` | 1875 |
 
 ### SparkEngine .h Files (by line count)
 
@@ -175,13 +175,13 @@ inventory is implementation evidence, not support certification.
 | `RenderGraph.h` | 1427 |
 | `Telemetry.h` | 1424 |
 | `GraphicsEngine.h` | 1375 |
-| `JsonUtils.h` | 1365 |
 | `OnlineServices.h` | 1338 |
 | `EngineSettings.h` | 1149 |
 | `NetworkManager.h` | 1126 |
 | `AngelScriptEngine.h` | 948 |
 | `DataTableSystem.h` | 948 |
 | `SaveSystem.h` | 936 |
+| `D3D12Types.h` | 889 |
 
 ### SparkEditor .cpp Files (by line count)
 

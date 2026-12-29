@@ -9,10 +9,10 @@
  */
 #include "World/TFAlertSystem.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -60,13 +60,14 @@ namespace Terrafront
         BuildState(st);
         ++m_statesSent;
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server)
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        if (NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server)
         {
-            for (const auto& [id, info] : nm.GetClients())
+            for (const auto& client : NativeNetwork::InstanceGetClients(nm))
             {
-                if (info.state == Spark::Net::ConnectionState::Connected)
-                    SendWire(id, st);
+                if (client.state == Spark::Net::ConnectionState::Connected)
+                    SendWire(client.id, st);
             }
         }
 #endif
@@ -85,31 +86,33 @@ namespace Terrafront
 
     bool TFAlertSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        return m_ctx->role == NetRole::Client &&
+               NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFAlertSystem::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
+        using Spark::Net::NativeNetwork;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgAlertState),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_AlertState))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_AlertState st{};
-                               std::memcpy(&st, m.payload.data(), sizeof(st));
-                               ClientHandleState(st);
-                           });
+        auto& nm = NativeNetwork::GlobalManager();
+        NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgAlertState),
+                                               [this](const NetworkMessage& m)
+                                               {
+                                                   if (m.payload.size() != sizeof(TF_AlertState))
+                                                   {
+                                                       ++m_badPackets;
+                                                       return;
+                                                   }
+                                                   TF_AlertState st{};
+                                                   std::memcpy(&st, m.payload.data(), sizeof(st));
+                                                   ClientHandleState(st);
+                                               });
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] alert mirror handler registered");
+        Spark::ModuleLog::Info("[TF] alert mirror handler registered");
     }
 
     void TFAlertSystem::ReleaseClientHandlers()
@@ -118,43 +121,48 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgAlertState));
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(kTFMsgAlertState));
         m_clientHandlers = false;
     }
 
     void TFAlertSystem::SendWire(PlayerId target, const TF_AlertState& st)
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        if (NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(kTFMsgAlertState);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(sizeof(st));
         std::memcpy(msg.payload.data(), &st, sizeof(st));
-        nm.SendToClient(target, msg);
+        NativeNetwork::InstanceSendToClient(nm, target, msg);
     }
 
     void TFAlertSystem::PollJoins()
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        using Spark::Net::NativeNetwork;
+        auto& nm = NativeNetwork::GlobalManager();
+        if (NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
+
+        const auto clients = NativeNetwork::InstanceGetClients(nm);
 
         // Late-joiner burst: a fresh client gets the current state once while
         // an alert is running or its end splash is showing (idle mirrors are
         // the client default — no traffic needed).
-        for (const auto& [id, info] : nm.GetClients())
+        for (const auto& client : clients)
         {
-            if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
+            if (client.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(client.id))
                 continue;
-            m_knownClients.insert(id);
+            m_knownClients.insert(client.id);
             if (m_phase != TFAlertPhase::Idle)
             {
                 TF_AlertState st{};
                 BuildState(st);
-                SendWire(id, st);
+                SendWire(client.id, st);
                 ++m_statesSent;
             }
         }
@@ -162,10 +170,13 @@ namespace Terrafront
         // Leaver sweep: recycled-PlayerId hygiene for the participant sets
         // (the TFMedalSystem PollJoinsLeaves precedent).
         std::erase_if(m_knownClients,
-                      [this, &nm](PlayerId id)
+                      [this, &clients](PlayerId id)
                       {
-                          if (nm.GetClients().contains(id))
+                          if (std::any_of(clients.begin(), clients.end(),
+                                          [id](const Spark::Net::NativeClientInfo& c) { return c.id == id; }))
+                          {
                               return false;
+                          }
                           for (auto& set : m_participants)
                               set.erase(id);
                           return true;

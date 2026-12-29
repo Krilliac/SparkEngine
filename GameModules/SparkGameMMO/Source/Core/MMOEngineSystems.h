@@ -12,8 +12,8 @@
 
 #pragma once
 
-#include "Spark/SparkSDK.h"
-#include "Utils/EventBus.h"
+#include <Spark/EventBus.h>
+#include <Spark/SparkSDK.h>
 
 #include <string>
 #include <vector>
@@ -110,6 +110,7 @@ namespace MMO
         float m_statusSampleTimer = 0.0f;
         float m_sampledWorldHour = 8.0f;
         float m_sampledWeatherIntensity = 0.0f;
+        bool m_weatherAvailable = false;
         bool m_initialized = false;
     };
 

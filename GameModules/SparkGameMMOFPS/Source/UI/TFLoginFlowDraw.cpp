@@ -20,7 +20,7 @@
 #include "Game/TFLanDiscovery.h" // kTFLanBeaconPort, TFLanServerEntry
 #include "UI/TFLoginLayout.h"
 #include "UI/TFUiCommon.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/SecureMemory.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>

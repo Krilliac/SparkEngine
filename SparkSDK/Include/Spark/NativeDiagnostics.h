@@ -13,6 +13,9 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
+#include <type_traits>
+#include <stdexcept>
 #include <vector>
 
 class World;
@@ -116,6 +119,55 @@ namespace Spark
         void VerifyExecution(std::uint64_t generation) const;
         const std::uint64_t m_id;
     };
+
+    using NativeDbValue = std::variant<std::monostate, int64_t, double, std::string, std::vector<uint8_t>>;
+
+    struct NativeDbRow
+    {
+        std::vector<NativeDbValue> columns;
+        int64_t GetInt(std::size_t col) const { return std::get<int64_t>(columns.at(col)); }
+        double GetDouble(std::size_t col) const { return std::get<double>(columns.at(col)); }
+        const std::string& GetString(std::size_t col) const { return std::get<std::string>(columns.at(col)); }
+        bool IsNull(std::size_t col) const { return std::holds_alternative<std::monostate>(columns.at(col)); }
+    };
+
+    struct NativeDbQueryResult
+    {
+        bool success = false;
+        std::string errorMessage;
+        std::vector<NativeDbRow> rows;
+        int affectedRows = 0;
+        int64_t lastInsertId = 0;
+        bool HasRows() const { return !rows.empty(); }
+        std::size_t RowCount() const { return rows.size(); }
+    };
+
+    struct NativeDbTransaction
+    {
+        std::vector<std::pair<uint32_t, std::vector<NativeDbValue>>> queries;
+        void Append(uint32_t stmtId, std::vector<NativeDbValue> params = {})
+        {
+            queries.emplace_back(stmtId, std::move(params));
+        }
+        std::size_t Size() const { return queries.size(); }
+    };
+
+    struct NativeAsyncDatabase;
+    struct NativeWorldOriginSystem;
+
+    struct NativeWorldOriginStats
+    {
+        uint32_t totalRebases = 0;
+        float accumulatedOffset[3]{0.0f, 0.0f, 0.0f};
+        float currentDistanceFromOrigin = 0.0f;
+        float maxDistanceObserved = 0.0f;
+        float rebasingThreshold = 5000.0f;
+        bool enabled = true;
+    };
+
+    using NativeWorldLifetimeToken = std::shared_ptr<void>;
+    using NativeConsoleCommandFn = std::string (*)(const std::vector<std::string>& args, void* userData);
+    using NativeDbCallbackFn = void (*)(const NativeDbQueryResult& result, void* userData);
 
     class NativeDiagnostics
     {
@@ -262,10 +314,9 @@ namespace Spark
                                            DestructionCallbackFn callback, void* userData);
 
         // --- NavMesh, Quest & Dialogue bridges ---
-        static NativeNavMesh* BuildNavMesh(const float (*vertices)[3], std::size_t vertexCount,
-                                           const uint32_t* indices, std::size_t indexCount, float cellSize,
-                                           float cellHeight, float edgeMaxLen, float detailSampleDist,
-                                           std::size_t& outTriangleCount);
+        static NativeNavMesh* BuildNavMesh(const float (*vertices)[3], std::size_t vertexCount, const uint32_t* indices,
+                                           std::size_t indexCount, float cellSize, float cellHeight, float edgeMaxLen,
+                                           float detailSampleDist, std::size_t& outTriangleCount);
         static void DestroyNavMesh(NativeNavMesh* handle);
         static bool NavMeshFindNearestPoint(const NativeNavMesh* handle, const float point[3], float searchRadius,
                                             float outPoint[3]);
@@ -313,13 +364,177 @@ namespace Spark
         static std::string GetHeroAnimCurrentState(const NativeAnimStateMachine* sm);
         static void DestroyHeroAnimStateMachine(NativeAnimStateMachine* sm);
 
-        static NativeUiHudPanel* CreateHudPanel(UI::UISystem* ui, std::string_view panelName, float x, float y,
-                                                float w, float h, const char* const* labelNames,
-                                                std::size_t labelCount, const char* const* barNames,
-                                                std::size_t barCount);
+        static NativeUiHudPanel* CreateHudPanel(UI::UISystem* ui, std::string_view panelName, float x, float y, float w,
+                                                float h, const char* const* labelNames, std::size_t labelCount,
+                                                const char* const* barNames, std::size_t barCount);
         static void UpdateHudPanel(NativeUiHudPanel* hud, const std::string* labelTexts, std::size_t labelCount,
                                    const float* barFractions, std::size_t barCount);
         static void DestroyHudPanel(UI::UISystem* ui, NativeUiHudPanel* hud);
+
+        // --- Crypto (libsodium-backed), SecureRandom & PasswordHash bridges ---
+        static bool CryptoSha256(const uint8_t* data, std::size_t len, uint8_t outDigest[32]);
+        static bool CryptoHmacSha256(const uint8_t* key, std::size_t keyLen, const uint8_t* data, std::size_t dataLen,
+                                     uint8_t outDigest[32]);
+        static bool CryptoPbkdf2HmacSha256(const uint8_t* password, std::size_t passwordLen, const uint8_t* salt,
+                                           std::size_t saltLen, uint32_t iterations, uint8_t* outDerivedKey,
+                                           std::size_t dkLen);
+        static void SecureRandomFill(void* buffer, std::size_t size);
+        static std::string SecureRandomHexToken(std::size_t byteCount);
+        static std::string PasswordHashCreate(std::string_view password);
+        static bool PasswordHashVerify(std::string_view password, std::string_view encodedHash);
+
+        /// Pump callbacks on the game thread. Destroying the handle cancels pending
+        /// callback delivery. Close and drain before unloading a callback provider.
+        static NativeAsyncDatabase* DbCreate();
+        static void DbDestroy(NativeAsyncDatabase* db);
+        static bool DbOpen(NativeAsyncDatabase* db, std::string_view connectionString, std::size_t poolSize = 2);
+        static void DbClose(NativeAsyncDatabase* db);
+        static void DbDrain(NativeAsyncDatabase* db);
+        static void DbProcessCallbacks(NativeAsyncDatabase* db);
+        static int DbGetPendingWrites(const NativeAsyncDatabase* db);
+        static void DbPrepareStatement(NativeAsyncDatabase* db, uint32_t stmtId, std::string_view sql);
+        static NativeDbQueryResult DbSyncQuery(NativeAsyncDatabase* db, uint32_t stmtId,
+                                               const std::vector<NativeDbValue>& params = {});
+        static void DbAsyncQuery(NativeAsyncDatabase* db, uint32_t stmtId, const std::vector<NativeDbValue>& params,
+                                 NativeDbCallbackFn callback = nullptr, void* userData = nullptr);
+        static bool DbSyncTransaction(NativeAsyncDatabase* db, const NativeDbTransaction& tx);
+        static void DbAsyncTransaction(NativeAsyncDatabase* db, const NativeDbTransaction& tx,
+                                       NativeDbCallbackFn callback = nullptr, void* userData = nullptr);
+
+        /// Borrowed pooled audio sources expire on reuse or engine destruction.
+        /// Check the expected sound before adjusting a long-running ambience voice.
+        static void* AudioPlaySound(::AudioEngine* audio, std::string_view name, float volume = 1.0f,
+                                    float pitch = 1.0f, bool loop = false);
+        static void* AudioPlaySound3D(::AudioEngine* audio, std::string_view name, const float position[3],
+                                      float volume = 1.0f, float pitch = 1.0f, bool loop = false);
+        static void AudioStopSound(::AudioEngine* audio, void* sourceHandle);
+        static bool AudioIsSourcePlayingForSound(const ::AudioEngine* audio, const void* sourceHandle,
+                                                 std::string_view soundName, bool requireLooping = false);
+        static void AudioSetSourceVolume(::AudioEngine* audio, void* sourceHandle, float requestedVolume);
+        static void AudioSetSourceEffectiveVolume(void* sourceHandle, float finalVolume);
+        static bool AudioHasSound(const ::AudioEngine* audio, std::string_view name);
+        static float AudioGetMasterVolume(const ::AudioEngine* audio);
+        static float AudioGetSFXVolume(const ::AudioEngine* audio);
+
+        // --- ProjectAssetPath & Module Content-Root bridges ---
+        static std::string ResolveModuleProjectRootUtf8(std::string_view workingDirUtf8,
+                                                        std::string_view executableDirUtf8);
+        static bool ResolveConfinedProjectAssetPath(std::string_view projectRootUtf8, std::string_view declaredPathUtf8,
+                                                    std::string& outNativePathUtf8, std::string& outVirtualPathUtf8);
+
+        /// Register and unregister on the game thread with the same owner identity.
+        /// The host console redacts sensitive arguments. An injected IConsole
+        /// controls its own history and logging.
+        static void ConsoleRegisterCommand(IEngineContext* context, std::string_view name, NativeConsoleCommandFn fn,
+                                           void* userData, std::string_view description = "",
+                                           std::string_view category = "Game", std::string_view usage = "",
+                                           bool sensitive = false, const void* owner = nullptr);
+        static void ConsoleUnregisterCommand(IEngineContext* context, std::string_view name,
+                                             const void* owner = nullptr);
+        static bool ConsoleHasCommand(IEngineContext* context, std::string_view name);
+        static void ConsoleLogInfo(IEngineContext* context, std::string_view message);
+        static void ConsoleLogWarning(IEngineContext* context, std::string_view message);
+        static void ConsoleLogError(IEngineContext* context, std::string_view message);
+
+        // --- TimeOfDaySystem & WorldOriginSystem bridges ---
+        static void TimeOfDayGetSunState(IEngineContext* context, float& outHour, float outSunDir[3],
+                                         float outSunColor[3], float& outSunIntensity);
+        static void TimeOfDaySetState(IEngineContext* context, float hour, float timeScale, bool paused);
+        static void TimeOfDayTick(IEngineContext* context, float deltaTime);
+
+        static NativeWorldOriginSystem* WorldOriginCreate();
+        static void WorldOriginDestroy(NativeWorldOriginSystem* handle);
+        static void WorldOriginSetEnabled(NativeWorldOriginSystem* handle, bool enabled);
+        static void WorldOriginSetThreshold(NativeWorldOriginSystem* handle, float threshold);
+        static bool WorldOriginUpdate(NativeWorldOriginSystem* handle, ::World& world, const float referencePos[3]);
+        static NativeWorldOriginStats WorldOriginGetStats(const NativeWorldOriginSystem* handle);
+
+        // --- Extended ECS World, Showcase Lifetime Probe & Custom POD Component bridges ---
+        static NativeWorldLifetimeToken WorldCreateLifetimeToken(const std::shared_ptr<bool>& aliveFlag);
+        static void WorldAttachOwnerProbe(::World& world, uint32_t entityId, uint64_t ownerNonce,
+                                          const NativeWorldLifetimeToken& token);
+        static bool WorldIsOwnedByNonce(const ::World& world, uint32_t entityId, uint64_t ownerNonce);
+        static bool WorldDestroyOwnedByNonce(::World& world, uint32_t entityId, uint64_t ownerNonce);
+        static bool WorldHasForeignMainCamera(const ::World& world, uint64_t ignoreOwnerNonce);
+        static uint32_t WorldCreateCameraEntity(::World& world, std::string_view name, const float pos[3],
+                                                const float rotDeg[3], float fovDeg, float nearPlane, float farPlane,
+                                                bool isMainCamera);
+        static bool WorldHasCamera(const ::World& world, uint32_t entityId);
+        static bool WorldHasTransform(const ::World& world, uint32_t entityId);
+        static bool WorldHasMesh(const ::World& world, uint32_t entityId);
+        static void WorldSetMeshProperties(::World& world, uint32_t entityId, std::string_view meshPath,
+                                           std::string_view materialPath, const float baseColorTint[4], float emissive,
+                                           bool visible, bool castShadows);
+        static bool WorldGetMeshProperties(const ::World& world, uint32_t entityId, std::string& outMeshPath,
+                                           std::string& outMaterialPath, float outBaseColorTint[4], float& outEmissive,
+                                           bool& outVisible, bool& outCastShadows);
+        static void WorldSetMeshVisible(::World& world, uint32_t entityId, bool visible);
+        static void WorldSetMeshEmissive(::World& world, uint32_t entityId, float emissive);
+        static void WorldRemoveMesh(::World& world, uint32_t entityId);
+        static std::vector<uint32_t> WorldGetMeshEntities(const ::World& world);
+        static void WorldSetParent(::World& world, uint32_t childId, uint32_t parentId);
+        static bool WorldGetWorldMatrix(::World& world, uint32_t entityId, float outRowMajor4x4[16]);
+        static void WorldSetActive(::World& world, uint32_t entityId, bool active);
+        static bool WorldIsActive(const ::World& world, uint32_t entityId);
+        static void WorldSetNetworkIdentity(::World& world, uint32_t entityId, uint32_t networkId,
+                                            uint32_t ownerClientId, bool isLocalAuthority,
+                                            bool replicateTransform = true, bool replicateHealth = true);
+        static bool WorldGetNetworkIdentity(const ::World& world, uint32_t entityId, uint32_t& outNetworkId,
+                                            uint32_t& outOwnerClientId, bool& outIsLocalAuthority);
+        static std::vector<uint32_t> WorldGetHealthEntities(const ::World& world);
+        static std::vector<uint32_t> WorldGetReplicatedHealthEntities(const ::World& world);
+
+        /// Slots are zeroed on creation. Pointers remain stable until removal,
+        /// entity destruction or world teardown. Mismatched sizes return null.
+        static void* WorldEnsureCustomPodPtr(::World& world, uint32_t entityId, std::string_view typeKey,
+                                             std::size_t sizeBytes);
+        static void* WorldTryGetCustomPodPtr(::World& world, uint32_t entityId, std::string_view typeKey,
+                                             std::size_t sizeBytes);
+        static const void* WorldTryGetCustomPodConstPtr(const ::World& world, uint32_t entityId,
+                                                        std::string_view typeKey, std::size_t sizeBytes);
+        static bool WorldHasCustomPod(const ::World& world, uint32_t entityId, std::string_view typeKey,
+                                      std::size_t sizeBytes);
+        static void WorldRemoveCustomPod(::World& world, uint32_t entityId, std::string_view typeKey);
+
+        template <class T>
+        static T& WorldEnsureCustomComponent(::World& world, uint32_t entityId, std::string_view typeKey,
+                                             const T& initial = T{})
+        {
+            static_assert(std::is_trivially_copyable_v<T>);
+            static_assert(alignof(T) <= alignof(std::max_align_t));
+            if (void* existing = WorldTryGetCustomPodPtr(world, entityId, typeKey, sizeof(T)))
+                return *static_cast<T*>(existing);
+            void* slot = WorldEnsureCustomPodPtr(world, entityId, typeKey, sizeof(T));
+            if (!slot)
+                throw std::invalid_argument("Invalid entity or incompatible custom component size");
+            T* typed = static_cast<T*>(slot);
+            *typed = initial;
+            return *typed;
+        }
+
+        template <class T>
+        static T* WorldTryGetCustomComponent(::World& world, uint32_t entityId, std::string_view typeKey)
+        {
+            static_assert(std::is_trivially_copyable_v<T>);
+            static_assert(alignof(T) <= alignof(std::max_align_t));
+            return static_cast<T*>(WorldTryGetCustomPodPtr(world, entityId, typeKey, sizeof(T)));
+        }
+
+        template <class T>
+        static const T* WorldTryGetCustomComponent(const ::World& world, uint32_t entityId, std::string_view typeKey)
+        {
+            static_assert(std::is_trivially_copyable_v<T>);
+            static_assert(alignof(T) <= alignof(std::max_align_t));
+            return static_cast<const T*>(WorldTryGetCustomPodConstPtr(world, entityId, typeKey, sizeof(T)));
+        }
+
+        template <class T>
+        static bool WorldHasCustomComponent(const ::World& world, uint32_t entityId, std::string_view typeKey)
+        {
+            static_assert(std::is_trivially_copyable_v<T>);
+            static_assert(alignof(T) <= alignof(std::max_align_t));
+            return WorldHasCustomPod(world, entityId, typeKey, sizeof(T));
+        }
 
       private:
         static void RunGuarded(const char* name, void (*invoke)(void*), void* argument);

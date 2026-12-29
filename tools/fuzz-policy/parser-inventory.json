@@ -823,7 +823,8 @@
       "description": "Shared strict JSON helper layer.",
       "trust_boundary": "untrusted-file",
       "source_files": [
-        "SparkEngine/Source/Utils/JsonUtils.h"
+        "SparkEngine/Source/Utils/JsonUtils.h",
+        "SparkSDK/Include/Spark/JsonUtils.h"
       ],
       "formats": [
         ".json"

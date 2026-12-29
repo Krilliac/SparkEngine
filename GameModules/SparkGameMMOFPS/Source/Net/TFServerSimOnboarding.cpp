@@ -26,12 +26,12 @@
 #include "Game/TFSquadSystem.h"
 #include "Game/TFServerValidation.h" // TF-110: forged loadout audit
 #include "Net/TFLoadoutWire.h"       // TF-110: forged WeaponId rejection
-#include "Utils/LogMacros.h"
-#include "Utils/ScopeGuard.h"
-#include "Utils/SecureMemory.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/ScopeGuard.h>
+#include <Spark/SecureMemory.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -48,8 +48,9 @@ namespace Terrafront
     {
         bool IsCredentialOnboardingOriginAllowed(PlayerId sender) noexcept
         {
+            const auto& net = Spark::Net::NativeNetwork::GlobalManager();
             return CanUseCredentialOnboarding(sender == kTFLocalHostPlayer,
-                                              Spark::Net::NetworkManager::GetInstance().IsClientLoopback(sender));
+                                              Spark::Net::NativeNetwork::InstanceIsClientLoopback(net, sender));
         }
     } // namespace
 
@@ -93,9 +94,8 @@ namespace Terrafront
         // (Net/TFClientMsgRouting.h) so every gated id is also socket-routed.
         if (IsEnteredWorldGatedMsg(id) && !m_enteredWorld.contains(sender))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] gameplay message 0x%04X from non-entered-world client %u rejected",
-                           static_cast<unsigned>(id), sender);
+            Spark::ModuleLog::Warn("[TF] gameplay message 0x{:04X} from non-entered-world client {} rejected",
+                                   static_cast<unsigned>(id), sender);
             return;
         }
 
@@ -254,7 +254,7 @@ namespace Terrafront
         {
             rep.err = static_cast<uint8_t>(TFAuthErr::RemoteOnboardingDisabled);
             SendToPlayer(sender, static_cast<uint16_t>(TFMsg::LoginReply), &rep, sizeof(rep), true);
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] remote login request from client %u rejected", sender);
+            Spark::ModuleLog::Warn("[TF] remote login request from client {} rejected", sender);
             return;
         }
         const bool authenticated = m_ctx->account && m_ctx->account->AccountForClient(sender) != 0;
@@ -325,8 +325,8 @@ namespace Terrafront
                 rep.ok = 0;
                 rep.err = static_cast<uint8_t>(TFAuthErr::AccountInUse);
                 rep.accountId = 0;
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF] login from client %u refused: account already bound to another session", sender);
+                Spark::ModuleLog::Warn("[TF] login from client {} refused: account already bound to another session",
+                                       sender);
             }
             if (rep.ok != 0)
             {
@@ -349,8 +349,7 @@ namespace Terrafront
         {
             rep.err = static_cast<uint8_t>(TFAuthErr::RemoteOnboardingDisabled);
             SendToPlayer(sender, static_cast<uint16_t>(TFMsg::RegisterReply), &rep, sizeof(rep), true);
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] remote registration request from client %u rejected",
-                           sender);
+            Spark::ModuleLog::Warn("[TF] remote registration request from client {} rejected", sender);
             return;
         }
         const bool authenticated = m_ctx->account && m_ctx->account->AccountForClient(sender) != 0;
@@ -397,19 +396,19 @@ namespace Terrafront
             const bool dataLoaded = m_ctx->data && m_ctx->data->IsLoaded();
             if (dataLoaded && m_ctx->db->BindAuthority(m_ctx->data->GetContinent().key))
             {
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] authority opened account database at %s for '%s'",
-                               SavePaths::Utf8ForLog(path).c_str(), m_ctx->db->BoundContinent().c_str());
+                Spark::ModuleLog::Info("[TF] authority opened account database at {} for '{}'",
+                                       SavePaths::Utf8ForLog(path).c_str(), m_ctx->db->BoundContinent().c_str());
                 return true;
             }
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] authority could not bind the account database at %s to continent '%s'; closed",
-                            SavePaths::Utf8ForLog(path).c_str(),
-                            dataLoaded ? m_ctx->data->GetContinent().key.c_str() : "<data tables not loaded>");
+            Spark::ModuleLog::Error(
+                "[TF] authority could not bind the account database at {} to continent '{}'; closed",
+                SavePaths::Utf8ForLog(path).c_str(),
+                dataLoaded ? m_ctx->data->GetContinent().key.c_str() : "<data tables not loaded>");
             m_ctx->db->Close();
             return false;
         }
-        SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] authority failed to open account database at %s",
-                        path.empty() ? "<invalid save path>" : SavePaths::Utf8ForLog(path).c_str());
+        Spark::ModuleLog::Error("[TF] authority failed to open account database at {}",
+                                path.empty() ? "<invalid save path>" : SavePaths::Utf8ForLog(path).c_str());
         return false;
     }
 
@@ -541,8 +540,8 @@ namespace Terrafront
         // handling": duplicate/already-in-world is idempotent, server ignores).
         if (m_move.contains(sender) || m_enteredWorld.contains(sender))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] player %u sent duplicate/late EnterWorldReq while already in world — ignored", sender);
+            Spark::ModuleLog::Warn("[TF] player {} sent duplicate/late EnterWorldReq while already in world — ignored",
+                                   sender);
             return;
         }
 
@@ -566,9 +565,8 @@ namespace Terrafront
         // the character's persistence baseline.
         if (IsCharacterResidentElsewhere(m_activeCharacter, sender, req.charId))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] player %u EnterWorldReq refused: character %llu is resident in another session",
-                           sender, static_cast<unsigned long long>(req.charId));
+            Spark::ModuleLog::Warn("[TF] player {} EnterWorldReq refused: character {} is resident in another session",
+                                   sender, static_cast<unsigned long long>(req.charId));
             return;
         }
 
@@ -578,9 +576,9 @@ namespace Terrafront
         if (!m_ctx->characters->EnterWorld(acctId, req.charId, rec))
         {
             if (m_ctx->db && m_ctx->db->LastStatus() == TFDatabaseStatus::ResidentElsewhere)
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF] player %u EnterWorldReq refused: character %llu is in world on another continent",
-                               sender, static_cast<unsigned long long>(req.charId));
+                Spark::ModuleLog::Warn(
+                    "[TF] player {} EnterWorldReq refused: character {} is in world on another continent", sender,
+                    static_cast<unsigned long long>(req.charId));
             return; // unknown character, not owned by this account, or resident elsewhere
         }
 
@@ -599,8 +597,8 @@ namespace Terrafront
         if (m_ctx->outfits)
             m_ctx->outfits->ServerOnCharacterEntered(sender, rec.id, rec.name);
         SendWorldWelcome(sender);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] player %u entered world as character %llu (%s)", sender,
-                       static_cast<unsigned long long>(rec.id), FactionName(rec.faction));
+        Spark::ModuleLog::Info("[TF] player {} entered world as character {} ({})", sender,
+                               static_cast<unsigned long long>(rec.id), FactionName(rec.faction));
     }
 
 #endif // ENABLE_NETWORKING

@@ -10,15 +10,15 @@
  */
 #include "Game/TFLanDiscovery.h"
 
-#include "Utils/ConsoleVariable.h"
-#include "Utils/LogMacros.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/ModuleLog.h>
 
 #include "Data/TFDataTables.h"
 
 #include "Game/TFLanDiscoveryInternal.h"
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h" // read-only: client count for the beacon
+#include <Spark/NativeNetwork.h> // read-only: client count for the beacon
 
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <winsock2.h>
@@ -33,42 +33,75 @@
 #endif
 #endif // ENABLE_NETWORKING
 
+#include <Spark/StringUtils.h>
 #include <algorithm>
+#include <charconv>
 #include <cstring>
+#include <utility>
 
 namespace Terrafront
 {
 
     using namespace LanDetail;
 
-    namespace
-    {
-
-        // ------------------------------------------------------------------
-        // Console variables. Registered in THIS image's CVarRegistry — the same
-        // image whose SimpleConsole executes tf_* commands (module DLL statics
-        // are per-image; both the console input path and these cvars live on
-        // the module side, so `tf_server_name My Server` resolves normally).
-        // ------------------------------------------------------------------
-
-        Spark::CVar<std::string> cv_tfServerName("tf_server_name", "TERRAFRONT Server", Spark::CVarFlags::Save,
-                                                 "Public display name broadcast in the LAN server-browser beacon");
-
-        Spark::CVar<bool> cv_tfLanAdvertise("tf_lan_advertise", true, Spark::CVarFlags::Save,
-                                            "Broadcast a LAN discovery beacon (UDP 27025) while hosting");
-
-        Spark::CVar<int> cv_tfLanPort("tf_lan_port", 27020, Spark::CVarFlags::Save,
-                                      "Game port advertised in the LAN beacon (set to match tf_host/tf_dedicated "
-                                      "when hosting on a non-default port)",
-                                      1, 65535);
-
 #ifdef ENABLE_NETWORKING
+    constexpr float kTargetRefreshSec = 30.0f;
+#endif
 
-        constexpr float kTargetRefreshSec = 30.0f; // refresh the derived directed-broadcast target
+    void TFLanDiscovery::RegisterConsoleCommands()
+    {
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_server_name",
+            [](const std::vector<std::string>& args, void* data) -> std::string
+            {
+                auto& name = static_cast<TFLanDiscovery*>(data)->m_serverName;
+                if (!args.empty())
+                {
+                    std::string value = args.front();
+                    for (size_t i = 1; i < args.size(); ++i)
+                        value += " " + args[i];
+                    name = std::move(value);
+                }
+                return name;
+            },
+            this, "Public display name in the LAN beacon", "TERRAFRONT", "tf_server_name [name...]", false, this);
 
-#endif // ENABLE_NETWORKING
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_lan_advertise",
+            [](const std::vector<std::string>& args, void* data) -> std::string
+            {
+                auto& advertise = static_cast<TFLanDiscovery*>(data)->m_advertise;
+                if (!args.empty())
+                {
+                    const auto value = Spark::StringUtils::ParseBool(args.front());
+                    if (args.size() != 1 || !value)
+                        return "usage: tf_lan_advertise [on|off]";
+                    advertise = *value;
+                }
+                return advertise ? "on" : "off";
+            },
+            this, "Advertise while hosting if the network policy permits", "TERRAFRONT", "tf_lan_advertise [on|off]",
+            false, this);
 
-    } // namespace
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_lan_port",
+            [](const std::vector<std::string>& args, void* data) -> std::string
+            {
+                auto& port = static_cast<TFLanDiscovery*>(data)->m_gamePort;
+                if (!args.empty())
+                {
+                    uint16_t value = 0;
+                    const auto& arg = args.front();
+                    const auto end = arg.data() + arg.size();
+                    const auto [ptr, error] = std::from_chars(arg.data(), end, value);
+                    if (args.size() != 1 || error != std::errc{} || ptr != end || value == 0)
+                        return "usage: tf_lan_port [1-65535]";
+                    port = value;
+                }
+                return std::to_string(port);
+            },
+            this, "Game port advertised in the LAN beacon", "TERRAFRONT", "tf_lan_port [1-65535]", false, this);
+    }
 
     TFLanDiscovery::TFLanDiscovery() = default;
 
@@ -98,7 +131,7 @@ namespace Terrafront
         m_wsaStarted = (WSAStartup(MAKEWORD(2, 2), &wsaData) == 0);
         if (!m_wsaStarted)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] lan: WSAStartup failed - LAN discovery disabled");
+            Spark::ModuleLog::Warn("[TF] lan: WSAStartup failed - LAN discovery disabled");
             m_beaconFailed = true;
             m_scanFailed = true;
         }
@@ -109,10 +142,11 @@ namespace Terrafront
         m_scanFailed = true;
 #endif
 
+        RegisterConsoleCommands();
         m_initialized = true;
         RefreshEndpointConfiguration();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFLanDiscovery initialized (beacon port %u)",
-                       static_cast<unsigned>(kTFLanBeaconPort));
+        Spark::ModuleLog::Info("[TF] TFLanDiscovery initialized (beacon port {})",
+                               static_cast<unsigned>(kTFLanBeaconPort));
         return true;
     }
 
@@ -120,6 +154,8 @@ namespace Terrafront
     {
         if (!m_initialized)
             return;
+        for (const char* command : {"tf_server_name", "tf_lan_advertise", "tf_lan_port"})
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, command, this);
         StopBeacon();
         StopScanning();
         m_servers.clear();
@@ -175,7 +211,7 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         const NetRole role = m_ctx ? m_ctx->role : NetRole::Standalone;
         const bool hosting = (role == NetRole::ListenHost || role == NetRole::DedicatedServer);
-        const bool want = hosting && m_allowAdvertisement && cv_tfLanAdvertise.Get() && !m_beaconFailed;
+        const bool want = hosting && m_allowAdvertisement && m_advertise && !m_beaconFailed;
 
         if (want && m_beaconSock == kInvalidSock)
             StartBeacon();
@@ -219,7 +255,7 @@ namespace Terrafront
 #endif
         if (!created)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] lan: beacon socket() failed - LAN advertising disabled");
+            Spark::ModuleLog::Warn("[TF] lan: beacon socket() failed - LAN advertising disabled");
             m_beaconFailed = true;
             return;
         }
@@ -230,8 +266,8 @@ namespace Terrafront
         localAddress.sin_addr.s_addr = htonl(m_endpointPolicy.BindAddress());
         if (bind(s, reinterpret_cast<const sockaddr*>(&localAddress), sizeof(localAddress)) != 0)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] lan: beacon could not bind the configured interface - LAN advertising disabled");
+            Spark::ModuleLog::Warn(
+                "[TF] lan: beacon could not bind the configured interface - LAN advertising disabled");
             CloseSockHandle(s);
             m_beaconFailed = true;
             return;
@@ -243,7 +279,7 @@ namespace Terrafront
                         sizeof(broadcastOn)) != 0) ||
             !SetNonBlocking(s))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] lan: beacon socket setup failed - LAN advertising disabled");
+            Spark::ModuleLog::Warn("[TF] lan: beacon socket setup failed - LAN advertising disabled");
             CloseSockHandle(s);
             m_beaconFailed = true;
             return;
@@ -255,9 +291,9 @@ namespace Terrafront
         RefreshBroadcastTargets();
         BroadcastBeacon(); // announce immediately; then every 2 s
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game,
-                       "[TF] lan: advertising '%s' on UDP %u (LAN-only; firewall stance = same as the game port)",
-                       cv_tfServerName.Get().c_str(), static_cast<unsigned>(kTFLanBeaconPort));
+        Spark::ModuleLog::Info(
+            "[TF] lan: advertising '{}' on UDP {} (LAN-only; firewall stance = same as the game port)",
+            m_serverName.c_str(), static_cast<unsigned>(kTFLanBeaconPort));
 #endif
     }
 
@@ -269,7 +305,7 @@ namespace Terrafront
         CloseSockHandle(ToSock(m_beaconSock));
         m_beaconSock = kInvalidSock;
         m_bcastTargets.clear();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] lan: beacon stopped");
+        Spark::ModuleLog::Info("[TF] lan: beacon stopped");
 #endif
     }
 
@@ -294,10 +330,14 @@ namespace Terrafront
     void TFLanDiscovery::RefreshEndpointConfiguration()
     {
 #ifdef ENABLE_NETWORKING
-        const auto configuration = Spark::Net::NetworkManager::GetInstance().GetDiscoveryConfiguration();
-        const Spark::Net::NetworkEndpointPolicy nextPolicy =
-            configuration.active ? configuration.endpointPolicy : Spark::Net::CaptureNetworkEndpointPolicy();
-        const bool nextAllowAdvertisement = configuration.active && configuration.allowAdvertisement;
+        const auto configuration = Spark::Net::NativeNetwork::GetDiscoveryConfiguration();
+        // Before connecting, the login scanner uses the configured bind mode.
+        // A running session must keep the policy captured when it started.
+        const auto role = Spark::Net::NativeNetwork::InstanceGetRole(Spark::Net::NativeNetwork::GlobalManager());
+        const auto nextPolicy = role == Spark::Net::NativeNetworkRole::None ? Spark::Net::CaptureNetworkEndpointPolicy()
+                                                                            : configuration.endpointPolicy;
+        const bool nextAllowAdvertisement =
+            role == Spark::Net::NativeNetworkRole::Server && configuration.allowAdvertisement;
         const bool unchanged = nextPolicy.BindAddress() == m_endpointPolicy.BindAddress() &&
                                nextPolicy.SubnetPrefixLength() == m_endpointPolicy.SubnetPrefixLength() &&
                                nextPolicy.PeerScope() == m_endpointPolicy.PeerScope() &&
@@ -320,7 +360,7 @@ namespace Terrafront
         m_scanFailed = !platformReady || !m_endpointPolicy.IsValid();
         if (!m_endpointPolicy.IsValid())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] lan: endpoint policy rejected - discovery disabled");
+            Spark::ModuleLog::Warn("[TF] lan: endpoint policy rejected - discovery disabled");
         }
 #endif
     }
@@ -330,16 +370,16 @@ namespace Terrafront
         std::memset(&out, 0, sizeof(out));
         out.magic = kTFLanBeaconMagic;
         out.version = kTFLanBeaconVersion;
-        out.gamePort = static_cast<uint16_t>(cv_tfLanPort.Get());
+        out.gamePort = m_gamePort;
         out.maxPlayers = static_cast<uint8_t>(std::min<uint32_t>(kMaxPlayers, 255u));
         out.role = m_ctx ? static_cast<uint8_t>(m_ctx->role) : 0;
 
         uint32_t players = 0;
 #ifdef ENABLE_NETWORKING
         {
-            auto& nm = Spark::Net::NetworkManager::GetInstance();
-            if (nm.IsInitialized())
-                players = static_cast<uint32_t>(nm.GetClients().size());
+            auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+            if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::None)
+                players = static_cast<uint32_t>(Spark::Net::NativeNetwork::InstanceGetClients(nm).size());
         }
 #endif
         // The listen host's local player rides the loopback router, not a socket.
@@ -348,7 +388,7 @@ namespace Terrafront
         out.playerCount = static_cast<uint8_t>(std::min<uint32_t>(players, 255u));
 
         // Public info ONLY beyond this point: display name + map name.
-        std::strncpy(out.serverName, cv_tfServerName.Get().c_str(), sizeof(out.serverName) - 1);
+        std::strncpy(out.serverName, m_serverName.c_str(), sizeof(out.serverName) - 1);
 
         const char* map = "cindral_wastes";
         if (m_ctx && m_ctx->data && m_ctx->data->IsLoaded() && !m_ctx->data->GetContinent().name.empty())

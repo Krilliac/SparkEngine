@@ -11,10 +11,10 @@
 
 #include "Net/TFNetProtocol.h" // W13 server-authoritative continent-hop: TF_ContinentHopRequest/Reply
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <cstring>
@@ -26,27 +26,30 @@ namespace Terrafront
 
     bool TFTravelSystem::ServerNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server && m_ctx->IsAuthority();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server && m_ctx &&
+               m_ctx->IsAuthority();
     }
 
     bool TFTravelSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Client;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client;
     }
 
     void TFTravelSystem::ServerEnsureNetHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFTravelMsg_Request), [this](const NetworkMessage& m)
-                           { ServerHandleTravelPacket(m.senderID, m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFTravelMsg_InfoRequest), [this](const NetworkMessage& m)
-                           { ServerHandleInfoRequestPacket(m.senderID, m.payload.data(), m.payload.size()); });
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(kTFTravelMsg_Request), [this](const NetworkMessage& m)
+            { ServerHandleTravelPacket(m.senderID, m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(kTFTravelMsg_InfoRequest), [this](const NetworkMessage& m)
+            { ServerHandleInfoRequestPacket(m.senderID, m.payload.data(), m.payload.size()); });
         m_serverHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] travel server net handlers registered");
+        Spark::ModuleLog::Info("[TF] travel server net handlers registered");
     }
 
     void TFTravelSystem::ServerReleaseNetHandlers()
@@ -55,9 +58,9 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (uint16_t id : {kTFTravelMsg_Request, kTFTravelMsg_InfoRequest})
-            nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(id));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(id));
         m_serverHandlers = false;
     }
 
@@ -65,11 +68,13 @@ namespace Terrafront
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFTravelMsg_Reply),
-                           [this](const NetworkMessage& m) { OnNetTravelReply(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFTravelMsg_Info),
-                           [this](const NetworkMessage& m) { OnNetContinentInfo(m.payload.data(), m.payload.size()); });
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFTravelMsg_Reply),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnNetTravelReply(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFTravelMsg_Info),
+                                                           [this](const NetworkMessage& m)
+                                                           { OnNetContinentInfo(m.payload.data(), m.payload.size()); });
         // server-authoritative continent-hop follow-up (W13,
         // docs/TERRAFRONT_MULTIMAP.md §2.2): TFMsg::ContinentHopReply is a
         // frozen TFNetProtocol.h id (Net/TFServerSim.cpp answers it
@@ -79,9 +84,9 @@ namespace Terrafront
         // handler here (this system's own-channel precedent, same as the
         // travel-reply ids above) instead of routing through
         // TFClientNet/TFClientNetHandlers.cpp.
-        nm.RegisterHandler(static_cast<MessageType>(static_cast<uint16_t>(TFMsg::ContinentHopReply)),
-                           [this](const NetworkMessage& m)
-                           { OnNetContinentHopReply(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(static_cast<uint16_t>(TFMsg::ContinentHopReply)),
+            [this](const NetworkMessage& m) { OnNetContinentHopReply(m.payload.data(), m.payload.size()); });
         m_clientHandlers = true;
     }
 
@@ -91,9 +96,9 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (uint16_t id : {kTFTravelMsg_Reply, kTFTravelMsg_Info, static_cast<uint16_t>(TFMsg::ContinentHopReply)})
-            nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(id));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(id));
         m_clientHandlers = false;
     }
 
@@ -124,16 +129,16 @@ namespace Terrafront
 
     void TFTravelSystem::ServerSendTo(PlayerId player, uint16_t msgId, const void* payload, size_t size)
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized() || nm.GetRole() != Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::Server)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(size);
-        if (size > 0)
+        if (size > 0 && payload)
             std::memcpy(msg.payload.data(), payload, size);
-        nm.SendToClient(player, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, player, msg);
     }
 
     void TFTravelSystem::OnNetTravelReply(const void* data, size_t size)

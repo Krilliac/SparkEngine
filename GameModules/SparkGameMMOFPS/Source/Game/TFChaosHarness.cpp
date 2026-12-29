@@ -12,9 +12,9 @@
 #include "World/TFWorldCollision.h"
 #include "World/TFWorldSetup.h"
 
-#include "Physics/PhysicsSystem.h"
+#include <Spark/NativePhysics.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -86,9 +86,8 @@ namespace Terrafront
         g_alertStarts = 0;
         g_alertEnds = 0;
         g_alertTopScore = 0;
-        SPARK_LOG_INFO(Spark::LogCategory::Game,
-                       "[TF] chaos harness armed: bots=%u seconds=%.0f blockedMoveBaseline=%llu", botCount,
-                       static_cast<double>(seconds), static_cast<unsigned long long>(m_blockedBaseline));
+        Spark::ModuleLog::Info("[TF] chaos harness armed: bots={} seconds={:.0f} blockedMoveBaseline={}", botCount,
+                               static_cast<double>(seconds), static_cast<unsigned long long>(m_blockedBaseline));
     }
 
     uint64_t TFChaosHarness::BlockedMovesNow() const
@@ -181,7 +180,7 @@ namespace Terrafront
         const float worstEver = std::max(m_worstBelowM, worstNow);
 
         ::PhysicsSystem* physics = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetPhysics() : nullptr;
-        const bool joltLive = physics != nullptr && physics->GetJoltSystem() != nullptr;
+        const bool joltLive = physics != nullptr && Spark::NativePhysics(*physics).HasJoltBackend();
 
         const TFWorldCollision* col = (m_ctx && m_ctx->world) ? m_ctx->world->Collision() : nullptr;
         const uint64_t bodies = col ? static_cast<uint64_t>(col->BodyCount()) : 0;
@@ -207,7 +206,7 @@ namespace Terrafront
         {
             std::snprintf(buf, sizeof(buf), fmt, (pass ? "PASS" : "FAIL"), args...);
             const std::string s = std::string("[TF-VALIDATE] ") + buf;
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "%s", s.c_str());
+            Spark::ModuleLog::Info("{}", s.c_str());
             os << s << "\n";
             if (pass)
                 ++passed;
@@ -241,7 +240,7 @@ namespace Terrafront
             const char* why = m_abilitySeamPresent ? "noTriggerThisRun" : "abilitySystem=absent";
             char sbuf[96];
             std::snprintf(sbuf, sizeof(sbuf), "[TF-VALIDATE] abilities: SKIP %s activations=%u", why, m_abilityUses);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "%s", sbuf);
+            Spark::ModuleLog::Info("{}", sbuf);
             os << sbuf << "\n";
             ++skipped;
         }
@@ -258,7 +257,7 @@ namespace Terrafront
         else
         {
             const std::string s = "[TF-VALIDATE] alerts: SKIP noAlertThisRun";
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "%s", s.c_str());
+            Spark::ModuleLog::Info("{}", s.c_str());
             os << s << "\n";
             ++skipped;
         }
@@ -266,7 +265,7 @@ namespace Terrafront
         std::snprintf(buf, sizeof(buf), "RESULT: %s passed=%u failed=%u skipped=%u (armed=%d samples=%u)",
                       failed == 0 ? "PASS" : "FAIL", passed, failed, skipped, m_armed ? 1 : 0, m_samples);
         const std::string res = std::string("[TF-VALIDATE] ") + buf;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "%s", res.c_str());
+        Spark::ModuleLog::Info("{}", res.c_str());
         os << res;
         return os.str();
     }

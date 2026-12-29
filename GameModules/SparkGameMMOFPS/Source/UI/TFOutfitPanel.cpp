@@ -5,8 +5,8 @@
 #include "UI/TFOutfitPanel.h"
 
 #include "Game/TFOutfitSystem.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include "UI/TFUiCommon.h"
@@ -35,18 +35,21 @@ namespace Terrafront
 
         if (!m_cmdRegistered)
         {
-            Spark::SimpleConsole::GetInstance().RegisterCommand(
-                "tf_outfit",
-                [this](const std::vector<std::string>&) -> std::string
+            Spark::NativeDiagnostics::ConsoleRegisterCommand(
+                ctx.engine, "tf_outfit",
+                [](const std::vector<std::string>&, void* userData) -> std::string
                 {
-                    Toggle();
-                    return m_open ? "[TF] outfit panel opened" : "[TF] outfit panel closed";
+                    auto* self = static_cast<TFOutfitPanel*>(userData);
+                    if (!self)
+                        return "[TF] outfit panel not ready";
+                    self->Toggle();
+                    return self->m_open ? "[TF] outfit panel opened" : "[TF] outfit panel closed";
                 },
-                "Toggle the outfit (clan) panel", "TERRAFRONT", "tf_outfit");
+                this, "Toggle the outfit (clan) panel", "TERRAFRONT", "tf_outfit", false, this);
             m_cmdRegistered = true;
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFOutfitPanel initialized (tf_outfit to toggle)");
+        Spark::ModuleLog::Info("[TF] TFOutfitPanel initialized (tf_outfit to toggle)");
         return true;
     }
 
@@ -59,7 +62,7 @@ namespace Terrafront
             return;
         if (m_cmdRegistered)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_outfit");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_outfit", this);
             m_cmdRegistered = false;
         }
         m_initialized = false;

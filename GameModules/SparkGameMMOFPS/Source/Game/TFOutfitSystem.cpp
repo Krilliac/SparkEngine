@@ -13,8 +13,8 @@
 
 #include "Net/TFServerSim.h"
 #include "Persistence/TFDatabase.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -140,7 +140,7 @@ namespace Terrafront
 
         RegisterConsoleCommands();
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFOutfitSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFOutfitSystem initialized");
         return true;
     }
 
@@ -204,18 +204,16 @@ namespace Terrafront
 
         if (m_cmdsRegistered)
         {
-            auto& console = Spark::SimpleConsole::GetInstance();
             for (const char* cmd :
                  {"tf_outfit_create", "tf_outfit_invite", "tf_outfit_accept", "tf_outfit_decline", "tf_outfit_leave",
                   "tf_outfit_kick", "tf_outfit_rank", "tf_outfit_disband", "tf_outfit_status", "tf_outfit_leaderboard"})
-                console.UnregisterCommand(cmd);
+                Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, cmd, this);
             m_cmdsRegistered = false;
         }
 
         if (!m_store.Close())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] outfit shutdown checkpoint failed; in-memory state retained for retry");
+            Spark::ModuleLog::Error("[TF] outfit shutdown checkpoint failed; in-memory state retained for retry");
             return false;
         }
         m_boundChars.clear();

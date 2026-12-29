@@ -21,7 +21,7 @@
 #include "Game/TFPlayerSystem.h"
 #include "Net/TFClientNet.h"
 #include "UI/TFHUDInternal.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <cmath>
@@ -81,7 +81,7 @@ namespace Terrafront
         events.Subscribe<EvPlayerDamaged>([this](const EvPlayerDamaged& e) { OnPlayerDamagedBus(e); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFHUD initialized");
+        Spark::ModuleLog::Info("[TF] TFHUD initialized");
         return true;
     }
 

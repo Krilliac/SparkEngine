@@ -16,8 +16,8 @@
 #include "Net/TFReplication.h"
 #include "World/TFWorldSetup.h"
 
-#include "Camera/SparkEngineCamera.h"
-#include "Input/InputManager.h"
+#include <Spark/SparkEngineCamera.h>
+#include <Spark/NativeInput.h>
 #include "Spark/IEngineContext.h"
 
 #include <algorithm>
@@ -51,22 +51,23 @@ namespace Terrafront
             return;
         }
 
-        InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
+        InputManager* device = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
         const bool scripted = m_clock < m_scriptedMoveUntil;
-        if (!input && !scripted)
+        if (!device && !scripted)
             return;
 
         uint16_t buttons = 0;
         float moveX = 0.0f, moveY = 0.0f;
-        if (input)
+        if (device)
         {
+            const Spark::NativeInput input(*device);
             // --- mouse look (camera owns the angles; we read them back) -------
             // Module-owned camera: the engine context camera slot is empty in
             // module mode (see TFWorldSetup::GetCamera).
             SparkEngineCamera* cam = m_ctx->world ? m_ctx->world->GetCamera() : nullptr;
             if (cam)
             {
-                const auto [dx, dy] = input->GetMouseDelta();
+                const auto [dx, dy] = input.GetMouseDelta();
                 if (dx != 0)
                     cam->Yaw(static_cast<float>(dx) * kMouseSens);
                 if (dy != 0)
@@ -77,34 +78,34 @@ namespace Terrafront
             }
 
             // --- buttons + axes ------------------------------------------------
-            if (input->IsMouseButtonDown(0))
+            if (input.IsMouseButtonDown(0))
             {
                 buttons |= TFB_Fire;
                 if (m_ctx->weapons)
                     m_ctx->weapons->ClientTriggerFire(); // RoF-paced internally
             }
-            if (input->IsMouseButtonDown(1))
+            if (input.IsMouseButtonDown(1))
                 buttons |= TFB_AltFire;
-            if (input->IsKeyDown(kVkSpace))
+            if (input.IsKeyDown(kVkSpace))
                 buttons |= TFB_Jump;
-            if (input->IsKeyDown(kVkControl))
+            if (input.IsKeyDown(kVkControl))
                 buttons |= TFB_Crouch;
-            if (input->IsKeyDown(kVkShift))
+            if (input.IsKeyDown(kVkShift))
                 buttons |= TFB_Sprint;
-            if (input->WasKeyPressed('R'))
+            if (input.WasKeyPressed('R'))
                 buttons |= TFB_Reload;
-            if (input->IsKeyDown('E'))
+            if (input.IsKeyDown('E'))
                 buttons |= TFB_Interact;
-            if (input->IsKeyDown('F'))
+            if (input.IsKeyDown('F'))
                 buttons |= TFB_Ability;
 
-            if (input->IsKeyDown('D'))
+            if (input.IsKeyDown('D'))
                 moveX += 1.0f;
-            if (input->IsKeyDown('A'))
+            if (input.IsKeyDown('A'))
                 moveX -= 1.0f;
-            if (input->IsKeyDown('W'))
+            if (input.IsKeyDown('W'))
                 moveY += 1.0f;
-            if (input->IsKeyDown('S'))
+            if (input.IsKeyDown('S'))
                 moveY -= 1.0f;
         }
 

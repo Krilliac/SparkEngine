@@ -17,15 +17,15 @@
 #include "Game/TFServerValidation.h" // W13 anti-cheat lane: movement/fire-origin sanity (see file header)
 #include "Game/TFSquadSystem.h"
 
-#include "Engine/ECS/Components.h"
+#include <Spark/NativeDiagnostics.h>
 #include "Spark/IEngineContext.h"
-#include "Physics/PhysicsSystem.h" // TF vehicle physics: single per-process step
-#include "Utils/LogMacros.h"
+#include <Spark/NativePhysics.h> // TF vehicle physics: single per-process step
+#include <Spark/ModuleLog.h>
 #include "Utils/TFPerfCounters.h" // TF-W13 server-perf lane
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
-#include "Utils/EventBus.h"
+#include <Spark/NativeNetwork.h>
+#include <Spark/EventBus.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -78,7 +78,7 @@ namespace Terrafront
             }
         }
 #endif
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFServerSim initialized");
+        Spark::ModuleLog::Info("[TF] TFServerSim initialized");
         return true;
     }
 
@@ -88,9 +88,9 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         // A destination authority must have its database bound before any player logs in, or it cannot accept a
         // handoff. Opening does file I/O and logs on failure, so a failed attempt is retried at most every 5 s.
-        auto& network = Spark::Net::NetworkManager::GetInstance();
+        auto& network = Spark::Net::NativeNetwork::GlobalManager();
         if (m_initialized && m_ctx && m_ctx->IsAuthority() && m_ctx->db && !m_ctx->db->IsOpen() &&
-            network.IsInitialized() && network.GetRole() == Spark::Net::NetworkRole::Server)
+            Spark::Net::NativeNetwork::InstanceGetRole(network) == Spark::Net::NativeNetworkRole::Server)
         {
             m_dbOpenRetrySeconds -= deltaTime;
             if (m_dbOpenRetrySeconds <= 0.0f)
@@ -108,9 +108,9 @@ namespace Terrafront
             return;
 
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        const bool serverUp =
-            nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server && m_ctx->IsAuthority();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        const bool serverUp = Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server &&
+                              m_ctx->IsAuthority();
         if (serverUp && !m_handlersRegistered)
             RegisterNetHandlers();
         else if (!serverUp && m_handlersRegistered)
@@ -124,18 +124,17 @@ namespace Terrafront
             TickAuthoritative(fixedDeltaTime);
 
             // TF vehicle physics: the SINGLE per-process Jolt step (module-driven
-            // stepping contract, Physics/PhysicsSystem.h). Runs after movement so
+            // stepping contract, Spark/NativePhysics.h). Runs after movement so
             // TFVehicleSystem::FixedUpdate — next in Main.cpp fixed-update order —
             // reads back a fresh hull pose and queues forces for the next step.
-            // StepFixed no-ops (returns 0) when Jolt is unavailable. NEVER add a
+            // StepFixed no-ops when Jolt is unavailable. NEVER add a
             // second Update()/StepFixed() caller in this process (double-stepping).
             if (m_ctx->engine)
             {
                 if (auto* physics = m_ctx->engine->GetPhysics())
                 {
                     TFPerfCounters::ScopedTimer perfPhysics(TFPerfCounters::Phase::PhysicsStep);
-                    physics->SetTimeStep(fixedDeltaTime);
-                    physics->StepFixed(1, 1.0f);
+                    Spark::NativePhysics(*physics).StepFixed(fixedDeltaTime);
                 }
             }
         }
@@ -218,7 +217,7 @@ namespace Terrafront
         if (faction != FactionId::MRA && faction != FactionId::AUC && faction != FactionId::HLX)
             return;
         m_factions[player] = faction;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] Player %u joined %s", player, FactionName(faction));
+        Spark::ModuleLog::Info("[TF] Player {} joined {}", player, FactionName(faction));
     }
 
     uint64_t TFServerSim::ActiveCharacterOf(PlayerId player) const
@@ -335,17 +334,9 @@ namespace Terrafront
         World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
         if (world)
         {
-            const auto e = static_cast<EntityID>(ev.pawn);
-            if (world->GetRegistry().valid(e))
-            {
-                if (const Transform* t = world->GetComponent<Transform>(e))
-                {
-                    ms.pos[0] = t->position.x;
-                    ms.pos[1] = t->position.y;
-                    ms.pos[2] = t->position.z;
-                    ms.yaw = t->rotation.y / kRadToDeg;
-                }
-            }
+            float rotation[3], scale[3];
+            if (Spark::NativeDiagnostics::WorldGetTransform(*world, ev.pawn, ms.pos, rotation, scale))
+                ms.yaw = rotation[1] / kRadToDeg;
         }
 
         m_move[ev.player] = ms;

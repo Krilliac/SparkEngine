@@ -8,11 +8,45 @@
 #ifdef ENABLE_NETWORKING
 
 #include <cmath>
+#include <cstring>
 
 namespace MMO
 {
     namespace
     {
+        uint16_t ReadLeUint16(std::span<const uint8_t> data, std::size_t& offset)
+        {
+            const uint16_t value = static_cast<uint16_t>(data[offset]) | (static_cast<uint16_t>(data[offset + 1]) << 8);
+            offset += 2;
+            return value;
+        }
+
+        uint32_t ReadLeUint32(std::span<const uint8_t> data, std::size_t& offset)
+        {
+            uint32_t value = 0;
+            for (int i = 0; i < 4; ++i)
+            {
+                value |= static_cast<uint32_t>(data[offset++]) << (i * 8);
+            }
+            return value;
+        }
+
+        float ReadLeFloat(std::span<const uint8_t> data, std::size_t& offset)
+        {
+            const uint32_t bits = ReadLeUint32(data, offset);
+            float value = 0.0f;
+            std::memcpy(&value, &bits, sizeof(float));
+            return value;
+        }
+
+        DirectX::XMFLOAT3 ReadLeVector3(std::span<const uint8_t> data, std::size_t& offset)
+        {
+            const float x = ReadLeFloat(data, offset);
+            const float y = ReadLeFloat(data, offset);
+            const float z = ReadLeFloat(data, offset);
+            return {x, y, z};
+        }
+
         bool IsFiniteVector(const DirectX::XMFLOAT3& value)
         {
             return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
@@ -44,15 +78,15 @@ namespace MMO
             return std::nullopt;
         }
 
-        Spark::Net::NetBuffer buffer;
-        buffer.WriteBytes(payload.data(), payload.size());
-        (void)buffer.ReadUint32(); // Client-chosen network ID: identity comes from the sender, never the wire.
+        std::size_t offset = 0;
+        (void)ReadLeUint32(payload,
+                           offset); // Client-chosen network ID: identity comes from the sender, never the wire.
         ClientStateRequest request;
-        request.position = buffer.ReadVector3();
-        request.rotation = buffer.ReadVector3();
-        request.velocity = buffer.ReadVector3();
-        const uint16_t propertyCount = buffer.ReadUint16();
-        if (buffer.HasError() || buffer.RemainingBytes() != 0 || propertyCount != 0)
+        request.position = ReadLeVector3(payload, offset);
+        request.rotation = ReadLeVector3(payload, offset);
+        request.velocity = ReadLeVector3(payload, offset);
+        const uint16_t propertyCount = ReadLeUint16(payload, offset);
+        if (offset != payload.size() || propertyCount != 0)
         {
             return std::nullopt;
         }

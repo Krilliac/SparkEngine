@@ -22,12 +22,13 @@
 #include "Net/TFClientNet.h"      // connection telemetry read
 #include "World/TFRegionSystem.h" // territory tally & dominion read
 #include "World/TFWorldSetup.h"
-#include "Camera/SparkEngineCamera.h"
 #include "UI/TFHUDInternal.h"
 #include "UI/TFKeybinds.h"
 #include "UI/TFMapScreen.h"
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
+
+#include <Spark/IEngineContext.h>
+#include <Spark/NativeInput.h>
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -170,10 +171,10 @@ namespace Terrafront
             m_focusChatInput = true;
             if (m_ctx->engine && m_ctx->engine->GetInput())
             {
-                InputManager* input = m_ctx->engine->GetInput();
-                m_chatReleasedMouse = input->IsMouseCaptured();
+                const Spark::NativeInput input(*m_ctx->engine->GetInput());
+                m_chatReleasedMouse = input.IsMouseCaptured();
                 if (m_chatReleasedMouse)
-                    input->CaptureMouse(false);
+                    input.CaptureMouse(false);
             }
         }
         if (m_chatOpen && ImGui::IsKeyPressed(ImGuiKey_Escape, false))

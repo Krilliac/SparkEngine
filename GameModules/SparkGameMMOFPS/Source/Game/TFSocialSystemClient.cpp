@@ -9,10 +9,10 @@
 
 #include "Game/TFSocialSystemInternal.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <cstdio>
@@ -124,7 +124,7 @@ namespace Terrafront
         std::snprintf(line, sizeof(line), "%s '%s': %s", OpName(static_cast<SocialOp>(rep.op)), name.c_str(),
                       ResultName(static_cast<SocialOpResult>(rep.result)));
         m_lastOpFeedback = line;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] social: %s", line);
+        Spark::ModuleLog::Info("[TF] social: {}", line);
     }
 
     void TFSocialSystem::ClientHandleList(const void* data, size_t size)
@@ -213,27 +213,30 @@ namespace Terrafront
 
     bool TFSocialSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFSocialSystem::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
-        nm.RegisterHandler(static_cast<MessageType>(kTFSocialMsg_OpReply), [this](const NetworkMessage& m)
-                           { ClientHandleOpReply(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFSocialMsg_List),
-                           [this](const NetworkMessage& m) { ClientHandleList(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(kTFSocialMsg_Roster),
-                           [this](const NetworkMessage& m) { ClientHandleRoster(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(kTFSocialMsg_OpReply),
+            [this](const NetworkMessage& m) { ClientHandleOpReply(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFSocialMsg_List),
+                                                           [this](const NetworkMessage& m)
+                                                           { ClientHandleList(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFSocialMsg_Roster),
+                                                           [this](const NetworkMessage& m)
+                                                           { ClientHandleRoster(m.payload.data(), m.payload.size()); });
 
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] social mirror handlers registered");
+        Spark::ModuleLog::Info("[TF] social mirror handlers registered");
     }
 
     void TFSocialSystem::ReleaseClientHandlers()
@@ -242,10 +245,10 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (uint16_t id : {kTFSocialMsg_OpReply, kTFSocialMsg_List, kTFSocialMsg_Roster})
         {
-            nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(id));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(id));
         }
         m_clientHandlers = false;
     }

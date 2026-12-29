@@ -17,10 +17,10 @@
 #include "UI/TFHUD.h"
 #include "World/TFWorldSetup.h"
 
-#include "Utils/SparkConsole.h"
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -138,8 +138,8 @@ namespace Terrafront
             }
         }
         if (!reply.accepted && reply.reason != 2) // reason 2 = respawn timer (normal, retried)
-            Spark::SimpleConsole::GetInstance().LogWarning("[TF] spawn DENIED p" + std::to_string(player) + " reason " +
-                                                           std::to_string(reply.reason));
+            Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, "[TF] spawn DENIED p" + std::to_string(player) +
+                                                                           " reason " + std::to_string(reply.reason));
         SendSpawnReply(player, reply);
     }
 
@@ -162,15 +162,15 @@ namespace Terrafront
 #ifdef ENABLE_NETWORKING
         if (m_ctx && m_ctx->role != NetRole::Standalone)
         {
-            auto& nm = Spark::Net::NetworkManager::GetInstance();
-            if (nm.IsInitialized())
+            auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+            if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::None)
             {
                 Spark::Net::NetworkMessage msg;
                 msg.type = static_cast<Spark::Net::MessageType>(static_cast<uint16_t>(TFMsg::SpawnReply));
                 msg.channel = Spark::Net::ChannelType::Reliable;
                 msg.payload.resize(sizeof(reply));
                 std::memcpy(msg.payload.data(), &reply, sizeof(reply));
-                nm.SendToClient(player, msg);
+                Spark::Net::NativeNetwork::InstanceSendToClient(nm, player, msg);
             }
         }
 #endif

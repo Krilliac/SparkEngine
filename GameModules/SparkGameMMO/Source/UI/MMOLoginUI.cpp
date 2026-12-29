@@ -6,10 +6,10 @@
 #include "MMOLoginUI.h"
 #include "Account/MMOAccountSystem.h"
 #include "Character/MMOCharacterSystem.h"
-#include "Engine/Networking/NetworkManager.h"
 #include "Session/MMOSessionGate.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeNetwork.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <Spark/UiTheme.h>
@@ -60,8 +60,8 @@ namespace MMO
         m_loginPassword.Clear();
         std::memset(m_registerEmail, 0, sizeof(m_registerEmail));
         std::memset(m_createName, 0, sizeof(m_createName));
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO Login UI initialized");
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Login UI initialized");
+        Spark::ModuleLog::Info(m_context, "MMO Login UI initialized");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Login UI initialized");
         return true;
     }
 
@@ -189,7 +189,7 @@ namespace MMO
     bool MMOLoginUI::IsClientNetworkRole() const
     {
         const auto* netMgr = ResolveNetworkManager();
-        return netMgr && netMgr->GetRole() == Spark::Net::NetworkRole::Client;
+        return netMgr && Spark::Net::NativeNetwork::InstanceGetRole(*netMgr) == Spark::Net::NativeNetworkRole::Client;
     }
 
     void MMOLoginUI::BindClientAuth(Spark::Net::NetworkManager* netMgr, ClientAuthCallback authCallback)
@@ -287,8 +287,7 @@ namespace MMO
 
         if (result.success)
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "Login UI: login successful for %.*s",
-                           static_cast<int>(username.size()), username.data());
+            Spark::ModuleLog::Info(m_context, "Login UI: login successful for {}", username);
             m_sessionToken = result.sessionToken;
             m_loggedInAccountId = result.accountId;
             m_loginError.clear();
@@ -403,7 +402,7 @@ namespace MMO
 
     void MMOLoginUI::ReturnToLogin()
     {
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Login UI: returning to login screen");
+        Spark::ModuleLog::Debug(m_context, "Login UI: returning to login screen");
         if (!IsClientNetworkRole() && !m_sessionToken.empty() && m_accountSys)
         {
             m_accountSys->Logout(m_sessionToken);
@@ -550,9 +549,9 @@ namespace MMO
         }
         if (!characterName.empty())
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "Login UI: entering world as %.*s",
-                           static_cast<int>(characterName.size()), characterName.data());
-            Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Entering world as " + std::string(characterName));
+            Spark::ModuleLog::Info(m_context, "Login UI: entering world as {}", characterName);
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_context,
+                                                     "[MMO] Entering world as " + std::string(characterName));
         }
         return true;
     }

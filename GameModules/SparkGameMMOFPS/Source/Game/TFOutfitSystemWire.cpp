@@ -11,10 +11,10 @@
 #include "Game/TFOutfitSystemInternal.h"
 #include "Net/TFClientNet.h"
 #include "Net/TFServerSim.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -128,15 +128,15 @@ namespace Terrafront
             return;
         }
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = Spark::Net::ChannelType::Reliable;
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
-        nm.SendToClient(player, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, player, msg);
 #endif
     }
 
@@ -411,26 +411,27 @@ namespace Terrafront
 
     bool TFOutfitSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFOutfitSystem::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
         for (uint16_t id : {kTFMsgOutfitReply, kTFMsgOutfitRoster, kTFMsgOutfitTagUpdate, kTFMsgOutfitInvite,
                             kTFMsgOutfitLeaderboard})
         {
-            nm.RegisterHandler(static_cast<MessageType>(id), [this, id](const NetworkMessage& m)
-                               { ClientHandleWire(id, m.payload.data(), m.payload.size()); });
+            Spark::Net::NativeNetwork::InstanceRegisterHandler(
+                nm, static_cast<MessageType>(id),
+                [this, id](const NetworkMessage& m) { ClientHandleWire(id, m.payload.data(), m.payload.size()); });
         }
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] outfit mirror handlers registered");
+        Spark::ModuleLog::Info("[TF] outfit mirror handlers registered");
     }
 
     void TFOutfitSystem::ReleaseClientHandlers()
@@ -439,10 +440,10 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (uint16_t id : {kTFMsgOutfitReply, kTFMsgOutfitRoster, kTFMsgOutfitTagUpdate, kTFMsgOutfitInvite,
                             kTFMsgOutfitLeaderboard})
-            nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(id));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(id));
         m_clientHandlers = false;
     }
 

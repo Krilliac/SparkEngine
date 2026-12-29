@@ -22,12 +22,12 @@
 #include "UI/TFScoreboard.h"
 #include "World/TFTravelSystem.h"
 
-#include "Utils/LogMacros.h"
-#include "Utils/SecureMemory.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/SecureMemory.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -48,10 +48,13 @@ namespace Terrafront
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
         auto route = [&nm](TFMsg id, auto&& fn)
-        { nm.RegisterHandler(static_cast<MessageType>(static_cast<uint16_t>(id)), std::forward<decltype(fn)>(fn)); };
+        {
+            Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(static_cast<uint16_t>(id)),
+                                                               std::forward<decltype(fn)>(fn));
+        };
 
         route(TFMsg::WorldWelcome,
               [this](const NetworkMessage& m) { OnWorldWelcome(m.payload.data(), m.payload.size()); });
@@ -98,7 +101,7 @@ namespace Terrafront
               [this](const NetworkMessage& m) { OnUnlockReply(m.payload.data(), m.payload.size()); });
 
         m_handlersRegistered = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] client TFMsg handlers registered");
+        Spark::ModuleLog::Info("[TF] client TFMsg handlers registered");
     }
 
     void TFClientNet::ReleaseClientHandlers()
@@ -109,14 +112,15 @@ namespace Terrafront
         // handler. Inside the module's teardown scope NetworkManager leaves a slot the replacement already
         // owns untouched.
         using Spark::Net::MessageType;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (TFMsg id :
              {TFMsg::WorldWelcome, TFMsg::ContinentIdentity, TFMsg::SpawnReply, TFMsg::HitConfirm, TFMsg::DamageEvent,
               TFMsg::KillEvent, TFMsg::XPEvent, TFMsg::RegionState, TFMsg::CaptureTick, TFMsg::ChatMsg, TFMsg::SquadMsg,
               TFMsg::LoginChallenge, TFMsg::LoginReply, TFMsg::RegisterReply, TFMsg::CharListReply,
               TFMsg::CharCreateReply, TFMsg::CharDeleteReply, TFMsg::RedeployReply, TFMsg::UnlockReply})
         {
-            nm.UnregisterHandler(static_cast<MessageType>(static_cast<uint16_t>(id)));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                                 static_cast<MessageType>(static_cast<uint16_t>(id)));
         }
         m_handlersRegistered = false;
     }
@@ -229,9 +233,9 @@ namespace Terrafront
         if (w.yourFaction != 0)
             m_ctx->localFaction = static_cast<FactionId>(w.yourFaction);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] WorldWelcome: player %u, faction %s, %u regions, server t=%ums",
-                       w.yourPlayerId, FactionTag(static_cast<FactionId>(w.yourFaction)),
-                       static_cast<unsigned>(w.regionCount), w.serverTimeMs);
+        Spark::ModuleLog::Info("[TF] WorldWelcome: player {}, faction {}, {} regions, server t={}ms", w.yourPlayerId,
+                               FactionTag(static_cast<FactionId>(w.yourFaction)), static_cast<unsigned>(w.regionCount),
+                               w.serverTimeMs);
 
         // Faction picked before the connection existed: assert it now.
         if (w.yourFaction == 0 && m_ctx->localFaction != FactionId::None)
@@ -264,7 +268,7 @@ namespace Terrafront
         const std::string& localKey = m_ctx->data->GetContinent().key;
         if (!end || !SavePaths::IsValidContinentKey(serverKey))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] malformed continent identity from the server ignored");
+            Spark::ModuleLog::Warn("[TF] malformed continent identity from the server ignored");
             return;
         }
         if (serverKey == localKey)
@@ -272,20 +276,20 @@ namespace Terrafront
             return;
         }
 
-        // The scene, collision and region lattice were built for localKey at boot (tf_continent is
-        // RequiresRestart), so entering this server's world would put the pawn on the wrong continent.
+        // The scene, collision and region lattice were built for localKey at boot.
+        // Joining a different continent requires a restart.
         const std::string refusal = "[TF] server hosts continent '" + serverKey + "' but this client loaded '" +
                                     localKey + "'; restart with TF_CONTINENT=" + serverKey;
-        SPARK_LOG_WARN(Spark::LogCategory::Game, "%s", refusal.c_str());
-        Spark::SimpleConsole::GetInstance().LogWarning(refusal);
+        Spark::ModuleLog::Warn("{}", refusal.c_str());
+        Spark::NativeDiagnostics::ConsoleLogWarning(m_ctx->engine, refusal);
         // NetworkManager::Update invokes this observer from a copy with its API lock released and stops the rest
         // of the batch once the connection's lifecycle changes, so disconnecting here also drops the
         // TF_WorldWelcome queued behind this message. Same pair as TFTravelSystem::ApplyPendingContinentHop.
         Disconnect();
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::None)
         {
-            nm.Disconnect();
+            Spark::Net::NativeNetwork::InstanceDisconnect(nm);
         }
     }
 
@@ -305,15 +309,14 @@ namespace Terrafront
             SeedPredictionAt(pos);
             if (m_ctx->hud)
                 m_ctx->hud->SetRespawnState(false, 0.0f);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] spawn accepted: entity %u at (%.0f %.0f %.0f)", rep.entityId,
-                           rep.posX, rep.posY, rep.posZ);
+            Spark::ModuleLog::Info("[TF] spawn accepted: entity {} at ({:.0f} {:.0f} {:.0f})", rep.entityId, rep.posX,
+                                   rep.posY, rep.posZ);
         }
         else if (m_ctx->hud)
         {
             if (rep.reason == 2) // respawn timer running
                 m_ctx->hud->SetRespawnState(true, rep.respawnDelay);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] spawn rejected (reason %u)",
-                           static_cast<unsigned>(rep.reason));
+            Spark::ModuleLog::Info("[TF] spawn rejected (reason {})", static_cast<unsigned>(rep.reason));
         }
     }
 
@@ -394,7 +397,7 @@ namespace Terrafront
             // An out-of-policy challenge (or one nobody asked for) fails this login locally.
             m_scram.Clear();
             m_session.ApplyLoginReply(false, 0, error);
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] login challenge refused by the client policy");
+            Spark::ModuleLog::Warn("[TF] login challenge refused by the client policy");
             if (m_ctx->loginFlow)
             {
                 m_ctx->loginFlow->OnLoginReply(false, static_cast<uint8_t>(error), 0);
@@ -415,15 +418,15 @@ namespace Terrafront
         // account's ServerKey. A server that skipped or forged the check is refused.
         if (rep.ok != 0 && !m_scram.VerifyServer(rep))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] login reply failed server-signature verification");
+            Spark::ModuleLog::Warn("[TF] login reply failed server-signature verification");
             rep.ok = 0;
             rep.err = static_cast<uint8_t>(TFAuthErr::ServerError);
             rep.accountId = 0;
         }
         m_scram.Clear();
         m_session.ApplyLoginReply(rep.ok != 0, rep.accountId, static_cast<TFAuthErr>(rep.err));
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] login reply: ok=%d err=%u account=%llu", rep.ok,
-                       static_cast<unsigned>(rep.err), static_cast<unsigned long long>(rep.accountId));
+        Spark::ModuleLog::Info("[TF] login reply: ok={} err={} account={}", rep.ok, static_cast<unsigned>(rep.err),
+                               static_cast<unsigned long long>(rep.accountId));
         if (m_ctx->loginFlow)
             m_ctx->loginFlow->OnLoginReply(rep.ok != 0, rep.err, rep.accountId);
     }
@@ -435,8 +438,8 @@ namespace Terrafront
         TF_AuthReply rep;
         std::memcpy(&rep, data, sizeof(rep));
         m_session.lastAuthError = static_cast<TFAuthErr>(rep.err);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] register reply: ok=%d err=%u account=%llu", rep.ok,
-                       static_cast<unsigned>(rep.err), static_cast<unsigned long long>(rep.accountId));
+        Spark::ModuleLog::Info("[TF] register reply: ok={} err={} account={}", rep.ok, static_cast<unsigned>(rep.err),
+                               static_cast<unsigned long long>(rep.accountId));
         if (m_ctx->loginFlow)
             m_ctx->loginFlow->OnRegisterReply(rep.ok != 0, rep.err);
     }
@@ -452,12 +455,11 @@ namespace Terrafront
         // holds a name that C-string sinks could over-read.
         if (!m_session.ApplyCharListReply(rep))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] malformed char list reply rejected (count=%u)",
-                           static_cast<unsigned>(rep.count));
+            Spark::ModuleLog::Warn("[TF] malformed char list reply rejected (count={})",
+                                   static_cast<unsigned>(rep.count));
             return;
         }
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] char list reply: %u character(s)",
-                       static_cast<unsigned>(rep.count));
+        Spark::ModuleLog::Info("[TF] char list reply: {} character(s)", static_cast<unsigned>(rep.count));
         if (m_ctx->loginFlow)
             m_ctx->loginFlow->OnCharList(rep);
     }
@@ -470,8 +472,8 @@ namespace Terrafront
         std::memcpy(&rep, data, sizeof(rep));
         m_session.lastCharacterError = static_cast<TFCharErr>(rep.err);
         m_session.lastCharacterId = rep.charId;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] char create reply: ok=%d err=%u charId=%llu", rep.ok,
-                       static_cast<unsigned>(rep.err), static_cast<unsigned long long>(rep.charId));
+        Spark::ModuleLog::Info("[TF] char create reply: ok={} err={} charId={}", rep.ok, static_cast<unsigned>(rep.err),
+                               static_cast<unsigned long long>(rep.charId));
         if (m_ctx->loginFlow)
             m_ctx->loginFlow->OnCharOpReply(rep.ok != 0, rep.err, rep.charId);
     }
@@ -484,8 +486,8 @@ namespace Terrafront
         std::memcpy(&rep, data, sizeof(rep));
         m_session.lastCharacterError = static_cast<TFCharErr>(rep.err);
         m_session.lastCharacterId = rep.charId;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] char delete reply: ok=%d err=%u charId=%llu", rep.ok,
-                       static_cast<unsigned>(rep.err), static_cast<unsigned long long>(rep.charId));
+        Spark::ModuleLog::Info("[TF] char delete reply: ok={} err={} charId={}", rep.ok, static_cast<unsigned>(rep.err),
+                               static_cast<unsigned long long>(rep.charId));
         if (m_ctx->loginFlow)
             m_ctx->loginFlow->OnCharOpReply(rep.ok != 0, rep.err, rep.charId);
     }
@@ -497,8 +499,7 @@ namespace Terrafront
         TF_UnlockReply rep{};
         std::memcpy(&rep, data, sizeof(rep));
         rep.unlockKey[sizeof(rep.unlockKey) - 1] = '\0';
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] unlock reply: result=%u key=%s",
-                       static_cast<unsigned>(rep.result), rep.unlockKey);
+        Spark::ModuleLog::Info("[TF] unlock reply: result={} key={}", static_cast<unsigned>(rep.result), rep.unlockKey);
     }
 
 #endif // ENABLE_NETWORKING

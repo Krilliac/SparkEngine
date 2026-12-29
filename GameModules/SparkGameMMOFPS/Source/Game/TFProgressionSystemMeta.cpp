@@ -15,8 +15,8 @@
 #include "Game/TFServerValidation.h"  // TF-110: forged loadout-ext audit
 #include "Net/TFServerSim.h"          // TF-110: audit timestamp clock
 #include "Persistence/TFUnlockTree.h" // W6 progression expansion: unlock table
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
 #include "World/TFAssetPaths.h"
 #include "World/TFWorldSetup.h"
 
@@ -114,8 +114,8 @@ namespace Terrafront
         m_dirty = true; // prompt durability for purchases (2 s debounce path)
 
         SendXPEvent(player, 0, kXPReasonUnlock);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] player %u unlocked '%s' (%s, %u flux)", player, def->key,
-                       def->name, def->fluxCost);
+        Spark::ModuleLog::Info("[TF] player {} unlocked '{}' ({}, {} flux)", player, def->key, def->name,
+                               def->fluxCost);
         return TFUnlockResult::Ok;
     }
 
@@ -251,19 +251,19 @@ namespace Terrafront
         const std::filesystem::path resolvedSuitsPath = ResolveContentFilesystemPath(contentRoot, kSuitsJsonPath);
         if (resolvedSuitsPath.empty())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] suits: cannot resolve %s (no passives)", kSuitsJsonPath);
+            Spark::ModuleLog::Warn("[TF] suits: cannot resolve {} (no passives)", kSuitsJsonPath);
             return;
         }
         std::string text;
         if (!ReadAllText(resolvedSuitsPath, text))
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] suits: cannot open %s (no passives)", kSuitsJsonPath);
+            Spark::ModuleLog::Warn("[TF] suits: cannot open {} (no passives)", kSuitsJsonPath);
             return;
         }
         const Spark::Json::Value root = Spark::Json::Parse(text);
         if (!root.IsObject() || !root.HasKey("suits") || !root["suits"].IsArray())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] suits: %s malformed (no passives)", kSuitsJsonPath);
+            Spark::ModuleLog::Warn("[TF] suits: {} malformed (no passives)", kSuitsJsonPath);
             return;
         }
         const Spark::Json::Value& suits = root["suits"];
@@ -288,8 +288,7 @@ namespace Terrafront
                 def.healthMult = static_cast<float>(s["healthMult"].AsNumber(1.0));
             m_suits.emplace(def.key, def);
         }
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] suits: %zu passives loaded from %s", m_suits.size(),
-                       kSuitsJsonPath);
+        Spark::ModuleLog::Info("[TF] suits: {} passives loaded from {}", m_suits.size(), kSuitsJsonPath);
     }
 
     const TFSuitDef* TFProgressionSystem::SuitDefFor(PlayerId player) const

@@ -4,8 +4,8 @@
  */
 
 #include "MMOReputationSystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -109,9 +109,9 @@ namespace MMO
     {
         m_context = context;
         RegisterDefaultFactions();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO reputation system initialized: %zu factions", m_factions.size());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Reputation system initialized (" +
-                                                    std::to_string(m_factions.size()) + " factions)");
+        Spark::ModuleLog::Info(m_context, "MMO reputation system initialized: {} factions", m_factions.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Reputation system initialized (" +
+                                                                std::to_string(m_factions.size()) + " factions)");
         return true;
     }
 
@@ -222,11 +222,10 @@ namespace MMO
 
         if (standing.tier != oldTier)
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "Reputation tier changed: %s -> tier %d (rep=%d)",
-                           def->name.c_str(), static_cast<int>(standing.tier), standing.reputation);
-            auto& console = Spark::SimpleConsole::GetInstance();
-            console.LogInfo("[MMO] Reputation with " + def->name + " changed to " +
-                            std::to_string(static_cast<int>(standing.tier)));
+            Spark::ModuleLog::Info(m_context, "Reputation tier changed: {} -> tier {} (rep={})", def->name,
+                                   static_cast<int>(standing.tier), standing.reputation);
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Reputation with " + def->name + " changed to " +
+                                                                    std::to_string(static_cast<int>(standing.tier)));
         }
 
         // Spillover to allies

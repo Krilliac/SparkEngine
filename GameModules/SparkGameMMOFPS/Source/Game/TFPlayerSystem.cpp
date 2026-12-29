@@ -24,10 +24,10 @@
 #include "Game/TFServerValidation.h"  // W13 anti-cheat lane: recycled-PlayerId counter hygiene
 #include "Net/TFServerSim.h"
 
-#include "Engine/ECS/Components.h"
+#include "Game/TFWorldAccess.h"
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -60,7 +60,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFPlayerSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFPlayerSystem initialized");
         return true;
     }
 
@@ -102,17 +102,18 @@ namespace Terrafront
         if (!world)
             return 0;
 
-        EntityID e = world->CreateEntity("TF_Pawn_P" + std::to_string(player));
-        if (static_cast<uint32_t>(e) == 0)
+        uint32_t e = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_Pawn_P" + std::to_string(player));
+        if (e == 0)
         {
             // Entity id 0 means "no pawn" in the frozen W1 contract — park it on a
             // never-destroyed placeholder and take the next id for the pawn.
-            e = world->CreateEntity("TF_Pawn_P" + std::to_string(player));
+            e = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_Pawn_P" + std::to_string(player));
         }
 
-        Transform& t = world->AddComponent<Transform>(e);
+        TFTransformState t;
         t.position = {pos[0], pos[1], pos[2]};
         t.rotation.y = yaw * kRadToDeg;
+        t.Save(*world, e);
 
         const ClassDef* cd = (m_ctx->data && m_ctx->data->IsLoaded()) ? m_ctx->data->GetClass(cls) : nullptr;
         float maxHealth = cd ? cd->health : 500.0f;
@@ -128,20 +129,18 @@ namespace Terrafront
             maxShield *= m_ctx->progression->SuitShieldMult(player);
         }
 
-        HealthComponent& hc = world->AddComponent<HealthComponent>(e);
-        hc.health = maxHealth;
-        hc.maxHealth = maxHealth;
+        Spark::NativeDiagnostics::WorldSetHealth(*world, e, maxHealth, maxHealth);
 
-        NetworkIdentity& ni = world->AddComponent<NetworkIdentity>(e);
-        ni.networkID = static_cast<uint32_t>(e);
-        ni.ownerClientID = player;
-        ni.isLocalAuthority = true; // this process is the simulation authority
+        Spark::NativeDiagnostics::WorldSetNetworkIdentity(*world, e, e, player,
+                                                          true); // this process is the simulation authority
 
-        world->AddComponent<TFFactionComp>(e).faction = faction;
-        world->AddComponent<TFClassComp>(e).cls = cls;
-        world->AddComponent<TFPawnComp>(e).owner = player;
+        Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFFactionComp>(*world, e, "TF::TFFactionComp").faction =
+            faction;
+        Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFClassComp>(*world, e, "TF::TFClassComp").cls = cls;
+        Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFPawnComp>(*world, e, "TF::TFPawnComp").owner = player;
 
-        TFShieldComp& sh = world->AddComponent<TFShieldComp>(e);
+        TFShieldComp& sh =
+            Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFShieldComp>(*world, e, "TF::TFShieldComp");
         sh.cur = maxShield;
         sh.max = maxShield;
         if (const FactionDef* fd =
@@ -152,10 +151,12 @@ namespace Terrafront
                 sh.regenDelay = std::max(0.0f, sh.regenDelay * m_ctx->progression->SuitRegenDelayMult(player));
         }
 
-        TFPawnMoveComp& mv = world->AddComponent<TFPawnMoveComp>(e);
+        TFPawnMoveComp& mv =
+            Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFPawnMoveComp>(*world, e, "TF::TFPawnMoveComp");
         mv.yaw = yaw;
 
-        TFWeaponHeldComp& wh = world->AddComponent<TFWeaponHeldComp>(e);
+        TFWeaponHeldComp& wh =
+            Spark::NativeDiagnostics::WorldEnsureCustomComponent<TFWeaponHeldComp>(*world, e, "TF::TFWeaponHeldComp");
         wh.weaponId = PickDefaultWeapon(faction, cls);
         if (const WeaponDef* wd =
                 (wh.weaponId != kInvalidWeapon && m_ctx->data) ? m_ctx->data->GetWeapon(wh.weaponId) : nullptr)
@@ -169,9 +170,9 @@ namespace Terrafront
         // First-person local pawns render no body (W1; TF-W4: shadow-only body).
         const bool isLocalFirstPerson = m_ctx->HasLocalPlayer() && player == m_ctx->localPlayer;
         if (!isLocalFirstPerson)
-            AttachPawnVisual(static_cast<uint32_t>(e), faction, cls);
+            AttachPawnVisual(e, faction, cls);
 
-        return static_cast<uint32_t>(e);
+        return e;
     }
 
     EntityId TFPlayerSystem::ServerSpawnPawn(PlayerId player, FactionId faction, ClassId cls, const float pos[3],
@@ -194,11 +195,12 @@ namespace Terrafront
             // capture XP radius). Root cause seen 2026-07-10: the headless engine
             // boot registered no World service, so every dedicated-server pawn sat
             // at the origin and capture never ticked.
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF] pawn for player %u has NO ECS entity (engine GetWorld() null?) — position-driven "
-                           "gameplay (capture occupancy, AoE, XP radius) is BROKEN for this pawn",
-                           player);
-            Spark::SimpleConsole::GetInstance().LogWarning(
+            Spark::ModuleLog::Warn(
+                "[TF] pawn for player {} has NO ECS entity (engine GetWorld() null?) — position-driven "
+                "gameplay (capture occupancy, AoE, XP radius) is BROKEN for this pawn",
+                player);
+            Spark::NativeDiagnostics::ConsoleLogWarning(
+                m_ctx->engine,
                 "[TF] WARNING: pawn spawned without an ECS entity — capture/AoE will not work (no engine World)");
         }
 
@@ -212,8 +214,8 @@ namespace Terrafront
         rec.despawnAt = 0.0;
         m_pawnOwner[rec.pawn] = player;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] pawn %u spawned for player %u (%s class %u) at (%.0f %.0f %.0f)",
-                       rec.pawn, player, FactionTag(faction), static_cast<unsigned>(cls), pos[0], pos[1], pos[2]);
+        Spark::ModuleLog::Info("[TF] pawn {} spawned for player {} ({} class {}) at ({:.0f} {:.0f} {:.0f})", rec.pawn,
+                               player, FactionTag(faction), static_cast<unsigned>(cls), pos[0], pos[1], pos[2]);
         {
             // Console echo with immediate ECS read-back: catches silent
             // write/read divergence (a real bug class here — see 2026-07-05
@@ -227,7 +229,7 @@ namespace Terrafront
                               probe.health);
             else
                 std::snprintf(msg, sizeof(msg), "[TF] spawn: p%u readback FAILED", player);
-            Spark::SimpleConsole::GetInstance().LogInfo(msg);
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_ctx->engine, msg);
         }
 
         if (m_events)
@@ -252,9 +254,9 @@ namespace Terrafront
         ServerSetPawnHealth(victim, 0.0f, 0.0f);
 
         // Console kill feed — the war's audit trail for exec_results.log.
-        Spark::SimpleConsole::GetInstance().LogInfo("[TF] kill: p" + std::to_string(victimPlayer) + " (" +
-                                                    FactionTag(rec.faction) + ") by p" + std::to_string(killerPlayer) +
-                                                    (headshot ? " HS" : ""));
+        Spark::NativeDiagnostics::ConsoleLogInfo(
+            m_ctx->engine, "[TF] kill: p" + std::to_string(victimPlayer) + " (" + FactionTag(rec.faction) + ") by p" +
+                               std::to_string(killerPlayer) + (headshot ? " HS" : ""));
 
         if (m_events)
         {
@@ -270,15 +272,13 @@ namespace Terrafront
         if (!ResolveEntity(entity, local))
             return;
         World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
-        const auto e = static_cast<EntityID>(local);
-        if (!world || !world->GetRegistry().valid(e))
+        const auto e = static_cast<uint32_t>(local);
+        if (!world || !Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
             return;
 
-        if (HealthComponent* hc = world->GetComponent<HealthComponent>(e))
-        {
-            hc->SetHealth(std::max(0.0f, health));
-        }
-        if (TFShieldComp* sc = world->GetComponent<TFShieldComp>(e))
+        TFUpdateHealth(*world, e, std::max(0.0f, health));
+        if (TFShieldComp* sc =
+                Spark::NativeDiagnostics::WorldTryGetCustomComponent<TFShieldComp>(*world, e, "TF::TFShieldComp"))
         {
             sc->cur = std::clamp(shield, 0.0f, sc->max);
             sc->sinceDamage = 0.0f;
@@ -340,9 +340,9 @@ namespace Terrafront
         if (rec.local != 0)
         {
             World* world = (m_ctx && m_ctx->engine) ? m_ctx->engine->GetWorld() : nullptr;
-            const auto e = static_cast<EntityID>(rec.local);
-            if (world && world->GetRegistry().valid(e))
-                world->DestroyEntity(e);
+            const auto e = static_cast<uint32_t>(rec.local);
+            if (world && Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                Spark::NativeDiagnostics::WorldDestroyEntity(*world, e);
         }
 
         m_pawnOwner.erase(rec.pawn);

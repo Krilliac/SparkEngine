@@ -15,16 +15,16 @@
 #include "Data/TFDataTables.h"
 #include "Game/TFPlayerSystem.h"
 
-#include "Spark/IEngineContext.h"
-#include "SceneManager/SceneManager.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Game/GameObject.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
-#include "Game/PlaceholderMesh.h"
 #include "Game/TFOpticsSystem.h" // W11 weapon-optics: scoped FOV zoom + hold-breath sway
 #include "World/TFWeatherFx.h"   // W12 weather-visuals: storm cycle + client visuals
-#include "Utils/LogMacros.h"
+
+#include <Spark/GameObject.h>
+#include <Spark/IEngineContext.h>
+#include <Spark/Mesh.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeGraphics.h>
+#include <Spark/SceneManager.h>
+#include <Spark/SparkEngineCamera.h>
 
 #include <cmath>
 #include <string>
@@ -35,11 +35,14 @@ namespace Terrafront
 
     namespace
     {
-        ID3D11ShaderResourceView* LoadProjectTexture(GraphicsEngine& gfx, std::string_view root,
+        ID3D11ShaderResourceView* LoadProjectTexture(const Spark::NativeGraphics& ngfx, std::string_view root,
                                                      std::string_view declaredPath)
         {
             const auto resolved = ResolveContentAssetPath(root, declaredPath);
-            return resolved ? gfx.GetOrLoadTextureSRV(resolved->cacheKey) : nullptr;
+            if (!resolved)
+                return nullptr;
+            const auto u8 = resolved->nativePath.u8string();
+            return ngfx.GetOrLoadTextureSRV(std::string(reinterpret_cast<const char*>(u8.data()), u8.size()));
         }
     } // namespace
 
@@ -53,8 +56,9 @@ namespace Terrafront
         if (!gfx)
             return; // headless / dedicated server: no camera, RenderWorld no-ops
 
-        const float w = static_cast<float>(gfx->GetWindowWidth());
-        const float h = static_cast<float>(gfx->GetWindowHeight());
+        const Spark::NativeGraphics ngfx(*gfx);
+        const float w = static_cast<float>(ngfx.GetWindowWidth());
+        const float h = static_cast<float>(ngfx.GetWindowHeight());
         m_camera = std::make_unique<SparkEngineCamera>();
         m_camera->Initialize(h > 0.0f ? w / h : 16.0f / 9.0f);
         // 4 km continent: the 1000 m default far plane clips most of the map.
@@ -63,8 +67,7 @@ namespace Terrafront
         DirectX::XMFLOAT3 overviewTarget{};
         TFOutpostShowcase::ComputeOverviewPose(0.0, overviewEye, overviewTarget);
         m_camera->SetPosition(overviewEye);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] module camera created (%ux%u)", gfx->GetWindowWidth(),
-                       gfx->GetWindowHeight());
+        Spark::ModuleLog::Info("[TF] module camera created ({}x{})", ngfx.GetWindowWidth(), ngfx.GetWindowHeight());
     }
 
     void TFWorldSetup::ComputeViewProj(DirectX::XMMATRIX& outView, DirectX::XMMATRIX& outProj) const
@@ -100,9 +103,10 @@ namespace Terrafront
                 float aspect = 16.0f / 9.0f;
                 if (GraphicsEngine* gfx = m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr)
                 {
-                    const float h = static_cast<float>(gfx->GetWindowHeight());
+                    const Spark::NativeGraphics ngfx(*gfx);
+                    const float h = static_cast<float>(ngfx.GetWindowHeight());
                     if (h > 0.0f)
-                        aspect = static_cast<float>(gfx->GetWindowWidth()) / h;
+                        aspect = static_cast<float>(ngfx.GetWindowWidth()) / h;
                 }
                 // W11 weapon-optics: ADS FOV zoom (1x hip -> 0.9x red dot / 0.25x 4x scope,
                 // blended). TFNameplates mirrors this factor in its matching hardcoded
@@ -125,9 +129,10 @@ namespace Terrafront
         float aspect = 16.0f / 9.0f;
         if (GraphicsEngine* gfx = m_ctx && m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr)
         {
-            const float h = static_cast<float>(gfx->GetWindowHeight());
+            const Spark::NativeGraphics ngfx(*gfx);
+            const float h = static_cast<float>(ngfx.GetWindowHeight());
             if (h > 0.0f)
-                aspect = static_cast<float>(gfx->GetWindowWidth()) / h;
+                aspect = static_cast<float>(ngfx.GetWindowWidth()) / h;
         }
         outProj = XMMatrixPerspectiveFovLH(XMConvertToRadians(60.0f), aspect, 0.3f, 6000.0f);
     }
@@ -140,7 +145,10 @@ namespace Terrafront
             return it->second.get();
 
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext())
+        if (!gfx)
+            return nullptr;
+        const Spark::NativeGraphics ngfx(*gfx);
+        if (!ngfx.GetDevice() || !ngfx.GetContext())
             return nullptr;
 
         auto mesh = std::make_unique<Mesh>();
@@ -149,8 +157,8 @@ namespace Terrafront
             return nullptr;
         // Same tinyobjloader path the scene geometry uses (device-direct); falls
         // back to a unit cube if the OBJ is missing/unparseable.
-        LoadOrPlaceholderMesh(*mesh, gfx->GetDevice(), gfx->GetContext(),
-                              LoaderWidePathFromNative(resolvedMesh->nativePath));
+        Spark::NativeGraphics::LoadOrPlaceholderMesh(*mesh, ngfx.GetDevice(), ngfx.GetContext(),
+                                                     LoaderWidePathFromNative(resolvedMesh->nativePath));
         Mesh* raw = mesh.get();
         m_ecsMeshCache.emplace(meshPath, std::move(mesh));
         return raw;
@@ -162,7 +170,10 @@ namespace Terrafront
         if (!m_ctx || !m_ctx->engine || !m_camera)
             return;
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext())
+        if (!gfx)
+            return;
+        const Spark::NativeGraphics ngfx(*gfx);
+        if (!ngfx.GetDevice() || !ngfx.GetContext())
             return;
 
         if (!m_skyMesh)
@@ -204,7 +215,7 @@ namespace Terrafront
                 inds.push_back(base + 2);
             }
             m_skyMesh = std::make_unique<Mesh>();
-            m_skyMesh->Initialize(gfx->GetDevice(), gfx->GetContext());
+            m_skyMesh->Initialize(ngfx.GetDevice(), ngfx.GetContext());
             m_skyMesh->CreateFromVertices(verts, inds);
         }
         if (!m_skyMesh || m_skyMesh->GetIndexCount() < 36)
@@ -219,19 +230,19 @@ namespace Terrafront
         const XMMATRIX world =
             XMMatrixScaling(sky.scale, sky.scale, sky.scale) * XMMatrixTranslation(cam.x, cam.y, cam.z);
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
+        ID3D11DeviceContext* dc = ngfx.GetContext();
+        ngfx.SetBasicShaders();
         // Over-1.0 so the shader's ambient+N.L keeps the sky near full-bright.
         // W12 weather-visuals: storms dim the sky (basic path has no fog).
         const float skyDim = TFWeatherFx::Get().SkyboxDim();
         const XMFLOAT4 kSky{sky.tint[0] * skyDim, sky.tint[1] * skyDim, sky.tint[2] * skyDim, sky.tint[3]};
         for (int i = 0; i < 6; ++i)
         {
-            gfx->UpdateBasicConstants(world, view, proj, kSky, XMFLOAT2(1, 1));
-            gfx->SetBasicTexture(LoadProjectTexture(*gfx, ContentRoot(), "Assets/" + sky.faceTex[i]));
+            ngfx.UpdateBasicConstants(world, view, proj, kSky, XMFLOAT2(1, 1));
+            ngfx.SetBasicTexture(LoadProjectTexture(ngfx, ContentRoot(), "Assets/" + sky.faceTex[i]));
             m_skyMesh->RenderRange(dc, static_cast<unsigned>(i * 6), 6);
         }
-        gfx->SetBasicTexture(nullptr);
+        ngfx.SetBasicTexture(nullptr);
     }
 
     void TFWorldSetup::DrawTerrain(const DirectX::XMMATRIX& view, const DirectX::XMMATRIX& proj)
@@ -240,7 +251,10 @@ namespace Terrafront
         if (!m_ctx || !m_ctx->engine)
             return;
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext())
+        if (!gfx)
+            return;
+        const Spark::NativeGraphics ngfx(*gfx);
+        if (!ngfx.GetDevice() || !ngfx.GetContext())
             return;
 
         if (!m_terrainMesh)
@@ -293,19 +307,19 @@ namespace Terrafront
                     inds.push_back(idx(i + 1, j));
                 }
             m_terrainMesh = std::make_unique<Mesh>();
-            m_terrainMesh->Initialize(gfx->GetDevice(), gfx->GetContext());
+            m_terrainMesh->Initialize(ngfx.GetDevice(), ngfx.GetContext());
             m_terrainMesh->CreateFromVertices(verts, inds);
         }
         if (!m_terrainMesh || m_terrainMesh->GetIndexCount() < 6)
             return;
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
-        gfx->SetBasicTexture(LoadProjectTexture(*gfx, ContentRoot(), "Assets/" + Pres().terrain.texture));
-        gfx->UpdateBasicConstants(XMMatrixIdentity(), view, proj, XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f),
+        ID3D11DeviceContext* dc = ngfx.GetContext();
+        ngfx.SetBasicShaders();
+        ngfx.SetBasicTexture(LoadProjectTexture(ngfx, ContentRoot(), "Assets/" + Pres().terrain.texture));
+        ngfx.UpdateBasicConstants(XMMatrixIdentity(), view, proj, XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f),
                                   XMFLOAT2(1.0f, 1.0f));
         m_terrainMesh->Render(dc);
-        gfx->SetBasicTexture(nullptr);
+        ngfx.SetBasicTexture(nullptr);
     }
 
     void TFWorldSetup::DrawSceneObjects(SceneManager* sm, const DirectX::XMMATRIX& view, const DirectX::XMMATRIX& proj)
@@ -316,11 +330,14 @@ namespace Terrafront
         if (!sm || !m_ctx || !m_ctx->engine)
             return;
         GraphicsEngine* gfx = m_ctx->engine->GetGraphics();
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext())
+        if (!gfx)
+            return;
+        const Spark::NativeGraphics ngfx(*gfx);
+        if (!ngfx.GetDevice() || !ngfx.GetContext())
             return;
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
+        ID3D11DeviceContext* dc = ngfx.GetContext();
+        ngfx.SetBasicShaders();
         const DirectX::XMFLOAT4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
         const auto& objects = sm->GetObjects();
         for (size_t objIdx = 0; objIdx < objects.size(); ++objIdx)
@@ -351,23 +368,23 @@ namespace Terrafront
                 continue;
 
             // Scene material (material= key): albedo texture + UV tiling.
-            const GraphicsEngine::BasicMaterial* sceneMat =
-                obj->GetMaterialPath().empty() ? nullptr
-                                               : gfx->GetOrLoadBasicMaterial(obj->GetMaterialPath(), ContentRoot());
-            ID3D11ShaderResourceView* sceneSrv = sceneMat ? sceneMat->srv.Get() : nullptr;
-            const DirectX::XMFLOAT2 sceneTiling = sceneMat ? sceneMat->tiling : DirectX::XMFLOAT2{1.0f, 1.0f};
+            const Spark::NativeBasicMaterialView sceneMat =
+                obj->GetMaterialPath().empty() ? Spark::NativeBasicMaterialView{}
+                                               : ngfx.GetOrLoadBasicMaterial(obj->GetMaterialPath(), ContentRoot());
+            ID3D11ShaderResourceView* sceneSrv = sceneMat.valid ? sceneMat.srv : nullptr;
+            const DirectX::XMFLOAT2 sceneTiling = sceneMat.valid ? sceneMat.tiling : DirectX::XMFLOAT2{1.0f, 1.0f};
             // W8 render-pbr-lite: bind the material's normal/roughness maps
             // (nullptr binds the flat identity defaults — unchanged look).
-            gfx->SetBasicMaterialTextures(sceneMat ? sceneMat->normalSrv.Get() : nullptr,
-                                          sceneMat ? sceneMat->roughnessSrv.Get() : nullptr);
+            ngfx.SetBasicMaterialTextures(sceneMat.valid ? sceneMat.normalSrv : nullptr,
+                                          sceneMat.valid ? sceneMat.roughnessSrv : nullptr);
 
             const DirectX::XMMATRIX world = obj->GetWorldMatrix();
             const auto& submeshes = mesh->GetSubmeshes();
             if (submeshes.empty())
             {
                 // Primitive (terrain plane, mesa cubes): scene material over whole mesh
-                gfx->UpdateBasicConstants(world, view, proj, kWhite, sceneTiling);
-                gfx->SetBasicTexture(sceneSrv);
+                ngfx.UpdateBasicConstants(world, view, proj, kWhite, sceneTiling);
+                ngfx.SetBasicTexture(sceneSrv);
                 mesh->Render(dc);
             }
             else
@@ -382,22 +399,22 @@ namespace Terrafront
                     DirectX::XMFLOAT2 tiling{1.0f, 1.0f};
                     if (!smesh.diffuseTexture.empty())
                     {
-                        srv = LoadProjectTexture(*gfx, ContentRoot(), smesh.diffuseTexture);
+                        srv = LoadProjectTexture(ngfx, ContentRoot(), smesh.diffuseTexture);
                     }
                     if (!srv)
                     {
                         srv = sceneSrv;
                         tiling = sceneTiling;
                     }
-                    gfx->UpdateBasicConstants(world, view, proj, smesh.diffuseColor, tiling);
-                    gfx->SetBasicTexture(srv);
+                    ngfx.UpdateBasicConstants(world, view, proj, smesh.diffuseColor, tiling);
+                    ngfx.SetBasicTexture(srv);
                     mesh->RenderRange(dc, smesh.indexStart, smesh.indexCount);
                 }
             }
         }
         // Restore default texture binding for subsequent draw paths
-        gfx->SetBasicTexture(nullptr);
-        gfx->SetBasicMaterialTextures(nullptr, nullptr); // W8 pbr-lite: flat defaults
+        ngfx.SetBasicTexture(nullptr);
+        ngfx.SetBasicMaterialTextures(nullptr, nullptr); // W8 pbr-lite: flat defaults
     }
 
 } // namespace Terrafront

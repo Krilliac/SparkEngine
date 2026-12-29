@@ -8,6 +8,8 @@
 #include "Graphics/GraphicsEngine.h"
 #include "Graphics/AssetPipeline.h"
 #include "Graphics/TextureSystem.h"
+#include "Graphics/WorldBasicRenderer.h"
+#include "Game/PlaceholderMesh.h"
 #include "Physics/PhysicsSystem.h"
 #include "Physics/PhysicsBody.h"
 #include "Physics/VehiclePhysics.h"
@@ -56,6 +58,19 @@ namespace Spark
     void NativeInput::SetKeyHeld(int key, bool held) const
     {
         m_input.HandleMessage(held ? WM_KEYDOWN : WM_KEYUP, static_cast<WPARAM>(key), 0);
+    }
+
+    void NativeInput::CaptureMouse(bool capture) const
+    {
+        m_input.CaptureMouse(capture);
+    }
+    bool NativeInput::WasMouseButtonPressed(int button) const
+    {
+        return m_input.WasMouseButtonPressed(button);
+    }
+    bool NativeInput::WasMouseButtonReleased(int button) const
+    {
+        return m_input.WasMouseButtonReleased(button);
     }
 
     std::string NativeTextureCommands::List() const
@@ -188,6 +203,145 @@ namespace Spark
         m_engine.Console_ResetDevice();
     }
 
+    // Graphics bridges borrow the supplied renderer and run on its render thread. Resource views and mesh
+    // pointers borrow engine/cache storage. Lazy resource creation may allocate, as in the native renderer.
+    void NativeGraphics::UpdateFrameConstants(const XMMATRIX& view, const XMMATRIX& proj,
+                                              const XMFLOAT3& cameraPos) const
+    {
+        m_engine.UpdateFrameConstants(view, proj, cameraPos);
+    }
+    XMFLOAT3 NativeGraphics::GetFrameCameraPosition() const
+    {
+        return m_engine.GetFrameCameraPosition();
+    }
+    void NativeGraphics::SetBasicShaders() const
+    {
+        m_engine.SetBasicShaders();
+    }
+    void NativeGraphics::SetBasicShadersInstanced() const
+    {
+        m_engine.SetBasicShadersInstanced();
+    }
+    bool NativeGraphics::HasInstancedBasicPipeline() const
+    {
+        return m_engine.HasInstancedBasicPipeline();
+    }
+    void NativeGraphics::SetBasicTexture(ID3D11ShaderResourceView* srv) const
+    {
+        m_engine.SetBasicTexture(srv);
+    }
+    void NativeGraphics::SetBasicMaterialTextures(ID3D11ShaderResourceView* normalSrv,
+                                                  ID3D11ShaderResourceView* roughnessSrv) const
+    {
+        m_engine.SetBasicMaterialTextures(normalSrv, roughnessSrv);
+    }
+    void NativeGraphics::SetBasicBlendMode(NativeBasicBlendMode mode) const
+    {
+        switch (mode)
+        {
+        case NativeBasicBlendMode::Opaque:
+            m_engine.SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Opaque);
+            break;
+        case NativeBasicBlendMode::Alpha:
+            m_engine.SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Alpha);
+            break;
+        case NativeBasicBlendMode::Additive:
+            m_engine.SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Additive);
+            break;
+        }
+    }
+    void NativeGraphics::SetBasicDepthMode(NativeBasicDepthMode mode) const
+    {
+        switch (mode)
+        {
+        case NativeBasicDepthMode::Default:
+            m_engine.SetBasicDepthMode(GraphicsEngine::BasicDepthMode::Default);
+            break;
+        case NativeBasicDepthMode::ReadOnly:
+            m_engine.SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly);
+            break;
+        }
+    }
+    void NativeGraphics::UpdateBasicConstants(const XMMATRIX& world, const XMMATRIX& view, const XMMATRIX& proj) const
+    {
+        m_engine.UpdateBasicConstants(world, view, proj);
+    }
+    void NativeGraphics::UpdateBasicConstants(const XMMATRIX& world, const XMMATRIX& view, const XMMATRIX& proj,
+                                              const XMFLOAT4& color, const XMFLOAT2& uvTiling) const
+    {
+        m_engine.UpdateBasicConstants(world, view, proj, color, uvTiling);
+    }
+    void NativeGraphics::UpdateBasicConstants(const XMMATRIX& world, const XMMATRIX& view, const XMMATRIX& proj,
+                                              const XMFLOAT4& color, const XMFLOAT2& uvTiling, float emissive,
+                                              float alpha, const XMFLOAT2& uvOffset) const
+    {
+        m_engine.UpdateBasicConstants(world, view, proj, color, uvTiling, emissive, alpha, uvOffset);
+    }
+    ID3D11ShaderResourceView* NativeGraphics::GetOrLoadTextureSRV(const std::string& path) const
+    {
+        return m_engine.GetOrLoadTextureSRV(path);
+    }
+    ID3D11ShaderResourceView* NativeGraphics::GetOrCreateSoftCircleShadowSRV() const
+    {
+        return m_engine.GetOrCreateSoftCircleShadowSRV();
+    }
+    NativeBasicMaterialView NativeGraphics::GetOrLoadBasicMaterial(const std::string& jsonPath,
+                                                                   std::string_view projectRootUtf8) const
+    {
+        const auto* material = m_engine.GetOrLoadBasicMaterial(jsonPath, projectRootUtf8);
+        if (!material)
+            return {};
+        return {material->srv.Get(), material->normalSrv.Get(), material->roughnessSrv.Get(), material->tiling, true};
+    }
+    bool NativeGraphics::DrawMeshInstanced(::Mesh& mesh, const XMFLOAT4X4* instanceWorlds, uint32_t instanceCount,
+                                           uint32_t indexStart, uint32_t indexCount) const
+    {
+        if (!instanceWorlds || instanceCount == 0)
+            return false;
+        return m_engine.DrawMeshInstanced(mesh, instanceWorlds, instanceCount, indexStart, indexCount);
+    }
+    void NativeGraphics::SetEnvironmentLighting(const XMFLOAT3& lightDir, const XMFLOAT3& lightColor,
+                                                float lightIntensity, const XMFLOAT3& ambientColor,
+                                                float ambientIntensity) const
+    {
+        m_engine.SetEnvironmentLighting(lightDir, lightColor, lightIntensity, ambientColor, ambientIntensity);
+    }
+    void NativeGraphics::LoadOrPlaceholderMesh(::Mesh& mesh, ID3D11Device* device, ID3D11DeviceContext* context,
+                                               const std::wstring& path)
+    {
+        ::LoadOrPlaceholderMesh(mesh, device, context, path);
+    }
+
+    // Host-allocated cache with unique ownership. Create/destroy and access run on the renderer's thread.
+    // Its member cache is noncopyable, and callers retain only borrowed mesh pointers until destruction.
+    struct NativeWorldMeshCache
+    {
+        WorldMeshCache cache;
+    };
+
+    NativeWorldMeshCache* NativeGraphics::CreateWorldMeshCache()
+    {
+        return new NativeWorldMeshCache;
+    }
+    void NativeGraphics::DestroyWorldMeshCache(NativeWorldMeshCache* cache)
+    {
+        delete cache;
+    }
+    ::Mesh* NativeGraphics::WorldMeshCacheGetOrLoad(NativeWorldMeshCache* cache, const std::string& path,
+                                                    std::string_view projectRootUtf8) const
+    {
+        return cache ? cache->cache.GetOrLoad(m_engine, path, projectRootUtf8) : nullptr;
+    }
+    NativeWorldBasicRenderStats NativeGraphics::RenderWorldBasic(::World& world, NativeWorldMeshCache* cache,
+                                                                 const XMMATRIX& view, const XMMATRIX& proj,
+                                                                 std::string_view projectRootUtf8) const
+    {
+        if (!cache)
+            return {};
+        const auto stats = Spark::RenderWorldBasic(world, m_engine, cache->cache, view, proj, projectRootUtf8);
+        return {stats.candidates, stats.visible, stats.drawn, stats.rejected};
+    }
+
     void NativePhysics::Update(float deltaTime) const
     {
         m_physics.Update(deltaTime);
@@ -246,6 +400,167 @@ namespace Spark
                    restitution <= 1.0f;
         }
     } // namespace
+
+    // Queries and body mutations run on the borrowed physics world's game thread. Hits borrow body pointers.
+    // Query result conversion adds no allocation. Overlap allocation follows the supplied vector's capacity.
+    NativeRaycastHit NativePhysics::RaycastFiltered(const XMFLOAT3& origin, const XMFLOAT3& direction,
+                                                    float maxDistance, uint16_t layerMask,
+                                                    const ::PhysicsBody* ignoreBody) const
+    {
+        if (!HasJoltBackend() || !IsFiniteVector(origin) || !IsFiniteVector(direction) || !std::isfinite(maxDistance) ||
+            maxDistance <= 0.0f || layerMask == 0 ||
+            (direction.x == 0.0f && direction.y == 0.0f && direction.z == 0.0f))
+            return {};
+        const auto hit = m_physics.RaycastFiltered(origin, direction, maxDistance, layerMask, ignoreBody);
+        return {hit.hasHit, hit.point, hit.normal, hit.distance, hit.body, hit.entityId};
+    }
+    NativeRaycastHit NativePhysics::CapsuleCastFiltered(float radius, float height, const XMFLOAT3& from,
+                                                        const XMFLOAT3& to, uint16_t layerMask,
+                                                        const ::PhysicsBody* ignoreBody) const
+    {
+        if (!HasJoltBackend() || !std::isfinite(radius) || radius <= 0.0f || !std::isfinite(height) || height < 0.0f ||
+            !IsFiniteVector(from) || !IsFiniteVector(to) || layerMask == 0)
+            return {};
+        const auto hit = m_physics.CapsuleCastFiltered(radius, height, from, to, layerMask, ignoreBody);
+        return {hit.hasHit, hit.point, hit.normal, hit.distance, hit.body, hit.entityId};
+    }
+    bool NativePhysics::SphereOverlapFiltered(const XMFLOAT3& center, float radius, uint16_t layerMask,
+                                              std::vector<::PhysicsBody*>& results,
+                                              const ::PhysicsBody* ignoreBody) const
+    {
+        results.clear();
+        if (!HasJoltBackend() || !IsFiniteVector(center) || !std::isfinite(radius) || radius <= 0.0f || layerMask == 0)
+            return false;
+        return m_physics.SphereOverlapFiltered(center, radius, layerMask, results, ignoreBody);
+    }
+
+    // Creation copies descriptors/mesh arrays on the physics world's game thread. Registration remains owned
+    // by the world, and returned shared handles retain the wrapper. Mesh descriptor copies allocate.
+    std::shared_ptr<::PhysicsBody> NativePhysics::CreateDynamicBoxBody(
+        std::string_view name, uint32_t entityId, float mass, const XMFLOAT3& position, const XMFLOAT3& rotationRadians,
+        const XMFLOAT3& fullDimensions, float friction, float restitution, float linearDamping, float angularDamping,
+        uint16_t collisionGroup, uint16_t collisionMask) const
+    {
+        if (!HasJoltBackend() || !std::isfinite(mass) || mass <= 0.0f || !IsFiniteVector(position) ||
+            !IsFiniteVector(rotationRadians) || !IsValidBox(fullDimensions) || !IsValidSurface(friction, restitution) ||
+            !std::isfinite(linearDamping) || linearDamping < 0.0f || linearDamping > 1.0f ||
+            !std::isfinite(angularDamping) || angularDamping < 0.0f || angularDamping > 1.0f)
+            return nullptr;
+        PhysicsBodyDesc desc;
+        desc.name = name;
+        desc.entityId = entityId;
+        desc.type = PhysicsBodyType::Dynamic;
+        desc.mass = mass;
+        desc.position = position;
+        desc.rotation = rotationRadians;
+        desc.shape.type = CollisionShapeType::Box;
+        desc.shape.dimensions = fullDimensions;
+        desc.material.friction = friction;
+        desc.material.restitution = restitution;
+        desc.material.linearDamping = linearDamping;
+        desc.material.angularDamping = angularDamping;
+        desc.collisionGroup = collisionGroup;
+        desc.collisionMask = collisionMask;
+        auto body = m_physics.CreateBody(desc);
+        if (body)
+        {
+            body->SetCollisionGroup(collisionGroup);
+            body->SetCollisionMask(collisionMask);
+        }
+        return body;
+    }
+
+    std::shared_ptr<::PhysicsBody> NativePhysics::CreateStaticLayerBoxBody(
+        std::string_view name, uint32_t entityId, const XMFLOAT3& position, const XMFLOAT3& rotationRadians,
+        const XMFLOAT3& fullDimensions, float friction, float restitution, uint16_t collisionGroup,
+        uint16_t collisionMask, bool isTrigger) const
+    {
+        if (!HasJoltBackend() || !IsFiniteVector(position) || !IsFiniteVector(rotationRadians) ||
+            !IsValidBox(fullDimensions) || !IsValidSurface(friction, restitution))
+            return nullptr;
+        PhysicsBodyDesc desc;
+        desc.name = name;
+        desc.entityId = entityId;
+        desc.type = PhysicsBodyType::Static;
+        desc.mass = 0.0f;
+        desc.position = position;
+        desc.rotation = rotationRadians;
+        desc.shape.type = CollisionShapeType::Box;
+        desc.shape.dimensions = fullDimensions;
+        desc.material.friction = friction;
+        desc.material.restitution = restitution;
+        desc.isTrigger = isTrigger;
+        desc.collisionGroup = collisionGroup;
+        desc.collisionMask = collisionMask;
+        auto body = m_physics.CreateBody(desc);
+        if (body)
+        {
+            body->SetCollisionGroup(collisionGroup);
+            body->SetCollisionMask(collisionMask);
+        }
+        return body;
+    }
+
+    std::shared_ptr<::PhysicsBody> NativePhysics::CreateStaticLayerMeshBody(
+        std::string_view name, uint32_t entityId, const XMFLOAT3* vertices, std::size_t vertexCount,
+        const uint32_t* indices, std::size_t indexCount, float friction, float restitution, uint16_t collisionGroup,
+        uint16_t collisionMask) const
+    {
+        if (!HasJoltBackend() || !vertices || vertexCount < 3 || !indices || indexCount < 3 || indexCount % 3 != 0 ||
+            !IsValidSurface(friction, restitution))
+            return nullptr;
+        for (std::size_t i = 0; i < vertexCount; ++i)
+        {
+            if (!IsFiniteVector(vertices[i]))
+                return nullptr;
+        }
+        for (std::size_t i = 0; i < indexCount; ++i)
+        {
+            if (indices[i] >= vertexCount)
+                return nullptr;
+        }
+        PhysicsBodyDesc desc;
+        desc.name = name;
+        desc.entityId = entityId;
+        desc.type = PhysicsBodyType::Static;
+        desc.mass = 0.0f;
+        desc.shape.type = CollisionShapeType::Mesh;
+        desc.shape.vertices.assign(vertices, vertices + vertexCount);
+        desc.shape.indices.assign(indices, indices + indexCount);
+        desc.material.friction = friction;
+        desc.material.restitution = restitution;
+        desc.collisionGroup = collisionGroup;
+        desc.collisionMask = collisionMask;
+        auto body = m_physics.CreateBody(desc);
+        if (body)
+        {
+            body->SetCollisionGroup(collisionGroup);
+            body->SetCollisionMask(collisionMask);
+        }
+        return body;
+    }
+
+    XMFLOAT3 NativePhysics::GetAngularVelocity(const ::PhysicsBody& body)
+    {
+        return body.GetAngularVelocity();
+    }
+    void NativePhysics::SetCollisionGroup(::PhysicsBody& body, uint16_t group)
+    {
+        body.SetCollisionGroup(group);
+    }
+    void NativePhysics::SetCollisionMask(::PhysicsBody& body, uint16_t mask)
+    {
+        body.SetCollisionMask(mask);
+    }
+    void NativePhysics::SetKinematic(::PhysicsBody& body, bool kinematic)
+    {
+        body.SetKinematic(kinematic);
+    }
+    void NativePhysics::ApplyTorque(::PhysicsBody& body, const XMFLOAT3& torque)
+    {
+        if (IsFiniteVector(torque))
+            body.ApplyTorque(torque);
+    }
 
     // Creation runs on the borrowed physics world's game thread and copies input arrays into engine-owned
     // descriptors. The engine owns each body's registration. Returned shared handles keep the wrapper alive.

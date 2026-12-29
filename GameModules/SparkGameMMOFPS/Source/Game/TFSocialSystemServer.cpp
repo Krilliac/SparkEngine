@@ -13,10 +13,10 @@
 #include "Net/TFServerSim.h"
 #include "Persistence/TFDatabase.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -59,11 +59,12 @@ namespace Terrafront
         if (m_ctx->HasLocalPlayer() && m_ctx->localPlayer != kInvalidPlayer)
             candidates.push_back(m_ctx->localPlayer);
 #ifdef ENABLE_NETWORKING
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server)
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server)
         {
-            for (const auto& [id, info] : nm.GetClients())
+            for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
             {
+                const auto id = info.id;
                 if (info.state == Spark::Net::ConnectionState::Connected)
                     candidates.push_back(id);
             }
@@ -118,8 +119,8 @@ namespace Terrafront
         SendFullRosterTo(player);
         BroadcastRosterDelta(player, true);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] social: '%s' (p%u, char %llu) entered world", info.name.c_str(),
-                       player, static_cast<unsigned long long>(info.charId));
+        Spark::ModuleLog::Info("[TF] social: '{}' (p{}, char {}) entered world", info.name.c_str(), player,
+                               static_cast<unsigned long long>(info.charId));
     }
 
     void TFSocialSystem::ServerOnPlayerLeft(PlayerId player)
@@ -130,7 +131,7 @@ namespace Terrafront
         const std::string name = it->second.name;
         m_online.erase(it);
         BroadcastRosterDelta(player, false);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] social: '%s' (p%u) left world", name.c_str(), player);
+        Spark::ModuleLog::Info("[TF] social: '{}' (p{}) left world", name.c_str(), player);
     }
 
     bool TFSocialSystem::IsCharacterOnline(const std::string& name) const
@@ -255,7 +256,7 @@ namespace Terrafront
             break;
         }
         default:
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] social: player %u sent unknown SocialOp %u", sender, op.op);
+            Spark::ModuleLog::Warn("[TF] social: player {} sent unknown SocialOp {}", sender, op.op);
             return;
         }
 
@@ -335,28 +336,29 @@ namespace Terrafront
 
     bool TFSocialSystem::ServerNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server;
     }
 
     void TFSocialSystem::EnsureServerHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
         // Enter-world gate mirrors TFServerSim::RouteClientMessage for gameplay
         // ids: a pre-enter-world client cannot mutate social lists.
-        nm.RegisterHandler(static_cast<MessageType>(kTFSocialMsg_Op),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (!m_ctx || !m_ctx->serverSim || !m_ctx->serverSim->IsEnteredWorld(m.senderID))
-                                   return;
-                               ServerHandleSocialOpRaw(m.senderID, m.payload.data(), m.payload.size());
-                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(kTFSocialMsg_Op),
+            [this](const NetworkMessage& m)
+            {
+                if (!m_ctx || !m_ctx->serverSim || !m_ctx->serverSim->IsEnteredWorld(m.senderID))
+                    return;
+                ServerHandleSocialOpRaw(m.senderID, m.payload.data(), m.payload.size());
+            });
 
         m_serverHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] social server handler registered");
+        Spark::ModuleLog::Info("[TF] social server handler registered");
     }
 
     void TFSocialSystem::ReleaseServerHandlers()
@@ -365,8 +367,8 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFSocialMsg_Op));
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm, static_cast<Spark::Net::MessageType>(kTFSocialMsg_Op));
         m_serverHandlers = false;
     }
 

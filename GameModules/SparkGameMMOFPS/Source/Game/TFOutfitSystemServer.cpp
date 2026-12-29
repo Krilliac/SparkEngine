@@ -10,7 +10,7 @@
 
 #include "Game/TFOutfitSystemInternal.h"
 #include "Persistence/TFSavePaths.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <cstring>
 
@@ -34,13 +34,13 @@ namespace Terrafront
         const std::filesystem::path path = SavePaths::File("outfits.json");
         if (!path.empty() && m_store.Open(path))
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] authority opened outfit store at %s (%zu outfits)",
-                           SavePaths::Utf8ForLog(path).c_str(), m_store.OutfitCount());
+            Spark::ModuleLog::Info("[TF] authority opened outfit store at {} ({} outfits)",
+                                   SavePaths::Utf8ForLog(path).c_str(), m_store.OutfitCount());
             RolloverIfNeeded(); // server-load weekly rollover path (shared with the Update tick)
             return true;
         }
-        SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] authority failed to open outfit store at %s",
-                        path.empty() ? "<invalid save path>" : SavePaths::Utf8ForLog(path).c_str());
+        Spark::ModuleLog::Error("[TF] authority failed to open outfit store at {}",
+                                path.empty() ? "<invalid save path>" : SavePaths::Utf8ForLog(path).c_str());
         m_storeOpenFailed = true;
         return false;
     }
@@ -136,8 +136,8 @@ namespace Terrafront
 
         SendReply(sender, op, result, outfitId);
         if (result != TFOutfitResult::Ok)
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] outfit op %u from player %u rejected: %s",
-                           static_cast<unsigned>(op), sender, OutfitResultText(result));
+            Spark::ModuleLog::Info("[TF] outfit op {} from player {} rejected: {}", static_cast<unsigned>(op), sender,
+                                   OutfitResultText(result));
     }
 
     TFOutfitResult TFOutfitSystem::ServerCreate(PlayerId sender, const std::string& name, const std::string& tag,
@@ -166,8 +166,8 @@ namespace Terrafront
 
         SendRosterTo(sender, rec);
         BroadcastTag(sender, rec->tag);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] outfit '%s' [%s] created by character %llu", rec->name.c_str(),
-                       rec->tag.c_str(), static_cast<unsigned long long>(bc->charId));
+        Spark::ModuleLog::Info("[TF] outfit '{}' [{}] created by character {}", rec->name.c_str(), rec->tag.c_str(),
+                               static_cast<unsigned long long>(bc->charId));
         return TFOutfitResult::Ok;
     }
 
@@ -390,8 +390,8 @@ namespace Terrafront
 
         if (!m_store.Disband(outfitId))
             return TFOutfitResult::ServerError;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] outfit %u disbanded by character %llu", outfitId,
-                       static_cast<unsigned long long>(bc->charId));
+        Spark::ModuleLog::Info("[TF] outfit {} disbanded by character {}", outfitId,
+                               static_cast<unsigned long long>(bc->charId));
         return TFOutfitResult::Ok;
     }
 
@@ -418,7 +418,7 @@ namespace Terrafront
                 else
                     ++it;
             }
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] outfit %u disbanded (last member left)", outfitId);
+            Spark::ModuleLog::Info("[TF] outfit {} disbanded (last member left)", outfitId);
             return;
         }
         if (rec->Leader())
@@ -440,8 +440,8 @@ namespace Terrafront
         if (heir)
         {
             m_store.SetMemberRank(outfitId, heir->charId, TFOutfitRank::Leader);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] outfit %u leadership auto-passed to character %llu",
-                           outfitId, static_cast<unsigned long long>(heir->charId));
+            Spark::ModuleLog::Info("[TF] outfit {} leadership auto-passed to character {}", outfitId,
+                                   static_cast<unsigned long long>(heir->charId));
         }
     }
 

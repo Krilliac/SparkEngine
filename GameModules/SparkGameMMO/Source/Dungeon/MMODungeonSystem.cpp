@@ -4,8 +4,8 @@
  */
 
 #include "MMODungeonSystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -33,9 +33,9 @@ namespace MMO
     {
         m_context = context;
         RegisterDefaultDungeons();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO dungeon system initialized: %zu dungeons", m_dungeons.size());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Dungeon system initialized (" +
-                                                    std::to_string(m_dungeons.size()) + " dungeons)");
+        Spark::ModuleLog::Info(m_context, "MMO dungeon system initialized: {} dungeons", m_dungeons.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Dungeon system initialized (" +
+                                                                std::to_string(m_dungeons.size()) + " dungeons)");
         return true;
     }
 
@@ -116,10 +116,10 @@ namespace MMO
         // Fail closed: a dungeon without an authored scene has nothing to load the instance into.
         if (!def->IsEnterable())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "Dungeon '%s' (ID %u) is not enterable: no scene authored",
-                           def->name.c_str(), dungeonDefId);
-            Spark::SimpleConsole::GetInstance().LogWarning("[MMO] Dungeon not enterable (no scene authored): " +
-                                                           def->name);
+            Spark::ModuleLog::Warn(m_context, "Dungeon '{}' (ID {}) is not enterable: no scene authored", def->name,
+                                   dungeonDefId);
+            Spark::NativeDiagnostics::ConsoleLogWarning(m_context, "[MMO] Dungeon not enterable (no scene authored): " +
+                                                                       def->name);
             return 0;
         }
 
@@ -146,10 +146,10 @@ namespace MMO
         uint32_t id = inst.instanceId;
         m_instances[id] = std::move(inst);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Dungeon instance created: %s (ID %u, %zu players)", def->name.c_str(),
-                       id, playerIds.size());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Created dungeon instance: " + def->name + " (ID " +
-                                                    std::to_string(id) + ")");
+        Spark::ModuleLog::Info(m_context, "Dungeon instance created: {} (ID {}, {} players)", def->name, id,
+                               playerIds.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Created dungeon instance: " + def->name + " (ID " +
+                                                                std::to_string(id) + ")");
         return id;
     }
 
@@ -190,9 +190,8 @@ namespace MMO
                 boss.defeated = true;
                 boss.currentHealth = 0.0f;
 
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "Dungeon boss defeated: %s (instance %u)", boss.name.c_str(),
-                               instanceId);
-                Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Boss defeated: " + boss.name);
+                Spark::ModuleLog::Info(m_context, "Dungeon boss defeated: {} (instance {})", boss.name, instanceId);
+                Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Boss defeated: " + boss.name);
 
                 if (it->second.AllBossesDefeated())
                 {

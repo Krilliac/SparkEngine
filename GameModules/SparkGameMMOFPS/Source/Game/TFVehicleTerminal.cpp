@@ -14,9 +14,9 @@
 #include "World/TFRegionSystem.h"
 #include "World/TFWorldSetup.h" // TerrainHeightAt for pad placement
 
-#include "Engine/ECS/Components.h" // Transform, MeshRenderer
+#include "Game/TFWorldAccess.h"
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -51,7 +51,7 @@ namespace Terrafront
         m_ctx = &ctx;
         m_events = &events;
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFVehicleTerminal initialized");
+        Spark::ModuleLog::Info("[TF] TFVehicleTerminal initialized");
         return true;
     }
 
@@ -112,36 +112,40 @@ namespace Terrafront
             pad.region = r.id;
             pad.lastOwner = static_cast<int>(owner);
 
-            const auto console = world->CreateEntity("TF_VehTerminal");
-            Transform& ct = world->AddComponent<Transform>(console);
+            const auto console = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_VehTerminal");
+            TFTransformState ct;
             ct.position = {x, y, z};
             ct.rotation.y = yawDeg;
-            MeshRenderer& cmr = world->AddComponent<MeshRenderer>(console);
+            ct.Save(*world, console);
+            TFMeshState cmr;
             cmr.meshPath = kConsoleMesh;
             cmr.materialPath = FactionStructureMaterial(*m_ctx, owner);
             cmr.castShadows = true;
             cmr.emissive = 0.35f; // powered console reads at range (banner precedent)
+            cmr.Save(*world, console);
             pad.console = static_cast<uint32_t>(console);
 
             // Side clutter: ammo printer, offset perpendicular to the facing.
             const float side = yawDeg * (1.0f / kRadToDeg) + 1.5707963f;
             const float cx = x + std::sin(side) * kClutterOffsetM;
             const float cz = z + std::cos(side) * kClutterOffsetM;
-            const auto clutter = world->CreateEntity("TF_VehTerminalPrinter");
-            Transform& pt = world->AddComponent<Transform>(clutter);
+            const auto clutter = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_VehTerminalPrinter");
+            TFTransformState pt;
             pt.position = {cx, m_ctx->world->TerrainHeightAt(cx, cz), cz};
             pt.rotation.y = yawDeg;
-            MeshRenderer& pmr = world->AddComponent<MeshRenderer>(clutter);
+            pt.Save(*world, clutter);
+            TFMeshState pmr;
             pmr.meshPath = kClutterMesh;
             pmr.materialPath = FactionStructureMaterial(*m_ctx, owner);
             pmr.castShadows = true;
+            pmr.Save(*world, clutter);
             pad.clutter = static_cast<uint32_t>(clutter);
 
             m_pads.push_back(pad);
         }
 
         m_spawned = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] spawned %zu vehicle terminal pads", m_pads.size());
+        Spark::ModuleLog::Info("[TF] spawned {} vehicle terminal pads", m_pads.size());
     }
 
     void TFVehicleTerminal::RetintPads()
@@ -149,7 +153,6 @@ namespace Terrafront
         World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
         if (!world || !m_ctx->regions)
             return;
-        auto& registry = world->GetRegistry();
 
         for (Pad& pad : m_pads)
         {
@@ -162,11 +165,14 @@ namespace Terrafront
             {
                 if (ent == 0u)
                     continue;
-                const auto e = static_cast<EntityID>(ent);
-                if (!registry.valid(e))
+                const auto e = ent;
+                if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
                     continue;
-                if (MeshRenderer* mr = registry.try_get<MeshRenderer>(e))
-                    mr->materialPath = mat;
+                if (TFMeshState mr; mr.Load(*world, e))
+                {
+                    mr.materialPath = mat;
+                    mr.Save(*world, e);
+                }
             }
         }
     }
@@ -180,9 +186,9 @@ namespace Terrafront
             {
                 for (const uint32_t ent : {pad.console, pad.clutter})
                 {
-                    const auto e = static_cast<EntityID>(ent);
-                    if (ent != 0u && world->GetRegistry().valid(e))
-                        world->DestroyEntity(e);
+                    const auto e = ent;
+                    if (ent != 0u && Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                        Spark::NativeDiagnostics::WorldDestroyEntity(*world, e);
                 }
             }
         }

@@ -14,8 +14,8 @@
 #include "World/TFAssetPaths.h"
 #include "World/TFWorldSetup.h"
 
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
 
 #include <fstream>
 #include <sstream>
@@ -67,14 +67,13 @@ namespace Terrafront
         const std::filesystem::path resolvedDecorFile = ResolveContentFilesystemPath(contentRoot, kDecorFile);
         if (resolvedDecorFile.empty())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] decor: rejected or missing '%s' — regions stay bare",
-                           kDecorFile);
+            Spark::ModuleLog::Warn("[TF] decor: rejected or missing '{}' — regions stay bare", kDecorFile);
             return false;
         }
         std::ifstream f(resolvedDecorFile, std::ios::binary);
         if (!f.is_open())
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] decor: cannot open '%s' — regions stay bare", kDecorFile);
+            Spark::ModuleLog::Warn("[TF] decor: cannot open '{}' — regions stay bare", kDecorFile);
             return false;
         }
         std::ostringstream ss;
@@ -82,8 +81,7 @@ namespace Terrafront
         const Value root = Spark::Json::Parse(ss.str());
         if (!root.IsObject() || !root.HasKey("templates") || !root["templates"].IsObject())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] decor: '%s' malformed (need object with 'templates')",
-                            kDecorFile);
+            Spark::ModuleLog::Error("[TF] decor: '{}' malformed (need object with 'templates')", kDecorFile);
             return false;
         }
 
@@ -106,8 +104,7 @@ namespace Terrafront
                     if (!p.IsObject() || !p.HasKey("model") || !p.HasKey("offset") || !p["offset"].IsArray() ||
                         p["offset"].Size() < 2)
                     {
-                        SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] decor: %s piece %zu missing model/offset[2]",
-                                       tier, i);
+                        Spark::ModuleLog::Warn("[TF] decor: {} piece {} missing model/offset[2]", tier, i);
                         continue;
                     }
                     DecorPiece piece;
@@ -137,16 +134,15 @@ namespace Terrafront
                                 pv["offset"].Size() < 3 || !pv.HasKey("size") || !pv["size"].IsArray() ||
                                 pv["size"].Size() < 3)
                             {
-                                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                               "[TF] decor: %s piece %zu collidePart %zu missing offset[3]/size[3]",
-                                               tier, i, k);
+                                Spark::ModuleLog::Warn(
+                                    "[TF] decor: {} piece {} collidePart {} missing offset[3]/size[3]", tier, i, k);
                                 continue;
                             }
                             if (piece.collideParts.size() >= kMaxCollideParts)
                             {
-                                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                               "[TF] decor: %s piece %zu exceeds %zu collideParts - extras dropped",
-                                               tier, i, kMaxCollideParts);
+                                Spark::ModuleLog::Warn(
+                                    "[TF] decor: {} piece {} exceeds {} collideParts - extras dropped", tier, i,
+                                    kMaxCollideParts);
                                 break;
                             }
                             DecorCollidePart part;
@@ -194,7 +190,7 @@ namespace Terrafront
 
         m_loaded = !m_templates.empty();
         if (!m_loaded)
-            SPARK_LOG_WARN(Spark::LogCategory::Game, "[TF] decor: '%s' defined no usable tier templates", kDecorFile);
+            Spark::ModuleLog::Warn("[TF] decor: '{}' defined no usable tier templates", kDecorFile);
         return m_loaded;
     }
 

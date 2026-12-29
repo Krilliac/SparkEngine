@@ -4,8 +4,8 @@
  */
 
 #include "MMOAchievementSystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -21,10 +21,10 @@ namespace MMO
     {
         m_context = context;
         RegisterDefaultAchievements();
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO achievement system initialized: %zu achievements",
-                       m_achievements.size());
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Achievement system initialized (" +
-                                                    std::to_string(m_achievements.size()) + " achievements)");
+        Spark::ModuleLog::Info(m_context, "MMO achievement system initialized: {} achievements", m_achievements.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Achievement system initialized (" +
+                                                                std::to_string(m_achievements.size()) +
+                                                                " achievements)");
         return true;
     }
 
@@ -168,7 +168,7 @@ namespace MMO
 
     void MMOAchievementSystem::IncrementStat(AchievementState& state, const std::string& statKey, int increment)
     {
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Achievement stat: %s += %d", statKey.c_str(), increment);
+        Spark::ModuleLog::Debug(m_context, "Achievement stat: {} += {}", statKey, increment);
         auto& value = state.stats[statKey];
         value = static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(value) + increment,
                                                      std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
@@ -219,11 +219,9 @@ namespace MMO
             return;
         SyncPlayerState(state);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Achievement unlocked: %s (+%d pts)", def->name.c_str(),
-                       def->reward.points);
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO] Achievement unlocked: " + def->name + " (+" + std::to_string(def->reward.points) +
-                        " pts)");
+        Spark::ModuleLog::Info(m_context, "Achievement unlocked: {} (+{} pts)", def->name, def->reward.points);
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Achievement unlocked: " + def->name + " (+" +
+                                                                std::to_string(def->reward.points) + " pts)");
     }
 
     void MMOAchievementSystem::ForceComplete(AchievementState& state, uint32_t achId)

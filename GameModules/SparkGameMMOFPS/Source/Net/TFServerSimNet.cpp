@@ -19,13 +19,14 @@
 #include "Game/TFDirectiveSystem.h"   // W6 directives: disconnect progress sweep
 #include "Game/TFOutfitSystem.h"      // Outfits lane: OutfitRequest routing + session hooks
 #include "Game/TFServerValidation.h"  // W13 anti-cheat lane: movement/fire-origin sanity (see file header)
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 
 namespace Terrafront
@@ -41,10 +42,13 @@ namespace Terrafront
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
         auto route = [&nm](TFMsg id, auto&& fn)
-        { nm.RegisterHandler(static_cast<MessageType>(static_cast<uint16_t>(id)), std::forward<decltype(fn)>(fn)); };
+        {
+            Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(static_cast<uint16_t>(id)),
+                                                               std::forward<decltype(fn)>(fn));
+        };
 
         // W5 T6 (T4-review #1 security fix): every client-originated id is routed
         // through RouteClientMessage -- the SAME single choke point the listen-host/
@@ -69,13 +73,13 @@ namespace Terrafront
         // W5 onboarding (Task 4): credential-bearing ids use the sensitive path.
         for (const TFMsg id : kTFCredentialMsgs)
         {
-            nm.RegisterSensitiveHandler(static_cast<MessageType>(static_cast<uint16_t>(id)),
-                                        [this, id](const NetworkMessage& m)
-                                        { RouteClientMessage(m.senderID, id, m.payload.data(), m.payload.size()); });
+            Spark::Net::NativeNetwork::InstanceRegisterSensitiveHandler(
+                nm, static_cast<MessageType>(static_cast<uint16_t>(id)), [this, id](const NetworkMessage& m)
+                { RouteClientMessage(m.senderID, id, m.payload.data(), m.payload.size()); });
         }
 
         m_handlersRegistered = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] server TFMsg handlers registered");
+        Spark::ModuleLog::Info("[TF] server TFMsg handlers registered");
     }
 
     void TFServerSim::UnregisterNetHandlers()
@@ -86,9 +90,11 @@ namespace Terrafront
         // handler. Inside the module's teardown scope NetworkManager leaves a slot the replacement already
         // owns untouched.
         using Spark::Net::MessageType;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        const auto unregister = [&nm](TFMsg id)
-        { nm.UnregisterHandler(static_cast<MessageType>(static_cast<uint16_t>(id))); };
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        const auto unregister = [&nm](TFMsg id) {
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                                 static_cast<MessageType>(static_cast<uint16_t>(id)));
+        };
         for (const TFMsg id : kTFEnteredWorldGatedMsgs)
         {
             unregister(id);
@@ -125,30 +131,36 @@ namespace Terrafront
 
     void TFServerSim::PollClientJoinsLeaves()
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        const auto& clients = nm.GetClients();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(nm);
 
-        for (const auto& [id, info] : clients)
+        // Index the SDK snapshot once so the leave pass stays linear.
+        std::unordered_set<PlayerId> connected;
+        connected.reserve(clients.size());
+        for (const auto& info : clients)
         {
-            if (info.state == Spark::Net::ConnectionState::Connected && !m_knownClients.contains(id))
+            if (info.state != Spark::Net::ConnectionState::Connected)
+                continue;
+            const auto id = info.id;
+            connected.insert(id);
+            if (!m_knownClients.contains(id))
             {
                 // W5 onboarding gate: TF_WorldWelcome is NO LONGER sent on connect.
                 // It is now sent only from HandleEnterWorld, after a successful
                 // login + character enter-world. See DESIGN.md W5.
                 m_knownClients.insert(id);
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] client %u joined — awaiting login/enter-world", id);
+                Spark::ModuleLog::Info("[TF] client {} joined — awaiting login/enter-world", id);
             }
         }
 
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
             const PlayerId id = *it;
-            const auto clientIt = clients.find(id);
-            if (clientIt == clients.end() || clientIt->second.state != Spark::Net::ConnectionState::Connected)
+            if (!connected.contains(id))
             {
                 CleanupPlayerSession(id);
                 it = m_knownClients.erase(it);
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] client %u left — pawn cleaned up", id);
+                Spark::ModuleLog::Info("[TF] client {} left — pawn cleaned up", id);
             }
             else
             {
@@ -171,14 +183,13 @@ namespace Terrafront
         if (toKick.empty())
             return;
 
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (PlayerId player : toKick)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Game,
-                           "[TF-anticheat] player %u crossed the kick threshold (violation score %u) -- "
-                           "disconnecting",
-                           player, TFServerValidation::Get().ViolationScore(player));
-            nm.KickClient(player, "Anti-cheat: excessive validation failures");
+            Spark::ModuleLog::Warn("[TF-anticheat] player {} crossed the kick threshold (violation score {}) -- "
+                                   "disconnecting",
+                                   player, TFServerValidation::Get().ViolationScore(player));
+            Spark::Net::NativeNetwork::InstanceKickClient(nm, player, "Anti-cheat: excessive validation failures");
             // Same teardown a real socket drop runs (PollClientJoinsLeaves) --
             // don't wait for the next poll to notice the disconnect.
             CleanupPlayerSession(player);
@@ -228,8 +239,7 @@ namespace Terrafront
                 progressDurable = m_ctx->characters->IsProgressCommitted(leavingCharacter, xp, rank, flux);
                 if (!progressDurable)
                 {
-                    SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                    "[TF] final progression persistence failed for disconnected player %u", id);
+                    Spark::ModuleLog::Error("[TF] final progression persistence failed for disconnected player {}", id);
                 }
             }
             m_activeCharacter.erase(cIt);
@@ -249,9 +259,8 @@ namespace Terrafront
         if (leavingCharacter != 0 && m_ctx->characters && m_ctx->progression && progressDurable &&
             !m_ctx->progression->HasParkedMeta(leavingCharacter) && !m_ctx->characters->LeaveWorld(leavingCharacter))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] character %llu of disconnected player %u stays resident: releasing it failed",
-                            static_cast<unsigned long long>(leavingCharacter), id);
+            Spark::ModuleLog::Error("[TF] character {} of disconnected player {} stays resident: releasing it failed",
+                                    static_cast<unsigned long long>(leavingCharacter), id);
         }
         // W6 directives: same recycled-PlayerId hygiene for directive progress.
         if (m_ctx->directives)
@@ -272,7 +281,7 @@ namespace Terrafront
         // tf_selftest_onboarding can prove a disconnect -> re-login -> re-enter
         // round-trip without tearing down the whole NetworkManager/session.
         CleanupPlayerSession(player);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] simulated disconnect cleanup for player %u (test hook)", player);
+        Spark::ModuleLog::Info("[TF] simulated disconnect cleanup for player {} (test hook)", player);
     }
 
     void TFServerSim::SendToPlayer(PlayerId player, uint16_t msgId, const void* payload, size_t size, bool reliable)
@@ -296,13 +305,13 @@ namespace Terrafront
             return;
         }
 
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = reliable ? Spark::Net::ChannelType::Reliable : Spark::Net::ChannelType::Unreliable;
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
-        nm.SendToClient(player, msg);
+        Spark::Net::NativeNetwork::InstanceSendToClient(nm, player, msg);
     }
 
     void TFServerSim::SendMoveStates()

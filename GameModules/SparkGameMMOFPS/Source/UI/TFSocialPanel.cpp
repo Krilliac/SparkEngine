@@ -11,10 +11,10 @@
 #include "Net/TFSocialProtocol.h"
 #include "UI/TFUiCommon.h"
 
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -44,24 +44,22 @@ namespace Terrafront
         if (ctx.clientNet)
             ctx.clientNet->SetSocialPanel(this);
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_social"))
-        {
-            console.RegisterCommand(
-                "tf_social",
-                [this](const std::vector<std::string>&) -> std::string
-                {
-                    if (!m_initialized)
-                        return "[TF] social panel not ready";
-                    Toggle();
-                    return m_open ? "[TF] social panel opened" : "[TF] social panel closed";
-                },
-                "Toggle the social panel (friends / recent / blocked / squad); hotkey O", "TERRAFRONT", "tf_social");
-            m_socialCmd = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            ctx.engine, "tf_social",
+            [](const std::vector<std::string>&, void* userData) -> std::string
+            {
+                auto* self = static_cast<TFSocialPanel*>(userData);
+                if (!self || !self->m_initialized)
+                    return "[TF] social panel not ready";
+                self->Toggle();
+                return self->m_open ? "[TF] social panel opened" : "[TF] social panel closed";
+            },
+            this, "Toggle the social panel (friends / recent / blocked / squad); hotkey O", "TERRAFRONT", "tf_social",
+            false, this);
+        m_socialCmd = true;
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFSocialPanel initialized");
+        Spark::ModuleLog::Info("[TF] TFSocialPanel initialized");
         return true;
     }
 
@@ -81,7 +79,7 @@ namespace Terrafront
             return;
         if (m_socialCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_social");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_social", this);
             m_socialCmd = false;
         }
         m_open = false;
@@ -103,10 +101,10 @@ namespace Terrafront
             m_open = true;
             if (m_ctx && m_ctx->engine && m_ctx->engine->GetInput())
             {
-                InputManager* input = m_ctx->engine->GetInput();
-                m_releasedMouse = input->IsMouseCaptured();
+                const Spark::NativeInput input(*m_ctx->engine->GetInput());
+                m_releasedMouse = input.IsMouseCaptured();
                 if (m_releasedMouse)
-                    input->CaptureMouse(false);
+                    input.CaptureMouse(false);
             }
             // Panel open == fresh data is nice-to-have: ask for a resync.
             if (m_social)
@@ -116,7 +114,7 @@ namespace Terrafront
         {
             m_open = false;
             if (m_releasedMouse && m_ctx && m_ctx->engine && m_ctx->engine->GetInput() && LocalPawnAlive())
-                m_ctx->engine->GetInput()->CaptureMouse(true);
+                Spark::NativeInput(*m_ctx->engine->GetInput()).CaptureMouse(true);
             m_releasedMouse = false;
         }
     }

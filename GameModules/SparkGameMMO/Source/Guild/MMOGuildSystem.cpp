@@ -4,8 +4,8 @@
  */
 
 #include "MMOGuildSystem.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -22,8 +22,8 @@ namespace MMO
     bool MMOGuildSystem::Initialize(Spark::IEngineContext* context)
     {
         m_context = context;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO guild system initialized");
-        Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Guild system initialized");
+        Spark::ModuleLog::Info(m_context, "MMO guild system initialized");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Guild system initialized");
         return true;
     }
 
@@ -88,7 +88,7 @@ namespace MMO
         AppendLog(guild, founderName + " founded the guild");
 
         uint32_t guildId = guild.id;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Guild created: %s [%s] (ID %u)", name.c_str(), tag.c_str(), guildId);
+        Spark::ModuleLog::Info(m_context, "Guild created: {} [{}] (ID {})", name, tag, guildId);
         m_guilds[guildId] = std::move(guild);
         return guildId;
     }
@@ -117,7 +117,7 @@ namespace MMO
         m.name = newMemberName;
         m.rank = GuildRank::Initiate;
         m.isOnline = true;
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Guild member added: %s to guild %u", newMemberName.c_str(), guildId);
+        Spark::ModuleLog::Debug(m_context, "Guild member added: {} to guild {}", newMemberName, guildId);
         guild->members.push_back(m);
         AppendLog(*guild, newMemberName + " joined");
         return true;
@@ -276,13 +276,13 @@ namespace MMO
 
     bool MMOGuildSystem::RestoreGuilds(std::vector<Guild> guilds, uint32_t nextGuildId, std::string* error)
     {
-        const auto fail = [error](const std::string& message)
+        const auto fail = [this, error](const std::string& message)
         {
             if (error)
             {
                 *error = message;
             }
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "Guild restore refused: %s", message.c_str());
+            Spark::ModuleLog::Error(m_context, "Guild restore refused: {}", message);
             return false;
         };
         if (static_cast<int>(guilds.size()) > MAX_GUILDS)
@@ -334,8 +334,7 @@ namespace MMO
 
         m_guilds = std::move(restored);
         m_nextGuildId = next;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Restored %zu guilds (next guild ID %u)", m_guilds.size(),
-                       m_nextGuildId);
+        Spark::ModuleLog::Info(m_context, "Restored {} guilds (next guild ID {})", m_guilds.size(), m_nextGuildId);
         return true;
     }
 

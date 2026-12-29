@@ -16,8 +16,8 @@
 #include "Net/TFChatRules.h"
 #include "Net/TFNetProtocol.h"
 #include "UI/TFHUDInternal.h"
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/NativeInput.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -37,7 +37,7 @@ namespace Terrafront
         m_chatOpen = false;
         m_focusChatInput = false;
         if (m_chatReleasedMouse && m_ctx && m_ctx->engine && m_ctx->engine->GetInput() && m_view.alive)
-            m_ctx->engine->GetInput()->CaptureMouse(true);
+            Spark::NativeInput(*m_ctx->engine->GetInput()).CaptureMouse(true);
         m_chatReleasedMouse = false;
     }
 

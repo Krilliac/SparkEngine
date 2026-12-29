@@ -24,13 +24,9 @@
 #include "UI/TFSpawnScreen.h"
 #include "UI/TFUiCommon.h"
 #include "World/TFWorldSetup.h"
-#include "Camera/SparkEngineCamera.h"
-#include "Utils/LogMacros.h"
-
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs elsewhere
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeTypes.h>
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -65,7 +61,7 @@ namespace Terrafront
         events.Subscribe<EvPlayerDamaged>([this](const EvPlayerDamaged& e) { OnPlayerDamagedBus(e); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFNameplates initialized");
+        Spark::ModuleLog::Info("[TF] TFNameplates initialized");
         return true;
     }
 

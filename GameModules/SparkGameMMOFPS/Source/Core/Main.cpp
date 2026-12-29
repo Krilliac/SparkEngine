@@ -77,8 +77,8 @@
 #include "Game/TFSpectator.h" // W12 spectator-mode lane
 #include "UI/TFKeybinds.h"    // grenades lane (W10): ThrowGrenade rebind seam
 
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/ModuleLog.h>
 
 #include <Spark/ModuleDllMain.h>
 
@@ -115,14 +115,14 @@ bool TerrafrontModule::OnLoad(Spark::IEngineContext* context)
     m_ctx.contentRootUtf8.clear();
     if (!EnsureContextContentRoot(m_ctx))
     {
-        SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] content root discovery failed during OnLoad");
+        Spark::ModuleLog::Error(context, "[TF] content root discovery failed during OnLoad");
         return false;
     }
     TFOpticsSystem::Get().SetContentRoot(m_ctx.contentRootUtf8);
 
-    SPARK_LOG_INFO(Spark::LogCategory::Game, "Loading TERRAFRONT module");
-    auto& console = Spark::SimpleConsole::GetInstance();
-    console.LogInfo("[TF] TERRAFRONT loading - Veyra awaits.");
+    Spark::ModuleLog::Bind(context);
+    Spark::ModuleLog::Info("Loading TERRAFRONT module");
+    Spark::NativeDiagnostics::ConsoleLogInfo(context, "[TF] TERRAFRONT loading - Veyra awaits.");
 
     // ---- construct all systems (order == member declaration order) ----
     m_data = std::make_unique<TFDataTables>();
@@ -320,7 +320,7 @@ bool TerrafrontModule::OnLoad(Spark::IEngineContext* context)
     {
         if (!b.ok)
         {
-            console.LogError(std::string("[TF] Failed to initialize ") + b.name);
+            Spark::NativeDiagnostics::ConsoleLogError(context, std::string("[TF] Failed to initialize ") + b.name);
             OnUnload();
             return false;
         }
@@ -338,8 +338,10 @@ bool TerrafrontModule::OnLoad(Spark::IEngineContext* context)
 
     RegisterConsoleCommands();
 
-    console.LogInfo("[TF] TERRAFRONT loaded. Factions: Meridian Accord / Aurum Combine / Helix Covenant.");
-    console.LogInfo("[TF] Try: tf_status | tf_host | tf_connect <ip>; then complete the login/character flow.");
+    Spark::NativeDiagnostics::ConsoleLogInfo(
+        context, "[TF] TERRAFRONT loaded. Factions: Meridian Accord / Aurum Combine / Helix Covenant.");
+    Spark::NativeDiagnostics::ConsoleLogInfo(
+        context, "[TF] Try: tf_status | tf_host | tf_connect <ip>; then complete the login/character flow.");
     return true;
 }
 
@@ -353,8 +355,8 @@ bool TerrafrontModule::CanUnload()
     // failure and retry OnUnload() without dangling cross-system references.
     if (!CheckpointPersistenceBeforeTeardown(*m_social, *m_outfits, *m_progression, *m_regions))
     {
-        SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                        "[TF] unload refused: persistence checkpoint failed; module remains initialized for retry");
+        Spark::ModuleLog::Error(
+            "[TF] unload refused: persistence checkpoint failed; module remains initialized for retry");
         return false;
     }
     return true;
@@ -371,7 +373,7 @@ void TerrafrontModule::OnUnload()
     // while the manager still marks the module shut down. Failed OnLoad paths
     // also call this directly and have no durable state that needs a gate.
 
-    SPARK_LOG_INFO(Spark::LogCategory::Game, "Unloading TERRAFRONT module");
+    Spark::ModuleLog::Info("Unloading TERRAFRONT module");
 
     // Remove module-level callbacks before tearing down any system they read.
     // SimpleConsole serializes dispatch and unregister with its lifecycle lock.
@@ -445,5 +447,6 @@ void TerrafrontModule::OnUnload()
     m_events.Clear();
     m_ctx.contentRoot.clear();
     m_ctx.contentRootUtf8.clear();
+    Spark::ModuleLog::Bind(nullptr);
     m_initialized = false;
 }

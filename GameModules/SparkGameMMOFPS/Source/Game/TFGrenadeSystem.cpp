@@ -21,9 +21,9 @@
 #include "World/TFAssetPaths.h"
 #include "World/TFWorldSetup.h"
 
-#include "Graphics/Mesh.h"
-#include "Utils/JsonUtils.h" // loadout-depth wave: own lazy "grenadeEffect" parse (TFOpticsSystem precedent)
-#include "Utils/LogMacros.h"
+#include <Spark/Mesh.h>
+#include <Spark/JsonUtils.h> // loadout-depth wave: own lazy "grenadeEffect" parse (TFOpticsSystem precedent)
+#include <Spark/ModuleLog.h>
 
 #include <fstream>
 #include <sstream>
@@ -53,7 +53,7 @@ namespace Terrafront
         events.Subscribe<EvPlayerKilled>([this](const EvPlayerKilled& ev) { OnPlayerKilled(ev); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFGrenadeSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFGrenadeSystem initialized");
         return true;
     }
 
@@ -251,13 +251,12 @@ namespace Terrafront
                 kind = kTFGrenadeEffectFlash;
             else if (effect != "damage" && !effect.empty())
             {
-                SPARK_LOG_WARN(Spark::LogCategory::Game,
-                               "[TF] grenade effect: '%s': unknown grenadeEffect '%s' (damage)", key.c_str(),
-                               effect.c_str());
+                Spark::ModuleLog::Warn("[TF] grenade effect: '{}': unknown grenadeEffect '{}' (damage)", key.c_str(),
+                                       effect.c_str());
             }
             m_effectByKey[key] = kind;
         }
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] grenade effect: %zu tagged rows", m_effectByKey.size());
+        Spark::ModuleLog::Info("[TF] grenade effect: {} tagged rows", m_effectByKey.size());
     }
 
     uint8_t TFGrenadeSystem::EffectKindOf(const std::string& weaponKey)

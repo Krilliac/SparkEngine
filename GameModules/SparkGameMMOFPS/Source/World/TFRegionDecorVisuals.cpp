@@ -16,10 +16,10 @@
 #include "World/TFWorldCollision.h" // AddModelObb / AddObbPart / OptimizeBroadPhase
 #include "World/TFWorldSetup.h"     // Collision() + GetCamera() accessors
 
-#include "Camera/SparkEngineCamera.h" // W10 distance culling: camera position
-#include "Engine/ECS/Components.h"    // Transform, MeshRenderer
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/SparkEngineCamera.h> // W10 distance culling: camera position
 
 #include <memory>
 #include <string>
@@ -114,8 +114,8 @@ namespace Terrafront
             col->OptimizeBroadPhase();
 
         m_collisionDone = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] decor: %u static OBBs registered (%u skipped, %u demoted)",
-                       added, m_colSkipped, m_colDemoted);
+        Spark::ModuleLog::Info("[TF] decor: {} static OBBs registered ({} skipped, {} demoted)", added, m_colSkipped,
+                               m_colDemoted);
     }
 
     // ---------------------------------------------------------------------------
@@ -126,31 +126,31 @@ namespace Terrafront
     {
         // Visuals additionally need the engine ECS world (poll until it exists;
         // headless roles never reach here — Update gates on HasLocalPlayer).
-        World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
+        ::World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
         if (!world)
             return;
 
         for (const LayoutPiece& p : m_layout)
         {
-            const auto ent = world->CreateEntity("TF_Decor");
-            Transform& tr = world->AddComponent<Transform>(ent);
-            tr.position = {p.x, p.y, p.z};
-            tr.rotation.y = p.yawDeg; // Transform Euler is DEGREES (radians rule is PhysicsBody-only)
-            MeshRenderer& mr = world->AddComponent<MeshRenderer>(ent);
-            mr.meshPath = p.model;
-            mr.materialPath = p.material.empty() ? FactionStructureMaterial(*m_ctx, p.tint) : p.material;
-            mr.castShadows = p.castShadows;
-            mr.emissive = p.emissive;
-            m_entities.push_back(static_cast<uint32_t>(ent));
+            const uint32_t ent = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_Decor");
+            const float pos[3] = {p.x, p.y, p.z};
+            const float rotDeg[3] = {0.0f, p.yawDeg, 0.0f}; // Transform Euler is DEGREES
+            const float scale[3] = {1.0f, 1.0f, 1.0f};
+            const float tint[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            const std::string& material = p.material.empty() ? FactionStructureMaterial(*m_ctx, p.tint) : p.material;
+            Spark::NativeDiagnostics::WorldSetTransform(*world, ent, pos, rotDeg, scale);
+            Spark::NativeDiagnostics::WorldSetMeshProperties(*world, ent, p.model, material, tint, p.emissive, true,
+                                                             p.castShadows);
+            m_entities.push_back(ent);
             // W10 distance-culling lane: record spawn-time XZ + cull class
             // (decor never moves, so the entry never needs updating).
-            m_cull.push_back({static_cast<uint32_t>(ent), p.x, p.z, DecorCullRangeForModel(p.model), /*visible*/ true});
+            m_cull.push_back({ent, p.x, p.z, DecorCullRangeForModel(p.model), /*visible*/ true});
         }
 
         m_visualsDone = true;
         m_cullVisible = static_cast<uint32_t>(m_cull.size()); // until the first cull pass runs
         m_cullHidden = 0;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] decor: %zu visual entities stamped", m_entities.size());
+        Spark::ModuleLog::Info("[TF] decor: {} visual entities stamped", m_entities.size());
     }
 
     // ---------------------------------------------------------------------------
@@ -166,7 +166,7 @@ namespace Terrafront
         if (m_cullFrameCounter++ % kDecorCullIntervalFrames != 0)
             return;
 
-        World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
+        ::World* world = m_ctx->engine ? m_ctx->engine->GetWorld() : nullptr;
         SparkEngineCamera* cam = m_ctx->world ? m_ctx->world->GetCamera() : nullptr;
         if (!world || !cam)
             return;
@@ -180,12 +180,10 @@ namespace Terrafront
 
         uint32_t visible = 0;
         uint32_t hidden = 0;
-        auto& registry = world->GetRegistry();
         for (size_t i = 0; i < m_cull.size(); ++i)
         {
             TFDecorCullEntry& e = m_cull[i];
-            const auto ent = static_cast<EntityID>(e.entity);
-            if (e.entity == 0u || !registry.valid(ent))
+            if (!Spark::NativeDiagnostics::WorldIsEntityValid(*world, e.entity))
                 continue;
             const float dx = e.x - camPos.x;
             const float dz = e.z - camPos.z;
@@ -199,10 +197,9 @@ namespace Terrafront
                 // e.visible directly when filling instance buffers), so only
                 // ungrouped decor flips the MeshRenderer flag here.
                 const bool grouped = i < m_grouped.size() && m_grouped[i] != 0u;
-                if (!grouped)
+                if (!grouped && Spark::NativeDiagnostics::WorldHasMesh(*world, e.entity))
                 {
-                    if (MeshRenderer* mr = registry.try_get<MeshRenderer>(ent))
-                        mr->visible = want;
+                    Spark::NativeDiagnostics::WorldSetMeshVisible(*world, e.entity, want);
                 }
                 e.visible = want;
             }

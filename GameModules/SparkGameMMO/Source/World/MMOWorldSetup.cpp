@@ -5,18 +5,11 @@
 
 #include "MMOWorldSetup.h"
 #include "MMOClientStateCodec.h"
-#include "Engine/ECS/Components.h"
-#include "Utils/SparkConsole.h"
-#include "Utils/LogMacros.h"
 
-#ifdef ENABLE_NETWORKING
-#include "Engine/Networking/WorldServer.h"
-#include "Engine/Networking/AreaServer.h"
-#include "Engine/Networking/NetworkManager.h"
-#endif
-
-#include "Engine/Streaming/SeamlessAreaManager.h"
-#include "Engine/World/WorldOriginSystem.h"
+#include <Spark/AreaServerTypes.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeNetwork.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include <imgui.h>
@@ -51,7 +44,7 @@ namespace MMO
         m_context = context;
         m_worldTime = 0.0f;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "Initializing MMO world setup");
+        Spark::ModuleLog::Info(m_context, "Initializing MMO world setup");
 
         DefineWorldAreas();
         RegisterAreasWithStreaming();
@@ -145,25 +138,16 @@ namespace MMO
         battleground.description = "20v20 PvP battleground with capture points";
         m_areas.push_back(battleground);
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "MMO world: %zu areas defined", m_areas.size());
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO World] Defined " + std::to_string(m_areas.size()) + " world areas");
+        Spark::ModuleLog::Info(m_context, "MMO world: {} areas defined", m_areas.size());
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO World] Defined " + std::to_string(m_areas.size()) +
+                                                                " world areas");
     }
 
     void MMOWorldSetup::RegisterAreasWithStreaming()
     {
-        // Resolve streaming through the injected engine context when available.
-        // Module DLLs statically link the engine, so the per-image GetInstance()
-        // static here is a DIFFERENT object from the host exe's manager — areas
-        // registered into it would never be streamed by the host's update loop.
-        // Fall back to the local singleton only when the host has not registered
-        // a manager with the context (standalone/test runs).
-        auto* streamingMgr = m_context ? m_context->GetAreaStreaming() : nullptr;
-        if (!streamingMgr)
-        {
-            streamingMgr = &Spark::Streaming::SeamlessAreaManager::GetInstance();
-        }
-
+        // Resolve streaming through NativeDiagnostics so areas register into the
+        // host context's SeamlessAreaManager (or the runtime's singleton fallback
+        // during standalone/test runs).
         for (const auto& area : m_areas)
         {
             // Skip instanced areas — they are loaded on-demand, not streamed
@@ -172,36 +156,31 @@ namespace MMO
                 continue;
             }
 
-            Spark::Streaming::AreaDefinition def{};
-            def.areaId = area.areaId;
-            def.name = area.name;
-            def.boundsMin = {area.boundsMinX, area.boundsMinY, area.boundsMinZ};
-            def.boundsMax = {area.boundsMaxX, area.boundsMaxY, area.boundsMaxZ};
-            def.scenePath = area.sceneFile;
-            def.priority = area.isInstanced ? 0 : 1;
-
-            streamingMgr->RegisterArea(def);
+            const float boundsMin[3]{area.boundsMinX, area.boundsMinY, area.boundsMinZ};
+            const float boundsMax[3]{area.boundsMaxX, area.boundsMaxY, area.boundsMaxZ};
+            const int priority = area.isInstanced ? 0 : 1;
+            (void)Spark::NativeDiagnostics::StreamingRegisterArea(
+                m_context, area.areaId, area.name, boundsMin, boundsMax, priority, nullptr, 0, nullptr, 0, nullptr, 0);
         }
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO World] Registered streaming areas with SeamlessAreaManager");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context,
+                                                 "[MMO World] Registered streaming areas with SeamlessAreaManager");
     }
 
     void MMOWorldSetup::ConfigureWorldServer()
     {
 #ifdef ENABLE_NETWORKING
-        auto& console = Spark::SimpleConsole::GetInstance();
-
         // A client/editor module must not bind authoritative world-server ports.
         // Dedicated/headless hosts own the WorldServer topology.
         if (!m_context || !m_context->IsHeadless())
         {
-            console.LogInfo("[MMO World] Client mode - dedicated WorldServer topology deferred");
+            Spark::NativeDiagnostics::ConsoleLogInfo(
+                m_context, "[MMO World] Client mode - dedicated WorldServer topology deferred");
             return;
         }
 
         // Configure the WorldServer to coordinate all area servers
-        Spark::Net::WorldServerConfig worldConfig{};
+        Spark::Net::NativeWorldServerConfig worldConfig{};
         worldConfig.worldName = "SparkMMO Demo World";
         worldConfig.port = 27020;
         worldConfig.interServerPort = 27021;
@@ -210,10 +189,11 @@ namespace MMO
         worldConfig.enableLoadBalancing = true;
         worldConfig.loadBalanceInterval = 30.0f;
 
-        m_worldServer = std::make_unique<Spark::Net::WorldServer>();
-        if (m_worldServer->Start(worldConfig))
+        m_worldServer = Spark::Net::NativeNetwork::CreateWorldServer();
+        if (m_worldServer && Spark::Net::NativeNetwork::WorldServerStart(m_worldServer, worldConfig))
         {
-            console.LogInfo("[MMO World] WorldServer started on port " + std::to_string(worldConfig.port));
+            Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO World] WorldServer started on port " +
+                                                                    std::to_string(worldConfig.port));
 
             // Register each area with the WorldServer
             uint16_t basePort = 27030;
@@ -231,18 +211,20 @@ namespace MMO
                 areaConfig.enablePhysics = true;
                 areaConfig.enableScripting = true;
 
-                m_worldServer->RegisterAreaServer(areaConfig);
-                console.LogInfo("[MMO World] Registered area: " + area.name + " (port " +
-                                std::to_string(areaConfig.port) + ")");
+                (void)Spark::Net::NativeNetwork::WorldServerRegisterAreaServer(m_worldServer, areaConfig);
+                Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO World] Registered area: " + area.name +
+                                                                        " (port " + std::to_string(areaConfig.port) +
+                                                                        ")");
             }
         }
         else
         {
-            console.LogWarning("[MMO World] WorldServer start failed (networking may be disabled)");
+            Spark::NativeDiagnostics::ConsoleLogWarning(
+                m_context, "[MMO World] WorldServer start failed (networking may be disabled)");
         }
 #else
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO World] Networking disabled — WorldServer skipped (define ENABLE_NETWORKING)");
+        Spark::NativeDiagnostics::ConsoleLogInfo(
+            m_context, "[MMO World] Networking disabled — WorldServer skipped (define ENABLE_NETWORKING)");
 #endif
     }
 
@@ -250,13 +232,15 @@ namespace MMO
     {
         // Large MMO worlds need origin rebasing to prevent floating-point jitter
         // at extreme distances. Set a 5km threshold.
-        auto& originSystem = m_originSystem;
-        originSystem.SetRebasingThreshold(5000.0f);
-        originSystem.SetEnabled(true);
+        if (!m_originSystem)
+        {
+            m_originSystem = Spark::NativeDiagnostics::WorldOriginCreate();
+        }
+        Spark::NativeDiagnostics::WorldOriginSetThreshold(m_originSystem, 5000.0f);
+        Spark::NativeDiagnostics::WorldOriginSetEnabled(m_originSystem, true);
 
-        SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Origin rebasing enabled (threshold: 5000m)");
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO World] Origin rebasing enabled (threshold: 5000m)");
+        Spark::ModuleLog::Debug(m_context, "Origin rebasing enabled (threshold: 5000m)");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO World] Origin rebasing enabled (threshold: 5000m)");
     }
 
     void MMOWorldSetup::Update(float deltaTime)
@@ -273,14 +257,11 @@ namespace MMO
 
         m_worldTime += deltaTime;
 
-        // Update seamless area streaming based on player position.
-        // When the host has registered its SeamlessAreaManager with the engine
-        // context, the host lifecycle already steps it every frame — stepping it
-        // here as well would double-advance streaming. Only step the per-image
-        // fallback instance (standalone runs with no context-registered manager).
+        // Only step the fallback streaming instance when the host has not registered
+        // its SeamlessAreaManager with the engine context.
         if (!m_context || !m_context->GetAreaStreaming())
         {
-            Spark::Streaming::SeamlessAreaManager::GetInstance().Update(deltaTime);
+            Spark::NativeDiagnostics::StreamingTickFallback(m_context, deltaTime);
         }
     }
 
@@ -295,44 +276,44 @@ namespace MMO
             return false;
         }
 
-        const bool serverAlreadyRunning = nm->GetRole() == Spark::Net::NetworkRole::Server;
-        if (!serverAlreadyRunning && !nm->IsInitialized())
+        const bool serverAlreadyRunning =
+            Spark::Net::NativeNetwork::InstanceGetRole(*nm) == Spark::Net::NativeNetworkRole::Server;
+        if (!serverAlreadyRunning)
         {
-            if (!nm->Initialize())
+            if (!Spark::Net::NativeNetwork::InstanceInitialize(*nm))
+            {
+                return false;
+            }
+            if (!Spark::Net::NativeNetwork::InstanceUseDefaultSecurityConfig(*nm,
+                                                                             Spark::Net::NativeNetworkRole::Server) ||
+                !Spark::Net::NativeNetwork::InstanceStartServer(*nm, port, 128))
             {
                 return false;
             }
         }
 
-        if (!serverAlreadyRunning &&
-            (!nm->UseDefaultSecurityConfig(Spark::Net::NetworkRole::Server) || !nm->StartServer(port, 128)))
-        {
-            return false;
-        }
-
         // Chat routing remains owned by MMOChatSystem. Clients author their own
         // player movement, so the server consumes their EntityStateUpdate as a
         // state *request*: it is validated and bound to the sender's server-owned
-        // entity, then republished by normal replication. It is never relayed
-        // verbatim (that let any peer forge state for entities it does not own and
-        // fanned each datagram out to every other client). The client role is
-        // handled by NetworkManager's protocol handler (deserialize + delta ack).
-        nm->RegisterHandler(Spark::Net::MessageType::EntityStateUpdate,
-                            [this, nm](const Spark::Net::NetworkMessage& msg)
-                            {
-                                if (nm->GetRole() == Spark::Net::NetworkRole::Server && !m_sessionGateRequired)
-                                {
-                                    (void)ApplyClientStateRequest(*nm, msg);
-                                }
-                            });
+        // entity, then republished by normal replication.
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(*nm, Spark::Net::MessageType::EntityStateUpdate,
+                                                           [this, nm](const Spark::Net::NetworkMessage& msg)
+                                                           {
+                                                               if (Spark::Net::NativeNetwork::InstanceGetRole(*nm) ==
+                                                                       Spark::Net::NativeNetworkRole::Server &&
+                                                                   !m_sessionGateRequired)
+                                                               {
+                                                                   (void)ApplyClientStateRequest(*nm, msg);
+                                                               }
+                                                           });
         m_serverPlayerEntities.clear();
 
         m_networkServerRunning = true;
         m_networkOwnedByModule = !serverAlreadyRunning;
         m_knownClients.clear();
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO World] Network server started on port " + std::to_string(port));
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context,
+                                                 "[MMO World] Network server started on port " + std::to_string(port));
         return true;
     }
 
@@ -340,7 +321,8 @@ namespace MMO
                                                     const Spark::Net::NetworkMessage& message)
     {
         const Spark::Net::ClientID sender = message.senderID;
-        if (m_sessionGateRequired || network.GetRole() != Spark::Net::NetworkRole::Server ||
+        if (m_sessionGateRequired ||
+            Spark::Net::NativeNetwork::InstanceGetRole(network) != Spark::Net::NativeNetworkRole::Server ||
             sender == Spark::Net::INVALID_CLIENT)
         {
             return 0;
@@ -355,11 +337,13 @@ namespace MMO
         const DirectX::XMFLOAT3& rotation = request->rotation;
         const DirectX::XMFLOAT3& velocity = request->velocity;
 
+        const auto replicated = Spark::Net::NativeNetwork::InstanceGetReplicatedEntities(network);
         uint32_t networkId = 0;
         if (const auto owned = m_serverPlayerEntities.find(sender); owned != m_serverPlayerEntities.end())
         {
-            const auto snapshot = network.GetReplicatedEntitySnapshot(owned->second);
-            if (snapshot && snapshot->ownerID == sender)
+            const auto snapshot = std::find_if(replicated.begin(), replicated.end(),
+                                               [id = owned->second](const auto& info) { return info.networkID == id; });
+            if (snapshot != replicated.end() && snapshot->ownerID == sender)
             {
                 networkId = owned->second;
             }
@@ -371,23 +355,21 @@ namespace MMO
 
         if (networkId == 0)
         {
-            Spark::Net::ReplicatedEntity entity;
-            entity.ownerID = sender;
-            entity.entityType = "MMOPlayer";
-            entity.position = position;
-            entity.rotation = rotation;
-            entity.velocity = velocity;
-            networkId = network.RegisterReplicatedEntity(entity);
+            networkId =
+                Spark::Net::NativeNetwork::InstanceRegisterReplicatedEntity(network, sender, "MMOPlayer", position);
+            if (networkId == 0)
+            {
+                return 0;
+            }
+            Spark::Net::NativeNetwork::InstanceUpdateReplicatedEntity(network, networkId, &position, &rotation,
+                                                                      &velocity, nullptr);
             m_serverPlayerEntities[sender] = networkId;
             return networkId;
         }
 
-        Spark::Net::ReplicatedEntityUpdate update;
-        update.position = position;
-        update.rotation = rotation;
-        update.velocity = velocity;
-        update.needsFullSync = true;
-        return network.UpdateReplicatedEntity(networkId, update) ? networkId : 0;
+        Spark::Net::NativeNetwork::InstanceUpdateReplicatedEntity(network, networkId, &position, &rotation, &velocity,
+                                                                  nullptr);
+        return networkId;
     }
 
     void MMOWorldSetup::ServerTick(float deltaTime)
@@ -409,13 +391,19 @@ namespace MMO
             return;
         }
 
-        nm->Update(deltaTime);
+        Spark::Net::NativeNetwork::InstanceUpdate(*nm, deltaTime);
         // Only admitted players exist for the WorldServer. A slot still Securing (NET-100:
         // handshake answered, no ClientFinished yet) has no name and may be a spoofed
         // Connect; it is "not present" for both the join and the leave diff below.
-        auto clients = nm->GetClients();
-        std::erase_if(clients,
-                      [](const auto& entry) { return entry.second.state != Spark::Net::ConnectionState::Connected; });
+        auto clientList = Spark::Net::NativeNetwork::InstanceGetClients(*nm);
+        std::unordered_map<Spark::Net::ClientID, Spark::Net::NativeClientInfo> clients;
+        for (auto& entry : clientList)
+        {
+            if (entry.state == Spark::Net::ConnectionState::Connected)
+            {
+                clients.emplace(entry.id, std::move(entry));
+            }
+        }
 
         // NetworkManager already removed a departed client's owned entities; forget
         // the mapping so the table stays bounded by the admitted clients.
@@ -425,7 +413,7 @@ namespace MMO
         }
 
         // Detect new client connections and bridge to WorldServer
-        if (m_worldServer && m_worldServer->IsRunning() && !m_sessionGateRequired)
+        if (m_worldServer && Spark::Net::NativeNetwork::WorldServerIsRunning(m_worldServer) && !m_sessionGateRequired)
         {
             // Detect new connections
             for (const auto& [clientId, info] : clients)
@@ -433,7 +421,8 @@ namespace MMO
                 if (m_knownClients.find(clientId) == m_knownClients.end())
                 {
                     m_knownClients[clientId] = true;
-                    m_worldServer->HandlePlayerConnect(clientId, info.name, {0.0f, 0.0f, 0.0f});
+                    (void)Spark::Net::NativeNetwork::WorldServerHandlePlayerConnect(m_worldServer, clientId, info.name,
+                                                                                    {0.0f, 0.0f, 0.0f});
                 }
             }
 
@@ -449,7 +438,7 @@ namespace MMO
             for (auto clientId : disconnected)
             {
                 m_knownClients.erase(clientId);
-                m_worldServer->HandlePlayerDisconnect(clientId);
+                Spark::Net::NativeNetwork::WorldServerHandlePlayerDisconnect(m_worldServer, clientId);
             }
         }
     }
@@ -467,10 +456,10 @@ namespace MMO
         {
             // The relay observer captures this object and lives in this module image; remove (never
             // replace) it with the server it serves, so no callback outlives this object or image.
-            nm->UnregisterHandler(Spark::Net::MessageType::EntityStateUpdate);
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(*nm, Spark::Net::MessageType::EntityStateUpdate);
             if (m_networkOwnedByModule)
             {
-                nm->StopServer();
+                Spark::Net::NativeNetwork::InstanceStopServer(*nm);
             }
         }
         m_knownClients.clear();
@@ -478,8 +467,7 @@ namespace MMO
         m_networkServerRunning = false;
         m_networkOwnedByModule = false;
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        console.LogInfo("[MMO World] Network server stopped");
+        Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO World] Network server stopped");
     }
 
 #endif // ENABLE_NETWORKING
@@ -492,8 +480,9 @@ namespace MMO
         StopNetworkServer();
         if (m_worldServer)
         {
-            m_worldServer->Stop();
-            m_worldServer.reset();
+            Spark::Net::NativeNetwork::WorldServerStop(m_worldServer);
+            Spark::Net::NativeNetwork::DestroyWorldServer(m_worldServer);
+            m_worldServer = nullptr;
         }
         m_knownClients.clear();
         m_serverPlayerEntities.clear();
@@ -501,18 +490,19 @@ namespace MMO
 
         if (m_context || m_initialized)
         {
-            auto* streamingMgr = m_context ? m_context->GetAreaStreaming() : nullptr;
-            if (!streamingMgr)
-            {
-                streamingMgr = &Spark::Streaming::SeamlessAreaManager::GetInstance();
-            }
             for (const auto& area : m_areas)
             {
                 if (!area.isInstanced)
                 {
-                    streamingMgr->UnregisterArea(area.areaId);
+                    Spark::NativeDiagnostics::StreamingUnregisterArea(m_context, area.areaId);
                 }
             }
+        }
+
+        if (m_originSystem)
+        {
+            Spark::NativeDiagnostics::WorldOriginDestroy(m_originSystem);
+            m_originSystem = nullptr;
         }
 
         m_areas.clear();
@@ -558,10 +548,11 @@ namespace MMO
         std::string status;
         status += "World Time: " + std::to_string(m_worldTime) + "s\n";
 
-        auto& originSystem = m_originSystem;
-        const auto& stats = originSystem.GetStats();
+        const Spark::NativeWorldOriginStats stats = m_originSystem
+                                                        ? Spark::NativeDiagnostics::WorldOriginGetStats(m_originSystem)
+                                                        : Spark::NativeWorldOriginStats{};
         status += "Origin Rebases: " + std::to_string(stats.totalRebases) + "\n";
-        status += "Max Distance: " + std::to_string(stats.maxDistanceFromOrigin) + "m\n";
+        status += "Max Distance: " + std::to_string(stats.maxDistanceObserved) + "m\n";
         return status;
     }
 
@@ -621,51 +612,16 @@ namespace MMO
     {
         constexpr float kRadToDeg = 57.29577951308232f;
 
-        struct MMOShowcaseAliveSentinel
-        {
-            std::shared_ptr<bool> alive;
-
-            explicit MMOShowcaseAliveSentinel(std::shared_ptr<bool> flag) : alive(std::move(flag)) {}
-
-            ~MMOShowcaseAliveSentinel()
-            {
-                if (alive)
-                {
-                    *alive = false;
-                }
-            }
-        };
-
-        struct MMOShowcaseOwnerTag
-        {
-            uint64_t nonce = 0;
-        };
-
-        struct MMOShowcaseWorldProbe
-        {
-            std::shared_ptr<MMOShowcaseAliveSentinel> sentinel;
-        };
-
         uint64_t NextMmoShowcaseNonce()
         {
             static std::atomic<uint64_t> s_nextNonce{0};
             return ++s_nextNonce;
         }
 
-        bool IsOwnedMmoShowcaseEntity(::World& world, uint32_t rawId, uint64_t nonce)
+        bool IsOwnedMmoShowcaseEntity(const ::World& world, uint32_t rawId, uint64_t nonce)
         {
-            if (rawId == UINT32_MAX || nonce == 0)
-            {
-                return false;
-            }
-            const auto entity = static_cast<EntityID>(rawId);
-            auto& reg = world.GetRegistry();
-            if (!reg.valid(entity))
-            {
-                return false;
-            }
-            const auto* tag = reg.try_get<MMOShowcaseOwnerTag>(entity);
-            return tag != nullptr && tag->nonce == nonce;
+            return rawId != UINT32_MAX && nonce != 0 &&
+                   Spark::NativeDiagnostics::WorldIsOwnedByNonce(world, rawId, nonce);
         }
 
         std::string MmoModelAsset(std::string_view folder, std::string_view stem)
@@ -739,52 +695,29 @@ namespace MMO
         m_showcaseWorld = world;
         m_showcaseNonce = NextMmoShowcaseNonce();
         m_showcaseWorldAlive = std::make_shared<bool>(true);
-        auto sentinel = std::make_shared<MMOShowcaseAliveSentinel>(m_showcaseWorldAlive);
-
-        auto tagOwnedEntity = [&](EntityID entity)
-        {
-            world->AddComponent<MMOShowcaseOwnerTag>(entity, MMOShowcaseOwnerTag{m_showcaseNonce});
-            world->AddComponent<MMOShowcaseWorldProbe>(entity, MMOShowcaseWorldProbe{sentinel});
-        };
+        const Spark::NativeWorldLifetimeToken lifetimeToken =
+            Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_showcaseWorldAlive);
 
         auto spawnProp = [&](const char* name, const std::string& meshPath, const DirectX::XMFLOAT3& pos,
                              const DirectX::XMFLOAT3& rotDeg, const DirectX::XMFLOAT3& scale,
                              const DirectX::XMFLOAT4& tint, float emissive = 0.0f) -> uint32_t
         {
-            const EntityID entity = world->CreateEntity(name);
-            world->AddComponent<Transform>(entity, Transform{pos, rotDeg, scale});
-            MeshRenderer& mr = world->AddComponent<MeshRenderer>(entity);
-            mr.meshPath = meshPath;
-            mr.baseColorTint = tint;
-            mr.emissive = emissive;
-            mr.visible = true;
-            mr.worldMatrixDirty = true;
-            tagOwnedEntity(entity);
-            const auto rawId = static_cast<uint32_t>(entity);
+            const uint32_t rawId = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
+            const float posArr[3]{pos.x, pos.y, pos.z};
+            const float rotArr[3]{rotDeg.x, rotDeg.y, rotDeg.z};
+            const float scaleArr[3]{scale.x, scale.y, scale.z};
+            const float tintArr[4]{tint.x, tint.y, tint.z, tint.w};
+            Spark::NativeDiagnostics::WorldSetTransform(*world, rawId, posArr, rotArr, scaleArr);
+            Spark::NativeDiagnostics::WorldSetMeshProperties(*world, rawId, meshPath, "", tintArr, emissive, true,
+                                                             true);
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, rawId, m_showcaseNonce, lifetimeToken);
             m_showcaseEntities.push_back(rawId);
             return rawId;
         };
 
         // 1. Main camera: elevated civic plaza overlook framing the fountain, guild hall, portal gate, stalls, and heroes
         //    (created only if the host/editor World does not already own a primary Camera).
-        bool hasForeignMainCamera = false;
-        {
-            auto existingCameras = world->GetRegistry().view<Camera>();
-            for (const auto existingEntity : existingCameras)
-            {
-                if (!existingCameras.get<Camera>(existingEntity).isMainCamera)
-                {
-                    continue;
-                }
-                const auto* tag = world->GetRegistry().try_get<MMOShowcaseOwnerTag>(existingEntity);
-                if (tag != nullptr && tag->nonce == m_showcaseNonce)
-                {
-                    continue;
-                }
-                hasForeignMainCamera = true;
-                break;
-            }
-        }
+        const bool hasForeignMainCamera = Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, m_showcaseNonce);
 
         if (!hasForeignMainCamera)
         {
@@ -798,16 +731,12 @@ namespace MMO
             float yawDeg = 0.0f;
             ComputeLookAtEulerDegrees(kEyeX, kEyeY, kEyeZ, kTargetX, kTargetY, kTargetZ, pitchDeg, yawDeg);
 
-            const EntityID camEntity = world->CreateEntity("MMO_MainCamera");
-            world->AddComponent<Transform>(
-                camEntity, Transform{{kEyeX, kEyeY, kEyeZ}, {pitchDeg, yawDeg, 0.0f}, {1.0f, 1.0f, 1.0f}});
-            Camera& cam = world->AddComponent<Camera>(camEntity);
-            cam.fov = 60.0f;
-            cam.nearPlane = 0.2f;
-            cam.farPlane = 800.0f;
-            cam.isMainCamera = true;
-            tagOwnedEntity(camEntity);
-            m_showcaseCameraEntity = static_cast<uint32_t>(camEntity);
+            const float camPos[3]{kEyeX, kEyeY, kEyeZ};
+            const float camRot[3]{pitchDeg, yawDeg, 0.0f};
+            m_showcaseCameraEntity = Spark::NativeDiagnostics::WorldCreateCameraEntity(
+                *world, "MMO_MainCamera", camPos, camRot, 60.0f, 0.2f, 800.0f, true);
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, m_showcaseCameraEntity, m_showcaseNonce,
+                                                            lifetimeToken);
             m_showcaseOwnsCamera = true;
             m_showcaseEntities.push_back(m_showcaseCameraEntity);
         }
@@ -946,7 +875,7 @@ namespace MMO
         const bool cameraValid =
             !m_showcaseOwnsCamera ||
             (worldAlive && IsOwnedMmoShowcaseEntity(*world, m_showcaseCameraEntity, m_showcaseNonce) &&
-             world->GetComponent<Camera>(static_cast<EntityID>(m_showcaseCameraEntity)) != nullptr);
+             Spark::NativeDiagnostics::WorldHasCamera(*world, m_showcaseCameraEntity));
 
         if (!m_showcaseBuilt || !worldAlive || !anchorValid || !cameraValid)
         {
@@ -959,25 +888,19 @@ namespace MMO
 
         if (IsOwnedMmoShowcaseEntity(*world, m_showcaseMeadowEntity, m_showcaseNonce))
         {
-            if (auto* meadowMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseMeadowEntity)))
-            {
-                meadowMr->baseColorTint = AreaMeadowTint(activeAreaId);
-            }
+            const DirectX::XMFLOAT4 tint = AreaMeadowTint(activeAreaId);
+            Spark::NativeDiagnostics::WorldSetMeshTint(*world, m_showcaseMeadowEntity, tint.x, tint.y, tint.z, tint.w);
         }
         if (IsOwnedMmoShowcaseEntity(*world, m_showcasePlazaEntity, m_showcaseNonce))
         {
-            if (auto* plazaMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcasePlazaEntity)))
-            {
-                plazaMr->baseColorTint = AreaPlazaTint(activeAreaId);
-            }
+            const DirectX::XMFLOAT4 tint = AreaPlazaTint(activeAreaId);
+            Spark::NativeDiagnostics::WorldSetMeshTint(*world, m_showcasePlazaEntity, tint.x, tint.y, tint.z, tint.w);
         }
 
         if (IsOwnedMmoShowcaseEntity(*world, m_showcasePortalRingEntity, m_showcaseNonce))
         {
-            if (auto* portalMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcasePortalRingEntity)))
-            {
-                portalMr->emissive = 0.48f + 0.16f * std::sin(m_worldTime * 2.2f);
-            }
+            Spark::NativeDiagnostics::WorldSetMeshEmissive(*world, m_showcasePortalRingEntity,
+                                                           0.48f + 0.16f * std::sin(m_worldTime * 2.2f));
         }
 
         float heroX = 0.0f;
@@ -992,20 +915,25 @@ namespace MMO
 
         if (IsOwnedMmoShowcaseEntity(*world, m_showcaseLocalHeroEntity, m_showcaseNonce))
         {
-            if (auto* heroTr = world->GetComponent<Transform>(static_cast<EntityID>(m_showcaseLocalHeroEntity)))
+            float curPos[3]{};
+            float curRot[3]{};
+            float curScale[3]{1.0f, 1.0f, 1.0f};
+            if (Spark::NativeDiagnostics::WorldGetTransform(*world, m_showcaseLocalHeroEntity, curPos, curRot,
+                                                            curScale))
             {
                 const float idleBob = 0.025f * std::sin(m_worldTime * 2.4f);
-                heroTr->position = {heroX, heroY + idleBob, heroZ};
-                if (auto* heroMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseLocalHeroEntity)))
-                {
-                    heroMr->worldMatrixDirty = true;
-                }
+                const float newPos[3]{heroX, heroY + idleBob, heroZ};
+                Spark::NativeDiagnostics::WorldSetTransform(*world, m_showcaseLocalHeroEntity, newPos, curRot,
+                                                            curScale);
             }
         }
 
         if (m_showcaseOwnsCamera && IsOwnedMmoShowcaseEntity(*world, m_showcaseCameraEntity, m_showcaseNonce))
         {
-            if (auto* camTr = world->GetComponent<Transform>(static_cast<EntityID>(m_showcaseCameraEntity)))
+            float curPos[3]{};
+            float curRot[3]{};
+            float curScale[3]{1.0f, 1.0f, 1.0f};
+            if (Spark::NativeDiagnostics::WorldGetTransform(*world, m_showcaseCameraEntity, curPos, curRot, curScale))
             {
                 float eyeX = 0.0f;
                 float eyeY = 15.0f;
@@ -1034,8 +962,9 @@ namespace MMO
                 float pitchDeg = 0.0f;
                 float yawDeg = 0.0f;
                 ComputeLookAtEulerDegrees(eyeX, eyeY, eyeZ, targetX, targetY, targetZ, pitchDeg, yawDeg);
-                camTr->position = {eyeX, eyeY, eyeZ};
-                camTr->rotation = {pitchDeg, yawDeg, 0.0f};
+                const float newPos[3]{eyeX, eyeY, eyeZ};
+                const float newRot[3]{pitchDeg, yawDeg, 0.0f};
+                Spark::NativeDiagnostics::WorldSetTransform(*world, m_showcaseCameraEntity, newPos, newRot, curScale);
             }
         }
     }
@@ -1044,19 +973,9 @@ namespace MMO
     {
         if (m_showcaseWorld != nullptr && m_showcaseWorldAlive && *m_showcaseWorldAlive && m_showcaseNonce != 0)
         {
-            auto& reg = m_showcaseWorld->GetRegistry();
             for (const uint32_t rawId : m_showcaseEntities)
             {
-                const auto entity = static_cast<EntityID>(rawId);
-                if (!reg.valid(entity))
-                {
-                    continue;
-                }
-                const auto* tag = reg.try_get<MMOShowcaseOwnerTag>(entity);
-                if (tag != nullptr && tag->nonce == m_showcaseNonce)
-                {
-                    m_showcaseWorld->DestroyEntity(entity);
-                }
+                (void)Spark::NativeDiagnostics::WorldDestroyOwnedByNonce(*m_showcaseWorld, rawId, m_showcaseNonce);
             }
         }
         m_showcaseWorld = nullptr;

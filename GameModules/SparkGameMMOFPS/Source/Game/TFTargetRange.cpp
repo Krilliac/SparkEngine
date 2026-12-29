@@ -20,11 +20,11 @@
 #include "World/TFSanctuaryZone.h"
 #include "World/TFWorldSetup.h"
 
-#include "Camera/SparkEngineCamera.h"
-#include "Engine/ECS/Components.h" // Transform, MeshRenderer
+#include <Spark/SparkEngineCamera.h>
+#include "Game/TFWorldAccess.h"
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include "UI/TFUiCommon.h"
@@ -130,26 +130,23 @@ namespace Terrafront
         m_ctx = &ctx;
         m_initialized = true;
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_range_debug"))
-        {
-            console.RegisterCommand(
-                "tf_range_debug",
-                [this](const std::vector<std::string>&) -> std::string
-                {
-                    char buf[192];
-                    std::snprintf(buf, sizeof(buf),
-                                  "[TF] target range: spawned=%d entities=%u hooked=%d shots=%u hits=%u floaters=%zu",
-                                  m_spawned ? 1 : 0, SpawnedCount(), m_hooked ? 1 : 0, m_shots, m_hits,
-                                  m_floaters.size());
-                    return std::string(buf);
-                },
-                "Sanctuary firing-range status: spawn/hook state, local shot/hit counters", "TERRAFRONT",
-                "tf_range_debug");
-            m_debugCmd = true;
-        }
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_range_debug",
+            [](const std::vector<std::string>&, void* userData) -> std::string
+            {
+                auto& self = *static_cast<TFTargetRange*>(userData);
+                char buf[192];
+                std::snprintf(buf, sizeof(buf),
+                              "[TF] target range: spawned=%d entities=%u hooked=%d shots=%u hits=%u floaters=%zu",
+                              self.m_spawned ? 1 : 0, self.SpawnedCount(), self.m_hooked ? 1 : 0, self.m_shots,
+                              self.m_hits, self.m_floaters.size());
+                return std::string(buf);
+            },
+            this, "Sanctuary firing-range status: spawn/hook state, local shot/hit counters", "TERRAFRONT",
+            "tf_range_debug", false, this);
+        m_debugCmd = true;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFTargetRange initialized (cosmetic-only sanctuary range)");
+        Spark::ModuleLog::Info("[TF] TFTargetRange initialized (cosmetic-only sanctuary range)");
         return true;
     }
 
@@ -160,7 +157,7 @@ namespace Terrafront
 
         if (m_debugCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_range_debug");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, "tf_range_debug", this);
             m_debugCmd = false;
         }
 
@@ -177,9 +174,9 @@ namespace Terrafront
         {
             for (const uint32_t ent : m_entities)
             {
-                const auto e = static_cast<EntityID>(ent);
-                if (ent != 0u && world->GetRegistry().valid(e))
-                    world->DestroyEntity(e);
+                const auto e = ent;
+                if (ent != 0u && Spark::NativeDiagnostics::WorldIsEntityValid(*world, e))
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, e);
             }
         }
         m_entities.clear();
@@ -203,17 +200,19 @@ namespace Terrafront
                                float yOff = 0.0f) -> uint32_t
         {
             const float y = m_ctx->world->TerrainHeightAt(x, z) + yOff;
-            const auto ent = world->CreateEntity("TF_RangeDecor");
-            Transform& tr = world->AddComponent<Transform>(ent);
+            const auto ent = Spark::NativeDiagnostics::WorldCreateEntity(*world, "TF_RangeDecor");
+            TFTransformState tr;
             tr.position = {x, y, z};
             tr.rotation.y = yawDeg; // DEGREES
-            MeshRenderer& mr = world->AddComponent<MeshRenderer>(ent);
+            tr.Save(*world, ent);
+            TFMeshState mr;
             mr.meshPath = model;
             mr.materialPath = material;
             mr.castShadows = true;
             mr.emissive = emissive;
-            m_entities.push_back(static_cast<uint32_t>(ent));
-            return static_cast<uint32_t>(ent);
+            mr.Save(*world, ent);
+            m_entities.push_back(ent);
+            return ent;
         };
 
         // Dummies: two lanes x 20/40/60 m, facing the firing line (yaw 180).
@@ -242,8 +241,7 @@ namespace Terrafront
         spawn("Assets/Models/MMOFPS/buildings/holo_sign_post.obj", kMatSanct, kRangeCenterX, kLineZ - 4.0f, 0.0f, 0.8f);
 
         m_spawned = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] target range: stamped %zu entities (6 dummies, cosmetic-only)",
-                       m_entities.size());
+        Spark::ModuleLog::Info("[TF] target range: stamped {} entities (6 dummies, cosmetic-only)", m_entities.size());
     }
 
     void TFTargetRange::InstallHook()
@@ -349,10 +347,10 @@ namespace Terrafront
             if (d.flash <= 0.0f)
                 continue;
             d.flash = std::max(0.0f, d.flash - kFlashDecayPerSec * deltaTime);
-            if (world && d.body != 0u && world->GetRegistry().valid(static_cast<EntityID>(d.body)))
+            if (world && d.body != 0u &&
+                Spark::NativeDiagnostics::WorldIsEntityValid(*world, static_cast<uint32_t>(d.body)))
             {
-                if (MeshRenderer* mr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(d.body)))
-                    mr->emissive = d.flash * kFlashEmissive;
+                Spark::NativeDiagnostics::WorldSetMeshEmissive(*world, d.body, d.flash * kFlashEmissive);
             }
         }
 

@@ -13,7 +13,7 @@
 
 #ifdef ENABLE_NETWORKING
 
-#include "Engine/Networking/NetworkManager.h" // DirectX::XMFLOAT3 and the NetBuffer wire types
+#include <Spark/NativeTypes.h>
 
 #include <cstdint>
 #include <optional>

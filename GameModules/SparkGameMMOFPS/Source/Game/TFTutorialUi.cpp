@@ -11,7 +11,7 @@
 #include "World/TFSanctuaryZone.h"
 #include "World/TFWorldSetup.h"
 
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
 
 #ifdef SPARK_HAS_IMGUI
 #include "UI/TFUiCommon.h"

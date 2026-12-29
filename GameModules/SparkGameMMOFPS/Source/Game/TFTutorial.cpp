@@ -19,17 +19,17 @@
 #include "Game/TFUiSounds.h"
 #include "UI/TFChatWindow.h"
 #include "UI/TFHUD.h"
-#include "UI/TFKeybinds.h" // kVkEscape
 #include "UI/TFLoginFlow.h"
 #include "UI/TFMapScreen.h"
 #include "UI/TFSocialPanel.h"
 #include "UI/TFSpawnScreen.h"
 #include "World/TFSanctuaryZone.h"
 
-#include "Input/InputManager.h"
+#include <Spark/NativeInput.h>
+#include <Spark/NativeTypes.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <cstdio>
 #include <cstring>
@@ -78,38 +78,35 @@ namespace Terrafront
         m_ctx = &ctx;
         m_initialized = true;
 
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (!console.HasCommand("tf_tutorial"))
-        {
-            console.RegisterCommand(
-                "tf_tutorial",
-                [this](const std::vector<std::string>& args) -> std::string
+        Spark::NativeDiagnostics::ConsoleRegisterCommand(
+            m_ctx->engine, "tf_tutorial",
+            [](const std::vector<std::string>& args, void* userData) -> std::string
+            {
+                auto& self = *static_cast<TFTutorial*>(userData);
+                const std::string sub = args.empty() ? std::string("status") : args[0];
+                if (sub == "reset")
                 {
-                    const std::string sub = args.empty() ? std::string("status") : args[0];
-                    if (sub == "reset")
-                    {
-                        ResetTutorial();
-                        return "[TF] tutorial reset (restarts on the next alive sanctuary frame)";
-                    }
-                    if (sub == "skip")
-                    {
-                        SkipTutorial();
-                        return "[TF] tutorial skipped";
-                    }
-                    char buf[160];
-                    std::snprintf(buf, sizeof(buf),
-                                  "[TF] tutorial: active=%d done=%d step=%u (%s) rangeHits=%u/%u (session-local; "
-                                  "tf_tutorial reset|skip)",
-                                  m_active ? 1 : 0, m_done ? 1 : 0, static_cast<unsigned>(m_step), StepLabel(m_step),
-                                  m_rangeHits, kTFTutorialRangeHits);
-                    return std::string(buf);
-                },
-                "First-join sanctuary tutorial: tf_tutorial [status|reset|skip]", "TERRAFRONT",
-                "tf_tutorial [status|reset|skip]");
-            m_debugCmd = true;
-        }
+                    self.ResetTutorial();
+                    return "[TF] tutorial reset (restarts on the next alive sanctuary frame)";
+                }
+                if (sub == "skip")
+                {
+                    self.SkipTutorial();
+                    return "[TF] tutorial skipped";
+                }
+                char buf[160];
+                std::snprintf(buf, sizeof(buf),
+                              "[TF] tutorial: active=%d done=%d step=%u (%s) rangeHits=%u/%u (session-local; "
+                              "tf_tutorial reset|skip)",
+                              self.m_active ? 1 : 0, self.m_done ? 1 : 0, static_cast<unsigned>(self.m_step),
+                              StepLabel(self.m_step), self.m_rangeHits, kTFTutorialRangeHits);
+                return std::string(buf);
+            },
+            this, "First-join sanctuary tutorial: tf_tutorial [status|reset|skip]", "TERRAFRONT",
+            "tf_tutorial [status|reset|skip]", false, this);
+        m_debugCmd = true;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFTutorial initialized (session-local, client-only)");
+        Spark::ModuleLog::Info("[TF] TFTutorial initialized (session-local, client-only)");
         return true;
     }
 
@@ -132,7 +129,7 @@ namespace Terrafront
             return;
         if (m_debugCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_tutorial");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx->engine, "tf_tutorial", this);
             m_debugCmd = false;
         }
         // Detach the observer BEFORE this object dies — the lambda captures
@@ -183,7 +180,7 @@ namespace Terrafront
     {
         m_done = true;
         SetToast(toast, 5.0f);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] tutorial finished (%s)", toast);
+        Spark::ModuleLog::Info("[TF] tutorial finished ({})", toast);
     }
 
     void TFTutorial::SetToast(const char* text, float ttlSec)
@@ -261,7 +258,7 @@ namespace Terrafront
 
         // ---- skip: hold ESC (never while an overlay owns the key) --------------
         InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
-        if (input && !FullscreenUiOpen() && input->IsKeyDown(TFKeys::kVkEscape))
+        if (input && !FullscreenUiOpen() && Spark::NativeInput(*input).IsKeyDown(VK_ESCAPE))
         {
             m_escHoldSec += deltaTime;
             if (m_escHoldSec >= kTFTutorialSkipHoldSec)
@@ -283,13 +280,17 @@ namespace Terrafront
         InputManager* input = m_ctx->engine ? m_ctx->engine->GetInput() : nullptr;
         const bool uiOpen = FullscreenUiOpen();
 
+        const auto movementHeld = [](Spark::NativeInput controls) {
+            return controls.IsKeyDown('W') || controls.IsKeyDown('A') || controls.IsKeyDown('S') ||
+                   controls.IsKeyDown('D');
+        };
         switch (m_step)
         {
         case Step::Move:
         {
             if (uiOpen || !input)
                 break;
-            if (input->IsKeyDown('W') || input->IsKeyDown('A') || input->IsKeyDown('S') || input->IsKeyDown('D'))
+            if (movementHeld(Spark::NativeInput(*input)))
                 m_moveSec += dt;
             if (m_moveSec >= kMoveHoldSec)
                 CompleteStep();
@@ -299,9 +300,7 @@ namespace Terrafront
         {
             if (uiOpen || !input)
                 break;
-            const bool moving =
-                input->IsKeyDown('W') || input->IsKeyDown('A') || input->IsKeyDown('S') || input->IsKeyDown('D');
-            if (moving && input->IsKeyDown(kVkShift))
+            if (movementHeld(Spark::NativeInput(*input)) && Spark::NativeInput(*input).IsKeyDown(kVkShift))
                 m_sprintSec += dt;
             if (m_sprintSec >= kSprintHoldSec)
                 CompleteStep();
@@ -311,7 +310,7 @@ namespace Terrafront
         {
             if (uiOpen || !input)
                 break;
-            if (input->WasKeyPressed(kVkSpace))
+            if (Spark::NativeInput(*input).WasKeyPressed(kVkSpace))
                 CompleteStep();
             break;
         }
@@ -332,7 +331,7 @@ namespace Terrafront
             }
             // Real cycle detected — or a B press as the acknowledge fallback
             // (irons-only weapons have nothing to cycle to).
-            if (cur != m_opticBase || (!uiOpen && input && input->WasKeyPressed('B')))
+            if (cur != m_opticBase || (!uiOpen && input && Spark::NativeInput(*input).WasKeyPressed('B')))
                 CompleteStep();
             break;
         }
@@ -345,7 +344,7 @@ namespace Terrafront
                 used = view.valid && view.phase != TFAbilityPhase::Ready;
             }
             // Fallback acknowledge when no ability row resolves for the class.
-            if (!used && !uiOpen && input && input->WasKeyPressed('F'))
+            if (!used && !uiOpen && input && Spark::NativeInput(*input).WasKeyPressed('F'))
                 used = true;
             if (used)
                 CompleteStep();
@@ -370,7 +369,7 @@ namespace Terrafront
                             placed = true;
                     });
             }
-            else if (!uiOpen && input && input->WasKeyPressed('Q'))
+            else if (!uiOpen && input && Spark::NativeInput(*input).WasKeyPressed('Q'))
             {
                 placed = true; // ping system absent: acknowledge fallback
             }

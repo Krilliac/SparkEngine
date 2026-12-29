@@ -9,8 +9,10 @@
  */
 #include "World/TFWeatherFx.h"
 
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
+#include "World/TFAssetPaths.h"
+
+#include <Spark/Mesh.h>
+#include <Spark/NativeGraphics.h>
 
 #include <algorithm>
 #include <chrono>
@@ -65,7 +67,10 @@ namespace Terrafront
     void TFWeatherFx::Render(TFGameContext& ctx, GraphicsEngine* gfx, const DirectX::XMMATRIX& view,
                              const DirectX::XMMATRIX& proj)
     {
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext() || !ctx.HasLocalPlayer())
+        if (!gfx || !ctx.HasLocalPlayer())
+            return;
+        const Spark::NativeGraphics ngfx(*gfx);
+        if (!ngfx.GetDevice() || !ngfx.GetContext())
             return;
 
         const double nowReal = NowRealSec();
@@ -79,7 +84,7 @@ namespace Terrafront
         if (!m_quad)
         {
             m_quad = std::make_unique<Mesh>();
-            m_quad->Initialize(gfx->GetDevice(), gfx->GetContext());
+            m_quad->Initialize(ngfx.GetDevice(), ngfx.GetContext());
             m_quad->CreatePlane(1.0f, 1.0f); // XZ plane, +Y normal, 0..1 UVs
         }
         if (!m_quad || m_quad->GetIndexCount() == 0)
@@ -90,9 +95,9 @@ namespace Terrafront
             DrawScreenTint(gfx, view, proj);
 
         // Restore the frame-baseline states for whoever draws next.
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::Default);
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Opaque);
-        gfx->SetBasicTexture(nullptr);
+        ngfx.SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+        ngfx.SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+        ngfx.SetBasicTexture(nullptr);
     }
 
     void TFWeatherFx::UpdateAndDrawFlakes(TFGameContext& ctx, GraphicsEngine* gfx, const DirectX::XMMATRIX& view,
@@ -157,11 +162,18 @@ namespace Terrafront
             return;
 
         // ------------------------------------------------------------ render
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
-        gfx->SetBasicTexture(gfx->GetOrLoadTextureSRV(kDustSheet));
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Additive);
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly); // test, never write
+        const Spark::NativeGraphics ngfx(*gfx);
+        ID3D11DeviceContext* dc = ngfx.GetContext();
+        ngfx.SetBasicShaders();
+        std::string dustPath = kDustSheet;
+        if (const auto resolved = ResolveContentAssetPath(ctx.contentRootUtf8, kDustSheet))
+        {
+            const auto u8 = resolved->nativePath.u8string();
+            dustPath.assign(reinterpret_cast<const char*>(u8.data()), u8.size());
+        }
+        ngfx.SetBasicTexture(ngfx.GetOrLoadTextureSRV(dustPath));
+        ngfx.SetBasicBlendMode(Spark::NativeBasicBlendMode::Additive);
+        ngfx.SetBasicDepthMode(Spark::NativeBasicDepthMode::ReadOnly); // test, never write
 
         // Billboard basis (TFGroundFx recipe): local X -> camera right, local
         // Z -> camera up, local Y (front face) -> toward the camera.
@@ -182,7 +194,7 @@ namespace Terrafront
             bb.r[2] = XMVectorScale(up, f.size);
             bb.r[3] = XMVectorSet(f.pos[0], f.pos[1], f.pos[2], 1.0f);
 
-            gfx->UpdateBasicConstants(bb, view, proj, XMFLOAT4(kFlakeColor[0], kFlakeColor[1], kFlakeColor[2], 1.0f),
+            ngfx.UpdateBasicConstants(bb, view, proj, XMFLOAT4(kFlakeColor[0], kFlakeColor[1], kFlakeColor[2], 1.0f),
                                       {1.0f / kDustFrames, 1.0f}, /*emissive*/ 1.0f, /*alpha*/ fade,
                                       XMFLOAT2(static_cast<float>(frame) / kDustFrames, 0.0f));
             m_quad->Render(dc);
@@ -215,14 +227,15 @@ namespace Terrafront
         world.r[2] = XMVectorScale(up, fullH);
         world.r[3] = XMVectorSetW(center, 1.0f);
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
-        gfx->SetBasicTexture(nullptr); // 1x1 white — pure color quad
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Alpha);
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly);
+        const Spark::NativeGraphics ngfx(*gfx);
+        ID3D11DeviceContext* dc = ngfx.GetContext();
+        ngfx.SetBasicShaders();
+        ngfx.SetBasicTexture(nullptr); // 1x1 white — pure color quad
+        ngfx.SetBasicBlendMode(Spark::NativeBasicBlendMode::Alpha);
+        ngfx.SetBasicDepthMode(Spark::NativeBasicDepthMode::ReadOnly);
 
         const float alpha = kTintAlphaMax * m_intensity;
-        gfx->UpdateBasicConstants(world, view, proj, XMFLOAT4(kTintColor[0], kTintColor[1], kTintColor[2], 1.0f),
+        ngfx.UpdateBasicConstants(world, view, proj, XMFLOAT4(kTintColor[0], kTintColor[1], kTintColor[2], 1.0f),
                                   XMFLOAT2(1.0f, 1.0f), /*emissive*/ 1.0f, /*alpha*/ alpha, XMFLOAT2(0.0f, 0.0f));
         m_quad->Render(dc);
     }

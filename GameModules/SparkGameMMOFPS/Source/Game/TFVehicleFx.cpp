@@ -12,9 +12,9 @@
 #include "Data/TFDataTables.h"
 #include "Game/TFVehicleSystem.h"
 
-#include "Audio/AudioEngine.h"
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
 #include "Spark/IEngineContext.h"
 
 #include <algorithm>
@@ -131,10 +131,10 @@ namespace Terrafront
         if (m_loadedEngineSounds.insert(def->audioEngine).second)
         {
             const std::string full = "Assets/" + def->audioEngine; // vehicles.json paths are Assets-relative
-            audio->LoadSound(def->audioEngine, std::wstring(full.begin(), full.end()));
+            Spark::NativeDiagnostics::AudioLoadSound(audio, def->audioEngine, full);
         }
-        audio->PlaySound3D(def->audioEngine, DirectX::XMFLOAT3(pos[0], pos[1], pos[2]), kEngineCueVolume,
-                           kEngineCuePitch, /*loop*/ false);
+        Spark::NativeDiagnostics::AudioPlaySound3D(audio, def->audioEngine, pos, kEngineCueVolume, kEngineCuePitch,
+                                                   /*loop*/ false);
     }
 
     void TFVehicleFx::UpdateAndRender(TFGameContext& ctx, GraphicsEngine* gfx, const DirectX::XMMATRIX& view,
@@ -142,7 +142,8 @@ namespace Terrafront
     {
         using namespace DirectX;
 
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext() || !ctx.vehicles)
+        if (!gfx || !Spark::NativeGraphics(*gfx).GetDevice() || !Spark::NativeGraphics(*gfx).GetContext() ||
+            !ctx.vehicles)
             return;
 
         // ------------------------------------------------------------ time step
@@ -201,7 +202,7 @@ namespace Terrafront
                         const float p[3] = {fireAt[0] + jx, fireAt[1], fireAt[2] + jz};
                         const float vel[3] = {0.0f, 0.6f, 0.0f};
                         Spawn(Kind::Fire, p, vel, 0.16f + 0.10f * Rand01(), 0.30f + 0.15f * Rand01(), 0.7f, 0.85f,
-                             kFireColor);
+                              kFireColor);
                     }
 
                     // -- engine-audio pitch-down: periodic one-shot, no persistent
@@ -254,18 +255,18 @@ namespace Terrafront
         if (!m_quad)
         {
             m_quad = std::make_unique<Mesh>();
-            m_quad->Initialize(gfx->GetDevice(), gfx->GetContext());
+            m_quad->Initialize(Spark::NativeGraphics(*gfx).GetDevice(), Spark::NativeGraphics(*gfx).GetContext());
             m_quad->CreatePlane(1.0f, 1.0f); // XZ plane, +Y normal, 0..1 UVs
         }
         if (!m_quad || m_quad->GetIndexCount() == 0)
             return;
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
+        ID3D11DeviceContext* dc = Spark::NativeGraphics(*gfx).GetContext();
+        Spark::NativeGraphics(*gfx).SetBasicShaders();
         // Depth READ-ONLY (TFGroundFx/TFImpactFx convention): billboards test
         // against the scene but never write, so overlapping FX can't occlude
         // each other or anything drawn after this pass.
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::ReadOnly);
 
         // Billboard basis from inv(view) rows -- identical construction to
         // TFGroundFx/TFImpactFx.
@@ -274,7 +275,7 @@ namespace Terrafront
         const XMVECTOR up = XMVector3Normalize(invView.r[1]);
         const XMVECTOR toward = XMVectorNegate(XMVector3Normalize(invView.r[2]));
 
-        const auto drawBatch = [&](Kind kind, const char* sheet, GraphicsEngine::BasicBlendMode blend)
+        const auto drawBatch = [&](Kind kind, const char* sheet, Spark::NativeBasicBlendMode blend)
         {
             bool bound = false;
             for (const FxQuad& q : m_quads)
@@ -283,8 +284,8 @@ namespace Terrafront
                     continue;
                 if (!bound)
                 {
-                    gfx->SetBasicTexture(gfx->GetOrLoadTextureSRV(sheet));
-                    gfx->SetBasicBlendMode(blend);
+                    Spark::NativeGraphics(*gfx).SetBasicTexture(Spark::NativeGraphics(*gfx).GetOrLoadTextureSRV(sheet));
+                    Spark::NativeGraphics(*gfx).SetBasicBlendMode(blend);
                     bound = true;
                 }
 
@@ -299,9 +300,9 @@ namespace Terrafront
                 bb.r[2] = XMVectorScale(up, size);
                 bb.r[3] = XMVectorSet(q.pos[0], q.pos[1], q.pos[2], 1.0f);
 
-                gfx->UpdateBasicConstants(bb, view, proj, XMFLOAT4(q.color[0], q.color[1], q.color[2], 1.0f),
-                                          {1.0f / kFxFrames, 1.0f}, /*emissive*/ 1.0f, /*alpha*/ fade,
-                                          XMFLOAT2(static_cast<float>(frame) / kFxFrames, 0.0f));
+                Spark::NativeGraphics(*gfx).UpdateBasicConstants(
+                    bb, view, proj, XMFLOAT4(q.color[0], q.color[1], q.color[2], 1.0f), {1.0f / kFxFrames, 1.0f},
+                    /*emissive*/ 1.0f, /*alpha*/ fade, XMFLOAT2(static_cast<float>(frame) / kFxFrames, 0.0f));
                 m_quad->Render(dc);
             }
         };
@@ -310,13 +311,13 @@ namespace Terrafront
         // sheet -- drawBatch rebinds the same SRV/blend for the second call,
         // which is a no-op state change but keeps the batching logic in one
         // place rather than duplicating the per-quad draw loop).
-        drawBatch(Kind::Smoke, kSmokeSheet, GraphicsEngine::BasicBlendMode::Alpha);
-        drawBatch(Kind::Fire, kFireSparkSheet, GraphicsEngine::BasicBlendMode::Additive);
-        drawBatch(Kind::Spark, kFireSparkSheet, GraphicsEngine::BasicBlendMode::Additive);
+        drawBatch(Kind::Smoke, kSmokeSheet, Spark::NativeBasicBlendMode::Alpha);
+        drawBatch(Kind::Fire, kFireSparkSheet, Spark::NativeBasicBlendMode::Additive);
+        drawBatch(Kind::Spark, kFireSparkSheet, Spark::NativeBasicBlendMode::Additive);
 
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::Default);
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Opaque);
-        gfx->SetBasicTexture(nullptr);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+        Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr);
     }
 
 } // namespace Terrafront

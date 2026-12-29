@@ -10,8 +10,8 @@
 #include "Game/TFVehicleSystem.h"
 #include "World/TFWorldSetup.h"
 
-#include "Graphics/GraphicsEngine.h"
-#include "Graphics/Mesh.h"
+#include <Spark/NativeGraphics.h>
+#include <Spark/Mesh.h>
 
 #include <algorithm>
 #include <chrono>
@@ -95,7 +95,8 @@ namespace Terrafront
     {
         using namespace DirectX;
 
-        if (!gfx || !gfx->GetDevice() || !gfx->GetContext() || !ctx.world || !ctx.vehicles)
+        if (!gfx || !Spark::NativeGraphics(*gfx).GetDevice() || !Spark::NativeGraphics(*gfx).GetContext() ||
+            !ctx.world || !ctx.vehicles)
             return;
 
         // ------------------------------------------------------------ time step
@@ -191,20 +192,20 @@ namespace Terrafront
         if (!m_quad)
         {
             m_quad = std::make_unique<Mesh>();
-            m_quad->Initialize(gfx->GetDevice(), gfx->GetContext());
+            m_quad->Initialize(Spark::NativeGraphics(*gfx).GetDevice(), Spark::NativeGraphics(*gfx).GetContext());
             m_quad->CreatePlane(1.0f, 1.0f); // XZ plane, +Y normal, 0..1 UVs
         }
         if (!m_quad || m_quad->GetIndexCount() == 0)
             return;
 
-        ID3D11DeviceContext* dc = gfx->GetContext();
-        gfx->SetBasicShaders();
-        gfx->SetBasicTexture(gfx->GetOrLoadTextureSRV(kDustSheet));
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Additive);
+        ID3D11DeviceContext* dc = Spark::NativeGraphics(*gfx).GetContext();
+        Spark::NativeGraphics(*gfx).SetBasicShaders();
+        Spark::NativeGraphics(*gfx).SetBasicTexture(Spark::NativeGraphics(*gfx).GetOrLoadTextureSRV(kDustSheet));
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Additive);
         // Depth READ-ONLY (W9): puffs test against the scene but never write,
         // so overlapping additive billboards can't occlude each other or
         // anything drawn after this pass.
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::ReadOnly);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::ReadOnly);
 
         // Billboard basis from inv(view) rows (camera axes in world space): the
         // plane's local X -> camera right, local Z -> camera up (v=0 edge is +Z,
@@ -230,15 +231,15 @@ namespace Terrafront
 
             // Fully emissive (unlit dust reads at any sun angle); fade rides the
             // alpha term, which the additive blend (SRC_ALPHA + ONE) weights by.
-            gfx->UpdateBasicConstants(bb, view, proj, XMFLOAT4(kDustColor[0], kDustColor[1], kDustColor[2], 1.0f),
-                                      {1.0f / kDustFrames, 1.0f}, /*emissive*/ 1.0f, /*alpha*/ fade,
-                                      XMFLOAT2(static_cast<float>(frame) / kDustFrames, 0.0f));
+            Spark::NativeGraphics(*gfx).UpdateBasicConstants(
+                bb, view, proj, XMFLOAT4(kDustColor[0], kDustColor[1], kDustColor[2], 1.0f), {1.0f / kDustFrames, 1.0f},
+                /*emissive*/ 1.0f, /*alpha*/ fade, XMFLOAT2(static_cast<float>(frame) / kDustFrames, 0.0f));
             m_quad->Render(dc);
         }
 
-        gfx->SetBasicDepthMode(GraphicsEngine::BasicDepthMode::Default);
-        gfx->SetBasicBlendMode(GraphicsEngine::BasicBlendMode::Opaque);
-        gfx->SetBasicTexture(nullptr);
+        Spark::NativeGraphics(*gfx).SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+        Spark::NativeGraphics(*gfx).SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+        Spark::NativeGraphics(*gfx).SetBasicTexture(nullptr);
     }
 
 } // namespace Terrafront

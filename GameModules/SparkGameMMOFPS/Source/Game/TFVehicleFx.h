@@ -48,10 +48,7 @@
 
 #include "Core/TFTypes.h"
 
-#include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
+#include <Spark/NativeTypes.h> // DirectXMath on Windows / vector-math stubs on Linux
 
 #include <cstdint>
 #include <memory>
@@ -112,16 +109,16 @@ namespace Terrafront
         /// Per-vehicle emission memory.
         struct VehicleTrack
         {
-            float smokeAccum = 0.0f;     ///< fractional smoke puffs owed
-            float fireAccum = 0.0f;      ///< fractional fire licks owed (critical only)
-            float sparkCooldown = -1.0f; ///< seconds to next damaged-tier spark; <0 = roll on next tick
+            float smokeAccum = 0.0f;        ///< fractional smoke puffs owed
+            float fireAccum = 0.0f;         ///< fractional fire licks owed (critical only)
+            float sparkCooldown = -1.0f;    ///< seconds to next damaged-tier spark; <0 = roll on next tick
             float engineCueCooldown = 0.0f; ///< seconds to next critical-tier pitched-down engine cue
-            uint32_t lastSeenFrame = 0;  ///< for pruning vehicles that stopped being enumerated
+            uint32_t lastSeenFrame = 0;     ///< for pruning vehicles that stopped being enumerated
         };
 
         float Rand01();
-        void Spawn(Kind kind, const float pos[3], const float vel[3], float life, float size0, float size1,
-                  float alpha, const float color[3]);
+        void Spawn(Kind kind, const float pos[3], const float vel[3], float life, float size0, float size1, float alpha,
+                   const float color[3]);
         void PlayEngineCue(TFGameContext& ctx, EntityId vehicle, VehicleId vehId, const float pos[3]);
 
         std::vector<FxQuad> m_quads;

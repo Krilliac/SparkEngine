@@ -22,11 +22,12 @@
 #ifdef ENABLE_NETWORKING
 #include "MMOAuthAdmission.h"
 #include "MMOSessionGateProtocol.h"
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 
 #include <array>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 
 namespace MMO

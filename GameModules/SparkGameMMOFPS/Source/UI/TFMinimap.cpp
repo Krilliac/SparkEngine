@@ -32,7 +32,7 @@
 #include "Game/TFPlayerSystem.h"
 #include "Game/TFSquadSystem.h"
 #include "Game/TFVehicleSystem.h"
-#include "Camera/SparkEngineCamera.h"
+#include <Spark/SparkEngineCamera.h>
 #include "UI/TFKeybinds.h"
 #include "UI/TFUiCommon.h"
 #include "World/TFAlertSystem.h"

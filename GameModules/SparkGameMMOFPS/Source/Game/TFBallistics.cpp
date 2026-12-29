@@ -8,7 +8,7 @@
 
 #include "Game/TFWeaponMath.h"
 
-#include "Physics/PhysicsSystem.h" // engine umbrella header; stub-safe when Jolt is absent
+#include <Spark/NativePhysics.h> // engine umbrella header; stub-safe when Jolt is absent
 #include "Spark/IEngineContext.h"
 
 #include <cmath>
@@ -69,7 +69,8 @@ namespace Terrafront::Ballistics
 
         const XMFLOAT3 o{origin[0], origin[1], origin[2]};
         const XMFLOAT3 d{dir[0], dir[1], dir[2]};
-        const RaycastHit hit = physics->RaycastFiltered(o, d, maxDist, CollisionLayers::HitscanMask);
+        const Spark::NativeRaycastHit hit =
+            Spark::NativePhysics(*physics).RaycastFiltered(o, d, maxDist, Spark::NativeCollisionLayers::HitscanMask);
         if (!hit.hasHit || hit.distance > maxDist)
             return false;
 
@@ -96,8 +97,9 @@ namespace Terrafront::Ballistics
 
         const XMFLOAT3 o{from[0] + d[0] * kNudgeM, from[1] + d[1] * kNudgeM, from[2] + d[2] * kNudgeM};
         const XMFLOAT3 dv{d[0], d[1], d[2]};
-        const RaycastHit hit = physics->RaycastFiltered(o, dv, len - 2.0f * kNudgeM,
-                                                        CollisionLayers::WorldStatic | CollisionLayers::Deployable);
+        const Spark::NativeRaycastHit hit = Spark::NativePhysics(*physics).RaycastFiltered(
+            o, dv, len - 2.0f * kNudgeM,
+            Spark::NativeCollisionLayers::WorldStatic | Spark::NativeCollisionLayers::Deployable);
         return !hit.hasHit;
     }
 

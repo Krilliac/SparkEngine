@@ -12,16 +12,17 @@
 #include "Net/TFReplication.h"
 
 #include "Game/TFPlayerSystem.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
 #include "Net/TFServerSim.h" // ServerTime() for TF_RepUpdateHeader.serverTime
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 
 namespace Terrafront
@@ -55,7 +56,7 @@ namespace Terrafront
         events.Subscribe<EvPlayerKilled>([this](const EvPlayerKilled& ev) { OnPlayerKilled(ev); });
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFReplication initialized");
+        Spark::ModuleLog::Info("[TF] TFReplication initialized");
         return true;
     }
 
@@ -197,8 +198,9 @@ namespace Terrafront
 
     bool TFReplication::ServerActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server && m_ctx->IsAuthority();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server &&
+               m_ctx->IsAuthority();
     }
 
     TF_RepPawnCreate TFReplication::MakeCreate(const PawnInfo& p)
@@ -223,16 +225,19 @@ namespace Terrafront
     {
         // NetworkManager exposes no join callback registry (SetTimeoutHandler is a
         // single slot owned elsewhere), so mirror TFServerSim: diff GetClients().
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        const auto& clients = nm.GetClients();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(nm);
 
-        for (const auto& [id, info] : clients)
+        std::unordered_set<PlayerId> present;
+        present.reserve(clients.size());
+        for (const auto& info : clients)
         {
-            if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
+            const PlayerId joined = info.id;
+            present.insert(joined);
+            if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(joined))
                 continue;
-            if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(id))
+            if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(joined))
                 continue;
-            const PlayerId joined = id; // plain local (structured bindings + lambda capture)
             m_knownClients.insert(joined);
 
             // Late joiner: send the full current pawn set as reliable Creates.
@@ -247,12 +252,12 @@ namespace Terrafront
                         ++sent;
                     });
             }
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] rep: client %u joined — %u pawn creates sent", joined, sent);
+            Spark::ModuleLog::Info("[TF] rep: client {} joined — {} pawn creates sent", joined, sent);
         }
 
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
-            if (!clients.contains(*it) || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
+            if (!present.contains(*it) || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
                 it = m_knownClients.erase(it);
             else
                 ++it;
@@ -314,12 +319,13 @@ namespace Terrafront
         const float serverTime = m_ctx->serverSim ? static_cast<float>(m_ctx->serverSim->ServerTime()) : 0.0f;
         if (m_ctx->serverSim)
         {
-            auto& nm = Spark::Net::NetworkManager::GetInstance();
+            auto& nm = Spark::Net::NativeNetwork::GlobalManager();
             std::vector<TF_RepPawnUpdate> filtered;
             filtered.reserve(dirtyRecords.size());
 
-            for (const auto& [clientId, info] : nm.GetClients())
+            for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
             {
+                const auto clientId = info.id;
                 if (info.state != Spark::Net::ConnectionState::Connected || !m_ctx->serverSim->IsEnteredWorld(clientId))
                     continue;
 
@@ -372,7 +378,7 @@ namespace Terrafront
 
     void TFReplication::SendRep(PlayerId target, uint16_t msgId, const void* payload, size_t size, bool reliable)
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = reliable ? Spark::Net::ChannelType::Reliable : Spark::Net::ChannelType::Unreliable;
@@ -382,22 +388,23 @@ namespace Terrafront
         {
             if (m_ctx && m_ctx->serverSim)
             {
-                for (const auto& [id, info] : nm.GetClients())
+                for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
                 {
+                    const auto id = info.id;
                     if (info.state == Spark::Net::ConnectionState::Connected && m_ctx->serverSim->IsEnteredWorld(id))
                     {
-                        nm.SendToClient(id, msg);
+                        Spark::Net::NativeNetwork::InstanceSendToClient(nm, id, msg);
                         ++m_ctrMsgs;
                         m_ctrBytes += size;
                     }
                 }
                 return;
             }
-            nm.SendToAll(msg);
+            Spark::Net::NativeNetwork::InstanceSendToAll(nm, msg);
         }
         else
         {
-            nm.SendToClient(target, msg);
+            Spark::Net::NativeNetwork::InstanceSendToClient(nm, target, msg);
         }
         ++m_ctrMsgs;
         m_ctrBytes += size;

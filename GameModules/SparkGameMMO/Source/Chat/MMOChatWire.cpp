@@ -12,7 +12,9 @@
 #include "MMOChatSystem.h"
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NetworkClientId.h>
+#include <algorithm>
+#include <cstddef>
 #endif
 
 namespace MMO
@@ -56,6 +58,76 @@ namespace MMO
     }
 
 #ifdef ENABLE_NETWORKING
+    namespace
+    {
+        class ChatWireReader
+        {
+          public:
+            explicit ChatWireReader(const std::vector<uint8_t>& data) : m_data(data) {}
+
+            uint8_t ReadUint8()
+            {
+                if (m_error || m_pos >= m_data.size())
+                {
+                    m_error = true;
+                    return 0;
+                }
+                return m_data[m_pos++];
+            }
+
+            uint16_t ReadUint16()
+            {
+                if (m_error || m_pos + 2 > m_data.size())
+                {
+                    m_error = true;
+                    return 0;
+                }
+                const uint16_t value =
+                    static_cast<uint16_t>(m_data[m_pos]) | (static_cast<uint16_t>(m_data[m_pos + 1]) << 8);
+                m_pos += 2;
+                return value;
+            }
+
+            std::string ReadString()
+            {
+                const uint16_t len = ReadUint16();
+                if (m_error)
+                {
+                    return {};
+                }
+                if (m_pos + len > m_data.size())
+                {
+                    m_error = true;
+                    return {};
+                }
+                std::string out(len, '\0');
+                for (uint16_t i = 0; i < len; ++i)
+                {
+                    out[i] = static_cast<char>(m_data[m_pos++]);
+                }
+                return out;
+            }
+
+            bool HasError() const { return m_error; }
+
+          private:
+            const std::vector<uint8_t>& m_data;
+            std::size_t m_pos = 0;
+            bool m_error = false;
+        };
+
+        void WriteChatWireString(std::vector<uint8_t>& out, const std::string& value)
+        {
+            const uint16_t len = static_cast<uint16_t>((std::min)(value.size(), static_cast<std::size_t>(UINT16_MAX)));
+            out.push_back(static_cast<uint8_t>(len & 0xFFu));
+            out.push_back(static_cast<uint8_t>((len >> 8) & 0xFFu));
+            for (uint16_t i = 0; i < len; ++i)
+            {
+                out.push_back(static_cast<uint8_t>(value[i]));
+            }
+        }
+    } // namespace
+
     std::optional<MMOChatSystem::WirePayload> MMOChatSystem::DecodeWirePayload(const std::vector<uint8_t>& payload)
     {
         if (payload.size() < 2)
@@ -63,13 +135,12 @@ namespace MMO
             return std::nullopt;
         }
 
-        Spark::Net::NetBuffer buf;
-        buf.WriteBytes(payload.data(), payload.size());
-        const uint8_t channelValue = buf.ReadUint8();
+        ChatWireReader reader(payload);
+        const uint8_t channelValue = reader.ReadUint8();
         WirePayload decoded;
-        decoded.senderName = buf.ReadString();
-        decoded.text = buf.ReadString();
-        if (buf.HasError() || channelValue > static_cast<uint8_t>(ChatChannel::Whisper) ||
+        decoded.senderName = reader.ReadString();
+        decoded.text = reader.ReadString();
+        if (reader.HasError() || channelValue > static_cast<uint8_t>(ChatChannel::Whisper) ||
             !IsChatTextValid(decoded.senderName) || !IsChatTextValid(decoded.text))
         {
             return std::nullopt;
@@ -81,11 +152,12 @@ namespace MMO
     std::vector<uint8_t> MMOChatSystem::EncodeWirePayload(ChatChannel channel, const std::string& senderName,
                                                           const std::string& text)
     {
-        Spark::Net::NetBuffer buf;
-        buf.WriteUint8(static_cast<uint8_t>(channel));
-        buf.WriteString(senderName);
-        buf.WriteString(text);
-        return {buf.GetData().begin(), buf.GetData().end()};
+        std::vector<uint8_t> out;
+        out.reserve(1 + 2 + senderName.size() + 2 + text.size());
+        out.push_back(static_cast<uint8_t>(channel));
+        WriteChatWireString(out, senderName);
+        WriteChatWireString(out, text);
+        return out;
     }
 
     std::string MMOChatSystem::ServerAttributedSenderName(std::string_view connectionName, uint32_t clientId)

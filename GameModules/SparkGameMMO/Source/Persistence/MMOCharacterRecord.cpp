@@ -5,7 +5,7 @@
 
 #include "MMOCharacterRecord.h"
 
-#include "Utils/StringUtils.h"
+#include <Spark/StringUtils.h>
 
 #include <charconv>
 #include <cmath>

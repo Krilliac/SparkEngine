@@ -26,17 +26,17 @@
 #include "Game/TFWeaponSystem.h"
 #include "Game/TFServerValidation.h" // W13 anti-cheat lane: tf_cheat_stats
 
-#include "Utils/SparkConsole.h"
+#include <Spark/NativeDiagnostics.h>
 #include "Spark/IEngineContext.h"
-#include "Engine/ECS/Components.h"
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
+#include <utility>
 #include <string>
 
 using namespace Terrafront;
@@ -46,61 +46,6 @@ namespace
 {
 
     constexpr uint16_t kDefaultPort = 27020;
-
-    // Every command registered through the TFCommands translation units
-    // (TFCommands, TFCommandsGameplay, TFCommandsNet, TFCommandsHarness). Kept
-    // in one teardown list so no callback retaining `this` or the context
-    // survives module unload or a hot-reload.
-    constexpr const char* kModuleConsoleCommands[] = {
-        "tf_status",
-        "tf_host",
-        "tf_dedicated",
-        "tf_connect",
-        "tf_disconnect",
-        "tf_faction",
-        "tf_class",
-        "tf_spawn",
-        "tf_fire",
-        "tf_give",
-        "tf_reload_data",
-        "tf_regions",
-        "tf_pos",
-        "tf_tp",
-        "tf_bots",
-        "tf_capture",
-        "tf_botinfo",
-        "tf_cam",
-        "tf_map",
-        "tf_deploy",
-        "tf_flux",
-        "tf_save",
-        "tf_debug",
-        "tf_perf",
-        "tf_vehicle",
-        "tf_colossus",
-        "tf_place",
-        "tf_giveflux",
-        "tf_unlock",
-        "tf_chat",
-        "tf_register",
-        "tf_login",
-        "tf_char_create",
-        "tf_char_list",
-        "tf_enter",
-        "tf_quickplay",
-        "tf_selftest_onboarding",
-        "tf_cheat_stats",
-        "tf_observe",
-        "tf_walk",
-        "tf_aim_at",
-        "tf_give_raw",
-        "tf_fire_raw",
-        "tf_vehicle_buy",
-        "tf_vehicle_seat",
-        "tf_place_faction",
-        "tf_flux_floor",
-        "tf_damage_vehicles",
-    };
 
     // Client-side class selection shared by tf_class / tf_spawn / tf_give.
     // File-static because TerrafrontModule's header is frozen (no new members).
@@ -201,12 +146,32 @@ namespace
 
 } // namespace
 
+void TFConsoleCommands::RegisterCommand(std::string_view name, Handler handler, std::string_view description,
+                                        std::string_view category, std::string_view usage, bool sensitive)
+{
+    auto& command = m_commands.emplace_back(std::string(name), std::move(handler));
+    Spark::NativeDiagnostics::ConsoleRegisterCommand(
+        m_context, command.name,
+        [](const std::vector<std::string>& args, void* data) { return static_cast<Command*>(data)->handler(args); },
+        &command, description, category, usage, sensitive, m_owner);
+}
+
+void TFConsoleCommands::Clear()
+{
+    for (const auto& command : m_commands)
+        Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_context, command.name, m_owner);
+    m_commands.clear();
+    m_context = nullptr;
+    m_owner = nullptr;
+}
+
 void TerrafrontModule::RegisterConsoleCommands()
 {
-    if (m_consoleCommandsRegistered)
+    if (!m_consoleCommands.Empty())
         return;
 
-    auto& console = Spark::SimpleConsole::GetInstance();
+    auto& console = m_consoleCommands;
+    console.Bind(m_context, this);
     const char* cat = "TERRAFRONT";
 
     // ------------------------------------------------------------------ status
@@ -249,10 +214,10 @@ void TerrafrontModule::RegisterConsoleCommands()
             }
 #ifdef ENABLE_NETWORKING
             {
-                auto& nm = Spark::Net::NetworkManager::GetInstance();
-                if (nm.IsInitialized())
+                auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+                if (Spark::Net::NativeNetwork::InstanceGetRole(nm) != Spark::Net::NativeNetworkRole::None)
                 {
-                    const auto& st = nm.GetStats();
+                    const auto st = Spark::Net::NativeNetwork::InstanceGetStats(nm);
                     char net[128];
                     std::snprintf(net, sizeof(net), "\n  net: ping %.0fms  loss %.1f%%  up %.1fKB/s  down %.1fKB/s",
                                   st.ping, st.packetLoss * 100.0f, st.bandwidthUp, st.bandwidthDown);
@@ -424,9 +389,9 @@ void TerrafrontModule::RegisterConsoleCommands()
 
     // Split parts, called in the original registration order: data/world +
     // debug/move + W2/W3 gameplay first, then chat + W5 onboarding.
-    RegisterConsoleCommandsGameplay();     // Console/TFCommandsGameplay.cpp
-    RegisterConsoleCommandsNet();          // Console/TFCommandsNet.cpp
-    RegisterConsoleCommandsHarness(m_ctx); // Console/TFCommandsHarness.cpp (TF-110)
+    RegisterConsoleCommandsGameplay();              // Console/TFCommandsGameplay.cpp
+    RegisterConsoleCommandsNet();                   // Console/TFCommandsNet.cpp
+    RegisterConsoleCommandsHarness(console, m_ctx); // Console/TFCommandsHarness.cpp (TF-110)
 
     // ------------------------------------------------------------------- W13
     // Anti-cheat lane: per-player detection/clamp/reject counters (movement
@@ -465,17 +430,9 @@ void TerrafrontModule::RegisterConsoleCommands()
             return os.str();
         },
         "Anti-cheat: dump per-player violation counters (authority only)", cat, "tf_cheat_stats");
-
-    m_consoleCommandsRegistered = true;
 }
 
 void TerrafrontModule::UnregisterConsoleCommands()
 {
-    if (!m_consoleCommandsRegistered)
-        return;
-
-    auto& console = Spark::SimpleConsole::GetInstance();
-    for (const char* command : kModuleConsoleCommands)
-        console.UnregisterCommand(command);
-    m_consoleCommandsRegistered = false;
+    m_consoleCommands.Clear();
 }

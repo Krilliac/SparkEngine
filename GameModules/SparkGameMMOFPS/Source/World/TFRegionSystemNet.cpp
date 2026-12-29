@@ -11,12 +11,13 @@
 #include "Data/TFDataTables.h"
 #include "Persistence/TFSavePaths.h"
 #include "Persistence/TFWorldSave.h"
-#include "Utils/JsonUtils.h"
-#include "Utils/LogMacros.h"
+
+#include <Spark/JsonUtils.h>
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
 #include "Net/TFServerSim.h"
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #include <algorithm>
@@ -47,7 +48,7 @@ namespace Terrafront
         if (path.empty() || !SavePaths::IsValidContinentKey(continent.key))
         {
             m_persistBlocked = true;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] territory persistence refused: invalid continent key");
+            Spark::ModuleLog::Error("[TF] territory persistence refused: invalid continent key");
             return false;
         }
 
@@ -58,9 +59,8 @@ namespace Terrafront
         if (m_saveLease.LockedTarget() != path && !m_saveLease.TryLock(path, leaseEc))
         {
             m_persistBlocked = true;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] territory save %s is owned by another authority; writes latched off (%s)",
-                            SavePaths::Utf8ForLog(path).c_str(), leaseEc.message().c_str());
+            Spark::ModuleLog::Error("[TF] territory save {} is owned by another authority; writes latched off ({})",
+                                    SavePaths::Utf8ForLog(path), leaseEc.message());
             return false;
         }
 
@@ -90,32 +90,29 @@ namespace Terrafront
                     break;
                 }
                 if (legacyStatus != ReadStatus::Missing && legacyStatus != ReadStatus::WrongContinent)
-                    SPARK_LOG_WARN(Spark::LogCategory::Game,
-                                   "[TF] legacy territory save %s was not migrated (%s); original preserved",
-                                   SavePaths::Utf8ForLog(candidate).c_str(), legacyDetail.c_str());
+                    Spark::ModuleLog::Warn("[TF] legacy territory save {} was not migrated ({}); original preserved",
+                                           SavePaths::Utf8ForLog(candidate), legacyDetail);
             }
         }
 
         if (status == ReadStatus::Missing)
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] no matching territory save at %s — seeding defaults",
-                           SavePaths::Utf8ForLog(path).c_str());
+            Spark::ModuleLog::Info("[TF] no matching territory save at {} — seeding defaults",
+                                   SavePaths::Utf8ForLog(path));
             return false;
         }
         if (status == ReadStatus::WrongContinent)
         {
             m_persistBlocked = true;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] qualified territory save %s belongs to another continent; writes latched off",
-                            SavePaths::Utf8ForLog(path).c_str());
+            Spark::ModuleLog::Error("[TF] qualified territory save {} belongs to another continent; writes latched off",
+                                    SavePaths::Utf8ForLog(path));
             return false;
         }
         if (status != ReadStatus::Loaded)
         {
             m_persistBlocked = true;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] territory save %s is unreadable/corrupt (%s); writes latched off",
-                            SavePaths::Utf8ForLog(path).c_str(), detail.c_str());
+            Spark::ModuleLog::Error("[TF] territory save {} is unreadable/corrupt ({}); writes latched off",
+                                    SavePaths::Utf8ForLog(path), detail);
             return false;
         }
 
@@ -131,9 +128,8 @@ namespace Terrafront
             result == WorldSave::TerritoryDecodeResult::Invalid)
         {
             m_persistBlocked = !migratingLegacy;
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] territory save %s refused (%s); %s",
-                            SavePaths::Utf8ForLog(source).c_str(), detail.c_str(),
-                            migratingLegacy ? "legacy preserved" : "writes latched off");
+            Spark::ModuleLog::Error("[TF] territory save {} refused ({}); {}", SavePaths::Utf8ForLog(source), detail,
+                                    migratingLegacy ? "legacy preserved" : "writes latched off");
             return false;
         }
 
@@ -155,17 +151,16 @@ namespace Terrafront
             if (!PersistNow())
             {
                 m_persistBlocked = true;
-                SPARK_LOG_ERROR(
-                    Spark::LogCategory::Game,
-                    "[TF] territory schema/location migration from %s could not be committed; writes latched off",
-                    SavePaths::Utf8ForLog(source).c_str());
+                Spark::ModuleLog::Error(
+                    "[TF] territory schema/location migration from {} could not be committed; writes latched off",
+                    SavePaths::Utf8ForLog(source));
                 return false;
             }
         }
 
         m_dirty = false;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] territory restored from %s (hash 0x%08X%s)",
-                       SavePaths::Utf8ForLog(source).c_str(), TerritoryHash(), m_domActive ? ", dominion hold" : "");
+        Spark::ModuleLog::Info("[TF] territory restored from {} (hash 0x{:08X}{})", SavePaths::Utf8ForLog(source),
+                               TerritoryHash(), m_domActive ? ", dominion hold" : "");
         return true;
     }
 
@@ -196,8 +191,7 @@ namespace Terrafront
         std::string detail;
         if (!WorldSave::WriteJson(m_saveLease, path, root, detail))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] territory save failed for %s (%s)",
-                            SavePaths::Utf8ForLog(path).c_str(), detail.c_str());
+            Spark::ModuleLog::Error("[TF] territory save failed for {} ({})", SavePaths::Utf8ForLog(path), detail);
             return false;
         }
 
@@ -213,40 +207,43 @@ namespace Terrafront
 
     bool TFRegionSystem::ServerNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return nm.IsInitialized() && nm.GetRole() == Spark::Net::NetworkRole::Server && m_ctx->IsAuthority();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Server && m_ctx &&
+               m_ctx->IsAuthority();
     }
 
     bool TFRegionSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx && m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFRegionSystem::ServerPollNewClients()
     {
         // NetworkManager exposes no join callback registry; diff GetClients()
         // like TFServerSim/TFReplication do.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        const auto& clients = nm.GetClients();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        const auto clients = Spark::Net::NativeNetwork::InstanceGetClients(nm);
 
-        for (const auto& [id, info] : clients)
+        for (const auto& info : clients)
         {
+            const auto id = info.id;
             if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
                 continue;
             if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(id))
                 continue;
             m_knownClients.insert(id);
             SendFullStateTo(id);
-            SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] regions: client %u joined — %zu region states sent", id,
-                           m_state.size());
+            Spark::ModuleLog::Info("[TF] regions: client {} joined — {} region states sent", id, m_state.size());
         }
 
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
-            if (!clients.contains(*it) || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
+            const bool stillPresent =
+                std::any_of(clients.begin(), clients.end(), [&](const auto& c) { return c.id == *it; });
+            if (!stillPresent || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
                 it = m_knownClients.erase(it);
             else
                 ++it;
@@ -293,30 +290,32 @@ namespace Terrafront
 
     void TFRegionSystem::SendNet(PlayerId target, uint16_t msgId, const void* payload, size_t size, bool reliable)
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        if (!nm.IsInitialized())
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        if (Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::None)
             return;
         Spark::Net::NetworkMessage msg;
         msg.type = static_cast<Spark::Net::MessageType>(msgId);
         msg.channel = reliable ? Spark::Net::ChannelType::Reliable : Spark::Net::ChannelType::Unreliable;
         msg.payload.resize(size);
-        std::memcpy(msg.payload.data(), payload, size);
+        if (size > 0 && payload)
+            std::memcpy(msg.payload.data(), payload, size);
         if (target == kInvalidPlayer)
         {
             if (m_ctx && m_ctx->serverSim)
             {
-                for (const auto& [id, info] : nm.GetClients())
+                for (const auto& info : Spark::Net::NativeNetwork::InstanceGetClients(nm))
                 {
-                    if (info.state == Spark::Net::ConnectionState::Connected && m_ctx->serverSim->IsEnteredWorld(id))
-                        nm.SendToClient(id, msg);
+                    if (info.state == Spark::Net::ConnectionState::Connected &&
+                        m_ctx->serverSim->IsEnteredWorld(info.id))
+                        Spark::Net::NativeNetwork::InstanceSendToClient(nm, info.id, msg);
                 }
                 return;
             }
-            nm.SendToAll(msg);
+            Spark::Net::NativeNetwork::InstanceSendToAll(nm, msg);
         }
         else
         {
-            nm.SendToClient(target, msg);
+            Spark::Net::NativeNetwork::InstanceSendToClient(nm, target, msg);
         }
     }
 
@@ -328,15 +327,17 @@ namespace Terrafront
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
 
-        nm.RegisterHandler(static_cast<MessageType>(static_cast<uint16_t>(TFMsg::RegionState)),
-                           [this](const NetworkMessage& m) { OnNetRegionState(m.payload.data(), m.payload.size()); });
-        nm.RegisterHandler(static_cast<MessageType>(static_cast<uint16_t>(TFMsg::CaptureTick)),
-                           [this](const NetworkMessage& m) { OnNetCaptureTick(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(static_cast<uint16_t>(TFMsg::RegionState)),
+            [this](const NetworkMessage& m) { OnNetRegionState(m.payload.data(), m.payload.size()); });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(
+            nm, static_cast<MessageType>(static_cast<uint16_t>(TFMsg::CaptureTick)),
+            [this](const NetworkMessage& m) { OnNetCaptureTick(m.payload.data(), m.payload.size()); });
 
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] region mirror handlers registered");
+        Spark::ModuleLog::Info("[TF] region mirror handlers registered");
     }
 
     void TFRegionSystem::ReleaseClientHandlers()
@@ -346,10 +347,11 @@ namespace Terrafront
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
         using Spark::Net::MessageType;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
         for (TFMsg id : {TFMsg::RegionState, TFMsg::CaptureTick})
         {
-            nm.UnregisterHandler(static_cast<MessageType>(static_cast<uint16_t>(id)));
+            Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                                 static_cast<MessageType>(static_cast<uint16_t>(id)));
         }
         m_clientHandlers = false;
     }

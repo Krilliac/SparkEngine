@@ -7,12 +7,12 @@
  */
 #include "Game/TFMedalSystem.h"
 
-#include "Graphics/GraphicsEngine.h"
+#include <Spark/NativeGraphics.h>
 #include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #ifdef ENABLE_NETWORKING
-#include "Engine/Networking/NetworkManager.h"
+#include <Spark/NativeNetwork.h>
 #endif
 
 #ifdef SPARK_HAS_IMGUI
@@ -67,43 +67,43 @@ namespace Terrafront
 
     bool TFMedalSystem::ClientNetActive() const
     {
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        return m_ctx->role == NetRole::Client && nm.IsInitialized() &&
-               nm.GetRole() == Spark::Net::NetworkRole::Client &&
-               nm.GetConnectionState() == Spark::Net::ConnectionState::Connected;
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        return m_ctx->role == NetRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetRole(nm) == Spark::Net::NativeNetworkRole::Client &&
+               Spark::Net::NativeNetwork::InstanceGetConnectionState(nm) == Spark::Net::ConnectionState::Connected;
     }
 
     void TFMedalSystem::EnsureClientHandlers()
     {
         using Spark::Net::MessageType;
         using Spark::Net::NetworkMessage;
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgScoreUpdate),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_ScoreUpdate))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_ScoreUpdate st{};
-                               std::memcpy(&st, m.payload.data(), sizeof(st));
-                               ClientHandleScore(st);
-                           });
-        nm.RegisterHandler(static_cast<MessageType>(kTFMsgMedalAward),
-                           [this](const NetworkMessage& m)
-                           {
-                               if (m.payload.size() != sizeof(TF_MedalAward))
-                               {
-                                   ++m_badPackets;
-                                   return;
-                               }
-                               TF_MedalAward award{};
-                               std::memcpy(&award, m.payload.data(), sizeof(award));
-                               ClientHandleMedal(award);
-                           });
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgScoreUpdate),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_ScoreUpdate))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_ScoreUpdate st{};
+                                                               std::memcpy(&st, m.payload.data(), sizeof(st));
+                                                               ClientHandleScore(st);
+                                                           });
+        Spark::Net::NativeNetwork::InstanceRegisterHandler(nm, static_cast<MessageType>(kTFMsgMedalAward),
+                                                           [this](const NetworkMessage& m)
+                                                           {
+                                                               if (m.payload.size() != sizeof(TF_MedalAward))
+                                                               {
+                                                                   ++m_badPackets;
+                                                                   return;
+                                                               }
+                                                               TF_MedalAward award{};
+                                                               std::memcpy(&award, m.payload.data(), sizeof(award));
+                                                               ClientHandleMedal(award);
+                                                           });
         m_clientHandlers = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] medal/score mirror handlers registered");
+        Spark::ModuleLog::Info("[TF] medal/score mirror handlers registered");
     }
 
     void TFMedalSystem::ReleaseClientHandlers()
@@ -112,9 +112,11 @@ namespace Terrafront
         // image: it outlived unload, and during hot reload it overwrote the replacement module's handler.
         // Inside the module's teardown scope NetworkManager leaves a slot the replacement already owns
         // untouched.
-        auto& nm = Spark::Net::NetworkManager::GetInstance();
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgScoreUpdate));
-        nm.UnregisterHandler(static_cast<Spark::Net::MessageType>(kTFMsgMedalAward));
+        auto& nm = Spark::Net::NativeNetwork::GlobalManager();
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                             static_cast<Spark::Net::MessageType>(kTFMsgScoreUpdate));
+        Spark::Net::NativeNetwork::InstanceUnregisterHandler(nm,
+                                                             static_cast<Spark::Net::MessageType>(kTFMsgMedalAward));
         m_clientHandlers = false;
     }
 
@@ -132,7 +134,8 @@ namespace Terrafront
             return;
 
         GraphicsEngine* gfx = m_ctx->engine ? m_ctx->engine->GetGraphics() : nullptr;
-        const bool canDrawIcons = gfx && gfx->GetDevice() && gfx->GetContext();
+        const bool canDrawIcons =
+            gfx && Spark::NativeGraphics(*gfx).GetDevice() && Spark::NativeGraphics(*gfx).GetContext();
 
         ImGuiViewport* vp = ImGui::GetMainViewport();
         const float iconSize = 44.0f;
@@ -159,7 +162,8 @@ namespace Terrafront
             bool drewIcon = false;
             if (canDrawIcons)
             {
-                if (ID3D11ShaderResourceView* srv = gfx->GetOrLoadTextureSRV(TFMedalIconPath(t.medal, t.sessionCount)))
+                if (ID3D11ShaderResourceView* srv =
+                        Spark::NativeGraphics(*gfx).GetOrLoadTextureSRV(TFMedalIconPath(t.medal, t.sessionCount)))
                 {
                     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
                     ImGui::Image(static_cast<void*>(srv), ImVec2(iconSize, iconSize));

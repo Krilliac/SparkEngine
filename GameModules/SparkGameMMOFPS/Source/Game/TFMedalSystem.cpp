@@ -13,7 +13,7 @@
 #include "Net/TFServerSim.h"
 #include "UI/TFScoreboard.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <cstdio>
 
@@ -85,7 +85,7 @@ namespace Terrafront
             ctx.scoreboard->SetMedalSystem(this);
 
         m_initialized = true;
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFMedalSystem initialized");
+        Spark::ModuleLog::Info("[TF] TFMedalSystem initialized");
         return true;
     }
 

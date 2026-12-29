@@ -28,10 +28,10 @@
 #include "UI/TFKeybinds.h"
 #include "UI/TFSpawnScreen.h"
 
-#include "Input/InputManager.h"
-#include "Spark/IEngineContext.h"
-#include "Utils/LogMacros.h"
-#include "Utils/SparkConsole.h"
+#include <Spark/IEngineContext.h>
+#include <Spark/ModuleLog.h>
+#include <Spark/NativeDiagnostics.h>
+#include <Spark/NativeInput.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -63,30 +63,30 @@ namespace Terrafront
 
         // W7: exec-harness/headless entry into the same redeploy state machine
         // the inspect-panel button drives (SimpleConsole pattern, TFRegionSystem).
-        auto& console = Spark::SimpleConsole::GetInstance();
-        if (m_ctx->HasLocalPlayer() && !console.HasCommand("tf_redeploy"))
+        if (m_ctx->HasLocalPlayer())
         {
-            console.RegisterCommand(
-                "tf_redeploy",
-                [this](const std::vector<std::string>& args) -> std::string
+            Spark::NativeDiagnostics::ConsoleRegisterCommand(
+                ctx.engine, "tf_redeploy",
+                [](const std::vector<std::string>& args, void* userData) -> std::string
                 {
-                    if (!m_initialized || !m_ctx)
+                    auto* self = static_cast<TFMapScreen*>(userData);
+                    if (!self || !self->m_initialized || !self->m_ctx)
                         return "[TF] map screen not ready";
                     if (args.empty())
                         return "[TF] usage: tf_redeploy <regionId>";
                     const RegionId region = static_cast<RegionId>(std::strtoul(args[0].c_str(), nullptr, 10));
-                    const uint8_t reason = CanRedeployTo(region);
+                    const uint8_t reason = self->CanRedeployTo(region);
                     if (reason != kTFRedeployOk)
                         return std::string("[TF] redeploy refused: ") + TFRedeployRules::ReasonText(reason);
-                    StartRedeploy(region);
+                    self->StartRedeploy(region);
                     return "[TF] redeploy countdown started -> region " + std::string(args[0]);
                 },
-                "Redeploy to a friendly non-contested region (server validated)", "TERRAFRONT",
-                "tf_redeploy <regionId>");
+                this, "Redeploy to a friendly non-contested region (server validated)", "TERRAFRONT",
+                "tf_redeploy <regionId>", false, this);
             m_redeployCmd = true;
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] TFMapScreen initialized");
+        Spark::ModuleLog::Info("[TF] TFMapScreen initialized");
         return true;
     }
 
@@ -99,7 +99,7 @@ namespace Terrafront
     {
         if (m_redeployCmd)
         {
-            Spark::SimpleConsole::GetInstance().UnregisterCommand("tf_redeploy");
+            Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_ctx ? m_ctx->engine : nullptr, "tf_redeploy", this);
             m_redeployCmd = false;
         }
         m_open = false;
@@ -135,10 +135,11 @@ namespace Terrafront
         // next dead->alive transition, we re-capture on Close() while alive.
         if (m_ctx && m_ctx->engine)
         {
-            if (InputManager* in = m_ctx->engine->GetInput())
+            if (InputManager* rawIn = m_ctx->engine->GetInput())
             {
-                if (in->IsMouseCaptured())
-                    in->CaptureMouse(false);
+                const Spark::NativeInput in(*rawIn);
+                if (in.IsMouseCaptured())
+                    in.CaptureMouse(false);
             }
         }
     }
@@ -150,8 +151,8 @@ namespace Terrafront
         m_open = false;
         if (m_ctx && m_ctx->engine && LocalPawnAlive())
         {
-            if (InputManager* in = m_ctx->engine->GetInput())
-                in->CaptureMouse(true);
+            if (InputManager* rawIn = m_ctx->engine->GetInput())
+                Spark::NativeInput(*rawIn).CaptureMouse(true);
         }
     }
 
@@ -230,8 +231,7 @@ namespace Terrafront
         char line[96];
         std::snprintf(line, sizeof(line), "Redeploying to %s...", rd ? rd->name.c_str() : "?");
         SetStatus(line, false);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] redeploy countdown started -> region %u",
-                       static_cast<unsigned>(region));
+        Spark::ModuleLog::Info("[TF] redeploy countdown started -> region {}", static_cast<unsigned>(region));
     }
 
     void TFMapScreen::CancelRedeploy(const char* why)
@@ -244,7 +244,7 @@ namespace Terrafront
         char line[96];
         std::snprintf(line, sizeof(line), "Redeploy cancelled: %s", why ? why : "");
         SetStatus(line, true);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] redeploy cancelled (%s)", why ? why : "");
+        Spark::ModuleLog::Info("[TF] redeploy cancelled ({})", why ? why : "");
     }
 
     void TFMapScreen::SendRedeployRequest(RegionId region)
@@ -257,7 +257,7 @@ namespace Terrafront
         TF_RedeployRequest rq{};
         rq.regionId = region;
         m_ctx->clientNet->SendMsg(static_cast<TFMsg>(kTFMsg_RedeployRequest), &rq, sizeof(rq));
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] redeploy request -> region %u", static_cast<unsigned>(region));
+        Spark::ModuleLog::Info("[TF] redeploy request -> region {}", static_cast<unsigned>(region));
     }
 
     void TFMapScreen::TickRedeploy(float dt)
@@ -316,7 +316,7 @@ namespace Terrafront
         if (rep.reason == kTFRedeployCooldown)
             m_cooldownLeft = std::max(m_cooldownLeft, rep.cooldownSec);
         SetStatus(TFRedeployRules::ReasonText(rep.reason), true);
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] redeploy denied: reason %u", static_cast<unsigned>(rep.reason));
+        Spark::ModuleLog::Info("[TF] redeploy denied: reason {}", static_cast<unsigned>(rep.reason));
     }
 
     void TFMapScreen::SendRegionSpawnRequest(RegionId region)
@@ -331,7 +331,7 @@ namespace Terrafront
         rq.spawnKind = 1; // region spawn
         rq.regionId = region;
         m_ctx->clientNet->SendMsg(TFMsg::SpawnRequest, &rq, sizeof(rq));
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] map deploy request -> region %u", static_cast<unsigned>(region));
+        Spark::ModuleLog::Info("[TF] map deploy request -> region {}", static_cast<unsigned>(region));
     }
 
 } // namespace Terrafront

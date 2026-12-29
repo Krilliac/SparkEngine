@@ -6,17 +6,15 @@
  * Loads the seven core tables from Assets/MMOFPS/Data/, validates them (unique ids,
  * known slot/kind/tier strings, conduit symmetry, complete initial ownership)
  * and fails LOUD: any error aborts the load with a clear log message and no
- * half-loaded state. Parsing goes through Spark::Json (JsonUtils.h), which is
- * backed by nlohmann/json when SPARK_HAS_NLOHMANN_JSON is available. This TU
+ * half-loaded state. Parsing goes through the public Spark::Json API. This TU
  * owns file I/O, continent selection and the TFDataTables members; the
  * per-table parsers live in TFDataTablesParseRoster.cpp and
  * TFDataTablesParseWorld.cpp with shared helpers in TFDataTablesInternal.h.
  */
 #include "Data/TFDataTables.h"
 #include "Data/TFDataTablesInternal.h"
-#include "Utils/LogMacros.h"
-#include "Utils/JsonUtils.h"
-#include "Utils/ConsoleVariable.h"
+#include <Spark/ModuleLog.h>
+#include <Spark/JsonUtils.h>
 #include "World/TFAssetPaths.h"
 
 #ifdef SPARK_HAS_IMGUI
@@ -45,32 +43,25 @@ namespace Terrafront
         // mid-process would desync lattice vs. world. One continent per
         // active module session.
         // ------------------------------------------------------------------
-        Spark::CVar<std::string> cv_tfContinent(
-            "tf_continent", "cindral_wastes", Spark::CVarFlags::RequiresRestart,
-            "Continent (continents.json key) this server process loads at boot; restart required to change");
+        constexpr std::string_view kDefaultContinent = "cindral_wastes";
 
         ContinentSelection ResolveContinentSelection(std::string_view contentRoot)
         {
-            std::string want = cv_tfContinent.Get();
-            if (want == "cindral_wastes" || want.empty())
-            {
-                if (const char* env = std::getenv("TF_CONTINENT"); env && env[0] != '\0')
-                    want = env;
-            }
-            if (want == "cindral_wastes" || want.empty())
+            const char* env = std::getenv("TF_CONTINENT");
+            const std::string_view want = env && *env ? std::string_view(env) : kDefaultContinent;
+            if (want == kDefaultContinent)
                 return {"cindral_wastes", "regions.json", false};
 
             const ContinentSelection resolved = ResolveContinentSelectionForRoot(contentRoot, want);
             if (resolved.matchedCustom)
             {
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] tf_continent=%s -> %s", resolved.key.c_str(),
-                               resolved.regionsFile.c_str());
+                Spark::ModuleLog::Info("[TF] TF_CONTINENT={} -> {}", resolved.key.c_str(),
+                                       resolved.regionsFile.c_str());
                 return resolved;
             }
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] tf_continent '%s' unknown in continents.json (or entry lacks 'regions'); "
-                            "falling back to Cindral Wastes",
-                            want.c_str());
+            Spark::ModuleLog::Error("[TF] TF_CONTINENT '{}' unknown in continents.json (or entry lacks 'regions'); "
+                                    "falling back to Cindral Wastes",
+                                    want);
             return {"cindral_wastes", "regions.json", false};
         }
 
@@ -97,12 +88,11 @@ namespace Terrafront
         std::string err;
         if (!LoadAllInternal(err))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] Data table load FAILED: %s", err.c_str());
+            Spark::ModuleLog::Error("[TF] Data table load FAILED: {}", err.c_str());
             return false; // fail loud - no half-loaded state
         }
-        SPARK_LOG_INFO(
-            Spark::LogCategory::Game,
-            "[TF] Data tables loaded: %zu factions, %zu weapons, %zu classes, %zu vehicles, %zu regions (%s)",
+        Spark::ModuleLog::Info(
+            "[TF] Data tables loaded: {} factions, {} weapons, {} classes, {} vehicles, {} regions ({})",
             m_factions.size(), m_weapons.size(), m_classes.size(), m_vehicles.size(), m_continent.regions.size(),
             m_continent.name.c_str());
         return true;
@@ -137,11 +127,10 @@ namespace Terrafront
         std::string err;
         if (!LoadAllInternal(err))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Game, "[TF] tf_reload_data FAILED (previous tables kept): %s",
-                            err.c_str());
+            Spark::ModuleLog::Error("[TF] tf_reload_data FAILED (previous tables kept): {}", err.c_str());
             return false;
         }
-        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] Data tables reloaded from disk");
+        Spark::ModuleLog::Info("[TF] Data tables reloaded from disk");
         if (m_events)
             m_events->Fire(EvDataReloaded{});
         return true;
@@ -167,7 +156,7 @@ namespace Terrafront
         if (!LoadDataJsonFile(contentRoot, "vehicles.json", jVehicles, outError))
             return false;
 
-        // W12: region lattice selected by tf_continent/TF_CONTINENT, pinned per
+        // W12: region lattice selected by TF_CONTINENT, pinned per
         // active TFDataTables session once loaded so ReloadAll re-reads the SAME
         // file without latching foreign-CWD failures in a process-global static.
         ContinentSelection continentSel{};

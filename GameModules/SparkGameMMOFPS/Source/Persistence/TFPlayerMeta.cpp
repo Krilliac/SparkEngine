@@ -4,7 +4,7 @@
  */
 #include "Persistence/TFPlayerMeta.h"
 
-#include "Utils/LogMacros.h"
+#include <Spark/ModuleLog.h>
 
 #include <algorithm>
 #include <vector>
@@ -78,10 +78,10 @@ namespace Terrafront
                 m_pendingByCharacter.erase(pending);
                 return;
             }
-            SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                            "[TF] discarded unsaved meta for character %llu on re-entry: another authority changed "
-                            "the character after this process's last successful save",
-                            static_cast<unsigned long long>(rec.id));
+            Spark::ModuleLog::Error(
+                "[TF] discarded unsaved meta for character {} on re-entry: another authority changed "
+                "the character after this process's last successful save",
+                static_cast<unsigned long long>(rec.id));
             m_pendingByCharacter.erase(pending);
         }
 
@@ -213,16 +213,14 @@ namespace Terrafront
                     m_resolvedParked.push_back(charId);
                 }
                 m_pendingByCharacter.erase(parked);
-                SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                "[TF] discarded unsaved meta for disconnected character %llu: another authority "
-                                "changed the character after this process's last successful save",
-                                static_cast<unsigned long long>(charId));
+                Spark::ModuleLog::Error("[TF] discarded unsaved meta for disconnected character {}: another authority "
+                                        "changed the character after this process's last successful save",
+                                        static_cast<unsigned long long>(charId));
             }
             else
-                SPARK_LOG_ERROR(Spark::LogCategory::Game,
-                                "[TF] character %llu is in world here but was changed by another authority; its "
-                                "progress and meta stay unsaved",
-                                static_cast<unsigned long long>(charId));
+                Spark::ModuleLog::Error("[TF] character {} is in world here but was changed by another authority; its "
+                                        "progress and meta stay unsaved",
+                                        static_cast<unsigned long long>(charId));
         }
         // Parked rows this sweep committed are resolved too (TF-120: their residency may now be released,
         // unless the character's final progress never became durable).
