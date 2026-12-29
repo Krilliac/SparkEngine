@@ -43,6 +43,9 @@ namespace SparkEditor
         const bool atTransientBarrier = m_transientSessionActive && m_undoStack.size() == m_transientUndoCheckpoint;
         if (!atTransientBarrier && !m_undoStack.empty() && m_undoStack.back()->MergeWith(command.get()))
         {
+            DispatchScope dispatchScope;
+            command->Execute();
+            m_redoStack.clear();
             ++m_editSequence;
             NotifyStackChanged();
             return;
@@ -72,7 +75,7 @@ namespace SparkEditor
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         SPARK_WARN_IF(Spark::LogCategory::Editor, m_undoStack.empty(), "Undo called on empty undo stack");
-        if (!CanUndo() || (m_transientSessionActive && m_undoStack.size() <= m_transientUndoCheckpoint))
+        if (!CanUndo())
         {
             return false;
         }
@@ -115,7 +118,7 @@ namespace SparkEditor
 
     void UndoRedoManager::UndoToIndex(size_t targetIndex)
     {
-        if (targetIndex > m_undoStack.size())
+        if (targetIndex > m_undoStack.size() + m_redoStack.size())
         {
             return;
         }
@@ -135,7 +138,7 @@ namespace SparkEditor
 
     bool UndoRedoManager::CanUndo() const
     {
-        return !m_undoStack.empty();
+        return !m_undoStack.empty() && (!m_transientSessionActive || m_undoStack.size() > m_transientUndoCheckpoint);
     }
 
     bool UndoRedoManager::CanRedo() const
@@ -180,6 +183,8 @@ namespace SparkEditor
     {
         m_undoStack.clear();
         m_redoStack.clear();
+        m_transientSavedRedoStack.clear();
+        m_transientUndoCheckpoint = 0;
         // Note: m_editSequence/m_savedSequence are deliberately untouched —
         // clearing the history does not revert document edits, so the
         // unsaved-changes state must survive a history clear.

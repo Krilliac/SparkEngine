@@ -20,6 +20,8 @@
 #include "Engine/Destruction/DestructionSystem.h"
 // CoroutineScheduler.h excluded — C++20 coroutine header bugs with GCC 13
 
+#include <filesystem>
+#include <system_error>
 #include <unordered_map>
 
 namespace Racing
@@ -92,15 +94,15 @@ namespace Racing
         // (race_countdown, pit_stop_timer, damage_repair, post_race_results)
         // is handled engine-side when the module context is released.
 
+        Spark::ModuleLog::Info(m_context, "Racing engine system integrations shut down");
+        Spark::ModuleLog::Info(m_context, "[Racing] Engine system integrations shut down");
+
         m_context = nullptr;
         m_vehicleSystem = nullptr;
         m_trackSystem = nullptr;
         m_raceManager = nullptr;
         m_aiDriver = nullptr;
         m_initialized = false;
-
-        Spark::ModuleLog::Info(m_context, "Racing engine system integrations shut down");
-        Spark::ModuleLog::Info(m_context, "[Racing] Engine system integrations shut down");
     }
 
     // =============================================================================
@@ -345,13 +347,28 @@ namespace Racing
 
     std::string RacingEngineSystems::ToggleGhost(const std::string& trackName)
     {
+        if (!IsValidSlotName(trackName))
+            return "Invalid track name: use 1-64 letters, digits, '_' or '-'";
+
+        if (!m_context)
+            return "Replay system not available";
+
         auto* replay = m_context->GetReplay();
         if (!replay)
             return "Replay system not available";
 
-        // Load the ghost data file for the given track
-        std::string ghostPath = "Saves/Racing/ghost_" + trackName + ".replay";
-        if (replay->LoadFromFile(ghostPath))
+        // Resolve and confine the ghost file strictly under Saves/Racing.
+        std::error_code ec;
+        const std::filesystem::path ghostDir = std::filesystem::weakly_canonical("Saves/Racing", ec);
+        if (ec)
+            return "Invalid ghost directory";
+
+        const std::string fileName = "ghost_" + trackName + ".replay";
+        const std::filesystem::path ghostPath = std::filesystem::weakly_canonical(ghostDir / fileName, ec);
+        if (ec || ghostPath.parent_path() != ghostDir || ghostPath.filename() != fileName)
+            return "Invalid track name: path escapes Saves/Racing";
+
+        if (replay->LoadFromFile(ghostPath.string()))
             return "Ghost loaded for track: " + trackName;
 
         return "No ghost data found for track: " + trackName;

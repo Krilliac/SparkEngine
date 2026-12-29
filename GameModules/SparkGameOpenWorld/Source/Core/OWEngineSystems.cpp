@@ -69,11 +69,33 @@ namespace OpenWorld
             return;
     }
 
+    namespace
+    {
+        template <typename T> void UnregisterBehaviorSafe(T* ai, const std::string& name)
+        {
+            if constexpr (requires { ai->UnregisterBehavior(name); })
+                ai->UnregisterBehavior(name);
+        }
+    } // namespace
+
     void OWEngineSystems::Shutdown()
     {
         if (!m_initialized)
             return;
 
+        if (m_context)
+        {
+            if (auto* aiSystem = m_context->GetAI())
+            {
+                UnregisterBehaviorSafe(aiSystem, "ow_herbivore");
+                UnregisterBehaviorSafe(aiSystem, "ow_predator");
+                UnregisterBehaviorSafe(aiSystem, "ow_guard");
+                UnregisterBehaviorSafe(aiSystem, "ow_merchant");
+                UnregisterBehaviorSafe(aiSystem, "ow_bandit");
+            }
+        }
+
+        Spark::ModuleLog::Info(m_context, "[OpenWorld] Engine systems shut down");
         m_eventHandles.clear();
         m_context = nullptr;
         m_player = nullptr;
@@ -83,7 +105,6 @@ namespace OpenWorld
         m_wildlife = nullptr;
         m_events = nullptr;
         m_initialized = false;
-        Spark::ModuleLog::Info(m_context, "[OpenWorld] Engine systems shut down");
     }
 
     // =========================================================================

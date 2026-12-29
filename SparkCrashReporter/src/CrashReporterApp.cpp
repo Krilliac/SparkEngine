@@ -1792,6 +1792,56 @@ namespace SparkCrashReporter
 #endif
     }
 
+    int SymbolicateCrashFile(const std::string& path)
+    {
+        constexpr size_t maximumLogBytes = 8 * 1024 * 1024;
+        std::string log;
+        const auto inputPath = PathFromUtf8(path);
+        if (inputPath.empty())
+            return 2;
+        if (inputPath.extension() == ".json")
+        {
+            CrashManifest manifest;
+            PinnedDirectory root;
+            if (!LoadManifest(path, manifest) || !OpenPinnedDirectory(PathFromUtf8(manifest.artifactRoot), root) ||
+                !SameIdentity(manifest.artifactRootIdentity, root.identity) ||
+                !ReadArtifact(root, manifest.logFile, manifest.logIdentity, maximumLogBytes, log))
+            {
+                std::cerr << "Symbolication rejected: could not safely read the report's local log.\n";
+                return 2;
+            }
+        }
+        else
+        {
+            std::error_code error;
+            const auto absolute = std::filesystem::absolute(inputPath, error);
+            PinnedDirectory root;
+            ScopedNativeHandle handle;
+            ArtifactIdentity identity;
+            uint64_t size = 0;
+            if (error || !OpenPinnedDirectory(absolute.parent_path(), root) ||
+                !OpenArtifact(root, absolute.filename(), handle, identity, &size) ||
+                !ReadOpenedFile(handle.Get(), size, maximumLogBytes, log))
+            {
+                std::cerr << "Symbolication rejected: could not safely read the bounded local log.\n";
+                return 2;
+            }
+        }
+        const auto frames = NormalizeStackFrames(log);
+        const std::string signature = ComputeStackSignature(log);
+        if (signature.empty())
+        {
+            std::cerr << "No recorded symbol-relative frames are available; raw addresses cannot be resolved "
+                         "without matching local symbols.\n";
+            return 2;
+        }
+        std::cout << "Recorded symbols and module-relative offsets (no external symbol lookup):\n";
+        for (size_t index = 0; index < frames.size(); ++index)
+            std::cout << index << " " << TerminalSafe(RedactDiagnosticText(frames[index])) << '\n';
+        std::cout << "Stack signature: " << signature << '\n';
+        return 0;
+    }
+
     int RunCrashReporter(const CrashManifest& manifest)
     {
         return RunCrashReporter(manifest, PlatformReporterUi());
@@ -1833,6 +1883,9 @@ namespace SparkCrashReporter
         std::cerr << "Timestamp: " << TerminalSafe(RedactDiagnosticText(manifest.timestamp)) << "\n";
         std::cerr << "Crash log: " << TerminalSafe(RedactDiagnosticText(manifest.logFile)) << "\n";
         std::cerr << "Crash log bytes read safely: " << crashLog.size() << "\n";
+        const std::string stackSignature = ComputeStackSignature(crashLog);
+        if (!stackSignature.empty())
+            std::cerr << "Stack signature: " << stackSignature << '\n';
         if (!manifest.dumpFile.empty())
         {
             std::cerr << "Dump file: " << TerminalSafe(RedactDiagnosticText(manifest.dumpFile)) << "\n";

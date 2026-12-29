@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -172,6 +173,12 @@ namespace Spark
         size_t GetFrameCount() const;
 
         const ReplayFrame* GetCurrentFrame() const;
+        /// @brief Thread-safe value copy of the active playback frame (nullopt if empty).
+        [[nodiscard]] std::optional<ReplayFrame> GetCurrentFrameCopy() const;
+        /// @brief Sample a smoothly interpolated frame at @p timestamp (Lerp position/velocity/health, shortest-arc Slerp rotation).
+        [[nodiscard]] std::optional<ReplayFrame> SampleInterpolatedFrame(float timestamp) const;
+        /// @brief Sample a smoothly interpolated frame at the current playback time.
+        [[nodiscard]] std::optional<ReplayFrame> SampleInterpolatedFrame() const;
         std::vector<ReplayEvent> GetEventsNearTime(float windowSeconds = 0.1f) const;
 
         // --- Kill Cam ---

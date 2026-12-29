@@ -12,6 +12,7 @@
 #include "Utils/ScopeGuard.h"
 
 #include <algorithm>
+#include <entt/entt.hpp>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -31,6 +32,8 @@ namespace Spark::Gameplay
 {
     namespace
     {
+        constexpr uint32_t kNullEntityId = static_cast<uint32_t>(entt::null);
+
         std::optional<std::string> ReadRulesFile(const std::string& path, size_t maxBytes)
         {
 #ifdef _WIN32
@@ -200,30 +203,42 @@ namespace Spark::Gameplay
 
     void EventResponseSystem::Update(float deltaTime)
     {
-        // Process timer-based rules
+        // Collect triggered timer rule names first so rule actions that add/remove rules
+        // cannot invalidate m_timers iterators (S4-HIGH-01).
+        std::vector<std::string> firedTimers;
         for (auto& [ruleName, timer] : m_timers)
         {
             timer.elapsed += deltaTime;
             if (timer.elapsed >= timer.interval)
             {
                 timer.elapsed -= timer.interval;
-                EvaluateRules(EventTriggerType::OnTimer, ruleName, 0);
+                firedTimers.push_back(ruleName);
             }
         }
+        for (const auto& ruleName : firedTimers)
+        {
+            EvaluateRules(EventTriggerType::OnTimer, ruleName, kNullEntityId);
+        }
 
-        // Process delayed actions
+        // Extract due delayed action batches before executing so nested Delay actions
+        // pushing onto m_delayedActions never invalidate iterators (S4-HIGH-01).
+        std::vector<DelayedActionBatch> dueBatches;
         for (auto it = m_delayedActions.begin(); it != m_delayedActions.end();)
         {
             it->remainingSeconds -= deltaTime;
             if (it->remainingSeconds <= 0.0f)
             {
-                ExecuteActions(it->actions, it->contextEntity);
+                dueBatches.push_back(std::move(*it));
                 it = m_delayedActions.erase(it);
             }
             else
             {
                 ++it;
             }
+        }
+        for (const auto& batch : dueBatches)
+        {
+            ExecuteActions(batch.actions, batch.contextEntity);
         }
     }
 
@@ -325,7 +340,7 @@ namespace Spark::Gameplay
             [this](const InputActionEvent& e)
             {
                 auto triggerType = e.pressed ? EventTriggerType::OnKeyPress : EventTriggerType::OnKeyRelease;
-                EvaluateRules(triggerType, e.actionName, 0);
+                EvaluateRules(triggerType, e.actionName, kNullEntityId);
             }));
 
         m_subscriptions.push_back(bus.Subscribe<CollisionEvent>(
@@ -338,11 +353,13 @@ namespace Spark::Gameplay
 
         m_subscriptions.push_back(bus.Subscribe<WeatherChangedEvent>(
             [this](const WeatherChangedEvent& e)
-            { EvaluateRules(EventTriggerType::OnWeatherChange, std::to_string(e.newType), 0); }));
+            { EvaluateRules(EventTriggerType::OnWeatherChange, std::to_string(e.newType), kNullEntityId); }));
 
         m_subscriptions.push_back(bus.Subscribe<TimeOfDayChangedEvent>(
-            [this](const TimeOfDayChangedEvent& e)
-            { EvaluateRules(EventTriggerType::OnTimeOfDay, std::to_string(static_cast<int>(e.currentHour)), 0); }));
+            [this](const TimeOfDayChangedEvent& e) {
+                EvaluateRules(EventTriggerType::OnTimeOfDay, std::to_string(static_cast<int>(e.currentHour)),
+                              kNullEntityId);
+            }));
 
         m_subscriptions.push_back(bus.Subscribe<EntityCreatedEvent>(
             [this](const EntityCreatedEvent& e) { EvaluateRules(EventTriggerType::OnEntityCreated, "", e.entityId); }));
@@ -364,18 +381,22 @@ namespace Spark::Gameplay
     void EventResponseSystem::EvaluateRules(EventTriggerType trigger, const std::string& triggerParam,
                                             uint32_t contextEntity)
     {
-        // Collect rules to disable after firing (one-shot) to avoid mutation during iteration
+        // Snapshot rules before executing actions so re-entrant AddRule/RemoveRule/ClearRules
+        // cannot invalidate m_rules references (S4-HIGH-01).
+        const auto rulesSnapshot = m_rules;
         std::vector<std::string> toDisable;
 
-        for (auto& rule : m_rules)
+        for (const auto& rule : rulesSnapshot)
         {
             if (!rule.enabled || rule.trigger != trigger)
             {
                 continue;
             }
 
-            // For entity-specific rules, check the source entity matches
-            if (rule.sourceEntityId != 0 && rule.sourceEntityId != contextEntity)
+            // For entity-specific rules, check the source entity matches.
+            // Both 0 (legacy JSON default) and entt::null indicate a global rule (S4-MED-05).
+            if (rule.sourceEntityId != 0 && rule.sourceEntityId != kNullEntityId &&
+                rule.sourceEntityId != contextEntity)
             {
                 continue;
             }
@@ -489,9 +510,13 @@ namespace Spark::Gameplay
         }
         case ActionType::DestroyEntity:
         {
-            uint32_t eid = action.params.empty() ? contextEntity : static_cast<uint32_t>(getInt(action.params[0]));
-            if (eid == 0)
-                eid = contextEntity;
+            uint32_t eid = contextEntity;
+            if (!action.params.empty() && !std::holds_alternative<std::monostate>(action.params[0]))
+            {
+                const uint32_t paramId = static_cast<uint32_t>(getInt(action.params[0]));
+                if (paramId != kNullEntityId)
+                    eid = paramId;
+            }
             console.LogInfo("[EventResponse] DestroyEntity: " + std::to_string(eid));
             break;
         }

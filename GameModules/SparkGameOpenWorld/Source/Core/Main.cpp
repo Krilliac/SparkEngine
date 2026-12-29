@@ -50,8 +50,7 @@ SparkGameOpenWorldModule::SparkGameOpenWorldModule() = default;
 
 SparkGameOpenWorldModule::~SparkGameOpenWorldModule()
 {
-    if (m_initialized)
-        OnUnload();
+    OnUnload();
 }
 
 Spark::ModuleInfo SparkGameOpenWorldModule::GetModuleInfo() const
@@ -79,6 +78,7 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
     if (!m_worldSetup->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[OpenWorld] Failed to initialize world setup");
+        OnUnload();
         return false;
     }
 
@@ -87,6 +87,7 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
     if (!m_playerSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[OpenWorld] Failed to initialize player system");
+        OnUnload();
         return false;
     }
 
@@ -95,6 +96,7 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
     if (!m_explorationSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[OpenWorld] Failed to initialize exploration system");
+        OnUnload();
         return false;
     }
     m_explorationSystem->SetDiscoveryCallback(
@@ -110,6 +112,7 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
     if (!m_wildlifeSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[OpenWorld] Failed to initialize wildlife system");
+        OnUnload();
         return false;
     }
 
@@ -118,6 +121,7 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
     if (!m_settlementSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[OpenWorld] Failed to initialize settlement system");
+        OnUnload();
         return false;
     }
 
@@ -126,6 +130,7 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
     if (!m_gatheringSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[OpenWorld] Failed to initialize gathering system");
+        OnUnload();
         return false;
     }
 
@@ -134,6 +139,7 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
     if (!m_eventSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[OpenWorld] Failed to initialize dynamic event system");
+        OnUnload();
         return false;
     }
 
@@ -208,7 +214,8 @@ bool SparkGameOpenWorldModule::OnLoad(Spark::IEngineContext* context)
 
 void SparkGameOpenWorldModule::OnUnload()
 {
-    if (!m_initialized)
+    if (!m_initialized && !m_context && !m_worldSetup && !m_playerSystem && !m_explorationSystem && !m_wildlifeSystem &&
+        !m_settlementSystem && !m_gatheringSystem && !m_eventSystem && !m_engineSystems && !m_playerController)
     {
         return;
     }

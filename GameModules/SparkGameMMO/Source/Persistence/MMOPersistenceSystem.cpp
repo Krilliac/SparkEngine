@@ -954,6 +954,39 @@ namespace MMO
         return result;
     }
 
+    std::vector<CharacterSaveData> MMOPersistenceSystem::ListAllCharacters()
+    {
+        std::vector<CharacterSaveData> result;
+        if (!m_initialized)
+        {
+            return result;
+        }
+
+        const QueryResult keys = m_db->SyncQuery(Sid(MMOStmtId::ListCharacters));
+        for (const auto& row : keys.rows)
+        {
+            const std::string* key = row.columns.empty() ? nullptr : std::get_if<std::string>(&row.columns[0]);
+            if (!key || !key->starts_with("character_"))
+            {
+                continue;
+            }
+            const auto charId = ParseInteger<uint32_t>(std::string_view(*key).substr(10));
+            if (!charId || *charId == 0)
+            {
+                continue;
+            }
+            const QueryResult stored = m_db->SyncQuery(Sid(MMOStmtId::LoadCharacter), {MakeInt(*charId)});
+            const std::string* text = FirstString(stored);
+            CharacterSaveData record;
+            record.characterId = *charId;
+            if (text && ParseCharacterRecord(*text, record) && record.accountId != 0)
+            {
+                result.push_back(std::move(record));
+            }
+        }
+        return result;
+    }
+
     // =========================================================================
     // Subsystem Save/Load Helpers
     // =========================================================================
@@ -1056,6 +1089,7 @@ namespace MMO
     {
         // Keys "ach_<charId>_<achievementId>" (value 1) and "achstat_<charId>_'<stat>'"
         // (value = counter). The stat key keeps the quotes MakeString added on save.
+        state.progress.clear();
         state.completedIds.clear();
         state.stats.clear();
         const std::string achPrefix = std::format("ach_{}_", charId);
@@ -1065,6 +1099,10 @@ namespace MMO
             if (const auto achId = ParseInteger<uint32_t>(suffix))
             {
                 state.completedIds.insert(*achId);
+                AchievementProgress prog;
+                prog.achievementId = *achId;
+                prog.completed = true;
+                state.progress.push_back(std::move(prog));
             }
             else
             {

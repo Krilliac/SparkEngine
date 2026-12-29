@@ -197,7 +197,7 @@ namespace Terrafront
         minput.moveY = my;
         minput.yaw = ms.yaw;
         minput.jump = (buttons & TFB_Jump) != 0;
-        minput.sprint = (buttons & TFB_Sprint) != 0 && my > 0.0f;
+        minput.sprint = TFCanSprint((buttons & TFB_Sprint) != 0, my);
         minput.crouch = (buttons & TFB_Crouch) != 0;
 
         // class-abilities lane (W9): per-pawn ability movement modifiers

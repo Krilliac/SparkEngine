@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 #ifdef _WIN32
 #include <d3dcompiler.h>
@@ -96,10 +97,7 @@ namespace SparkEditor
                 // Update render texture size if needed
                 if (m_renderTextureWidth != (int)viewportSize.x || m_renderTextureHeight != (int)viewportSize.y)
                 {
-                    m_renderTextureWidth = (int)viewportSize.x;
-                    m_renderTextureHeight = (int)viewportSize.y;
-                    // Recreate render texture to match the new ImGui panel size
-                    CreateRenderTexture(m_renderTextureWidth, m_renderTextureHeight);
+                    CreateRenderTexture(static_cast<int>(viewportSize.x), static_cast<int>(viewportSize.y));
                 }
 
                 RenderSceneContent();
@@ -334,6 +332,12 @@ namespace SparkEditor
     void SceneViewPanel::SetDevice(ID3D11Device* device, ID3D11DeviceContext* context)
     {
 #ifdef _WIN32
+        if (m_context)
+        {
+            ID3D11ShaderResourceView* empty[3]{};
+            m_context->PSSetShaderResources(0, 3, empty);
+            m_context->OMSetRenderTargets(0, nullptr, nullptr);
+        }
         // Release all per-device studio pipeline and render-target COM objects before
         // adopting a new (or null) device so stale old-device resources never linger.
         m_skyVS.Reset();
@@ -367,6 +371,8 @@ namespace SparkEditor
         m_depthTexture.Reset();
         m_dsv.Reset();
         m_msaaSamples = 1;
+        const int previousWidth = std::exchange(m_renderTextureWidth, 0);
+        const int previousHeight = std::exchange(m_renderTextureHeight, 0);
         std::destroy_at(&m_meshCache);
         std::construct_at(&m_meshCache);
 
@@ -381,8 +387,7 @@ namespace SparkEditor
         }
 
         // Create render texture and studio shader pipeline
-        CreateRenderTexture(m_renderTextureWidth > 0 ? m_renderTextureWidth : 512,
-                            m_renderTextureHeight > 0 ? m_renderTextureHeight : 512);
+        CreateRenderTexture(previousWidth > 0 ? previousWidth : 512, previousHeight > 0 ? previousHeight : 512);
         EnsureStudioPipelineResources();
 #else
         (void)device;
@@ -541,6 +546,100 @@ namespace SparkEditor
         m_cameraPitch = std::clamp(pitchRadians, -1.5f, 1.5f);
     }
 
+#ifdef _WIN32
+    namespace
+    {
+        // D3D11 Get calls return owned references, including each non-null array entry.
+        template <typename T, size_t N> struct SavedBindings
+        {
+            T* slots[N]{};
+
+            ~SavedBindings()
+            {
+                for (auto* slot : slots)
+                {
+                    if (slot)
+                        slot->Release();
+                }
+            }
+        };
+
+        struct ScopedViewportState
+        {
+            ID3D11DeviceContext* context;
+            SavedBindings<ID3D11RenderTargetView, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> targets;
+            ComPtr<ID3D11DepthStencilView> depth;
+            UINT viewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+            D3D11_VIEWPORT viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+            ComPtr<ID3D11RasterizerState> rasterizer;
+            ComPtr<ID3D11BlendState> blend;
+            FLOAT blendFactor[4]{};
+            UINT sampleMask = 0;
+            ComPtr<ID3D11DepthStencilState> stencil;
+            UINT stencilRef = 0;
+            ComPtr<ID3D11VertexShader> vs;
+            ComPtr<ID3D11PixelShader> ps;
+            SavedBindings<ID3D11ClassInstance, D3D11_SHADER_MAX_INTERFACES> vsClasses, psClasses;
+            UINT vsCount = D3D11_SHADER_MAX_INTERFACES;
+            UINT psCount = D3D11_SHADER_MAX_INTERFACES;
+            SavedBindings<ID3D11Buffer, 2> vsBuffers, psBuffers;
+            SavedBindings<ID3D11ShaderResourceView, 3> resources;
+            ComPtr<ID3D11SamplerState> sampler;
+            ComPtr<ID3D11InputLayout> layout;
+            ComPtr<ID3D11Buffer> vertices, indices;
+            UINT stride = 0, vertexOffset = 0, indexOffset = 0;
+            DXGI_FORMAT format{};
+            D3D11_PRIMITIVE_TOPOLOGY topology{};
+
+            ScopedViewportState(const ScopedViewportState&) = delete;
+            ScopedViewportState& operator=(const ScopedViewportState&) = delete;
+
+            explicit ScopedViewportState(ID3D11DeviceContext* ctx) : context(ctx)
+            {
+                context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, targets.slots,
+                                            depth.GetAddressOf());
+                context->RSGetViewports(&viewportCount, viewports);
+                context->RSGetState(rasterizer.GetAddressOf());
+                context->OMGetBlendState(blend.GetAddressOf(), blendFactor, &sampleMask);
+                context->OMGetDepthStencilState(stencil.GetAddressOf(), &stencilRef);
+                context->VSGetShader(vs.GetAddressOf(), vsClasses.slots, &vsCount);
+                context->PSGetShader(ps.GetAddressOf(), psClasses.slots, &psCount);
+                context->VSGetConstantBuffers(0, 2, vsBuffers.slots);
+                context->PSGetConstantBuffers(0, 2, psBuffers.slots);
+                context->PSGetShaderResources(0, 3, resources.slots);
+                context->PSGetSamplers(0, 1, sampler.GetAddressOf());
+                context->IAGetInputLayout(layout.GetAddressOf());
+                context->IAGetVertexBuffers(0, 1, vertices.GetAddressOf(), &stride, &vertexOffset);
+                context->IAGetIndexBuffer(indices.GetAddressOf(), &format, &indexOffset);
+                context->IAGetPrimitiveTopology(&topology);
+                ID3D11ShaderResourceView* empty[3]{};
+                context->PSSetShaderResources(0, 3, empty);
+            }
+
+            ~ScopedViewportState()
+            {
+                ID3D11ShaderResourceView* empty[3]{};
+                context->PSSetShaderResources(0, 3, empty);
+                context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, targets.slots, depth.Get());
+                context->RSSetViewports(viewportCount, viewports);
+                context->RSSetState(rasterizer.Get());
+                context->OMSetBlendState(blend.Get(), blendFactor, sampleMask);
+                context->OMSetDepthStencilState(stencil.Get(), stencilRef);
+                context->VSSetShader(vs.Get(), vsClasses.slots, vsCount);
+                context->PSSetShader(ps.Get(), psClasses.slots, psCount);
+                context->VSSetConstantBuffers(0, 2, vsBuffers.slots);
+                context->PSSetConstantBuffers(0, 2, psBuffers.slots);
+                context->PSSetShaderResources(0, 3, resources.slots);
+                context->PSSetSamplers(0, 1, sampler.GetAddressOf());
+                context->IASetInputLayout(layout.Get());
+                context->IASetVertexBuffers(0, 1, vertices.GetAddressOf(), &stride, &vertexOffset);
+                context->IASetIndexBuffer(indices.Get(), format, indexOffset);
+                context->IASetPrimitiveTopology(topology);
+            }
+        };
+    } // namespace
+#endif
+
     void SceneViewPanel::RenderSceneContent()
     {
 #ifdef _WIN32
@@ -550,26 +649,7 @@ namespace SparkEditor
         ID3D11RenderTargetView* activeRtv = (m_msaaSamples > 1 && m_msaaRtv) ? m_msaaRtv.Get() : m_rtv.Get();
         if (activeRtv)
         {
-            // RenderSceneContent runs inside ImGui's frame build on the editor's
-            // shared immediate context. Save the currently-bound render target and pipeline
-            // states so ImGui's RenderDrawData later in the frame sees an untouched context.
-            ComPtr<ID3D11RenderTargetView> prevRTV;
-            ComPtr<ID3D11DepthStencilView> prevDSV;
-            m_context->OMGetRenderTargets(1, prevRTV.GetAddressOf(), prevDSV.GetAddressOf());
-            UINT prevViewportCount = 1;
-            D3D11_VIEWPORT prevViewport{};
-            m_context->RSGetViewports(&prevViewportCount, prevViewportCount ? &prevViewport : nullptr);
-
-            ComPtr<ID3D11RasterizerState> prevRS;
-            m_context->RSGetState(prevRS.GetAddressOf());
-            ComPtr<ID3D11BlendState> prevBlend;
-            FLOAT prevBlendFactor[4] = {};
-            UINT prevSampleMask = 0xffffffffu;
-            m_context->OMGetBlendState(prevBlend.GetAddressOf(), prevBlendFactor, &prevSampleMask);
-            ComPtr<ID3D11DepthStencilState> prevDSS;
-            UINT prevStencilRef = 0;
-            m_context->OMGetDepthStencilState(prevDSS.GetAddressOf(), &prevStencilRef);
-
+            ScopedViewportState restore(m_context.Get());
             ID3D11RenderTargetView* targets[] = {activeRtv};
             m_context->OMSetRenderTargets(1, targets, m_dsv.Get());
 
@@ -615,14 +695,6 @@ namespace SparkEditor
                 m_context->ResolveSubresource(m_renderTarget.Get(), 0, m_msaaRenderTarget.Get(), 0,
                                               DXGI_FORMAT_R8G8B8A8_UNORM);
             }
-
-            // Restore the editor's pipeline state and render target so ImGui renders into the window.
-            m_context->RSSetState(prevRS.Get());
-            m_context->OMSetBlendState(prevBlend.Get(), prevBlendFactor, prevSampleMask);
-            m_context->OMSetDepthStencilState(prevDSS.Get(), prevStencilRef);
-            m_context->OMSetRenderTargets(1, prevRTV.GetAddressOf(), prevDSV.Get());
-            if (prevViewportCount)
-                m_context->RSSetViewports(1, &prevViewport);
         }
 #endif
     }
@@ -643,6 +715,8 @@ namespace SparkEditor
             m_depthTexture.Reset();
             m_dsv.Reset();
             m_msaaSamples = 1;
+            m_renderTextureWidth = 0;
+            m_renderTextureHeight = 0;
         };
 
         // Release existing resources

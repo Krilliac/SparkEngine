@@ -10,12 +10,18 @@ RWTexture2D<float> OutputShadows : register(u0);
 Texture2D<float> GBufferDepth : register(t1);
 Texture2D<float4> GBufferNormals : register(t2);
 
-cbuffer ShadowConstants : register(b0)
+cbuffer RTConstants : register(b0)
 {
     float4x4 InvViewProj;
+    float3 CameraPosition;
+    float MaxDistance;
+    int MaxBounces;
+    int SamplesPerPixel;
+    float RoughnessThreshold;
+    float AOPower;
     float3 LightDirection;
     float SoftShadowRadius;
-    int SamplesPerPixel;
+    float LightIntensity;
     float3 _Padding;
 };
 
@@ -54,7 +60,7 @@ void ShadowRayGen()
     worldPos /= worldPos.w;
 
     float totalVisibility = 0.0;
-    for (int s = 0; s < SamplesPerPixel; s++)
+    for (int s = 0; s < max(SamplesPerPixel, 1); s++)
     {
         float r1 = Random(launchIndex, s * 2);
         float r2 = Random(launchIndex, s * 2 + 1);
@@ -68,7 +74,7 @@ void ShadowRayGen()
         ray.TMax = 1000.0;
 
         ShadowPayload payload;
-        payload.visibility = 1.0;
+        payload.visibility = 0.0;
 
         TraceRay(Scene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
                  0xFF, 0, 0, 0, ray, payload);
@@ -76,7 +82,7 @@ void ShadowRayGen()
         totalVisibility += payload.visibility;
     }
 
-    OutputShadows[launchIndex] = totalVisibility / float(SamplesPerPixel);
+    OutputShadows[launchIndex] = totalVisibility / float(max(SamplesPerPixel, 1));
 }
 
 [shader("miss")]

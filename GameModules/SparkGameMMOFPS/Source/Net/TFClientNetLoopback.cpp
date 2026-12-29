@@ -14,8 +14,11 @@
 #include "Data/TFDataTables.h"
 #include "Game/TFOutfitSystem.h" // Outfits lane: killfeed name tags
 #include "Game/TFPlayerSystem.h"
+#include "Game/TFVehicleSystem.h"
 #include "Game/TFWeaponSystem.h"
+#include "Net/TFClientMsgRouting.h"
 #include "Net/TFNetProtocol.h"
+#include "Net/TFRepProtocol.h"
 #include "Net/TFServerSim.h"
 #include "UI/TFHUD.h"
 
@@ -51,45 +54,27 @@ namespace Terrafront
         EnsureLocalHostIdentity();
         const PlayerId me = m_localPlayer;
 
-        switch (id)
-        {
 #ifdef ENABLE_NETWORKING
-        // W5 T6 (T4-review #1 security fix): every client-originated gameplay
-        // AND onboarding message now routes straight into
-        // TFServerSim::RouteClientMessage — the SAME dispatcher the socket
-        // path uses (RegisterNetHandlers) — so the enter-world gate added
-        // there (RouteClientMessage) applies identically to the listen-host/
-        // standalone loopback player and to real network clients: the local
-        // host (kTFLocalHostPlayer) must complete login -> character
-        // select/create -> enter-world via TFLoginFlow exactly like a
-        // networked client before it can move, spawn, fire, or switch
-        // factions. RouteClientMessage only exists under ENABLE_NETWORKING
-        // (mirrors every other Handle* on TFServerSim); the #else branch
-        // below preserves the pre-W5 direct-call behavior for builds without
-        // networking (no socket attack surface to close there).
-        case TFMsg::ClientInput:
-        case TFMsg::SpawnRequest:
-        case TFMsg::FireEvent:
-        case TFMsg::FactionSelect:
-        case TFMsg::VehicleEnter:
-        case TFMsg::VehicleExit:
-        case TFMsg::AegisDeploy:
-        case TFMsg::SquadMsg:
-        case TFMsg::ChatMsg:
-        case TFMsg::LoginRequest:
-        case TFMsg::LoginProof:
-        case TFMsg::RegisterRequest:
-        case TFMsg::CharListRequest:
-        case TFMsg::CharCreateReq:
-        case TFMsg::CharDeleteReq:
-        case TFMsg::EnterWorldReq:
-        case TFMsg::RedeployRequest: // W7 ui-map-keys: listen-host/standalone redeploy
-            // final-review #3: vehicle/squad verbs now share the same
-            // enter-world gate as the other gameplay ids on this path too.
+        // Route every client-originated gameplay, onboarding, and SCRAM message
+        // through TFServerSim::RouteClientMessage using the single shared
+        // TFClientMsgRouting table so listen-host/standalone loopback never drifts
+        // behind the socket route table (S1-MED-01).
+        if (IsServerRoutedClientMsg(id))
+        {
             if (m_ctx->serverSim)
                 m_ctx->serverSim->RouteClientMessage(me, id, payload, size);
-            break;
+            return;
+        }
+        if (static_cast<uint16_t>(id) == kTFVehMsg_Purchase)
+        {
+            if (m_ctx->vehicles)
+                m_ctx->vehicles->ServerHandlePurchaseRaw(me, payload, size);
+            return;
+        }
+        return;
 #else
+        switch (id)
+        {
         case TFMsg::ClientInput:
             if (size == sizeof(TF_ClientInput) && m_ctx->serverSim)
             {
@@ -140,11 +125,10 @@ namespace Terrafront
                 m_ctx->localFaction = f;
             }
             break;
-#endif
-
         default:
-            break; // LoadoutChange/Squad/Chat: TF-W2 server routing
+            break;
         }
+#endif
     }
 
     // ---------------------------------------------------------------------------

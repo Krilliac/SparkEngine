@@ -197,6 +197,46 @@ namespace Spark::AssetPipeline
             return true;
         }
 
+        std::filesystem::path ContainedRelativePath(const std::filesystem::path& child,
+                                                    const std::filesystem::path& parent)
+        {
+            if (!IsContained(child, parent))
+            {
+                return {};
+            }
+            const auto normalizedChild = child.lexically_normal();
+            auto normalizedParent = parent.lexically_normal();
+            if (!normalizedParent.has_filename() && normalizedParent != normalizedParent.root_path())
+            {
+                normalizedParent = normalizedParent.parent_path();
+            }
+            if (normalizedParent == "." && !normalizedChild.has_root_path())
+            {
+                return normalizedChild;
+            }
+#if defined(_WIN32)
+            // Peel the case-insensitively matched prefix from the original spelling.
+            // Relativizing the original paths would reintroduce escaping '..' components.
+            auto component = normalizedChild.begin();
+            for (const auto& prefix : normalizedParent)
+            {
+                if (component == normalizedChild.end() || ComparisonForm(*component) != ComparisonForm(prefix))
+                {
+                    return {};
+                }
+                ++component;
+            }
+            std::filesystem::path relative;
+            for (; component != normalizedChild.end(); ++component)
+            {
+                relative /= *component;
+            }
+            return relative.empty() ? std::filesystem::path(".") : relative;
+#else
+            return normalizedChild.lexically_relative(normalizedParent);
+#endif
+        }
+
         bool IsLinkLike(const std::filesystem::path& path)
         {
             std::error_code ec;
@@ -573,7 +613,7 @@ namespace Spark::AssetPipeline
                                   std::string& error, std::string_view label)
         {
             const auto normalizedRoot = outputRoot.lexically_normal();
-            const auto relative = target.lexically_normal().lexically_relative(normalizedRoot);
+            const auto relative = ContainedRelativePath(target, normalizedRoot);
             if (!IsContained(target, outputRoot))
             {
                 error = std::string(label) + " escapes the output root";
@@ -1474,7 +1514,7 @@ namespace Spark::AssetPipeline
         {
             try
             {
-                const std::u8string utf8 = path.lexically_relative(root).generic_u8string();
+                const std::u8string utf8 = ContainedRelativePath(path, root).generic_u8string();
                 portable.assign(reinterpret_cast<const char*>(utf8.data()), utf8.size());
             }
             catch (const std::system_error& exception)
@@ -1547,7 +1587,7 @@ namespace Spark::AssetPipeline
 
         // Validate the complete layout before copying, including dry-runs. A manifest may
         // neither replace an asset nor occupy a directory needed by an asset (or vice versa).
-        const auto manifestRelative = manifest.lexically_relative(output);
+        const auto manifestRelative = ContainedRelativePath(manifest, output);
         std::string manifestRecordPath;
         if (!makePortableRelative(manifest, output, manifestRecordPath))
         {
@@ -1638,5 +1678,10 @@ namespace Spark::AssetPipeline
     bool IsPathContained(const std::filesystem::path& child, const std::filesystem::path& parent)
     {
         return IsContained(child, parent);
+    }
+
+    std::filesystem::path RelativePathWithin(const std::filesystem::path& child, const std::filesystem::path& parent)
+    {
+        return ContainedRelativePath(child, parent);
     }
 } // namespace Spark::AssetPipeline

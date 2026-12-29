@@ -86,6 +86,10 @@ namespace SparkEditor
 
     bool EditorApplication::CreateMainWindow(const EditorConfig& config)
     {
+        if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS))
+        {
+            return false;
+        }
         auto& console = Spark::SimpleConsole::GetInstance();
 
         // Per-monitor DPI awareness must be set before the first window exists.
@@ -395,6 +399,10 @@ namespace SparkEditor
             ApplyNativeCaption(m_hwnd, EditorTheme::NativeCaptionStyleFor(EditorTheme::GetCurrentThemeData()));
         }
 
+        if (!m_context || !m_rtv)
+        {
+            return;
+        }
         // Clear to the theme's sunken surface so resize gaps match the dock background.
         const Spark::Ui::Rgba clear = Spark::Ui::Get(Spark::Ui::ActiveTokens(), Spark::Ui::Role::SurfaceSunken);
         const float clearColor[4] = {clear.r, clear.g, clear.b, 1.0f};
@@ -446,6 +454,7 @@ namespace SparkEditor
 
         if (m_swapChain && m_device && m_context)
         {
+            m_context->OMSetRenderTargets(0, nullptr, nullptr);
             m_rtv.Reset();
 
             HRESULT hr = m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);

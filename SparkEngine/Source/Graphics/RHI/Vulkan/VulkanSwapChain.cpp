@@ -300,7 +300,8 @@ namespace Spark
 
             bool VulkanSwapChain::Present(bool)
             {
-                if (m_swapChain == VK_NULL_HANDLE || !AcquireNextImage())
+                if (m_swapChain == VK_NULL_HANDLE || m_backBuffers.empty() || !AcquireNextImage() ||
+                    m_currentImageIndex >= m_backBuffers.size() || !m_backBuffers[m_currentImageIndex])
                     return false;
 
                 // Everything submitted so far (including the frame's writes to this image) must finish before

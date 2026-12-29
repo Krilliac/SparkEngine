@@ -370,6 +370,7 @@ namespace Spark::Net
         NetworkStats stats;                                    ///< Per-client network statistics.
         float lastHeartbeatTime = 0.0f;                        ///< Server time of most recent heartbeat (for timeout).
         uint32_t playerEntityNetworkID = 0;                    ///< Network ID of this client's player entity.
+        std::string address;                                   ///< Peer IPv4 address captured on connect.
     };
 
     // ============================================================================
@@ -387,6 +388,14 @@ namespace Spark::Net
         /// Upper bound on queued Unreliable messages per direction. A hostile or buggy peer that
         /// spams packets cannot grow the queues past it; reliable traffic is never dropped here.
         static constexpr size_t kMaxQueuedMessages = 4096;
+
+        /// Maximum concurrent unauthenticated Securing handshakes tolerated on a server.
+        /// Older Securing slots are evicted when full while Connected < m_maxClients so
+        /// unauthenticated handshakes cannot starve player capacity.
+        static constexpr size_t kMaxPendingHandshakes = 16;
+
+        /// Short timeout (seconds) for an unauthenticated Securing handshake to finish.
+        static constexpr float kSecuringHandshakeTimeout = 3.0f;
 
         /// Initialize the networking subsystem (platform sockets).
         /// Must be called before StartServer() or Connect().
@@ -783,9 +792,6 @@ namespace Spark::Net
         bool UpdateReplication(float deltaTime, uint64_t lifecycleEpoch);
         void UpdateHeartbeat(float deltaTime);
         ClientID PrepareNextClientID();
-        ClientID HandleConnect(const NetworkMessage& msg);
-        /// Send a typed ConnectRejected to a pre-registered pending endpoint and forget that endpoint.
-        void RejectPendingConnect(ClientID pendingID, ConnectRejectReason reason, const std::string& text);
         /// Client-side: fail a Connecting handshake closed (state, socket, and queued lifecycle traffic).
         void AbandonClientHandshake(ConnectRejectReason reason, std::string text);
         /// Client-side: verify ConnectAccepted's ServerHello against the configured trust, install the
@@ -843,6 +849,12 @@ namespace Spark::Net
          */
         bool SendFrameTo(ClientID peerKey, const std::vector<uint8_t>& serialized, const sockaddr_in& addr,
                          bool localOnly);
+
+        /// Server: handle a v2 Connect datagram directly against senderAddr without pre-inserting into m_clientAddresses/m_peers.
+        ClientID HandleConnect(const NetworkMessage& msg, const sockaddr_in& senderAddr);
+
+        /// Server: send an unreliable typed ConnectRejected directly to senderAddr without touching m_peers/m_clientAddresses.
+        void RejectPendingConnect(const sockaddr_in& senderAddr, ConnectRejectReason reason, const std::string& text);
 
         /// Server: answer an unframed (pre-v2) Connect with an unframed typed ConnectRejected it can parse.
         void SendLegacyRejection(const sockaddr_in& addr, const NetworkMessage& legacyConnect);

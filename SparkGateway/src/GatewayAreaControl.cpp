@@ -4,6 +4,7 @@
 #endif
 #include <winsock2.h>
 #include <windows.h>
+#include <sddl.h>
 #else
 #include <cerrno>
 #include <cstring>
@@ -197,6 +198,36 @@ namespace Spark::Gateway
         }
 
 #ifdef _WIN32
+        class OwnerOnlySecurity final
+        {
+          public:
+            OwnerOnlySecurity()
+            {
+                constexpr wchar_t descriptor[] = L"D:P(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)";
+                if (::ConvertStringSecurityDescriptorToSecurityDescriptorW(descriptor, SDDL_REVISION_1, &m_descriptor,
+                                                                           nullptr))
+                {
+                    m_attributes.nLength = sizeof(m_attributes);
+                    m_attributes.lpSecurityDescriptor = m_descriptor;
+                }
+            }
+
+            ~OwnerOnlySecurity()
+            {
+                if (m_descriptor)
+                    ::LocalFree(m_descriptor);
+            }
+
+            OwnerOnlySecurity(const OwnerOnlySecurity&) = delete;
+            OwnerOnlySecurity& operator=(const OwnerOnlySecurity&) = delete;
+            bool IsValid() const noexcept { return m_descriptor != nullptr; }
+            SECURITY_ATTRIBUTES* Attributes() noexcept { return &m_attributes; }
+
+          private:
+            PSECURITY_DESCRIPTOR m_descriptor = nullptr;
+            SECURITY_ATTRIBUTES m_attributes{};
+        };
+
         void WaitForPeerClose(Daemon::NativeSocket pipe, const std::atomic<bool>& stop)
         {
             // FlushFileBuffers waits indefinitely for a peer to consume the reply, even on PIPE_NOWAIT.
@@ -225,14 +256,18 @@ namespace Spark::Gateway
 
         bool SameUserPeer(HANDLE pipe)
         {
+            ULONG processId = 0;
+            if (!::GetNamedPipeClientProcessId(pipe, &processId))
+                return false;
+            HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
+            if (!process)
+                return false;
             HANDLE clientToken = nullptr;
             HANDLE serverToken = nullptr;
-            if (!::ImpersonateNamedPipeClient(pipe))
-                return false;
-            const bool openedClient = ::OpenThreadToken(::GetCurrentThread(), TOKEN_QUERY, TRUE, &clientToken) != FALSE;
-            const bool reverted = ::RevertToSelf() != FALSE;
+            const bool openedClient = ::OpenProcessToken(process, TOKEN_QUERY, &clientToken) != FALSE;
+            ::CloseHandle(process);
             const bool openedServer = ::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &serverToken) != FALSE;
-            if (!openedClient || !reverted || !openedServer)
+            if (!openedClient || !openedServer)
             {
                 if (clientToken)
                     ::CloseHandle(clientToken);
@@ -913,9 +948,16 @@ namespace Spark::Gateway
             m_startupComplete.store(true, std::memory_order_release);
             return;
         }
+        OwnerOnlySecurity security;
+        if (!security.IsValid())
+        {
+            SetError("Cannot construct the gateway area-control owner-only pipe DACL");
+            m_startupComplete.store(true, std::memory_order_release);
+            return;
+        }
         HANDLE pipe = CreateNamedPipeW(pipeName.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
                                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                                       1, 5120, 5120, 1000, nullptr);
+                                       1, 5120, 5120, 1000, security.Attributes());
         if (pipe == INVALID_HANDLE_VALUE)
         {
             const DWORD error = ::GetLastError();
@@ -951,15 +993,15 @@ namespace Spark::Gateway
                 std::vector<uint8_t> payload;
                 const auto clearPayload = Spark::MakeScopeExit([&] { Spark::SecureClear(payload); });
                 HandoffOperationResult result = HandoffOperationResult::Rejected;
-                const bool received = ReceiveFrameUntil(pipe, header, payload, m_stop);
-                const bool trusted = received && SameUserPeer(pipe);
-                if (!received)
-                    RecordAudit(AreaControlAuditReason::Incomplete, 0, 0, {}, result);
-                else if (!trusted)
+                const bool trusted = SameUserPeer(pipe);
+                const bool received = trusted && ReceiveFrameUntil(pipe, header, payload, m_stop);
+                if (!trusted)
                     RecordAudit(AreaControlAuditReason::PeerMismatch, 0, 0, {}, result);
+                else if (!received)
+                    RecordAudit(AreaControlAuditReason::Incomplete, 0, 0, {}, result);
                 else
                     result = HandleFrame(header.serviceId, header.messageType, payload);
-                if (trusted)
+                if (received)
                 {
                     const std::vector<uint8_t> response{static_cast<uint8_t>(result)};
                     responseSent = SendFrameUntil(pipe, Daemon::ServiceId::Orchestration,
@@ -1581,9 +1623,12 @@ namespace Spark::Gateway
     {
 #ifdef _WIN32
         const std::wstring pipeName = Daemon::NormalizePipeName(NormalizeLocalEndpoint(m_endpoint));
+        OwnerOnlySecurity security;
+        if (pipeName.empty() || !security.IsValid())
+            return;
         HANDLE pipe = CreateNamedPipeW(pipeName.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
                                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                                       1, 5120, 5120, 1000, nullptr);
+                                       1, 5120, 5120, 1000, security.Attributes());
         if (pipe == INVALID_HANDLE_VALUE)
         {
             m_ready.store(false, std::memory_order_release);
@@ -1610,9 +1655,9 @@ namespace Spark::Gateway
                 std::vector<uint8_t> payload;
                 const auto clearPayload = Spark::MakeScopeExit([&] { Spark::SecureClear(payload); });
                 RouteResult route;
-                const bool received = ReceiveFrameUntil(pipe, header, payload, m_stop);
-                const bool trusted = received && SameUserPeer(pipe);
-                if (trusted && header.serviceId == static_cast<uint16_t>(Daemon::ServiceId::Orchestration) &&
+                const bool trusted = SameUserPeer(pipe);
+                const bool received = trusted && ReceiveFrameUntil(pipe, header, payload, m_stop);
+                if (received && header.serviceId == static_cast<uint16_t>(Daemon::ServiceId::Orchestration) &&
                     header.messageType == IngressRequest)
                 {
                     AdmissionRequest request;
@@ -1630,7 +1675,7 @@ namespace Spark::Gateway
                     route.failure = RouteFailure::InvalidRequest;
                     route.reason = "Invalid local ingress frame";
                 }
-                if (trusted)
+                if (received)
                     responseSent = SendFrameUntil(pipe, Daemon::ServiceId::Orchestration, IngressResponse,
                                                   EncodeRoute(route), m_stop);
                 if (responseSent)

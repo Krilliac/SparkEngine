@@ -53,8 +53,7 @@ SparkGamePlatformerModule::SparkGamePlatformerModule() = default;
 
 SparkGamePlatformerModule::~SparkGamePlatformerModule()
 {
-    if (m_initialized)
-        OnUnload();
+    OnUnload();
 }
 
 Spark::ModuleInfo SparkGamePlatformerModule::GetModuleInfo() const
@@ -81,6 +80,7 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
     if (!m_levelSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to initialize level system");
+        OnUnload();
         return false;
     }
 
@@ -89,6 +89,7 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
     if (!m_checkpointSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to initialize checkpoint system");
+        OnUnload();
         return false;
     }
 
@@ -97,6 +98,7 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
     if (!m_playerController->Initialize(context, m_checkpointSystem.get(), m_levelSystem.get()))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to initialize player controller");
+        OnUnload();
         return false;
     }
 
@@ -105,6 +107,7 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
     if (!m_collectibleSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to initialize collectible system");
+        OnUnload();
         return false;
     }
 
@@ -113,6 +116,7 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
     if (!m_hazardSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to initialize hazard system");
+        OnUnload();
         return false;
     }
 
@@ -121,6 +125,7 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
     if (!m_cameraSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to initialize camera system");
+        OnUnload();
         return false;
     }
 
@@ -131,6 +136,7 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
     if (!m_engineSystems->Initialize(context, progressSystems))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to initialize engine systems");
+        OnUnload();
         return false;
     }
 
@@ -139,6 +145,7 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
     if (!LoadPlayableLevel(0))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to start the first playable level");
+        OnUnload();
         return false;
     }
 
@@ -191,7 +198,9 @@ bool SparkGamePlatformerModule::LoadPlayableLevel(uint32_t index)
 
 void SparkGamePlatformerModule::OnUnload()
 {
-    if (!m_initialized)
+    if (!m_initialized && !m_context && !m_levelSystem && !m_checkpointSystem && !m_playerController &&
+        !m_collectibleSystem && !m_hazardSystem && !m_cameraSystem && !m_engineSystems && !m_levelFlow &&
+        !m_routeRunner)
         return;
 
     // Validation callbacks are std::functions implemented in this DLL. Drop

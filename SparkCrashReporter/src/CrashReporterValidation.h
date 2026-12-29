@@ -1,12 +1,133 @@
 #pragma once
 
 #include <cstddef>
+#include <charconv>
+#include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace SparkCrashReporter
 {
+    /// Normalize recorded symbol/module offsets without retaining ASLR addresses,
+    /// timestamps or source paths. Bounded, any-thread, owns the returned frames.
+    /// Raw address-only frames cannot produce a stable signature and are skipped.
+    [[nodiscard]] inline std::vector<std::string> NormalizeStackFrames(std::string_view text)
+    {
+        if (text.size() > 8 * 1024 * 1024)
+            return {};
+        std::unordered_map<std::string, std::string> modules;
+        std::vector<std::string> symbolic;
+        std::vector<std::string> legacy;
+        const auto field = [](std::string_view line, std::string_view key)
+        {
+            const size_t at = line.find(key);
+            if (at == std::string_view::npos)
+                return std::string_view{};
+            const size_t start = at + key.size();
+            return line.substr(start, line.find_first_of(" \t\r", start) - start);
+        };
+        const auto offsetText = [](std::string_view value)
+        {
+            if (value.size() >= 2 && value[0] == '0' && (value[1] == 'x' || value[1] == 'X'))
+                value.remove_prefix(2);
+            if (value.empty())
+                return std::string{};
+            uint64_t offset = 0;
+            const auto parsed = std::from_chars(value.data(), value.data() + value.size(), offset, 16);
+            if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size())
+                return std::string{};
+            char buffer[16];
+            const auto converted = std::to_chars(buffer, buffer + sizeof(buffer), offset, 16);
+            return std::string(buffer, converted.ptr);
+        };
+        size_t start = 0;
+        while (start < text.size())
+        {
+            const size_t end = text.find('\n', start);
+            auto line = text.substr(start, end == std::string_view::npos ? end : end - start);
+            const size_t first = line.find_first_not_of(" \t\r");
+            line = first == std::string_view::npos ? std::string_view{} : line.substr(first);
+            if (line.substr(0, 7) == "MODULE " && modules.size() < 512)
+            {
+                const auto index = line.substr(7, line.find(' ', 7) - 7);
+                const auto buildId = field(line, " build_id=");
+                auto name = field(line, " name=");
+                const size_t separator = name.find_last_of("/\\");
+                if (separator != std::string_view::npos)
+                    name.remove_prefix(separator + 1);
+                if (!index.empty() && !name.empty())
+                    modules[std::string(index)] = std::string(name) + "@" + std::string(buildId);
+            }
+            else if (line.substr(0, 9) == "SYMFRAME " && symbolic.size() < 256)
+            {
+                const auto module = field(line, " module=");
+                const auto kind = field(line, " kind=");
+                const std::string offset = offsetText(field(line, " offset="));
+                if (!module.empty() && module != "-" && !offset.empty() && (kind == "pc" || kind == "ra"))
+                {
+                    const auto found = modules.find(std::string(module));
+                    const std::string identity =
+                        found == modules.end() ? "module:" + std::string(module) : found->second;
+                    symbolic.push_back(identity + "+0x" + offset + ":" + std::string(kind));
+                }
+            }
+            else if (line.substr(0, 6) == "FRAME " && legacy.size() < 256)
+            {
+                line.remove_prefix(6);
+                const size_t plus = line.rfind("+0x");
+                if (plus != std::string_view::npos)
+                {
+                    auto name = line.substr(0, plus);
+                    while (!name.empty() && (name.back() == ' ' || name.back() == '\t'))
+                        name.remove_suffix(1);
+                    const size_t separator = name.find_last_of("/\\");
+                    if (separator != std::string_view::npos)
+                        name.remove_prefix(separator + 1);
+                    const size_t offsetEnd = line.find_first_not_of("0123456789abcdefABCDEF", plus + 3);
+                    const std::string offset = offsetText(line.substr(plus + 3, offsetEnd - plus - 3));
+                    if (!name.empty() && !offset.empty())
+                        legacy.push_back(std::string(name) + "+0x" + offset);
+                }
+            }
+            if (end == std::string_view::npos)
+                break;
+            start = end + 1;
+        }
+        return symbolic.empty() ? legacy : symbolic;
+    }
+
+    /// Stable FNV-1a grouping key over ordered normalized frames. This is an
+    /// incident grouping key, with no authentication or cryptographic purpose.
+    /// Empty means that the report contains no usable symbol-relative frames.
+    [[nodiscard]] inline std::string ComputeStackSignature(std::string_view text)
+    {
+        const auto frames = NormalizeStackFrames(text);
+        if (frames.empty())
+            return {};
+        uint64_t hash = UINT64_C(14695981039346656037);
+        for (const auto& frame : frames)
+        {
+            for (const unsigned char character : frame)
+            {
+                hash ^= character;
+                hash *= UINT64_C(1099511628211);
+            }
+            hash ^= '\n';
+            hash *= UINT64_C(1099511628211);
+        }
+        std::string signature(16, '0');
+        constexpr char digits[] = "0123456789abcdef";
+        for (size_t index = signature.size(); index > 0; --index)
+        {
+            signature[index - 1] = digits[hash & 15];
+            hash >>= 4;
+        }
+        return signature;
+    }
+
     /// Pure, allocation-free validation of one portable artifact filename. Borrows
     /// the input; safe on any thread. Directory confinement is checked by the caller.
     [[nodiscard]] inline bool IsSafeArtifactLeaf(std::string_view name) noexcept

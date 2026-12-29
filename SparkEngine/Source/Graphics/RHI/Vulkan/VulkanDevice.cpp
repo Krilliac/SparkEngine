@@ -68,22 +68,37 @@ namespace Spark
             // ============================================================================
 
             VulkanBuffer::VulkanBuffer(const RHIBufferDesc& desc, VkBuffer buffer, VkDeviceMemory memory,
-                                       VkDevice device)
-                : m_desc(desc), m_buffer(buffer), m_memory(memory), m_deviceRef(device)
+                                       VkDevice device, std::shared_ptr<DeferredDeletionQueue> deletionQueue)
+                : m_desc(desc), m_buffer(buffer), m_memory(memory), m_deviceRef(device),
+                  m_deletionQueue(std::move(deletionQueue))
             {
             }
 
             VulkanBuffer::~VulkanBuffer()
             {
-                if (m_buffer != VK_NULL_HANDLE)
+                auto destroy =
+                    [device = m_deviceRef, buffer = m_buffer, memory = m_memory, mapped = m_mappedPtr != nullptr]()
                 {
-                    vkDestroyBuffer(m_deviceRef, m_buffer, nullptr);
-                    m_buffer = VK_NULL_HANDLE;
+                    if (mapped && memory != VK_NULL_HANDLE)
+                    {
+                        vkUnmapMemory(device, memory);
+                    }
+                    if (buffer != VK_NULL_HANDLE)
+                    {
+                        vkDestroyBuffer(device, buffer, nullptr);
+                    }
+                    if (memory != VK_NULL_HANDLE)
+                    {
+                        vkFreeMemory(device, memory, nullptr);
+                    }
+                };
+                if (m_deletionQueue)
+                {
+                    m_deletionQueue->Enqueue(std::move(destroy));
                 }
-                if (m_memory != VK_NULL_HANDLE)
+                else
                 {
-                    vkFreeMemory(m_deviceRef, m_memory, nullptr);
-                    m_memory = VK_NULL_HANDLE;
+                    destroy();
                 }
             }
 
@@ -92,24 +107,41 @@ namespace Spark
             // ============================================================================
 
             VulkanTexture::VulkanTexture(const RHITextureDesc& desc, VkImage image, VkDeviceMemory memory,
-                                         VkImageView imageView, VkDevice device, bool ownsImage)
+                                         VkImageView imageView, VkDevice device, bool ownsImage,
+                                         std::shared_ptr<DeferredDeletionQueue> deletionQueue)
                 : m_desc(desc), m_image(image), m_memory(memory), m_imageView(imageView), m_deviceRef(device),
-                  m_ownsImage(ownsImage)
+                  m_ownsImage(ownsImage), m_deletionQueue(std::move(deletionQueue))
             {
             }
 
             VulkanTexture::~VulkanTexture()
             {
-                if (m_imageView != VK_NULL_HANDLE)
+                auto destroy = [device = m_deviceRef, view = m_imageView, image = m_image, memory = m_memory,
+                                ownsImage = m_ownsImage]()
                 {
-                    vkDestroyImageView(m_deviceRef, m_imageView, nullptr);
+                    if (view != VK_NULL_HANDLE)
+                    {
+                        vkDestroyImageView(device, view, nullptr);
+                    }
+                    if (ownsImage)
+                    {
+                        if (image != VK_NULL_HANDLE)
+                        {
+                            vkDestroyImage(device, image, nullptr);
+                        }
+                        if (memory != VK_NULL_HANDLE)
+                        {
+                            vkFreeMemory(device, memory, nullptr);
+                        }
+                    }
+                };
+                if (m_deletionQueue)
+                {
+                    m_deletionQueue->Enqueue(std::move(destroy));
                 }
-                if (m_ownsImage)
+                else
                 {
-                    if (m_image != VK_NULL_HANDLE)
-                        vkDestroyImage(m_deviceRef, m_image, nullptr);
-                    if (m_memory != VK_NULL_HANDLE)
-                        vkFreeMemory(m_deviceRef, m_memory, nullptr);
+                    destroy();
                 }
             }
 
@@ -121,6 +153,28 @@ namespace Spark
                                        std::vector<uint8_t> spirvCode)
                 : m_desc(desc), m_module(module), m_deviceRef(device), m_spirvCode(std::move(spirvCode))
             {
+                // This backend exposes one set, bindings 0..29. Conservatively require every
+                // declared Binding decoration so a cleared slot cannot reuse a pushed descriptor.
+                constexpr uint32_t opDecorate = 71;
+                constexpr uint32_t bindingDecoration = 33;
+                auto word = [this](size_t index)
+                {
+                    uint32_t value;
+                    std::memcpy(&value, m_spirvCode.data() + sizeof(value) * index, sizeof(value));
+                    return value;
+                };
+                const size_t words = m_spirvCode.size() / sizeof(uint32_t);
+                for (size_t i = 5; i < words;)
+                {
+                    const uint32_t instruction = word(i);
+                    const uint32_t length = instruction >> 16;
+                    if (!length || length > words - i)
+                        break;
+                    if ((instruction & 0xffff) == opDecorate && length == 4 && word(i + 2) == bindingDecoration &&
+                        word(i + 3) < 30)
+                        m_bindingMask |= 1u << word(i + 3);
+                    i += length;
+                }
             }
 
             VulkanShader::~VulkanShader()
@@ -135,16 +189,28 @@ namespace Spark
             // VULKAN SAMPLER
             // ============================================================================
 
-            VulkanSampler::VulkanSampler(const RHISamplerDesc& desc, VkSampler sampler, VkDevice device)
-                : m_desc(desc), m_sampler(sampler), m_deviceRef(device)
+            VulkanSampler::VulkanSampler(const RHISamplerDesc& desc, VkSampler sampler, VkDevice device,
+                                         std::shared_ptr<DeferredDeletionQueue> deletionQueue)
+                : m_desc(desc), m_sampler(sampler), m_deviceRef(device), m_deletionQueue(std::move(deletionQueue))
             {
             }
 
             VulkanSampler::~VulkanSampler()
             {
-                if (m_sampler != VK_NULL_HANDLE)
+                auto destroy = [device = m_deviceRef, sampler = m_sampler]()
                 {
-                    vkDestroySampler(m_deviceRef, m_sampler, nullptr);
+                    if (sampler != VK_NULL_HANDLE)
+                    {
+                        vkDestroySampler(device, sampler, nullptr);
+                    }
+                };
+                if (m_deletionQueue)
+                {
+                    m_deletionQueue->Enqueue(std::move(destroy));
+                }
+                else
+                {
+                    destroy();
                 }
             }
 
@@ -153,17 +219,35 @@ namespace Spark
             // ============================================================================
 
             VulkanPipelineState::VulkanPipelineState(const RHIPipelineStateDesc& desc, VkPipeline pipeline,
-                                                     VkPipelineLayout layout, VkDevice device)
-                : m_desc(desc), m_pipeline(pipeline), m_layout(layout), m_deviceRef(device)
+                                                     VkPipelineLayout layout, VkDevice device,
+                                                     std::shared_ptr<DeferredDeletionQueue> deletionQueue,
+                                                     uint32_t bindingMask)
+                : m_desc(desc), m_bindingMask(bindingMask), m_pipeline(pipeline), m_layout(layout), m_deviceRef(device),
+                  m_deletionQueue(std::move(deletionQueue))
             {
             }
 
             VulkanPipelineState::~VulkanPipelineState()
             {
-                if (m_pipeline != VK_NULL_HANDLE)
-                    vkDestroyPipeline(m_deviceRef, m_pipeline, nullptr);
-                if (m_layout != VK_NULL_HANDLE)
-                    vkDestroyPipelineLayout(m_deviceRef, m_layout, nullptr);
+                auto destroy = [device = m_deviceRef, pipeline = m_pipeline, layout = m_layout]()
+                {
+                    if (pipeline != VK_NULL_HANDLE)
+                    {
+                        vkDestroyPipeline(device, pipeline, nullptr);
+                    }
+                    if (layout != VK_NULL_HANDLE)
+                    {
+                        vkDestroyPipelineLayout(device, layout, nullptr);
+                    }
+                };
+                if (m_deletionQueue)
+                {
+                    m_deletionQueue->Enqueue(std::move(destroy));
+                }
+                else
+                {
+                    destroy();
+                }
             }
 
             // ============================================================================
@@ -983,21 +1067,14 @@ namespace Spark
                 SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "VulkanDevice::Shutdown");
 
-                // Phase Z Theme 3B (fix for Codex P1 review comment on PR #459):
-                // Drain the device BEFORE destroying transient allocator buffers.
-                // TransientBufferAllocator::Shutdown immediately destroys its
-                // VulkanBuffer objects, whose destructors call vkDestroyBuffer /
-                // vkFreeMemory. If the previous frame is still executing those
-                // buffers may be in flight, so we must first wait for the device
-                // to go idle — otherwise Vulkan validation layers report
-                // destroy-on-in-flight-resource errors and some drivers may
-                // fault during shutdown.
+                // Finish submissions before retiring command lists and draining deferred resources.
                 if (m_device != VK_NULL_HANDLE)
                     vkDeviceWaitIdle(m_device);
 
                 m_transientBuffers.Shutdown(this);
 
                 m_immediateCommandList.reset();
+                m_deletionQueue->FlushAll();
 
                 // Destroy upload fence
                 if (m_uploadFence != VK_NULL_HANDLE)
@@ -1160,6 +1237,11 @@ namespace Spark
                 allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
                 allocInfo.allocationSize = memRequirements.size;
                 allocInfo.memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, memProperties);
+                if (allocInfo.memoryTypeIndex == UINT32_MAX)
+                {
+                    vkDestroyBuffer(m_device, buffer, nullptr);
+                    return nullptr;
+                }
 
                 VkDeviceMemory memory;
                 if (vkAllocateMemory(m_device, &allocInfo, nullptr, &memory) != VK_SUCCESS)
@@ -1196,7 +1278,7 @@ namespace Spark
                     }
                 }
 
-                return std::make_unique<VulkanBuffer>(desc, buffer, memory, m_device);
+                return std::make_unique<VulkanBuffer>(desc, buffer, memory, m_device, m_deletionQueue);
             }
 
             std::unique_ptr<IRHITexture> VulkanDevice::CreateTexture(const RHITextureDesc& desc)
@@ -1206,11 +1288,16 @@ namespace Spark
 
                 VkImageCreateInfo imageInfo = {};
                 imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-                imageInfo.imageType = VK_IMAGE_TYPE_2D;
+                const bool is3D = desc.type == RHITextureType::Texture3D;
+                if (is3D && desc.arraySize != 1)
+                {
+                    return nullptr;
+                }
+                imageInfo.imageType = is3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
                 imageInfo.format = ConvertFormat(desc.format);
                 imageInfo.extent = {desc.width, desc.height, desc.depth};
                 imageInfo.mipLevels = desc.mipLevels;
-                imageInfo.arrayLayers = desc.arraySize;
+                imageInfo.arrayLayers = is3D ? 1u : desc.arraySize;
                 imageInfo.samples = static_cast<VkSampleCountFlagBits>(std::max(1u, desc.sampleCount));
                 imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
                 imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -1243,6 +1330,11 @@ namespace Spark
                 allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
                 allocInfo.allocationSize = memReqs.size;
                 allocInfo.memoryTypeIndex = FindMemoryType(memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+                if (allocInfo.memoryTypeIndex == UINT32_MAX)
+                {
+                    vkDestroyImage(m_device, image, nullptr);
+                    return nullptr;
+                }
 
                 VkDeviceMemory memory;
                 if (vkAllocateMemory(m_device, &allocInfo, nullptr, &memory) != VK_SUCCESS)
@@ -1257,12 +1349,13 @@ namespace Spark
                 VkImageViewCreateInfo viewInfo = {};
                 viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
                 viewInfo.image = image;
-                viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+                viewInfo.viewType = is3D ? VK_IMAGE_VIEW_TYPE_3D
+                                         : (desc.arraySize > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
                 viewInfo.format = ConvertFormat(desc.format);
                 viewInfo.subresourceRange.baseMipLevel = 0;
                 viewInfo.subresourceRange.levelCount = desc.mipLevels;
                 viewInfo.subresourceRange.baseArrayLayer = 0;
-                viewInfo.subresourceRange.layerCount = desc.arraySize;
+                viewInfo.subresourceRange.layerCount = imageInfo.arrayLayers;
 
                 if (desc.usage & RHITextureUsage::DepthStencil)
                     viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -1277,7 +1370,7 @@ namespace Spark
                     return nullptr;
                 }
 
-                return std::make_unique<VulkanTexture>(desc, image, memory, imageView, m_device);
+                return std::make_unique<VulkanTexture>(desc, image, memory, imageView, m_device, true, m_deletionQueue);
             }
 
             std::unique_ptr<IRHITexture> VulkanDevice::WrapNativeTexture(void* nativeHandle, const RHITextureDesc& desc)
@@ -1364,7 +1457,7 @@ namespace Spark
                 if (vkCreateSampler(m_device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
                     return nullptr;
 
-                return std::make_unique<VulkanSampler>(desc, sampler, m_device);
+                return std::make_unique<VulkanSampler>(desc, sampler, m_device, m_deletionQueue);
             }
 
             std::unique_ptr<IRHIPipelineState> VulkanDevice::CreatePipelineState(const RHIPipelineStateDesc& desc,
@@ -1492,8 +1585,9 @@ namespace Spark
                 depthStencil.stencilTestEnable = desc.depthStencil.stencilEnable ? VK_TRUE : VK_FALSE;
 
                 // Color blending
-                std::vector<VkPipelineColorBlendAttachmentState> colorBlendAttachments(desc.numRenderTargets);
-                for (uint32_t i = 0; i < desc.numRenderTargets; ++i)
+                const uint32_t renderTargetCount = std::min(desc.numRenderTargets, 8u);
+                std::vector<VkPipelineColorBlendAttachmentState> colorBlendAttachments(renderTargetCount);
+                for (uint32_t i = 0; i < renderTargetCount; ++i)
                 {
                     colorBlendAttachments[i].blendEnable = desc.blend.renderTargets[i].blendEnable ? VK_TRUE : VK_FALSE;
                     colorBlendAttachments[i].srcColorBlendFactor =
@@ -1528,7 +1622,7 @@ namespace Spark
 
                 // Dynamic rendering format info (Vulkan 1.3)
                 std::vector<VkFormat> colorFormats;
-                for (uint32_t i = 0; i < desc.numRenderTargets; ++i)
+                for (uint32_t i = 0; i < renderTargetCount; ++i)
                     colorFormats.push_back(ConvertFormat(desc.renderTargetFormats[i]));
 
                 VkPipelineRenderingCreateInfo renderingInfo = {};
@@ -1566,7 +1660,11 @@ namespace Spark
                     return nullptr;
                 }
 
-                return std::make_unique<VulkanPipelineState>(desc, pipeline, pipelineLayout, m_device);
+                auto normalizedDesc = desc;
+                normalizedDesc.numRenderTargets = renderTargetCount;
+                return std::make_unique<VulkanPipelineState>(normalizedDesc, pipeline, pipelineLayout, m_device,
+                                                             m_deletionQueue,
+                                                             vkVS->GetBindingMask() | vkPS->GetBindingMask());
             }
 
 
@@ -1619,12 +1717,22 @@ namespace Spark
                 }
             }
 
-            void VulkanDevice::UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel, uint32_t)
+            void VulkanDevice::UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel,
+                                             uint32_t arraySlice)
             {
                 if (!texture || !data)
                     return;
 
                 auto* vkTex = static_cast<VulkanTexture*>(texture);
+                const bool is3D = vkTex->GetDesc().type == RHITextureType::Texture3D;
+                const bool fullVolume = is3D && arraySlice == ALL_DEPTH_SLICES;
+                if (fullVolume)
+                    arraySlice = 0;
+                if (mipLevel >= vkTex->GetMipLevels() || mipLevel >= 32 ||
+                    arraySlice >= (is3D ? std::max(1u, vkTex->GetDepth() >> mipLevel) : vkTex->GetDesc().arraySize))
+                {
+                    return;
+                }
                 uint32_t width = std::max(1u, vkTex->GetWidth() >> mipLevel);
                 uint32_t height = std::max(1u, vkTex->GetHeight() >> mipLevel);
 
@@ -1655,7 +1763,11 @@ namespace Spark
                     return;
                 }
 
-                VkDeviceSize imageSize = static_cast<VkDeviceSize>(width) * height * bytesPerPixel;
+                const uint32_t planes = fullVolume ? std::max(1u, vkTex->GetDepth() >> mipLevel) : 1u;
+                const VkDeviceSize sliceSize = static_cast<VkDeviceSize>(width) * height * bytesPerPixel;
+                if (sliceSize > SIZE_MAX / planes)
+                    return;
+                const VkDeviceSize imageSize = sliceSize * planes;
 
                 VkBuffer stagingBuffer = VK_NULL_HANDLE;
                 VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
@@ -1679,9 +1791,10 @@ namespace Spark
                             VkBufferImageCopy region = {};
                             region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
                             region.imageSubresource.mipLevel = mipLevel;
-                            region.imageSubresource.baseArrayLayer = 0;
+                            region.imageSubresource.baseArrayLayer = is3D ? 0u : arraySlice;
                             region.imageSubresource.layerCount = 1;
-                            region.imageExtent = {width, height, 1};
+                            region.imageOffset.z = is3D ? static_cast<int32_t>(arraySlice) : 0;
+                            region.imageExtent = {width, height, planes};
                             vkCmdCopyBufferToImage(cmd, stagingBuffer, vkTex->GetVkImage(),
                                                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
                             VulkanCommandList::RecordTextureTransition(cmd, vkTex,
@@ -1716,6 +1829,12 @@ namespace Spark
                 allocInfo.allocationSize = memReqs.size;
                 allocInfo.memoryTypeIndex = FindMemoryType(
                     memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                if (allocInfo.memoryTypeIndex == UINT32_MAX)
+                {
+                    vkDestroyBuffer(m_device, buffer, nullptr);
+                    buffer = VK_NULL_HANDLE;
+                    return false;
+                }
                 if (vkAllocateMemory(m_device, &allocInfo, nullptr, &memory) != VK_SUCCESS)
                 {
                     vkDestroyBuffer(m_device, buffer, nullptr);
@@ -1905,7 +2024,11 @@ namespace Spark
                 // Wait for this frame's fence before starting new work
                 if (!m_frameFences.empty())
                 {
-                    vkWaitForFences(m_device, 1, &m_frameFences[m_currentFrame], VK_TRUE, UINT64_MAX);
+                    if (vkWaitForFences(m_device, 1, &m_frameFences[m_currentFrame], VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+                    {
+                        return;
+                    }
+                    m_deletionQueue->ProcessQueue();
                     vkResetFences(m_device, 1, &m_frameFences[m_currentFrame]);
                 }
 
@@ -1930,8 +2053,10 @@ namespace Spark
                 // forever. An empty batch signals it once all earlier submissions on the queue complete.
                 if (!m_frameFences.empty())
                 {
-                    vkQueueSubmit(m_graphicsQueue, 0, nullptr, m_frameFences[m_currentFrame]);
-                    m_currentFrame = (m_currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
+                    if (vkQueueSubmit(m_graphicsQueue, 0, nullptr, m_frameFences[m_currentFrame]) == VK_SUCCESS)
+                    {
+                        m_currentFrame = (m_currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
+                    }
                 }
             }
 
@@ -1964,15 +2089,15 @@ namespace Spark
                 VkPhysicalDeviceMemoryProperties memProperties;
                 vkGetPhysicalDeviceMemoryProperties(m_physicalDevice, &memProperties);
 
-                for (uint32_t i = 0; i < memProperties.memoryTypeCount; ++i)
+                for (uint32_t i = 0; i < memProperties.memoryTypeCount && i < 32; ++i)
                 {
-                    if ((typeFilter & (1 << i)) &&
+                    if ((typeFilter & (1u << i)) &&
                         (memProperties.memoryTypes[i].propertyFlags & properties) == properties)
                     {
                         return i;
                     }
                 }
-                return 0;
+                return UINT32_MAX;
             }
 
 

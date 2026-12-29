@@ -60,6 +60,14 @@ namespace ARPG
             clip->loop = loop;
             return clip;
         }
+
+        template <typename T> void UnregisterBehaviorSafe(T* ai, const std::string& name)
+        {
+            if constexpr (requires { ai->UnregisterBehavior(name); })
+            {
+                ai->UnregisterBehavior(name);
+            }
+        }
     } // namespace
 
     // =========================================================================
@@ -132,6 +140,16 @@ namespace ARPG
 
         // RAII handles auto-unsubscribe, but clear explicitly for deterministic order
         m_eventHandles.clear();
+
+        if (m_context)
+        {
+            if (auto* ai = m_context->GetAI())
+            {
+                UnregisterBehaviorSafe(ai, "arpg_melee_chase");
+                UnregisterBehaviorSafe(ai, "arpg_ranged_kite");
+                UnregisterBehaviorSafe(ai, "arpg_boss_phases");
+            }
+        }
 
         if (m_destructionCallbackId != 0 && m_context)
         {

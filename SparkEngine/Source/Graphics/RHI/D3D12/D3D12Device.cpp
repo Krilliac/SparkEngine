@@ -117,8 +117,10 @@ namespace Spark
             D3D12DeferredReleaseQueue::D3D12DeferredReleaseQueue(const D3D12Fence& fence,
                                                                  DescriptorHeapAllocator& cbvSrvUavHeap,
                                                                  DescriptorHeapAllocator& rtvHeap,
-                                                                 DescriptorHeapAllocator& dsvHeap)
-                : m_fence(fence), m_cbvSrvUavHeap(cbvSrvUavHeap), m_rtvHeap(rtvHeap), m_dsvHeap(dsvHeap)
+                                                                 DescriptorHeapAllocator& dsvHeap,
+                                                                 DescriptorHeapAllocator* samplerHeap)
+                : m_fence(fence), m_cbvSrvUavHeap(cbvSrvUavHeap), m_rtvHeap(rtvHeap), m_dsvHeap(dsvHeap),
+                  m_samplerHeap(samplerHeap)
             {
             }
 
@@ -130,6 +132,9 @@ namespace Spark
                     return m_rtvHeap;
                 case Heap::Dsv:
                     return m_dsvHeap;
+                case Heap::Sampler:
+                    assert(m_samplerHeap);
+                    return *m_samplerHeap;
                 case Heap::CbvSrvUav:
                     break;
                 }
@@ -274,6 +279,16 @@ namespace Spark
             {
             }
 
+            D3D12Sampler::~D3D12Sampler()
+            {
+                if (auto queue = m_releaseQueue.lock())
+                {
+                    const D3D12DeferredReleaseQueue::Descriptor descriptor{D3D12DeferredReleaseQueue::Heap::Sampler,
+                                                                           m_descriptor};
+                    queue->Enqueue({}, std::span(&descriptor, 1));
+                }
+            }
+
             D3D12PipelineState::D3D12PipelineState(const RHIPipelineStateDesc& desc, ComPtr<ID3D12PipelineState> pso,
                                                    ComPtr<ID3D12RootSignature> rootSignature)
                 : m_desc(desc), m_pso(std::move(pso)), m_rootSignature(std::move(rootSignature))
@@ -315,13 +330,17 @@ namespace Spark
 
                 m_immediateCommandList = std::make_unique<D3D12CommandList>(
                     m_device.Get(), D3D12_COMMAND_LIST_TYPE_DIRECT, m_descriptorTables);
+                m_uploadCommandList =
+                    std::make_unique<D3D12CommandList>(m_device.Get(), D3D12_COMMAND_LIST_TYPE_DIRECT, nullptr);
+                if (!m_immediateCommandList->GetCommandList() || !m_uploadCommandList->GetCommandList())
+                    return false;
 
                 DetectCapabilities();
                 DetectDXRSupport();
                 FinalizeDeviceCapabilities(m_capabilities);
 
-                m_releaseQueue =
-                    std::make_shared<D3D12DeferredReleaseQueue>(m_frameFence, m_cbvSrvUavHeap, m_rtvHeap, m_dsvHeap);
+                m_releaseQueue = std::make_shared<D3D12DeferredReleaseQueue>(m_frameFence, m_cbvSrvUavHeap, m_rtvHeap,
+                                                                             m_dsvHeap, &m_samplerHeap);
 
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "D3D12: Device initialized: %s",
                                m_capabilities.deviceName.c_str());
@@ -368,6 +387,7 @@ namespace Spark
                     m_releaseQueue->ReleaseAll();
                 m_releaseQueue.reset();
                 m_immediateCommandList.reset();
+                m_uploadCommandList.reset();
                 // Deferred lists that outlive the device keep the table heaps alive through their own reference.
                 m_descriptorTables.reset();
                 m_defaultRootSignature.Reset();
@@ -946,16 +966,37 @@ namespace Spark
 
                     // The data only reaches the DEFAULT-heap buffer through a GPU copy. The buffer
                     // is in COMMON, which a copy promotes to COPY_DEST and which it decays back
-                    // to once the queue drains. Waits like UpdateTexture: creation-time only.
-                    m_immediateCommandList->Begin();
-                    m_immediateCommandList->GetCommandList()->CopyBufferRegion(resource.Get(), 0, uploadResource.Get(),
-                                                                               0, desc.size);
-                    m_immediateCommandList->End();
-                    ID3D12CommandList* lists[] = {m_immediateCommandList->GetCommandList()};
-                    m_directQueue->ExecuteCommandLists(1, lists);
-                    const uint64_t copyFence = m_frameFence.Signal(m_directQueue.Get());
-                    m_frameFence.WaitForValue(copyFence);
-                    m_immediateCommandList->RetireDescriptorPages(copyFence);
+                    // to once the submission finishes. An open frame retains its staging memory.
+                    const bool inFrame = m_immediateCommandList->IsRecording();
+                    auto* uploadList = inFrame ? m_immediateCommandList.get() : m_uploadCommandList.get();
+                    if (!inFrame)
+                        uploadList->Begin();
+                    if (!uploadList->IsRecording())
+                        return nullptr;
+                    uploadList->FlushBarriers();
+                    uploadList->GetCommandList()->CopyBufferRegion(resource.Get(), 0, uploadResource.Get(), 0,
+                                                                   desc.size);
+                    if (inFrame)
+                    {
+                        // The buffer is consumed before this submission can decay its copy state.
+                        D3D12_RESOURCE_BARRIER barrier = {};
+                        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                        barrier.Transition.pResource = resource.Get();
+                        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+                        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_GENERIC_READ;
+                        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                        uploadList->GetCommandList()->ResourceBarrier(1, &barrier);
+                        uploadList->RetainUpload(uploadResource);
+                    }
+                    else
+                    {
+                        uploadList->End();
+                        std::lock_guard<std::mutex> lock(m_submitMutex);
+                        ID3D12CommandList* lists[] = {uploadList->GetCommandList()};
+                        m_directQueue->ExecuteCommandLists(1, lists);
+                        const uint64_t copyFence = m_frameFence.Signal(m_directQueue.Get());
+                        m_frameFence.WaitForValue(copyFence);
+                    }
                 }
 
                 auto buffer = std::make_unique<D3D12Buffer>(desc, std::move(resource), std::move(uploadResource));
@@ -985,8 +1026,13 @@ namespace Spark
 
             std::unique_ptr<IRHITexture> D3D12Device::CreateTexture(const RHITextureDesc& desc)
             {
+                const bool is3D = desc.type == RHITextureType::Texture3D;
+                if ((is3D && (desc.depth == 0 || desc.depth > UINT16_MAX || desc.sampleCount != 1 ||
+                              (desc.usage & RHITextureUsage::DepthStencil))) ||
+                    desc.arraySize > UINT16_MAX || desc.mipLevels > UINT16_MAX)
+                    return nullptr;
                 D3D12_RESOURCE_DESC texDesc = {};
-                texDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+                texDesc.Dimension = is3D ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D;
                 texDesc.Width = desc.width;
                 texDesc.Height = desc.height;
                 texDesc.DepthOrArraySize =
@@ -1037,9 +1083,12 @@ namespace Spark
                     {
                         D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
                         srvDesc.Format = texDesc.Format;
-                        srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                        srvDesc.ViewDimension = is3D ? D3D12_SRV_DIMENSION_TEXTURE3D : D3D12_SRV_DIMENSION_TEXTURE2D;
                         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                        srvDesc.Texture2D.MipLevels = desc.mipLevels;
+                        if (is3D)
+                            srvDesc.Texture3D.MipLevels = desc.mipLevels;
+                        else
+                            srvDesc.Texture2D.MipLevels = desc.mipLevels;
                         m_device->CreateShaderResourceView(resource.Get(), &srvDesc, srvAlloc.cpuHandle);
                     }
                 }
@@ -1051,7 +1100,9 @@ namespace Spark
                     {
                         D3D12_RENDER_TARGET_VIEW_DESC rtvDesc = {};
                         rtvDesc.Format = texDesc.Format;
-                        rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+                        rtvDesc.ViewDimension = is3D ? D3D12_RTV_DIMENSION_TEXTURE3D : D3D12_RTV_DIMENSION_TEXTURE2D;
+                        if (is3D)
+                            rtvDesc.Texture3D.WSize = desc.depth;
                         m_device->CreateRenderTargetView(resource.Get(), &rtvDesc, rtvAlloc.cpuHandle);
                     }
                 }
@@ -1075,7 +1126,9 @@ namespace Spark
                     {
                         D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
                         uavDesc.Format = texDesc.Format;
-                        uavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+                        uavDesc.ViewDimension = is3D ? D3D12_UAV_DIMENSION_TEXTURE3D : D3D12_UAV_DIMENSION_TEXTURE2D;
+                        if (is3D)
+                            uavDesc.Texture3D.WSize = desc.depth;
                         m_device->CreateUnorderedAccessView(resource.Get(), nullptr, &uavDesc, uavAlloc.cpuHandle);
                     }
                 }
@@ -1104,9 +1157,13 @@ namespace Spark
                     {
                         D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
                         srvDesc.Format = ConvertFormat(desc.format);
-                        srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                        const bool is3D = desc.type == RHITextureType::Texture3D;
+                        srvDesc.ViewDimension = is3D ? D3D12_SRV_DIMENSION_TEXTURE3D : D3D12_SRV_DIMENSION_TEXTURE2D;
                         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                        srvDesc.Texture2D.MipLevels = desc.mipLevels;
+                        if (is3D)
+                            srvDesc.Texture3D.MipLevels = desc.mipLevels;
+                        else
+                            srvDesc.Texture2D.MipLevels = desc.mipLevels;
                         m_device->CreateShaderResourceView(resource.Get(), &srvDesc, srvAlloc.cpuHandle);
                     }
                 }
@@ -1203,7 +1260,9 @@ namespace Spark
                 samplerDesc.MaxLOD = desc.maxLod;
 
                 m_device->CreateSampler(&samplerDesc, alloc.cpuHandle);
-                return std::make_unique<D3D12Sampler>(desc, alloc);
+                auto sampler = std::make_unique<D3D12Sampler>(desc, alloc);
+                sampler->SetReleaseQueue(m_releaseQueue);
+                return sampler;
             }
 
             std::unique_ptr<IRHIPipelineState> D3D12Device::CreatePipelineState(const RHIPipelineStateDesc& desc,
@@ -1308,8 +1367,8 @@ namespace Spark
 
                 psoDesc.SampleMask = UINT_MAX;
                 psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-                psoDesc.NumRenderTargets = desc.numRenderTargets;
-                for (uint32_t i = 0; i < desc.numRenderTargets; i++)
+                psoDesc.NumRenderTargets = ClampRenderTargetCount(desc.numRenderTargets);
+                for (uint32_t i = 0; i < psoDesc.NumRenderTargets; i++)
                     psoDesc.RTVFormats[i] = ConvertFormat(desc.renderTargetFormats[i]);
                 psoDesc.DSVFormat = ConvertFormat(desc.depthStencilFormat);
                 psoDesc.SampleDesc.Count = desc.sampleCount;
@@ -1322,7 +1381,9 @@ namespace Spark
                     return nullptr;
                 }
 
-                return std::make_unique<D3D12PipelineState>(desc, std::move(pso), std::move(rootSig));
+                auto normalizedDesc = desc;
+                normalizedDesc.numRenderTargets = psoDesc.NumRenderTargets;
+                return std::make_unique<D3D12PipelineState>(normalizedDesc, std::move(pso), std::move(rootSig));
             }
 
             // ============================================================================
@@ -1430,7 +1491,7 @@ namespace Spark
             }
 
             void D3D12Device::UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel,
-                                            uint32_t /*arraySlice*/)
+                                            uint32_t arraySlice)
             {
                 auto* t = static_cast<D3D12Texture*>(texture);
                 if (!t || !data)
@@ -1444,12 +1505,24 @@ namespace Spark
                 const auto resourceDesc = t->GetD3D12Resource()->GetDesc();
                 if (mipLevel >= resourceDesc.MipLevels)
                     return;
+                const bool is3D = resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+                const uint32_t sliceCount = is3D ? std::max(1u, uint32_t(resourceDesc.DepthOrArraySize) >> mipLevel)
+                                                 : resourceDesc.DepthOrArraySize;
+                const bool fullVolume = is3D && arraySlice == ALL_DEPTH_SLICES;
+                if (fullVolume)
+                    arraySlice = 0;
+                if (arraySlice >= sliceCount)
+                    return;
+                const uint32_t subresource = is3D ? mipLevel : mipLevel + arraySlice * resourceDesc.MipLevels;
                 D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
                 UINT rows = 0;
                 UINT64 rowBytes = 0;
                 UINT64 uploadSize = 0;
-                m_device->GetCopyableFootprints(&resourceDesc, mipLevel, 1, 0, &footprint, &rows, &rowBytes,
+                m_device->GetCopyableFootprints(&resourceDesc, subresource, 1, 0, &footprint, &rows, &rowBytes,
                                                 &uploadSize);
+                // A Z slice shares its mip subresource. The source planes are tightly packed.
+                if (is3D && !fullVolume)
+                    footprint.Footprint.Depth = 1;
                 const uint64_t rowPitch = footprint.Footprint.RowPitch;
                 if (uploadSize == UINT64_MAX || uploadSize > SIZE_MAX || rows != layout.rows ||
                     rowBytes != layout.rowBytes || rowPitch < rowBytes)
@@ -1461,7 +1534,7 @@ namespace Spark
 
                 D3D12_RESOURCE_DESC bufDesc = {};
                 bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-                bufDesc.Width = uploadSize;
+                bufDesc.Width = is3D && !fullVolume ? rowPitch * rows : uploadSize;
                 bufDesc.Height = 1;
                 bufDesc.DepthOrArraySize = 1;
                 bufDesc.MipLevels = 1;
@@ -1483,7 +1556,7 @@ namespace Spark
                 hr = uploadBuffer->Map(0, nullptr, reinterpret_cast<void**>(&mapped));
                 if (FAILED(hr))
                     return;
-                for (uint64_t row = 0; row < layout.rows; ++row)
+                for (uint64_t row = 0; row < uint64_t{layout.rows} * footprint.Footprint.Depth; ++row)
                 {
                     memcpy(mapped + row * rowPitch, static_cast<const uint8_t*>(data) + row * layout.rowBytes,
                            static_cast<size_t>(layout.rowBytes));
@@ -1491,11 +1564,16 @@ namespace Spark
                 uploadBuffer->Unmap(0, nullptr);
 
                 // Record copy command
-                m_immediateCommandList->Begin();
+                const bool inFrame = m_immediateCommandList->IsRecording();
+                auto* uploadList = inFrame ? m_immediateCommandList.get() : m_uploadCommandList.get();
+                if (!inFrame)
+                    uploadList->Begin();
+                if (!uploadList->IsRecording())
+                    return;
 
                 // Transition to copy dest
-                m_immediateCommandList->TransitionBarrier(t, t->GetCurrentState(), D3D12_RESOURCE_STATE_COPY_DEST);
-                m_immediateCommandList->FlushBarriers();
+                uploadList->RequireState(t, D3D12_RESOURCE_STATE_COPY_DEST);
+                uploadList->FlushBarriers();
 
                 D3D12_TEXTURE_COPY_LOCATION srcLoc = {};
                 srcLoc.pResource = uploadBuffer.Get();
@@ -1505,21 +1583,25 @@ namespace Spark
                 D3D12_TEXTURE_COPY_LOCATION dstLoc = {};
                 dstLoc.pResource = t->GetD3D12Resource();
                 dstLoc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-                dstLoc.SubresourceIndex = mipLevel;
+                dstLoc.SubresourceIndex = subresource;
 
-                m_immediateCommandList->GetCommandList()->CopyTextureRegion(&dstLoc, 0, 0, 0, &srcLoc, nullptr);
+                uploadList->GetCommandList()->CopyTextureRegion(&dstLoc, 0, 0, is3D ? arraySlice : 0, &srcLoc, nullptr);
 
                 // Transition back to shader resource
-                m_immediateCommandList->TransitionBarrier(t, D3D12_RESOURCE_STATE_COPY_DEST,
-                                                          D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                m_immediateCommandList->End();
+                uploadList->RequireState(t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                if (inFrame)
+                {
+                    uploadList->RetainUpload(std::move(uploadBuffer));
+                    return;
+                }
+                uploadList->End();
 
                 // Execute with fence — only waits for this upload, not all GPU work
-                ID3D12CommandList* lists[] = {m_immediateCommandList->GetCommandList()};
+                std::lock_guard<std::mutex> lock(m_submitMutex);
+                ID3D12CommandList* lists[] = {uploadList->GetCommandList()};
                 m_directQueue->ExecuteCommandLists(1, lists);
                 uint64_t uploadFenceVal = m_frameFence.Signal(m_directQueue.Get());
                 m_frameFence.WaitForValue(uploadFenceVal);
-                m_immediateCommandList->RetireDescriptorPages(uploadFenceVal);
 
                 // Queue upload buffer for deferred release at this fence value
                 if (m_releaseQueue)
@@ -1549,9 +1631,10 @@ namespace Spark
                 std::lock_guard<std::mutex> lock(m_submitMutex);
                 ID3D12CommandList* lists[] = {cmdList->GetCommandList()};
                 m_directQueue->ExecuteCommandLists(1, lists);
-                // The next Signal() on this queue follows the submission, so its value marks
-                // when the list's descriptor tables are free again.
-                cmdList->RetireDescriptorPages(m_frameFence.GetCurrentValue() + 1);
+                const uint64_t submissionFence = m_frameFence.Signal(m_directQueue.Get());
+                cmdList->RetireDescriptorPages(submissionFence);
+                if (m_releaseQueue)
+                    cmdList->RetireUploads(*m_releaseQueue, submissionFence);
                 m_statistics.drawCalls++;
             }
 
@@ -1563,7 +1646,7 @@ namespace Spark
             {
                 auto& frame = m_frameResources[m_currentFrameIndex];
                 m_frameFence.WaitForValue(frame.fenceValue);
-                frame.commandAllocator->Reset();
+                m_immediateCommandList->SetFrameAllocator(frame.commandAllocator.Get());
                 ProcessDeferredReleases();
                 m_statistics = {};
                 // Phase Z Theme 3B: pump the transient allocator each frame.
@@ -1579,12 +1662,14 @@ namespace Spark
 
             void D3D12Device::WaitForIdle()
             {
+                std::lock_guard<std::mutex> lock(m_submitMutex);
                 uint64_t val = m_frameFence.Signal(m_directQueue.Get());
                 m_frameFence.WaitForValue(val);
             }
 
             void D3D12Device::MoveToNextFrame()
             {
+                std::lock_guard<std::mutex> lock(m_submitMutex);
                 auto& frame = m_frameResources[m_currentFrameIndex];
                 frame.fenceValue = m_frameFence.Signal(m_directQueue.Get());
                 m_currentFrameIndex = (m_currentFrameIndex + 1) % MAX_FRAMES_IN_FLIGHT;

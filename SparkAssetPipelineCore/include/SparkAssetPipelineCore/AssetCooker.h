@@ -53,6 +53,10 @@ namespace Spark::AssetPipeline
      */
     [[nodiscard]] bool IsPathContained(const std::filesystem::path& child, const std::filesystem::path& parent);
 
+    /** Return the normalized suffix inside parent, preserving child spelling; empty means outside parent. */
+    [[nodiscard]] std::filesystem::path RelativePathWithin(const std::filesystem::path& child,
+                                                           const std::filesystem::path& parent);
+
     [[nodiscard]] bool ComputeFileSha256(const std::filesystem::path& path, std::string& digest, std::string& error);
     [[nodiscard]] bool CookFile(const std::filesystem::path& source, const std::filesystem::path& output,
                                 const std::string& expectedSha256, bool dryRun, bool& updated, std::string& error);

@@ -477,9 +477,10 @@ namespace SparkBuild::ArchiveExtraction
         return false;
     }
 
-    bool VerifyStagedMembers(const fs::path& staging, const std::vector<std::string>& names, std::string& error)
+    bool VerifyStagedMembers(const fs::path& staging, const std::vector<std::string>& names, std::string& error,
+                             MemberSyntax syntax)
     {
-        if (!ValidateMemberNames(names, MemberSyntax::Zip, error))
+        if (!ValidateMemberNames(names, syntax, error))
             return false;
         // Every listed member and each of its ancestor directories, relative to staging.
         using PortableUtf8String = decltype(fs::path{}.generic_u8string());
@@ -562,7 +563,17 @@ namespace SparkBuild::ArchiveExtraction
                 return false;
             }
 #endif
-            if (type == fs::file_type::directory || type == fs::file_type::regular)
+            if (type == fs::file_type::regular)
+            {
+                const auto links = fs::hard_link_count(entry, ec);
+                if (ec || links > 1)
+                {
+                    error = "archive produced a hard-linked or unreadable file: '" + entry.string() + "'";
+                    return false;
+                }
+                continue;
+            }
+            if (type == fs::file_type::directory)
                 continue;
             if (type != fs::file_type::symlink)
             {

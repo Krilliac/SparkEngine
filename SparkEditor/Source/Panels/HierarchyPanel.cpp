@@ -121,7 +121,13 @@ namespace SparkEditor
 
     void HierarchyPanel::SetScene(SceneFile* scene)
     {
-        m_scene = scene;
+        if (m_scene != scene)
+        {
+            Spark::Editor::CommandHistory::GetInstance().Clear();
+            m_expandedObjects.clear();
+            m_renamingObject = INVALID_OBJECT_ID;
+            m_scene = scene;
+        }
         ClearSelection();
         m_filterCacheDirty = true;
     }
@@ -134,16 +140,20 @@ namespace SparkEditor
     void HierarchyPanel::SetSelectedObjects(const std::vector<ObjectID>& objectIDs)
     {
         m_selectedObjects = objectIDs;
-        m_selectedSet.clear();
-        for (auto id : objectIDs)
+        if (m_world)
         {
-            m_selectedSet.insert(id);
+            std::erase_if(m_selectedObjects, [this](ObjectID id)
+                          { return id > UINT32_MAX || !m_world->GetRegistry().valid(static_cast<::EntityID>(id)); });
         }
+        m_selectedSet.clear();
+        m_selectedSet.insert(m_selectedObjects.begin(), m_selectedObjects.end());
         NotifySelectionChanged();
     }
 
     void HierarchyPanel::SelectObject(ObjectID objectID, bool addToSelection)
     {
+        if (m_world && (objectID > UINT32_MAX || !m_world->GetRegistry().valid(static_cast<::EntityID>(objectID))))
+            return;
         if (!addToSelection)
         {
             m_selectedObjects.clear();
@@ -482,21 +492,7 @@ namespace SparkEditor
             std::string hay = (nc && !nc->name.empty()) ? nc->name : std::string("Entity");
             std::transform(hay.begin(), hay.end(), hay.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (hay.find(lowerNeedle) != std::string::npos)
-            {
-                return true;
-            }
-            if (const ::Transform* t = world.GetComponent<::Transform>(entity))
-            {
-                for (::EntityID child : t->children)
-                {
-                    if (WorldEntityMatchesFilter(world, child, lowerNeedle))
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
+            return hay.find(lowerNeedle) != std::string::npos;
         }
     } // namespace
 
@@ -682,6 +678,25 @@ namespace SparkEditor
         std::transform(lowerFilter.begin(), lowerFilter.end(), lowerFilter.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
+        // Compute visible paths once so each row can filter its own children in constant time.
+        std::unordered_set<::EntityID> matches;
+        if (!lowerFilter.empty())
+        {
+            for (auto&& [entity] : registry.storage<entt::entity>().each())
+            {
+                if (!WorldEntityMatchesFilter(*m_world, entity, lowerFilter))
+                    continue;
+                auto current = entity;
+                while (registry.valid(current) && matches.insert(current).second)
+                {
+                    const auto* transform = m_world->GetComponent<::Transform>(current);
+                    if (!transform)
+                        break;
+                    current = transform->parent;
+                }
+            }
+        }
+
         // Non-const overload of entt::registry::storage<Type>() returns a
         // reference (the const overload used by ReflectedSceneSerializer
         // returns a pointer) — use '.' here, not '->'.
@@ -691,9 +706,9 @@ namespace SparkEditor
         {
             const ::Transform* t = m_world->GetComponent<::Transform>(e);
             const bool isRoot = !t || t->parent == entt::null || !registry.valid(t->parent);
-            if (isRoot && WorldEntityMatchesFilter(*m_world, e, lowerFilter))
+            if (isRoot && (lowerFilter.empty() || matches.contains(e)))
             {
-                RenderWorldEntityNode(e);
+                RenderWorldEntityNode(e, matches);
             }
         }
 
@@ -717,7 +732,7 @@ namespace SparkEditor
         ImGui::EndChild();
     }
 
-    void HierarchyPanel::RenderWorldEntityNode(::EntityID entity)
+    void HierarchyPanel::RenderWorldEntityNode(::EntityID entity, const std::unordered_set<::EntityID>& matches)
     {
         entt::registry& registry = m_world->GetRegistry();
         if (!registry.valid(entity))
@@ -736,7 +751,7 @@ namespace SparkEditor
         {
             for (::EntityID c : t->children)
             {
-                if (registry.valid(c))
+                if (registry.valid(c) && (m_searchFilter.empty() || matches.contains(c)))
                     children.push_back(c);
             }
         }
@@ -794,7 +809,7 @@ namespace SparkEditor
                 ImGui::Indent();
                 for (::EntityID child : children)
                 {
-                    RenderWorldEntityNode(child);
+                    RenderWorldEntityNode(child, matches);
                 }
                 ImGui::Unindent();
             }
@@ -831,6 +846,8 @@ namespace SparkEditor
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
         ImGui::PushStyleColor(ImGuiCol_Text, Spark::Ui::ColV(isEntityVisible ? Spark::Ui::Role::TextPrimary
                                                                              : Spark::Ui::Role::TextDisabled));
+        if (hasChildren && !m_searchFilter.empty())
+            ImGui::SetNextItemOpen(true);
         const bool nodeOpen =
             ImGui::TreeNodeEx("##world_node", flags | ImGuiTreeNodeFlags_AllowOverlap, "      %s", label);
         ImGui::PopStyleColor(4);
@@ -1007,7 +1024,7 @@ namespace SparkEditor
         {
             for (::EntityID child : children)
             {
-                RenderWorldEntityNode(child);
+                RenderWorldEntityNode(child, matches);
             }
             ImGui::TreePop();
         }
@@ -1583,6 +1600,10 @@ namespace SparkEditor
                 objs.erase(std::remove_if(objs.begin(), objs.end(), [&subtreeIDs](const SceneObject& o)
                                           { return Spark::ContainerUtils::Contains(subtreeIDs, o.id); }),
                            objs.end());
+
+                // Observers may inspect the scene synchronously, including during redo.
+                for (ObjectID id : subtreeIDs)
+                    SelectionManager::GetInstance().PurgeEntity(id);
             },
             [capturedScene, savedObj, savedSubtree, savedComponents]()
             {
@@ -1614,6 +1635,7 @@ namespace SparkEditor
 
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Deleted object '%s' (ID=%llu)", savedObj.name.c_str(),
                        (unsigned long long)objectID);
+        NotifySelectionChanged();
         NotifyObjectOperation("delete", objectID);
     }
 
@@ -1752,7 +1774,7 @@ namespace SparkEditor
     void HierarchyPanel::UpdateSelection()
     {
         // Verify all selected objects still exist
-        if (!m_scene)
+        if (!m_world && !m_scene)
         {
             ClearSelection();
             return;
@@ -1761,7 +1783,8 @@ namespace SparkEditor
         std::vector<ObjectID> validSelection;
         for (auto id : m_selectedObjects)
         {
-            if (m_scene->FindObject(id))
+            if (m_world ? (id <= UINT32_MAX && m_world->GetRegistry().valid(static_cast<::EntityID>(id)))
+                        : m_scene->FindObject(id) != nullptr)
             {
                 validSelection.push_back(id);
             }
@@ -1789,7 +1812,9 @@ namespace SparkEditor
             {
                 ids.push_back(static_cast<EntityId>(id));
             }
+            m_syncingFromSelectionManager = true;
             SelectionManager::GetInstance().SelectMultiple(ids);
+            m_syncingFromSelectionManager = false;
         }
 
         if (m_selectionCallback)

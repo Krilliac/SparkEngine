@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 #ifdef SendMessage
 #undef SendMessage
@@ -31,36 +32,108 @@ namespace Spark::Net
         }
 
         // Serializes an entity's state without touching m_replicatedEntities.
-        // Callers that hold m_replicationMutex use this directly; locking wrappers
-        // must not call SerializeEntityState while holding the mutex (non-recursive).
-        void SerializeEntityStateUnlocked(uint32_t networkID, const ReplicatedEntity& entity, NetBuffer& outBuffer)
+        // Each property value is length-framed with a uint16_t byte count so
+        // unknown properties and unknown-entity placeholders skip cleanly
+        // without desyncing the stream. Callers that hold m_replicationMutex
+        // use this directly; locking wrappers must not call SerializeEntityState
+        // while holding the mutex (non-recursive).
+        void SerializeEntityStateUnlocked(uint32_t networkID, const ReplicatedEntity& entity, NetBuffer& outBuffer,
+                                          const std::vector<bool>* includePropertyMask = nullptr)
         {
             outBuffer.WriteUint32(networkID);
             outBuffer.WriteVector3(entity.position);
             outBuffer.WriteVector3(entity.rotation);
             outBuffer.WriteVector3(entity.velocity);
 
-            // Serialize replicated properties
-            uint16_t propCount = 0;
-            for (const auto& prop : entity.properties)
+            struct FramedProperty
             {
-                if (prop.dirty || entity.needsFullSync)
-                    propCount++;
-            }
-            outBuffer.WriteUint16(propCount);
+                std::string name;
+                uint8_t type = 0;
+                std::vector<uint8_t> valueBytes;
+            };
 
-            for (const auto& prop : entity.properties)
+            std::vector<FramedProperty> framedProps;
+            framedProps.reserve(entity.properties.size());
+            constexpr size_t kMaxPropCount = static_cast<size_t>((std::numeric_limits<uint16_t>::max)());
+            constexpr size_t kMaxValueBytes = static_cast<size_t>((std::numeric_limits<uint16_t>::max)());
+
+            for (size_t i = 0; i < entity.properties.size() && framedProps.size() < kMaxPropCount; ++i)
             {
-                if (prop.dirty || entity.needsFullSync)
+                const auto& prop = entity.properties[i];
+                const bool shouldInclude = includePropertyMask
+                                               ? (i < includePropertyMask->size() && (*includePropertyMask)[i])
+                                               : (prop.dirty || entity.needsFullSync);
+                if (!shouldInclude)
+                    continue;
+
+                NetBuffer valueBuf;
+                if (prop.serialize)
                 {
-                    outBuffer.WriteString(prop.name);
-                    outBuffer.WriteUint8(static_cast<uint8_t>(prop.type));
-                    if (prop.serialize)
-                    {
-                        prop.serialize(outBuffer);
-                    }
+                    prop.serialize(valueBuf);
+                }
+                const auto& bytes = valueBuf.GetData();
+                if (bytes.size() > kMaxValueBytes)
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Network,
+                                   "SerializeEntityStateUnlocked: property '%s' on netID=%u exceeds uint16 frame limit "
+                                   "(%zu bytes); skipping",
+                                   prop.name.c_str(), networkID, bytes.size());
+                    continue;
+                }
+
+                FramedProperty fp;
+                fp.name = prop.name;
+                fp.type = static_cast<uint8_t>(prop.type);
+                fp.valueBytes = bytes;
+                framedProps.push_back(std::move(fp));
+            }
+
+            outBuffer.WriteUint16(static_cast<uint16_t>(framedProps.size()));
+            for (const auto& fp : framedProps)
+            {
+                outBuffer.WriteString(fp.name);
+                outBuffer.WriteUint8(fp.type);
+                outBuffer.WriteUint16(static_cast<uint16_t>(fp.valueBytes.size()));
+                if (!fp.valueBytes.empty())
+                {
+                    outBuffer.WriteBytes(fp.valueBytes.data(), fp.valueBytes.size());
                 }
             }
+        }
+
+        // Extract sequence and changed field-index mask from a DeltaSnapshotManager packet:
+        // [uint32 entityId][uint32 sequence][uint16 fieldCount]{ [uint8 fieldIndex][uint16 dataSize][data...] }...
+        bool ParseDeltaRecordHeader(const std::vector<uint8_t>& deltaRecord, size_t propertyCount,
+                                    uint32_t& outSequence, std::vector<bool>& outIncludeMask)
+        {
+            constexpr size_t kHeaderBytes = sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint16_t);
+            if (deltaRecord.size() < kHeaderBytes)
+                return false;
+
+            std::memcpy(&outSequence, deltaRecord.data() + sizeof(uint32_t), sizeof(outSequence));
+            uint16_t fieldCount = 0;
+            std::memcpy(&fieldCount, deltaRecord.data() + 2 * sizeof(uint32_t), sizeof(fieldCount));
+
+            outIncludeMask.assign(propertyCount, false);
+            size_t offset = kHeaderBytes;
+            for (uint16_t i = 0; i < fieldCount; ++i)
+            {
+                if (offset + sizeof(uint8_t) + sizeof(uint16_t) > deltaRecord.size())
+                    return false;
+                const uint8_t fieldIndex = deltaRecord[offset];
+                offset += sizeof(uint8_t);
+                uint16_t dataSize = 0;
+                std::memcpy(&dataSize, deltaRecord.data() + offset, sizeof(dataSize));
+                offset += sizeof(uint16_t);
+                if (dataSize > deltaRecord.size() - offset)
+                    return false;
+                offset += dataSize;
+                if (fieldIndex < outIncludeMask.size())
+                {
+                    outIncludeMask[fieldIndex] = true;
+                }
+            }
+            return true;
         }
     } // namespace
 
@@ -317,25 +390,63 @@ namespace Spark::Net
             return;
         }
 
+        // Parse and validate every length-framed property BEFORE committing any
+        // placeholder creation or entity mutation so truncated/corrupt streams
+        // never partially mutate state or desync subsequent fields.
+        const uint16_t propCount = inBuffer.ReadUint16();
+        if (inBuffer.HasError())
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Network, "DeserializeEntityState: truncated packet for netID=%u",
+                           networkID);
+            return;
+        }
+
+        struct ParsedProperty
+        {
+            std::string name;
+            uint8_t type = 0;
+            std::vector<uint8_t> valueBytes;
+        };
+
+        std::vector<ParsedProperty> parsedProperties;
+        parsedProperties.reserve((std::min)(static_cast<size_t>(propCount), size_t{64}));
+        for (uint16_t i = 0; i < propCount; ++i)
+        {
+            ParsedProperty prop;
+            prop.name = inBuffer.ReadString();
+            prop.type = inBuffer.ReadUint8();
+            const uint16_t valueLen = inBuffer.ReadUint16();
+            if (inBuffer.HasError() || static_cast<size_t>(valueLen) > inBuffer.RemainingBytes())
+            {
+                SPARK_LOG_WARN(Spark::LogCategory::Network,
+                               "DeserializeEntityState: truncated/malformed property %u/%u for netID=%u", i, propCount,
+                               networkID);
+                return;
+            }
+            if (valueLen > 0)
+            {
+                prop.valueBytes.resize(valueLen);
+                inBuffer.ReadBytes(prop.valueBytes.data(), valueLen);
+                if (inBuffer.HasError())
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Network,
+                                   "DeserializeEntityState: read error on property %u/%u for netID=%u", i, propCount,
+                                   networkID);
+                    return;
+                }
+            }
+            parsedProperties.push_back(std::move(prop));
+        }
+        if (inBuffer.HasError())
+        {
+            return;
+        }
+
         {
             std::lock_guard<std::mutex> lock(m_replicationMutex);
             auto it = m_replicatedEntities.find(networkID);
             if (it == m_replicatedEntities.end())
             {
-                // Skip property data: an unknown entity has no deserializers.
-                uint16_t propCount = inBuffer.ReadUint16();
-                if (inBuffer.HasError())
-                {
-                    SPARK_LOG_WARN(Spark::LogCategory::Network,
-                                   "DeserializeEntityState: truncated packet for placeholder netID=%u", networkID);
-                    return;
-                }
-                for (uint16_t i = 0; i < propCount && !inBuffer.HasError(); ++i)
-                {
-                    inBuffer.ReadString(); // name
-                    inBuffer.ReadUint8();  // type
-                }
-
                 // Entity not known locally -- create a placeholder, but never past the
                 // cap: every unique ID would otherwise add a permanent map entry.
                 if (m_replicatedEntities.size() >= kMaxReplicatedEntities)
@@ -368,60 +479,44 @@ namespace Spark::Net
             ++m_replicationMutationEpoch;
         }
 
-        uint16_t propCount = inBuffer.ReadUint16();
-        if (inBuffer.HasError())
+        for (const auto& parsed : parsedProperties)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Network, "DeserializeEntityState: truncated packet for netID=%u",
-                           networkID);
-            return;
-        }
-        for (uint16_t i = 0; i < propCount && !inBuffer.HasError(); ++i)
-        {
-            std::string propName = inBuffer.ReadString();
-            uint8_t propType = inBuffer.ReadUint8();
-            (void)propType;
-
-            if (inBuffer.HasError())
+            std::function<void(NetBuffer&)> deserialize;
             {
-                SPARK_LOG_WARN(Spark::LogCategory::Network,
-                               "DeserializeEntityState: buffer error reading property %u/%u for netID=%u", i, propCount,
-                               networkID);
-                break;
-            }
-
-            {
-                std::function<void(NetBuffer&)> deserialize;
+                std::lock_guard<std::mutex> lock(m_replicationMutex);
+                auto entityIt = m_replicatedEntities.find(networkID);
+                if (entityIt != m_replicatedEntities.end())
                 {
-                    std::lock_guard<std::mutex> lock(m_replicationMutex);
-                    auto entityIt = m_replicatedEntities.find(networkID);
-                    if (entityIt != m_replicatedEntities.end())
+                    for (const auto& prop : entityIt->second.properties)
                     {
-                        for (const auto& prop : entityIt->second.properties)
+                        if (prop.name == parsed.name && prop.deserialize)
                         {
-                            if (prop.name == propName && prop.deserialize)
-                            {
-                                deserialize = prop.deserialize;
-                                break;
-                            }
+                            deserialize = prop.deserialize;
+                            break;
                         }
                     }
                 }
-                if (deserialize)
+            }
+            if (deserialize)
+            {
+                NetBuffer valueBuf;
+                if (!parsed.valueBytes.empty())
                 {
-                    apiLock.unlock();
-                    try
-                    {
-                        deserialize(inBuffer);
-                    }
-                    catch (...)
-                    {
-                        apiLock.lock();
-                        throw;
-                    }
-                    apiLock.lock();
-                    if (m_lifecycleEpoch != lifecycleEpoch)
-                        return;
+                    valueBuf.WriteBytes(parsed.valueBytes.data(), parsed.valueBytes.size());
                 }
+                apiLock.unlock();
+                try
+                {
+                    deserialize(valueBuf);
+                }
+                catch (...)
+                {
+                    apiLock.lock();
+                    throw;
+                }
+                apiLock.lock();
+                if (m_lifecycleEpoch != lifecycleEpoch)
+                    return;
             }
         }
     }
@@ -471,22 +566,21 @@ namespace Spark::Net
                 }
             }
 
+            const uint64_t mutationEpochBeforeCallbacks = m_replicationMutationEpoch;
             if (hasDirty)
             {
-                const uint64_t mutationEpochBeforeCallbacks = m_replicationMutationEpoch;
-                // Record the current entity state for delta snapshot tracking.
-                // This builds FieldSnapshot entries from the entity's serialized properties.
+                // Record the complete current property set into DeltaSnapshotManager so
+                // per-connection baselines never lose unacknowledged updates when a UDP
+                // packet drops or when an out-of-scope client later enters scope.
                 std::vector<FieldSnapshot> fieldSnapshots;
-                fieldSnapshots.reserve(entity.properties.size());
+                const size_t trackedPropCount = (std::min)(entity.properties.size(), size_t{256});
+                fieldSnapshots.reserve(trackedPropCount);
 
-                for (size_t i = 0; i < entity.properties.size(); ++i)
+                for (size_t i = 0; i < trackedPropCount; ++i)
                 {
                     const auto& prop = entity.properties[i];
-                    if (!prop.dirty && !entity.needsFullSync)
-                        continue;
-
                     FieldSnapshot fs;
-                    fs.fieldIndex = static_cast<uint8_t>(i & 0xFF);
+                    fs.fieldIndex = static_cast<uint8_t>(i);
                     if (prop.serialize)
                     {
                         // Property serializers are application callbacks: run
@@ -511,13 +605,14 @@ namespace Spark::Net
                 }
 
                 deltaManager.RecordEntityState(netID, fieldSnapshots);
+            }
 
-                // Snapshot client IDs once — both code paths need them so we can
-                // apply the per-connection interest filter instead of broadcasting.
-                // Only admitted (Connected) clients: a Securing slot has not proven
-                // its channel (NET-100) and must receive nothing but its ConnectAccepted.
-                const std::vector<ClientID> connectedClients = GetConnectedClientIDs();
+            // Snapshot admitted (Connected) clients once so we can apply per-connection
+            // interest filtering and per-connection delta baselines.
+            const std::vector<ClientID> connectedClients = GetConnectedClientIDs();
 
+            if (entity.needsFullSync)
+            {
                 NetBuffer serializedState;
                 apiLock.unlock();
                 try
@@ -532,81 +627,82 @@ namespace Spark::Net
                 apiLock.lock();
                 if (m_lifecycleEpoch != lifecycleEpoch)
                     return false;
-                std::vector<uint8_t> payload = serializedState.GetData();
+                const std::vector<uint8_t> payload = serializedState.GetData();
 
-                if (entity.needsFullSync)
+                for (ClientID clientId : connectedClients)
                 {
-                    // Full sync: previously broadcast to all clients. Now filter
-                    // by ConnectionScopeFilter so out-of-scope clients don't see
-                    // entities they can't observe.
-                    for (ClientID clientId : connectedClients)
+                    if (!scopeFilter.IsEntityInScope(clientId, entity.position, entity.areaId, entity.teamMask,
+                                                     entity.visibilityMask))
                     {
-                        if (!scopeFilter.IsEntityInScope(clientId, entity.position, entity.areaId, entity.teamMask,
-                                                         entity.visibilityMask))
-                        {
-                            continue;
-                        }
-                        NetworkMessage msg;
-                        msg.type = MessageType::EntityStateUpdate;
-                        msg.channel = ChannelType::Reliable;
-                        msg.payload = payload;
-                        SendToClient(clientId, msg);
+                        continue;
                     }
+                    NetworkMessage msg;
+                    msg.type = MessageType::EntityStateUpdate;
+                    msg.channel = ChannelType::Reliable;
+                    msg.payload = payload;
+                    SendToClient(clientId, msg);
                 }
-                else
+            }
+            else if (hasDirty || !entity.properties.empty())
+            {
+                // Per-connection delta sync: compare each in-scope client's acknowledged
+                // baseline against the current recorded state so clients that missed a
+                // dropped unreliable packet or were out-of-scope when prop.dirty cleared
+                // still converge without permanent update loss.
+                for (ClientID clientId : connectedClients)
                 {
-                    // Delta sync: with needsFullSync false, SerializeEntityState emits only
-                    // dirty properties — a property-level delta in the same wire format the
-                    // client's EntityStateUpdate handler (DeserializeEntityState) parses.
-                    // BuildDeltaPacket's field-indexed format has no receive-side parser and
-                    // must not go on the wire; it serves as the per-connection sequence and
-                    // baseline tracker for the delta-ack loop.
-                    for (ClientID clientId : connectedClients)
+                    if (!scopeFilter.IsEntityInScope(clientId, entity.position, entity.areaId, entity.teamMask,
+                                                     entity.visibilityMask))
                     {
-                        if (!scopeFilter.IsEntityInScope(clientId, entity.position, entity.areaId, entity.teamMask,
-                                                         entity.visibilityMask))
-                        {
-                            continue;
-                        }
-
-                        // Assign this connection's next delta sequence and record the pending
-                        // baseline that the client's DeltaAck echo will confirm. The record
-                        // format is [uint32 entityId][uint32 sequence][fieldCount...] — read
-                        // the sequence back from offset 4. An empty record means nothing
-                        // changed against this connection's acked baseline; still send
-                        // (position/rotation travel in the payload) but with sequence 0 so
-                        // the client does not echo an ack for untracked state.
-                        uint32_t deltaSequence = 0;
-                        const std::vector<uint8_t> deltaRecord = deltaManager.BuildDeltaPacket(clientId, netID);
-                        if (deltaRecord.size() >= 2 * sizeof(uint32_t))
-                        {
-                            std::memcpy(&deltaSequence, deltaRecord.data() + sizeof(uint32_t), sizeof(deltaSequence));
-                        }
-
-                        NetworkMessage msg;
-                        msg.type = MessageType::EntityStateUpdate;
-                        msg.channel = ChannelType::Unreliable;
-                        // Unreliable messages never get a reliable-channel sequence, so the
-                        // header field is free to carry the delta sequence space.
-                        msg.sequence = deltaSequence;
-                        msg.payload = payload;
-                        SendToClient(clientId, msg);
+                        continue;
                     }
+
+                    uint32_t deltaSequence = 0;
+                    std::vector<bool> includeMask;
+                    const std::vector<uint8_t> deltaRecord = deltaManager.BuildDeltaPacket(clientId, netID);
+                    const bool hasDelta =
+                        !deltaRecord.empty() &&
+                        ParseDeltaRecordHeader(deltaRecord, entity.properties.size(), deltaSequence, includeMask);
+
+                    if (!hasDelta && !hasDirty)
+                    {
+                        continue;
+                    }
+
+                    NetBuffer clientStateBuf;
+                    const std::vector<bool>* maskPtr = hasDelta ? &includeMask : nullptr;
+                    apiLock.unlock();
+                    try
+                    {
+                        SerializeEntityStateUnlocked(netID, entity, clientStateBuf, maskPtr);
+                    }
+                    catch (...)
+                    {
+                        apiLock.lock();
+                        throw;
+                    }
+                    apiLock.lock();
+                    if (m_lifecycleEpoch != lifecycleEpoch)
+                        return false;
+
+                    NetworkMessage msg;
+                    msg.type = MessageType::EntityStateUpdate;
+                    msg.channel = ChannelType::Unreliable;
+                    msg.sequence = hasDelta ? deltaSequence : 0u;
+                    msg.payload = clientStateBuf.GetData();
+                    SendToClient(clientId, msg);
                 }
+            }
 
-                // A callback may have asked another thread to mutate replication
-                // state while the API lock was released. Never erase that newer
-                // dirty signal; an extra resend is safer than a lost update.
-                if (m_replicationMutationEpoch == mutationEpochBeforeCallbacks)
+            if (hasDirty && m_replicationMutationEpoch == mutationEpochBeforeCallbacks)
+            {
+                std::lock_guard<std::mutex> replicationLock(m_replicationMutex);
+                auto live = m_replicatedEntities.find(netID);
+                if (live != m_replicatedEntities.end())
                 {
-                    std::lock_guard<std::mutex> replicationLock(m_replicationMutex);
-                    auto live = m_replicatedEntities.find(netID);
-                    if (live != m_replicatedEntities.end())
-                    {
-                        live->second.needsFullSync = false;
-                        for (auto& prop : live->second.properties)
-                            prop.dirty = false;
-                    }
+                    live->second.needsFullSync = false;
+                    for (auto& prop : live->second.properties)
+                        prop.dirty = false;
                 }
             }
         }

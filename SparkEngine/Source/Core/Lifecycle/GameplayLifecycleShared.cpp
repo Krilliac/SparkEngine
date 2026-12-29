@@ -1287,9 +1287,13 @@ namespace Spark::Core::Lifecycle
             XMStoreFloat4(&state.rotation, q);
             if (const auto* rb = reg.try_get<RigidBodyComponent>(entity))
                 state.velocity = rb->linearVelocity;
-            if (const auto* health = reg.try_get<HealthComponent>(entity))
-                state.health = health->health;
             state.flags = Spark::ReplayFlags::Alive;
+            if (const auto* health = reg.try_get<HealthComponent>(entity))
+            {
+                state.health = health->health;
+                if (health->isDead || health->health <= 0.0f)
+                    state.flags &= ~Spark::ReplayFlags::Alive;
+            }
             states.push_back(state);
         }
         // ReplaySystem owns the capture clock (StartRecording resets it) and

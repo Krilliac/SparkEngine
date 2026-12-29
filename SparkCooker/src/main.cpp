@@ -100,7 +100,7 @@ namespace
     {
         try
         {
-            const std::u8string utf8 = path.lexically_relative(root).generic_u8string();
+            const std::u8string utf8 = Spark::AssetPipeline::RelativePathWithin(path, root).generic_u8string();
             output.assign(reinterpret_cast<const char*>(utf8.data()), utf8.size());
 #if !defined(_WIN32)
             if (output.find('\\') != std::string::npos)

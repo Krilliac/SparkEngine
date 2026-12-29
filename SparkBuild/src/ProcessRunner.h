@@ -6,6 +6,7 @@
 #include <thread>
 #include <mutex>
 #include <atomic>
+#include <vector>
 
 #ifdef SPARK_PLATFORM_WINDOWS
 #ifndef WIN32_LEAN_AND_MEAN
@@ -30,6 +31,10 @@ namespace SparkBuild
 
         bool RunAsync(const std::string& command, const std::string& workingDir, OutputCallback onOutput,
                       CompletionCallback onComplete);
+        bool RunAsyncArgs(const std::string& program, const std::vector<std::string>& args,
+                          const std::string& workingDir, OutputCallback onOutput, CompletionCallback onComplete);
+
+        static std::vector<std::string> SplitCommandLine(const std::string& command);
 
         int RunSync(const std::string& command, const std::string& workingDir, std::string& output);
 
@@ -38,7 +43,7 @@ namespace SparkBuild
         int GetExitCode() const { return m_exitCode; }
 
       private:
-        void AsyncThreadFunc(std::string command, std::string workingDir, OutputCallback onOutput,
+        void AsyncThreadFunc(std::vector<std::string> args, std::string workingDir, OutputCallback onOutput,
                              CompletionCallback onComplete);
         void CompleteAsync(int exitCode, bool success, const CompletionCallback& onComplete);
 

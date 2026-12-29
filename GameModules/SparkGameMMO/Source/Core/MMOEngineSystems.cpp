@@ -75,8 +75,38 @@ namespace MMO
         m_statusSampleTimer = 1.0f;
     }
 
+    namespace
+    {
+        template <typename T> void UnregisterBehaviorSafe(T* ai, const std::string& name)
+        {
+            if constexpr (requires { ai->UnregisterBehavior(name); })
+                ai->UnregisterBehavior(name);
+        }
+
+        template <typename T> void UnregisterTreeSafe(T* dialogue, const std::string& id)
+        {
+            if constexpr (requires { dialogue->UnregisterTree(id); })
+                dialogue->UnregisterTree(id);
+        }
+    } // namespace
+
     void MMOEngineSystems::Shutdown()
     {
+        if (m_context)
+        {
+            if (auto* dialogue = m_context->GetDialogue())
+            {
+                UnregisterTreeSafe(dialogue, "mmo_quest_giver");
+                UnregisterTreeSafe(dialogue, "mmo_flight_master");
+                dialogue->RemoveOwnedActions(this);
+            }
+            if (auto* ai = m_context->GetAI())
+            {
+                UnregisterBehaviorSafe(ai, "mmo_mob_patrol");
+                UnregisterBehaviorSafe(ai, "mmo_boss_phases");
+                UnregisterBehaviorSafe(ai, "mmo_npc_vendor");
+            }
+        }
         RemoveTownSquareKit();
         m_eventHandles.clear();
         m_context = nullptr;

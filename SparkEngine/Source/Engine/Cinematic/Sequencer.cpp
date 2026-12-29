@@ -4,7 +4,9 @@
  */
 
 #include "Sequencer.h"
+#include "../ECS/Components.h"
 #include "../../Audio/IAudioBackend.h"
+#include "../../Core/EngineContext.h"
 #include "../../Core/SafeCast.h"
 #include "../../Utils/LogMacros.h"
 
@@ -502,6 +504,7 @@ namespace Spark::Cinematic
         }
         m_currentTime = 0.0f;
         m_previousTime = 0.0f;
+        m_atStartOfPlayback = true;
         m_playState = SequencePlayState::Playing;
         SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Sequence '%s' started (duration=%.2fs, tracks=%zu)",
                        m_name.c_str(), GetDuration(), m_tracks.size());
@@ -523,6 +526,7 @@ namespace Spark::Cinematic
         m_playState = SequencePlayState::Stopped;
         m_currentTime = 0.0f;
         m_previousTime = 0.0f;
+        m_atStartOfPlayback = false;
         m_hasCameraState = false;
     }
 
@@ -531,6 +535,12 @@ namespace Spark::Cinematic
         float duration = GetDuration();
         m_currentTime = std::clamp(time, 0.0f, duration);
         m_previousTime = m_currentTime;
+        m_atStartOfPlayback = false;
+
+        // Re-evaluate camera and entity tracks even when paused/stopped so scrubbing
+        // reflects the sought frame immediately (AU-MED-41, P1-4).
+        EvaluateCameraTrack();
+        EvaluateEntityTracks();
     }
 
     void Sequence::SetPlaybackSpeed(float speed)
@@ -543,17 +553,11 @@ namespace Spark::Cinematic
         m_looping = loop;
     }
 
-    void Sequence::Update(float deltaTime)
+    void Sequence::FireCuesInRange(float startTime, float endTime, bool inclusiveStart)
     {
-        if (m_playState != SequencePlayState::Playing)
-            return;
+        std::vector<EventCue> pendingEvents;
+        std::vector<AudioCue> pendingAudio;
 
-        m_previousTime = m_currentTime;
-        m_currentTime += deltaTime * m_playbackSpeed;
-
-        float duration = GetDuration();
-
-        // Process event and audio cue triggers
         for (const auto& track : m_tracks)
         {
             if (!track->enabled)
@@ -562,28 +566,49 @@ namespace Spark::Cinematic
             if (track->GetType() == TrackType::Event && m_eventCallback)
             {
                 auto* eventTrack = Spark::CheckedCast<EventTrack*>(track.get());
-                auto triggered = eventTrack->GetTriggeredCues(m_previousTime, m_currentTime);
-                for (const auto* cue : triggered)
-                    m_eventCallback(cue->eventName, cue->parameters);
+                for (const auto& cue : eventTrack->GetCues())
+                {
+                    const bool afterStart = inclusiveStart ? (cue.time >= startTime) : (cue.time > startTime);
+                    if (afterStart && cue.time <= endTime)
+                    {
+                        pendingEvents.push_back(cue);
+                    }
+                }
             }
 
             if (track->GetType() == TrackType::AudioCue && (m_audioDispatchCallback || m_audioCallback))
             {
                 auto* audioTrack = Spark::CheckedCast<AudioCueTrack*>(track.get());
-                auto triggered = audioTrack->GetTriggeredCues(m_previousTime, m_currentTime);
-                for (const auto* cue : triggered)
+                for (const auto& cue : audioTrack->GetCues())
                 {
-                    if (m_audioDispatchCallback)
-                        m_audioDispatchCallback(*cue);
-                    // Public callbacks are observers and cannot replace the
-                    // production service wiring installed by the manager.
-                    if (m_audioCallback)
-                        m_audioCallback(*cue);
+                    const bool afterStart = inclusiveStart ? (cue.time >= startTime) : (cue.time > startTime);
+                    if (afterStart && cue.time <= endTime)
+                    {
+                        pendingAudio.push_back(cue);
+                    }
                 }
             }
         }
 
-        // Update cached camera state
+        for (const auto& cue : pendingEvents)
+        {
+            if (m_eventCallback)
+                m_eventCallback(cue.eventName, cue.parameters);
+        }
+
+        for (const auto& cue : pendingAudio)
+        {
+            if (m_audioDispatchCallback)
+                m_audioDispatchCallback(cue);
+            // Public callbacks are observers and cannot replace the
+            // production service wiring installed by the manager.
+            if (m_audioCallback)
+                m_audioCallback(cue);
+        }
+    }
+
+    void Sequence::EvaluateCameraTrack()
+    {
         m_hasCameraState = false;
         for (const auto& track : m_tracks)
         {
@@ -600,23 +625,223 @@ namespace Spark::Cinematic
                 }
             }
         }
+    }
 
-        // Handle end of sequence
-        if (m_currentTime >= duration)
+    void Sequence::EvaluateEntityTracks()
+    {
+        ::World* world = m_world;
+        if (!world)
         {
-            if (m_looping)
+            if (auto* ctx = EngineContext::Get())
             {
-                SPARK_LOG_DEBUG(Spark::LogCategory::Cinematic, "Sequence '%s' looping", m_name.c_str());
-                m_currentTime = 0.0f;
-                m_previousTime = 0.0f;
+                world = ctx->GetWorld();
             }
-            else
+        }
+        if (!world)
+            return;
+
+        auto& registry = world->GetRegistry();
+
+        for (const auto& track : m_tracks)
+        {
+            if (!track->enabled)
+                continue;
+
+            if (track->GetType() == TrackType::EntityTransform)
             {
-                SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Sequence '%s' finished (duration=%.2fs)", m_name.c_str(),
-                               duration);
-                m_currentTime = duration;
-                m_playState = SequencePlayState::Stopped;
+                auto* tfTrack = Spark::CheckedCast<EntityTransformTrack*>(track.get());
+                const auto ent = static_cast<entt::entity>(tfTrack->targetEntityID);
+                if (!registry.valid(ent))
+                    continue;
+
+                if (auto* tf = registry.try_get<Transform>(ent))
+                {
+                    bool modified = false;
+                    if (tfTrack->HasPositionKeys())
+                    {
+                        tf->position = tfTrack->EvaluatePosition(m_currentTime);
+                        modified = true;
+                    }
+                    if (tfTrack->HasRotationKeys())
+                    {
+                        tf->rotation = tfTrack->EvaluateRotation(m_currentTime);
+                        modified = true;
+                    }
+                    if (tfTrack->HasScaleKeys())
+                    {
+                        tf->scale = tfTrack->EvaluateScale(m_currentTime);
+                        modified = true;
+                    }
+                    if (modified)
+                    {
+                        if (auto* mr = registry.try_get<MeshRenderer>(ent))
+                        {
+                            mr->worldMatrixDirty = true;
+                        }
+                    }
+                }
             }
+            else if (track->GetType() == TrackType::EntityProperty)
+            {
+                auto* propTrack = Spark::CheckedCast<EntityPropertyTrack*>(track.get());
+                if (propTrack->GetKeyframes().empty())
+                    continue;
+
+                const auto ent = static_cast<entt::entity>(propTrack->targetEntityID);
+                if (!registry.valid(ent))
+                    continue;
+
+                const float val = propTrack->Evaluate(m_currentTime);
+                const std::string& prop = propTrack->propertyName;
+
+                if (prop == "visible" || prop == "MeshRenderer.visible")
+                {
+                    if (auto* mr = registry.try_get<MeshRenderer>(ent))
+                        mr->visible = (val >= 0.5f);
+                }
+                else if (prop == "emissive" || prop == "MeshRenderer.emissive")
+                {
+                    if (auto* mr = registry.try_get<MeshRenderer>(ent))
+                        mr->emissive = val;
+                }
+                else if (prop == "fov" || prop == "Camera.fov")
+                {
+                    if (auto* cam = registry.try_get<Camera>(ent))
+                        cam->fov = val;
+                }
+                else if (prop == "intensity" || prop == "LightComponent.intensity")
+                {
+                    if (auto* light = registry.try_get<LightComponent>(ent))
+                        light->intensity = val;
+                }
+                else if (prop == "range" || prop == "LightComponent.range")
+                {
+                    if (auto* light = registry.try_get<LightComponent>(ent))
+                        light->range = val;
+                }
+                else if (prop == "health" || prop == "HealthComponent.health")
+                {
+                    if (auto* hp = registry.try_get<HealthComponent>(ent))
+                        hp->SetHealth(val);
+                }
+                else if (prop == "volume" || prop == "AudioSourceComponent.volume")
+                {
+                    if (auto* audio = registry.try_get<AudioSourceComponent>(ent))
+                        audio->volume = val;
+                }
+                else if (prop == "pitch" || prop == "AudioSourceComponent.pitch")
+                {
+                    if (auto* audio = registry.try_get<AudioSourceComponent>(ent))
+                        audio->pitch = val;
+                }
+                else if (prop == "active" || prop == "ActiveComponent.active")
+                {
+                    if (auto* active = registry.try_get<ActiveComponent>(ent))
+                        active->active = (val >= 0.5f);
+                }
+                else if (auto* tf = registry.try_get<Transform>(ent))
+                {
+                    bool tfChanged = false;
+                    if (prop == "position.x")
+                    {
+                        tf->position.x = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "position.y")
+                    {
+                        tf->position.y = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "position.z")
+                    {
+                        tf->position.z = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "rotation.x")
+                    {
+                        tf->rotation.x = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "rotation.y")
+                    {
+                        tf->rotation.y = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "rotation.z")
+                    {
+                        tf->rotation.z = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "scale.x")
+                    {
+                        tf->scale.x = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "scale.y")
+                    {
+                        tf->scale.y = val;
+                        tfChanged = true;
+                    }
+                    else if (prop == "scale.z")
+                    {
+                        tf->scale.z = val;
+                        tfChanged = true;
+                    }
+                    if (tfChanged)
+                    {
+                        if (auto* mr = registry.try_get<MeshRenderer>(ent))
+                            mr->worldMatrixDirty = true;
+                    }
+                }
+            }
+        }
+    }
+
+    void Sequence::Update(float deltaTime)
+    {
+        if (m_playState != SequencePlayState::Playing)
+            return;
+
+        const bool inclusiveStart = m_atStartOfPlayback;
+        m_atStartOfPlayback = false;
+
+        m_previousTime = m_currentTime;
+        const float rawNextTime = m_currentTime + deltaTime * m_playbackSpeed;
+        const float duration = GetDuration();
+
+        if (m_looping && duration > 0.0f && rawNextTime >= duration)
+        {
+            // Wrap cleanly across loop boundary: fire [prevTime, duration], then [0.0f, wrappedTime]
+            float wrappedTime = std::fmod(rawNextTime, duration);
+            if (wrappedTime < 0.0f)
+                wrappedTime += duration;
+
+            m_currentTime = wrappedTime;
+            EvaluateCameraTrack();
+            EvaluateEntityTracks();
+
+            SPARK_LOG_DEBUG(Spark::LogCategory::Cinematic, "Sequence '%s' looping (wrapped to %.3fs)", m_name.c_str(),
+                            wrappedTime);
+            FireCuesInRange(m_previousTime, duration, inclusiveStart);
+            FireCuesInRange(0.0f, wrappedTime, true);
+            return;
+        }
+
+        const bool reachedEnd = (!m_looping && rawNextTime >= duration);
+        m_currentTime = reachedEnd ? duration : (std::max)(0.0f, rawNextTime);
+
+        // Update cached camera and entity tracks for the current timeline position
+        EvaluateCameraTrack();
+        EvaluateEntityTracks();
+
+        // Process event and audio cue triggers (inclusive at t==0 on initial playback start)
+        FireCuesInRange(m_previousTime, m_currentTime, inclusiveStart);
+
+        if (reachedEnd && m_playState == SequencePlayState::Playing)
+        {
+            SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Sequence '%s' finished (duration=%.2fs)", m_name.c_str(),
+                           duration);
+            m_playState = SequencePlayState::Stopped;
         }
     }
 
@@ -694,6 +919,7 @@ namespace Spark::Cinematic
             return false;
         }
         auto sequence = std::make_unique<Sequence>(definition.name);
+        sequence->SetWorld(m_world);
         sequence->SetAudioDispatchCallback([this](const AudioCue& cue) { QueueAudioCue(cue); });
         if (!definition.cameras.empty())
         {
@@ -746,6 +972,7 @@ namespace Spark::Cinematic
     {
         SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Creating sequence '%s'", name.c_str());
         auto seq = std::make_unique<Sequence>(name);
+        seq->SetWorld(m_world);
         seq->SetAudioDispatchCallback([this](const AudioCue& cue) { QueueAudioCue(cue); });
         auto* ptr = seq.get();
         m_sequences[name] = std::move(seq);
@@ -807,10 +1034,26 @@ namespace Spark::Cinematic
 
     void SequencerManager::Update(float deltaTime)
     {
-        for (auto& [name, seq] : m_sequences)
+        // Snapshot active sequence names before ticking callbacks so a callback that
+        // calls CreateSequence/RemoveSequence/ClearSequences cannot invalidate m_sequences
+        // iterators or dereference a destroyed Sequence (S4-HIGH-01).
+        std::vector<std::string> activeNames;
+        activeNames.reserve(m_sequences.size());
+        for (const auto& [name, seq] : m_sequences)
         {
-            if (seq->GetPlayState() == SequencePlayState::Playing)
-                seq->Update(deltaTime);
+            if (seq && seq->GetPlayState() == SequencePlayState::Playing)
+            {
+                activeNames.push_back(name);
+            }
+        }
+
+        for (const auto& name : activeNames)
+        {
+            auto it = m_sequences.find(name);
+            if (it != m_sequences.end() && it->second && it->second->GetPlayState() == SequencePlayState::Playing)
+            {
+                it->second->Update(deltaTime);
+            }
         }
     }
 

@@ -13,15 +13,26 @@
 
 namespace
 {
-    /// Look up an entity's DestructibleComponent without tripping World's
+    static_assert(static_cast<uint32_t>(entt::null) == ~uint32_t{0},
+                  "DestructionSystem null entity sentinel must match entt::null");
+
+    /// Look up an entity's Spark::DestructibleComponent without tripping World's
     /// invalid-entity contract. Damage arrives with caller-supplied ids (gameplay,
     /// network, stress tests); an id that no longer names a live entity is simply
     /// "nothing destructible here", not an assertion.
-    Spark::DestructibleComponent* FindDestructible(World* world, entt::entity entity)
+    Spark::DestructibleComponent* FindSparkDestructible(World* world, entt::entity entity)
     {
         if (!world || !world->GetRegistry().valid(entity))
             return nullptr;
         return world->GetComponent<Spark::DestructibleComponent>(entity);
+    }
+
+    /// Look up an entity's reflected global ::DestructibleComponent (PlacementComponents.h).
+    ::DestructibleComponent* FindReflectedDestructible(World* world, entt::entity entity)
+    {
+        if (!world || !world->GetRegistry().valid(entity))
+            return nullptr;
+        return world->GetComponent<::DestructibleComponent>(entity);
     }
 } // namespace
 
@@ -102,19 +113,18 @@ namespace Spark
             debris.remainingLifetime -= deltaTime;
         }
 
-        // Destroy expired debris entities from the ECS world and remove from our list
+        // Collect expired debris entity IDs first and erase them from m_debris BEFORE
+        // calling m_world->DestroyEntity() so EnTT destroy callbacks / chain reactions
+        // cannot invalidate m_debris iterators (S4-HIGH-01).
+        std::vector<entt::entity> expiredEntities;
         m_debris.erase(std::remove_if(m_debris.begin(), m_debris.end(),
-                                      [this](const DebrisInstance& d)
+                                      [&expiredEntities](const DebrisInstance& d)
                                       {
                                           if (d.remainingLifetime <= 0.0f)
                                           {
-                                              if (m_world && d.debrisEntity != 0)
+                                              if (d.debrisEntity != kInvalidEntityId)
                                               {
-                                                  auto entId = static_cast<entt::entity>(d.debrisEntity);
-                                                  if (m_world->GetRegistry().valid(entId))
-                                                  {
-                                                      m_world->DestroyEntity(entId);
-                                                  }
+                                                  expiredEntities.push_back(static_cast<entt::entity>(d.debrisEntity));
                                               }
                                               return true;
                                           }
@@ -123,6 +133,17 @@ namespace Spark
                        m_debris.end());
 
         m_activeDebrisCount = m_debris.size();
+
+        if (m_world)
+        {
+            for (entt::entity entId : expiredEntities)
+            {
+                if (m_world->GetRegistry().valid(entId))
+                {
+                    m_world->DestroyEntity(entId);
+                }
+            }
+        }
     }
 
     void DestructionSystem::RegisterPattern(const std::string& name, const FracturePattern& pattern)
@@ -142,6 +163,12 @@ namespace Spark
     void DestructionSystem::ApplyDamage(uint32_t entityId, float damage, const DirectX::XMFLOAT3& hitPoint,
                                         const DirectX::XMFLOAT3& hitDir)
     {
+        ApplyDamageInternal(entityId, damage, hitPoint, hitDir, false);
+    }
+
+    void DestructionSystem::ApplyDamageInternal(uint32_t entityId, float damage, const DirectX::XMFLOAT3& hitPoint,
+                                                const DirectX::XMFLOAT3& hitDir, bool forceDestroy)
+    {
         SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
         SPARK_WARN_IF(Spark::LogCategory::Physics, damage < 0.0f, "ApplyDamage called with negative damage value");
 
@@ -151,39 +178,96 @@ namespace Spark
         event.impactDir = hitDir;
         event.impactForce = damage;
 
-        // Consult the entity's DestructibleComponent (if present) to decide whether
-        // this hit actually destroys the object. Previously any non-zero hit fractured
-        // instantly and could re-fracture on every subsequent hit; the health,
-        // damageThreshold and destructionProcessed fields were never honoured. Route the
-        // damage through the component's own health/threshold model and only fracture on
-        // the hit that destroys it, exactly once.
         std::string patternName;
-        if (m_world)
+        bool generateDebrisColliders = true;
+        float fallbackDebrisLifetime = 10.0f;
+
+        if (m_world && entityId != kInvalidEntityId)
         {
             auto entId = static_cast<entt::entity>(entityId);
-            auto* destComp = FindDestructible(m_world, entId);
-            if (destComp)
+            auto* sparkDest = FindSparkDestructible(m_world, entId);
+            auto* reflectedDest = FindReflectedDestructible(m_world, entId);
+
+            if (sparkDest)
             {
-                patternName = destComp->patternName;
+                patternName = sparkDest->patternName;
 
-                // Already destroyed — ignore further damage (no re-fracture, no re-spawn).
-                if (destComp->isDestroyed || destComp->destructionProcessed)
+                if (sparkDest->isDestroyed || sparkDest->destructionProcessed)
                 {
                     return;
                 }
 
-                // Apply damage per the health/threshold model. A sub-threshold hit or a
-                // hit that leaves the object alive returns false — no fracture yet.
-                if (!destComp->ApplyDamage(damage))
+                if (forceDestroy)
+                {
+                    sparkDest->health = 0.0f;
+                    sparkDest->damageThreshold = 0.0f;
+                    sparkDest->damageStage = sparkDest->maxDamageStages;
+                    sparkDest->isDestroyed = true;
+                }
+                else if (!sparkDest->ApplyDamage(damage))
                 {
                     return;
                 }
 
-                // This hit destroyed the object; mark it so it is never re-processed.
-                destComp->destructionProcessed = true;
+                sparkDest->destructionProcessed = true;
+                if (reflectedDest)
+                {
+                    reflectedDest->health = 0.0f;
+                    reflectedDest->currentStage = reflectedDest->damageStages;
+                }
             }
-            // Entities without a DestructibleComponent retain the legacy behaviour
-            // (the hit destroys them and spawns fallback debris).
+            else if (reflectedDest)
+            {
+                // Support reflected ::DestructibleComponent (AU-HIGH-20)
+                patternName = reflectedDest->fracturePattern;
+                generateDebrisColliders = reflectedDest->generateColliders;
+                if (reflectedDest->debrisLifetime > 0.0f)
+                {
+                    fallbackDebrisLifetime = reflectedDest->debrisLifetime;
+                }
+
+                if (reflectedDest->health <= 0.0f)
+                {
+                    return;
+                }
+
+                if (!forceDestroy && damage < reflectedDest->minDamageThreshold)
+                {
+                    return;
+                }
+
+                reflectedDest->health = forceDestroy ? 0.0f : (std::max)(0.0f, reflectedDest->health - damage);
+                const float healthPercent =
+                    (reflectedDest->maxHealth > 0.0f)
+                        ? std::clamp(reflectedDest->health / reflectedDest->maxHealth, 0.0f, 1.0f)
+                        : 0.0f;
+                reflectedDest->currentStage =
+                    std::clamp(static_cast<int>((1.0f - healthPercent) * reflectedDest->damageStages), 0,
+                               reflectedDest->damageStages);
+
+                if (reflectedDest->health > 0.0f)
+                {
+                    return;
+                }
+            }
+
+            // Hide intact mesh and disable intact collider on fracture
+            if (m_world->GetRegistry().valid(entId))
+            {
+                if (auto* renderer = m_world->GetRegistry().try_get<MeshRenderer>(entId))
+                {
+                    renderer->visible = false;
+                    renderer->castShadows = false;
+                }
+                if (m_world->GetRegistry().all_of<ColliderComponent>(entId))
+                {
+                    m_world->GetRegistry().remove<ColliderComponent>(entId);
+                }
+                if (auto* rb = m_world->GetRegistry().try_get<RigidBodyComponent>(entId))
+                {
+                    rb->isTrigger = true;
+                }
+            }
         }
         event.patternName = patternName;
 
@@ -196,28 +280,30 @@ namespace Spark
                 if (m_activeDebrisCount >= m_maxDebris)
                     break;
 
-                // Create a new ECS entity for each debris piece
                 auto debrisEntity = m_world->CreateEntity("debris_" + piece.name);
 
-                // Position debris at hit point + piece offset, scattered by impact direction
                 auto& transform = m_world->AddComponent<Transform>(debrisEntity);
                 transform.position.x = hitPoint.x + piece.localOffset.x;
                 transform.position.y = hitPoint.y + piece.localOffset.y;
                 transform.position.z = hitPoint.z + piece.localOffset.z;
 
-                // Assign debris mesh
                 auto& renderer = m_world->AddComponent<MeshRenderer>(debrisEntity);
                 renderer.meshPath = piece.meshName;
                 renderer.castShadows = false;
 
-                // Give debris physics so it scatters realistically
                 auto& rb = m_world->AddComponent<RigidBodyComponent>(debrisEntity);
                 rb.type = RigidBodyComponent::Type::Dynamic;
                 rb.mass = piece.mass;
                 rb.linearDamping = 0.3f;
                 rb.angularDamping = 0.4f;
 
-                // Apply scatter force in the impact direction
+                if (generateDebrisColliders)
+                {
+                    auto& collider = m_world->AddComponent<ColliderComponent>(debrisEntity);
+                    collider.shape = ColliderComponent::Shape::Box;
+                    collider.halfExtents = {0.25f, 0.25f, 0.25f};
+                }
+
                 float forceScale = piece.scatterForce * (damage / 100.0f);
                 rb.linearVelocity.x = hitDir.x * forceScale + piece.localOffset.x * 2.0f;
                 rb.linearVelocity.y = std::abs(hitDir.y) * forceScale + 3.0f;
@@ -233,11 +319,11 @@ namespace Spark
         }
         else if (m_activeDebrisCount < m_maxDebris)
         {
-            // Fallback: create a single generic debris entity
+            // Fallback: track a generic non-ECS debris record using entt::null sentinel
             DebrisInstance debris;
             debris.entityId = entityId;
-            debris.debrisEntity = 0;
-            debris.remainingLifetime = 10.0f * m_debrisLifetimeMultiplier;
+            debris.debrisEntity = kInvalidEntityId;
+            debris.remainingLifetime = fallbackDebrisLifetime * m_debrisLifetimeMultiplier;
             m_debris.push_back(debris);
             m_activeDebrisCount = m_debris.size();
         }
@@ -252,22 +338,21 @@ namespace Spark
 
     void DestructionSystem::ForceDestroy(uint32_t entityId, float force)
     {
-        // Force destruction regardless of remaining health: drive the component's
-        // health to zero and clear its threshold so the ApplyDamage health gate below
-        // always fractures the object on this call.
-        if (m_world)
+        DirectX::XMFLOAT3 origin{0, 0, 0};
+        if (m_world && entityId != kInvalidEntityId)
         {
             auto entId = static_cast<entt::entity>(entityId);
-            if (auto* destComp = FindDestructible(m_world, entId))
+            if (m_world->GetRegistry().valid(entId))
             {
-                destComp->health = 0.0f;
-                destComp->damageThreshold = 0.0f;
+                if (const auto* tf = m_world->GetRegistry().try_get<Transform>(entId))
+                {
+                    origin = tf->position;
+                }
             }
         }
 
-        DirectX::XMFLOAT3 origin{0, 0, 0};
         DirectX::XMFLOAT3 upDir{0, 1, 0};
-        ApplyDamage(entityId, force, origin, upDir);
+        ApplyDamageInternal(entityId, force, origin, upDir, true);
     }
 
     Spark::Delegate<const DestructionEvent&>::HandlerID DestructionSystem::OnDestruction(

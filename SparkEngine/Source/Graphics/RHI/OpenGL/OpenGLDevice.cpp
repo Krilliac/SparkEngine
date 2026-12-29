@@ -345,70 +345,72 @@ namespace Spark
 
             void GLPipelineState::ApplyBlendState() const
             {
-                const auto& rt0 = m_desc.blend.renderTargets[0];
-                if (rt0.blendEnable)
+                auto convertBlend = [](RHIBlendFactor f) -> GLenum
                 {
-                    glEnable(GL_BLEND);
-
-                    auto convertBlend = [](RHIBlendFactor f) -> GLenum
+                    switch (f)
                     {
-                        switch (f)
-                        {
-                        case RHIBlendFactor::Zero:
-                            return GL_ZERO;
-                        case RHIBlendFactor::One:
-                            return GL_ONE;
-                        case RHIBlendFactor::SrcColor:
-                            return GL_SRC_COLOR;
-                        case RHIBlendFactor::InvSrcColor:
-                            return GL_ONE_MINUS_SRC_COLOR;
-                        case RHIBlendFactor::SrcAlpha:
-                            return GL_SRC_ALPHA;
-                        case RHIBlendFactor::InvSrcAlpha:
-                            return GL_ONE_MINUS_SRC_ALPHA;
-                        case RHIBlendFactor::DstAlpha:
-                            return GL_DST_ALPHA;
-                        case RHIBlendFactor::InvDstAlpha:
-                            return GL_ONE_MINUS_DST_ALPHA;
-                        case RHIBlendFactor::DstColor:
-                            return GL_DST_COLOR;
-                        case RHIBlendFactor::InvDstColor:
-                            return GL_ONE_MINUS_DST_COLOR;
-                        default:
-                            return GL_ZERO;
-                        }
-                    };
+                    case RHIBlendFactor::Zero:
+                        return GL_ZERO;
+                    case RHIBlendFactor::One:
+                        return GL_ONE;
+                    case RHIBlendFactor::SrcColor:
+                        return GL_SRC_COLOR;
+                    case RHIBlendFactor::InvSrcColor:
+                        return GL_ONE_MINUS_SRC_COLOR;
+                    case RHIBlendFactor::SrcAlpha:
+                        return GL_SRC_ALPHA;
+                    case RHIBlendFactor::InvSrcAlpha:
+                        return GL_ONE_MINUS_SRC_ALPHA;
+                    case RHIBlendFactor::DstAlpha:
+                        return GL_DST_ALPHA;
+                    case RHIBlendFactor::InvDstAlpha:
+                        return GL_ONE_MINUS_DST_ALPHA;
+                    case RHIBlendFactor::DstColor:
+                        return GL_DST_COLOR;
+                    case RHIBlendFactor::InvDstColor:
+                        return GL_ONE_MINUS_DST_COLOR;
+                    default:
+                        return GL_ZERO;
+                    }
+                };
 
-                    auto convertOp = [](RHIBlendOp op) -> GLenum
-                    {
-                        switch (op)
-                        {
-                        case RHIBlendOp::Add:
-                            return GL_FUNC_ADD;
-                        case RHIBlendOp::Subtract:
-                            return GL_FUNC_SUBTRACT;
-                        case RHIBlendOp::RevSubtract:
-                            return GL_FUNC_REVERSE_SUBTRACT;
-                        case RHIBlendOp::Min:
-                            return GL_MIN;
-                        case RHIBlendOp::Max:
-                            return GL_MAX;
-                        default:
-                            return GL_FUNC_ADD;
-                        }
-                    };
-
-                    glBlendFuncSeparate(convertBlend(rt0.srcBlend), convertBlend(rt0.dstBlend),
-                                        convertBlend(rt0.srcBlendAlpha), convertBlend(rt0.dstBlendAlpha));
-                    glBlendEquationSeparate(convertOp(rt0.blendOp), convertOp(rt0.blendOpAlpha));
-                }
-                else
+                auto convertOp = [](RHIBlendOp op) -> GLenum
                 {
-                    glDisable(GL_BLEND);
-                }
+                    switch (op)
+                    {
+                    case RHIBlendOp::Add:
+                        return GL_FUNC_ADD;
+                    case RHIBlendOp::Subtract:
+                        return GL_FUNC_SUBTRACT;
+                    case RHIBlendOp::RevSubtract:
+                        return GL_FUNC_REVERSE_SUBTRACT;
+                    case RHIBlendOp::Min:
+                        return GL_MIN;
+                    case RHIBlendOp::Max:
+                        return GL_MAX;
+                    default:
+                        return GL_FUNC_ADD;
+                    }
+                };
 
-                glColorMask((rt0.writeMask & 0x01) ? GL_TRUE : GL_FALSE, (rt0.writeMask & 0x02) ? GL_TRUE : GL_FALSE,
-                            (rt0.writeMask & 0x04) ? GL_TRUE : GL_FALSE, (rt0.writeMask & 0x08) ? GL_TRUE : GL_FALSE);
+                // Indexed calls also reset every slot after switching out of independent mode.
+                for (GLuint i = 0; i < 8; ++i)
+                {
+                    const auto& rt = m_desc.blend.renderTargets[m_desc.blend.independentBlendEnable ? i : 0];
+                    if (rt.blendEnable)
+                    {
+                        glEnablei(GL_BLEND, i);
+                        glBlendFuncSeparatei(i, convertBlend(rt.srcBlend), convertBlend(rt.dstBlend),
+                                             convertBlend(rt.srcBlendAlpha), convertBlend(rt.dstBlendAlpha));
+                        glBlendEquationSeparatei(i, convertOp(rt.blendOp), convertOp(rt.blendOpAlpha));
+                    }
+                    else
+                    {
+                        glDisablei(GL_BLEND, i);
+                    }
+                    glColorMaski(i, (rt.writeMask & 1) != 0, (rt.writeMask & 2) != 0, (rt.writeMask & 4) != 0,
+                                 (rt.writeMask & 8) != 0);
+                }
             }
 
             // ============================================================================
@@ -628,21 +630,28 @@ namespace Spark
                 // submission causes severe GPU pipeline stalls. GL commands are
                 // flushed implicitly by swap or explicitly by WaitForIdle().
             }
-            void GLCommandList::Reset() {}
+            void GLCommandList::Reset()
+            {
+                m_lastBoundPipeline.reset();
+                m_currentVAO = 0;
+                m_currentProgram = 0;
+            }
 
             void GLCommandList::SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count,
                                                  IRHITexture* depthStencil)
             {
                 m_defaultFramebufferDepth = nullptr;
-                if (count == 0 || !renderTargets[0])
+                if (count > 8 || (count && !renderTargets))
+                    return;
+                if ((count == 0 && !depthStencil) || (count && !renderTargets[0]))
                 {
                     glBindFramebuffer(GL_FRAMEBUFFER, 0);
                     return;
                 }
 
-                auto* glTex = static_cast<GLTexture*>(renderTargets[0]);
+                auto* glTex = count ? static_cast<GLTexture*>(renderTargets[0]) : nullptr;
 
-                if (glTex->GetGLFramebuffer() == 0)
+                if (glTex && glTex->GetGLFramebuffer() == 0)
                 {
                     // Default framebuffer: its colour buffer is GL_BACK or, single-buffered, GL_FRONT
                     // (never GL_COLOR_ATTACHMENT0). glDrawBuffers rejects GL_FRONT, so the singular
@@ -689,12 +698,20 @@ namespace Spark
                                                   depthTex->GetGLTexture(), 0);
                     }
 
-                    std::vector<GLenum> drawBuffers(count);
-                    for (uint32_t i = 0; i < count; ++i)
-                        drawBuffers[i] = GL_COLOR_ATTACHMENT0 + i;
-                    glNamedFramebufferDrawBuffers(m_compositeFBO, static_cast<GLsizei>(count), drawBuffers.data());
-
                     glBindFramebuffer(GL_FRAMEBUFFER, m_compositeFBO);
+                    if (count == 0)
+                    {
+                        glDrawBuffer(GL_NONE);
+                        glReadBuffer(GL_NONE);
+                    }
+                    else
+                    {
+                        GLenum drawBuffers[8];
+                        for (uint32_t i = 0; i < count; ++i)
+                            drawBuffers[i] = renderTargets[i] ? GL_COLOR_ATTACHMENT0 + i : GL_NONE;
+                        glDrawBuffers(static_cast<GLsizei>(count), drawBuffers);
+                        glReadBuffer(GL_COLOR_ATTACHMENT0);
+                    }
                 }
 
                 if (m_statistics)
@@ -769,10 +786,10 @@ namespace Spark
                                    "GL: SetPipelineState called with null pipeline state");
                     return;
                 }
-                if (pipelineState == m_lastBoundPipeline)
-                    return; // Skip redundant GL state changes
-                m_lastBoundPipeline = pipelineState;
                 auto* glPSO = static_cast<GLPipelineState*>(pipelineState);
+                if (m_lastBoundPipeline.lock() == glPSO->GetSlotStrides())
+                    return;
+                m_lastBoundPipeline = glPSO->GetSlotStrides();
 
                 m_currentProgram = glPSO->GetGLProgram();
                 m_currentVAO = glPSO->GetGLVAO();
@@ -827,8 +844,11 @@ namespace Spark
             {
                 const VertexBufferBinding& binding = m_vertexBuffers[slot];
                 uint32_t stride = binding.stride;
-                if (stride == 0 && m_lastBoundPipeline)
-                    stride = static_cast<GLPipelineState*>(m_lastBoundPipeline)->GetSlotStride(slot);
+                if (stride == 0)
+                {
+                    if (auto strides = m_lastBoundPipeline.lock())
+                        stride = (*strides)[slot];
+                }
                 glVertexArrayVertexBuffer(m_currentVAO, slot, binding.buffer, static_cast<GLintptr>(binding.offset),
                                           static_cast<GLsizei>(stride));
             }
@@ -842,8 +862,9 @@ namespace Spark
                     return;
                 }
                 auto* glBuf = static_cast<GLBuffer*>(buffer);
-                m_vertexBuffers[slot] = {glBuf ? glBuf->GetGLBuffer() : 0, offset, glBuf ? glBuf->GetStride() : 0};
-                if (m_currentVAO != 0)
+                m_vertexBuffers[slot] = {glBuf ? glBuf->GetGLBuffer() : 0, offset,
+                                         glBuf ? glBuf->GetBindingStride(offset) : 0};
+                if (m_currentVAO != 0 && !m_lastBoundPipeline.expired())
                     ApplyVertexBuffer(slot);
             }
 
@@ -851,10 +872,10 @@ namespace Spark
             {
                 auto* glBuf = static_cast<GLBuffer*>(buffer);
                 m_boundIndexBuffer = glBuf ? glBuf->GetGLBuffer() : 0;
-                m_indexStride = (glBuf && glBuf->GetStride() == 2) ? 2 : 4;
+                m_indexStride = (glBuf && glBuf->GetBindingStride(offset) == 2) ? 2 : 4;
                 m_indexOffset = offset;
                 // GL_ELEMENT_ARRAY_BUFFER is VAO state; SetPipelineState re-applies it to the next VAO
-                if (m_currentVAO != 0)
+                if (m_currentVAO != 0 && !m_lastBoundPipeline.expired())
                     glVertexArrayElementBuffer(m_currentVAO, m_boundIndexBuffer);
             }
 
@@ -1869,7 +1890,7 @@ namespace Spark
                 // Interpret as OpenGL texture name (GLuint stored in pointer).
                 // Per the RHIDevice contract the wrapper does NOT own the resource.
                 return std::make_unique<GLTexture>(desc, static_cast<GLuint>(reinterpret_cast<uintptr_t>(nativeHandle)),
-                                                   0, GL_TEXTURE_2D, false);
+                                                   0, GetTextureTarget(desc), false);
             }
 
             std::unique_ptr<IRHIShader> GLDevice::CreateShader(const RHIShaderDesc& desc)
@@ -2245,12 +2266,21 @@ namespace Spark
                 auto* glTex = static_cast<GLTexture*>(texture);
                 const PixelFormat pixelFormat = glTex->GetFormat();
                 const RHITextureType type = glTex->GetDesc().type;
+                if (mipLevel >= glTex->GetDesc().mipLevels || mipLevel >= 32)
+                    return;
+                const bool fullVolume = type == RHITextureType::Texture3D && arraySlice == ALL_DEPTH_SLICES;
+                if (fullVolume)
+                    arraySlice = 0;
+                const uint32_t mipDepth = std::max(1u, glTex->GetDepth() >> mipLevel);
+                const GLsizei planes = fullVolume ? static_cast<GLsizei>(mipDepth) : 1;
+                if (type == RHITextureType::Texture3D && arraySlice >= mipDepth)
+                    return;
 
                 const uint32_t w = std::max(1u, glTex->GetWidth() >> mipLevel);
                 const uint32_t h = std::max(1u, glTex->GetHeight() >> mipLevel);
                 // Array layers and cube faces are the z coordinate of a DSA 3D upload
-                const bool layered = type == RHITextureType::Texture2DArray || type == RHITextureType::TextureCube ||
-                                     type == RHITextureType::TextureCubeArray;
+                const bool layered = type == RHITextureType::Texture3D || type == RHITextureType::Texture2DArray ||
+                                     type == RHITextureType::TextureCube || type == RHITextureType::TextureCubeArray;
                 const GLint layer = layered ? static_cast<GLint>(arraySlice) : 0;
 
                 // Rows of RHI uploads are tightly packed; GL's default 4-byte alignment skews
@@ -2260,10 +2290,10 @@ namespace Spark
                 if (IsCompressedFormat(pixelFormat))
                 {
                     const GLsizei imageSize =
-                        static_cast<GLsizei>(((w + 3) / 4) * ((h + 3) / 4) * GetFormatSize(pixelFormat));
+                        static_cast<GLsizei>(((w + 3) / 4) * ((h + 3) / 4) * GetFormatSize(pixelFormat) * planes);
                     const GLenum internalFormat = ConvertInternalFormat(pixelFormat);
                     if (layered)
-                        glCompressedTextureSubImage3D(glTex->GetGLTexture(), mipLevel, 0, 0, layer, w, h, 1,
+                        glCompressedTextureSubImage3D(glTex->GetGLTexture(), mipLevel, 0, 0, layer, w, h, planes,
                                                       internalFormat, imageSize, data);
                     else
                     {
@@ -2277,8 +2307,8 @@ namespace Spark
                     const GLenum formatType = ConvertFormatType(pixelFormat);
                     if (layered)
                     {
-                        glTextureSubImage3D(glTex->GetGLTexture(), mipLevel, 0, 0, layer, w, h, 1, format, formatType,
-                                            data);
+                        glTextureSubImage3D(glTex->GetGLTexture(), mipLevel, 0, 0, layer, w, h, planes, format,
+                                            formatType, data);
                     }
                     else
                     {

@@ -13,6 +13,12 @@ function(spark_add_installed_fps)
     file(GLOB_RECURSE _sources CONFIGURE_DEPENDS "${_source}/*.cpp")
 
     add_library(SparkGameFPSObjects OBJECT ${_sources})
+    if(DEFINED SPARK_GENERATED_INCLUDE_DIR
+       AND EXISTS "${SPARK_GENERATED_INCLUDE_DIR}/Spark/GeneratedVersion.h"
+       AND NOT EXISTS "${_public}/Spark/GeneratedVersion.h")
+        configure_file("${SPARK_GENERATED_INCLUDE_DIR}/Spark/GeneratedVersion.h"
+            "${_public}/Spark/GeneratedVersion.h" COPYONLY)
+    endif()
     set_target_properties(SparkGameFPSObjects PROPERTIES
         CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
@@ -28,11 +34,29 @@ function(spark_add_installed_fps)
         target_include_directories(SparkGameFPSObjects SYSTEM PRIVATE
             "$<TARGET_PROPERTY:SDL2::SDL2,INTERFACE_INCLUDE_DIRECTORIES>")
     endif()
+    # In-tree Windows builds inject the host ImGui context into the FPS HUD.
+    # Expose only the shared imgui headers (never SparkEngine/Source or other ThirdParty).
+    if(WIN32 AND SPARK_ENGINE_IMGUI_FOR_MODULES AND TARGET imgui)
+        target_compile_definitions(SparkGameFPSObjects PRIVATE SPARK_HAS_IMGUI=1)
+        target_include_directories(SparkGameFPSObjects SYSTEM PRIVATE
+            "$<TARGET_PROPERTY:imgui,INTERFACE_INCLUDE_DIRECTORIES>")
+    endif()
     if(MSVC)
         target_compile_options(SparkGameFPSObjects PRIVATE /bigobj /utf-8)
     endif()
 
-    # Use the installed module helper for platform linkage and the hash-bound
-    # sidecar. No engine usage requirement can propagate to the object target.
-    spark_add_game_module(SparkGameFPS $<TARGET_OBJECTS:SparkGameFPSObjects>)
+    # Negative boundary guard: refuse any private engine header path on SparkGameFPSObjects.
+    get_target_property(_fps_obj_includes SparkGameFPSObjects INCLUDE_DIRECTORIES)
+    foreach(_inc IN LISTS _fps_obj_includes)
+        if(_inc MATCHES "SparkEngine/Source" OR _inc MATCHES "include/SparkEngine")
+            message(FATAL_ERROR
+                "SparkGameFPSObjects must compile against the public SDK only; private include path leaked: ${_inc}")
+        endif()
+    endforeach()
+
+    # Use the module helper for platform linkage and the hash-bound sidecar.
+    # No private engine usage requirement can propagate to the object target.
+    if(NOT "OBJECTS_ONLY" IN_LIST ARGN)
+        spark_add_game_module(SparkGameFPS $<TARGET_OBJECTS:SparkGameFPSObjects>)
+    endif()
 endfunction()

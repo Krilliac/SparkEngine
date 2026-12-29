@@ -476,16 +476,21 @@ namespace Spark
                 const auto* tc = static_cast<const TagComponent*>(comp);
                 SerializedComponent sc;
                 sc.typeName = "TagComponent";
+                std::vector<std::string> sortedTags(tc->tags.begin(), tc->tags.end());
+                std::sort(sortedTags.begin(), sortedTags.end());
                 std::string tagList;
-                bool first = true;
-                for (const auto& tag : tc->tags)
+                for (size_t i = 0; i < sortedTags.size(); ++i)
                 {
-                    if (!first)
-                        tagList += ",";
-                    tagList += tag;
-                    first = false;
+                    if (i > 0)
+                        tagList += ',';
+                    for (char c : sortedTags[i])
+                    {
+                        if (c == '\\' || c == ',')
+                            tagList += '\\';
+                        tagList += c;
+                    }
                 }
-                sc.properties["tags"] = tagList;
+                sc.properties["tags"] = std::move(tagList);
                 return sc;
             },
             [](World& world, EntityID entity, const SerializedComponent& data)
@@ -494,13 +499,34 @@ namespace Spark
                 const std::string& tags = RequireString(data.properties, "tags");
                 if (!tags.empty())
                 {
-                    std::istringstream iss(tags);
-                    std::string tag;
-                    while (std::getline(iss, tag, ','))
+                    std::string current;
+                    bool escaping = false;
+                    for (char c : tags)
                     {
-                        if (!tag.empty())
-                            tc.tags.insert(tag);
+                        if (escaping)
+                        {
+                            current += c;
+                            escaping = false;
+                        }
+                        else if (c == '\\')
+                        {
+                            escaping = true;
+                        }
+                        else if (c == ',')
+                        {
+                            if (!current.empty())
+                                tc.tags.insert(std::move(current));
+                            current.clear();
+                        }
+                        else
+                        {
+                            current += c;
+                        }
                     }
+                    if (escaping)
+                        current += '\\';
+                    if (!current.empty())
+                        tc.tags.insert(std::move(current));
                 }
             });
 
@@ -1216,6 +1242,8 @@ namespace Spark
     bool SaveSystem::SaveExists(const std::string& slotName) const
     {
         const std::string path = GetSavePath(slotName);
+        if (path.empty())
+            return false;
         if (fs::exists(path))
             return true;
 

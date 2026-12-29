@@ -13,7 +13,7 @@ namespace SparkEditor::Utils
 {
     /**
      * Opens a native folder-chooser dialog and writes the chosen path to outPath.
-     * Windows: SHBrowseForFolderA. Linux/macOS: zenity, falling back to kdialog.
+     * Windows: SHBrowseForFolderW. Linux/macOS: zenity, falling back to kdialog.
      * @return true on success, false if the user cancelled or no dialog backend is available.
      */
     bool BrowseForFolder(std::string& outPath, const char* title = "Select Folder");

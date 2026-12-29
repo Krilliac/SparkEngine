@@ -17,6 +17,24 @@
 
 namespace MMO
 {
+    namespace
+    {
+        bool HasDisallowedControlChars(std::string_view text)
+        {
+            for (const char c : text)
+            {
+                const auto byte = static_cast<unsigned char>(c);
+                // Reject ASCII control characters (including ESC 0x1B for ANSI escape sequences,
+                // NUL, CR, LF, BEL, BS) and DEL 0x7F; allow printable text and horizontal tab.
+                if ((byte < 0x20 && c != '\t') || byte == 0x7F)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    } // namespace
+
     std::optional<MMOChatSystem::WirePayload> MMOChatSystem::DecodeWirePayload(const std::vector<uint8_t>& payload)
     {
         if (payload.size() < 2)
@@ -31,7 +49,8 @@ namespace MMO
         decoded.senderName = buf.ReadString();
         decoded.text = buf.ReadString();
         if (buf.HasError() || channelValue > static_cast<uint8_t>(ChatChannel::Whisper) || decoded.senderName.empty() ||
-            decoded.text.empty())
+            decoded.text.empty() || HasDisallowedControlChars(decoded.senderName) ||
+            HasDisallowedControlChars(decoded.text))
         {
             return std::nullopt;
         }

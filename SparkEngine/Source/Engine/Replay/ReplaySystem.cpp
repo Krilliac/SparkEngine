@@ -13,6 +13,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 
 namespace Spark
@@ -36,6 +37,8 @@ namespace Spark
 
     void ReplaySystem::SetRecordInterval(float seconds)
     {
+        if (!std::isfinite(seconds) || seconds <= 0.0f)
+            return;
         std::lock_guard lock(m_mutex);
         m_recordInterval = seconds;
     }
@@ -71,6 +74,8 @@ namespace Spark
 
     void ReplaySystem::RecordFrame(const std::vector<ReplayEntityState>& entities, float timestamp)
     {
+        if (!std::isfinite(timestamp))
+            return;
         std::lock_guard lock(m_mutex);
         if (!m_recording)
             return;
@@ -90,6 +95,8 @@ namespace Spark
 
     void ReplaySystem::RecordFrameTick(const std::vector<ReplayEntityState>& entities, float deltaSeconds)
     {
+        if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0f)
+            return;
         float timestamp = 0.0f;
         {
             // m_mutex is not recursive, so resolve the timestamp and release it
@@ -157,10 +164,10 @@ namespace Spark
 
     void ReplaySystem::UpdatePlayback(float deltaTime)
     {
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+            return;
         std::lock_guard lock(m_mutex);
         if (m_playbackState != PlaybackState::Playing)
-            return;
-        if (deltaTime <= 0.0f)
             return;
 
         m_playbackTime += deltaTime * m_playbackSpeed;
@@ -183,6 +190,8 @@ namespace Spark
 
     void ReplaySystem::SeekTo(float timestamp)
     {
+        if (!std::isfinite(timestamp))
+            return;
         std::lock_guard lock(m_mutex);
         m_playbackTime = std::clamp(timestamp, 0.0f, m_data.duration);
         m_currentFrameIndex = FindFrameIndex(m_playbackTime);
@@ -190,6 +199,8 @@ namespace Spark
 
     void ReplaySystem::SetPlaybackSpeed(float speed)
     {
+        if (!std::isfinite(speed))
+            return;
         std::lock_guard lock(m_mutex);
         m_playbackSpeed = speed;
     }
@@ -234,6 +245,131 @@ namespace Spark
         return &m_data.frames[m_currentFrameIndex];
     }
 
+    std::optional<ReplayFrame> ReplaySystem::GetCurrentFrameCopy() const
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_data.frames.empty())
+            return std::nullopt;
+        const size_t idx =
+            (m_currentFrameIndex < m_data.frames.size()) ? m_currentFrameIndex : (m_data.frames.size() - 1);
+        return m_data.frames[idx];
+    }
+
+    namespace
+    {
+        XMFLOAT3 LerpFloat3(const XMFLOAT3& a, const XMFLOAT3& b, float alpha)
+        {
+            return XMFLOAT3{a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha};
+        }
+
+        XMFLOAT4 NormalizeQuat(const XMFLOAT4& q)
+        {
+            const float lenSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+            if (!std::isfinite(lenSq) || lenSq <= 1e-12f)
+                return XMFLOAT4{0.0f, 0.0f, 0.0f, 1.0f};
+            const float invLen = 1.0f / std::sqrt(lenSq);
+            return XMFLOAT4{q.x * invLen, q.y * invLen, q.z * invLen, q.w * invLen};
+        }
+
+        XMFLOAT4 ShortestArcSlerp(const XMFLOAT4& rawA, const XMFLOAT4& rawB, float alpha)
+        {
+            const XMFLOAT4 qa = NormalizeQuat(rawA);
+            XMFLOAT4 qb = NormalizeQuat(rawB);
+
+            float dot = qa.x * qb.x + qa.y * qb.y + qa.z * qb.z + qa.w * qb.w;
+            if (dot < 0.0f)
+            {
+                qb.x = -qb.x;
+                qb.y = -qb.y;
+                qb.z = -qb.z;
+                qb.w = -qb.w;
+                dot = -dot;
+            }
+
+            if (dot > 0.9995f)
+            {
+                return NormalizeQuat(XMFLOAT4{qa.x + (qb.x - qa.x) * alpha, qa.y + (qb.y - qa.y) * alpha,
+                                              qa.z + (qb.z - qa.z) * alpha, qa.w + (qb.w - qa.w) * alpha});
+            }
+
+            const float clampedDot = std::clamp(dot, -1.0f, 1.0f);
+            const float theta = std::acos(clampedDot);
+            const float sinTheta = std::sin(theta);
+            if (sinTheta <= 1e-6f)
+                return qa;
+
+            const float wA = std::sin((1.0f - alpha) * theta) / sinTheta;
+            const float wB = std::sin(alpha * theta) / sinTheta;
+            return NormalizeQuat(
+                XMFLOAT4{qa.x * wA + qb.x * wB, qa.y * wA + qb.y * wB, qa.z * wA + qb.z * wB, qa.w * wA + qb.w * wB});
+        }
+    } // namespace
+
+    std::optional<ReplayFrame> ReplaySystem::SampleInterpolatedFrame(float timestamp) const
+    {
+        if (!std::isfinite(timestamp))
+            return std::nullopt;
+        std::lock_guard lock(m_mutex);
+        if (m_data.frames.empty())
+            return std::nullopt;
+
+        const float clampedTime =
+            std::clamp(timestamp, m_data.frames.front().timestamp, m_data.frames.back().timestamp);
+        const size_t idx = FindFrameIndex(clampedTime);
+        const ReplayFrame& frameA = m_data.frames[idx];
+        if (idx + 1 >= m_data.frames.size())
+            return frameA;
+
+        const ReplayFrame& frameB = m_data.frames[idx + 1];
+        const float span = frameB.timestamp - frameA.timestamp;
+        if (!std::isfinite(span) || span <= 0.0f)
+            return frameA;
+
+        const float alpha = std::clamp((clampedTime - frameA.timestamp) / span, 0.0f, 1.0f);
+
+        std::unordered_map<uint32_t, const ReplayEntityState*> nextById;
+        nextById.reserve(frameB.entities.size());
+        for (const auto& entityB : frameB.entities)
+            nextById.emplace(entityB.entityId, &entityB);
+
+        ReplayFrame result;
+        result.timestamp = clampedTime;
+        result.frameNumber = frameA.frameNumber;
+        result.entities.reserve(frameA.entities.size());
+
+        for (const auto& entityA : frameA.entities)
+        {
+            const auto itB = nextById.find(entityA.entityId);
+            if (itB == nextById.end())
+            {
+                result.entities.push_back(entityA);
+                continue;
+            }
+            const ReplayEntityState& entityB = *itB->second;
+            ReplayEntityState blended;
+            blended.entityId = entityA.entityId;
+            blended.position = LerpFloat3(entityA.position, entityB.position, alpha);
+            blended.rotation = ShortestArcSlerp(entityA.rotation, entityB.rotation, alpha);
+            blended.velocity = LerpFloat3(entityA.velocity, entityB.velocity, alpha);
+            blended.health = entityA.health + (entityB.health - entityA.health) * alpha;
+            blended.animationState = (alpha < 0.5f) ? entityA.animationState : entityB.animationState;
+            blended.flags = (alpha < 0.5f) ? entityA.flags : entityB.flags;
+            result.entities.push_back(blended);
+        }
+
+        return result;
+    }
+
+    std::optional<ReplayFrame> ReplaySystem::SampleInterpolatedFrame() const
+    {
+        float playbackTime = 0.0f;
+        {
+            std::lock_guard lock(m_mutex);
+            playbackTime = m_playbackTime;
+        }
+        return SampleInterpolatedFrame(playbackTime);
+    }
+
     std::vector<ReplayEvent> ReplaySystem::GetEventsNearTime(float windowSeconds) const
     {
         std::lock_guard lock(m_mutex);
@@ -254,6 +390,8 @@ namespace Spark
 
     void ReplaySystem::StartKillCam(float rewindSeconds, uint32_t focusEntity)
     {
+        if (!std::isfinite(rewindSeconds) || rewindSeconds < 0.0f)
+            return;
         // Take the lock once and touch every shared member under it. SeekTo() and
         // StopPlayback() also lock m_mutex (which is non-recursive), so their bodies are
         // inlined here rather than called, to avoid self-deadlock.
@@ -718,13 +856,14 @@ namespace Spark
         if (m_data.frames.empty())
             return 0;
 
-        auto it = std::lower_bound(m_data.frames.begin(), m_data.frames.end(), timestamp,
-                                   [](const ReplayFrame& f, float t) { return f.timestamp < t; });
+        // Return the active frame with timestamp <= requested timestamp (upper_bound - 1).
+        auto it = std::upper_bound(m_data.frames.begin(), m_data.frames.end(), timestamp,
+                                   [](float t, const ReplayFrame& f) { return t < f.timestamp; });
 
-        if (it == m_data.frames.end())
-            return m_data.frames.size() - 1;
+        if (it == m_data.frames.begin())
+            return 0;
 
-        return static_cast<size_t>(std::distance(m_data.frames.begin(), it));
+        return static_cast<size_t>(std::distance(m_data.frames.begin(), std::prev(it)));
     }
 
 } // namespace Spark

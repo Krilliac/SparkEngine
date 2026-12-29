@@ -431,6 +431,8 @@ namespace MMO
         m_inventory = data.inventory;
         m_crafting = data.craftingState;
         m_achievements = data.achievementState;
+        if (m_achievementSystem)
+            m_achievementSystem->SyncPlayerState(m_achievements);
         m_reputation = data.reputationState;
         m_dungeonState = data.dungeonState;
         m_lastPlayerX = data.posX;

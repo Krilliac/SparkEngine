@@ -180,8 +180,10 @@ namespace SparkLauncher
             switch (msg)
             {
             case WM_SIZE:
-                if (g_d3dDevice && wParam != SIZE_MINIMIZED)
+                if (g_d3dDevice && g_swapChain && wParam != SIZE_MINIMIZED && LOWORD(lParam) != 0 &&
+                    HIWORD(lParam) != 0)
                 {
+                    g_d3dContext->OMSetRenderTargets(0, nullptr, nullptr);
                     CleanupRenderTarget();
                     g_swapChain->ResizeBuffers(0, (UINT)LOWORD(lParam), (UINT)HIWORD(lParam), DXGI_FORMAT_UNKNOWN, 0);
                     CreateRenderTarget();
@@ -296,6 +298,10 @@ namespace SparkLauncher
 
     bool Backend_Init(const BackendWindowSpec& spec)
     {
+        if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS))
+        {
+            return false;
+        }
         // Before any window class exists, so every window of the process is per-monitor aware.
         Spark::Ui::EnableProcessDpiAwareness();
         g_minClientWidth = spec.minWidth;
@@ -367,6 +373,10 @@ namespace SparkLauncher
         ImGui::Render();
         const Spark::Ui::Rgba sunken = Spark::Ui::Get(Spark::Ui::ActiveTokens(), Spark::Ui::Role::SurfaceSunken);
         const float clear[] = {sunken.r, sunken.g, sunken.b, 1.0f};
+        if (!g_d3dContext || !g_mainRTV)
+        {
+            return;
+        }
         g_d3dContext->OMSetRenderTargets(1, &g_mainRTV, nullptr);
         g_d3dContext->ClearRenderTargetView(g_mainRTV, clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());

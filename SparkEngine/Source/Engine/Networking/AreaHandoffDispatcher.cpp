@@ -24,7 +24,11 @@ namespace Spark::Net
 
     void AreaHandoffDispatcher::SetParticipant(IAreaHandoffParticipant* participant)
     {
-        std::lock_guard lock(m_mutex);
+        std::unique_lock lock(m_mutex);
+        if (m_inFlightCallbacks > 0 && std::this_thread::get_id() != m_callbackThread)
+        {
+            m_callbackDone.wait(lock, [this] { return m_inFlightCallbacks == 0; });
+        }
         m_participant = participant;
     }
 
@@ -67,44 +71,75 @@ namespace Spark::Net
     void AreaHandoffDispatcher::Pump()
     {
         std::shared_ptr<Pending> pending;
-        std::unique_lock lock(m_mutex);
-        if (m_pending.empty() || m_stopped)
+        IAreaHandoffParticipant* participant = nullptr;
+        bool runCallback = false;
         {
-            return;
-        }
-        pending = m_pending.front();
-        m_pending.pop_front();
-        HandoffResult result = HandoffResult::Unavailable;
-        if (!pending->canceled && m_participant != nullptr)
-        {
-            switch (pending->phase)
+            std::unique_lock lock(m_mutex);
+            if (m_pending.empty() || m_stopped)
             {
-            case HandoffPhase::Prepare:
-                result = m_participant->Prepare(pending->request);
-                break;
-            case HandoffPhase::Transfer:
-                result = m_participant->Transfer(pending->request);
-                break;
-            case HandoffPhase::Commit:
-                result = m_participant->Commit(pending->request);
-                break;
-            case HandoffPhase::Acknowledge:
-                result = m_participant->Acknowledge(pending->request);
-                break;
-            case HandoffPhase::Abort:
-                result = m_participant->Abort(pending->request);
-                break;
+                return;
+            }
+            pending = m_pending.front();
+            m_pending.pop_front();
+            if (!pending->canceled && m_participant != nullptr)
+            {
+                participant = m_participant;
+                ++m_inFlightCallbacks;
+                m_callbackThread = std::this_thread::get_id();
+                runCallback = true;
             }
         }
-        pending->result = result;
-        pending->complete = true;
-        lock.unlock();
+
+        HandoffResult result = HandoffResult::Unavailable;
+        if (runCallback)
+        {
+            try
+            {
+                switch (pending->phase)
+                {
+                case HandoffPhase::Prepare:
+                    result = participant->Prepare(pending->request);
+                    break;
+                case HandoffPhase::Transfer:
+                    result = participant->Transfer(pending->request);
+                    break;
+                case HandoffPhase::Commit:
+                    result = participant->Commit(pending->request);
+                    break;
+                case HandoffPhase::Acknowledge:
+                    result = participant->Acknowledge(pending->request);
+                    break;
+                case HandoffPhase::Abort:
+                    result = participant->Abort(pending->request);
+                    break;
+                }
+            }
+            catch (...)
+            {
+                result = HandoffResult::Unavailable;
+            }
+        }
+
+        {
+            std::lock_guard lock(m_mutex);
+            if (runCallback)
+            {
+                --m_inFlightCallbacks;
+                if (m_inFlightCallbacks == 0)
+                {
+                    m_callbackThread = std::thread::id{};
+                    m_callbackDone.notify_all();
+                }
+            }
+            pending->result = result;
+            pending->complete = true;
+        }
         pending->completed.notify_one();
     }
 
     void AreaHandoffDispatcher::Stop() noexcept
     {
-        std::lock_guard lock(m_mutex);
+        std::unique_lock lock(m_mutex);
         m_stopped = true;
         for (const auto& pending : m_pending)
         {
@@ -113,6 +148,10 @@ namespace Spark::Net
             pending->completed.notify_one();
         }
         m_pending.clear();
+        if (m_inFlightCallbacks > 0 && std::this_thread::get_id() != m_callbackThread)
+        {
+            m_callbackDone.wait(lock, [this] { return m_inFlightCallbacks == 0; });
+        }
     }
 } // namespace Spark::Net
 #endif

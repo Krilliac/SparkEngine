@@ -36,6 +36,47 @@ namespace MMO
     {
         m_characters.clear();
         m_accountCharacters.clear();
+        m_persistence = nullptr;
+    }
+
+    void MMOCharacterSystem::SetPersistence(MMOPersistenceSystem* persistence)
+    {
+        m_persistence = persistence;
+        if (m_persistence && m_persistence->IsInitialized())
+        {
+            (void)RestoreFromPersistence();
+        }
+    }
+
+    size_t MMOCharacterSystem::RestoreFromPersistence()
+    {
+        if (!m_persistence || !m_persistence->IsInitialized())
+            return 0;
+
+        size_t restored = 0;
+        for (const CharacterSaveData& rec : m_persistence->ListAllCharacters())
+        {
+            if (rec.characterId == 0 || rec.accountId == 0 || rec.name.empty())
+                continue;
+            if (m_characters.contains(rec.characterId))
+                continue;
+
+            CharacterSummary summary;
+            summary.characterId = rec.characterId;
+            summary.name = rec.name;
+            summary.level = std::max(rec.level, 1);
+            summary.areaId = rec.areaId != 0 ? rec.areaId : 1u;
+            summary.areaName = (summary.areaId == 1) ? "TownSquare" : "Wilderness";
+            summary.playTimeHours = rec.playTime / 3600.0f;
+            summary.lastPlayed = rec.lastLogin;
+
+            m_characters[rec.characterId] = std::move(summary);
+            auto& acctChars = m_accountCharacters[rec.accountId];
+            if (std::find(acctChars.begin(), acctChars.end(), rec.characterId) == acctChars.end())
+                acctChars.push_back(rec.characterId);
+            ++restored;
+        }
+        return restored;
     }
 
     void MMOCharacterSystem::RegisterDefaultRaces()
@@ -288,6 +329,17 @@ namespace MMO
         {
             result.errorMessage = "Character id allocation failed";
             return result;
+        }
+
+        if (m_persistence && m_persistence->IsInitialized())
+        {
+            CharacterSaveData initialSave = BuildNewCharacterData(accountId, request);
+            initialSave.characterId = characterId;
+            if (!m_persistence->SaveCharacterSync(initialSave))
+            {
+                result.errorMessage = "Character persistence failed";
+                return result;
+            }
         }
 
         CharacterSummary summary;

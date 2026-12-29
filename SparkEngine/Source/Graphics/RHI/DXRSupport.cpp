@@ -11,6 +11,8 @@
 #include <sstream>
 #include <cstring>
 #include <algorithm>
+#include <array>
+#include <limits>
 
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <d3d12.h>
@@ -68,7 +70,18 @@ namespace Spark::Graphics
         ComPtr<ID3D12Device5> dxrDevice;
         ComPtr<ID3D12StateObject> psos[4]; // reflections, shadows, AO, GI
         ComPtr<ID3D12RootSignature> globalRootSignature;
-        ComPtr<ID3D12CommandAllocator> commandAllocator;
+        // Render-thread-only submission ring. Each slot owns temporary GPU inputs until its fence completes.
+        struct SubmissionResources
+        {
+            ComPtr<ID3D12CommandAllocator> commandAllocator;
+            std::vector<ComPtr<ID3D12Resource>> resources;
+            uint64_t fenceValue = 0;
+        };
+        std::array<SubmissionResources, 2> submissions;
+        uint32_t submissionIndex = 0;
+        ComPtr<ID3D12Fence> submissionFence;
+        uint64_t nextFenceValue = 1;
+        bool submissionFailed = false;
         ComPtr<ID3D12GraphicsCommandList4> commandList;
         ComPtr<ID3D12CommandQueue> commandQueue;
         ComPtr<ID3D12DescriptorHeap> cbvSrvUavHeap;
@@ -86,12 +99,8 @@ namespace Spark::Graphics
         ComPtr<ID3D12Resource> missTables[4];
         ComPtr<ID3D12Resource> hitGroupTables[4];
 
-        // Per-frame constant buffer (camera + light data) shared by all
-        // four trace dispatches in a frame. Mapped persistently for
-        // simple update — DXR is dispatched once per effect per frame so
-        // a single CB is enough; we recreate when the upload size grows.
+        // Current upload slice. Submitted slices are retained by the fenced submission ring.
         ComPtr<ID3D12Resource> frameConstantBuffer;
-        UINT frameConstantBufferSize = 0;
 
         // Output textures (one UAV per RT effect: reflections, shadows,
         // AO, GI). Created lazily inside DispatchRT once the output
@@ -102,6 +111,8 @@ namespace Spark::Graphics
 
         // Acceleration structure resources (owned by ComPtr)
         std::vector<ComPtr<ID3D12Resource>> blasResources;
+        std::vector<ComPtr<ID3D12Resource>> blasVertexBuffers;
+        std::vector<ComPtr<ID3D12Resource>> blasIndexBuffers;
         ComPtr<ID3D12Resource> tlasResource;
 
         // Scratch buffer pool — reused across AS builds
@@ -115,6 +126,54 @@ namespace Spark::Graphics
     };
 
     static std::unique_ptr<DXRInternalState> s_dxrState;
+
+    // Render-thread-only. Allocator reset and upload reuse happen only after the slot's GPU fence completes.
+    static bool BeginCommands(DXRInternalState& state)
+    {
+        if (state.submissionFailed)
+            return false;
+        auto& submission = state.submissions[state.submissionIndex];
+        if (state.submissionFence->GetCompletedValue() < submission.fenceValue)
+        {
+            if (FAILED(state.submissionFence->SetEventOnCompletion(submission.fenceValue, nullptr)))
+            {
+                return false;
+            }
+        }
+        submission.resources.clear();
+        return SUCCEEDED(submission.commandAllocator->Reset()) &&
+               SUCCEEDED(state.commandList->Reset(submission.commandAllocator.Get(), nullptr));
+    }
+
+    // Every submitted temporary, including replaced scratch buffers, stays owned by the current fenced slot.
+    static bool SubmitCommands(DXRInternalState& state)
+    {
+        if (FAILED(state.commandList->Close()))
+        {
+            return false;
+        }
+        ID3D12CommandList* lists[] = {state.commandList.Get()};
+        state.commandQueue->ExecuteCommandLists(1, lists);
+        const uint64_t fenceValue = state.nextFenceValue;
+        if (FAILED(state.commandQueue->Signal(state.submissionFence.Get(), fenceValue)))
+        {
+            // Never recycle an untracked submission or wait for a value that was never signaled.
+            state.submissionFailed = true;
+            return false;
+        }
+        ++state.nextFenceValue;
+        state.submissions[state.submissionIndex].fenceValue = fenceValue;
+        state.submissionIndex = (state.submissionIndex + 1u) % static_cast<uint32_t>(state.submissions.size());
+        return true;
+    }
+
+    static void RetainResource(DXRInternalState& state, const ComPtr<ID3D12Resource>& resource)
+    {
+        if (resource)
+        {
+            state.submissions[state.submissionIndex].resources.push_back(resource);
+        }
+    }
 
     // Read a pre-compiled .cso DXIL blob from disk into a vector. Returns
     // empty vector on failure (logged once at error level — caller treats
@@ -142,8 +201,12 @@ namespace Spark::Graphics
 
     // Create an UPLOAD-heap buffer pre-filled with `bytes` bytes from `src`.
     // Used by per-PSO shader-table construction.
-    static ComPtr<ID3D12Resource> CreateUploadBufferWithData(ID3D12Device5* device, const void* src, UINT bytes)
+    static ComPtr<ID3D12Resource> CreateUploadBufferWithData(ID3D12Device5* device, const void* src, uint64_t bytes)
     {
+        if (!src || bytes == 0 || bytes > std::numeric_limits<size_t>::max())
+        {
+            return nullptr;
+        }
         D3D12_HEAP_PROPERTIES heapProps{};
         heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
         D3D12_RESOURCE_DESC desc{};
@@ -163,8 +226,12 @@ namespace Spark::Graphics
         void* mapped = nullptr;
         if (SUCCEEDED(buf->Map(0, nullptr, &mapped)) && mapped)
         {
-            memcpy(mapped, src, bytes);
+            memcpy(mapped, src, static_cast<size_t>(bytes));
             buf->Unmap(0, nullptr);
+        }
+        else
+        {
+            return nullptr;
         }
         return buf;
     }
@@ -183,10 +250,11 @@ namespace Spark::Graphics
             const auto desc = state.outputTextures[effectIndex]->GetDesc();
             if (desc.Width == state.outputWidth && desc.Height == state.outputHeight)
                 return; // up to date
+            RetainResource(state, state.outputTextures[effectIndex]);
             state.outputTextures[effectIndex].Reset();
         }
 
-        if (state.outputWidth == 0 || state.outputHeight == 0)
+        if (!state.frameConstantBuffer || !state.tlasResource || state.outputWidth == 0 || state.outputHeight == 0)
             return;
 
         D3D12_HEAP_PROPERTIES heapProps{};
@@ -210,9 +278,10 @@ namespace Spark::Graphics
     // Ensure scratch buffer is at least `requiredSize` bytes
     static void EnsureScratchBuffer(DXRInternalState& state, uint64_t requiredSize)
     {
-        if (state.scratchBufferSize >= requiredSize)
+        if (state.scratchBuffer && state.scratchBufferSize >= requiredSize)
             return;
 
+        RetainResource(state, state.scratchBuffer);
         state.scratchBuffer.Reset();
         state.scratchBufferSize = std::max(requiredSize, static_cast<uint64_t>(1 << 20)); // min 1MB
 
@@ -278,16 +347,36 @@ namespace Spark::Graphics
                                                      IID_PPV_ARGS(&state.globalRootSignature)));
     }
 
-    static ComPtr<ID3D12Resource> BuildBLASResource(DXRInternalState& state, const BLASDesc& desc, uint64_t& outSize)
+    static ComPtr<ID3D12Resource> BuildBLASResource(DXRInternalState& state, const BLASDesc& desc, uint64_t& outSize,
+                                                    ComPtr<ID3D12Resource>& vertices, ComPtr<ID3D12Resource>& indices)
     {
+        if (!desc.vertexData || desc.vertexCount == 0 || desc.vertexStride < sizeof(float) * 3 ||
+            (desc.indexCount > 0 && !desc.indexData) || !BeginCommands(state))
+        {
+            return nullptr;
+        }
+        vertices = CreateUploadBufferWithData(state.dxrDevice.Get(), desc.vertexData,
+                                              static_cast<uint64_t>(desc.vertexCount) * desc.vertexStride);
+        if (desc.indexCount > 0)
+        {
+            indices = CreateUploadBufferWithData(state.dxrDevice.Get(), desc.indexData,
+                                                 static_cast<uint64_t>(desc.indexCount) * sizeof(uint32_t));
+        }
+        if (!vertices || (desc.indexCount > 0 && !indices))
+        {
+            state.commandList->Close();
+            return nullptr;
+        }
         D3D12_RAYTRACING_GEOMETRY_DESC geomDesc = {};
         geomDesc.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
         geomDesc.Flags = desc.isOpaque ? D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE : D3D12_RAYTRACING_GEOMETRY_FLAG_NONE;
         geomDesc.Triangles.VertexCount = desc.vertexCount;
         geomDesc.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
         geomDesc.Triangles.VertexBuffer.StrideInBytes = desc.vertexStride;
+        geomDesc.Triangles.VertexBuffer.StartAddress = vertices->GetGPUVirtualAddress();
         geomDesc.Triangles.IndexCount = desc.indexCount;
-        geomDesc.Triangles.IndexFormat = DXGI_FORMAT_R32_UINT;
+        geomDesc.Triangles.IndexFormat = indices ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_UNKNOWN;
+        geomDesc.Triangles.IndexBuffer = indices ? indices->GetGPUVirtualAddress() : 0;
 
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs = {};
         inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
@@ -319,10 +408,16 @@ namespace Spark::Graphics
                                                             nullptr, IID_PPV_ARGS(&blasBuffer))))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "DXR failed to create BLAS for '%s'", desc.meshName.c_str());
+            state.commandList->Close();
             return nullptr;
         }
 
         EnsureScratchBuffer(state, prebuild.ScratchDataSizeInBytes);
+        if (!state.scratchBuffer)
+        {
+            state.commandList->Close();
+            return nullptr;
+        }
 
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC buildDesc = {};
         buildDesc.Inputs = inputs;
@@ -335,6 +430,17 @@ namespace Spark::Graphics
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
         barrier.UAV.pResource = blasBuffer.Get();
         state.commandList->ResourceBarrier(1, &barrier);
+        barrier.UAV.pResource = state.scratchBuffer.Get();
+        state.commandList->ResourceBarrier(1, &barrier);
+
+        RetainResource(state, vertices);
+        RetainResource(state, indices);
+        RetainResource(state, blasBuffer);
+        RetainResource(state, state.scratchBuffer);
+        if (!SubmitCommands(state))
+        {
+            return nullptr;
+        }
 
         return blasBuffer;
     }
@@ -349,12 +455,20 @@ namespace Spark::Graphics
         if (!state.psos[psoIndex] || !state.rayGenTables[psoIndex] || !state.missTables[psoIndex] ||
             !state.hitGroupTables[psoIndex])
             return;
-        if (state.outputWidth == 0 || state.outputHeight == 0)
+        if (!state.frameConstantBuffer || !state.tlasResource || state.outputWidth == 0 || state.outputHeight == 0)
             return;
+
+        if (!BeginCommands(state))
+        {
+            return;
+        }
 
         EnsureOutputTexture(state, psoIndex);
         if (!state.outputTextures[psoIndex])
+        {
+            state.commandList->Close();
             return;
+        }
 
         auto* cmdList = state.commandList.Get();
 
@@ -397,39 +511,35 @@ namespace Spark::Graphics
 
         if (state.timestampQueryHeap)
             cmdList->EndQuery(state.timestampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, tsBegin + 1);
+        RetainResource(state, state.frameConstantBuffer);
+        RetainResource(state, state.tlasResource);
+        RetainResource(state, state.outputTextures[psoIndex]);
+        SubmitCommands(state);
     }
 
     // Update the per-frame constant buffer with view data for an effect.
     // Layout matches the `RTConstants` cbuffer in the four DXR HLSL files.
     static void UpdateFrameConstants(DXRInternalState& state, const XMMATRIX& viewProj, const XMFLOAT3& cameraPos,
                                      const XMFLOAT3& lightDir, float maxDistance, int maxBounces, int samplesPerPixel,
-                                     float roughnessThreshold)
+                                     float roughnessThreshold, float aoPower = 1.5f, float softShadowRadius = 0.05f)
     {
-        struct RTConstants
-        {
-            XMFLOAT4X4 invViewProj;
-            XMFLOAT3 cameraPosition;
-            float maxDistance;
-            int maxBounces;
-            int samplesPerPixel;
-            float roughnessThreshold;
-            float padding;
-            XMFLOAT3 lightDirection;
-            float padding2;
-        } cb{};
+        DXRFrameConstants cb{};
 
         XMMATRIX inv = XMMatrixInverse(nullptr, viewProj);
         XMStoreFloat4x4(&cb.invViewProj, XMMatrixTranspose(inv));
         cb.cameraPosition = cameraPos;
         cb.maxDistance = maxDistance;
         cb.maxBounces = maxBounces;
-        cb.samplesPerPixel = samplesPerPixel;
+        cb.samplesPerPixel = std::max(samplesPerPixel, 1);
         cb.roughnessThreshold = roughnessThreshold;
         cb.lightDirection = lightDir;
+        cb.aoPower = aoPower;
+        cb.softShadowRadius = softShadowRadius;
+        cb.lightIntensity = 1.0f;
 
-        // Allocate / grow the per-frame constant buffer if needed.
-        const UINT requiredSize = AlignTo(static_cast<UINT>(sizeof(RTConstants)), 256);
-        if (state.frameConstantBufferSize < requiredSize)
+        // Constant-buffer views require a 256-byte-aligned upload slice.
+        const UINT requiredSize = AlignTo(static_cast<UINT>(sizeof(DXRFrameConstants)), 256);
+        // A fresh slice per dispatch prevents another effect from overwriting an in-flight b0 upload.
         {
             state.frameConstantBuffer.Reset();
             D3D12_HEAP_PROPERTIES heap{};
@@ -446,7 +556,6 @@ namespace Spark::Graphics
                                                                 D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
                                                                 IID_PPV_ARGS(&state.frameConstantBuffer))))
                 return;
-            state.frameConstantBufferSize = requiredSize;
         }
 
         void* mapped = nullptr;
@@ -454,6 +563,10 @@ namespace Spark::Graphics
         {
             memcpy(mapped, &cb, sizeof(cb));
             state.frameConstantBuffer->Unmap(0, nullptr);
+        }
+        else
+        {
+            state.frameConstantBuffer.Reset();
         }
     }
 
@@ -510,25 +623,39 @@ namespace Spark::Graphics
             return false;
         }
 
-        hr = dxrDevice->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
-                                               IID_PPV_ARGS(&s_dxrState->commandAllocator));
-        if (FAILED(hr))
+        for (auto& submission : s_dxrState->submissions)
+        {
+            hr = dxrDevice->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                   IID_PPV_ARGS(&submission.commandAllocator));
+            if (FAILED(hr))
+            {
+                s_dxrState.reset();
+                return false;
+            }
+        }
+
+        ComPtr<ID3D12GraphicsCommandList> baseCmdList;
+        hr = dxrDevice->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                          s_dxrState->submissions[0].commandAllocator.Get(), nullptr,
+                                          IID_PPV_ARGS(&baseCmdList));
+        if (SUCCEEDED(hr))
+            baseCmdList.As(&s_dxrState->commandList);
+        if (!s_dxrState->commandList || FAILED(s_dxrState->commandList->Close()) ||
+            FAILED(dxrDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&s_dxrState->submissionFence))))
         {
             s_dxrState.reset();
             return false;
         }
 
-        ComPtr<ID3D12GraphicsCommandList> baseCmdList;
-        hr = dxrDevice->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, s_dxrState->commandAllocator.Get(),
-                                          nullptr, IID_PPV_ARGS(&baseCmdList));
-        if (SUCCEEDED(hr))
-            baseCmdList.As(&s_dxrState->commandList);
-
         D3D12_COMMAND_QUEUE_DESC queueDesc = {};
         queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
         hr = dxrDevice->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&s_dxrState->commandQueue));
-        if (SUCCEEDED(hr))
-            s_dxrState->commandQueue->GetTimestampFrequency(&s_dxrState->gpuTimestampFrequency);
+        if (FAILED(hr))
+        {
+            s_dxrState.reset();
+            return false;
+        }
+        s_dxrState->commandQueue->GetTimestampFrequency(&s_dxrState->gpuTimestampFrequency);
 
         // CBV/SRV/UAV descriptor heap for RT bindings
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc = {};
@@ -699,19 +826,12 @@ namespace Spark::Graphics
 #ifdef SPARK_PLATFORM_WINDOWS
         if (s_dxrState)
         {
-            if (s_dxrState->commandQueue && s_dxrState->dxrDevice)
+            if (s_dxrState->submissionFence)
             {
-                ComPtr<ID3D12Fence> fence;
-                if (SUCCEEDED(s_dxrState->dxrDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
+                if (FAILED(s_dxrState->submissionFence->SetEventOnCompletion(s_dxrState->nextFenceValue - 1, nullptr)))
                 {
-                    s_dxrState->commandQueue->Signal(fence.Get(), 1);
-                    HANDLE event = CreateEvent(nullptr, FALSE, FALSE, nullptr);
-                    if (event)
-                    {
-                        fence->SetEventOnCompletion(1, event);
-                        WaitForSingleObject(event, 5000);
-                        CloseHandle(event);
-                    }
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "DXR: Failed to wait for shutdown fence");
+                    return;
                 }
             }
             s_dxrState.reset(); // All ComPtrs release automatically
@@ -743,11 +863,15 @@ namespace Spark::Graphics
         if (m_isInitialized && s_dxrState && s_dxrState->commandList)
         {
             uint64_t blasSize = 0;
-            auto blasBuffer = BuildBLASResource(*s_dxrState, desc, blasSize);
+            ComPtr<ID3D12Resource> vertices;
+            ComPtr<ID3D12Resource> indices;
+            auto blasBuffer = BuildBLASResource(*s_dxrState, desc, blasSize, vertices, indices);
             if (blasBuffer)
             {
                 data.internalIndex = static_cast<uint32_t>(s_dxrState->blasResources.size());
                 s_dxrState->blasResources.push_back(std::move(blasBuffer));
+                s_dxrState->blasVertexBuffers.push_back(std::move(vertices));
+                s_dxrState->blasIndexBuffers.push_back(std::move(indices));
             }
             data.size = blasSize;
         }
@@ -781,6 +905,12 @@ namespace Spark::Graphics
             return;
 
         auto& blasBuffer = s_dxrState->blasResources[blasData.internalIndex];
+        if (!blasBuffer || !BeginCommands(*s_dxrState))
+        {
+            return;
+        }
+        auto& vertices = s_dxrState->blasVertexBuffers[blasData.internalIndex];
+        auto& indices = s_dxrState->blasIndexBuffers[blasData.internalIndex];
 
         D3D12_RAYTRACING_GEOMETRY_DESC geomDesc = {};
         geomDesc.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
@@ -789,8 +919,10 @@ namespace Spark::Graphics
         geomDesc.Triangles.VertexCount = blasData.desc.vertexCount;
         geomDesc.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
         geomDesc.Triangles.VertexBuffer.StrideInBytes = blasData.desc.vertexStride;
+        geomDesc.Triangles.VertexBuffer.StartAddress = vertices->GetGPUVirtualAddress();
         geomDesc.Triangles.IndexCount = blasData.desc.indexCount;
-        geomDesc.Triangles.IndexFormat = DXGI_FORMAT_R32_UINT;
+        geomDesc.Triangles.IndexFormat = indices ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_UNKNOWN;
+        geomDesc.Triangles.IndexBuffer = indices ? indices->GetGPUVirtualAddress() : 0;
 
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs = {};
         inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
@@ -803,6 +935,11 @@ namespace Spark::Graphics
         D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO prebuild = {};
         s_dxrState->dxrDevice->GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuild);
         EnsureScratchBuffer(*s_dxrState, prebuild.UpdateScratchDataSizeInBytes);
+        if (!s_dxrState->scratchBuffer)
+        {
+            s_dxrState->commandList->Close();
+            return;
+        }
 
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC buildDesc = {};
         buildDesc.Inputs = inputs;
@@ -816,6 +953,13 @@ namespace Spark::Graphics
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
         barrier.UAV.pResource = blasBuffer.Get();
         s_dxrState->commandList->ResourceBarrier(1, &barrier);
+        barrier.UAV.pResource = s_dxrState->scratchBuffer.Get();
+        s_dxrState->commandList->ResourceBarrier(1, &barrier);
+        RetainResource(*s_dxrState, blasBuffer);
+        RetainResource(*s_dxrState, vertices);
+        RetainResource(*s_dxrState, indices);
+        RetainResource(*s_dxrState, s_dxrState->scratchBuffer);
+        SubmitCommands(*s_dxrState);
 #endif
     }
 
@@ -828,7 +972,18 @@ namespace Spark::Graphics
         auto& data = m_blasList[blasIndex];
         if (data.internalIndex != UINT32_MAX && s_dxrState && data.internalIndex < s_dxrState->blasResources.size())
         {
+            // A TLAS or dispatch may still reference the BLAS even after the application's handle is released.
+            if (FAILED(s_dxrState->submissionFence->SetEventOnCompletion(s_dxrState->nextFenceValue - 1, nullptr)))
+            {
+                return;
+            }
             s_dxrState->blasResources[data.internalIndex].Reset();
+            s_dxrState->blasVertexBuffers[data.internalIndex].Reset();
+            s_dxrState->blasIndexBuffers[data.internalIndex].Reset();
+            s_dxrState->tlasResource.Reset();
+            m_tlasInternalIndex = UINT32_MAX;
+            m_tlasSize = 0;
+            m_tlasInstanceCount = 0;
         }
 #endif
 
@@ -847,11 +1002,17 @@ namespace Spark::Graphics
         if (!m_isInitialized || !s_dxrState || instances.empty())
             return;
 
-        std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instanceDescs(instances.size());
-        for (size_t i = 0; i < instances.size(); i++)
+        std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instanceDescs;
+        instanceDescs.reserve(instances.size());
+        for (const auto& src : instances)
         {
-            auto& dst = instanceDescs[i];
-            const auto& src = instances[i];
+            if (src.blasIndex >= m_blasList.size())
+                continue;
+            const auto index = m_blasList[src.blasIndex].internalIndex;
+            if (index >= s_dxrState->blasResources.size() || !s_dxrState->blasResources[index])
+                continue;
+            auto& dst = instanceDescs.emplace_back();
+            dst.AccelerationStructure = s_dxrState->blasResources[index]->GetGPUVirtualAddress();
 
             for (int row = 0; row < 3; row++)
                 for (int col = 0; col < 4; col++)
@@ -861,17 +1022,10 @@ namespace Spark::Graphics
             dst.InstanceMask = src.instanceMask;
             dst.InstanceContributionToHitGroupIndex = src.hitGroupIndex;
             dst.Flags = D3D12_RAYTRACING_INSTANCE_FLAG_NONE;
-
-            if (src.blasIndex < m_blasList.size())
-            {
-                uint32_t intIdx = m_blasList[src.blasIndex].internalIndex;
-                if (intIdx != UINT32_MAX && intIdx < s_dxrState->blasResources.size() &&
-                    s_dxrState->blasResources[intIdx])
-                {
-                    dst.AccelerationStructure = s_dxrState->blasResources[intIdx]->GetGPUVirtualAddress();
-                }
-            }
         }
+        m_tlasInstanceCount = static_cast<uint32_t>(instanceDescs.size());
+        if (instanceDescs.empty())
+            return;
 
         auto instanceBufferSize = instanceDescs.size() * sizeof(D3D12_RAYTRACING_INSTANCE_DESC);
         D3D12_HEAP_PROPERTIES uploadHeap = {};
@@ -886,19 +1040,26 @@ namespace Spark::Graphics
         bufDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
         ComPtr<ID3D12Resource> instanceBuffer;
-        s_dxrState->dxrDevice->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &bufDesc,
-                                                       D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                                       IID_PPV_ARGS(&instanceBuffer));
+        if (FAILED(s_dxrState->dxrDevice->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &bufDesc,
+                                                                  D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                                  IID_PPV_ARGS(&instanceBuffer))))
+        {
+            return;
+        }
         void* mapped = nullptr;
         if (FAILED(instanceBuffer->Map(0, nullptr, &mapped)) || !mapped)
             return;
         memcpy(mapped, instanceDescs.data(), instanceBufferSize);
         instanceBuffer->Unmap(0, nullptr);
+        if (!BeginCommands(*s_dxrState))
+        {
+            return;
+        }
 
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs = {};
         inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
         inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
-        inputs.NumDescs = static_cast<UINT>(instances.size());
+        inputs.NumDescs = m_tlasInstanceCount;
         inputs.InstanceDescs = instanceBuffer->GetGPUVirtualAddress();
         inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
 
@@ -907,18 +1068,30 @@ namespace Spark::Graphics
 
         // Release old TLAS via ComPtr reset
         if (m_tlasInternalIndex != UINT32_MAX)
+        {
+            RetainResource(*s_dxrState, s_dxrState->tlasResource);
             s_dxrState->tlasResource.Reset();
+        }
 
         D3D12_HEAP_PROPERTIES defaultHeap = {};
         defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
         bufDesc.Width = prebuild.ResultDataMaxSizeInBytes;
         bufDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
-        s_dxrState->dxrDevice->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &bufDesc,
-                                                       D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, nullptr,
-                                                       IID_PPV_ARGS(&s_dxrState->tlasResource));
+        if (FAILED(s_dxrState->dxrDevice->CreateCommittedResource(
+                &defaultHeap, D3D12_HEAP_FLAG_NONE, &bufDesc, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
+                nullptr, IID_PPV_ARGS(&s_dxrState->tlasResource))))
+        {
+            s_dxrState->commandList->Close();
+            return;
+        }
 
         EnsureScratchBuffer(*s_dxrState, prebuild.ScratchDataSizeInBytes);
+        if (!s_dxrState->scratchBuffer)
+        {
+            s_dxrState->commandList->Close();
+            return;
+        }
 
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC buildDesc = {};
         buildDesc.Inputs = inputs;
@@ -931,12 +1104,26 @@ namespace Spark::Graphics
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
         barrier.UAV.pResource = s_dxrState->tlasResource.Get();
         s_dxrState->commandList->ResourceBarrier(1, &barrier);
+        barrier.UAV.pResource = s_dxrState->scratchBuffer.Get();
+        s_dxrState->commandList->ResourceBarrier(1, &barrier);
+
+        RetainResource(*s_dxrState, instanceBuffer);
+        RetainResource(*s_dxrState, s_dxrState->scratchBuffer);
+        RetainResource(*s_dxrState, s_dxrState->tlasResource);
+        for (const auto& resource : s_dxrState->blasResources)
+        {
+            RetainResource(*s_dxrState, resource);
+        }
+        if (!SubmitCommands(*s_dxrState))
+        {
+            return;
+        }
 
         m_tlasInternalIndex = 0;
         m_tlasSize = prebuild.ResultDataMaxSizeInBytes;
 
-        SPARK_LOG_INFO(Spark::LogCategory::Graphics, "DXR: Built TLAS with %zu instances (%llu KB)", instances.size(),
-                       static_cast<unsigned long long>(m_tlasSize / 1024));
+        SPARK_LOG_INFO(Spark::LogCategory::Graphics, "DXR: Built TLAS with %zu instances (%llu KB)",
+                       instanceDescs.size(), static_cast<unsigned long long>(m_tlasSize / 1024));
 #endif
     }
 
@@ -966,7 +1153,7 @@ namespace Spark::Graphics
         XMMATRIX identity = XMMatrixIdentity();
         XMFLOAT3 origin{0.0f, 0.0f, 0.0f};
         UpdateFrameConstants(*s_dxrState, identity, origin, lightDirection, 1000.0f, 1,
-                             m_settings.shadows.samplesPerPixel, 0.0f);
+                             m_settings.shadows.samplesPerPixel, 0.0f, 1.5f, m_settings.shadows.softShadowRadius);
         DispatchRT(*s_dxrState, 1, 2);
 #endif
     }
@@ -980,7 +1167,7 @@ namespace Spark::Graphics
             return;
         const XMFLOAT3 dummyLight{0.0f, -1.0f, 0.0f};
         UpdateFrameConstants(*s_dxrState, viewProj, cameraPos, dummyLight, m_settings.ambientOcclusion.radius, 1,
-                             m_settings.ambientOcclusion.samplesPerPixel, 0.0f);
+                             m_settings.ambientOcclusion.samplesPerPixel, 0.0f, m_settings.ambientOcclusion.power);
         DispatchRT(*s_dxrState, 2, 4);
 #endif
     }

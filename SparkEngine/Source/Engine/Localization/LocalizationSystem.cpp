@@ -86,21 +86,39 @@ namespace Spark
     {
         std::lock_guard<std::mutex> lock(m_mutex);
 
-        // Try current language first
-        auto currentIt = m_languages.find(m_currentLanguage);
-        if (currentIt != m_languages.end() && currentIt->second.HasEntry(key))
+        // Helper that walks a BCP-47 / POSIX locale hierarchy (e.g. "fr-CA" -> "fr",
+        // "zh-Hant-TW" -> "zh-Hant" -> "zh", supporting '-' and '_' separators).
+        auto tryLookupWithParents = [this, &key](const std::string& locale, std::string& outValue) -> bool
         {
-            return currentIt->second.GetEntry(key);
+            std::string candidate = locale;
+            while (!candidate.empty())
+            {
+                auto it = m_languages.find(candidate);
+                if (it != m_languages.end() && it->second.HasEntry(key))
+                {
+                    outValue = it->second.GetEntry(key);
+                    return true;
+                }
+                const size_t sep = candidate.find_last_of("-_");
+                if (sep == std::string::npos)
+                {
+                    break;
+                }
+                candidate.resize(sep);
+            }
+            return false;
+        };
+
+        std::string resolved;
+        if (tryLookupWithParents(m_currentLanguage, resolved))
+        {
+            return resolved;
         }
 
-        // Fall back to fallback language
-        if (m_currentLanguage != m_fallbackLanguage)
+        // Fall back to configured fallback language (and its parent tags, default "en")
+        if (m_currentLanguage != m_fallbackLanguage && tryLookupWithParents(m_fallbackLanguage, resolved))
         {
-            auto fallbackIt = m_languages.find(m_fallbackLanguage);
-            if (fallbackIt != m_languages.end() && fallbackIt->second.HasEntry(key))
-            {
-                return fallbackIt->second.GetEntry(key);
-            }
+            return resolved;
         }
 
         return key; // Return the key itself

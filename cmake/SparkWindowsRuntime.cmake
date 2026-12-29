@@ -36,23 +36,9 @@ function(spark_internal_runtime_headers target)
     target_compile_definitions(${target} PRIVATE "$<TARGET_PROPERTY:SparkEngineLib,INTERFACE_COMPILE_DEFINITIONS>")
 endfunction()
 
-function(spark_install_windows_runtime)
-    get_target_property(_definitions SparkEngineLib INTERFACE_COMPILE_DEFINITIONS)
-    target_compile_definitions(SparkRuntime INTERFACE ${_definitions})
-    install(TARGETS SparkRuntime EXPORT SparkRuntimeTargets
-        RUNTIME DESTINATION bin COMPONENT ${SPARK_INSTALL_COMPONENT_RUNTIME}
-        ARCHIVE DESTINATION lib COMPONENT ${SPARK_INSTALL_COMPONENT_SDK})
-    # A standalone SDK prefix must also be usable without the runtime component.
-    install(FILES "$<TARGET_FILE:SparkRuntime>" DESTINATION bin COMPONENT ${SPARK_INSTALL_COMPONENT_SDK})
-    install(EXPORT SparkRuntimeTargets FILE SparkRuntimeTargets.cmake NAMESPACE Spark::
-        DESTINATION lib/cmake/SparkEngine COMPONENT ${SPARK_INSTALL_COMPONENT_SDK})
-
-    # A minimal standalone prefix for game developers. There is no copy of the
-    # engine archive, internal headers or static tool dependency exports here.
-    install(FILES "$<TARGET_FILE:SparkRuntime>" DESTINATION bin COMPONENT game-sdk EXCLUDE_FROM_ALL)
-    install(FILES "$<TARGET_LINKER_FILE:SparkRuntime>" DESTINATION lib COMPONENT game-sdk EXCLUDE_FROM_ALL)
-    install(EXPORT SparkRuntimeTargets FILE SparkRuntimeTargets.cmake NAMESPACE Spark::
-        DESTINATION lib/cmake/SparkEngine COMPONENT game-sdk EXCLUDE_FROM_ALL)
+# Shared zero-private-header files installed into the minimal `game-sdk` component
+# across Windows and POSIX hosts.
+function(spark_install_game_sdk_common)
     spark_install_tracked_directory(SOURCE SparkSDK/Include/Spark DESTINATION include/Spark COMPONENT game-sdk)
     install(FILES "${SPARK_GENERATED_INCLUDE_DIR}/Spark/GeneratedVersion.h"
         DESTINATION include/Spark COMPONENT game-sdk EXCLUDE_FROM_ALL)
@@ -69,4 +55,43 @@ function(spark_install_windows_runtime)
     install(FILES "${CMAKE_SOURCE_DIR}/SparkSDK/README.md" "${CMAKE_SOURCE_DIR}/SparkSDK/API-REFERENCE.md"
         "${CMAKE_SOURCE_DIR}/SparkSDK/MIGRATION.md"
         DESTINATION share/SparkEngine/sdk COMPONENT game-sdk EXCLUDE_FROM_ALL)
+endfunction()
+
+function(spark_install_windows_runtime)
+    get_target_property(_definitions SparkEngineLib INTERFACE_COMPILE_DEFINITIONS)
+    target_compile_definitions(SparkRuntime INTERFACE ${_definitions})
+    set(_runtime_export_targets SparkRuntime)
+    if(TARGET SparkPublicSDK)
+        list(APPEND _runtime_export_targets SparkPublicSDK)
+    endif()
+    install(TARGETS ${_runtime_export_targets} EXPORT SparkRuntimeTargets
+        RUNTIME DESTINATION bin COMPONENT ${SPARK_INSTALL_COMPONENT_RUNTIME}
+        ARCHIVE DESTINATION lib COMPONENT ${SPARK_INSTALL_COMPONENT_SDK})
+    # A standalone SDK prefix must also be usable without the runtime component.
+    install(FILES "$<TARGET_FILE:SparkRuntime>" DESTINATION bin COMPONENT ${SPARK_INSTALL_COMPONENT_SDK})
+    install(EXPORT SparkRuntimeTargets FILE SparkRuntimeTargets.cmake NAMESPACE Spark::
+        DESTINATION lib/cmake/SparkEngine COMPONENT ${SPARK_INSTALL_COMPONENT_SDK})
+
+    # A minimal standalone prefix for game developers. There is no copy of the
+    # engine archive, internal headers or static tool dependency exports here.
+    install(FILES "$<TARGET_FILE:SparkRuntime>" DESTINATION bin COMPONENT game-sdk EXCLUDE_FROM_ALL)
+    install(FILES "$<TARGET_LINKER_FILE:SparkRuntime>" DESTINATION lib COMPONENT game-sdk EXCLUDE_FROM_ALL)
+    install(EXPORT SparkRuntimeTargets FILE SparkRuntimeTargets.cmake NAMESPACE Spark::
+        DESTINATION lib/cmake/SparkEngine COMPONENT game-sdk EXCLUDE_FROM_ALL)
+    spark_install_game_sdk_common()
+endfunction()
+
+function(spark_install_posix_game_sdk)
+    get_target_property(_definitions SparkEngineLib INTERFACE_COMPILE_DEFINITIONS)
+    if(_definitions)
+        target_compile_definitions(SparkPublicSDK INTERFACE ${_definitions})
+    endif()
+    install(TARGETS SparkPublicSDK EXPORT SparkPublicSDKTargets
+        INCLUDES DESTINATION include)
+    install(EXPORT SparkPublicSDKTargets FILE SparkPublicSDKTargets.cmake NAMESPACE Spark::
+        DESTINATION lib/cmake/SparkEngine COMPONENT ${SPARK_INSTALL_COMPONENT_SDK})
+    # Zero-private-header standalone game SDK component on Linux/macOS.
+    install(EXPORT SparkPublicSDKTargets FILE SparkPublicSDKTargets.cmake NAMESPACE Spark::
+        DESTINATION lib/cmake/SparkEngine COMPONENT game-sdk EXCLUDE_FROM_ALL)
+    spark_install_game_sdk_common()
 endfunction()

@@ -2013,6 +2013,26 @@ if(SPARK_VULKAN_AVAILABLE)
 endif()
 
 # ---------------------------------------------------------------------
+# 9.45) SparkPublicSDK — header-pure public SDK interface target
+# ---------------------------------------------------------------------
+include(cmake/SparkWindowsRuntime.cmake)
+add_library(SparkPublicSDK INTERFACE)
+add_library(Spark::SparkPublicSDK ALIAS SparkPublicSDK)
+if(WIN32)
+    target_link_libraries(SparkPublicSDK INTERFACE SparkRuntime)
+else()
+    spark_apply_cxx_runtime(SparkPublicSDK INTERFACE "${SPARK_CXX_RUNTIME}")
+    target_include_directories(SparkPublicSDK INTERFACE
+        $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/SparkSDK/Include>
+        $<BUILD_INTERFACE:${SPARK_GENERATED_INCLUDE_DIR}>
+        $<INSTALL_INTERFACE:include>)
+    target_compile_features(SparkPublicSDK INTERFACE cxx_std_23)
+    if(APPLE)
+        target_link_options(SparkPublicSDK INTERFACE "LINKER:-undefined,dynamic_lookup")
+    endif()
+endif()
+
+# ---------------------------------------------------------------------
 # 9.5) Build game modules from GameModules/ directory (auto-discovery)
 #
 # Drop a game module folder into GameModules/ with a CMakeLists.txt and
@@ -2903,6 +2923,8 @@ endfunction()
 
 if(TARGET SparkRuntime)
     spark_install_windows_runtime()
+elseif(TARGET SparkPublicSDK)
+    spark_install_posix_game_sdk()
 endif()
 set(_SPARK_INSTALL_TARGETS SparkEngineLib)
 foreach(_spark_dependency SparkAssetPipelineCore miniz spark_sodium tinyexr zstd tinyobjloader stb_image cgltf miniaudio nlohmann_json glad Jolt Recast Detour angelscript)

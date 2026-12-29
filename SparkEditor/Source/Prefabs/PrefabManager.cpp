@@ -6,7 +6,8 @@
  */
 
 #include "PrefabManager.h"
-#include "../SceneSystem/SceneComponentCodec.h"
+#include "PrefabComponentFields.h"
+#include <iterator>
 #include "Utils/SaveFileDurability.h"
 #include "Utils/ContainerUtils.h"
 #include "Utils/LogMacros.h"
@@ -98,7 +99,18 @@ namespace SparkEditor
                 for (auto* comp : comps)
                 {
                     SerializedComponent sc;
-                    sc.typeName = std::to_string(static_cast<uint32_t>(comp->type));
+                    const char* typeName = SceneComponentTypeName(comp->type);
+                    PrefabComponentFields payload;
+                    std::string error;
+                    if (!typeName || !EncodeSceneComponentPayload(*comp, payload, error))
+                    {
+                        SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Cannot encode prefab component: %s",
+                                        error.c_str());
+                        return nullptr;
+                    }
+                    sc.typeName = typeName;
+                    sc.properties = std::move(payload.fields);
+                    sc.properties["schema"] = static_cast<int>(SCENE_COMPONENT_SCHEMA_VERSION);
                     sc.properties["enabled"] = comp->enabled;
                     prefab.AddComponent(sc);
                 }
@@ -163,8 +175,8 @@ namespace SparkEditor
             obj.name = prefabName;
             obj.active = true;
 
-            // Materialize the template: full transform (rotation included) plus the component type list, so
-            // an instance of a prefab carrying Camera/RigidBody/Collider is not a bare SceneObject.
+            // Stage all records before publishing the object. Never leave dangling type declarations.
+            std::vector<Component> records;
             for (const auto& comp : it->second.GetComponents())
             {
                 if (comp.typeName == "Transform")
@@ -198,11 +210,81 @@ namespace SparkEditor
                                    prefabName.c_str(), comp.typeName.c_str());
                     continue;
                 }
-                if (!Spark::ContainerUtils::Contains(obj.componentTypes, componentType))
-                    obj.componentTypes.push_back(componentType);
+                if (Spark::ContainerUtils::Contains(obj.componentTypes, componentType))
+                    return 0;
+
+                Component record;
+                record.objectID = newId;
+                record.type = componentType;
+                std::string error;
+                if (auto enabled = comp.properties.find("enabled"); enabled != comp.properties.end())
+                {
+                    const auto* flag = std::get_if<bool>(&enabled->second);
+                    if (!flag)
+                        return 0;
+                    record.enabled = *flag;
+                }
+                if (auto schema = comp.properties.find("schema"); schema != comp.properties.end())
+                {
+                    const auto* version = std::get_if<int>(&schema->second);
+                    PrefabComponentFields payload;
+                    payload.fields = comp.properties;
+                    if (!version || *version != static_cast<int>(SCENE_COMPONENT_SCHEMA_VERSION) ||
+                        !DecodeSceneComponentPayload(componentType, payload, record, error))
+                        return 0;
+                }
+                else
+                {
+                    // Older templates (including samples) have only partial, unversioned fields.
+                    if (!InitializeDefaultSceneComponentPayload(record, error))
+                        return 0;
+                    PrefabComponentFields defaults;
+                    if (!EncodeSceneComponentPayload(record, defaults, error))
+                        return 0;
+                    defaults.fields["enabled"] = record.enabled;
+                    defaults.fields["schema"] = static_cast<int>(SCENE_COMPONENT_SCHEMA_VERSION);
+                    for (const auto& [key, value] : comp.properties)
+                    {
+                        if (key.starts_with("payload."))
+                            return 0;
+                        std::string name = key;
+                        if (componentType == ComponentType::CAMERA)
+                        {
+                            if (key == "fov")
+                                name = "fieldOfView";
+                            else if (key == "nearClip")
+                                name = "nearPlane";
+                            else if (key == "farClip")
+                                name = "farPlane";
+                        }
+                        if (key == "meshPath")
+                            name = "meshAssetPath";
+                        if (componentType == ComponentType::COLLIDER && key == "type")
+                        {
+                            if (const auto* shape = std::get_if<std::string>(&value))
+                            {
+                                if (*shape == "Capsule")
+                                    defaults.fields["payload.type"] = std::to_string(Collider::CAPSULE);
+                                else if (*shape == "Box")
+                                    defaults.fields["payload.type"] = std::to_string(Collider::BOX);
+                            }
+                            continue;
+                        }
+                        auto field = defaults.fields.find("payload." + name);
+                        if (field != defaults.fields.end() && field->second.index() == value.index())
+                            field->second = value;
+                    }
+                    if (!DecodeSceneComponentPayload(componentType, defaults, record, error))
+                        return 0;
+                }
+                obj.componentTypes.push_back(componentType);
+                records.push_back(std::move(record));
             }
 
+            m_scene->components.reserve(m_scene->components.size() + records.size());
             m_scene->objects.push_back(std::move(obj));
+            m_scene->components.insert(m_scene->components.end(), std::make_move_iterator(records.begin()),
+                                       std::make_move_iterator(records.end()));
 
             SPARK_LOG_INFO(Spark::LogCategory::Editor, "Instantiated prefab '%s' as entity %llu", prefabName.c_str(),
                            (unsigned long long)newId);

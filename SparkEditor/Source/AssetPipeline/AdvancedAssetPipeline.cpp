@@ -6,6 +6,7 @@
  */
 
 #include "AdvancedAssetPipeline.h"
+#include "AssetDatabaseText.h"
 #include "Utils/ContainerUtils.h"
 #include "Utils/LogMacros.h"
 #include "Utils/Validate.h"
@@ -236,8 +237,11 @@ namespace SparkEditor
             m_batchOperations.clear();
         }
 
-        m_processors.clear();
-        m_processorMap.clear();
+        {
+            std::lock_guard<std::mutex> lock(m_processorMutex);
+            m_processors.clear();
+            m_processorMap.clear();
+        }
 
         m_isInitialized = false;
     }
@@ -264,6 +268,7 @@ namespace SparkEditor
         }
 
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Registering asset processor: %s", processor->GetName().c_str());
+        std::lock_guard<std::mutex> lock(m_processorMutex);
         // Build extension map
         for (const auto& ext : processor->GetSupportedExtensions())
         {
@@ -815,7 +820,11 @@ namespace SparkEditor
             return;
         }
 
-        AssetImportSettings settings = m_currentImportSettings;
+        AssetImportSettings settings;
+        {
+            std::lock_guard<std::mutex> lock(m_settingsMutex);
+            settings = m_currentImportSettings;
+        }
         settings.overwriteExisting = true;
 
         ProcessAssetsBatch(assetPaths, settings, std::move(progressCallback), nullptr);
@@ -858,48 +867,48 @@ namespace SparkEditor
         std::lock_guard<std::mutex> lock(m_metadataMutex);
 
         file << "SPARK_ASSET_DATABASE\n";
-        file << "VERSION 1\n";
+        file << "VERSION 2\n";
         file << "ASSET_COUNT " << m_assetMetadata.size() << "\n";
         file << "\n";
 
         for (const auto& [path, metadata] : m_assetMetadata)
         {
             file << "BEGIN_ASSET\n";
-            file << "GUID " << metadata.guid << "\n";
-            file << "SOURCE " << metadata.sourceFilePath << "\n";
-            file << "PROCESSED " << metadata.processedFilePath << "\n";
+            file << "GUID " << EscapeAssetDatabaseString(metadata.guid) << "\n";
+            file << "SOURCE " << EscapeAssetDatabaseString(metadata.sourceFilePath) << "\n";
+            file << "PROCESSED " << EscapeAssetDatabaseString(metadata.processedFilePath) << "\n";
             file << "TYPE " << static_cast<int>(metadata.type) << "\n";
             file << "SOURCE_SIZE " << metadata.sourceFileSize << "\n";
             file << "PROCESSED_SIZE " << metadata.processedFileSize << "\n";
             file << "STATUS " << static_cast<int>(metadata.status) << "\n";
-            file << "CHECKSUM " << metadata.checksum << "\n";
-            file << "PROCESSOR " << metadata.processorName << "\n";
+            file << "CHECKSUM " << EscapeAssetDatabaseString(metadata.checksum) << "\n";
+            file << "PROCESSOR " << EscapeAssetDatabaseString(metadata.processorName) << "\n";
             file << "PROCESSING_TIME " << metadata.processingTime << "\n";
 
             if (!metadata.errorMessage.empty())
             {
-                file << "ERROR " << metadata.errorMessage << "\n";
+                file << "ERROR " << EscapeAssetDatabaseString(metadata.errorMessage) << "\n";
             }
 
             if (!metadata.thumbnailPath.empty())
             {
-                file << "THUMBNAIL " << metadata.thumbnailPath << "\n";
+                file << "THUMBNAIL " << EscapeAssetDatabaseString(metadata.thumbnailPath) << "\n";
             }
 
             for (const auto& dep : metadata.dependencies)
             {
-                file << "DEPENDENCY " << dep << "\n";
+                file << "DEPENDENCY " << EscapeAssetDatabaseString(dep) << "\n";
             }
 
             for (const auto& [key, value] : metadata.customData)
             {
-                file << "CUSTOM " << key << " " << value << "\n";
+                file << "CUSTOM " << EscapeAssetDatabaseString(key) << " " << EscapeAssetDatabaseString(value) << "\n";
             }
 
             file << "END_ASSET\n\n";
         }
 
-        return true;
+        return file.good();
     }
 
     bool AdvancedAssetPipeline::ImportAssetDatabase(const std::string& filePath)
@@ -918,121 +927,187 @@ namespace SparkEditor
             return false;
         }
 
-        // Skip version and count lines
-        std::getline(file, line); // VERSION
-        std::getline(file, line); // ASSET_COUNT
-        std::getline(file, line); // blank line
+        if (!std::getline(file, line) || (line != "VERSION 1" && line != "VERSION 2"))
+        {
+            return false;
+        }
+        const bool escaped = line == "VERSION 2";
+        if (!std::getline(file, line) || !line.starts_with("ASSET_COUNT "))
+        {
+            return false;
+        }
+        size_t expectedCount = 0;
+        if (!ParseAssetNumber(std::string_view(line).substr(12), expectedCount))
+        {
+            return false;
+        }
 
-        std::lock_guard<std::mutex> lock(m_metadataMutex);
-        m_assetMetadata.clear();
-
+        // Parse transactionally before publishing, preserving the old database on failure.
+        std::unordered_map<std::string, AssetMetadata> imported;
         AssetMetadata currentMetadata;
         bool inAsset = false;
-
         while (std::getline(file, line))
         {
             if (line.empty())
             {
                 continue;
             }
-
             if (line == "BEGIN_ASSET")
             {
-                currentMetadata = AssetMetadata();
+                if (inAsset)
+                {
+                    return false;
+                }
+                currentMetadata = AssetMetadata{};
                 inAsset = true;
                 continue;
             }
-
             if (line == "END_ASSET")
             {
-                if (inAsset && !currentMetadata.sourceFilePath.empty())
+                if (!inAsset || currentMetadata.sourceFilePath.empty() ||
+                    !imported.emplace(currentMetadata.sourceFilePath, currentMetadata).second)
                 {
-                    m_assetMetadata[currentMetadata.sourceFilePath] = currentMetadata;
-                    m_dependencyGraph.AddAsset(currentMetadata.sourceFilePath);
+                    return false;
                 }
                 inAsset = false;
                 continue;
             }
-
             if (!inAsset)
             {
-                continue;
+                return false;
             }
 
-            std::istringstream iss(line);
-            std::string tag;
-            iss >> tag;
-
+            const auto separator = line.find(' ');
+            if (separator == std::string::npos)
+            {
+                return false;
+            }
+            const std::string tag = line.substr(0, separator);
+            const std::string_view value = std::string_view(line).substr(separator + 1);
+            const auto readString = [&](std::string& output)
+            {
+                if (escaped)
+                {
+                    return DecodeAssetDatabaseString(value, output);
+                }
+                output = value;
+                return true;
+            };
+            bool valid = true;
             if (tag == "GUID")
             {
-                iss >> currentMetadata.guid;
+                valid = readString(currentMetadata.guid);
             }
             else if (tag == "SOURCE")
             {
-                std::getline(iss >> std::ws, currentMetadata.sourceFilePath);
+                valid = readString(currentMetadata.sourceFilePath);
             }
             else if (tag == "PROCESSED")
             {
-                std::getline(iss >> std::ws, currentMetadata.processedFilePath);
+                valid = readString(currentMetadata.processedFilePath);
             }
             else if (tag == "TYPE")
             {
-                int type;
-                iss >> type;
-                currentMetadata.type = static_cast<AssetType>(type);
+                int type = 0;
+                valid = ParseAssetNumber(value, type) &&
+                        ((type >= 0 && type <= static_cast<int>(AssetType::COMPUTE_SHADER)) ||
+                         type == static_cast<int>(AssetType::CUSTOM));
+                if (valid)
+                {
+                    currentMetadata.type = static_cast<AssetType>(type);
+                }
             }
             else if (tag == "SOURCE_SIZE")
             {
-                iss >> currentMetadata.sourceFileSize;
+                valid = ParseAssetNumber(value, currentMetadata.sourceFileSize);
             }
             else if (tag == "PROCESSED_SIZE")
             {
-                iss >> currentMetadata.processedFileSize;
+                valid = ParseAssetNumber(value, currentMetadata.processedFileSize);
             }
             else if (tag == "STATUS")
             {
-                int status;
-                iss >> status;
-                currentMetadata.status = static_cast<ProcessingStatus>(status);
+                int status = 0;
+                valid = ParseAssetNumber(value, status) && status >= 0 &&
+                        status <= static_cast<int>(ProcessingStatus::CANCELLED);
+                if (valid)
+                {
+                    currentMetadata.status = static_cast<ProcessingStatus>(status);
+                }
             }
             else if (tag == "CHECKSUM")
             {
-                iss >> currentMetadata.checksum;
+                valid = readString(currentMetadata.checksum);
             }
             else if (tag == "PROCESSOR")
             {
-                std::getline(iss >> std::ws, currentMetadata.processorName);
+                valid = readString(currentMetadata.processorName);
             }
             else if (tag == "PROCESSING_TIME")
             {
-                iss >> currentMetadata.processingTime;
+                valid =
+                    ParseAssetNumber(value, currentMetadata.processingTime) && currentMetadata.processingTime >= 0.0f;
             }
             else if (tag == "ERROR")
             {
-                std::getline(iss >> std::ws, currentMetadata.errorMessage);
+                valid = readString(currentMetadata.errorMessage);
             }
             else if (tag == "THUMBNAIL")
             {
-                std::getline(iss >> std::ws, currentMetadata.thumbnailPath);
+                valid = readString(currentMetadata.thumbnailPath);
             }
             else if (tag == "DEPENDENCY")
             {
-                std::string dep;
-                std::getline(iss >> std::ws, dep);
-                currentMetadata.dependencies.push_back(dep);
+                std::string dependency;
+                valid = readString(dependency);
+                if (valid)
+                {
+                    currentMetadata.dependencies.push_back(std::move(dependency));
+                }
             }
             else if (tag == "CUSTOM")
             {
-                std::string key, value;
-                iss >> key;
-                std::getline(iss >> std::ws, value);
-                currentMetadata.customData[key] = value;
+                const auto split = value.find(' ');
+                if (split == std::string_view::npos)
+                {
+                    return false;
+                }
+                std::string key(value.substr(0, split));
+                std::string customValue(value.substr(split + 1));
+                if (escaped)
+                {
+                    valid = DecodeAssetDatabaseString(value.substr(0, split), key) &&
+                            DecodeAssetDatabaseString(value.substr(split + 1), customValue);
+                }
+                if (valid)
+                {
+                    currentMetadata.customData[std::move(key)] = std::move(customValue);
+                }
+            }
+            if (!valid)
+            {
+                return false;
             }
         }
+        if (file.bad() || inAsset || imported.size() != expectedCount)
+        {
+            return false;
+        }
 
-        // Rebuild dependency graph
-        UpdateDependencyGraph();
-
+        AssetDependencyGraph graph;
+        for (const auto& [path, metadata] : imported)
+        {
+            graph.AddAsset(path);
+            for (const auto& dependency : metadata.dependencies)
+            {
+                graph.AddDependency(path, dependency);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_metadataMutex);
+            m_assetMetadata = std::move(imported);
+            m_dependencyGraph = std::move(graph);
+        }
         return true;
     }
 

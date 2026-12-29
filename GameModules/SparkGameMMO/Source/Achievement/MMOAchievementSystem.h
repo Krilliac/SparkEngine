@@ -14,6 +14,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace MMO
@@ -96,6 +97,63 @@ namespace MMO
         void SetStat(AchievementState& state, const std::string& statKey, int value);
         void ForceComplete(AchievementState& state, uint32_t achId);
         void InitializePlayerState(AchievementState& state) const;
+        /// Rehydrate progress entries, points, and titles for a persisted AchievementState
+        /// whose completedIds/stats were loaded without runtime progress vectors.
+        void SyncPlayerState(AchievementState& state) const;
+
+        /// Ensure an AchievementProgress entry exists for `def` (creating or resizing its
+        /// criteriaProgress vector if missing) and evaluate its criteria against `state.stats`.
+        /// Returns true if the achievement newly satisfied all criteria and is not yet completed.
+        static inline bool EvaluateAchievementProgress(AchievementState& state, const AchievementDef& def)
+        {
+            AchievementProgress* target = nullptr;
+            for (auto& prog : state.progress)
+            {
+                if (prog.achievementId == def.id)
+                {
+                    target = &prog;
+                    break;
+                }
+            }
+            if (!target)
+            {
+                AchievementProgress prog;
+                prog.achievementId = def.id;
+                prog.criteriaProgress.resize(def.criteria.size());
+                prog.completed = state.completedIds.count(def.id) > 0;
+                state.progress.push_back(std::move(prog));
+                target = &state.progress.back();
+            }
+            else if (target->criteriaProgress.size() != def.criteria.size())
+            {
+                target->criteriaProgress.resize(def.criteria.size());
+            }
+
+            if (state.completedIds.count(def.id) > 0)
+            {
+                target->completed = true;
+                for (auto& cp : target->criteriaProgress)
+                    cp.completed = true;
+                return false;
+            }
+            if (target->completed)
+                return false;
+
+            bool allDone = !def.criteria.empty();
+            for (size_t i = 0; i < def.criteria.size(); ++i)
+            {
+                auto& cp = target->criteriaProgress[i];
+                auto statIt = state.stats.find(def.criteria[i].trackingKey);
+                if (statIt != state.stats.end())
+                    cp.current = statIt->second;
+
+                if (cp.current >= def.criteria[i].requiredCount)
+                    cp.completed = true;
+                else
+                    allDone = false;
+            }
+            return allDone;
+        }
 
         float GetCompletionPercent(const AchievementState& state) const;
         size_t GetAchievementCount() const { return m_achievements.size(); }

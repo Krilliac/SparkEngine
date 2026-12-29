@@ -8,6 +8,7 @@
 #pragma once
 
 #include <chrono>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -181,6 +182,9 @@ namespace SparkEditor
 
         // UI system
         std::unique_ptr<EditorUI> m_ui;
+        // The crash callback owns this value separately from the application.
+        // Only lock-free notification is permitted on the faulting thread.
+        std::shared_ptr<std::atomic<bool>> m_crashRecoveryRequested;
 
         // Plugin system
         EditorPluginManager m_pluginManager;

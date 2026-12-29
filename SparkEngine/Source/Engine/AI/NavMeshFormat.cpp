@@ -258,24 +258,27 @@ namespace Spark::AI
 
         // Spatial vertex welding within distSq < 0.001f (~3.16 cm) using a 3D cell hash
         // so shared edges across unwelded triangle soup resolve in O(V + T log T) instead of O(T^2).
-        constexpr float kWeldDistSq = 0.001f;
-        constexpr float kCellSize = 0.032f; // > sqrt(0.001f), so neighbors always lie within 3x3x3 cells
-        constexpr float kInvCellSize = 1.0f / kCellSize;
+        // Cell coordinates are computed in double / int64_t and absurd magnitudes (> 1e7f) are
+        // rejected so float-to-int conversion and cx + dx can never trigger UB (DB-SEC-06 / S4-MED-04).
+        constexpr double kWeldDistSq = 0.001;
+        constexpr double kCellSize = 0.032; // > sqrt(0.001), so neighbors always lie within 3x3x3 cells
+        constexpr double kInvCellSize = 1.0 / kCellSize;
+        constexpr float kMaxWeldCoord = 1.0e7f;
 
         struct CellKey
         {
-            int32_t x = 0;
-            int32_t y = 0;
-            int32_t z = 0;
+            int64_t x = 0;
+            int64_t y = 0;
+            int64_t z = 0;
             bool operator==(const CellKey&) const = default;
         };
         struct CellHash
         {
             size_t operator()(const CellKey& k) const noexcept
             {
-                uint64_t h = static_cast<uint64_t>(static_cast<uint32_t>(k.x)) * 73856093ULL;
-                h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.y)) * 19349663ULL;
-                h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.z)) * 83492791ULL;
+                uint64_t h = static_cast<uint64_t>(k.x) * 73856093ULL;
+                h ^= static_cast<uint64_t>(k.y) * 19349663ULL;
+                h ^= static_cast<uint64_t>(k.z) * 83492791ULL;
                 return static_cast<size_t>(h);
             }
         };
@@ -286,35 +289,37 @@ namespace Spark::AI
         std::vector<XMFLOAT3> repPositions;
         repPositions.reserve(vertexCount);
 
-        auto quantizeCell = [](float coord, float invCellSize) noexcept -> int32_t
+        auto quantizeCell = [](float coord) noexcept -> int64_t
         {
-            const double scaled = std::floor(static_cast<double>(coord) * static_cast<double>(invCellSize));
+            const double scaled = std::floor(static_cast<double>(coord) * kInvCellSize);
             if (!std::isfinite(scaled))
             {
                 return 0;
             }
-            constexpr double kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
-            constexpr double kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
-            return static_cast<int32_t>(std::clamp(scaled, kMinCell, kMaxCell));
+            constexpr double kMinCell = -1.0e12;
+            constexpr double kMaxCell = 1.0e12;
+            return static_cast<int64_t>(std::clamp(scaled, kMinCell, kMaxCell));
         };
 
         for (size_t v = 0; v < vertexCount; ++v)
         {
             const XMFLOAT3& pos = navMesh.vertices[v].position;
-            if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z))
+            if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z) ||
+                std::fabs(pos.x) > kMaxWeldCoord || std::fabs(pos.y) > kMaxWeldCoord ||
+                std::fabs(pos.z) > kMaxWeldCoord)
             {
                 continue;
             }
-            const int32_t cx = quantizeCell(pos.x, kInvCellSize);
-            const int32_t cy = quantizeCell(pos.y, kInvCellSize);
-            const int32_t cz = quantizeCell(pos.z, kInvCellSize);
+            const int64_t cx = quantizeCell(pos.x);
+            const int64_t cy = quantizeCell(pos.y);
+            const int64_t cz = quantizeCell(pos.z);
 
             uint32_t matchedRep = UINT32_MAX;
-            for (int32_t dx = -1; dx <= 1 && matchedRep == UINT32_MAX; ++dx)
+            for (int64_t dx = -1; dx <= 1 && matchedRep == UINT32_MAX; ++dx)
             {
-                for (int32_t dy = -1; dy <= 1 && matchedRep == UINT32_MAX; ++dy)
+                for (int64_t dy = -1; dy <= 1 && matchedRep == UINT32_MAX; ++dy)
                 {
-                    for (int32_t dz = -1; dz <= 1 && matchedRep == UINT32_MAX; ++dz)
+                    for (int64_t dz = -1; dz <= 1 && matchedRep == UINT32_MAX; ++dz)
                     {
                         auto it = cellReps.find(CellKey{cx + dx, cy + dy, cz + dz});
                         if (it == cellReps.end())
@@ -322,9 +327,9 @@ namespace Spark::AI
                         for (uint32_t repId : it->second)
                         {
                             const XMFLOAT3& rp = repPositions[repId];
-                            const float px = pos.x - rp.x;
-                            const float py = pos.y - rp.y;
-                            const float pz = pos.z - rp.z;
+                            const double px = static_cast<double>(pos.x) - static_cast<double>(rp.x);
+                            const double py = static_cast<double>(pos.y) - static_cast<double>(rp.y);
+                            const double pz = static_cast<double>(pos.z) - static_cast<double>(rp.z);
                             if (px * px + py * py + pz * pz < kWeldDistSq)
                             {
                                 matchedRep = repId;

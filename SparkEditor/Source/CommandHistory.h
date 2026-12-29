@@ -41,6 +41,7 @@
 #include <vector>
 #include <memory>
 #include <functional>
+#include <map>
 #include "UndoRedo/UndoRedoManager.h"
 
 namespace Spark::Editor
@@ -200,8 +201,16 @@ namespace Spark::Editor
         /** @brief Number of redo steps available. */
         size_t RedoCount() const { return m_manager.GetRedoStack().size(); }
 
-        /** @brief Register a callback invoked whenever the history changes. */
-        void OnChange(std::function<void()> callback) { m_changeCallbacks.push_back(std::move(callback)); }
+        /** @brief UI-thread registration. The caller removes its token before its captured state is destroyed. */
+        uint64_t OnChange(std::function<void()> callback)
+        {
+            const uint64_t token = ++m_nextChangeCallback;
+            m_changeCallbacks.emplace(token, std::move(callback));
+            return token;
+        }
+
+        /** @brief UI-thread removal. Removal during notification also cancels a pending invocation. */
+        void RemoveChangeListener(uint64_t token) { m_changeCallbacks.erase(token); }
 
         /**
      * @brief Mark the current state as the "saved" point.
@@ -273,15 +282,28 @@ namespace Spark::Editor
 
         void NotifyChange()
         {
-            for (auto& cb : m_changeCallbacks)
+            // A callback may unregister itself or another listener. Snapshot
+            // tokens so such changes cannot invalidate this iteration.
+            std::vector<uint64_t> tokens;
+            tokens.reserve(m_changeCallbacks.size());
+            for (const auto& [token, callback] : m_changeCallbacks)
             {
-                if (cb)
-                    cb();
+                tokens.push_back(token);
+            }
+            for (const uint64_t token : tokens)
+            {
+                const auto listener = m_changeCallbacks.find(token);
+                if (listener != m_changeCallbacks.end() && listener->second)
+                {
+                    const auto callback = listener->second;
+                    callback();
+                }
             }
         }
 
         SparkEditor::UndoRedoManager& m_manager;
-        std::vector<std::function<void()>> m_changeCallbacks;
+        std::map<uint64_t, std::function<void()>> m_changeCallbacks;
+        uint64_t m_nextChangeCallback = 0;
     };
 
     // ============================================================================
@@ -303,7 +325,8 @@ namespace Spark::Editor
      * @param typeId       Optional type ID for merge support (non-zero enables merging).
      */
         PropertyCommand(T* target, const T& newValue, const std::string& description, int typeId = 0)
-            : m_target(target), m_oldValue(*target), m_newValue(newValue), m_description(description), m_typeId(typeId)
+            : m_target(target), m_oldValue(target ? *target : newValue), m_newValue(newValue),
+              m_description(description), m_typeId(typeId)
         {
         }
 

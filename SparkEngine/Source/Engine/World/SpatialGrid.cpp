@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Spark::World
 {
@@ -98,8 +99,22 @@ namespace Spark::World
 
     CellCoord SpatialGrid::WorldToCell(float x, float z) const
     {
-        return CellCoord{static_cast<int32_t>(std::floor(x / m_cellSize)),
-                         static_cast<int32_t>(std::floor(z / m_cellSize))};
+        auto toCellAxis = [invCell = 1.0 / static_cast<double>(m_cellSize)](float coord) noexcept -> int32_t
+        {
+            if (!std::isfinite(coord))
+            {
+                return 0;
+            }
+            const double scaled = std::floor(static_cast<double>(coord) * invCell);
+            if (!std::isfinite(scaled))
+            {
+                return 0;
+            }
+            constexpr double kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
+            constexpr double kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
+            return static_cast<int32_t>(std::clamp(scaled, kMinCell, kMaxCell));
+        };
+        return CellCoord{toCellAxis(x), toCellAxis(z)};
     }
 
     Cell* SpatialGrid::GetCell(const CellCoord& coord)
@@ -116,45 +131,70 @@ namespace Spark::World
 
     void SpatialGrid::VisitNearby(float centerX, float centerZ, float radius, const EntityVisitor& visitor) const
     {
+        if (!visitor || !std::isfinite(centerX) || !std::isfinite(centerZ) || !std::isfinite(radius) || radius < 0.0f)
+        {
+            return;
+        }
+
         // Compute the range of cells that the query circle overlaps
         CellCoord minCell = WorldToCell(centerX - radius, centerZ - radius);
         CellCoord maxCell = WorldToCell(centerX + radius, centerZ + radius);
 
-        for (int32_t cx = minCell.x; cx <= maxCell.x; ++cx)
+        // Snapshot matching entities before invoking user visitor so re-entrant
+        // MoveEntity / RemoveEntity / AddEntity calls cannot invalidate cell iterators (S4-HIGH-01).
+        std::vector<entt::entity> snapshot;
+        for (int64_t cx = minCell.x; cx <= maxCell.x; ++cx)
         {
-            for (int32_t cz = minCell.z; cz <= maxCell.z; ++cz)
+            for (int64_t cz = minCell.z; cz <= maxCell.z; ++cz)
             {
-                const Cell* cell = GetCell(CellCoord{cx, cz});
+                const Cell* cell = GetCell(CellCoord{static_cast<int32_t>(cx), static_cast<int32_t>(cz)});
                 if (cell == nullptr)
                 {
                     continue;
                 }
 
-                for (entt::entity entity : cell->entities)
-                {
-                    visitor(entity);
-                }
+                snapshot.insert(snapshot.end(), cell->entities.begin(), cell->entities.end());
             }
+        }
+
+        for (entt::entity entity : snapshot)
+        {
+            visitor(entity);
         }
     }
 
     void SpatialGrid::VisitCellNeighborhood(const CellCoord& center, int range, const EntityVisitor& visitor) const
     {
-        for (int32_t dx = -range; dx <= range; ++dx)
+        if (!visitor || range < 0)
         {
-            for (int32_t dz = -range; dz <= range; ++dz)
+            return;
+        }
+
+        // Snapshot entities before invoking user visitor (S4-HIGH-01) and guard int32 overflow (S4-MED-04).
+        std::vector<entt::entity> snapshot;
+        for (int64_t dx = -static_cast<int64_t>(range); dx <= static_cast<int64_t>(range); ++dx)
+        {
+            const int64_t cx = static_cast<int64_t>(center.x) + dx;
+            if (cx < std::numeric_limits<int32_t>::min() || cx > std::numeric_limits<int32_t>::max())
+                continue;
+            for (int64_t dz = -static_cast<int64_t>(range); dz <= static_cast<int64_t>(range); ++dz)
             {
-                const Cell* cell = GetCell(CellCoord{center.x + dx, center.z + dz});
+                const int64_t cz = static_cast<int64_t>(center.z) + dz;
+                if (cz < std::numeric_limits<int32_t>::min() || cz > std::numeric_limits<int32_t>::max())
+                    continue;
+                const Cell* cell = GetCell(CellCoord{static_cast<int32_t>(cx), static_cast<int32_t>(cz)});
                 if (cell == nullptr)
                 {
                     continue;
                 }
 
-                for (entt::entity entity : cell->entities)
-                {
-                    visitor(entity);
-                }
+                snapshot.insert(snapshot.end(), cell->entities.begin(), cell->entities.end());
             }
+        }
+
+        for (entt::entity entity : snapshot)
+        {
+            visitor(entity);
         }
     }
 

@@ -111,6 +111,33 @@ def mapped(records, data, end=END, **image_options):
 
 
 class BoundProofTests(unittest.TestCase):
+    def assertNarrowBound(self, compare, move, index, expected):
+        records = [rec(0, 3, *compare),
+                   rec(3, 2, "ja", f"{P + 0x30:#x}"),
+                   rec(5, 3, *move),
+                   rec(8, 1, "nop")]
+        preds = [[], [0], [1], [2]]
+        self.assertEqual(cm._bound(records, 3, index, set()), expected)
+        self.assertEqual(cm._bound_all_paths(records, preds, 3, index), expected)
+
+    def test_byte_bound_rejects_a_different_byte_in_the_same_family(self):
+        self.assertNarrowBound(("cmpb", "$0x20, %cl"), ("movzbl", "%ch, %eax"), "a", None)
+
+    def test_byte_bound_requires_zero_extension_before_full_register_copy(self):
+        self.assertNarrowBound(("cmpb", "$0x20, %cl"), ("movl", "%ecx, %eax"), "a", None)
+
+    def test_byte_bound_rejects_a_full_index_without_any_extension(self):
+        self.assertNarrowBound(("cmpb", "$0x20, %cl"), ("nop", ""), "c", None)
+
+    def test_byte_bound_allows_matching_extension_in_the_same_family(self):
+        self.assertNarrowBound(("cmpb", "$0x20, %cl"), ("movzbl", "%cl, %ecx"), "c", 33)
+        self.assertNarrowBound(("cmpb", "$0x20, %al"), ("movzbl", "%al, %eax"), "a", 33)
+
+    def test_word_bound_requires_a_matching_word_zero_extension(self):
+        self.assertNarrowBound(("cmpw", "$0x20, %cx"), ("movzwl", "%cx, %eax"), "a", 33)
+        self.assertNarrowBound(("cmpw", "$0x20, %cx"), ("movl", "%ecx, %eax"), "a", None)
+        self.assertNarrowBound(("cmpw", "$0x20, %cx"), ("movzwl", "%dx, %eax"), "a", None)
+
     def test_zero_extended_byte_index_preserves_a_proven_bound(self):
         # MSVC 14.51 uses this form for __GSHandlerCheckCommon: the byte
         # compared by the ja is copied into the table index register.

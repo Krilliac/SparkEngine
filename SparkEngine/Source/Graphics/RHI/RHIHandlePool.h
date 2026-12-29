@@ -117,6 +117,13 @@ namespace Spark::RHI
 
         HandlePool() { Clear(); }
 
+        // Slot and encoded handle must use the same 24-bit generation, even after wrap.
+        static constexpr uint32_t NextGeneration(uint32_t generation) noexcept
+        {
+            const uint32_t next = (generation + 1u) & 0x00FFFFFFu;
+            return next == 0 ? 1u : next;
+        }
+
         /**
          * @brief Allocate a handle for a resource.
          * @param resource  Pointer to the resource (pool does NOT own it)
@@ -184,7 +191,7 @@ namespace Spark::RHI
 
             slot.resource = nullptr;
             slot.alive = false;
-            slot.generation++; // Stale handle detection
+            slot.generation = NextGeneration(slot.generation);
 
             m_freeList.push_back(index);
             --m_count;
@@ -211,7 +218,7 @@ namespace Spark::RHI
             for (uint32_t i = 0; i < Capacity; ++i)
             {
                 m_slots[i].resource = nullptr;
-                m_slots[i].generation = 1; // Start at 1 so generation 0 = invalid
+                m_slots[i].generation = NextGeneration(m_slots[i].generation);
                 m_slots[i].alive = false;
                 m_freeList.push_back(Capacity - 1 - i); // Reverse so pop_back gives lowest first
             }
@@ -227,7 +234,7 @@ namespace Spark::RHI
         struct Slot
         {
             T* resource = nullptr;
-            uint32_t generation = 1;
+            uint32_t generation = 0;
             bool alive = false;
         };
 

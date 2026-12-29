@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -166,6 +167,42 @@ namespace SparkInstaller
             leaf += dest.filename();
             leaf += ".sparkinstall-" + TransactionSuffix();
             return dest.parent_path() / leaf;
+        }
+
+        fs::path RelativeBuildPath(const fs::path& path, const fs::path& root)
+        {
+            const auto child = path.lexically_normal();
+            auto parent = root.lexically_normal();
+            if (!parent.has_filename() && parent != parent.root_path())
+            {
+                parent = parent.parent_path();
+            }
+#ifdef _WIN32
+            const auto folded = [](const fs::path& component)
+            {
+                auto text = component.native();
+                std::transform(text.begin(), text.end(), text.begin(),
+                               [](wchar_t character) { return static_cast<wchar_t>(std::towlower(character)); });
+                return text;
+            };
+            auto component = child.begin();
+            for (const auto& prefix : parent)
+            {
+                if (component == child.end() || folded(*component) != folded(prefix))
+                {
+                    return {};
+                }
+                ++component;
+            }
+            fs::path relative;
+            for (; component != child.end(); ++component)
+            {
+                relative /= *component;
+            }
+            return relative.empty() ? fs::path(".") : relative;
+#else
+            return child.lexically_relative(parent);
+#endif
         }
 
         bool PathLooksLikeEngineClone(const fs::path& dest)
@@ -405,7 +442,7 @@ namespace SparkInstaller
                                             ? fs::path("build")
                                             : PathFromUtf8(ctx.configManager.config.buildPath);
             fs::path relativeBuild =
-                (configured.is_absolute() ? configured.lexically_relative(dest) : configured).lexically_normal();
+                (configured.is_absolute() ? RelativeBuildPath(configured, dest) : configured).lexically_normal();
             if (!relativeBuild.has_filename() && relativeBuild.has_relative_path())
             {
                 relativeBuild = relativeBuild.parent_path();
@@ -424,13 +461,22 @@ namespace SparkInstaller
                 Emit(ctx.log, "error: staging path is not available: " + PathToUtf8(staging));
                 return 5;
             }
+            struct StagingCleanup
+            {
+                const fs::path& path;
+                bool keep = false;
+                ~StagingCleanup()
+                {
+                    if (!keep)
+                    {
+                        std::error_code ignored;
+                        fs::remove_all(path, ignored);
+                    }
+                }
+            } cleanup{staging};
             const auto fail = [&](const std::string& reason, int code)
             {
                 Emit(ctx.log, "error: " + reason + "; working install was not changed");
-                // Only this run's unique clone is discarded. Never delete the
-                // previous tree, even if activation/recovery later fails.
-                std::error_code ignored;
-                fs::remove_all(staging, ignored);
                 return code;
             };
             Emit(ctx.log, "Staging update " + ctx.ref + " at " + PathToUtf8(staging));
@@ -450,8 +496,7 @@ namespace SparkInstaller
             }
             if (ctx.skipBuild)
             {
-                Emit(ctx.log, "skipBuild set; unverified update kept at " + PathToUtf8(staging) +
-                                  "; working install was not changed");
+                Emit(ctx.log, "skipBuild set; discarded unverified staged update; working install was not changed");
                 return 0;
             }
 
@@ -496,6 +541,7 @@ namespace SparkInstaller
             std::string error;
             if (!detail::ActivateStagedTree(staging, dest, error, PendingPreviousPath(dest)))
             {
+                cleanup.keep = true;
                 Emit(ctx.log, "error: " + error + "; staged build kept at " + PathToUtf8(staging));
                 return 9;
             }

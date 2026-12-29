@@ -970,7 +970,7 @@ namespace SparkEditor
         if (m_pixCaptureAvailable)
         {
 #if SPARK_EDITOR_HAS_DX_PROGRAMMABLE_CAPTURE
-            HMODULE dxgiDebug = LoadLibraryA("dxgidebug.dll");
+            HMODULE dxgiDebug = LoadLibraryExW(L"dxgidebug.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
             if (dxgiDebug)
             {
                 auto getDebugInterface = reinterpret_cast<HRESULT(WINAPI*)(UINT, REFIID, void**)>(
@@ -984,10 +984,12 @@ namespace SparkEditor
                     {
                         graphicsAnalysis->BeginCapture();
                         graphicsAnalysis->EndCapture();
+                        graphicsAnalysis.Reset();
                         FreeLibrary(dxgiDebug);
                         m_captureStatus = "Triggered PIX capture.";
                         return true;
                     }
+                    graphicsAnalysis.Reset();
                 }
                 FreeLibrary(dxgiDebug);
             }
@@ -1016,7 +1018,7 @@ namespace SparkEditor
 
         m_pixCaptureAvailable = false;
 #if SPARK_EDITOR_HAS_DX_PROGRAMMABLE_CAPTURE
-        HMODULE dxgiDebug = LoadLibraryA("dxgidebug.dll");
+        HMODULE dxgiDebug = LoadLibraryExW(L"dxgidebug.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (dxgiDebug)
         {
             auto getDebugInterface = reinterpret_cast<HRESULT(WINAPI*)(UINT, REFIID, void**)>(
@@ -1027,6 +1029,7 @@ namespace SparkEditor
                 HRESULT hr = getDebugInterface(0, __uuidof(IDXGraphicsAnalysis),
                                                reinterpret_cast<void**>(graphicsAnalysis.GetAddressOf()));
                 m_pixCaptureAvailable = SUCCEEDED(hr) && graphicsAnalysis;
+                graphicsAnalysis.Reset();
             }
             FreeLibrary(dxgiDebug);
         }

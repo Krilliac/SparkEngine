@@ -113,15 +113,13 @@ namespace
 
     std::string BuildRunnerCommand(const std::filesystem::path& executable, const std::filesystem::path& pidFile)
     {
-        // ProcessRunner prefixes `cmd /c`; the extra outer quotes preserve a
-        // quoted executable path through cmd.exe's first/last-quote rules.
-        return "\"" + QuoteNativeArgument(executable.string()) + " --spawn-descendant " +
-               QuoteNativeArgument(pidFile.string()) + "\"";
+        return QuoteNativeArgument(executable.string()) + " --spawn-descendant " +
+               QuoteNativeArgument(pidFile.string());
     }
 
     std::string BuildSuccessCommand(const std::filesystem::path& executable)
     {
-        return "\"" + QuoteNativeArgument(executable.string()) + " --exit-success\"";
+        return QuoteNativeArgument(executable.string()) + " --exit-success";
     }
 
 
@@ -157,8 +155,7 @@ namespace
 
 #endif
 
-    // RunSync parses argv directly; the shell wrappers used by RunAsync
-    // fixtures would turn the entire command into one executable name here.
+    // RunSync and RunAsync both parse argv directly.
     std::string BuildBinaryOutputCommand(const std::filesystem::path& executable)
     {
         std::string command = "\"";
@@ -670,11 +667,11 @@ namespace
 
 #ifdef SPARK_PLATFORM_WINDOWS
         {
-            // RunAsync goes through cmd.exe, which searches its working directory first by default.
+            // An untrusted bare tool is refused before a worker thread starts.
             std::mutex completionMutex;
             std::condition_variable completionCondition;
             bool completed = false;
-            bool succeeded = true;
+            bool succeeded = false;
             SparkBuild::ProcessRunner runner;
             const bool launched = runner.RunAsync(
                 command, plantDirectory.string(), [](const std::string&) {},
@@ -685,11 +682,8 @@ namespace
                     succeeded = success && exitCode == 0;
                     completionCondition.notify_all();
                 });
-            check(launched, "RunAsync rejected the planted-tool launch");
-            std::unique_lock<std::mutex> lock(completionMutex);
-            check(completionCondition.wait_for(lock, 8s, [&] { return completed; }),
-                  "planted-tool RunAsync did not complete");
-            check(!succeeded, "RunAsync (cmd.exe) executed a tool planted in its working directory");
+            check(!launched && !completed && !succeeded,
+                  "RunAsync accepted a tool planted in its working directory");
         }
 #endif
 

@@ -132,8 +132,10 @@ namespace SparkEditor
         if (!file.is_open())
             return false;
 
-        auto fileSize = static_cast<size_t>(file.tellg());
-        file.seekg(0);
+        const std::streamoff length = file.tellg();
+        if (length <= 0 || width <= 0 || height <= 0 || !file.seekg(0))
+            return false;
+        const auto fileSize = static_cast<size_t>(length);
 
         size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
 
@@ -142,18 +144,21 @@ namespace SparkEditor
         if (!is16Bit && !is8Bit)
             return false;
 
-        heights.resize(pixelCount);
         if (is16Bit)
         {
             std::vector<uint16_t> raw(pixelCount);
-            file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(pixelCount * 2));
+            if (!file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(pixelCount * 2)))
+                return false;
+            heights.resize(pixelCount);
             for (size_t i = 0; i < pixelCount; ++i)
                 heights[i] = minHeight + (static_cast<float>(raw[i]) / 65535.0f) * (maxHeight - minHeight);
         }
         else
         {
             std::vector<uint8_t> raw(pixelCount);
-            file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(pixelCount));
+            if (!file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(pixelCount)))
+                return false;
+            heights.resize(pixelCount);
             for (size_t i = 0; i < pixelCount; ++i)
                 heights[i] = minHeight + (static_cast<float>(raw[i]) / 255.0f) * (maxHeight - minHeight);
         }
@@ -221,22 +226,22 @@ namespace SparkEditor
 
     uint8_t TerrainData::GetSplatmapWeight(int x, int y, int layer) const
     {
-        if (layer < 0 || layer >= 4)
+        if (x < 0 || x >= splatmapResolution || y < 0 || y >= splatmapResolution || layer < 0 || layer >= 4)
             return 0;
-        int idx = (y * splatmapResolution + x) * 4 + layer;
-        if (idx < 0 || idx >= static_cast<int>(splatmaps.size()))
+        const size_t idx = (static_cast<size_t>(y) * splatmapResolution + x) * 4 + layer;
+        if (idx >= splatmaps.size())
             return 0;
-        return splatmaps[static_cast<size_t>(idx)];
+        return splatmaps[idx];
     }
 
     void TerrainData::SetSplatmapWeight(int x, int y, int layer, uint8_t weight)
     {
-        if (layer < 0 || layer >= 4)
+        if (x < 0 || x >= splatmapResolution || y < 0 || y >= splatmapResolution || layer < 0 || layer >= 4)
             return;
-        int idx = (y * splatmapResolution + x) * 4 + layer;
-        if (idx < 0 || idx >= static_cast<int>(splatmaps.size()))
+        const size_t idx = (static_cast<size_t>(y) * splatmapResolution + x) * 4 + layer;
+        if (idx >= splatmaps.size())
             return;
-        splatmaps[static_cast<size_t>(idx)] = weight;
+        splatmaps[idx] = weight;
     }
 
 } // namespace SparkEditor

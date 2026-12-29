@@ -12,16 +12,19 @@ Texture2D<float> GBufferDepth : register(t1);
 Texture2D<float4> GBufferNormals : register(t2);
 Texture2D<float4> GBufferAlbedo : register(t3);
 
-cbuffer GIConstants : register(b0)
+cbuffer RTConstants : register(b0)
 {
     float4x4 InvViewProj;
     float3 CameraPosition;
     float MaxDistance;
-    float3 LightDirection;
-    float LightIntensity;
-    int SamplesPerPixel;
     int MaxBounces;
-    float2 _Padding;
+    int SamplesPerPixel;
+    float RoughnessThreshold;
+    float AOPower;
+    float3 LightDirection;
+    float SoftShadowRadius;
+    float LightIntensity;
+    float3 _Padding;
 };
 
 struct GIPayload
@@ -76,7 +79,7 @@ void GIRayGen()
     worldPos /= worldPos.w;
 
     float3 totalRadiance = float3(0, 0, 0);
-    for (int s = 0; s < SamplesPerPixel; s++)
+    for (int s = 0; s < max(SamplesPerPixel, 1); s++)
     {
         float r1 = Random(launchIndex, s * 2);
         float r2 = Random(launchIndex, s * 2 + 1);
@@ -99,7 +102,7 @@ void GIRayGen()
     }
 
     // Cosine-weighted hemisphere sampling has implicit 1/pi PDF, multiply by albedo
-    float3 gi = albedo * totalRadiance / float(SamplesPerPixel);
+    float3 gi = albedo * totalRadiance / float(max(SamplesPerPixel, 1));
     OutputGI[launchIndex] = float4(gi, 1.0);
 }
 

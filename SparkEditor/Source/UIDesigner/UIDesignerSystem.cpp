@@ -6,6 +6,8 @@
 #include "UIDesignerSystem.h"
 
 #include <algorithm>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace SparkEditor
 {
@@ -116,12 +118,30 @@ namespace SparkEditor
             return false;
 
         // Don't remove root
-        if (screen->widgets.front().widgetId == widgetId)
+        if (screen->widgets.front().widgetId == widgetId ||
+            std::none_of(screen->widgets.begin(), screen->widgets.end(),
+                         [widgetId](const DesignerWidget& widget) { return widget.widgetId == widgetId; }))
             return false;
 
-        std::erase_if(screen->widgets,
-                      [widgetId](const DesignerWidget& w) { return w.widgetId == widgetId || w.parentId == widgetId; });
-        return true;
+        std::unordered_multimap<uint32_t, uint32_t> children;
+        for (const auto& widget : screen->widgets)
+            children.emplace(widget.parentId, widget.widgetId);
+
+        const auto root = screen->widgets.front().widgetId;
+        std::unordered_set<uint32_t> removed{widgetId};
+        std::vector<uint32_t> pending{widgetId};
+        while (!pending.empty())
+        {
+            const auto [begin, end] = children.equal_range(pending.back());
+            pending.pop_back();
+            for (auto it = begin; it != end; ++it)
+            {
+                if (it->second != root && removed.insert(it->second).second)
+                    pending.push_back(it->second);
+            }
+        }
+        return std::erase_if(screen->widgets,
+                             [&](const DesignerWidget& widget) { return removed.contains(widget.widgetId); }) != 0;
     }
 
     bool UIDesignerSystem::SetWidgetPosition(uint32_t screenId, uint32_t widgetId, float x, float y)

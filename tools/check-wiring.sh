@@ -19,16 +19,8 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 SRC="$PROJECT_ROOT/SparkEngine/Source"
 EDITOR_SRC="$PROJECT_ROOT/SparkEditor/Source"
 
-# rg is absent on Windows Git Bash and on plain CI images. The reference lookup
-# below suppressed its errors with 2>/dev/null, so a missing rg reported every
-# class as unwired. Resolve the searcher once and fail closed when neither tool
-# is available.
-if command -v rg >/dev/null 2>&1; then
-    spark_class_is_referenced() { rg -q -w "$1" "$SRC" "$EDITOR_SRC" --glob '*.cpp'; }
-elif command -v grep >/dev/null 2>&1; then
-    spark_class_is_referenced() { grep -rqw --include='*.cpp' -- "$1" "$SRC" "$EDITOR_SRC"; }
-else
-    echo "ERROR: neither rg nor grep is available; the wiring guard cannot run" >&2
+if ! command -v grep >/dev/null 2>&1; then
+    echo "ERROR: grep is unavailable; the wiring guard cannot run" >&2
     exit 2
 fi
 
@@ -60,6 +52,10 @@ CALL_SITES=$(cat \
     "$EDITOR_SRC/Core/EditorPanelFactory.cpp" \
     2>/dev/null || true)
 
+spark_class_is_referenced() {
+    printf '%s\n' "$CALL_SITES" | grep -qE "(^|[^A-Za-z0-9_])$1([^A-Za-z0-9_]|$)"
+}
+
 # Known base classes and interfaces to skip (abstract, not directly instantiated)
 SKIP_CLASSES="ISystem|EditorPanel|IModule|IRHIDevice|RHIDevice|IGameModule|GameModule|ILogger|SDL_Window|ID3D11DeviceContext|asSMessageInfo|DiscoveredModule|ModuleManager|PhysicsDebugRenderer|AudioEngine|PhysicsSystem"
 
@@ -70,10 +66,10 @@ while IFS= read -r line; do
 
     # Extract the class that actually owns the Initialize() method
     # Find the class/struct that contains the Initialize declaration
-    classname=$(awk '/^class\s/ || /^struct\s/ {name=$2} /Initialize\(/ && name {print name; exit}' "$file" 2>/dev/null | sed 's/[:;{]//g; s/SPARK_API //')
+    classname=$(awk '/^[[:space:]]*(class|struct)[[:space:]]/ {name=($2 == "SPARK_API" ? $3 : $2)} /Initialize\(/ && name {print name; exit}' "$file" 2>/dev/null | sed 's/[:;{]//g')
     if [ -z "$classname" ]; then
         # Fallback: first class in file
-        classname=$(grep -oP '^class\s+(?:SPARK_API\s+)?(\w+)' "$file" 2>/dev/null | head -1 | awk '{print $NF}')
+        classname=$(grep -oE '^[[:space:]]*class[[:space:]]+(SPARK_API[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*' "$file" 2>/dev/null | head -1 | awk '{print $NF}')
     fi
     if [ -z "$classname" ]; then continue; fi
     if ! echo "$classname" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*$'; then continue; fi
@@ -82,22 +78,23 @@ while IFS= read -r line; do
     if echo "$classname" | grep -qE "^($SKIP_CLASSES)$"; then continue; fi
 
     # Skip enums, small types (< 20 lines), and pure virtual
-    if grep -q "Initialize.*=\s*0" "$file" 2>/dev/null; then continue; fi
+    if grep -qE 'Initialize.*=[[:space:]]*0' "$file" 2>/dev/null; then continue; fi
     linecount=$(wc -l < "$file")
     if [ "$linecount" -lt 20 ]; then continue; fi
 
     CHECKED=$((CHECKED + 1))
 
-    # Check if class is referenced in any .cpp file (instantiated or called)
+    # Require a reference from the startup/main-loop sites, excluding the
+    # system's own implementation as evidence of integration.
     if spark_class_is_referenced "$classname"; then
-        continue  # Class is referenced somewhere — likely wired in
+        continue
     fi
 
     # Not found — report as potentially unwired
     log_warning "  $classname ($rel) — has Initialize() but no references found in .cpp files"
     UNWIRED=$((UNWIRED + 1))
 
-done < <(grep -rlP '^\s+(virtual\s+)?(bool|void|HRESULT|int)\s+Initialize\(' \
+done < <(grep -rlE '^[[:space:]]+(virtual[[:space:]]+)?(bool|void|HRESULT|int)[[:space:]]+Initialize\(' \
     "$SRC" "$EDITOR_SRC" \
     --include='*.h' 2>/dev/null | \
     grep -v ThirdParty | \
@@ -107,7 +104,10 @@ done < <(grep -rlP '^\s+(virtual\s+)?(bool|void|HRESULT|int)\s+Initialize\(' \
 # Note: Some "unwired" results may be false positives for inner types,
 # helper structs, or types only used as template parameters. Review manually.
 
-if [ "$UNWIRED" -eq 0 ]; then
+if [ "$CHECKED" -eq 0 ]; then
+    log_warning "No systems were checked; the wiring guard cannot establish success"
+    exit 1
+elif [ "$UNWIRED" -eq 0 ]; then
     log_success "All $CHECKED systems with Initialize() are referenced in source code"
     exit 0
 else

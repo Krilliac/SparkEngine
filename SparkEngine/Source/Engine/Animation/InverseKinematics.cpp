@@ -7,22 +7,122 @@
 #include "../../Core/Platform.h"
 #include "AnimationSystem.h"
 #include "../../Utils/LogMacros.h"
+#include <algorithm>
 #include <cmath>
 
 using namespace DirectX;
 namespace Spark::Animation
 {
+    namespace
+    {
+        void ComputeGlobalTransforms(const Skeleton& skeleton, const std::vector<XMFLOAT4X4>& localTransforms,
+                                     std::vector<XMMATRIX>& globalTransforms)
+        {
+            const size_t boneCount = skeleton.bones.size();
+            globalTransforms.resize(boneCount);
+            for (size_t i = 0; i < boneCount; ++i)
+            {
+                XMMATRIX local = XMLoadFloat4x4(&localTransforms[i]);
+                int32_t parentIdx = skeleton.bones[i].parentIndex;
+                if (parentIdx >= 0 && static_cast<size_t>(parentIdx) < boneCount)
+                {
+                    globalTransforms[i] = local * globalTransforms[parentIdx];
+                }
+                else
+                {
+                    globalTransforms[i] = local;
+                }
+            }
+        }
+
+        /// Apply a world-space delta rotation to a bone's local transform in parent-bone
+        /// local space (row-vector convention: localLinear * parentLinear * worldDelta * inv(parentLinear)),
+        /// preserving the bone's local translation and scale.
+        void ApplyWorldDeltaRotationToBone(std::vector<XMFLOAT4X4>& localTransforms,
+                                           const std::vector<XMMATRIX>& globalTransforms, const Skeleton& skeleton,
+                                           int32_t boneIdx, XMMATRIX worldDeltaRot)
+        {
+            const size_t boneCount = skeleton.bones.size();
+            XMMATRIX boneLocal = XMLoadFloat4x4(&localTransforms[boneIdx]);
+            XMVECTOR localPos = boneLocal.r[3];
+            XMMATRIX localLinear = boneLocal;
+            localLinear.r[3] = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
+
+            int32_t parentIdx = skeleton.bones[boneIdx].parentIndex;
+            XMMATRIX newLocal;
+            if (parentIdx >= 0 && static_cast<size_t>(parentIdx) < boneCount)
+            {
+                XMMATRIX parentLinear = globalTransforms[parentIdx];
+                parentLinear.r[3] = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
+                XMVECTOR det{};
+                XMMATRIX parentLinearInv = XMMatrixInverse(&det, parentLinear);
+                if (std::fabs(XMVectorGetX(det)) < 1e-10f)
+                {
+                    return;
+                }
+                newLocal = localLinear * parentLinear * worldDeltaRot * parentLinearInv;
+            }
+            else
+            {
+                newLocal = localLinear * worldDeltaRot;
+            }
+
+            newLocal.r[3] = localPos;
+            XMStoreFloat4x4(&localTransforms[boneIdx], newLocal);
+        }
+
+        XMMATRIX BuildRotationBetweenUnitDirs(XMVECTOR fromUnit, XMVECTOR toUnit, float weightScale, bool& hasRotation)
+        {
+            hasRotation = false;
+            float dot = std::clamp(XMVectorGetX(XMVector3Dot(fromUnit, toUnit)), -1.0f, 1.0f);
+            XMVECTOR axis = XMVector3Cross(fromUnit, toUnit);
+            float axisLenSq = XMVectorGetX(XMVector3LengthSq(axis));
+
+            if (axisLenSq > 1e-10f)
+            {
+                float angle = std::acos(dot) * weightScale;
+                if (std::fabs(angle) > 1e-7f)
+                {
+                    hasRotation = true;
+                    return XMMatrixRotationAxis(XMVector3Normalize(axis), angle);
+                }
+                return XMMatrixIdentity();
+            }
+
+            if (dot < -0.9999f)
+            {
+                // 180-degree opposite directions: pick an arbitrary perpendicular axis
+                XMVECTOR perp = XMVector3Cross(fromUnit, XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
+                if (XMVectorGetX(XMVector3LengthSq(perp)) < 1e-6f)
+                {
+                    perp = XMVector3Cross(fromUnit, XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f));
+                }
+                hasRotation = true;
+                return XMMatrixRotationAxis(XMVector3Normalize(perp), XM_PI * weightScale);
+            }
+
+            return XMMatrixIdentity();
+        }
+    } // namespace
 
     void AnimationEvaluator::SolveTwoBoneIK(std::vector<XMFLOAT4X4>& localTransforms, const Skeleton& skeleton,
                                             const IKChain& chain)
     {
-        if (!chain.enabled || chain.boneIndices.size() < 3)
+        if (!chain.enabled || chain.weight <= 0.0f || chain.boneIndices.size() < 3)
             return;
+
+        const size_t boneCount = skeleton.bones.size();
+        if (boneCount == 0 || localTransforms.size() < boneCount)
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Animation,
+                           "TwoBoneIK: localTransforms size (%zu) smaller than skeleton bone count (%zu)",
+                           localTransforms.size(), boneCount);
+            return;
+        }
 
         const int32_t rootIdx = chain.boneIndices[0];
         const int32_t midIdx = chain.boneIndices[1];
         const int32_t endIdx = chain.boneIndices[2];
-        const size_t boneCount = skeleton.bones.size();
 
         if (rootIdx < 0 || midIdx < 0 || endIdx < 0)
         {
@@ -39,31 +139,23 @@ namespace Spark::Animation
             return;
         }
 
-        // Step 1: Compute world (global) transforms for all bones so we can
-        // extract the three joint world positions accurately.
-        std::vector<XMMATRIX> globalTransforms(boneCount);
-        for (size_t i = 0; i < boneCount; ++i)
+        const float clampedWeight = std::clamp(chain.weight, 0.0f, 1.0f);
+        std::vector<XMFLOAT4X4> preIK;
+        if (clampedWeight < 1.0f)
         {
-            XMMATRIX local = XMLoadFloat4x4(&localTransforms[i]);
-            int32_t parentIdx = skeleton.bones[i].parentIndex;
-            if (parentIdx >= 0 && static_cast<size_t>(parentIdx) < boneCount)
-            {
-                globalTransforms[i] = local * globalTransforms[parentIdx];
-            }
-            else
-            {
-                globalTransforms[i] = local;
-            }
+            preIK = localTransforms;
         }
 
-        // Extract world-space positions of root, mid (elbow/knee), and end (hand/foot)
+        // Step 1: Compute world (global) transforms for all bones
+        std::vector<XMMATRIX> globalTransforms;
+        ComputeGlobalTransforms(skeleton, localTransforms, globalTransforms);
+
         XMVECTOR rootPos = globalTransforms[rootIdx].r[3];
         XMVECTOR midPos = globalTransforms[midIdx].r[3];
         XMVECTOR endPos = globalTransforms[endIdx].r[3];
         XMVECTOR target = XMLoadFloat3(&chain.targetPosition);
         XMVECTOR poleVec = XMLoadFloat3(&chain.poleVector);
 
-        // Compute upper and lower bone lengths from the current pose
         float upperLen = XMVectorGetX(XMVector3Length(XMVectorSubtract(midPos, rootPos)));
         float lowerLen = XMVectorGetX(XMVector3Length(XMVectorSubtract(endPos, midPos)));
 
@@ -76,28 +168,27 @@ namespace Spark::Animation
 
         XMVECTOR rootToTarget = XMVectorSubtract(target, rootPos);
         float targetDist = XMVectorGetX(XMVector3Length(rootToTarget));
-
         if (targetDist < 1e-6f)
             return;
+
         float beforeError = XMVectorGetX(XMVector3Length(XMVectorSubtract(endPos, target)));
 
-        // Clamp target distance to the reachable range so the cosine law stays valid
+        // Clamp target distance to reachable range so the cosine law stays valid
         float maxReach = upperLen + lowerLen - 1e-4f;
         float minReach = std::fabs(upperLen - lowerLen) + 1e-4f;
-        float clampedDist = (std::max)(minReach, (std::min)(maxReach, targetDist));
+        if (minReach > maxReach)
+            minReach = maxReach;
+        float clampedDist = std::clamp(targetDist, minReach, maxReach);
 
-        // Step 2: Use the cosine law to find the angle at root and mid joints.
-        // cos(angleAtRoot) = (upper^2 + dist^2 - lower^2) / (2 * upper * dist)
+        // Step 2: Cosine law for angle at root
         float cosAngleRoot =
             (upperLen * upperLen + clampedDist * clampedDist - lowerLen * lowerLen) / (2.0f * upperLen * clampedDist);
-        cosAngleRoot = (std::max)(-1.0f, (std::min)(1.0f, cosAngleRoot));
+        cosAngleRoot = std::clamp(cosAngleRoot, -1.0f, 1.0f);
         float angleAtRoot = std::acos(cosAngleRoot);
 
-        // Step 3: Compute the IK plane using the pole vector.
-        // The chain lies in the plane defined by (rootToTarget direction, pole hint).
+        // Step 3: IK plane from pole vector
         XMVECTOR targetDir = XMVector3Normalize(rootToTarget);
 
-        // Project pole vector onto the plane perpendicular to targetDir
         XMVECTOR poleDir = XMVectorSubtract(poleVec, rootPos);
         float poleDot = XMVectorGetX(XMVector3Dot(poleDir, targetDir));
         XMVECTOR poleOnPlane = XMVectorSubtract(poleDir, XMVectorScale(targetDir, poleDot));
@@ -110,7 +201,6 @@ namespace Spark::Animation
         }
         else
         {
-            // Fallback: use an arbitrary perpendicular vector
             XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
             bendAxis = XMVector3Cross(targetDir, up);
             if (XMVectorGetX(XMVector3LengthSq(bendAxis)) < 1e-6f)
@@ -121,120 +211,60 @@ namespace Spark::Animation
             bendAxis = XMVector3Normalize(bendAxis);
         }
 
-        // The normal of the IK plane
-        XMVECTOR ikPlaneNormal = XMVector3Normalize(XMVector3Cross(targetDir, bendAxis));
+        XMVECTOR planeNormalRaw = XMVector3Cross(targetDir, bendAxis);
+        if (XMVectorGetX(XMVector3LengthSq(planeNormalRaw)) < 1e-12f)
+            return;
+        XMVECTOR ikPlaneNormal = XMVector3Normalize(planeNormalRaw);
 
-        // Step 4: Compute the desired mid-joint (elbow/knee) world position.
-        // Rotate targetDir by angleAtRoot around ikPlaneNormal to find the upper bone direction.
+        // Step 4: Desired mid-joint world position
         XMMATRIX rootRot = XMMatrixRotationAxis(ikPlaneNormal, angleAtRoot);
-        XMVECTOR upperDir = XMVector3Normalize(XMVector3TransformCoord(targetDir, rootRot));
+        XMVECTOR upperDirRaw = XMVector3TransformNormal(targetDir, rootRot);
+        if (XMVectorGetX(XMVector3LengthSq(upperDirRaw)) < 1e-12f)
+            return;
+        XMVECTOR upperDir = XMVector3Normalize(upperDirRaw);
         XMVECTOR desiredMidPos = XMVectorAdd(rootPos, XMVectorScale(upperDir, upperLen));
 
-        // Step 5: Apply the rotation to the root bone.
-        // Compute the rotation from the current root->mid direction to the desired direction.
-        XMVECTOR currentRootToMid = XMVector3Normalize(XMVectorSubtract(midPos, rootPos));
-        XMVECTOR desiredRootToMid = XMVector3Normalize(XMVectorSubtract(desiredMidPos, rootPos));
-
-        // Build a delta rotation quaternion from currentRootToMid to desiredRootToMid
-        XMVECTOR rootRotAxis = XMVector3Cross(currentRootToMid, desiredRootToMid);
-        float rootRotDot = XMVectorGetX(XMVector3Dot(currentRootToMid, desiredRootToMid));
-        rootRotDot = (std::max)(-1.0f, (std::min)(1.0f, rootRotDot));
-
-        if (XMVectorGetX(XMVector3LengthSq(rootRotAxis)) > 1e-10f)
+        // Step 5: Rotate root bone in parent-bone local space
+        XMVECTOR currentRootToMidRaw = XMVectorSubtract(midPos, rootPos);
+        XMVECTOR desiredRootToMidRaw = XMVectorSubtract(desiredMidPos, rootPos);
+        if (XMVectorGetX(XMVector3LengthSq(currentRootToMidRaw)) > 1e-12f &&
+            XMVectorGetX(XMVector3LengthSq(desiredRootToMidRaw)) > 1e-12f)
         {
-            float rootRotAngle = std::acos(rootRotDot);
-            XMMATRIX rootDeltaRot = XMMatrixRotationAxis(XMVector3Normalize(rootRotAxis), rootRotAngle);
+            XMVECTOR currentRootToMid = XMVector3Normalize(currentRootToMidRaw);
+            XMVECTOR desiredRootToMid = XMVector3Normalize(desiredRootToMidRaw);
 
-            // Convert world-space rotation to local-space:
-            // newLocal = localTransform * inverse(parentWorld) * deltaRotWorld * parentWorld
-            // Simplified: apply delta rotation in world space then convert back
-            XMMATRIX rootLocal = XMLoadFloat4x4(&localTransforms[rootIdx]);
-            int32_t rootParent = skeleton.bones[rootIdx].parentIndex;
-            if (rootParent >= 0 && static_cast<size_t>(rootParent) < boneCount)
+            bool hasRootRot = false;
+            XMMATRIX rootDeltaRot = BuildRotationBetweenUnitDirs(currentRootToMid, desiredRootToMid, 1.0f, hasRootRot);
+            if (hasRootRot)
             {
-                XMMATRIX parentWorldInv = XMMatrixInverse(nullptr, globalTransforms[rootParent]);
-                XMMATRIX newGlobal = rootDeltaRot * globalTransforms[rootIdx];
-                XMMATRIX newLocal = newGlobal * parentWorldInv;
-                // Preserve the local translation (bone position doesn't change, only rotation)
-                newLocal.r[3] = rootLocal.r[3];
-                XMStoreFloat4x4(&localTransforms[rootIdx], newLocal);
-            }
-            else
-            {
-                XMMATRIX newLocal = rootDeltaRot * rootLocal;
-                newLocal.r[3] = rootLocal.r[3];
-                XMStoreFloat4x4(&localTransforms[rootIdx], newLocal);
+                ApplyWorldDeltaRotationToBone(localTransforms, globalTransforms, skeleton, rootIdx, rootDeltaRot);
             }
         }
 
-        // Step 6: Recompute global transforms after root bone modification
-        for (size_t i = 0; i < boneCount; ++i)
-        {
-            XMMATRIX local = XMLoadFloat4x4(&localTransforms[i]);
-            int32_t parentIdx = skeleton.bones[i].parentIndex;
-            if (parentIdx >= 0 && static_cast<size_t>(parentIdx) < boneCount)
-            {
-                globalTransforms[i] = local * globalTransforms[parentIdx];
-            }
-            else
-            {
-                globalTransforms[i] = local;
-            }
-        }
+        // Step 6: Re-propagate global transforms after root modification
+        ComputeGlobalTransforms(skeleton, localTransforms, globalTransforms);
 
-        // Step 7: Apply the rotation to the mid bone (elbow/knee bend).
-        // Compute the desired end-effector position from the new mid position.
+        // Step 7: Rotate mid bone using updated end-effector world position
         XMVECTOR newMidPos = globalTransforms[midIdx].r[3];
-        XMVECTOR currentMidToEnd = XMVector3Normalize(XMVectorSubtract(endPos, newMidPos));
+        XMVECTOR newEndPos = globalTransforms[endIdx].r[3];
+        XMVECTOR currentMidToEndRaw = XMVectorSubtract(newEndPos, newMidPos);
+        XMVECTOR desiredMidToEndRaw = XMVectorSubtract(target, newMidPos);
 
-        // The desired direction from mid to end effector: toward target from the new mid position
-        XMVECTOR desiredEndPos = target;
-        XMVECTOR desiredMidToEnd = XMVector3Normalize(XMVectorSubtract(desiredEndPos, newMidPos));
-
-        XMVECTOR midRotAxis = XMVector3Cross(currentMidToEnd, desiredMidToEnd);
-        float midRotDot = XMVectorGetX(XMVector3Dot(currentMidToEnd, desiredMidToEnd));
-        midRotDot = (std::max)(-1.0f, (std::min)(1.0f, midRotDot));
-
-        if (XMVectorGetX(XMVector3LengthSq(midRotAxis)) > 1e-10f)
+        if (XMVectorGetX(XMVector3LengthSq(currentMidToEndRaw)) > 1e-12f &&
+            XMVectorGetX(XMVector3LengthSq(desiredMidToEndRaw)) > 1e-12f)
         {
-            float midRotAngle = std::acos(midRotDot);
-            XMMATRIX midDeltaRot = XMMatrixRotationAxis(XMVector3Normalize(midRotAxis), midRotAngle);
+            XMVECTOR currentMidToEnd = XMVector3Normalize(currentMidToEndRaw);
+            XMVECTOR desiredMidToEnd = XMVector3Normalize(desiredMidToEndRaw);
 
-            XMMATRIX midLocal = XMLoadFloat4x4(&localTransforms[midIdx]);
-            int32_t midParent = skeleton.bones[midIdx].parentIndex;
-            if (midParent >= 0 && static_cast<size_t>(midParent) < boneCount)
+            bool hasMidRot = false;
+            XMMATRIX midDeltaRot = BuildRotationBetweenUnitDirs(currentMidToEnd, desiredMidToEnd, 1.0f, hasMidRot);
+            if (hasMidRot)
             {
-                XMMATRIX parentWorldInv = XMMatrixInverse(nullptr, globalTransforms[midParent]);
-                XMMATRIX newGlobal = midDeltaRot * globalTransforms[midIdx];
-                XMMATRIX newLocal = newGlobal * parentWorldInv;
-                newLocal.r[3] = midLocal.r[3];
-                XMStoreFloat4x4(&localTransforms[midIdx], newLocal);
-            }
-            else
-            {
-                XMMATRIX newLocal = midDeltaRot * midLocal;
-                newLocal.r[3] = midLocal.r[3];
-                XMStoreFloat4x4(&localTransforms[midIdx], newLocal);
+                ApplyWorldDeltaRotationToBone(localTransforms, globalTransforms, skeleton, midIdx, midDeltaRot);
             }
         }
 
-        auto recomputeGlobals = [&]()
-        {
-            for (size_t i = 0; i < boneCount; ++i)
-            {
-                XMMATRIX local = XMLoadFloat4x4(&localTransforms[i]);
-                int32_t parentIdx = skeleton.bones[i].parentIndex;
-                if (parentIdx >= 0 && static_cast<size_t>(parentIdx) < boneCount)
-                {
-                    globalTransforms[i] = local * globalTransforms[parentIdx];
-                }
-                else
-                {
-                    globalTransforms[i] = local;
-                }
-            }
-        };
-        recomputeGlobals();
+        ComputeGlobalTransforms(skeleton, localTransforms, globalTransforms);
 
         float afterError = XMVectorGetX(XMVector3Length(XMVectorSubtract(globalTransforms[endIdx].r[3], target)));
         if (afterError >= beforeError)
@@ -246,8 +276,12 @@ namespace Spark::Animation
                 XMVECTOR localPosition = worldPosition;
                 if (parentIdx >= 0 && static_cast<size_t>(parentIdx) < boneCount)
                 {
-                    XMMATRIX parentInv = XMMatrixInverse(nullptr, globalTransforms[parentIdx]);
-                    localPosition = XMVector3TransformCoord(worldPosition, parentInv);
+                    XMVECTOR det{};
+                    XMMATRIX parentInv = XMMatrixInverse(&det, globalTransforms[parentIdx]);
+                    if (std::fabs(XMVectorGetX(det)) >= 1e-10f)
+                    {
+                        localPosition = XMVector3TransformCoord(worldPosition, parentInv);
+                    }
                 }
                 local.r[3] = XMVectorSet(XMVectorGetX(localPosition), XMVectorGetY(localPosition),
                                          XMVectorGetZ(localPosition), 1.0f);
@@ -258,24 +292,41 @@ namespace Spark::Animation
                                          ? target
                                          : XMVectorAdd(rootPos, XMVectorScale(targetDir, upperLen + lowerLen));
             setWorldTranslation(midIdx, desiredMidPos);
-            recomputeGlobals();
+            ComputeGlobalTransforms(skeleton, localTransforms, globalTransforms);
             setWorldTranslation(endIdx, desiredEndPos);
         }
 
-        // Note: IK weight blending is handled by the caller (AnimationInstance::Update())
-        // which saves pre-IK transforms and blends per-bone after solving. This allows
-        // the solver to operate at full strength and the blend to be applied cleanly.
+        // Apply weight when called directly with weight < 1.0f
+        if (clampedWeight < 1.0f)
+        {
+            for (int32_t boneIdx : {rootIdx, midIdx, endIdx})
+            {
+                XMMATRIX mPre = XMLoadFloat4x4(&preIK[boneIdx]);
+                XMMATRIX mPost = XMLoadFloat4x4(&localTransforms[boneIdx]);
+                XMVECTOR sPre, rPre, tPre, sPost, rPost, tPost;
+                XMMatrixDecompose(&sPre, &rPre, &tPre, mPre);
+                XMMatrixDecompose(&sPost, &rPost, &tPost, mPost);
+
+                XMVECTOR s = XMVectorLerp(sPre, sPost, clampedWeight);
+                XMVECTOR r = XMQuaternionNormalize(XMQuaternionSlerp(rPre, rPost, clampedWeight));
+                XMVECTOR t = XMVectorLerp(tPre, tPost, clampedWeight);
+                XMStoreFloat4x4(&localTransforms[boneIdx], XMMatrixScalingFromVector(s) *
+                                                               XMMatrixRotationQuaternion(r) *
+                                                               XMMatrixTranslationFromVector(t));
+            }
+        }
     }
 
     void AnimationEvaluator::SolveLookAtIK(std::vector<XMFLOAT4X4>& localTransforms, const Skeleton& skeleton,
                                            const IKChain& chain)
     {
-        if (!chain.enabled || chain.boneIndices.empty())
+        if (!chain.enabled || chain.weight <= 0.0f || chain.boneIndices.empty())
             return;
 
         const int32_t boneIdx = chain.boneIndices[0];
         const size_t boneCount = skeleton.bones.size();
-        if (boneIdx < 0 || static_cast<size_t>(boneIdx) >= boneCount || localTransforms.size() < boneCount)
+        if (boneCount == 0 || boneIdx < 0 || static_cast<size_t>(boneIdx) >= boneCount ||
+            localTransforms.size() < boneCount)
         {
             SPARK_LOG_WARN(Spark::LogCategory::Animation,
                            "LookAtIK: bone index %d out of range (bones=%zu, xforms=%zu)", boneIdx, boneCount,
@@ -284,22 +335,8 @@ namespace Spark::Animation
         }
 
         // Step 1: Build world (global) transforms so the aim is computed in world space.
-        // The previous implementation treated the bone's *local* translation as a world
-        // position and overwrote the bone's rotation/scale — wrong for any non-root bone.
-        std::vector<XMMATRIX> globalTransforms(boneCount);
-        for (size_t i = 0; i < boneCount; ++i)
-        {
-            XMMATRIX local = XMLoadFloat4x4(&localTransforms[i]);
-            int32_t parentIdx = skeleton.bones[i].parentIndex;
-            if (parentIdx >= 0 && static_cast<size_t>(parentIdx) < boneCount)
-            {
-                globalTransforms[i] = local * globalTransforms[parentIdx];
-            }
-            else
-            {
-                globalTransforms[i] = local;
-            }
-        }
+        std::vector<XMMATRIX> globalTransforms;
+        ComputeGlobalTransforms(skeleton, localTransforms, globalTransforms);
 
         // Step 2: Aim the bone's world forward (+Z) at the target in world space.
         XMVECTOR worldPos = globalTransforms[boneIdx].r[3];
@@ -309,38 +346,17 @@ namespace Spark::Animation
             return; // Target coincides with the bone; nothing to aim at.
         toTarget = XMVector3Normalize(toTarget);
 
-        // The bone's world forward is the image of its local +Z axis under the global
-        // transform's rotation — i.e. the third basis row (row-vector convention).
-        XMVECTOR worldForward = XMVector3Normalize(globalTransforms[boneIdx].r[2]);
+        XMVECTOR forwardRaw = globalTransforms[boneIdx].r[2];
+        if (XMVectorGetX(XMVector3LengthSq(forwardRaw)) < 1e-12f)
+            return;
+        XMVECTOR worldForward = XMVector3Normalize(forwardRaw);
 
-        XMVECTOR rotAxis = XMVector3Cross(worldForward, toTarget);
-        float dot = XMVectorGetX(XMVector3Dot(worldForward, toTarget));
-        dot = (std::max)(-1.0f, (std::min)(1.0f, dot));
-
-        if (XMVectorGetX(XMVector3LengthSq(rotAxis)) > 1e-8f)
+        const float clampedWeight = std::clamp(chain.weight, 0.0f, 1.0f);
+        bool hasRot = false;
+        XMMATRIX deltaRot = BuildRotationBetweenUnitDirs(worldForward, toTarget, clampedWeight, hasRot);
+        if (hasRot)
         {
-            // Step 3: Build the world-space delta rotation, blended by chain.weight, and
-            // convert it back to local space while preserving the bone's original
-            // rotation, scale, and translation (only the orientation is nudged).
-            float angle = std::acos(dot) * chain.weight;
-            XMMATRIX deltaRot = XMMatrixRotationAxis(XMVector3Normalize(rotAxis), angle);
-
-            XMMATRIX boneLocal = XMLoadFloat4x4(&localTransforms[boneIdx]);
-            int32_t parentIdx = skeleton.bones[boneIdx].parentIndex;
-            if (parentIdx >= 0 && static_cast<size_t>(parentIdx) < boneCount)
-            {
-                XMMATRIX parentWorldInv = XMMatrixInverse(nullptr, globalTransforms[parentIdx]);
-                XMMATRIX newGlobal = deltaRot * globalTransforms[boneIdx];
-                XMMATRIX newLocal = newGlobal * parentWorldInv;
-                newLocal.r[3] = boneLocal.r[3]; // preserve local translation
-                XMStoreFloat4x4(&localTransforms[boneIdx], newLocal);
-            }
-            else
-            {
-                XMMATRIX newLocal = deltaRot * boneLocal;
-                newLocal.r[3] = boneLocal.r[3];
-                XMStoreFloat4x4(&localTransforms[boneIdx], newLocal);
-            }
+            ApplyWorldDeltaRotationToBone(localTransforms, globalTransforms, skeleton, boneIdx, deltaRot);
         }
     }
 

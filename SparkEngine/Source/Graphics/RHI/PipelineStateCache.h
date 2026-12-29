@@ -10,12 +10,14 @@
 #pragma once
 
 #include "../../Core/Platform.h"
+#include "RHIDevice.h"
 
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Spark::Graphics
 {
@@ -59,11 +61,18 @@ namespace Spark::Graphics
             return instance;
         }
 
-        /// @brief Initialize the cache
-        bool Initialize();
+        /// The borrowed device must outlive the cache. Shutdown before device teardown.
+        bool Initialize(RHI::IRHIDevice* device = nullptr);
 
         /// @brief Get or create a cached PSO description (thread-safe)
         std::shared_ptr<PipelineStateDesc> GetOrCreate(const PipelineStateDesc& desc);
+
+        /// The caller supplies the shader and fixed-function state hashes in key.
+        /// The remaining attachment, sample and topology state comes from the native description.
+        std::shared_ptr<RHI::IRHIPipelineState> GetOrCreate(const PipelineStateDesc& key,
+                                                            const RHI::RHIPipelineStateDesc& desc,
+                                                            RHI::IRHIShader* vertexShader,
+                                                            RHI::IRHIShader* pixelShader);
 
         /// @brief Invalidate all PSOs using a specific shader
         void Invalidate(uint64_t shaderHash);
@@ -86,8 +95,16 @@ namespace Spark::Graphics
         PipelineStateCache(const PipelineStateCache&) = delete;
         PipelineStateCache& operator=(const PipelineStateCache&) = delete;
 
+        uint32_t CountStatesLocked() const;
         mutable std::mutex m_mutex;
-        std::unordered_map<PipelineStateDesc, std::shared_ptr<PipelineStateDesc>, PipelineStateDescHash> m_cache;
+        struct Entry
+        {
+            std::shared_ptr<PipelineStateDesc> metadata;
+            std::vector<std::shared_ptr<RHI::IRHIPipelineState>> pipelines;
+        };
+
+        RHI::IRHIDevice* m_device = nullptr;
+        std::unordered_map<PipelineStateDesc, Entry, PipelineStateDescHash> m_cache;
     };
 
 } // namespace Spark::Graphics

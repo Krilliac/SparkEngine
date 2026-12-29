@@ -184,7 +184,10 @@ namespace Spark
 
                 const std::string& GetDebugName() const override { return m_desc.debugName; }
                 void SetDebugName(const std::string& name) override { m_desc.debugName = name; }
-                bool IsValid() const override { return m_inputLayout != nullptr; }
+                bool IsValid() const override
+                {
+                    return m_vertexShader && (m_desc.inputLayout.elements.empty() || m_inputLayout);
+                }
 
                 const RHIPipelineStateDesc& GetDesc() const override { return m_desc; }
                 void* GetNativeHandle() const override { return nullptr; }
@@ -193,8 +196,8 @@ namespace Spark
                 ID3D11RasterizerState* GetRasterizerState() const { return m_rasterizerState.Get(); }
                 ID3D11DepthStencilState* GetDepthStencilState() const { return m_depthStencilState.Get(); }
                 ID3D11BlendState* GetBlendState() const { return m_blendState.Get(); }
-                D3D11Shader* GetVertexShader() const { return m_vertexShader; }
-                D3D11Shader* GetPixelShader() const { return m_pixelShader; }
+                ID3D11VertexShader* GetVertexShader() const { return m_vertexShader.Get(); }
+                ID3D11PixelShader* GetPixelShader() const { return m_pixelShader.Get(); }
                 uint64_t GetResourceId() const { return m_resourceId; }
 
               private:
@@ -203,8 +206,8 @@ namespace Spark
                 ComPtr<ID3D11RasterizerState> m_rasterizerState;
                 ComPtr<ID3D11DepthStencilState> m_depthStencilState;
                 ComPtr<ID3D11BlendState> m_blendState;
-                D3D11Shader* m_vertexShader = nullptr; ///< Non-owning; shader lifetime managed by caller
-                D3D11Shader* m_pixelShader = nullptr;  ///< Non-owning; shader lifetime managed by caller
+                ComPtr<ID3D11VertexShader> m_vertexShader;
+                ComPtr<ID3D11PixelShader> m_pixelShader;
                 uint64_t m_resourceId = 0;
             };
 

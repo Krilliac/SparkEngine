@@ -164,7 +164,7 @@ namespace Terrafront
             pi.lookPitch = m_viewPitch;
             pi.jump = (buttons & TFB_Jump) != 0;
             pi.crouch = (buttons & TFB_Crouch) != 0;
-            pi.sprint = (buttons & TFB_Sprint) != 0;
+            pi.sprint = TFCanSprint((buttons & TFB_Sprint) != 0, moveY);
             pi.fire = (buttons & TFB_Fire) != 0;
             pi.reload = (buttons & TFB_Reload) != 0;
             pi.interact = (buttons & TFB_Interact) != 0;
@@ -208,7 +208,7 @@ namespace Terrafront
         mi.moveY = in.moveDirection.z;
         mi.yaw = in.lookYaw;
         mi.jump = in.jump;
-        mi.sprint = in.sprint;
+        mi.sprint = TFCanSprint(in.sprint, in.moveDirection.z);
         mi.crouch = in.crouch;
 
         // class-abilities lane (W9): the exact mirror of TFServerSim::
@@ -241,7 +241,7 @@ namespace Terrafront
         s.yaw = in.lookYaw;
         s.pitch = in.lookPitch;
         s.isCrouching = in.crouch;
-        s.isSprinting = in.sprint;
+        s.isSprinting = mi.sprint;
     }
 
     void TFClientNet::RefreshClassSpeeds(ClassId cls)

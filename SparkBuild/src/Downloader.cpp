@@ -676,13 +676,14 @@ namespace SparkBuild
                     error = "the staging directory was replaced during extraction";
                     return false;
                 };
-                // tar's own exit status covers completeness; the ZIP listing is
-                // parsed in-process, so the staged set can be compared against it.
+                // Compare the staged set with the archive listing for both formats.
                 if (!extracted)
                     error = "the extractor reported a failure";
                 else if (stagingUnchanged() && ArchiveExtraction::ValidateStagedTree(staging, error) &&
-                         (detected != ArchiveFormat::Zip ||
-                          ArchiveExtraction::VerifyStagedMembers(staging, members, error)) &&
+                         ArchiveExtraction::VerifyStagedMembers(staging, members, error,
+                                                                detected == ArchiveFormat::Zip
+                                                                    ? ArchiveExtraction::MemberSyntax::Zip
+                                                                    : ArchiveExtraction::MemberSyntax::Tar) &&
                          stagingUnchanged())
                     committed = ArchiveExtraction::CommitStagedTree(staging, destDir, error);
             }

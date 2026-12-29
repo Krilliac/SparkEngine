@@ -8,15 +8,19 @@
 #include "VulkanDescriptorCache.h"
 
 #include "../../../Utils/LogMacros.h"
+#include <algorithm>
 
 namespace Spark::RHI::Vulkan
 {
 
-    void VulkanDescriptorCache::Initialize(VkDevice device, uint32_t framesInFlight)
+    void VulkanDescriptorCache::Initialize(VkDevice device, uint32_t framesInFlight,
+                                           std::shared_ptr<DeferredDeletionQueue> deletionQueue)
     {
         m_device = device;
-        m_framePools.resize(framesInFlight);
+        m_deletionQueue = std::move(deletionQueue);
+        m_framePools.resize(std::max(1u, framesInFlight));
         m_pendingWrites.reserve(WRITE_FLUSH_THRESHOLD);
+        m_initialized = true;
 
         // Create per-frame pools
         for (auto& pool : m_framePools)
@@ -24,11 +28,11 @@ namespace Spark::RHI::Vulkan
             if (!CreateFramePool(pool, 1024))
             {
                 SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "VulkanDescriptorCache: failed to create frame pool");
+                Shutdown();
                 return;
             }
         }
 
-        m_initialized = true;
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "VulkanDescriptorCache: initialized (%u frame pools)",
                        framesInFlight);
     }
@@ -62,6 +66,11 @@ namespace Spark::RHI::Vulkan
                 }
             }
             m_layoutCount = 0;
+            for (auto layout : m_retiredLayouts)
+            {
+                vkDestroyDescriptorSetLayout(m_device, layout, nullptr);
+            }
+            m_retiredLayouts.clear();
         }
 
         m_initialized = false;
@@ -69,6 +78,21 @@ namespace Spark::RHI::Vulkan
 
     VkDescriptorSetLayout VulkanDescriptorCache::GetOrCreateLayout(const VkDescriptorSetLayoutCreateInfo& createInfo)
     {
+        if (createInfo.bindingCount > 0 && !createInfo.pBindings)
+        {
+            return VK_NULL_HANDLE;
+        }
+        // Extension chains can alter layout compatibility. Keep these uncached unless their structure is owned.
+        if (createInfo.pNext)
+        {
+            std::unique_lock lock(m_layoutMutex);
+            VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+            if (vkCreateDescriptorSetLayout(m_device, &createInfo, nullptr, &layout) == VK_SUCCESS)
+            {
+                m_retiredLayouts.push_back(layout);
+            }
+            return layout;
+        }
         uint64_t hash = HashLayoutCreateInfo(createInfo);
 
         // Fast path: read-only lookup
@@ -76,9 +100,9 @@ namespace Spark::RHI::Vulkan
             std::shared_lock lock(m_layoutMutex);
             for (uint32_t i = 0; i < m_layoutCount; ++i)
             {
-                if (m_layouts[i].hash == hash)
+                if (m_layouts[i].hash == hash && LayoutMatches(m_layouts[i], createInfo))
                 {
-                    m_layouts[i].useCount++;
+                    m_layouts[i].useCount.fetch_add(1, std::memory_order_relaxed);
                     return m_layouts[i].layout;
                 }
             }
@@ -90,31 +114,30 @@ namespace Spark::RHI::Vulkan
         // Double-check after acquiring write lock
         for (uint32_t i = 0; i < m_layoutCount; ++i)
         {
-            if (m_layouts[i].hash == hash)
+            if (m_layouts[i].hash == hash && LayoutMatches(m_layouts[i], createInfo))
             {
-                m_layouts[i].useCount++;
+                m_layouts[i].useCount.fetch_add(1, std::memory_order_relaxed);
                 return m_layouts[i].layout;
             }
         }
 
+        uint32_t targetIndex = m_layoutCount;
         if (m_layoutCount >= MAX_CACHED_LAYOUTS)
         {
             SPARK_LOG_WARN(Spark::LogCategory::Graphics, "VulkanDescriptorCache: layout cache full (%u/%u)",
                            m_layoutCount, MAX_CACHED_LAYOUTS);
             // Evict least-used layout
             uint32_t minIdx = 0;
-            uint32_t minUse = m_layouts[0].useCount;
+            uint64_t minUse = m_layouts[0].useCount.load(std::memory_order_relaxed);
             for (uint32_t i = 1; i < m_layoutCount; ++i)
             {
-                if (m_layouts[i].useCount < minUse)
+                if (m_layouts[i].useCount.load(std::memory_order_relaxed) < minUse)
                 {
                     minIdx = i;
-                    minUse = m_layouts[i].useCount;
+                    minUse = m_layouts[i].useCount.load(std::memory_order_relaxed);
                 }
             }
-            vkDestroyDescriptorSetLayout(m_device, m_layouts[minIdx].layout, nullptr);
-            m_layouts[minIdx] = m_layouts[m_layoutCount - 1];
-            m_layoutCount--;
+            targetIndex = minIdx;
         }
 
         VkDescriptorSetLayout newLayout = VK_NULL_HANDLE;
@@ -126,8 +149,45 @@ namespace Spark::RHI::Vulkan
             return VK_NULL_HANDLE;
         }
 
-        m_layouts[m_layoutCount] = {newLayout, hash, 1};
-        m_layoutCount++;
+        auto& cached = m_layouts[targetIndex];
+        if (targetIndex < m_layoutCount)
+        {
+            const auto layout = cached.layout;
+            if (m_deletionQueue)
+            {
+                m_deletionQueue->Enqueue([device = m_device, layout]()
+                                         { vkDestroyDescriptorSetLayout(device, layout, nullptr); });
+            }
+            else
+            {
+                m_retiredLayouts.push_back(layout);
+            }
+        }
+        else
+        {
+            ++m_layoutCount;
+        }
+        cached.layout = newLayout;
+        cached.hash = hash;
+        cached.useCount.store(1, std::memory_order_relaxed);
+        cached.flags = createInfo.flags;
+        cached.bindings.clear();
+        if (createInfo.bindingCount > 0)
+        {
+            cached.bindings.assign(createInfo.pBindings, createInfo.pBindings + createInfo.bindingCount);
+        }
+        cached.immutableSamplers.clear();
+        cached.immutableSamplers.resize(createInfo.bindingCount);
+        for (uint32_t i = 0; i < createInfo.bindingCount; ++i)
+        {
+            auto& binding = cached.bindings[i];
+            if (binding.pImmutableSamplers)
+            {
+                auto& samplers = cached.immutableSamplers[i];
+                samplers.assign(binding.pImmutableSamplers, binding.pImmutableSamplers + binding.descriptorCount);
+                binding.pImmutableSamplers = samplers.data();
+            }
+        }
 
         return newLayout;
     }
@@ -140,6 +200,11 @@ namespace Spark::RHI::Vulkan
 
     void VulkanDescriptorCache::BeginFrame(uint32_t frameIndex)
     {
+        if (m_framePools.empty())
+        {
+            return;
+        }
+        FlushWrites();
         m_currentFrameIndex = frameIndex % static_cast<uint32_t>(m_framePools.size());
         auto& pool = m_framePools[m_currentFrameIndex];
         if (pool.pool != VK_NULL_HANDLE)
@@ -151,6 +216,10 @@ namespace Spark::RHI::Vulkan
 
     VkDescriptorSet VulkanDescriptorCache::AllocateSet(VkDescriptorSetLayout layout)
     {
+        if (m_framePools.empty() || layout == VK_NULL_HANDLE)
+        {
+            return VK_NULL_HANDLE;
+        }
         auto& pool = m_framePools[m_currentFrameIndex];
         if (pool.allocatedSets >= pool.maxSets)
         {
@@ -176,7 +245,46 @@ namespace Spark::RHI::Vulkan
 
     void VulkanDescriptorCache::QueueWrite(const VkWriteDescriptorSet& write)
     {
-        m_pendingWrites.push_back(write);
+        if (write.pNext)
+        {
+            // Extension payloads have distinct ownership rules. Consume them while the caller owns them.
+            FlushWrites();
+            vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+            return;
+        }
+        auto& pending = m_pendingWrites.emplace_back();
+        pending.write = write;
+        switch (write.descriptorType)
+        {
+        case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+        case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+        case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+            if (write.pBufferInfo && write.descriptorCount > 0)
+            {
+                pending.buffers.assign(write.pBufferInfo, write.pBufferInfo + write.descriptorCount);
+            }
+            break;
+        case VK_DESCRIPTOR_TYPE_SAMPLER:
+        case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+        case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+        case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+            if (write.pImageInfo && write.descriptorCount > 0)
+            {
+                pending.images.assign(write.pImageInfo, write.pImageInfo + write.descriptorCount);
+            }
+            break;
+        case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+        case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+            if (write.pTexelBufferView && write.descriptorCount > 0)
+            {
+                pending.texelViews.assign(write.pTexelBufferView, write.pTexelBufferView + write.descriptorCount);
+            }
+            break;
+        default:
+            break;
+        }
         if (m_pendingWrites.size() >= WRITE_FLUSH_THRESHOLD)
         {
             FlushWrites();
@@ -188,16 +296,25 @@ namespace Spark::RHI::Vulkan
         if (m_pendingWrites.empty())
             return;
 
-        vkUpdateDescriptorSets(m_device, static_cast<uint32_t>(m_pendingWrites.size()), m_pendingWrites.data(), 0,
-                               nullptr);
+        std::vector<VkWriteDescriptorSet> writes;
+        writes.reserve(m_pendingWrites.size());
+        for (auto& pending : m_pendingWrites)
+        {
+            auto& write = pending.write;
+            write.pBufferInfo = pending.buffers.empty() ? nullptr : pending.buffers.data();
+            write.pImageInfo = pending.images.empty() ? nullptr : pending.images.data();
+            write.pTexelBufferView = pending.texelViews.empty() ? nullptr : pending.texelViews.data();
+            writes.push_back(write);
+        }
+        vkUpdateDescriptorSets(m_device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
         m_pendingWrites.clear();
     }
 
     std::string VulkanDescriptorCache::Console_GetReport() const
     {
         std::string report = "VulkanDescriptorCache:\n";
-        report +=
-            "  Cached layouts: " + std::to_string(m_layoutCount) + "/" + std::to_string(MAX_CACHED_LAYOUTS) + "\n";
+        report += "  Cached layouts: " + std::to_string(GetCachedLayoutCount()) + "/" +
+                  std::to_string(MAX_CACHED_LAYOUTS) + "\n";
         for (size_t i = 0; i < m_framePools.size(); ++i)
         {
             report += "  Frame pool " + std::to_string(i) + ": " + std::to_string(m_framePools[i].allocatedSets) + "/" +
@@ -231,6 +348,31 @@ namespace Spark::RHI::Vulkan
         }
 
         return hash;
+    }
+
+    bool VulkanDescriptorCache::LayoutMatches(const CachedLayout& cached, const VkDescriptorSetLayoutCreateInfo& info)
+    {
+        if (cached.flags != info.flags || cached.bindings.size() != info.bindingCount)
+        {
+            return false;
+        }
+        for (uint32_t i = 0; i < info.bindingCount; ++i)
+        {
+            const auto& a = cached.bindings[i];
+            const auto& b = info.pBindings[i];
+            if (a.binding != b.binding || a.descriptorType != b.descriptorType ||
+                a.descriptorCount != b.descriptorCount || a.stageFlags != b.stageFlags ||
+                (a.pImmutableSamplers == nullptr) != (b.pImmutableSamplers == nullptr))
+            {
+                return false;
+            }
+            if (a.pImmutableSamplers &&
+                !std::equal(a.pImmutableSamplers, a.pImmutableSamplers + a.descriptorCount, b.pImmutableSamplers))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     bool VulkanDescriptorCache::CreateFramePool(FrameDescriptorPool& pool, uint32_t maxSets)

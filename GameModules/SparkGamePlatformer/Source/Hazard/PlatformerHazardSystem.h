@@ -112,6 +112,12 @@ namespace Platformer
         /// @brief Total hazards placed in the current level
         size_t GetHazardCount() const { return m_hazards.size(); }
 
+        /// @brief Add a hazard instance and return its assigned ID.
+        uint32_t AddHazard(HazardInstance hazard);
+
+        /// @brief Read-only view of all active/inactive hazards.
+        const std::vector<HazardInstance>& GetHazards() const { return m_hazards; }
+
         /// @brief Check if a point is inside any active hazard's damage zone
         /// @return Damage amount (0 if no collision), knockback direction via out params
         int CheckHazardCollision(float x, float y, float z, float& knockbackX, float& knockbackY) const;

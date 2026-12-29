@@ -289,6 +289,13 @@ namespace Spark::Animation
      */
         bool enableRootMotion = false;
 
+        /** @brief Previous-frame root motion tracking state for per-frame delta extraction. */
+        bool hasPreviousRootMotion = false;
+        XMFLOAT3 previousRootPosition{0, 0, 0};
+        XMFLOAT4 previousRootRotation{0, 0, 0, 1};
+        std::string previousRootClipName;
+        float previousRootClipTime = 0.0f;
+
         /**
      * @brief Advance the animation instance by one frame.
      *
@@ -305,7 +312,7 @@ namespace Spark::Animation
         void Update(float deltaTime);
 
         /**
-     * @brief Advance layer playback times and sample/blend all layers.
+     * @brief Advance layer playback times and sample/blend all layers starting from bind pose.
      *
      * Processes the layer stack bottom-to-top. Each layer's clip is sampled at
      * its current time, then blended into the result based on blend mode, weight,
@@ -314,6 +321,18 @@ namespace Spark::Animation
      * @param deltaTime  Time elapsed since the last frame (seconds).
      */
         void UpdateLayers(float deltaTime);
+
+        /**
+     * @brief Advance layer playback times and sample/blend all layers on top of a base pose.
+     *
+     * Seeds `blendResult.localTransforms` from `baseTransforms` (for example, the
+     * state machine's lower-body locomotion pose) instead of resetting to bind pose,
+     * so masked upper-body layers preserve base animation on unmasked bones.
+     *
+     * @param deltaTime       Time elapsed since the last frame (seconds).
+     * @param baseTransforms  Base local bone transforms (must match skeleton bone count).
+     */
+        void UpdateLayers(float deltaTime, const std::vector<XMFLOAT4X4>& baseTransforms);
     };
 
     // =============================================================================

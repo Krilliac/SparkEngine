@@ -42,4 +42,25 @@ namespace Terrafront
         return std::find(kTFEnteredWorldGatedMsgs.begin(), kTFEnteredWorldGatedMsgs.end(), id) !=
                kTFEnteredWorldGatedMsgs.end();
     }
+
+    /// True when `id` is any client-originated message handled by TFServerSim::RouteClientMessage
+    /// (entered-world gameplay, post-login onboarding, or SCRAM credentials). Shared by the
+    /// listen-host/standalone loopback router so loopback never drifts behind the socket route table.
+    constexpr bool IsServerRoutedClientMsg(TFMsg id) noexcept
+    {
+        return IsEnteredWorldGatedMsg(id) ||
+               std::find(kTFOnboardingMsgs.begin(), kTFOnboardingMsgs.end(), id) != kTFOnboardingMsgs.end() ||
+               std::find(kTFCredentialMsgs.begin(), kTFCredentialMsgs.end(), id) != kTFCredentialMsgs.end();
+    }
+
+    /// Serial-number-aware input sequence gate (RFC 1982 half-space wraparound).
+    /// Rejects seq == 0 and any duplicate or older sequence relative to lastAcceptedSeq.
+    constexpr bool IsNewerInputSequence(uint32_t seq, uint32_t lastAcceptedSeq) noexcept
+    {
+        if (seq == 0)
+            return false;
+        if (lastAcceptedSeq == 0)
+            return true;
+        return static_cast<int32_t>(seq - lastAcceptedSeq) > 0;
+    }
 } // namespace Terrafront

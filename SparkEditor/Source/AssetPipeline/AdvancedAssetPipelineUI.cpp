@@ -6,6 +6,7 @@
  */
 
 #include "AdvancedAssetPipeline.h"
+#include "AssetDatabaseText.h"
 #include "Utils/LogMacros.h"
 #include <imgui.h>
 #include <algorithm>
@@ -69,14 +70,27 @@ namespace SparkEditor
         if (ImGui::Button("Scan Asset Directory"))
         {
             SPARK_LOG_INFO(Spark::LogCategory::Editor, "User triggered asset directory scan");
-            ScanDirectory(m_assetDirectory, true);
+            std::string assetDirectory;
+            {
+                std::lock_guard<std::mutex> lock(m_settingsMutex);
+                assetDirectory = m_assetDirectory;
+            }
+            ScanDirectory(assetDirectory, true);
         }
 
         ImGui::SameLine();
         if (ImGui::Button("Refresh All"))
         {
-            std::lock_guard<std::mutex> lock(m_metadataMutex);
-            for (auto& [path, metadata] : m_assetMetadata)
+            std::vector<std::string> paths;
+            {
+                std::lock_guard<std::mutex> lock(m_metadataMutex);
+                paths.reserve(m_assetMetadata.size());
+                for (const auto& [path, metadata] : m_assetMetadata)
+                {
+                    paths.push_back(path);
+                }
+            }
+            for (const auto& path : paths)
             {
                 RefreshAssetMetadata(path);
             }
@@ -238,15 +252,18 @@ namespace SparkEditor
             return;
         }
 
-        std::lock_guard<std::mutex> lock(m_metadataMutex);
-        auto it = m_assetMetadata.find(m_selectedAsset);
-        if (it == m_assetMetadata.end())
+        // Reprocess and Refresh Metadata both need the same mutex.
+        AssetMetadata metadata;
         {
-            Spark::Ui::StatusText(Spark::Ui::Status::Warning, "Asset not found in metadata cache.");
-            return;
+            std::lock_guard<std::mutex> lock(m_metadataMutex);
+            auto it = m_assetMetadata.find(m_selectedAsset);
+            if (it == m_assetMetadata.end())
+            {
+                Spark::Ui::StatusText(Spark::Ui::Status::Warning, "Asset not found in metadata cache.");
+                return;
+            }
+            metadata = it->second;
         }
-
-        const auto& metadata = it->second;
 
         Spark::Ui::KeyValue("GUID:", "%s", metadata.guid.c_str());
         Spark::Ui::KeyValue("Source:", "%s", metadata.sourceFilePath.c_str());
@@ -331,13 +348,17 @@ namespace SparkEditor
                         continue;
                     }
 
-                    uint32_t tris = static_cast<uint32_t>(std::stoul(triToken));
+                    uint32_t tris = 0;
+                    if (!ParseAssetNumber(triToken, tris))
+                    {
+                        ++lodIndex;
+                        continue;
+                    }
                     float normalized = 1.0f;
                     if (lodIndex > 0 && metadata.customData.contains("lod.level0_triangles"))
                     {
-                        uint32_t lod0 =
-                            static_cast<uint32_t>(std::stoul(metadata.customData.at("lod.level0_triangles")));
-                        if (lod0 > 0)
+                        uint32_t lod0 = 0;
+                        if (ParseAssetNumber(metadata.customData.at("lod.level0_triangles"), lod0) && lod0 > 0)
                         {
                             normalized = std::clamp(static_cast<float>(tris) / static_cast<float>(lod0), 0.0f, 1.0f);
                         }
@@ -355,7 +376,12 @@ namespace SparkEditor
         if (Spark::Ui::PrimaryButton("Reprocess"))
         {
             SPARK_LOG_INFO(Spark::LogCategory::Editor, "Reprocessing asset: %s", m_selectedAsset.c_str());
-            ProcessAsset(m_selectedAsset, m_currentImportSettings);
+            AssetImportSettings settings;
+            {
+                std::lock_guard<std::mutex> lock(m_settingsMutex);
+                settings = m_currentImportSettings;
+            }
+            ProcessAsset(m_selectedAsset, settings);
         }
 
         ImGui::SameLine();
@@ -496,12 +522,19 @@ namespace SparkEditor
 
     void AdvancedAssetPipeline::RenderImportSettings()
     {
+        AssetImportSettings settings;
+        bool autoProcessOnImport = false;
+        {
+            std::lock_guard<std::mutex> lock(m_settingsMutex);
+            settings = m_currentImportSettings;
+            autoProcessOnImport = m_autoProcessOnImport;
+        }
         Spark::Ui::SubHeader("Import Settings");
 
         // Common settings
-        ImGui::Checkbox("Enabled", &m_currentImportSettings.enabled);
-        ImGui::Checkbox("Overwrite Existing", &m_currentImportSettings.overwriteExisting);
-        ImGui::Checkbox("Auto-Process on Import", &m_autoProcessOnImport);
+        ImGui::Checkbox("Enabled", &settings.enabled);
+        ImGui::Checkbox("Overwrite Existing", &settings.overwriteExisting);
+        ImGui::Checkbox("Auto-Process on Import", &autoProcessOnImport);
         ImGui::Checkbox("Generate Thumbnails", &m_generateThumbnails);
 
         bool monitoring = m_fileSystemMonitoring;
@@ -515,7 +548,7 @@ namespace SparkEditor
         // Texture settings
         if (Spark::Ui::SectionHeader("Texture Settings", nullptr, false))
         {
-            auto& texSettings = m_currentImportSettings.textureSettings;
+            auto& texSettings = settings.textureSettings;
 
             const char* formatNames[] = {"Auto", "DXT1", "DXT5", "BC7", "Uncompressed"};
             int format = static_cast<int>(texSettings.format);
@@ -534,7 +567,7 @@ namespace SparkEditor
         // Mesh settings
         if (Spark::Ui::SectionHeader("Mesh Settings", nullptr, false))
         {
-            auto& meshSettings = m_currentImportSettings.meshSettings;
+            auto& meshSettings = settings.meshSettings;
 
             ImGui::Checkbox("Generate Normals", &meshSettings.generateNormals);
             ImGui::Checkbox("Generate Tangents", &meshSettings.generateTangents);
@@ -565,7 +598,7 @@ namespace SparkEditor
         // Audio settings
         if (Spark::Ui::SectionHeader("Audio Settings", nullptr, false))
         {
-            auto& audioSettings = m_currentImportSettings.audioSettings;
+            auto& audioSettings = settings.audioSettings;
 
             const char* audioFormatNames[] = {"Auto", "WAV", "OGG", "MP3"};
             int audioFormat = static_cast<int>(audioSettings.format);
@@ -584,7 +617,7 @@ namespace SparkEditor
         // Animation settings
         if (Spark::Ui::SectionHeader("Animation Settings", nullptr, false))
         {
-            auto& animSettings = m_currentImportSettings.animationSettings;
+            auto& animSettings = settings.animationSettings;
 
             ImGui::Checkbox("Import Animation", &animSettings.importAnimation);
             ImGui::Checkbox("Optimize Keyframes", &animSettings.optimizeKeyframes);
@@ -592,6 +625,11 @@ namespace SparkEditor
             ImGui::Checkbox("Compress Rotation", &animSettings.compressRotation);
             ImGui::Checkbox("Compress Position", &animSettings.compressPosition);
             ImGui::Checkbox("Compress Scale", &animSettings.compressScale);
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_settingsMutex);
+            m_currentImportSettings = std::move(settings);
+            m_autoProcessOnImport = autoProcessOnImport;
         }
     }
 
@@ -616,62 +654,85 @@ namespace SparkEditor
 
     void AdvancedAssetPipeline::FileSystemMonitoringFunction()
     {
-        // Track last known write times for monitored files
         std::unordered_map<std::string, fs::file_time_type> lastWriteTimes;
-
         while (!m_shouldStopMonitoring.load())
         {
-            // Poll the asset directory for changes
-            std::error_code ec;
-            const fs::path assetDir(m_assetDirectory);
-
-            if (fs::exists(assetDir, ec) && fs::is_directory(assetDir, ec))
+            fs::path assetDir;
+            AssetImportSettings settings;
+            bool autoProcessOnImport = false;
             {
-                for (const auto& entry : fs::recursive_directory_iterator(assetDir, ec))
+                std::lock_guard<std::mutex> lock(m_settingsMutex);
+                assetDir = m_assetDirectory;
+                settings = m_currentImportSettings;
+                autoProcessOnImport = m_autoProcessOnImport;
+            }
+
+            std::error_code ec;
+            fs::path outputDir;
+            if (!settings.outputDirectory.empty())
+            {
+                outputDir = fs::weakly_canonical(settings.outputDirectory, ec);
+                if (ec)
                 {
-                    if (m_shouldStopMonitoring.load())
-                    {
-                        return;
-                    }
+                    // An unresolved output directory cannot be safely excluded.
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    continue;
+                }
+            }
+            const auto isOutputPath = [&](const fs::path& path)
+            {
+                if (outputDir.empty())
+                {
+                    return false;
+                }
+                const auto canonical = fs::weakly_canonical(path, ec);
+                if (ec)
+                {
+                    return true;
+                }
+                const auto mismatch =
+                    std::mismatch(outputDir.begin(), outputDir.end(), canonical.begin(), canonical.end());
+                return mismatch.first == outputDir.end();
+            };
 
-                    if (!entry.is_regular_file())
+            fs::recursive_directory_iterator entry(assetDir, fs::directory_options::skip_permission_denied, ec);
+            const fs::recursive_directory_iterator end;
+            while (!ec && entry != end && !m_shouldStopMonitoring.load())
+            {
+                if (isOutputPath(entry->path()))
+                {
+                    if (entry->is_directory(ec))
                     {
-                        continue;
+                        entry.disable_recursion_pending();
                     }
-
-                    const std::string filePath = entry.path().string();
-                    const auto writeTime = entry.last_write_time(ec);
-                    if (ec)
+                }
+                else if (entry->is_regular_file(ec) && !ec)
+                {
+                    const std::string filePath = entry->path().string();
+                    const auto writeTime = entry->last_write_time(ec);
+                    if (!ec)
                     {
-                        continue;
-                    }
-
-                    auto it = lastWriteTimes.find(filePath);
-                    if (it == lastWriteTimes.end())
-                    {
-                        // New file detected
+                        const auto previous = lastWriteTimes.find(filePath);
+                        const bool changed = previous == lastWriteTimes.end() || previous->second != writeTime;
                         lastWriteTimes[filePath] = writeTime;
-
-                        if (m_autoProcessOnImport && GetProcessorForAsset(filePath))
+                        if (changed && autoProcessOnImport && GetProcessorForAsset(filePath))
                         {
-                            ProcessAsset(filePath, m_currentImportSettings);
-                        }
-                    }
-                    else if (it->second != writeTime)
-                    {
-                        // File was modified
-                        it->second = writeTime;
-
-                        if (m_autoProcessOnImport && GetProcessorForAsset(filePath))
-                        {
-                            ProcessAsset(filePath, m_currentImportSettings);
+                            ProcessAsset(filePath, settings);
                         }
                     }
                 }
+                if (ec)
+                {
+                    break;
+                }
+                entry.increment(ec);
             }
 
-            // Sleep to avoid excessive polling
-            std::this_thread::sleep_for(std::chrono::seconds(2));
+            // Bound shutdown latency while retaining the existing two-second poll interval.
+            for (int interval = 0; interval < 20 && !m_shouldStopMonitoring.load(); ++interval)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
         }
     }
 
@@ -792,6 +853,7 @@ namespace SparkEditor
         std::transform(ext.begin(), ext.end(), ext.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
+        std::lock_guard<std::mutex> lock(m_processorMutex);
         auto it = m_processorMap.find(ext);
         if (it != m_processorMap.end())
         {
@@ -939,43 +1001,38 @@ namespace SparkEditor
             }
             else if (key == "TYPE")
             {
-                try
+                int type = 0;
+                if (!ParseAssetNumber(value, type) ||
+                    !((type >= 0 && type <= static_cast<int>(AssetType::COMPUTE_SHADER)) ||
+                      type == static_cast<int>(AssetType::CUSTOM)))
                 {
-                    metadata->type = static_cast<AssetType>(std::stoi(value));
+                    return nullptr;
                 }
-                catch (const std::exception&)
-                {
-                }
+                metadata->type = static_cast<AssetType>(type);
             }
             else if (key == "SOURCE_SIZE")
             {
-                try
+                if (!ParseAssetNumber(value, metadata->sourceFileSize))
                 {
-                    metadata->sourceFileSize = std::stoull(value);
-                }
-                catch (const std::exception&)
-                {
+                    return nullptr;
                 }
             }
             else if (key == "PROCESSED_SIZE")
             {
-                try
+                if (!ParseAssetNumber(value, metadata->processedFileSize))
                 {
-                    metadata->processedFileSize = std::stoull(value);
-                }
-                catch (const std::exception&)
-                {
+                    return nullptr;
                 }
             }
             else if (key == "STATUS")
             {
-                try
+                int status = 0;
+                if (!ParseAssetNumber(value, status) || status < 0 ||
+                    status > static_cast<int>(ProcessingStatus::CANCELLED))
                 {
-                    metadata->status = static_cast<ProcessingStatus>(std::stoi(value));
+                    return nullptr;
                 }
-                catch (const std::exception&)
-                {
-                }
+                metadata->status = static_cast<ProcessingStatus>(status);
             }
             else if (key == "CHECKSUM")
             {
@@ -987,7 +1044,10 @@ namespace SparkEditor
             }
             else if (key == "PROCESSING_TIME")
             {
-                metadata->processingTime = std::stof(value);
+                if (!ParseAssetNumber(value, metadata->processingTime) || metadata->processingTime < 0.0f)
+                {
+                    return nullptr;
+                }
             }
             else if (key == "ERROR")
             {

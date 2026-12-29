@@ -16,6 +16,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <vector>
@@ -61,23 +62,19 @@ namespace Spark::RHI
          */
         void ProcessQueue()
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_currentFrame++;
-
-            // Partition: move expired entries to the front
-            auto it = m_pending.begin();
-            while (it != m_pending.end())
+            std::vector<DeferredEntry> ready;
             {
-                if (m_currentFrame >= it->deleteAtFrame)
+                std::lock_guard lock(m_mutex);
+                ++m_currentFrame;
+                // The delay is fixed, so deadlines are ordered by insertion.
+                while (!m_pending.empty() && m_pending.front().deleteAtFrame <= m_currentFrame)
                 {
-                    it->deletionFunc();
-                    it = m_pending.erase(it);
-                }
-                else
-                {
-                    ++it;
+                    ready.push_back(std::move(m_pending.front()));
+                    m_pending.pop_front();
                 }
             }
+            for (auto& entry : ready)
+                entry.deletionFunc();
         }
 
         /**
@@ -87,12 +84,19 @@ namespace Spark::RHI
          */
         void FlushAll()
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            for (auto& entry : m_pending)
+            // A destructor can enqueue more work. Drain successive batches at shutdown.
+            for (;;)
             {
-                entry.deletionFunc();
+                std::deque<DeferredEntry> ready;
+                {
+                    std::lock_guard lock(m_mutex);
+                    if (m_pending.empty())
+                        return;
+                    ready.swap(m_pending);
+                }
+                for (auto& entry : ready)
+                    entry.deletionFunc();
             }
-            m_pending.clear();
         }
 
         /** @brief Number of resources currently awaiting deletion. */
@@ -103,7 +107,11 @@ namespace Spark::RHI
         }
 
         /** @brief Get the current internal frame counter. */
-        uint64_t GetCurrentFrame() const { return m_currentFrame; }
+        uint64_t GetCurrentFrame() const
+        {
+            std::lock_guard lock(m_mutex);
+            return m_currentFrame;
+        }
 
       private:
         struct DeferredEntry
@@ -113,7 +121,7 @@ namespace Spark::RHI
         };
 
         mutable std::mutex m_mutex;
-        std::vector<DeferredEntry> m_pending;
+        std::deque<DeferredEntry> m_pending;
         uint64_t m_currentFrame = 0;
         uint32_t m_framesToDefer = 3;
     };

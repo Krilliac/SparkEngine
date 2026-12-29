@@ -58,8 +58,10 @@
 #include "BehaviorTree.h"
 #include "NavMesh.h"
 #include "SteeringBehaviors.h"
+#include <algorithm>
 #include <unordered_map>
 #include <memory>
+#include <vector>
 
 namespace Spark::AI
 {
@@ -304,6 +306,38 @@ namespace Spark::AI
         void RegisterBehavior(const std::string& name, std::unique_ptr<BehaviorTree> tree);
 
         /**
+         * @brief Unregister a behavior tree template and retire its cloned instances.
+         *
+         * Defined inline so Windows SparkRuntime.dll game-module consumers never hit LNK2019.
+         * Any entity whose `AIComponent::behaviorTreeHandle` was created from this template
+         * will have its handle safely cleared on the next `AISystem::Update()`.
+         *
+         * @param name  Template name previously registered with `RegisterBehavior()`.
+         * @return      true if a template with that name existed and was removed.
+         */
+        bool UnregisterBehavior(const std::string& name)
+        {
+            auto it = m_behaviorTemplates.find(name);
+            if (it == m_behaviorTemplates.end())
+            {
+                return false;
+            }
+            m_behaviorTemplates.erase(it);
+
+            // Destroy cloned instances belonging to this template and mark entity bindings stale
+            std::erase_if(m_behaviorInstances,
+                          [&name](const OwnedBehaviorInstance& inst) { return inst.templateName == name; });
+            for (auto& [entityId, binding] : m_entityBindings)
+            {
+                if (binding.templateName == name)
+                {
+                    binding.btInvalidated = true;
+                }
+            }
+            return true;
+        }
+
+        /**
      * @brief Clone a registered template into a new per-agent instance.
      *
      * Called by the AISystem internally when an agent with a previously unseen
@@ -327,6 +361,12 @@ namespace Spark::AI
      * Every `AIComponent::behaviorTreeHandle` handed out earlier is invalid afterwards.
      */
         void ClearBehaviors();
+
+        /** @brief Return count of owned NavMeshQuery instances (diagnostic / leak verification). */
+        size_t GetOwnedNavQueryCount() const { return m_navQueries.size(); }
+
+        /** @brief Return count of registered behavior templates. */
+        size_t GetRegisteredBehaviorCount() const { return m_behaviorTemplates.size(); }
 
         // =========================================================================
         // Console integration
@@ -356,62 +396,26 @@ namespace Spark::AI
         std::string Console_GetAgentInfo(World& world, ::EntityID entity) const;
 
       private:
-        /**
-     * @brief Refresh an agent's perception data (line-of-sight, hearing).
-     *
-     * Reads the world to determine which entities the agent can detect. Updates
-     * `AIComponent::targetEntity`, `lastKnownTargetPos`, `timeSinceLastSeen`, and
-     * `alertTimer`. Also writes corresponding entries to the agent's behavior tree
-     * Blackboard so that condition nodes can evaluate them.
-     *
-     * @param world      The ECS World for querying potential target entities.
-     * @param ai         The AIComponent to update.
-     * @param transform  The agent's current world transform (determines origin for raycasts).
-     * @param deltaTime  Frame time for advancing timers.
-     */
-        void UpdatePerception(World& world, ::EntityID selfEntity, AIComponent& ai, const Transform& transform,
-                              float deltaTime);
-
-        /**
-     * @brief Advance the agent's movement along its current path.
-     *
-     * Computes the direction to the next waypoint in `AIComponent::currentPath`,
-     * scales it by `AIComponent::config.moveSpeed * deltaTime`, and applies the
-     * result. When the entity has a `RigidBodyComponent`, the desired velocity is
-     * written to `RigidBodyComponent::linearVelocity` so that the physics system
-     * resolves the final position with collision. Otherwise, the transform is
-     * updated directly.
-     *
-     * If the path becomes stale (target moved significantly) a new path query is
-     * issued via the agent's `navQueryHandle`.
-     *
-     * @param world      The ECS World (used for physics component lookup).
-     * @param entity     The entity ID for component queries.
-     * @param ai         The AIComponent with current path and configuration.
-     * @param transform  The agent's transform; position is modified directly when
-     *                   no RigidBodyComponent is present.
-     * @param deltaTime  Frame time for speed-independent movement.
-     */
-        void UpdateMovement(World& world, ::EntityID entity, AIComponent& ai, Transform& transform, float deltaTime);
-
-        /**
-     * @brief Tick the agent's behavior tree and update high-level state.
-     *
-     * Calls `BehaviorTree::Tick(deltaTime)` on the instance referenced by
-     * `ai.behaviorTreeHandle`. The tree's action nodes may:
-     * - Write to `ai.state` to signal intent to other systems.
-     * - Write to `ai.moveTarget` to set a movement destination.
-     * - Trigger attack/retreat/cover actions via the Blackboard.
-     *
-     * @param ai         The AIComponent whose behavior tree is ticked.
-     * @param deltaTime  Frame time forwarded to the behavior tree.
-     */
-        void UpdateBehavior(AIComponent& ai, const Transform& transform, float deltaTime);
-
         struct LiveAgentEntry
         {
             ::EntityID entity = entt::null;
             DirectX::XMFLOAT3 position{0.0f, 0.0f, 0.0f};
+            float yaw = 0.0f;
+            float healthPercent = 1.0f;
+            bool hasHealth = false;
+
+            // Snapshot of AIComponent fields read/written by parallel perception + behavior workers
+            AIAgentConfig config;
+            AIComponent::State state = AIComponent::State::Idle;
+            ::EntityID targetEntity = entt::null;
+            DirectX::XMFLOAT3 lastKnownTargetPos{0.0f, 0.0f, 0.0f};
+            float timeSinceLastSeen = 0.0f;
+            float alertTimer = 0.0f;
+            DirectX::XMFLOAT3 moveTarget{0.0f, 0.0f, 0.0f};
+            bool currentPathEmpty = true;
+            bool clearPath = false;
+            BehaviorTree* behaviorTree = nullptr;
+            bool behaviorTreeShared = false;
         };
 
         struct PerceptionTargetEntry
@@ -420,22 +424,55 @@ namespace Spark::AI
             DirectX::XMFLOAT3 position{0.0f, 0.0f, 0.0f};
         };
 
+        struct OwnedBehaviorInstance
+        {
+            std::string templateName;
+            std::unique_ptr<BehaviorTree> tree;
+        };
+
+        struct EntityHandleBinding
+        {
+            std::string templateName;
+            const void* lastAssignedBt = nullptr;
+            bool btInvalidated = false;
+            const void* lastAssignedNavQuery = nullptr;
+            bool navInvalidated = false;
+        };
+
+        /**
+     * @brief Refresh an agent's perception data from read-only snapshots (worker-thread safe).
+     */
+        void UpdatePerceptionSnapshot(LiveAgentEntry& agent, float deltaTime) const;
+
+        /**
+     * @brief Tick the agent's behavior tree against its snapshot (worker-thread safe for private BTs).
+     */
+        void UpdateBehaviorSnapshot(LiveAgentEntry& agent, float deltaTime) const;
+
+        /**
+     * @brief Advance the agent's movement along its current path (main thread only).
+     */
+        void UpdateMovement(World& world, ::EntityID entity, AIComponent& ai, Transform& transform, float deltaTime);
+
         /**
      * @brief Named behavior tree templates shared across all agents of a given type.
-     *
-     * Keyed by the name registered via `RegisterBehavior()`. Templates are never
-     * ticked directly; clones are created via `CreateBehaviorInstance()`.
      */
         std::unordered_map<std::string, std::unique_ptr<BehaviorTree>> m_behaviorTemplates;
 
         /**
      * @brief Per-agent behavior tree instances cloned from templates.
-     *
-     * Owns all agent instances. Each agent's `AIComponent::behaviorTreeHandle`
-     * points to an element in this vector. Instances are added on demand and
-     * never removed (destroyed with the system).
      */
-        std::vector<std::unique_ptr<BehaviorTree>> m_behaviorInstances;
+        std::vector<OwnedBehaviorInstance> m_behaviorInstances;
+
+        /**
+     * @brief Per-agent NavMeshQuery instances owned by AISystem (zero per-agent leak, AU-MED-42).
+     */
+        std::unordered_map<uint32_t, std::unique_ptr<NavMeshQuery>> m_navQueries;
+
+        /**
+     * @brief Tracks handles assigned by AISystem so cleared/unregistered handles are safely invalidated.
+     */
+        std::unordered_map<uint32_t, EntityHandleBinding> m_entityBindings;
 
         /// Reusable contiguous per-frame buffers (zero steady-state heap allocations).
         std::vector<LiveAgentEntry> m_liveAgents;

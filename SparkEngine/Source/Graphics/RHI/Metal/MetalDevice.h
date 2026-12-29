@@ -420,6 +420,7 @@ namespace Spark
                 MTLPrimitiveType m_currentTopology = MTLPrimitiveTypeTriangle;
                 ObjCHandle<id<MTLBuffer>> m_currentIndexBuffer;
                 uint32_t m_currentIndexBufferOffset = 0;
+                MTLIndexType m_currentIndexType = MTLIndexTypeUInt32;
                 bool m_isImmediate;
             };
 

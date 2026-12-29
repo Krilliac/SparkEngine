@@ -10,6 +10,7 @@
  *        TFClientNetHandlers split).
  */
 #include "Net/TFServerSim.h"
+#include "Net/TFClientMsgRouting.h"
 #include "Net/TFServerSimConstants.h"
 
 #include "Game/TFPlayerSystem.h"
@@ -187,8 +188,9 @@ namespace Terrafront
         if (mv == m_move.end())
             return; // no alive pawn — nothing to move
 
-        if (input.seq != 0 && input.seq <= mv->second.lastSeq)
-            return; // stale / duplicate
+        const uint32_t lastAccepted = mv->second.lastEnqueuedSeq != 0 ? mv->second.lastEnqueuedSeq : mv->second.lastSeq;
+        if (!IsNewerInputSequence(input.seq, lastAccepted))
+            return; // zero / stale / duplicate
 
         // W13 anti-cheat lane: input-rate budget -- TickMovement's
         // kMaxInputsPerTick replay only bounds how much backlog is DRAINED
@@ -198,6 +200,7 @@ namespace Terrafront
         if (!TFServerValidation::Get().AllowInput(player, m_serverTime))
             return;
 
+        mv->second.lastEnqueuedSeq = input.seq;
         auto& q = m_inputs[player];
         if (q.size() >= kMaxQueuedInputs)
             q.pop_front(); // drop oldest under flood; never grow unbounded

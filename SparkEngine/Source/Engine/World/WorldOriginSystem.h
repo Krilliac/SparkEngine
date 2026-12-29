@@ -48,6 +48,16 @@ namespace Spark::World
 {
 
     /**
+     * @brief Double-precision 3D vector for large-world origin offsets (> 50 km without ULP drift).
+     */
+    struct Double3
+    {
+        double x = 0.0;
+        double y = 0.0;
+        double z = 0.0;
+    };
+
+    /**
      * @brief Callback invoked when the world origin is rebased
      *
      * Systems that maintain their own world-space positions (physics, audio,
@@ -156,13 +166,38 @@ namespace Spark::World
         DirectX::XMFLOAT3 AbsoluteToLocal(const DirectX::XMFLOAT3& absolutePos) const;
 
         /**
-         * @brief Get the accumulated origin offset
+         * @brief Convert a local-space position to double-precision absolute world coordinates.
+         */
+        Double3 LocalToAbsoluteDouble(const DirectX::XMFLOAT3& localPos) const
+        {
+            return {static_cast<double>(localPos.x) + m_accumulatedOffsetDouble.x,
+                    static_cast<double>(localPos.y) + m_accumulatedOffsetDouble.y,
+                    static_cast<double>(localPos.z) + m_accumulatedOffsetDouble.z};
+        }
+
+        /**
+         * @brief Convert a double-precision absolute world position to local (rebased) space.
+         */
+        DirectX::XMFLOAT3 AbsoluteDoubleToLocal(const Double3& absolutePos) const
+        {
+            return {static_cast<float>(absolutePos.x - m_accumulatedOffsetDouble.x),
+                    static_cast<float>(absolutePos.y - m_accumulatedOffsetDouble.y),
+                    static_cast<float>(absolutePos.z - m_accumulatedOffsetDouble.z)};
+        }
+
+        /**
+         * @brief Get the accumulated origin offset (float accessor for API compatibility).
          *
          * This is the total displacement from the original world origin
          * to the current local origin. Adding this to any local position
          * yields the absolute world position.
          */
         const DirectX::XMFLOAT3& GetAccumulatedOffset() const { return m_accumulatedOffset; }
+
+        /**
+         * @brief Get the full double-precision accumulated origin offset.
+         */
+        const Double3& GetAccumulatedOffsetDouble() const { return m_accumulatedOffsetDouble; }
 
         /**
          * @brief Get rebasing statistics
@@ -187,6 +222,7 @@ namespace Spark::World
 
         float m_threshold = 5000.0f;
         bool m_enabled = true;
+        Double3 m_accumulatedOffsetDouble = {0.0, 0.0, 0.0};
         DirectX::XMFLOAT3 m_accumulatedOffset = {0.0f, 0.0f, 0.0f};
 
         std::vector<OriginRebasedCallback> m_callbacks;

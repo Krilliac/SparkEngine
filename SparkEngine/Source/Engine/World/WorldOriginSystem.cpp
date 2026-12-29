@@ -93,10 +93,14 @@ namespace Spark::World
         // Shift all entity transforms
         ShiftAllTransforms(registry, offset);
 
-        // Accumulate the offset
-        m_accumulatedOffset.x += offset.x;
-        m_accumulatedOffset.y += offset.y;
-        m_accumulatedOffset.z += offset.z;
+        // Accumulate the offset in double precision so repeated rebases past 50 km never drift
+        m_accumulatedOffsetDouble.x += static_cast<double>(offset.x);
+        m_accumulatedOffsetDouble.y += static_cast<double>(offset.y);
+        m_accumulatedOffsetDouble.z += static_cast<double>(offset.z);
+
+        m_accumulatedOffset.x = static_cast<float>(m_accumulatedOffsetDouble.x);
+        m_accumulatedOffset.y = static_cast<float>(m_accumulatedOffsetDouble.y);
+        m_accumulatedOffset.z = static_cast<float>(m_accumulatedOffsetDouble.z);
 
         m_stats.totalRebases++;
         m_stats.currentOffset = m_accumulatedOffset;
@@ -105,8 +109,8 @@ namespace Spark::World
         NotifyCallbacks(offset);
 
         SPARK_LOG_INFO("WorldOrigin", "Rebased origin by (%.1f, %.1f, %.1f). Total offset: (%.1f, %.1f, %.1f)",
-                       offset.x, offset.y, offset.z, m_accumulatedOffset.x, m_accumulatedOffset.y,
-                       m_accumulatedOffset.z);
+                       offset.x, offset.y, offset.z, m_accumulatedOffsetDouble.x, m_accumulatedOffsetDouble.y,
+                       m_accumulatedOffsetDouble.z);
     }
 
     // ============================================================================
@@ -115,14 +119,16 @@ namespace Spark::World
 
     DirectX::XMFLOAT3 WorldOriginSystem::LocalToAbsolute(const DirectX::XMFLOAT3& localPos) const
     {
-        return {localPos.x + m_accumulatedOffset.x, localPos.y + m_accumulatedOffset.y,
-                localPos.z + m_accumulatedOffset.z};
+        return {static_cast<float>(static_cast<double>(localPos.x) + m_accumulatedOffsetDouble.x),
+                static_cast<float>(static_cast<double>(localPos.y) + m_accumulatedOffsetDouble.y),
+                static_cast<float>(static_cast<double>(localPos.z) + m_accumulatedOffsetDouble.z)};
     }
 
     DirectX::XMFLOAT3 WorldOriginSystem::AbsoluteToLocal(const DirectX::XMFLOAT3& absolutePos) const
     {
-        return {absolutePos.x - m_accumulatedOffset.x, absolutePos.y - m_accumulatedOffset.y,
-                absolutePos.z - m_accumulatedOffset.z};
+        return {static_cast<float>(static_cast<double>(absolutePos.x) - m_accumulatedOffsetDouble.x),
+                static_cast<float>(static_cast<double>(absolutePos.y) - m_accumulatedOffsetDouble.y),
+                static_cast<float>(static_cast<double>(absolutePos.z) - m_accumulatedOffsetDouble.z)};
     }
 
     // ============================================================================
@@ -133,6 +139,7 @@ namespace Spark::World
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Scene);
         SPARK_LOG_INFO(Spark::LogCategory::Scene, "WorldOriginSystem resetting accumulated offset");
+        m_accumulatedOffsetDouble = {0.0, 0.0, 0.0};
         m_accumulatedOffset = {0.0f, 0.0f, 0.0f};
         m_stats = {};
     }
@@ -148,19 +155,28 @@ namespace Spark::World
         {
             auto& transform = view.get<Transform>(entity);
 
-            // Only shift root entities (no parent) — children inherit via hierarchy
-            if (transform.parent == entt::null)
+            // Shift root entities (no parent, or stale/destroyed parent handle treated as root);
+            // valid children inherit the shift via hierarchy.
+            const bool isRoot = (transform.parent == entt::null) || !registry.valid(transform.parent);
+            if (isRoot)
             {
                 transform.position.x -= offset.x;
                 transform.position.y -= offset.y;
                 transform.position.z -= offset.z;
+            }
+
+            // Mark cached world matrices dirty on every shifted/hierarchy MeshRenderer
+            if (auto* renderer = registry.try_get<MeshRenderer>(entity))
+            {
+                renderer->worldMatrixDirty = true;
             }
         }
     }
 
     void WorldOriginSystem::NotifyCallbacks(const DirectX::XMFLOAT3& offset)
     {
-        for (const auto& callback : m_callbacks)
+        const auto callbacksSnapshot = m_callbacks;
+        for (const auto& callback : callbacksSnapshot)
         {
             SPARK_GUARDED_UPDATE("WorldOrigin:Callback", "Core", { callback(offset); });
         }

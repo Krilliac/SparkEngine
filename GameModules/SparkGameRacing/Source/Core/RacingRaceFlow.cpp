@@ -111,7 +111,7 @@ namespace Racing
         }
 
         /// Ordered checkpoint gate crossings, surfaces, hazards, progress distance, standings, and rubber-banding.
-        void SyncRaceProgress(const RaceSimulation& sim)
+        void SyncRaceProgress(const RaceSimulation& sim, float deltaTime)
         {
             const TrackData& currentTrack = sim.track.GetCurrentTrack();
             const size_t waypointCount = currentTrack.waypoints.size();
@@ -148,7 +148,7 @@ namespace Racing
                 {
                     const TrackHazard& hazardData = currentTrack.hazards[static_cast<size_t>(hazard)];
                     if (hazardData.type == TrackHazard::Type::OilSlick)
-                        sim.vehicles.ScaleVelocity(vehicle.id, 0.96f);
+                        sim.vehicles.ScaleVelocity(vehicle.id, ComputeOilSlickVelocityScale(deltaTime));
                     else if (hazardData.type == TrackHazard::Type::SpeedBoost)
                         vehicle.boostTimer = std::max(vehicle.boostTimer, 0.6f);
                 }
@@ -438,10 +438,17 @@ namespace Racing
         return true;
     }
 
+    float ComputeOilSlickVelocityScale(float deltaTime)
+    {
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+            return 1.0f;
+        return std::pow(0.96f, deltaTime * 60.0f);
+    }
+
     void StepRaceFrame(const RaceSimulation& sim, const PlayerDriveInput* playerInput, float deltaTime)
     {
         sim.race.Update(deltaTime);
-        SyncRaceProgress(sim);
+        SyncRaceProgress(sim, deltaTime);
         for (const VehicleInstance& vehicle : sim.vehicles.GetVehicles())
         {
             if (!vehicle.isPlayer)

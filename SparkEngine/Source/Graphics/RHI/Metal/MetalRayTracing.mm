@@ -621,7 +621,7 @@ namespace Spark::RHI::Metal
 
     void MetalRayTracingSystem::BuildTLAS(const std::vector<TLASInstance>& instances)
     {
-        m_impl->tlasInstanceCount = static_cast<uint32_t>(instances.size());
+        m_impl->tlasInstanceCount = 0;
         m_impl->tlas = nil;
         m_impl->instanceBuffer = nil;
 
@@ -642,13 +642,26 @@ namespace Spark::RHI::Metal
             auto* raw = static_cast<MTLAccelerationStructureInstanceDescriptor*>(instBuf.contents);
             NSMutableArray<id<MTLAccelerationStructure>>* blasList =
                 [NSMutableArray arrayWithCapacity:m_impl->blas.size()];
-            for (auto& e : m_impl->blas)
-                [blasList addObject:(e.mtlAS ? e.mtlAS : (id<MTLAccelerationStructure>)[NSNull null])];
+            std::vector<uint32_t> blasIndices(m_impl->blas.size(), UINT32_MAX);
+            for (size_t i = 0; i < m_impl->blas.size(); ++i)
+            {
+                if (m_impl->blas[i].mtlAS)
+                {
+                    blasIndices[i] = static_cast<uint32_t>(blasList.count);
+                    [blasList addObject:m_impl->blas[i].mtlAS];
+                }
+            }
 
+            NSUInteger instanceCount = 0;
             for (size_t i = 0; i < instances.size(); ++i)
             {
                 const auto& in = instances[i];
-                MTLAccelerationStructureInstanceDescriptor& d = raw[i];
+                if (in.blasIndex >= blasIndices.size() || blasIndices[in.blasIndex] == UINT32_MAX)
+                {
+                    continue;
+                }
+                MTLAccelerationStructureInstanceDescriptor& d = raw[instanceCount++];
+                d = {};
                 // Metal stores transforms column-major 3x4.
                 for (int c = 0; c < 4; ++c)
                 {
@@ -660,12 +673,17 @@ namespace Spark::RHI::Metal
                                                     : MTLAccelerationStructureInstanceOptionNone;
                 d.mask = in.instanceMask;
                 d.intersectionFunctionTableOffset = in.hitGroupIndex;
-                d.accelerationStructureIndex = in.blasIndex;
+                d.accelerationStructureIndex = blasIndices[in.blasIndex];
+            }
+            if (instanceCount == 0)
+            {
+                return;
             }
 
             MTLInstanceAccelerationStructureDescriptor* tlasDesc =
                 [MTLInstanceAccelerationStructureDescriptor descriptor];
-            tlasDesc.instanceCount = static_cast<NSUInteger>(instances.size());
+            m_impl->tlasInstanceCount = static_cast<uint32_t>(instanceCount);
+            tlasDesc.instanceCount = instanceCount;
             tlasDesc.instanceDescriptorBuffer = instBuf;
             tlasDesc.instancedAccelerationStructures = blasList;
 

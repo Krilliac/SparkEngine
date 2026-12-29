@@ -18,6 +18,8 @@
 #include "Utils/SparkConsole.h"
 #include "Utils/LogMacros.h"
 #include "EditorApplication.h"
+#include "../Utils/EditorLaunchContext.h"
+#include "../Utils/EditorProcessLaunch.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -110,7 +112,7 @@ namespace SparkEditor
         std::vector<wchar_t> pathBuffer(32768, L'\0');
         std::wstring initialDirectory;
         if (m_projectManager && m_projectManager->HasOpenProject())
-            initialDirectory = std::filesystem::path(m_projectManager->GetProjectScenesPath()).wstring();
+            initialDirectory = LaunchContext::PathFromUtf8(m_projectManager->GetProjectScenesPath()).wstring();
         const wchar_t filter[] = L"Spark Scenes (*.sparkscene)\0*.sparkscene\0All Files (*.*)\0*.*\0\0";
         OPENFILENAMEW dialog{};
         dialog.lStructSize = sizeof(dialog);
@@ -119,7 +121,8 @@ namespace SparkEditor
         dialog.lpstrFilter = filter;
         dialog.lpstrInitialDir = initialDirectory.empty() ? nullptr : initialDirectory.c_str();
         dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        if (GetOpenFileNameW(&dialog) && !OpenScene(std::filesystem::path(pathBuffer.data()).string()))
+        if (GetOpenFileNameW(&dialog) &&
+            !OpenScene(LaunchContext::PathToUtf8(std::filesystem::path(pathBuffer.data()))))
             ShowNotification("Failed to open scene", "error");
 #else
         ShowNotification("Open Scene dialog is not available on this platform", "warning");
@@ -919,8 +922,19 @@ namespace SparkEditor
         if (ImGui::MenuItem("Documentation"))
         {
 #ifdef _WIN32
-            ShellExecuteA(nullptr, "open", "docs", nullptr, nullptr, SW_SHOWNORMAL);
-            ShowNotification("Opening documentation...", "info", 2.0f);
+            const auto executableDirectory = LaunchContext::PathFromUtf8(GetEditorExecutableDirectory());
+            const auto documentation = executableDirectory / "docs";
+            std::error_code error;
+            if (executableDirectory.is_absolute() && std::filesystem::is_directory(documentation, error) && !error &&
+                LaunchContext::IsPathWithin(documentation, executableDirectory))
+            {
+                ShellExecuteW(nullptr, L"open", documentation.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                ShowNotification("Opening documentation...", "info", 2.0f);
+            }
+            else
+            {
+                ShowNotification("Documentation directory is unavailable", "warning");
+            }
 #else
             if (LaunchDocumentationViewer())
             {

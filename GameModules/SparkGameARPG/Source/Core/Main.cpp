@@ -55,8 +55,7 @@ SparkGameARPGModule::SparkGameARPGModule() = default;
 
 SparkGameARPGModule::~SparkGameARPGModule()
 {
-    if (m_initialized)
-        OnUnload();
+    OnUnload();
 }
 
 Spark::ModuleInfo SparkGameARPGModule::GetModuleInfo() const
@@ -84,6 +83,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_heroSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[ARPG] Failed to initialize hero system");
+        OnUnload();
         return false;
     }
 
@@ -92,6 +92,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_combatSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[ARPG] Failed to initialize combat system");
+        OnUnload();
         return false;
     }
 
@@ -100,6 +101,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_lootSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[ARPG] Failed to initialize loot system");
+        OnUnload();
         return false;
     }
 
@@ -108,6 +110,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_dungeonSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[ARPG] Failed to initialize dungeon system");
+        OnUnload();
         return false;
     }
 
@@ -116,6 +119,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_skillSystem->Initialize(context, m_heroSystem.get()))
     {
         Spark::ModuleLog::Error(m_context, "[ARPG] Failed to initialize skill system");
+        OnUnload();
         return false;
     }
 
@@ -124,6 +128,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_monsterSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[ARPG] Failed to initialize monster system");
+        OnUnload();
         return false;
     }
 
@@ -133,6 +138,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
                                      m_dungeonSystem.get()))
     {
         Spark::ModuleLog::Error(m_context, "[ARPG] Failed to initialize engine systems integration");
+        OnUnload();
         return false;
     }
 
@@ -141,6 +147,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
                                      m_dungeonSystem.get(), m_skillSystem.get(), m_monsterSystem.get()))
     {
         Spark::ModuleLog::Error(m_context, "[ARPG] Failed to initialize the playable demo encounter");
+        OnUnload();
         return false;
     }
 
@@ -149,6 +156,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
     if (!m_actorPresentation->Initialize(context, m_demoEncounter.get(), m_monsterSystem.get()))
     {
         Spark::ModuleLog::Error(m_context, "[ARPG] Failed to initialize the hero/monster actor presentation");
+        OnUnload();
         return false;
     }
 
@@ -222,7 +230,8 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
 
 void SparkGameARPGModule::OnUnload()
 {
-    if (!m_initialized)
+    if (!m_initialized && !m_context && !m_heroSystem && !m_combatSystem && !m_lootSystem && !m_dungeonSystem &&
+        !m_skillSystem && !m_monsterSystem && !m_engineSystems && !m_demoEncounter && !m_actorPresentation && !m_hud)
         return;
 
     // Validation callbacks are std::functions implemented in this DLL. Drop

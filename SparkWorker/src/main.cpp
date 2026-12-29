@@ -10,18 +10,34 @@ int main(int argc, char** argv)
     std::filesystem::path output;
     std::string expected;
     bool dryRun = false;
+    bool sourceSeen = false;
+    bool outputSeen = false;
+    bool sha256Seen = false;
     for (int index = 1; index < argc; ++index)
     {
         const std::string argument = argv[index];
         if ((argument == "--source" || argument == "--output" || argument == "--sha256") && index + 1 < argc)
         {
+            bool& seen = argument == "--source" ? sourceSeen : (argument == "--output" ? outputSeen : sha256Seen);
+            if (seen)
+            {
+                std::cerr << "Duplicate argument: " << argument << '\n';
+                return 2;
+            }
+            seen = true;
             const std::string value = argv[++index];
             if (argument == "--source")
+            {
                 source = value;
+            }
             else if (argument == "--output")
+            {
                 output = value;
+            }
             else
+            {
                 expected = value;
+            }
         }
         else if (argument == "--dry-run")
             dryRun = true;

@@ -10,14 +10,19 @@ RWTexture2D<float> OutputAO : register(u0);
 Texture2D<float> GBufferDepth : register(t1);
 Texture2D<float4> GBufferNormals : register(t2);
 
-cbuffer AOConstants : register(b0)
+cbuffer RTConstants : register(b0)
 {
     float4x4 InvViewProj;
     float3 CameraPosition;
-    float AORadius;
-    float AOPower;
+    float MaxDistance;
+    int MaxBounces;
     int SamplesPerPixel;
-    float2 _Padding;
+    float RoughnessThreshold;
+    float AOPower;
+    float3 LightDirection;
+    float SoftShadowRadius;
+    float LightIntensity;
+    float3 _Padding;
 };
 
 struct AOPayload
@@ -66,7 +71,7 @@ void AORayGen()
     worldPos /= worldPos.w;
 
     float totalOcclusion = 0.0;
-    for (int s = 0; s < SamplesPerPixel; s++)
+    for (int s = 0; s < max(SamplesPerPixel, 1); s++)
     {
         float r1 = Random(launchIndex, s * 2);
         float r2 = Random(launchIndex, s * 2 + 1);
@@ -76,18 +81,18 @@ void AORayGen()
         ray.Origin = worldPos.xyz + normal * 0.01;
         ray.Direction = dir;
         ray.TMin = 0.001;
-        ray.TMax = AORadius;
+        ray.TMax = MaxDistance;
 
         AOPayload payload;
         payload.occlusion = 0.0;
 
-        TraceRay(Scene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
+        TraceRay(Scene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH,
                  0xFF, 0, 0, 0, ray, payload);
 
         totalOcclusion += payload.occlusion;
     }
 
-    float ao = 1.0 - pow(totalOcclusion / float(SamplesPerPixel), AOPower);
+    float ao = 1.0 - pow(totalOcclusion / float(max(SamplesPerPixel, 1)), AOPower);
     OutputAO[launchIndex] = ao;
 }
 

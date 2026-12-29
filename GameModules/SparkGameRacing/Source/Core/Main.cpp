@@ -43,8 +43,7 @@ SparkGameRacingModule::SparkGameRacingModule() = default;
 
 SparkGameRacingModule::~SparkGameRacingModule()
 {
-    if (m_initialized)
-        OnUnload();
+    OnUnload();
 }
 
 Spark::ModuleInfo SparkGameRacingModule::GetModuleInfo() const
@@ -72,6 +71,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_trackSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize track system");
+        OnUnload();
         return false;
     }
 
@@ -80,6 +80,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_vehicleSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize vehicle system (no live Jolt physics world)");
+        OnUnload();
         return false;
     }
 
@@ -88,6 +89,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_raceManager->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize race manager");
+        OnUnload();
         return false;
     }
 
@@ -96,6 +98,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_aiDriver->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize AI driver system");
+        OnUnload();
         return false;
     }
 
@@ -104,6 +107,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_cameraSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize camera system");
+        OnUnload();
         return false;
     }
 
@@ -112,6 +116,7 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
     if (!m_hudSystem->Initialize(context))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize HUD system");
+        OnUnload();
         return false;
     }
 
@@ -121,12 +126,14 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
                                      m_aiDriver.get()))
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to initialize engine system integrations");
+        OnUnload();
         return false;
     }
 
     if (!SetupDefaultRaceRoster())
     {
         Spark::ModuleLog::Error(m_context, "[Racing] Failed to build the starting grid");
+        OnUnload();
         return false;
     }
     RegisterConsoleCommands();
@@ -172,7 +179,8 @@ bool SparkGameRacingModule::OnLoad(Spark::IEngineContext* context)
 
 void SparkGameRacingModule::OnUnload()
 {
-    if (!m_initialized)
+    if (!m_initialized && !m_context && !m_trackSystem && !m_vehicleSystem && !m_raceManager && !m_aiDriver &&
+        !m_cameraSystem && !m_hudSystem && !m_engineSystems)
     {
         return;
     }

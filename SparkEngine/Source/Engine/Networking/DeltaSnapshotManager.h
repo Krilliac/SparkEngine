@@ -34,9 +34,10 @@ namespace Spark::Net
      */
     struct FieldSnapshot
     {
-        uint8_t fieldIndex = 0;               ///< Index of the replicated field (0-63)
+        uint8_t fieldIndex = 0;               ///< Index of the replicated field (0-255)
         std::vector<uint8_t> serializedValue; ///< Raw serialized bytes of the field value
         uint64_t valueHash = 0;               ///< FNV-1a hash of serializedValue for fast comparison
+        bool initialized = false;             ///< True once a real value has been recorded/acknowledged
     };
 
     // ============================================================================
@@ -119,7 +120,7 @@ namespace Spark::Net
          * containing only the changed fields.
          *
          * Packet format:
-         *   [uint32_t entityId] [uint32_t sequence] [uint8_t fieldCount]
+         *   [uint32_t entityId] [uint32_t sequence] [uint16_t fieldCount]
          *   For each changed field:
          *     [uint8_t fieldIndex] [uint16_t dataSize] [uint8_t[] data]
          *
@@ -133,11 +134,12 @@ namespace Spark::Net
 
         /// @brief Mark a sequence number as acknowledged by a connection
         ///
-        /// Acks are cumulative (latest wins): acknowledging sequence S releases
-        /// every pending delta up to and including S. Stale or out-of-order acks
-        /// (a sequence at or below the last acknowledged one, or one whose
-        /// pending record no longer exists) are ignored — the baseline never
-        /// regresses.
+        /// Acks are cumulative per-(connection, entityId): acknowledging sequence S
+        /// merges S into that entity's baseline and releases only older pending deltas
+        /// belonging to that same entityId, preserving unmerged pending deltas for
+        /// sibling entities. Stale or out-of-order acks for an entity (at or below
+        /// that entity's last acknowledged sequence) are ignored so baselines never
+        /// regress.
         ///
         /// @param connectionId  Connection that sent the ack
         /// @param sequence      Sequence number being acknowledged
@@ -184,6 +186,9 @@ namespace Spark::Net
             uint32_t connectionId = 0;
             uint32_t lastAckedSequence = 0;
             uint32_t nextSequence = 1;
+
+            /// entityId -> highest sequence acknowledged for that specific entity
+            std::unordered_map<uint32_t, uint32_t> lastAckedSequenceByEntity;
 
             /// entityId -> last-acked field snapshots
             std::unordered_map<uint32_t, std::vector<FieldSnapshot>> ackedEntityFields;

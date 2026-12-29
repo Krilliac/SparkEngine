@@ -288,10 +288,18 @@ function(spark_add_game_module TARGET_NAME)
         set(_spark_module_link_target Spark::SparkRuntime)
         if(NOT TARGET ${_spark_module_link_target} AND TARGET SparkRuntime)
             set(_spark_module_link_target SparkRuntime)
+        elseif(NOT TARGET ${_spark_module_link_target} AND TARGET Spark::SparkPublicSDK)
+            set(_spark_module_link_target Spark::SparkPublicSDK)
+        elseif(NOT TARGET ${_spark_module_link_target} AND TARGET SparkPublicSDK)
+            set(_spark_module_link_target SparkPublicSDK)
         endif()
     else()
-        set(_spark_module_link_target Spark::SparkEngineInterface)
-        if(NOT TARGET ${_spark_module_link_target} AND TARGET SparkEngineInterface)
+        set(_spark_module_link_target Spark::SparkPublicSDK)
+        if(NOT TARGET ${_spark_module_link_target} AND TARGET SparkPublicSDK)
+            set(_spark_module_link_target SparkPublicSDK)
+        elseif(NOT TARGET ${_spark_module_link_target} AND TARGET Spark::SparkEngineInterface)
+            set(_spark_module_link_target Spark::SparkEngineInterface)
+        elseif(NOT TARGET ${_spark_module_link_target} AND TARGET SparkEngineInterface)
             set(_spark_module_link_target SparkEngineInterface)
         endif()
     endif()
@@ -301,11 +309,13 @@ function(spark_add_game_module TARGET_NAME)
     endif()
     target_link_libraries(${TARGET_NAME} PRIVATE ${_spark_module_link_target})
 
-    # Include SDK headers
-    target_include_directories(${TARGET_NAME} PRIVATE
-        ${SPARK_ENGINE_INCLUDE_DIR}
-        ${SPARK_ENGINE_INCLUDE_DIR}/Spark
-    )
+    # Include public SDK headers only (never SparkEngine/Source or ThirdParty)
+    if(DEFINED SPARK_ENGINE_INCLUDE_DIR)
+        target_include_directories(${TARGET_NAME} PRIVATE
+            ${SPARK_ENGINE_INCLUDE_DIR}
+            ${SPARK_ENGINE_INCLUDE_DIR}/Spark
+        )
+    endif()
 
     # C++23
     target_compile_features(${TARGET_NAME} PRIVATE cxx_std_23)

@@ -5,9 +5,11 @@
 #include "PathUtf8.h"
 #include "ProcessRunner.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -590,8 +592,14 @@ namespace
 
         context = MakeContext(destination, executable, log);
         context.skipBuild = true;
+#ifdef _WIN32
+        auto differentlyCasedBuild = (destination / "build").native();
+        std::transform(differentlyCasedBuild.begin(), differentlyCasedBuild.end(), differentlyCasedBuild.begin(),
+                       [](wchar_t ch) { return static_cast<wchar_t>(std::towupper(ch)); });
+        context.configManager.config.buildPath = SparkInstaller::PathToUtf8(fs::path(differentlyCasedBuild));
+#endif
         failures += Check(SparkInstaller::Installer::Run(context) == 0, name + ": source-only staging failed");
-        failures += Check(HasStagingSibling(root, "install"), name + ": source-only update was not left staged");
+        failures += Check(!HasStagingSibling(root, "install"), name + ": source-only update leaked staging");
         failures += Check(ReadBuildOutputs(destination / "build") == originalOutputs,
                           name + ": refused or unbuilt update changed build bytes");
         failures += Check(ReadBytes(destination / SparkInstaller::InstallState::FileName()) == originalState,
@@ -666,9 +674,6 @@ namespace
         std::string output;
         std::string command = QuoteAsyncPath(installer) + " --headless --dest " + QuoteAsyncPath(destination) +
                               " --skip-submodules --skip-build";
-#ifdef _WIN32
-        command = "\"" + command + "\"";
-#endif
         failures += Check(runner.RunAsync(command, root.string(), nullptr, nullptr),
                           name + ": could not launch SparkInstaller through ProcessRunner");
         bool acknowledged = false;

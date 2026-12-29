@@ -158,6 +158,10 @@ namespace SparkCrashReporter
     /// Show bounded, local automatic-Issue receipts from a crash directory.
     int ShowAutoIssueStatus(const std::string& crashDirectory);
 
+    /// Display recorded symbols/module-relative offsets and their stable grouping
+    /// signature from a bounded local log or validated manifest. No network lookup.
+    int SymbolicateCrashFile(const std::string& path);
+
     /// Watch for the engine process to crash (used in watchdog mode)
     /// Consumes sequential manifests and returns after the engine exits
     int WatchAndReport(const std::string& manifestDir, const std::string& enginePID);

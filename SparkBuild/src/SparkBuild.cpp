@@ -250,7 +250,14 @@ namespace SparkBuild
         std::string cmakeCmd = "cmake";
         if (!m_config.config.cmakePath.empty())
         {
-            cmakeCmd = "\"" + m_config.config.cmakePath + "\"";
+            cmakeCmd = "\"" + m_config.config.cmakePath;
+#ifdef SPARK_PLATFORM_WINDOWS
+            // CommandLineToArgvW consumes backslashes before a closing quote.
+            for (auto it = m_config.config.cmakePath.rbegin(); it != m_config.config.cmakePath.rend() && *it == '\\';
+                 ++it)
+                cmakeCmd.push_back('\\');
+#endif
+            cmakeCmd.push_back('"');
         }
 
         ProcessRunner pr;

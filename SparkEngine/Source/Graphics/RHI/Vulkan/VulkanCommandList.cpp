@@ -175,6 +175,7 @@ namespace Spark
                 // state from a previous recording must not leak into this one.
                 m_currentPipeline = VK_NULL_HANDLE;
                 m_currentPipelineLayout = VK_NULL_HANDLE;
+                m_requiredBindings = 0;
                 m_renderingActive = false;
                 m_colorTargets.clear();
                 m_depthTarget = nullptr;
@@ -372,9 +373,11 @@ namespace Spark
             void VulkanCommandList::SetScissorRect(const RHIScissorRect& rect)
             {
                 VkRect2D scissor;
-                scissor.offset = {rect.left, rect.top};
-                scissor.extent = {static_cast<uint32_t>(rect.right - rect.left),
-                                  static_cast<uint32_t>(rect.bottom - rect.top)};
+                const int32_t left = std::max(0, rect.left);
+                const int32_t top = std::max(0, rect.top);
+                scissor.offset = {left, top};
+                scissor.extent = {static_cast<uint32_t>(std::max(left, rect.right) - left),
+                                  static_cast<uint32_t>(std::max(top, rect.bottom) - top)};
                 vkCmdSetScissor(m_commandBuffer, 0, 1, &scissor);
             }
 
@@ -389,6 +392,7 @@ namespace Spark
                 vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
                 m_currentPipeline = pipeline;
                 m_currentPipelineLayout = vkPSO->GetVkLayout();
+                m_requiredBindings = vkPSO->GetBindingMask();
                 m_pendingBindings.dirty = true;
                 if (m_statistics)
                 {
@@ -419,10 +423,10 @@ namespace Spark
                     return;
                 auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
                 VkIndexType indexType;
-                if (vkBuf->GetStride() == 4)
+                if (vkBuf->GetBindingStride(offset) == 4)
                     indexType = VK_INDEX_TYPE_UINT32;
 #ifdef VK_API_VERSION_1_4
-                else if (vkBuf->GetStride() == 1)
+                else if (vkBuf->GetBindingStride(offset) == 1)
                     indexType = VK_INDEX_TYPE_UINT8_KHR; // Vulkan 1.4 core (was VK_KHR_index_type_uint8)
 #endif
                 else
@@ -432,11 +436,22 @@ namespace Spark
 
             void VulkanCommandList::SetConstantBuffer(RHIShaderStage, uint32_t slot, IRHIBuffer* buffer)
             {
+                // Layout reserves bindings [0, 14) for constant buffers and [14, 30) for textures.
+                if (slot >= 14)
+                {
+                    return;
+                }
                 if (buffer)
                 {
                     auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
                     m_pendingBindings.constantBuffers[slot] = vkBuf->GetVkBuffer();
                     m_pendingBindings.constantBufferSizes[slot] = vkBuf->GetSize();
+                    m_pendingBindings.dirty = true;
+                }
+                else
+                {
+                    m_pendingBindings.constantBuffers.erase(slot);
+                    m_pendingBindings.constantBufferSizes.erase(slot);
                     m_pendingBindings.dirty = true;
                 }
                 if (m_statistics)
@@ -447,6 +462,10 @@ namespace Spark
 
             void VulkanCommandList::SetShaderResource(RHIShaderStage, uint32_t slot, IRHITexture* texture)
             {
+                if (slot >= 16)
+                {
+                    return;
+                }
                 if (texture)
                 {
                     auto* vkTex = static_cast<VulkanTexture*>(texture);
@@ -454,6 +473,11 @@ namespace Spark
                     // recorded inside dynamic rendering, so it happens here at bind time.
                     TransitionTexture(vkTex, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                     m_pendingBindings.shaderResources[slot] = vkTex->GetVkImageView();
+                    m_pendingBindings.dirty = true;
+                }
+                else
+                {
+                    m_pendingBindings.shaderResources.erase(slot);
                     m_pendingBindings.dirty = true;
                 }
                 if (m_statistics)
@@ -464,18 +488,30 @@ namespace Spark
 
             void VulkanCommandList::SetSampler(RHIShaderStage, uint32_t slot, IRHISampler* sampler)
             {
+                if (slot >= 16)
+                {
+                    return;
+                }
                 if (sampler)
                 {
                     auto* vkSamp = static_cast<VulkanSampler*>(sampler);
                     m_pendingBindings.samplers[slot] = vkSamp->GetVkSampler();
                     m_pendingBindings.dirty = true;
                 }
+                else
+                {
+                    m_pendingBindings.samplers.erase(slot);
+                    m_pendingBindings.dirty = true;
+                }
             }
 
-            void VulkanCommandList::FlushBindings()
+            bool VulkanCommandList::FlushBindings()
             {
-                if (!m_pendingBindings.dirty || m_currentPipelineLayout == VK_NULL_HANDLE)
-                    return;
+                if (m_currentPipelineLayout == VK_NULL_HANDLE)
+                    return false;
+                if (!m_pendingBindings.dirty)
+                    return true;
+                uint32_t provided = 0;
 
                 // SetConstantBuffer/SetShaderResource only record state; nothing reached the GPU until this
                 // flush existed, so every descriptor a shader read was unbound at draw time.
@@ -498,6 +534,7 @@ namespace Spark
                     w.descriptorCount = 1;
                     w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
                     w.pBufferInfo = &bi;
+                    provided |= 1u << w.dstBinding;
                     writes.push_back(w);
                 }
 
@@ -520,23 +557,31 @@ namespace Spark
                     w.descriptorCount = 1;
                     w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                     w.pImageInfo = &ii;
+                    provided |= 1u << w.dstBinding;
                     writes.push_back(w);
                 }
-                m_pendingBindings.dirty = false;
+                // Without nullDescriptor, omitted writes cannot unbind a descriptor.
+                // Reject the draw until all shader inputs have been rebound.
+                if ((provided & m_requiredBindings) != m_requiredBindings)
+                    return false;
                 if (writes.empty())
-                    return;
+                {
+                    m_pendingBindings.dirty = false;
+                    return true;
+                }
 
                 // Push descriptor path (Vulkan 1.4 core / VK_KHR_push_descriptor): no pool allocation.
                 if (m_vkCmdPushDescriptorSet)
                 {
                     m_vkCmdPushDescriptorSet(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_currentPipelineLayout,
                                              0, static_cast<uint32_t>(writes.size()), writes.data());
-                    return;
+                    m_pendingBindings.dirty = false;
+                    return true;
                 }
 
                 // Pool path: one set per flush, kept alive until this recording's submission completes.
                 if (m_descriptorPool == VK_NULL_HANDLE || m_bindingLayout == VK_NULL_HANDLE)
-                    return;
+                    return false;
                 VkDescriptorSetAllocateInfo allocInfo = {};
                 allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
                 allocInfo.descriptorPool = m_descriptorPool;
@@ -546,7 +591,7 @@ namespace Spark
                 if (vkAllocateDescriptorSets(m_device, &allocInfo, &set) != VK_SUCCESS)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "VulkanCommandList: descriptor pool exhausted");
-                    return;
+                    return false;
                 }
                 m_liveDescriptorSets.push_back(set);
                 for (auto& w : writes)
@@ -554,12 +599,15 @@ namespace Spark
                 vkUpdateDescriptorSets(m_device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
                 vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_currentPipelineLayout, 0, 1,
                                         &set, 0, nullptr);
+                m_pendingBindings.dirty = false;
+                return true;
             }
 
             void VulkanCommandList::Draw(uint32_t vertexCount, uint32_t startVertex)
             {
                 ResumeRendering();
-                FlushBindings();
+                if (!FlushBindings())
+                    return;
                 vkCmdDraw(m_commandBuffer, vertexCount, 1, startVertex, 0);
                 if (m_statistics)
                 {
@@ -572,7 +620,8 @@ namespace Spark
             void VulkanCommandList::DrawIndexed(uint32_t indexCount, uint32_t startIndex, int32_t baseVertex)
             {
                 ResumeRendering();
-                FlushBindings();
+                if (!FlushBindings())
+                    return;
                 vkCmdDrawIndexed(m_commandBuffer, indexCount, 1, startIndex, baseVertex, 0);
                 if (m_statistics)
                 {
@@ -586,7 +635,8 @@ namespace Spark
                                                   uint32_t startInstance)
             {
                 ResumeRendering();
-                FlushBindings();
+                if (!FlushBindings())
+                    return;
                 vkCmdDraw(m_commandBuffer, vertexCount, instanceCount, startVertex, startInstance);
                 if (m_statistics)
                 {
@@ -601,7 +651,8 @@ namespace Spark
                                                          uint32_t startInstance)
             {
                 ResumeRendering();
-                FlushBindings();
+                if (!FlushBindings())
+                    return;
                 vkCmdDrawIndexed(m_commandBuffer, indexCount, instanceCount, startIndex, baseVertex, startInstance);
                 if (m_statistics)
                 {
@@ -627,7 +678,8 @@ namespace Spark
                     return;
                 auto* vkBuf = static_cast<VulkanBuffer*>(argsBuffer);
                 ResumeRendering();
-                FlushBindings();
+                if (!FlushBindings())
+                    return;
                 vkCmdDrawIndirect(m_commandBuffer, vkBuf->GetVkBuffer(), argsOffset, 1, 0);
                 if (m_statistics)
                     m_statistics->drawCalls++;
@@ -639,7 +691,8 @@ namespace Spark
                     return;
                 auto* vkBuf = static_cast<VulkanBuffer*>(argsBuffer);
                 ResumeRendering();
-                FlushBindings();
+                if (!FlushBindings())
+                    return;
                 vkCmdDrawIndexedIndirect(m_commandBuffer, vkBuf->GetVkBuffer(), argsOffset, 1, 0);
                 if (m_statistics)
                     m_statistics->drawCalls++;
@@ -667,7 +720,9 @@ namespace Spark
                 VkImageCopy region = {};
                 region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
                 region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-                region.extent = {vkSrc->GetWidth(), vkSrc->GetHeight(), 1};
+                region.extent = {std::min(vkSrc->GetWidth(), vkDst->GetWidth()),
+                                 std::min(vkSrc->GetHeight(), vkDst->GetHeight()),
+                                 std::min(vkSrc->GetDepth(), vkDst->GetDepth())};
                 vkCmdCopyImage(m_commandBuffer, vkSrc->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                vkDst->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
             }

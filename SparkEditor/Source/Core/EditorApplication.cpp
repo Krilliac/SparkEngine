@@ -161,6 +161,15 @@ namespace SparkEditor
             console.LogError("Failed to initialize EditorUI");
             return failInitialization();
         }
+        static_assert(std::atomic<bool>::is_always_lock_free);
+        m_crashRecoveryRequested = std::make_shared<std::atomic<bool>>(false);
+        EditorCrashHandler::GetInstance().SetCrashCallback(
+            [request = m_crashRecoveryRequested](const CrashInfo&) noexcept
+            {
+                // Fatal faults terminate with the last healthy snapshot already
+                // on disk. Never walk a World or acquire an editor lock here.
+                request->store(true, std::memory_order_release);
+            });
         NotifyPreferencesLoadProblem();
         // A --project that did not open used to drop the user into the Project Browser with only a console line.
         // Say why, in the log and as an error notification that stays until dismissed.
@@ -312,6 +321,12 @@ namespace SparkEditor
         // Update UI system
         if (m_ui)
         {
+            if (m_crashRecoveryRequested && m_crashRecoveryRequested->exchange(false, std::memory_order_acq_rel))
+            {
+                // A non-terminating crash probe can return to a healthy frame.
+                // Normal fatal SEH paths rely on the previously persisted record.
+                m_ui->RequestRecoveryCapture();
+            }
             SPARK_GUARDED_UPDATE("EditorUI", "Editor", { m_ui->Update(deltaTime); });
 
             // Check if user requested exit via File > Exit

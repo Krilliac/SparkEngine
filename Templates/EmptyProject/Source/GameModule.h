@@ -4,8 +4,11 @@
 
 #include "Game/TemplateRuntime.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <string>
 
 class EmptyProjectModule final : public Spark::IModule
 {
@@ -25,7 +28,10 @@ class EmptyProjectModule final : public Spark::IModule
         m_context = context;
         m_updateCount = 0;
         m_elapsedSeconds = 0.0f;
+        m_lastDeltaTime = 0.0f;
         m_paused = false;
+        m_controlsLegendHeld = false;
+        m_controlsLegendVisible = true;
         ResetPreviewHandles();
 
         const bool graphicalRun = context && context->GetGraphics();
@@ -77,15 +83,18 @@ class EmptyProjectModule final : public Spark::IModule
     {
         m_runtime.Unload();
         ResetPreviewHandles();
+        m_controlsLegendHeld = false;
         m_context = nullptr;
         m_paused = false;
     }
 
     void OnUpdate(float deltaTime) override
     {
+        UpdateControlsLegendToggle();
         if (m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
             return;
         ++m_updateCount;
+        m_lastDeltaTime = deltaTime;
         m_elapsedSeconds += deltaTime;
     }
 
@@ -97,15 +106,42 @@ class EmptyProjectModule final : public Spark::IModule
         m_runtime.Resize(width, height);
         PlacePreviewHud();
     }
+    void OnImGui() override
+    {
+#ifdef SPARK_HAS_IMGUI
+        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+            return;
+        RenderOverlay();
+#endif
+    }
     bool SupportsHotReload() const override { return false; }
 
     [[nodiscard]] uint64_t GetUpdateCount() const { return m_updateCount; }
     [[nodiscard]] float GetElapsedSeconds() const { return m_elapsedSeconds; }
+    [[nodiscard]] float GetEstimatedFps() const
+    {
+        return m_lastDeltaTime > 1.0e-5f ? std::min(1000.0f, 1.0f / m_lastDeltaTime) : 0.0f;
+    }
     [[nodiscard]] bool IsPaused() const { return m_paused; }
     [[nodiscard]] bool HasEngineContext() const { return m_context != nullptr; }
     [[nodiscard]] bool IsPreviewActive() const
     {
         return m_previewCameraEntity != Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+    }
+    [[nodiscard]] bool IsControlsLegendVisible() const { return m_controlsLegendVisible; }
+    void SetControlsLegendVisible(bool visible) { m_controlsLegendVisible = visible; }
+    void ToggleControlsLegend() { m_controlsLegendVisible = !m_controlsLegendVisible; }
+
+    [[nodiscard]] std::string FormatHudSummary() const
+    {
+        const Transform* cam = m_runtime.Get<Transform>(m_previewCameraEntity);
+        const DirectX::XMFLOAT3 pos = cam ? cam->position : DirectX::XMFLOAT3{0.0f, 0.0f, 0.0f};
+        char buf[256];
+        std::snprintf(buf, sizeof(buf),
+                      "EmptyProject | Scene: %s | Frames: %llu | FPS: %.0f | Cam: (%.1f, %.1f, %.1f) | %s",
+                      IsPreviewActive() ? "RuntimePreview" : "Headless", static_cast<unsigned long long>(m_updateCount),
+                      GetEstimatedFps(), pos.x, pos.y, pos.z, m_paused ? "Paused" : "Active");
+        return buf;
     }
 
   private:
@@ -115,6 +151,17 @@ class EmptyProjectModule final : public Spark::IModule
         if (scene.Get<Transform>(entity) && scene.Get<MeshRenderer>(entity))
             return;
         SPARK_LOG_WARN(Spark::LogCategory::Game, "EmptyProject scene has no usable '%s' preview prop", name);
+    }
+
+    void UpdateControlsLegendToggle()
+    {
+        InputManager* input = m_runtime.GetInput();
+        if (!input)
+            return;
+        const bool legendDown = input->IsKeyDown(VK_F1);
+        if (legendDown && !m_controlsLegendHeld)
+            ToggleControlsLegend();
+        m_controlsLegendHeld = legendDown;
     }
 
     void PlacePreviewHud()
@@ -129,11 +176,57 @@ class EmptyProjectModule final : public Spark::IModule
         m_previewHudEntity = invalid;
     }
 
+#ifdef SPARK_HAS_IMGUI
+    void RenderOverlay() const
+    {
+        using Spark::Ui::Sdk::HudFont;
+        using Spark::Ui::Sdk::HudFontBold;
+
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+            return;
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        if (!dl)
+            return;
+
+        const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
+        const float margin = p.Px(18.0f);
+        const float cardW = p.Px(290.0f);
+        const float cardH = p.Px(96.0f);
+        const ImVec2 cardMin(vp->Pos.x + margin, vp->Pos.y + margin);
+        const ImVec2 cardMax(cardMin.x + cardW, cardMin.y + cardH);
+        Spark::Templates::Hud::DrawCard(dl, p, cardMin, cardMax, m_paused ? p.warn : p.accent);
+
+        dl->AddText(HudFontBold(), p.Px(13.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(10.0f)),
+                    m_paused ? p.warn : p.accent, "EMPTY PROJECT   |   PREVIEW");
+
+        char perfBuf[96];
+        std::snprintf(perfBuf, sizeof(perfBuf), "Frames: %llu   FPS: %.0f   %s",
+                      static_cast<unsigned long long>(m_updateCount), GetEstimatedFps(),
+                      m_paused ? "[PAUSED]" : "[ACTIVE]");
+        dl->AddText(HudFont(), p.Px(12.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(34.0f)), p.text, perfBuf);
+
+        const Transform* cam = m_runtime.Get<Transform>(m_previewCameraEntity);
+        const DirectX::XMFLOAT3 pos = cam ? cam->position : DirectX::XMFLOAT3{0.0f, 0.0f, 0.0f};
+        char poseBuf[96];
+        std::snprintf(poseBuf, sizeof(poseBuf), "Camera Pose: (%.1f, %.1f, %.1f)", pos.x, pos.y, pos.z);
+        dl->AddText(HudFont(), p.Px(11.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(58.0f)), p.muted, poseBuf);
+
+        Spark::Templates::Hud::DrawControlsLegend(
+            dl, p, vp, "STARTER CONTROLS [F1]",
+            {{"F1", "Toggle Controls"}, {"ESC", "Host Menu / Pause"}, {"Source/", "Edit GameModule.h"}},
+            m_controlsLegendVisible);
+    }
+#endif
+
     Spark::IEngineContext* m_context = nullptr;
     Spark::Templates::TemplateRuntimeScene m_runtime;
     uint64_t m_updateCount = 0;
     float m_elapsedSeconds = 0.0f;
+    float m_lastDeltaTime = 0.0f;
     uint32_t m_previewCameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
     uint32_t m_previewHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
     bool m_paused = false;
+    bool m_controlsLegendHeld = false;
+    bool m_controlsLegendVisible = true;
 };

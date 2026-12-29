@@ -18,6 +18,11 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <cerrno>
+#include <limits>
+#include <random>
+#include <vector>
+#include <cstdlib>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -26,6 +31,79 @@
 
 namespace SparkEditor
 {
+    namespace
+    {
+        // Called on the UI thread. Own the newly created file handle until every byte is written.
+        std::string WritePrivateLaunchConfig(const std::string& contents)
+        {
+            namespace fs = std::filesystem;
+            std::error_code error;
+            const auto temporary = fs::temp_directory_path(error);
+            if (error)
+            {
+                return {};
+            }
+#ifdef _WIN32
+            std::random_device random;
+            for (int attempt = 0; attempt < 16; ++attempt)
+            {
+                const auto path = temporary / ("spark_playcontrol_" + std::to_string(random()) + "_" +
+                                               std::to_string(random()) + ".cfg");
+                HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                          FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                if (file == INVALID_HANDLE_VALUE)
+                {
+                    if (GetLastError() == ERROR_FILE_EXISTS || GetLastError() == ERROR_ALREADY_EXISTS)
+                    {
+                        continue;
+                    }
+                    return {};
+                }
+                DWORD written = 0;
+                const bool success =
+                    contents.size() <= (std::numeric_limits<DWORD>::max)() &&
+                    WriteFile(file, contents.data(), static_cast<DWORD>(contents.size()), &written, nullptr) &&
+                    written == contents.size();
+                const bool closed = CloseHandle(file) != FALSE;
+                if (!success || !closed)
+                {
+                    fs::remove(path, error);
+                    return {};
+                }
+                return LaunchContext::PathToUtf8(path);
+            }
+            return {};
+#else
+            std::string pattern = (temporary / "spark_playcontrol.cfg-XXXXXX").string();
+            const int file = mkstemp(pattern.data());
+            if (file < 0)
+            {
+                return {};
+            }
+            size_t offset = 0;
+            while (offset < contents.size())
+            {
+                const ssize_t written = write(file, contents.data() + offset, contents.size() - offset);
+                if (written < 0 && errno == EINTR)
+                {
+                    continue;
+                }
+                if (written <= 0)
+                {
+                    break;
+                }
+                offset += static_cast<size_t>(written);
+            }
+            const bool closed = close(file) == 0;
+            if (offset != contents.size() || !closed)
+            {
+                unlink(pattern.c_str());
+                return {};
+            }
+            return pattern;
+#endif
+        }
+    } // namespace
 
     // ============================================================================
     // Launch actions
@@ -177,9 +255,9 @@ namespace SparkEditor
             m_statusMessage = "No module selected in Game Module Selector";
             return;
         }
-        if (hostPort.empty())
+        if (!LaunchContext::IsValidHostPort(hostPort))
         {
-            m_statusMessage = "Quick Connect: host:port is empty";
+            m_statusMessage = "Quick Connect requires a valid host:port with port 1..65535";
             return;
         }
 
@@ -342,70 +420,18 @@ namespace SparkEditor
 
     std::string PlayControlPanel::WriteDedicatedBotsCfg(int botCount)
     {
-        namespace fs = std::filesystem;
         const int clampedBots = std::clamp(botCount, 0, 32);
-
-#ifdef _WIN32
-        wchar_t tempDirBuf[MAX_PATH];
-        const DWORD len = GetTempPathW(MAX_PATH, tempDirBuf);
-        if (len == 0 || len >= MAX_PATH)
-            return {};
-        const fs::path tempDir(std::wstring(tempDirBuf, len));
-#else
-        const fs::path tempDir = fs::temp_directory_path();
-#endif
-        unsigned long ownPid = 0;
-#ifdef _WIN32
-        ownPid = GetCurrentProcessId();
-#else
-        ownPid = static_cast<unsigned long>(::getpid());
-#endif
-        const fs::path cfgPath = tempDir / ("spark_playcontrol_dedicated_" + std::to_string(ownPid) + "_" +
-                                            std::to_string(m_launchCounter) + ".cfg");
-        ++m_launchCounter;
-
-        std::ofstream out(cfgPath);
-        if (!out)
-            return {};
-        out << "# Editor-generated (PlayControlPanel: Launch Dedicated + " << clampedBots << " bots)\n";
-        out << "t1 tf_dedicated\n";
-        out << "t2 tf_chaos " << clampedBots << " 3600\n";
-        out.close();
-
-        return LaunchContext::PathToUtf8(cfgPath);
+        return WritePrivateLaunchConfig("# Editor-generated dedicated launch\nt1 tf_dedicated\nt2 tf_chaos " +
+                                        std::to_string(clampedBots) + " 3600\n");
     }
 
     std::string PlayControlPanel::WriteConnectCfg(const std::string& hostPort)
     {
-        namespace fs = std::filesystem;
-
-#ifdef _WIN32
-        wchar_t tempDirBuf[MAX_PATH];
-        const DWORD len = GetTempPathW(MAX_PATH, tempDirBuf);
-        if (len == 0 || len >= MAX_PATH)
+        if (!LaunchContext::IsValidHostPort(hostPort))
+        {
             return {};
-        const fs::path tempDir(std::wstring(tempDirBuf, len));
-#else
-        const fs::path tempDir = fs::temp_directory_path();
-#endif
-        unsigned long ownPid = 0;
-#ifdef _WIN32
-        ownPid = GetCurrentProcessId();
-#else
-        ownPid = static_cast<unsigned long>(::getpid());
-#endif
-        const fs::path cfgPath = tempDir / ("spark_playcontrol_connect_" + std::to_string(ownPid) + "_" +
-                                            std::to_string(m_launchCounter) + ".cfg");
-        ++m_launchCounter;
-
-        std::ofstream out(cfgPath);
-        if (!out)
-            return {};
-        out << "# Editor-generated (PlayControlPanel: Quick Connect)\n";
-        out << "t1 tf_connect " << hostPort << "\n";
-        out.close();
-
-        return LaunchContext::PathToUtf8(cfgPath);
+        }
+        return WritePrivateLaunchConfig("# Editor-generated quick connect\nt1 tf_connect " + hostPort + "\n");
     }
 
 } // namespace SparkEditor

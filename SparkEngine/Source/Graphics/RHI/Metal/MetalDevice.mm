@@ -6,6 +6,7 @@
 #ifdef __APPLE__
 
 #include "MetalDevice.h"
+#include "../RHIFormatUtils.h"
 
 #include "../../../Utils/Logger.h"
 #include "../../../Utils/LogMacros.h"
@@ -185,7 +186,7 @@ namespace Spark
 
             void MetalSwapChain::AcquireNextDrawable()
             {
-                if (m_metalLayer == nil)
+                if (m_metalLayer == nil || m_currentDrawable != nil)
                 {
                     return;
                 }
@@ -246,13 +247,14 @@ namespace Spark
                 }
 
                 m_backBuffer.reset();
+                m_currentDrawable = nil;
                 return true;
             }
 
             IRHITexture* MetalSwapChain::GetBackBuffer()
             {
                 AcquireNextDrawable();
-                return m_backBuffer.get();
+                return m_currentDrawable != nil ? m_backBuffer.get() : nullptr;
             }
 
             MetalCommandList::MetalCommandList(id<MTLCommandQueue> commandQueue, bool isImmediate)
@@ -380,6 +382,7 @@ namespace Spark
                     return;
                 }
 
+                EndCurrentEncoder();
                 MTLRenderPassDescriptor* passDesc = [MTLRenderPassDescriptor renderPassDescriptor];
                 passDesc.colorAttachments[0].texture = rt->GetMTLTexture();
                 passDesc.colorAttachments[0].loadAction = MTLLoadActionClear;
@@ -540,6 +543,8 @@ namespace Spark
                 }
                 m_currentIndexBuffer.Reset(metalBuffer->GetMTLBuffer());
                 m_currentIndexBufferOffset = offset;
+                m_currentIndexType =
+                    metalBuffer->GetBindingStride(offset) == 2 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32;
             }
 
             void MetalCommandList::SetConstantBuffer(RHIShaderStage stage, uint32_t slot, IRHIBuffer* buffer)
@@ -622,10 +627,12 @@ namespace Spark
                     return;
                 }
 
-                const NSUInteger indexOffset = m_currentIndexBufferOffset + startIndex * sizeof(uint32_t);
+                const NSUInteger indexOffset =
+                    m_currentIndexBufferOffset +
+                    static_cast<NSUInteger>(startIndex) * (m_currentIndexType == MTLIndexTypeUInt16 ? 2u : 4u);
                 [m_renderEncoder.Get() drawIndexedPrimitives:m_currentTopology
                                                   indexCount:indexCount
-                                                   indexType:MTLIndexTypeUInt32
+                                                   indexType:m_currentIndexType
                                                  indexBuffer:m_currentIndexBuffer.Get()
                                            indexBufferOffset:indexOffset
                                                instanceCount:1
@@ -659,10 +666,12 @@ namespace Spark
                     return;
                 }
 
-                const NSUInteger indexOffset = m_currentIndexBufferOffset + startIndex * sizeof(uint32_t);
+                const NSUInteger indexOffset =
+                    m_currentIndexBufferOffset +
+                    static_cast<NSUInteger>(startIndex) * (m_currentIndexType == MTLIndexTypeUInt16 ? 2u : 4u);
                 [m_renderEncoder.Get() drawIndexedPrimitives:m_currentTopology
                                                   indexCount:indexCount
-                                                   indexType:MTLIndexTypeUInt32
+                                                   indexType:m_currentIndexType
                                                  indexBuffer:m_currentIndexBuffer.Get()
                                            indexBufferOffset:indexOffset
                                                instanceCount:instanceCount
@@ -707,7 +716,7 @@ namespace Spark
                 }
 
                 [m_renderEncoder.Get() drawIndexedPrimitives:m_currentTopology
-                                                   indexType:MTLIndexTypeUInt32
+                                                   indexType:m_currentIndexType
                                                  indexBuffer:m_currentIndexBuffer.Get()
                                            indexBufferOffset:m_currentIndexBufferOffset
                                               indirectBuffer:mtlArgs->GetMTLBuffer()
@@ -738,6 +747,7 @@ namespace Spark
                     return;
                 }
 
+                EndCurrentEncoder();
                 id<MTLBlitCommandEncoder> blitEncoder = [m_commandBuffer.Get() blitCommandEncoder];
                 [blitEncoder copyFromTexture:srcTexture->GetMTLTexture()
                                 sourceSlice:0
@@ -858,6 +868,10 @@ namespace Spark
             std::unique_ptr<IRHIBuffer> MetalDevice::CreateBuffer(const RHIBufferDesc& desc)
             {
                 MTLResourceOptions options = ConvertBufferAccess(desc.access);
+                if (desc.initialData != nullptr)
+                {
+                    options = MTLResourceStorageModeShared;
+                }
                 id<MTLBuffer> buffer = [m_device.Get() newBufferWithLength:desc.size options:options];
                 if (buffer == nil)
                 {
@@ -1155,7 +1169,7 @@ namespace Spark
             void* MetalDevice::MapBuffer(IRHIBuffer* buffer)
             {
                 auto* metalBuffer = dynamic_cast<MetalBuffer*>(buffer);
-                if (metalBuffer == nullptr)
+                if (metalBuffer == nullptr || [metalBuffer->GetMTLBuffer() storageMode] == MTLStorageModePrivate)
                 {
                     return nullptr;
                 }
@@ -1175,7 +1189,7 @@ namespace Spark
                     return;
                 }
 
-                uint8_t* base = reinterpret_cast<uint8_t*>([metalBuffer->GetMTLBuffer() contents]);
+                uint8_t* base = static_cast<uint8_t*>(MapBuffer(metalBuffer));
                 if (base == nullptr)
                 {
                     return; // Private storage has no CPU mapping.
@@ -1192,15 +1206,30 @@ namespace Spark
                     return;
                 }
 
-                MTLRegion region = MTLRegionMake2D(0, 0, metalTexture->GetWidth(), metalTexture->GetHeight());
-                const NSUInteger bytesPerPixel = 4;
-                const NSUInteger bytesPerRow = metalTexture->GetWidth() * bytesPerPixel;
-                [metalTexture->GetMTLTexture() replaceRegion:region
-                                                 mipmapLevel:mipLevel
-                                                       slice:arraySlice
-                                                   withBytes:data
-                                                 bytesPerRow:bytesPerRow
-                                               bytesPerImage:bytesPerRow * metalTexture->GetHeight()];
+                id<MTLTexture> nativeTexture = metalTexture->GetMTLTexture();
+                const auto& desc = metalTexture->GetDesc();
+                if (nativeTexture == nil || nativeTexture.storageMode == MTLStorageModePrivate ||
+                    mipLevel >= desc.mipLevels || mipLevel >= 32)
+                {
+                    return;
+                }
+                const auto layout = GetTextureUploadLayout(desc, mipLevel);
+                const bool volume = desc.type == RHITextureType::Texture3D;
+                const uint32_t slices = volume ? std::max(1u, desc.depth >> mipLevel) : desc.arraySize;
+                const bool fullVolume = volume && arraySlice == ALL_DEPTH_SLICES;
+                if (fullVolume)
+                    arraySlice = 0;
+                if (arraySlice >= slices || !layout.rowBytes)
+                    return;
+                MTLRegion region = MTLRegionMake3D(0, 0, volume ? arraySlice : 0, layout.width, layout.height,
+                                                    fullVolume ? slices : 1);
+                const NSUInteger bytesPerRow = static_cast<NSUInteger>(layout.rowBytes);
+                [nativeTexture replaceRegion:region
+                                 mipmapLevel:mipLevel
+                                       slice:(volume ? 0 : arraySlice)
+                                   withBytes:data
+                                 bytesPerRow:bytesPerRow
+                               bytesPerImage:bytesPerRow * layout.rows];
             }
 
             IRHICommandList* MetalDevice::GetImmediateCommandList()

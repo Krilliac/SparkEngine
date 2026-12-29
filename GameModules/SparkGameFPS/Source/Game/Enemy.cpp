@@ -227,6 +227,7 @@ void Enemy::BuildBehaviorTree()
                                                         if (m_patrolPoints.empty())
                                                             return NodeStatus::Failure;
 
+                                                        m_currentPatrolIndex %= m_patrolPoints.size();
                                                         const XMFLOAT3& target = m_patrolPoints[m_currentPatrolIndex];
                                                         float dist = Distance(GetPosition(), target);
 

@@ -450,6 +450,15 @@ namespace SparkEditor
         /** @brief Unlock an entity */
         void UnlockEntity(EntityId id) { m_lockedEntities.erase(id); }
 
+        /// Forget deleted IDs before notifying observers, including any saved groups.
+        void PurgeEntity(EntityId id)
+        {
+            UnlockEntity(id);
+            for (auto& [name, group] : m_groups)
+                std::erase(group.entities, id);
+            RemoveFromSelection(id);
+        }
+
         /** @brief Check if an entity is locked */
         bool IsLocked(EntityId id) const { return m_lockedEntities.count(id) > 0; }
 

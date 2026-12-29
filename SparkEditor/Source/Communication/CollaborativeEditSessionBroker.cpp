@@ -100,7 +100,7 @@ namespace SparkEditor
         SPARK_LOG_INFO(
             Spark::LogCategory::Editor, "%s standalone collaboration session '%s' at '%s' as '%s' (PeerID=%u).",
             createSession ? "Created" : "Joined", sessionId.c_str(), endpoint.c_str(), userName.c_str(), m_localPeerID);
-        return true;
+        return m_connected.load(std::memory_order_acquire);
     }
 
     void CollaborativeEditSession::DisconnectStandaloneBroker()

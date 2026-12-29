@@ -275,6 +275,8 @@ namespace Spark
                 // -- Immediate command list -----------------------------------------------
 
                 std::unique_ptr<D3D12CommandList> m_immediateCommandList;
+                /// Dedicated allocator/list for synchronous uploads outside frame recordings.
+                std::unique_ptr<D3D12CommandList> m_uploadCommandList;
 
                 // -- Capabilities & stats -------------------------------------------------
 

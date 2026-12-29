@@ -1265,28 +1265,34 @@ namespace Spark::Net
         return INVALID_CLIENT;
     }
 
-    void NetworkManager::RejectPendingConnect(ClientID pendingID, ConnectRejectReason reason, const std::string& text)
+#ifdef ENABLE_NETWORKING
+    void NetworkManager::RejectPendingConnect(const sockaddr_in& senderAddr, ConnectRejectReason reason,
+                                              const std::string& text)
     {
         NetworkMessage reject;
         reject.type = MessageType::ConnectRejected;
-        reject.channel = ChannelType::Reliable;
+        reject.channel = ChannelType::Unreliable;
+        reject.senderID = 0;
+        reject.timestamp = m_serverTime;
+        reject.ownerLifecycleEpoch = m_lifecycleEpoch;
         NetBuffer rejectBuf;
         rejectBuf.WriteString(text);
         rejectBuf.WriteUint8(static_cast<uint8_t>(reason));
         rejectBuf.WriteUint16(NETWORK_PROTOCOL_VERSION);
         reject.payload = rejectBuf.GetData();
 
-        // Send rejection only to the connecting client (not broadcast)
-        SPARK_LOG_WARN(Spark::LogCategory::Network, "Connection rejected for pending client %u: %s", pendingID,
-                       text.c_str());
-        SendToClient(pendingID, reject);
-
-#ifdef ENABLE_NETWORKING
-        // Clean up the pre-registered address so the rejected client
-        // doesn't receive broadcast traffic meant for real clients
-        m_clientAddresses.erase(pendingID);
-#endif
+        // Send rejection directly to senderAddr over Unreliable without touching
+        // m_clientAddresses or m_peers, so rejected handshakes cannot poison a
+        // recycled ClientID's reliable sequence stream or retransmission queue.
+        SPARK_LOG_WARN(Spark::LogCategory::Network, "Connection rejected for %s: %s",
+                       FormatIPv4Address(ntohl(senderAddr.sin_addr.s_addr)).c_str(), text.c_str());
+        const std::vector<uint8_t> serialized = SerializeMessage(reject);
+        if (!serialized.empty() && SendFrameTo(INVALID_CLIENT, serialized, senderAddr, false))
+        {
+            m_stats.packetsSent++;
+        }
     }
+#endif
 
     void NetworkManager::AbandonClientHandshake(ConnectRejectReason reason, std::string text)
     {
@@ -1360,15 +1366,11 @@ namespace Spark::Net
         SPARK_LOG_WARN(Spark::LogCategory::Network, "Client session ended: %s", reason.c_str());
     }
 
-    ClientID NetworkManager::HandleConnect(const NetworkMessage& msg)
+#ifdef ENABLE_NETWORKING
+    ClientID NetworkManager::HandleConnect(const NetworkMessage& msg, const sockaddr_in& senderAddr)
     {
         if (GetRole() != NetworkRole::Server)
             return INVALID_CLIENT;
-
-        // ProcessIncoming pre-registers m_clientAddresses[m_nextClientID] so
-        // that SendToClient can reach the new client. Every rejection below
-        // must clean up that entry to avoid stale addresses receiving broadcasts.
-        const ClientID pendingID = m_nextClientID;
 
         // Protocol negotiation happens before any slot is considered: a peer that
         // cannot speak this exact wire version never occupies server state.
@@ -1378,14 +1380,14 @@ namespace Spark::Net
         const uint16_t clientVersion = request.ReadUint16();
         if (request.HasError() || magic != NETWORK_HANDSHAKE_MAGIC)
         {
-            RejectPendingConnect(pendingID, ConnectRejectReason::ProtocolMissing,
+            RejectPendingConnect(senderAddr, ConnectRejectReason::ProtocolMissing,
                                  std::format("Protocol version required (server speaks {})", NETWORK_PROTOCOL_VERSION));
             return INVALID_CLIENT;
         }
         if (clientVersion != NETWORK_PROTOCOL_VERSION)
         {
             const bool older = clientVersion < NETWORK_PROTOCOL_VERSION;
-            RejectPendingConnect(pendingID,
+            RejectPendingConnect(senderAddr,
                                  older ? ConnectRejectReason::ProtocolTooOld : ConnectRejectReason::ProtocolTooNew,
                                  std::format("Client protocol version {} is {} than server version {}", clientVersion,
                                              older ? "older" : "newer", NETWORK_PROTOCOL_VERSION));
@@ -1396,13 +1398,13 @@ namespace Spark::Net
         // refused with its own reason and costs the server nothing.
         if (msg.payload.size() != CLIENT_HELLO_SIZE)
         {
-            RejectPendingConnect(pendingID, ConnectRejectReason::MalformedHandshake, "Malformed connect request");
+            RejectPendingConnect(senderAddr, ConnectRejectReason::MalformedHandshake, "Malformed connect request");
             m_stats.handshakeFailures++;
             return INVALID_CLIENT;
         }
         if (msg.payload[6] != HANDSHAKE_SUITE_X25519_ED25519_CHACHAPOLY_HKDF_SHA256)
         {
-            RejectPendingConnect(pendingID, ConnectRejectReason::UnsupportedSuite,
+            RejectPendingConnect(senderAddr, ConnectRejectReason::UnsupportedSuite,
                                  std::format("Unsupported handshake suite {}", static_cast<unsigned>(msg.payload[6])));
             m_stats.handshakeFailures++;
             return INVALID_CLIENT;
@@ -1412,28 +1414,90 @@ namespace Spark::Net
         if (IsLowOrderX25519PublicKey(
                 std::span(msg.payload).subspan(CLIENT_HELLO_EPHEMERAL_OFFSET, HANDSHAKE_PUBLIC_KEY_SIZE)))
         {
-            RejectPendingConnect(pendingID, ConnectRejectReason::MalformedHandshake, "Malformed connect request");
+            RejectPendingConnect(senderAddr, ConnectRejectReason::MalformedHandshake, "Malformed connect request");
             m_stats.handshakeFailures++;
             return INVALID_CLIENT;
         }
 
-        if (static_cast<int>(m_clients.size()) >= m_maxClients)
+        // Count Connected players separately from unauthenticated Securing handshakes so
+        // pre-handshake floods cannot starve legitimate player slots with ServerFull.
+        size_t connectedCount = 0;
+        size_t securingCount = 0;
+        ClientID oldestSecuringID = INVALID_CLIENT;
+        float oldestSecuringTime = 0.0f;
         {
-            RejectPendingConnect(pendingID, ConnectRejectReason::ServerFull,
-                                 std::format("Server full ({}/{})", m_clients.size(), m_maxClients));
+            std::lock_guard<std::mutex> lock(m_clientsMutex);
+            for (const auto& [id, existing] : m_clients)
+            {
+                if (existing.state == ConnectionState::Connected)
+                {
+                    ++connectedCount;
+                }
+                else if (existing.state == ConnectionState::Securing)
+                {
+                    ++securingCount;
+                    if (oldestSecuringID == INVALID_CLIENT || existing.lastHeartbeatTime < oldestSecuringTime)
+                    {
+                        oldestSecuringID = id;
+                        oldestSecuringTime = existing.lastHeartbeatTime;
+                    }
+                }
+            }
+        }
+
+        if (static_cast<int>(connectedCount) >= m_maxClients)
+        {
+            RejectPendingConnect(senderAddr, ConnectRejectReason::ServerFull,
+                                 std::format("Server full ({}/{})", connectedCount, m_maxClients));
             return INVALID_CLIENT;
         }
         if (!m_securityConfig.identity)
         {
             // StartServer refuses without an identity; a caller that cleared it since gets no sessions.
-            RejectPendingConnect(pendingID, ConnectRejectReason::Unspecified, "Server has no identity");
+            RejectPendingConnect(senderAddr, ConnectRejectReason::Unspecified, "Server has no identity");
+            return INVALID_CLIENT;
+        }
+
+        // Cap concurrent Securing handshakes to min(remaining player slots, kMaxPendingHandshakes).
+        // When full while Connected < m_maxClients, evict the oldest unverified Securing slot.
+        const size_t remainingSlots = static_cast<size_t>(m_maxClients) - connectedCount;
+        const size_t maxPendingSecuring = (std::min)(remainingSlots, kMaxPendingHandshakes);
+        while (securingCount >= maxPendingSecuring && oldestSecuringID != INVALID_CLIENT)
+        {
+            SPARK_LOG_DEBUG(Spark::LogCategory::Network,
+                            "Evicting oldest Securing handshake %u to preserve capacity (%zu/%d connected)",
+                            oldestSecuringID, connectedCount, m_maxClients);
+            RemoveClientState(oldestSecuringID);
+
+            securingCount = 0;
+            oldestSecuringID = INVALID_CLIENT;
+            oldestSecuringTime = 0.0f;
+            std::lock_guard<std::mutex> lock(m_clientsMutex);
+            for (const auto& [id, existing] : m_clients)
+            {
+                if (existing.state == ConnectionState::Securing)
+                {
+                    ++securingCount;
+                    if (oldestSecuringID == INVALID_CLIENT || existing.lastHeartbeatTime < oldestSecuringTime)
+                    {
+                        oldestSecuringID = id;
+                        oldestSecuringTime = existing.lastHeartbeatTime;
+                    }
+                }
+            }
+        }
+
+        const ClientID newID = PrepareNextClientID();
+        if (newID == INVALID_CLIENT)
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Network, "Cannot admit client: generated client ID space is exhausted");
+            RejectPendingConnect(senderAddr, ConnectRejectReason::ServerFull, "Client ID space exhausted");
             return INVALID_CLIENT;
         }
 
         // ConnectAccepted: [client id u32][server time f32][echoed version u16][ServerHello].
         // The prefix is signed with the ServerHello (SPNH-v3 transcript), so the client can
         // trust the id it is assigned: rewriting it breaks the handshake.
-        const ClientID newID = pendingID;
         NetBuffer prefixBuf;
         prefixBuf.WriteUint32(newID);
         prefixBuf.WriteFloat(m_serverTime);
@@ -1447,19 +1511,23 @@ namespace Spark::Net
             const ConnectRejectReason reason = response.error() == HandshakeError::UnsupportedSuite
                                                    ? ConnectRejectReason::UnsupportedSuite
                                                    : ConnectRejectReason::MalformedHandshake;
-            RejectPendingConnect(pendingID, reason, "Handshake refused");
+            RejectPendingConnect(senderAddr, reason, "Handshake refused");
             m_stats.handshakeFailures++;
             return INVALID_CLIENT;
         }
 
         m_nextClientID = AdvanceGeneratedClientID(newID);
+        // Defensively clear any stale reliability state before binding this ClientID.
+        m_peers.erase(newID);
         ClientInfo info;
         info.id = newID;
         info.state = ConnectionState::Securing; // admitted only once ClientFinished opens under this channel
-        info.lastHeartbeatTime = m_serverTime;  // a client that never finishes times out like a silent one
+        info.lastHeartbeatTime = m_serverTime; // a client that never finishes times out after kSecuringHandshakeTimeout
+        info.address = FormatIPv4Address(ntohl(senderAddr.sin_addr.s_addr));
         {
             std::lock_guard<std::mutex> lock(m_clientsMutex);
             m_clients[newID] = info;
+            m_clientAddresses[newID] = senderAddr;
         }
         m_secureChannels[newID] = PeerChannel{std::move(response->channel), 0, m_serverTime};
 
@@ -1473,10 +1541,11 @@ namespace Spark::Net
         accept.payload = std::move(acceptPayload);
         m_pendingAccepts[newID] = PendingAccept{msg.payload, accept};
         SendToClient(newID, accept);
-        SPARK_LOG_INFO(Spark::LogCategory::Network, "Client %u securing, %d/%d slots used", newID,
-                       static_cast<int>(m_clients.size()), m_maxClients);
+        SPARK_LOG_INFO(Spark::LogCategory::Network, "Client %u securing, %zu/%d connected (%zu securing)", newID,
+                       connectedCount, m_maxClients, securingCount + 1);
         return newID;
     }
+#endif
 
     bool NetworkManager::PromoteSecuringClient(ClientID clientID, const NetworkMessage& finished)
     {
@@ -1759,7 +1828,10 @@ namespace Spark::Net
                 std::lock_guard<std::mutex> lock(m_clientsMutex);
                 for (const auto& [id, info] : m_clients)
                 {
-                    if (m_serverTime - info.lastHeartbeatTime > m_connectionTimeout)
+                    const float timeout = (info.state == ConnectionState::Securing)
+                                              ? (std::min)(m_connectionTimeout, kSecuringHandshakeTimeout)
+                                              : m_connectionTimeout;
+                    if (m_serverTime - info.lastHeartbeatTime > timeout)
                     {
                         timedOut.push_back(id);
                     }
@@ -1997,20 +2069,10 @@ namespace Spark::Net
                         continue;
                     }
 
-                    // Pre-register the client address so HandleConnect's
-                    // SendToClient(ConnectAccepted) can reach the new client.
-                    const ClientID pendingID = PrepareNextClientID();
-                    if (pendingID == INVALID_CLIENT)
-                    {
-                        SPARK_LOG_ERROR(Spark::LogCategory::Network,
-                                        "Cannot admit client: generated client ID space is exhausted");
-                        continue;
-                    }
-                    m_clientAddresses[pendingID] = senderAddr;
-
-                    // HandleConnect answers with ConnectAccepted and leaves the client Securing;
-                    // it is surfaced as newly connected only when its ClientFinished opens.
-                    [[maybe_unused]] const ClientID securingID = HandleConnect(msg);
+                    // HandleConnect answers with ConnectAccepted (allocating a ClientID
+                    // and binding senderAddr only after validation succeeds) and leaves
+                    // the client Securing until its sealed ClientFinished opens.
+                    [[maybe_unused]] const ClientID securingID = HandleConnect(msg, senderAddr);
                     continue;
                 }
 

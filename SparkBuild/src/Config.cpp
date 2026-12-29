@@ -31,11 +31,11 @@ namespace SparkBuild
                 const bool commonUnsafe =
                     character == '\0' || character == '\r' || character == '\n' || character == '"';
 #ifdef SPARK_PLATFORM_WINDOWS
-                // cmd.exe expands % (and ! under delayed expansion) inside double quotes.
+                // Keep persisted command strings safe for legacy callers.
                 const bool shellExpansion = character == '%' || character == '!';
 #else
-                // ProcessRunner uses /bin/sh -c. These characters retain
-                // expansion or escaping semantics inside double quotes.
+                // Keep persisted command strings safe for legacy callers.
+                // These characters were historically expansion syntax.
                 const bool shellExpansion = character == '$' || character == '`' || character == '\\';
 #endif
                 if (commonUnsafe || shellExpansion)
@@ -665,12 +665,15 @@ namespace SparkBuild
 
     std::string ConfigManager::BuildCMakeConfigureCommand() const
     {
+        if (!config.msvcToolset.empty() && !ValidIdentifier(config.msvcToolset))
+            throw std::invalid_argument("Invalid SparkBuild MSVCToolset identifier");
         std::string cmake = config.cmakePath.empty() ? "cmake" : QuoteCommandArgument(config.cmakePath, "CMakePath");
         const std::string sourcePath = config.enginePath.empty() ? "." : config.enginePath;
 
         // If using a preset, the command is much simpler
         if (!config.cmakePreset.empty())
         {
+            (void)PresetBuildDirectory();
             return cmake + " --preset " + QuoteCommandArgument(config.cmakePreset, "CMakePreset") + " -S " +
                    QuoteCommandArgument(sourcePath, "EnginePath");
         }
@@ -719,8 +722,11 @@ namespace SparkBuild
     {
         if (config.parallelJobs < 0)
             throw std::invalid_argument("Negative SparkBuild ParallelJobs");
+        if (!config.msvcToolset.empty() && !ValidIdentifier(config.msvcToolset))
+            throw std::invalid_argument("Invalid SparkBuild MSVCToolset identifier");
         std::string cmake = config.cmakePath.empty() ? "cmake" : QuoteCommandArgument(config.cmakePath, "CMakePath");
-        std::string buildDir = config.buildPath.empty() ? "build" : config.buildPath;
+        std::string buildDir = config.cmakePreset.empty() ? (config.buildPath.empty() ? "build" : config.buildPath)
+                                                          : PresetBuildDirectory();
 
         std::string cmd = cmake + " --build " + QuoteCommandArgument(buildDir, "BuildPath");
         cmd += " --config " + std::string(BuildTypeToString(config.buildType));
@@ -774,6 +780,22 @@ namespace SparkBuild
 #endif
     }
 
+    namespace
+    {
+        bool ValidPresetName(const std::string& value)
+        {
+            if (value.empty() || value == "." || value == ".." || value.find("..") != std::string::npos)
+                return false;
+            for (const unsigned char c : value)
+            {
+                if (c < 0x20 || c == 0x7F || c == '/' || c == '\\' || c == ':' || c == '"' || c == '%' || c == '!' ||
+                    c == '$' || c == '`' || c == ';' || c == '|' || c == '<' || c == '>')
+                    return false;
+            }
+            return true;
+        }
+    } // namespace
+
     std::vector<std::string> ConfigManager::DetectCMakePresets() const
     {
         std::vector<std::string> presets;
@@ -781,7 +803,9 @@ namespace SparkBuild
             return presets;
 
         std::string presetsFile = config.enginePath + SPARK_PATH_SEP + "CMakePresets.json";
-        if (!std::filesystem::exists(presetsFile))
+        std::error_code fileError;
+        const auto fileSize = std::filesystem::file_size(presetsFile, fileError);
+        if (fileError || fileSize > 1024 * 1024)
             return presets;
 
         // Simple JSON parsing to extract preset names
@@ -805,11 +829,270 @@ namespace SparkBuild
             size_t end = content.find("\"", pos);
             if (end == std::string::npos)
                 break;
-            presets.push_back(content.substr(pos, end - pos));
+            const std::string candidate = content.substr(pos, end - pos);
+            if (ValidPresetName(candidate) && std::find(presets.begin(), presets.end(), candidate) == presets.end())
+            {
+                ConfigManager probe = *this;
+                probe.config.cmakePreset = candidate;
+                try
+                {
+                    (void)probe.PresetBuildDirectory();
+                    presets.push_back(candidate);
+                }
+                catch (const std::invalid_argument&)
+                {
+                    // A build preset or nested "name" field is not a configure preset.
+                }
+            }
             pos = end + 1;
         }
 
         return presets;
+    }
+
+    bool ConfigManager::ValidIdentifier(const std::string& value)
+    {
+        if (value.empty())
+            return false;
+        for (const unsigned char c : value)
+        {
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+                  c == '+' || c == '-'))
+                return false;
+        }
+        return true;
+    }
+
+    namespace
+    {
+        struct PresetJsonValue
+        {
+            enum class Kind
+            {
+                Other,
+                String,
+                Object,
+                Array
+            } kind = Kind::Other;
+            std::string text;
+            std::map<std::string, PresetJsonValue> fields;
+            std::vector<PresetJsonValue> items;
+
+            const PresetJsonValue* Find(const std::string& key) const
+            {
+                const auto it = fields.find(key);
+                return it == fields.end() ? nullptr : &it->second;
+            }
+        };
+
+        class PresetJsonParser
+        {
+          public:
+            explicit PresetJsonParser(std::string input) : m_input(std::move(input)) {}
+
+            PresetJsonValue Parse()
+            {
+                PresetJsonValue root = ReadValue(0);
+                SkipSpace();
+                if (m_position != m_input.size() || root.kind != PresetJsonValue::Kind::Object)
+                    throw std::invalid_argument("Malformed CMakePresets.json");
+                return root;
+            }
+
+          private:
+            void SkipSpace()
+            {
+                while (m_position < m_input.size() && (m_input[m_position] == ' ' || m_input[m_position] == '\t' ||
+                                                       m_input[m_position] == '\r' || m_input[m_position] == '\n'))
+                    ++m_position;
+            }
+
+            bool Take(char expected)
+            {
+                SkipSpace();
+                if (m_position < m_input.size() && m_input[m_position] == expected)
+                {
+                    ++m_position;
+                    return true;
+                }
+                return false;
+            }
+
+            std::string ReadString()
+            {
+                if (!Take('"'))
+                    throw std::invalid_argument("Malformed CMakePresets.json string");
+                std::string result;
+                while (m_position < m_input.size())
+                {
+                    const char c = m_input[m_position++];
+                    if (c == '"')
+                        return result;
+                    if (static_cast<unsigned char>(c) < 32)
+                        break;
+                    if (c == '\\')
+                    {
+                        if (m_position >= m_input.size())
+                            break;
+                        const char escaped = m_input[m_position++];
+                        if (escaped == 'u')
+                        {
+                            if (m_input.size() - m_position < 4)
+                                break;
+                            m_position += 4;
+                            result.push_back('?');
+                        }
+                        else if (escaped == '"' || escaped == '\\' || escaped == '/')
+                            result.push_back(escaped);
+                        else if (escaped == 'n' || escaped == 'r' || escaped == 't' || escaped == 'b' || escaped == 'f')
+                            result.push_back(' ');
+                        else
+                            break;
+                    }
+                    else
+                        result.push_back(c);
+                }
+                throw std::invalid_argument("Malformed CMakePresets.json string");
+            }
+
+            PresetJsonValue ReadValue(unsigned depth)
+            {
+                if (depth > 32)
+                    throw std::invalid_argument("CMakePresets.json nesting is too deep");
+                SkipSpace();
+                PresetJsonValue value;
+                if (m_position >= m_input.size())
+                    throw std::invalid_argument("Truncated CMakePresets.json");
+                if (m_input[m_position] == '"')
+                {
+                    value.kind = PresetJsonValue::Kind::String;
+                    value.text = ReadString();
+                }
+                else if (Take('{'))
+                {
+                    value.kind = PresetJsonValue::Kind::Object;
+                    if (!Take('}'))
+                    {
+                        do
+                        {
+                            const std::string key = ReadString();
+                            if (!Take(':') || !value.fields.emplace(key, ReadValue(depth + 1)).second)
+                                throw std::invalid_argument("Malformed CMakePresets.json object");
+                        } while (Take(','));
+                        if (!Take('}'))
+                            throw std::invalid_argument("Malformed CMakePresets.json object");
+                    }
+                }
+                else if (Take('['))
+                {
+                    value.kind = PresetJsonValue::Kind::Array;
+                    if (!Take(']'))
+                    {
+                        do
+                        {
+                            value.items.push_back(ReadValue(depth + 1));
+                        } while (Take(','));
+                        if (!Take(']'))
+                            throw std::invalid_argument("Malformed CMakePresets.json array");
+                    }
+                }
+                else
+                {
+                    const size_t start = m_position;
+                    while (m_position < m_input.size() && m_input[m_position] != ',' && m_input[m_position] != '}' &&
+                           m_input[m_position] != ']' && m_input[m_position] != ' ' && m_input[m_position] != '\n' &&
+                           m_input[m_position] != '\r' && m_input[m_position] != '\t')
+                        ++m_position;
+                    const std::string atom = m_input.substr(start, m_position - start);
+                    if (atom.empty() || (atom != "true" && atom != "false" && atom != "null" &&
+                                         atom.find_first_not_of("-+0123456789.eE") != std::string::npos))
+                        throw std::invalid_argument("Malformed CMakePresets.json value");
+                }
+                return value;
+            }
+
+            std::string m_input;
+            size_t m_position = 0;
+        };
+    } // namespace
+
+    std::string ConfigManager::PresetBuildDirectory() const
+    {
+        if (!ValidPresetName(config.cmakePreset))
+            throw std::invalid_argument("Invalid SparkBuild CMakePreset identifier");
+        const std::filesystem::path source = std::filesystem::absolute(
+            config.enginePath.empty() ? std::filesystem::path(".") : std::filesystem::path(config.enginePath));
+        const std::filesystem::path presetFile = source / "CMakePresets.json";
+        std::error_code ec;
+        if (!std::filesystem::exists(presetFile, ec) && !ec)
+        {
+            return (config.buildPath.empty() ? (source / "build" / config.cmakePreset).lexically_normal().string()
+                                             : config.buildPath);
+        }
+        const auto size = std::filesystem::file_size(presetFile, ec);
+        if (ec || size > 1024 * 1024)
+            throw std::invalid_argument("CMakePresets.json is missing or too large");
+        std::ifstream input(presetFile, std::ios::binary);
+        const std::string content((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        if (!input.eof() && input.bad())
+            throw std::invalid_argument("Could not read CMakePresets.json");
+        const PresetJsonValue root = PresetJsonParser(content).Parse();
+        const PresetJsonValue* list = root.Find("configurePresets");
+        if (!list || list->kind != PresetJsonValue::Kind::Array)
+            throw std::invalid_argument("CMakePresets.json has no configurePresets array");
+
+        std::map<std::string, const PresetJsonValue*> presets;
+        for (const auto& entry : list->items)
+        {
+            const PresetJsonValue* name = entry.Find("name");
+            if (entry.kind != PresetJsonValue::Kind::Object || !name || name->kind != PresetJsonValue::Kind::String ||
+                !ValidPresetName(name->text) || !presets.emplace(name->text, &entry).second)
+                throw std::invalid_argument("Invalid configure preset entry");
+        }
+
+        std::string binaryDir;
+        std::string current = config.cmakePreset;
+        for (size_t depth = 0; depth <= presets.size(); ++depth)
+        {
+            const auto found = presets.find(current);
+            if (found == presets.end())
+                throw std::invalid_argument("Unknown configure preset");
+            const PresetJsonValue& entry = *found->second;
+            if (const auto* dir = entry.Find("binaryDir"))
+            {
+                if (dir->kind != PresetJsonValue::Kind::String || dir->text.empty())
+                    throw std::invalid_argument("Invalid configure preset binaryDir");
+                binaryDir = dir->text;
+                break;
+            }
+            const auto* parent = entry.Find("inherits");
+            if (!parent)
+                throw std::invalid_argument("Configure preset has no binaryDir");
+            if (parent->kind == PresetJsonValue::Kind::String)
+                current = parent->text;
+            else if (parent->kind == PresetJsonValue::Kind::Array && !parent->items.empty() &&
+                     parent->items.front().kind == PresetJsonValue::Kind::String)
+                current = parent->items.front().text;
+            else
+                throw std::invalid_argument("Invalid configure preset inheritance");
+        }
+        if (binaryDir.empty())
+            throw std::invalid_argument("Cyclic configure preset inheritance");
+        const auto expand = [&binaryDir](const std::string& macro, const std::string& replacement)
+        {
+            size_t pos = 0;
+            while ((pos = binaryDir.find(macro, pos)) != std::string::npos)
+            {
+                binaryDir.replace(pos, macro.size(), replacement);
+                pos += replacement.size();
+            }
+        };
+        expand("${sourceDir}", source.lexically_normal().string());
+        expand("${presetName}", config.cmakePreset);
+        if (binaryDir.find("${") != std::string::npos)
+            throw std::invalid_argument("Unsupported configure preset binaryDir macro");
+        const std::filesystem::path directory(binaryDir);
+        return (directory.is_absolute() ? directory : source / directory).lexically_normal().string();
     }
 
 } // namespace SparkBuild

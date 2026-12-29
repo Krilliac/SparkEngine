@@ -339,6 +339,16 @@ def _base_reaches_as_image_base(records: list[Record], preds: list[list[int]], l
     return True
 
 
+def _compare_bounds_index(compare: Record, tracked: str, narrow: tuple[str, str] | None) -> bool:
+    """A byte/word comparison bounds a full index only through its exact zero extension."""
+    operands = split_operands(compare.operands)
+    if len(operands) != 2 or not operands[0].startswith("$") or family(operands[1]) != tracked:
+        return False
+    if narrow is not None:
+        return (compare.mnemonic, operands[1].lower()) == narrow
+    return compare.mnemonic in ("cmpl", "cmpq")
+
+
 def _bound(records: list[Record], before: int, index: str, leaders: set[int]) -> int | None:
     """Entry count from "cmp $N, idx; ja/jae default" on the straight-line path to records[before].
 
@@ -347,6 +357,7 @@ def _bound(records: list[Record], before: int, index: str, leaders: set[int]) ->
     between families.
     """
     j = before - 1
+    narrow = None
     while j >= 0:
         if j + 1 in leaders:
             return None
@@ -357,21 +368,21 @@ def _bound(records: list[Record], before: int, index: str, leaders: set[int]) ->
                 return None
             compare = records[j - 1]
             compare_ops = split_operands(compare.operands)
-            # The compiler sized the table by the bound it checks, whatever the
-            # compare width (cmpb when it knows the index is a zero-extended byte).
-            if (compare.mnemonic in ("cmpb", "cmpw", "cmpl", "cmpq") and len(compare_ops) == 2
-                    and compare_ops[0].startswith("$") and family(compare_ops[1]) == index):
+            if _compare_bounds_index(compare, index, narrow):
                 limit = int(compare_ops[0][1:], 0)
                 if limit < 0:
                     return None
                 count = limit + 1 if insn.mnemonic in ("ja", "jnbe") else limit
                 return count
             return None
-        if insn.mnemonic == "cltq" and index == "a":
+        if insn.mnemonic == "cltq" and index == "a" and narrow is None:
             j -= 1
             continue
-        if (insn.mnemonic in ("movslq", "movl", "movzbl") and len(operands) == 2 and family(operands[1]) == index
+        if (narrow is None and insn.mnemonic in ("movslq", "movl", "movzbl", "movzwl")
+                and len(operands) == 2 and family(operands[1]) == index
                 and family(operands[0])):
+            if insn.mnemonic in ("movzbl", "movzwl"):
+                narrow = ("cmpb" if insn.mnemonic == "movzbl" else "cmpw", operands[0].lower())
             index = family(operands[0])
             j -= 1
             continue
@@ -401,12 +412,13 @@ def _bound_all_paths(records: list[Record], preds: list[list[int]], before: int,
     """
     best = 0
     seen = set()
-    stack = [(before, index, 0)]  # (node, tracked family, offset: idx = family + offset)
+    # A narrow tracked value also records the exact source register and width.
+    stack = [(before, index, 0, None)]
     while stack:
-        node, tracked, offset = stack.pop()
-        if (node, tracked, offset) in seen:
+        node, tracked, offset, narrow = stack.pop()
+        if (node, tracked, offset, narrow) in seen:
             continue
-        seen.add((node, tracked, offset))
+        seen.add((node, tracked, offset, narrow))
         if node == 0 or not preds[node]:
             return None
         for p in preds[node]:
@@ -417,9 +429,7 @@ def _bound_all_paths(records: list[Record], preds: list[list[int]], before: int,
                     return None  # the above edge carries no bound
                 compare = records[p - 1] if p > 0 and preds[p] == [p - 1] else None
                 compare_ops = split_operands(compare.operands) if compare is not None else []
-                if (compare is not None and compare.mnemonic in ("cmpb", "cmpw", "cmpl", "cmpq")
-                        and len(compare_ops) == 2 and compare_ops[0].startswith("$")
-                        and family(compare_ops[1]) == tracked and offset == 0):
+                if compare is not None and _compare_bounds_index(compare, tracked, narrow) and offset == 0:
                     limit = int(compare_ops[0][1:], 0)
                     if limit < 0:
                         return None
@@ -428,17 +438,21 @@ def _bound_all_paths(records: list[Record], preds: list[list[int]], before: int,
                     # bounded path before a byte-indexed switch table.
                     best = max(best, limit + 1 if insn.mnemonic in ("ja", "jnbe", "jne", "jnz") else limit)
                     continue
-                stack.append((p, tracked, offset))
+                stack.append((p, tracked, offset, narrow))
                 continue
             written = written_families(insn)
             if written is None:
                 return None
-            if tracked not in written or (insn.mnemonic == "cltq" and tracked == "a"):
-                stack.append((p, tracked, offset))
+            if tracked not in written or (insn.mnemonic == "cltq" and tracked == "a" and narrow is None):
+                stack.append((p, tracked, offset, narrow))
                 continue
-            if insn.mnemonic in ("movslq", "movl", "movzbl") and len(operands) == 2 and family(operands[1]) == tracked:
+            if narrow is not None:
+                return None  # A write before the extension invalidates the exact byte/word proof.
+            if insn.mnemonic in ("movslq", "movl", "movzbl", "movzwl") and len(operands) == 2 and family(operands[1]) == tracked:
                 if family(operands[0]):
-                    stack.append((p, family(operands[0]), offset))
+                    source = (("cmpb" if insn.mnemonic == "movzbl" else "cmpw", operands[0].lower())
+                              if insn.mnemonic in ("movzbl", "movzwl") else None)
+                    stack.append((p, family(operands[0]), offset, source))
                     continue
                 if operands[0].startswith("$"):
                     value = int(operands[0][1:], 0) + offset
@@ -457,7 +471,7 @@ def _bound_all_paths(records: list[Record], preds: list[list[int]], before: int,
             memory = MEMORY_RE.match(operands[0]) if insn.mnemonic == "leal" and len(operands) == 2 else None
             if (memory is not None and memory.group(2) is not None and memory.group(3) is None
                     and family(operands[1]) == tracked and family(memory.group(2))):
-                stack.append((p, family(memory.group(2)), offset + int(memory.group(1) or "0", 16)))
+                stack.append((p, family(memory.group(2)), offset + int(memory.group(1) or "0", 16), None))
                 continue
             return None
     return best or None

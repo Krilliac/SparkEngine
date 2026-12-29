@@ -114,8 +114,8 @@ namespace SparkBuild
         void ApplyPresetDevelopment();
 
         // Build the cmake configure command line. Throws std::invalid_argument
-        // when a configured value cannot be represented safely in the shell
-        // command consumed by ProcessRunner::RunAsync.
+        // when a configured value cannot be represented safely in the
+        // command string parsed by ProcessRunner::RunAsync.
         std::string BuildCMakeConfigureCommand() const;
         // Build the cmake build command line (same validation contract).
         std::string BuildCMakeBuildCommand() const;
@@ -127,6 +127,10 @@ namespace SparkBuild
         std::vector<std::string> DetectCMakePresets() const;
 
         BuildConfig config;
+
+      private:
+        static bool ValidIdentifier(const std::string& value);
+        std::string PresetBuildDirectory() const;
     };
 
 } // namespace SparkBuild

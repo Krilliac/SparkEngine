@@ -183,7 +183,8 @@ namespace Spark
                                                    D3D11Shader* ps)
                 : m_desc(desc), m_inputLayout(std::move(inputLayout)), m_rasterizerState(std::move(rasterizerState)),
                   m_depthStencilState(std::move(depthStencilState)), m_blendState(std::move(blendState)),
-                  m_vertexShader(vs), m_pixelShader(ps), m_resourceId(NextD3D11ResourceId())
+                  m_vertexShader(vs ? vs->GetVertexShader() : nullptr),
+                  m_pixelShader(ps ? ps->GetPixelShader() : nullptr), m_resourceId(NextD3D11ResourceId())
             {
             }
 
@@ -573,16 +574,9 @@ namespace Spark
                 float blendFactor[4] = {0, 0, 0, 0};
                 m_context->OMSetBlendState(d3dPSO->GetBlendState(), blendFactor, 0xFFFFFFFF);
 
-                if (d3dPSO->GetVertexShader())
-                {
-                    auto* vs = d3dPSO->GetVertexShader()->GetVertexShader();
-                    m_context->VSSetShader(vs, nullptr, 0);
-                }
-                if (d3dPSO->GetPixelShader())
-                {
-                    auto* ps = d3dPSO->GetPixelShader()->GetPixelShader();
-                    m_context->PSSetShader(ps, nullptr, 0);
-                }
+                m_context->VSSetShader(d3dPSO->GetVertexShader(), nullptr, 0);
+                // A depth-only pass must clear the previous pixel shader.
+                m_context->PSSetShader(d3dPSO->GetPixelShader(), nullptr, 0);
             }
 
             void D3D11CommandList::SetPrimitiveTopology(RHIPrimitiveTopology topology)
@@ -610,7 +604,8 @@ namespace Spark
                     return;
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
                 const uint64_t resId = d3dBuf->GetResourceId();
-                const UINT stride = d3dBuf->GetStride();
+                d3dBuf->FinalizeTransientUploads();
+                const UINT stride = d3dBuf->GetBindingStride(offset);
                 const UINT off = offset;
                 if (slot < kCachedVBSlots)
                 {
@@ -634,7 +629,9 @@ namespace Spark
                     return;
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
                 const uint64_t resId = d3dBuf->GetResourceId();
-                const DXGI_FORMAT fmt = (d3dBuf->GetStride() == 4) ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT;
+                d3dBuf->FinalizeTransientUploads();
+                const DXGI_FORMAT fmt =
+                    (d3dBuf->GetBindingStride(offset) == 4) ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT;
                 if (m_boundIBId == resId && m_boundIBFormat == fmt && m_boundIBOffset == offset)
                 {
                     ++m_redundantBindCount;
@@ -1289,6 +1286,9 @@ namespace Spark
 
             std::unique_ptr<IRHIBuffer> D3D11Device::CreateBuffer(const RHIBufferDesc& desc)
             {
+                if (desc.size == 0 || desc.size > UINT32_MAX)
+                    return nullptr;
+
                 // A D3D11 buffer UAV only exists on a DEFAULT-usage resource, so honouring a
                 // Storage request can require moving the allocation off Dynamic. effectiveDesc
                 // is what the buffer is really created with and what D3D11Buffer reports, so
@@ -2209,29 +2209,23 @@ namespace Spark
                 if (!texture || !data || !m_immediateContext)
                     return;
                 auto* d3dTex = static_cast<D3D11Texture*>(texture);
-                uint32_t subresource = D3D11CalcSubresource(mipLevel, arraySlice, d3dTex->GetMipLevels());
-
-                // Row pitch and depth pitch must be computed for the target mip's dimensions,
-                // not the base mip. Texture3D requires a non-zero depthPitch = rowPitch * mipRows.
-                const PixelFormat fmt = d3dTex->GetFormat();
-                const uint32_t mipWidth = std::max(1u, d3dTex->GetWidth() >> mipLevel);
-                const uint32_t mipHeight = std::max(1u, d3dTex->GetHeight() >> mipLevel);
-                uint32_t rowPitch = 0;
-                uint32_t mipRows = 0;
-                if (Spark::RHI::IsCompressedFormat(fmt))
+                const auto& desc = d3dTex->GetDesc();
+                const auto layout = GetTextureUploadLayout(desc, mipLevel);
+                if (!layout.rows || !layout.rowBytes || layout.rowBytes > UINT32_MAX / layout.rows)
+                    return;
+                const bool volume = desc.type == RHITextureType::Texture3D;
+                D3D11_BOX slice = {};
+                const bool onePlane = volume && arraySlice != ALL_DEPTH_SLICES;
+                if (onePlane)
                 {
-                    rowPitch = ((mipWidth + 3) / 4) * Spark::RHI::GetFormatSize(fmt);
-                    mipRows = (mipHeight + 3) / 4;
+                    if (arraySlice >= std::max(1u, desc.depth >> mipLevel))
+                        return;
+                    slice = {0, 0, arraySlice, layout.width, layout.height, arraySlice + 1};
                 }
-                else
-                {
-                    rowPitch = mipWidth * Spark::RHI::GetFormatSize(fmt);
-                    mipRows = mipHeight;
-                }
-                const uint32_t depthPitch = rowPitch * mipRows;
-
-                m_immediateContext->UpdateSubresource(d3dTex->GetD3D11Resource(), subresource, nullptr, data, rowPitch,
-                                                      depthPitch);
+                const uint32_t subresource = D3D11CalcSubresource(mipLevel, volume ? 0 : arraySlice, desc.mipLevels);
+                const auto pitch = static_cast<UINT>(layout.rowBytes);
+                m_immediateContext->UpdateSubresource(d3dTex->GetD3D11Resource(), subresource,
+                                                      onePlane ? &slice : nullptr, data, pitch, pitch * layout.rows);
             }
 
             IRHICommandList* D3D11Device::GetImmediateCommandList()

@@ -156,8 +156,17 @@ namespace Spark
             virtual void* MapBuffer(IRHIBuffer* buffer) = 0;
             virtual void UnmapBuffer(IRHIBuffer* buffer) = 0;
             virtual void UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset = 0) = 0;
-            virtual void UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel = 0,
-                                       uint32_t arraySlice = 0) = 0;
+            // An omitted slice uploads the whole volume mip (e.g. the froxel grid).
+            // Explicit slice zero, like any other Z slice, supplies just one plane.
+            static constexpr uint32_t ALL_DEPTH_SLICES = UINT32_MAX;
+            void UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel = 0)
+            {
+                const bool volume = texture && texture->GetDesc().type == RHITextureType::Texture3D;
+                UpdateTexture(texture, data, mipLevel, volume ? ALL_DEPTH_SLICES : 0u);
+            }
+
+            virtual void UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel,
+                                       uint32_t arraySlice) = 0;
 
             // Command lists
             virtual IRHICommandList* GetImmediateCommandList() = 0;

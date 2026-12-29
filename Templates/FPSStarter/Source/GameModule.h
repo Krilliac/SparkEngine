@@ -71,9 +71,13 @@ class FPSStarterModule final : public Spark::IModule
         m_captureToggleHeld = false;
         m_jumpHeld = false;
         m_leftMouseHeld = false;
+        m_controlsLegendHeld = false;
+        m_controlsLegendVisible = true;
         m_mouseWasCaptured = false;
         m_suppressFireUntilMouseReleased = false;
         m_hasSpawnState = false;
+        m_cameraSpawnYawDegrees = 0.0f;
+        m_cameraSpawnPitchDegrees = 0.0f;
         ResetEntityHandles();
         ResetRound();
         if (!context)
@@ -105,9 +109,8 @@ class FPSStarterModule final : public Spark::IModule
         }
 
         CaptureSpawnState();
-        const Transform* cameraTransform = m_runtime.Get<Transform>(m_cameraEntity);
-        m_pitchDegrees = cameraTransform ? ClampPitch(-cameraTransform->rotation.x) : 0.0f;
-        m_yawDegrees = cameraTransform ? cameraTransform->rotation.y : 0.0f;
+        m_yawDegrees = m_cameraSpawnYawDegrees;
+        m_pitchDegrees = m_cameraSpawnPitchDegrees;
         if (m_runtime.GetGraphics())
             CreateHud();
 
@@ -134,6 +137,9 @@ class FPSStarterModule final : public Spark::IModule
         m_runtime.Unload();
         ResetEntityHandles();
         m_hasSpawnState = false;
+        m_cameraSpawnYawDegrees = 0.0f;
+        m_cameraSpawnPitchDegrees = 0.0f;
+        m_controlsLegendHeld = false;
         Spark::ModuleLog::Bind(nullptr);
         m_context = nullptr;
     }
@@ -301,6 +307,20 @@ class FPSStarterModule final : public Spark::IModule
     [[nodiscard]] bool IsGrounded() const { return m_grounded; }
     [[nodiscard]] bool HasWonRound() const { return m_roundWon; }
     [[nodiscard]] bool IsTargetUnderCrosshair() const { return IsTargetInCrosshair(); }
+    [[nodiscard]] float GetCameraYawDegrees() const { return m_yawDegrees; }
+    [[nodiscard]] float GetCameraPitchDegrees() const { return m_pitchDegrees; }
+    [[nodiscard]] bool IsControlsLegendVisible() const { return m_controlsLegendVisible; }
+    void SetControlsLegendVisible(bool visible) { m_controlsLegendVisible = visible; }
+    void ToggleControlsLegend() { m_controlsLegendVisible = !m_controlsLegendVisible; }
+
+    [[nodiscard]] std::string FormatHudSummary() const
+    {
+        char buf[192];
+        std::snprintf(buf, sizeof(buf), "FPSStarter | HP: %.0f | Ammo: %u/%u | Target: %.0f%% | Kills: %u | %s",
+                      m_player.health, m_weapon.magazine, m_weapon.reserve, m_target.health, m_player.kills,
+                      m_roundWon ? "Round Won" : (m_reloadRemaining > 0.0f ? "Reloading" : "Active"));
+        return buf;
+    }
 
     // Deterministic helpers are public so the template's control contract can
     // be tested without constructing a platform window or synthesizing OS input.
@@ -578,6 +598,11 @@ class FPSStarterModule final : public Spark::IModule
             TryJump();
         m_jumpHeld = jumpDown;
 
+        const bool legendDown = input->IsKeyDown(VK_F1);
+        if (legendDown && !m_controlsLegendHeld)
+            ToggleControlsLegend();
+        m_controlsLegendHeld = legendDown;
+
         if (m_player.alive)
         {
             if (mouseCaptured)
@@ -611,6 +636,7 @@ class FPSStarterModule final : public Spark::IModule
                 player->position.z = std::clamp(player->position.z + m_planarVelocity.z * deltaTime, -24.0f, 24.0f);
                 player->position.y = m_playerSpawnPosition.y + m_verticalOffset;
                 player->rotation.y = m_yawDegrees;
+                m_runtime.MarkTransformDirty(m_playerEntity);
             }
         }
 
@@ -685,12 +711,15 @@ class FPSStarterModule final : public Spark::IModule
     {
         const Transform* player = m_runtime.Get<Transform>(m_playerEntity);
         const Transform* target = m_runtime.Get<Transform>(m_targetEntity);
+        const Transform* camera = m_runtime.Get<Transform>(m_cameraEntity);
         if (!player || !target)
             return;
         m_playerSpawnPosition = player->position;
         m_playerSpawnRotation = player->rotation;
         m_targetSpawnPosition = target->position;
         m_targetSpawnRotation = target->rotation;
+        m_cameraSpawnYawDegrees = camera ? camera->rotation.y : player->rotation.y;
+        m_cameraSpawnPitchDegrees = camera ? ClampPitch(-camera->rotation.x) : ClampPitch(-player->rotation.x);
         m_hasSpawnState = true;
     }
 
@@ -698,18 +727,10 @@ class FPSStarterModule final : public Spark::IModule
     {
         if (!m_runtime.IsActive() || !m_hasSpawnState)
             return;
-        if (Transform* player = m_runtime.Get<Transform>(m_playerEntity))
-        {
-            player->position = m_playerSpawnPosition;
-            player->rotation = m_playerSpawnRotation;
-            m_yawDegrees = player->rotation.y;
-            m_pitchDegrees = ClampPitch(player->rotation.x);
-        }
-        if (Transform* target = m_runtime.Get<Transform>(m_targetEntity))
-        {
-            target->position = m_targetSpawnPosition;
-            target->rotation = m_targetSpawnRotation;
-        }
+        m_runtime.SetTransform(m_playerEntity, m_playerSpawnPosition, m_playerSpawnRotation);
+        m_runtime.SetTransform(m_targetEntity, m_targetSpawnPosition, m_targetSpawnRotation);
+        m_yawDegrees = m_cameraSpawnYawDegrees;
+        m_pitchDegrees = m_cameraSpawnPitchDegrees;
     }
 
     void FinishReload()
@@ -732,8 +753,7 @@ class FPSStarterModule final : public Spark::IModule
         m_coyoteRemaining = kCoyoteTimeSeconds;
         if (m_hasSpawnState)
         {
-            if (Transform* player = m_runtime.Get<Transform>(m_playerEntity))
-                player->position = m_playerSpawnPosition;
+            m_runtime.SetTransform(m_playerEntity, m_playerSpawnPosition);
         }
     }
 
@@ -837,6 +857,16 @@ class FPSStarterModule final : public Spark::IModule
             std::snprintf(statusBuf, sizeof(statusBuf), "TARGET INTEGRITY  %.0f%%", m_target.health);
         dl->AddText(HudFontBold(), px(13.0f), ImVec2(topMin.x + px(16.0f), topMin.y + px(11.0f)),
                     m_roundWon ? colSuccess : colText, statusBuf);
+
+        const Spark::Templates::Hud::OverlayPalette palette = Spark::Templates::Hud::CurrentPalette();
+        Spark::Templates::Hud::DrawControlsLegend(dl, palette, vp, "FPS CONTROLS [F1]",
+                                                  {{"WASD", "Move"},
+                                                   {"Space", "Jump"},
+                                                   {"LMB", "Fire / Capture"},
+                                                   {"R", "Reload"},
+                                                   {"Enter", "Reset Round"},
+                                                   {"ESC", "Release Mouse"}},
+                                                  m_controlsLegendVisible);
     }
 #endif
 
@@ -863,6 +893,8 @@ class FPSStarterModule final : public Spark::IModule
     float m_jumpBufferRemaining = 0.0f;
     float m_yawDegrees = 0.0f;
     float m_pitchDegrees = 0.0f;
+    float m_cameraSpawnYawDegrees = 0.0f;
+    float m_cameraSpawnPitchDegrees = 0.0f;
     bool m_grounded = true;
     bool m_roundWon = false;
     bool m_reloadHeld = false;
@@ -870,6 +902,8 @@ class FPSStarterModule final : public Spark::IModule
     bool m_captureToggleHeld = false;
     bool m_jumpHeld = false;
     bool m_leftMouseHeld = false;
+    bool m_controlsLegendHeld = false;
+    bool m_controlsLegendVisible = true;
     bool m_mouseWasCaptured = false;
     bool m_suppressFireUntilMouseReleased = false;
     bool m_hasSpawnState = false;

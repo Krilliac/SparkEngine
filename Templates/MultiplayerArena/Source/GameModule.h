@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -85,6 +86,10 @@ class MultiplayerArenaModule final : public Spark::IModule
         m_context = context;
         m_match = MatchState{};
         m_players.clear();
+        m_cyanAmmo = kMaxAmmo;
+        m_magentaAmmo = kMaxAmmo;
+        m_controlsLegendHeld = false;
+        m_controlsLegendVisible = true;
         ResetRuntimeHandles();
         ResetInputEdges();
 
@@ -128,6 +133,7 @@ class MultiplayerArenaModule final : public Spark::IModule
     {
         m_runtime.Unload();
         ResetRuntimeHandles();
+        m_controlsLegendHeld = false;
         m_context = nullptr;
     }
 
@@ -162,6 +168,15 @@ class MultiplayerArenaModule final : public Spark::IModule
 
     void OnRender() override { m_runtime.Render(m_cameraEntity); }
     void OnResize(int width, int height) override { m_runtime.Resize(width, height); }
+
+    void OnImGui() override
+    {
+#ifdef SPARK_HAS_IMGUI
+        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+            return;
+        RenderOverlay();
+#endif
+    }
 
     bool AddPlayer(uint32_t playerId, const std::string& name, uint8_t team)
     {
@@ -199,6 +214,10 @@ class MultiplayerArenaModule final : public Spark::IModule
 
         ++killer->kills;
         killer->score += 10;
+        if (killer->team == static_cast<uint8_t>(ArenaTeam::Cyan) && m_cyanAmmo > 0)
+            --m_cyanAmmo;
+        else if (killer->team == static_cast<uint8_t>(ArenaTeam::Magenta) && m_magentaAmmo > 0)
+            --m_magentaAmmo;
         ++victim->deaths;
         victim->health = 0.0f;
         victim->isAlive = false;
@@ -230,17 +249,65 @@ class MultiplayerArenaModule final : public Spark::IModule
             player.name = name;
             player.team = team;
         }
+        m_cyanAmmo = kMaxAmmo;
+        m_magentaAmmo = kMaxAmmo;
         ResetPlayerTransform(static_cast<uint8_t>(ArenaTeam::Cyan));
         ResetPlayerTransform(static_cast<uint8_t>(ArenaTeam::Magenta));
     }
 
     [[nodiscard]] const MatchState& GetMatchState() const { return m_match; }
     [[nodiscard]] const std::vector<NetPlayer>& GetPlayers() const { return m_players; }
+    [[nodiscard]] uint32_t GetTeamAmmo(ArenaTeam team) const
+    {
+        return team == ArenaTeam::Cyan ? m_cyanAmmo : (team == ArenaTeam::Magenta ? m_magentaAmmo : 0u);
+    }
+    [[nodiscard]] bool IsControlsLegendVisible() const { return m_controlsLegendVisible; }
+    void SetControlsLegendVisible(bool visible) { m_controlsLegendVisible = visible; }
+    void ToggleControlsLegend() { m_controlsLegendVisible = !m_controlsLegendVisible; }
+
+    [[nodiscard]] const char* GetPhaseDisplayName() const
+    {
+        switch (m_match.phase)
+        {
+        case MatchPhase::Lobby:
+            return "Warmup";
+        case MatchPhase::Countdown:
+            return "Countdown";
+        case MatchPhase::InProgress:
+            return "Active";
+        case MatchPhase::Overtime:
+            return "Overtime";
+        case MatchPhase::PostMatch:
+            return "PostMatch";
+        }
+        return "Warmup";
+    }
+
+    [[nodiscard]] std::string FormatHudSummary() const
+    {
+        const float displayTimer = m_match.phase == MatchPhase::Countdown
+                                       ? m_match.countdownTimer
+                                       : std::max(0.0f, m_match.matchDuration - m_match.matchTimer);
+        float maxRespawn = 0.0f;
+        for (const auto& player : m_players)
+        {
+            if (!player.isAlive)
+                maxRespawn = std::max(maxRespawn, player.respawnTimer);
+        }
+        char buf[256];
+        std::snprintf(buf, sizeof(buf),
+                      "MultiplayerArena | Phase: %s | Cyan %u - %u Magenta (Limit %u) | Timer: %.1fs | Ammo: %u/%u | "
+                      "Respawn: %.1fs",
+                      GetPhaseDisplayName(), m_match.teamCyanScore, m_match.teamMagentaScore, m_match.scoreLimit,
+                      displayTimer, m_cyanAmmo, m_magentaAmmo, maxRespawn);
+        return buf;
+    }
 
   private:
     static constexpr uint32_t CyanPlayerId = 1;
     static constexpr uint32_t MagentaPlayerId = 2;
     static constexpr uint32_t RuntimeScoreLimit = 3;
+    static constexpr uint32_t kMaxAmmo = 12;
     static constexpr float RuntimeMatchDuration = 90.0f;
     static constexpr float PlayerMoveSpeed = 6.0f;
     static constexpr float ArenaLimit = 9.0f;
@@ -336,6 +403,10 @@ class MultiplayerArenaModule final : public Spark::IModule
                 {
                     player.isAlive = true;
                     player.health = 100.0f;
+                    if (player.team == static_cast<uint8_t>(ArenaTeam::Cyan))
+                        m_cyanAmmo = kMaxAmmo;
+                    else if (player.team == static_cast<uint8_t>(ArenaTeam::Magenta))
+                        m_magentaAmmo = kMaxAmmo;
                     ResetPlayerTransform(player.team);
                 }
             }
@@ -364,12 +435,7 @@ class MultiplayerArenaModule final : public Spark::IModule
         if (!IsPlayableArenaTeam(team))
             return;
         const uint32_t entity = EntityForTeam(team);
-        if (Transform* transform = m_runtime.Get<Transform>(entity))
-        {
-            transform->position = team == static_cast<uint8_t>(ArenaTeam::Cyan) ? m_cyanSpawn : m_magentaSpawn;
-            if (MeshRenderer* mesh = m_runtime.Get<MeshRenderer>(entity))
-                mesh->worldMatrixDirty = true;
-        }
+        m_runtime.SetTransform(entity, team == static_cast<uint8_t>(ArenaTeam::Cyan) ? m_cyanSpawn : m_magentaSpawn);
     }
 
     void MovePlayer(uint32_t playerId, float x, float z, float deltaTime)
@@ -391,8 +457,7 @@ class MultiplayerArenaModule final : public Spark::IModule
                 std::clamp(transform->position.x + x * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
             transform->position.z =
                 std::clamp(transform->position.z + z * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
-            if (MeshRenderer* mesh = m_runtime.Get<MeshRenderer>(entity))
-                mesh->worldMatrixDirty = true;
+            m_runtime.MarkTransformDirty(entity);
         }
     }
 
@@ -422,6 +487,11 @@ class MultiplayerArenaModule final : public Spark::IModule
             return;
         }
         m_resetHeld = resetDown;
+
+        const bool legendDown = input->IsKeyDown(VK_F1);
+        if (legendDown && !m_controlsLegendHeld)
+            ToggleControlsLegend();
+        m_controlsLegendHeld = legendDown;
 
         float cyanX = 0.0f;
         float cyanZ = 0.0f;
@@ -511,6 +581,86 @@ class MultiplayerArenaModule final : public Spark::IModule
         m_runtime.PlaceHud(m_cameraEntity, m_magentaHudEntity, 0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
     }
 
+#ifdef SPARK_HAS_IMGUI
+    void RenderOverlay() const
+    {
+        using Spark::Ui::Sdk::HudFont;
+        using Spark::Ui::Sdk::HudFontBold;
+
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+            return;
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        if (!dl)
+            return;
+
+        const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
+        const float margin = p.Px(18.0f);
+        const float centerX = vp->Pos.x + vp->Size.x * 0.5f;
+
+        // Top-center Team Cyan vs Team Magenta Scoreboard & Match Phase
+        const float boardW = p.Px(390.0f);
+        const float boardH = p.Px(68.0f);
+        const ImVec2 boardMin(centerX - boardW * 0.5f, vp->Pos.y + margin);
+        const ImVec2 boardMax(boardMin.x + boardW, boardMin.y + boardH);
+        const ImU32 phaseCol = m_match.phase == MatchPhase::PostMatch
+                                   ? p.success
+                                   : (m_match.phase == MatchPhase::Overtime ? p.warn : p.accent);
+        Spark::Templates::Hud::DrawCard(dl, p, boardMin, boardMax, phaseCol);
+
+        const float displayTimer = m_match.phase == MatchPhase::Countdown
+                                       ? m_match.countdownTimer
+                                       : std::max(0.0f, m_match.matchDuration - m_match.matchTimer);
+        char phaseBuf[96];
+        std::snprintf(phaseBuf, sizeof(phaseBuf), "PHASE: %s   |   TIMER: %.1fs   |   LIMIT: %u", GetPhaseDisplayName(),
+                      displayTimer, m_match.scoreLimit);
+        dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(boardMin.x + p.Px(14.0f), boardMin.y + p.Px(10.0f)), phaseCol,
+                    phaseBuf);
+
+        char scoreBuf[96];
+        std::snprintf(scoreBuf, sizeof(scoreBuf), "TEAM CYAN  %u   vs   %u  TEAM MAGENTA", m_match.teamCyanScore,
+                      m_match.teamMagentaScore);
+        dl->AddText(HudFontBold(), p.Px(16.0f), ImVec2(boardMin.x + p.Px(14.0f), boardMin.y + p.Px(34.0f)), p.text,
+                    scoreBuf);
+
+        // Top-right Ammo & Respawn telemetry card
+        const float statW = p.Px(265.0f);
+        const float statH = p.Px(46.0f) + p.Px(22.0f) * static_cast<float>(std::max<std::size_t>(m_players.size(), 1u));
+        const ImVec2 statMin(vp->Pos.x + vp->Size.x - margin - statW, vp->Pos.y + margin);
+        const ImVec2 statMax(statMin.x + statW, statMin.y + statH);
+        Spark::Templates::Hud::DrawCard(dl, p, statMin, statMax, p.info);
+        dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(statMin.x + p.Px(12.0f), statMin.y + p.Px(10.0f)), p.info,
+                    "COMBATANTS  (K/D | AMMO | STATUS)");
+
+        float rowY = statMin.y + p.Px(34.0f);
+        for (const auto& player : m_players)
+        {
+            const uint32_t ammo = player.team == static_cast<uint8_t>(ArenaTeam::Cyan) ? m_cyanAmmo : m_magentaAmmo;
+            char rowBuf[128];
+            if (player.isAlive)
+            {
+                std::snprintf(rowBuf, sizeof(rowBuf), "%s  %u/%u  Ammo:%u  ALIVE", player.name.c_str(), player.kills,
+                              player.deaths, ammo);
+            }
+            else
+            {
+                std::snprintf(rowBuf, sizeof(rowBuf), "%s  %u/%u  RESPAWN %.1fs", player.name.c_str(), player.kills,
+                              player.deaths, player.respawnTimer);
+            }
+            dl->AddText(HudFont(), p.Px(12.0f), ImVec2(statMin.x + p.Px(12.0f), rowY), player.isAlive ? p.text : p.warn,
+                        rowBuf);
+            rowY += p.Px(22.0f);
+        }
+
+        Spark::Templates::Hud::DrawControlsLegend(dl, p, vp, "ARENA CONTROLS [F1]",
+                                                  {{"WASD + F", "Cyan Move / Strike"},
+                                                   {"IJKL + O", "Magenta Move / Strike"},
+                                                   {"R", "Restart Match"},
+                                                   {"F1", "Toggle Controls"}},
+                                                  m_controlsLegendVisible);
+    }
+#endif
+
     Spark::IEngineContext* m_context = nullptr;
     Spark::Templates::TemplateRuntimeScene m_runtime;
     MatchState m_match;
@@ -524,7 +674,11 @@ class MultiplayerArenaModule final : public Spark::IModule
     uint32_t m_cyanHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
     uint32_t m_magentaHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
     uint32_t m_phaseHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
+    uint32_t m_cyanAmmo = kMaxAmmo;
+    uint32_t m_magentaAmmo = kMaxAmmo;
     bool m_cyanAttackHeld = false;
     bool m_magentaAttackHeld = false;
     bool m_resetHeld = false;
+    bool m_controlsLegendHeld = false;
+    bool m_controlsLegendVisible = true;
 };

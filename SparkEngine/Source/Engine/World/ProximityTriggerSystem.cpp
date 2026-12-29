@@ -89,24 +89,31 @@ namespace Spark::World
     void ProximityTriggerSystem::EnableTrigger(uint32_t triggerID, bool enabled)
     {
         auto it = m_triggers.find(triggerID);
-        if (it != m_triggers.end())
+        if (it == m_triggers.end())
         {
-            it->second.enabled = enabled;
+            return;
+        }
 
-            // When disabling, fire exit events for all current occupants
-            if (!enabled)
+        it->second.enabled = enabled;
+
+        // When disabling, snapshot callback and occupants before invoking so re-entrant
+        // RemoveTrigger / EnableTrigger calls inside onExit never invalidate iterators (S4-HIGH-01).
+        if (!enabled)
+        {
+            TriggerCallback onExit = it->second.onExit;
+            std::vector<uint32_t> exitedOccupants;
+            auto occIt = m_occupants.find(triggerID);
+            if (occIt != m_occupants.end())
             {
-                auto occIt = m_occupants.find(triggerID);
-                if (occIt != m_occupants.end())
+                exitedOccupants.assign(occIt->second.begin(), occIt->second.end());
+                occIt->second.clear();
+            }
+
+            if (onExit)
+            {
+                for (uint32_t entityID : exitedOccupants)
                 {
-                    for (uint32_t entityID : occIt->second)
-                    {
-                        if (it->second.onExit)
-                        {
-                            it->second.onExit(triggerID, entityID);
-                        }
-                    }
-                    occIt->second.clear();
+                    onExit(triggerID, entityID);
                 }
             }
         }

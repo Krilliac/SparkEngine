@@ -14,10 +14,12 @@
  * - Render runs last to submit draw commands with fully resolved transforms.
  */
 #include "ECSystems.h"
+#include "../../../Core/EngineContext.h"
 #include "../../../Core/Platform.h"
 #include "Graphics/GraphicsEngine.h"
 #include "Physics/PhysicsSystem.h"
 #include "Audio/AudioEngine.h"
+#include "Engine/AI/AISystem.h"
 #include "Engine/AI/BehaviorTree.h"
 #include "Engine/ECS/Components/FPSComponents.h"
 #include "Engine/ECS/Components/GameplayComponents.h"
@@ -32,6 +34,7 @@
 #include <sstream>
 #include <cmath>
 #include <cstddef>
+#include <unordered_set>
 
 using namespace DirectX;
 namespace Spark::ECS
@@ -91,15 +94,45 @@ namespace Spark::ECS
     // PhysicsUpdateSystem
     // ============================================================================
 
+    namespace
+    {
+        std::unordered_set<const PhysicsBody*> BuildLivePhysicsBodySet(const PhysicsSystem& physics)
+        {
+            const auto& bodies = physics.GetBodies();
+            std::unordered_set<const PhysicsBody*> live;
+            live.reserve(bodies.size());
+            for (const auto& body : bodies)
+            {
+                if (body && body->GetOwningSystem() == &physics && body->GetJoltBodyID() != 0xFFFFFFFFu)
+                {
+                    live.insert(body.get());
+                }
+            }
+            return live;
+        }
+    } // namespace
+
     void PhysicsUpdateSystem::SyncBeforeStep(World& world)
     {
         SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Physics, m_physics);
 
+        const auto liveBodies = BuildLivePhysicsBodySet(*m_physics);
         auto view = world.GetEntitiesWith<Transform, RigidBodyComponent>();
         for (auto entity : view)
         {
             auto& transform = view.get<Transform>(entity);
             auto& rb = view.get<RigidBodyComponent>(entity);
+
+            // Detect and clear handles pointing to bodies removed from PhysicsSystem
+            if (rb.physicsBodyHandle)
+            {
+                auto* physBody = rb.physicsBodyHandle.As<PhysicsBody>();
+                if (!physBody || liveBodies.find(physBody) == liveBodies.end())
+                {
+                    rb.physicsBodyHandle = nullptr;
+                    continue;
+                }
+            }
 
             // Auto-create physics body if one doesn't exist yet
             if (!rb.physicsBodyHandle)
@@ -186,15 +219,22 @@ namespace Spark::ECS
     {
         SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Physics, m_physics);
 
+        const auto liveBodies = BuildLivePhysicsBodySet(*m_physics);
         auto view = world.GetEntitiesWith<Transform, RigidBodyComponent>();
         for (auto entity : view)
         {
             auto& rb = view.get<RigidBodyComponent>(entity);
-            if (rb.type != RigidBodyComponent::Type::Dynamic || !rb.physicsBodyHandle)
+            if (!rb.physicsBodyHandle)
                 continue;
 
             auto* physBody = rb.physicsBodyHandle.As<PhysicsBody>();
-            if (!physBody)
+            if (!physBody || liveBodies.find(physBody) == liveBodies.end())
+            {
+                rb.physicsBodyHandle = nullptr;
+                continue;
+            }
+
+            if (rb.type != RigidBodyComponent::Type::Dynamic)
                 continue;
 
             auto& transform = view.get<Transform>(entity);
@@ -546,15 +586,17 @@ namespace Spark::ECS
             auto& transform = view.get<Transform>(entity);
             auto& ai = view.get<AIComponent>(entity);
 
-            // Skip dead agents — use registry directly to avoid World wrapper overhead
+            // Skip dead agents — check both explicit Dead state and HealthComponent::isDead
+            if (ai.state == AIComponent::State::Dead)
+            {
+                continue;
+            }
+
             auto* health = world.GetRegistry().try_get<HealthComponent>(entity);
             if (health && health->isDead)
             {
-                if (ai.state != AIComponent::State::Dead)
-                {
-                    SPARK_LOG_INFO(Spark::LogCategory::AI, "AIUpdateSystem: entity %u transitioned to Dead state",
-                                   static_cast<uint32_t>(entity));
-                }
+                SPARK_LOG_INFO(Spark::LogCategory::AI, "AIUpdateSystem: entity %u transitioned to Dead state",
+                               static_cast<uint32_t>(entity));
                 ai.state = AIComponent::State::Dead;
                 continue;
             }
@@ -562,6 +604,21 @@ namespace Spark::ECS
             // Advance cooldown timers
             ai.attackCooldown.Update(deltaTime);
             ai.perceptionCooldown.Update(deltaTime);
+
+            // Lazily instantiate behaviorTreeName via registered AISystem when handle is empty (AU-HIGH-16)
+            if (!ai.behaviorTreeHandle && !ai.behaviorTreeName.empty())
+            {
+                if (auto* ctx = EngineContext::Get())
+                {
+                    if (auto* aiSys = ctx->GetAI())
+                    {
+                        if (auto* instance = aiSys->CreateBehaviorInstance(ai.behaviorTreeName))
+                        {
+                            ai.behaviorTreeHandle = Spark::BehaviorTreeHandle(static_cast<void*>(instance));
+                        }
+                    }
+                }
+            }
 
             // Tick behavior tree if one is assigned
             if (ai.behaviorTreeHandle)

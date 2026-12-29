@@ -118,7 +118,7 @@ namespace Spark
  */
     struct DestructionEvent
     {
-        uint32_t entityId = 0;                ///< Entity that was destroyed
+        uint32_t entityId = ~uint32_t{0};     ///< Entity that was destroyed
         DirectX::XMFLOAT3 position{0, 0, 0};  ///< World position of destruction
         DirectX::XMFLOAT3 impactDir{0, 0, 0}; ///< Direction of the destroying hit
         float impactForce = 0.0f;             ///< Force of the destroying hit
@@ -241,12 +241,17 @@ namespace Spark
         std::string Console_GetStatus() const;
 
       private:
+        static constexpr uint32_t kInvalidEntityId = ~uint32_t{0};
+
         DestructionSystem();
+
+        void ApplyDamageInternal(uint32_t entityId, float damage, const DirectX::XMFLOAT3& hitPoint,
+                                 const DirectX::XMFLOAT3& hitDir, bool forceDestroy);
 
         struct DebrisInstance
         {
-            uint32_t entityId = 0;     ///< Original source entity
-            uint32_t debrisEntity = 0; ///< ECS entity for this debris piece
+            uint32_t entityId = kInvalidEntityId;     ///< Original source entity
+            uint32_t debrisEntity = kInvalidEntityId; ///< ECS entity for this debris piece
             float remainingLifetime = 10.0f;
         };
 

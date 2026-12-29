@@ -11,6 +11,7 @@
 #include <imgui.h>
 #endif
 
+#include <algorithm>
 #include <sstream>
 
 namespace MMO
@@ -171,14 +172,54 @@ namespace MMO
 
     void MMOAchievementSystem::InitializePlayerState(AchievementState& state) const
     {
-        state.progress.clear();
+        SyncPlayerState(state);
+    }
+
+    void MMOAchievementSystem::SyncPlayerState(AchievementState& state) const
+    {
+        int points = 0;
         for (const auto& [id, def] : m_achievements)
         {
-            AchievementProgress prog;
-            prog.achievementId = id;
-            prog.criteriaProgress.resize(def.criteria.size());
-            state.progress.push_back(prog);
+            const bool done = state.completedIds.count(id) > 0;
+            AchievementProgress* entry = nullptr;
+            for (auto& prog : state.progress)
+            {
+                if (prog.achievementId == id)
+                {
+                    entry = &prog;
+                    break;
+                }
+            }
+            if (!entry)
+            {
+                AchievementProgress prog;
+                prog.achievementId = id;
+                state.progress.push_back(std::move(prog));
+                entry = &state.progress.back();
+            }
+            entry->criteriaProgress.resize(def.criteria.size());
+            entry->completed = done;
+            for (size_t i = 0; i < def.criteria.size(); ++i)
+            {
+                auto& cp = entry->criteriaProgress[i];
+                if (const auto statIt = state.stats.find(def.criteria[i].trackingKey); statIt != state.stats.end())
+                    cp.current = statIt->second;
+                cp.completed = done || cp.current >= def.criteria[i].requiredCount;
+            }
+
+            if (done)
+            {
+                points += def.reward.points;
+                if (!def.reward.title.empty() && std::find(state.earnedTitles.begin(), state.earnedTitles.end(),
+                                                           def.reward.title) == state.earnedTitles.end())
+                {
+                    state.earnedTitles.push_back(def.reward.title);
+                    if (state.activeTitle.empty())
+                        state.activeTitle = def.reward.title;
+                }
+            }
         }
+        state.totalPoints = points;
     }
 
     void MMOAchievementSystem::IncrementStat(AchievementState& state, const std::string& statKey, int increment)
@@ -219,29 +260,8 @@ namespace MMO
         if (!def)
             return;
 
-        for (auto& prog : state.progress)
-        {
-            if (prog.achievementId != achId || prog.completed)
-                continue;
-
-            bool allDone = true;
-            for (size_t i = 0; i < def->criteria.size() && i < prog.criteriaProgress.size(); ++i)
-            {
-                auto& cp = prog.criteriaProgress[i];
-                auto statIt = state.stats.find(def->criteria[i].trackingKey);
-                if (statIt != state.stats.end())
-                    cp.current = statIt->second;
-
-                if (cp.current >= def->criteria[i].requiredCount)
-                    cp.completed = true;
-                else
-                    allDone = false;
-            }
-
-            if (allDone)
-                CompleteAchievement(state, achId);
-            break;
-        }
+        if (EvaluateAchievementProgress(state, *def))
+            CompleteAchievement(state, achId);
     }
 
     void MMOAchievementSystem::CompleteAchievement(AchievementState& state, uint32_t achId)
@@ -253,16 +273,32 @@ namespace MMO
         state.completedIds.insert(achId);
         state.totalPoints += def->reward.points;
 
+        bool foundProgress = false;
         for (auto& prog : state.progress)
         {
             if (prog.achievementId == achId)
             {
                 prog.completed = true;
+                prog.criteriaProgress.resize(def->criteria.size());
+                for (auto& cp : prog.criteriaProgress)
+                    cp.completed = true;
+                foundProgress = true;
                 break;
             }
         }
+        if (!foundProgress)
+        {
+            AchievementProgress prog;
+            prog.achievementId = achId;
+            prog.completed = true;
+            prog.criteriaProgress.resize(def->criteria.size());
+            for (auto& cp : prog.criteriaProgress)
+                cp.completed = true;
+            state.progress.push_back(std::move(prog));
+        }
 
-        if (!def->reward.title.empty())
+        if (!def->reward.title.empty() && std::find(state.earnedTitles.begin(), state.earnedTitles.end(),
+                                                    def->reward.title) == state.earnedTitles.end())
         {
             state.earnedTitles.push_back(def->reward.title);
             if (state.activeTitle.empty())

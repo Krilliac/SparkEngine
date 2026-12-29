@@ -6,6 +6,7 @@
 #include "Game/TFDamageSystem.h"
 #include "Game/TFDamageRules.h"
 #include "Game/TFPlayerSystem.h"
+#include "Game/TFProgressionSystem.h"
 #include "Data/TFDataTables.h"
 #include "Net/TFNetProtocol.h"
 #include "World/TFSanctuaryZone.h" // continents lane: sanctuary no-damage rule
@@ -89,6 +90,15 @@ namespace Terrafront
             }
             if (const FactionDef* fd = m_ctx->data->GetFaction(ev.faction))
                 rec.regenDelaySec = fd->shieldRegenDelaySec;
+        }
+        if (m_ctx && m_ctx->progression)
+        {
+            const float healthMult = m_ctx->progression->SuitHealthMult(ev.player);
+            const float shieldMult = m_ctx->progression->SuitShieldMult(ev.player);
+            const float regenDelayMult = m_ctx->progression->SuitRegenDelayMult(ev.player);
+            rec.health = rec.maxHealth = rec.maxHealth * healthMult;
+            rec.shield = rec.maxShield = rec.maxShield * shieldMult;
+            rec.regenDelaySec = std::max(0.0f, rec.regenDelaySec * regenDelayMult);
         }
         m_pools[ev.pawn] = rec;
     }

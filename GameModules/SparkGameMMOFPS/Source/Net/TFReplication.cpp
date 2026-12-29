@@ -230,6 +230,8 @@ namespace Terrafront
         {
             if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
                 continue;
+            if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(id))
+                continue;
             const PlayerId joined = id; // plain local (structured bindings + lambda capture)
             m_knownClients.insert(joined);
 
@@ -250,7 +252,7 @@ namespace Terrafront
 
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
-            if (!clients.contains(*it))
+            if (!clients.contains(*it) || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
                 it = m_knownClients.erase(it);
             else
                 ++it;
@@ -262,11 +264,16 @@ namespace Terrafront
         if (!m_ctx->players)
             return;
 
-        std::vector<TF_RepPawnUpdate> records;
+        struct DirtyPawnRecord
+        {
+            PlayerId owner = kInvalidPlayer;
+            TF_RepPawnUpdate rec{};
+        };
+        std::vector<DirtyPawnRecord> dirtyRecords;
         std::unordered_set<EntityId> alive;
 
         m_ctx->players->ForEachAlivePawn(
-            [this, &records, &alive](const PawnInfo& p)
+            [this, &dirtyRecords, &alive](const PawnInfo& p)
             {
                 alive.insert(p.entity);
 
@@ -277,14 +284,15 @@ namespace Terrafront
                     return; // unchanged between bounded full-state refreshes
                 }
 
-                TF_RepPawnUpdate rec{};
-                rec.entityId = p.entity;
-                rec.pos = now.pos;
-                rec.aim = now.aim;
-                rec.health = now.health;
-                rec.shield = now.shield;
-                rec.alive = now.alive;
-                records.push_back(rec);
+                DirtyPawnRecord entry{};
+                entry.owner = p.owner;
+                entry.rec.entityId = p.entity;
+                entry.rec.pos = now.pos;
+                entry.rec.aim = now.aim;
+                entry.rec.health = now.health;
+                entry.rec.shield = now.shield;
+                entry.rec.alive = now.alive;
+                dirtyRecords.push_back(entry);
             });
 
         // Sweep: entities we replicated before that silently left the alive set
@@ -300,11 +308,51 @@ namespace Terrafront
         for (EntityId entity : stale)
             ServerBroadcastDestroy(entity);
 
-        if (records.empty())
+        if (dirtyRecords.empty())
             return;
 
+        const float serverTime = m_ctx->serverSim ? static_cast<float>(m_ctx->serverSim->ServerTime()) : 0.0f;
+        if (m_ctx->serverSim)
+        {
+            auto& nm = Spark::Net::NetworkManager::GetInstance();
+            std::vector<TF_RepPawnUpdate> filtered;
+            filtered.reserve(dirtyRecords.size());
+
+            for (const auto& [clientId, info] : nm.GetClients())
+            {
+                if (info.state != Spark::Net::ConnectionState::Connected || !m_ctx->serverSim->IsEnteredWorld(clientId))
+                    continue;
+
+                filtered.clear();
+                for (const DirtyPawnRecord& entry : dirtyRecords)
+                {
+                    if (m_ctx->serverSim->IsRelevantTo(clientId, entry.owner))
+                        filtered.push_back(entry.rec);
+                }
+                if (filtered.empty())
+                    continue;
+
+                TF_RepUpdateHeader hdr{};
+                hdr.serverTime = serverTime;
+                hdr.entityCount = static_cast<uint16_t>(filtered.size());
+
+                std::vector<uint8_t> payload(sizeof(hdr) + filtered.size() * sizeof(TF_RepPawnUpdate));
+                std::memcpy(payload.data(), &hdr, sizeof(hdr));
+                std::memcpy(payload.data() + sizeof(hdr), filtered.data(), filtered.size() * sizeof(TF_RepPawnUpdate));
+
+                SendRep(clientId, kTFRepMsg_Update, payload.data(), payload.size(), false);
+                m_ctrRecords += static_cast<uint32_t>(filtered.size());
+            }
+            return;
+        }
+
+        std::vector<TF_RepPawnUpdate> records;
+        records.reserve(dirtyRecords.size());
+        for (const DirtyPawnRecord& entry : dirtyRecords)
+            records.push_back(entry.rec);
+
         TF_RepUpdateHeader hdr{};
-        hdr.serverTime = m_ctx->serverSim ? static_cast<float>(m_ctx->serverSim->ServerTime()) : 0.0f;
+        hdr.serverTime = serverTime;
         hdr.entityCount = static_cast<uint16_t>(records.size());
 
         std::vector<uint8_t> payload(sizeof(hdr) + records.size() * sizeof(TF_RepPawnUpdate));
@@ -331,9 +379,26 @@ namespace Terrafront
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
         if (target == kInvalidPlayer)
+        {
+            if (m_ctx && m_ctx->serverSim)
+            {
+                for (const auto& [id, info] : nm.GetClients())
+                {
+                    if (info.state == Spark::Net::ConnectionState::Connected && m_ctx->serverSim->IsEnteredWorld(id))
+                    {
+                        nm.SendToClient(id, msg);
+                        ++m_ctrMsgs;
+                        m_ctrBytes += size;
+                    }
+                }
+                return;
+            }
             nm.SendToAll(msg);
+        }
         else
+        {
             nm.SendToClient(target, msg);
+        }
         ++m_ctrMsgs;
         m_ctrBytes += size;
     }

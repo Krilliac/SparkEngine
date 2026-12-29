@@ -258,7 +258,7 @@ namespace SparkEditor
      * for World-backed mode.
      * @param entity Entity to render. Must be valid in m_world's registry.
      */
-        void RenderWorldEntityNode(::EntityID entity);
+        void RenderWorldEntityNode(::EntityID entity, const std::unordered_set<::EntityID>& matches);
 
         /**
      * @brief Reparent an ECS entity under a new parent (or unparent) — undoable.

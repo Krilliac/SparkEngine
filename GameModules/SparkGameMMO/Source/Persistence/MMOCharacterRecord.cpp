@@ -80,7 +80,26 @@ namespace MMO
 
         bool IsStorableName(const std::string& name)
         {
-            return !name.empty() && name.find('|') == std::string::npos;
+            if (name.empty() || name.find('|') != std::string::npos)
+            {
+                return false;
+            }
+            // Reject leading/trailing apostrophes and doubled apostrophes so SQL-quoted
+            // legacy rows never collide with unquoted names, while still allowing ordinary
+            // interior apostrophes like "O'Brien". Reject all ASCII control chars.
+            if (name.front() == '\'' || name.back() == '\'' || name.find("''") != std::string::npos)
+            {
+                return false;
+            }
+            for (const char ch : name)
+            {
+                const auto byte = static_cast<unsigned char>(ch);
+                if (byte < 0x20 || byte == 0x7F)
+                {
+                    return false;
+                }
+            }
+            return true;
         }
     } // namespace
 
@@ -107,13 +126,24 @@ namespace MMO
 
     bool DecodeCharacterRecord(const std::string& stored, CharacterRecordFields& out)
     {
-        const std::vector<std::string> tokens = Split(UnquoteStoredString(stored), '|');
+        // Unquote at most once: legacy UpdateCharacter rows are quoted whole ('name|...|currency'),
+        // while legacy InsertCharacter rows quote only the name ('name'|...|currency). Never run
+        // UnquoteStoredString twice on the same token.
+        const bool wholeRowQuoted = stored.size() >= 2 && stored.front() == '\'' && stored.back() == '\'';
+        const std::vector<std::string> tokens = Split(wholeRowQuoted ? UnquoteStoredString(stored) : stored, '|');
         if (tokens.size() != kFieldCount && tokens.size() != kLegacyFieldCount)
         {
             return false;
         }
         CharacterRecordFields fields;
-        fields.name = UnquoteStoredString(tokens[0]);
+        if (!wholeRowQuoted && tokens[0].size() >= 2 && tokens[0].front() == '\'' && tokens[0].back() == '\'')
+        {
+            fields.name = UnquoteStoredString(tokens[0]);
+        }
+        else
+        {
+            fields.name = tokens[0];
+        }
         if (!IsStorableName(fields.name))
         {
             return false;

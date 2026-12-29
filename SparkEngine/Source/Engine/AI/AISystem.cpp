@@ -15,6 +15,7 @@
 #include <sstream>
 #include <cmath>
 #include <numbers>
+#include <unordered_set>
 
 using namespace DirectX;
 namespace Spark::AI
@@ -104,19 +105,63 @@ namespace Spark::AI
             m_perceptionTargets.push_back({targetEntity, targetTransform.position});
         }
 
-        // Phase 1 (serial): Collect live agents, handle deaths and lazy initialization.
-        // Lazy init touches shared state (m_behaviorInstances, NavMeshManager) so it
-        // must run on the main thread.
+        // Prune owned NavMeshQueries and entity bindings for destroyed or non-AI entities (AU-MED-42)
+        std::erase_if(m_navQueries,
+                      [&registry](const auto& kv)
+                      {
+                          const auto ent = static_cast<::EntityID>(kv.first);
+                          return !registry.valid(ent) || !registry.all_of<AIComponent>(ent);
+                      });
+        std::erase_if(m_entityBindings,
+                      [&registry](const auto& kv)
+                      {
+                          const auto ent = static_cast<::EntityID>(kv.first);
+                          return !registry.valid(ent) || !registry.all_of<AIComponent>(ent);
+                      });
+
+        // Phase 1 (main thread — serial): Collect read-only snapshots of live agents,
+        // handle deaths, handle invalidation, and lazy initialization.
+        // Neither m_behaviorInstances, m_navQueries, nor World/registry pools are touched
+        // inside ParallelFor workers (S4-HIGH-07).
         m_liveAgents.clear();
+        std::unordered_set<const BehaviorTree*> seenBehaviorTrees;
 
         for (auto entity : view)
         {
+            const uint32_t entityKey = static_cast<uint32_t>(entity);
             auto& transform = view.get<Transform>(entity);
             auto& ai = view.get<AIComponent>(entity);
 
-            // Skip dead agents
+            // Safely invalidate handles cleared by ClearBehaviors() or UnregisterBehavior()
+            if (auto bindIt = m_entityBindings.find(entityKey); bindIt != m_entityBindings.end())
+            {
+                auto& binding = bindIt->second;
+                if (binding.btInvalidated)
+                {
+                    if (ai.behaviorTreeHandle.Raw() == binding.lastAssignedBt)
+                    {
+                        ai.behaviorTreeHandle = nullptr;
+                    }
+                    binding.lastAssignedBt = nullptr;
+                    binding.btInvalidated = false;
+                }
+                if (binding.navInvalidated)
+                {
+                    if (ai.navQueryHandle.Raw() == binding.lastAssignedNavQuery)
+                    {
+                        ai.navQueryHandle = nullptr;
+                    }
+                    binding.lastAssignedNavQuery = nullptr;
+                    binding.navInvalidated = false;
+                }
+            }
+
+            // Skip dead agents (and release their owned NavMeshQuery)
             if (ai.state == AIComponent::State::Dead)
+            {
+                m_navQueries.erase(entityKey);
                 continue;
+            }
 
             auto* health = registry.try_get<HealthComponent>(entity);
             if (health && health->isDead)
@@ -124,6 +169,7 @@ namespace Spark::AI
                 ai.state = AIComponent::State::Dead;
                 ai.currentPath.clear();
                 ai.currentPathIndex = 0;
+                m_navQueries.erase(entityKey);
                 continue;
             }
 
@@ -131,75 +177,143 @@ namespace Spark::AI
             if (!ai.behaviorTreeHandle && !ai.behaviorTreeName.empty())
             {
                 SPARK_LOG_DEBUG(Spark::LogCategory::AI, "AISystem: lazy-initializing behavior tree '%s' for entity %u",
-                                ai.behaviorTreeName.c_str(), static_cast<uint32_t>(entity));
+                                ai.behaviorTreeName.c_str(), entityKey);
                 BehaviorTree* instance = CreateBehaviorInstance(ai.behaviorTreeName);
                 if (instance)
                 {
                     ai.behaviorTreeHandle = Spark::BehaviorTreeHandle(static_cast<void*>(instance));
+                    auto& binding = m_entityBindings[entityKey];
+                    binding.templateName = ai.behaviorTreeName;
+                    binding.lastAssignedBt = static_cast<const void*>(instance);
+                    binding.btInvalidated = false;
                 }
                 else
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::AI,
                                    "AISystem: failed to create behavior instance '%s' for entity %u",
-                                   ai.behaviorTreeName.c_str(), static_cast<uint32_t>(entity));
+                                   ai.behaviorTreeName.c_str(), entityKey);
                 }
             }
 
-            // Lazily initialize NavMeshQuery handle (ownership transferred to AIComponent;
-            // cleaned up when component is removed via ECS lifecycle)
+            // Lazily initialize NavMeshQuery owned by AISystem (AU-MED-42, zero per-agent leak)
             if (!ai.navQueryHandle)
             {
                 auto& mgr = NavMeshManager::GetInstance();
                 auto query = mgr.CreateQuery("default");
                 if (query)
                 {
-                    ai.navQueryHandle = Spark::NavQueryHandle(query.release());
+                    NavMeshQuery* rawQuery = query.get();
+                    m_navQueries[entityKey] = std::move(query);
+                    ai.navQueryHandle = Spark::NavQueryHandle(rawQuery);
+                    auto& binding = m_entityBindings[entityKey];
+                    binding.lastAssignedNavQuery = static_cast<const void*>(rawQuery);
+                    binding.navInvalidated = false;
                 }
             }
 
-            // Push health percent to blackboard for behavior tree decisions
-            if (ai.behaviorTreeHandle && health)
+            // Push health percent to blackboard on main thread
+            float healthPct = 1.0f;
+            const bool hasHealth = (health != nullptr && health->maxHealth > 0.0f);
+            if (hasHealth)
             {
-                auto* bt = ai.behaviorTreeHandle.As<BehaviorTree>();
-                if (bt)
+                healthPct = health->health / health->maxHealth;
+            }
+
+            auto* btPtr = ai.behaviorTreeHandle ? ai.behaviorTreeHandle.As<BehaviorTree>() : nullptr;
+            if (btPtr && health)
+            {
+                btPtr->GetBlackboard().Set("healthPercent", healthPct);
+            }
+
+            bool btShared = false;
+            if (btPtr)
+            {
+                if (!seenBehaviorTrees.insert(btPtr).second)
                 {
-                    float healthPct = health->maxHealth > 0.0f ? health->health / health->maxHealth : 1.0f;
-                    bt->GetBlackboard().Set("healthPercent", healthPct);
+                    btShared = true;
                 }
             }
 
-            m_liveAgents.push_back({entity, transform.position});
+            LiveAgentEntry entry;
+            entry.entity = entity;
+            entry.position = transform.position;
+            entry.yaw = transform.rotation.y;
+            entry.healthPercent = healthPct;
+            entry.hasHealth = hasHealth;
+            entry.config = ai.config;
+            entry.state = ai.state;
+            entry.targetEntity = ai.targetEntity;
+            entry.lastKnownTargetPos = ai.lastKnownTargetPos;
+            entry.timeSinceLastSeen = ai.timeSinceLastSeen;
+            entry.alertTimer = ai.alertTimer;
+            entry.moveTarget = ai.moveTarget;
+            entry.currentPathEmpty = ai.currentPath.empty();
+            entry.clearPath = false;
+            entry.behaviorTree = btPtr;
+            entry.behaviorTreeShared = btShared;
+            m_liveAgents.push_back(entry);
         }
 
         const int agentCount = static_cast<int>(m_liveAgents.size());
         if (agentCount == 0)
             return;
 
-        // Phase 2a (parallel): Perception and behavior-tree evaluation are per-agent
-        // independent — each job reads only m_perceptionTargets and writes only its
-        // own AIComponent + private Blackboard, so they carry no cross-agent data race.
+        // If any external caller shared a single BehaviorTree across multiple agents,
+        // mark all agents referencing that BT as shared so it runs serially on main thread.
+        for (int i = 0; i < agentCount; ++i)
+        {
+            if (m_liveAgents[i].behaviorTreeShared && m_liveAgents[i].behaviorTree)
+            {
+                const BehaviorTree* sharedPtr = m_liveAgents[i].behaviorTree;
+                for (int j = 0; j < agentCount; ++j)
+                {
+                    if (m_liveAgents[j].behaviorTree == sharedPtr)
+                        m_liveAgents[j].behaviorTreeShared = true;
+                }
+            }
+        }
+
+        // Phase 2a (parallel): Pure compute over disjoint m_liveAgents snapshots and
+        // immutable m_perceptionTargets. Zero World / EnTT registry accesses on workers (S4-HIGH-07).
         auto& jobSystem = Spark::JobSystem::Get();
         jobSystem.ParallelFor(
             0, agentCount,
             [&](int i)
             {
-                auto entity = m_liveAgents[i].entity;
-                auto& transform = view.get<Transform>(entity);
-                auto& ai = view.get<AIComponent>(entity);
-
-                UpdatePerception(world, entity, ai, transform, deltaTime);
-                UpdateBehavior(ai, transform, deltaTime);
+                LiveAgentEntry& agent = m_liveAgents[i];
+                UpdatePerceptionSnapshot(agent, deltaTime);
+                if (!agent.behaviorTreeShared)
+                {
+                    UpdateBehaviorSnapshot(agent, deltaTime);
+                }
             },
             4 /* minBatchSize: amortize job overhead */);
 
-        // Phase 2b (serial): Movement runs single-threaded against the pre-movement
-        // m_liveAgents position snapshot so peer avoidance is deterministic and allocation-free.
+        // Phase 2b (main thread — serial): Apply computed perception/behavior results back
+        // to World components and run movement against the pre-movement position snapshot.
         for (int i = 0; i < agentCount; ++i)
         {
-            auto entity = m_liveAgents[i].entity;
-            auto& transform = view.get<Transform>(entity);
-            auto& ai = view.get<AIComponent>(entity);
-            UpdateMovement(world, entity, ai, transform, deltaTime);
+            LiveAgentEntry& agent = m_liveAgents[i];
+            if (agent.behaviorTreeShared)
+            {
+                UpdateBehaviorSnapshot(agent, deltaTime);
+            }
+
+            auto& transform = view.get<Transform>(agent.entity);
+            auto& ai = view.get<AIComponent>(agent.entity);
+            ai.state = agent.state;
+            ai.targetEntity = agent.targetEntity;
+            ai.lastKnownTargetPos = agent.lastKnownTargetPos;
+            ai.timeSinceLastSeen = agent.timeSinceLastSeen;
+            ai.alertTimer = agent.alertTimer;
+            ai.moveTarget = agent.moveTarget;
+            if (agent.clearPath)
+            {
+                ai.currentPath.clear();
+                ai.currentPathIndex = 0;
+            }
+
+            UpdateMovement(world, agent.entity, ai, transform, deltaTime);
         }
     }
 
@@ -256,44 +370,49 @@ namespace Spark::AI
         }
 
         BehaviorTree* ptr = instance.get();
-        m_behaviorInstances.push_back(std::move(instance));
+        m_behaviorInstances.push_back({templateName, std::move(instance)});
         return ptr;
     }
 
     void AISystem::ClearBehaviors()
     {
+        for (auto& [entityId, binding] : m_entityBindings)
+        {
+            binding.btInvalidated = true;
+            binding.navInvalidated = true;
+        }
         m_behaviorInstances.clear();
         m_behaviorTemplates.clear();
+        m_navQueries.clear();
     }
 
-    void AISystem::UpdatePerception(World& world, ::EntityID selfEntity, AIComponent& ai, const Transform& transform,
-                                    float deltaTime)
+    void AISystem::UpdatePerceptionSnapshot(LiveAgentEntry& agent, float deltaTime) const
     {
         // Compute agent forward direction from yaw rotation
-        XMFLOAT3 agentForward = ForwardFromYaw(transform.rotation.y);
+        XMFLOAT3 agentForward = ForwardFromYaw(agent.yaw);
 
         // Scan pre-collected live target snapshot (early-out on squared distance before CanSee/CanHear sqrt)
         bool targetVisible = false;
-        const float maxDetectRange = std::max(ai.config.detectionRange, kHearingRadius);
+        const float maxDetectRange = std::max(agent.config.detectionRange, kHearingRadius);
         float closestThreatDistSq = maxDetectRange * maxDetectRange;
         ::EntityID closestThreat = entt::null;
         XMFLOAT3 closestThreatPos{0, 0, 0};
 
         for (const auto& candidate : m_perceptionTargets)
         {
-            if (candidate.entity == selfEntity)
+            if (candidate.entity == agent.entity)
                 continue;
 
-            float distSq = DistanceSq(transform.position, candidate.position);
+            float distSq = DistanceSq(agent.position, candidate.position);
             if (distSq >= closestThreatDistSq)
                 continue;
 
             // Vision cone check using PerceptionSystem
-            bool canSee = Perception::CanSee(transform.position, agentForward, candidate.position, kVisionFOV,
-                                             ai.config.detectionRange);
+            bool canSee = Perception::CanSee(agent.position, agentForward, candidate.position, kVisionFOV,
+                                             agent.config.detectionRange);
 
             // Hearing check: detect targets within hearing range
-            bool canHear = !canSee && Perception::CanHear(transform.position, candidate.position, kHearingRadius);
+            bool canHear = !canSee && Perception::CanHear(agent.position, candidate.position, kHearingRadius);
 
             if (canSee || canHear)
             {
@@ -304,171 +423,150 @@ namespace Spark::AI
             }
         }
 
-        // Update target tracking
+        // Update target tracking on snapshot
         if (closestThreat != entt::null)
         {
-            ai.targetEntity = closestThreat;
-            ai.lastKnownTargetPos = closestThreatPos;
+            agent.targetEntity = closestThreat;
+            agent.lastKnownTargetPos = closestThreatPos;
 
             if (targetVisible)
             {
-                ai.timeSinceLastSeen = 0.0f;
+                agent.timeSinceLastSeen = 0.0f;
             }
             else
             {
-                ai.timeSinceLastSeen += deltaTime;
+                agent.timeSinceLastSeen += deltaTime;
             }
 
-            // State transitions based on perception
             if (targetVisible)
             {
-                if (ai.state == AIComponent::State::Idle || ai.state == AIComponent::State::Patrolling)
+                if (agent.state == AIComponent::State::Idle || agent.state == AIComponent::State::Patrolling)
                 {
-                    ai.alertTimer = ai.config.reactionTime;
-                    ai.state = AIComponent::State::Alert;
+                    agent.alertTimer = agent.config.reactionTime;
+                    agent.state = AIComponent::State::Alert;
                 }
-                else if (ai.state == AIComponent::State::Alert && ai.alertTimer <= kCombatTransitionTime)
+                else if (agent.state == AIComponent::State::Alert && agent.alertTimer <= kCombatTransitionTime)
                 {
-                    ai.state = AIComponent::State::Combat;
+                    agent.state = AIComponent::State::Combat;
                 }
 
-                // Check for flee condition based on the agent's own health
-                auto* agentHealth = world.GetComponent<HealthComponent>(selfEntity);
-                if (agentHealth && agentHealth->maxHealth > 0.0f)
+                // Check flee condition using main-thread-gathered health snapshot (no World access!)
+                if (agent.hasHealth && agent.healthPercent < kFleeHealthThreshold)
                 {
-                    float healthPct = agentHealth->health / agentHealth->maxHealth;
-                    if (healthPct < kFleeHealthThreshold)
-                    {
-                        ai.state = AIComponent::State::Fleeing;
-                    }
+                    agent.state = AIComponent::State::Fleeing;
                 }
             }
         }
-        else if (ai.targetEntity != entt::null)
+        else if (agent.targetEntity != entt::null)
         {
-            // Had a target but can no longer detect any threat
-            ai.timeSinceLastSeen += deltaTime;
+            agent.timeSinceLastSeen += deltaTime;
 
-            if (ai.timeSinceLastSeen > kTargetLostTimeout)
+            if (agent.timeSinceLastSeen > kTargetLostTimeout)
             {
-                ai.targetEntity = entt::null;
-                ai.state = AIComponent::State::Patrolling;
-                ai.currentPath.clear();
-                ai.currentPathIndex = 0;
+                agent.targetEntity = entt::null;
+                agent.state = AIComponent::State::Patrolling;
+                agent.clearPath = true;
+                agent.currentPathEmpty = true;
             }
-            else if (ai.state == AIComponent::State::Combat)
+            else if (agent.state == AIComponent::State::Combat)
             {
-                // Switch to alert (searching) when target is lost during combat
-                ai.state = AIComponent::State::Alert;
-                ai.alertTimer = kAlertSearchTimeout;
+                agent.state = AIComponent::State::Alert;
+                agent.alertTimer = kAlertSearchTimeout;
             }
         }
 
         // Update alert timer for reaction time delay
-        if (ai.state == AIComponent::State::Alert)
+        if (agent.state == AIComponent::State::Alert)
         {
-            ai.alertTimer -= deltaTime;
-            if (ai.alertTimer <= 0.0f)
+            agent.alertTimer -= deltaTime;
+            if (agent.alertTimer <= 0.0f)
             {
-                if (ai.targetEntity != entt::null)
+                if (agent.targetEntity != entt::null)
                 {
-                    ai.state = AIComponent::State::Combat;
+                    agent.state = AIComponent::State::Combat;
                 }
                 else
                 {
-                    // Alert timed out with no target; return to patrol
-                    ai.state = AIComponent::State::Patrolling;
+                    agent.state = AIComponent::State::Patrolling;
                 }
             }
         }
     }
 
-    void AISystem::UpdateBehavior(AIComponent& ai, const Transform& transform, float deltaTime)
+    void AISystem::UpdateBehaviorSnapshot(LiveAgentEntry& agent, float deltaTime) const
     {
-        if (!ai.behaviorTreeHandle)
+        if (!agent.behaviorTree)
             return;
 
-        auto* bt = ai.behaviorTreeHandle.As<BehaviorTree>();
-        if (!bt)
-            return;
+        BehaviorTree* bt = agent.behaviorTree;
         auto& bb = bt->GetBlackboard();
 
-        const bool hasTarget = (ai.targetEntity != entt::null);
-        const bool enemyVisible = hasTarget && (ai.timeSinceLastSeen <= 0.0001f);
+        const bool hasTarget = (agent.targetEntity != entt::null);
+        const bool enemyVisible = hasTarget && (agent.timeSinceLastSeen <= 0.0001f);
 
         // Push AI state to blackboard (both canonical keys and BehaviorTree.h documented aliases)
-        bb.Set("state", static_cast<int>(ai.state));
-        bb.Set("selfPosition", transform.position);
+        bb.Set("state", static_cast<int>(agent.state));
+        bb.Set("selfPosition", agent.position);
         bb.Set("hasTarget", hasTarget);
         bb.Set("enemyVisible", enemyVisible);
-        bb.Set("targetPosition", ai.lastKnownTargetPos);
-        bb.Set("targetPos", ai.lastKnownTargetPos);
-        bb.Set("timeSinceLastSeen", ai.timeSinceLastSeen);
-        bb.Set("alertTimer", ai.alertTimer);
+        bb.Set("targetPosition", agent.lastKnownTargetPos);
+        bb.Set("targetPos", agent.lastKnownTargetPos);
+        bb.Set("timeSinceLastSeen", agent.timeSinceLastSeen);
+        bb.Set("alertTimer", agent.alertTimer);
 
-        // Compute true distance from the agent's current Transform position (not ai.moveTarget,
-        // which equals lastKnownTargetPos during Combat and previously yielded 0.0f!).
         float targetDist = 999.0f;
         if (hasTarget)
         {
-            targetDist = SteeringDetail::Length(SteeringDetail::Sub(ai.lastKnownTargetPos, transform.position));
+            targetDist = SteeringDetail::Length(SteeringDetail::Sub(agent.lastKnownTargetPos, agent.position));
         }
         bb.Set("targetDistance", targetDist);
         bb.Set("distToTarget", targetDist);
 
-        // Compute distance from guard post relative to the agent's actual position
         XMFLOAT3 guardPos = bb.Get<XMFLOAT3>("guardPosition", XMFLOAT3{0, 0, 0});
-        float distFromPost = SteeringDetail::Length(SteeringDetail::Sub(transform.position, guardPos));
+        float distFromPost = SteeringDetail::Length(SteeringDetail::Sub(agent.position, guardPos));
         bb.Set("distFromPost", distFromPost);
 
         // Tick the behavior tree
         bt->Tick(deltaTime);
 
-        // Read back any state changes the behavior tree made
         int newState = bb.Get<int>("requestedState", -1);
         if (newState >= 0)
         {
-            ai.state = static_cast<AIComponent::State>(newState);
-            bb.Set("requestedState", -1); // Clear the request
+            agent.state = static_cast<AIComponent::State>(newState);
+            bb.Set("requestedState", -1);
         }
 
-        // Check if behavior tree requests a new path
         bool pathRequested = bb.Get<bool>("newPathRequested", false);
         if (pathRequested)
         {
-            XMFLOAT3 pathGoal = bb.Get<XMFLOAT3>("pathGoal", ai.lastKnownTargetPos);
-            ai.moveTarget = pathGoal;
+            XMFLOAT3 pathGoal = bb.Get<XMFLOAT3>("pathGoal", agent.lastKnownTargetPos);
+            agent.moveTarget = pathGoal;
             bb.Set("newPathRequested", false);
         }
 
-        // Update move target based on current state
-        switch (ai.state)
+        switch (agent.state)
         {
         case AIComponent::State::Combat:
         case AIComponent::State::Alert:
-            // Move toward last known target position
-            if (ai.targetEntity != entt::null)
+            if (agent.targetEntity != entt::null)
             {
-                ai.moveTarget = ai.lastKnownTargetPos;
+                agent.moveTarget = agent.lastKnownTargetPos;
             }
             break;
 
         case AIComponent::State::Fleeing:
-            // Flee direction is set by steering behaviors in UpdateMovement
             break;
 
         case AIComponent::State::Patrolling:
         {
-            // Advance patrol waypoints
             int patrolCount = bb.Get<int>("patrolCount", 0);
-            if (patrolCount > 0 && ai.currentPath.empty())
+            if (patrolCount > 0 && agent.currentPathEmpty)
             {
                 int patrolIdx = bb.Get<int>("currentPatrolIndex", 0);
                 std::string key = "patrol_" + std::to_string(patrolIdx);
                 XMFLOAT3 waypoint = bb.Get<XMFLOAT3>(key, XMFLOAT3{0, 0, 0});
-                ai.moveTarget = waypoint;
+                agent.moveTarget = waypoint;
 
-                // Advance patrol index for next time
                 patrolIdx = (patrolIdx + 1) % patrolCount;
                 bb.Set("currentPatrolIndex", patrolIdx);
             }

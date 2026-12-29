@@ -71,6 +71,7 @@ namespace Spark::ECS
          */
         void Connect(entt::registry& registry)
         {
+            Disconnect();
             m_registry = &registry;
 
             // Connect to EnTT signals
@@ -101,7 +102,12 @@ namespace Spark::ECS
          */
         void Update(World& world, float deltaTime) override
         {
-            for (const auto& change : m_changes)
+            // Swap-and-drain before invoking callbacks so re-entrant component
+            // creation/modification/destruction cannot invalidate iterators or drop new changes (S4-HIGH-01).
+            std::vector<ChangeEntry> pending;
+            pending.swap(m_changes);
+
+            for (const auto& change : pending)
             {
                 if (!m_registry)
                     break;
@@ -124,8 +130,6 @@ namespace Spark::ECS
                     OnComponentChanged(world, change.entity, comp, change.type);
                 }
             }
-
-            m_changes.clear();
         }
 
         /**

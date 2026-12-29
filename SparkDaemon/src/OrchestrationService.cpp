@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <system_error>
 
@@ -733,7 +734,7 @@ namespace Spark::Daemon
             return false;
         }
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.LimitFlags = m_config.killOnDaemonExit ? JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE : 0;
         if (!::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
         {
             ::CloseHandle(job);
@@ -939,7 +940,21 @@ namespace Spark::Daemon
     {
 #if defined(_WIN32)
         if (record.status.processId > 0 && StillOwnsProcessLocked(record))
-            (void)::GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, static_cast<DWORD>(record.status.processId));
+        {
+            if (!::GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, static_cast<DWORD>(record.status.processId)))
+            {
+                const DWORD consoleError = ::GetLastError();
+                const std::wstring eventName = L"Local\\SparkDaemonStop-" + std::to_wstring(record.status.processId);
+                HANDLE stopEvent = ::OpenEventW(EVENT_MODIFY_STATE, FALSE, eventName.c_str());
+                const bool signaled = stopEvent && ::SetEvent(stopEvent) != FALSE;
+                const DWORD eventError = signaled ? ERROR_SUCCESS : ::GetLastError();
+                if (stopEvent)
+                    ::CloseHandle(stopEvent);
+                std::cerr << "Orchestration: GenerateConsoleCtrlEvent failed for PID " << record.status.processId
+                          << " (Windows error " << consoleError << "); named stop-event fallback "
+                          << (signaled ? "signaled" : "failed") << " (Windows error " << eventError << ")\n";
+            }
+        }
 #else
         if (record.status.processId > 0 && StillOwnsProcessLocked(record))
             (void)::kill(-static_cast<pid_t>(record.status.processId), SIGTERM);

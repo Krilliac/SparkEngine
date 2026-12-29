@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <limits>
+#include <string>
 
 struct PlatformerKitState
 {
@@ -46,6 +48,8 @@ class PlatformerKitModule final : public Spark::IModule
     bool OnLoad(Spark::IEngineContext* context) override
     {
         m_context = context;
+        m_controlsLegendHeld = false;
+        m_controlsLegendVisible = true;
         ResetRuntimeHandles();
         ResetAuthoredDefaults();
 
@@ -98,6 +102,7 @@ class PlatformerKitModule final : public Spark::IModule
         m_runtime.Unload();
         ResetRuntimeHandles();
         m_sprintInput = false;
+        m_controlsLegendHeld = false;
         m_context = nullptr;
     }
 
@@ -126,6 +131,15 @@ class PlatformerKitModule final : public Spark::IModule
     void OnRender() override { m_runtime.Render(m_cameraEntity); }
     void OnResize(int width, int height) override { m_runtime.Resize(width, height); }
 
+    void OnImGui() override
+    {
+#ifdef SPARK_HAS_IMGUI
+        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+            return;
+        RenderOverlay();
+#endif
+    }
+
     void SetMoveInput(float input) { m_moveInput = std::isfinite(input) ? std::clamp(input, -1.0f, 1.0f) : 0.0f; }
     void SetSprintInput(bool sprinting) { m_sprintInput = sprinting; }
 
@@ -135,6 +149,7 @@ class PlatformerKitModule final : public Spark::IModule
             return false;
         ++m_state.jumpsUsed;
         m_state.grounded = false;
+        m_coyoteRemaining = 0.0f;
         m_state.velocityY = kJumpVelocity;
         return true;
     }
@@ -185,6 +200,8 @@ class PlatformerKitModule final : public Spark::IModule
         m_state = {};
         m_state.x = m_playerSpawn.x;
         m_state.y = m_playerSpawn.y;
+        m_state.grounded = IsStandingOnSurface();
+        m_coyoteRemaining = m_state.grounded ? kCoyoteSeconds : 0.0f;
         m_collected.fill(false);
         m_moveInput = 0.0f;
         m_sprintInput = false;
@@ -192,6 +209,23 @@ class PlatformerKitModule final : public Spark::IModule
     }
 
     [[nodiscard]] const PlatformerKitState& GetState() const { return m_state; }
+    [[nodiscard]] float GetCoyoteRemaining() const { return m_coyoteRemaining; }
+    [[nodiscard]] bool IsControlsLegendVisible() const { return m_controlsLegendVisible; }
+    void SetControlsLegendVisible(bool visible) { m_controlsLegendVisible = visible; }
+    void ToggleControlsLegend() { m_controlsLegendVisible = !m_controlsLegendVisible; }
+
+    [[nodiscard]] std::string FormatHudSummary() const
+    {
+        const char* jumpState = m_state.grounded ? "Grounded" : (m_coyoteRemaining > 0.0f ? "Coyote" : "Airborne");
+        const char* goalState =
+            m_state.finished ? "Finished" : (m_state.coins == m_collected.size() ? "Unlocked" : "Collect Coins");
+        char buf[224];
+        std::snprintf(buf, sizeof(buf),
+                      "PlatformerKit | Coins: %u/%zu | Lives: %u | Checkpoint: %s | Jump: %s (%u/2) | Goal: %s",
+                      m_state.coins, m_collected.size(), m_state.lives, m_state.checkpointActive ? "Active" : "None",
+                      jumpState, m_state.jumpsUsed, goalState);
+        return buf;
+    }
     [[nodiscard]] bool IsCoinCollected(std::size_t index) const
     {
         return index < m_collected.size() && m_collected[index];
@@ -217,6 +251,7 @@ class PlatformerKitModule final : public Spark::IModule
     static constexpr float kSprintSpeed = 11.5f;
     static constexpr float kGravity = 24.0f;
     static constexpr float kJumpVelocity = 10.0f;
+    static constexpr float kCoyoteSeconds = 0.12f;
 
     static bool HasVisual(const Spark::Templates::TemplateRuntimeScene& scene, uint32_t entity)
     {
@@ -264,15 +299,18 @@ class PlatformerKitModule final : public Spark::IModule
     {
         const Transform& player = *m_runtime.Get<Transform>(m_playerEntity);
         const Transform& camera = *m_runtime.Get<Transform>(m_cameraEntity);
-        const Transform& ground = *m_runtime.Get<Transform>(m_groundEntity);
+        const Transform* ground = m_runtime.Get<Transform>(m_groundEntity);
         m_playerSpawn = player.position;
         m_playerDepth = player.position.z;
         m_playerHalfWidth = std::abs(player.scale.x) * 0.5f;
         m_playerHalfHeight = std::abs(player.scale.y) * 0.5f;
         m_cameraOffset = {camera.position.x - player.position.x, camera.position.y - player.position.y,
                           camera.position.z - player.position.z};
-        m_surfaces[0] = {ground.position.x, std::abs(ground.scale.x) * 0.5f, player.position.y};
-        m_killPlaneY = ground.position.y - 12.0f;
+        const float groundStandY =
+            ground ? (ground->position.y + std::abs(ground->scale.y) * 0.5f + m_playerHalfHeight) : player.position.y;
+        m_surfaces[0] = {ground ? ground->position.x : 0.0f, ground ? std::abs(ground->scale.x) * 0.5f : 1000.0f,
+                         groundStandY};
+        m_killPlaneY = (ground ? ground->position.y : 0.0f) - 12.0f;
 
         for (std::size_t index = 0; index < m_platformEntities.size(); ++index)
         {
@@ -325,6 +363,10 @@ class PlatformerKitModule final : public Spark::IModule
         m_state.velocityX = m_moveInput * (m_state.sprinting ? kSprintSpeed : kMoveSpeed);
         if (m_state.grounded && !IsStandingOnSurface())
             m_state.grounded = false;
+        if (m_state.grounded)
+            m_coyoteRemaining = kCoyoteSeconds;
+        else
+            m_coyoteRemaining = std::max(0.0f, m_coyoteRemaining - deltaTime);
 
         const float previousY = m_state.y;
         if (!m_state.grounded)
@@ -349,6 +391,7 @@ class PlatformerKitModule final : public Spark::IModule
                 m_state.velocityY = 0.0f;
                 m_state.grounded = true;
                 m_state.jumpsUsed = 0;
+                m_coyoteRemaining = kCoyoteSeconds;
             }
         }
 
@@ -393,12 +436,16 @@ class PlatformerKitModule final : public Spark::IModule
             Jump();
         if (input->WasKeyPressed('R'))
             RestartLevel();
+
+        const bool legendDown = input->IsKeyDown(VK_F1);
+        if (legendDown && !m_controlsLegendHeld)
+            ToggleControlsLegend();
+        m_controlsLegendHeld = legendDown;
     }
 
     void SyncRuntimeState()
     {
-        if (Transform* player = m_runtime.Get<Transform>(m_playerEntity))
-            player->position = {m_state.x, m_state.y, m_playerDepth};
+        m_runtime.SetTransform(m_playerEntity, {m_state.x, m_state.y, m_playerDepth});
         if (MeshRenderer* player = m_runtime.Get<MeshRenderer>(m_playerEntity))
             player->visible = m_state.lives > 0;
 
@@ -408,13 +455,17 @@ class PlatformerKitModule final : public Spark::IModule
             {
                 coinTransform->rotation.y =
                     std::fmod(m_state.elapsedSeconds * 120.0f + static_cast<float>(index) * 70.0f, 360.0f);
+                m_runtime.MarkTransformDirty(m_coinEntities[index]);
             }
             if (MeshRenderer* coin = m_runtime.Get<MeshRenderer>(m_coinEntities[index]))
                 coin->visible = !m_collected[index];
         }
 
         if (Transform* checkpoint = m_runtime.Get<Transform>(m_checkpointEntity))
+        {
             checkpoint->rotation.y = std::fmod(m_state.elapsedSeconds * 45.0f, 360.0f);
+            m_runtime.MarkTransformDirty(m_checkpointEntity);
+        }
         if (MeshRenderer* checkpoint = m_runtime.Get<MeshRenderer>(m_checkpointEntity))
             checkpoint->emissive = m_state.checkpointActive ? 0.35f : 0.08f;
         if (MeshRenderer* finish = m_runtime.Get<MeshRenderer>(m_finishEntity))
@@ -470,7 +521,69 @@ class PlatformerKitModule final : public Spark::IModule
         m_state.velocityY = 0.0f;
         m_state.grounded = std::abs(m_state.y - HighestSupportAt(m_state.x, m_state.y)) <= 0.02f;
         m_state.jumpsUsed = 0;
+        m_coyoteRemaining = m_state.grounded ? kCoyoteSeconds : 0.0f;
     }
+
+#ifdef SPARK_HAS_IMGUI
+    void RenderOverlay() const
+    {
+        using Spark::Ui::Sdk::HudFont;
+        using Spark::Ui::Sdk::HudFontBold;
+
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+            return;
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        if (!dl)
+            return;
+
+        const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
+        const float margin = p.Px(18.0f);
+        const float cardW = p.Px(270.0f);
+        const float cardH = p.Px(118.0f);
+        const ImVec2 cardMin(vp->Pos.x + margin, vp->Pos.y + margin);
+        const ImVec2 cardMax(cardMin.x + cardW, cardMin.y + cardH);
+        const ImU32 statusCol = m_state.finished ? p.success : (m_state.lives == 0 ? p.error : p.accent);
+        Spark::Templates::Hud::DrawCard(dl, p, cardMin, cardMax, statusCol);
+
+        dl->AddText(HudFontBold(), p.Px(14.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(10.0f)), statusCol,
+                    "PLATFORMER KIT");
+
+        char line1[96];
+        std::snprintf(line1, sizeof(line1), "Coins: %u / %zu   Lives: %u", m_state.coins, m_collected.size(),
+                      m_state.lives);
+        dl->AddText(HudFontBold(), p.Px(13.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(34.0f)), p.text,
+                    line1);
+
+        char line2[96];
+        const char* jumpLabel = m_state.grounded ? "GROUNDED" : (m_coyoteRemaining > 0.0f ? "COYOTE" : "AIR");
+        std::snprintf(line2, sizeof(line2), "Jump: %s (%u/2)  %s", jumpLabel, m_state.jumpsUsed,
+                      m_state.sprinting ? "[SPRINT]" : "");
+        dl->AddText(HudFont(), p.Px(12.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(56.0f)), p.muted, line2);
+
+        char line3[96];
+        std::snprintf(line3, sizeof(line3), "Checkpoint: %s", m_state.checkpointActive ? "ACTIVE" : "NONE");
+        dl->AddText(HudFont(), p.Px(12.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(74.0f)),
+                    m_state.checkpointActive ? p.info : p.muted, line3);
+
+        const char* goalText =
+            m_state.finished
+                ? "GOAL REACHED! [R: RESTART]"
+                : (m_state.lives == 0 ? "OUT OF LIVES  [R: RESTART]"
+                                      : (m_state.coins == m_collected.size() ? "GOAL UNLOCKED — REACH FINISH"
+                                                                             : "GOAL LOCKED — COLLECT ALL COINS"));
+        dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(94.0f)), statusCol,
+                    goalText);
+
+        Spark::Templates::Hud::DrawControlsLegend(dl, p, vp, "PLATFORMER CONTROLS [F1]",
+                                                  {{"A / D", "Move Left / Right"},
+                                                   {"Shift", "Sprint"},
+                                                   {"Space", "Jump / Double Jump"},
+                                                   {"R", "Restart Level"},
+                                                   {"F1", "Toggle Controls"}},
+                                                  m_controlsLegendVisible);
+    }
+#endif
 
     Spark::IEngineContext* m_context = nullptr;
     Spark::Templates::TemplateRuntimeScene m_runtime;
@@ -490,7 +603,10 @@ class PlatformerKitModule final : public Spark::IModule
     float m_killPlaneY = -12.0f;
     float m_moveInput = 0.0f;
     float m_fixedAccumulator = 0.0f;
+    float m_coyoteRemaining = kCoyoteSeconds;
     bool m_sprintInput = false;
+    bool m_controlsLegendHeld = false;
+    bool m_controlsLegendVisible = true;
     uint32_t m_groundEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
     uint32_t m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
     uint32_t m_playerEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;

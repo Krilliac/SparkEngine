@@ -19,11 +19,15 @@
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
 #include <vector>
+#include "../DeferredDeletionQueue.h"
 
 namespace Spark::RHI::Vulkan
 {
@@ -35,7 +39,10 @@ namespace Spark::RHI::Vulkan
     {
         VkDescriptorSetLayout layout = VK_NULL_HANDLE;
         uint64_t hash = 0;
-        uint32_t useCount = 0;
+        std::atomic<uint64_t> useCount{0};
+        VkDescriptorSetLayoutCreateFlags flags = 0;
+        std::vector<VkDescriptorSetLayoutBinding> bindings;
+        std::vector<std::vector<VkSampler>> immutableSamplers;
     };
 
     /**
@@ -61,9 +68,10 @@ namespace Spark::RHI::Vulkan
         ~VulkanDescriptorCache() = default;
 
         /// @brief Initialize with Vulkan device.
-        void Initialize(VkDevice device, uint32_t framesInFlight = 2);
+        void Initialize(VkDevice device, uint32_t framesInFlight = 2,
+                        std::shared_ptr<DeferredDeletionQueue> deletionQueue = {});
 
-        /// @brief Destroy all cached layouts and pools.
+        /// @brief Destroy all cached layouts and pools after the caller has waited for the device to idle.
         void Shutdown();
 
         // ====================================================================
@@ -91,7 +99,7 @@ namespace Spark::RHI::Vulkan
         // Batched descriptor writes
         // ====================================================================
 
-        /// @brief Queue a descriptor write (deferred until FlushWrites).
+        /// @brief Own descriptor arrays until FlushWrites. Extension-chain writes are consumed immediately.
         void QueueWrite(const VkWriteDescriptorSet& write);
 
         /// @brief Flush all queued writes in a single vkUpdateDescriptorSets call.
@@ -105,6 +113,7 @@ namespace Spark::RHI::Vulkan
 
       private:
         static uint64_t HashLayoutCreateInfo(const VkDescriptorSetLayoutCreateInfo& info);
+        static bool LayoutMatches(const CachedLayout& cached, const VkDescriptorSetLayoutCreateInfo& info);
         bool CreateFramePool(FrameDescriptorPool& pool, uint32_t maxSets);
 
         VkDevice m_device = VK_NULL_HANDLE;
@@ -114,6 +123,9 @@ namespace Spark::RHI::Vulkan
         mutable std::shared_mutex m_layoutMutex;
         std::array<CachedLayout, MAX_CACHED_LAYOUTS> m_layouts = {};
         uint32_t m_layoutCount = 0;
+        std::shared_ptr<DeferredDeletionQueue> m_deletionQueue;
+        // Standalone users without a device retirement queue retain evictions until idle Shutdown().
+        std::vector<VkDescriptorSetLayout> m_retiredLayouts;
 
         // Per-frame pools
         std::vector<FrameDescriptorPool> m_framePools;
@@ -121,7 +133,15 @@ namespace Spark::RHI::Vulkan
 
         // Batched writes (flushed periodically or before draw)
         static constexpr uint32_t WRITE_FLUSH_THRESHOLD = 4096;
-        std::vector<VkWriteDescriptorSet> m_pendingWrites;
+        struct PendingWrite
+        {
+            // Single recording thread. Vectors own caller data, and FlushWrites rebinds after any move.
+            VkWriteDescriptorSet write{};
+            std::vector<VkDescriptorBufferInfo> buffers;
+            std::vector<VkDescriptorImageInfo> images;
+            std::vector<VkBufferView> texelViews;
+        };
+        std::vector<PendingWrite> m_pendingWrites;
 
         bool m_initialized = false;
     };

@@ -60,11 +60,21 @@ namespace RPG
         return true;
     }
 
+    namespace
+    {
+        template <typename T> void UnregisterTreeSafe(T* dialogue, const std::string& id)
+        {
+            if constexpr (requires { dialogue->UnregisterTree(id); })
+                dialogue->UnregisterTree(id);
+        }
+    } // namespace
+
     void RPGGameplayBridge::Shutdown()
     {
-        // Destroy lambda targets before unloading the module containing them.
+        // Destroy lambda targets and module dialogue trees before unloading the module containing them.
         if (auto* dialogue = m_context ? m_context->GetDialogue() : nullptr)
         {
+            UnregisterTreeSafe(dialogue, "rpg_blacksmith");
             dialogue->RemoveOwnedActions(this);
         }
         Spark::Gameplay::QuestSystem::GetInstance().SetPolicy(nullptr, this);

@@ -70,6 +70,7 @@ namespace MMO
         uint64_t createdAt = 0;
         uint64_t lastLogin = 0;
         uint64_t banExpiry = 0;
+        uint64_t lockoutExpiry = 0;
         std::string banReason;
         int failedLoginAttempts = 0;
         float totalPlayTimeHours = 0.0f;
@@ -149,11 +150,15 @@ namespace MMO
         /// Test-only seam for observing that Login performs one verification on every path.
         using PasswordVerifier = bool (*)(std::string_view password, std::string_view encodedHash);
         void SetPasswordVerifier(PasswordVerifier verifier);
+        /// Test-only clock override for deterministic lockout and session-timeout verification.
+        using TimestampProvider = uint64_t (*)();
+        void SetTimestampProvider(TimestampProvider provider);
 #endif
 
       private:
         static std::string GenerateSessionToken();
         static uint64_t GetTimestamp();
+        uint64_t CurrentTimestamp() const;
         void CleanExpiredSessions();
         void CleanExpiredBans();
         bool VerifyPassword(std::string_view password, std::string_view encodedHash) const;
@@ -161,9 +166,10 @@ namespace MMO
         Spark::IEngineContext* m_context{nullptr};
 #ifdef SPARK_TEST_MMO_AUTH_VERIFIER
         PasswordVerifier m_passwordVerifier{nullptr};
+        TimestampProvider m_timestampProvider{nullptr};
 #endif
         std::unordered_map<uint32_t, AccountData> m_accounts;
-        std::unordered_map<std::string, SessionData> m_sessions;
+        mutable std::unordered_map<std::string, SessionData> m_sessions;
         mutable std::recursive_mutex m_mutex;
         uint32_t m_nextAccountId = 1;
 

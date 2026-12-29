@@ -94,7 +94,8 @@ namespace Spark
         m_state.currentNodeId.clear();
         m_state.treeId.clear();
 
-        for (const auto& callback : m_endCallbacks)
+        const auto callbacksSnapshot = m_endCallbacks;
+        for (const auto& callback : callbacksSnapshot)
         {
             SPARK_GUARDED_UPDATE("Dialogue:EndCallback", "Dialogue", { callback(treeId); });
         }
@@ -329,6 +330,7 @@ namespace Spark
         }
 
         case DialogueNodeType::Event:
+        {
             if (auto actionIt = m_eventActionHandlers.find(node.eventName); actionIt != m_eventActionHandlers.end())
             {
                 if (const auto* action = actionIt->second.Current())
@@ -336,7 +338,8 @@ namespace Spark
                     SPARK_GUARDED_UPDATE("Dialogue:EventAction", "Dialogue", { (*action)(node.eventData); });
                 }
             }
-            for (const auto& callback : m_eventCallbacks)
+            const auto eventCallbacksSnapshot = m_eventCallbacks;
+            for (const auto& callback : eventCallbacksSnapshot)
             {
                 SPARK_GUARDED_UPDATE("Dialogue:EventCallback", "Dialogue",
                                      { callback(node.eventName, node.eventData); });
@@ -352,6 +355,7 @@ namespace Spark
                 }
             }
             break;
+        }
 
         case DialogueNodeType::End:
             EndConversation();

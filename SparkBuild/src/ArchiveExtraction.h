@@ -73,7 +73,7 @@ namespace SparkBuild::ArchiveExtraction
      * partial or reinterpreted extraction even when the extractor reported success.
      */
     [[nodiscard]] bool VerifyStagedMembers(const std::filesystem::path& staging, const std::vector<std::string>& names,
-                                           std::string& error);
+                                           std::string& error, MemberSyntax syntax = MemberSyntax::Zip);
 
     /**
      * @brief Walk a staged tree and prove it is self-contained.

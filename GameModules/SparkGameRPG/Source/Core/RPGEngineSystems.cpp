@@ -50,6 +50,15 @@ namespace RPG
         return true;
     }
 
+    namespace
+    {
+        template <typename T> void UnregisterBehaviorSafe(T* ai, const std::string& name)
+        {
+            if constexpr (requires { ai->UnregisterBehavior(name); })
+                ai->UnregisterBehavior(name);
+        }
+    } // namespace
+
     void RPGEngineSystems::Shutdown()
     {
         if (!m_initialized)
@@ -57,6 +66,17 @@ namespace RPG
 
         // Release event subscriptions (RAII handles auto-unsubscribe)
         m_eventHandles.clear();
+
+        if (m_context)
+        {
+            if (auto* aiSystem = m_context->GetAI())
+            {
+                UnregisterBehaviorSafe(aiSystem, "rpg_villager");
+                UnregisterBehaviorSafe(aiSystem, "rpg_merchant");
+                UnregisterBehaviorSafe(aiSystem, "rpg_guard");
+                UnregisterBehaviorSafe(aiSystem, "rpg_companion");
+            }
+        }
 
         m_initialized = false;
         Spark::ModuleLog::Info(m_context, "RPG engine systems integration shut down");

@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <string>
 
 struct TopDownStarterState
 {
@@ -45,6 +47,9 @@ class TopDownStarterModule final : public Spark::IModule
         m_attackHeld = false;
         m_collectHeld = false;
         m_restartHeld = false;
+        m_dashHeld = false;
+        m_controlsLegendHeld = false;
+        m_controlsLegendVisible = true;
 
         if (!m_runtime.Load(context, "TopDownStarter", {"Startup.sparkscene", "Scenes/Skirmish.sparkscene"},
                             [this](const Spark::Templates::TemplateRuntimeScene& scene)
@@ -85,6 +90,7 @@ class TopDownStarterModule final : public Spark::IModule
     {
         m_runtime.Unload();
         ResetEntityHandles();
+        m_controlsLegendHeld = false;
         m_context = nullptr;
     }
 
@@ -96,6 +102,7 @@ class TopDownStarterModule final : public Spark::IModule
             return;
 
         m_enemyAttackCooldown = std::max(0.0f, m_enemyAttackCooldown - deltaTime);
+        m_dashCooldown = std::max(0.0f, m_dashCooldown - deltaTime);
         m_playerHitFlashRemaining = std::max(0.0f, m_playerHitFlashRemaining - deltaTime);
         m_enemyHitFlashRemaining = std::max(0.0f, m_enemyHitFlashRemaining - deltaTime);
         UpdateRuntimeInput(deltaTime);
@@ -131,6 +138,15 @@ class TopDownStarterModule final : public Spark::IModule
 
     void OnRender() override { m_runtime.Render(m_cameraEntity); }
     void OnResize(int width, int height) override { m_runtime.Resize(width, height); }
+
+    void OnImGui() override
+    {
+#ifdef SPARK_HAS_IMGUI
+        if (!m_runtime.IsActive() || ImGui::GetCurrentContext() == nullptr)
+            return;
+        RenderOverlay();
+#endif
+    }
 
     void Move(float xAxis, float zAxis, float deltaTime)
     {
@@ -177,22 +193,38 @@ class TopDownStarterModule final : public Spark::IModule
         m_state.pickupCollected = true;
         m_state.playerHealth = std::min(100.0f, m_state.playerHealth + 25.0f);
         m_playerHitFlashRemaining = 0.0f;
+        m_score += 25;
+        return true;
+    }
+
+    bool TryDash()
+    {
+        if (m_dashCooldown > 0.0f || m_state.playerDefeated || m_state.won || m_state.playerHealth <= 0.0f)
+            return false;
+        const float yawRad = m_playerYawDegrees / kRadiansToDegrees;
+        m_state.playerX = std::clamp(m_state.playerX + std::sin(yawRad) * kDashDistance, -9.0f, 9.0f);
+        m_state.playerZ = std::clamp(m_state.playerZ + std::cos(yawRad) * kDashDistance, -9.0f, 9.0f);
+        m_dashCooldown = kDashCooldownSeconds;
+        UpdateCameraTracking();
         return true;
     }
 
     bool AttackEnemy()
     {
+        ++m_shotsFired;
         if (m_state.enemyDefeated || m_state.playerDefeated || m_state.playerHealth <= 0.0f ||
             PlayerDistanceSquared(m_state.enemyX, m_state.enemyZ) > 6.25f)
         {
             return false;
         }
+        ++m_shotsHit;
         m_state.enemyHealth = std::max(0.0f, m_state.enemyHealth - (m_state.pickupCollected ? 30.0f : 20.0f));
         m_enemyHitFlashRemaining = kHitFlashSeconds;
         if (m_state.enemyHealth == 0.0f)
         {
             m_state.enemyDefeated = true;
             m_state.won = true;
+            m_score += 100;
         }
         return true;
     }
@@ -210,6 +242,11 @@ class TopDownStarterModule final : public Spark::IModule
         m_playerYawDegrees = m_playerSpawnRotation.y;
         m_enemyYawDegrees = m_enemySpawnRotation.y;
         m_enemyAttackCooldown = 0.0f;
+        m_dashCooldown = 0.0f;
+        m_waveNumber = 1;
+        m_score = 0;
+        m_shotsFired = 0;
+        m_shotsHit = 0;
         m_playerHitFlashRemaining = 0.0f;
         m_enemyHitFlashRemaining = 0.0f;
         m_pickupTime = 0.0f;
@@ -219,6 +256,26 @@ class TopDownStarterModule final : public Spark::IModule
 
     [[nodiscard]] const TopDownStarterState& GetState() const { return m_state; }
     [[nodiscard]] float GetEnemyHitFlashRemaining() const { return m_enemyHitFlashRemaining; }
+    [[nodiscard]] uint32_t GetWaveNumber() const { return m_waveNumber; }
+    [[nodiscard]] uint32_t GetEnemiesRemaining() const { return m_state.enemyDefeated ? 0u : 1u; }
+    [[nodiscard]] uint32_t GetScore() const { return m_score; }
+    [[nodiscard]] float GetDashCooldown() const { return m_dashCooldown; }
+    [[nodiscard]] uint32_t GetShotsFired() const { return m_shotsFired; }
+    [[nodiscard]] uint32_t GetShotsHit() const { return m_shotsHit; }
+    [[nodiscard]] bool IsControlsLegendVisible() const { return m_controlsLegendVisible; }
+    void SetControlsLegendVisible(bool visible) { m_controlsLegendVisible = visible; }
+    void ToggleControlsLegend() { m_controlsLegendVisible = !m_controlsLegendVisible; }
+
+    [[nodiscard]] std::string FormatHudSummary() const
+    {
+        char buf[256];
+        std::snprintf(buf, sizeof(buf),
+                      "TopDownStarter | Wave: %u | Enemies: %u | Score: %u | HP: %.0f/100 | Dash CD: %.1fs | "
+                      "Aim: %.0fdeg Fire: %u/%u",
+                      m_waveNumber, GetEnemiesRemaining(), m_score, m_state.playerHealth, m_dashCooldown,
+                      m_playerYawDegrees, m_shotsHit, m_shotsFired);
+        return buf;
+    }
 
   private:
     static constexpr float kRadiansToDegrees = 57.29577951308232f;
@@ -227,6 +284,8 @@ class TopDownStarterModule final : public Spark::IModule
     static constexpr float kEnemyDamage = 12.0f;
     static constexpr float kEnemyAttackInterval = 0.8f;
     static constexpr float kHitFlashSeconds = 0.18f;
+    static constexpr float kDashDistance = 2.0f;
+    static constexpr float kDashCooldownSeconds = 1.5f;
 
     static void NormalizeAxes(float& xAxis, float& zAxis)
     {
@@ -282,10 +341,20 @@ class TopDownStarterModule final : public Spark::IModule
             TryCollectPickup();
         m_collectHeld = collectDown;
 
+        const bool dashDown = input->IsKeyDown(VK_SHIFT);
+        if (dashDown && !m_dashHeld)
+            TryDash();
+        m_dashHeld = dashDown;
+
         const bool restartDown = input->IsKeyDown('R');
         if (restartDown && !m_restartHeld)
             Restart();
         m_restartHeld = restartDown;
+
+        const bool legendDown = input->IsKeyDown(VK_F1);
+        if (legendDown && !m_controlsLegendHeld)
+            ToggleControlsLegend();
+        m_controlsLegendHeld = legendDown;
     }
 
     void CaptureSceneState()
@@ -316,20 +385,19 @@ class TopDownStarterModule final : public Spark::IModule
         {
             player->position = {m_state.playerX, m_playerSpawnPosition.y, m_state.playerZ};
             player->rotation.y = m_playerYawDegrees;
-            if (MeshRenderer* mesh = m_runtime.Get<MeshRenderer>(m_playerEntity))
-                mesh->worldMatrixDirty = true;
+            m_runtime.MarkTransformDirty(m_playerEntity);
         }
         if (Transform* enemy = m_runtime.Get<Transform>(m_enemyEntity))
         {
             enemy->position = {m_state.enemyX, m_enemySpawnPosition.y, m_state.enemyZ};
             enemy->rotation.y = m_enemyYawDegrees;
-            if (MeshRenderer* mesh = m_runtime.Get<MeshRenderer>(m_enemyEntity))
-                mesh->worldMatrixDirty = true;
+            m_runtime.MarkTransformDirty(m_enemyEntity);
         }
-        if (Transform* camera = m_runtime.Get<Transform>(m_cameraEntity))
+        if (m_runtime.Get<Transform>(m_cameraEntity))
         {
-            camera->position = {m_state.cameraX, m_state.cameraHeight, m_state.cameraZ};
-            camera->rotation = {m_cameraPitchDegrees, m_cameraYawDegrees, 0.0f};
+            const DirectX::XMFLOAT3 camPos = {m_state.cameraX, m_state.cameraHeight, m_state.cameraZ};
+            const DirectX::XMFLOAT3 camRot = {m_cameraPitchDegrees, m_cameraYawDegrees, 0.0f};
+            m_runtime.SetTransform(m_cameraEntity, camPos, camRot);
         }
         if (MeshRenderer* player = m_runtime.Get<MeshRenderer>(m_playerEntity))
         {
@@ -347,8 +415,7 @@ class TopDownStarterModule final : public Spark::IModule
         {
             pickup->position.y = m_pickupPosition.y + 0.15f * std::sin(m_pickupTime * 2.5f);
             pickup->rotation.y = std::fmod(m_pickupTime * 70.0f, 360.0f);
-            if (MeshRenderer* mesh = m_runtime.Get<MeshRenderer>(m_pickupEntity))
-                mesh->worldMatrixDirty = true;
+            m_runtime.MarkTransformDirty(m_pickupEntity);
         }
 
         if (SpriteRenderer* hud = m_runtime.Get<SpriteRenderer>(m_hudEntity))
@@ -423,6 +490,94 @@ class TopDownStarterModule final : public Spark::IModule
         m_pickupHudEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
     }
 
+#ifdef SPARK_HAS_IMGUI
+    void RenderOverlay() const
+    {
+        using Spark::Ui::Sdk::HudFont;
+        using Spark::Ui::Sdk::HudFontBold;
+
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (!vp || vp->Size.x <= 0.0f || vp->Size.y <= 0.0f)
+            return;
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        if (!dl)
+            return;
+
+        const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
+        const float margin = p.Px(18.0f);
+
+        // Top-left Wave, Enemies, Score & HP card
+        const float leftW = p.Px(268.0f);
+        const float leftH = p.Px(116.0f);
+        const ImVec2 leftMin(vp->Pos.x + margin, vp->Pos.y + margin);
+        const ImVec2 leftMax(leftMin.x + leftW, leftMin.y + leftH);
+        const ImU32 statusCol = m_state.won ? p.success : (m_state.playerDefeated ? p.error : p.accent);
+        Spark::Templates::Hud::DrawCard(dl, p, leftMin, leftMax, statusCol);
+
+        char topBuf[96];
+        std::snprintf(topBuf, sizeof(topBuf), "WAVE %u   |   ENEMIES: %u   |   SCORE: %u", m_waveNumber,
+                      GetEnemiesRemaining(), m_score);
+        dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(leftMin.x + p.Px(12.0f), leftMin.y + p.Px(10.0f)), statusCol,
+                    topBuf);
+
+        char hpBuf[64];
+        std::snprintf(hpBuf, sizeof(hpBuf), "PLAYER HP %.0f / 100", m_state.playerHealth);
+        dl->AddText(HudFont(), p.Px(11.0f), ImVec2(leftMin.x + p.Px(12.0f), leftMin.y + p.Px(34.0f)), p.text, hpBuf);
+        Spark::Templates::Hud::DrawProgressBar(dl, p, ImVec2(leftMin.x + p.Px(12.0f), leftMin.y + p.Px(50.0f)),
+                                               leftW - p.Px(24.0f), p.Px(9.0f), m_state.playerHealth / 100.0f,
+                                               m_state.playerHealth <= 25.0f ? p.error : p.success);
+
+        const char* stateText =
+            m_state.won
+                ? "SKIRMISH CLEARED  [R: Restart]"
+                : (m_state.playerDefeated
+                       ? "DEFEATED  [R: Restart]"
+                       : (m_state.pickupCollected ? "ENERGY BOOST ACTIVE (+50% DMG)" : "ENERGY PICKUP READY [F]"));
+        dl->AddText(HudFont(), p.Px(12.0f), ImVec2(leftMin.x + p.Px(12.0f), leftMin.y + p.Px(74.0f)),
+                    m_state.pickupCollected ? p.info : p.muted, stateText);
+
+        // Top-right Dash Cooldown & Aim/Fire Telemetry card
+        const float rightW = p.Px(248.0f);
+        const float rightH = p.Px(102.0f);
+        const ImVec2 rightMin(vp->Pos.x + vp->Size.x - margin - rightW, vp->Pos.y + margin);
+        const ImVec2 rightMax(rightMin.x + rightW, rightMin.y + rightH);
+        Spark::Templates::Hud::DrawCard(dl, p, rightMin, rightMax, p.info);
+
+        dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(rightMin.x + p.Px(12.0f), rightMin.y + p.Px(10.0f)), p.info,
+                    "COMBAT TELEMETRY");
+
+        char dashBuf[64];
+        if (m_dashCooldown <= 0.0f)
+            std::snprintf(dashBuf, sizeof(dashBuf), "Dash [Shift]: READY");
+        else
+            std::snprintf(dashBuf, sizeof(dashBuf), "Dash [Shift]: %.1fs", m_dashCooldown);
+        dl->AddText(HudFont(), p.Px(11.0f), ImVec2(rightMin.x + p.Px(12.0f), rightMin.y + p.Px(30.0f)),
+                    m_dashCooldown <= 0.0f ? p.success : p.warn, dashBuf);
+        Spark::Templates::Hud::DrawProgressBar(
+            dl, p, ImVec2(rightMin.x + p.Px(12.0f), rightMin.y + p.Px(46.0f)), rightW - p.Px(24.0f), p.Px(8.0f),
+            1.0f - (m_dashCooldown / kDashCooldownSeconds), m_dashCooldown <= 0.0f ? p.success : p.warn);
+
+        char aimBuf[96];
+        std::snprintf(aimBuf, sizeof(aimBuf), "Aim: %.0f deg   Fire: %u / %u hits", m_playerYawDegrees, m_shotsHit,
+                      m_shotsFired);
+        dl->AddText(HudFont(), p.Px(11.0f), ImVec2(rightMin.x + p.Px(12.0f), rightMin.y + p.Px(64.0f)), p.text, aimBuf);
+
+        char enemyBuf[64];
+        std::snprintf(enemyBuf, sizeof(enemyBuf), "Target HP: %.0f / 75", m_state.enemyHealth);
+        dl->AddText(HudFont(), p.Px(11.0f), ImVec2(rightMin.x + p.Px(12.0f), rightMin.y + p.Px(80.0f)), p.muted,
+                    enemyBuf);
+
+        Spark::Templates::Hud::DrawControlsLegend(dl, p, vp, "TOP-DOWN CONTROLS [F1]",
+                                                  {{"WASD", "Move Unit"},
+                                                   {"Shift", "Dash"},
+                                                   {"Space / F", "Attack / Pickup"},
+                                                   {"Arrows", "Pan Camera"},
+                                                   {"Q / E / R", "Zoom / Restart"},
+                                                   {"F1", "Toggle Controls"}},
+                                                  m_controlsLegendVisible);
+    }
+#endif
+
     Spark::IEngineContext* m_context = nullptr;
     Spark::Templates::TemplateRuntimeScene m_runtime;
     TopDownStarterState m_state;
@@ -439,9 +594,14 @@ class TopDownStarterModule final : public Spark::IModule
     float m_playerYawDegrees = 0.0f;
     float m_enemyYawDegrees = 0.0f;
     float m_enemyAttackCooldown = 0.0f;
+    float m_dashCooldown = 0.0f;
     float m_playerHitFlashRemaining = 0.0f;
     float m_enemyHitFlashRemaining = 0.0f;
     float m_pickupTime = 0.0f;
+    uint32_t m_waveNumber = 1;
+    uint32_t m_score = 0;
+    uint32_t m_shotsFired = 0;
+    uint32_t m_shotsHit = 0;
     uint32_t m_cameraEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
     uint32_t m_playerEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
     uint32_t m_enemyEntity = Spark::Templates::TemplateRuntimeScene::InvalidEntity;
@@ -452,4 +612,7 @@ class TopDownStarterModule final : public Spark::IModule
     bool m_attackHeld = false;
     bool m_collectHeld = false;
     bool m_restartHeld = false;
+    bool m_dashHeld = false;
+    bool m_controlsLegendHeld = false;
+    bool m_controlsLegendVisible = true;
 };

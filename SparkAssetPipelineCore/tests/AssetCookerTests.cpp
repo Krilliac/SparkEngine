@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cerrno>
 #include <cstdlib>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -466,6 +467,21 @@ int main(int argc, char** argv)
 #endif
     const bool containmentPassed = unnormalizedEscapeCaught && unnormalizedInsideAccepted && plainChildAccepted &&
                                    siblingRejected && caseInsensitiveAccepted;
+    const bool containedRelativePassed =
+        Spark::AssetPipeline::RelativePathWithin(root / "Assets" / "nested" / "file.bin", root / "Assets") ==
+            std::filesystem::path("nested/file.bin") &&
+        Spark::AssetPipeline::RelativePathWithin(root / "Outside" / "file.bin", root / "Assets").empty() &&
+        Spark::AssetPipeline::RelativePathWithin(root / "Assets", root / "Assets") == ".";
+#if defined(_WIN32)
+    auto upperRoot = (root / "Assets").native();
+    std::transform(upperRoot.begin(), upperRoot.end(), upperRoot.begin(),
+                   [](wchar_t ch) { return static_cast<wchar_t>(std::towupper(ch)); });
+    const bool caseRelativePassed = Spark::AssetPipeline::RelativePathWithin(root / "Assets" / "nested" / "File.bin",
+                                                                             std::filesystem::path(upperRoot)) ==
+                                    std::filesystem::path("nested/File.bin");
+#else
+    const bool caseRelativePassed = true;
+#endif
 
     const auto asset = std::find_if(first.records.begin(), first.records.end(),
                                     [](const auto& record) { return record.path == "nested/asset.txt"; });
@@ -487,9 +503,10 @@ int main(int argc, char** argv)
         (!hardLinkAvailable ||
          (!throughHardLinkedManifest.Succeeded() && internalManifestBytes == "preserve-internal")) &&
         !wrongDigestAccepted && directBytes == "old bytes" && relativeCookPassed && snapshotCookPassed &&
-        localeCookPassed && manifestConflictsRejected && unicodePassed && controlFilenamePassed &&
-        aliasedOutputPassed && concurrentPassed && escapeRejected && insideAccepted && containmentPassed &&
-        swapRefused && parentSwapRefused && (nonUtf8Refused || nonUtf8FixtureUnavailable) &&
+        containedRelativePassed && caseRelativePassed && localeCookPassed && manifestConflictsRejected &&
+        unicodePassed && controlFilenamePassed && aliasedOutputPassed && concurrentPassed && escapeRejected &&
+        insideAccepted && containmentPassed && swapRefused && parentSwapRefused &&
+        (nonUtf8Refused || nonUtf8FixtureUnavailable) &&
         std::filesystem::is_regular_file(output / "nested" / "asset.txt");
     if (!passed)
     {

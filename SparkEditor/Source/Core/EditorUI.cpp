@@ -163,6 +163,7 @@ namespace SparkEditor
                 m_lastObservedUndoDepth = history.UndoCount();
                 m_lastObservedRedoDepth = history.RedoCount();
                 CaptureRecoveryIfDue(true);
+                m_recoveryCaptureRequested = false;
             },
             [this]()
             {
@@ -174,6 +175,8 @@ namespace SparkEditor
 
     EditorUI::~EditorUI()
     {
+        Spark::Editor::CommandHistory::GetInstance().RemoveChangeListener(m_recoveryHistoryListener);
+        m_recoveryHistoryListener = 0;
         if (m_isInitialized)
         {
             Shutdown();
@@ -348,6 +351,13 @@ namespace SparkEditor
         }
         m_recoveryStore =
             std::make_unique<EditorRecoveryStore>(PathFromUtf8(ProjectManager::GetEditorDataDirectory()) / "Crashes");
+        if (m_recoveryHistoryListener == 0)
+        {
+            // ICommand execution can replace the World or run before the rest
+            // of a document mutation finishes. Defer serialization until Update.
+            m_recoveryHistoryListener =
+                Spark::Editor::CommandHistory::GetInstance().OnChange([this]() { RequestRecoveryCapture(); });
+        }
         m_projectBrowserPanel = std::make_shared<ProjectBrowserPanel>(m_projectManager.get());
         m_projectBrowserPanel->SetOpenProjectRequestHandler([this](const std::string& projectPath)
                                                             { return RequestOpenProject(projectPath); });
@@ -901,6 +911,12 @@ namespace SparkEditor
         {
             ImGui::ShowDemoWindow(&m_showDemoWindow);
         }
+        if (m_recoveryCaptureRequested)
+        {
+            // Panel commands are emitted during Render, after Update's normal
+            // capture boundary. Persist only after all widgets have finished.
+            ObserveDocumentHistoryForRecovery();
+        }
     }
 
     void EditorUI::SetupDefaultDockLayout(ImGuiID dockspaceId)
@@ -1011,6 +1027,8 @@ namespace SparkEditor
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         auto& console = Spark::SimpleConsole::GetInstance();
         console.LogInfo("Shutting down EditorUI...");
+        Spark::Editor::CommandHistory::GetInstance().RemoveChangeListener(m_recoveryHistoryListener);
+        m_recoveryHistoryListener = 0;
 
         // Retire play/simulate while every document callback and panel is
         // still alive. This restores or commits the active snapshot and closes
@@ -2221,12 +2239,14 @@ namespace SparkEditor
             m_lastObservedUndoDepth = undoDepth;
             m_lastObservedRedoDepth = redoDepth;
             CaptureRecoveryIfDue(true);
+            m_recoveryCaptureRequested = false;
             return;
         }
 
         m_lastObservedUndoDepth = undoDepth;
         m_lastObservedRedoDepth = redoDepth;
-        CaptureRecoveryIfDue(false);
+        CaptureRecoveryIfDue(m_recoveryCaptureRequested);
+        m_recoveryCaptureRequested = false;
     }
 
     void EditorUI::CaptureRecoveryIfDue(bool force)
@@ -2239,6 +2259,11 @@ namespace SparkEditor
         }
 
         auto& history = Spark::Editor::CommandHistory::GetInstance();
+        if (history.IsTransientSessionActive())
+        {
+            // Simulated edits must never replace the author's durable recovery.
+            return;
+        }
         const uint64_t editSequence = history.GetEditSequence();
         const auto now = std::chrono::steady_clock::now();
         if (!force && editSequence == m_lastCapturedSequence && now - m_lastRecoveryCapture < kRecoveryCaptureInterval)

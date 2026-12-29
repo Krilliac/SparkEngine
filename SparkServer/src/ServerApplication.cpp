@@ -23,7 +23,13 @@
 #include "Utils/ConsoleProcessManager.h"
 #include "Utils/Logger.h"
 #include "Utils/SparkConsole.h"
+#include "Utils/ScopeGuard.h"
 #include "Utils/Timer.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#include <sddl.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -639,10 +645,7 @@ namespace Spark::Server
         {
             m_controlService = std::make_unique<Gateway::LocalAreaControlService>(
                 m_options.controlEndpoint, m_options.gatewayKeyFile, m_options.controlStateFile);
-            if (m_handoffDispatcher->IsReady())
-            {
-                m_controlService->SetHandoffDispatcher(m_handoffDispatcher.get());
-            }
+            m_controlService->SetHandoffDispatcher(m_handoffDispatcher.get());
             if (!m_controlService->Start())
             {
                 const std::string detail = m_controlService->GetLastError();
@@ -672,6 +675,34 @@ namespace Spark::Server
         if (!m_started.load(std::memory_order_acquire))
             return 2;
 
+#ifdef _WIN32
+        // A service daemon may have no console to share with its child. This
+        // owner-only event provides the same graceful-stop path in that case.
+        PSECURITY_DESCRIPTOR descriptor = nullptr;
+        if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)",
+                                                                    SDDL_REVISION_1, &descriptor, nullptr))
+        {
+            SetError("Cannot construct the server stop-event DACL");
+            return 2;
+        }
+        const auto freeDescriptor = Spark::MakeScopeExit([&] { ::LocalFree(descriptor); });
+        SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+        const std::wstring eventName = L"Local\\SparkDaemonStop-" + std::to_wstring(::GetCurrentProcessId());
+        HANDLE stopEvent = ::CreateEventW(&attributes, TRUE, FALSE, eventName.c_str());
+        const DWORD eventError = ::GetLastError();
+        const auto closeStopEvent = Spark::MakeScopeExit(
+            [&]
+            {
+                if (stopEvent)
+                    ::CloseHandle(stopEvent);
+            });
+        if (!stopEvent || eventError == ERROR_ALREADY_EXISTS)
+        {
+            SetError("Cannot create an exclusive server stop event");
+            return 2;
+        }
+#endif
+
         const auto startedAt = std::chrono::steady_clock::now();
         auto nextStatus = startedAt;
         auto lastTick = startedAt;
@@ -680,6 +711,10 @@ namespace Spark::Server
         while (true)
         {
             const auto tickStart = std::chrono::steady_clock::now();
+#ifdef _WIN32
+            if (::WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0)
+                RequestStop();
+#endif
             if (m_options.externalStopRequested && m_options.externalStopRequested->load(std::memory_order_acquire))
                 RequestStop();
             if (!m_options.stopFile.empty())

@@ -13,26 +13,21 @@
  *   allocator.BeginFrame(device);
  *   auto alloc = allocator.AllocateVertices(vertexCount, sizeof(Vertex));
  *   memcpy(alloc.data, vertices, vertexCount * sizeof(Vertex));
+ *   allocator.FinalizeUploads();
  *   // ... bind alloc.buffer at alloc.offsetBytes for drawing ...
  *   allocator.EndFrame(device);
  * @endcode
  *
  * @see IRHIDevice, IRHIBuffer
  *
- * @note **Intentional per-frame allocator utility** — one instance is
- *       expected to be owned by each render system that needs cheap
- *       transient vertex/index memory (particles, debug draw, UI,
- *       decals). No singleton, no engine lifecycle wiring. Exercised
- *       by `Tests/TestTransientBufferAllocator.cpp` against a fake
- *       RHI device so the allocation math is covered without a real
- *       GPU.
+ * Render-thread only. The device must wait for a reused frame slot before BeginFrame.
  */
 
 #pragma once
 
 #include "RHIDevice.h"
 #include <cstdint>
-#include <cstring>
+#include <array>
 #include <memory>
 
 namespace Spark::RHI
@@ -44,18 +39,18 @@ namespace Spark::RHI
     struct TransientAllocation
     {
         IRHIBuffer* buffer = nullptr; ///< The underlying GPU buffer
-        void* data = nullptr;         ///< CPU-writable pointer (valid until EndFrame)
+        void* data = nullptr;         ///< CPU-writable pointer (valid until FinalizeUploads)
         uint32_t offsetBytes = 0;     ///< Byte offset within the buffer
         uint32_t sizeBytes = 0;       ///< Byte size of this allocation
         bool valid = false;           ///< True if allocation succeeded
+        uint32_t stride = 0;
     };
 
     /**
      * @brief Per-frame linear allocator for transient vertex and index buffers.
      *
-     * Maintains one large Dynamic buffer for vertices and one for indices.
-     * Each frame the buffers are mapped with DISCARD, and allocations bump
-     * a pointer forward. At EndFrame the buffers are unmapped.
+     * Two slots match the fenced Vulkan and D3D12 backends. The second buffer
+     * pair is allocated on first use. Each slot retains its stride ranges.
      */
     class TransientBufferAllocator
     {
@@ -78,137 +73,83 @@ namespace Spark::RHI
          */
         bool Initialize(IRHIDevice* device)
         {
-            if (!device)
+            Shutdown(nullptr);
+            if (!device || !CreateBuffers(device, m_frames[0]))
                 return false;
-
-            RHIBufferDesc vbDesc;
-            vbDesc.size = m_vertexBudget;
-            vbDesc.stride = 0; // Stride set per-draw
-            vbDesc.usage = RHIBufferUsage::Vertex;
-            vbDesc.access = RHIBufferAccess::Dynamic;
-            vbDesc.debugName = "TransientVertexBuffer";
-            m_vertexBuffer = device->CreateBuffer(vbDesc);
-
-            RHIBufferDesc ibDesc;
-            ibDesc.size = m_indexBudget;
-            ibDesc.stride = sizeof(uint32_t);
-            ibDesc.usage = RHIBufferUsage::Index;
-            ibDesc.access = RHIBufferAccess::Dynamic;
-            ibDesc.debugName = "TransientIndexBuffer";
-            m_indexBuffer = device->CreateBuffer(ibDesc);
-
-            return m_vertexBuffer != nullptr && m_indexBuffer != nullptr;
+            m_device = device;
+            return true;
         }
 
-        /**
-         * @brief Destroy GPU buffers. Call at shutdown.
-         */
-        // Intentional: device reserved for GPU resource cleanup in backends that need it
-        void Shutdown([[maybe_unused]] IRHIDevice* device)
+        void Shutdown(IRHIDevice*)
         {
-            m_vertexBuffer.reset();
-            m_indexBuffer.reset();
+            FinalizeUploads();
+            m_frames = {};
+            m_device = nullptr;
+            m_frameIndex = 0;
+            m_active = false;
         }
 
-        /**
-         * @brief Begin a new frame. Maps buffers for writing. Call before any allocations.
-         */
         void BeginFrame(IRHIDevice* device)
         {
-            m_vertexOffset = 0;
-            m_indexOffset = 0;
+            if (!device || device != m_device)
+                return;
+            if (m_active)
+                EndFrame(device);
 
-            if (device && m_vertexBuffer)
-                m_vertexMapped = static_cast<uint8_t*>(device->MapBuffer(m_vertexBuffer.get()));
-            if (device && m_indexBuffer)
-                m_indexMapped = static_cast<uint8_t*>(device->MapBuffer(m_indexBuffer.get()));
+            auto& frame = m_frames[m_frameIndex];
+            m_vertexOffset = m_indexOffset = 0;
+            m_active = true;
+            if (!frame.vertices && !CreateBuffers(device, frame))
+                return;
+            frame.vertexBindings.ranges.clear();
+            frame.indexBindings.ranges.clear();
+            m_vertexMapped = static_cast<uint8_t*>(device->MapBuffer(frame.vertices.get()));
+            m_indexMapped = static_cast<uint8_t*>(device->MapBuffer(frame.indices.get()));
         }
 
-        /**
-         * @brief End the frame. Unmaps buffers. Allocations from this frame become invalid.
-         */
-        void EndFrame(IRHIDevice* device)
+        /// Finish CPU writes before binding. Repeated calls (including EndFrame) are harmless.
+        void FinalizeUploads()
         {
-            if (device && m_vertexBuffer && m_vertexMapped)
-                device->UnmapBuffer(m_vertexBuffer.get());
-            if (device && m_indexBuffer && m_indexMapped)
-                device->UnmapBuffer(m_indexBuffer.get());
-
-            m_vertexMapped = nullptr;
-            m_indexMapped = nullptr;
+            auto& frame = m_frames[m_frameIndex];
+            if (m_vertexMapped)
+                m_device->UnmapBuffer(frame.vertices.get());
+            if (m_indexMapped)
+                m_device->UnmapBuffer(frame.indices.get());
+            m_vertexMapped = m_indexMapped = nullptr;
         }
 
-        /**
-         * @brief Allocate transient vertex buffer space.
-         *
-         * @param vertexCount Number of vertices.
-         * @param vertexStride Byte size of one vertex.
-         * @return Allocation with CPU-writable pointer. Check `valid` before use.
-         */
+        void EndFrame(IRHIDevice*)
+        {
+            FinalizeUploads();
+            if (m_active)
+                m_frameIndex = (m_frameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
+            m_active = false;
+        }
+
         TransientAllocation AllocateVertices(uint32_t vertexCount, uint32_t vertexStride)
         {
-            uint32_t sizeBytes = vertexCount * vertexStride;
-            // Align to 16 bytes for SIMD friendliness
-            uint32_t alignedOffset = (m_vertexOffset + 15) & ~15u;
-
-            if (!m_vertexMapped || alignedOffset + sizeBytes > m_vertexBudget)
-                return {}; // Over budget
-
-            TransientAllocation alloc;
-            alloc.buffer = m_vertexBuffer.get();
-            alloc.data = m_vertexMapped + alignedOffset;
-            alloc.offsetBytes = alignedOffset;
-            alloc.sizeBytes = sizeBytes;
-            alloc.valid = true;
-
-            m_vertexOffset = alignedOffset + sizeBytes;
-            return alloc;
+            if (!HasVertexSpace(vertexCount, vertexStride))
+                return {};
+            return Allocate(m_frames[m_frameIndex].vertices.get(), m_vertexMapped, m_vertexOffset, vertexCount,
+                            vertexStride);
         }
 
-        /**
-         * @brief Allocate transient index buffer space.
-         *
-         * @param indexCount Number of indices.
-         * @param indexStride Byte size of one index (2 for uint16, 4 for uint32).
-         * @return Allocation with CPU-writable pointer. Check `valid` before use.
-         */
         TransientAllocation AllocateIndices(uint32_t indexCount, uint32_t indexStride = sizeof(uint32_t))
         {
-            uint32_t sizeBytes = indexCount * indexStride;
-            uint32_t alignedOffset = (m_indexOffset + 15) & ~15u;
-
-            if (!m_indexMapped || alignedOffset + sizeBytes > m_indexBudget)
+            if (!HasIndexSpace(indexCount, indexStride))
                 return {};
-
-            TransientAllocation alloc;
-            alloc.buffer = m_indexBuffer.get();
-            alloc.data = m_indexMapped + alignedOffset;
-            alloc.offsetBytes = alignedOffset;
-            alloc.sizeBytes = sizeBytes;
-            alloc.valid = true;
-
-            m_indexOffset = alignedOffset + sizeBytes;
-            return alloc;
+            return Allocate(m_frames[m_frameIndex].indices.get(), m_indexMapped, m_indexOffset, indexCount,
+                            indexStride);
         }
 
-        /**
-         * @brief Check if there's room for a vertex allocation without actually allocating.
-         */
         bool HasVertexSpace(uint32_t vertexCount, uint32_t vertexStride) const
         {
-            uint32_t sizeBytes = vertexCount * vertexStride;
-            uint32_t alignedOffset = (m_vertexOffset + 15) & ~15u;
-            return m_vertexMapped && (alignedOffset + sizeBytes <= m_vertexBudget);
+            return m_vertexMapped && Fits(m_vertexOffset, m_vertexBudget, vertexCount, vertexStride);
         }
 
-        /**
-         * @brief Check if there's room for an index allocation without actually allocating.
-         */
         bool HasIndexSpace(uint32_t indexCount, uint32_t indexStride = sizeof(uint32_t)) const
         {
-            uint32_t sizeBytes = indexCount * indexStride;
-            uint32_t alignedOffset = (m_indexOffset + 15) & ~15u;
-            return m_indexMapped && (alignedOffset + sizeBytes <= m_indexBudget);
+            return m_indexMapped && Fits(m_indexOffset, m_indexBudget, indexCount, indexStride);
         }
 
         /** @brief Bytes used so far this frame for vertices. */
@@ -224,9 +165,64 @@ namespace Spark::RHI
         uint32_t GetIndexBudget() const { return m_indexBudget; }
 
       private:
-        std::unique_ptr<IRHIBuffer> m_vertexBuffer;
-        std::unique_ptr<IRHIBuffer> m_indexBuffer;
+        struct Frame
+        {
+            TransientBindings vertexBindings;
+            TransientBindings indexBindings;
+            std::unique_ptr<IRHIBuffer> vertices;
+            std::unique_ptr<IRHIBuffer> indices;
+        };
 
+        bool CreateBuffers(IRHIDevice* device, Frame& frame)
+        {
+            RHIBufferDesc desc;
+            desc.size = m_vertexBudget;
+            desc.stride = 1; // Byte arena. Bindings use the actual stride at their offset.
+            desc.usage = RHIBufferUsage::Vertex;
+            desc.access = RHIBufferAccess::Dynamic;
+            desc.debugName = "TransientVertexBuffer";
+            auto vertices = device->CreateBuffer(desc);
+            desc.size = m_indexBudget;
+            desc.stride = sizeof(uint32_t);
+            desc.usage = RHIBufferUsage::Index;
+            desc.debugName = "TransientIndexBuffer";
+            auto indices = device->CreateBuffer(desc);
+            if (!vertices || !indices)
+                return false;
+            frame.vertexBindings.owner = frame.indexBindings.owner = this;
+            vertices->m_bindings = &frame.vertexBindings;
+            indices->m_bindings = &frame.indexBindings;
+            frame.vertices = std::move(vertices);
+            frame.indices = std::move(indices);
+            return true;
+        }
+
+        static uint64_t Align(uint32_t offset) { return (uint64_t{offset} + 15) & ~uint64_t{15}; }
+
+        static bool Fits(uint32_t offset, uint32_t budget, uint32_t count, uint32_t stride)
+        {
+            const uint64_t size = uint64_t{count} * stride;
+            return size != 0 && size <= budget && Align(offset) + size <= budget;
+        }
+
+        // Fits has bounded both the aligned start and end to the 32-bit budget.
+        static TransientAllocation Allocate(IRHIBuffer* buffer, uint8_t* mapped, uint32_t& offset, uint32_t count,
+                                            uint32_t stride)
+        {
+            const auto start = static_cast<uint32_t>(Align(offset));
+            const auto size = static_cast<uint32_t>(uint64_t{count} * stride);
+            auto& ranges = buffer->m_bindings->ranges;
+            if (ranges.empty() || ranges.back().stride != stride)
+                ranges.push_back({start, stride});
+            offset = start + size;
+            return {buffer, mapped + start, start, size, true, stride};
+        }
+
+        static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
+        std::array<Frame, MAX_FRAMES_IN_FLIGHT> m_frames;
+        IRHIDevice* m_device = nullptr;
+        uint32_t m_frameIndex = 0;
+        bool m_active = false;
         uint8_t* m_vertexMapped = nullptr;
         uint8_t* m_indexMapped = nullptr;
 
@@ -236,5 +232,10 @@ namespace Spark::RHI
         uint32_t m_vertexBudget = 0;
         uint32_t m_indexBudget = 0;
     };
+
+    inline void TransientBindings::FinalizeUploads()
+    {
+        owner->FinalizeUploads();
+    }
 
 } // namespace Spark::RHI

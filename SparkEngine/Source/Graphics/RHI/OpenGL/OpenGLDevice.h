@@ -267,15 +267,17 @@ namespace Spark
 
                 GLuint GetGLProgram() const { return m_program; }
                 GLuint GetGLVAO() const { return m_vao; }
+                using SlotStrides = std::array<uint32_t, kMaxVertexBufferSlots>;
+                const std::shared_ptr<SlotStrides>& GetSlotStrides() const { return m_slotStrides; }
 
                 /// Stride implied by the input layout for a slot; used when the buffer declares none
                 uint32_t GetSlotStride(uint32_t slot) const
                 {
-                    return slot < kMaxVertexBufferSlots ? m_slotStrides[slot] : 0;
+                    return slot < kMaxVertexBufferSlots ? (*m_slotStrides)[slot] : 0;
                 }
                 void SetSlotStrides(const std::array<uint32_t, kMaxVertexBufferSlots>& strides)
                 {
-                    m_slotStrides = strides;
+                    *m_slotStrides = strides;
                 }
 
                 void ApplyRasterizerState() const;
@@ -286,7 +288,8 @@ namespace Spark
                 RHIPipelineStateDesc m_desc;
                 GLuint m_program;
                 GLuint m_vao;
-                std::array<uint32_t, kMaxVertexBufferSlots> m_slotStrides{};
+                // The control block identifies this PSO even if GL names and heap addresses are recycled.
+                std::shared_ptr<SlotStrides> m_slotStrides = std::make_shared<SlotStrides>();
             };
 
             // ============================================================================
@@ -400,7 +403,7 @@ namespace Spark
                 uint32_t m_indexStride = 4;
                 uint32_t m_indexOffset = 0;
                 std::array<VertexBufferBinding, kMaxVertexBufferSlots> m_vertexBuffers{};
-                IRHIPipelineState* m_lastBoundPipeline = nullptr; ///< Redundant bind elimination
+                std::weak_ptr<const GLPipelineState::SlotStrides> m_lastBoundPipeline;
                 GLuint m_compositeFBO = 0;          ///< FBO composing MRT color targets + depth for SetRenderTargets
                 uint32_t m_compositeColorCount = 0; ///< Color attachments currently set on m_compositeFBO
                 /// Depth target passed with the default framebuffer. A texture cannot attach to

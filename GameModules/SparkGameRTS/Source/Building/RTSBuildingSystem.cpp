@@ -117,7 +117,7 @@ namespace RTS
     bool RTSBuildingSystem::StartProduction(uint32_t buildingId, RTSUnitType unitType)
     {
         auto it = m_buildings.find(buildingId);
-        if (it == m_buildings.end() || !it->second.constructionComplete)
+        if (it == m_buildings.end() || it->second.health <= 0.0f || !it->second.constructionComplete)
             return false;
 
         const BuildingTemplate* tmpl = GetTemplate(it->second.type, it->second.faction);
@@ -366,7 +366,7 @@ namespace RTS
     {
         for (auto& [id, bld] : m_buildings)
         {
-            if (bld.constructionComplete)
+            if (bld.health <= 0.0f || bld.constructionComplete)
                 continue;
 
             bld.constructionProgress += deltaTime / bld.constructionTime;
@@ -389,7 +389,7 @@ namespace RTS
     {
         for (auto& [id, bld] : m_buildings)
         {
-            if (!bld.constructionComplete || bld.productionQueue.empty())
+            if (bld.health <= 0.0f || !bld.constructionComplete || bld.productionQueue.empty())
                 continue;
 
             float remainingTime = deltaTime;

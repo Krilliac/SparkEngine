@@ -227,6 +227,9 @@ namespace MMO
         /// Records without a stored owner (pre-accountId builds) are never listed.
         std::vector<std::pair<uint32_t, std::string>> ListCharacters(uint32_t accountId);
 
+        /// Load basic record fields for every persisted character with a valid accountId (startup restore).
+        std::vector<CharacterSaveData> ListAllCharacters();
+
         // === World Persistence ===
 
         /// Save guilds and the guild ID counter as one

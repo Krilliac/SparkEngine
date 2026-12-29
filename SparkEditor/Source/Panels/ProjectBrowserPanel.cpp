@@ -42,6 +42,22 @@ namespace SparkEditor
             return {Spark::Ui::Em(9.0f), Spark::Ui::Px(12.0f) * 2.0f + line * 6.0f};
         }
 
+        std::string_view Utf8Prefix(std::string_view text, size_t limit)
+        {
+            if (text.size() <= limit)
+                return text;
+            while (limit > 0 && (static_cast<unsigned char>(text[limit]) & 0xc0) == 0x80)
+                --limit;
+            return text.substr(0, limit);
+        }
+
+        template <size_t N> void CopyProjectPath(char (&buffer)[N], std::string_view path)
+        {
+            const auto prefix = Utf8Prefix(path, N - 1);
+            prefix.copy(buffer, prefix.size());
+            buffer[prefix.size()] = '\0';
+        }
+
         float MeasureCurrentFontWidth(std::string_view text)
         {
             return text.empty() ? 0.0f : ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
@@ -59,22 +75,22 @@ namespace SparkEditor
     {
         // Default new project path to user's Documents/SparkProjects
 #ifdef _WIN32
-        char docPath[MAX_PATH];
-        if (SUCCEEDED(SHGetFolderPathA(nullptr, CSIDL_PERSONAL, nullptr, 0, docPath)))
+        wchar_t docPath[MAX_PATH]{};
+        if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, 0, docPath)))
         {
-            std::string defaultPath = std::string(docPath) + "\\SparkProjects";
-            strncpy(m_newProjectPath, defaultPath.c_str(), sizeof(m_newProjectPath) - 1);
+            const auto path = (fs::path(docPath) / L"SparkProjects").u8string();
+            CopyProjectPath(m_newProjectPath, std::string(path.begin(), path.end()));
         }
         else
         {
-            strncpy(m_newProjectPath, "C:\\SparkProjects", sizeof(m_newProjectPath) - 1);
+            CopyProjectPath(m_newProjectPath, "SparkProjects");
         }
 #else
         const char* home = getenv("HOME");
         if (home)
         {
             std::string defaultPath = std::string(home) + "/SparkProjects";
-            strncpy(m_newProjectPath, defaultPath.c_str(), sizeof(m_newProjectPath) - 1);
+            CopyProjectPath(m_newProjectPath, defaultPath);
         }
 #endif
     }
@@ -586,7 +602,7 @@ namespace SparkEditor
             std::string path;
             if (BrowseForFolder(path))
             {
-                strncpy(m_newProjectPath, path.c_str(), sizeof(m_newProjectPath) - 1);
+                CopyProjectPath(m_newProjectPath, path);
             }
         }
 
@@ -717,7 +733,7 @@ namespace SparkEditor
             // Short description
             ImGui::SetCursorPosY(cardPad + line * 2.75f);
             ImGui::PushTextWrapPos(cardSize.x - ImGui::GetStyle().WindowPadding.x);
-            Spark::Ui::SecondaryText("%s", desc.substr(0, 60).c_str());
+            Spark::Ui::SecondaryText("%s", std::string(Utf8Prefix(desc, 60)).c_str());
             ImGui::PopTextWrapPos();
         }
         ImGui::EndChild();

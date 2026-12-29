@@ -277,6 +277,8 @@ namespace SparkEditor
 
         // Simple recovery
         bool HasRecoveryData();
+        /** @brief UI-thread request to persist the next healthy document boundary. Owns no World or callback. */
+        void RequestRecoveryCapture() { m_recoveryCaptureRequested = true; }
 
         // Exit request (set by File > Exit)
         bool IsExitRequested() const { return m_exitRequested; }
@@ -418,6 +420,8 @@ namespace SparkEditor
         // or discards it, so an older recovery record cannot be silently
         // replaced before its explicit decision UI is shown.
         std::unique_ptr<EditorRecoveryStore> m_recoveryStore;
+        uint64_t m_recoveryHistoryListener = 0;
+        bool m_recoveryCaptureRequested = false;
         EditorRecoveryController m_recoveryController;
         EditorRecoveryCaptureGate m_recoveryCaptureGate;
         std::deque<std::string> m_recentRecoveryOperations;

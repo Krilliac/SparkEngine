@@ -160,6 +160,10 @@ namespace Terrafront
     {
         if (m_ctx->IsAuthority())
         {
+#ifdef ENABLE_NETWORKING
+            if (!m_ctx->serverSim || !m_ctx->serverSim->IsEnteredWorld(LocalPlayerId()))
+                return;
+#endif
             ServerPurchaseVehicle(LocalPlayerId(), vehId);
             return;
         }

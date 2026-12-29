@@ -121,7 +121,7 @@ namespace SparkEditor
         static LONG WINAPI ExceptionFilter(EXCEPTION_POINTERS* exceptionPointers);
         void HandleCrashInternal(EXCEPTION_POINTERS* exceptionPointers);
         std::string GenerateStackTrace(EXCEPTION_POINTERS* exceptionPointers);
-        bool SaveCrashDump(EXCEPTION_POINTERS* exceptionPointers, const std::string& filePath);
+        bool SaveCrashDump(EXCEPTION_POINTERS* exceptionPointers, const std::wstring& filePath);
 #else
         static void SignalHandler(int signal);
 #endif
@@ -154,6 +154,8 @@ namespace SparkEditor
 
         // Exception handling
 #ifdef _WIN32
+        // Converted from UTF-8 during healthy initialization, before a fault can occur.
+        std::wstring m_crashDirectoryWide;
         LPTOP_LEVEL_EXCEPTION_FILTER m_previousFilter = nullptr;
         bool m_filterInstalled = false; ///< True while our unhandled-exception filter is installed.
 #endif

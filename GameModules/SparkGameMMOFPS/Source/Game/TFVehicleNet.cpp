@@ -14,6 +14,7 @@
 #include "Game/TFVehicleSystem.h"
 
 #include "Data/TFDataTables.h"
+#include "Game/TFPlayerSystem.h"
 #include "Game/TFVehicleSystemInternal.h"
 #include "Net/TFRepProtocol.h"
 #include "Net/TFServerSim.h"
@@ -159,6 +160,11 @@ namespace Terrafront
 
     void TFVehicleSystem::OnNetPurchase(PlayerId sender, const void* data, size_t size)
     {
+        if (!m_ctx || !m_ctx->serverSim || !m_ctx->serverSim->IsEnteredWorld(sender))
+        {
+            ++m_badPackets;
+            return;
+        }
         if (size != sizeof(TF_VehPurchase) || sender == Spark::Net::INVALID_CLIENT)
         {
             ++m_badPackets;
@@ -183,6 +189,8 @@ namespace Terrafront
         {
             if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
                 continue;
+            if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(id))
+                continue;
             const PlayerId joined = id;
             m_knownClients.insert(joined);
             // Late joiner: full vehicle set as reliable creates + seat tables
@@ -197,7 +205,7 @@ namespace Terrafront
         }
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
-            if (!clients.contains(*it))
+            if (!clients.contains(*it) || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
                 it = m_knownClients.erase(it);
             else
                 ++it;
@@ -206,7 +214,31 @@ namespace Terrafront
 
     void TFVehicleSystem::ServerBroadcastUpdates()
     {
-        std::vector<TF_RepVehicleUpdate> records;
+        struct DirtyVehicleRecord
+        {
+            PlayerId occupant = kInvalidPlayer;
+            float pos[3]{0.0f, 0.0f, 0.0f};
+            TF_RepVehicleUpdate rec{};
+        };
+
+        auto isVehicleRelevantTo = [this](PlayerId observer, PlayerId occupant, const float pos[3]) -> bool
+        {
+            if (!m_ctx || !m_ctx->serverSim)
+                return true;
+            if (occupant != kInvalidPlayer)
+                return m_ctx->serverSim->IsRelevantTo(observer, occupant);
+            if (!m_ctx->players)
+                return true;
+            PawnInfo obs{};
+            if (!m_ctx->players->GetPawnByPlayer(observer, obs) || !obs.alive)
+                return true;
+            const float dx = obs.pos[0] - pos[0];
+            const float dz = obs.pos[2] - pos[2];
+            constexpr float r2 = TFServerSim::kInterestRadiusM * TFServerSim::kInterestRadiusM;
+            return (dx * dx + dz * dz) <= r2;
+        };
+
+        std::vector<DirtyVehicleRecord> dirtyRecords;
         for (VehicleRec& v : m_vehicles)
         {
             // Reliable seat/deploy deltas ride their own message.
@@ -229,21 +261,71 @@ namespace Terrafront
                 continue; // unchanged — zero bandwidth (pawn-channel rule)
             m_lastSent[v.entity] = now;
 
-            TF_RepVehicleUpdate rec{};
-            rec.entityId = v.entity;
-            rec.pos = now.pos;
-            rec.yaw10k = now.yaw10k;
-            rec.pitch10k = now.pitch10k;
-            rec.roll10k = now.roll10k;
-            rec.health = now.health;
-            rec.deployed = now.deployed;
-            records.push_back(rec);
+            DirtyVehicleRecord entry{};
+            for (uint8_t s = 0; s < v.seatCount && s < 8; ++s)
+            {
+                if (v.seats[s] != kInvalidPlayer)
+                {
+                    entry.occupant = v.seats[s];
+                    break;
+                }
+            }
+            entry.pos[0] = v.pos[0];
+            entry.pos[1] = v.pos[1];
+            entry.pos[2] = v.pos[2];
+            entry.rec.entityId = v.entity;
+            entry.rec.pos = now.pos;
+            entry.rec.yaw10k = now.yaw10k;
+            entry.rec.pitch10k = now.pitch10k;
+            entry.rec.roll10k = now.roll10k;
+            entry.rec.health = now.health;
+            entry.rec.deployed = now.deployed;
+            dirtyRecords.push_back(entry);
         }
-        if (records.empty())
+        if (dirtyRecords.empty())
             return;
 
+        const float serverTime = m_ctx->serverSim ? static_cast<float>(m_ctx->serverSim->ServerTime()) : 0.0f;
+        if (m_ctx->serverSim)
+        {
+            auto& nm = Spark::Net::NetworkManager::GetInstance();
+            std::vector<TF_RepVehicleUpdate> filtered;
+            filtered.reserve(dirtyRecords.size());
+
+            for (const auto& [clientId, info] : nm.GetClients())
+            {
+                if (info.state != Spark::Net::ConnectionState::Connected || !m_ctx->serverSim->IsEnteredWorld(clientId))
+                    continue;
+
+                filtered.clear();
+                for (const DirtyVehicleRecord& entry : dirtyRecords)
+                {
+                    if (isVehicleRelevantTo(clientId, entry.occupant, entry.pos))
+                        filtered.push_back(entry.rec);
+                }
+                if (filtered.empty())
+                    continue;
+
+                TF_RepUpdateHeader hdr{};
+                hdr.serverTime = serverTime;
+                hdr.entityCount = static_cast<uint16_t>(filtered.size());
+
+                std::vector<uint8_t> payload(sizeof(hdr) + filtered.size() * sizeof(TF_RepVehicleUpdate));
+                std::memcpy(payload.data(), &hdr, sizeof(hdr));
+                std::memcpy(payload.data() + sizeof(hdr), filtered.data(),
+                            filtered.size() * sizeof(TF_RepVehicleUpdate));
+                SendNet(clientId, kTFRepMsg_VehUpdate, payload.data(), payload.size(), false);
+            }
+            return;
+        }
+
+        std::vector<TF_RepVehicleUpdate> records;
+        records.reserve(dirtyRecords.size());
+        for (const DirtyVehicleRecord& entry : dirtyRecords)
+            records.push_back(entry.rec);
+
         TF_RepUpdateHeader hdr{};
-        hdr.serverTime = m_ctx->serverSim ? static_cast<float>(m_ctx->serverSim->ServerTime()) : 0.0f;
+        hdr.serverTime = serverTime;
         hdr.entityCount = static_cast<uint16_t>(records.size());
 
         std::vector<uint8_t> payload(sizeof(hdr) + records.size() * sizeof(TF_RepVehicleUpdate));
@@ -278,7 +360,47 @@ namespace Terrafront
             sent.yaw16 = yaw16;
             sent.pitchDeg = pitchDeg;
             sent.lastSend = now;
-            ServerSendAim(kInvalidPlayer, v, false);
+            if (m_ctx->serverSim)
+            {
+                PlayerId occupant = kInvalidPlayer;
+                for (uint8_t s = 0; s < v.seatCount && s < 8; ++s)
+                {
+                    if (v.seats[s] != kInvalidPlayer)
+                    {
+                        occupant = v.seats[s];
+                        break;
+                    }
+                }
+                auto& nm = Spark::Net::NetworkManager::GetInstance();
+                for (const auto& [clientId, info] : nm.GetClients())
+                {
+                    if (info.state != Spark::Net::ConnectionState::Connected ||
+                        !m_ctx->serverSim->IsEnteredWorld(clientId))
+                        continue;
+                    bool relevant = true;
+                    if (occupant != kInvalidPlayer)
+                    {
+                        relevant = m_ctx->serverSim->IsRelevantTo(clientId, occupant);
+                    }
+                    else if (m_ctx->players)
+                    {
+                        PawnInfo obs{};
+                        if (m_ctx->players->GetPawnByPlayer(clientId, obs) && obs.alive)
+                        {
+                            const float dx = obs.pos[0] - v.pos[0];
+                            const float dz = obs.pos[2] - v.pos[2];
+                            constexpr float r2 = TFServerSim::kInterestRadiusM * TFServerSim::kInterestRadiusM;
+                            relevant = (dx * dx + dz * dz) <= r2;
+                        }
+                    }
+                    if (relevant)
+                        ServerSendAim(clientId, v, false);
+                }
+            }
+            else
+            {
+                ServerSendAim(kInvalidPlayer, v, false);
+            }
         }
     }
 
@@ -333,9 +455,22 @@ namespace Terrafront
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
         if (target == kInvalidPlayer)
+        {
+            if (m_ctx && m_ctx->serverSim)
+            {
+                for (const auto& [id, info] : nm.GetClients())
+                {
+                    if (info.state == Spark::Net::ConnectionState::Connected && m_ctx->serverSim->IsEnteredWorld(id))
+                        nm.SendToClient(id, msg);
+                }
+                return;
+            }
             nm.SendToAll(msg);
+        }
         else
+        {
             nm.SendToClient(target, msg);
+        }
     }
 
 #endif // ENABLE_NETWORKING

@@ -1087,8 +1087,8 @@ target_compile_definitions(SparkTests PRIVATE SPARK_HAS_LIBSODIUM=1)
 # surface. Keep these tests conditional so minimal engine configurations can
 # still disable the tool entirely.
 if(TARGET SparkBuildCore)
-    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp TestCodexPipelineUpgrades.cpp)
-    target_link_libraries(SparkTests PRIVATE SparkBuildCore)
+    target_sources(SparkTests PRIVATE TestSparkBuildConfig.cpp TestCodexPipelineUpgrades.cpp $<$<TARGET_EXISTS:SparkAssetPipelineCore>:TestWave2ToolchainAndServices.cpp>)
+    target_link_libraries(SparkTests PRIVATE SparkBuildCore $<$<TARGET_EXISTS:SparkAssetPipelineCore>:SparkAssetPipelineCore>)
 endif()
 
 # Editor version defines needed by ProjectManager.cpp
@@ -1166,7 +1166,7 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp)
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner

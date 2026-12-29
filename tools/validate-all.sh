@@ -6,7 +6,7 @@
 # Usage:
 #   ./validate-all.sh              # Run all checks (exit 1 on failure)
 #   ./validate-all.sh check        # Same as above
-#   ./validate-all.sh --warn-only  # Report issues but always exit 0
+#   ./validate-all.sh --warn-only  # Report failures; missing checks still fail
 #   ./validate-all.sh help         # Show help
 
 set -e
@@ -37,7 +37,7 @@ case "${1:-check}" in
         echo ""
         echo "Commands:"
         echo "  check        Run all checks, exit 1 on failure (default)"
-        echo "  --warn-only  Report issues but always exit 0"
+        echo "  --warn-only  Report failures; missing checks still fail"
         echo "  help         Show this help"
         echo ""
         echo "Individual scripts:"
@@ -124,7 +124,10 @@ if [ "$SKIPPED" -gt 0 ]; then
 fi
 echo ""
 
-if [ "$FAILED" -eq 0 ]; then
+if [ "$SKIPPED" -gt 0 ]; then
+    log_warning "$SKIPPED check(s) could not run because guard scripts are missing"
+    exit 1
+elif [ "$FAILED" -eq 0 ]; then
     log_success "All validation checks passed"
     exit 0
 elif [ "$WARN_ONLY" = true ]; then

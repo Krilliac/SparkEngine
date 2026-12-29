@@ -15,6 +15,7 @@
 #include "Utils/LogMacros.h"
 
 #ifdef ENABLE_NETWORKING
+#include "Net/TFServerSim.h"
 #include "Engine/Networking/NetworkManager.h"
 #endif
 
@@ -235,6 +236,8 @@ namespace Terrafront
         {
             if (info.state != Spark::Net::ConnectionState::Connected || m_knownClients.contains(id))
                 continue;
+            if (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(id))
+                continue;
             m_knownClients.insert(id);
             SendFullStateTo(id);
             SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] regions: client %u joined — %zu region states sent", id,
@@ -243,7 +246,7 @@ namespace Terrafront
 
         for (auto it = m_knownClients.begin(); it != m_knownClients.end();)
         {
-            if (!clients.contains(*it))
+            if (!clients.contains(*it) || (m_ctx->serverSim && !m_ctx->serverSim->IsEnteredWorld(*it)))
                 it = m_knownClients.erase(it);
             else
                 ++it;
@@ -299,9 +302,22 @@ namespace Terrafront
         msg.payload.resize(size);
         std::memcpy(msg.payload.data(), payload, size);
         if (target == kInvalidPlayer)
+        {
+            if (m_ctx && m_ctx->serverSim)
+            {
+                for (const auto& [id, info] : nm.GetClients())
+                {
+                    if (info.state == Spark::Net::ConnectionState::Connected && m_ctx->serverSim->IsEnteredWorld(id))
+                        nm.SendToClient(id, msg);
+                }
+                return;
+            }
             nm.SendToAll(msg);
+        }
         else
+        {
             nm.SendToClient(target, msg);
+        }
     }
 
     // ---------------------------------------------------------------------------

@@ -32,6 +32,13 @@ namespace Platformer
         return true;
     }
 
+    uint32_t PlatformerHazardSystem::AddHazard(HazardInstance hazard)
+    {
+        hazard.id = m_nextId++;
+        m_hazards.push_back(std::move(hazard));
+        return m_hazards.back().id;
+    }
+
     void PlatformerHazardSystem::BuildDemoHazards()
     {
         // Spike pit beneath the stepping stones (Level 0)
@@ -168,20 +175,22 @@ namespace Platformer
                 continue;
             }
 
-            if (hazard.crusherSpeed <= 0.0f)
+            if (!std::isfinite(hazard.crusherSpeed) || hazard.crusherSpeed <= 0.0f || !std::isfinite(hazard.originY) ||
+                !std::isfinite(hazard.crusherEndY) || !std::isfinite(hazard.crusherPauseTime) ||
+                hazard.crusherPauseTime < 0.0f)
             {
                 continue;
             }
 
             // Simple oscillation between start Y and crusherEndY
             float cycleTime = std::abs(hazard.originY - hazard.crusherEndY) / hazard.crusherSpeed;
-            if (cycleTime <= 0.0f)
+            if (!std::isfinite(cycleTime) || cycleTime <= 0.0f)
             {
                 continue;
             }
 
             float totalCycle = cycleTime * 2.0f + hazard.crusherPauseTime * 2.0f;
-            if (totalCycle <= 0.0f)
+            if (!std::isfinite(totalCycle) || totalCycle <= 0.0f)
             {
                 continue;
             }

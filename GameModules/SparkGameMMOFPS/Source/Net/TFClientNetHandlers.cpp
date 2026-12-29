@@ -20,6 +20,7 @@
 #include "UI/TFMapScreen.h" // W7 ui-map-keys: OnRedeployReply sink
 #include "UI/TFLoginFlow.h" // W5 onboarding (Task 6): direct reply-sink forwarding
 #include "UI/TFScoreboard.h"
+#include "World/TFTravelSystem.h"
 
 #include "Utils/LogMacros.h"
 #include "Utils/SecureMemory.h"
@@ -93,6 +94,8 @@ namespace Terrafront
               [this](const NetworkMessage& m) { OnCharCreateReply(m.payload.data(), m.payload.size()); });
         route(TFMsg::CharDeleteReply,
               [this](const NetworkMessage& m) { OnCharDeleteReply(m.payload.data(), m.payload.size()); });
+        route(TFMsg::UnlockReply,
+              [this](const NetworkMessage& m) { OnUnlockReply(m.payload.data(), m.payload.size()); });
 
         m_handlersRegistered = true;
         SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] client TFMsg handlers registered");
@@ -111,7 +114,7 @@ namespace Terrafront
              {TFMsg::WorldWelcome, TFMsg::ContinentIdentity, TFMsg::SpawnReply, TFMsg::HitConfirm, TFMsg::DamageEvent,
               TFMsg::KillEvent, TFMsg::XPEvent, TFMsg::RegionState, TFMsg::CaptureTick, TFMsg::ChatMsg, TFMsg::SquadMsg,
               TFMsg::LoginChallenge, TFMsg::LoginReply, TFMsg::RegisterReply, TFMsg::CharListReply,
-              TFMsg::CharCreateReply, TFMsg::CharDeleteReply, TFMsg::RedeployReply})
+              TFMsg::CharCreateReply, TFMsg::CharDeleteReply, TFMsg::RedeployReply, TFMsg::UnlockReply})
         {
             nm.UnregisterHandler(static_cast<MessageType>(static_cast<uint16_t>(id)));
         }
@@ -132,6 +135,16 @@ namespace Terrafront
         {
         case TFMsg::WorldWelcome:
             OnWorldWelcome(data, size);
+            break;
+        case TFMsg::ContinentIdentity:
+            OnContinentIdentity(data, size);
+            break;
+        case TFMsg::ContinentHopReply:
+            if (m_ctx && m_ctx->travel)
+                m_ctx->travel->DeliverContinentHopReply(data, size);
+            break;
+        case TFMsg::UnlockReply:
+            OnUnlockReply(data, size);
             break;
         case TFMsg::SpawnReply:
             OnSpawnReply(data, size);
@@ -475,6 +488,17 @@ namespace Terrafront
                        static_cast<unsigned>(rep.err), static_cast<unsigned long long>(rep.charId));
         if (m_ctx->loginFlow)
             m_ctx->loginFlow->OnCharOpReply(rep.ok != 0, rep.err, rep.charId);
+    }
+
+    void TFClientNet::OnUnlockReply(const void* data, size_t size)
+    {
+        if (size != sizeof(TF_UnlockReply))
+            return;
+        TF_UnlockReply rep{};
+        std::memcpy(&rep, data, sizeof(rep));
+        rep.unlockKey[sizeof(rep.unlockKey) - 1] = '\0';
+        SPARK_LOG_INFO(Spark::LogCategory::Game, "[TF] unlock reply: result=%u key=%s",
+                       static_cast<unsigned>(rep.result), rep.unlockKey);
     }
 
 #endif // ENABLE_NETWORKING

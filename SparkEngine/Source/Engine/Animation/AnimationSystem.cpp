@@ -251,87 +251,200 @@ namespace Spark::Animation
     // AnimationInstance — per-entity runtime update
     // ============================================================================
 
-    void AnimationInstance::UpdateLayers(float deltaTime)
+    namespace
     {
-        if (!skeleton || skeleton->bones.empty())
-            return;
-
-        const size_t boneCount = skeleton->GetBoneCount();
-        auto& mgr = AnimationManager::GetInstance();
-
-        // Initialize the blend result with the bind pose
-        blendResult.localTransforms.resize(boneCount);
-        for (size_t i = 0; i < boneCount; ++i)
+        XMVECTOR UnitQuatInverse(XMVECTOR q)
         {
-            blendResult.localTransforms[i] = skeleton->bones[i].localBindPose;
+            XMFLOAT4 f;
+            XMStoreFloat4(&f, XMQuaternionNormalize(q));
+            f.x = -f.x;
+            f.y = -f.y;
+            f.z = -f.z;
+            return XMLoadFloat4(&f);
         }
 
-        // Process layers bottom-to-top (index 0 = base layer)
-        for (auto& layer : layers)
+        const BoneAnimation* FindRootBoneChannel(const AnimationClip& clip, const Skeleton& skeleton)
         {
-            // Advance playback time if the layer is playing
-            if (layer.playing)
+            if (skeleton.bones.empty())
+                return nullptr;
+            const std::string& rootName = skeleton.bones[0].name;
+            for (const auto& ch : clip.channels)
             {
-                layer.currentTime += deltaTime * layer.speed;
-
-                // Handle looping / clamping
-                auto clipPtr = mgr.GetClip(layer.clipName);
-                if (clipPtr && clipPtr->duration > 0.0f)
+                if (ch.boneIndex == 0 || (!rootName.empty() && ch.boneName == rootName))
                 {
-                    if (layer.loop)
-                    {
-                        layer.currentTime = std::fmod(layer.currentTime, clipPtr->duration);
-                        if (layer.currentTime < 0.0f)
-                            layer.currentTime += clipPtr->duration;
-                    }
-                    else
-                    {
-                        layer.currentTime = (std::max)(0.0f, (std::min)(layer.currentTime, clipPtr->duration));
-                    }
+                    return &ch;
+                }
+            }
+            return nullptr;
+        }
+
+        void EvaluateLayersOnSeed(const Skeleton& skeleton, std::vector<AnimationLayer>& layers, float deltaTime,
+                                  const std::vector<XMFLOAT4X4>* baseTransforms, BlendResult& blendResult)
+        {
+            const size_t boneCount = skeleton.GetBoneCount();
+            auto& mgr = AnimationManager::GetInstance();
+
+            // Seed blendResult from state-machine baseTransforms when provided, else bind pose
+            blendResult.localTransforms.resize(boneCount);
+            if (baseTransforms && baseTransforms->size() == boneCount)
+            {
+                blendResult.localTransforms = *baseTransforms;
+            }
+            else
+            {
+                for (size_t i = 0; i < boneCount; ++i)
+                {
+                    blendResult.localTransforms[i] = skeleton.bones[i].localBindPose;
                 }
             }
 
-            // Sample this layer's clip
-            auto clipPtr = mgr.GetClip(layer.clipName);
-            if (!clipPtr)
-                continue;
-
-            std::vector<XMFLOAT4X4> layerTransforms;
-            AnimationEvaluator::SampleClip(*clipPtr, *skeleton, layer.currentTime, layerTransforms);
-
-            // Apply blend mode
-            switch (layer.blendMode)
+            // Process layers bottom-to-top (index 0 = base layer)
+            for (auto& layer : layers)
             {
-            case BlendMode::Override:
-            {
-                if (layer.boneMask.empty())
+                auto clipPtr = mgr.GetClip(layer.clipName);
+
+                // Advance playback time if the layer is playing
+                if (layer.playing)
                 {
-                    // Affects all bones: full replacement
-                    if (layer.weight >= 1.0f)
+                    layer.currentTime += deltaTime * layer.speed;
+
+                    // Handle looping / clamping
+                    if (clipPtr && clipPtr->duration > 0.0f)
                     {
-                        blendResult.localTransforms = layerTransforms;
+                        if (layer.loop)
+                        {
+                            layer.currentTime = std::fmod(layer.currentTime, clipPtr->duration);
+                            if (layer.currentTime < 0.0f)
+                                layer.currentTime += clipPtr->duration;
+                        }
+                        else
+                        {
+                            layer.currentTime = (std::max)(0.0f, (std::min)(layer.currentTime, clipPtr->duration));
+                        }
+                    }
+                }
+
+                const float weight = std::clamp(layer.weight, 0.0f, 1.0f);
+                if (!clipPtr || weight <= 0.0f)
+                    continue;
+
+                std::vector<XMFLOAT4X4> layerTransforms;
+                AnimationEvaluator::SampleClip(*clipPtr, skeleton, layer.currentTime, layerTransforms);
+
+                // Apply blend mode
+                switch (layer.blendMode)
+                {
+                case BlendMode::Override:
+                {
+                    if (layer.boneMask.empty())
+                    {
+                        if (weight >= 1.0f)
+                        {
+                            blendResult.localTransforms = layerTransforms;
+                        }
+                        else
+                        {
+                            AnimationEvaluator::BlendTransforms(blendResult.localTransforms, layerTransforms, weight,
+                                                                blendResult.localTransforms);
+                        }
                     }
                     else
                     {
-                        // Partial override: blend between current result and this layer
-                        AnimationEvaluator::BlendTransforms(blendResult.localTransforms, layerTransforms, layer.weight,
+                        // Masked override: only affect bones in the mask; unmasked bones retain base pose
+                        for (int32_t boneIdx : layer.boneMask)
+                        {
+                            if (boneIdx >= 0 && static_cast<size_t>(boneIdx) < boneCount)
+                            {
+                                if (weight >= 1.0f)
+                                {
+                                    blendResult.localTransforms[boneIdx] = layerTransforms[boneIdx];
+                                }
+                                else
+                                {
+                                    XMMATRIX mA = XMLoadFloat4x4(&blendResult.localTransforms[boneIdx]);
+                                    XMMATRIX mB = XMLoadFloat4x4(&layerTransforms[boneIdx]);
+
+                                    XMVECTOR sA, rA, tA, sB, rB, tB;
+                                    XMMatrixDecompose(&sA, &rA, &tA, mA);
+                                    XMMatrixDecompose(&sB, &rB, &tB, mB);
+
+                                    XMVECTOR s = XMVectorLerp(sA, sB, weight);
+                                    XMVECTOR r = XMQuaternionNormalize(XMQuaternionSlerp(rA, rB, weight));
+                                    XMVECTOR t = XMVectorLerp(tA, tB, weight);
+
+                                    XMMATRIX result = XMMatrixScalingFromVector(s) * XMMatrixRotationQuaternion(r) *
+                                                      XMMatrixTranslationFromVector(t);
+                                    XMStoreFloat4x4(&blendResult.localTransforms[boneIdx], result);
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
+
+                case BlendMode::Additive:
+                {
+                    auto ApplyAdditive = [&](int32_t boneIdx)
+                    {
+                        if (boneIdx < 0 || static_cast<size_t>(boneIdx) >= boneCount)
+                            return;
+
+                        XMMATRIX layerMat = XMLoadFloat4x4(&layerTransforms[boneIdx]);
+                        XMMATRIX bindMat = XMLoadFloat4x4(&skeleton.bones[boneIdx].localBindPose);
+                        XMMATRIX bindInv = XMMatrixInverse(nullptr, bindMat);
+
+                        XMMATRIX delta = bindInv * layerMat;
+
+                        XMVECTOR sDelta, rDelta, tDelta;
+                        XMMatrixDecompose(&sDelta, &rDelta, &tDelta, delta);
+
+                        XMVECTOR identityQuat = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
+                        XMVECTOR identityScale = XMVectorSet(1.0f, 1.0f, 1.0f, 0.0f);
+                        XMVECTOR zeroTranslation = XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
+
+                        XMVECTOR sWeighted = XMVectorLerp(identityScale, sDelta, weight);
+                        XMVECTOR rWeighted = XMQuaternionNormalize(XMQuaternionSlerp(identityQuat, rDelta, weight));
+                        XMVECTOR tWeighted = XMVectorLerp(zeroTranslation, tDelta, weight);
+
+                        XMMATRIX weightedDelta = XMMatrixScalingFromVector(sWeighted) *
+                                                 XMMatrixRotationQuaternion(rWeighted) *
+                                                 XMMatrixTranslationFromVector(tWeighted);
+
+                        XMMATRIX currentMat = XMLoadFloat4x4(&blendResult.localTransforms[boneIdx]);
+                        XMMATRIX resultMat = currentMat * weightedDelta;
+                        XMStoreFloat4x4(&blendResult.localTransforms[boneIdx], resultMat);
+                    };
+
+                    if (layer.boneMask.empty())
+                    {
+                        for (size_t i = 0; i < boneCount; ++i)
+                        {
+                            ApplyAdditive(static_cast<int32_t>(i));
+                        }
+                    }
+                    else
+                    {
+                        for (int32_t boneIdx : layer.boneMask)
+                        {
+                            ApplyAdditive(boneIdx);
+                        }
+                    }
+                    break;
+                }
+
+                case BlendMode::Layered:
+                {
+                    if (layer.boneMask.empty())
+                    {
+                        AnimationEvaluator::BlendTransforms(blendResult.localTransforms, layerTransforms, weight,
                                                             blendResult.localTransforms);
                     }
-                }
-                else
-                {
-                    // Masked override: only affect bones in the mask
-                    for (int32_t boneIdx : layer.boneMask)
+                    else
                     {
-                        if (boneIdx >= 0 && static_cast<size_t>(boneIdx) < boneCount)
+                        for (int32_t boneIdx : layer.boneMask)
                         {
-                            if (layer.weight >= 1.0f)
+                            if (boneIdx >= 0 && static_cast<size_t>(boneIdx) < boneCount)
                             {
-                                blendResult.localTransforms[boneIdx] = layerTransforms[boneIdx];
-                            }
-                            else
-                            {
-                                // Per-bone blend for masked bones
                                 XMMATRIX mA = XMLoadFloat4x4(&blendResult.localTransforms[boneIdx]);
                                 XMMATRIX mB = XMLoadFloat4x4(&layerTransforms[boneIdx]);
 
@@ -339,9 +452,9 @@ namespace Spark::Animation
                                 XMMatrixDecompose(&sA, &rA, &tA, mA);
                                 XMMatrixDecompose(&sB, &rB, &tB, mB);
 
-                                XMVECTOR s = XMVectorLerp(sA, sB, layer.weight);
-                                XMVECTOR r = XMQuaternionSlerp(rA, rB, layer.weight);
-                                XMVECTOR t = XMVectorLerp(tA, tB, layer.weight);
+                                XMVECTOR s = XMVectorLerp(sA, sB, weight);
+                                XMVECTOR r = XMQuaternionNormalize(XMQuaternionSlerp(rA, rB, weight));
+                                XMVECTOR t = XMVectorLerp(tA, tB, weight);
 
                                 XMMATRIX result = XMMatrixScalingFromVector(s) * XMMatrixRotationQuaternion(r) *
                                                   XMMatrixTranslationFromVector(t);
@@ -349,101 +462,27 @@ namespace Spark::Animation
                             }
                         }
                     }
+                    break;
                 }
-                break;
-            }
+                } // switch
+            } // for each layer
+        }
+    } // namespace
 
-            case BlendMode::Additive:
-            {
-                // Additive blending: compute the delta from bind pose and add it
-                // delta = layerTransform * inverse(bindPose)
-                // result = currentResult * delta * weight
-                auto ApplyAdditive = [&](int32_t boneIdx)
-                {
-                    if (boneIdx < 0 || static_cast<size_t>(boneIdx) >= boneCount)
-                        return;
+    void AnimationInstance::UpdateLayers(float deltaTime)
+    {
+        if (!skeleton || skeleton->bones.empty())
+            return;
 
-                    XMMATRIX layerMat = XMLoadFloat4x4(&layerTransforms[boneIdx]);
-                    XMMATRIX bindMat = XMLoadFloat4x4(&skeleton->bones[boneIdx].localBindPose);
-                    XMMATRIX bindInv = XMMatrixInverse(nullptr, bindMat);
+        EvaluateLayersOnSeed(*skeleton, layers, deltaTime, nullptr, blendResult);
+    }
 
-                    // Delta = layer * inverse(bind)
-                    XMMATRIX delta = bindInv * layerMat;
+    void AnimationInstance::UpdateLayers(float deltaTime, const std::vector<XMFLOAT4X4>& baseTransforms)
+    {
+        if (!skeleton || skeleton->bones.empty())
+            return;
 
-                    // Decompose delta and scale by weight
-                    XMVECTOR sDelta, rDelta, tDelta;
-                    XMMatrixDecompose(&sDelta, &rDelta, &tDelta, delta);
-
-                    XMVECTOR identityQuat = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
-                    XMVECTOR identityScale = XMVectorSet(1.0f, 1.0f, 1.0f, 0.0f);
-                    XMVECTOR zeroTranslation = XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
-
-                    XMVECTOR sWeighted = XMVectorLerp(identityScale, sDelta, layer.weight);
-                    XMVECTOR rWeighted = XMQuaternionSlerp(identityQuat, rDelta, layer.weight);
-                    XMVECTOR tWeighted = XMVectorLerp(zeroTranslation, tDelta, layer.weight);
-
-                    XMMATRIX weightedDelta = XMMatrixScalingFromVector(sWeighted) *
-                                             XMMatrixRotationQuaternion(rWeighted) *
-                                             XMMatrixTranslationFromVector(tWeighted);
-
-                    // Apply: result = current * weightedDelta
-                    XMMATRIX currentMat = XMLoadFloat4x4(&blendResult.localTransforms[boneIdx]);
-                    XMMATRIX resultMat = currentMat * weightedDelta;
-                    XMStoreFloat4x4(&blendResult.localTransforms[boneIdx], resultMat);
-                };
-
-                if (layer.boneMask.empty())
-                {
-                    for (size_t i = 0; i < boneCount; ++i)
-                    {
-                        ApplyAdditive(static_cast<int32_t>(i));
-                    }
-                }
-                else
-                {
-                    for (int32_t boneIdx : layer.boneMask)
-                    {
-                        ApplyAdditive(boneIdx);
-                    }
-                }
-                break;
-            }
-
-            case BlendMode::Layered:
-            {
-                // Layered blending: linearly blend with weight
-                if (layer.boneMask.empty())
-                {
-                    AnimationEvaluator::BlendTransforms(blendResult.localTransforms, layerTransforms, layer.weight,
-                                                        blendResult.localTransforms);
-                }
-                else
-                {
-                    for (int32_t boneIdx : layer.boneMask)
-                    {
-                        if (boneIdx >= 0 && static_cast<size_t>(boneIdx) < boneCount)
-                        {
-                            XMMATRIX mA = XMLoadFloat4x4(&blendResult.localTransforms[boneIdx]);
-                            XMMATRIX mB = XMLoadFloat4x4(&layerTransforms[boneIdx]);
-
-                            XMVECTOR sA, rA, tA, sB, rB, tB;
-                            XMMatrixDecompose(&sA, &rA, &tA, mA);
-                            XMMatrixDecompose(&sB, &rB, &tB, mB);
-
-                            XMVECTOR s = XMVectorLerp(sA, sB, layer.weight);
-                            XMVECTOR r = XMQuaternionSlerp(rA, rB, layer.weight);
-                            XMVECTOR t = XMVectorLerp(tA, tB, layer.weight);
-
-                            XMMATRIX result = XMMatrixScalingFromVector(s) * XMMatrixRotationQuaternion(r) *
-                                              XMMatrixTranslationFromVector(t);
-                            XMStoreFloat4x4(&blendResult.localTransforms[boneIdx], result);
-                        }
-                    }
-                }
-                break;
-            }
-            } // switch
-        } // for each layer
+        EvaluateLayersOnSeed(*skeleton, layers, deltaTime, &baseTransforms, blendResult);
     }
 
     void AnimationInstance::Update(float deltaTime)
@@ -456,6 +495,15 @@ namespace Spark::Animation
 
         const size_t boneCount = skeleton->GetBoneCount();
         auto& mgr = AnimationManager::GetInstance();
+
+        // Snapshot pre-step clip/time for per-frame root motion delta & wrap detection
+        const std::string preStateClipName = stateMachine.GetCurrentClipName();
+        const float preStateTime = stateMachine.GetCurrentPlaybackTime();
+        const std::string preLayer0ClipName = layers.empty() ? std::string{} : layers[0].clipName;
+        const float preLayer0Time = layers.empty() ? 0.0f : layers[0].currentTime;
+        const float preLayer0Speed = layers.empty() ? 0.0f : layers[0].speed;
+        const bool preLayer0Playing = !layers.empty() && layers[0].playing;
+        const bool preLayer0Loop = !layers.empty() && layers[0].loop;
 
         // ---- Step 1: Update the state machine (transition evaluation, crossfade) ----
         SPARK_GUARDED_UPDATE("Anim:StateMachine", "Animation", { stateMachine.Update(deltaTime); });
@@ -495,56 +543,136 @@ namespace Spark::Animation
         }
 
         // ---- Step 3: Process animation layers (blend on top of state machine output) ----
-        // Only apply layers if there are any configured
         if (!layers.empty())
         {
-            // Save state-machine-produced base transforms
+            // Preserve state-machine base transforms so masked upper-body layers
+            // do not wipe out lower-body locomotion!
             std::vector<XMFLOAT4X4> baseTransforms = blendResult.localTransforms;
-
-            // UpdateLayers populates blendResult.localTransforms from layers
-            UpdateLayers(deltaTime);
-
-            // If the state machine is active and layers are also active,
-            // the layers override/blend on top of the state machine result.
-            // The base layer (index 0) of the layer stack starts from
-            // the state machine output when using Override mode.
-            // If no layers produced output, keep the state machine result.
+            UpdateLayers(deltaTime, baseTransforms);
         }
 
-        // ---- Step 4: Extract root motion before computing final skinning matrices ----
+        // ---- Step 4: Extract per-frame root motion delta before computing final skinning matrices ----
         if (enableRootMotion && boneCount > 0)
         {
             // Root bone is index 0 by convention
             XMMATRIX rootLocal = XMLoadFloat4x4(&blendResult.localTransforms[0]);
             XMMATRIX rootBind = XMLoadFloat4x4(&skeleton->bones[0].localBindPose);
 
-            // Extract translation delta: difference between animated and bind pose position
-            XMVECTOR animPos = rootLocal.r[3];
-            XMVECTOR bindPos = rootBind.r[3];
-            XMVECTOR posDelta = XMVectorSubtract(animPos, bindPos);
-
-            XMStoreFloat3(&rootMotionDelta, posDelta);
-
-            // Extract rotation delta
             XMVECTOR sAnim, rAnim, tAnim, sBind, rBind, tBind;
             XMMatrixDecompose(&sAnim, &rAnim, &tAnim, rootLocal);
             XMMatrixDecompose(&sBind, &rBind, &tBind, rootBind);
+            rAnim = XMQuaternionNormalize(rAnim);
+            rBind = XMQuaternionNormalize(rBind);
 
-            // Rotation delta = inverse(bindRot) * animRot
-            // For simplicity, store the animated rotation as the delta
-            // (assumes bind pose root rotation is identity or near-identity)
-            XMStoreFloat4(&rootMotionRotationDelta, rAnim);
+            // Identify which clip & unwrapped timeline drove the root bone this tick
+            std::shared_ptr<AnimationClip> activeRootClip = currentClip;
+            std::string activeClipName = currentClipName;
+            float unwrappedPrev = (hasPreviousRootMotion && previousRootClipName == activeClipName)
+                                      ? previousRootClipTime
+                                      : (preStateClipName == activeClipName ? preStateTime : 0.0f);
+            float unwrappedCurr = stateMachine.GetCurrentPlaybackTime();
+            bool clipLoops = activeRootClip && activeRootClip->loop;
 
-            // Zero out the root bone's translation so it doesn't move the mesh
+            if (!activeRootClip && !layers.empty())
+            {
+                activeClipName = layers[0].clipName;
+                activeRootClip = mgr.GetClip(activeClipName);
+                clipLoops = preLayer0Loop && activeRootClip && activeRootClip->loop;
+                unwrappedPrev = (preLayer0ClipName == activeClipName) ? preLayer0Time : 0.0f;
+                unwrappedCurr = unwrappedPrev + (preLayer0Playing ? deltaTime * preLayer0Speed : 0.0f);
+            }
+
+            XMVECTOR prevPos = tBind;
+            XMVECTOR prevRot = rBind;
+            const bool sameClipContinuity = hasPreviousRootMotion && (previousRootClipName == activeClipName);
+            if (sameClipContinuity)
+            {
+                prevPos = XMLoadFloat3(&previousRootPosition);
+                prevRot = XMQuaternionNormalize(XMLoadFloat4(&previousRootRotation));
+            }
+            else if (activeRootClip)
+            {
+                if (const BoneAnimation* rootCh = FindRootBoneChannel(*activeRootClip, *skeleton))
+                {
+                    float samplePrevTime = unwrappedPrev;
+                    if (activeRootClip->duration > 0.0f && activeRootClip->loop)
+                    {
+                        samplePrevTime = std::fmod(samplePrevTime, activeRootClip->duration);
+                        if (samplePrevTime < 0.0f)
+                            samplePrevTime += activeRootClip->duration;
+                    }
+                    XMFLOAT3 p0 = rootCh->InterpolatePosition(samplePrevTime);
+                    XMFLOAT4 r0 = rootCh->InterpolateRotation(samplePrevTime);
+                    prevPos = XMLoadFloat3(&p0);
+                    prevRot = XMQuaternionNormalize(XMLoadFloat4(&r0));
+                }
+            }
+
+            XMVECTOR posDelta = XMVectorSubtract(tAnim, prevPos);
+            XMVECTOR rotDelta = XMQuaternionNormalize(XMQuaternionMultiply(UnitQuatInverse(prevRot), rAnim));
+
+            // Handle forward loop wrap cleanly: (pose(duration) - pose(prevTime)) + (pose(t) - pose(0))
+            if (activeRootClip && activeRootClip->duration > 0.0f && clipLoops && unwrappedCurr > unwrappedPrev)
+            {
+                const float dur = activeRootClip->duration;
+                const int prevWrap = static_cast<int>(std::floor(unwrappedPrev / dur));
+                const int currWrap = static_cast<int>(std::floor(unwrappedCurr / dur));
+                if (currWrap > prevWrap)
+                {
+                    XMVECTOR posAtStart = tBind;
+                    XMVECTOR posAtEnd = tBind;
+                    XMVECTOR rotAtStart = rBind;
+                    XMVECTOR rotAtEnd = rBind;
+                    if (const BoneAnimation* rootCh = FindRootBoneChannel(*activeRootClip, *skeleton))
+                    {
+                        XMFLOAT3 pStart = rootCh->InterpolatePosition(0.0f);
+                        XMFLOAT3 pEnd = rootCh->InterpolatePosition(dur);
+                        XMFLOAT4 rStart = rootCh->InterpolateRotation(0.0f);
+                        XMFLOAT4 rEnd = rootCh->InterpolateRotation(dur);
+                        posAtStart = XMLoadFloat3(&pStart);
+                        posAtEnd = XMLoadFloat3(&pEnd);
+                        rotAtStart = XMQuaternionNormalize(XMLoadFloat4(&rStart));
+                        rotAtEnd = XMQuaternionNormalize(XMLoadFloat4(&rEnd));
+                    }
+
+                    const int extraFullLoops = currWrap - prevWrap - 1;
+                    XMVECTOR fullLoopPosDelta = XMVectorSubtract(posAtEnd, posAtStart);
+                    XMVECTOR tailDelta = XMVectorSubtract(posAtEnd, prevPos);
+                    XMVECTOR headDelta = XMVectorSubtract(tAnim, posAtStart);
+                    posDelta = XMVectorAdd(
+                        XMVectorAdd(tailDelta, XMVectorScale(fullLoopPosDelta, static_cast<float>(extraFullLoops))),
+                        headDelta);
+
+                    XMVECTOR qTail = XMQuaternionMultiply(UnitQuatInverse(prevRot), rotAtEnd);
+                    XMVECTOR qLoop = XMQuaternionMultiply(UnitQuatInverse(rotAtStart), rotAtEnd);
+                    XMVECTOR qHead = XMQuaternionMultiply(UnitQuatInverse(rotAtStart), rAnim);
+                    XMVECTOR qAccum = qTail;
+                    for (int loopIdx = 0; loopIdx < extraFullLoops; ++loopIdx)
+                    {
+                        qAccum = XMQuaternionMultiply(qAccum, qLoop);
+                    }
+                    rotDelta = XMQuaternionNormalize(XMQuaternionMultiply(qAccum, qHead));
+                }
+            }
+
+            XMStoreFloat3(&rootMotionDelta, posDelta);
+            XMStoreFloat4(&rootMotionRotationDelta, rotDelta);
+
+            XMStoreFloat3(&previousRootPosition, tAnim);
+            XMStoreFloat4(&previousRootRotation, rAnim);
+            previousRootClipName = activeClipName;
+            previousRootClipTime = unwrappedCurr;
+            hasPreviousRootMotion = true;
+
+            // Zero out the root bone's translation/rotation so it doesn't move the mesh
             // (the character controller applies rootMotionDelta to the entity position)
-            rootLocal.r[3] = bindPos;
-            // Restore root bone to bind pose rotation (movement is extracted)
             XMMATRIX rootCleaned = XMMatrixScalingFromVector(sAnim) * XMMatrixRotationQuaternion(rBind) *
-                                   XMMatrixTranslationFromVector(bindPos);
+                                   XMMatrixTranslationFromVector(tBind);
             XMStoreFloat4x4(&blendResult.localTransforms[0], rootCleaned);
         }
         else
         {
+            hasPreviousRootMotion = false;
             rootMotionDelta = {0.0f, 0.0f, 0.0f};
             rootMotionRotationDelta = {0.0f, 0.0f, 0.0f, 1.0f};
         }
@@ -554,24 +682,33 @@ namespace Spark::Animation
                                                     blendResult.finalTransforms);
 
         // ---- Step 6: Solve IK chains as a post-processing pass ----
-        // Save pre-IK local transforms for weight blending
-        std::vector<XMFLOAT4X4> preIKTransforms = blendResult.localTransforms;
-
+        bool anyIKActive = false;
         for (const auto& chain : ikChains)
         {
-            if (!chain.enabled)
+            if (!chain.enabled || chain.weight <= 0.0f)
                 continue;
+
+            const float clampedWeight = std::clamp(chain.weight, 0.0f, 1.0f);
+
+            // Capture pre-IK local transforms per-chain so overlapping chains compose
+            // instead of later chains clobbering earlier chain results.
+            std::vector<XMFLOAT4X4> preIKTransforms = blendResult.localTransforms;
+
+            // Solve at full weight and apply chain.weight exactly once here,
+            // preventing double-weighting (weight^2) on LookAt and FABRIK.
+            IKChain fullWeightChain = chain;
+            fullWeightChain.weight = 1.0f;
 
             switch (chain.type)
             {
             case IKType::TwoBone:
-                AnimationEvaluator::SolveTwoBoneIK(blendResult.localTransforms, *skeleton, chain);
+                AnimationEvaluator::SolveTwoBoneIK(blendResult.localTransforms, *skeleton, fullWeightChain);
                 break;
             case IKType::LookAt:
-                AnimationEvaluator::SolveLookAtIK(blendResult.localTransforms, *skeleton, chain);
+                AnimationEvaluator::SolveLookAtIK(blendResult.localTransforms, *skeleton, fullWeightChain);
                 break;
             case IKType::FABRIK:
-                AnimationEvaluator::SolveFABRIK(blendResult.localTransforms, *skeleton, chain);
+                AnimationEvaluator::SolveFABRIK(blendResult.localTransforms, *skeleton, fullWeightChain);
                 break;
 
             default:
@@ -580,8 +717,10 @@ namespace Spark::Animation
                 continue;
             }
 
-            // Apply IK weight blending: blend between pre-IK and post-IK for affected bones
-            if (chain.weight < 1.0f && chain.weight > 0.0f)
+            anyIKActive = true;
+
+            // Apply linear IK weight blending once between pre-IK and post-IK transforms
+            if (clampedWeight < 1.0f)
             {
                 for (int32_t boneIdx : chain.boneIndices)
                 {
@@ -594,9 +733,9 @@ namespace Spark::Animation
                         XMMatrixDecompose(&sPre, &rPre, &tPre, preIK);
                         XMMatrixDecompose(&sPost, &rPost, &tPost, postIK);
 
-                        XMVECTOR s = XMVectorLerp(sPre, sPost, chain.weight);
-                        XMVECTOR r = XMQuaternionSlerp(rPre, rPost, chain.weight);
-                        XMVECTOR t = XMVectorLerp(tPre, tPost, chain.weight);
+                        XMVECTOR s = XMVectorLerp(sPre, sPost, clampedWeight);
+                        XMVECTOR r = XMQuaternionNormalize(XMQuaternionSlerp(rPre, rPost, clampedWeight));
+                        XMVECTOR t = XMVectorLerp(tPre, tPost, clampedWeight);
 
                         XMMATRIX blended = XMMatrixScalingFromVector(s) * XMMatrixRotationQuaternion(r) *
                                            XMMatrixTranslationFromVector(t);
@@ -607,23 +746,10 @@ namespace Spark::Animation
         }
 
         // Recompute skinning matrices if any IK was applied
-        if (!ikChains.empty())
+        if (anyIKActive)
         {
-            bool anyIKActive = false;
-            for (const auto& chain : ikChains)
-            {
-                if (chain.enabled)
-                {
-                    anyIKActive = true;
-                    break;
-                }
-            }
-
-            if (anyIKActive)
-            {
-                AnimationEvaluator::ComputeSkinningMatrices(*skeleton, blendResult.localTransforms,
-                                                            blendResult.finalTransforms);
-            }
+            AnimationEvaluator::ComputeSkinningMatrices(*skeleton, blendResult.localTransforms,
+                                                        blendResult.finalTransforms);
         }
     }
 

@@ -359,6 +359,11 @@ def main() -> int:
     parser.add_argument("--gateway", required=True, type=existing_file)
     parser.add_argument("--module", required=True, type=existing_file)
     parser.add_argument("--probe", required=True, type=existing_file)
+    parser.add_argument(
+        "--expect-handoff-participant",
+        action="store_true",
+        help="require successful gateway admission with a module that publishes a handoff participant",
+    )
     parser.add_argument("--working-dir", type=Path, default=Path.cwd())
     args = parser.parse_args()
     working_dir = args.working_dir.resolve()
@@ -474,6 +479,21 @@ def main() -> int:
                 root / "gateway.log",
             )
             processes.append(gateway)
+            if not args.expect_handoff_participant:
+                # The registered SparkGame fixture has no handoff participant.
+                # Startup must fail closed rather than silently authorize handoffs.
+                require(gateway.wait(timeout=10) == 1, "gateway started without gameplay handoff participants")
+                require(
+                    "One or more authenticated local area-control endpoints are unavailable" in gateway.diagnostics(),
+                    "gateway failed for an unexpected reason instead of refusing unready participants",
+                )
+                request_graceful_stop(processes[0], server_stops[0], server_health[0])
+                request_graceful_stop(processes[1], server_stops[1], server_health[1], use_signal=True)
+                print(json.dumps({"passed": True, "servers": 2, "udpAdmissions": 2,
+                                  "gatewayReady": False, "missingParticipantRejected": True,
+                                  "gracefulShutdowns": 2}, sort_keys=True))
+                return 0
+
             gateway_status = wait_health(
                 gateway,
                 gateway_health,

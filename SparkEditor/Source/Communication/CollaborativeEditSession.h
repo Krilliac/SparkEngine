@@ -345,6 +345,8 @@ namespace SparkEditor
 
         // -- Node Locking --
 
+        // Editor-thread operation. Clients queue a request and return false until
+        // Update receives the host's grant. Call again or check IsLockedByLocal before editing.
         bool RequestLock(const std::string& nodeId);
         void ReleaseLock(const std::string& nodeId);
         PeerID GetLockOwner(const std::string& nodeId) const;

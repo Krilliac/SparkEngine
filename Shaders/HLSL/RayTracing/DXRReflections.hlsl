@@ -20,7 +20,11 @@ cbuffer RTConstants : register(b0)
     int MaxBounces;
     int SamplesPerPixel;
     float RoughnessThreshold;
-    float _Padding;
+    float AOPower;
+    float3 LightDirection;
+    float SoftShadowRadius;
+    float LightIntensity;
+    float3 _Padding;
 };
 
 struct RayPayload

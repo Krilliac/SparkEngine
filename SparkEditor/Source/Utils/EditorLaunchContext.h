@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -20,6 +21,47 @@ namespace SparkEditor
 {
     namespace LaunchContext
     {
+        /// Thread-safe, allocation-free validation of a borrowed quick-connect endpoint.
+        inline bool IsValidHostPort(std::string_view endpoint)
+        {
+            if (endpoint.empty())
+            {
+                return false;
+            }
+            for (const unsigned char character : endpoint)
+            {
+                if (!((character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') ||
+                      (character >= '0' && character <= '9') || character == '.' || character == '_' ||
+                      character == ':' || character == '[' || character == ']' || character == '-'))
+                {
+                    return false;
+                }
+            }
+            const size_t separator = endpoint.rfind(':');
+            if (separator == std::string_view::npos || separator == 0 || separator + 1 == endpoint.size())
+            {
+                return false;
+            }
+            const std::string_view host = endpoint.substr(0, separator);
+            if (host.front() == '[')
+            {
+                if (host.size() < 4 || host.back() != ']' || host.find(':') == std::string_view::npos ||
+                    host.substr(1, host.size() - 2).find_first_of("[]") != std::string_view::npos)
+                {
+                    return false;
+                }
+            }
+            else if (host.find_first_of(":[]") != std::string_view::npos)
+            {
+                return false;
+            }
+            unsigned int port = 0;
+            const char* first = endpoint.data() + separator + 1;
+            const char* last = endpoint.data() + endpoint.size();
+            const auto parsed = std::from_chars(first, last, port);
+            return parsed.ec == std::errc{} && parsed.ptr == last && port >= 1 && port <= 65535;
+        }
+
         inline std::filesystem::path PathFromUtf8(std::string_view path)
         {
             return std::filesystem::u8path(path.begin(), path.end());

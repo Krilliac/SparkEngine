@@ -80,6 +80,15 @@ namespace MMO
                 .count());
     }
 
+    uint64_t MMOAccountSystem::CurrentTimestamp() const
+    {
+#ifdef SPARK_TEST_MMO_AUTH_VERIFIER
+        if (m_timestampProvider)
+            return m_timestampProvider();
+#endif
+        return GetTimestamp();
+    }
+
     // === Registration ===
 
     AuthResult MMOAccountSystem::Register(const std::string& username, std::string_view password,
@@ -123,7 +132,7 @@ namespace MMO
         account.email = email;
         account.status = AccountStatus::Active;
         account.tier = AccountTier::Free;
-        account.createdAt = GetTimestamp();
+        account.createdAt = CurrentTimestamp();
 
         uint32_t id = account.accountId;
         m_accounts[id] = std::move(account);
@@ -143,7 +152,7 @@ namespace MMO
     {
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         AuthResult result;
-        uint64_t now = GetTimestamp();
+        uint64_t now = CurrentTimestamp();
 
         // Scan the complete account set for every username. Stopping at a match would make
         // lookup work depend on the account's container position, leaving a timing signal before
@@ -191,15 +200,25 @@ namespace MMO
 
         if (account->status == AccountStatus::Locked)
         {
-            result.errorMessage = "Account locked due to too many failed login attempts";
-            return result;
+            if (account->lockoutExpiry == 0 || account->lockoutExpiry > now)
+            {
+                result.errorMessage = "Account locked due to too many failed login attempts";
+                return result;
+            }
+            // Lockout expired
+            account->status = AccountStatus::Active;
+            account->failedLoginAttempts = 0;
+            account->lockoutExpiry = 0;
         }
 
         if (!passwordMatches)
         {
             account->failedLoginAttempts++;
             if (account->failedLoginAttempts >= MAX_FAILED_LOGINS)
+            {
                 account->status = AccountStatus::Locked;
+                account->lockoutExpiry = now + static_cast<uint64_t>(LOCKOUT_DURATION);
+            }
 
             // Log failed attempt
             LoginRecord record;
@@ -265,6 +284,7 @@ namespace MMO
         // Update account
         account->lastLogin = now;
         account->failedLoginAttempts = 0;
+        account->lockoutExpiry = 0;
 
         LoginRecord record;
         record.timestamp = now;
@@ -302,7 +322,13 @@ namespace MMO
     {
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         auto it = m_sessions.find(sessionToken);
-        return it != m_sessions.end() && it->second.authenticated;
+        if (it == m_sessions.end() || !it->second.authenticated)
+            return false;
+        const uint64_t now = CurrentTimestamp();
+        if (now > it->second.lastActivity && static_cast<float>(now - it->second.lastActivity) > SESSION_TIMEOUT)
+            return false;
+        it->second.lastActivity = now;
+        return true;
     }
 
     std::optional<SessionData> MMOAccountSystem::GetSession(const std::string& sessionToken) const
@@ -385,6 +411,11 @@ namespace MMO
         it->second.status = status;
         if (status == AccountStatus::Banned || status == AccountStatus::Suspended)
             it->second.banReason = reason;
+        if (status == AccountStatus::Active)
+        {
+            it->second.failedLoginAttempts = 0;
+            it->second.lockoutExpiry = 0;
+        }
         return true;
     }
 
@@ -398,7 +429,7 @@ namespace MMO
         it->second.status = AccountStatus::Banned;
         it->second.banReason = reason;
         it->second.banExpiry =
-            durationHours > 0 ? GetTimestamp() + static_cast<uint64_t>(durationHours * 3600) : 0; // 0 = permanent
+            durationHours > 0 ? CurrentTimestamp() + static_cast<uint64_t>(durationHours * 3600) : 0; // 0 = permanent
 
         // Kick active session
         for (auto sit = m_sessions.begin(); sit != m_sessions.end(); ++sit)
@@ -425,6 +456,7 @@ namespace MMO
             return false;
         it->second.status = AccountStatus::Active;
         it->second.banExpiry = 0;
+        it->second.lockoutExpiry = 0;
         it->second.banReason.clear();
         it->second.failedLoginAttempts = 0;
         return true;
@@ -447,11 +479,13 @@ namespace MMO
 
     void MMOAccountSystem::CleanExpiredSessions()
     {
-        uint64_t now = GetTimestamp();
+        uint64_t now = CurrentTimestamp();
         std::erase_if(m_sessions,
                       [&](const auto& entry)
                       {
                           const auto& session = entry.second;
+                          if (now <= session.lastActivity)
+                              return false;
                           float idleTime = static_cast<float>(now - session.lastActivity);
                           if (idleTime > SESSION_TIMEOUT)
                           {
@@ -466,7 +500,7 @@ namespace MMO
 
     void MMOAccountSystem::CleanExpiredBans()
     {
-        uint64_t now = GetTimestamp();
+        uint64_t now = CurrentTimestamp();
         for (auto& [id, acct] : m_accounts)
         {
             if (acct.status == AccountStatus::Banned && acct.banExpiry > 0 && acct.banExpiry <= now)
@@ -475,14 +509,12 @@ namespace MMO
                 acct.banExpiry = 0;
                 acct.banReason.clear();
             }
-            if (acct.status == AccountStatus::Locked)
+            if (acct.status == AccountStatus::Locked && acct.lockoutExpiry > 0 && acct.lockoutExpiry <= now)
             {
                 // Auto-unlock after lockout duration
-                if (acct.lastLogin > 0 && (now - acct.lastLogin) > static_cast<uint64_t>(LOCKOUT_DURATION))
-                {
-                    acct.status = AccountStatus::Active;
-                    acct.failedLoginAttempts = 0;
-                }
+                acct.status = AccountStatus::Active;
+                acct.failedLoginAttempts = 0;
+                acct.lockoutExpiry = 0;
             }
         }
     }
@@ -556,6 +588,12 @@ namespace MMO
     {
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         m_passwordVerifier = verifier;
+    }
+
+    void MMOAccountSystem::SetTimestampProvider(TimestampProvider provider)
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_mutex);
+        m_timestampProvider = provider;
     }
 #endif
 

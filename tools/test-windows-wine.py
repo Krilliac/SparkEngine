@@ -20,6 +20,7 @@ import signal
 import json
 import argparse
 import shutil
+import re
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Optional
@@ -128,13 +129,15 @@ def get_wine_env() -> dict:
 
 
 def wine_rc_ok(rc: int) -> bool:
-    """Check if a Wine return code indicates success.
+    """Only a clean process exit proves a successful Wine run."""
+    return rc == 0
 
-    Wine GUI (WIN32) applications often return 255 instead of 0 due to
-    a Wine quirk where wWinMain's return value isn't propagated when
-    stdout/stderr are piped. Both 0 and 255 are treated as success.
-    """
-    return rc == 0 or rc == 255
+
+def unit_test_counts(output: str) -> tuple[int, int]:
+    """Read summary counts without letting a later zero hide an earlier failure."""
+    passed = [int(n) for n in re.findall(r'(\d+)\s+(?:tests?\s+)?passed\b', output, re.IGNORECASE)]
+    failed = [int(n) for n in re.findall(r'(\d+)\s+(?:tests?\s+)?failed\b', output, re.IGNORECASE)]
+    return max(passed, default=0), max(failed, default=0)
 
 
 def run_wine(exe_path: str, args: list[str] = None, timeout: int = 60,
@@ -330,21 +333,12 @@ def phase_unit_tests(build_dir: Path):
                                   timeout=300, env=env)
 
     # Parse test output — match both "Tests: N passed" and "N tests passed"
-    import re
     lines = stdout.split('\n') if stdout else []
-    pass_count = 0
-    fail_count = 0
-    for line in lines:
-        m = re.search(r'(\d+)\s+passed', line, re.IGNORECASE)
-        if m:
-            pass_count = int(m.group(1))
-        m = re.search(r'(\d+)\s+failed', line, re.IGNORECASE)
-        if m:
-            fail_count = int(m.group(1))
+    pass_count, fail_count = unit_test_counts(stdout)
 
-    test("Unit tests execute under Wine", rc != -1,
+    test("Unit tests execute under Wine", rc == 0,
          f"rc={rc}", "unit-tests")
-    test("Unit tests pass", rc == 0 or pass_count > 0,
+    test("Unit tests pass", rc == 0 and pass_count > 0 and fail_count == 0,
          f"passed={pass_count} failed={fail_count} rc={rc}", "unit-tests")
 
     # Print last 30 lines of output for diagnostics
@@ -414,7 +408,7 @@ def phase_engine_live(build_dir: Path):
 
     fps = 60 / elapsed if elapsed > 0 and wine_rc_ok(rc) else 0
 
-    test("Engine launches under Wine", rc is not None and rc != -1,
+    test("Engine launches under Wine", rc == 0,
          f"rc={rc}, {elapsed:.1f}s for 60 frames ({fps:.1f} FPS)", "engine-live")
 
     # Check for D3D11 initialization (engine is a GUI app, may not output to stdout)
@@ -435,7 +429,7 @@ def phase_engine_live(build_dir: Path):
     print("\n  Launching SparkEngine.exe in headless mode (-test-frames 30)...")
     rc2, stdout2, stderr2 = run_wine(engine_exe, ["-headless", "-test-frames", "30"],
                                      timeout=30, env=env)
-    headless_ok = "headless" in stdout2.lower() or "headless" in stderr2.lower() or wine_rc_ok(rc2)
+    headless_ok = rc2 == 0
     test("Engine headless mode works", headless_ok,
          f"rc={rc2}", "engine-live")
 
@@ -557,18 +551,18 @@ def phase_stress_tests(build_dir: Path):
     # Stress test 2: Zero-frame exit
     print("  [5b] Zero-frame edge case...")
     rc, stdout, _ = run_wine(engine_exe, ["-test-frames", "1"] + lo, timeout=30, env=env)
-    test("Single-frame exit", wine_rc_ok(rc) or "[TEST]" in stdout,
+    test("Single-frame exit", rc == 0,
          f"rc={rc}", "stress")
 
     # Stress test 3: Run with intentionally bad arguments
     print("  [5c] Bad arguments handling...")
     rc, stdout, stderr = run_wine(engine_exe, ["-test-frames", "-1"], timeout=10, env=env)
-    test("Negative frame count handled", rc is not None,
+    test("Negative frame count handled", rc == 0,
          f"rc={rc} (should treat as 0 = infinite, or exit cleanly)", "stress")
 
     rc, stdout, stderr = run_wine(engine_exe, ["-test-frames", "notanumber"],
                                   timeout=10, env=env)
-    test("Non-numeric frame count handled", rc is not None,
+    test("Non-numeric frame count handled", rc == 0,
          f"rc={rc}", "stress")
 
     # Stress test 4: Concurrent instances
@@ -600,8 +594,9 @@ def phase_stress_tests(build_dir: Path):
         print("  [5e] Shuffled test execution...")
         rc, stdout, _ = run_wine(tests_exe, ["--shuffle", "42"],
                                  timeout=300, env=env)
-        test("Shuffled tests pass", rc == 0,
-             f"rc={rc}", "stress")
+        pass_count, fail_count = unit_test_counts(stdout)
+        test("Shuffled tests pass", rc == 0 and pass_count > 0 and fail_count == 0,
+             f"passed={pass_count} failed={fail_count} rc={rc}", "stress")
 
     # Stress test 6: Long-running test (60 frames at low res)
     print("  [5f] Extended run (60 frames at 320x240)...")
@@ -615,8 +610,8 @@ def phase_stress_tests(build_dir: Path):
 
     # Stress test 7: Headless stress
     print("  [5g] Headless mode stability...")
-    rc, stdout, _ = run_wine(engine_exe, ["-headless"], timeout=30, env=env)
-    test("Headless mode completes", wine_rc_ok(rc) or "headless" in stdout.lower(),
+    rc, stdout, _ = run_wine(engine_exe, ["-headless", "-test-frames", "30"], timeout=30, env=env)
+    test("Headless mode completes", rc == 0,
          f"rc={rc}", "stress")
 
 
@@ -685,7 +680,7 @@ def phase_break_it(build_dir: Path):
     bad_env["WINEPREFIX"] = "/tmp/spark-bad-wineprefix"
     rc, stdout, stderr = run_wine(engine_exe, ["-test-frames", "5"],
                                   timeout=20, env=bad_env)
-    test("Engine with fresh Wine prefix", rc is not None,
+    test("Engine with fresh Wine prefix", rc == 0,
          f"rc={rc}", "break")
 
     # Break test 4: No Vulkan ICD (force DXVK failure)
@@ -694,7 +689,7 @@ def phase_break_it(build_dir: Path):
     no_vk_env["VK_ICD_FILENAMES"] = "/nonexistent/path/fake_icd.json"
     rc, stdout, stderr = run_wine(engine_exe, ["-test-frames", "5"],
                                   timeout=15, env=no_vk_env)
-    test("Engine handles missing Vulkan gracefully", rc is not None,
+    test("Engine handles missing Vulkan gracefully", rc == 0,
          f"rc={rc} (may fallback to WineD3D or NullRHI)", "break")
 
     # Break test 5: Editor with extreme frame count

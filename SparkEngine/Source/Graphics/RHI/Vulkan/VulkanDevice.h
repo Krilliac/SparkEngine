@@ -14,6 +14,7 @@
 #include "../RHIDevice.h"
 #include "../RHIDeviceBase.h"
 #include "../RHIResources.h"
+#include "../DeferredDeletionQueue.h"
 
 // Vulkan availability is checked at build time
 #ifdef SPARK_VULKAN_SUPPORT
@@ -109,7 +110,8 @@ namespace Spark
             class VulkanBuffer : public IRHIBuffer
             {
               public:
-                VulkanBuffer(const RHIBufferDesc& desc, VkBuffer buffer, VkDeviceMemory memory, VkDevice device);
+                VulkanBuffer(const RHIBufferDesc& desc, VkBuffer buffer, VkDeviceMemory memory, VkDevice device,
+                             std::shared_ptr<DeferredDeletionQueue> deletionQueue = {});
                 ~VulkanBuffer() override;
 
                 const std::string& GetDebugName() const override { return m_desc.debugName; }
@@ -135,13 +137,15 @@ namespace Spark
                 VkDeviceMemory m_memory;
                 VkDevice m_deviceRef;
                 void* m_mappedPtr = nullptr;
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue;
             };
 
             class VulkanTexture : public IRHITexture
             {
               public:
                 VulkanTexture(const RHITextureDesc& desc, VkImage image, VkDeviceMemory memory, VkImageView imageView,
-                              VkDevice device, bool ownsImage = true);
+                              VkDevice device, bool ownsImage = true,
+                              std::shared_ptr<DeferredDeletionQueue> deletionQueue = {});
                 ~VulkanTexture() override;
 
                 const std::string& GetDebugName() const override { return m_desc.debugName; }
@@ -172,6 +176,7 @@ namespace Spark
                 VkDevice m_deviceRef;
                 VkImageLayout m_currentLayout = VK_IMAGE_LAYOUT_UNDEFINED;
                 bool m_ownsImage;
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue;
             };
 
             class VulkanShader : public IRHIShader
@@ -192,18 +197,21 @@ namespace Spark
                 size_t GetBytecodeSize() const override { return m_spirvCode.size(); }
 
                 VkShaderModule GetVkModule() const { return m_module; }
+                uint32_t GetBindingMask() const { return m_bindingMask; }
 
               private:
                 RHIShaderDesc m_desc;
                 VkShaderModule m_module;
                 VkDevice m_deviceRef;
                 std::vector<uint8_t> m_spirvCode;
+                uint32_t m_bindingMask = 0;
             };
 
             class VulkanSampler : public IRHISampler
             {
               public:
-                VulkanSampler(const RHISamplerDesc& desc, VkSampler sampler, VkDevice device);
+                VulkanSampler(const RHISamplerDesc& desc, VkSampler sampler, VkDevice device,
+                              std::shared_ptr<DeferredDeletionQueue> deletionQueue = {});
                 ~VulkanSampler() override;
 
                 const std::string& GetDebugName() const override { return m_debugName; }
@@ -220,13 +228,15 @@ namespace Spark
                 VkSampler m_sampler;
                 VkDevice m_deviceRef;
                 std::string m_debugName;
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue;
             };
 
             class VulkanPipelineState : public IRHIPipelineState
             {
               public:
                 VulkanPipelineState(const RHIPipelineStateDesc& desc, VkPipeline pipeline, VkPipelineLayout layout,
-                                    VkDevice device);
+                                    VkDevice device, std::shared_ptr<DeferredDeletionQueue> deletionQueue = {},
+                                    uint32_t bindingMask = 0);
                 ~VulkanPipelineState() override;
 
                 const std::string& GetDebugName() const override { return m_desc.debugName; }
@@ -238,12 +248,15 @@ namespace Spark
 
                 VkPipeline GetVkPipeline() const { return m_pipeline; }
                 VkPipelineLayout GetVkLayout() const { return m_layout; }
+                uint32_t GetBindingMask() const { return m_bindingMask; }
 
               private:
                 RHIPipelineStateDesc m_desc;
+                uint32_t m_bindingMask;
                 VkPipeline m_pipeline;
                 VkPipelineLayout m_layout;
                 VkDevice m_deviceRef;
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue;
             };
 
             // ============================================================================
@@ -389,7 +402,7 @@ namespace Spark
                 void ReleaseDescriptorSets(); ///< Frees pool sets of a completed/discarded recording
                 void ResumeRendering();
                 void SuspendRendering();
-                void FlushBindings();
+                bool FlushBindings();
 
                 VkDevice m_device;
                 VkCommandPool m_commandPool;
@@ -416,6 +429,7 @@ namespace Spark
                 bool m_renderingActive = false;
 
                 // Tracked pipeline state for redundant bind elimination (reset at Begin)
+                uint32_t m_requiredBindings = 0;
                 VkPipeline m_currentPipeline = VK_NULL_HANDLE;
                 VkPipelineLayout m_currentPipelineLayout = VK_NULL_HANDLE;
 
@@ -490,6 +504,10 @@ namespace Spark
                 VkCommandPool GetCommandPool() const { return m_commandPool; }
                 const QueueFamilyIndices& GetQueueFamilies() const { return m_queueFamilies; }
 
+                /// Resource destructors enqueue owned native handles. The device must outlive its resources.
+                /// Processed on the render thread after waiting for the reused frame fence.
+                std::shared_ptr<DeferredDeletionQueue> GetDeletionQueue() const { return m_deletionQueue; }
+
                 // Memory helpers
                 uint32_t FindMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties) const;
 
@@ -550,6 +568,10 @@ namespace Spark
 
                 // Frame synchronization
                 static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
+                // A list may also be submitted between EndFrame and BeginFrame. Its work is covered
+                // by the next EndFrame fence, so include that partial frame before counting slot waits.
+                std::shared_ptr<DeferredDeletionQueue> m_deletionQueue =
+                    std::make_shared<DeferredDeletionQueue>(MAX_FRAMES_IN_FLIGHT + 1);
                 uint32_t m_currentFrame = 0;
                 std::vector<VkFence> m_frameFences;
                 std::vector<VkSemaphore> m_renderFinishedSemaphores;

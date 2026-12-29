@@ -37,6 +37,9 @@ namespace Spark
             Read
         };
 
+        static constexpr uint32_t kMaxTagLength = 256;
+        static constexpr uint32_t kMaxStringLength = 16u * 1024u * 1024u;
+
         explicit FreezeBuffer(Mode mode) : m_mode(mode) {}
 
         FreezeBuffer(Mode mode, std::vector<uint8_t> data) : m_mode(mode), m_data(std::move(data)) {}
@@ -57,7 +60,7 @@ namespace Spark
             }
             else
             {
-                if (m_readPos + sizeof(T) > m_data.size())
+                if (m_readPos > m_data.size() || sizeof(T) > m_data.size() - m_readPos)
                 {
                     m_error = true;
                     return false;
@@ -85,14 +88,15 @@ namespace Spark
             }
             else
             {
-                size_t readAmount = std::min(savedSize, sizeof(T));
-                if (m_readPos + savedSize > m_data.size())
+                if (m_readPos > m_data.size() || savedSize > m_data.size() - m_readPos)
                 {
                     m_error = true;
                     return false;
                 }
+                const size_t readAmount = (std::min)(savedSize, sizeof(T));
                 std::memset(&value, 0, sizeof(T));
-                std::memcpy(&value, m_data.data() + m_readPos, readAmount);
+                if (readAmount > 0)
+                    std::memcpy(&value, m_data.data() + m_readPos, readAmount);
                 m_readPos += savedSize;
                 return true;
             }
@@ -109,8 +113,14 @@ namespace Spark
         {
             if (m_mode == Mode::Write)
             {
+                if (tag.size() > kMaxTagLength)
+                {
+                    m_error = true;
+                    return false;
+                }
                 uint32_t len = static_cast<uint32_t>(tag.size());
-                Freeze(len);
+                if (!Freeze(len))
+                    return false;
                 const auto* bytes = reinterpret_cast<const uint8_t*>(tag.data());
                 m_data.insert(m_data.end(), bytes, bytes + len);
                 return true;
@@ -120,7 +130,8 @@ namespace Spark
                 uint32_t len = 0;
                 if (!Freeze(len))
                     return false;
-                if (m_readPos + len > m_data.size())
+                if (len > kMaxTagLength || m_readPos > m_data.size() ||
+                    static_cast<size_t>(len) > m_data.size() - m_readPos)
                 {
                     m_error = true;
                     return false;
@@ -143,17 +154,26 @@ namespace Spark
          */
         bool FreezeString(std::string& value)
         {
-            uint32_t len = static_cast<uint32_t>(value.size());
-            if (!Freeze(len))
-                return false;
             if (m_mode == Mode::Write)
             {
+                if (value.size() > kMaxStringLength)
+                {
+                    m_error = true;
+                    return false;
+                }
+                uint32_t len = static_cast<uint32_t>(value.size());
+                if (!Freeze(len))
+                    return false;
                 const auto* bytes = reinterpret_cast<const uint8_t*>(value.data());
                 m_data.insert(m_data.end(), bytes, bytes + len);
             }
             else
             {
-                if (m_readPos + len > m_data.size())
+                uint32_t len = 0;
+                if (!Freeze(len))
+                    return false;
+                if (len > kMaxStringLength || m_readPos > m_data.size() ||
+                    static_cast<size_t>(len) > m_data.size() - m_readPos)
                 {
                     m_error = true;
                     return false;
@@ -260,6 +280,8 @@ namespace Spark
             return buffer.GetData();
         }
 
+        static constexpr uint32_t kMaxSubsystemCount = 4096;
+
         /**
          * @brief Restore all registered subsystems from a binary buffer.
          *
@@ -270,12 +292,12 @@ namespace Spark
             FreezeBuffer buffer(FreezeBuffer::Mode::Read, data);
 
             uint32_t version = 0;
-            buffer.Freeze(version);
-            if (version != m_saveVersion)
+            if (!buffer.Freeze(version) || version != m_saveVersion)
                 return false;
 
             uint32_t count = 0;
-            buffer.Freeze(count);
+            if (!buffer.Freeze(count) || count > kMaxSubsystemCount)
+                return false;
 
             if (count != static_cast<uint32_t>(m_subsystems.size()))
                 return false;

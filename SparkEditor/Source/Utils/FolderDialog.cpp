@@ -80,21 +80,23 @@ namespace SparkEditor::Utils
     bool BrowseForFolder(std::string& outPath, const char* title)
     {
 #ifdef _WIN32
-        BROWSEINFOA bi = {};
-        bi.lpszTitle = title;
+        const auto wideTitle = std::filesystem::u8path(title ? title : "Select Folder").wstring();
+        BROWSEINFOW bi = {};
+        bi.lpszTitle = wideTitle.c_str();
         bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
 
-        LPITEMIDLIST pidl = SHBrowseForFolderA(&bi);
+        LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
         if (pidl)
         {
-            char path[MAX_PATH];
-            if (SHGetPathFromIDListA(pidl, path))
+            wchar_t path[MAX_PATH]{};
+            const bool valid = SHGetPathFromIDListW(pidl, path) != FALSE;
+            CoTaskMemFree(pidl);
+            if (valid)
             {
-                outPath = path;
-                CoTaskMemFree(pidl);
+                const auto utf8 = std::filesystem::path(path).u8string();
+                outPath.assign(utf8.begin(), utf8.end());
                 return true;
             }
-            CoTaskMemFree(pidl);
         }
         return false;
 #else

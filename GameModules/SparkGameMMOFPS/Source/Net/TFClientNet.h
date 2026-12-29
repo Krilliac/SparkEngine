@@ -227,6 +227,7 @@ namespace Terrafront
         void OnCharListReply(const void* data, size_t size);
         void OnCharCreateReply(const void* data, size_t size);
         void OnCharDeleteReply(const void* data, size_t size);
+        void OnUnlockReply(const void* data, size_t size);
 #endif
 
         TFGameContext* m_ctx{nullptr};

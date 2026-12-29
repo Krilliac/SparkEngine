@@ -157,6 +157,42 @@ namespace Spark
         void RegisterTree(const std::string& treeId, std::unique_ptr<DialogueTree> tree);
 
         /**
+         * @brief Unregister a dialogue tree by ID.
+         *
+         * Defined inline so Windows SparkRuntime.dll game-module consumers never hit LNK2019.
+         * If an active conversation is currently using `treeId`, ends it cleanly before erasing.
+         *
+         * @param treeId Unique identifier of the tree to remove.
+         * @return true if a tree with that ID was found and removed.
+         */
+        bool UnregisterTree(const std::string& treeId)
+        {
+            if (m_trees.find(treeId) == m_trees.end())
+            {
+                return false;
+            }
+            if (m_state.isActive && m_state.treeId == treeId)
+            {
+                std::string endedTreeId = m_state.treeId;
+                m_state.isActive = false;
+                m_state.currentNodeId.clear();
+                m_state.treeId.clear();
+                m_state.waitingForInput = false;
+                m_state.nodeTimer = 0.0f;
+                const auto callbacksSnapshot = m_endCallbacks;
+                for (const auto& callback : callbacksSnapshot)
+                {
+                    if (callback)
+                    {
+                        callback(endedTreeId);
+                    }
+                }
+            }
+            m_trees.erase(treeId);
+            return true;
+        }
+
+        /**
      * @brief Start a conversation with a dialogue tree.
      * @param treeId Tree to start.
      * @return true if the tree was found and conversation started.

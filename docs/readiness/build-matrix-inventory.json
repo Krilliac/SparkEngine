@@ -589,7 +589,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2781,
+      "line": 2801,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -625,7 +625,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3797,
+      "line": 3819,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1369,7 +1369,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2781,
+      "line": 2801,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1517,7 +1517,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3797,
+      "line": 3819,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -2426,6 +2426,16 @@
       "definitionScope": [],
       "origin": "declaration",
       "resolved": true
+    },
+    {
+      "target": "Spark::SparkPublicSDK",
+      "kind": "alias",
+      "file": "CMakeLists.txt",
+      "line": 2020,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "non-build",
+      "resolved": false
     },
     {
       "target": "SparkAI",
@@ -3939,10 +3949,10 @@
       "target": "SparkGameFPS",
       "kind": "shared_library",
       "file": "GameModules/SparkGameFPS/CMakeLists.txt",
-      "line": 102,
+      "line": 103,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
@@ -4041,7 +4051,7 @@
       "target": "SparkGateway",
       "kind": "executable",
       "file": "SparkGateway/CMakeLists.txt",
-      "line": 39,
+      "line": 42,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -4312,6 +4322,41 @@
       "file": "Tests/CMakeLists.txt",
       "line": 906,
       "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "SparkPublicSDK",
+      "kind": "interface_library",
+      "file": "CMakeLists.txt",
+      "line": 2019,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "SparkPublicSDK",
+      "kind": "interface_library",
+      "file": "GameModules/SparkGameFPS/CMakeLists.txt",
+      "line": 76,
+      "conditionFrames": [
+        {
+          "id": "GameModules/SparkGameFPS/CMakeLists.txt:47",
+          "branch": 0,
+          "branches": [
+            "SPARK_GAME_FPS_STANDALONE"
+          ]
+        },
+        {
+          "id": "GameModules/SparkGameFPS/CMakeLists.txt:75",
+          "branch": 0,
+          "branches": [
+            "NOT TARGET Spark::SparkPublicSDK AND NOT TARGET SparkPublicSDK"
+          ]
+        }
+      ],
       "definitionScope": [],
       "origin": "declaration",
       "resolved": true
@@ -4655,17 +4700,17 @@
       "target": "glad",
       "kind": "static_library",
       "file": "CMakeLists.txt",
-      "line": 2498,
+      "line": 2518,
       "conditionFrames": [
         {
-          "id": "CMakeLists.txt:2493",
+          "id": "CMakeLists.txt:2513",
           "branch": 0,
           "branches": [
             "SPARK_OPENGL_AVAILABLE"
           ]
         },
         {
-          "id": "CMakeLists.txt:2497",
+          "id": "CMakeLists.txt:2517",
           "branch": 0,
           "branches": [
             "GLAD_FOUND"
@@ -5119,7 +5164,7 @@
       "target": "uninstall",
       "kind": "utility",
       "file": "CMakeLists.txt",
-      "line": 2844,
+      "line": 2864,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -5390,6 +5435,24 @@
           "origin": "declaration",
           "definitionScope": [],
           "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Spark::SparkPublicSDK",
+      "kind": "alias",
+      "buildable": false,
+      "origins": [
+        "non-build"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2020,
+          "kind": "alias",
+          "origin": "non-build",
+          "definitionScope": [],
+          "resolved": false
         }
       ]
     },
@@ -7656,14 +7719,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGameFPS/CMakeLists.txt",
-          "line": 102,
+          "line": 103,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -7843,7 +7906,7 @@
       "declarations": [
         {
           "file": "SparkGateway/CMakeLists.txt",
-          "line": 39,
+          "line": 42,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8183,6 +8246,32 @@
           "file": "Tests/CMakeLists.txt",
           "line": 906,
           "kind": "shared_library",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "SparkPublicSDK",
+      "kind": "interface_library",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2019,
+          "kind": "interface_library",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        },
+        {
+          "file": "GameModules/SparkGameFPS/CMakeLists.txt",
+          "line": 76,
+          "kind": "interface_library",
           "origin": "declaration",
           "definitionScope": [],
           "resolved": true
@@ -8643,7 +8732,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2498,
+          "line": 2518,
           "kind": "static_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -9245,7 +9334,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2844,
+          "line": 2864,
           "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],

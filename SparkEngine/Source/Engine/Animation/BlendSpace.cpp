@@ -123,6 +123,92 @@ namespace Spark::Animation
             Retriangulate();
         }
 
+        // Collinear / 1D fallback when no non-degenerate 2D triangles exist
+        if (m_triangles.empty())
+        {
+            // Find the farthest pair of samples to define the 1D line axis
+            size_t endA = 0;
+            size_t endB = 0;
+            float maxDistSq = -1.0f;
+            for (size_t i = 0; i < m_samples.size(); ++i)
+            {
+                for (size_t j = i + 1; j < m_samples.size(); ++j)
+                {
+                    float dx = m_samples[j].position.x - m_samples[i].position.x;
+                    float dy = m_samples[j].position.y - m_samples[i].position.y;
+                    float d2 = dx * dx + dy * dy;
+                    if (d2 > maxDistSq)
+                    {
+                        maxDistSq = d2;
+                        endA = i;
+                        endB = j;
+                    }
+                }
+            }
+
+            if (maxDistSq <= 1e-8f)
+            {
+                WeightedAnimation wa;
+                wa.animationName = m_samples[0].animationName;
+                wa.weight = 1.0f;
+                wa.playbackSpeed = m_samples[0].playbackSpeed;
+                result.animations.push_back(std::move(wa));
+                return result;
+            }
+
+            const XMFLOAT2 origin = m_samples[endA].position;
+            const float axisX = m_samples[endB].position.x - origin.x;
+            const float axisY = m_samples[endB].position.y - origin.y;
+            const float invLen = 1.0f / std::sqrt(maxDistSq);
+            const float dirX = axisX * invLen;
+            const float dirY = axisY * invLen;
+
+            struct ProjSample
+            {
+                size_t idx;
+                float proj;
+            };
+            std::vector<ProjSample> sorted;
+            sorted.reserve(m_samples.size());
+            for (size_t i = 0; i < m_samples.size(); ++i)
+            {
+                float p = (m_samples[i].position.x - origin.x) * dirX + (m_samples[i].position.y - origin.y) * dirY;
+                sorted.push_back({i, p});
+            }
+            std::sort(sorted.begin(), sorted.end(),
+                      [](const ProjSample& lhs, const ProjSample& rhs) { return lhs.proj < rhs.proj; });
+
+            const float qProj = (paramX - origin.x) * dirX + (paramY - origin.y) * dirY;
+            if (qProj <= sorted.front().proj)
+            {
+                const auto& s = m_samples[sorted.front().idx];
+                result.animations.push_back({s.animationName, 1.0f, s.playbackSpeed});
+                return result;
+            }
+            if (qProj >= sorted.back().proj)
+            {
+                const auto& s = m_samples[sorted.back().idx];
+                result.animations.push_back({s.animationName, 1.0f, s.playbackSpeed});
+                return result;
+            }
+
+            for (size_t i = 0; i + 1 < sorted.size(); ++i)
+            {
+                if (qProj >= sorted[i].proj && qProj <= sorted[i + 1].proj)
+                {
+                    float span = sorted[i + 1].proj - sorted[i].proj;
+                    float t = (span > 1e-6f) ? std::clamp((qProj - sorted[i].proj) / span, 0.0f, 1.0f) : 0.0f;
+                    const auto& sA = m_samples[sorted[i].idx];
+                    const auto& sB = m_samples[sorted[i + 1].idx];
+                    if ((1.0f - t) > 0.001f)
+                        result.animations.push_back({sA.animationName, 1.0f - t, sA.playbackSpeed});
+                    if (t > 0.001f)
+                        result.animations.push_back({sB.animationName, t, sB.playbackSpeed});
+                    return result;
+                }
+            }
+        }
+
         // Find containing triangle
         float weights[3] = {0.0f, 0.0f, 0.0f};
         int triIdx = FindContainingTriangle(paramX, paramY, weights);
@@ -133,16 +219,26 @@ namespace Spark::Animation
                 return result;
 
             const auto& tri = m_triangles[triIdx];
+            float clampedWeights[3] = {std::max(0.0f, weights[0]), std::max(0.0f, weights[1]),
+                                       std::max(0.0f, weights[2])};
+            float weightSum = clampedWeights[0] + clampedWeights[1] + clampedWeights[2];
+            if (weightSum > 1e-6f)
+            {
+                clampedWeights[0] /= weightSum;
+                clampedWeights[1] /= weightSum;
+                clampedWeights[2] /= weightSum;
+            }
+
             for (int i = 0; i < 3; ++i)
             {
                 if (tri.indices[i] >= m_samples.size())
                     continue;
-                if (weights[i] > 0.001f)
+                if (clampedWeights[i] > 0.001f)
                 {
                     const auto& sample = m_samples[tri.indices[i]];
                     WeightedAnimation wa;
                     wa.animationName = sample.animationName;
-                    wa.weight = weights[i];
+                    wa.weight = clampedWeights[i];
                     wa.playbackSpeed = sample.playbackSpeed;
                     result.animations.push_back(std::move(wa));
                 }
@@ -150,20 +246,107 @@ namespace Spark::Animation
         }
         else
         {
-            // Fallback: nearest sample
-            size_t nearest = FindNearestSample(paramX, paramY);
-            WeightedAnimation wa;
-            wa.animationName = m_samples[nearest].animationName;
-            wa.weight = 1.0f;
-            wa.playbackSpeed = m_samples[nearest].playbackSpeed;
-            result.animations.push_back(std::move(wa));
+            // Out-of-hull query: project smoothly onto the closest convex hull boundary edge
+            struct EdgeKey
+            {
+                uint32_t lo;
+                uint32_t hi;
+                bool operator==(const EdgeKey&) const = default;
+            };
+            std::vector<std::pair<EdgeKey, int>> edgeCounts;
+            edgeCounts.reserve(m_triangles.size() * 3);
+
+            auto addEdge = [&edgeCounts](uint32_t u, uint32_t v)
+            {
+                EdgeKey key{std::min(u, v), std::max(u, v)};
+                for (auto& [ek, count] : edgeCounts)
+                {
+                    if (ek == key)
+                    {
+                        ++count;
+                        return;
+                    }
+                }
+                edgeCounts.push_back({key, 1});
+            };
+
+            for (const auto& tri : m_triangles)
+            {
+                addEdge(tri.indices[0], tri.indices[1]);
+                addEdge(tri.indices[1], tri.indices[2]);
+                addEdge(tri.indices[2], tri.indices[0]);
+            }
+
+            bool foundEdge = false;
+            uint32_t bestA = 0;
+            uint32_t bestB = 0;
+            float bestT = 0.0f;
+            float bestDistSq = std::numeric_limits<float>::max();
+
+            for (const auto& [ek, count] : edgeCounts)
+            {
+                if (count != 1)
+                    continue;
+                if (ek.lo >= m_samples.size() || ek.hi >= m_samples.size())
+                    continue;
+
+                const auto& pA = m_samples[ek.lo].position;
+                const auto& pB = m_samples[ek.hi].position;
+                float abx = pB.x - pA.x;
+                float aby = pB.y - pA.y;
+                float abLenSq = abx * abx + aby * aby;
+                float t = 0.0f;
+                if (abLenSq > 1e-8f)
+                {
+                    t = ((paramX - pA.x) * abx + (paramY - pA.y) * aby) / abLenSq;
+                    t = std::clamp(t, 0.0f, 1.0f);
+                }
+                float cx = pA.x + t * abx;
+                float cy = pA.y + t * aby;
+                float dx = paramX - cx;
+                float dy = paramY - cy;
+                float distSq = dx * dx + dy * dy;
+                if (distSq < bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    bestA = ek.lo;
+                    bestB = ek.hi;
+                    bestT = t;
+                    foundEdge = true;
+                }
+            }
+
+            if (foundEdge)
+            {
+                float wA = 1.0f - bestT;
+                float wB = bestT;
+                if (wA > 0.001f)
+                {
+                    const auto& sA = m_samples[bestA];
+                    result.animations.push_back({sA.animationName, wA, sA.playbackSpeed});
+                }
+                if (wB > 0.001f)
+                {
+                    const auto& sB = m_samples[bestB];
+                    result.animations.push_back({sB.animationName, wB, sB.playbackSpeed});
+                }
+            }
+            else
+            {
+                size_t nearest = FindNearestSample(paramX, paramY);
+                WeightedAnimation wa;
+                wa.animationName = m_samples[nearest].animationName;
+                wa.weight = 1.0f;
+                wa.playbackSpeed = m_samples[nearest].playbackSpeed;
+                result.animations.push_back(std::move(wa));
+            }
         }
 
         return result;
     }
 
     // =========================================================================
-    // Triangulation (Simplified Bowyer-Watson)
+    // Triangulation (Bowyer-Watson with enforced CCW orientation)
     // =========================================================================
 
     void BlendSpace2D::Retriangulate() const
@@ -193,57 +376,110 @@ namespace Spark::Animation
 
         float dx = maxX - minX;
         float dy = maxY - minY;
-        float dMax = std::max(dx, dy);
+        float dMax = std::max({dx, dy, 1.0f});
         float midX = (minX + maxX) * 0.5f;
         float midY = (minY + maxY) * 0.5f;
 
-        // Create a super-triangle that encloses all points
-        // Super-triangle vertices are appended to a temporary list
+        // Detect 1D collinear / degenerate sample layouts before Bowyer-Watson
+        // (Evaluate() handles empty m_triangles via exact 1D projection).
+        bool hasNonCollinear = false;
+        const double x0 = static_cast<double>(m_samples[0].position.x);
+        const double y0 = static_cast<double>(m_samples[0].position.y);
+        for (size_t i = 1; i < n && !hasNonCollinear; ++i)
+        {
+            double ux = static_cast<double>(m_samples[i].position.x) - x0;
+            double uy = static_cast<double>(m_samples[i].position.y) - y0;
+            if (ux * ux + uy * uy <= 1e-12)
+                continue;
+            for (size_t j = i + 1; j < n; ++j)
+            {
+                double vx = static_cast<double>(m_samples[j].position.x) - x0;
+                double vy = static_cast<double>(m_samples[j].position.y) - y0;
+                if (std::fabs(ux * vy - uy * vx) > 1e-6 * static_cast<double>(dMax) * static_cast<double>(dMax))
+                {
+                    hasNonCollinear = true;
+                    break;
+                }
+            }
+        }
+        if (!hasNonCollinear)
+        {
+            return;
+        }
+
         struct Point
         {
-            float x, y;
+            double x, y;
         };
         std::vector<Point> points;
         points.reserve(n + 3);
 
         for (const auto& s : m_samples)
         {
-            points.push_back({s.position.x, s.position.y});
+            points.push_back({static_cast<double>(s.position.x), static_cast<double>(s.position.y)});
         }
 
-        // Super-triangle vertices at indices n, n+1, n+2
-        points.push_back({midX - 2.0f * dMax, midY - dMax});
-        points.push_back({midX + 2.0f * dMax, midY - dMax});
-        points.push_back({midX, midY + 2.0f * dMax});
+        // Generous CCW super-triangle vertices at indices n, n+1, n+2
+        const double superSpan = static_cast<double>(dMax) * 10.0;
+        points.push_back({static_cast<double>(midX) - 2.0 * superSpan, static_cast<double>(midY) - superSpan});
+        points.push_back({static_cast<double>(midX) + 2.0 * superSpan, static_cast<double>(midY) - superSpan});
+        points.push_back({static_cast<double>(midX), static_cast<double>(midY) + 2.0 * superSpan});
 
-        // Initial triangle is the super-triangle
+        auto Orient2D = [&points](uint32_t ai, uint32_t bi, uint32_t ci) -> double
+        {
+            return (points[bi].x - points[ai].x) * (points[ci].y - points[ai].y) -
+                   (points[bi].y - points[ai].y) * (points[ci].x - points[ai].x);
+        };
+
         struct Tri
         {
             uint32_t a, b, c;
         };
-        std::vector<Tri> tris;
-        tris.push_back({static_cast<uint32_t>(n), static_cast<uint32_t>(n + 1), static_cast<uint32_t>(n + 2)});
-
-        // Circumcircle test lambda
-        auto InCircumcircle = [&points](uint32_t ai, uint32_t bi, uint32_t ci, uint32_t pi) -> bool
+        auto MakeCCWTri = [&Orient2D](uint32_t a, uint32_t b, uint32_t c) -> Tri
         {
-            float ax = points[ai].x - points[pi].x;
-            float ay = points[ai].y - points[pi].y;
-            float bx = points[bi].x - points[pi].x;
-            float by = points[bi].y - points[pi].y;
-            float cx = points[ci].x - points[pi].x;
-            float cy = points[ci].y - points[pi].y;
-
-            float det = ax * (by * (cx * cx + cy * cy) - cy * (bx * bx + by * by)) -
-                        ay * (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) +
-                        (ax * ax + ay * ay) * (bx * cy - by * cx);
-            return det > 0.0f;
+            if (Orient2D(a, b, c) < 0.0)
+                std::swap(b, c);
+            return Tri{a, b, c};
         };
 
-        // Insert points one at a time
+        std::vector<Tri> tris;
+        tris.push_back(
+            MakeCCWTri(static_cast<uint32_t>(n), static_cast<uint32_t>(n + 1), static_cast<uint32_t>(n + 2)));
+
+        // Circumcircle test for strictly CCW triangles (det > 0 => inside)
+        auto InCircumcircle = [&points](uint32_t ai, uint32_t bi, uint32_t ci, uint32_t pi) -> bool
+        {
+            const double ax = points[ai].x - points[pi].x;
+            const double ay = points[ai].y - points[pi].y;
+            const double bx = points[bi].x - points[pi].x;
+            const double by = points[bi].y - points[pi].y;
+            const double cx = points[ci].x - points[pi].x;
+            const double cy = points[ci].y - points[pi].y;
+
+            const double det = ax * (by * (cx * cx + cy * cy) - cy * (bx * bx + by * by)) -
+                               ay * (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) +
+                               (ax * ax + ay * ay) * (bx * cy - by * cx);
+            return det > 1e-12;
+        };
+
+        // Insert unique sample points one at a time
         for (uint32_t i = 0; i < static_cast<uint32_t>(n); ++i)
         {
-            // Find all triangles whose circumcircle contains the new point
+            // Skip duplicate sample coordinates to keep triangulation well-conditioned
+            bool duplicate = false;
+            for (uint32_t prev = 0; prev < i; ++prev)
+            {
+                const double ex = points[i].x - points[prev].x;
+                const double ey = points[i].y - points[prev].y;
+                if (ex * ex + ey * ey <= 1e-10)
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate)
+                continue;
+
             std::vector<Tri> badTriangles;
             std::vector<Tri> goodTriangles;
 
@@ -259,7 +495,9 @@ namespace Spark::Animation
                 }
             }
 
-            // Find the boundary polygon (edges of bad triangles not shared by two bad triangles)
+            if (badTriangles.empty())
+                continue;
+
             struct Edge
             {
                 uint32_t a, b;
@@ -278,7 +516,6 @@ namespace Spark::Animation
                         if (&other == &tri)
                             continue;
 
-                        // Check if this edge exists in the other triangle (in either direction)
                         uint32_t ov[3] = {other.a, other.b, other.c};
                         for (int j = 0; j < 3; ++j)
                         {
@@ -301,20 +538,26 @@ namespace Spark::Animation
                 }
             }
 
-            // Create new triangles from boundary edges to the new point
+            // Create new strictly CCW triangles from boundary edges to the new point
             tris = std::move(goodTriangles);
             for (const auto& edge : polygon)
             {
-                tris.push_back({edge.a, edge.b, i});
+                if (std::fabs(Orient2D(edge.a, edge.b, i)) <= 1e-12)
+                    continue;
+                tris.push_back(MakeCCWTri(edge.a, edge.b, i));
             }
         }
 
-        // Remove triangles referencing super-triangle vertices
+        // Remove triangles referencing super-triangle vertices or having zero area
         size_t validTriCount = 0;
         for (const auto& tri : tris)
         {
             if (tri.a >= static_cast<uint32_t>(n) || tri.b >= static_cast<uint32_t>(n) ||
                 tri.c >= static_cast<uint32_t>(n))
+            {
+                continue;
+            }
+            if (Orient2D(tri.a, tri.b, tri.c) <= 1e-8)
             {
                 continue;
             }
@@ -401,15 +644,15 @@ namespace Spark::Animation
         float dot12 = v1x * v2x + v1y * v2y;
 
         float denom = dot00 * dot11 - dot01 * dot01;
-        if (std::abs(denom) < 0.0001f)
+        if (std::abs(denom) < 1e-6f)
         {
             return false; // Degenerate triangle
         }
 
         float invDenom = 1.0f / denom;
-        v = (dot00 * dot12 - dot01 * dot02) * invDenom;
-        w = (dot11 * dot02 - dot01 * dot12) * invDenom;
-        u = 1.0f - v - w;
+        v = (dot11 * dot02 - dot01 * dot12) * invDenom; // weight for B (v0 = B - A)
+        w = (dot00 * dot12 - dot01 * dot02) * invDenom; // weight for C (v1 = C - A)
+        u = 1.0f - v - w;                               // weight for A
 
         // Allow small epsilon for edge cases
         constexpr float kEpsilon = -0.001f;

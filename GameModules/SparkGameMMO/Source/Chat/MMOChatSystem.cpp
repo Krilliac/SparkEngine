@@ -251,7 +251,7 @@ namespace MMO
             netMsg.channel = Spark::Net::ChannelType::ReliableOrdered;
             netMsg.payload = EncodeWirePayload(channel, msg.senderName, text);
 
-            if (channel == ChatChannel::Global)
+            if (channel == ChatChannel::Global && netMgr->GetRole() == Spark::Net::NetworkRole::Server)
             {
                 netMgr->BroadcastMessage(netMsg);
             }
