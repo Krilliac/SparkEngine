@@ -26,9 +26,20 @@ namespace Spark::Graphics
     bool RenderPipeline::Initialize(RenderDevice* device)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
-        SPARK_VALIDATE_NOT_NULL_RET(Spark::LogCategory::Graphics, device, false);
+        if (!device || m_executing)
+        {
+            return false;
+        }
+        // A default-constructed device is supported for graph analysis without a swap chain.
+        auto* engine = m_renderGraph ? nullptr : m_graphicsEngine;
+        InitializeForAnalysis();
+        if ((device->GetWidth() || device->GetHeight()) && !Resize(device->GetWidth(), device->GetHeight()))
+        {
+            Shutdown();
+            return false;
+        }
+        m_graphicsEngine = engine;
         m_device = device;
-        m_renderGraph = std::make_unique<RenderGraph>("MainPipeline");
         BuildDefaultPasses();
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "RenderPipeline initialized with %zu default passes",
                        m_passes.size());
@@ -37,147 +48,66 @@ namespace Spark::Graphics
 
     bool RenderPipeline::InitializeForGraphicsEngine(GraphicsEngine* engine)
     {
-        if (!engine || !engine->m_context)
+        if (!engine || !engine->m_context || !engine->m_device || m_executing)
         {
             return false;
         }
+        InitializeForAnalysis();
+        if (!Resize(engine->GetWindowWidth(), engine->GetWindowHeight()))
+        {
+            Shutdown();
+            return false;
+        }
         m_graphicsEngine = engine;
-        m_renderGraph = std::make_unique<RenderGraph>("MainPipeline");
         BuildDefaultPasses(true);
         return true;
     }
 
-    void RenderPipeline::Shutdown()
+    bool RenderPipeline::PrepareGraphicsFrame()
     {
-        SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
-        SPARK_LOG_INFO(Spark::LogCategory::Graphics, "RenderPipeline shutting down (%zu passes)", m_passes.size());
-        m_passes.clear();
-        m_renderGraph.reset();
-        m_device = nullptr;
-        m_graphicsEngine = nullptr;
-    }
-
-    /// Executes a single frame: re-sorts passes if dirty, builds the render graph
-    /// from enabled passes, compiles it (dependency sort + dead-pass culling), then executes.
-    void RenderPipeline::ExecuteFrame(const DirectX::XMMATRIX& viewMatrix, const DirectX::XMMATRIX& projMatrix,
-                                      const DirectX::XMFLOAT3& cameraPos,
-                                      const std::vector<GameObject*>& visibleObjects)
-    {
-        SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
-        if ((!m_device && !m_graphicsEngine) || !m_renderGraph)
+        auto& engine = *m_graphicsEngine;
+        if (!engine.m_context || !engine.m_device || !Resize(engine.GetWindowWidth(), engine.GetWindowHeight()) ||
+            !std::isfinite(engine.GetNearPlane()) || !std::isfinite(engine.GetFarPlane()) ||
+            engine.GetNearPlane() <= 0.0f || engine.GetNearPlane() >= engine.GetFarPlane())
         {
-            return;
+            return false;
         }
 
-        // Store per-frame camera state for pass lambdas
-        m_frameView = viewMatrix;
-        m_frameProj = projMatrix;
-        m_frameCameraPos = cameraPos;
-
-        // Sort passes if registrations changed
-        if (m_passesDirty)
+        // Shadow and lighting passes consume the same Light instances. Correct bad parameters
+        // before either pass runs, avoiding dirtying the shadow cache for unchanged directions.
+        if (auto* lighting = engine.GetLightingSystem())
         {
-            SortPasses();
-            m_passesDirty = false;
-        }
-
-        // Build the render graph for this frame
-        m_renderGraph->Clear();
-        m_renderGraph->GetBlackboard().Clear();
-
-        for (const auto& pass : m_passes)
-        {
-            if (pass.enabled && pass.setupFn)
+            for (const auto& light : lighting->GetLights())
             {
-                pass.setupFn(*m_renderGraph);
-            }
-        }
-
-        const auto& nodes = m_renderGraph->GetPasses();
-        if (m_executionMode == ExecutionMode::RenderGraphBased)
-        {
-            // All registered callbacks can modify the external scene target, including
-            // overlays with no declared outputs. Version a virtual import to serialize
-            // those writes without allocating an extra texture or assuming a final phase.
-            if (!nodes.empty())
-            {
-                auto frame = m_renderGraph->Import("PipelineFrame", nullptr);
-                for (const auto& node : nodes)
+                if (!light)
                 {
-                    RenderGraphBuilder builder(*m_renderGraph, *node);
-                    builder.Read(frame);
-                    frame = builder.Write(frame);
+                    continue;
+                }
+                light->SetIntensity(LightIntensity(light->GetIntensity()));
+                if (light->GetType() == LightType::Point || light->GetType() == LightType::Spot)
+                {
+                    light->SetRange(LightRange(light->GetRange()));
+                }
+                if (light->GetType() == LightType::Directional || light->GetType() == LightType::Spot)
+                {
+                    const auto& v = light->GetDirection();
+                    const auto dir = NormalizeLightDirection(v);
+                    if (v.x != dir.x || v.y != dir.y || v.z != dir.z)
+                    {
+                        light->SetDirection(dir);
+                    }
+                }
+                if (light->GetType() == LightType::Spot)
+                {
+                    const float angle = light->GetSpotAngle();
+                    if (!std::isfinite(angle) || angle <= 0.0f || angle >= 180.0f)
+                    {
+                        light->SetSpotAngle(45.0f);
+                    }
                 }
             }
-            m_renderGraph->Compile();
         }
-
-        m_frameObjects.assign(visibleObjects.begin(), visibleObjects.end());
-        try
-        {
-            if (m_executionMode == ExecutionMode::Sequential)
-            {
-                // This pipeline uses an analysis-only graph. GraphicsEngine owns the targets.
-                const RenderGraphResourceRegistry registry(m_renderGraph->GetResources());
-                for (const auto& node : nodes)
-                {
-                    node->Execute(registry);
-                }
-            }
-            else
-            {
-                m_renderGraph->Execute();
-            }
-        }
-        catch (...)
-        {
-            m_frameObjects.clear();
-            throw;
-        }
-        m_frameObjects.clear();
-    }
-
-    /// Registers a named render pass at a given phase. Replaces any existing pass with the same name.
-    /// Marks the pass list dirty so it will be re-sorted before the next frame execution.
-    void RenderPipeline::RegisterPass(const std::string& name, PassPhase phase, PassSetupFn setupFn, int priority)
-    {
-        SPARK_VALIDATE_NOT_EMPTY(Spark::LogCategory::Graphics, name);
-        SPARK_LOG_DEBUG(Spark::LogCategory::Graphics, "Registering render pass '%s'", name.c_str());
-        // Remove existing pass with same name
-        RemovePass(name);
-
-        RegisteredPass pass;
-        pass.name = name;
-        pass.phase = phase;
-        pass.setupFn = std::move(setupFn);
-        pass.priority = priority;
-        pass.enabled = true;
-
-        m_passes.push_back(std::move(pass));
-        m_passesDirty = true;
-    }
-
-    void RenderPipeline::RemovePass(const std::string& name)
-    {
-        auto it = std::remove_if(m_passes.begin(), m_passes.end(),
-                                 [&name](const RegisteredPass& p) { return p.name == name; });
-        if (it != m_passes.end())
-        {
-            m_passes.erase(it, m_passes.end());
-            m_passesDirty = true;
-        }
-    }
-
-    void RenderPipeline::SetPassEnabled(const std::string& name, bool enabled)
-    {
-        for (auto& pass : m_passes)
-        {
-            if (pass.name == name)
-            {
-                pass.enabled = enabled;
-                return;
-            }
-        }
+        return true;
     }
 
     std::string RenderPipeline::Console_GetPipelineStats() const
@@ -244,7 +174,9 @@ namespace Spark::Graphics
                     [this](const RenderGraphResourceRegistry& /*resources*/)
                     {
                         if (!m_graphicsEngine || !m_graphicsEngine->m_settings.shadows)
+                        {
                             return;
+                        }
 
                         // Rasterize the shadow casters from each shadow-casting
                         // light's point of view. This has to happen here rather
@@ -257,7 +189,9 @@ namespace Spark::Graphics
                         // made every atlas tile look one frame staler than it was.
                         LightingSystem* lightingSystem = m_graphicsEngine->GetLightingSystem();
                         if (!lightingSystem)
+                        {
                             return;
+                        }
 
                         const std::vector<GraphicsEngine::MeshDrawCommand> drawList = m_graphicsEngine->GetDrawList();
                         lightingSystem->RenderShadowMaps(
@@ -287,7 +221,8 @@ namespace Spark::Graphics
                                  },
                                  [this](const RenderGraphResourceRegistry&)
                                  {
-                                     if (!m_graphicsEngine || !m_graphicsEngine->m_context)
+                                     if (!m_graphicsEngine || !m_graphicsEngine->m_context ||
+                                         !m_graphicsEngine->m_renderTargetView)
                                      {
                                          return;
                                      }
@@ -310,7 +245,7 @@ namespace Spark::Graphics
                      {
                          graph.AddPass(
                              "GeometryPass", RenderGraphPassType::Graphics,
-                             [&graph](RenderGraphBuilder& builder)
+                             [this, &graph](RenderGraphBuilder& builder)
                              {
                                  auto& data = graph.GetBlackboard().Add<GBufferPassData>();
 
@@ -323,8 +258,8 @@ namespace Spark::Graphics
                                  colorDesc.usage = RenderTargetUsage::RenderTarget | RenderTargetUsage::ShaderResource;
                                  colorDesc.clearColor = {0.0f, 0.0f, 0.0f, 1.0f};
 
-                                 colorDesc.width = 1920;
-                                 colorDesc.height = 1080;
+                                 colorDesc.width = m_width;
+                                 colorDesc.height = m_height;
                                  colorDesc.format = RenderTargetFormat::RGBA8_UNORM;
                                  data.albedo = builder.Create("GBuffer_Albedo", colorDesc);
                                  data.albedo = builder.Write(data.albedo);
@@ -346,8 +281,8 @@ namespace Spark::Graphics
 
                                  // Depth (D32)
                                  RenderGraphTextureDesc depthDesc{};
-                                 depthDesc.width = 1920;
-                                 depthDesc.height = 1080;
+                                 depthDesc.width = m_width;
+                                 depthDesc.height = m_height;
                                  depthDesc.depth = 1;
                                  depthDesc.arraySize = 1;
                                  depthDesc.mipLevels = 1;
@@ -369,8 +304,12 @@ namespace Spark::Graphics
                              },
                              [this](const RenderGraphResourceRegistry& /*resources*/)
                              {
-                                 if (!m_graphicsEngine)
+                                 if (!m_graphicsEngine || !m_graphicsEngine->m_context ||
+                                     !m_graphicsEngine->m_gBufferRTVs[0] || !m_graphicsEngine->m_gBufferRTVs[1] ||
+                                     !m_graphicsEngine->m_gBufferRTVs[2])
+                                 {
                                      return;
+                                 }
 
                                  // Fill G-buffer using GraphicsEngine's deferred geometry pass.
                                  // FillGBuffer renders all opaque objects into the MRT layout.
@@ -389,14 +328,14 @@ namespace Spark::Graphics
                      {
                          graph.AddPass(
                              "LightingPass", RenderGraphPassType::Graphics,
-                             [&graph](RenderGraphBuilder& builder)
+                             [this, &graph](RenderGraphBuilder& builder)
                              {
                                  auto& data = graph.GetBlackboard().Add<LightingPassData>();
 
                                  // HDR colour output
                                  RenderGraphTextureDesc hdrDesc{};
-                                 hdrDesc.width = 1920;
-                                 hdrDesc.height = 1080;
+                                 hdrDesc.width = m_width;
+                                 hdrDesc.height = m_height;
                                  hdrDesc.depth = 1;
                                  hdrDesc.arraySize = 1;
                                  hdrDesc.mipLevels = 1;
@@ -412,13 +351,21 @@ namespace Spark::Graphics
                                  if (gbufferData)
                                  {
                                      if (gbufferData->albedo.IsValid())
+                                     {
                                          builder.Read(gbufferData->albedo);
+                                     }
                                      if (gbufferData->normals.IsValid())
+                                     {
                                          builder.Read(gbufferData->normals);
+                                     }
                                      if (gbufferData->material.IsValid())
+                                     {
                                          builder.Read(gbufferData->material);
+                                     }
                                      if (gbufferData->depth.IsValid())
+                                     {
                                          builder.Read(gbufferData->depth);
+                                     }
                                  }
 
                                  // Read shadow atlas
@@ -432,8 +379,11 @@ namespace Spark::Graphics
                              },
                              [this](const RenderGraphResourceRegistry& /*resources*/)
                              {
-                                 if (!m_graphicsEngine)
+                                 if (!m_graphicsEngine || !m_graphicsEngine->m_context ||
+                                     !m_graphicsEngine->m_renderTargetView)
+                                 {
                                      return;
+                                 }
 
                                  // Resolve accumulated lighting against the G-buffer
                                  m_graphicsEngine->LightingPass(m_frameView, m_frameProj);
@@ -448,14 +398,14 @@ namespace Spark::Graphics
                      {
                          graph.AddPass(
                              "PostProcessPass", RenderGraphPassType::Graphics,
-                             [&graph](RenderGraphBuilder& builder)
+                             [this, &graph](RenderGraphBuilder& builder)
                              {
                                  auto& data = graph.GetBlackboard().Add<PostProcessPassData>();
 
                                  // LDR output after tonemapping
                                  RenderGraphTextureDesc ldrDesc{};
-                                 ldrDesc.width = 1920;
-                                 ldrDesc.height = 1080;
+                                 ldrDesc.width = m_width;
+                                 ldrDesc.height = m_height;
                                  ldrDesc.depth = 1;
                                  ldrDesc.arraySize = 1;
                                  ldrDesc.mipLevels = 1;
@@ -478,17 +428,24 @@ namespace Spark::Graphics
                                  if (gbufferData)
                                  {
                                      if (gbufferData->depth.IsValid())
+                                     {
                                          builder.Read(gbufferData->depth);
+                                     }
                                      if (gbufferData->motion.IsValid())
+                                     {
                                          builder.Read(gbufferData->motion);
+                                     }
                                  }
 
                                  builder.SideEffect();
                              },
                              [this](const RenderGraphResourceRegistry& /*resources*/)
                              {
-                                 if (!m_graphicsEngine)
+                                 if (!m_graphicsEngine || !m_graphicsEngine->m_context ||
+                                     !m_graphicsEngine->m_renderTargetView || !m_graphicsEngine->m_backBufferSRV)
+                                 {
                                      return;
+                                 }
 
                                  // Delegate to GraphicsEngine's post-processing pipeline
                                  m_graphicsEngine->RenderPostProcessing();
@@ -525,13 +482,6 @@ namespace Spark::Graphics
                                  // graph and that the LDR target is available for compositing.
                              });
                      });
-    }
-
-    /// Stable sort keeps registration order for equal phase and priority.
-    void RenderPipeline::SortPasses()
-    {
-        std::stable_sort(m_passes.begin(), m_passes.end(), [](const RegisteredPass& a, const RegisteredPass& b)
-                         { return a.phase == b.phase ? a.priority < b.priority : a.phase < b.phase; });
     }
 
 } // namespace Spark::Graphics

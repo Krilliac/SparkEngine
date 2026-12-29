@@ -160,7 +160,15 @@ namespace SparkEditor
         EndPanel();
     }
 
-    void SceneStatisticsPanel::Shutdown() {}
+    void SceneStatisticsPanel::Shutdown()
+    {
+        m_world = nullptr;
+        m_totalEntities = 0;
+        m_componentCounts.clear();
+        m_hasRenderStats = false;
+        m_hasPhysicsStats = false;
+        EditorPanel::Shutdown();
+    }
 
     void SceneStatisticsPanel::RenderEntityStats()
     {

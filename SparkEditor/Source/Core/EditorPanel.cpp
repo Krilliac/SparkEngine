@@ -20,6 +20,20 @@ namespace SparkEditor
         SPARK_WARN_IF(Spark::LogCategory::Editor, id.empty(), "EditorPanel created with empty id");
     }
 
+    EditorPanel::~EditorPanel()
+    {
+        m_stateChangeCallback = nullptr;
+        m_isFocused = false;
+        m_isInitialized = false;
+    }
+
+    void EditorPanel::Shutdown()
+    {
+        m_stateChangeCallback = nullptr;
+        m_isFocused = false;
+        m_isInitialized = false;
+    }
+
     const char* EditorPanel::CategoryIcon(PanelCategory category)
     {
         switch (category)

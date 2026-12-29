@@ -171,7 +171,7 @@ namespace SparkEditor
 
     LiveEditBridge::~LiveEditBridge()
     {
-        Disconnect();
+        Shutdown();
     }
 
     bool LiveEditBridge::Connect(const std::string& address, uint16_t port, const std::string& editorName)
@@ -186,12 +186,19 @@ namespace SparkEditor
         SPARK_VALIDATE_RET(Spark::LogCategory::Editor, !address.empty(), false);
         SPARK_VALIDATE_RET(Spark::LogCategory::Editor, port > 0, false);
         SPARK_VALIDATE_RET(Spark::LogCategory::Editor, !editorName.empty(), false);
+        if (editorName.size() > kCollabMaxUserNameBytes)
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Editor, "LiveEditBridge: editorName exceeds max length (%zu).",
+                           editorName.size());
+            return false;
+        }
 
         if (m_connected.load(std::memory_order_acquire))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Editor, "LiveEditBridge already connected.");
             return false;
         }
+        Disconnect();
 
         if (!endpointPolicy.IsValid())
         {
@@ -230,7 +237,8 @@ namespace SparkEditor
         localAddress.sin_family = AF_INET;
         localAddress.sin_port = 0;
         localAddress.sin_addr.s_addr = htonl(endpointPolicy.BindAddress());
-        if (::bind(ToNativeSocket(m_socket), reinterpret_cast<const sockaddr*>(&localAddress), sizeof(localAddress)) != 0)
+        if (::bind(ToNativeSocket(m_socket), reinterpret_cast<const sockaddr*>(&localAddress), sizeof(localAddress)) !=
+            0)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Editor,
                             "LiveEditBridge: Failed to bind the configured local interface");
@@ -248,8 +256,7 @@ namespace SparkEditor
             CloseConnectionSocket();
             return false;
         }
-        const int connectResult =
-            ::connect(ToNativeSocket(m_socket), reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+        const int connectResult = ::connect(ToNativeSocket(m_socket), reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
         const bool connectPending = connectResult == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK;
         fd_set writeSet;
         FD_ZERO(&writeSet);
@@ -273,8 +280,7 @@ namespace SparkEditor
             CloseConnectionSocket();
             return false;
         }
-        const int connectResult =
-            ::connect(ToNativeSocket(m_socket), reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+        const int connectResult = ::connect(ToNativeSocket(m_socket), reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
         pollfd pfd{};
         pfd.fd = ToNativeSocket(m_socket);
         pfd.events = POLLOUT;
@@ -282,9 +288,9 @@ namespace SparkEditor
         {
             int socketError = 0;
             socklen_t socketErrorLength = sizeof(socketError);
-            connectOk = ::getsockopt(ToNativeSocket(m_socket), SOL_SOCKET, SO_ERROR, &socketError,
-                                     &socketErrorLength) == 0 &&
-                        socketError == 0;
+            connectOk =
+                ::getsockopt(ToNativeSocket(m_socket), SOL_SOCKET, SO_ERROR, &socketError, &socketErrorLength) == 0 &&
+                socketError == 0;
         }
         if (fcntl(ToNativeSocket(m_socket), F_SETFL, flags) != 0)
             connectOk = false;
@@ -336,8 +342,24 @@ namespace SparkEditor
         }
         CloseConnectionSocket();
 
+        {
+            std::lock_guard<std::mutex> lock(m_editMutex);
+            std::queue<EditMessage> empty;
+            std::swap(m_pendingEdits, empty);
+        }
+
+        m_serverAddress.clear();
+        m_serverPort = 0;
+        m_serverAddressNumeric = 0;
+        m_editorName.clear();
+
         if (wasConnected)
             SPARK_LOG_INFO(Spark::LogCategory::Editor, "LiveEditBridge: Disconnected from AreaServer.");
+    }
+
+    void LiveEditBridge::Shutdown()
+    {
+        Disconnect();
     }
 
     void LiveEditBridge::PushEdit(const EditMessage& edit)
@@ -345,7 +367,28 @@ namespace SparkEditor
         if (!m_connected.load(std::memory_order_acquire))
             return;
 
+        if (edit.nodeId.empty() || edit.nodeId.size() > kCollabMaxIdentifierBytes ||
+            edit.componentType.size() > kCollabMaxIdentifierBytes ||
+            edit.propertyName.size() > kCollabMaxIdentifierBytes ||
+            static_cast<uint8_t>(edit.type) > static_cast<uint8_t>(EditMessageType::ComponentModified))
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Editor, "LiveEditBridge: Rejecting malformed EditMessage.");
+            return;
+        }
+        const auto wireProbe = SerializeEditForServer(edit);
+        if (wireProbe.size() > kCollabMaxFrameBytes)
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Editor,
+                           "LiveEditBridge: Rejecting oversized EditMessage (%zu bytes > %u max).", wireProbe.size(),
+                           kCollabMaxFrameBytes);
+            return;
+        }
+
         std::lock_guard<std::mutex> lock(m_editMutex);
+        while (m_pendingEdits.size() >= kMaxPendingEdits)
+        {
+            m_pendingEdits.pop();
+        }
         m_pendingEdits.push(edit);
     }
 

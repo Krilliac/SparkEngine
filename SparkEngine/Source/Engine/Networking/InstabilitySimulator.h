@@ -159,6 +159,9 @@ namespace Spark::Net
         /// @return Number of delayed packets discarded.
         size_t DiscardPacketsThroughLifecycle(uint64_t lifecycleEpoch);
 
+        /// Drop only this peer's delayed sends. Epoch zero belongs to generic simulator users.
+        void DiscardPeerPackets(uint64_t lifecycleEpoch, uint64_t destinationKey);
+
         /// @brief Release all queued packets and reset state
         void Shutdown();
 

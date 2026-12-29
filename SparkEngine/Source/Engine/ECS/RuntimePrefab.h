@@ -39,6 +39,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -154,25 +155,33 @@ namespace Spark::ECS
          */
         [[nodiscard]] std::vector<PrefabComponentData> GetEffectiveComponents() const
         {
-            constexpr int kMaxParentDepth = 32;
-            std::vector<const RuntimePrefab*> lineage;
+            constexpr size_t kMaxParentDepth = 32;
+            std::array<const RuntimePrefab*, kMaxParentDepth> lineage{};
+            size_t lineageCount = 0;
             const RuntimePrefab* cursor = this;
-            int depth = 0;
-            while (cursor != nullptr && depth < kMaxParentDepth)
+            while (cursor != nullptr && lineageCount < kMaxParentDepth)
             {
-                if (std::find(lineage.begin(), lineage.end(), cursor) != lineage.end())
+                bool seen = false;
+                for (size_t i = 0; i < lineageCount; ++i)
+                {
+                    if (lineage[i] == cursor)
+                    {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (seen)
                 {
                     break;
                 }
-                lineage.push_back(cursor);
+                lineage[lineageCount++] = cursor;
                 cursor = cursor->m_parent;
-                ++depth;
             }
 
             std::vector<PrefabComponentData> merged;
-            for (auto it = lineage.rbegin(); it != lineage.rend(); ++it)
+            for (size_t idx = lineageCount; idx > 0; --idx)
             {
-                for (const auto& comp : (*it)->m_components)
+                for (const auto& comp : lineage[idx - 1]->m_components)
                 {
                     auto existing = std::find_if(merged.begin(), merged.end(), [&](const PrefabComponentData& c)
                                                  { return c.typeName == comp.typeName; });

@@ -53,7 +53,7 @@ namespace SparkEditor
         /**
      * @brief Destructor
      */
-        ~SceneViewPanel() override = default;
+        ~SceneViewPanel() override;
 
         /**
      * @brief Initialize the scene view panel
@@ -119,7 +119,9 @@ namespace SparkEditor
                 m_requestFocusOnNextRender = true;
             m_gizmoDragging = false;
             m_gizmoDragAxis = -1;
+            m_gizmoHoverAxis = -1;
             m_gizmoDragEntity = entt::null;
+            m_selectedEntityId = 0;
         }
 
         /// @brief Wire the EditorUI document-selection sink (same Unit C2

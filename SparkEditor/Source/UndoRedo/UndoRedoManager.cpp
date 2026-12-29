@@ -34,14 +34,44 @@ namespace SparkEditor
     void UndoRedoManager::ExecuteCommand(std::unique_ptr<EditorCommand> command)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
-        if (!command)
+        if (!command || command->IsNoOp())
         {
             return;
         }
 
-        // Try to merge with the last command (e.g., continuous transform drags)
+        if (m_transactionActive)
+        {
+            if (!m_activeTransactionCommands.empty() && m_activeTransactionCommands.back()->MergeWith(command.get()))
+            {
+                DispatchScope dispatchScope;
+                command->Execute();
+                return;
+            }
+            {
+                DispatchScope dispatchScope;
+                command->Execute();
+            }
+            m_activeTransactionCommands.push_back(std::move(command));
+            return;
+        }
+
+        // Never coalesce across a transient checkpoint or a MarkSaved() boundary:
+        // an edit after Save must record a distinct undo step so Undo returns
+        // cleanly to the saved state.
         const bool atTransientBarrier = m_transientSessionActive && m_undoStack.size() == m_transientUndoCheckpoint;
-        if (!atTransientBarrier && !m_undoStack.empty() && m_undoStack.back()->MergeWith(command.get()))
+        const bool atSavedBarrier = m_savedStateReachable && m_undoStack.size() == m_savedUndoIndex;
+
+        // Executing any new command truncates the redo tail. If the saved snapshot
+        // lived in that redo tail (m_savedUndoIndex > m_undoStack.size()), it is
+        // now permanently unreachable until the next MarkSaved().
+        if (m_savedStateReachable && m_savedUndoIndex > m_undoStack.size())
+        {
+            m_savedStateReachable = false;
+        }
+
+        // Try to merge with the last command (e.g., continuous transform drags)
+        if (!atTransientBarrier && !atSavedBarrier && !m_undoStack.empty() &&
+            m_undoStack.back()->MergeWith(command.get()))
         {
             DispatchScope dispatchScope;
             command->Execute();
@@ -138,12 +168,13 @@ namespace SparkEditor
 
     bool UndoRedoManager::CanUndo() const
     {
-        return !m_undoStack.empty() && (!m_transientSessionActive || m_undoStack.size() > m_transientUndoCheckpoint);
+        return !m_transactionActive && !m_undoStack.empty() &&
+               (!m_transientSessionActive || m_undoStack.size() > m_transientUndoCheckpoint);
     }
 
     bool UndoRedoManager::CanRedo() const
     {
-        return !m_redoStack.empty();
+        return !m_transactionActive && !m_redoStack.empty();
     }
 
     std::string UndoRedoManager::GetUndoDescription() const
@@ -181,25 +212,35 @@ namespace SparkEditor
 
     void UndoRedoManager::Clear()
     {
+        const bool wasDirty = HasUnsavedChanges();
         m_undoStack.clear();
         m_redoStack.clear();
         m_transientSavedRedoStack.clear();
         m_transientUndoCheckpoint = 0;
-        // Note: m_editSequence/m_savedSequence are deliberately untouched —
-        // clearing the history does not revert document edits, so the
-        // unsaved-changes state must survive a history clear.
+        m_transientSessionActive = false;
+        m_transactionActive = false;
+        m_activeTransactionCommands.clear();
+        m_transactionDescription.clear();
+        // Clearing the history does not revert in-memory document edits: if the
+        // document had unsaved changes before Clear(), keep it dirty until MarkSaved().
+        // If it was clean at the moment of Clear(), the empty stack (index 0) is clean.
+        m_savedStateReachable = !wasDirty;
+        m_savedUndoIndex = 0;
         NotifyStackChanged();
     }
 
     bool UndoRedoManager::BeginTransientSession()
     {
-        if (m_transientSessionActive)
+        if (m_transientSessionActive || m_transactionActive)
+        {
             return false;
+        }
 
         m_transientSessionActive = true;
         m_transientUndoCheckpoint = m_undoStack.size();
         m_transientEditSequence = m_editSequence;
-        m_transientSavedSequence = m_savedSequence;
+        m_transientSavedStateReachable = m_savedStateReachable;
+        m_transientSavedUndoIndex = m_savedUndoIndex;
         m_transientSavedRedoStack = std::move(m_redoStack);
         NotifyStackChanged();
         return true;
@@ -208,14 +249,21 @@ namespace SparkEditor
     bool UndoRedoManager::RollbackTransientSession()
     {
         if (!m_transientSessionActive)
+        {
             return false;
+        }
+        if (m_transactionActive)
+        {
+            CancelTransaction();
+        }
 
         if (m_undoStack.size() > m_transientUndoCheckpoint)
             m_undoStack.erase(m_undoStack.begin() + static_cast<std::ptrdiff_t>(m_transientUndoCheckpoint),
                               m_undoStack.end());
         m_redoStack = std::move(m_transientSavedRedoStack);
         m_editSequence = m_transientEditSequence;
-        m_savedSequence = m_transientSavedSequence;
+        m_savedStateReachable = m_transientSavedStateReachable;
+        m_savedUndoIndex = m_transientSavedUndoIndex;
         m_transientSessionActive = false;
         TrimUndoStack();
         NotifyStackChanged();
@@ -225,8 +273,18 @@ namespace SparkEditor
     bool UndoRedoManager::CommitTransientSession()
     {
         if (!m_transientSessionActive)
+        {
             return false;
+        }
+        if (m_transactionActive)
+        {
+            CancelTransaction();
+        }
 
+        if (m_savedStateReachable && m_savedUndoIndex > m_undoStack.size())
+        {
+            m_savedStateReachable = false;
+        }
         m_transientSavedRedoStack.clear();
         m_transientSessionActive = false;
         TrimUndoStack();
@@ -234,14 +292,107 @@ namespace SparkEditor
         return true;
     }
 
+    bool UndoRedoManager::BeginTransaction(const std::string& description)
+    {
+        if (m_transactionActive)
+        {
+            return false;
+        }
+        m_transactionActive = true;
+        m_transactionDescription = description.empty() ? "Transaction" : description;
+        m_activeTransactionCommands.clear();
+        return true;
+    }
+
+    bool UndoRedoManager::CommitTransaction()
+    {
+        if (!m_transactionActive)
+        {
+            return false;
+        }
+        m_transactionActive = false;
+        std::string description = std::move(m_transactionDescription);
+        m_transactionDescription.clear();
+
+        if (m_activeTransactionCommands.empty())
+        {
+            return false;
+        }
+
+        auto composite = std::make_unique<CompositeCommand>(description);
+        for (auto& sub : m_activeTransactionCommands)
+        {
+            composite->AddCommand(std::move(sub));
+        }
+        m_activeTransactionCommands.clear();
+
+        if (composite->IsNoOp())
+        {
+            return false;
+        }
+
+        if (m_savedStateReachable && m_savedUndoIndex > m_undoStack.size())
+        {
+            m_savedStateReachable = false;
+        }
+
+        m_undoStack.push_back(std::move(composite));
+        ++m_editSequence;
+        m_redoStack.clear();
+
+        if (!m_transientSessionActive)
+        {
+            TrimUndoStack();
+        }
+        NotifyStackChanged();
+        return true;
+    }
+
+    bool UndoRedoManager::CancelTransaction()
+    {
+        if (!m_transactionActive)
+        {
+            return false;
+        }
+        m_transactionActive = false;
+        m_transactionDescription.clear();
+
+        DispatchScope dispatchScope;
+        for (auto it = m_activeTransactionCommands.rbegin(); it != m_activeTransactionCommands.rend(); ++it)
+        {
+            if (*it)
+            {
+                (*it)->Undo();
+            }
+        }
+        m_activeTransactionCommands.clear();
+        return true;
+    }
+
     void UndoRedoManager::MarkSaved()
     {
-        m_savedSequence = m_editSequence;
+        if (m_transactionActive && !m_activeTransactionCommands.empty())
+        {
+            m_savedStateReachable = false;
+            return;
+        }
+        m_savedStateReachable = true;
+        m_savedUndoIndex = m_undoStack.size();
     }
 
     bool UndoRedoManager::HasUnsavedChanges() const
     {
-        return m_editSequence != m_savedSequence;
+        return (m_transactionActive && !m_activeTransactionCommands.empty()) || !m_savedStateReachable ||
+               m_undoStack.size() != m_savedUndoIndex;
+    }
+
+    void UndoRedoManager::SetMaxStackDepth(size_t depth)
+    {
+        m_maxStackDepth = depth;
+        if (!m_transientSessionActive)
+        {
+            TrimUndoStack();
+        }
     }
 
     void UndoRedoManager::SetOnStackChanged(std::function<void()> callback)
@@ -262,6 +413,17 @@ namespace SparkEditor
         while (m_undoStack.size() > m_maxStackDepth)
         {
             m_undoStack.erase(m_undoStack.begin());
+            if (m_savedStateReachable)
+            {
+                if (m_savedUndoIndex == 0)
+                {
+                    m_savedStateReachable = false;
+                }
+                else
+                {
+                    --m_savedUndoIndex;
+                }
+            }
         }
     }
 

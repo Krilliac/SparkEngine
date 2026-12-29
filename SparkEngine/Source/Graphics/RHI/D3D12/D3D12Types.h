@@ -763,7 +763,8 @@ namespace Spark
                 /**
                  * @brief Inserts a resource barrier transition.
                  * @param resource    The texture whose state is changing.
-                 * @param stateBefore The current resource state.
+                 * @param stateBefore Caller-observed state. Equal arguments are a no-op. Otherwise the
+                 *                    tracked state includes pending transitions and takes precedence.
                  * @param stateAfter  The desired resource state.
                  */
                 void TransitionBarrier(D3D12Texture* resource, D3D12_RESOURCE_STATES stateBefore,
@@ -799,6 +800,12 @@ namespace Spark
                 ID3D12CommandAllocator* GetAllocator() const { return m_commandAllocator.Get(); }
 
               private:
+                friend class D3D12Device;
+                // A partial upload queues a matched pair around the copy. Outside the pair
+                // every mip and slice shares D3D12Texture's tracked state.
+                void QueueTransition(ID3D12Resource* resource, UINT subresource, D3D12_RESOURCE_STATES before,
+                                     D3D12_RESOURCE_STATES after);
+
                 /// Linear cursor into the page a list is currently filling.
                 struct TablePage
                 {
@@ -834,6 +841,8 @@ namespace Spark
                 std::array<D3D12_GPU_VIRTUAL_ADDRESS, DefaultRootLayout::kConstantBufferCount> m_constantBuffers = {};
                 uint32_t m_dirtyConstantBuffers = 0; ///< Bit i: root CBV i must be re-set.
                 std::array<D3D12_CPU_DESCRIPTOR_HANDLE, DefaultRootLayout::kShaderResourceSlots> m_shaderResources = {};
+                // Non-owning identities only. Native resources follow the descriptor retirement fence.
+                std::array<ID3D12Resource*, DefaultRootLayout::kShaderResourceSlots> m_shaderResourceIds = {};
                 std::array<D3D12_CPU_DESCRIPTOR_HANDLE, DefaultRootLayout::kSamplerSlots> m_samplers = {};
                 uint32_t m_boundShaderResources = 0; ///< Bit i: SRV slot i holds a view.
                 uint32_t m_boundSamplers = 0;        ///< Bit i: sampler slot i holds a sampler.

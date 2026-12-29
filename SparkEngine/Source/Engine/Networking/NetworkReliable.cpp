@@ -3,7 +3,7 @@
  * @brief Reliable channel logic for NetworkManager
  *
  * Extracted from NetworkManager.cpp — implements ACK handling, duplicate
- * detection, sequence tracking, ordered delivery, and sequence pruning.
+ * detection, sequence tracking, ordered delivery, and bounded receive history.
  *
  * All reliability state is keyed per peer (PeerState): every client numbers
  * its reliable stream independently from 1, so the server must track dedup,
@@ -12,8 +12,8 @@
  */
 
 #include "NetworkManager.h"
-#include "../../Utils/ContainerUtils.h"
 #include "../../Utils/Validate.h"
+#include <bit>
 #include <cstring>
 
 #ifdef SendMessage
@@ -42,18 +42,25 @@ namespace Spark::Net
     void NetworkManager::HandleAck(const NetworkMessage& msg)
     {
         // ACK payload: [4 bytes ackSequence] [4 bytes ackBitfield]
-        if (msg.payload.size() < 8)
+        auto found = m_peers.find(GetIncomingPeerKey(msg));
+        if (msg.payload.size() != 8 || found == m_peers.end())
+        {
             return;
-
+        }
         uint32_t ackSeq = 0;
         uint32_t ackBits = 0;
         std::memcpy(&ackSeq, msg.payload.data(), 4);
         std::memcpy(&ackBits, msg.payload.data() + 4, 4);
-
-        // Only the sending peer's outgoing stream is covered by this ACK.
-        // Erasing from a shared map would let client A's ACK delete messages
-        // still in flight to client B — silent permanent loss.
-        PeerState& peer = GetPeerState(GetIncomingPeerKey(msg));
+        if constexpr (std::endian::native == std::endian::big)
+        {
+            ackSeq = std::byteswap(ackSeq);
+            ackBits = std::byteswap(ackBits);
+        }
+        if (ackSeq == 0)
+        {
+            return;
+        }
+        PeerState& peer = found->second;
 
         // Compute RTT from the ACKed sequence's original send time (only if not retransmitted)
         auto origIt = peer.reliableOriginalSendTime.find(ackSeq);
@@ -65,7 +72,9 @@ namespace Spark::Net
             {
                 float sampleRTT = m_serverTime - origIt->second;
                 if (sampleRTT > 0.0f && sampleRTT < m_connectionTimeout)
+                {
                     UpdateRTTEstimate(sampleRTT);
+                }
             }
         }
 
@@ -91,89 +100,128 @@ namespace Spark::Net
         }
     }
 
+    void NetworkManager::SendPeerAck(ClientID peerKey, SequenceNumber sequence, uint32_t bits)
+    {
+        if constexpr (std::endian::native == std::endian::big)
+        {
+            sequence = std::byteswap(sequence);
+            bits = std::byteswap(bits);
+        }
+        NetworkMessage ack;
+        ack.type = MessageType::Ack;
+        ack.channel = ChannelType::Unreliable;
+        ack.senderID = m_localClientID;
+        ack.payload.resize(8);
+        std::memcpy(ack.payload.data(), &sequence, 4);
+        std::memcpy(ack.payload.data() + 4, &bits, 4);
+        if (GetRole() != NetworkRole::Server)
+        {
+            SendMessage(ack);
+        }
+        else if (peerKey != INVALID_CLIENT)
+        {
+            SendToClient(peerKey, ack);
+        }
+    }
+
     void NetworkManager::SendAckPacket()
     {
-        // One ACK per peer, covering only that peer's incoming stream. A merged
-        // broadcast ACK would make client B erase unacked messages the server
-        // never received just because client A's identically-numbered message
-        // arrived.
-        const bool isServer = (GetRole() == NetworkRole::Server);
-        for (auto& [peerKey, peer] : m_peers)
+        for (const auto& [key, peer] : m_peers)
         {
             if (peer.remoteSequenceHighest == 0)
-                continue; // Nothing to acknowledge for this peer
-
-            // Unknown senders (senderID 0 on the server) have no address to
-            // ACK back to; their retransmissions age out on their side.
-            if (isServer && peerKey == INVALID_CLIENT)
+            {
                 continue;
-
-            NetworkMessage ack;
-            ack.type = MessageType::Ack;
-            ack.channel = ChannelType::Unreliable; // ACKs are unreliable (redundancy handles loss)
-            ack.senderID = m_localClientID;
-            ack.payload.resize(8);
-            std::memcpy(ack.payload.data(), &peer.remoteSequenceHighest, 4);
-            std::memcpy(ack.payload.data() + 4, &peer.ackBitfield, 4);
-
-            if (isServer)
-                SendToClient(peerKey, ack);
-            else
-                SendMessage(ack);
-        }
-    }
-
-    // --------------------------------------------------------------------------
-    // Duplicate detection
-    // --------------------------------------------------------------------------
-
-    bool NetworkManager::IsDuplicateSequence(const PeerState& peer, SequenceNumber seq) const
-    {
-        bool dup = Spark::ContainerUtils::Contains(peer.receivedSequences, seq);
-        if (dup)
-        {
-            SPARK_LOG_DEBUG(Spark::LogCategory::Network, "Duplicate sequence %u detected — suppressing", seq);
-        }
-        return dup;
-    }
-
-    void NetworkManager::RecordReceivedSequence(PeerState& peer, SequenceNumber seq)
-    {
-        peer.receivedSequences[seq] = m_serverTime;
-
-        // Serial-number comparison keeps the ACK window correct when a long-lived
-        // stream wraps past 0xFFFFFFFF back to 1: the wrapped sequence is newer.
-        if (peer.remoteSequenceHighest == 0 || IsSequenceNewer(seq, peer.remoteSequenceHighest))
-        {
-            if (peer.remoteSequenceHighest == 0)
-            {
-                // First sequence ever received — no previous sequences to set in bitfield
-                peer.ackBitfield = 0;
-            }
-            else
-            {
-                // Shift bitfield: the old highest becomes bit 0, etc.
-                uint32_t shift = seq - peer.remoteSequenceHighest;
-                if (shift < 32)
-                    peer.ackBitfield = (peer.ackBitfield << shift) | (1u << (shift - 1));
-                else
-                    peer.ackBitfield = 0; // Gap too large, reset bitfield
             }
 
-            peer.remoteSequenceHighest = seq;
-        }
-        else if (seq != peer.remoteSequenceHighest)
-        {
-            // Set the corresponding bit for this older sequence
-            uint32_t offset = peer.remoteSequenceHighest - seq - 1;
-            if (offset < 32)
-                peer.ackBitfield |= (1u << offset);
+            // Use the same receive history as dedup. A jump of exactly 32 still
+            // acknowledges the previous high at bit 31. Zero occupies a gap at wrap.
+            uint32_t bits = 0;
+            for (uint32_t bit = 0; bit < 32; ++bit)
+            {
+                if (peer.receivedSequences[bit + 1])
+                {
+                    bits |= 1u << bit;
+                }
+            }
+            SendPeerAck(key, peer.remoteSequenceHighest, bits);
         }
     }
 
-    // --------------------------------------------------------------------------
-    // Ordered delivery
-    // --------------------------------------------------------------------------
+    bool NetworkManager::AcceptReliableMessage(ClientID peerKey, const NetworkMessage& msg)
+    {
+        const auto reject = [this]
+        {
+            m_droppedIncomingMessages.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        };
+        const bool ordered = msg.channel == ChannelType::ReliableOrdered;
+        if (ordered && (msg.orderedSequence == 0 || msg.sequence == 0))
+        {
+            return reject();
+        }
+        if (msg.sequence == 0)
+        {
+            return true; // Untracked control traffic.
+        }
+
+        PeerState& peer = GetPeerState(peerKey);
+        const auto highest = peer.remoteSequenceHighest;
+        const bool advances = highest == 0 || IsSequenceNewer(msg.sequence, highest);
+        const uint32_t distance = advances ? msg.sequence - highest : highest - msg.sequence;
+        if (distance >= kReliableWindow)
+        {
+            return reject();
+        }
+        if (!advances && peer.receivedSequences[distance])
+        {
+            // A lost ACK can cause a retry long after the periodic 32-bit mask
+            // moved on. Acknowledge exactly this copy without rewinding the mask.
+            SendPeerAck(peerKey, msg.sequence, 0);
+            return false;
+        }
+
+        bool deliver = true;
+        if (ordered)
+        {
+            const auto expected = peer.expectedOrderedSequence;
+            deliver = msg.orderedSequence == expected;
+            if (deliver)
+            {
+                peer.expectedOrderedSequence = NextReliableSequence(expected);
+            }
+            else if (!IsSequenceNewer(expected, msg.orderedSequence))
+            {
+                // Never acknowledge a rejected gap. A retransmit can fill it later.
+                if (msg.orderedSequence - expected > kOrderedWindow)
+                {
+                    return reject();
+                }
+                if (!peer.orderedBuffer.contains(msg.orderedSequence))
+                {
+                    if (!CanBufferReliableMessage(peer.orderedBuffer.size(), peer.orderedBytes, msg.payload.size()))
+                    {
+                        return reject();
+                    }
+                    peer.orderedBuffer.emplace(msg.orderedSequence, msg);
+                    peer.orderedBytes += msg.payload.size();
+                }
+                // A second reliability sequence for a buffered position must
+                // never replace the first accepted payload.
+            }
+        }
+
+        if (advances)
+        {
+            peer.receivedSequences <<= distance;
+            peer.remoteSequenceHighest = msg.sequence;
+        }
+        peer.receivedSequences.set(advances ? 0 : distance);
+        if (!advances && distance > 32)
+        {
+            SendPeerAck(peerKey, msg.sequence, 0);
+        }
+        return deliver;
+    }
 
     bool NetworkManager::PopNextOrderedMessage(ClientID peerKey, NetworkMessage& outMessage)
     {
@@ -181,32 +229,22 @@ namespace Spark::Net
         // mutated m_peers (for example, a Disconnect handler erasing this peer).
         auto peerIt = m_peers.find(peerKey);
         if (peerIt == m_peers.end())
+        {
             return false;
+        }
 
         PeerState& peer = peerIt->second;
         auto it = peer.orderedBuffer.find(peer.expectedOrderedSequence);
         if (it == peer.orderedBuffer.end())
+        {
             return false;
+        }
 
+        peer.orderedBytes -= it->second.payload.size();
         outMessage = std::move(it->second);
         peer.orderedBuffer.erase(it);
         peer.expectedOrderedSequence = NextReliableSequence(peer.expectedOrderedSequence);
         return true;
-    }
-
-    void NetworkManager::PruneReceivedSequences()
-    {
-        for (auto& [peerKey, peer] : m_peers)
-        {
-            auto it = peer.receivedSequences.begin();
-            while (it != peer.receivedSequences.end())
-            {
-                if (m_serverTime - it->second > RECEIVED_SEQ_EXPIRY)
-                    it = peer.receivedSequences.erase(it);
-                else
-                    ++it;
-            }
-        }
     }
 
 } // namespace Spark::Net

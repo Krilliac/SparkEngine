@@ -1051,6 +1051,7 @@ namespace SparkEditor
                 {
                     console.LogInfo("Shutting down " + it->first + " panel");
                     it->second->Shutdown();
+                    it->second->EditorPanel::Shutdown();
                     console.LogSuccess(it->first + " panel shutdown complete");
                 }
             }
@@ -1066,6 +1067,7 @@ namespace SparkEditor
         if (m_projectBrowserPanel)
         {
             m_projectBrowserPanel->Shutdown();
+            m_projectBrowserPanel->EditorPanel::Shutdown();
             m_projectBrowserPanel.reset();
         }
 
@@ -3064,6 +3066,7 @@ namespace SparkEditor
         {
             if (auto* inspector = dynamic_cast<InspectorPanel*>(inspectorIt->second.get()))
             {
+                inspector->ResetForWorldChange();
                 inspector->SetEditorUI(this);
             }
         }
@@ -3121,8 +3124,8 @@ namespace SparkEditor
         // The previously-selected entity belongs to the old World; clear both
         // the World selection and the legacy SelectionManager singleton so
         // Inspector never falls through to a stale empty legacy SceneObject ID.
-        m_document.SetSelectedEntity(entt::null);
-        SelectionManager::GetInstance().ClearSelection();
+        m_document.ClearSelection();
+        SelectionManager::GetInstance().ResetForSceneChange();
 
         console.LogSuccess("Panels rewired to current World");
     }
@@ -3208,7 +3211,18 @@ namespace SparkEditor
             // Containment is established above before any directory creation
             // or file write. weakly_canonical resolves existing symlinks and
             // junctions, so a lexical path cannot redirect a project save.
-            auto parentPath = PathFromUtf8(resolvedPath).parent_path();
+            const std::filesystem::path targetFsPath = PathFromUtf8(resolvedPath);
+            std::error_code targetEc;
+            if (std::filesystem::exists(targetFsPath, targetEc) &&
+                (std::filesystem::is_directory(targetFsPath, targetEc) ||
+                 !std::filesystem::is_regular_file(targetFsPath, targetEc)))
+            {
+                Spark::SimpleConsole::GetInstance().LogError(
+                    "Refusing to save scene: target path is a directory or non-regular file: " + resolvedPath);
+                return false;
+            }
+
+            auto parentPath = targetFsPath.parent_path();
             if (!parentPath.empty())
             {
                 std::filesystem::create_directories(parentPath);

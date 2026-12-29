@@ -38,7 +38,8 @@ AudioEngine::AudioEngine()
     : m_xAudio2(nullptr), m_masterVoice(nullptr), m_mixer(nullptr), m_deviceLost(false), m_deviceRecoveryTimer(0.0f),
       m_masterVolume(1.0f), m_sfxVolume(1.0f), m_musicVolume(1.0f), m_maxSources(32), m_nextSourceID(1),
       m_listenerPosition(0.0f, 0.0f, 0.0f), m_listenerVelocity(0.0f, 0.0f, 0.0f), m_listenerForward(0.0f, 0.0f, 1.0f),
-      m_listenerUp(0.0f, 1.0f, 0.0f), m_dopplerScale(1.0f), m_distanceScale(1.0f), m_3DEnabled(true)
+      m_listenerUp(0.0f, 1.0f, 0.0f), m_dopplerScale(1.0f), m_distanceScale(1.0f), m_3DEnabled(true),
+      m_headlessPoolOnly(false)
 {
     // Initialize console-controlled settings to defaults
     m_settings.masterVolume = 1.0f;
@@ -70,6 +71,10 @@ HRESULT AudioEngine::Initialize(size_t maxSources)
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreInit, "Audio", 0.0);
     SPARK_LOG_INFO(Spark::LogCategory::Audio, "AudioEngine::Initialize -- maxSources=%zu", maxSources);
     SPARK_REQUIRE_MSG(Spark::LogCategory::Audio, maxSources > 0, "AudioEngine maxSources must be positive");
+    if (m_xAudio2 != nullptr || m_masterVoice != nullptr || !m_audioSources.empty() || m_headlessPoolOnly)
+    {
+        Shutdown();
+    }
     m_maxSources = maxSources;
     m_settings.maxSources = static_cast<int>(maxSources);
 
@@ -185,10 +190,15 @@ void AudioEngine::Shutdown()
     SPARK_DEBUG_HOOK_SYSTEM(SystemPreShutdown, "Audio", 0.0);
     SPARK_LOG_INFO(Spark::LogCategory::Audio, "AudioEngine::Shutdown called");
     Spark::SimpleConsole::GetInstance().Log("AudioEngine::Shutdown called.", "INFO");
+    Spark::Detail::PurgeBorrowedAudioHandlesForEngine(this);
     RetireVoices(nullptr);
     m_soundEffects.clear();
-    m_audioSources.clear();
-    m_availableSources.clear();
+    {
+        std::lock_guard<std::mutex> sourceLock(m_sourceMutex);
+        m_audioSources.clear();
+        m_availableSources.clear();
+    }
+    m_headlessPoolOnly = false;
 
     // Destroy all submix voices before the mastering voice
     for (const SubmixVoiceRecord& submix : m_submixVoices)
@@ -307,25 +317,33 @@ AudioSource* AudioEngine::PlaySound(const std::string& name, float volume, float
     // 22 kHz mono clip through a 44.1 kHz stereo voice plays as noise at the
     // wrong speed. Recreate the voice whenever the format changes.
     const WAVEFORMATEX& format = sound->GetFormat();
-    if (src->Voice && (!src->HasVoiceFormat || !FormatsCompatible(src->VoiceFormat, format)))
+    if (!m_headlessPoolOnly)
     {
-        src->Voice->DestroyVoice();
+        if (src->Voice && (!src->HasVoiceFormat || !FormatsCompatible(src->VoiceFormat, format)))
+        {
+            src->Voice->DestroyVoice();
+            src->Voice = nullptr;
+            src->HasVoiceFormat = false;
+        }
+
+        if (!src->Voice)
+        {
+            HRESULT hr = CreateSourceVoice(format, &src->Voice);
+            SPARK_WARN_IF(Spark::LogCategory::Audio, FAILED(hr), "CreateSourceVoice failed");
+            if (FAILED(hr))
+            {
+                HandleVoiceResult(hr);
+                ReturnSource(src);
+                return nullptr;
+            }
+            src->VoiceFormat = format;
+            src->HasVoiceFormat = true;
+        }
+    }
+    else
+    {
         src->Voice = nullptr;
         src->HasVoiceFormat = false;
-    }
-
-    if (!src->Voice)
-    {
-        HRESULT hr = CreateSourceVoice(format, &src->Voice);
-        SPARK_WARN_IF(Spark::LogCategory::Audio, FAILED(hr), "CreateSourceVoice failed");
-        if (FAILED(hr))
-        {
-            HandleVoiceResult(hr);
-            ReturnSource(src);
-            return nullptr;
-        }
-        src->VoiceFormat = format;
-        src->HasVoiceFormat = true;
     }
 
     if (volume < 0.0f || volume > 1.0f)
@@ -353,31 +371,36 @@ AudioSource* AudioEngine::PlaySound(const std::string& name, float volume, float
     // so the per-source gain is request * category only -- multiplying it in
     // here as well would square it.
     ApplySourceGain(*src);
-    src->Voice->SetFrequencyRatio(src->Pitch);
-
-    XAUDIO2_BUFFER buffer = {};
-    buffer.AudioBytes = sound->GetDataSize();
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Audio, buffer.AudioBytes > 0, "Empty audio data");
-    buffer.pAudioData = sound->GetData();
-    buffer.Flags = XAUDIO2_END_OF_STREAM;
-    if (loop)
-        buffer.LoopCount = XAUDIO2_LOOP_INFINITE;
-
-    HRESULT hr = src->Voice->SubmitSourceBuffer(&buffer);
-    SPARK_WARN_IF(Spark::LogCategory::Audio, FAILED(hr), "SubmitSourceBuffer failed");
-    if (FAILED(hr))
+    if (!m_headlessPoolOnly)
     {
-        HandleVoiceResult(hr);
-        ReturnSource(src);
-        return nullptr;
-    }
+        src->Voice->SetFrequencyRatio(src->Pitch);
 
-    hr = src->Voice->Start();
-    if (FAILED(hr))
-    {
-        HandleVoiceResult(hr);
-        ReturnSource(src);
-        return nullptr;
+        XAUDIO2_BUFFER buffer = {};
+        buffer.AudioBytes = sound->GetDataSize();
+        SPARK_REQUIRE_MSG(Spark::LogCategory::Audio, buffer.AudioBytes > 0, "Empty audio data");
+        buffer.pAudioData = sound->GetData();
+        buffer.Flags = XAUDIO2_END_OF_STREAM;
+        if (loop)
+        {
+            buffer.LoopCount = XAUDIO2_LOOP_INFINITE;
+        }
+
+        HRESULT hr = src->Voice->SubmitSourceBuffer(&buffer);
+        SPARK_WARN_IF(Spark::LogCategory::Audio, FAILED(hr), "SubmitSourceBuffer failed");
+        if (FAILED(hr))
+        {
+            HandleVoiceResult(hr);
+            ReturnSource(src);
+            return nullptr;
+        }
+
+        hr = src->Voice->Start();
+        if (FAILED(hr))
+        {
+            HandleVoiceResult(hr);
+            ReturnSource(src);
+            return nullptr;
+        }
     }
     return src;
 }
@@ -403,10 +426,13 @@ AudioSource* AudioEngine::PlaySound3D(const std::string& name, const XMFLOAT3& p
 void AudioEngine::StopSound(AudioSource* source)
 {
     SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Audio, source);
-    if (source->IsPlaying && source->Voice)
+    if (source->IsPlaying)
     {
-        source->Voice->Stop();
-        source->Voice->FlushSourceBuffers();
+        if (source->Voice)
+        {
+            source->Voice->Stop();
+            source->Voice->FlushSourceBuffers();
+        }
         source->IsPlaying = false;
         ReturnSource(source);
     }
@@ -1205,6 +1231,7 @@ const AudioSource* AudioEngine::FindLiveSource(const AudioSource* source, uint32
     {
         return nullptr;
     }
+    std::lock_guard<std::mutex> lock(m_sourceMutex);
     for (const auto& owned : m_audioSources)
     {
         if (owned.get() == source)
@@ -1221,19 +1248,28 @@ bool AudioEngine::StopSourceIfLive(AudioSource* source, uint32_t generation)
     {
         return false;
     }
-    for (const auto& owned : m_audioSources)
+    AudioSource* liveTarget = nullptr;
     {
-        if (owned.get() == source)
+        std::lock_guard<std::mutex> lock(m_sourceMutex);
+        for (const auto& owned : m_audioSources)
         {
-            if (!owned->IsPlaying || owned->Generation != generation)
+            if (owned.get() == source)
             {
-                return false;
+                if (!owned->IsPlaying || owned->Generation != generation)
+                {
+                    return false;
+                }
+                liveTarget = owned.get();
+                break;
             }
-            StopSound(owned.get());
-            return true;
         }
     }
-    return false;
+    if (!liveTarget)
+    {
+        return false;
+    }
+    StopSound(liveTarget);
+    return true;
 }
 
 bool AudioEngine::SetSourceVolumeIfLive(AudioSource* source, uint32_t generation, float requestedVolume)
@@ -1242,6 +1278,7 @@ bool AudioEngine::SetSourceVolumeIfLive(AudioSource* source, uint32_t generation
     {
         return false;
     }
+    std::lock_guard<std::mutex> lock(m_sourceMutex);
     for (const auto& owned : m_audioSources)
     {
         if (owned.get() == source)
@@ -1464,3 +1501,51 @@ AudioEngine::AudioMetrics AudioEngine::GetMetricsThreadSafe() const
 
     return metrics;
 }
+
+namespace Spark::Detail
+{
+    void InitializeHeadlessAudioPoolForTesting(::AudioEngine& engine, std::size_t maxSources,
+                                               std::string_view proceduralSoundName)
+    {
+        engine.Shutdown();
+        const std::size_t effectiveMaxSources = std::max<std::size_t>(maxSources, 1);
+        engine.m_headlessPoolOnly = true;
+        engine.m_maxSources = effectiveMaxSources;
+        engine.m_settings.maxSources = static_cast<int>(effectiveMaxSources);
+        engine.m_deviceLost = false;
+        engine.m_deviceRecoveryTimer = 0.0f;
+        engine.m_criticalErrorPending.store(false, std::memory_order_relaxed);
+        engine.m_audioSources.reserve(effectiveMaxSources);
+        engine.m_availableSources.reserve(effectiveMaxSources);
+        for (std::size_t i = 0; i < effectiveMaxSources; ++i)
+        {
+            auto source = std::make_unique<::AudioSource>();
+            source->SourceID = engine.m_nextSourceID++;
+            engine.m_availableSources.push_back(source.get());
+            engine.m_audioSources.push_back(std::move(source));
+        }
+
+        if (!proceduralSoundName.empty())
+        {
+            auto sound = SoundEffectFactory::CreateBeep(440.0f, 0.05f);
+            if (sound)
+            {
+                engine.m_soundEffects[std::string(proceduralSoundName)] = std::move(sound);
+            }
+        }
+    }
+
+    std::size_t RetireNonLoopingSourcesForTesting(::AudioEngine& engine)
+    {
+        std::size_t retired = 0;
+        for (auto& source : engine.m_audioSources)
+        {
+            if (source && source->IsPlaying && !source->IsLooping)
+            {
+                engine.StopSound(source.get());
+                ++retired;
+            }
+        }
+        return retired;
+    }
+} // namespace Spark::Detail

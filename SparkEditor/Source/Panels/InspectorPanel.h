@@ -42,7 +42,7 @@ namespace SparkEditor
     {
       public:
         InspectorPanel();
-        ~InspectorPanel() override = default;
+        ~InspectorPanel() override;
 
         bool Initialize() override;
         void Update(float deltaTime) override;
@@ -80,6 +80,9 @@ namespace SparkEditor
      * @param ui EditorUI instance to source the World + selection from.
      */
         void SetEditorUI(EditorUI* ui) { m_editorUI = ui; }
+
+        /// Clear cached World/inspected entity state when the active scene World is replaced or closed.
+        void ResetForWorldChange();
 
         /// Helper: draw a labeled XYZ drag-float control with colored reset buttons.
         /// Public so reflection-based component renderers (outside the panel

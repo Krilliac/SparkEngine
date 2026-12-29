@@ -6,6 +6,7 @@
 #include "ConnectRateLimiter.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 namespace Spark::Net
@@ -38,7 +39,8 @@ namespace Spark::Net
 
     bool ConnectRateLimiter::Allow(uint32_t sourceIPv4, float now)
     {
-        if (m_limit.burst < 1.0f)
+        if (!std::isfinite(now) || !std::isfinite(m_limit.burst) || !std::isfinite(m_limit.refillPerSecond) ||
+            m_limit.burst < 1.0f || m_limit.refillPerSecond < 0.0f)
         {
             return false;
         }

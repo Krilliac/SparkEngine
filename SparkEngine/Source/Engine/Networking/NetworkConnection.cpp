@@ -39,17 +39,24 @@ namespace Spark::Net
                   "NetworkWireLimits.h must reserve one frame-kind byte plus the SecureChannel overhead");
     static_assert(static_cast<size_t>(OpenResult::Replayed) < std::tuple_size_v<decltype(NetworkStats::securityDrops)>);
 
-    // Recompute from the authoritative map so ACKs, retries, reset and disconnect
-    // cannot leave a separate byte counter stale.
-    template <class Messages> [[nodiscard]] static size_t UnacknowledgedPayloadBytes(const Messages& messages)
+    // Count and byte limits alone cannot bound the sequence span when newer messages
+    // keep getting ACKed across one gap. Backpressure before consuming either counter.
+    template <class Peer> [[nodiscard]] static bool CanSendReliable(const Peer& peer, const NetworkMessage& next)
     {
         size_t bytes = 0;
-        for (const auto& [sequence, message] : messages)
+        for (const auto& [sequence, message] : peer.unacknowledgedMessages)
         {
-            (void)sequence;
+            if ((IsSequenceNewer(peer.nextOutgoingSequence, sequence) &&
+                 peer.nextOutgoingSequence - sequence >= NetworkManager::kReliableWindow) ||
+                (next.channel == ChannelType::ReliableOrdered && message.channel == ChannelType::ReliableOrdered &&
+                 peer.nextOutgoingOrderedSequence - message.orderedSequence > NetworkManager::kOrderedWindow))
+            {
+                return false;
+            }
             bytes += message.payload.size();
         }
-        return bytes;
+        return !peer.unacknowledgedMessages.contains(peer.nextOutgoingSequence) &&
+               CanBufferReliableMessage(peer.unacknowledgedMessages.size(), bytes, next.payload.size());
     }
 
 #ifdef ENABLE_NETWORKING
@@ -186,9 +193,10 @@ namespace Spark::Net
                              {
                                  NetBuffer buf;
                                  buf.WriteBytes(msg.payload.data(), msg.payload.size());
-                                 DeserializeEntityState(buf);
-                                 if (GetRole() != NetworkRole::Client)
+                                 if (!TryDeserializeEntityState(buf, true) || GetRole() != NetworkRole::Client)
+                                 {
                                      return;
+                                 }
 
                                  // Delta-ack echo: unreliable state updates carry the server's
                                  // per-connection delta sequence in the message header (its own
@@ -219,8 +227,10 @@ namespace Spark::Net
                              // ignored inside AcknowledgeSequence (latest-wins).
                              if (GetRole() != NetworkRole::Server || msg.senderID == INVALID_CLIENT)
                                  return;
-                             if (msg.payload.size() < sizeof(uint32_t))
+                             if (msg.payload.size() != sizeof(uint32_t))
+                             {
                                  return;
+                             }
 
                              NetBuffer buf;
                              buf.WriteBytes(msg.payload.data(), msg.payload.size());
@@ -277,8 +287,7 @@ namespace Spark::Net
             std::lock_guard<std::mutex> lock(m_queueMutex);
             while (!m_outgoingQueue.empty())
                 m_outgoingQueue.pop();
-            while (!m_incomingQueue.empty())
-                m_incomingQueue.pop();
+            m_incomingQueue.clear();
             m_outgoingQueuePeak = 0;
             m_incomingQueuePeak = 0;
         }
@@ -311,6 +320,7 @@ namespace Spark::Net
         m_inputSequence = 0;
         m_heartbeatTimer = 0.0f;
         m_replicationTimer = 0.0f;
+        m_ackSendTimer = 0.0f;
         m_smoothedRTT = 0.0f;
         m_rttVariance = 0.0f;
         m_rttInitialized = false;
@@ -490,10 +500,7 @@ namespace Spark::Net
 
         // Flush the outgoing queue so disconnect messages are sent
         ProcessOutgoing();
-        // ProcessOutgoing may have handed serialized datagrams to the global
-        // instability simulator. Securely erase only completed manager
-        // lifecycles; generic simulator users and later lifecycles remain.
-        InstabilitySimulator::GetInstance().DiscardPacketsThroughLifecycle(m_lifecycleEpoch);
+        DiscardLifecycleTraffic(m_lifecycleEpoch);
 
 #ifdef ENABLE_NETWORKING
         CloseSocket();
@@ -511,9 +518,6 @@ namespace Spark::Net
             ++m_replicationMutationEpoch;
         }
         m_lagCompensator.Clear();
-        m_peers.clear();
-        m_secureChannels.clear();
-        m_pendingAccepts.clear();
         m_allowLanAdvertisement = false;
 
         {
@@ -528,26 +532,28 @@ namespace Spark::Net
     // Connect / Disconnect
     // --------------------------------------------------------------------------
 
-    void NetworkManager::DiscardClientLifecycleTraffic(uint64_t lifecycleEpoch)
+    void NetworkManager::DiscardLifecycleTraffic(uint64_t lifecycleEpoch)
     {
         // The API mutex serializes lifecycle changes, but queue ownership has
         // its own lock. Swap first and let the temporary queues destroy their
         // messages after releasing m_queueMutex so sensitive payload wiping
         // never nests another subsystem's lock under the queue lock.
         std::queue<NetworkMessage> discardedOutgoing;
-        std::queue<NetworkMessage> discardedIncoming;
+        std::deque<NetworkMessage> discardedIncoming;
         {
             std::lock_guard<std::mutex> queueLock(m_queueMutex);
             std::swap(discardedOutgoing, m_outgoingQueue);
             std::swap(discardedIncoming, m_incomingQueue);
         }
 
-        // A client has one remote peer. Clearing its reliability state destroys
-        // sensitive unacknowledged and ordered-buffer copies from this lifecycle,
-        // and its channel keys are wiped with the SecureChannel.
+        // This endpoint has ended. Drop every peer's unacked and held messages
+        // along with its channel keys, handshake state and source budgets.
         m_peers.clear();
         m_secureChannels.clear();
         m_clientHandshake.reset();
+        m_pendingAccepts.clear();
+        m_connectLimiter.Clear();
+        m_ackSendTimer = 0.0f;
 
         // The simulator is process-global, so discard only manager-owned packets
         // from completed lifecycles and preserve epoch-zero generic traffic.
@@ -692,10 +698,7 @@ namespace Spark::Net
 
         // Flush so the disconnect message actually goes out
         ProcessOutgoing();
-        // A delayed credential or reliable packet must never survive into a
-        // reconnect. Discarding its lifecycle invokes DelayedPacket's secure
-        // wire-buffer erasure without resetting unrelated simulator traffic.
-        InstabilitySimulator::GetInstance().DiscardPacketsThroughLifecycle(m_lifecycleEpoch);
+        DiscardLifecycleTraffic(m_lifecycleEpoch);
 
 #ifdef ENABLE_NETWORKING
         CloseSocket();
@@ -722,10 +725,6 @@ namespace Spark::Net
             std::lock_guard<std::mutex> lock(m_inputMutex);
             m_inputHistory.clear();
         }
-        m_peers.clear();
-        m_secureChannels.clear();
-        m_pendingAccepts.clear();
-        m_clientHandshake.reset();
         m_allowLanAdvertisement = false;
     }
 
@@ -797,10 +796,8 @@ namespace Spark::Net
         queued.timestamp = m_serverTime;
         queued.ownerLifecycleEpoch = m_lifecycleEpoch;
 
-        // Back-pressure only on Unreliable. Dropping a ReliableOrdered message
-        // after sequence assignment would create a permanent gap the receiver
-        // cannot recover from (later sequences buffer forever waiting for it).
-        if (queued.channel == ChannelType::Unreliable && m_outgoingQueue.size() >= kMaxQueuedMessages)
+        // Reject before assigning a sequence so a full queue never burns an ordered position.
+        if (m_outgoingQueue.size() >= kMaxQueuedMessages)
         {
             m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
             return;
@@ -812,10 +809,7 @@ namespace Spark::Net
         if (queued.channel != ChannelType::Unreliable)
         {
             PeerState& serverPeer = GetPeerState(SERVER_PEER);
-            if (serverPeer.unacknowledgedMessages.contains(serverPeer.nextOutgoingSequence) ||
-                !CanBufferReliableMessage(serverPeer.unacknowledgedMessages.size(),
-                                          UnacknowledgedPayloadBytes(serverPeer.unacknowledgedMessages),
-                                          queued.payload.size()))
+            if (!CanSendReliable(serverPeer, queued))
             {
                 m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
                 m_stats.packetsDropped++;
@@ -911,9 +905,7 @@ namespace Spark::Net
         if (copy.channel != ChannelType::Unreliable)
         {
             PeerState& peer = GetPeerState(client);
-            if (peer.unacknowledgedMessages.contains(peer.nextOutgoingSequence) ||
-                !CanBufferReliableMessage(peer.unacknowledgedMessages.size(),
-                                          UnacknowledgedPayloadBytes(peer.unacknowledgedMessages), copy.payload.size()))
+            if (!CanSendReliable(peer, copy))
             {
                 m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
                 m_stats.packetsDropped++;
@@ -940,8 +932,7 @@ namespace Spark::Net
 #else
         // Without networking, just enqueue for local testing
         std::lock_guard<std::mutex> lock(m_queueMutex);
-        // Only drop Unreliable messages to avoid reliable-sequence gaps.
-        if (copy.channel == ChannelType::Unreliable && m_outgoingQueue.size() >= kMaxQueuedMessages)
+        if (m_outgoingQueue.size() >= kMaxQueuedMessages)
         {
             m_droppedOutgoingMessages.fetch_add(1, std::memory_order_relaxed);
             return;
@@ -1314,7 +1305,7 @@ namespace Spark::Net
 #ifdef ENABLE_NETWORKING
         CloseSocket();
 #endif
-        DiscardClientLifecycleTraffic(rejectedLifecycleEpoch);
+        DiscardLifecycleTraffic(rejectedLifecycleEpoch);
         SPARK_LOG_WARN(Spark::LogCategory::Network, "Connection rejected: %s", text.c_str());
     }
 
@@ -1351,7 +1342,7 @@ namespace Spark::Net
 #ifdef ENABLE_NETWORKING
         CloseSocket();
 #endif
-        DiscardClientLifecycleTraffic(endedLifecycleEpoch);
+        DiscardLifecycleTraffic(endedLifecycleEpoch);
         {
             std::lock_guard<std::mutex> lock(m_replicationMutex);
             m_replicatedEntities.clear();
@@ -1436,7 +1427,8 @@ namespace Spark::Net
                 else if (existing.state == ConnectionState::Securing)
                 {
                     ++securingCount;
-                    if (oldestSecuringID == INVALID_CLIENT || existing.lastHeartbeatTime < oldestSecuringTime)
+                    if (oldestSecuringID == INVALID_CLIENT || existing.lastHeartbeatTime < oldestSecuringTime ||
+                        (existing.lastHeartbeatTime == oldestSecuringTime && id < oldestSecuringID))
                     {
                         oldestSecuringID = id;
                         oldestSecuringTime = existing.lastHeartbeatTime;
@@ -1462,30 +1454,9 @@ namespace Spark::Net
         // When full while Connected < m_maxClients, evict the oldest unverified Securing slot.
         const size_t remainingSlots = static_cast<size_t>(m_maxClients) - connectedCount;
         const size_t maxPendingSecuring = (std::min)(remainingSlots, kMaxPendingHandshakes);
-        while (securingCount >= maxPendingSecuring && oldestSecuringID != INVALID_CLIENT)
-        {
-            SPARK_LOG_DEBUG(Spark::LogCategory::Network,
-                            "Evicting oldest Securing handshake %u to preserve capacity (%zu/%d connected)",
-                            oldestSecuringID, connectedCount, m_maxClients);
-            RemoveClientState(oldestSecuringID);
-
-            securingCount = 0;
-            oldestSecuringID = INVALID_CLIENT;
-            oldestSecuringTime = 0.0f;
-            std::lock_guard<std::mutex> lock(m_clientsMutex);
-            for (const auto& [id, existing] : m_clients)
-            {
-                if (existing.state == ConnectionState::Securing)
-                {
-                    ++securingCount;
-                    if (oldestSecuringID == INVALID_CLIENT || existing.lastHeartbeatTime < oldestSecuringTime)
-                    {
-                        oldestSecuringID = id;
-                        oldestSecuringTime = existing.lastHeartbeatTime;
-                    }
-                }
-            }
-        }
+        // A validated replacement consumes exactly one slot. Defer eviction
+        // until we know we can answer this hello.
+        const bool replacePending = securingCount >= maxPendingSecuring;
 
         const ClientID newID = PrepareNextClientID();
         if (newID == INVALID_CLIENT)
@@ -1516,6 +1487,11 @@ namespace Spark::Net
             return INVALID_CLIENT;
         }
 
+        if (replacePending)
+        {
+            RemoveClientState(oldestSecuringID);
+            --securingCount;
+        }
         m_nextClientID = AdvanceGeneratedClientID(newID);
         // Defensively clear any stale reliability state before binding this ClientID.
         m_peers.erase(newID);
@@ -1550,12 +1526,15 @@ namespace Spark::Net
     bool NetworkManager::PromoteSecuringClient(ClientID clientID, const NetworkMessage& finished)
     {
         // ClientFinished: [player name, u16 length + bytes] and nothing else.
+        constexpr size_t kMaxPlayerNameBytes = 64;
+        if (finished.payload.size() > sizeof(uint16_t) + kMaxPlayerNameBytes)
+        {
+            return false;
+        }
         NetBuffer buf;
         buf.WriteBytes(finished.payload.data(), finished.payload.size());
         std::string playerName = buf.ReadString();
-        constexpr size_t kMaxPlayerNameBytes = 64;
-        if (buf.HasError() || buf.RemainingBytes() != 0 || playerName.size() > kMaxPlayerNameBytes ||
-            !PacketValidator::IsSafePlayerName(playerName))
+        if (buf.HasError() || buf.RemainingBytes() != 0 || !PacketValidator::IsSafePlayerName(playerName))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Network, "Malformed ClientFinished from securing client %u", clientID);
             return false;
@@ -1566,7 +1545,9 @@ namespace Spark::Net
         {
             std::lock_guard<std::mutex> lock(m_clientsMutex);
             auto it = m_clients.find(clientID);
-            if (it == m_clients.end() || it->second.state != ConnectionState::Securing)
+            if (it == m_clients.end() || it->second.state != ConnectionState::Securing ||
+                m_serverTime - it->second.lastHeartbeatTime >=
+                    (std::min)(m_connectionTimeout, kSecuringHandshakeTimeout))
             {
                 return false;
             }
@@ -1766,6 +1747,11 @@ namespace Spark::Net
         m_peers.erase(clientID);
         m_secureChannels.erase(clientID);
         m_pendingAccepts.erase(clientID);
+        InstabilitySimulator::GetInstance().DiscardPeerPackets(m_lifecycleEpoch, clientID);
+        {
+            std::lock_guard lock(m_queueMutex);
+            std::erase_if(m_incomingQueue, [clientID](const NetworkMessage& msg) { return msg.senderID == clientID; });
+        }
         // Each admitted client is queued for its initial sync at most once.
         const auto pendingSync = std::find(m_pendingFullSyncs.begin(), m_pendingFullSyncs.end(), clientID);
         if (pendingSync != m_pendingFullSyncs.end())
@@ -1834,7 +1820,7 @@ namespace Spark::Net
                     const float timeout = (info.state == ConnectionState::Securing)
                                               ? (std::min)(m_connectionTimeout, kSecuringHandshakeTimeout)
                                               : m_connectionTimeout;
-                    if (m_serverTime - info.lastHeartbeatTime > timeout)
+                    if (m_serverTime - info.lastHeartbeatTime >= timeout)
                     {
                         timedOut.push_back(id);
                     }
@@ -2125,15 +2111,14 @@ namespace Spark::Net
 
             msg.ownerLifecycleEpoch = m_lifecycleEpoch;
             std::lock_guard<std::mutex> lock(m_queueMutex);
-            // Unreliable can be dropped under flood; reliable/ordered must be kept
-            // so the ack/resequence path stays consistent.
-            if (msg.channel == ChannelType::Unreliable && m_incomingQueue.size() >= kMaxQueuedMessages)
+            // No ACK has been generated yet. Reliable senders can retry.
+            if (m_incomingQueue.size() >= kMaxQueuedMessages)
             {
                 m_droppedIncomingMessages.fetch_add(1, std::memory_order_relaxed);
             }
             else
             {
-                m_incomingQueue.push(msg);
+                m_incomingQueue.push_back(std::move(msg));
                 m_incomingQueuePeak = std::max(m_incomingQueuePeak, m_incomingQueue.size());
             }
         }
@@ -2376,6 +2361,8 @@ namespace Spark::Net
         // broadcast (another client's ACK must not silence a retransmission,
         // and other clients must not receive foreign sequences).
         const NetworkRole role = GetRole();
+        std::vector<ClientID> exhaustedServerPeers;
+        bool exhaustedClientSession = false;
         for (auto& [peerKey, peer] : m_peers)
         {
             if (peer.unacknowledgedMessages.empty())
@@ -2430,14 +2417,23 @@ namespace Spark::Net
                 int& retryCount = peer.retransmitCounts[seq];
                 retryCount++;
 
-                // Drop if max retries exceeded
+                // Terminate broken reliable session if max retries exceeded so a dead
+                // gap can never stall reliable ordering or drift past kReliableWindow.
                 if (retryCount > m_maxReliableRetries)
                 {
                     peer.unacknowledgedMessages.erase(it);
                     peer.reliableOriginalSendTime.erase(seq);
                     peer.retransmitCounts.erase(seq);
                     m_stats.packetsDropped++;
-                    continue;
+                    if (role == NetworkRole::Client)
+                    {
+                        exhaustedClientSession = true;
+                    }
+                    else if (peerKey != SERVER_PEER)
+                    {
+                        exhaustedServerPeers.push_back(peerKey);
+                    }
+                    break;
                 }
 
                 auto& retransmitMsg = it->second;
@@ -2471,6 +2467,16 @@ namespace Spark::Net
                             retransmitMsg.localOnly);
             }
         }
+        for (ClientID exhaustedPeer : exhaustedServerPeers)
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Network,
+                           "Client %u disconnected: reliable retransmission retries exhausted", exhaustedPeer);
+            RemoveClientState(exhaustedPeer);
+        }
+        if (exhaustedClientSession)
+        {
+            TerminateClientSession("Reliable retransmission retries exhausted", /*keepReconnectArmed=*/true);
+        }
 #endif // ENABLE_NETWORKING
     }
 
@@ -2489,6 +2495,10 @@ namespace Spark::Net
         if (m_heartbeatTimer >= m_heartbeatInterval)
         {
             m_heartbeatTimer = 0.0f;
+            if (GetRole() == NetworkRole::Server)
+            {
+                m_connectLimiter.ForgetRefilledSources(m_serverTime);
+            }
 
             NetworkMessage heartbeat;
             heartbeat.type = MessageType::Heartbeat;

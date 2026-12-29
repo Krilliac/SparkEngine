@@ -141,6 +141,9 @@ class ModuleManager
         uint64_t onUnload = 0;
         uint64_t destroyModule = 0;
         uint64_t faults = 0;
+        uint64_t loadFailures = 0;
+        uint64_t rollbacks = 0;
+        std::string lastFaultReason;
     };
 
     /** @brief Successfully completed module lifecycle callbacks for one manager lifetime. */
@@ -151,7 +154,14 @@ class ModuleManager
         uint64_t fixedUpdated = 0;
         uint64_t rendered = 0;
         uint64_t unloaded = 0;
-        uint64_t faults = 0; ///< Guarded callback dispatches that threw or were disabled
+        uint64_t faults = 0;       ///< Guarded callback dispatches that threw or were disabled
+        uint64_t loadFailures = 0; ///< Modules whose OnLoad returned false or threw
+        uint64_t rolledBack = 0;   ///< Initialized modules torn down via RollbackStartup()
+        std::string lastFailureModule;
+        std::string lastRollbackReason;
+        std::vector<std::string> initializationOrder;
+        std::vector<std::string> teardownOrder;
+        std::vector<std::string> failedModules;
         std::vector<ModuleLifecycleRecord> modules;
 
         const ModuleLifecycleRecord* FindModule(std::string_view module) const
@@ -202,6 +212,22 @@ class ModuleManager
      * @return true if the module was loaded successfully
      */
     bool LoadModule(const std::string& path);
+
+    /**
+     * @brief Register an already-constructed in-process IModule instance
+     *
+     * Applies the exact same ModuleInfo validation, SDK version compatibility,
+     * single-game-module policy, duplicate-name rejection, topological sort,
+     * and owner-scoped lifecycle tracking as LoadModule(), without mapping a
+     * native DLL/SO image from disk.
+     *
+     * @param instance    Non-null module instance
+     * @param destroyFn   Optional destruction callback invoked on UnloadAll()
+     * @param libraryPath Optional logical target/image path for lifecycle evidence
+     * @return true if the module was accepted and registered
+     */
+    bool RegisterModuleInstance(Spark::IModule* instance, DestroyModuleFn destroyFn = nullptr,
+                                std::string_view libraryPath = {});
 
     /**
      * @brief Load modules listed in a spark.modules.json manifest
@@ -389,6 +415,11 @@ class ModuleManager
     static std::string FormatLifecycleRecord(const ModuleLifecycleRecord& record);
 
     /**
+     * @brief Format extended fault, failure, and rollback diagnostics for @p evidence.
+     */
+    static std::string FormatLifecycleDiagnostics(const LifecycleEvidence& evidence);
+
+    /**
      * @brief Detailed reason from the most recent load operation.
      *
      * Empty after a successful LoadModule/LoadModulesFromManifest/
@@ -444,14 +475,22 @@ class ModuleManager
         DestroyModuleFn destroyFn = nullptr;
         int loadOrder = 1000;
         bool initialized = false;
+        uint64_t initializationSequence = 0;              ///< Monotonic sequence assigned on OnLoad success
         bool isLegacyAdapter = false;                     ///< True if wrapping IGameModule
         Spark::ModuleKind kind = Spark::ModuleKind::Game; ///< Load-policy class (one Game per process)
         std::string registrationOwner;                    ///< Unique registry owner for this module image
         std::string transientImagePath;                   ///< Shadow image removed after the module library is closed
-        /// OnLoad ran and failed. Callbacks its partial OnLoad registered outside the owner-scoped
-        /// registries may still point into the image, so UnloadEntry never unmaps it.
+        /// OnLoad ran and failed, or OnUnload threw. Callbacks registered outside the owner-scoped
+        /// registries may still point into the image or object, so UnloadEntry never unmaps/destroys them.
         bool retainImage = false;
+        bool retainInstance = false;
     };
+
+    /** @brief True if an active (non-null instance) module with @p moduleName is already loaded. */
+    bool HasActiveModuleNamed(std::string_view moduleName) const;
+
+    /** @brief Shared reverse-initialization-order teardown for ShutdownAllAfterPreflight and RollbackStartup. */
+    void TeardownInitializedModules(bool isRollback, std::string_view rollbackReason = {});
 
     /** @brief Sort modules by loadOrder */
     void SortModules();
@@ -466,6 +505,9 @@ class ModuleManager
     std::vector<LoadedModule> m_modules;
     std::string m_lastLoadError;
     LifecycleEvidence m_lifecycleEvidence;
+    uint64_t m_nextInitializationSequence = 0;
+    bool m_inTeardown = false;
+    bool m_inUnloadAll = false;
     bool m_publishTeardownLifecycleEvidence = true;
     /// False only for ReloadModule's staging manager, which validates the replacement against the live graph.
     bool m_validateDependencyGraph = true;

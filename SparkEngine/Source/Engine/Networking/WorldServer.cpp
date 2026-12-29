@@ -4,6 +4,7 @@
  */
 
 #include "WorldServer.h"
+#include "ConnectionScopeFilter.h"
 
 #ifdef ENABLE_NETWORKING
 
@@ -68,12 +69,7 @@ namespace Spark::Net
     void WorldServer::Stop()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
-        if (!m_running.load(std::memory_order_acquire))
-            return;
-
-        Log("Stopping world server '" + m_config.worldName + "'...");
-        m_running.store(false, std::memory_order_release);
-
+        const bool wasRunning = m_running.exchange(false, std::memory_order_acq_rel);
         if (m_tickThread.joinable())
         {
             m_tickThread.join();
@@ -87,6 +83,10 @@ namespace Spark::Net
         }
         {
             std::lock_guard<std::mutex> lock(m_playerMutex);
+            for (const auto& entry : m_playerSessions)
+            {
+                ConnectionScopeFilter::GetInstance().RemoveConnection(entry.first);
+            }
             m_playerSessions.clear();
             std::lock_guard<std::mutex> statsLock(m_statsMutex);
             m_stats.totalPlayers = 0;
@@ -97,7 +97,10 @@ namespace Spark::Net
             m_worldMessageQueue = {};
             m_outboundBroadcastQueue = {};
         }
-        Log("World server stopped.");
+        if (wasRunning)
+        {
+            Log("World server stopped.");
+        }
     }
 
     void WorldServer::Tick(float deltaTime)
@@ -325,8 +328,9 @@ namespace Spark::Net
     bool WorldServer::HandlePlayerConnectToArea(ClientID clientId, const std::string& playerName,
                                                 const XMFLOAT3& spawnPosition, AreaID targetArea)
     {
+        uint32_t playerCount = 0;
         {
-            std::lock_guard<std::mutex> lock(m_areaMutex);
+            std::scoped_lock lock(m_areaMutex, m_playerMutex);
             const auto found = m_areas.find(targetArea);
             if (found == m_areas.end() || !found->second.isOnline)
             {
@@ -334,11 +338,13 @@ namespace Spark::Net
                     "' was not connected.");
                 return false;
             }
-        }
-
-        uint32_t playerCount = 0;
-        {
-            std::lock_guard<std::mutex> lock(m_playerMutex);
+            if (clientId == INVALID_CLIENT ||
+                (!m_playerSessions.contains(clientId) &&
+                 (m_config.maxTotalClients <= 0 ||
+                  m_playerSessions.size() >= static_cast<size_t>(m_config.maxTotalClients))))
+            {
+                return false;
+            }
             PlayerSession session;
             session.clientId = clientId;
             session.playerName = playerName;
@@ -359,13 +365,19 @@ namespace Spark::Net
     {
         std::string disconnectedPlayerName;
         {
-            std::lock_guard<std::mutex> lock(m_playerMutex);
+            std::scoped_lock lock(m_playerMutex, m_messageMutex);
+            if (clientId != INVALID_CLIENT)
+            {
+                std::erase_if(m_outboundBroadcastQueue,
+                              [clientId](const auto& item) { return item.targetClient == clientId; });
+            }
             auto it = m_playerSessions.find(clientId);
             if (it != m_playerSessions.end())
             {
                 disconnectedPlayerName = it->second.playerName;
                 m_playerSessions.erase(it);
             }
+            ConnectionScopeFilter::GetInstance().RemoveConnection(clientId);
             std::lock_guard<std::mutex> statsLock(m_statsMutex);
             m_stats.totalPlayers = static_cast<uint32_t>(m_playerSessions.size());
         }
@@ -374,34 +386,24 @@ namespace Spark::Net
         {
             Log("Player '" + disconnectedPlayerName + "' disconnected.");
         }
-
-        // Scope cleanup runs inside NetworkManager::HandleDisconnect as well,
-        // but we call it here defensively for callers that bypass the network
-        // layer (tests, direct WorldServer drive-by disconnects).
-        NetworkManager::GetInstance().ClearClientScope(clientId);
     }
 
     bool WorldServer::UpdatePlayerPosition(ClientID clientId, const XMFLOAT3& position, float interestRadius)
     {
-        AreaID areaForScope = INVALID_AREA;
+        // Serialize scope publication with disconnect and Stop. The filter has
+        // its own leaf lock, so there is no call back into the manager under m_playerMutex.
+        std::lock_guard lock(m_playerMutex);
+        auto it = m_playerSessions.find(clientId);
+        if (it == m_playerSessions.end())
         {
-            std::lock_guard<std::mutex> lock(m_playerMutex);
-            auto it = m_playerSessions.find(clientId);
-            if (it == m_playerSessions.end())
-            {
-                return false;
-            }
-            it->second.lastKnownPosition = position;
-            areaForScope = it->second.currentArea;
+            return false;
         }
-
-        // Forward to NetworkManager so replication filters out-of-interest entities
-        // for this connection on subsequent ticks. Defaulted masks accept all teams
-        // and visibility flags; game code can use NetworkManager::SetClientScope
-        // directly for finer-grained filtering.
-        NetworkManager::GetInstance().SetClientScope(
-            clientId, position, interestRadius,
-            areaForScope == INVALID_AREA ? 0u : static_cast<uint32_t>(areaForScope));
+        it->second.lastKnownPosition = position;
+        ConnectionScope scope;
+        scope.areaId = it->second.currentArea == INVALID_AREA ? 0u : static_cast<uint32_t>(it->second.currentArea);
+        scope.position = position;
+        scope.radius = interestRadius;
+        ConnectionScopeFilter::GetInstance().SetScope(clientId, scope);
         return true;
     }
 
@@ -561,7 +563,7 @@ namespace Spark::Net
             {
                 if (reg.isOnline && m_outboundBroadcastQueue.size() < kMaxOutboundBroadcasts)
                 {
-                    m_outboundBroadcastQueue.push({id, INVALID_CLIENT, msg});
+                    m_outboundBroadcastQueue.push_back({id, INVALID_CLIENT, msg});
                     ++queuedCount;
                 }
             }
@@ -588,7 +590,7 @@ namespace Spark::Net
                 if (area != m_areas.end() && area->second.isOnline &&
                     m_outboundBroadcastQueue.size() < kMaxOutboundBroadcasts)
                 {
-                    m_outboundBroadcastQueue.push({session.currentArea, clientId, msg});
+                    m_outboundBroadcastQueue.push_back({session.currentArea, clientId, msg});
                     ++queuedCount;
                 }
             }
@@ -612,7 +614,7 @@ namespace Spark::Net
         while (!m_outboundBroadcastQueue.empty())
         {
             deliveries.push_back(std::move(m_outboundBroadcastQueue.front()));
-            m_outboundBroadcastQueue.pop();
+            m_outboundBroadcastQueue.pop_front();
         }
         return deliveries;
     }
@@ -620,7 +622,7 @@ namespace Spark::Net
     void WorldServer::ProcessOutboundBroadcasts()
     {
         BroadcastDelivery delivery;
-        std::queue<OutboundBroadcast> deliveries;
+        std::deque<OutboundBroadcast> deliveries;
         {
             std::lock_guard<std::mutex> lock(m_messageMutex);
             delivery = m_broadcastDelivery;
@@ -631,7 +633,7 @@ namespace Spark::Net
         while (!deliveries.empty())
         {
             SPARK_GUARDED_UPDATE("World:BroadcastDelivery", "Network", { delivery(deliveries.front()); });
-            deliveries.pop();
+            deliveries.pop_front();
         }
     }
 

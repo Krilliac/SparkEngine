@@ -37,6 +37,7 @@
  */
 
 #pragma once
+#include <concepts>
 #include <string>
 #include <vector>
 #include <memory>
@@ -91,6 +92,12 @@ namespace Spark::Editor
      * @return 0 if merging is not supported.
      */
         virtual int GetTypeId() const { return 0; }
+
+        /**
+     * @brief True when this command represents an empty or no-op mutation
+     *        that should be rejected without recording an undo step.
+     */
+        virtual bool IsNoOp() const { return false; }
     };
 
     // ============================================================================
@@ -117,9 +124,17 @@ namespace Spark::Editor
      */
         void Execute(std::unique_ptr<ICommand> command)
         {
+            if (!command || command->IsNoOp())
+            {
+                return;
+            }
+            const uint64_t seqBefore = m_manager.GetEditSequence();
             auto wrapped = std::make_unique<CommandHistoryAdapterCommand>(std::move(command));
             m_manager.ExecuteCommand(std::move(wrapped));
-            NotifyChange();
+            if (m_manager.GetEditSequence() != seqBefore || m_manager.IsTransactionActive())
+            {
+                NotifyChange();
+            }
         }
 
         /**
@@ -192,6 +207,32 @@ namespace Spark::Editor
 
         bool IsTransientSessionActive() const { return m_manager.IsTransientSessionActive(); }
 
+        /** @brief Begin grouping commands into a single atomic undo transaction. */
+        bool BeginTransaction(const std::string& description = "Transaction")
+        {
+            return m_manager.BeginTransaction(description);
+        }
+
+        /** @brief Commit an active transaction; empty/no-op transactions record nothing and return false. */
+        bool CommitTransaction()
+        {
+            const bool committed = m_manager.CommitTransaction();
+            if (committed)
+                NotifyChange();
+            return committed;
+        }
+
+        /** @brief Roll back an active transaction without recording an undo entry or dirtying saved state. */
+        bool CancelTransaction()
+        {
+            const bool cancelled = m_manager.CancelTransaction();
+            if (cancelled)
+                NotifyChange();
+            return cancelled;
+        }
+
+        bool IsTransactionActive() const { return m_manager.IsTransactionActive(); }
+
         /** @brief Set the maximum number of undo steps to retain. */
         void SetMaxHistory(size_t max) { m_manager.SetMaxStackDepth(max); }
 
@@ -221,6 +262,9 @@ namespace Spark::Editor
 
         /** @brief True if the scene has been modified since the last save. */
         bool IsModified() const { return m_manager.HasUnsavedChanges(); }
+
+        /** @brief Alias for IsModified() matching EditorDocument::IsDirty(). */
+        bool IsDirty() const { return m_manager.HasUnsavedChanges(); }
 
         /** @brief Monotonic revision used by UI-owned recovery scheduling. */
         [[nodiscard]] uint64_t GetEditSequence() const { return m_manager.GetEditSequence(); }
@@ -273,6 +317,8 @@ namespace Spark::Editor
                 }
                 return m_command->MergeWith(*rhs->m_command);
             }
+
+            bool IsNoOp() const override { return !m_command || m_command->IsNoOp(); }
 
           private:
             std::unique_ptr<ICommand> m_command;
@@ -330,6 +376,11 @@ namespace Spark::Editor
         {
         }
 
+        PropertyCommand(T* target, const T& oldValue, const T& newValue, const std::string& description, int typeId = 0)
+            : m_target(target), m_oldValue(oldValue), m_newValue(newValue), m_description(description), m_typeId(typeId)
+        {
+        }
+
         void Execute() override
         {
             if (m_target)
@@ -342,6 +393,21 @@ namespace Spark::Editor
         }
         std::string GetDescription() const override { return m_description; }
         int GetTypeId() const override { return m_typeId; }
+        const T& GetOldValue() const { return m_oldValue; }
+        const T& GetNewValue() const { return m_newValue; }
+
+        bool IsNoOp() const override
+        {
+            if (!m_target)
+                return true;
+            if constexpr (requires(const T& lhs, const T& rhs) {
+                              { lhs == rhs } -> std::convertible_to<bool>;
+                          })
+            {
+                return m_oldValue == m_newValue;
+            }
+            return false;
+        }
 
         bool MergeWith(const ICommand& other) override
         {
@@ -373,7 +439,17 @@ namespace Spark::Editor
       public:
         explicit CompoundCommand(const std::string& description) : m_description(description) {}
 
-        void Add(std::unique_ptr<ICommand> cmd) { m_commands.push_back(std::move(cmd)); }
+        void Add(std::unique_ptr<ICommand> cmd)
+        {
+            if (cmd && !cmd->IsNoOp())
+            {
+                m_commands.push_back(std::move(cmd));
+            }
+        }
+
+        size_t Size() const { return m_commands.size(); }
+        bool IsEmpty() const { return m_commands.empty(); }
+        bool IsNoOp() const override { return m_commands.empty(); }
 
         void Execute() override
         {
@@ -419,6 +495,7 @@ namespace Spark::Editor
                 m_undo();
         }
         std::string GetDescription() const override { return m_description; }
+        bool IsNoOp() const override { return !m_do && !m_undo; }
 
       private:
         std::function<void()> m_do;

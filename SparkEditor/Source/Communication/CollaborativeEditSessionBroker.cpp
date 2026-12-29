@@ -39,6 +39,7 @@ namespace SparkEditor
             SPARK_LOG_WARN(Spark::LogCategory::Editor, "Already connected.");
             return false;
         }
+        Disconnect();
 
         auto client = std::make_unique<StandaloneCollaborationClient>();
         auto connected = client->Connect(endpoint);
@@ -105,26 +106,52 @@ namespace SparkEditor
 
     void CollaborativeEditSession::DisconnectStandaloneBroker()
     {
-        auto left = m_standaloneClient->LeaveSession();
-        if (!left)
-            SPARK_LOG_WARN(Spark::LogCategory::Editor, "Could not leave standalone collaboration cleanly: %s",
-                           left.error().c_str());
-        m_standaloneClient->Disconnect();
-        m_standaloneClient.reset();
+        if (m_standaloneClient)
+        {
+            auto left = m_standaloneClient->LeaveSession();
+            if (!left)
+                SPARK_LOG_WARN(Spark::LogCategory::Editor, "Could not leave standalone collaboration cleanly: %s",
+                               left.error().c_str());
+            m_standaloneClient->Disconnect();
+            m_standaloneClient.reset();
+        }
+        std::vector<std::string> clearedLocks;
+        {
+            std::lock_guard<std::mutex> lockLock(m_lockMutex);
+            clearedLocks.reserve(m_nodeLocks.size());
+            for (const auto& [nodeId, nodeLock] : m_nodeLocks)
+            {
+                (void)nodeLock;
+                clearedLocks.push_back(nodeId);
+            }
+            m_nodeLocks.clear();
+        }
         {
             std::lock_guard<std::mutex> peerLock(m_peerMutex);
             m_peers.clear();
-        }
-        {
-            std::lock_guard<std::mutex> lockLock(m_lockMutex);
-            m_nodeLocks.clear();
         }
         m_standaloneSessionId.clear();
         m_standaloneLastEditSequence = 0;
         m_standaloneSnapshotInitialized = false;
         m_standaloneLocalEditSequences.clear();
+        m_hostAddress.clear();
+        m_localUserName.clear();
+        m_port = 0;
         m_isHost = false;
         m_localPeerID = INVALID_PEER;
+        if (!m_inDisconnect)
+        {
+            m_inDisconnect = true;
+            const auto lockChangedSnapshot = m_onLockChanged;
+            if (lockChangedSnapshot)
+            {
+                for (const std::string& nodeId : clearedLocks)
+                {
+                    lockChangedSnapshot(nodeId, INVALID_PEER);
+                }
+            }
+            m_inDisconnect = false;
+        }
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Disconnected from standalone collaboration session.");
     }
 

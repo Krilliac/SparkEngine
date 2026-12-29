@@ -18,6 +18,7 @@
 #ifdef _WIN32
 
 #include "D3D12Device.h"
+#include "../D3D11/D3DValidation.h"
 #include "../RHIFactory.h"
 #include "../RHIFormatUtils.h"
 #include "../../../Utils/LogMacros.h"
@@ -525,7 +526,7 @@ namespace Spark
                     for (UINT i = 0;; ++i)
                     {
                         ComPtr<IDXGIAdapter1> adapter;
-                        if (m_dxgiFactory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND)
+                        if (FAILED(m_dxgiFactory->EnumAdapters1(i, &adapter)))
                         {
                             break;
                         }
@@ -595,13 +596,17 @@ namespace Spark
                     for (UINT i = 0;; i++)
                     {
                         ComPtr<IDXGIAdapter1> adapter;
-                        if (m_dxgiFactory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND)
+                        if (FAILED(m_dxgiFactory->EnumAdapters1(i, &adapter)))
+                        {
                             break;
-                        DXGI_ADAPTER_DESC1 adapterDesc;
-                        adapter->GetDesc1(&adapterDesc);
-                        if ((adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
+                        }
+                        DXGI_ADAPTER_DESC1 adapterDesc{};
+                        if (FAILED(adapter->GetDesc1(&adapterDesc)) ||
+                            (adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
                             (adapterDesc.VendorId == 0x1414 && adapterDesc.DeviceId == 0x8C))
+                        {
                             continue;
+                        }
                         // Check D3D12 support
                         if (SUCCEEDED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device),
                                                         nullptr)))
@@ -928,8 +933,21 @@ namespace Spark
 
             std::unique_ptr<IRHIBuffer> D3D12Device::CreateBuffer(const RHIBufferDesc& desc)
             {
+                if (!m_device || !desc.size || desc.size > SIZE_MAX)
+                {
+                    return nullptr;
+                }
+                const uint64_t width =
+                    (desc.usage & RHIBufferUsage::Constant)
+                        ? D3D::ConstantBufferWidth(desc.size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT)
+                        : desc.size;
+                if (!width)
+                {
+                    return nullptr;
+                }
+
                 D3D12_HEAP_PROPERTIES heapProps = {};
-                D3D12_RESOURCE_STATES initialState;
+                D3D12_RESOURCE_STATES initialState{};
 
                 bool isDynamic = (desc.access == RHIBufferAccess::Dynamic || desc.access == RHIBufferAccess::Staging);
                 heapProps.Type = isDynamic ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_DEFAULT;
@@ -937,7 +955,7 @@ namespace Spark
 
                 D3D12_RESOURCE_DESC bufferDesc = {};
                 bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-                bufferDesc.Width = desc.size;
+                bufferDesc.Width = width;
                 bufferDesc.Height = 1;
                 bufferDesc.DepthOrArraySize = 1;
                 bufferDesc.MipLevels = 1;
@@ -947,8 +965,24 @@ namespace Spark
                 ComPtr<ID3D12Resource> resource;
                 HRESULT hr = m_device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufferDesc,
                                                                initialState, nullptr, IID_PPV_ARGS(&resource));
-                if (FAILED(hr))
+                if (FAILED(hr) || !resource)
+                {
                     return nullptr;
+                }
+
+                // The source spans the logical size only. Zero the padding in both upload paths.
+                const auto initializeBytes = [&desc, width](void* mapped)
+                {
+                    if (desc.initialData)
+                    {
+                        std::memcpy(mapped, desc.initialData, static_cast<size_t>(desc.size));
+                    }
+                    if (width > desc.size)
+                    {
+                        std::memset(static_cast<uint8_t*>(mapped) + desc.size, 0,
+                                    static_cast<size_t>(width - desc.size));
+                    }
+                };
 
                 ComPtr<ID3D12Resource> uploadResource;
                 if (!isDynamic && desc.initialData)
@@ -967,7 +1001,7 @@ namespace Spark
                                         desc.debugName.c_str());
                         return nullptr;
                     }
-                    memcpy(mapped, desc.initialData, desc.size);
+                    initializeBytes(mapped);
                     uploadResource->Unmap(0, nullptr);
 
                     // The data only reaches the DEFAULT-heap buffer through a GPU copy. The buffer
@@ -980,8 +1014,7 @@ namespace Spark
                     if (!uploadList->IsRecording())
                         return nullptr;
                     uploadList->FlushBarriers();
-                    uploadList->GetCommandList()->CopyBufferRegion(resource.Get(), 0, uploadResource.Get(), 0,
-                                                                   desc.size);
+                    uploadList->GetCommandList()->CopyBufferRegion(resource.Get(), 0, uploadResource.Get(), 0, width);
                     if (inFrame)
                     {
                         // The buffer is consumed before this submission can decay its copy state.
@@ -1013,12 +1046,12 @@ namespace Spark
                 {
                     void* mapped = nullptr;
                     hr = buffer->GetD3D12Resource()->Map(0, nullptr, &mapped);
-                    if (SUCCEEDED(hr) && mapped)
+                    if (FAILED(hr) || !mapped)
                     {
-                        buffer->SetMappedPointer(mapped);
-                        if (desc.initialData)
-                            memcpy(mapped, desc.initialData, desc.size);
+                        return nullptr;
                     }
+                    buffer->SetMappedPointer(mapped);
+                    initializeBytes(mapped);
                 }
 
                 if (!desc.debugName.empty())
@@ -1652,14 +1685,22 @@ namespace Spark
             void* D3D12Device::MapBuffer(IRHIBuffer* buffer)
             {
                 auto* b = static_cast<D3D12Buffer*>(buffer);
-                if (!b)
+                if (!b || !b->IsValid() || !b->GetSize() ||
+                    (b->GetDesc().access != RHIBufferAccess::Dynamic &&
+                     b->GetDesc().access != RHIBufferAccess::Staging))
+                {
                     return nullptr;
+                }
                 if (b->GetMappedPointer())
+                {
                     return b->GetMappedPointer();
+                }
                 void* mapped = nullptr;
                 HRESULT hr = b->GetD3D12Resource()->Map(0, nullptr, &mapped);
-                if (FAILED(hr))
+                if (FAILED(hr) || !mapped)
+                {
                     return nullptr;
+                }
                 b->SetMappedPointer(mapped);
                 return mapped;
             }
@@ -1677,9 +1718,11 @@ namespace Spark
             void D3D12Device::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
                 auto* b = static_cast<D3D12Buffer*>(buffer);
-                if (!b || !data)
+                if (!b || !data || !size)
+                {
                     return;
-                // The mapping is exactly GetSize() bytes; a range outside it would write past it.
+                }
+                // Alignment padding is not part of the caller's writable range.
                 if (!IsBufferRangeValid(b->GetSize(), offset, size))
                 {
                     SPARK_LOG_EVERY_SECONDS(Spark::LogLevel::Error, Spark::LogCategory::Graphics, 5,
@@ -1694,8 +1737,6 @@ namespace Spark
                 if (mapped)
                 {
                     memcpy(static_cast<uint8_t*>(mapped) + offset, data, size);
-                    if (b->GetDesc().access == RHIBufferAccess::Static)
-                        UnmapBuffer(buffer);
                 }
             }
 
@@ -1763,8 +1804,10 @@ namespace Spark
                 // Copy source data into upload buffer row-by-row (respecting alignment)
                 uint8_t* mapped = nullptr;
                 hr = uploadBuffer->Map(0, nullptr, reinterpret_cast<void**>(&mapped));
-                if (FAILED(hr))
+                if (FAILED(hr) || !mapped)
+                {
                     return;
+                }
                 for (uint64_t row = 0; row < uint64_t{layout.rows} * footprint.Footprint.Depth; ++row)
                 {
                     memcpy(mapped + row * rowPitch, static_cast<const uint8_t*>(data) + row * layout.rowBytes,
@@ -1780,8 +1823,24 @@ namespace Spark
                 if (!uploadList->IsRecording())
                     return;
 
-                // Transition to copy dest
-                uploadList->RequireState(t, D3D12_RESOURCE_STATE_COPY_DEST);
+                // Flush any pre-existing barriers on the active list so a subresource transition
+                // cannot batch into the same ResourceBarrier call as an earlier ALL_SUBRESOURCES barrier.
+                uploadList->FlushBarriers();
+
+                // Updating one mip/slice of an already readable texture need not stall all
+                // the others. Restore the exact read mask after the copy, including non-pixel reads.
+                const auto previous = t->GetCurrentState();
+                const bool singleSubresource = (previous & (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+                                                            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)) != 0;
+                if (singleSubresource)
+                {
+                    uploadList->QueueTransition(t->GetD3D12Resource(), subresource, previous,
+                                                D3D12_RESOURCE_STATE_COPY_DEST);
+                }
+                else
+                {
+                    uploadList->RequireState(t, D3D12_RESOURCE_STATE_COPY_DEST);
+                }
                 uploadList->FlushBarriers();
 
                 D3D12_TEXTURE_COPY_LOCATION srcLoc = {};
@@ -1796,8 +1855,16 @@ namespace Spark
 
                 uploadList->GetCommandList()->CopyTextureRegion(&dstLoc, 0, 0, is3D ? arraySlice : 0, &srcLoc, nullptr);
 
-                // Transition back to shader resource
-                uploadList->RequireState(t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                if (singleSubresource)
+                {
+                    uploadList->QueueTransition(t->GetD3D12Resource(), subresource, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                previous);
+                }
+                else
+                {
+                    uploadList->RequireState(t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                }
+                uploadList->FlushBarriers();
                 if (inFrame)
                 {
                     uploadList->RetainUpload(std::move(uploadBuffer));

@@ -259,6 +259,10 @@ namespace Spark
                 }
                 auto* buf = static_cast<D3D12Buffer*>(buffer);
                 const D3D12_GPU_VIRTUAL_ADDRESS address = buf ? buf->GetGPUVirtualAddress() : 0;
+                if (address % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT != 0)
+                {
+                    return;
+                }
                 if (address != m_constantBuffers[slot])
                 {
                     m_constantBuffers[slot] = address;
@@ -294,6 +298,7 @@ namespace Spark
                                           D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 }
 
+                m_shaderResourceIds[slot] = handle.ptr ? tex->GetD3D12Resource() : nullptr;
                 if (handle.ptr != m_shaderResources[slot].ptr)
                 {
                     m_shaderResources[slot] = handle;
@@ -414,6 +419,7 @@ namespace Spark
             {
                 m_constantBuffers = {};
                 m_shaderResources = {};
+                m_shaderResourceIds = {};
                 m_samplers = {};
                 m_dirtyConstantBuffers = 0;
                 m_boundShaderResources = 0;

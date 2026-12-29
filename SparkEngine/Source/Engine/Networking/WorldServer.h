@@ -39,6 +39,7 @@
 #include <mutex>
 #include <optional>
 #include <queue>
+#include <deque>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -232,7 +233,7 @@ namespace Spark::Net
          * Used when a placement policy (the gateway's IAreaPlacementPolicy) has
          * already chosen the area, instead of the spawn-position lookup above.
          * @param targetArea Area chosen by the caller
-         * @return true if the player was recorded; false if targetArea is not a registered, online area
+         * @return true if the player was recorded; false for invalid IDs, offline areas or exhausted world capacity
          */
         bool HandlePlayerConnectToArea(ClientID clientId, const std::string& playerName, const XMFLOAT3& spawnPosition,
                                        AreaID targetArea);
@@ -246,8 +247,7 @@ namespace Spark::Net
         /**
          * @brief Update a player's last-known world position.
          *
-         * Also refreshes the ConnectionScopeFilter visibility sphere (via
-         * NetworkManager::SetClientScope) so entity replication filters the
+         * Also refreshes the ConnectionScopeFilter visibility sphere so entity replication filters the
          * connection's interest set by this position. Call each time the
          * area server reports new player coordinates.
          *
@@ -374,7 +374,7 @@ namespace Spark::Net
 
         // Message queue
         std::queue<NetworkMessage> m_worldMessageQueue;
-        std::queue<OutboundBroadcast> m_outboundBroadcastQueue;
+        std::deque<OutboundBroadcast> m_outboundBroadcastQueue;
         BroadcastDelivery m_broadcastDelivery;
         mutable std::mutex m_messageMutex;
         float m_messageLogTimer = 0.0f; ///< Timer for periodic message processing stats

@@ -20,6 +20,11 @@ namespace SparkEditor
     {
     }
 
+    CollaborationPanel::~CollaborationPanel()
+    {
+        Shutdown();
+    }
+
     bool CollaborationPanel::Initialize()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
@@ -85,7 +90,15 @@ namespace SparkEditor
         EndPanel();
     }
 
-    void CollaborationPanel::Shutdown() {}
+    void CollaborationPanel::Shutdown()
+    {
+        if (m_collabSession && m_isInitialized)
+        {
+            m_collabSession->SetEditReceivedCallback(nullptr);
+        }
+        m_editLog.clear();
+        EditorPanel::Shutdown();
+    }
 
     void CollaborationPanel::RenderConnectionControls()
     {

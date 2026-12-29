@@ -64,7 +64,13 @@ namespace SparkEditor
          * @param other The command to merge with
          * @return true if merged successfully (other can be discarded)
          */
-        virtual bool MergeWith(const EditorCommand* other) { return false; }
+        virtual bool MergeWith(const EditorCommand* /*other*/) { return false; }
+
+        /**
+         * @brief True when this command represents an empty or no-op mutation
+         *        that should not record an undo entry or dirty the document.
+         */
+        virtual bool IsNoOp() const { return false; }
     };
 
     /**
@@ -86,9 +92,15 @@ namespace SparkEditor
 
         /**
          * @brief Add a sub-command to this composite
-         * @param command Command to add
+         * @param command Command to add (null or no-op sub-commands are ignored)
          */
-        void AddCommand(std::unique_ptr<EditorCommand> command) { m_commands.push_back(std::move(command)); }
+        void AddCommand(std::unique_ptr<EditorCommand> command)
+        {
+            if (command && !command->IsNoOp())
+            {
+                m_commands.push_back(std::move(command));
+            }
+        }
 
         void Execute() override
         {
@@ -108,6 +120,8 @@ namespace SparkEditor
         }
 
         std::string GetDescription() const override { return m_description; }
+
+        bool IsNoOp() const override { return m_commands.empty(); }
 
         /**
          * @brief Get number of sub-commands
@@ -151,6 +165,8 @@ namespace SparkEditor
         }
 
         std::string GetDescription() const override { return m_description; }
+
+        bool IsNoOp() const override { return !m_execute && !m_undo; }
 
       private:
         std::function<void()> m_execute;

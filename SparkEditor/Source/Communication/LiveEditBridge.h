@@ -76,9 +76,14 @@ namespace SparkEditor
                      const Spark::Net::NetworkEndpointPolicy& endpointPolicy);
 
         /**
-         * @brief Disconnect from the AreaServer
+         * @brief Disconnect from the AreaServer (idempotent)
          */
         void Disconnect();
+
+        /**
+         * @brief Full teardown alias for Disconnect() (idempotent)
+         */
+        void Shutdown();
 
         /**
          * @brief Check if connected to an AreaServer
@@ -125,6 +130,7 @@ namespace SparkEditor
         Spark::Net::NetworkEndpointPolicy m_endpointPolicy{};
         SocketFactory m_socketFactory;
 
+        static constexpr size_t kMaxPendingEdits = 8192;
         std::queue<EditMessage> m_pendingEdits;
         std::mutex m_editMutex;
         uint32_t m_editsPushed = 0;

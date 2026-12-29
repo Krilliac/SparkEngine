@@ -44,6 +44,9 @@
 #include <chrono>
 #include <atomic>
 #include <array>
+#include <bitset>
+#include "NetworkSequence.h"
+#include "NetworkWireLimits.h"
 #include "NetworkInterpolation.h"
 #include "NetworkTrustStore.h"
 #include "GatewayWireProtocol.h"
@@ -94,14 +97,6 @@ namespace Spark::Net
 
     using NetworkTime = float;
 
-    /// Successor of a reliable-channel sequence. Reliable streams start at 1 and a
-    /// sequence of 0 is never tracked (it bypasses dedup, ACK and ordering), so a
-    /// stream that runs past 0xFFFFFFFF continues at 1 instead of emitting 0.
-    [[nodiscard]] constexpr SequenceNumber NextReliableSequence(SequenceNumber sequence) noexcept
-    {
-        return sequence == 0xFFFFFFFFu ? 1u : sequence + 1u;
-    }
-
     /// Return @p next and advance it with NextReliableSequence.
     [[nodiscard]] constexpr SequenceNumber TakeReliableSequence(SequenceNumber& next) noexcept
     {
@@ -114,7 +109,7 @@ namespace Spark::Net
     /// including across the uint32 wrap (half-range window).
     [[nodiscard]] constexpr bool IsSequenceNewer(SequenceNumber lhs, SequenceNumber rhs) noexcept
     {
-        return lhs != rhs && static_cast<uint32_t>(lhs - rhs) < 0x80000000u;
+        return SeqGreaterThan32(lhs, rhs);
     }
 
     constexpr uint16_t DEFAULT_PORT = 27015;
@@ -192,7 +187,7 @@ namespace Spark::Net
         bool IsValid() const { return !m_error; }
 
         /// @brief Check if buffer can satisfy a read of `bytes` without overrun
-        bool CanRead(size_t bytes) const { return !m_error && (m_readPos + bytes <= m_data.size()); }
+        bool CanRead(size_t bytes) const { return !m_error && bytes <= RemainingBytes(); }
 
         void Reset()
         {
@@ -367,9 +362,13 @@ namespace Spark::Net
       public:
         static NetworkManager& GetInstance();
 
-        /// Upper bound on queued Unreliable messages per direction. A hostile or buggy peer that
-        /// spams packets cannot grow the queues past it; reliable traffic is never dropped here.
+        /// Per-direction queue cap, checked before assigning or acknowledging a sequence.
         static constexpr size_t kMaxQueuedMessages = 4096;
+
+        // The receive history includes the entire outstanding sender window, plus room
+        // for the skipped zero at wrap. A missing ordered message always bypasses the cap.
+        static constexpr size_t kReliableWindow = MAX_UNACKED_RELIABLE_MESSAGES * 2;
+        static constexpr size_t kOrderedWindow = MAX_UNACKED_RELIABLE_MESSAGES;
 
         /// Maximum concurrent unauthenticated Securing handshakes tolerated on a server.
         /// Older Securing slots are evicted when full while Connected < m_maxClients so
@@ -750,6 +749,9 @@ namespace Spark::Net
         NetworkManager(const NetworkManager&) = delete;
         NetworkManager& operator=(const NetworkManager&) = delete;
 
+        friend struct Wave8NetworkingAccess;
+        bool TryDeserializeEntityState(NetBuffer& inBuffer, bool exactFrame);
+
         friend struct NetworkManagerClientIdTestAccess;
         friend struct NetworkManagerEndpointLifecycleTestAccess;
         friend struct NetworkManagerTransportSecurityTestAccess;
@@ -766,7 +768,7 @@ namespace Spark::Net
         void FlushOutgoingQueue();
         void HandleRetransmissions();
         /// Requires m_apiMutex and no narrower subsystem lock to be held.
-        void DiscardClientLifecycleTraffic(uint64_t lifecycleEpoch);
+        void DiscardLifecycleTraffic(uint64_t lifecycleEpoch);
         std::vector<ClientID> GetConnectedClientIDs() const;
         /// Caller must not hold m_apiMutex: owns its own acquisition so property
         /// serializers run with the lock completely released. Returns false when
@@ -921,11 +923,11 @@ namespace Spark::Net
         ClientID m_nextClientID = 1;
         int m_maxClients = 32;
 
-        // Messages (Unreliable traffic is bounded by kMaxQueuedMessages).
+        // Messages (bounded by kMaxQueuedMessages).
         std::atomic<uint64_t> m_droppedIncomingMessages{0};
         std::atomic<uint64_t> m_droppedOutgoingMessages{0};
         std::queue<NetworkMessage> m_outgoingQueue;
-        std::queue<NetworkMessage> m_incomingQueue;
+        std::deque<NetworkMessage> m_incomingQueue;
         size_t m_outgoingQueuePeak = 0; ///< Largest m_outgoingQueue size since Initialize (guarded by m_queueMutex).
         size_t m_incomingQueuePeak = 0; ///< Largest m_incomingQueue size since Initialize (guarded by m_queueMutex).
         // Protocol handlers run first and are never exposed to application code.
@@ -981,9 +983,9 @@ namespace Spark::Net
             std::unordered_map<SequenceNumber, int> retransmitCounts;           ///< Per-message retries (backoff)
 
             // Incoming reliable stream (messages this peer sent us)
-            SequenceNumber remoteSequenceHighest = 0; ///< Highest reliable sequence received
-            uint32_t ackBitfield = 0;                 ///< Bitfield for sequences (highest-1) to (highest-32)
-            std::unordered_map<SequenceNumber, float> receivedSequences;      ///< seq → receive time (dedup)
+            SequenceNumber remoteSequenceHighest = 0;       ///< Highest reliable sequence received
+            std::bitset<kReliableWindow> receivedSequences; ///< Bit n records highest - n (including bit zero).
+            size_t orderedBytes = 0;
             SequenceNumber expectedOrderedSequence = 1;                       ///< Next ordered sequence to deliver
             std::unordered_map<SequenceNumber, NetworkMessage> orderedBuffer; ///< Keyed by ordered sequence
         };
@@ -1020,9 +1022,8 @@ namespace Spark::Net
         std::vector<ClientID> CheckConnectionTimeouts();
 
         // ACK pacing — per-peer highest-sequence/bitfield state lives in PeerState.
-        float m_ackSendTimer = 0.0f;                        ///< Accumulate before sending ACKs
-        static constexpr float ACK_SEND_INTERVAL = 0.033f;  ///< ~30 Hz ACK rate
-        static constexpr float RECEIVED_SEQ_EXPIRY = 30.0f; ///< Prune received-sequence dedup entries after 30s
+        float m_ackSendTimer = 0.0f;                       ///< Accumulate before sending ACKs
+        static constexpr float ACK_SEND_INTERVAL = 0.033f; ///< ~30 Hz ACK rate
 
         /// Process an incoming ACK: remove acknowledged messages from the
         /// sending peer's unacked map (never another peer's)
@@ -1031,18 +1032,14 @@ namespace Spark::Net
         /// Send one cumulative ACK packet per peer, covering only that peer's sequences
         void SendAckPacket();
 
-        /// Check for duplicate reliable message from this peer
-        bool IsDuplicateSequence(const PeerState& peer, SequenceNumber seq) const;
+        void SendPeerAck(ClientID peerKey, SequenceNumber sequence, uint32_t bits);
 
-        /// Record a reliable sequence received from this peer and update its ACK bitfield
-        void RecordReceivedSequence(PeerState& peer, SequenceNumber seq);
+        /// Returns true only for immediate dispatch. Held packets are acknowledged only after admission.
+        bool AcceptReliableMessage(ClientID peerKey, const NetworkMessage& message);
 
         /// Detach the next in-sequence buffered message for a peer. Dispatch is
         /// performed by Update after m_apiMutex is released.
         bool PopNextOrderedMessage(ClientID peerKey, NetworkMessage& outMessage);
-
-        /// Prune old entries from every peer's received-sequence dedup map
-        void PruneReceivedSequences();
 
         // Replication
         mutable std::mutex m_replicationMutex; ///< Protects m_replicatedEntities

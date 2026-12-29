@@ -114,12 +114,19 @@ namespace Spark::Net
             uint16_t fieldCount = 0;
             std::memcpy(&fieldCount, deltaRecord.data() + 2 * sizeof(uint32_t), sizeof(fieldCount));
 
+            constexpr size_t fieldHeader = sizeof(uint8_t) + sizeof(uint16_t);
+            if (fieldCount > (deltaRecord.size() - kHeaderBytes) / fieldHeader)
+            {
+                return false;
+            }
             outIncludeMask.assign(propertyCount, false);
             size_t offset = kHeaderBytes;
             for (uint16_t i = 0; i < fieldCount; ++i)
             {
-                if (offset + sizeof(uint8_t) + sizeof(uint16_t) > deltaRecord.size())
+                if (deltaRecord.size() - offset < fieldHeader)
+                {
                     return false;
+                }
                 const uint8_t fieldIndex = deltaRecord[offset];
                 offset += sizeof(uint8_t);
                 uint16_t dataSize = 0;
@@ -133,7 +140,7 @@ namespace Spark::Net
                     outIncludeMask[fieldIndex] = true;
                 }
             }
-            return true;
+            return offset == deltaRecord.size();
         }
     } // namespace
 
@@ -362,13 +369,22 @@ namespace Spark::Net
 
     void NetworkManager::DeserializeEntityState(NetBuffer& inBuffer)
     {
+        TryDeserializeEntityState(inBuffer, false);
+    }
+
+    bool NetworkManager::TryDeserializeEntityState(NetBuffer& inBuffer, bool exactFrame)
+    {
         std::unique_lock<std::recursive_mutex> apiLock(m_apiMutex);
         const uint64_t lifecycleEpoch = m_lifecycleEpoch;
+        if (exactFrame && !IsNetworkPayloadSizeValid(inBuffer.RemainingBytes()))
+        {
+            return false;
+        }
         uint32_t networkID = inBuffer.ReadUint32();
         if (inBuffer.HasError())
         {
             SPARK_LOG_WARN(Spark::LogCategory::Network, "DeserializeEntityState: malformed packet (no networkID)");
-            return;
+            return false;
         }
 
         // Validate the whole transform before touching any entity: a truncated
@@ -381,13 +397,13 @@ namespace Spark::Net
         {
             SPARK_LOG_WARN(Spark::LogCategory::Network, "DeserializeEntityState: truncated transform for netID=%u",
                            networkID);
-            return;
+            return false;
         }
         if (!IsFiniteVector(position) || !IsFiniteVector(rotation) || !IsFiniteVector(velocity))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Network, "DeserializeEntityState: non-finite transform for netID=%u",
                            networkID);
-            return;
+            return false;
         }
 
         // Parse and validate every length-framed property BEFORE committing any
@@ -398,7 +414,16 @@ namespace Spark::Net
         {
             SPARK_LOG_WARN(Spark::LogCategory::Network, "DeserializeEntityState: truncated packet for netID=%u",
                            networkID);
-            return;
+            return false;
+        }
+
+        // Every property needs a name length, a type and a value length,
+        // even when both the name and the value are empty.
+        constexpr size_t minPropertyBytes = 2 * sizeof(uint16_t) + sizeof(uint8_t);
+        if (propCount > inBuffer.RemainingBytes() / minPropertyBytes ||
+            propCount > MAX_NETWORK_MESSAGE_PAYLOAD_SIZE / minPropertyBytes)
+        {
+            return false;
         }
 
         struct ParsedProperty
@@ -416,12 +441,13 @@ namespace Spark::Net
             prop.name = inBuffer.ReadString();
             prop.type = inBuffer.ReadUint8();
             const uint16_t valueLen = inBuffer.ReadUint16();
-            if (inBuffer.HasError() || static_cast<size_t>(valueLen) > inBuffer.RemainingBytes())
+            if (inBuffer.HasError() || prop.type > static_cast<uint8_t>(ReplicatedProperty::Type::Bool) ||
+                static_cast<size_t>(valueLen) > inBuffer.RemainingBytes())
             {
                 SPARK_LOG_WARN(Spark::LogCategory::Network,
                                "DeserializeEntityState: truncated/malformed property %u/%u for netID=%u", i, propCount,
                                networkID);
-                return;
+                return false;
             }
             if (valueLen > 0)
             {
@@ -432,14 +458,14 @@ namespace Spark::Net
                     SPARK_LOG_WARN(Spark::LogCategory::Network,
                                    "DeserializeEntityState: read error on property %u/%u for netID=%u", i, propCount,
                                    networkID);
-                    return;
+                    return false;
                 }
             }
             parsedProperties.push_back(std::move(prop));
         }
-        if (inBuffer.HasError())
+        if (inBuffer.HasError() || (exactFrame && inBuffer.RemainingBytes() != 0))
         {
-            return;
+            return false;
         }
 
         {
@@ -455,7 +481,7 @@ namespace Spark::Net
                     SPARK_LOG_DEBUG(Spark::LogCategory::Network,
                                     "Dropping state for unknown entity netID=%u: %zu entities tracked (cap %zu)",
                                     networkID, m_replicatedEntities.size(), kMaxReplicatedEntities);
-                    return;
+                    return false;
                 }
                 // Trace, not Debug: one line per unknown entity, and a peer controls how many arrive.
                 SPARK_LOG_TRACE(Spark::LogCategory::Network, "Creating placeholder for unknown entity netID=%u",
@@ -468,7 +494,7 @@ namespace Spark::Net
                 placeholder.lastUpdateTime = m_serverTime;
                 m_replicatedEntities[networkID] = std::move(placeholder);
                 ++m_replicationMutationEpoch;
-                return;
+                return true;
             }
 
             auto& entity = it->second;
@@ -515,10 +541,13 @@ namespace Spark::Net
                     throw;
                 }
                 apiLock.lock();
-                if (m_lifecycleEpoch != lifecycleEpoch)
-                    return;
+                if (m_lifecycleEpoch != lifecycleEpoch || valueBuf.HasError())
+                {
+                    return false;
+                }
             }
         }
+        return true;
     }
 
     // --------------------------------------------------------------------------

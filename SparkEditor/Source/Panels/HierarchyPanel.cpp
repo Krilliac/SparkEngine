@@ -36,12 +36,27 @@ namespace SparkEditor
 
     HierarchyPanel::HierarchyPanel() : EditorPanel("Hierarchy", "hierarchy_panel") {}
 
-    HierarchyPanel::~HierarchyPanel() {}
+    HierarchyPanel::~HierarchyPanel()
+    {
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
+        m_selectionCallback = nullptr;
+        m_objectOperationCallback = nullptr;
+    }
 
     bool HierarchyPanel::Initialize()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Initializing Hierarchy panel");
+
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
 
         // Create a default scene so the panel works immediately
         ResetToDefault();
@@ -67,6 +82,7 @@ namespace SparkEditor
                 m_syncingFromSelectionManager = false;
             });
 
+        m_isInitialized = true;
         return true;
     }
 
@@ -111,6 +127,13 @@ namespace SparkEditor
             SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
             m_selectionMgrCallbackId = 0;
         }
+        m_selectionCallback = nullptr;
+        m_objectOperationCallback = nullptr;
+        m_world = nullptr;
+        m_selectionSink = nullptr;
+        m_renamingWorldEntity = entt::null;
+        m_renameFocusPending = false;
+        EditorPanel::Shutdown();
         std::cout << "Shutting down Hierarchy panel\n";
     }
 
@@ -134,19 +157,51 @@ namespace SparkEditor
 
     void HierarchyPanel::SetWorld(::World* world)
     {
+        if (m_world != world)
+        {
+            m_renamingWorldEntity = entt::null;
+            m_renameFocusPending = false;
+            m_renamingObject = INVALID_OBJECT_ID;
+            m_draggedObject = INVALID_OBJECT_ID;
+            m_isDragging = false;
+            m_contextMenuObject = INVALID_OBJECT_ID;
+            m_expandedObjects.clear();
+            m_selectedObjects.clear();
+            m_selectedSet.clear();
+            m_lastClickedObject = INVALID_OBJECT_ID;
+            m_filterCacheDirty = true;
+        }
         m_world = world;
     }
 
     void HierarchyPanel::SetSelectedObjects(const std::vector<ObjectID>& objectIDs)
     {
-        m_selectedObjects = objectIDs;
-        if (m_world)
-        {
-            std::erase_if(m_selectedObjects, [this](ObjectID id)
-                          { return id > UINT32_MAX || !m_world->GetRegistry().valid(static_cast<::EntityID>(id)); });
-        }
+        m_selectedObjects.clear();
         m_selectedSet.clear();
-        m_selectedSet.insert(m_selectedObjects.begin(), m_selectedObjects.end());
+        m_selectedObjects.reserve(objectIDs.size());
+        for (const ObjectID id : objectIDs)
+        {
+            if (id == INVALID_OBJECT_ID)
+            {
+                continue;
+            }
+            if (m_world)
+            {
+                if (id > UINT32_MAX)
+                {
+                    continue;
+                }
+                const ::EntityID entity = static_cast<::EntityID>(id);
+                if (entity == entt::null || !m_world->GetRegistry().valid(entity))
+                {
+                    continue;
+                }
+            }
+            if (m_selectedSet.insert(id).second)
+            {
+                m_selectedObjects.push_back(id);
+            }
+        }
         NotifySelectionChanged();
     }
 

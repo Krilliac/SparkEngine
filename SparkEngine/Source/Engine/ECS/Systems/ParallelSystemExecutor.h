@@ -34,6 +34,7 @@
 #include "ECSystems.h"
 #include "../../../Core/FaultIsolation.h"
 #include "../../../Utils/JobSystem.h"
+#include <cmath>
 #include <functional>
 #include <typeindex>
 #include <unordered_map>
@@ -75,6 +76,10 @@ namespace Spark::ECS
     {
       public:
         ParallelSystemExecutor() = default;
+        ParallelSystemExecutor(const ParallelSystemExecutor&) = delete;
+        ParallelSystemExecutor& operator=(const ParallelSystemExecutor&) = delete;
+        ParallelSystemExecutor(ParallelSystemExecutor&&) noexcept = default;
+        ParallelSystemExecutor& operator=(ParallelSystemExecutor&&) noexcept = default;
 
         /**
          * @brief Declare the component access pattern for a system.
@@ -269,6 +274,11 @@ namespace Spark::ECS
          */
         void Execute(World& world, float deltaTime)
         {
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
+
             if (m_scheduleDirty)
             {
                 BuildSchedule();
@@ -292,15 +302,18 @@ namespace Spark::ECS
                 }
                 else
                 {
-                    // Multiple systems — run in parallel
-                    std::vector<std::future<void>> futures;
-                    futures.reserve(batch.systems.size());
+                    // Multiple systems — run in parallel (reuse persistent buffer to avoid per-frame alloc)
+                    m_batchFutures.clear();
+                    if (m_batchFutures.capacity() < batch.systems.size())
+                    {
+                        m_batchFutures.reserve(batch.systems.size());
+                    }
 
                     for (auto* system : batch.systems)
                     {
                         if (system->IsEnabled())
                         {
-                            futures.push_back(jobs.Submit(
+                            m_batchFutures.push_back(jobs.Submit(
                                 [system, &world, deltaTime]() {
                                     SPARK_GUARDED_UPDATE("ECS:BatchSystem", "ECS",
                                                          { system->Update(world, deltaTime); });
@@ -309,10 +322,11 @@ namespace Spark::ECS
                     }
 
                     // Wait for all systems in this batch to complete
-                    for (auto& f : futures)
+                    for (auto& f : m_batchFutures)
                     {
                         f.get();
                     }
+                    m_batchFutures.clear();
                 }
             }
         }
@@ -442,6 +456,7 @@ namespace Spark::ECS
         std::vector<SystemBatch> m_batches;
         std::vector<StringAccessDecl> m_stringDeclarations;
         std::unordered_map<std::type_index, std::function<void(entt::registry&)>> m_poolWarmers;
+        std::vector<std::future<void>> m_batchFutures;
         bool m_scheduleDirty = true;
     };
 

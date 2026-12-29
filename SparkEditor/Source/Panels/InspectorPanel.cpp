@@ -36,10 +36,36 @@ namespace SparkEditor
 
     InspectorPanel::InspectorPanel() : EditorPanel("Inspector", "inspector_panel") {}
 
+    InspectorPanel::~InspectorPanel()
+    {
+        m_pendingWorldEdit.Discard();
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
+    }
+
+    void InspectorPanel::ResetForWorldChange()
+    {
+        m_pendingWorldEdit.Discard();
+        m_worldRenderedEntity = entt::null;
+        m_showWorldAddComponentMenu = false;
+        m_showAddComponentMenu = false;
+        m_inspectedObjectID = INVALID_OBJECT_ID;
+        m_inspectedObject.clear();
+    }
+
     bool InspectorPanel::Initialize()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Initializing Inspector panel");
+
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
 
         // Drive the inspected object from the editor-wide SelectionManager
         // singleton. The Inspector follows the *primary* selection (the
@@ -60,6 +86,7 @@ namespace SparkEditor
                 SetInspectedObjectByID(static_cast<ObjectID>(event.current.back()));
             });
 
+        m_isInitialized = true;
         return true;
     }
 
@@ -156,12 +183,13 @@ namespace SparkEditor
         // EditorUI already captured the final recovery snapshot (which holds
         // the applied field value) and is about to clear the history, so an
         // unfinished gesture is dropped rather than recorded mid-teardown.
-        m_pendingWorldEdit.Discard();
+        ResetForWorldChange();
         if (m_selectionMgrCallbackId != 0)
         {
             SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
             m_selectionMgrCallbackId = 0;
         }
+        EditorPanel::Shutdown();
         std::cout << "Shutting down Inspector panel\n";
     }
 

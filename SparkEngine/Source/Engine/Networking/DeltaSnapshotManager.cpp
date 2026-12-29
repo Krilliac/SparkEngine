@@ -4,6 +4,7 @@
  */
 
 #include "DeltaSnapshotManager.h"
+#include "NetworkSequence.h"
 #include "../../Utils/Validate.h"
 
 #include <algorithm>
@@ -14,15 +15,6 @@
 
 namespace Spark::Net
 {
-    namespace
-    {
-        /// Wrap-safe RFC 1982 serial comparison for 32-bit delta sequence numbers.
-        constexpr bool IsDeltaSequenceNewer(uint32_t lhs, uint32_t rhs) noexcept
-        {
-            return lhs != rhs && static_cast<uint32_t>(lhs - rhs) < 0x80000000u;
-        }
-    } // namespace
-
     // ========================================================================
     // FNV-1a Hash
     // ========================================================================
@@ -203,7 +195,7 @@ namespace Spark::Net
 
         // Assign a non-zero sequence number (0 is reserved for untracked updates).
         const uint32_t sequence = conn.nextSequence;
-        conn.nextSequence = (conn.nextSequence == 0xFFFFFFFFu) ? 1u : (conn.nextSequence + 1u);
+        conn.nextSequence = NextReliableSequence(conn.nextSequence);
 
         // Build the packet: [uint32 entityId][uint32 sequence][uint16 fieldCount]{...}
         std::vector<uint8_t> packet;
@@ -248,7 +240,7 @@ namespace Spark::Net
             auto oldestIt = conn.pendingDeltas.begin();
             for (auto it = std::next(oldestIt); it != conn.pendingDeltas.end(); ++it)
             {
-                if (IsDeltaSequenceNewer(oldestIt->first, it->first))
+                if (SeqGreaterThan32(oldestIt->first, it->first))
                 {
                     oldestIt = it;
                 }
@@ -287,8 +279,7 @@ namespace Spark::Net
 
         // Ignore stale or out-of-order ACKs for this entity so its baseline never regresses.
         const auto lastEntityIt = conn.lastAckedSequenceByEntity.find(entityId);
-        if (lastEntityIt != conn.lastAckedSequenceByEntity.end() &&
-            !IsDeltaSequenceNewer(sequence, lastEntityIt->second))
+        if (lastEntityIt != conn.lastAckedSequenceByEntity.end() && !SeqGreaterThan32(sequence, lastEntityIt->second))
         {
             conn.pendingDeltas.erase(pendingIt);
             return;
@@ -296,7 +287,7 @@ namespace Spark::Net
         conn.lastAckedSequenceByEntity[entityId] = sequence;
 
         // Update the connection's overall highest acked sequence monotonically.
-        if (conn.lastAckedSequence == 0 || IsDeltaSequenceNewer(sequence, conn.lastAckedSequence))
+        if (conn.lastAckedSequence == 0 || SeqGreaterThan32(sequence, conn.lastAckedSequence))
         {
             conn.lastAckedSequence = sequence;
         }
@@ -331,10 +322,9 @@ namespace Spark::Net
         // Remove older pending deltas ONLY for this same entityId so sibling entities'
         // unmerged pending deltas on earlier sequences are preserved.
         std::erase_if(conn.pendingDeltas,
-                      [entityId, sequence](const auto& pair)
-                      {
+                      [entityId, sequence](const auto& pair) {
                           return pair.second.entityId == entityId &&
-                                 (pair.first == sequence || !IsDeltaSequenceNewer(pair.first, sequence));
+                                 (pair.first == sequence || !SeqGreaterThan32(pair.first, sequence));
                       });
     }
 

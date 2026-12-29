@@ -1290,6 +1290,8 @@ namespace Spark
 
     namespace
     {
+        constexpr std::size_t kBorrowedAudioCompactionThreshold = 128;
+
         struct BorrowedAudioHandleEntry
         {
             ::AudioEngine* engine = nullptr;
@@ -1302,12 +1304,41 @@ namespace Spark
             std::mutex mutex;
             uintptr_t nextToken = 1;
             std::unordered_map<uintptr_t, BorrowedAudioHandleEntry> entries;
+            std::unordered_set<const ::AudioEngine*> liveEngines;
         };
 
         BorrowedAudioHandleRegistry& AudioHandles()
         {
             static BorrowedAudioHandleRegistry registry;
             return registry;
+        }
+
+        void SweepDeadBorrowedAudioHandlesLocked(BorrowedAudioHandleRegistry& reg, const ::AudioEngine* callerEngine)
+        {
+            for (auto it = reg.entries.begin(); it != reg.entries.end();)
+            {
+                const ::AudioEngine* recordedEngine = it->second.engine;
+                if (!recordedEngine || !reg.liveEngines.contains(recordedEngine) ||
+                    (recordedEngine == callerEngine &&
+                     recordedEngine->FindLiveSource(it->second.source, it->second.generation) == nullptr))
+                {
+                    it = reg.entries.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+        }
+
+        uintptr_t AllocateBorrowedAudioTokenLocked(BorrowedAudioHandleRegistry& reg)
+        {
+            uintptr_t token = 0;
+            do
+            {
+                token = reg.nextToken++;
+            } while (token == 0 || reg.entries.contains(token));
+            return token;
         }
 
         void* RegisterBorrowedAudioHandle(::AudioEngine* engine, ::AudioSource* source)
@@ -1319,26 +1350,12 @@ namespace Spark
             const uint32_t generation = source->Generation;
             auto& reg = AudioHandles();
             std::lock_guard<std::mutex> lock(reg.mutex);
-            if (reg.entries.size() >= 128)
+            reg.liveEngines.insert(engine);
+            if (reg.entries.size() >= kBorrowedAudioCompactionThreshold)
             {
-                for (auto it = reg.entries.begin(); it != reg.entries.end();)
-                {
-                    if (it->second.engine == engine &&
-                        engine->FindLiveSource(it->second.source, it->second.generation) == nullptr)
-                    {
-                        it = reg.entries.erase(it);
-                    }
-                    else
-                    {
-                        ++it;
-                    }
-                }
+                SweepDeadBorrowedAudioHandlesLocked(reg, engine);
             }
-            uintptr_t token = reg.nextToken++;
-            if (token == 0)
-            {
-                token = reg.nextToken++;
-            }
+            const uintptr_t token = AllocateBorrowedAudioTokenLocked(reg);
             reg.entries[token] = {engine, source, generation};
             return reinterpret_cast<void*>(token);
         }
@@ -1357,6 +1374,11 @@ namespace Spark
             {
                 return false;
             }
+            if (!it->second.engine || !reg.liveEngines.contains(it->second.engine))
+            {
+                reg.entries.erase(it);
+                return false;
+            }
             outEntry = it->second;
             return true;
         }
@@ -1372,7 +1394,90 @@ namespace Spark
             std::lock_guard<std::mutex> lock(reg.mutex);
             reg.entries.erase(token);
         }
+
+        void EraseBorrowedAudioHandleIfMatches(const void* handle, const BorrowedAudioHandleEntry& expected)
+        {
+            if (!handle)
+            {
+                return;
+            }
+            const auto token = reinterpret_cast<uintptr_t>(handle);
+            auto& reg = AudioHandles();
+            std::lock_guard<std::mutex> lock(reg.mutex);
+            const auto it = reg.entries.find(token);
+            if (it != reg.entries.end() && it->second.engine == expected.engine &&
+                it->second.source == expected.source && it->second.generation == expected.generation)
+            {
+                reg.entries.erase(it);
+            }
+        }
     } // namespace
+
+    namespace Detail
+    {
+        void PurgeBorrowedAudioHandlesForEngine(const ::AudioEngine* engine) noexcept
+        {
+            if (!engine)
+            {
+                return;
+            }
+            auto& reg = AudioHandles();
+            std::lock_guard<std::mutex> lock(reg.mutex);
+            reg.liveEngines.erase(engine);
+            for (auto it = reg.entries.begin(); it != reg.entries.end();)
+            {
+                if (it->second.engine == engine)
+                {
+                    it = reg.entries.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+        }
+
+        std::size_t GetBorrowedAudioHandleCount() noexcept
+        {
+            auto& reg = AudioHandles();
+            std::lock_guard<std::mutex> lock(reg.mutex);
+            return reg.entries.size();
+        }
+
+        std::size_t GetBorrowedAudioHandleCountForEngine(const ::AudioEngine* engine) noexcept
+        {
+            if (!engine)
+            {
+                return 0;
+            }
+            auto& reg = AudioHandles();
+            std::lock_guard<std::mutex> lock(reg.mutex);
+            std::size_t count = 0;
+            for (const auto& [token, entry] : reg.entries)
+            {
+                (void)token;
+                if (entry.engine == engine)
+                {
+                    ++count;
+                }
+            }
+            return count;
+        }
+
+        std::size_t GetRegisteredBorrowedAudioEngineCount() noexcept
+        {
+            auto& reg = AudioHandles();
+            std::lock_guard<std::mutex> lock(reg.mutex);
+            return reg.liveEngines.size();
+        }
+
+        void SetNextBorrowedAudioHandleTokenForTesting(uintptr_t nextToken) noexcept
+        {
+            auto& reg = AudioHandles();
+            std::lock_guard<std::mutex> lock(reg.mutex);
+            reg.nextToken = nextToken;
+        }
+    } // namespace Detail
 
     // Audio handles encode an engine-validated (AudioEngine*, AudioSource*, Generation)
     // token so pool membership is checked before any AudioSource dereference.
@@ -1408,7 +1513,7 @@ namespace Spark
             return;
         }
         (void)audio->StopSourceIfLive(entry.source, entry.generation);
-        EraseBorrowedAudioHandle(sourceHandle);
+        EraseBorrowedAudioHandleIfMatches(sourceHandle, entry);
     }
 
     bool NativeDiagnostics::AudioIsSourcePlayingForSound(const ::AudioEngine* audio, const void* sourceHandle,
@@ -1423,7 +1528,7 @@ namespace Spark
         const ::AudioSource* live = audio->FindLiveSource(entry.source, entry.generation);
         if (!live)
         {
-            EraseBorrowedAudioHandle(sourceHandle);
+            EraseBorrowedAudioHandleIfMatches(sourceHandle, entry);
             return false;
         }
         return (!requireLooping || live->IsLooping) &&
@@ -1440,21 +1545,28 @@ namespace Spark
         }
         if (!audio->SetSourceVolumeIfLive(entry.source, entry.generation, requestedVolume))
         {
-            EraseBorrowedAudioHandle(sourceHandle);
+            EraseBorrowedAudioHandleIfMatches(sourceHandle, entry);
         }
     }
 
     void NativeDiagnostics::AudioSetSourceEffectiveVolume(void* sourceHandle, float finalVolume)
     {
-        BorrowedAudioHandleEntry entry{};
-        if (!std::isfinite(finalVolume) || finalVolume < 0.0f || !LookupBorrowedAudioHandle(sourceHandle, entry) ||
-            !entry.engine)
+        if (!sourceHandle || !std::isfinite(finalVolume) || finalVolume < 0.0f)
         {
             return;
         }
-        if (!entry.engine->SetSourceVolumeIfLive(entry.source, entry.generation, finalVolume))
+        const auto token = reinterpret_cast<uintptr_t>(sourceHandle);
+        auto& reg = AudioHandles();
+        std::lock_guard<std::mutex> lock(reg.mutex);
+        const auto it = reg.entries.find(token);
+        if (it == reg.entries.end())
         {
-            EraseBorrowedAudioHandle(sourceHandle);
+            return;
+        }
+        if (!it->second.engine || !reg.liveEngines.contains(it->second.engine) ||
+            !it->second.engine->SetSourceVolumeIfLive(it->second.source, it->second.generation, finalVolume))
+        {
+            reg.entries.erase(it);
         }
     }
 

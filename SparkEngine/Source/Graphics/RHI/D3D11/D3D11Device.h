@@ -70,7 +70,10 @@ namespace Spark
                 uint64_t GetResourceId() const { return m_resourceId; }
 
               private:
+                friend class D3D11Device;
                 RHIBufferDesc m_desc;
+                // DEFAULT constant buffers only. Partial CPU updates must submit a whole buffer.
+                std::vector<uint8_t> m_constantData;
                 ComPtr<ID3D11Buffer> m_buffer;
                 ComPtr<ID3D11ShaderResourceView> m_srv;
                 ComPtr<ID3D11UnorderedAccessView> m_uav;
@@ -320,8 +323,18 @@ namespace Spark
                 static constexpr uint32_t kShaderStageCount = 6;
                 static constexpr uint32_t kCachedVBSlots = 16;
                 static constexpr uint32_t kCachedCBSlots = 14;
-                static constexpr uint32_t kCachedSRVSlots = 16;
                 static constexpr uint32_t kCachedSamplerSlots = 16;
+                static constexpr uint32_t kCachedSRVSlots = D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT;
+
+                void UnbindShaderInputs(ID3D11Resource* const* resources, UINT count);
+                void UnbindOutputs(ID3D11Resource* resource);
+                void UnbindComputeWrites(ID3D11Resource* const* resources, UINT count);
+
+                UINT m_computeSlots = D3D11_PS_CS_UAV_REGISTER_COUNT;
+                // Deferred contexts have no state getters. Their recorded bindings own the resources.
+                ID3D11Resource* m_deferredInputs[kShaderStageCount][kCachedSRVSlots] = {};
+                ComPtr<ID3D11RenderTargetView> m_deferredTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT];
+                ComPtr<ID3D11DepthStencilView> m_deferredDepth;
 
                 /// Owning reference for deferred contexts; empty for the immediate context.
                 ComPtr<ID3D11DeviceContext> m_ownedContext;

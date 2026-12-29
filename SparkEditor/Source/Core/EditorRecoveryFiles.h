@@ -87,8 +87,122 @@ namespace SparkEditor::RecoveryDetail
         return destination.parent_path() / (destination.filename().string() + ".tmp." + std::to_string(nonce));
     }
 
+    inline bool IsReparseOrSymlink(const fs::path& target)
+    {
+        std::error_code ec;
+        const auto st = fs::symlink_status(target, ec);
+        if (!ec && fs::is_symlink(st))
+        {
+            return true;
+        }
+#ifdef _WIN32
+        const DWORD attrs = ::GetFileAttributesW(target.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        {
+            return true;
+        }
+#endif
+        return false;
+    }
+
+    class PinnedRecoveryDirectory
+    {
+      public:
+        PinnedRecoveryDirectory() = default;
+        ~PinnedRecoveryDirectory()
+        {
+#ifdef _WIN32
+            if (m_dirHandle != INVALID_HANDLE_VALUE)
+            {
+                ::CloseHandle(m_dirHandle);
+            }
+            if (m_rootHandle != INVALID_HANDLE_VALUE)
+            {
+                ::CloseHandle(m_rootHandle);
+            }
+#endif
+        }
+        PinnedRecoveryDirectory(const PinnedRecoveryDirectory&) = delete;
+        PinnedRecoveryDirectory& operator=(const PinnedRecoveryDirectory&) = delete;
+
+        bool PinAndVerify(const fs::path& leafDir, const fs::path& rootDir, std::string& error)
+        {
+            if (IsReparseOrSymlink(rootDir) || IsReparseOrSymlink(leafDir))
+            {
+                error = "recovery directory is a symlink or reparse point";
+                return false;
+            }
+#ifdef _WIN32
+            m_rootHandle =
+                ::CreateFileW(rootDir.c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            m_dirHandle =
+                ::CreateFileW(leafDir.c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            if (m_rootHandle == INVALID_HANDLE_VALUE || m_dirHandle == INVALID_HANDLE_VALUE)
+            {
+                error = "cannot pin recovery directory";
+                return false;
+            }
+            BY_HANDLE_FILE_INFORMATION rootInfo{};
+            BY_HANDLE_FILE_INFORMATION dirInfo{};
+            if (!::GetFileInformationByHandle(m_rootHandle, &rootInfo) ||
+                !::GetFileInformationByHandle(m_dirHandle, &dirInfo) ||
+                (rootInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+                (dirInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+                (rootInfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+                (dirInfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            {
+                error = "pinned recovery directory is a reparse point or non-directory";
+                return false;
+            }
+            auto queryFinalPath = [](HANDLE h, std::wstring& out) -> bool
+            {
+                DWORD needed = ::GetFinalPathNameByHandleW(h, nullptr, 0, FILE_NAME_NORMALIZED);
+                if (needed == 0)
+                {
+                    return false;
+                }
+                out.resize(needed);
+                DWORD written = ::GetFinalPathNameByHandleW(h, out.data(), needed, FILE_NAME_NORMALIZED);
+                if (written == 0 || written >= needed)
+                {
+                    return false;
+                }
+                out.resize(written);
+                return true;
+            };
+            std::wstring finalRoot;
+            std::wstring finalDir;
+            if (!queryFinalPath(m_rootHandle, finalRoot) || !queryFinalPath(m_dirHandle, finalDir))
+            {
+                error = "cannot verify canonical recovery handle containment";
+                return false;
+            }
+            const fs::path rel = fs::path(finalDir).lexically_relative(fs::path(finalRoot));
+            if (rel.empty() || rel.is_absolute() || *rel.begin() == L"..")
+            {
+                error = "pinned recovery directory escaped recovery root";
+                return false;
+            }
+#endif
+            return true;
+        }
+
+      private:
+#ifdef _WIN32
+        HANDLE m_rootHandle = INVALID_HANDLE_VALUE;
+        HANDLE m_dirHandle = INVALID_HANDLE_VALUE;
+#endif
+    };
+
     inline bool ReplaceAtomically(const fs::path& temporary, const fs::path& destination, std::string& error)
     {
+        if (IsReparseOrSymlink(destination))
+        {
+            error = "refusing to replace symlink or reparse recovery target";
+            return false;
+        }
 #ifdef _WIN32
         if (::MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         {
@@ -111,6 +225,42 @@ namespace SparkEditor::RecoveryDetail
 
     inline bool WriteAndVerify(const fs::path& path, std::string_view document, std::string& error)
     {
+#ifdef _WIN32
+        HANDLE h = ::CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+        {
+            error = "cannot open exclusive temporary recovery file";
+            return false;
+        }
+        const char* ptr = document.data();
+        size_t remaining = document.size();
+        while (remaining > 0)
+        {
+            const DWORD chunk = static_cast<DWORD>(std::min<size_t>(remaining, 1u << 20));
+            DWORD written = 0;
+            if (!::WriteFile(h, ptr, chunk, &written, nullptr) || written != chunk)
+            {
+                ::CloseHandle(h);
+                error = "cannot write temporary recovery file";
+                return false;
+            }
+            ptr += written;
+            remaining -= written;
+        }
+        const BOOL flushed = ::FlushFileBuffers(h);
+        ::CloseHandle(h);
+        if (!flushed)
+        {
+            error = "cannot flush temporary recovery file";
+            return false;
+        }
+#else
+        if (IsReparseOrSymlink(path) || fs::exists(path))
+        {
+            error = "cannot open temporary recovery file";
+            return false;
+        }
         std::ofstream output(path, std::ios::binary | std::ios::trunc);
         if (!output)
         {
@@ -124,6 +274,7 @@ namespace SparkEditor::RecoveryDetail
             error = "cannot write temporary recovery file";
             return false;
         }
+#endif
 
         std::string reread;
         if (!ReadFile(path, reread, error) || reread != document)

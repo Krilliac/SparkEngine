@@ -1,9 +1,6 @@
 #pragma once
 #include "Core/Platform.h" // DirectXMath on Windows / vector-math stubs on Linux
 #include "Graphics/ProjectAssetPath.h"
-#ifdef SPARK_PLATFORM_WINDOWS
-#include "Core/Platform.h"
-#endif
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -11,11 +8,14 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 class World;
 class GraphicsEngine;
 class Mesh;
 namespace Spark
 {
+    struct ResolvedSpriteDraw;
+
     struct WorldBasicRenderStats
     {
         uint32_t candidates = 0;
@@ -41,12 +41,21 @@ namespace Spark
 
         Mesh* GetOrLoad(GraphicsEngine& g, const std::string& path, std::string_view projectRootUtf8);
 
-        std::optional<ResolvedProjectAssetPath> ResolveAsset(std::string_view projectRootUtf8, const std::string& path);
+        /// Borrowed until cache destruction. A placeholder retry may refresh the entry in place.
+        const std::optional<ResolvedProjectAssetPath>& ResolveAsset(std::string_view projectRootUtf8,
+                                                                    const std::string& path);
         void WarnRejectedAssetOnce(std::string_view kind, const std::string& path);
 
       private:
+        friend WorldBasicRenderStats RenderWorldBasic(::World&, GraphicsEngine&, WorldMeshCache&,
+                                                      const DirectX::XMMATRIX&, const DirectX::XMMATRIX&,
+                                                      std::string_view);
+
+        // Render-thread scratch. Retain capacity between frames, never borrowed ECS pointers.
+        std::vector<ResolvedSpriteDraw> m_spriteDraws;
+        std::string m_lookupKeyScratch;
         std::unordered_map<std::string, std::unique_ptr<Mesh>> m_cache;
-        std::unordered_map<std::string, ResolvedProjectAssetPath> m_resolvedAssets;
+        std::unordered_map<std::string, std::optional<ResolvedProjectAssetPath>> m_resolvedAssets;
         std::unordered_map<std::string, std::string> m_placeholderFileSignatures;
         std::unordered_set<std::string> m_warnedRejectedAssets;
     };

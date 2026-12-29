@@ -68,12 +68,7 @@ namespace Spark::Net
     void AreaServer::Stop()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
-        if (!m_running.load(std::memory_order_acquire))
-            return;
-
-        SPARK_LOG_INFO("AreaServer", "Stopping area '%s'...", m_config.areaName.c_str());
-        m_running.store(false, std::memory_order_release);
-
+        const bool wasRunning = m_running.exchange(false, std::memory_order_acq_rel);
         if (m_tickThread.joinable())
         {
             m_tickThread.join();
@@ -83,7 +78,16 @@ namespace Spark::Net
             std::lock_guard lock(m_crossAreaMutex);
             m_crossAreaMessageQueue = {};
         }
-        SPARK_LOG_INFO("AreaServer", "Area '%s' stopped.", m_config.areaName.c_str());
+        {
+            std::lock_guard clients(m_clientMutex);
+            m_connectedClients.clear();
+            std::lock_guard stats(m_statsMutex);
+            m_stats.clientCount = 0;
+        }
+        if (wasRunning)
+        {
+            SPARK_LOG_INFO("AreaServer", "Area '%s' stopped.", m_config.areaName.c_str());
+        }
     }
 
     void AreaServer::Tick(float deltaTime)
@@ -451,6 +455,12 @@ namespace Spark::Net
     {
         uint32_t count;
         std::lock_guard<std::mutex> lock(m_clientMutex);
+        if (clientId == INVALID_CLIENT ||
+            (!m_connectedClients.contains(clientId) &&
+             (m_config.maxClients <= 0 || m_connectedClients.size() >= static_cast<size_t>(m_config.maxClients))))
+        {
+            return;
+        }
         ClientRecord record;
         record.clientId = clientId;
         record.lastHeartbeatTime = std::chrono::steady_clock::now();

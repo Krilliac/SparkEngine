@@ -176,7 +176,7 @@ namespace Spark::Net
         // Delta replication acknowledgement (client -> server only):
         // [4 bytes deltaSequence] echoed from an applied EntityStateUpdate
         RegisterSchema(MessageType::DeltaAck, {.minPayloadSize = 4,
-                                               .maxPayloadSize = 16,
+                                               .maxPayloadSize = 4,
                                                .requiresAuth = true,
                                                .allowedFromClient = true,
                                                .allowedFromServer = false});
@@ -322,7 +322,8 @@ namespace Spark::Net
             const size_t length = static_cast<size_t>(payload[pos]) | (static_cast<size_t>(payload[pos + 1]) << 8);
             pos += sizeof(uint16_t);
 
-            if (length > payload.size() - pos)
+            if (length > payload.size() - pos || length > m_maxStringLength.load() ||
+                (playerName && length != payload.size() - pos))
                 return false;
 
             const std::string field(reinterpret_cast<const char*>(payload.data() + pos), length);

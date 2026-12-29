@@ -164,6 +164,7 @@ namespace Spark::Net
         void Shutdown();
 
       private:
+        friend struct Wave8NetworkingAccess;
         DeltaSnapshotManager() = default;
 
         /// @brief Compute FNV-1a hash of a byte buffer

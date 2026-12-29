@@ -3313,9 +3313,21 @@
     {
       "source_file": "SparkEditor/Source/Core/EditorDocument.cpp",
       "classification": "delegating-call-site",
-      "justification": "EditorDocument::Restore passes undo/redo and play-mode snapshots, produced by Spark::SerializeWorld in this same process, to Spark::DeserializeInto (ReflectedSceneSerializer) in TrustedSnapshot mode; the file decodes no scene bytes itself, so the reader risk stays with the scene-serializer record.",
+      "justification": "EditorDocument::Restore and EditorDocument::LoadFromFile forward undo/redo snapshots and scene file loads directly to Spark::DeserializeInto and Spark::LoadWorld (ReflectedSceneSerializer); the file decodes no scene bytes itself, so reader coverage stays with the scene-serializer record.",
       "detected_by": [
-        "deserialize"
+        "deserialize",
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "scene-serializer"
+      ]
+    },
+    {
+      "source_file": "SparkEditor/Source/Core/EditorDocument.h",
+      "classification": "delegating-call-site",
+      "justification": "Declares EditorDocument::LoadFromFile and SaveToFile, implemented in the inventoried EditorDocument.cpp over Spark::LoadWorld / Spark::TrySerializeWorld (scene-serializer).",
+      "detected_by": [
+        "parse-entry"
       ],
       "delegates_to": [
         "scene-serializer"

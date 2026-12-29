@@ -282,6 +282,16 @@ namespace Spark::Net
                              { return packet.lifecycleEpoch != 0 && packet.lifecycleEpoch <= lifecycleEpoch; });
     }
 
+    void InstabilitySimulator::DiscardPeerPackets(uint64_t lifecycleEpoch, uint64_t destinationKey)
+    {
+        std::lock_guard lock(m_mutex);
+        std::erase_if(m_delayedQueue,
+                      [=](const DelayedPacket& packet) {
+                          return lifecycleEpoch != 0 && packet.lifecycleEpoch == lifecycleEpoch &&
+                                 packet.destinationKey == destinationKey;
+                      });
+    }
+
     // ========================================================================
     // Shutdown
     // ========================================================================

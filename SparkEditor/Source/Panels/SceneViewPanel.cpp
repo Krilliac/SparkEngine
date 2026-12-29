@@ -42,10 +42,25 @@ namespace SparkEditor
 
     SceneViewPanel::SceneViewPanel() : EditorPanel("Scene View", "scene_view_panel") {}
 
+    SceneViewPanel::~SceneViewPanel()
+    {
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
+    }
+
     bool SceneViewPanel::Initialize()
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         std::cout << "Initializing Scene View panel\n";
+
+        if (m_selectionMgrCallbackId != 0)
+        {
+            SelectionManager::GetInstance().RemoveCallback(m_selectionMgrCallbackId);
+            m_selectionMgrCallbackId = 0;
+        }
 
         // Subscribe to the editor-wide SelectionManager so the scene view
         // tracks which entity has the selection highlight / gizmo.
@@ -58,6 +73,7 @@ namespace SparkEditor
                     m_selectedEntityId = event.current.back();
             });
 
+        m_isInitialized = true;
         return true;
     }
 
@@ -321,6 +337,15 @@ namespace SparkEditor
 #ifdef _WIN32
         SetDevice(nullptr, nullptr);
 #endif
+        m_world = nullptr;
+        m_selectionSink = nullptr;
+        m_collabSession = nullptr;
+        m_gizmoDragging = false;
+        m_gizmoDragAxis = -1;
+        m_gizmoHoverAxis = -1;
+        m_gizmoDragEntity = entt::null;
+        m_selectedEntityId = 0;
+        EditorPanel::Shutdown();
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Scene View panel shut down");
     }
 

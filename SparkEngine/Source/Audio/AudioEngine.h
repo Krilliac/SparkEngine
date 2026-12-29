@@ -26,7 +26,23 @@
 #include <functional>
 #include <mutex>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
+
+class AudioEngine;
+
+namespace Spark::Detail
+{
+    void PurgeBorrowedAudioHandlesForEngine(const ::AudioEngine* engine) noexcept;
+    std::size_t GetBorrowedAudioHandleCount() noexcept;
+    std::size_t GetBorrowedAudioHandleCountForEngine(const ::AudioEngine* engine) noexcept;
+    std::size_t GetRegisteredBorrowedAudioEngineCount() noexcept;
+    void SetNextBorrowedAudioHandleTokenForTesting(uintptr_t nextToken) noexcept;
+    void InitializeHeadlessAudioPoolForTesting(::AudioEngine& engine, std::size_t maxSources,
+                                               std::string_view proceduralSoundName = "test_beep");
+    std::size_t RetireNonLoopingSourcesForTesting(::AudioEngine& engine);
+} // namespace Spark::Detail
 
 using DirectX::XMFLOAT3;
 using DirectX::XMMATRIX;
@@ -663,6 +679,10 @@ class AudioEngine
     bool SetSourceVolumeIfLive(AudioSource* source, uint32_t generation, float requestedVolume);
 
   private:
+    friend void Spark::Detail::InitializeHeadlessAudioPoolForTesting(::AudioEngine& engine, std::size_t maxSources,
+                                                                     std::string_view proceduralSoundName);
+    friend std::size_t Spark::Detail::RetireNonLoopingSourcesForTesting(::AudioEngine& engine);
+
     /**
      * @brief Create an XAudio2 source voice for audio playback
      * 
@@ -819,7 +839,7 @@ class AudioEngine
     // Console integration state
     AudioSettings m_settings;          ///< Current audio settings
     mutable std::mutex m_metricsMutex; ///< Thread safety for metrics access
-    std::mutex m_sourceMutex;
+    mutable std::mutex m_sourceMutex;
     std::function<void()> m_stateCallback; ///< Callback for state changes
     uint32_t m_nextSourceID;               ///< Next unique source ID
 
@@ -831,4 +851,5 @@ class AudioEngine
     float m_dopplerScale;        ///< Doppler effect scale factor
     float m_distanceScale;       ///< Distance attenuation scale
     bool m_3DEnabled;            ///< Whether 3D audio is enabled
+    bool m_headlessPoolOnly;     ///< True when exercising source-pool lifecycle without an XAudio2 endpoint
 };

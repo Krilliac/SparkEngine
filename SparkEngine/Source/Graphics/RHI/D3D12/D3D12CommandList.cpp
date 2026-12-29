@@ -8,6 +8,7 @@
 #ifdef _WIN32
 
 #include "D3D12Device.h"
+#include "../D3D11/D3DValidation.h"
 #include "../../../Utils/LogMacros.h"
 #include "../../../Utils/Validate.h"
 
@@ -385,14 +386,19 @@ namespace Spark
 
             void D3D12CommandList::SetViewport(const RHIViewport& viewport)
             {
-                D3D12_VIEWPORT vp = {viewport.x,      viewport.y,        viewport.width,
-                                     viewport.height, viewport.minDepth, viewport.maxDepth};
+                auto safe = viewport;
+                if (!D3D::SanitizeViewport(safe))
+                {
+                    return;
+                }
+                const D3D12_VIEWPORT vp = {safe.x, safe.y, safe.width, safe.height, safe.minDepth, safe.maxDepth};
                 m_commandList->RSSetViewports(1, &vp);
             }
 
             void D3D12CommandList::SetScissorRect(const RHIScissorRect& rect)
             {
-                D3D12_RECT r = {rect.left, rect.top, rect.right, rect.bottom};
+                const auto safe = D3D::SanitizeScissor(rect);
+                const D3D12_RECT r = {safe.left, safe.top, safe.right, safe.bottom};
                 m_commandList->RSSetScissorRects(1, &r);
             }
 
@@ -416,8 +422,8 @@ namespace Spark
                         if (m_constantBuffers[slot] != 0)
                             m_dirtyConstantBuffers |= 1u << slot;
                     }
-                    m_shaderResourcesDirty = m_boundShaderResources != 0;
-                    m_samplersDirty = m_boundSamplers != 0;
+                    m_shaderResourcesDirty = m_currentRootSignature != nullptr;
+                    m_samplersDirty = m_currentRootSignature != nullptr;
                 }
             }
 
@@ -563,22 +569,56 @@ namespace Spark
             void D3D12CommandList::TransitionBarrier(D3D12Texture* resource, D3D12_RESOURCE_STATES stateBefore,
                                                      D3D12_RESOURCE_STATES stateAfter)
             {
-                if (stateBefore == stateAfter || !resource)
+                if (!m_isRecording || !resource || !resource->GetD3D12Resource() || stateBefore == stateAfter)
+                {
                     return;
-                D3D12_RESOURCE_BARRIER barrier = {};
-                barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-                barrier.Transition.pResource = resource->GetD3D12Resource();
-                barrier.Transition.StateBefore = stateBefore;
-                barrier.Transition.StateAfter = stateAfter;
-                barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-                m_pendingBarriers.push_back(barrier);
+                }
+                // A previous pending barrier may already have advanced the texture. Never replay
+                // a stale before-state, even when a caller repeats the same explicit transition.
+                const auto current = resource->GetCurrentState();
+                if (current == stateAfter)
+                {
+                    return;
+                }
+                auto* native = resource->GetD3D12Resource();
+                if (m_boundShaderResources &&
+                    (stateAfter & (D3D12_RESOURCE_STATE_RENDER_TARGET | D3D12_RESOURCE_STATE_DEPTH_WRITE |
+                                   D3D12_RESOURCE_STATE_UNORDERED_ACCESS)))
+                {
+                    for (UINT slot = 0; slot < m_shaderResourceIds.size(); ++slot)
+                    {
+                        if (m_shaderResourceIds[slot] == native)
+                        {
+                            SetShaderResource(RHIShaderStage::Pixel, slot, nullptr);
+                        }
+                    }
+                }
+                QueueTransition(native, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, current, stateAfter);
                 resource->SetCurrentState(stateAfter);
+            }
+
+            void D3D12CommandList::QueueTransition(ID3D12Resource* resource, UINT subresource,
+                                                   D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
+            {
+                if (before == after)
+                {
+                    return;
+                }
+                D3D12_RESOURCE_BARRIER barrier{};
+                barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                barrier.Transition.pResource = resource;
+                barrier.Transition.StateBefore = before;
+                barrier.Transition.StateAfter = after;
+                barrier.Transition.Subresource = subresource;
+                m_pendingBarriers.push_back(barrier);
             }
 
             void D3D12CommandList::RequireState(D3D12Texture* texture, D3D12_RESOURCE_STATES state)
             {
                 if (texture && RequiresResourceStateTransition(texture->GetCurrentState(), state))
+                {
                     TransitionBarrier(texture, texture->GetCurrentState(), state);
+                }
             }
 
             void D3D12CommandList::UAVBarrier(ID3D12Resource* resource)

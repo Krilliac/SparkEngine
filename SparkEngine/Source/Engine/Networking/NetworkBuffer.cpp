@@ -99,7 +99,7 @@ namespace Spark::Net
 
     uint16_t NetBuffer::ReadUint16()
     {
-        if (m_error || m_readPos + 2 > m_data.size())
+        if (!CanRead(2))
         {
             if (!m_error)
             {
@@ -118,7 +118,7 @@ namespace Spark::Net
 
     uint32_t NetBuffer::ReadUint32()
     {
-        if (m_error || m_readPos + 4 > m_data.size())
+        if (!CanRead(4))
         {
             if (!m_error)
             {
@@ -150,7 +150,7 @@ namespace Spark::Net
         uint16_t len = ReadUint16();
         if (m_error)
             return {};
-        if (m_readPos + len > m_data.size())
+        if (!CanRead(len))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Network,
                            "NetBuffer::ReadString — buffer overrun: string len=%u, remaining=%zu", len,
@@ -166,17 +166,22 @@ namespace Spark::Net
 
     XMFLOAT3 NetBuffer::ReadVector3()
     {
-        if (m_error)
+        if (!CanRead(3 * sizeof(float)))
+        {
+            m_error = true;
             return {0.0f, 0.0f, 0.0f};
+        }
         float x = ReadFloat(), y = ReadFloat(), z = ReadFloat();
         return {x, y, z};
     }
 
     void NetBuffer::ReadBytes(void* data, size_t size)
     {
-        if (!data || size == 0)
+        if (size == 0)
+        {
             return;
-        if (m_error || m_readPos + size > m_data.size())
+        }
+        if (!data || !CanRead(size))
         {
             m_error = true;
             return;

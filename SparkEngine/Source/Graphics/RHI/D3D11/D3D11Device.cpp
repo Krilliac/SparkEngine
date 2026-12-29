@@ -14,10 +14,12 @@
  */
 
 #include "D3D11Device.h"
+#include "D3DValidation.h"
 #include "../RHIFormatUtils.h"
 #include "../../../Utils/LogMacros.h"
 #include "../../../Utils/Validate.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -362,6 +364,15 @@ namespace Spark
             D3D11CommandList::D3D11CommandList(ID3D11DeviceContext* context, bool isImmediate)
                 : m_context(context), m_isImmediate(isImmediate)
             {
+                if (context && isImmediate)
+                {
+                    ComPtr<ID3D11Device> device;
+                    context->GetDevice(&device);
+                    if (device && device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_1)
+                    {
+                        m_computeSlots = D3D11_1_UAV_SLOT_COUNT;
+                    }
+                }
             }
 
             D3D11CommandList::D3D11CommandList(ComPtr<ID3D11DeviceContext> deferredContext)
@@ -385,11 +396,23 @@ namespace Spark
                 std::memset(m_srvSlotValid, 0, sizeof(m_srvSlotValid));
                 std::memset(m_boundSamplerIds, 0, sizeof(m_boundSamplerIds));
                 std::memset(m_samplerSlotValid, 0, sizeof(m_samplerSlotValid));
+                std::memset(m_deferredInputs, 0, sizeof(m_deferredInputs));
+                for (auto& target : m_deferredTargets)
+                {
+                    target.Reset();
+                }
+                m_deferredDepth.Reset();
                 m_redundantBindCount = 0;
             }
 
             void D3D11CommandList::Begin()
             {
+                if (!m_isImmediate && m_context)
+                {
+                    m_context->ClearState();
+                    ComPtr<ID3D11CommandList> discarded;
+                    (void)m_context->FinishCommandList(FALSE, &discarded);
+                }
                 m_recordedCommands.Reset();
                 InvalidateStateCache();
             }
@@ -414,8 +437,143 @@ namespace Spark
 
             void D3D11CommandList::Reset()
             {
+                if (!m_isImmediate && m_context)
+                {
+                    m_context->ClearState();
+                    ComPtr<ID3D11CommandList> discarded;
+                    (void)m_context->FinishCommandList(FALSE, &discarded);
+                }
                 m_recordedCommands.Reset();
                 InvalidateStateCache();
+            }
+
+            namespace
+            {
+                bool ReferencesAny(ID3D11View* view, ID3D11Resource* const* resources, UINT count)
+                {
+                    if (!view)
+                    {
+                        return false;
+                    }
+                    ComPtr<ID3D11Resource> resource;
+                    view->GetResource(&resource);
+                    return std::find(resources, resources + count, resource.Get()) != resources + count;
+                }
+
+                // Indexed by the six graphics/compute RHIShaderStage values.
+                constexpr auto kGetInputs =
+                    std::array{&ID3D11DeviceContext::VSGetShaderResources, &ID3D11DeviceContext::PSGetShaderResources,
+                               &ID3D11DeviceContext::GSGetShaderResources, &ID3D11DeviceContext::HSGetShaderResources,
+                               &ID3D11DeviceContext::DSGetShaderResources, &ID3D11DeviceContext::CSGetShaderResources};
+                constexpr auto kSetInputs =
+                    std::array{&ID3D11DeviceContext::VSSetShaderResources, &ID3D11DeviceContext::PSSetShaderResources,
+                               &ID3D11DeviceContext::GSSetShaderResources, &ID3D11DeviceContext::HSSetShaderResources,
+                               &ID3D11DeviceContext::DSSetShaderResources, &ID3D11DeviceContext::CSSetShaderResources};
+            } // namespace
+
+            void D3D11CommandList::UnbindShaderInputs(ID3D11Resource* const* resources, UINT count)
+            {
+                // Native draws share the immediate context. Query it once per stage for the
+                // entire MRT set, including slots bound outside the RHI or before Begin().
+                for (UINT stage = 0; stage < kShaderStageCount; ++stage)
+                {
+                    ID3D11ShaderResourceView* views[kCachedSRVSlots]{};
+                    if (m_isImmediate)
+                    {
+                        (m_context->*kGetInputs[stage])(0, kCachedSRVSlots, views);
+                    }
+                    for (UINT slot = 0; slot < kCachedSRVSlots; ++slot)
+                    {
+                        auto* input = m_deferredInputs[stage][slot];
+                        if (!views[slot] && !input)
+                        {
+                            continue;
+                        }
+                        ComPtr<ID3D11ShaderResourceView> view;
+                        view.Attach(views[slot]);
+                        const bool conflict = m_isImmediate
+                                                  ? ReferencesAny(view.Get(), resources, count)
+                                                  : std::find(resources, resources + count, input) != resources + count;
+                        if (conflict)
+                        {
+                            ID3D11ShaderResourceView* empty = nullptr;
+                            (m_context->*kSetInputs[stage])(slot, 1, &empty);
+                            m_deferredInputs[stage][slot] = nullptr;
+                            m_boundSRVIds[stage][slot] = 0;
+                            m_srvSlotValid[stage][slot] = true;
+                        }
+                    }
+                }
+            }
+
+            void D3D11CommandList::UnbindComputeWrites(ID3D11Resource* const* resources, UINT count)
+            {
+                if (!m_isImmediate)
+                {
+                    return; // Only native immediate callers bind UAVs in this RHI.
+                }
+                ID3D11UnorderedAccessView* views[D3D11_1_UAV_SLOT_COUNT]{};
+                m_context->CSGetUnorderedAccessViews(0, m_computeSlots, views);
+                for (UINT i = 0; i < m_computeSlots; ++i)
+                {
+                    if (!views[i])
+                    {
+                        continue;
+                    }
+                    ComPtr<ID3D11UnorderedAccessView> view;
+                    view.Attach(views[i]);
+                    if (ReferencesAny(view.Get(), resources, count))
+                    {
+                        ID3D11UnorderedAccessView* empty = nullptr;
+                        m_context->CSSetUnorderedAccessViews(i, 1, &empty, nullptr);
+                    }
+                }
+            }
+
+            void D3D11CommandList::UnbindOutputs(ID3D11Resource* resource)
+            {
+                UnbindComputeWrites(&resource, 1);
+                constexpr UINT slots = D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;
+                ID3D11RenderTargetView* targets[slots]{};
+                ComPtr<ID3D11DepthStencilView> depth;
+                if (m_isImmediate)
+                {
+                    m_context->OMGetRenderTargets(slots, targets, &depth);
+                }
+                else
+                {
+                    depth = m_deferredDepth;
+                }
+                bool changed = ReferencesAny(depth.Get(), &resource, 1);
+                if (changed)
+                {
+                    depth.Reset();
+                    m_deferredDepth.Reset();
+                }
+                ComPtr<ID3D11RenderTargetView> retained[slots];
+                UINT count = 0;
+                for (UINT i = 0; i < slots; ++i)
+                {
+                    retained[i].Attach(targets[i]);
+                    if (!m_isImmediate)
+                    {
+                        targets[i] = m_deferredTargets[i].Get();
+                    }
+                    if (ReferencesAny(targets[i], &resource, 1))
+                    {
+                        targets[i] = nullptr;
+                        m_deferredTargets[i].Reset();
+                        changed = true;
+                    }
+                    if (targets[i])
+                    {
+                        count = i + 1;
+                    }
+                }
+                if (changed)
+                {
+                    m_context->OMSetRenderTargets(count, targets, depth.Get());
+                }
             }
 
             void D3D11CommandList::SetRenderTargets(IRHITexture* const* renderTargets, uint32_t count,
@@ -434,57 +592,23 @@ namespace Spark
                     count = kMaxTargets;
                 }
                 if (count > 0 && !renderTargets)
-                    count = 0;
-
-                auto unbindConflictingSRVs = [this](uint64_t targetResourceId)
                 {
-                    if (targetResourceId == 0 || !m_context)
-                        return;
-                    ID3D11ShaderResourceView* nullSrv = nullptr;
-                    for (uint32_t stageIdx = 0; stageIdx < kShaderStageCount; ++stageIdx)
-                    {
-                        for (uint32_t slot = 0; slot < kCachedSRVSlots; ++slot)
-                        {
-                            if (m_srvSlotValid[stageIdx][slot] && m_boundSRVIds[stageIdx][slot] == targetResourceId)
-                            {
-                                switch (static_cast<RHIShaderStage>(stageIdx))
-                                {
-                                case RHIShaderStage::Vertex:
-                                    m_context->VSSetShaderResources(slot, 1, &nullSrv);
-                                    break;
-                                case RHIShaderStage::Hull:
-                                    m_context->HSSetShaderResources(slot, 1, &nullSrv);
-                                    break;
-                                case RHIShaderStage::Domain:
-                                    m_context->DSSetShaderResources(slot, 1, &nullSrv);
-                                    break;
-                                case RHIShaderStage::Geometry:
-                                    m_context->GSSetShaderResources(slot, 1, &nullSrv);
-                                    break;
-                                case RHIShaderStage::Pixel:
-                                    m_context->PSSetShaderResources(slot, 1, &nullSrv);
-                                    break;
-                                case RHIShaderStage::Compute:
-                                    m_context->CSSetShaderResources(slot, 1, &nullSrv);
-                                    break;
-                                default:
-                                    break;
-                                }
-                                m_boundSRVIds[stageIdx][slot] = 0;
-                                m_srvSlotValid[stageIdx][slot] = true;
-                            }
-                        }
-                    }
-                };
+                    count = 0;
+                }
 
+                ID3D11Resource* writes[kMaxTargets + 1]{};
+                UINT writeCount = 0;
                 ID3D11RenderTargetView* rtvs[kMaxTargets] = {};
                 for (uint32_t i = 0; i < count; ++i)
                 {
                     if (renderTargets[i])
                     {
                         auto* d3dTex = static_cast<D3D11Texture*>(renderTargets[i]);
-                        unbindConflictingSRVs(d3dTex->GetResourceId());
                         rtvs[i] = d3dTex->GetD3D11RTV();
+                        if (rtvs[i])
+                        {
+                            writes[writeCount++] = d3dTex->GetD3D11Resource();
+                        }
                         if (!rtvs[i])
                         {
                             // Binding nullptr here silently discards every draw into this
@@ -501,10 +625,26 @@ namespace Spark
                 if (depthStencil)
                 {
                     auto* d3dDS = static_cast<D3D11Texture*>(depthStencil);
-                    unbindConflictingSRVs(d3dDS->GetResourceId());
                     dsv = d3dDS->GetD3D11DSV();
+                    if (dsv)
+                    {
+                        writes[writeCount++] = d3dDS->GetD3D11Resource();
+                    }
                 }
 
+                if (writeCount)
+                {
+                    UnbindShaderInputs(writes, writeCount);
+                    UnbindComputeWrites(writes, writeCount);
+                }
+                if (!m_isImmediate)
+                {
+                    for (UINT i = 0; i < kMaxTargets; ++i)
+                    {
+                        m_deferredTargets[i] = rtvs[i];
+                    }
+                    m_deferredDepth = dsv;
+                }
                 m_context->OMSetRenderTargets(count, rtvs, dsv);
             }
 
@@ -536,23 +676,19 @@ namespace Spark
 
             void D3D11CommandList::SetViewport(const RHIViewport& viewport)
             {
-                D3D11_VIEWPORT vp;
-                vp.TopLeftX = viewport.x;
-                vp.TopLeftY = viewport.y;
-                vp.Width = viewport.width;
-                vp.Height = viewport.height;
-                vp.MinDepth = viewport.minDepth;
-                vp.MaxDepth = viewport.maxDepth;
+                auto safe = viewport;
+                if (!D3D::SanitizeViewport(safe))
+                {
+                    return;
+                }
+                const D3D11_VIEWPORT vp = {safe.x, safe.y, safe.width, safe.height, safe.minDepth, safe.maxDepth};
                 m_context->RSSetViewports(1, &vp);
             }
 
             void D3D11CommandList::SetScissorRect(const RHIScissorRect& rect)
             {
-                D3D11_RECT r;
-                r.left = rect.left;
-                r.top = rect.top;
-                r.right = rect.right;
-                r.bottom = rect.bottom;
+                const auto safe = D3D::SanitizeScissor(rect);
+                const D3D11_RECT r = {safe.left, safe.top, safe.right, safe.bottom};
                 m_context->RSSetScissorRects(1, &r);
             }
 
@@ -690,50 +826,39 @@ namespace Spark
 
             void D3D11CommandList::SetShaderResource(RHIShaderStage stage, uint32_t slot, IRHITexture* texture)
             {
-                ID3D11ShaderResourceView* srv = nullptr;
-                uint64_t resId = 0;
-                if (texture)
+                const auto index = static_cast<UINT>(stage);
+                if (index >= kShaderStageCount || slot >= kCachedSRVSlots)
                 {
-                    auto* d3dTex = static_cast<D3D11Texture*>(texture);
-                    srv = d3dTex->GetD3D11SRV();
-                    resId = srv ? d3dTex->GetResourceId() : 0;
+                    return;
                 }
-
-                const uint32_t stageIdx = static_cast<uint32_t>(stage);
-                if (stageIdx < kShaderStageCount && slot < kCachedSRVSlots)
+                auto* tex = static_cast<D3D11Texture*>(texture);
+                auto* srv = tex ? tex->GetD3D11SRV() : nullptr;
+                auto* resource = srv ? tex->GetD3D11Resource() : nullptr;
+                const uint64_t id = srv ? tex->GetResourceId() : 0;
+                if (m_srvSlotValid[index][slot] && m_boundSRVIds[index][slot] == id)
                 {
-                    if (m_srvSlotValid[stageIdx][slot] && m_boundSRVIds[stageIdx][slot] == resId)
+                    ComPtr<ID3D11ShaderResourceView> current;
+                    if (m_isImmediate)
+                    {
+                        (m_context->*kGetInputs[index])(slot, 1, &current);
+                    }
+                    if (!m_isImmediate || current.Get() == srv)
                     {
                         ++m_redundantBindCount;
                         return;
                     }
-                    m_boundSRVIds[stageIdx][slot] = resId;
-                    m_srvSlotValid[stageIdx][slot] = true;
                 }
-
-                switch (stage)
+                if (resource)
                 {
-                case RHIShaderStage::Vertex:
-                    m_context->VSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Pixel:
-                    m_context->PSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Geometry:
-                    m_context->GSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Hull:
-                    m_context->HSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Domain:
-                    m_context->DSSetShaderResources(slot, 1, &srv);
-                    break;
-                case RHIShaderStage::Compute:
-                    m_context->CSSetShaderResources(slot, 1, &srv);
-                    break;
-                default:
-                    break;
+                    UnbindOutputs(resource);
                 }
+                (m_context->*kSetInputs[index])(slot, 1, &srv);
+                if (!m_isImmediate)
+                {
+                    m_deferredInputs[index][slot] = resource;
+                }
+                m_boundSRVIds[index][slot] = id;
+                m_srvSlotValid[index][slot] = true;
             }
 
             void D3D11CommandList::SetSampler(RHIShaderStage stage, uint32_t slot, IRHISampler* sampler)
@@ -927,7 +1052,7 @@ namespace Spark
 
                 ComPtr<ID3D11Device> device;
                 ComPtr<ID3D11DeviceContext> context;
-                D3D_FEATURE_LEVEL achievedLevel;
+                D3D_FEATURE_LEVEL achievedLevel{};
 
                 wchar_t driverEnv[16] = {};
                 const DWORD driverLen = GetEnvironmentVariableW(L"SPARK_D3D11_DRIVER", driverEnv, _countof(driverEnv));
@@ -1016,13 +1141,12 @@ namespace Spark
                     }
                     m_isSoftwareDevice = true;
                 }
-                else if (preferIgpu || hasExplicitIds)
+                else if (preferIgpu || hasExplicitIds || !s_wineDetected)
                 {
+                    // Share the explicit hardware probes. Only the default path may fall back
+                    // to the system adapter if DXGI enumeration or every probe fails.
                     ComPtr<IDXGIFactory1> factory;
-                    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
-                    {
-                        return false;
-                    }
+                    const HRESULT factoryResult = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
                     struct AdapterCandidate
                     {
                         ComPtr<IDXGIAdapter1> adapter;
@@ -1031,10 +1155,10 @@ namespace Spark
                     std::vector<AdapterCandidate> candidates;
                     constexpr SIZE_T kMaxIgpuDedicatedCarveout =
                         static_cast<SIZE_T>(4ULL * 1024ULL * 1024ULL * 1024ULL);
-                    for (UINT i = 0;; ++i)
+                    for (UINT i = 0; SUCCEEDED(factoryResult); ++i)
                     {
                         ComPtr<IDXGIAdapter1> candidate;
-                        if (factory->EnumAdapters1(i, &candidate) == DXGI_ERROR_NOT_FOUND)
+                        if (FAILED(factory->EnumAdapters1(i, &candidate)))
                         {
                             break;
                         }
@@ -1067,6 +1191,13 @@ namespace Spark
                                          [](const AdapterCandidate& a, const AdapterCandidate& b)
                                          { return a.dedicatedVram < b.dedicatedVram; });
                     }
+                    else if (!hasExplicitIds)
+                    {
+                        // Match D3D12's strict ">" comparison: the first adapter wins ties.
+                        std::stable_sort(candidates.begin(), candidates.end(),
+                                         [](const AdapterCandidate& a, const AdapterCandidate& b)
+                                         { return a.dedicatedVram > b.dedicatedVram; });
+                    }
                     for (const auto& entry : candidates)
                     {
                         ComPtr<ID3D11Device> probeDevice;
@@ -1094,14 +1225,15 @@ namespace Spark
                         hr = S_OK;
                         break;
                     }
-                    if (FAILED(hr) || !device)
+                    if ((preferIgpu || hasExplicitIds) && (FAILED(hr) || !device))
                     {
                         SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                                         "D3D11: Requested SPARK_RHI_ADAPTER hardware adapter was not found");
                         return false;
                     }
                 }
-                else
+
+                if (FAILED(hr) || !device)
                 {
                     // Try hardware first, fall back to WARP (Microsoft's software rasterizer)
                     // if no GPU is available (e.g. CI runners, headless servers)
@@ -1129,7 +1261,9 @@ namespace Spark
                                                _countof(featureLevels), D3D11_SDK_VERSION, &device, &achievedLevel,
                                                &context);
                         if (FAILED(hr))
+                        {
                             return false;
+                        }
                         m_isSoftwareDevice = true;
                     }
                 }
@@ -1288,8 +1422,10 @@ namespace Spark
 
             std::unique_ptr<IRHIBuffer> D3D11Device::CreateBuffer(const RHIBufferDesc& desc)
             {
-                if (desc.size == 0 || desc.size > UINT32_MAX)
+                if (!m_device || desc.size == 0 || desc.size > UINT32_MAX)
+                {
                     return nullptr;
+                }
 
                 // A D3D11 buffer UAV only exists on a DEFAULT-usage resource, so honouring a
                 // Storage request can require moving the allocation off Dynamic. effectiveDesc
@@ -1298,7 +1434,12 @@ namespace Spark
                 RHIBufferDesc effectiveDesc = desc;
 
                 D3D11_BUFFER_DESC d3dDesc = {};
-                d3dDesc.ByteWidth = static_cast<UINT>(effectiveDesc.size);
+                d3dDesc.ByteWidth = (desc.usage & RHIBufferUsage::Constant) ? D3D::ConstantBufferWidth(desc.size, 16)
+                                                                            : static_cast<UINT>(desc.size);
+                if (!d3dDesc.ByteWidth)
+                {
+                    return nullptr;
+                }
                 // D3D11 only accepts a structure stride on structured buffers; the RHI
                 // stride for vertex/index buffers lives in D3D11Buffer::GetStride().
                 if (effectiveDesc.usage & RHIBufferUsage::Structured)
@@ -1405,6 +1546,19 @@ namespace Spark
 
                 D3D11_SUBRESOURCE_DATA initData = {};
                 initData.pSysMem = effectiveDesc.initialData;
+                // CreateBuffer reads ByteWidth bytes, even when the caller supplied fewer.
+                const bool keepShadow =
+                    (effectiveDesc.usage & RHIBufferUsage::Constant) && effectiveDesc.access == RHIBufferAccess::Static;
+                std::vector<uint8_t> padded;
+                if (keepShadow || (desc.initialData && d3dDesc.ByteWidth > desc.size))
+                {
+                    padded.resize(d3dDesc.ByteWidth);
+                    if (desc.initialData)
+                    {
+                        std::memcpy(padded.data(), desc.initialData, static_cast<size_t>(desc.size));
+                        initData.pSysMem = padded.data();
+                    }
+                }
 
                 ComPtr<ID3D11Buffer> buffer;
                 HRESULT hr = m_device->CreateBuffer(&d3dDesc, effectiveDesc.initialData ? &initData : nullptr, &buffer);
@@ -1458,7 +1612,13 @@ namespace Spark
 
                 // effectiveDesc, not desc: a promoted Storage buffer must report Static so
                 // MapBuffer refuses it and UpdateBuffer takes the UpdateSubresource path.
-                return std::make_unique<D3D11Buffer>(effectiveDesc, std::move(buffer), std::move(srv), std::move(uav));
+                auto result =
+                    std::make_unique<D3D11Buffer>(effectiveDesc, std::move(buffer), std::move(srv), std::move(uav));
+                if (keepShadow)
+                {
+                    result->m_constantData = std::move(padded);
+                }
+                return result;
             }
 
             namespace
@@ -2122,7 +2282,7 @@ namespace Spark
 
             void* D3D11Device::MapBuffer(IRHIBuffer* buffer)
             {
-                if (!buffer || !m_immediateContext)
+                if (!buffer || !buffer->GetSize() || !m_immediateContext)
                 {
                     return nullptr;
                 }
@@ -2134,7 +2294,7 @@ namespace Spark
 
                 // The map type must match how the buffer was created. A ReadBack/Staging
                 // buffer has CPU read access and D3D11 rejects a WRITE_DISCARD map on it.
-                D3D11_MAP mapType;
+                D3D11_MAP mapType{};
                 switch (d3dBuf->GetDesc().access)
                 {
                 case RHIBufferAccess::Dynamic:
@@ -2151,9 +2311,22 @@ namespace Spark
                     return nullptr;
                 }
 
-                D3D11_MAPPED_SUBRESOURCE mapped;
-                HRESULT hr = m_immediateContext->Map(d3dBuf->GetD3D11Buffer(), 0, mapType, 0, &mapped);
-                return SUCCEEDED(hr) ? mapped.pData : nullptr;
+                D3D11_MAPPED_SUBRESOURCE mapped{};
+                const HRESULT hr = m_immediateContext->Map(d3dBuf->GetD3D11Buffer(), 0, mapType, 0, &mapped);
+                if (FAILED(hr) || !mapped.pData)
+                {
+                    return nullptr;
+                }
+                if (mapType == D3D11_MAP_WRITE_DISCARD && (d3dBuf->GetDesc().usage & RHIBufferUsage::Constant))
+                {
+                    const auto size = d3dBuf->GetSize();
+                    const auto width = D3D::ConstantBufferWidth(size, 16);
+                    if (width > size)
+                    {
+                        std::memset(static_cast<uint8_t*>(mapped.pData) + size, 0, static_cast<size_t>(width - size));
+                    }
+                }
+                return mapped.pData;
             }
 
             void D3D11Device::UnmapBuffer(IRHIBuffer* buffer)
@@ -2173,11 +2346,12 @@ namespace Spark
             void D3D11Device::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
-                if (!d3dBuf || !data)
+                if (!d3dBuf || !d3dBuf->IsValid() || !m_immediateContext || !data || !size ||
+                    d3dBuf->GetDesc().access == RHIBufferAccess::ReadBack)
+                {
                     return;
-                // Reject a range outside the buffer before either path: the Dynamic path memcpys
-                // into a mapping of exactly GetSize() bytes, and the static path narrows the range
-                // to UINT for the D3D11_BOX. D3D11 ByteWidth is a UINT, so a larger size is invalid.
+                }
+                // Check the logical size, never the extra bytes reserved for alignment.
                 const uint64_t bufferSize = d3dBuf->GetSize();
                 if (!IsBufferRangeValid(bufferSize, offset, size) || bufferSize > UINT_MAX)
                 {
@@ -2190,7 +2364,8 @@ namespace Spark
                     return;
                 }
 
-                if (d3dBuf->GetDesc().access == RHIBufferAccess::Dynamic)
+                if (d3dBuf->GetDesc().access == RHIBufferAccess::Dynamic ||
+                    d3dBuf->GetDesc().access == RHIBufferAccess::Staging)
                 {
                     void* mapped = MapBuffer(buffer);
                     if (mapped)
@@ -2198,6 +2373,17 @@ namespace Spark
                         memcpy(static_cast<uint8_t*>(mapped) + offset, data, size);
                         UnmapBuffer(buffer);
                     }
+                }
+                else if (d3dBuf->GetDesc().usage & RHIBufferUsage::Constant)
+                {
+                    // D3D11 forbids a box for constant buffers. Supply every byte, including padding.
+                    auto& bytes = d3dBuf->m_constantData;
+                    if (bytes.size() < bufferSize)
+                    {
+                        return;
+                    }
+                    std::memcpy(bytes.data() + offset, data, size);
+                    m_immediateContext->UpdateSubresource(d3dBuf->GetD3D11Buffer(), 0, nullptr, bytes.data(), 0, 0);
                 }
                 else
                 {

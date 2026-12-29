@@ -11,11 +11,31 @@
 #include "Utils/SparkConsole.h"
 #include "Utils/StackTrace.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <format>
 
 namespace Spark
 {
+    namespace
+    {
+        constexpr float kMinThresholdSec = 0.001f;
+        constexpr float kMaxThresholdSec = 86400.0f;
+        constexpr uint32_t kMinPollIntervalMs = 1u;
+        constexpr uint32_t kMaxPollIntervalMs = 60000u;
+        constexpr uint32_t kMinRecoveryAttempts = 1u;
+        constexpr uint32_t kMaxRecoveryAttempts = 1000u;
+
+        float SanitizeThresholdSec(float rawValue, float minFloorSec) noexcept
+        {
+            if (!std::isfinite(rawValue) || rawValue <= 0.0f)
+            {
+                return minFloorSec;
+            }
+            return std::clamp(rawValue, minFloorSec, kMaxThresholdSec);
+        }
+    } // namespace
 
     FreezeDetector& FreezeDetector::GetInstance()
     {
@@ -28,9 +48,38 @@ namespace Spark
         Stop();
     }
 
+    FreezeDetectorConfig FreezeDetector::SanitizeConfig(const FreezeDetectorConfig& config) noexcept
+    {
+        FreezeDetectorConfig sanitized = config;
+        sanitized.warningThresholdSec = SanitizeThresholdSec(config.warningThresholdSec, kMinThresholdSec);
+        sanitized.recoveryThresholdSec =
+            SanitizeThresholdSec(config.recoveryThresholdSec, sanitized.warningThresholdSec);
+        sanitized.crashThresholdSec = SanitizeThresholdSec(config.crashThresholdSec, sanitized.recoveryThresholdSec);
+        sanitized.pollIntervalMs = std::clamp(config.pollIntervalMs, kMinPollIntervalMs, kMaxPollIntervalMs);
+        sanitized.maxRecoveryAttempts =
+            std::clamp(config.maxRecoveryAttempts, kMinRecoveryAttempts, kMaxRecoveryAttempts);
+        return sanitized;
+    }
+
+    float FreezeDetector::ComputeElapsedSinceHeartbeatSec(std::chrono::steady_clock::time_point lastHeartbeat,
+                                                          std::chrono::steady_clock::time_point now) noexcept
+    {
+        if (lastHeartbeat == std::chrono::steady_clock::time_point{} || now <= lastHeartbeat)
+        {
+            return 0.0f;
+        }
+        const float elapsed = std::chrono::duration<float>(now - lastHeartbeat).count();
+        if (!std::isfinite(elapsed) || elapsed <= 0.0f)
+        {
+            return 0.0f;
+        }
+        return std::min(elapsed, kMaxThresholdSec);
+    }
+
     void FreezeDetector::Configure(const FreezeDetectorConfig& config)
     {
-        m_config = config;
+        std::lock_guard<std::mutex> lock(m_lifecycleMutex);
+        m_config = SanitizeConfig(config);
     }
 
     void FreezeDetector::Start()
@@ -43,41 +92,75 @@ namespace Spark
         SPARK_LOG_INFO(Spark::LogCategory::Core,
                        "FreezeDetector::Start — no-op in shipping builds (heartbeats are compiled out)");
 #else
+        std::lock_guard<std::mutex> lock(m_lifecycleMutex);
+        m_config = SanitizeConfig(m_config);
         if (!m_config.enabled)
         {
             SPARK_LOG_INFO(Spark::LogCategory::Core, "FreezeDetector::Start — disabled by config");
             return;
         }
 
-        if (m_running.load(std::memory_order_relaxed))
+        if (m_running.load(std::memory_order_acquire))
         {
             SPARK_LOG_WARN(Spark::LogCategory::Core, "FreezeDetector::Start — already running");
-            return; // Already running
+            return;
         }
 
-        m_stopRequested.store(false, std::memory_order_relaxed);
+        if (m_watchdogThread.joinable())
+        {
+            m_stopRequested.store(true, std::memory_order_release);
+            {
+                std::lock_guard<std::mutex> sleepLock(m_sleepMutex);
+            }
+            m_wakeCv.notify_all();
+            m_watchdogThread.join();
+        }
+
+        m_stopRequested.store(false, std::memory_order_release);
         m_lastHeartbeat.store(std::chrono::steady_clock::now(), std::memory_order_release);
-        m_state.store(FreezeState::Normal, std::memory_order_relaxed);
-        m_recoveryRequested.store(false, std::memory_order_relaxed);
+        m_state.store(FreezeState::Normal, std::memory_order_release);
+        m_recoveryRequested.store(false, std::memory_order_release);
         m_currentRecoveryAttempts.store(0, std::memory_order_relaxed);
+        m_totalHeartbeats.store(0, std::memory_order_relaxed);
+        m_totalWarnings.store(0, std::memory_order_relaxed);
+        m_totalRecoveryAttempts.store(0, std::memory_order_relaxed);
+        m_totalFreezes.store(0, std::memory_order_relaxed);
 
-        m_watchdogThread = std::thread([this] { WatchdogLoop(); });
+        const FreezeDetectorConfig activeConfig = m_config;
         m_running.store(true, std::memory_order_release);
+        try
+        {
+            m_watchdogThread = std::thread([this, activeConfig] { WatchdogLoop(activeConfig); });
+        }
+        catch (...)
+        {
+            m_running.store(false, std::memory_order_release);
+            throw;
+        }
 
-        SimpleConsole::GetInstance().LogInfo(
-            std::format("FreezeDetector watchdog started (warn={:.1f}s, recover={:.1f}s, crash={:.1f}s)",
-                        m_config.warningThresholdSec, m_config.recoveryThresholdSec, m_config.crashThresholdSec));
+        SimpleConsole::GetInstance().LogInfo(std::format(
+            "FreezeDetector watchdog started (warn={:.1f}s, recover={:.1f}s, crash={:.1f}s)",
+            activeConfig.warningThresholdSec, activeConfig.recoveryThresholdSec, activeConfig.crashThresholdSec));
 #endif
     }
 
     void FreezeDetector::Stop()
     {
-        if (!m_running.load(std::memory_order_relaxed))
+        std::lock_guard<std::mutex> lock(m_lifecycleMutex);
+        if (!m_running.load(std::memory_order_acquire) && !m_watchdogThread.joinable())
+        {
             return;
+        }
 
         m_stopRequested.store(true, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> sleepLock(m_sleepMutex);
+        }
+        m_wakeCv.notify_all();
         if (m_watchdogThread.joinable())
+        {
             m_watchdogThread.join();
+        }
 
         m_running.store(false, std::memory_order_release);
     }
@@ -119,11 +202,11 @@ namespace Spark
         status.totalWarnings = m_totalWarnings.load(std::memory_order_relaxed);
         status.totalRecoveryAttempts = m_totalRecoveryAttempts.load(std::memory_order_relaxed);
         status.totalFreezes = m_totalFreezes.load(std::memory_order_relaxed);
-        status.watchdogRunning = m_running.load(std::memory_order_relaxed);
+        status.watchdogRunning = m_running.load(std::memory_order_acquire);
 
-        auto lastHb = m_lastHeartbeat.load(std::memory_order_acquire);
-        auto now = std::chrono::steady_clock::now();
-        status.timeSinceLastHeartbeatSec = std::chrono::duration<float>(now - lastHb).count();
+        const auto lastHb = m_lastHeartbeat.load(std::memory_order_acquire);
+        const auto now = std::chrono::steady_clock::now();
+        status.timeSinceLastHeartbeatSec = ComputeElapsedSinceHeartbeatSec(lastHb, now);
 
         return status;
     }
@@ -132,41 +215,55 @@ namespace Spark
     // Watchdog thread
     // ========================================================================
 
-    void FreezeDetector::WatchdogLoop()
+    void FreezeDetector::WatchdogLoop(FreezeDetectorConfig activeConfig)
     {
-        const auto pollInterval = std::chrono::milliseconds(m_config.pollIntervalMs);
+        activeConfig = SanitizeConfig(activeConfig);
+        const auto pollInterval = std::chrono::milliseconds(activeConfig.pollIntervalMs);
 
         while (!m_stopRequested.load(std::memory_order_acquire))
         {
-            std::this_thread::sleep_for(pollInterval);
+            {
+                std::unique_lock<std::mutex> sleepLock(m_sleepMutex);
+                if (m_wakeCv.wait_for(sleepLock, pollInterval,
+                                      [this] { return m_stopRequested.load(std::memory_order_acquire); }))
+                {
+                    break;
+                }
+            }
 
             if (m_stopRequested.load(std::memory_order_acquire))
+            {
                 break;
+            }
 
-            auto lastHb = m_lastHeartbeat.load(std::memory_order_acquire);
-            auto now = std::chrono::steady_clock::now();
-            float elapsedSec = std::chrono::duration<float>(now - lastHb).count();
+            const auto lastHb = m_lastHeartbeat.load(std::memory_order_acquire);
+            const auto now = std::chrono::steady_clock::now();
+            const float elapsedSec = ComputeElapsedSinceHeartbeatSec(lastHb, now);
 
-            auto currentState = m_state.load(std::memory_order_acquire);
+            const auto currentState = m_state.load(std::memory_order_acquire);
 
             // Check if we've exhausted recovery attempts and should escalate to critical
-            uint32_t attempts = m_currentRecoveryAttempts.load(std::memory_order_relaxed);
-            if (elapsedSec >= m_config.crashThresholdSec && currentState != FreezeState::Critical &&
-                attempts >= m_config.maxRecoveryAttempts)
+            const uint32_t attempts = m_currentRecoveryAttempts.load(std::memory_order_relaxed);
+            if (elapsedSec >= activeConfig.crashThresholdSec && currentState != FreezeState::Critical &&
+                attempts >= activeConfig.maxRecoveryAttempts)
             {
-                OnCriticalFreeze(elapsedSec);
+                OnCriticalFreeze(elapsedSec, activeConfig);
                 continue;
             }
 
-            if (elapsedSec >= m_config.recoveryThresholdSec && currentState != FreezeState::Critical)
+            if (elapsedSec >= activeConfig.recoveryThresholdSec && currentState != FreezeState::Critical)
             {
                 // Increment recovery attempts each poll cycle while frozen
                 if (currentState < FreezeState::Frozen)
-                    OnRecoveryAttempt(elapsedSec);
-                else if (attempts < m_config.maxRecoveryAttempts)
-                    OnRecoveryAttempt(elapsedSec);
+                {
+                    OnRecoveryAttempt(elapsedSec, activeConfig);
+                }
+                else if (attempts < activeConfig.maxRecoveryAttempts)
+                {
+                    OnRecoveryAttempt(elapsedSec, activeConfig);
+                }
             }
-            else if (elapsedSec >= m_config.warningThresholdSec && currentState < FreezeState::Warning)
+            else if (elapsedSec >= activeConfig.warningThresholdSec && currentState < FreezeState::Warning)
             {
                 OnWarning(elapsedSec);
             }
@@ -188,9 +285,9 @@ namespace Spark
         }
     }
 
-    void FreezeDetector::OnRecoveryAttempt(float elapsed)
+    void FreezeDetector::OnRecoveryAttempt(float elapsed, const FreezeDetectorConfig& activeConfig)
     {
-        uint32_t attempt = m_currentRecoveryAttempts.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint32_t attempt = m_currentRecoveryAttempts.fetch_add(1, std::memory_order_relaxed) + 1;
         m_totalRecoveryAttempts.fetch_add(1, std::memory_order_relaxed);
         m_state.store(FreezeState::Frozen, std::memory_order_release);
         m_recoveryRequested.store(true, std::memory_order_release);
@@ -198,10 +295,10 @@ namespace Spark
         std::fprintf(stderr,
                      "[FreezeDetector] FREEZE: Main loop frozen for %.1f seconds — "
                      "recovery attempt %u/%u (signaling main thread to skip frame)\n",
-                     elapsed, attempt, m_config.maxRecoveryAttempts);
+                     elapsed, attempt, activeConfig.maxRecoveryAttempts);
     }
 
-    void FreezeDetector::OnCriticalFreeze(float elapsed)
+    void FreezeDetector::OnCriticalFreeze(float elapsed, const FreezeDetectorConfig& activeConfig)
     {
         m_state.store(FreezeState::Critical, std::memory_order_release);
         m_totalFreezes.fetch_add(1, std::memory_order_relaxed);
@@ -216,7 +313,7 @@ namespace Spark
         auto trace = StackTrace::Capture(2);
         std::fprintf(stderr, "[FreezeDetector] Watchdog stack:\n%s\n", trace.ToString().c_str());
 
-        if (m_config.generateDumpOnFreeze)
+        if (activeConfig.generateDumpOnFreeze)
         {
             std::fprintf(stderr, "[FreezeDetector] Generating crash dump...\n");
             std::string msg = std::format("Freeze detected: main loop unresponsive for {:.1f}s", elapsed);
@@ -234,7 +331,7 @@ namespace Spark
             TriggerCrashReportUnattended(msg.c_str());
         }
 
-        if (m_config.terminateOnFreeze)
+        if (activeConfig.terminateOnFreeze)
         {
             std::fprintf(stderr, "[FreezeDetector] Terminating process due to unrecoverable freeze.\n");
             std::fflush(stderr);
@@ -285,7 +382,9 @@ namespace Spark
             "watchdog.config",
             [](const std::vector<std::string>&) -> std::string
             {
-                const auto& cfg = FreezeDetector::GetInstance().GetConfig();
+                auto& fd = FreezeDetector::GetInstance();
+                std::lock_guard<std::mutex> lock(fd.m_lifecycleMutex);
+                const auto cfg = SanitizeConfig(fd.m_config);
                 return std::format("Enabled: {} | Warning: {:.1f}s | Recovery: {:.1f}s | Crash: {:.1f}s\n"
                                    "Max recovery attempts: {} | Poll interval: {}ms\n"
                                    "Generate dump: {} | Terminate: {}",

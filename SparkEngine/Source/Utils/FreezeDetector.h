@@ -34,7 +34,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -108,8 +110,15 @@ namespace Spark
       public:
         static FreezeDetector& GetInstance();
 
-        /// Configure thresholds (must be called before Start)
+        /// Configure thresholds (sanitizes non-finite, non-positive, or out-of-order intervals)
         void Configure(const FreezeDetectorConfig& config);
+
+        /// Sanitize a raw configuration against NaN/Inf/zero/negative/overflowing thresholds and poll intervals
+        [[nodiscard]] static FreezeDetectorConfig SanitizeConfig(const FreezeDetectorConfig& config) noexcept;
+
+        /// Monotonic elapsed-time helper guarded against uninitialized epochs and non-positive deltas
+        [[nodiscard]] static float ComputeElapsedSinceHeartbeatSec(std::chrono::steady_clock::time_point lastHeartbeat,
+                                                                   std::chrono::steady_clock::time_point now) noexcept;
 
         /// Get the current configuration
         const FreezeDetectorConfig& GetConfig() const { return m_config; }
@@ -139,7 +148,7 @@ namespace Spark
         [[nodiscard]] FreezeDetectorStatus GetStatus() const;
 
         /// @brief Check if the watchdog thread is running
-        [[nodiscard]] bool IsRunning() const { return m_running.load(std::memory_order_relaxed); }
+        [[nodiscard]] bool IsRunning() const { return m_running.load(std::memory_order_acquire); }
 
         /// Register console commands (watchdog.status, watchdog.config, etc.)
         void RegisterConsoleCommands();
@@ -150,14 +159,17 @@ namespace Spark
         FreezeDetector(const FreezeDetector&) = delete;
         FreezeDetector& operator=(const FreezeDetector&) = delete;
 
-        /// Watchdog thread entry point
-        void WatchdogLoop();
+        /// Watchdog thread entry point (runs against an immutable per-session config copy)
+        void WatchdogLoop(FreezeDetectorConfig activeConfig);
 
         /// Escalation helpers
         void OnWarning(float elapsed);
-        void OnRecoveryAttempt(float elapsed);
-        void OnCriticalFreeze(float elapsed);
+        void OnRecoveryAttempt(float elapsed, const FreezeDetectorConfig& activeConfig);
+        void OnCriticalFreeze(float elapsed, const FreezeDetectorConfig& activeConfig);
 
+        mutable std::mutex m_lifecycleMutex;
+        std::mutex m_sleepMutex;
+        std::condition_variable m_wakeCv;
         FreezeDetectorConfig m_config;
 
         // Heartbeat timestamp — written by main thread, read by watchdog

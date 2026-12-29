@@ -37,6 +37,7 @@
 #include "ECSystems.h"
 #include "../../../Physics/PhysicsSystem.h"
 #include <algorithm>
+#include <cmath>
 
 namespace Spark::ECS
 {

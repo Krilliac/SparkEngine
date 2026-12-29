@@ -49,10 +49,18 @@ namespace Spark::ECS
 
         void Update(World& world, float deltaTime) override
         {
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
+            (void)deltaTime;
             if (!m_batch)
+            {
                 return;
+            }
 
             m_renderedCount = 0;
+            const auto& registry = world.GetRegistry();
             auto view = world.GetEntitiesWith<Transform, SpriteRenderer>();
             for (auto entity : view)
             {
@@ -60,14 +68,18 @@ namespace Spark::ECS
                 auto& sprite = view.get<SpriteRenderer>(entity);
 
                 if (!sprite.visible)
+                {
                     continue;
+                }
 
-                auto* active = world.GetComponent<ActiveComponent>(entity);
+                auto* active = registry.try_get<ActiveComponent>(entity);
                 if (active && !active->active)
+                {
                     continue;
+                }
 
                 // Check if entity also has a SpriteAnimator — override sourceRect
-                auto* animator = world.GetComponent<SpriteAnimator>(entity);
+                auto* animator = registry.try_get<SpriteAnimator>(entity);
                 DirectX::XMFLOAT4 sourceRect = sprite.sourceRect;
                 if (animator && animator->playing)
                 {
@@ -101,9 +113,11 @@ namespace Spark::ECS
                 auto& transform = nineSliceView.get<Transform>(entity);
                 auto& nineSlice = nineSliceView.get<NineSliceSprite>(entity);
 
-                auto* active = world.GetComponent<ActiveComponent>(entity);
+                auto* active = registry.try_get<ActiveComponent>(entity);
                 if (active && !active->active)
+                {
                     continue;
+                }
 
                 int sortKey = nineSlice.sortingLayer * 10000 + nineSlice.orderInLayer;
                 m_batch->DrawNineSlice(nineSlice.texturePath,
@@ -139,37 +153,87 @@ namespace Spark::ECS
       public:
         void Update(World& world, float deltaTime) override
         {
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
+
+            auto& registry = world.GetRegistry();
             auto view = world.GetEntitiesWith<SpriteAnimator>();
             for (auto entity : view)
             {
                 auto& animator = view.get<SpriteAnimator>(entity);
                 if (!animator.playing)
+                {
                     continue;
+                }
 
                 const auto* clip = animator.GetCurrentClip();
                 if (!clip || clip->frames.empty())
+                {
                     continue;
+                }
+
+                if (!std::isfinite(animator.frameTimer) || animator.frameTimer < 0.0f)
+                {
+                    animator.frameTimer = 0.0f;
+                }
+                if (animator.currentFrameIndex < 0)
+                {
+                    animator.currentFrameIndex = 0;
+                }
 
                 // Cache frame count once; the clip is immutable during the tick
                 // so four repeated .size() / static_cast probes collapse to one.
                 const int frameCount = static_cast<int>(clip->frames.size());
                 const int lastFrameIdx = frameCount - 1;
 
-                animator.frameTimer += deltaTime * animator.speed;
+                if (std::isfinite(animator.speed) && animator.speed > 0.0f)
+                {
+                    const float nextTimer = animator.frameTimer + deltaTime * animator.speed;
+                    if (std::isfinite(nextTimer))
+                    {
+                        animator.frameTimer = nextTimer;
+                    }
+                }
 
                 int frameIdx = animator.currentFrameIndex % frameCount;
                 float frameDuration = clip->frames[frameIdx].duration;
 
-                while (animator.frameTimer >= frameDuration && frameDuration > 0.0f)
+                // Bound looping advancement so huge deltaTime * speed values wrap in O(frameCount)
+                int steps = 0;
+                const int maxLinearSteps = frameCount * 2 + 1;
+                while (std::isfinite(frameDuration) && frameDuration > 0.0f && animator.frameTimer >= frameDuration)
                 {
                     animator.frameTimer -= frameDuration;
                     animator.currentFrameIndex++;
+                    ++steps;
 
                     if (animator.currentFrameIndex >= frameCount)
                     {
                         if (clip->loop)
                         {
                             animator.currentFrameIndex = 0;
+                            if (steps >= maxLinearSteps)
+                            {
+                                float clipDuration = 0.0f;
+                                for (const auto& f : clip->frames)
+                                {
+                                    if (std::isfinite(f.duration) && f.duration > 0.0f)
+                                    {
+                                        clipDuration += f.duration;
+                                    }
+                                }
+                                if (std::isfinite(clipDuration) && clipDuration > 0.0f)
+                                {
+                                    animator.frameTimer = std::fmod(animator.frameTimer, clipDuration);
+                                }
+                                else
+                                {
+                                    animator.frameTimer = 0.0f;
+                                    break;
+                                }
+                            }
                         }
                         else
                         {
@@ -184,7 +248,7 @@ namespace Spark::ECS
                 }
 
                 // Update SpriteRenderer's sourceRect if present
-                auto* sprite = world.GetComponent<SpriteRenderer>(entity);
+                auto* sprite = registry.try_get<SpriteRenderer>(entity);
                 if (sprite)
                 {
                     sprite->sourceRect = animator.GetCurrentSourceRect();
@@ -214,8 +278,14 @@ namespace Spark::ECS
 
         void Update(World& world, float deltaTime) override
         {
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
             if (!m_physicsWorld)
+            {
                 return;
+            }
 
             // Sync ECS → Physics for kinematic bodies
             auto view = world.GetEntitiesWith<Transform, RigidBody2D, Collider2D>();
@@ -316,6 +386,11 @@ namespace Spark::ECS
       public:
         void Update(World& world, float deltaTime) override
         {
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
+
             // Find the active 2D camera position
             DirectX::XMFLOAT2 cameraPos{0.0f, 0.0f};
             auto camView = world.GetEntitiesWith<Transform, Camera2D>();
@@ -371,8 +446,15 @@ namespace Spark::ECS
 
         void Update(World& world, float deltaTime) override
         {
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
+            (void)deltaTime;
             if (!m_batch)
+            {
                 return;
+            }
 
             m_tilesRendered = 0;
 
@@ -436,6 +518,12 @@ namespace Spark::ECS
       public:
         void Update(World& world, float deltaTime) override
         {
+            if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
+                deltaTime = 0.0f;
+            }
+
+            auto& registry = world.GetRegistry();
             auto camView = world.GetEntitiesWith<Transform, Camera2D>();
             for (auto camEntity : camView)
             {
@@ -453,10 +541,12 @@ namespace Spark::ECS
                 }
 
                 if (cam.followTarget == Camera2D::INVALID_FOLLOW_TARGET)
+                {
                     continue;
+                }
 
                 auto targetEntity = static_cast<EntityID>(cam.followTarget);
-                if (!world.GetRegistry().valid(targetEntity))
+                if (!registry.valid(targetEntity))
                 {
                     // Target was destroyed — clear the stale reference instead of
                     // tripping GetComponent's entity-validity assert
@@ -464,15 +554,17 @@ namespace Spark::ECS
                     continue;
                 }
 
-                auto* targetTf = world.GetComponent<Transform>(targetEntity);
+                auto* targetTf = registry.try_get<Transform>(targetEntity);
                 if (!targetTf)
+                {
                     continue;
+                }
 
                 // Smooth follow with dead zone
                 // Precompute smoothing factor once per camera (std::exp is faster than std::pow
                 // and avoids recomputing the same value for both axes)
                 float t = 0.0f;
-                if (std::isfinite(deltaTime) && deltaTime > 0.0f && std::isfinite(cam.followSmoothing))
+                if (deltaTime > 0.0f && std::isfinite(cam.followSmoothing))
                 {
                     if (cam.followSmoothing <= 0.0f)
                     {
@@ -501,15 +593,24 @@ namespace Spark::ECS
                 }
 
                 // Apply shake offset (subtracted again at the start of the next update)
+                if (!std::isfinite(cam.shakeOffset.x) || !std::isfinite(cam.shakeOffset.y))
+                {
+                    cam.shakeOffset = {0.0f, 0.0f};
+                }
                 camTf.position.x += cam.shakeOffset.x;
                 camTf.position.y += cam.shakeOffset.y;
                 if (cam.shakeOffset.x != 0.0f || cam.shakeOffset.y != 0.0f)
+                {
                     m_appliedShake[camKey] = cam.shakeOffset;
+                }
 
                 // Decay shake — frame-rate independent, 0.9 per frame at the 60 FPS reference rate
-                const float shakeDecay = std::exp(std::log(0.9f) * deltaTime * 60.0f);
-                cam.shakeOffset.x *= shakeDecay;
-                cam.shakeOffset.y *= shakeDecay;
+                if (deltaTime > 0.0f)
+                {
+                    const float shakeDecay = std::exp(std::log(0.9f) * deltaTime * 60.0f);
+                    cam.shakeOffset.x *= shakeDecay;
+                    cam.shakeOffset.y *= shakeDecay;
+                }
             }
         }
 

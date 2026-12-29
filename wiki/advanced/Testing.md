@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*794 test-bearing `.cpp`/`.mm` files, 9565 source-level test definitions*
+*800 test-bearing `.cpp`/`.mm` files, 9729 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1862,6 +1862,12 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave7PublicSdkMmofpsNetData` | 20 |
 | `TestWave7PublicSdkMmofpsWorldUi` | 18 |
 | `TestWave7Sdk17HostBridges` | 39 |
+| `TestWave8EditorWorkflow` | 25 |
+| `TestWave8HotpathPerf` | 21 |
+| `TestWave8NetworkingStress` | 37 |
+| `TestWave8RhiHybridParity` | 28 |
+| `TestWave8RuntimeLifecycle` | 25 |
+| `TestWave8WorldRendering` | 28 |
 | `TestWeaponMechanicsReal` | 22 |
 | `TestWeaponSystem` | 18 |
 | `TestWeatherSystem` | 8 |

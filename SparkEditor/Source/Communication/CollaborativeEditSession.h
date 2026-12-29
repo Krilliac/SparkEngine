@@ -313,9 +313,19 @@ namespace SparkEditor
                                      const std::string& userName);
 
         /**
-         * @brief Disconnect from the session, releasing all locks
+         * @brief Disconnect from the session, releasing all locks and clearing peers (idempotent)
          */
         void Disconnect();
+
+        /**
+         * @brief Disconnect and clear all registered callbacks for permanent teardown (idempotent)
+         */
+        void Shutdown();
+
+        /**
+         * @brief Clear all registered peer/edit/lock callbacks
+         */
+        void ClearCallbacks();
 
         /**
          * @brief Check if connected to a session
@@ -472,6 +482,7 @@ namespace SparkEditor
         PeerDisconnectedCallback m_onPeerDisconnected;
         EditReceivedCallback m_onEditReceived;
         LockChangedCallback m_onLockChanged;
+        bool m_inDisconnect = false;
 
         // Presence broadcasting
         float m_presenceBroadcastInterval = 1.0f;
