@@ -4,6 +4,8 @@
  */
 
 #include "RPGWorldSetup.h"
+#include "NPC/RPGNPCSystem.h"
+#include "Engine/ECS/Components.h"
 #include <Spark/ModuleLog.h>
 #include "Engine/Streaming/SeamlessAreaManager.h"
 
@@ -11,6 +13,8 @@
 #include <imgui.h>
 #endif
 
+#include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <utility>
 
@@ -209,8 +213,11 @@ namespace RPG
     {
         if (!m_initialized)
         {
+            ClearShowcaseScene();
             return;
         }
+
+        ClearShowcaseScene();
 
         auto* streamingMgr = m_context ? m_context->GetAreaStreaming() : nullptr;
         if (!streamingMgr)
@@ -225,6 +232,282 @@ namespace RPG
         m_areas.clear();
         m_context = nullptr;
         m_initialized = false;
+    }
+
+    namespace
+    {
+        DirectX::XMFLOAT4 AreaGroundTint(uint32_t areaId)
+        {
+            switch (areaId)
+            {
+            case 1: // Village — emerald meadow
+                return {0.22f, 0.42f, 0.20f, 1.0f};
+            case 2: // Forest — deep forest floor
+                return {0.16f, 0.33f, 0.17f, 1.0f};
+            case 3: // Dungeon — slate crypt stone
+                return {0.20f, 0.21f, 0.26f, 1.0f};
+            case 4: // Castle — weathered castle courtyard
+                return {0.32f, 0.31f, 0.34f, 1.0f};
+            case 5: // Swamp — bog mire
+                return {0.19f, 0.28f, 0.19f, 1.0f};
+            default:
+                return {0.22f, 0.42f, 0.20f, 1.0f};
+            }
+        }
+    } // namespace
+
+    void RPGWorldSetup::BuildShowcaseScene()
+    {
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (!world)
+        {
+            return;
+        }
+
+        ClearShowcaseScene();
+        m_showcaseWorld = world;
+
+        auto spawnMesh = [&](const char* name, const char* meshPath, const DirectX::XMFLOAT3& pos,
+                             const DirectX::XMFLOAT3& rot, const DirectX::XMFLOAT3& scale,
+                             const DirectX::XMFLOAT4& tint, float emissive = 0.0f, bool visible = true) -> uint32_t
+        {
+            const EntityID entity = world->CreateEntity(name);
+            world->AddComponent<Transform>(entity, Transform{pos, rot, scale});
+            MeshRenderer& mr = world->AddComponent<MeshRenderer>(entity);
+            mr.meshPath = meshPath;
+            mr.baseColorTint = tint;
+            mr.emissive = emissive;
+            mr.visible = visible;
+            mr.worldMatrixDirty = true;
+            const auto rawId = static_cast<uint32_t>(entity);
+            m_showcaseEntities.push_back(rawId);
+            return rawId;
+        };
+
+        // Main showcase camera framed so the 3D diorama sits clearly on the center/right beside the RPG HUD.
+        {
+            const EntityID camEntity = world->CreateEntity("RPG_ShowcaseCamera");
+            world->AddComponent<Transform>(camEntity,
+                                           Transform{{-3.5f, 7.2f, -13.5f}, {23.0f, 14.0f, 0.0f}, {1.0f, 1.0f, 1.0f}});
+            Camera& cam = world->AddComponent<Camera>(camEntity);
+            cam.fov = 55.0f;
+            cam.nearPlane = 0.2f;
+            cam.farPlane = 500.0f;
+            cam.isMainCamera = true;
+            m_showcaseCameraEntity = static_cast<uint32_t>(camEntity);
+            m_showcaseEntities.push_back(m_showcaseCameraEntity);
+        }
+
+        // Area-themed ground plane + cobblestone plaza slab.
+        m_showcaseGroundEntity = spawnMesh("RPG_Ground", "__spark_primitive_ground__.obj", {0.0f, 0.0f, 0.0f},
+                                           {0.0f, 0.0f, 0.0f}, {60.0f, 1.0f, 60.0f}, AreaGroundTint(1));
+        m_showcasePlazaEntity = spawnMesh("RPG_CobblestonePlaza", "__spark_primitive_Cube.obj", {1.5f, -0.04f, 1.5f},
+                                          {0.0f, 0.0f, 0.0f}, {13.0f, 0.10f, 13.0f}, {0.48f, 0.45f, 0.40f, 1.0f});
+
+        // Authored Blender OBJ landmarks arranged around {1.5f, 0.0f, 2.5f}.
+        spawnMesh("RPG_VillageWell", "Assets/Models/RPG/Kit/village_well.obj", {1.5f, 0.0f, 2.8f}, {0.0f, 18.0f, 0.0f},
+                  {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        spawnMesh("RPG_QuestSignpost", "Assets/Models/RPG/Kit/quest_signpost.obj", {-1.3f, 0.0f, 0.8f},
+                  {0.0f, -26.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        spawnMesh("RPG_Barrel_A", "Assets/Models/RPG/Kit/barrel.obj", {4.4f, 0.0f, 1.8f}, {0.0f, 14.0f, 0.0f},
+                  {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        spawnMesh("RPG_Barrel_B", "Assets/Models/RPG/Kit/barrel.obj", {5.15f, 0.0f, 2.35f}, {0.0f, -32.0f, 0.0f},
+                  {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        spawnMesh("RPG_Barrel_C", "Assets/Models/RPG/Kit/barrel.obj", {4.75f, 0.85f, 2.1f}, {0.0f, 41.0f, 0.0f},
+                  {0.95f, 0.95f, 0.95f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        spawnMesh("RPG_TreasureChest", "Assets/Models/RPG/Kit/treasure_chest.obj", {3.5f, 0.0f, 4.7f},
+                  {0.0f, -145.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+
+        // Stone archway pillars + lintel with mounted wall sconce torches.
+        spawnMesh("RPG_ArchPillar_Left", "__spark_primitive_Cube.obj", {-1.2f, 1.6f, 6.2f}, {0.0f, 0.0f, 0.0f},
+                  {0.85f, 3.2f, 0.85f}, {0.42f, 0.40f, 0.44f, 1.0f});
+        spawnMesh("RPG_ArchPillar_Right", "__spark_primitive_Cube.obj", {4.2f, 1.6f, 6.2f}, {0.0f, 0.0f, 0.0f},
+                  {0.85f, 3.2f, 0.85f}, {0.42f, 0.40f, 0.44f, 1.0f});
+        spawnMesh("RPG_ArchLintel", "__spark_primitive_Cube.obj", {1.5f, 3.45f, 6.2f}, {0.0f, 0.0f, 0.0f},
+                  {6.5f, 0.62f, 1.05f}, {0.46f, 0.44f, 0.48f, 1.0f});
+        spawnMesh("RPG_WallSconce_Left", "Assets/Models/RPG/Kit/wall_sconce.obj", {-1.2f, 2.1f, 5.72f},
+                  {0.0f, 180.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        spawnMesh("RPG_WallSconce_Right", "Assets/Models/RPG/Kit/wall_sconce.obj", {4.2f, 2.1f, 5.72f},
+                  {0.0f, 180.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        spawnMesh("RPG_TorchFlame_Left", "__spark_primitive_Sphere.obj", {-1.2f, 2.38f, 5.62f}, {0.0f, 0.0f, 0.0f},
+                  {0.22f, 0.28f, 0.22f}, {1.0f, 0.65f, 0.20f, 1.0f}, 0.85f);
+        spawnMesh("RPG_TorchFlame_Right", "__spark_primitive_Sphere.obj", {4.2f, 2.38f, 5.62f}, {0.0f, 0.0f, 0.0f},
+                  {0.22f, 0.28f, 0.22f}, {1.0f, 0.65f, 0.20f, 1.0f}, 0.85f);
+
+        // Hero silhouette (royal blue tunic + gold crown/helm).
+        m_showcaseHeroBodyEntity = spawnMesh("RPG_Hero_Body", "__spark_primitive_Cylinder.obj", {0.2f, 0.68f, -0.35f},
+                                             {0.0f, 28.0f, 0.0f}, {0.62f, 1.36f, 0.62f}, {0.24f, 0.56f, 0.92f, 1.0f});
+        m_showcaseHeroHeadEntity = spawnMesh("RPG_Hero_Head", "__spark_primitive_Sphere.obj", {0.2f, 1.58f, -0.35f},
+                                             {0.0f, 0.0f, 0.0f}, {0.48f, 0.48f, 0.48f}, {0.94f, 0.78f, 0.28f, 1.0f});
+
+        // Area NPC silhouettes (warm amber / emerald / copper tints).
+        constexpr std::array<DirectX::XMFLOAT3, 3> kNpcBasePos = {{
+            {-1.8f, 0.65f, 2.3f},
+            {3.3f, 0.65f, 0.9f},
+            {0.35f, 0.65f, 4.4f},
+        }};
+        constexpr std::array<DirectX::XMFLOAT4, 3> kNpcTints = {{
+            {0.88f, 0.62f, 0.22f, 1.0f},
+            {0.22f, 0.72f, 0.46f, 1.0f},
+            {0.78f, 0.48f, 0.26f, 1.0f},
+        }};
+        for (size_t i = 0; i < 3; ++i)
+        {
+            const std::string bodyName = "RPG_NPC_" + std::to_string(i) + "_Body";
+            const std::string headName = "RPG_NPC_" + std::to_string(i) + "_Head";
+            m_showcaseNpcBodyEntities[i] = spawnMesh(bodyName.c_str(), "__spark_primitive_Cylinder.obj", kNpcBasePos[i],
+                                                     {0.0f, 0.0f, 0.0f}, {0.58f, 1.30f, 0.58f}, kNpcTints[i]);
+            m_showcaseNpcHeadEntities[i] =
+                spawnMesh(headName.c_str(), "__spark_primitive_Sphere.obj", {kNpcBasePos[i].x, 1.52f, kNpcBasePos[i].z},
+                          {0.0f, 0.0f, 0.0f}, {0.44f, 0.44f, 0.44f}, {0.93f, 0.80f, 0.64f, 1.0f});
+        }
+
+        // Active combat enemy silhouette (crimson, visible only during active encounters).
+        m_showcaseEnemyBodyEntity =
+            spawnMesh("RPG_CombatEnemy_Body", "__spark_primitive_Cylinder.obj", {1.85f, 0.78f, -0.15f},
+                      {0.0f, -135.0f, 0.0f}, {0.78f, 1.56f, 0.78f}, {0.90f, 0.22f, 0.20f, 1.0f}, 0.15f, false);
+        m_showcaseEnemyHeadEntity =
+            spawnMesh("RPG_CombatEnemy_Head", "__spark_primitive_Sphere.obj", {1.85f, 1.80f, -0.15f},
+                      {0.0f, 0.0f, 0.0f}, {0.58f, 0.58f, 0.58f}, {0.96f, 0.30f, 0.18f, 1.0f}, 0.30f, false);
+
+        m_showcaseBuilt = true;
+    }
+
+    void RPGWorldSetup::SyncShowcaseScene(uint32_t activeAreaId, bool inCombat, const RPGNPCSystem* npcs)
+    {
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (!world)
+        {
+            return;
+        }
+
+        const auto camEntity = static_cast<EntityID>(m_showcaseCameraEntity);
+        if (!m_showcaseBuilt || m_showcaseWorld != world || !world->GetRegistry().valid(camEntity) ||
+            !world->GetComponent<Camera>(camEntity))
+        {
+            BuildShowcaseScene();
+        }
+        if (!m_showcaseBuilt)
+        {
+            return;
+        }
+
+        if (auto* groundMr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseGroundEntity)))
+        {
+            groundMr->baseColorTint = AreaGroundTint(activeAreaId);
+        }
+
+        const float heroBob = 0.03f * std::sin(m_worldTime * 2.4f);
+        if (auto* heroBodyT = world->GetComponent<Transform>(static_cast<EntityID>(m_showcaseHeroBodyEntity)))
+        {
+            heroBodyT->position.y = 0.68f + heroBob;
+            if (auto* mr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseHeroBodyEntity)))
+            {
+                mr->worldMatrixDirty = true;
+            }
+        }
+        if (auto* heroHeadT = world->GetComponent<Transform>(static_cast<EntityID>(m_showcaseHeroHeadEntity)))
+        {
+            heroHeadT->position.y = 1.58f + heroBob;
+            if (auto* mr = world->GetComponent<MeshRenderer>(static_cast<EntityID>(m_showcaseHeroHeadEntity)))
+            {
+                mr->worldMatrixDirty = true;
+            }
+        }
+
+        constexpr std::array<DirectX::XMFLOAT3, 3> kNpcBasePos = {{
+            {-1.8f, 0.65f, 2.3f},
+            {3.3f, 0.65f, 0.9f},
+            {0.35f, 0.65f, 4.4f},
+        }};
+        const std::vector<const NPCData*> areaNpcs =
+            npcs ? npcs->GetNPCsInArea(activeAreaId) : std::vector<const NPCData*>{};
+        const size_t visibleNpcs =
+            npcs ? std::max<size_t>(1u, std::min<size_t>(areaNpcs.size(), 3u)) : static_cast<size_t>(2u);
+
+        for (size_t i = 0; i < 3; ++i)
+        {
+            const bool show = i < visibleNpcs;
+            float offsetX = 0.35f * std::sin(m_worldTime * 0.8f + static_cast<float>(i) * 2.1f);
+            float offsetZ = 0.25f * std::cos(m_worldTime * 0.7f + static_cast<float>(i) * 1.7f);
+            if (i < areaNpcs.size() && areaNpcs[i])
+            {
+                offsetX += std::clamp(areaNpcs[i]->posX * 0.02f, -0.8f, 0.8f);
+                offsetZ += std::clamp(areaNpcs[i]->posZ * 0.02f, -0.8f, 0.8f);
+            }
+            const float bob = 0.03f * std::sin(m_worldTime * 2.0f + static_cast<float>(i) * 1.4f);
+
+            const auto bodyEntity = static_cast<EntityID>(m_showcaseNpcBodyEntities[i]);
+            const auto headEntity = static_cast<EntityID>(m_showcaseNpcHeadEntities[i]);
+            if (auto* bodyT = world->GetComponent<Transform>(bodyEntity))
+            {
+                bodyT->position = {kNpcBasePos[i].x + offsetX, kNpcBasePos[i].y + bob, kNpcBasePos[i].z + offsetZ};
+            }
+            if (auto* bodyMr = world->GetComponent<MeshRenderer>(bodyEntity))
+            {
+                bodyMr->visible = show;
+                bodyMr->worldMatrixDirty = true;
+            }
+            if (auto* headT = world->GetComponent<Transform>(headEntity))
+            {
+                headT->position = {kNpcBasePos[i].x + offsetX, 1.52f + bob, kNpcBasePos[i].z + offsetZ};
+            }
+            if (auto* headMr = world->GetComponent<MeshRenderer>(headEntity))
+            {
+                headMr->visible = show;
+                headMr->worldMatrixDirty = true;
+            }
+        }
+
+        const float enemyBob = inCombat ? 0.05f * std::sin(m_worldTime * 3.8f) : 0.0f;
+        const auto enemyBody = static_cast<EntityID>(m_showcaseEnemyBodyEntity);
+        const auto enemyHead = static_cast<EntityID>(m_showcaseEnemyHeadEntity);
+        if (auto* bodyT = world->GetComponent<Transform>(enemyBody))
+        {
+            bodyT->position.y = 0.78f + enemyBob;
+        }
+        if (auto* bodyMr = world->GetComponent<MeshRenderer>(enemyBody))
+        {
+            bodyMr->visible = inCombat;
+            bodyMr->worldMatrixDirty = true;
+        }
+        if (auto* headT = world->GetComponent<Transform>(enemyHead))
+        {
+            headT->position.y = 1.80f + enemyBob;
+        }
+        if (auto* headMr = world->GetComponent<MeshRenderer>(enemyHead))
+        {
+            headMr->visible = inCombat;
+            headMr->worldMatrixDirty = true;
+        }
+    }
+
+    void RPGWorldSetup::ClearShowcaseScene()
+    {
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (world && world == m_showcaseWorld)
+        {
+            for (const uint32_t rawId : m_showcaseEntities)
+            {
+                const auto entity = static_cast<EntityID>(rawId);
+                if (world->GetRegistry().valid(entity))
+                {
+                    world->DestroyEntity(entity);
+                }
+            }
+        }
+        m_showcaseWorld = nullptr;
+        m_showcaseEntities.clear();
+        m_showcaseCameraEntity = UINT32_MAX;
+        m_showcaseGroundEntity = UINT32_MAX;
+        m_showcasePlazaEntity = UINT32_MAX;
+        m_showcaseHeroBodyEntity = UINT32_MAX;
+        m_showcaseHeroHeadEntity = UINT32_MAX;
+        m_showcaseNpcBodyEntities = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
+        m_showcaseNpcHeadEntities = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
+        m_showcaseEnemyBodyEntity = UINT32_MAX;
+        m_showcaseEnemyHeadEntity = UINT32_MAX;
+        m_showcaseBuilt = false;
     }
 
     const RPGAreaInfo* RPGWorldSetup::GetArea(uint32_t areaId) const

@@ -597,7 +597,7 @@ add_executable(SparkTests
     "${CMAKE_SOURCE_DIR}/SparkDaemon/src/ShaderService.cpp"
     # SparkDaemon Asset service (Phase 3a)
     TestAssetServiceClient.cpp
-    "${CMAKE_SOURCE_DIR}/SparkDaemon/src/AssetService.cpp" "${CMAKE_SOURCE_DIR}/SparkDaemon/src/OrchestrationJournal.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkDaemon/src/AssetService.cpp" "${CMAKE_SOURCE_DIR}/SparkDaemon/src/OrchestrationJournal.cpp" "${CMAKE_SOURCE_DIR}/SparkDaemon/src/OrchestrationService.cpp"
     # Engine-side daemon wiring (Phase 3b)
     TestShaderDiskCacheDaemon.cpp
     # Engine-level daemon lifecycle (Phase 3c)
@@ -1166,7 +1166,7 @@ target_sources(SparkTests PRIVATE
 )
 
 # TF-110: the real net_* console commands drive the InstabilitySimulator.
-target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp)
+target_sources(SparkTests PRIVATE TestNetImpairmentWiring.cpp TestCodexServicesUpgrades.cpp TestCodexCritEngineFixes.cpp TestCodexCritRhiEditorFixes.cpp TestCodexDaybreakSecFixes.cpp TestWave2SdkAndPackager.cpp TestWave2NetSaveReplay.cpp TestWave2GamesAndMMO.cpp TestWave2AnimAiSubsystems.cpp TestWave2TemplatesUpgrades.cpp TestWave2EditorAndLauncher.cpp TestWave2RhiBackends.cpp TestWave2ScriptStreamPak.cpp TestWave2GraphicsAndShaders.cpp TestWave2PhysicsUtilsConsole.cpp TestWave3NavMeshAndHlod.cpp TestWave3PublicSdkSceneService.cpp TestWave3GraphicsShaderPolish.cpp TestWave3NetCoreMediums.cpp TestWave3GamesAndEditorPolish.cpp TestWave4PublicSdkTemplatesA.cpp TestWave4PublicSdkTemplatesB.cpp TestWave4PhysicsEcsTransforms.cpp TestWave4GameplayModLocalization.cpp TestWave4RhiDeferredAndVulkan.cpp TestWave4ZeroUiLiteralsAndTools.cpp TestWave5DirectXRhiAndMesh.cpp TestWave5VulkanMetalRhi.cpp TestWave5CoreDaemonReplayEcs.cpp TestWave5PublicSdkRts.cpp TestWave5PublicSdkPlatformer.cpp TestWave5MmoAndWin32Hardening.cpp)
 
 # =============================================================================
 # Hardening regression tests (claude/harden-fleet) â€” shared TestMain runner
@@ -1382,7 +1382,7 @@ if(TARGET imgui)
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Match/RTSMatchSystem.cpp"
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Simulation/RTSScriptedCommander.cpp"
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Simulation/RTSSkirmishSimulation.cpp"
-        "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Navigation/RTSGridPathfinder.cpp"
+        "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Navigation/RTSGridPathfinder.cpp" "${CMAKE_SOURCE_DIR}/GameModules/SparkGameRTS/Source/Demo/RTSDemoPresentation.cpp"
     )
 
     # MMO module sources

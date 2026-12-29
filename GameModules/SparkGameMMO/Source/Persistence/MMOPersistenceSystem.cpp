@@ -195,6 +195,27 @@ namespace MMO
 
         /// Parse a stored character row into the identity/location/stat fields of @p out,
         /// which is left untouched when the row does not decode.
+        bool IsStorableName(const std::string& name)
+        {
+            if (name.empty() || name.find('|') != std::string::npos)
+            {
+                return false;
+            }
+            if (name.front() == '\'' || name.back() == '\'' || name.find("''") != std::string::npos)
+            {
+                return false;
+            }
+            for (const char ch : name)
+            {
+                const auto byte = static_cast<unsigned char>(ch);
+                if (byte < 0x20 || byte == 0x7F)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         bool ParseCharacterRecord(const std::string& stored, CharacterSaveData& out)
         {
             CharacterRecordFields fields;
@@ -712,14 +733,34 @@ namespace MMO
 
     uint32_t MMOPersistenceSystem::CreateCharacter(const std::string& name, uint32_t accountId)
     {
+        if (!m_initialized || !m_db || accountId == 0 || !IsStorableName(name))
+        {
+            return 0;
+        }
+
+        CharacterSaveData initialData{};
+        initialData.accountId = accountId;
+        initialData.name = name;
+        initialData.level = 1;
+        initialData.xp = 0;
+        initialData.health = 100.0f;
+        initialData.maxHealth = 100.0f;
+
+        const std::optional<std::string> encodedRow = EncodeCharacterRow(initialData);
+        if (!encodedRow)
+        {
+            return 0;
+        }
+
         const uint32_t charId = AllocateCharacterId();
         if (charId == 0)
         {
             return 0;
         }
+        initialData.characterId = charId;
 
-        auto result =
-            m_db->SyncQuery(Sid(MMOStmtId::InsertCharacter), {MakeInt(charId), MakeString(name), MakeInt(accountId)});
+        const QueryResult result =
+            m_db->SyncQuery(Sid(MMOStmtId::UpdateCharacter), {MakeInt(charId), MakeString(*encodedRow)});
 
         if (result.success)
         {

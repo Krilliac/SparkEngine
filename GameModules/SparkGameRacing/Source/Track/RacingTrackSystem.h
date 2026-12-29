@@ -208,6 +208,9 @@ namespace Racing
         /// Checkpoint sensor gates built for the current track (one per checkpoint when a Jolt world exists).
         size_t GetCheckpointGateCount() const { return m_checkpointGates.size(); }
 
+        /// Visual trackside & road kit entities staged in IEngineContext::GetWorld().
+        size_t GetKitEntityCount() const { return m_kitEntities.size(); }
+
         /// Hand over the gate entries reported since the last call, in physics-step order, and clear the queue.
         std::vector<CheckpointCrossing> TakeCheckpointCrossings();
 
@@ -242,6 +245,7 @@ namespace Racing
         Spark::IEngineContext* m_context{nullptr};
         std::vector<TrackData> m_tracks;
         TrackData m_currentTrack;
+        ::World* m_kitWorld{nullptr};        ///< World that owns m_kitEntities; non-owning
         std::vector<uint32_t> m_kitEntities; ///< Trackside kit props (MeshRenderer entities) owned by this system
         std::vector<std::shared_ptr<PhysicsBody>> m_colliders; ///< Solid static track bodies owned by this system
         /// A checkpoint's sensor body and the checkpoint it reports.

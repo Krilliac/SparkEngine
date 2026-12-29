@@ -27,6 +27,7 @@
 #include "GameplaySystemLifecycle.h"
 #include "HostScenePreview.h"
 #include "Graphics/GraphicsEngine.h"
+#include "Graphics/ProjectAssetPath.h"
 #include "Graphics/WeatherSystem.h"
 #include "Graphics/WorldBasicRenderer.h" // -scene: Spark::RenderWorldBasic
 #include "Input/InputManager.h"
@@ -40,13 +41,45 @@
 #include "Utils/LogMacros.h"
 #include "Utils/SparkConsole.h"
 #include "Utils/Timer.h"
+#include <filesystem>
 #include <format>
 #include <memory>
 #include <string>
+#include <system_error>
+#include <vector>
 
 #ifdef SPARK_PLATFORM_WINDOWS
 
 static Spark::DeltaSmoother g_deltaSmoother(10);
+
+namespace
+{
+    std::filesystem::path QueryExecutableDirectoryWin32()
+    {
+        std::vector<wchar_t> buffer(MAX_PATH, L'\0');
+        while (buffer.size() <= 32768)
+        {
+            const DWORD copied = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+            if (copied == 0)
+            {
+                return {};
+            }
+            if (copied < buffer.size() - 1)
+            {
+                return std::filesystem::path(std::wstring_view(buffer.data(), copied)).parent_path();
+            }
+            buffer.resize(buffer.size() * 2, L'\0');
+        }
+        return {};
+    }
+
+    std::string ResolveModuleProjectRootWin32()
+    {
+        std::error_code ec;
+        const std::filesystem::path cwd = std::filesystem::current_path(ec);
+        return Spark::ResolveModuleProjectRoot(ec ? std::filesystem::path{} : cwd, QueryExecutableDirectoryWin32());
+    }
+} // namespace
 
 /**
  * @brief Run the Win32 message pump and per-frame engine tick loop.
@@ -69,6 +102,7 @@ int RunWindowedMainLoop(HINSTANCE hInstance)
     // File-scope statics so they outlive this stack frame for every tick.
     static World g_sceneWorld;
     static Spark::WorldMeshCache g_sceneCache;
+    const std::string moduleProjectRoot = ResolveModuleProjectRootWin32();
     std::string sceneProjectRoot;
     // A module whose OnLoad failed keeps its entry (its DLL stays mapped) but
     // renders nothing, so the usable-module question is the initialized one.
@@ -241,7 +275,8 @@ int RunWindowedMainLoop(HINSTANCE hInstance)
                 int fbH = g_windowHeightOverride > 0 ? g_windowHeightOverride : 720;
                 float aspect = static_cast<float>(fbW) / static_cast<float>(fbH);
                 XMMATRIX proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(fov), aspect, nearPlane, farPlane);
-                Spark::RenderWorldBasic(targetWorld, *gfx, g_sceneCache, view, proj, sceneProjectRoot);
+                Spark::RenderWorldBasic(targetWorld, *gfx, g_sceneCache, view, proj,
+                                        !sceneProjectRoot.empty() ? sceneProjectRoot : moduleProjectRoot);
             };
 
             if (GetEngineRuntime().moduleManager && GetEngineRuntime().moduleManager->HasInitializedModules())

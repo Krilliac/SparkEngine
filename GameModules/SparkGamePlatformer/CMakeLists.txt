@@ -12,8 +12,8 @@ cmake_minimum_required(VERSION 3.25)
 #   - Checkpoint/respawn system
 #   - Third-person follow camera with collision
 #
-# Built as a shared library loaded by the engine at runtime,
-# identical to SparkGame's module pattern.
+# Built as a pure public-SDK shared library loaded by the engine at
+# runtime via SparkEngine::SparkPublicSDK (COMPONENTS GameModules).
 # ================================================================
 
 if(NOT CMAKE_PROJECT_NAME OR CMAKE_PROJECT_NAME STREQUAL "SparkGamePlatformer")
@@ -28,14 +28,36 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # ---------------------------------------------------------------------
-# Standalone mode: locate SparkEngine
+# Collect SparkGamePlatformer source files
+# ---------------------------------------------------------------------
+file(GLOB_RECURSE SPARK_GAME_PLATFORMER_SOURCES
+    CONFIGURE_DEPENDS
+    "Source/*.cpp"
+    "Source/*.h"
+    "Source/*.hpp"
+)
+if(COMMAND spark_exclude_sources_matching)
+    spark_exclude_sources_matching(SPARK_GAME_PLATFORMER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}" ".*[Tt]est.*")
+    spark_exclude_sources_matching(SPARK_GAME_PLATFORMER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}" ".*[Ee]xample.*")
+else()
+    list(FILTER SPARK_GAME_PLATFORMER_SOURCES EXCLUDE REGEX "/Source/.*[Tt]est")
+    list(FILTER SPARK_GAME_PLATFORMER_SOURCES EXCLUDE REGEX "/Source/.*[Ee]xample")
+endif()
+
+# ---------------------------------------------------------------------
+# Standalone installed-SDK build (no engine source checkout required)
+# ---------------------------------------------------------------------
+if(SPARK_GAME_PLATFORMER_STANDALONE AND (DEFINED SparkEngine_DIR OR NOT SPARK_ENGINE_DIR))
+    find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
+    spark_add_game_module(SparkGamePlatformer ${SPARK_GAME_PLATFORMER_SOURCES})
+    target_include_directories(SparkGamePlatformer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    return()
+endif()
+
+# ---------------------------------------------------------------------
+# In-tree and -DSPARK_ENGINE_DIR pure-SDK build path
 # ---------------------------------------------------------------------
 if(SPARK_GAME_PLATFORMER_STANDALONE)
-    if(NOT SPARK_ENGINE_DIR)
-        set(SPARK_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH
-            "Path to SparkEngine root directory")
-    endif()
-
     message(STATUS "SparkGamePlatformer standalone build - Engine at: ${SPARK_ENGINE_DIR}")
 
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
@@ -57,146 +79,44 @@ if(SPARK_GAME_PLATFORMER_STANDALONE)
         add_compile_options(-Wall -Wextra -Wno-unused-parameter -fPIC)
     endif()
 
-    set(THIRDPARTY_INCLUDE_DIRS "")
-    if(EXISTS "${SPARK_ENGINE_DIR}/ThirdParty/ECS/entt/single_include")
-        list(APPEND THIRDPARTY_INCLUDE_DIRS "${SPARK_ENGINE_DIR}/ThirdParty/ECS/entt/single_include")
+    set(SPARK_ENGINE_INCLUDE_DIR "${SPARK_ENGINE_DIR}/SparkSDK/Include")
+    if(NOT TARGET Spark::SparkPublicSDK AND NOT TARGET SparkPublicSDK)
+        add_library(SparkPublicSDK INTERFACE)
+        target_include_directories(SparkPublicSDK INTERFACE "${SPARK_ENGINE_INCLUDE_DIR}")
+        target_compile_features(SparkPublicSDK INTERFACE cxx_std_23)
+        if(APPLE)
+            target_link_options(SparkPublicSDK INTERFACE "LINKER:-undefined,dynamic_lookup")
+        endif()
     endif()
-    if(EXISTS "${SPARK_ENGINE_DIR}/ThirdParty/UI/imgui")
-        list(APPEND THIRDPARTY_INCLUDE_DIRS "${SPARK_ENGINE_DIR}/ThirdParty/UI/imgui")
-    endif()
-
-    set(ENGINE_SOURCE_DIR "${SPARK_ENGINE_DIR}/SparkEngine/Source")
 else()
-    set(ENGINE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/SparkEngine/Source")
+    set(SPARK_ENGINE_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/SparkSDK/Include")
 endif()
 
-# ---------------------------------------------------------------------
-# Collect SparkGamePlatformer source files
-# ---------------------------------------------------------------------
-file(GLOB_RECURSE SPARK_GAME_PLATFORMER_SOURCES
-    CONFIGURE_DEPENDS
-    "Source/*.cpp"
-    "Source/*.h"
-    "Source/*.hpp"
-)
-spark_exclude_sources_matching(SPARK_GAME_PLATFORMER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}" ".*[Tt]est.*")
-spark_exclude_sources_matching(SPARK_GAME_PLATFORMER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}" ".*[Ee]xample.*")
-
-# ---------------------------------------------------------------------
-# Create the game as a SHARED library (DLL)
-# ---------------------------------------------------------------------
-add_library(SparkGamePlatformer SHARED ${SPARK_GAME_PLATFORMER_SOURCES})
-
-if(NOT COMMAND spark_configure_module_abi)
+if(NOT COMMAND spark_add_game_module)
     include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/SparkGameModule.cmake")
 endif()
-spark_configure_module_abi(SparkGamePlatformer)
 
-target_compile_definitions(SparkGamePlatformer PRIVATE SPARK_GAME_DLL SPARK_MODULE_DLL)
+spark_add_game_module(SparkGamePlatformer ${SPARK_GAME_PLATFORMER_SOURCES})
+target_include_directories(SparkGamePlatformer PRIVATE "Source")
 
-# ---------------------------------------------------------------------
-# Import the Windows runtime or resolve engine symbols from the POSIX host
-# ---------------------------------------------------------------------
-if(NOT SPARK_GAME_PLATFORMER_STANDALONE)
-    if(WIN32)
-        target_link_libraries(SparkGamePlatformer PRIVATE SparkRuntime)
-    elseif(TARGET SparkEngineInterface)
-        # Headers + defines only; symbols resolve from exe via ENABLE_EXPORTS
-        target_link_libraries(SparkGamePlatformer PRIVATE SparkEngineInterface)
-    endif()
-endif()
-
-# ---------------------------------------------------------------------
-# Include directories
-# ---------------------------------------------------------------------
-if(SPARK_GAME_PLATFORMER_STANDALONE)
-    set(SPARK_SDK_INCLUDE_DIR "${SPARK_ENGINE_DIR}/SparkSDK/Include")
-else()
-    set(SPARK_SDK_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/SparkSDK/Include")
-endif()
-
-target_include_directories(SparkGamePlatformer PRIVATE
-    "Source"
-    "${ENGINE_SOURCE_DIR}"
-    "${SPARK_SDK_INCLUDE_DIR}"
-    ${THIRDPARTY_INCLUDE_DIRS}
-)
-
-# ---------------------------------------------------------------------
-# Platform-specific libraries
-# ---------------------------------------------------------------------
 if(WIN32)
-    target_link_libraries(SparkGamePlatformer PRIVATE
-        d3d11 dxgi d3dcompiler dxguid
-        kernel32 user32 gdi32 winspool
-        shell32 comdlg32 advapi32
-        ole32 oleaut32 uuid
-        winmm
-        $<$<BOOL:${ENABLE_NETWORKING}>:ws2_32>
-        $<$<BOOL:${ENABLE_NETWORKING}>:wsock32>
-        $<$<BOOL:${ENABLE_NETWORKING}>:crypt32>
-        $<$<BOOL:${ENABLE_NETWORKING}>:wldap32>
-        $<$<BOOL:${ENABLE_NETWORKING}>:normaliz>
-    )
     target_compile_definitions(SparkGamePlatformer PRIVATE
         WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS SPARK_PLATFORM_WINDOWS
     )
+elseif(APPLE)
+    target_compile_definitions(SparkGamePlatformer PRIVATE SPARK_PLATFORM_MACOS)
 else()
-    find_package(Threads REQUIRED)
-    target_link_libraries(SparkGamePlatformer PRIVATE
-        Threads::Threads
-        ${CMAKE_DL_LIBS}
-    )
-    if(APPLE)
-        target_compile_definitions(SparkGamePlatformer PRIVATE SPARK_PLATFORM_MACOS)
-    else()
-        target_compile_definitions(SparkGamePlatformer PRIVATE SPARK_PLATFORM_LINUX)
-    endif()
+    target_compile_definitions(SparkGamePlatformer PRIVATE SPARK_PLATFORM_LINUX)
 endif()
 
-if(MSVC)
-    target_link_libraries(SparkGamePlatformer PRIVATE legacy_stdio_definitions)
-endif()
-
-# Link Jolt Physics if available
-# On Linux, static third-party libs resolve from the exe (ENABLE_EXPORTS)
-if(WIN32)
-    if(TARGET Jolt)
-        target_link_libraries(SparkGamePlatformer PRIVATE Jolt)
+# Negative boundary guard: ensure SparkGamePlatformer never inherits private engine headers.
+get_target_property(_platformer_target_includes SparkGamePlatformer INCLUDE_DIRECTORIES)
+foreach(_inc IN LISTS _platformer_target_includes)
+    if(_inc MATCHES "SparkEngine/Source" OR _inc MATCHES "include/SparkEngine")
+        message(FATAL_ERROR
+            "SparkGamePlatformer must link only the public SDK; private engine include path leaked: ${_inc}")
     endif()
-
-    if(TARGET miniz)
-        target_link_libraries(SparkGamePlatformer PRIVATE miniz)
-    endif()
-    if(TARGET tinyobjloader)
-        target_link_libraries(SparkGamePlatformer PRIVATE tinyobjloader)
-    endif()
-endif()
-
-# Vulkan backend
-if(SPARK_VULKAN_AVAILABLE)
-    target_compile_definitions(SparkGamePlatformer PRIVATE SPARK_VULKAN_SUPPORT)
-    if(Vulkan_FOUND)
-        target_link_libraries(SparkGamePlatformer PRIVATE Vulkan::Vulkan)
-    else()
-        target_include_directories(SparkGamePlatformer PRIVATE ${Vulkan_INCLUDE_DIR})
-        target_link_libraries(SparkGamePlatformer PRIVATE ${Vulkan_LIBRARY})
-    endif()
-endif()
-
-# OpenGL backend
-if(SPARK_OPENGL_AVAILABLE)
-    target_compile_definitions(SparkGamePlatformer PRIVATE SPARK_OPENGL_SUPPORT)
-    target_link_libraries(SparkGamePlatformer PRIVATE OpenGL::GL)
-    if(TARGET glad)
-        target_link_libraries(SparkGamePlatformer PRIVATE glad)
-    endif()
-endif()
-
-# Apply feature definitions
-if(FEATURE_DEFINITIONS)
-    target_compile_definitions(SparkGamePlatformer PRIVATE ${FEATURE_DEFINITIONS})
-endif()
+endforeach()
 
 # ---------------------------------------------------------------------
 # Post-build: runtime content, staged where the engine executable runs
@@ -209,12 +129,10 @@ spark_stage_game_module_content(SparkGamePlatformer DIRECTORIES Shaders Assets)
 if(TARGET SparkRuntimeShaders AND NOT SPARK_GAME_PLATFORMER_STANDALONE)
     add_dependencies(SparkGamePlatformer SparkRuntimeShaders)
 else()
-    set(SHADER_SOURCE_DIR "${ENGINE_SOURCE_DIR}/../Shaders/HLSL")
-    if(NOT EXISTS "${SHADER_SOURCE_DIR}")
+    if(SPARK_GAME_PLATFORMER_STANDALONE)
+        set(SHADER_SOURCE_DIR "${SPARK_ENGINE_DIR}/SparkEngine/Shaders/HLSL")
+    else()
         set(SHADER_SOURCE_DIR "${CMAKE_SOURCE_DIR}/SparkEngine/Shaders/HLSL")
-        if(SPARK_GAME_PLATFORMER_STANDALONE)
-            set(SHADER_SOURCE_DIR "${SPARK_ENGINE_DIR}/SparkEngine/Shaders/HLSL")
-        endif()
     endif()
     if(EXISTS "${SHADER_SOURCE_DIR}")
         file(GLOB_RECURSE SHADER_FILES "${SHADER_SOURCE_DIR}/*.hlsl")
@@ -244,7 +162,7 @@ if(MSVC)
     endif()
 endif()
 
-message(STATUS "SparkGamePlatformer configured as SHARED LIBRARY (platformer game module DLL)")
+message(STATUS "SparkGamePlatformer configured as SHARED LIBRARY (pure public-SDK platformer game module DLL)")
 if(SPARK_GAME_PLATFORMER_STANDALONE)
     message(STATUS "  Mode: Standalone build")
     message(STATUS "  Engine: ${SPARK_ENGINE_DIR}")

@@ -546,6 +546,11 @@ namespace Spark::LevelDesign
         /** @brief Generate a cylinder solid centered at origin */
         CSGSolid GenerateCylinder(float radius, float height, uint32_t segments) const
         {
+            if (!std::isfinite(radius) || radius <= 0.0f || !std::isfinite(height) || height <= 0.0f)
+            {
+                return {};
+            }
+            segments = std::max<uint32_t>(segments, 3u);
             CSGSolid solid;
             float hy = height * 0.5f;
             float step = 2.0f * PI / static_cast<float>(segments);
@@ -591,6 +596,12 @@ namespace Spark::LevelDesign
         /** @brief Generate a sphere solid centered at origin */
         CSGSolid GenerateSphere(float radius, uint32_t rings, uint32_t segments) const
         {
+            if (!std::isfinite(radius) || radius <= 0.0f)
+            {
+                return {};
+            }
+            rings = std::max<uint32_t>(rings, 2u);
+            segments = std::max<uint32_t>(segments, 3u);
             CSGSolid solid;
             float ringStep = PI / static_cast<float>(rings);
             float segStep = 2.0f * PI / static_cast<float>(segments);

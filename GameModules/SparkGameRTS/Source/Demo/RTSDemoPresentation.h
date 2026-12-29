@@ -9,10 +9,12 @@
 #pragma once
 
 #include "Enums/RTSEnums.h"
+#include <Spark/ITemplateSceneService.h>
 
 #include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace Spark
@@ -40,9 +42,13 @@ namespace RTS
         void Shutdown();
         bool Reset();
         void UpdateInput();
+        void RenderBattlefield();
+        void ResizeViewport(int width, int height);
         void RenderUI();
         /** @brief Place, move or remove the kit meshes so the world mirrors the simulation (call after it advances). */
         void SyncKitProps();
+        /** @brief Retire transient entities before a world snapshot or replacement. */
+        void RemoveKitProps();
 
         void SelectUnitType(RTSUnitType type);
         void SelectArmy();
@@ -57,7 +63,9 @@ namespace RTS
         bool IsPressed(int key, bool& heldState) const;
         void DrawBattlefield();
         void DrawCommandSidebar();
-        void RemoveKitProps();
+        void SyncCamera(Spark::ITemplateSceneService& scene);
+        void StageProp(Spark::ITemplateSceneService& scene, uint8_t kind, uint32_t id, std::string_view asset,
+                       const Spark::TemplateTransform& transform, const Spark::TemplateColorRgba* tint = nullptr);
 
         Spark::IEngineContext* m_context{nullptr};
         RTSUnitSystem* m_units{nullptr};
@@ -67,9 +75,17 @@ namespace RTS
         RTSFogOfWarSystem* m_fog{nullptr};
         RTSMatchSystem* m_match{nullptr};
         RTSSkirmishSimulation* m_simulation{nullptr};
-        /// (prop kind, simulation id) -> MeshRenderer entity, owned by this presentation
-        std::map<std::pair<uint8_t, uint32_t>, uint32_t> m_kitProps;
+        struct KitProp
+        {
+            Spark::TemplateEntityId entity = Spark::InvalidTemplateEntity;
+            std::string_view asset; // Static mesh path literal.
+            bool present = false;
+        };
+        Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
+        Spark::TemplateEntityId m_camera = Spark::InvalidTemplateEntity;
+        std::map<std::pair<uint8_t, uint32_t>, KitProp> m_kitProps;
         uint32_t m_waypointIndex{0};
+        bool m_showTacticalMap{false};
         bool m_workerHeld{false};
         bool m_marineHeld{false};
         bool m_tankHeld{false};

@@ -19,6 +19,8 @@
 
 #include "Spark/IEngineContext.h"
 #include "Enums/PlatformerEnums.h"
+
+#include <Spark/ITemplateSceneService.h>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -146,8 +148,10 @@ namespace Platformer
         void RemoveCoinMeshes();
 
         Spark::IEngineContext* m_context{nullptr};
+        Spark::ITemplateSceneService* m_sceneService{nullptr};
+        Spark::TemplateSceneSessionId m_sceneSession{Spark::InvalidTemplateSceneSession};
         std::vector<CollectibleInstance> m_collectibles;
-        std::vector<uint32_t> m_coinEntities; ///< coin kit mesh per m_collectibles index (0 = none)
+        std::vector<Spark::TemplateEntityId> m_coinEntities; ///< coin kit mesh per m_collectibles index
         uint32_t m_nextId{1};
 
         // Global counters

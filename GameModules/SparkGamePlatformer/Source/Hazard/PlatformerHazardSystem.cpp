@@ -4,10 +4,11 @@
  */
 
 #include "PlatformerHazardSystem.h"
-#include "Engine/ECS/Components.h"
 #include "Spark/ModuleLog.h"
 
-#ifdef SPARK_HAS_IMGUI
+#include <Spark/ITemplateSceneService.h>
+
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include <imgui.h>
 #endif
 
@@ -311,11 +312,21 @@ namespace Platformer
 
     void PlatformerHazardSystem::PlaceSpikeTiles()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world)
+        RemoveSpikeTiles();
+        auto* service = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (!service)
         {
             return;
         }
+
+        const Spark::TemplateSceneSessionId session = service->OpenLiveWorldSession("SparkGamePlatformer.Hazards");
+        if (session == Spark::InvalidTemplateSceneSession)
+        {
+            return;
+        }
+
+        m_sceneService = service;
+        m_sceneSession = session;
 
         // spike_hazard (tools/blender/author_platformer_kit.py) is a 1 x 1 m tile whose spike tips stand 0.64 m
         // above its base; metres, pivot at the base centre. Each spike pit's damage box is tiled edge to edge from
@@ -333,20 +344,23 @@ namespace Platformer
             const int rows = std::max(1, static_cast<int>(std::lround(hazard.depth)));
             const float tileWidth = hazard.width / static_cast<float>(columns);
             const float tileDepth = hazard.depth / static_cast<float>(rows);
-            const DirectX::XMFLOAT3 scale{tileWidth, hazard.height / TileHeight, tileDepth};
+            const float scaleY = hazard.height / TileHeight;
             const float floorY = hazard.posY - hazard.height * 0.5f;
             for (int row = 0; row < rows; ++row)
             {
                 for (int column = 0; column < columns; ++column)
                 {
-                    const DirectX::XMFLOAT3 position{
-                        hazard.posX - hazard.width * 0.5f + (static_cast<float>(column) + 0.5f) * tileWidth, floorY,
-                        hazard.posZ - hazard.depth * 0.5f + (static_cast<float>(row) + 0.5f) * tileDepth};
-                    EntityID entity = world->CreateEntity("Platformer_SpikeTile");
-                    world->AddComponent<Transform>(entity, Transform{position, {0.0f, 0.0f, 0.0f}, scale});
-                    world->AddComponent<MeshRenderer>(entity).meshPath =
-                        "Assets/Models/Platformer/Kit/spike_hazard.obj";
-                    m_spikeTileEntities.push_back(static_cast<uint32_t>(entity));
+                    const float posX =
+                        hazard.posX - hazard.width * 0.5f + (static_cast<float>(column) + 0.5f) * tileWidth;
+                    const float posZ = hazard.posZ - hazard.depth * 0.5f + (static_cast<float>(row) + 0.5f) * tileDepth;
+                    const Spark::TemplateTransform transform{posX, floorY,    posZ,   0.0f,     0.0f,
+                                                             0.0f, tileWidth, scaleY, tileDepth};
+                    const Spark::TemplateEntityId entity = service->CreateMeshProp(
+                        session, "Platformer_SpikeTile", "Assets/Models/Platformer/Kit/spike_hazard.obj", transform);
+                    if (entity != Spark::InvalidTemplateEntity)
+                    {
+                        m_spikeTileEntities.push_back(entity);
+                    }
                 }
             }
         }
@@ -354,19 +368,21 @@ namespace Platformer
 
     void PlatformerHazardSystem::RemoveSpikeTiles()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        if (m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession && m_context &&
+            m_context->GetTemplateSceneService() == m_sceneService)
         {
-            for (uint32_t entityId : m_spikeTileEntities)
+            for (const Spark::TemplateEntityId entity : m_spikeTileEntities)
             {
-                const auto entity = static_cast<EntityID>(entityId);
-                if (world->GetRegistry().valid(entity))
+                if (entity != Spark::InvalidTemplateEntity)
                 {
-                    world->DestroyEntity(entity);
+                    m_sceneService->DestroyOwnedEntity(m_sceneSession, entity);
                 }
             }
+            m_sceneService->CloseSession(m_sceneSession);
         }
         m_spikeTileEntities.clear();
+        m_sceneSession = Spark::InvalidTemplateSceneSession;
+        m_sceneService = nullptr;
     }
 
     bool PlatformerHazardSystem::PointInBox(float px, float py, float pz, const HazardInstance& hazard) const
@@ -509,7 +525,7 @@ namespace Platformer
 
     void PlatformerHazardSystem::RenderDebugUI()
     {
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
         if (!ImGui::CollapsingHeader("Platformer Hazards"))
         {
             return;

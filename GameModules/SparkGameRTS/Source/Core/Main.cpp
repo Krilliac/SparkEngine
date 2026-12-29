@@ -17,11 +17,12 @@
 #include "Match/RTSMatchSystem.h"
 #include "Simulation/RTSScriptedCommander.h"
 #include "Simulation/RTSSkirmishSimulation.h"
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
-#include "Engine/ECS/Components/AIComponents.h"
 
 #include <Spark/IStateValidation.h>
+#include <Spark/ITemplateSceneService.h>
+#if defined(SPARK_HAS_IMGUI) && !__has_include(<imgui.h>)
+#undef SPARK_HAS_IMGUI
+#endif
 #include <Spark/ModuleDllMain.h>
 #include <cmath>
 #include <Spark/ModuleLog.h>
@@ -61,7 +62,9 @@ SparkGameRTSModule::SparkGameRTSModule() = default;
 SparkGameRTSModule::~SparkGameRTSModule()
 {
     if (m_context)
+    {
         OnUnload();
+    }
 }
 
 Spark::ModuleInfo SparkGameRTSModule::GetModuleInfo() const
@@ -77,7 +80,9 @@ Spark::ModuleInfo SparkGameRTSModule::GetModuleInfo() const
 bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
 
     m_context = context;
 
@@ -161,39 +166,15 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
     RegisterConsoleCommands();
 
     // Register RTS-specific state validation rules
-    Spark::IStateValidation* stateRules = m_context->GetStateValidation();
+    auto* scene = m_context->GetTemplateSceneService();
     const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule("RTS.DeadUnitAttacking", "RTS", Spark::StateViolationSeverity::Error,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<HealthComponent, AIComponent>())
-                                {
-                                    auto* h = w.GetComponent<HealthComponent>(entity);
-                                    auto* ai = w.GetComponent<AIComponent>(entity);
-                                    if (h && ai && h->isDead && ai->state == AIComponent::State::Combat)
-                                    {
-                                        out.push_back({"RTS.DeadUnitAttacking", static_cast<uint32_t>(entity),
-                                                       "Dead RTS unit still in combat state",
-                                                       Spark::StateViolationSeverity::Error});
-                                    }
-                                }
-                            }) &&
-        stateRules->AddRule("RTS.IdleWithTarget", "RTS", Spark::StateViolationSeverity::Warning,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<AIComponent>())
-                                {
-                                    auto* ai = w.GetComponent<AIComponent>(entity);
-                                    if (ai && ai->state == AIComponent::State::Idle && ai->targetEntity != entt::null)
-                                    {
-                                        out.push_back(
-                                            {"RTS.IdleWithTarget", static_cast<uint32_t>(entity),
-                                             "Idle unit has target assigned, should be attacking or clearing target",
-                                             Spark::StateViolationSeverity::Warning});
-                                    }
-                                }
-                            });
+        scene &&
+        scene->AddBuiltinStateRule("RTS.DeadUnitAttacking", "RTS",
+                                   static_cast<uint8_t>(Spark::StateViolationSeverity::Error),
+                                   Spark::BuiltinStateRuleKind::DeadAIStillInCombat) &&
+        scene->AddBuiltinStateRule("RTS.IdleWithTarget", "RTS",
+                                   static_cast<uint8_t>(Spark::StateViolationSeverity::Warning),
+                                   Spark::BuiltinStateRuleKind::IdleAIHasTarget);
     if (!stateRulesRegistered)
     {
         Spark::ModuleLog::Warn(m_context, "[RTS] Host refused the RTS state-validation rules");
@@ -208,18 +189,19 @@ bool SparkGameRTSModule::OnLoad(Spark::IEngineContext* context)
 
 void SparkGameRTSModule::OnUnload()
 {
-    // Partial startup may already have registered weather and event callbacks.
+    // Partial startup may already have registered event callbacks.
     if (!m_context)
+    {
         return;
+    }
 
-    // Validation callbacks are std::functions implemented in this DLL. Drop
-    // them before the module image is unmapped during hot unload/reload.
+    // The host owns the checks, but their registrations belong to this module.
     if (Spark::IStateValidation* stateRules = m_context ? m_context->GetStateValidation() : nullptr)
     {
         stateRules->RemoveRulesByCategory("RTS");
     }
 
-    // Command handlers are std::functions in this DLL too, and they reference the systems torn down below.
+    // Command handlers reference the systems torn down below.
     if (Spark::IConsole* console = m_context ? m_context->GetConsole() : nullptr)
     {
         for (const std::string& name : m_consoleCommands)
@@ -289,20 +271,26 @@ void SparkGameRTSModule::OnUnload()
 void SparkGameRTSModule::OnUpdate(float deltaTime)
 {
     if (!m_initialized || m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+    {
         return;
+    }
 
     m_demoPresentation->UpdateInput();
     // Frame time only decides how many whole fixed ticks run; the simulated outcome never depends on it.
     m_simulation->Advance(deltaTime);
     m_demoPresentation->SyncKitProps();
     if (m_engineSystems)
-        m_engineSystems->Update(deltaTime);
+    {
+        m_engineSystems->Update(deltaTime, m_demoPresentation.get());
+    }
 }
 
 void SparkGameRTSModule::OnFixedUpdate(float fixedDeltaTime)
 {
     if (!m_initialized || m_paused)
+    {
         return;
+    }
 
     // The skirmish owns its own fixed tick (RTSSkirmishSimulation::TICK_SECONDS) so its outcome cannot change
     // with the host's fixed-step rate, which differs between the client and dedicated-server loops.
@@ -311,14 +299,18 @@ void SparkGameRTSModule::OnFixedUpdate(float fixedDeltaTime)
 
 void SparkGameRTSModule::OnRender()
 {
-    if (!m_initialized)
-        return;
+    if (m_initialized)
+    {
+        m_demoPresentation->RenderBattlefield();
+    }
 }
 
 void SparkGameRTSModule::OnResize(int width, int height)
 {
-    (void)width;
-    (void)height;
+    if (m_initialized)
+    {
+        m_demoPresentation->ResizeViewport(width, height);
+    }
 }
 
 void SparkGameRTSModule::OnPause()
@@ -334,7 +326,9 @@ void SparkGameRTSModule::OnResume()
 void SparkGameRTSModule::OnImGui()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     m_unitSystem->RenderDebugUI();
     m_buildingSystem->RenderDebugUI();
@@ -370,7 +364,9 @@ void SparkGameRTSModule::RegisterConsoleCommands()
                     [this](const std::vector<std::string>&) -> std::string
                     {
                         if (!m_unitSystem)
+                        {
                             return "RTS module not initialized";
+                        }
 
                         std::string status = "=== Spark RTS Status ===\n";
                         status += "Units: " + std::to_string(m_unitSystem->GetUnitCount()) + "\n";
@@ -426,17 +422,29 @@ void SparkGameRTSModule::RegisterConsoleCommands()
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (args.empty())
+                        {
                             return "Usage: rts_select <workers|marines|tanks|army>";
+                        }
                         if (args[0] == "workers")
+                        {
                             m_demoPresentation->SelectUnitType(RTS::RTSUnitType::Worker);
+                        }
                         else if (args[0] == "marines")
+                        {
                             m_demoPresentation->SelectUnitType(RTS::RTSUnitType::Marine);
+                        }
                         else if (args[0] == "tanks")
+                        {
                             m_demoPresentation->SelectUnitType(RTS::RTSUnitType::Tank);
+                        }
                         else if (args[0] == "army")
+                        {
                             m_demoPresentation->SelectArmy();
+                        }
                         else
+                        {
                             return "Unknown group: " + args[0];
+                        }
                         return "Selected " + std::to_string(m_commandSystem->GetSelectionCount()) + " units";
                     });
 
@@ -444,7 +452,9 @@ void SparkGameRTSModule::RegisterConsoleCommands()
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (args.size() < 2)
+                        {
                             return "Usage: rts_move <x> <y> [queue]";
+                        }
                         try
                         {
                             const bool queued = args.size() >= 3 && args[2] == "queue";
@@ -470,42 +480,60 @@ void SparkGameRTSModule::RegisterConsoleCommands()
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (!m_engineSystems)
+                        {
                             return "Engine systems not initialized";
+                        }
                         std::string slot = args.empty() ? "rts_quicksave" : args[0];
                         if (!RTS::RTSEngineSystems::IsValidSlotName(slot))
+                        {
                             return "Invalid slot name: use 1-64 letters, digits, '_' or '-'";
-                        return m_engineSystems->SaveMatch(slot) ? "Saved to: " + slot : "Save failed";
+                        }
+                        return m_engineSystems->SaveMatch(slot, m_demoPresentation.get()) ? "Saved to: " + slot
+                                                                                          : "Save failed";
                     });
 
     registerCommand("rts_load",
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (!m_engineSystems)
+                        {
                             return "Engine systems not initialized";
+                        }
                         std::string slot = args.empty() ? "rts_quicksave" : args[0];
                         if (!RTS::RTSEngineSystems::IsValidSlotName(slot))
+                        {
                             return "Invalid slot name: use 1-64 letters, digits, '_' or '-'";
-                        return m_engineSystems->LoadMatch(slot) ? "Loaded from: " + slot : "Load failed";
+                        }
+                        return m_engineSystems->LoadMatch(slot, m_demoPresentation.get()) ? "Loaded from: " + slot
+                                                                                          : "Load failed";
                     });
 
     registerCommand("rts_weather",
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (!m_engineSystems)
+                        {
                             return "Engine systems not initialized";
+                        }
                         if (args.empty())
-                            return "Usage: rts_weather <clear|rain|fog|storm|snow|cloudy>";
-                        m_engineSystems->SetWeather(args[0]);
-                        return "Weather set to: " + args[0];
+                        {
+                            return "Usage: rts_weather <clear|rain|fog|storm|snow>";
+                        }
+                        return m_engineSystems->SetWeather(args[0]) ? "Weather set to: " + args[0]
+                                                                    : "Weather preset unavailable";
                     });
 
     registerCommand("rts_time",
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (!m_engineSystems)
+                        {
                             return "Engine systems not initialized";
+                        }
                         if (args.empty())
+                        {
                             return "Usage: rts_time <0-24>";
+                        }
                         float hour;
                         try
                         {
@@ -515,7 +543,7 @@ void SparkGameRTSModule::RegisterConsoleCommands()
                         {
                             return "Invalid time value: " + args[0];
                         }
-                        m_engineSystems->SetTimeOfDay(hour);
-                        return "Time set to: " + args[0];
+                        return m_engineSystems->SetTimeOfDay(hour) ? "Time set to: " + args[0]
+                                                                   : "Time unavailable or out of range";
                     });
 }

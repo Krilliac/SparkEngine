@@ -237,6 +237,11 @@ namespace Spark
                 }
             }
 
+            static UINT TextureSlices(const RHITextureDesc& desc)
+            {
+                return desc.type == RHITextureType::TextureCube ? std::max(6u, desc.arraySize) : desc.arraySize;
+            }
+
             D3D12Texture::D3D12Texture(const RHITextureDesc& desc, ComPtr<ID3D12Resource> resource,
                                        const DescriptorAllocation& srvDescriptor,
                                        const DescriptorAllocation& rtvDescriptor,
@@ -245,6 +250,7 @@ namespace Spark
                 : m_desc(desc), m_resource(std::move(resource)), m_srvDescriptor(srvDescriptor),
                   m_rtvDescriptor(rtvDescriptor), m_dsvDescriptor(dsvDescriptor), m_uavDescriptor(uavDescriptor)
             {
+                m_desc.arraySize = TextureSlices(desc);
             }
 
             D3D12Texture::~D3D12Texture()
@@ -1024,29 +1030,288 @@ namespace Spark
                 return buffer;
             }
 
+            static DXGI_FORMAT ToTypedFormat(PixelFormat format);
+
+            static bool IsTextureArray(const RHITextureDesc& desc)
+            {
+                return desc.type == RHITextureType::Texture2DArray || desc.type == RHITextureType::TextureCube ||
+                       desc.type == RHITextureType::TextureCubeArray || desc.arraySize > 1;
+            }
+
+            static bool IsSampledDepth(const RHITextureDesc& desc)
+            {
+                return (desc.usage & RHITextureUsage::DepthStencil) && (desc.usage & RHITextureUsage::ShaderResource);
+            }
+
+            struct DepthFormats
+            {
+                DXGI_FORMAT resource;
+                DXGI_FORMAT srv;
+            };
+
+            static DepthFormats GetDepthFormats(const RHITextureDesc& desc)
+            {
+                if (IsSampledDepth(desc))
+                {
+                    switch (desc.format)
+                    {
+                    case PixelFormat::D32_FLOAT:
+                        return {DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT};
+                    case PixelFormat::D24_UNORM_S8_UINT:
+                        return {DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R24_UNORM_X8_TYPELESS};
+                    case PixelFormat::D16_UNORM:
+                        return {DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R16_UNORM};
+                    case PixelFormat::D32_FLOAT_S8_UINT:
+                        return {DXGI_FORMAT_R32G8X24_TYPELESS, DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS};
+                    default:
+                        break;
+                    }
+                }
+                const auto typed = ToTypedFormat(desc.format);
+                return {typed, typed};
+            }
+
+            DXGI_FORMAT BuildD3D12ResourceFormat(const RHITextureDesc& desc)
+            {
+                return GetDepthFormats(desc).resource;
+            }
+
+            D3D12_SHADER_RESOURCE_VIEW_DESC BuildD3D12SrvDesc(const RHITextureDesc& desc)
+            {
+                D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+                view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                view.Format = GetDepthFormats(desc).srv;
+                const UINT mips = desc.mipLevels ? desc.mipLevels : UINT_MAX;
+                if (desc.sampleCount > 1)
+                {
+                    if (IsTextureArray(desc))
+                    {
+                        view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY;
+                        view.Texture2DMSArray.ArraySize = TextureSlices(desc);
+                    }
+                    else
+                    {
+                        view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
+                    }
+                }
+                else if (desc.type == RHITextureType::Texture3D)
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+                    view.Texture3D.MipLevels = mips;
+                }
+                else if (desc.type == RHITextureType::TextureCube)
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+                    view.TextureCube.MipLevels = mips;
+                }
+                else if (desc.type == RHITextureType::TextureCubeArray)
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
+                    view.TextureCubeArray.MipLevels = mips;
+                    view.TextureCubeArray.NumCubes = desc.arraySize / 6;
+                }
+                else if (IsTextureArray(desc))
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+                    view.Texture2DArray.MipLevels = mips;
+                    view.Texture2DArray.ArraySize = desc.arraySize;
+                }
+                else
+                {
+                    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                    view.Texture2D.MipLevels = mips;
+                }
+                return view;
+            }
+
+            D3D12_RENDER_TARGET_VIEW_DESC BuildD3D12RtvDesc(const RHITextureDesc& desc)
+            {
+                D3D12_RENDER_TARGET_VIEW_DESC view{};
+                view.Format = ToTypedFormat(desc.format);
+                if (desc.type == RHITextureType::Texture3D)
+                {
+                    view.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE3D;
+                    view.Texture3D.WSize = desc.depth;
+                }
+                else if (IsTextureArray(desc))
+                {
+                    if (desc.sampleCount > 1)
+                    {
+                        view.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY;
+                        view.Texture2DMSArray.ArraySize = TextureSlices(desc);
+                    }
+                    else
+                    {
+                        view.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
+                        view.Texture2DArray.ArraySize = TextureSlices(desc);
+                    }
+                }
+                else
+                {
+                    view.ViewDimension =
+                        desc.sampleCount > 1 ? D3D12_RTV_DIMENSION_TEXTURE2DMS : D3D12_RTV_DIMENSION_TEXTURE2D;
+                }
+                return view;
+            }
+
+            D3D12_DEPTH_STENCIL_VIEW_DESC BuildD3D12DsvDesc(const RHITextureDesc& desc)
+            {
+                D3D12_DEPTH_STENCIL_VIEW_DESC view{};
+                view.Format = ToTypedFormat(desc.format);
+                if (IsTextureArray(desc))
+                {
+                    if (desc.sampleCount > 1)
+                    {
+                        view.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY;
+                        view.Texture2DMSArray.ArraySize = TextureSlices(desc);
+                    }
+                    else
+                    {
+                        view.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
+                        view.Texture2DArray.ArraySize = TextureSlices(desc);
+                    }
+                }
+                else
+                {
+                    view.ViewDimension =
+                        desc.sampleCount > 1 ? D3D12_DSV_DIMENSION_TEXTURE2DMS : D3D12_DSV_DIMENSION_TEXTURE2D;
+                }
+                return view;
+            }
+
+            D3D12_UNORDERED_ACCESS_VIEW_DESC BuildD3D12UavDesc(const RHITextureDesc& desc)
+            {
+                D3D12_UNORDERED_ACCESS_VIEW_DESC view{};
+                if (desc.sampleCount > 1)
+                {
+                    return view;
+                }
+                view.Format = ToTypedFormat(desc.format);
+                if (desc.type == RHITextureType::Texture3D)
+                {
+                    view.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
+                    view.Texture3D.WSize = desc.depth;
+                }
+                else if (IsTextureArray(desc))
+                {
+                    view.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+                    view.Texture2DArray.ArraySize = TextureSlices(desc);
+                }
+                else
+                {
+                    view.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+                }
+                return view;
+            }
+
+            static bool ValidTextureShape(const RHITextureDesc& desc)
+            {
+                if (desc.sampleCount == 0 || desc.arraySize > UINT16_MAX || desc.mipLevels > UINT16_MAX ||
+                    (desc.sampleCount > 1 && desc.mipLevels != 1))
+                {
+                    return false;
+                }
+                if (desc.type == RHITextureType::Texture3D)
+                {
+                    return desc.depth > 0 && desc.depth <= UINT16_MAX && desc.sampleCount == 1 &&
+                           !(desc.usage & RHITextureUsage::DepthStencil);
+                }
+                if (desc.type == RHITextureType::TextureCubeArray && desc.arraySize % 6 != 0)
+                {
+                    return false;
+                }
+                return TextureSlices(desc) > 0;
+            }
+
+            static D3D12_RESOURCE_FLAGS TextureResourceFlags(const RHITextureDesc& desc)
+            {
+                auto flags = D3D12_RESOURCE_FLAG_NONE;
+                if (desc.usage & RHITextureUsage::RenderTarget)
+                {
+                    flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+                }
+                if (desc.usage & RHITextureUsage::DepthStencil)
+                {
+                    flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+                }
+                if (desc.sampleCount == 1 && (desc.usage & RHITextureUsage::UnorderedAccess))
+                {
+                    flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+                }
+                return flags;
+            }
+
+            static std::unique_ptr<D3D12Texture> CreateTextureViews(
+                D3D12Device& device, ComPtr<ID3D12Resource> resource, const RHITextureDesc& desc,
+                const std::shared_ptr<D3D12DeferredReleaseQueue>& releaseQueue)
+            {
+                auto texture = std::make_unique<D3D12Texture>(desc, std::move(resource));
+                texture->SetReleaseQueue(releaseQueue);
+                auto* native = texture->GetD3D12Resource();
+                auto* d3d = device.GetD3D12Device();
+                if (desc.usage & RHITextureUsage::ShaderResource)
+                {
+                    const auto slot = device.GetCBVSRVUAVHeap().Allocate(1);
+                    if (!slot.IsValid())
+                    {
+                        return nullptr;
+                    }
+                    const auto view = BuildD3D12SrvDesc(desc);
+                    d3d->CreateShaderResourceView(native, &view, slot.cpuHandle);
+                    texture->SetSRVDescriptor(slot);
+                }
+                if (desc.usage & RHITextureUsage::RenderTarget)
+                {
+                    const auto slot = device.GetRTVHeap().Allocate(1);
+                    if (!slot.IsValid())
+                    {
+                        return nullptr;
+                    }
+                    const auto view = BuildD3D12RtvDesc(desc);
+                    d3d->CreateRenderTargetView(native, &view, slot.cpuHandle);
+                    texture->SetRTVDescriptor(slot);
+                }
+                if (desc.usage & RHITextureUsage::DepthStencil)
+                {
+                    const auto slot = device.GetDSVHeap().Allocate(1);
+                    if (!slot.IsValid())
+                    {
+                        return nullptr;
+                    }
+                    const auto view = BuildD3D12DsvDesc(desc);
+                    d3d->CreateDepthStencilView(native, &view, slot.cpuHandle);
+                    texture->SetDSVDescriptor(slot);
+                }
+                if (desc.sampleCount == 1 && (desc.usage & RHITextureUsage::UnorderedAccess))
+                {
+                    const auto slot = device.GetCBVSRVUAVHeap().Allocate(1);
+                    if (!slot.IsValid())
+                    {
+                        return nullptr;
+                    }
+                    const auto view = BuildD3D12UavDesc(desc);
+                    d3d->CreateUnorderedAccessView(native, nullptr, &view, slot.cpuHandle);
+                    texture->SetUAVDescriptor(slot);
+                }
+                return texture;
+            }
+
             std::unique_ptr<IRHITexture> D3D12Device::CreateTexture(const RHITextureDesc& desc)
             {
-                const bool is3D = desc.type == RHITextureType::Texture3D;
-                if ((is3D && (desc.depth == 0 || desc.depth > UINT16_MAX || desc.sampleCount != 1 ||
-                              (desc.usage & RHITextureUsage::DepthStencil))) ||
-                    desc.arraySize > UINT16_MAX || desc.mipLevels > UINT16_MAX)
+                if (!ValidTextureShape(desc))
+                {
                     return nullptr;
+                }
+                const bool is3D = desc.type == RHITextureType::Texture3D;
                 D3D12_RESOURCE_DESC texDesc = {};
                 texDesc.Dimension = is3D ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D;
                 texDesc.Width = desc.width;
                 texDesc.Height = desc.height;
-                texDesc.DepthOrArraySize =
-                    static_cast<UINT16>(desc.type == RHITextureType::Texture3D ? desc.depth : desc.arraySize);
+                texDesc.DepthOrArraySize = static_cast<UINT16>(is3D ? desc.depth : TextureSlices(desc));
                 texDesc.MipLevels = static_cast<UINT16>(desc.mipLevels);
-                texDesc.Format = ConvertFormat(desc.format);
+                texDesc.Format = BuildD3D12ResourceFormat(desc);
                 texDesc.SampleDesc.Count = desc.sampleCount;
-
-                if (desc.usage & RHITextureUsage::RenderTarget)
-                    texDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-                if (desc.usage & RHITextureUsage::DepthStencil)
-                    texDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
-                if (desc.usage & RHITextureUsage::UnorderedAccess)
-                    texDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+                texDesc.Flags = TextureResourceFlags(desc);
 
                 D3D12_HEAP_PROPERTIES heapProps = {};
                 heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -1061,7 +1326,7 @@ namespace Spark
                 }
                 else if (desc.usage & RHITextureUsage::DepthStencil)
                 {
-                    cv.Format = texDesc.Format;
+                    cv.Format = ToTypedFormat(desc.format);
                     cv.DepthStencil.Depth = desc.clearDepth;
                     cv.DepthStencil.Stencil = desc.clearStencil;
                     clearValue = &cv;
@@ -1072,106 +1337,50 @@ namespace Spark
                     m_device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &texDesc,
                                                       D3D12_RESOURCE_STATE_COMMON, clearValue, IID_PPV_ARGS(&resource));
                 if (FAILED(hr))
+                {
                     return nullptr;
-
-                DescriptorAllocation srvAlloc = {}, rtvAlloc = {}, dsvAlloc = {}, uavAlloc = {};
-
-                if (desc.usage & RHITextureUsage::ShaderResource)
-                {
-                    srvAlloc = m_cbvSrvUavHeap.Allocate(1);
-                    if (srvAlloc.IsValid())
-                    {
-                        D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-                        srvDesc.Format = texDesc.Format;
-                        srvDesc.ViewDimension = is3D ? D3D12_SRV_DIMENSION_TEXTURE3D : D3D12_SRV_DIMENSION_TEXTURE2D;
-                        srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                        if (is3D)
-                            srvDesc.Texture3D.MipLevels = desc.mipLevels;
-                        else
-                            srvDesc.Texture2D.MipLevels = desc.mipLevels;
-                        m_device->CreateShaderResourceView(resource.Get(), &srvDesc, srvAlloc.cpuHandle);
-                    }
                 }
 
-                if (desc.usage & RHITextureUsage::RenderTarget)
-                {
-                    rtvAlloc = m_rtvHeap.Allocate(1);
-                    if (rtvAlloc.IsValid())
-                    {
-                        D3D12_RENDER_TARGET_VIEW_DESC rtvDesc = {};
-                        rtvDesc.Format = texDesc.Format;
-                        rtvDesc.ViewDimension = is3D ? D3D12_RTV_DIMENSION_TEXTURE3D : D3D12_RTV_DIMENSION_TEXTURE2D;
-                        if (is3D)
-                            rtvDesc.Texture3D.WSize = desc.depth;
-                        m_device->CreateRenderTargetView(resource.Get(), &rtvDesc, rtvAlloc.cpuHandle);
-                    }
-                }
-
-                if (desc.usage & RHITextureUsage::DepthStencil)
-                {
-                    dsvAlloc = m_dsvHeap.Allocate(1);
-                    if (dsvAlloc.IsValid())
-                    {
-                        D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
-                        dsvDesc.Format = texDesc.Format;
-                        dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-                        m_device->CreateDepthStencilView(resource.Get(), &dsvDesc, dsvAlloc.cpuHandle);
-                    }
-                }
-
-                if (desc.usage & RHITextureUsage::UnorderedAccess)
-                {
-                    uavAlloc = m_cbvSrvUavHeap.Allocate(1);
-                    if (uavAlloc.IsValid())
-                    {
-                        D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
-                        uavDesc.Format = texDesc.Format;
-                        uavDesc.ViewDimension = is3D ? D3D12_UAV_DIMENSION_TEXTURE3D : D3D12_UAV_DIMENSION_TEXTURE2D;
-                        if (is3D)
-                            uavDesc.Texture3D.WSize = desc.depth;
-                        m_device->CreateUnorderedAccessView(resource.Get(), nullptr, &uavDesc, uavAlloc.cpuHandle);
-                    }
-                }
-
-                auto texture =
-                    std::make_unique<D3D12Texture>(desc, std::move(resource), srvAlloc, rtvAlloc, dsvAlloc, uavAlloc);
-                texture->SetReleaseQueue(m_releaseQueue);
-                return texture;
+                return CreateTextureViews(*this, std::move(resource), desc, m_releaseQueue);
             }
 
             std::unique_ptr<IRHITexture> D3D12Device::WrapNativeTexture(void* nativeHandle, const RHITextureDesc& desc)
             {
-                if (!nativeHandle)
+                if (!nativeHandle || !ValidTextureShape(desc))
+                {
                     return nullptr;
+                }
 
                 auto* nativeResource = static_cast<ID3D12Resource*>(nativeHandle);
                 ComPtr<ID3D12Resource> resource;
                 if (FAILED(nativeResource->QueryInterface(IID_PPV_ARGS(&resource))))
-                    return nullptr;
-
-                DescriptorAllocation srvAlloc, rtvAlloc, dsvAlloc, uavAlloc;
-                if (desc.usage & RHITextureUsage::ShaderResource)
                 {
-                    srvAlloc = m_cbvSrvUavHeap.Allocate(1);
-                    if (srvAlloc.IsValid())
-                    {
-                        D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-                        srvDesc.Format = ConvertFormat(desc.format);
-                        const bool is3D = desc.type == RHITextureType::Texture3D;
-                        srvDesc.ViewDimension = is3D ? D3D12_SRV_DIMENSION_TEXTURE3D : D3D12_SRV_DIMENSION_TEXTURE2D;
-                        srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                        if (is3D)
-                            srvDesc.Texture3D.MipLevels = desc.mipLevels;
-                        else
-                            srvDesc.Texture2D.MipLevels = desc.mipLevels;
-                        m_device->CreateShaderResourceView(resource.Get(), &srvDesc, srvAlloc.cpuHandle);
-                    }
+                    return nullptr;
                 }
 
-                auto texture =
-                    std::make_unique<D3D12Texture>(desc, std::move(resource), srvAlloc, rtvAlloc, dsvAlloc, uavAlloc);
-                texture->SetReleaseQueue(m_releaseQueue);
-                return texture;
+                // A wrapped resource cannot be promoted to typeless, change extent, or gain missing bind flags.
+                const auto native = resource->GetDesc();
+                const auto requiredFlags = TextureResourceFlags(desc);
+                const auto expectedResourceFormat = BuildD3D12ResourceFormat(desc);
+                const auto expectedTypedFormat = ToTypedFormat(desc.format);
+                const bool is3D = desc.type == RHITextureType::Texture3D;
+                const bool formatCompatible = expectedTypedFormat != DXGI_FORMAT_UNKNOWN &&
+                                              (IsSampledDepth(desc) ? (native.Format == expectedResourceFormat)
+                                                                    : (native.Format == expectedResourceFormat ||
+                                                                       native.Format == expectedTypedFormat));
+                if (native.Dimension !=
+                        (is3D ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D) ||
+                    native.Width != desc.width || native.Height != desc.height ||
+                    native.DepthOrArraySize < (is3D ? desc.depth : TextureSlices(desc)) ||
+                    native.SampleDesc.Count != desc.sampleCount || native.MipLevels < desc.mipLevels ||
+                    !formatCompatible ||
+                    ((desc.usage & RHITextureUsage::ShaderResource) &&
+                     (native.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)) ||
+                    (native.Flags & requiredFlags) != requiredFlags)
+                {
+                    return nullptr;
+                }
+                return CreateTextureViews(*this, std::move(resource), desc, m_releaseQueue);
             }
 
             std::unique_ptr<IRHIShader> D3D12Device::CreateShader(const RHIShaderDesc& desc)
@@ -1775,6 +1984,11 @@ namespace Spark
             // ============================================================================
 
             DXGI_FORMAT D3D12Device::ConvertFormat(PixelFormat format) const
+            {
+                return ToTypedFormat(format);
+            }
+
+            static DXGI_FORMAT ToTypedFormat(PixelFormat format)
             {
                 switch (format)
                 {

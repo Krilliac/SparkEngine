@@ -130,10 +130,14 @@ class SdkAbiSurfaceTests(unittest.TestCase):
         ])
         self.assertEqual(slots[98:], ["ITemplateSceneService* GetTemplateSceneService()"])
         scene = golden["surface"]["interfaces"]["Spark::ITemplateSceneService"]["virtuals"]
-        self.assertEqual(len(scene), 32)
+        self.assertEqual(len(scene), 43)
         self.assertEqual(scene[0], "~ITemplateSceneService()")
         self.assertEqual(scene[17], "bool IsKeyDown(int virtualKey) const")
-        self.assertEqual(scene[-1], "bool IsMouseCaptured() const")
+        self.assertEqual(scene[31], "bool IsMouseCaptured() const")
+        self.assertEqual(
+            scene[-1],
+            "bool LoadLocalizationLanguage(std::string_view languageCode, std::string_view relativeFilePath)",
+        )
         for name, size in (("TemplateTransform", 36), ("TemplateSpriteUvRect", 16), ("TemplateColorRgba", 16)):
             self.assertEqual(golden["surface"]["structs"]["Spark::" + name]["lp64_size"], size)
         weather = golden["surface"]["enums"]["Spark::WeatherPreset"]

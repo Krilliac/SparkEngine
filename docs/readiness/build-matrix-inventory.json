@@ -4021,10 +4021,28 @@
       "target": "SparkGamePlatformer",
       "kind": "shared_library",
       "file": "GameModules/SparkGamePlatformer/CMakeLists.txt",
-      "line": 88,
+      "line": 52,
+      "conditionFrames": [
+        {
+          "id": "GameModules/SparkGamePlatformer/CMakeLists.txt:50",
+          "branch": 0,
+          "branches": [
+            "SPARK_GAME_PLATFORMER_STANDALONE AND (DEFINED SparkEngine_DIR OR NOT SPARK_ENGINE_DIR)"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "SparkGamePlatformer",
+      "kind": "shared_library",
+      "file": "GameModules/SparkGamePlatformer/CMakeLists.txt",
+      "line": 99,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
@@ -4041,10 +4059,10 @@
       "target": "SparkGameRTS",
       "kind": "shared_library",
       "file": "GameModules/SparkGameRTS/CMakeLists.txt",
-      "line": 87,
+      "line": 15,
       "conditionFrames": [],
       "definitionScope": [],
-      "origin": "declaration",
+      "origin": "wrapper-call",
       "resolved": true
     },
     {
@@ -4371,6 +4389,31 @@
         },
         {
           "id": "GameModules/SparkGameFPS/CMakeLists.txt:75",
+          "branch": 0,
+          "branches": [
+            "NOT TARGET Spark::SparkPublicSDK AND NOT TARGET SparkPublicSDK"
+          ]
+        }
+      ],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
+      "target": "SparkPublicSDK",
+      "kind": "interface_library",
+      "file": "GameModules/SparkGamePlatformer/CMakeLists.txt",
+      "line": 84,
+      "conditionFrames": [
+        {
+          "id": "GameModules/SparkGamePlatformer/CMakeLists.txt:60",
+          "branch": 0,
+          "branches": [
+            "SPARK_GAME_PLATFORMER_STANDALONE"
+          ]
+        },
+        {
+          "id": "GameModules/SparkGamePlatformer/CMakeLists.txt:83",
           "branch": 0,
           "branches": [
             "NOT TARGET Spark::SparkPublicSDK AND NOT TARGET SparkPublicSDK"
@@ -7849,14 +7892,22 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGamePlatformer/CMakeLists.txt",
-          "line": 88,
+          "line": 52,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        },
+        {
+          "file": "GameModules/SparkGamePlatformer/CMakeLists.txt",
+          "line": 99,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -7885,14 +7936,14 @@
       "kind": "shared_library",
       "buildable": true,
       "origins": [
-        "declaration"
+        "wrapper-call"
       ],
       "declarations": [
         {
           "file": "GameModules/SparkGameRTS/CMakeLists.txt",
-          "line": 87,
+          "line": 15,
           "kind": "shared_library",
-          "origin": "declaration",
+          "origin": "wrapper-call",
           "definitionScope": [],
           "resolved": true
         }
@@ -8309,6 +8360,14 @@
         {
           "file": "GameModules/SparkGameFPS/CMakeLists.txt",
           "line": 76,
+          "kind": "interface_library",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        },
+        {
+          "file": "GameModules/SparkGamePlatformer/CMakeLists.txt",
+          "line": 84,
           "kind": "interface_library",
           "origin": "declaration",
           "definitionScope": [],

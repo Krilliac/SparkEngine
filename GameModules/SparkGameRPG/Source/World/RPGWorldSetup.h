@@ -14,6 +14,7 @@
 #include "Spark/IEngineContext.h"
 #include "Engine/World/WorldOriginSystem.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -21,6 +22,7 @@
 
 namespace RPG
 {
+    class RPGNPCSystem;
 
     /// @brief An enemy type that can spawn in an area
     struct EncounterEntry
@@ -70,14 +72,35 @@ namespace RPG
         const RPGAreaInfo* GetArea(uint32_t areaId) const;
         std::string GetAreaListString() const;
 
+        /// @brief Stage or update the live 3D showcase diorama in IEngineContext::GetWorld() (never called by Initialize).
+        void SyncShowcaseScene(uint32_t activeAreaId, bool inCombat, const RPGNPCSystem* npcs = nullptr);
+
+        /// @brief Destroy all owned 3D showcase entities from IEngineContext::GetWorld().
+        void ClearShowcaseScene();
+
+        bool HasShowcaseScene() const { return m_showcaseBuilt; }
+
       private:
         void DefineWorldAreas();
         void RegisterAreasWithStreaming();
         void ConfigureOriginRebasing();
+        void BuildShowcaseScene();
 
         Spark::IEngineContext* m_context{nullptr};
         std::vector<RPGAreaInfo> m_areas;
         Spark::World::WorldOriginSystem m_originSystem;
+        ::World* m_showcaseWorld{nullptr};
+        std::vector<uint32_t> m_showcaseEntities;
+        uint32_t m_showcaseCameraEntity{UINT32_MAX};
+        uint32_t m_showcaseGroundEntity{UINT32_MAX};
+        uint32_t m_showcasePlazaEntity{UINT32_MAX};
+        uint32_t m_showcaseHeroBodyEntity{UINT32_MAX};
+        uint32_t m_showcaseHeroHeadEntity{UINT32_MAX};
+        std::array<uint32_t, 3> m_showcaseNpcBodyEntities{UINT32_MAX, UINT32_MAX, UINT32_MAX};
+        std::array<uint32_t, 3> m_showcaseNpcHeadEntities{UINT32_MAX, UINT32_MAX, UINT32_MAX};
+        uint32_t m_showcaseEnemyBodyEntity{UINT32_MAX};
+        uint32_t m_showcaseEnemyHeadEntity{UINT32_MAX};
+        bool m_showcaseBuilt{false};
         float m_worldTime{0.0f};
         bool m_initialized{false};
     };

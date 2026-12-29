@@ -98,6 +98,10 @@ namespace Racing
         void UpdateCinematic(float dt);
         void ApplySpeedShake(float speed, float dt);
         void SmoothFollow(float targetX, float targetY, float targetZ, float speed, float dt);
+        void SnapToActiveMode();
+        void EnsureWorldCameraEntity();
+        void SyncWorldCameraEntity();
+        void DestroyWorldCameraEntity();
 
         static CameraModeConfig GetDefaultConfig(CameraMode mode);
 
@@ -109,6 +113,10 @@ namespace Racing
         float m_orbitYaw = 0.0f;
         float m_orbitPitch = 20.0f;
         float m_vehicleSpeed = 0.0f;
+        ::World* m_cameraWorld{nullptr};
+        uint32_t m_cameraEntity{UINT32_MAX};
+        bool m_hasCameraEntity{false};
+        bool m_hasTarget{false};
         bool m_initialized{false};
     };
 

@@ -5,10 +5,11 @@
 
 #include "PlatformerPlayerController.h"
 #include "Checkpoint/PlatformerCheckpointSystem.h"
-#include "Input/InputManager.h"
 #include "Spark/ModuleLog.h"
 
-#ifdef SPARK_HAS_IMGUI
+#include <Spark/NativeInput.h>
+
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include "Spark/UiTheme.h"
 #include <imgui.h>
 #endif
@@ -104,21 +105,22 @@ namespace Platformer
     {
         (void)deltaTime;
 
-        InputManager* input = m_context ? m_context->GetInput() : nullptr;
-        if (!input || m_externalInputDriven)
+        InputManager* rawInput = m_context ? m_context->GetInput() : nullptr;
+        if (!rawInput || m_externalInputDriven)
         {
             return;
         }
 
+        const Spark::NativeInput input(*rawInput);
         constexpr int kShift = 0x10;
         constexpr int kControl = 0x11;
-        const float horizontal = (input->IsKeyDown('D') ? 1.0f : 0.0f) - (input->IsKeyDown('A') ? 1.0f : 0.0f);
-        SetMovementInput(horizontal, input->IsKeyDown(kShift));
-        SetJumpInput(input->IsKeyDown(' '));
+        const float horizontal = (input.IsKeyDown('D') ? 1.0f : 0.0f) - (input.IsKeyDown('A') ? 1.0f : 0.0f);
+        SetMovementInput(horizontal, input.IsKeyDown(kShift));
+        SetJumpInput(input.IsKeyDown(' '));
 
-        const bool dashHeld = input->IsKeyDown('E');
-        const bool groundPoundHeld = input->IsKeyDown(kControl);
-        const bool respawnHeld = input->IsKeyDown('R');
+        const bool dashHeld = input.IsKeyDown('E');
+        const bool groundPoundHeld = input.IsKeyDown(kControl);
+        const bool respawnHeld = input.IsKeyDown('R');
         if (dashHeld && !m_dashInputHeld)
         {
             RequestDash();
@@ -761,7 +763,7 @@ namespace Platformer
 
     void PlatformerPlayerController::RenderDebugUI()
     {
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
         if (!ImGui::CollapsingHeader("Platformer Player"))
         {
             return;

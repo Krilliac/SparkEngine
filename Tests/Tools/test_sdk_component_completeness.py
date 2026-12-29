@@ -57,7 +57,7 @@ class SdkComponentCompletenessTests(unittest.TestCase):
                 )
             elif relative.endswith("MIGRATION.md"):
                 path.write_text(
-                    "## Current version: SDK ABI v14\nThere is no N-1 module load\n",
+                    "## Current version: SDK ABI v15\nThere is no N-1 module load\n",
                     encoding="utf-8",
                 )
             else:
@@ -159,7 +159,7 @@ class SdkComponentCompletenessTests(unittest.TestCase):
 
             for relative, token in (
                 ("share/SparkEngine/sdk/API-REFERENCE.md", "## Module lifecycle"),
-                ("share/SparkEngine/sdk/MIGRATION.md", "## Current version: SDK ABI v14"),
+                ("share/SparkEngine/sdk/MIGRATION.md", "## Current version: SDK ABI v15"),
             ):
                 with self.subTest(missing_documentation=relative):
                     path = source / relative

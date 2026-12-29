@@ -111,6 +111,13 @@ namespace Spark
      * @param seconds Minimum time to display loading screen.
      */
         void SetMinimumDisplayTime(float seconds);
+        [[nodiscard]] float GetMinimumDisplayTime() const;
+        [[nodiscard]] float GetElapsedDisplayTime() const;
+
+        /// Advance from the presentation loop, including frames displayed after Execute() returns.
+        void AdvanceDisplayTime(float deltaSeconds);
+        /// Successful loads wait for the minimum display time. Failure and cancellation dismiss immediately.
+        [[nodiscard]] bool IsReadyToDismiss() const;
 
         // --- Task management ---
 
@@ -188,7 +195,7 @@ namespace Spark
         LoadingState m_state = LoadingState::Idle;
         size_t m_currentTaskIndex = 0;
         float m_minDisplayTime = 1.0f;
-        float m_elapsedTime = 0.0f;
+        float m_elapsedDisplayTime = 0.0f;
         bool m_cancelled = false;
         bool m_completionNotified = false;
         uint64_t m_sessionGeneration = 0;

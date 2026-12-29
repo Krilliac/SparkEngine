@@ -34,6 +34,7 @@ import module_content  # noqa: E402
 
 MUTATION_MODULE = "SparkGameARPG"
 FPS_MODULE = "SparkGameFPS"
+PURE_SDK_GAMEMODULES = ("SparkGameFPS", "SparkGamePlatformer", "SparkGameRTS")
 LOCATION = "inventory"
 
 # Reviewed one-way ceilings for SparkGameFPS (MOD-310 target: zero). Lower them
@@ -214,6 +215,18 @@ class FPSPrivateIncludeRatchetTests(unittest.TestCase):
             "SparkGameFPS dropped copied infrastructure; lower FPS_COPIED_INFRASTRUCTURE_CEILING to lock it in",
         )
 
+    def test_pure_sdk_migrated_gamemodules_have_zero_private_headers(self) -> None:
+        entries = _committed_entries(ROOT)
+        for module_name in PURE_SDK_GAMEMODULES:
+            with self.subTest(module=module_name):
+                entry = entries[module_name]
+                self.assertEqual(0, entry["privateEngineHeaderCount"])
+                self.assertEqual([], entry["privateEngineHeaders"])
+                findings = module_content._validate_private_dependencies(
+                    ROOT, ROOT / "GameModules" / module_name, entry, LOCATION
+                )
+                self.assertEqual([], findings)
+
     def test_fps_gained_header_fails_by_name(self) -> None:
         temp = tempfile.TemporaryDirectory(prefix="fps-private-ratchet-")
         self.addCleanup(temp.cleanup)
@@ -255,8 +268,13 @@ class FPSBuildCouplingTests(unittest.TestCase):
         return module_content._engine_build_coupling(self.module)
 
     def test_committed_inventory_matches_the_fps_cmake(self) -> None:
-        measured = module_content._engine_build_coupling(ROOT / "GameModules" / FPS_MODULE)
-        self.assertEqual(measured, _committed_entries(ROOT)[FPS_MODULE][module_content.ENGINE_BUILD_COUPLING_KEY])
+        committed = _committed_entries(ROOT)
+        for module_name in PURE_SDK_GAMEMODULES:
+            with self.subTest(module=module_name):
+                measured = module_content._engine_build_coupling(ROOT / "GameModules" / module_name)
+                self.assertEqual({"linksSparkEngineLib": False, "engineSourceIncludeDirectory": False}, measured)
+                if module_name == FPS_MODULE:
+                    self.assertEqual(measured, committed[module_name][module_content.ENGINE_BUILD_COUPLING_KEY])
 
     def test_comment_only_mentions_are_ignored(self) -> None:
         coupling = self.measure(

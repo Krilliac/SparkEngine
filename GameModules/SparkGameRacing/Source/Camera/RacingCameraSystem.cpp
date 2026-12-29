@@ -4,6 +4,7 @@
  */
 
 #include "RacingCameraSystem.h"
+#include "Engine/ECS/Components.h"
 #include <Spark/ModuleLog.h>
 
 #include <algorithm>
@@ -32,7 +33,11 @@ namespace Racing
         }
 
         m_activeMode = CameraMode::Chase;
+        m_state = {};
+        m_hasTarget = false;
         m_initialized = true;
+        EnsureWorldCameraEntity();
+        SyncWorldCameraEntity();
 
         Spark::ModuleLog::Info(m_context, "Racing camera system initialized (5 modes)");
         Spark::ModuleLog::Info(m_context, "[Racing Camera] Camera system initialized (5 modes)");
@@ -75,10 +80,15 @@ namespace Racing
         {
             m_transitionProgress = std::min(1.0f, m_transitionProgress + deltaTime * 3.0f);
         }
+
+        SyncWorldCameraEntity();
     }
 
     void RacingCameraSystem::Shutdown()
     {
+        DestroyWorldCameraEntity();
+        m_hasTarget = false;
+        m_context = nullptr;
         m_initialized = false;
     }
 
@@ -110,6 +120,13 @@ namespace Racing
         m_state.targetZ = z;
         m_state.targetHeading = heading;
         m_vehicleSpeed = speed;
+
+        if (!m_hasTarget)
+        {
+            m_hasTarget = true;
+            SnapToActiveMode();
+            SyncWorldCameraEntity();
+        }
     }
 
     void RacingCameraSystem::SetOrbitAngles(float yaw, float pitch)
@@ -253,6 +270,156 @@ namespace Racing
         m_state.posX += (targetX - m_state.posX) * t;
         m_state.posY += (targetY - m_state.posY) * t;
         m_state.posZ += (targetZ - m_state.posZ) * t;
+    }
+
+    void RacingCameraSystem::SnapToActiveMode()
+    {
+        switch (m_activeMode)
+        {
+        case CameraMode::Chase:
+        {
+            const auto& cfg = m_configs[static_cast<size_t>(CameraMode::Chase)];
+            m_state.posX = m_state.targetX - std::sin(m_state.targetHeading) * cfg.distance;
+            m_state.posY = m_state.targetY + cfg.height;
+            m_state.posZ = m_state.targetZ - std::cos(m_state.targetHeading) * cfg.distance;
+            m_state.lookX = m_state.targetX + std::sin(m_state.targetHeading) * cfg.lookAhead;
+            m_state.lookY = m_state.targetY + 1.0f;
+            m_state.lookZ = m_state.targetZ + std::cos(m_state.targetHeading) * cfg.lookAhead;
+            const float speedFraction = std::clamp(m_vehicleSpeed / 300.0f, 0.0f, 1.0f);
+            m_state.fov = cfg.fov + speedFraction * 15.0f;
+            break;
+        }
+        case CameraMode::Cockpit:
+            UpdateCockpit(0.0f);
+            break;
+        case CameraMode::Hood:
+            UpdateHood(0.0f);
+            break;
+        case CameraMode::Orbit:
+        {
+            const auto& cfg = m_configs[static_cast<size_t>(CameraMode::Orbit)];
+            constexpr float degToRad = 3.14159265f / 180.0f;
+            const float yawRad = m_orbitYaw * degToRad;
+            const float pitchRad = m_orbitPitch * degToRad;
+            m_state.posX = m_state.targetX + std::cos(pitchRad) * std::sin(yawRad) * cfg.distance;
+            m_state.posY = m_state.targetY + std::sin(pitchRad) * cfg.distance + 2.0f;
+            m_state.posZ = m_state.targetZ + std::cos(pitchRad) * std::cos(yawRad) * cfg.distance;
+            m_state.lookX = m_state.targetX;
+            m_state.lookY = m_state.targetY + 1.0f;
+            m_state.lookZ = m_state.targetZ;
+            m_state.fov = cfg.fov;
+            break;
+        }
+        case CameraMode::Cinematic:
+        {
+            const auto& cfg = m_configs[static_cast<size_t>(CameraMode::Cinematic)];
+            const float dist = cfg.distance * 1.5f;
+            m_state.posX = m_state.targetX;
+            m_state.posY = m_state.targetY + cfg.height * 2.0f;
+            m_state.posZ = m_state.targetZ + dist;
+            m_state.lookX = m_state.targetX;
+            m_state.lookY = m_state.targetY;
+            m_state.lookZ = m_state.targetZ;
+            m_state.fov = cfg.fov;
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
+    void RacingCameraSystem::EnsureWorldCameraEntity()
+    {
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (!world)
+        {
+            return;
+        }
+        if (m_cameraWorld != world)
+        {
+            m_cameraWorld = nullptr;
+            m_cameraEntity = UINT32_MAX;
+            m_hasCameraEntity = false;
+        }
+        if (m_hasCameraEntity)
+        {
+            const auto existing = static_cast<EntityID>(m_cameraEntity);
+            if (world->GetRegistry().valid(existing) && world->GetComponent<Camera>(existing))
+            {
+                return;
+            }
+        }
+
+        const EntityID camEntity = world->CreateEntity("Racing_MainCamera");
+        world->AddComponent<Transform>(
+            camEntity, Transform{{m_state.posX, m_state.posY, m_state.posZ}, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}});
+        Camera& cam = world->AddComponent<Camera>(camEntity);
+        cam.fov = m_state.fov;
+        cam.nearPlane = 0.3f;
+        cam.farPlane = 2000.0f;
+        cam.isMainCamera = true;
+        m_cameraWorld = world;
+        m_cameraEntity = static_cast<uint32_t>(camEntity);
+        m_hasCameraEntity = true;
+    }
+
+    void RacingCameraSystem::SyncWorldCameraEntity()
+    {
+        auto* world = m_context ? m_context->GetWorld() : nullptr;
+        if (!world)
+        {
+            return;
+        }
+        EnsureWorldCameraEntity();
+        if (!m_hasCameraEntity)
+        {
+            return;
+        }
+
+        const auto entity = static_cast<EntityID>(m_cameraEntity);
+        const float dx = m_state.lookX - m_state.posX;
+        const float dy = m_state.lookY - m_state.posY;
+        const float dz = m_state.lookZ - m_state.posZ;
+        const float horiz = std::hypot(dx, dz);
+        float yawDeg = 0.0f;
+        float pitchDeg = 0.0f;
+        if (horiz > 1.0e-5f || std::fabs(dy) > 1.0e-5f)
+        {
+            yawDeg = std::atan2(dx, dz) * 57.2957795f;
+            pitchDeg = -std::atan2(dy, horiz) * 57.2957795f;
+        }
+
+        if (auto* transform = world->GetComponent<Transform>(entity))
+        {
+            transform->position = {m_state.posX, m_state.posY, m_state.posZ};
+            transform->rotation = {pitchDeg, yawDeg, 0.0f};
+        }
+        if (auto* camera = world->GetComponent<Camera>(entity))
+        {
+            camera->fov = std::clamp(m_state.fov, 10.0f, 170.0f);
+            camera->nearPlane = 0.3f;
+            camera->farPlane = 2000.0f;
+            camera->isMainCamera = true;
+        }
+    }
+
+    void RacingCameraSystem::DestroyWorldCameraEntity()
+    {
+        if (m_hasCameraEntity)
+        {
+            auto* world = m_context ? m_context->GetWorld() : nullptr;
+            if (world && world == m_cameraWorld)
+            {
+                const auto entity = static_cast<EntityID>(m_cameraEntity);
+                if (world->GetRegistry().valid(entity) && world->GetComponent<Camera>(entity))
+                {
+                    world->DestroyEntity(entity);
+                }
+            }
+        }
+        m_cameraWorld = nullptr;
+        m_cameraEntity = UINT32_MAX;
+        m_hasCameraEntity = false;
     }
 
     CameraModeConfig RacingCameraSystem::GetDefaultConfig(CameraMode mode)

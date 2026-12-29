@@ -25,6 +25,7 @@
 #include "Engine/Cinematic/Sequencer.h"
 #include "Graphics/GraphicsEngine.h"
 #include "Graphics/GraphicsConsoleCommands.h"
+#include "Graphics/WorldBasicRenderer.h"
 #include "Input/InputManager.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioBackendFactory.h"
@@ -54,8 +55,32 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #ifndef SPARK_PLATFORM_WINDOWS
+
+static std::string g_linuxSceneProjectRoot;
+
+static std::string ResolveModuleProjectRootLinux()
+{
+    std::error_code ec;
+    const std::filesystem::path cwd = std::filesystem::current_path(ec);
+    const std::filesystem::path safeCwd = ec ? std::filesystem::path{} : cwd;
+
+    std::filesystem::path exeDir;
+    ec.clear();
+    const std::filesystem::path procExe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (!ec && !procExe.empty())
+    {
+        exeDir = procExe.parent_path();
+    }
+    else if (auto runtimeExeDir = Spark::RuntimePackage::GetExecutableDirectory(); !runtimeExeDir.empty())
+    {
+        exeDir = std::move(runtimeExeDir);
+    }
+
+    return Spark::ResolveModuleProjectRoot(safeCwd, exeDir);
+}
 
 static std::filesystem::path GetExecutableDirectoryLinux()
 {
@@ -174,6 +199,74 @@ void TickFrame(float dt)
             GetEngineRuntime().input->Update();
     });
 
+    static Spark::WorldMeshCache s_linuxSceneCache;
+    static const std::string moduleProjectRoot = ResolveModuleProjectRootLinux();
+
+    auto renderWorldWithCamera = [&](World& targetWorld)
+    {
+        auto* gfx = GetEngineRuntime().graphics.get();
+        if (!gfx)
+        {
+            return;
+        }
+        using namespace DirectX;
+        XMVECTOR eye = XMVectorSet(2.0f, 1.7f, -3.5f, 1.0f);
+        XMVECTOR at = XMVectorSet(0.0f, 1.0f, 0.0f, 1.0f);
+        XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+        float fov = 60.0f;
+        float nearPlane = 0.1f;
+        float farPlane = 6000.0f;
+        EntityID fallbackCamera = entt::null;
+        EntityID selectedCamera = entt::null;
+        for (auto cameraEntity : targetWorld.GetEntitiesWith<Transform, Camera>())
+        {
+            const Camera* camera = targetWorld.GetComponent<Camera>(cameraEntity);
+            if (!camera)
+            {
+                continue;
+            }
+            if (fallbackCamera == entt::null)
+            {
+                fallbackCamera = cameraEntity;
+            }
+            if (camera->isMainCamera)
+            {
+                selectedCamera = cameraEntity;
+                break;
+            }
+        }
+        if (selectedCamera == entt::null)
+        {
+            selectedCamera = fallbackCamera;
+        }
+        if (selectedCamera != entt::null)
+        {
+            const Transform* transform = targetWorld.GetComponent<Transform>(selectedCamera);
+            const Camera* camera = targetWorld.GetComponent<Camera>(selectedCamera);
+            if (transform && camera && camera->fov > 0.0f && camera->fov < 180.0f && camera->nearPlane > 0.0f &&
+                camera->farPlane > camera->nearPlane)
+            {
+                const XMMATRIX rotation = XMMatrixRotationRollPitchYaw(XMConvertToRadians(transform->rotation.x),
+                                                                       XMConvertToRadians(transform->rotation.y),
+                                                                       XMConvertToRadians(transform->rotation.z));
+                eye = XMLoadFloat3(&transform->position);
+                const XMVECTOR forward = XMVector3TransformNormal(XMVectorSet(0, 0, 1, 0), rotation);
+                up = XMVector3TransformNormal(XMVectorSet(0, 1, 0, 0), rotation);
+                at = XMVectorAdd(eye, forward);
+                fov = camera->fov;
+                nearPlane = camera->nearPlane;
+                farPlane = camera->farPlane;
+            }
+        }
+        const XMMATRIX view = XMMatrixLookAtLH(eye, at, up);
+        const int fbW = g_windowWidthOverride > 0 ? g_windowWidthOverride : 1280;
+        const int fbH = g_windowHeightOverride > 0 ? g_windowHeightOverride : 720;
+        const float aspect = static_cast<float>(fbW) / static_cast<float>(fbH);
+        const XMMATRIX proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(fov), aspect, nearPlane, farPlane);
+        Spark::RenderWorldBasic(targetWorld, *gfx, s_linuxSceneCache, view, proj,
+                                !g_linuxSceneProjectRoot.empty() ? g_linuxSceneProjectRoot : moduleProjectRoot);
+    };
+
     if (GetEngineRuntime().moduleManager && GetEngineRuntime().moduleManager->HasInitializedModules())
     {
         const uint64_t frameSeqBefore =
@@ -183,19 +276,36 @@ void TickFrame(float dt)
             auto& fixedAcc = Spark::FixedTimestepAccumulator::GetInstance();
             const float fixedDt = fixedAcc.GetFixedTimestep();
             for (uint32_t i = fixedAcc.GetFixedStepCount(); i > 0; --i)
+            {
                 GetEngineRuntime().moduleManager->FixedUpdateAll(fixedDt);
+            }
             GetEngineRuntime().moduleManager->RenderAll();
         });
         if (auto* gfx = GetEngineRuntime().graphics.get(); gfx && gfx->GetPresentedFrameSequence() == frameSeqBefore)
         {
             gfx->BeginFrame();
+            if (auto* ctx = EngineContext::Get())
+            {
+                if (World* moduleWorld = ctx->GetWorld(); moduleWorld && moduleWorld->GetEntityCount() > 0)
+                {
+                    renderWorldWithCamera(*moduleWorld);
+                }
+            }
             gfx->EndFrame();
         }
     }
     else if (GetEngineRuntime().graphics)
     {
-        GetEngineRuntime().graphics->BeginFrame();
-        GetEngineRuntime().graphics->EndFrame();
+        auto* gfx = GetEngineRuntime().graphics.get();
+        gfx->BeginFrame();
+        if (auto* ctx = EngineContext::Get())
+        {
+            if (World* sceneWorld = ctx->GetWorld(); sceneWorld && sceneWorld->GetEntityCount() > 0)
+            {
+                renderWorldWithCamera(*sceneWorld);
+            }
+        }
+        gfx->EndFrame();
     }
 
     if (GetEngineRuntime().moduleHotReload)
@@ -458,6 +568,30 @@ bool LoadLinuxLaunchScene(int argc, char* argv[])
     {
         console.LogError("[-scene] Failed to load '" + *scenePath + "'" + (loadError.empty() ? "" : ": " + loadError));
         return false;
+    }
+
+    g_linuxSceneProjectRoot.clear();
+    {
+        std::error_code ec;
+        std::filesystem::path dir = std::filesystem::u8path(*scenePath).lexically_normal().parent_path();
+        while (!dir.empty())
+        {
+            if (dir.filename() == "Scenes")
+            {
+                const std::filesystem::path candidateRoot = dir.parent_path();
+                if (!candidateRoot.empty() && std::filesystem::is_directory(candidateRoot / "Assets", ec) && !ec)
+                {
+                    g_linuxSceneProjectRoot = PathToUtf8Linux(candidateRoot);
+                }
+                break;
+            }
+            const std::filesystem::path parent = dir.parent_path();
+            if (parent == dir)
+            {
+                break;
+            }
+            dir = parent;
+        }
     }
 
     const size_t entityCount = g_engineEcsWorld->GetEntityCount();

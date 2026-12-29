@@ -325,9 +325,23 @@ bool SparkGameMMOModule::OnLoad(Spark::IEngineContext* context)
     {
         return failLoad("[MMO] Failed to initialize login UI");
     }
+#ifdef ENABLE_NETWORKING
+    if (m_sessionGate)
+    {
+        m_loginUI->BindClientAuth(context->GetNetwork(), m_sessionGate.get());
+    }
+#endif
     m_loginUI->SetEnterWorldCallback(
-        [this](uint32_t accountId, uint32_t characterId)
+        [this, context](uint32_t accountId, uint32_t characterId)
         {
+#ifdef ENABLE_NETWORKING
+            if (context && context->GetNetwork() && context->GetNetwork()->GetRole() == Spark::Net::NetworkRole::Client)
+            {
+                // Connected clients receive their authoritative actor state from MMOSessionGate;
+                // never load or mutate client-local persistence under a remote accountId.
+                return;
+            }
+#endif
             if (!m_characterSystem || !m_gameplaySession)
                 return;
 

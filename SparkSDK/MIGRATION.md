@@ -5,7 +5,21 @@ The SDK ABI is an exact-match contract. `SPARK_SDK_VERSION` is defined in
 rebuilt against the installed SDK before loading. There is no N-1 module load
 or automatic ABI migration.
 
-## Current version: SDK ABI v14
+## Current version: SDK ABI v15
+
+Rebuild the host, every module and the matching sidecars together. All 99
+`IEngineContext` virtual slots retain their v13–v14 order. `ITemplateSceneService`
+appends 11 live-world gameplay-host slots (`OpenLiveWorldSession`,
+`CreateMeshProp`, `SetMeshPropAsset`, `SetEntityColorTint`, `CreateMainCamera`,
+`DestroyOwnedEntity`, `AddBuiltinStateRule`, `SetTimeOfDay`,
+`ConfigureSaveSystem`, `StopReplayPlayback`, and `LoadLocalizationLanguage`)
+plus `BuiltinStateRuleKind`. `SparkGameRTS` and `SparkGamePlatformer` join
+`SparkGameFPS` and all nine starter templates on pure `SparkPublicSDK`
+(`COMPONENTS GameModules`) with zero private `SparkEngine/Source` or
+`ThirdParty` include paths. The module descriptor remains at version 1 and 64
+bytes, the runtime ABI remains at 1, and save and network formats are unchanged.
+
+## Previous version: SDK ABI v14
 
 Rebuild the host, every module and the matching sidecars together. All 99
 `IEngineContext` virtual slots retain their v13 order. `ITemplateSceneService`

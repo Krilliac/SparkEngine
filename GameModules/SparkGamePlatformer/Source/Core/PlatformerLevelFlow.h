@@ -10,10 +10,10 @@
 
 #pragma once
 
+#include <Spark/ITemplateSceneService.h>
+
 #include <cstdint>
 #include <vector>
-
-class World;
 
 namespace Platformer
 {
@@ -85,7 +85,9 @@ namespace Platformer
         PlatformerHazardSystem& m_hazards;
         PlatformerCheckpointSystem& m_checkpoints;
 
-        ::World* m_kitWorld{nullptr};        ///< World the kit entities live in (non-owning)
-        std::vector<uint32_t> m_kitEntities; ///< One per platform collider (same index), then the goal flag
+        Spark::ITemplateSceneService* m_sceneService{nullptr};
+        Spark::TemplateSceneSessionId m_sceneSession{Spark::InvalidTemplateSceneSession};
+        Spark::TemplateEntityId m_cameraEntity{Spark::InvalidTemplateEntity};
+        std::vector<Spark::TemplateEntityId> m_kitEntities; ///< One per platform collider (same index), then goal flag
     };
 } // namespace Platformer

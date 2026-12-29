@@ -14,6 +14,7 @@
 #include "SparkUI/Dpi.h"
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Tokens.h"
+#include "SparkUI/Win32D3D11RenderTarget.h"
 
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -125,13 +126,21 @@ namespace SparkLauncher
 
         void CreateRenderTarget()
         {
+            if (!g_swapChain || !g_d3dDevice)
+            {
+                return;
+            }
             ID3D11Texture2D* backBuffer = nullptr;
-            g_swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
-            if (backBuffer)
+            if (SUCCEEDED(g_swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))) && backBuffer)
             {
                 g_d3dDevice->CreateRenderTargetView(backBuffer, nullptr, &g_mainRTV);
                 backBuffer->Release();
             }
+        }
+
+        bool TryRecreateMainRenderTarget()
+        {
+            return Spark::Ui::TryEnsureWin32D3D11RenderTarget(g_hwnd, g_swapChain, g_d3dDevice, g_mainRTV);
         }
 
         void CleanupRenderTarget()
@@ -185,8 +194,12 @@ namespace SparkLauncher
                 {
                     g_d3dContext->OMSetRenderTargets(0, nullptr, nullptr);
                     CleanupRenderTarget();
-                    g_swapChain->ResizeBuffers(0, (UINT)LOWORD(lParam), (UINT)HIWORD(lParam), DXGI_FORMAT_UNKNOWN, 0);
-                    CreateRenderTarget();
+                    if (SUCCEEDED(g_swapChain->ResizeBuffers(0, static_cast<UINT>(LOWORD(lParam)),
+                                                             static_cast<UINT>(HIWORD(lParam)), DXGI_FORMAT_UNKNOWN,
+                                                             0)))
+                    {
+                        CreateRenderTarget();
+                    }
                 }
                 return 0;
             case WM_GETMINMAXINFO:
@@ -371,12 +384,16 @@ namespace SparkLauncher
     void Backend_EndFrame()
     {
         ImGui::Render();
-        const Spark::Ui::Rgba sunken = Spark::Ui::Get(Spark::Ui::ActiveTokens(), Spark::Ui::Role::SurfaceSunken);
-        const float clear[] = {sunken.r, sunken.g, sunken.b, 1.0f};
-        if (!g_d3dContext || !g_swapChain || !g_mainRTV)
+        if (!g_d3dContext || !g_swapChain)
         {
             return;
         }
+        if (!g_mainRTV && !TryRecreateMainRenderTarget())
+        {
+            return;
+        }
+        const Spark::Ui::Rgba sunken = Spark::Ui::Get(Spark::Ui::ActiveTokens(), Spark::Ui::Role::SurfaceSunken);
+        const float clear[] = {sunken.r, sunken.g, sunken.b, 1.0f};
         g_d3dContext->OMSetRenderTargets(1, &g_mainRTV, nullptr);
         g_d3dContext->ClearRenderTargetView(g_mainRTV, clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());

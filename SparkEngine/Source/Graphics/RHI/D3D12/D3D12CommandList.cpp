@@ -24,6 +24,36 @@ namespace Spark
             // D3D12 SWAP CHAIN
             // ============================================================================
 
+            DXGI_FORMAT ResolveD3D12SwapChainBufferFormat(PixelFormat format)
+            {
+                // Flip-model buffers must be linear even for an sRGB render target.
+                switch (format)
+                {
+                case PixelFormat::B8G8R8A8_UNORM:
+                case PixelFormat::B8G8R8A8_UNORM_SRGB:
+                    return DXGI_FORMAT_B8G8R8A8_UNORM;
+                case PixelFormat::R16G16B16A16_FLOAT:
+                    return DXGI_FORMAT_R16G16B16A16_FLOAT;
+                case PixelFormat::R10G10B10A2_UNORM:
+                    return DXGI_FORMAT_R10G10B10A2_UNORM;
+                default:
+                    return DXGI_FORMAT_R8G8B8A8_UNORM;
+                }
+            }
+
+            DXGI_FORMAT ResolveD3D12SwapChainRtvFormat(PixelFormat format)
+            {
+                switch (format)
+                {
+                case PixelFormat::R8G8B8A8_UNORM_SRGB:
+                    return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+                case PixelFormat::B8G8R8A8_UNORM_SRGB:
+                    return DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+                default:
+                    return ResolveD3D12SwapChainBufferFormat(format);
+                }
+            }
+
             D3D12SwapChain::D3D12SwapChain(ID3D12Device* device, ID3D12CommandQueue* commandQueue,
                                            IDXGIFactory4* dxgiFactory, DescriptorHeapAllocator* rtvAllocator,
                                            const RHISwapChainDesc& desc)
@@ -48,7 +78,12 @@ namespace Spark
                 DXGI_SWAP_CHAIN_DESC1 swapChainDesc = {};
                 swapChainDesc.Width = desc.width;
                 swapChainDesc.Height = desc.height;
-                swapChainDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                swapChainDesc.Format = ResolveD3D12SwapChainBufferFormat(m_desc.format);
+                // Report the effective view format even for unsupported requests.
+                if (ResolveD3D12SwapChainRtvFormat(m_desc.format) == DXGI_FORMAT_R8G8B8A8_UNORM)
+                {
+                    m_desc.format = PixelFormat::R8G8B8A8_UNORM;
+                }
                 swapChainDesc.SampleDesc.Count = 1;
                 swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
                 swapChainDesc.BufferCount = m_desc.bufferCount;
@@ -120,10 +155,13 @@ namespace Spark
             bool D3D12SwapChain::Resize(uint32_t width, uint32_t height)
             {
                 if (!m_swapChain)
+                {
                     return false;
+                }
                 WaitForGPUIdle();
                 ReleaseBackBufferResources();
-                HRESULT hr = m_swapChain->ResizeBuffers(m_desc.bufferCount, width, height, DXGI_FORMAT_R8G8B8A8_UNORM,
+                HRESULT hr = m_swapChain->ResizeBuffers(m_desc.bufferCount, width, height,
+                                                        ResolveD3D12SwapChainBufferFormat(m_desc.format),
                                                         m_allowTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
                 if (FAILED(hr))
                 {
@@ -150,20 +188,24 @@ namespace Spark
                     ComPtr<ID3D12Resource> backBuffer;
                     HRESULT hr = m_swapChain->GetBuffer(i, IID_PPV_ARGS(&backBuffer));
                     if (FAILED(hr))
+                    {
                         return false;
+                    }
 
                     auto rtvAlloc = m_rtvAllocator->Allocate(1);
                     if (!rtvAlloc.IsValid())
+                    {
                         return false;
+                    }
                     D3D12_RENDER_TARGET_VIEW_DESC rtvDesc = {};
-                    rtvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                    rtvDesc.Format = ResolveD3D12SwapChainRtvFormat(m_desc.format);
                     rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
                     m_device->CreateRenderTargetView(backBuffer.Get(), &rtvDesc, rtvAlloc.cpuHandle);
 
                     RHITextureDesc texDesc;
                     texDesc.width = m_desc.width;
                     texDesc.height = m_desc.height;
-                    texDesc.format = PixelFormat::R8G8B8A8_UNORM;
+                    texDesc.format = m_desc.format;
                     texDesc.usage = RHITextureUsage::RenderTarget;
 
                     m_backBuffers[i] = std::make_unique<D3D12Texture>(texDesc, std::move(backBuffer),

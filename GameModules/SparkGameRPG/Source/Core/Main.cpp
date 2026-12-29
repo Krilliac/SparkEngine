@@ -177,6 +177,8 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
         return false;
     }
 
+    m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(), m_demoSession->IsInCombat(), m_npcSystem.get());
+
     RegisterConsoleCommands();
 
     // Register RPG-specific state validation rules
@@ -247,6 +249,11 @@ void SparkGameRPGModule::OnUnload()
 
     UnregisterConsoleCommands();
 
+    if (m_worldSetup)
+    {
+        m_worldSetup->ClearShowcaseScene();
+    }
+
     // Shutdown in reverse initialization order; the autopilot only drives the session.
     m_questAutopilot.reset();
     if (m_demoSession)
@@ -309,6 +316,7 @@ void SparkGameRPGModule::OnUpdate(float deltaTime)
         m_questAutopilot->Step(*m_demoSession);
     }
     m_npcSystem->Update(deltaTime);
+    m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(), m_demoSession->IsInCombat(), m_npcSystem.get());
 }
 
 void SparkGameRPGModule::OnFixedUpdate(float fixedDeltaTime)
@@ -523,23 +531,53 @@ void SparkGameRPGModule::RegisterConsoleCommands()
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (!m_engineSystems)
+                        {
                             return "Engine systems not initialized";
+                        }
                         std::string slot = args.empty() ? "slot1" : args[0];
-                        return m_engineSystems->SaveGame(slot, m_demoSession->SerializeState());
+                        if (m_worldSetup)
+                        {
+                            m_worldSetup->ClearShowcaseScene();
+                        }
+                        const std::string result = m_engineSystems->SaveGame(slot, m_demoSession->SerializeState());
+                        if (m_worldSetup && m_demoSession)
+                        {
+                            m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(),
+                                                            m_demoSession->IsInCombat(), m_npcSystem.get());
+                        }
+                        return result;
                     });
 
     registerCommand("rpg_load",
                     [this](const std::vector<std::string>& args) -> std::string
                     {
                         if (!m_engineSystems)
+                        {
                             return "Engine systems not initialized";
+                        }
                         std::string slot = args.empty() ? "slot1" : args[0];
+                        if (m_worldSetup)
+                        {
+                            m_worldSetup->ClearShowcaseScene();
+                        }
                         std::string demoState;
                         const std::string result =
                             m_engineSystems->LoadGame(slot, demoState, [this](const std::string& candidate)
                                                       { return m_demoSession->CanRestoreState(candidate); });
                         if (!demoState.empty() && !m_demoSession->RestoreState(demoState))
+                        {
+                            if (m_worldSetup && m_demoSession)
+                            {
+                                m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(),
+                                                                m_demoSession->IsInCombat(), m_npcSystem.get());
+                            }
                             return "RPG demo restore failed after validated world load: " + slot;
+                        }
+                        if (m_worldSetup && m_demoSession)
+                        {
+                            m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(),
+                                                            m_demoSession->IsInCombat(), m_npcSystem.get());
+                        }
                         return result;
                     });
 

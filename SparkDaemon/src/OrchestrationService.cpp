@@ -508,31 +508,42 @@ namespace Spark::Daemon
                 record.desiredRunning = false;
                 record.status.state = SupervisedProcessState::Quarantined;
             }
-            bool reconciled = !interruptedLaunch && record.status.processId > 0 && StillOwnsProcessLocked(record);
+            bool reconciled = !interruptedLaunch && record.status.processId > 0;
 #if defined(_WIN32)
             if (reconciled)
             {
-                HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE,
+                // AssignProcessToJobObject requires both SET_QUOTA and TERMINATE on the reopened handle.
+                HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE |
+                                                   PROCESS_SET_QUOTA,
                                                FALSE, static_cast<DWORD>(record.status.processId));
+                // Validate the birth token on the exact handle assigned to the job, even if a PID was reused.
+                record.nativeProcessHandle = reinterpret_cast<std::intptr_t>(process);
                 HANDLE job = ::CreateJobObjectW(nullptr, nullptr);
                 JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                if (!process || !job ||
+                limits.BasicLimitInformation.LimitFlags =
+                    m_config.killOnDaemonExit ? JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE : 0;
+                if (!process || !job || !StillOwnsProcessLocked(record) ||
                     !::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
                     !::AssignProcessToJobObject(job, process))
                 {
                     if (process)
+                    {
                         ::CloseHandle(process);
+                    }
+                    record.nativeProcessHandle = 0;
                     if (job)
+                    {
                         ::CloseHandle(job);
+                    }
                     reconciled = false;
                 }
                 else
                 {
-                    record.nativeProcessHandle = reinterpret_cast<std::intptr_t>(process);
                     record.nativeJobHandle = reinterpret_cast<std::intptr_t>(job);
                 }
             }
+#else
+            reconciled = reconciled && StillOwnsProcessLocked(record);
 #endif
             if (interruptedLaunch)
             {

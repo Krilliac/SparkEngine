@@ -200,6 +200,7 @@ namespace
         const PhysicsSystem* GetPhysics() const override { return nullptr; }
         ::World* GetWorld() override { return m_world; }
         const ::World* GetWorld() const override { return m_world; }
+        Spark::ISaveService* GetSaveService() override { return m_saveSystem; }
         Spark::SaveSystem* GetSaveSystem() override { return m_saveSystem; }
         const Spark::SaveSystem* GetSaveSystem() const override { return m_saveSystem; }
         uint32_t GetEngineVersion() const override { return 0; }

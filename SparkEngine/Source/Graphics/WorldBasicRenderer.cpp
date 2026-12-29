@@ -404,13 +404,20 @@ namespace Spark
             // the live editor/runtime path, so ignoring submeshes made authored
             // multi-part models appear as a single white object even though the
             // loader had preserved their material ranges.
+            const bool tintFinite = std::isfinite(mr->baseColorTint.x) && std::isfinite(mr->baseColorTint.y) &&
+                                    std::isfinite(mr->baseColorTint.z) && std::isfinite(mr->baseColorTint.w);
+            const XMFLOAT4 tint = tintFinite ? mr->baseColorTint : XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f);
+            const float emissive = (std::isfinite(mr->emissive) && mr->emissive > 0.0f) ? mr->emissive : 0.0f;
+
             const auto& submeshes = mesh->GetSubmeshes();
             if (!hasExplicitMaterial && !submeshes.empty())
             {
                 g.SetBasicMaterialTextures(nullptr, nullptr);
                 for (const MeshSubmesh& submesh : submeshes)
                 {
-                    g.UpdateBasicConstants(wmat, view, proj, submesh.diffuseColor, XMFLOAT2(1, 1));
+                    const XMFLOAT4 tinted{submesh.diffuseColor.x * tint.x, submesh.diffuseColor.y * tint.y,
+                                          submesh.diffuseColor.z * tint.z, submesh.diffuseColor.w * tint.w};
+                    g.UpdateBasicConstants(wmat, view, proj, tinted, XMFLOAT2(1, 1), emissive);
                     // MTL image references are intentionally not opened here:
                     // explicit material JSON remains the confined texture path.
                     g.SetBasicTexture(nullptr);
@@ -419,7 +426,7 @@ namespace Spark
             }
             else
             {
-                g.UpdateBasicConstants(wmat, view, proj, XMFLOAT4(1, 1, 1, 1), tiling);
+                g.UpdateBasicConstants(wmat, view, proj, tint, tiling, emissive);
                 g.SetBasicTexture(srv);
                 g.SetBasicMaterialTextures(normalSrv, roughnessSrv);
                 mesh->Render(g.GetContext());

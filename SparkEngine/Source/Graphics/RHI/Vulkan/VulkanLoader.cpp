@@ -62,7 +62,19 @@ namespace Spark::RHI::Vulkan
             }
         };
 
+        const RuntimeLibrary& Runtime()
+        {
+            static const RuntimeLibrary runtime;
+            return runtime;
+        }
+
 #ifdef SPARK_VULKAN_SUPPORT
+        template <typename Resolver, typename Handle> auto OptionalProc(Resolver resolver, Handle handle)
+        {
+            return [resolver, handle](auto& field, const char* name)
+            { field = reinterpret_cast<std::remove_reference_t<decltype(field)>>(resolver(handle, name)); };
+        }
+
         template <typename Resolver, typename Handle>
         auto RequiredProc(Resolver resolver, Handle handle, std::string& diagnostics)
         {
@@ -88,8 +100,7 @@ namespace Spark::RHI::Vulkan
         }
         if (!m_injected)
         {
-            static const RuntimeLibrary runtime;
-            m_resolver = runtime.resolver;
+            m_resolver = Runtime().resolver;
         }
         if (!m_resolver)
         {
@@ -149,6 +160,21 @@ namespace Spark::RHI::Vulkan
     }
 
 #ifdef SPARK_VULKAN_SUPPORT
+    PFN_vkGetPhysicalDeviceProperties VulkanLoader::GetPhysicalDevicePropertiesProc()
+    {
+        const auto module = Runtime().module;
+        if (!module)
+        {
+            return nullptr;
+        }
+#ifdef _WIN32
+        return reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+            GetProcAddress(module, "vkGetPhysicalDeviceProperties"));
+#else
+        return reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(dlsym(module, "vkGetPhysicalDeviceProperties"));
+#endif
+    }
+
     VulkanLoader::GlobalFunctions VulkanLoader::GetGlobalFunctions() const
     {
         std::lock_guard lock(m_mutex);
@@ -161,7 +187,7 @@ namespace Spark::RHI::Vulkan
         return m_available ? m_resolver : nullptr;
     }
 
-    bool VulkanLoader::LoadInstanceFunctions(VkInstance instance, InstanceFunctions& functions)
+    bool VulkanLoader::LoadInstanceFunctions(VkInstance instance, InstanceFunctions& functions, OnFailure failure)
     {
         std::lock_guard lock(m_mutex);
         functions = {};
@@ -185,15 +211,36 @@ namespace Spark::RHI::Vulkan
             !resolve(table.EnumerateDeviceExtensionProperties, "vkEnumerateDeviceExtensionProperties") ||
             !resolve(table.CreateDevice, "vkCreateDevice"))
         {
+            if (failure == OnFailure::DestroyHandle && table.DestroyInstance)
+            {
+                table.DestroyInstance(instance, nullptr);
+            }
             return false;
         }
+        const auto optional = OptionalProc(m_resolver, instance);
+#ifdef _WIN32
+        optional(table.CreateWin32SurfaceKHR, "vkCreateWin32SurfaceKHR");
+#elif defined(__linux__) && __has_include(<X11/Xlib.h>)
+        optional(table.CreateXlibSurfaceKHR, "vkCreateXlibSurfaceKHR");
+#endif
+        optional(table.DestroySurfaceKHR, "vkDestroySurfaceKHR");
+        optional(table.GetPhysicalDeviceSurfaceSupportKHR, "vkGetPhysicalDeviceSurfaceSupportKHR");
+        optional(table.GetPhysicalDeviceSurfaceCapabilitiesKHR, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        optional(table.GetPhysicalDeviceSurfaceFormatsKHR, "vkGetPhysicalDeviceSurfaceFormatsKHR");
+        optional(table.GetPhysicalDeviceSurfacePresentModesKHR, "vkGetPhysicalDeviceSurfacePresentModesKHR");
+        optional(table.CreateHeadlessSurfaceEXT, "vkCreateHeadlessSurfaceEXT");
+        optional(table.CreateDebugUtilsMessengerEXT, "vkCreateDebugUtilsMessengerEXT");
+        optional(table.DestroyDebugUtilsMessengerEXT, "vkDestroyDebugUtilsMessengerEXT");
+        optional(table.CmdBeginDebugUtilsLabelEXT, "vkCmdBeginDebugUtilsLabelEXT");
+        optional(table.CmdEndDebugUtilsLabelEXT, "vkCmdEndDebugUtilsLabelEXT");
+        optional(table.CmdInsertDebugUtilsLabelEXT, "vkCmdInsertDebugUtilsLabelEXT");
         functions = table;
         m_deviceResolver = table.GetDeviceProcAddr;
         m_diagnostics = "Vulkan instance dispatch available";
         return true;
     }
 
-    bool VulkanLoader::LoadDeviceFunctions(VkDevice device, DeviceFunctions& functions)
+    bool VulkanLoader::LoadDeviceFunctions(VkDevice device, DeviceFunctions& functions, OnFailure failure)
     {
         std::lock_guard lock(m_mutex);
         functions = {};
@@ -242,7 +289,58 @@ namespace Spark::RHI::Vulkan
             !resolve(table.GetImageMemoryRequirements, "vkGetImageMemoryRequirements") ||
             !resolve(table.MapMemory, "vkMapMemory") || !resolve(table.UnmapMemory, "vkUnmapMemory"))
         {
+            if (failure == OnFailure::DestroyHandle && table.DestroyDevice)
+            {
+                table.DestroyDevice(device, nullptr);
+            }
             return false;
+        }
+        // Probing core dispatch is independent of the features selected by the device.
+        const auto optional = OptionalProc(m_deviceResolver, device);
+        optional(table.DestroyPipeline, "vkDestroyPipeline");
+        optional(table.DestroyImageView, "vkDestroyImageView");
+        optional(table.DestroySampler, "vkDestroySampler");
+        optional(table.DestroyShaderModule, "vkDestroyShaderModule");
+        optional(table.FreeDescriptorSets, "vkFreeDescriptorSets");
+        optional(table.UpdateDescriptorSets, "vkUpdateDescriptorSets");
+        optional(table.ResetCommandBuffer, "vkResetCommandBuffer");
+        optional(table.CmdBeginRendering, "vkCmdBeginRendering");
+        optional(table.CmdEndRendering, "vkCmdEndRendering");
+        optional(table.CmdClearColorImage, "vkCmdClearColorImage");
+        optional(table.CmdClearDepthStencilImage, "vkCmdClearDepthStencilImage");
+        optional(table.CmdSetViewport, "vkCmdSetViewport");
+        optional(table.CmdSetScissor, "vkCmdSetScissor");
+        optional(table.CmdBindPipeline, "vkCmdBindPipeline");
+        optional(table.CmdBindVertexBuffers, "vkCmdBindVertexBuffers");
+        optional(table.CmdBindIndexBuffer, "vkCmdBindIndexBuffer");
+        optional(table.CmdBindDescriptorSets, "vkCmdBindDescriptorSets");
+        optional(table.CmdDraw, "vkCmdDraw");
+        optional(table.CmdDrawIndexed, "vkCmdDrawIndexed");
+        optional(table.CmdDispatch, "vkCmdDispatch");
+        optional(table.CmdDrawIndirect, "vkCmdDrawIndirect");
+        optional(table.CmdDrawIndexedIndirect, "vkCmdDrawIndexedIndirect");
+        optional(table.CmdDispatchIndirect, "vkCmdDispatchIndirect");
+        optional(table.CmdCopyImage, "vkCmdCopyImage");
+        optional(table.CreateComputePipelines, "vkCreateComputePipelines");
+        optional(table.ResetDescriptorPool, "vkResetDescriptorPool");
+        optional(table.ResetCommandPool, "vkResetCommandPool");
+        optional(table.CmdPushDescriptorSetKHR, "vkCmdPushDescriptorSetKHR");
+        optional(table.CreateSwapchainKHR, "vkCreateSwapchainKHR");
+        optional(table.DestroySwapchainKHR, "vkDestroySwapchainKHR");
+        optional(table.GetSwapchainImagesKHR, "vkGetSwapchainImagesKHR");
+        optional(table.AcquireNextImageKHR, "vkAcquireNextImageKHR");
+        optional(table.QueuePresentKHR, "vkQueuePresentKHR");
+        if (!table.CmdBeginRendering)
+        {
+            optional(table.CmdBeginRendering, "vkCmdBeginRenderingKHR");
+        }
+        if (!table.CmdEndRendering)
+        {
+            optional(table.CmdEndRendering, "vkCmdEndRenderingKHR");
+        }
+        if (!table.CmdPushDescriptorSetKHR)
+        {
+            optional(table.CmdPushDescriptorSetKHR, "vkCmdPushDescriptorSet");
         }
         functions = table;
         m_diagnostics = "Vulkan device dispatch available";

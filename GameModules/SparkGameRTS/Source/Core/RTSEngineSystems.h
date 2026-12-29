@@ -19,12 +19,14 @@
 
 #include "Simulation/RTSSkirmishSimulation.h"
 #include "Spark/SparkSDK.h"
-#include "Utils/EventBus.h"
+#include <Spark/EventBus.h>
 
 #include <vector>
 
 namespace RTS
 {
+    class RTSDemoPresentation;
+
     /**
      * @brief Bridges SparkEngine services into the RTS module
      *
@@ -54,8 +56,9 @@ namespace RTS
         /**
          * @brief Per-frame update for engine-system integrations.
          * @param deltaTime  Frame delta time in seconds.
+         * @param presentation  Optional battlefield to exclude from autosaves (borrowed for this call).
          */
-        void Update(float deltaTime);
+        void Update(float deltaTime, RTSDemoPresentation* presentation = nullptr);
 
         /** @brief Tear down subscriptions and release resources. */
         void Shutdown();
@@ -63,7 +66,7 @@ namespace RTS
         // --- Save / Load helpers exposed for console commands ---
 
         /** @brief Save the full skirmish state (records, orders, match, fog, and sim tick) to the given slot. */
-        bool SaveMatch(const std::string& slotName) const;
+        bool SaveMatch(const std::string& slotName, RTSDemoPresentation* presentation = nullptr) const;
 
         /**
          * @brief Load a skirmish from the given slot and resume it at the saved tick.
@@ -71,16 +74,19 @@ namespace RTS
          * Only the current snapshot version is accepted; a version 1 slot, or any damaged or truncated state,
          * is rejected without changing the running match.
          */
-        bool LoadMatch(const std::string& slotName) const;
+        bool LoadMatch(const std::string& slotName, RTSDemoPresentation* presentation = nullptr) const;
 
         /** @brief Match SaveSystem's portable slot-name policy. */
         static bool IsValidSlotName(const std::string& slotName);
 
-        /** @brief Set the weather type by name ("clear", "rain", "fog", "storm", "snow"). */
-        void SetWeather(const std::string& weatherName) const;
+        /**
+         * @brief Set weather by name ("clear", "rain", "fog", "storm", "snow").
+         * Cloudy is unavailable through the public SDK.
+         */
+        bool SetWeather(const std::string& weatherName) const;
 
         /** @brief Set the time of day (0-24 hour). */
-        void SetTimeOfDay(float hour) const;
+        bool SetTimeOfDay(float hour) const;
 
       private:
         /** @return true when every gameplay system and the simulation are bound. */

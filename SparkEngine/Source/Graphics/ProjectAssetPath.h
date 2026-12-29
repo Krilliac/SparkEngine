@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace Spark
 {
@@ -48,5 +49,83 @@ namespace Spark
      * directory or executable-location fallback is used.
      */
     std::optional<std::string> DeriveProjectRootFromScenePath(std::string_view scenePathUtf8);
+
+    /**
+     * @brief Resolve a project root for `-game` modules when no `-scene` root was supplied.
+     *
+     * Walks up to 4 parent directories from @p currentDir and then @p executableDir,
+     * preferring an ancestor that contains `Assets/Models` (or a non-empty `Assets`
+     * directory) before falling back to an empty staged `Assets` directory.
+     */
+    inline std::string ResolveModuleProjectRoot(const std::filesystem::path& currentDir,
+                                                const std::filesystem::path& executableDir = {})
+    {
+        namespace fs = std::filesystem;
+
+        auto toUtf8 = [](const fs::path& p) -> std::string
+        {
+            const std::u8string u8 = p.generic_u8string();
+            return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+        };
+
+        auto directoryHasEntries = [](const fs::path& dir) -> bool
+        {
+            std::error_code ec;
+            auto it = fs::directory_iterator(dir, ec);
+            return !ec && it != fs::directory_iterator{};
+        };
+
+        auto scanAncestors = [&](fs::path startDir, bool requirePopulatedModelsOrAssets) -> std::string
+        {
+            std::error_code ec;
+            if (startDir.empty())
+            {
+                return {};
+            }
+            startDir = startDir.lexically_normal();
+            for (int depth = 0; depth <= 4; ++depth)
+            {
+                const fs::path assetsDir = startDir / "Assets";
+                ec.clear();
+                if (fs::is_directory(assetsDir, ec) && !ec)
+                {
+                    if (!requirePopulatedModelsOrAssets)
+                    {
+                        return toUtf8(startDir);
+                    }
+                    ec.clear();
+                    if ((fs::is_directory(assetsDir / "Models", ec) && !ec) || directoryHasEntries(assetsDir))
+                    {
+                        return toUtf8(startDir);
+                    }
+                }
+                const fs::path parent = startDir.parent_path();
+                if (parent.empty() || parent == startDir)
+                {
+                    break;
+                }
+                startDir = parent;
+            }
+            return {};
+        };
+
+        if (std::string populatedFromCwd = scanAncestors(currentDir, true); !populatedFromCwd.empty())
+        {
+            return populatedFromCwd;
+        }
+        if (std::string populatedFromExe = scanAncestors(executableDir, true); !populatedFromExe.empty())
+        {
+            return populatedFromExe;
+        }
+        if (std::string fallbackFromCwd = scanAncestors(currentDir, false); !fallbackFromCwd.empty())
+        {
+            return fallbackFromCwd;
+        }
+        if (std::string fallbackFromExe = scanAncestors(executableDir, false); !fallbackFromExe.empty())
+        {
+            return fallbackFromExe;
+        }
+        return {};
+    }
 
 } // namespace Spark

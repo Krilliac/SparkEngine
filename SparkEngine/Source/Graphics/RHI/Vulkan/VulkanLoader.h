@@ -4,7 +4,25 @@
 #include <string>
 
 #ifdef SPARK_VULKAN_SUPPORT
+#ifndef VK_NO_PROTOTYPES
+#define VK_NO_PROTOTYPES
+#endif
 #include <vulkan/vulkan_core.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <vulkan/vulkan_win32.h>
+#elif defined(__linux__) && __has_include(<X11/Xlib.h>)
+#include <X11/Xlib.h>
+#include <vulkan/vulkan_xlib.h>
+// Xlib macros collide with engine enums and standard headers.
+#undef None
+#undef Status
+#undef Success
+#undef Bool
+#undef True
+#undef False
+#undef Always
+#endif
 #else
 struct VkInstance_T;
 #endif
@@ -59,6 +77,29 @@ namespace Spark::RHI::Vulkan
             PFN_vkGetPhysicalDeviceQueueFamilyProperties GetPhysicalDeviceQueueFamilyProperties = nullptr;
             PFN_vkEnumerateDeviceExtensionProperties EnumerateDeviceExtensionProperties = nullptr;
             PFN_vkCreateDevice CreateDevice = nullptr;
+#ifdef _WIN32
+            PFN_vkCreateWin32SurfaceKHR CreateWin32SurfaceKHR = nullptr;
+#elif defined(__linux__) && __has_include(<X11/Xlib.h>)
+            PFN_vkCreateXlibSurfaceKHR CreateXlibSurfaceKHR = nullptr;
+#endif
+            PFN_vkDestroySurfaceKHR DestroySurfaceKHR = nullptr;
+            PFN_vkGetPhysicalDeviceSurfaceSupportKHR GetPhysicalDeviceSurfaceSupportKHR = nullptr;
+            PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR GetPhysicalDeviceSurfaceCapabilitiesKHR = nullptr;
+            PFN_vkGetPhysicalDeviceSurfaceFormatsKHR GetPhysicalDeviceSurfaceFormatsKHR = nullptr;
+            PFN_vkGetPhysicalDeviceSurfacePresentModesKHR GetPhysicalDeviceSurfacePresentModesKHR = nullptr;
+            PFN_vkCreateHeadlessSurfaceEXT CreateHeadlessSurfaceEXT = nullptr;
+            PFN_vkCreateDebugUtilsMessengerEXT CreateDebugUtilsMessengerEXT = nullptr;
+            PFN_vkDestroyDebugUtilsMessengerEXT DestroyDebugUtilsMessengerEXT = nullptr;
+            PFN_vkCmdBeginDebugUtilsLabelEXT CmdBeginDebugUtilsLabelEXT = nullptr;
+            PFN_vkCmdEndDebugUtilsLabelEXT CmdEndDebugUtilsLabelEXT = nullptr;
+            PFN_vkCmdInsertDebugUtilsLabelEXT CmdInsertDebugUtilsLabelEXT = nullptr;
+
+            bool HasSurfaceFunctions() const
+            {
+                return DestroySurfaceKHR && GetPhysicalDeviceSurfaceSupportKHR &&
+                       GetPhysicalDeviceSurfaceCapabilitiesKHR && GetPhysicalDeviceSurfaceFormatsKHR &&
+                       GetPhysicalDeviceSurfacePresentModesKHR;
+            }
         };
 
         struct DeviceFunctions
@@ -109,12 +150,72 @@ namespace Spark::RHI::Vulkan
             PFN_vkGetImageMemoryRequirements GetImageMemoryRequirements = nullptr;
             PFN_vkMapMemory MapMemory = nullptr;
             PFN_vkUnmapMemory UnmapMemory = nullptr;
+            PFN_vkDestroyPipeline DestroyPipeline = nullptr;
+            PFN_vkDestroyImageView DestroyImageView = nullptr;
+            PFN_vkDestroySampler DestroySampler = nullptr;
+            PFN_vkDestroyShaderModule DestroyShaderModule = nullptr;
+            PFN_vkFreeDescriptorSets FreeDescriptorSets = nullptr;
+            PFN_vkUpdateDescriptorSets UpdateDescriptorSets = nullptr;
+            PFN_vkResetCommandBuffer ResetCommandBuffer = nullptr;
+            PFN_vkCmdBeginRendering CmdBeginRendering = nullptr;
+            PFN_vkCmdEndRendering CmdEndRendering = nullptr;
+            PFN_vkCmdClearColorImage CmdClearColorImage = nullptr;
+            PFN_vkCmdClearDepthStencilImage CmdClearDepthStencilImage = nullptr;
+            PFN_vkCmdSetViewport CmdSetViewport = nullptr;
+            PFN_vkCmdSetScissor CmdSetScissor = nullptr;
+            PFN_vkCmdBindPipeline CmdBindPipeline = nullptr;
+            PFN_vkCmdBindVertexBuffers CmdBindVertexBuffers = nullptr;
+            PFN_vkCmdBindIndexBuffer CmdBindIndexBuffer = nullptr;
+            PFN_vkCmdBindDescriptorSets CmdBindDescriptorSets = nullptr;
+            PFN_vkCmdDraw CmdDraw = nullptr;
+            PFN_vkCmdDrawIndexed CmdDrawIndexed = nullptr;
+            PFN_vkCmdDispatch CmdDispatch = nullptr;
+            PFN_vkCmdDrawIndirect CmdDrawIndirect = nullptr;
+            PFN_vkCmdDrawIndexedIndirect CmdDrawIndexedIndirect = nullptr;
+            PFN_vkCmdDispatchIndirect CmdDispatchIndirect = nullptr;
+            PFN_vkCmdCopyImage CmdCopyImage = nullptr;
+            PFN_vkCreateComputePipelines CreateComputePipelines = nullptr;
+            PFN_vkResetDescriptorPool ResetDescriptorPool = nullptr;
+            PFN_vkResetCommandPool ResetCommandPool = nullptr;
+            PFN_vkCmdPushDescriptorSetKHR CmdPushDescriptorSetKHR = nullptr;
+            PFN_vkCreateSwapchainKHR CreateSwapchainKHR = nullptr;
+            PFN_vkDestroySwapchainKHR DestroySwapchainKHR = nullptr;
+            PFN_vkGetSwapchainImagesKHR GetSwapchainImagesKHR = nullptr;
+            PFN_vkAcquireNextImageKHR AcquireNextImageKHR = nullptr;
+            PFN_vkQueuePresentKHR QueuePresentKHR = nullptr;
+
+            bool HasRenderingFunctions() const
+            {
+                return DestroyPipeline && DestroyImageView && DestroySampler && DestroyShaderModule &&
+                       FreeDescriptorSets && UpdateDescriptorSets && ResetCommandBuffer && CmdBeginRendering &&
+                       CmdEndRendering && CmdClearColorImage && CmdClearDepthStencilImage && CmdSetViewport &&
+                       CmdSetScissor && CmdBindPipeline && CmdBindVertexBuffers && CmdBindIndexBuffer &&
+                       CmdBindDescriptorSets && CmdDraw && CmdDrawIndexed && CmdDispatch && CmdDrawIndirect &&
+                       CmdDrawIndexedIndirect && CmdDispatchIndirect && CmdCopyImage;
+            }
+
+            bool HasSwapChainFunctions() const
+            {
+                return CreateSwapchainKHR && DestroySwapchainKHR && GetSwapchainImagesKHR && AcquireNextImageKHR &&
+                       QueuePresentKHR;
+            }
         };
 
         GlobalFunctions GetGlobalFunctions() const;
         InstanceProcAddr GetInstanceProcAddr() const;
-        bool LoadInstanceFunctions(VkInstance instance, InstanceFunctions& functions);
-        bool LoadDeviceFunctions(VkDevice device, DeviceFunctions& functions);
+        /// Loader trampoline for native callers that have a physical handle but no parent instance.
+        static PFN_vkGetPhysicalDeviceProperties GetPhysicalDevicePropertiesProc();
+        // A probe borrows its handle. Initialization owns a newly created handle and must roll it back
+        // through the partial table before discarding it on resolution failure.
+        enum class OnFailure
+        {
+            KeepHandle,
+            DestroyHandle
+        };
+        bool LoadInstanceFunctions(VkInstance instance, InstanceFunctions& functions,
+                                   OnFailure failure = OnFailure::KeepHandle);
+        bool LoadDeviceFunctions(VkDevice device, DeviceFunctions& functions,
+                                 OnFailure failure = OnFailure::KeepHandle);
 #endif
 
       private:

@@ -46,6 +46,53 @@ namespace
 {
     // The buffer owns its bounds metadata, including across Mesh destruction.
     constexpr GUID kMeshBoundsRadius = {0x6dbe0ab1, 0x5a7e, 0x4a39, {0xad, 0x62, 0x75, 0x45, 0xb8, 0x79, 0x17, 0x23}};
+
+    std::string ResolveObjDiffuseTexture(const std::filesystem::path& objDir, const std::string& name)
+    {
+        namespace fs = std::filesystem;
+        // Reject rooted names (especially UNC) before making any filesystem queries.
+        if (name.empty() || name.find(':') != std::string::npos || name.find('\0') != std::string::npos)
+        {
+            return {};
+        }
+        try
+        {
+            const fs::path texRel(name);
+            if (texRel.is_absolute() || texRel.has_root_name() || texRel.has_root_directory())
+            {
+                return {};
+            }
+            const auto normalized = texRel.lexically_normal();
+            if (normalized.empty() || normalized == "." || *normalized.begin() == "..")
+            {
+                return {};
+            }
+
+            std::error_code ec;
+            const auto root = fs::weakly_canonical(objDir.empty() ? fs::path(".") : objDir, ec);
+            if (ec || root.empty())
+            {
+                return {};
+            }
+            // Resolve the original components so symlinks followed by ".." are checked too.
+            const auto resolved = fs::weakly_canonical(root / texRel, ec);
+            if (ec)
+            {
+                return {};
+            }
+            const auto relative = resolved.lexically_relative(root);
+            if (relative.empty() || relative == "." || *relative.begin() == "..")
+            {
+                return {};
+            }
+            return resolved.generic_string();
+        }
+        catch (const std::system_error&)
+        {
+            // A material filename may not be representable in the native encoding.
+            return {};
+        }
+    }
 } // namespace
 
 float Spark::Graphics::GetUploadedMeshBoundsRadius(const Mesh& mesh)
@@ -238,7 +285,9 @@ bool Mesh::LoadFromFile(const std::wstring& path)
         {
             int matId = -1;
             if (f < shape.mesh.material_ids.size())
+            {
                 matId = shape.mesh.material_ids[f];
+            }
             auto& bucket = buckets[matId];
             bucket.push_back(makeVertex(shape.mesh.indices[3 * f + 0]));
             bucket.push_back(makeVertex(shape.mesh.indices[3 * f + 1]));
@@ -262,11 +311,11 @@ bool Mesh::LoadFromFile(const std::wstring& path)
             sm.diffuseColor = {mat.diffuse[0], mat.diffuse[1], mat.diffuse[2], 1.0f};
             if (!mat.diffuse_texname.empty())
             {
-                // Resolve map_Kd relative to the OBJ's directory
-                std::filesystem::path texPath(mat.diffuse_texname);
-                if (texPath.is_relative())
-                    texPath = objDir / texPath;
-                sm.diffuseTexture = texPath.generic_string();
+                sm.diffuseTexture = ResolveObjDiffuseTexture(objDir, mat.diffuse_texname);
+                if (sm.diffuseTexture.empty())
+                {
+                    SPARK_LOG_WARN(Spark::LogCategory::Graphics, "Skipping invalid or out-of-directory OBJ map_Kd");
+                }
             }
         }
         for (const Vertex& v : bucket)
@@ -295,7 +344,9 @@ bool Mesh::LoadFromFile(const std::wstring& path)
     bool anyZero = std::any_of(m_vertices.begin(), m_vertices.end(),
                                [](const Vertex& v) { return v.Normal.x == 0 && v.Normal.y == 0 && v.Normal.z == 0; });
     if (anyZero)
+    {
         CalculateNormals();
+    }
 
     // Create GPU buffers
     HRESULT hr = CreateBuffers();
@@ -311,8 +362,11 @@ bool Mesh::LoadFromFile(const std::wstring& path)
 HRESULT Mesh::CreateFromVertices(const std::vector<Vertex>& verts, const std::vector<unsigned int>& inds)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, !verts.empty() && !inds.empty(),
-                      "CreateFromVertices — empty vertex or index data");
+    if (verts.empty() || inds.empty() || verts.size() > std::numeric_limits<UINT>::max() / sizeof(Vertex) ||
+        inds.size() > std::numeric_limits<UINT>::max() / sizeof(unsigned int))
+    {
+        return E_INVALIDARG;
+    }
 
     m_vertices = verts;
     m_indices = inds;

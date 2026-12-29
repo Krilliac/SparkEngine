@@ -16,15 +16,16 @@
 #include "Hazard/PlatformerHazardSystem.h"
 #include "Checkpoint/PlatformerCheckpointSystem.h"
 #include "Camera/PlatformerCameraSystem.h"
-#include "Engine/ECS/Components.h"
-#include "Engine/ECS/Components/GameplayComponents.h"
-#include "Engine/ECS/Components/PhysicsComponents.h"
 
 #include <Spark/IStateValidation.h>
+#include <Spark/ITemplateSceneService.h>
+#if defined(SPARK_HAS_IMGUI) && !__has_include(<imgui.h>)
+#undef SPARK_HAS_IMGUI
+#endif
 #include <Spark/ModuleDllMain.h>
 #include <Spark/ModuleLog.h>
 
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include <Spark/UiTheme.h>
 #include <imgui.h>
 #endif
@@ -151,31 +152,13 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
 
     RegisterConsoleCommands();
 
-    // Register Platformer-specific state validation rules
-    Spark::IStateValidation* stateRules = m_context->GetStateValidation();
+    // Register Platformer-specific state validation rules through the public SDK
+    Spark::ITemplateSceneService* sceneService = m_context->GetTemplateSceneService();
     const bool stateRulesRegistered =
-        stateRules != nullptr &&
-        stateRules->AddRule("Platformer.DeadEntityPhysics", "Platformer", Spark::StateViolationSeverity::Warning,
-                            [](World& w, std::vector<Spark::StateViolation>& out)
-                            {
-                                for (auto entity : w.GetEntitiesWith<HealthComponent, RigidBodyComponent>())
-                                {
-                                    auto* h = w.GetComponent<HealthComponent>(entity);
-                                    auto* rb = w.GetComponent<RigidBodyComponent>(entity);
-                                    if (h && rb && h->isDead && rb->type == RigidBodyComponent::Type::Dynamic)
-                                    {
-                                        float speedSq = rb->linearVelocity.x * rb->linearVelocity.x +
-                                                        rb->linearVelocity.z * rb->linearVelocity.z;
-                                        if (speedSq > 4.0f)
-                                        {
-                                            out.push_back({"Platformer.DeadEntityPhysics",
-                                                           static_cast<uint32_t>(entity),
-                                                           "Dead platformer entity still moving horizontally",
-                                                           Spark::StateViolationSeverity::Warning});
-                                        }
-                                    }
-                                }
-                            });
+        sceneService != nullptr &&
+        sceneService->AddBuiltinStateRule("Platformer.DeadEntityPhysics", "Platformer",
+                                          static_cast<uint8_t>(Spark::StateViolationSeverity::Error),
+                                          Spark::BuiltinStateRuleKind::DeadEntityHasDynamicRigidBody);
     if (!stateRulesRegistered)
     {
         Spark::ModuleLog::Warn(m_context, "[Platformer] Host refused the Platformer state-validation rules");
@@ -322,7 +305,7 @@ void SparkGamePlatformerModule::OnImGui()
     if (!m_initialized)
         return;
 
-#ifdef SPARK_HAS_IMGUI
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
     using Spark::Ui::Sdk::UiRole;
 
     float uiScale = 1.0f;

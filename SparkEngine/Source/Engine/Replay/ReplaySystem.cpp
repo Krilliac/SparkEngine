@@ -239,10 +239,13 @@ namespace Spark
     {
         std::lock_guard lock(m_mutex);
         if (m_data.frames.empty())
+        {
             return nullptr;
-        if (m_currentFrameIndex >= m_data.frames.size())
-            return &m_data.frames.back();
-        return &m_data.frames[m_currentFrameIndex];
+        }
+        thread_local ReplayFrame s_threadFrameSnapshot;
+        const size_t idx = std::min(m_currentFrameIndex, m_data.frames.size() - 1);
+        s_threadFrameSnapshot = m_data.frames[idx];
+        return &s_threadFrameSnapshot;
     }
 
     std::optional<ReplayFrame> ReplaySystem::GetCurrentFrameCopy() const

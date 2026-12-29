@@ -172,6 +172,8 @@ namespace Spark
          */
         size_t GetFrameCount() const;
 
+        /// Thread-local snapshot, or nullptr when empty. Valid until the next GetCurrentFrame()
+        /// on this thread (including other instances) or thread exit. Use GetCurrentFrameCopy() to retain it.
         const ReplayFrame* GetCurrentFrame() const;
         /// @brief Thread-safe value copy of the active playback frame (nullopt if empty).
         [[nodiscard]] std::optional<ReplayFrame> GetCurrentFrameCopy() const;

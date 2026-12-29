@@ -6,6 +6,8 @@
 #include "MMOLoginUI.h"
 #include "Account/MMOAccountSystem.h"
 #include "Character/MMOCharacterSystem.h"
+#include "Engine/Networking/NetworkManager.h"
+#include "Session/MMOSessionGate.h"
 #include "Utils/SparkConsole.h"
 #include "Utils/LogMacros.h"
 
@@ -46,7 +48,14 @@ namespace MMO
         m_context = context;
         m_accountSys = accountSys;
         m_charSys = charSys;
+        m_netMgr = context ? context->GetNetwork() : nullptr;
         m_state = LoginUIState::Login;
+        m_loginError.clear();
+        m_loginSuccess.clear();
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+        m_pendingRemoteCharacter = {};
+        m_remoteCharacters.clear();
         std::memset(m_loginUsername, 0, sizeof(m_loginUsername));
         m_loginPassword.Clear();
         std::memset(m_registerEmail, 0, sizeof(m_registerEmail));
@@ -58,6 +67,79 @@ namespace MMO
 
     void MMOLoginUI::Update(float deltaTime)
     {
+#ifdef ENABLE_NETWORKING
+        if (m_pendingGateOperation != 0 && m_sessionGate && IsClientNetworkRole())
+        {
+            const auto& reply = m_sessionGate->GetLastReply();
+            const auto expectedOp = static_cast<SessionGateWire::Operation>(m_pendingGateOperation);
+            if (reply.response && reply.operation == expectedOp && m_pendingGateRequestId != 0 &&
+                reply.requestId == m_pendingGateRequestId)
+            {
+                m_pendingGateOperation = 0;
+                m_pendingGateRequestId = 0;
+                if (reply.status == SessionGateWire::Status::Ok)
+                {
+                    if (expectedOp == SessionGateWire::Operation::Login)
+                    {
+                        m_loggedInAccountId = reply.accountId;
+                        m_sessionToken.clear();
+                        m_remoteCharacters.clear();
+                        m_loginError.clear();
+                        m_loginSuccess.clear();
+                        m_state = LoginUIState::CharacterSelect;
+                        m_selectedCharIndex = -1;
+                    }
+                    else if (expectedOp == SessionGateWire::Operation::Register)
+                    {
+                        m_loginSuccess = "Account created! You can now log in.";
+                        m_loginError.clear();
+                        m_isRegistering = false;
+                    }
+                    else if (expectedOp == SessionGateWire::Operation::CreateCharacter)
+                    {
+                        CharacterSummary created = m_pendingRemoteCharacter;
+                        created.characterId = reply.characterId;
+                        created.areaId = reply.areaId != 0 ? reply.areaId : 1u;
+                        created.areaName = "Area " + std::to_string(created.areaId);
+                        if (created.characterId != 0)
+                        {
+                            m_remoteCharacters.erase(
+                                std::remove_if(m_remoteCharacters.begin(), m_remoteCharacters.end(),
+                                               [&](const CharacterSummary& existing)
+                                               { return existing.characterId == created.characterId; }),
+                                m_remoteCharacters.end());
+                            m_remoteCharacters.push_back(std::move(created));
+                        }
+                        m_pendingRemoteCharacter = {};
+                        m_createError.clear();
+                        ReturnToCharacterSelect();
+                    }
+                    else if (expectedOp == SessionGateWire::Operation::EnterWorld)
+                    {
+                        SetState(LoginUIState::EnteringWorld);
+                        if (m_enterWorldCallback)
+                        {
+                            m_enterWorldCallback(m_loggedInAccountId, reply.characterId);
+                        }
+                    }
+                }
+                else
+                {
+                    if (expectedOp == SessionGateWire::Operation::CreateCharacter)
+                    {
+                        m_pendingRemoteCharacter = {};
+                        m_createError = "Server rejected character creation.";
+                    }
+                    else
+                    {
+                        m_loginError = "Server rejected request.";
+                        m_loginSuccess.clear();
+                    }
+                }
+            }
+        }
+#endif
+
         if (m_state != LoginUIState::EnteringWorld)
         {
             return;
@@ -75,15 +157,240 @@ namespace MMO
     {
         m_loginPassword.Clear();
         m_enterWorldCallback = {};
+        m_clientAuthCallback = {};
+        m_sessionGate = nullptr;
+        m_netMgr = nullptr;
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+        m_pendingRemoteCharacter = {};
+        m_remoteCharacters.clear();
         m_sessionToken.clear();
         m_loggedInAccountId = 0;
         m_selectedCharIndex = -1;
         m_confirmDelete = false;
         m_enterWorldTimer = 0.0f;
         m_state = LoginUIState::Login;
+        m_loginError.clear();
+        m_loginSuccess.clear();
         m_accountSys = nullptr;
         m_charSys = nullptr;
         m_context = nullptr;
+    }
+
+    Spark::Net::NetworkManager* MMOLoginUI::ResolveNetworkManager() const
+    {
+        if (m_netMgr)
+        {
+            return m_netMgr;
+        }
+        return m_context ? m_context->GetNetwork() : nullptr;
+    }
+
+    bool MMOLoginUI::IsClientNetworkRole() const
+    {
+        const auto* netMgr = ResolveNetworkManager();
+        return netMgr && netMgr->GetRole() == Spark::Net::NetworkRole::Client;
+    }
+
+    void MMOLoginUI::BindClientAuth(Spark::Net::NetworkManager* netMgr, ClientAuthCallback authCallback)
+    {
+        m_netMgr = netMgr;
+        m_sessionGate = nullptr;
+        m_clientAuthCallback = std::move(authCallback);
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+    }
+
+    void MMOLoginUI::BindClientAuth(Spark::Net::NetworkManager* netMgr, MMOSessionGate* sessionGate)
+    {
+        m_netMgr = netMgr;
+        m_sessionGate = sessionGate;
+        m_clientAuthCallback = {};
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+    }
+
+    AuthResult MMOLoginUI::SubmitLogin(std::string_view username, std::string_view password)
+    {
+        AuthResult result{};
+        if (IsClientNetworkRole())
+        {
+            if (m_pendingGateOperation != 0)
+            {
+                result.success = false;
+                result.errorMessage = "Another server request is already pending.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+            if (m_clientAuthCallback)
+            {
+                result = m_clientAuthCallback(false, username, password, {});
+            }
+#ifdef ENABLE_NETWORKING
+            else if (m_sessionGate)
+            {
+                SessionGateWire::Packet packet{};
+                packet.operation = SessionGateWire::Operation::Login;
+                if (username.empty() || username.size() >= packet.username.size() || password.empty() ||
+                    password.size() >= packet.password.size())
+                {
+                    result.success = false;
+                    result.errorMessage = "Invalid credential length for client session gate.";
+                    m_loginError = result.errorMessage;
+                    m_loginSuccess.clear();
+                    return result;
+                }
+                std::memcpy(packet.username.data(), username.data(), username.size());
+                std::memcpy(packet.password.data(), password.data(), password.size());
+                uint32_t sentRequestId = 0;
+                const bool sent = m_sessionGate->Send(packet, &sentRequestId);
+                Spark::SecureErase(packet.password.data(), packet.password.size());
+                if (!sent || sentRequestId == 0)
+                {
+                    result.success = false;
+                    result.errorMessage = "Client login failed: session gate rejected outbound packet.";
+                    m_loginError = result.errorMessage;
+                    m_loginSuccess.clear();
+                    return result;
+                }
+                m_pendingGateRequestId = sentRequestId;
+                m_pendingGateOperation = static_cast<uint8_t>(SessionGateWire::Operation::Login);
+                result.success = false;
+                result.errorMessage = "Authenticating with server...";
+                m_loginError.clear();
+                m_loginSuccess = result.errorMessage;
+                return result;
+            }
+#endif
+            else
+            {
+                result.success = false;
+                result.errorMessage = "Client authentication failed: remote session gate is not bound.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+        }
+        else
+        {
+            if (!m_accountSys)
+            {
+                result.success = false;
+                result.errorMessage = "Account system is not available.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+            result = m_accountSys->Login(std::string(username), password);
+        }
+
+        if (result.success)
+        {
+            SPARK_LOG_INFO(Spark::LogCategory::Game, "Login UI: login successful for %.*s",
+                           static_cast<int>(username.size()), username.data());
+            m_sessionToken = result.sessionToken;
+            m_loggedInAccountId = result.accountId;
+            m_loginError.clear();
+            m_loginSuccess.clear();
+            m_state = LoginUIState::CharacterSelect;
+            m_selectedCharIndex = -1;
+        }
+        else
+        {
+            m_loginError = result.errorMessage.empty() ? "Login failed." : result.errorMessage;
+            m_loginSuccess.clear();
+        }
+        return result;
+    }
+
+    AuthResult MMOLoginUI::SubmitRegister(std::string_view username, std::string_view password, std::string_view email)
+    {
+        AuthResult result{};
+        if (IsClientNetworkRole())
+        {
+            if (m_pendingGateOperation != 0)
+            {
+                result.success = false;
+                result.errorMessage = "Another server request is already pending.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+            if (m_clientAuthCallback)
+            {
+                result = m_clientAuthCallback(true, username, password, email);
+            }
+#ifdef ENABLE_NETWORKING
+            else if (m_sessionGate)
+            {
+                SessionGateWire::Packet packet{};
+                packet.operation = SessionGateWire::Operation::Register;
+                if (username.empty() || username.size() >= packet.username.size() || password.empty() ||
+                    password.size() >= packet.password.size())
+                {
+                    result.success = false;
+                    result.errorMessage = "Invalid credential length for client session gate.";
+                    m_loginError = result.errorMessage;
+                    m_loginSuccess.clear();
+                    return result;
+                }
+                std::memcpy(packet.username.data(), username.data(), username.size());
+                std::memcpy(packet.password.data(), password.data(), password.size());
+                uint32_t sentRequestId = 0;
+                const bool sent = m_sessionGate->Send(packet, &sentRequestId);
+                Spark::SecureErase(packet.password.data(), packet.password.size());
+                if (!sent || sentRequestId == 0)
+                {
+                    result.success = false;
+                    result.errorMessage = "Client registration failed: session gate rejected outbound packet.";
+                    m_loginError = result.errorMessage;
+                    m_loginSuccess.clear();
+                    return result;
+                }
+                m_pendingGateRequestId = sentRequestId;
+                m_pendingGateOperation = static_cast<uint8_t>(SessionGateWire::Operation::Register);
+                result.success = false;
+                result.errorMessage = "Registering account with server...";
+                m_loginError.clear();
+                m_loginSuccess = result.errorMessage;
+                return result;
+            }
+#endif
+            else
+            {
+                result.success = false;
+                result.errorMessage = "Client registration failed: remote session gate is not bound.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+        }
+        else
+        {
+            if (!m_accountSys)
+            {
+                result.success = false;
+                result.errorMessage = "Account system is not available.";
+                m_loginError = result.errorMessage;
+                m_loginSuccess.clear();
+                return result;
+            }
+            result = m_accountSys->Register(std::string(username), password, std::string(email));
+        }
+
+        if (result.success)
+        {
+            m_loginSuccess = "Account created! You can now log in.";
+            m_loginError.clear();
+            m_isRegistering = false;
+        }
+        else
+        {
+            m_loginError = result.errorMessage.empty() ? "Registration failed." : result.errorMessage;
+            m_loginSuccess.clear();
+        }
+        return result;
     }
 
     void MMOLoginUI::ReturnToCharacterSelect()
@@ -97,16 +404,181 @@ namespace MMO
     void MMOLoginUI::ReturnToLogin()
     {
         SPARK_LOG_DEBUG(Spark::LogCategory::Game, "Login UI: returning to login screen");
-        if (!m_sessionToken.empty() && m_accountSys)
+        if (!IsClientNetworkRole() && !m_sessionToken.empty() && m_accountSys)
         {
             m_accountSys->Logout(m_sessionToken);
         }
         m_sessionToken.clear();
         m_loginPassword.Clear();
         m_loggedInAccountId = 0;
+        m_pendingGateOperation = 0;
+        m_pendingGateRequestId = 0;
+        m_pendingRemoteCharacter = {};
+        m_remoteCharacters.clear();
         m_state = LoginUIState::Login;
         m_loginError.clear();
         m_loginSuccess.clear();
+    }
+
+    std::vector<CharacterSummary> MMOLoginUI::GetVisibleCharacters() const
+    {
+        if (IsClientNetworkRole())
+        {
+            return m_remoteCharacters;
+        }
+        return m_charSys ? m_charSys->GetCharacters(m_loggedInAccountId) : std::vector<CharacterSummary>{};
+    }
+
+    CharacterCreateResult MMOLoginUI::SubmitCreateCharacter(const CharacterCreateRequest& req)
+    {
+        CharacterCreateResult result{};
+        if (IsClientNetworkRole())
+        {
+            if (m_pendingGateOperation != 0)
+            {
+                result.success = false;
+                result.errorMessage = "Another server request is already pending.";
+                m_createError = result.errorMessage;
+                return result;
+            }
+#ifdef ENABLE_NETWORKING
+            if (m_sessionGate)
+            {
+                SessionGateWire::Packet packet{};
+                packet.operation = SessionGateWire::Operation::CreateCharacter;
+                if (req.name.empty() || req.name.size() >= packet.name.size())
+                {
+                    result.success = false;
+                    result.errorMessage = "Invalid character name length for client session gate.";
+                    m_createError = result.errorMessage;
+                    return result;
+                }
+                std::memcpy(packet.name.data(), req.name.data(), req.name.size());
+                packet.race = static_cast<uint8_t>(req.race);
+                packet.classId = static_cast<uint8_t>(req.classId);
+                uint32_t sentRequestId = 0;
+                if (!m_sessionGate->Send(packet, &sentRequestId) || sentRequestId == 0)
+                {
+                    result.success = false;
+                    result.errorMessage = "Client character creation failed: session gate rejected outbound packet.";
+                    m_createError = result.errorMessage;
+                    return result;
+                }
+                m_pendingRemoteCharacter = {};
+                m_pendingRemoteCharacter.name = req.name;
+                m_pendingRemoteCharacter.race = req.race;
+                m_pendingRemoteCharacter.classId = req.classId;
+                m_pendingRemoteCharacter.level = 1;
+                m_pendingRemoteCharacter.appearance = req.appearance;
+                m_pendingGateRequestId = sentRequestId;
+                m_pendingGateOperation = static_cast<uint8_t>(SessionGateWire::Operation::CreateCharacter);
+                result.success = false;
+                result.errorMessage = "Creating character on server...";
+                m_createError.clear();
+                return result;
+            }
+#endif
+            result.success = false;
+            result.errorMessage = "Client character creation failed: remote session gate is not bound.";
+            m_createError = result.errorMessage;
+            return result;
+        }
+
+        if (!m_charSys)
+        {
+            result.success = false;
+            result.errorMessage = "Character system is not available.";
+            m_createError = result.errorMessage;
+            return result;
+        }
+        result = m_charSys->CreateCharacter(m_loggedInAccountId, req);
+        if (result.success)
+        {
+            m_createError.clear();
+            ReturnToCharacterSelect();
+        }
+        else
+        {
+            m_createError = result.errorMessage;
+        }
+        return result;
+    }
+
+    bool MMOLoginUI::SubmitEnterWorld(uint32_t characterId, std::string_view characterName)
+    {
+        if (characterId == 0)
+        {
+            return false;
+        }
+        if (IsClientNetworkRole())
+        {
+            if (m_pendingGateOperation != 0)
+            {
+                m_loginError = "Another server request is already pending.";
+                return false;
+            }
+#ifdef ENABLE_NETWORKING
+            if (m_sessionGate)
+            {
+                SessionGateWire::Packet packet{};
+                packet.operation = SessionGateWire::Operation::EnterWorld;
+                packet.characterId = characterId;
+                uint32_t sentRequestId = 0;
+                if (!m_sessionGate->Send(packet, &sentRequestId) || sentRequestId == 0)
+                {
+                    m_loginError = "Client enter-world failed: session gate rejected outbound packet.";
+                    return false;
+                }
+                m_pendingGateRequestId = sentRequestId;
+                m_pendingGateOperation = static_cast<uint8_t>(SessionGateWire::Operation::EnterWorld);
+                m_loginError.clear();
+                return true;
+            }
+#endif
+            m_loginError = "Client enter-world failed: remote session gate is not bound.";
+            return false;
+        }
+
+        if (m_accountSys)
+        {
+            m_accountSys->SetActiveCharacter(m_sessionToken, characterId);
+        }
+        SetState(LoginUIState::EnteringWorld);
+        if (m_enterWorldCallback)
+        {
+            m_enterWorldCallback(m_loggedInAccountId, characterId);
+        }
+        if (!characterName.empty())
+        {
+            SPARK_LOG_INFO(Spark::LogCategory::Game, "Login UI: entering world as %.*s",
+                           static_cast<int>(characterName.size()), characterName.data());
+            Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Entering world as " + std::string(characterName));
+        }
+        return true;
+    }
+
+    bool MMOLoginUI::SubmitDeleteCharacter(uint32_t characterId)
+    {
+        if (characterId == 0)
+        {
+            return false;
+        }
+        if (IsClientNetworkRole())
+        {
+            m_loginError = "Character deletion is unavailable on client sessions without server authorization.";
+            return false;
+        }
+        if (!m_charSys)
+        {
+            return false;
+        }
+        const bool deleted = m_charSys->DeleteCharacter(m_loggedInAccountId, characterId);
+        if (deleted)
+        {
+            m_selectedCharIndex = -1;
+            m_confirmDelete = false;
+        }
+        return deleted;
     }
 
     void MMOLoginUI::RenderUI()
@@ -188,21 +660,7 @@ namespace MMO
                 // The view is borrowed only for this synchronous call. The
                 // scope guard clears the entire UI buffer on every exit path.
                 const auto clearPassword = m_loginPassword.ClearOnScopeExit();
-                if (m_accountSys)
-                {
-                    auto result = m_accountSys->Register(m_loginUsername, m_loginPassword.View(), m_registerEmail);
-                    if (result.success)
-                    {
-                        m_loginSuccess = "Account created! You can now log in.";
-                        m_loginError.clear();
-                        m_isRegistering = false;
-                    }
-                    else
-                    {
-                        m_loginError = result.errorMessage;
-                        m_loginSuccess.clear();
-                    }
-                }
+                SubmitRegister(m_loginUsername, m_loginPassword.View(), m_registerEmail);
             }
             ImGui::SameLine();
             if (ImGui::Button("Back to Login", ImVec2(120, 30)))
@@ -219,25 +677,7 @@ namespace MMO
                 // AccountSystem accepts a non-owning view, so submitting does
                 // not manufacture a heap string containing the password.
                 const auto clearPassword = m_loginPassword.ClearOnScopeExit();
-                if (m_accountSys)
-                {
-                    auto result = m_accountSys->Login(m_loginUsername, m_loginPassword.View());
-                    if (result.success)
-                    {
-                        SPARK_LOG_INFO(Spark::LogCategory::Game, "Login UI: login successful for %s", m_loginUsername);
-                        m_sessionToken = result.sessionToken;
-                        m_loggedInAccountId = result.accountId;
-                        m_loginError.clear();
-                        m_loginSuccess.clear();
-                        m_state = LoginUIState::CharacterSelect;
-                        m_selectedCharIndex = -1;
-                    }
-                    else
-                    {
-                        m_loginError = result.errorMessage;
-                        m_loginSuccess.clear();
-                    }
-                }
+                SubmitLogin(m_loginUsername, m_loginPassword.View());
             }
             ImGui::SameLine();
             if (ImGui::Button("Create Account", ImVec2(120, 30)))
@@ -272,7 +712,7 @@ namespace MMO
         ImGui::Separator();
         ImGui::Spacing();
 
-        auto characters = m_charSys->GetCharacters(m_loggedInAccountId);
+        auto characters = GetVisibleCharacters();
 
         if (characters.empty())
         {
@@ -318,16 +758,7 @@ namespace MMO
             if (ImGui::Button("Enter World", ImVec2(130, 35)))
             {
                 const auto& ch = characters[m_selectedCharIndex];
-                m_accountSys->SetActiveCharacter(m_sessionToken, ch.characterId);
-                SetState(LoginUIState::EnteringWorld);
-
-                if (m_enterWorldCallback)
-                {
-                    m_enterWorldCallback(m_loggedInAccountId, ch.characterId);
-                }
-
-                SPARK_LOG_INFO(Spark::LogCategory::Game, "Login UI: entering world as %s", ch.name.c_str());
-                Spark::SimpleConsole::GetInstance().LogInfo("[MMO] Entering world as " + ch.name);
+                SubmitEnterWorld(ch.characterId, ch.name);
             }
             ImGui::SameLine();
         }
@@ -364,8 +795,7 @@ namespace MMO
                 if (ImGui::Button("Confirm?", ImVec2(80, 35)))
                 {
                     const auto& ch = characters[m_selectedCharIndex];
-                    m_charSys->DeleteCharacter(m_loggedInAccountId, ch.characterId);
-                    m_selectedCharIndex = -1;
+                    SubmitDeleteCharacter(ch.characterId);
                     m_confirmDelete = false;
                 }
                 ImGui::PopStyleColor(2);
@@ -566,16 +996,7 @@ namespace MMO
             req.appearance.bodyTypeIndex = m_bodyTypeIndex;
             req.appearance.markingIndex = m_markingIndex;
 
-            auto result = m_charSys->CreateCharacter(m_loggedInAccountId, req);
-            if (result.success)
-            {
-                m_createError.clear();
-                ReturnToCharacterSelect();
-            }
-            else
-            {
-                m_createError = result.errorMessage;
-            }
+            SubmitCreateCharacter(req);
         }
         ImGui::SameLine();
         if (ImGui::Button("Back", ImVec2(80, 35)))

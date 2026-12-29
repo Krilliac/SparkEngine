@@ -13,8 +13,9 @@
 #pragma once
 
 #include "Core/PlatformerProgress.h"
-#include "Spark/SparkSDK.h"
-#include "Utils/EventBus.h"
+#include <Spark/EventBus.h>
+#include <Spark/EventTypes.h>
+#include <Spark/SparkSDK.h>
 
 #include <string>
 #include <vector>

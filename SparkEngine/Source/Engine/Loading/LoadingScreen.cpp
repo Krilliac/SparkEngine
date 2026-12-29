@@ -28,6 +28,35 @@ namespace Spark
         m_minDisplayTime = (std::isfinite(seconds) && seconds >= 0.0f) ? seconds : 0.0f;
     }
 
+    float LoadingScreen::GetMinimumDisplayTime() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_minDisplayTime;
+    }
+
+    float LoadingScreen::GetElapsedDisplayTime() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_elapsedDisplayTime;
+    }
+
+    void LoadingScreen::AdvanceDisplayTime(float deltaSeconds)
+    {
+        if (!std::isfinite(deltaSeconds) || deltaSeconds <= 0.0f)
+        {
+            return;
+        }
+        std::lock_guard lock(m_mutex);
+        m_elapsedDisplayTime += deltaSeconds;
+    }
+
+    bool LoadingScreen::IsReadyToDismiss() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_state == LoadingState::Failed || m_state == LoadingState::Cancelled ||
+               (m_state == LoadingState::Completed && m_elapsedDisplayTime >= m_minDisplayTime);
+    }
+
     void LoadingScreen::BeginLoading(const std::string& name)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Core);
@@ -38,7 +67,7 @@ namespace Spark
         m_progress.store(0.0f);
         m_state = LoadingState::Idle;
         m_currentTaskIndex = 0;
-        m_elapsedTime = 0.0f;
+        m_elapsedDisplayTime = 0.0f;
         m_cancelled = false;
         m_completionNotified = false;
         ++m_sessionGeneration;

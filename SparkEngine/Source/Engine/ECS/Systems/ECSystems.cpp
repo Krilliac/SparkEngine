@@ -34,6 +34,8 @@
 #include <sstream>
 #include <cmath>
 #include <cstddef>
+#include <memory>
+#include <unordered_map>
 #include <unordered_set>
 
 using namespace DirectX;
@@ -96,6 +98,44 @@ namespace Spark::ECS
 
     namespace
     {
+        // Only auto-created bodies belong to the registry. A borrowed component handle may name a
+        // gameplay-owned body, or even a different body reusing a previously released address.
+        struct AutoCreatedBodies
+        {
+            std::unordered_map<entt::entity, std::weak_ptr<PhysicsBody>> bodies;
+
+            static void Remove(const std::weak_ptr<PhysicsBody>& tracked)
+            {
+                // ECS mutation and physics shutdown are serialized on the game thread. Both backends
+                // detach surviving wrappers on removal/shutdown, even if another shared_ptr keeps one alive.
+                if (auto body = tracked.lock())
+                {
+                    if (auto* owner = body->GetOwningSystem())
+                    {
+                        owner->RemoveBody(body);
+                    }
+                }
+            }
+
+            ~AutoCreatedBodies()
+            {
+                // Registry destruction need not publish per-component destroy signals.
+                for (const auto& entry : bodies)
+                {
+                    Remove(entry.second);
+                }
+            }
+        };
+
+        void OnRigidBodyDestroyed(entt::registry& registry, entt::entity entity)
+        {
+            auto& tracked = registry.ctx().get<AutoCreatedBodies>().bodies;
+            if (auto entry = tracked.extract(entity); !entry.empty())
+            {
+                AutoCreatedBodies::Remove(entry.mapped());
+            }
+        }
+
         std::unordered_set<const PhysicsBody*> BuildLivePhysicsBodySet(const PhysicsSystem& physics)
         {
             const auto& bodies = physics.GetBodies();
@@ -172,6 +212,14 @@ namespace Spark::ECS
     void PhysicsUpdateSystem::SyncBeforeStep(World& world)
     {
         SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Physics, m_physics);
+
+        auto& registry = world.GetRegistry();
+        auto* tracked = registry.ctx().find<AutoCreatedBodies>();
+        if (!tracked)
+        {
+            tracked = &registry.ctx().emplace<AutoCreatedBodies>();
+            registry.on_destroy<RigidBodyComponent>().connect<&OnRigidBodyDestroyed>();
+        }
 
         const auto liveBodies = BuildLivePhysicsBodySet(*m_physics);
         auto view = world.GetEntitiesWith<Transform, RigidBodyComponent>();
@@ -265,6 +313,10 @@ namespace Spark::ECS
                 auto body = m_physics->CreateBody(desc);
                 if (body)
                 {
+                    // A component can be reset in place without an on_destroy notification.
+                    auto& previous = tracked->bodies[entity];
+                    AutoCreatedBodies::Remove(previous);
+                    previous = body;
                     rb.physicsBodyHandle = Spark::PhysicsHandle(body.get());
                 }
                 continue;

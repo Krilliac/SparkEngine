@@ -73,6 +73,13 @@ namespace Spark
         inline constexpr int F9 = 0x78;
     } // namespace TemplateKey
 
+    enum class BuiltinStateRuleKind : uint8_t
+    {
+        DeadAIStillInCombat = 0,
+        IdleAIHasTarget = 1,
+        DeadEntityHasDynamicRigidBody = 2,
+    };
+
     /// Host-owned, game thread only (including the main-thread render callback).
     /// Intended for small starter scenes. Loading allocates staging and session storage.
     /// Strings are borrowed for the call. Handles are scoped to this context and session.
@@ -129,6 +136,28 @@ namespace Spark
         virtual bool WasMouseButtonPressed(int button) const = 0;
         virtual void GetMouseDelta(int& outDx, int& outDy) const = 0;
         virtual void SetMouseCaptured(bool captured) = 0;
+        // Preserve the shared v15 declaration layout across module migrations.
+        // clang-format off
         virtual bool IsMouseCaptured() const = 0;
+
+        virtual TemplateSceneSessionId OpenLiveWorldSession(std::string_view moduleName) = 0;
+        virtual TemplateEntityId CreateMeshProp(TemplateSceneSessionId session, std::string_view name,
+                                                std::string_view meshAssetPath,
+                                                const TemplateTransform& transform) = 0;
+        virtual bool SetMeshPropAsset(TemplateSceneSessionId session, TemplateEntityId entity,
+                                      std::string_view meshAssetPath) = 0;
+        virtual bool SetEntityColorTint(TemplateSceneSessionId session, TemplateEntityId entity,
+                                        const TemplateColorRgba& tint) = 0;
+        virtual TemplateEntityId CreateMainCamera(TemplateSceneSessionId session, std::string_view name,
+                                                  const TemplateTransform& transform, float fovDegrees,
+                                                  float nearPlane, float farPlane) = 0;
+        virtual bool DestroyOwnedEntity(TemplateSceneSessionId session, TemplateEntityId entity) = 0;
+        virtual bool AddBuiltinStateRule(std::string_view ruleName, std::string_view category, uint8_t severity,
+                                         BuiltinStateRuleKind kind) = 0;
+        virtual bool SetTimeOfDay(float hour) = 0;
+        virtual bool ConfigureSaveSystem(std::string_view saveDirectory, int maxAutoSaves) = 0;
+        virtual void StopReplayPlayback() = 0;
+        virtual bool LoadLocalizationLanguage(std::string_view languageCode, std::string_view relativeFilePath) = 0;
+        // clang-format on
     };
 } // namespace Spark

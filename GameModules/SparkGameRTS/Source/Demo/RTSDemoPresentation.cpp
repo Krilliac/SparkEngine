@@ -7,14 +7,13 @@
 
 #include "Building/RTSBuildingSystem.h"
 #include "Command/RTSCommandSystem.h"
-#include "Engine/ECS/Components.h"
 #include "FogOfWar/RTSFogOfWarSystem.h"
-#include "Input/InputManager.h"
 #include "Match/RTSMatchSystem.h"
 #include "Resource/RTSResourceSystem.h"
 #include "Simulation/RTSSkirmishSimulation.h"
 #include "Unit/RTSUnitSystem.h"
-#include "Spark/ModuleLog.h"
+#include <Spark/IEngineContext.h>
+#include <format>
 
 #ifdef SPARK_HAS_IMGUI
 #include <Spark/UiTheme.h>
@@ -43,15 +42,52 @@ namespace RTS
             KIT_RALLY_FLAG = 1,
             KIT_RESOURCE_NODE = 2,
             KIT_SELECTION_MARKER = 3,
+            KIT_UNIT_BODY = 4,
+            KIT_GROUND = 5,
         };
 
-        struct KitPlacement
+        Spark::TemplateTransform AtCell(float x, float y, float yaw = 0.0f)
         {
-            const char* meshPath;
-            float gridX;
-            float gridY;
-            float yawDegrees;
-        };
+            return {x * METERS_PER_CELL, 0, y * METERS_PER_CELL, 0, yaw, 0, 1, 1, 1};
+        }
+
+        Spark::TemplateColorRgba FactionTint(RTSFaction faction)
+        {
+            if (faction == RTSFaction::Human)
+            {
+                return {0.22f, 0.58f, 0.96f, 1.0f};
+            }
+            if (faction == RTSFaction::Sentinel)
+            {
+                return {0.95f, 0.72f, 0.20f, 1.0f};
+            }
+            return {0.90f, 0.25f, 0.28f, 1.0f};
+        }
+
+        const char* UnitTypeName(RTSUnitType type)
+        {
+            switch (type)
+            {
+            case RTSUnitType::Worker:
+                return "Worker";
+            case RTSUnitType::Marine:
+                return "Marine";
+            case RTSUnitType::Tank:
+                return "Tank";
+            case RTSUnitType::Flyer:
+                return "Flyer";
+            case RTSUnitType::Scout:
+                return "Scout";
+            case RTSUnitType::Hero:
+                return "Hero";
+            case RTSUnitType::Medic:
+                return "Medic";
+            case RTSUnitType::Siege:
+                return "Siege";
+            default:
+                return "Unit";
+            }
+        }
 
 #ifdef SPARK_HAS_IMGUI
         constexpr ImU32 PackRtsCol(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255)
@@ -87,31 +123,6 @@ namespace RTS
                 return PackRtsCol(239, 82, 112);
             default:
                 return PackRtsCol(210, 210, 210);
-            }
-        }
-
-        const char* UnitTypeName(RTSUnitType type)
-        {
-            switch (type)
-            {
-            case RTSUnitType::Worker:
-                return "Worker";
-            case RTSUnitType::Marine:
-                return "Marine";
-            case RTSUnitType::Tank:
-                return "Tank";
-            case RTSUnitType::Flyer:
-                return "Flyer";
-            case RTSUnitType::Scout:
-                return "Scout";
-            case RTSUnitType::Hero:
-                return "Hero";
-            case RTSUnitType::Medic:
-                return "Medic";
-            case RTSUnitType::Siege:
-                return "Siege";
-            default:
-                return "Unit";
             }
         }
 
@@ -187,6 +198,7 @@ namespace RTS
                                          RTSCommandSystem* commands, RTSFogOfWarSystem* fog, RTSMatchSystem* match,
                                          RTSSkirmishSimulation* simulation)
     {
+        RemoveKitProps();
         m_context = context;
         m_units = units;
         m_buildings = buildings;
@@ -221,12 +233,13 @@ namespace RTS
 
         SelectUnitType(RTSUnitType::Marine);
         m_waypointIndex = 0;
+        SyncKitProps();
         return true;
     }
 
     bool RTSDemoPresentation::IsPressed(int key, bool& heldState) const
     {
-        InputManager* input = m_context ? m_context->GetInput() : nullptr;
+        auto* input = m_context ? m_context->GetTemplateSceneService() : nullptr;
         const bool isDown = input && input->IsKeyDown(key);
         const bool pressed = isDown && !heldState;
         heldState = isDown;
@@ -236,17 +249,29 @@ namespace RTS
     void RTSDemoPresentation::UpdateInput()
     {
         if (IsPressed('1', m_workerHeld))
+        {
             SelectUnitType(RTSUnitType::Worker);
+        }
         if (IsPressed('2', m_marineHeld))
+        {
             SelectUnitType(RTSUnitType::Marine);
+        }
         if (IsPressed('3', m_tankHeld))
+        {
             SelectUnitType(RTSUnitType::Tank);
+        }
         if (IsPressed('H', m_holdHeld))
+        {
             HoldSelection();
+        }
         if (IsPressed('S', m_stopHeld))
+        {
             StopSelection();
+        }
         if (IsPressed('R', m_restartHeld))
+        {
             Reset();
+        }
 
         if (IsPressed('M', m_moveHeld))
         {
@@ -261,38 +286,52 @@ namespace RTS
     void RTSDemoPresentation::SelectUnitType(RTSUnitType type)
     {
         if (m_commands)
+        {
             m_commands->SelectAllOfType(type, PLAYER_FACTION);
+        }
     }
 
     void RTSDemoPresentation::SelectArmy()
     {
         if (!m_units || !m_commands)
+        {
             return;
+        }
         m_commands->DeselectAll();
         for (uint32_t unitId : m_units->GetUnitsByFaction(PLAYER_FACTION))
         {
             const UnitData* unit = m_units->GetUnit(unitId);
             if (unit && unit->type != RTSUnitType::Worker)
+            {
                 m_commands->AddToSelection(unitId);
+            }
         }
     }
 
     bool RTSDemoPresentation::MoveSelection(float x, float y, bool queued)
     {
         if (!m_commands || !std::isfinite(x) || !std::isfinite(y))
+        {
             return false;
+        }
         x = std::clamp(x, 0.0f, static_cast<float>(DEMO_MAP_SIZE - 1));
         y = std::clamp(y, 0.0f, static_cast<float>(DEMO_MAP_SIZE - 1));
         const auto selection = m_commands->GetSelection();
         if (selection.empty())
+        {
             return false;
+        }
         const UnitCommand command{RTSCommandType::Move, x, y, 0};
         for (uint32_t unitId : selection)
         {
             if (queued)
+            {
                 m_commands->QueueCommand(unitId, command);
+            }
             else
+            {
                 m_commands->IssueCommand(unitId, command);
+            }
         }
         char msg[80];
         std::snprintf(msg, sizeof(msg), "%sMove order -> (%.0f, %.0f) [%zu units]", queued ? "Queued " : "", x, y,
@@ -304,19 +343,27 @@ namespace RTS
     bool RTSDemoPresentation::AttackMoveSelection(float x, float y, bool queued)
     {
         if (!m_commands || !std::isfinite(x) || !std::isfinite(y))
+        {
             return false;
+        }
         x = std::clamp(x, 0.0f, static_cast<float>(DEMO_MAP_SIZE - 1));
         y = std::clamp(y, 0.0f, static_cast<float>(DEMO_MAP_SIZE - 1));
         const auto selection = m_commands->GetSelection();
         if (selection.empty())
+        {
             return false;
+        }
         const UnitCommand command{RTSCommandType::Attack, x, y, 0};
         for (uint32_t unitId : selection)
         {
             if (queued)
+            {
                 m_commands->QueueCommand(unitId, command);
+            }
             else
+            {
                 m_commands->IssueCommand(unitId, command);
+            }
         }
         char msg[80];
         std::snprintf(msg, sizeof(msg), "%sAttack-Move -> (%.0f, %.0f) [%zu units]", queued ? "Queued " : "", x, y,
@@ -328,7 +375,9 @@ namespace RTS
     bool RTSDemoPresentation::HoldSelection()
     {
         if (!m_commands || m_commands->GetSelection().empty())
+        {
             return false;
+        }
         m_commands->IssueCommandToSelection({RTSCommandType::Hold, 0.0f, 0.0f, 0});
         m_lastOrderFeedback = "Hold Position issued";
         return true;
@@ -337,7 +386,9 @@ namespace RTS
     bool RTSDemoPresentation::StopSelection()
     {
         if (!m_commands || m_commands->GetSelection().empty())
+        {
             return false;
+        }
         m_commands->IssueCommandToSelection({RTSCommandType::Stop, 0.0f, 0.0f, 0});
         m_lastOrderFeedback = "Stop order issued";
         return true;
@@ -351,7 +402,9 @@ namespace RTS
     bool RTSDemoPresentation::TrainUnit(RTSUnitType unitType)
     {
         if (!m_buildings)
+        {
             return false;
+        }
         const RTSBuildingType desiredProducer =
             (unitType == RTSUnitType::Worker)
                 ? RTSBuildingType::CommandCenter
@@ -360,7 +413,9 @@ namespace RTS
         {
             const BuildingData* building = m_buildings->GetBuilding(buildingId);
             if (!building || !building->constructionComplete)
+            {
                 continue;
+            }
             if (building->type == desiredProducer ||
                 (unitType == RTSUnitType::Tank && building->type == RTSBuildingType::Barracks))
             {
@@ -376,124 +431,199 @@ namespace RTS
         return false;
     }
 
+    void RTSDemoPresentation::SyncCamera(Spark::ITemplateSceneService& scene)
+    {
+        // Follow the selected squad, falling back to the midpoint of the starting base.
+        float x = 0.0f;
+        float z = 0.0f;
+        float count = 0.0f;
+        for (const auto id : m_commands->GetSelection())
+        {
+            const auto* unit = m_units->GetUnit(id);
+            if (unit && unit->health > 0.0f && unit->state != RTSUnitState::Dead)
+            {
+                x += unit->posX;
+                z += unit->posY;
+                count += 1.0f;
+                StageProp(scene, KIT_SELECTION_MARKER, id, "Assets/Models/RTS/Kit/unit_marker.obj",
+                          AtCell(unit->posX, unit->posY));
+            }
+        }
+        const float focusX = (count > 0 ? x / count : 23.5f) * METERS_PER_CELL;
+        const float focusZ = (count > 0 ? z / count : 18.5f) * METERS_PER_CELL;
+        const Spark::TemplateTransform view{focusX - 18.0f, 46.0f, focusZ - 42.0f, 45.2f, 23.2f, 0, 1, 1, 1};
+        if (!scene.HasCamera(m_session, m_camera) || !scene.SetTransform(m_session, m_camera, view))
+        {
+            scene.DestroyOwnedEntity(m_session, m_camera);
+            m_camera = scene.CreateMainCamera(m_session, "RTS_BattlefieldCamera", view, 52.0f, 0.5f, 1200.0f);
+        }
+    }
+
+    void RTSDemoPresentation::StageProp(Spark::ITemplateSceneService& scene, uint8_t kind, uint32_t id,
+                                        std::string_view asset, const Spark::TemplateTransform& transform,
+                                        const Spark::TemplateColorRgba* tint)
+    {
+        auto& prop = m_kitProps[{kind, id}];
+        prop.present = true;
+        if (!scene.HasMeshRenderer(m_session, prop.entity) || !scene.SetTransform(m_session, prop.entity, transform))
+        {
+            scene.DestroyOwnedEntity(m_session, prop.entity);
+            const auto name = kind == KIT_GROUND      ? std::string("RTS_BattlefieldGround")
+                              : kind == KIT_UNIT_BODY ? std::format("RTS_Unit_{}", id)
+                                                      : std::format("RTS_KitProp_{}_{}", kind, id);
+            prop.entity = scene.CreateMeshProp(m_session, name, asset, transform);
+        }
+        else if (prop.asset != asset)
+        {
+            scene.SetMeshPropAsset(m_session, prop.entity, asset);
+        }
+        prop.asset = asset;
+        if (tint)
+        {
+            scene.SetEntityColorTint(m_session, prop.entity, *tint);
+        }
+    }
+
     void RTSDemoPresentation::SyncKitProps()
     {
-        World* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world || !m_units || !m_buildings || !m_resources || !m_commands)
+        auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (!scene || !m_units || !m_buildings || !m_resources || !m_commands)
+        {
             return;
+        }
+        if (!scene->IsSessionActive(m_session))
+        {
+            RemoveKitProps();
+            m_session = scene->OpenLiveWorldSession("SparkGameRTS");
+            if (m_session == Spark::InvalidTemplateSceneSession)
+            {
+                return;
+            }
+        }
 
-        // The player's structures carry the Azure (faction 1) kit, every opponent the Crimson (faction 2) variants.
-        std::map<std::pair<uint8_t, uint32_t>, KitPlacement> wanted;
+        SyncCamera(*scene);
+        constexpr float span = DEMO_MAP_SIZE * METERS_PER_CELL;
+        constexpr Spark::TemplateColorRgba groundTint{0.22f, 0.28f, 0.20f, 1.0f};
+        StageProp(*scene, KIT_GROUND, 0, "__spark_primitive_ground__.obj",
+                  {span * 0.5f, -0.05f, span * 0.5f, 0, 0, 0, span * 1.4f, 1, span * 1.4f}, &groundTint);
+
         for (const RTSFaction faction : {RTSFaction::Human, RTSFaction::Sentinel, RTSFaction::Swarm})
         {
             const bool player = faction == PLAYER_FACTION;
-            for (uint32_t buildingId : m_buildings->GetBuildingsByFaction(faction))
+            for (const auto id : m_buildings->GetBuildingsByFaction(faction))
             {
-                const BuildingData* building = m_buildings->GetBuilding(buildingId);
-                if (!building)
+                const auto* building = m_buildings->GetBuilding(id);
+                if (!building || building->health <= 0.0f)
+                {
                     continue;
-                // Fronts (+Z) face the map centre: bases in the south half look north, the others south.
+                }
                 const float yaw = building->posY < DEMO_MAP_SIZE / 2.0f ? 0.0f : 180.0f;
+                const auto pose = AtCell(building->posX, building->posY, yaw);
                 if (building->type == RTSBuildingType::CommandCenter)
                 {
-                    wanted[{KIT_STRUCTURE, buildingId}] = {player ? "Assets/Models/RTS/Kit/command_center.obj"
-                                                                  : "Assets/Models/RTS/Kit/command_center_crimson.obj",
-                                                           building->posX, building->posY, yaw};
+                    StageProp(*scene, KIT_STRUCTURE, id,
+                              player ? "Assets/Models/RTS/Kit/command_center.obj"
+                                     : "Assets/Models/RTS/Kit/command_center_crimson.obj",
+                              pose);
                 }
                 else if (building->type == RTSBuildingType::Barracks)
                 {
-                    wanted[{KIT_STRUCTURE, buildingId}] = {player ? "Assets/Models/RTS/Kit/barracks.obj"
-                                                                  : "Assets/Models/RTS/Kit/barracks_crimson.obj",
-                                                           building->posX, building->posY, yaw};
-                    // The rally flag marks the cell where RTSBuildingSystem spawns finished units (pos + 2).
-                    wanted[{KIT_RALLY_FLAG, buildingId}] = {player ? "Assets/Models/RTS/Kit/rally_flag.obj"
-                                                                   : "Assets/Models/RTS/Kit/rally_flag_crimson.obj",
-                                                            building->posX + 2.0f, building->posY + 2.0f, yaw};
+                    StageProp(*scene, KIT_STRUCTURE, id,
+                              player ? "Assets/Models/RTS/Kit/barracks.obj"
+                                     : "Assets/Models/RTS/Kit/barracks_crimson.obj",
+                              pose);
+                    StageProp(*scene, KIT_RALLY_FLAG, id,
+                              player ? "Assets/Models/RTS/Kit/rally_flag.obj"
+                                     : "Assets/Models/RTS/Kit/rally_flag_crimson.obj",
+                              AtCell(building->posX + 2.0f, building->posY + 2.0f, yaw));
                 }
             }
+
+            const auto tint = FactionTint(faction);
+            for (const auto id : m_units->GetUnitsByFaction(faction))
+            {
+                const auto* unit = m_units->GetUnit(id);
+                if (!unit || unit->state == RTSUnitState::Dead || unit->health <= 0.0f)
+                {
+                    continue;
+                }
+                const bool flyer = unit->type == RTSUnitType::Flyer;
+                const bool vehicle = flyer || unit->type == RTSUnitType::Tank || unit->type == RTSUnitType::Siege;
+                auto body = AtCell(unit->posX, unit->posY);
+                body.posY = flyer ? 4.5f : 0.9f;
+                body.scaleX = vehicle ? 2.4f : 1.2f;
+                body.scaleY = flyer ? 0.9f : 1.8f;
+                body.scaleZ = vehicle ? 3.0f : 1.2f;
+                StageProp(*scene, KIT_UNIT_BODY, id,
+                          vehicle ? "__spark_primitive_Cube.obj" : "__spark_primitive_Cylinder.obj", body, &tint);
+            }
         }
-        for (const auto& [nodeId, node] : m_resources->GetNodes())
+        for (const auto& [id, node] : m_resources->GetNodes())
         {
             if (node.remaining > 0)
-                wanted[{KIT_RESOURCE_NODE, nodeId}] = {"Assets/Models/RTS/Kit/resource_node.obj", node.posX, node.posY,
-                                                       0.0f};
-        }
-        for (uint32_t unitId : m_commands->GetSelection())
-        {
-            if (const UnitData* unit = m_units->GetUnit(unitId))
-                wanted[{KIT_SELECTION_MARKER, unitId}] = {"Assets/Models/RTS/Kit/unit_marker.obj", unit->posX,
-                                                          unit->posY, 0.0f};
+            {
+                StageProp(*scene, KIT_RESOURCE_NODE, id, "Assets/Models/RTS/Kit/resource_node.obj",
+                          AtCell(node.posX, node.posY));
+            }
         }
 
-        // Drop props whose structure, node or selection is gone, then create or move the rest.
-        size_t landmarksChanged = 0; // structures, flags and nodes (selection markers churn with every click)
+        // Reuse the map between frames. Only spawns and removals change its storage.
         for (auto it = m_kitProps.begin(); it != m_kitProps.end();)
         {
-            if (wanted.contains(it->first))
+            if (it->second.present)
             {
+                it->second.present = false;
                 ++it;
-                continue;
             }
-            const auto entity = static_cast<EntityID>(it->second);
-            if (world->GetRegistry().valid(entity))
-                world->DestroyEntity(entity);
-            landmarksChanged += it->first.first != KIT_SELECTION_MARKER;
-            it = m_kitProps.erase(it);
-        }
-        for (const auto& [key, placement] : wanted)
-        {
-            auto [it, inserted] = m_kitProps.try_emplace(key, 0u);
-            auto entity = static_cast<EntityID>(it->second);
-            if (inserted || !world->GetRegistry().valid(entity))
+            else
             {
-                entity = world->CreateEntity("RTS_KitProp");
-                world->AddComponent<Transform>(entity);
-                world->AddComponent<MeshRenderer>(entity);
-                it->second = static_cast<uint32_t>(entity);
-                landmarksChanged += key.first != KIT_SELECTION_MARKER;
+                scene->DestroyOwnedEntity(m_session, it->second.entity);
+                it = m_kitProps.erase(it);
             }
-            Transform* transform = world->GetComponent<Transform>(entity);
-            MeshRenderer* renderer = world->GetComponent<MeshRenderer>(entity);
-            if (!transform || !renderer)
-                continue;
-            const DirectX::XMFLOAT3 position{placement.gridX * METERS_PER_CELL, 0.0f,
-                                             placement.gridY * METERS_PER_CELL};
-            if (renderer->meshPath != placement.meshPath || transform->position.x != position.x ||
-                transform->position.z != position.z || transform->rotation.y != placement.yawDegrees)
-            {
-                transform->position = position;
-                transform->rotation = {0.0f, placement.yawDegrees, 0.0f};
-                renderer->meshPath = placement.meshPath;
-                renderer->worldMatrixDirty = true;
-            }
-        }
-        if (landmarksChanged > 0)
-        {
-            Spark::ModuleLog::Info(m_context, "[RTS] Kit: {} props staged from Assets/Models/RTS/Kit",
-                                   m_kitProps.size());
         }
     }
 
     void RTSDemoPresentation::RemoveKitProps()
     {
-        World* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        if (m_context && m_session != Spark::InvalidTemplateSceneSession)
         {
-            for (const auto& [key, entityId] : m_kitProps)
+            if (auto* scene = m_context->GetTemplateSceneService())
             {
-                const auto entity = static_cast<EntityID>(entityId);
-                if (world->GetRegistry().valid(entity))
-                    world->DestroyEntity(entity);
+                scene->CloseSession(m_session);
             }
         }
+        m_session = Spark::InvalidTemplateSceneSession;
+        m_camera = Spark::InvalidTemplateEntity;
         m_kitProps.clear();
+    }
+
+    void RTSDemoPresentation::RenderBattlefield()
+    {
+        // The generic host fallback may have no project root when launched without a scene file.
+        // Render through this session so authored kit meshes resolve alongside procedural units.
+        auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (scene && m_camera != Spark::InvalidTemplateEntity)
+        {
+            scene->RenderSession(m_session, m_camera);
+        }
+    }
+
+    void RTSDemoPresentation::ResizeViewport(int width, int height)
+    {
+        auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (scene && m_session != Spark::InvalidTemplateSceneSession)
+        {
+            scene->ResizeViewport(m_session, width, height);
+        }
     }
 
     void RTSDemoPresentation::RenderUI()
     {
 #ifdef SPARK_HAS_IMGUI
         if (!m_units || !m_buildings || !m_resources || !m_commands || !m_fog || !m_match)
+        {
             return;
+        }
 
         using Spark::Ui::Sdk::UiRole;
         const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -501,8 +631,10 @@ namespace RTS
         {
             ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + RtsPx(16.0f), vp->WorkPos.y + RtsPx(16.0f)),
                                     ImGuiCond_FirstUseEver);
-            const ImVec2 initSz(RtsPx(820.0f), RtsPx(590.0f));
-            ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
+            // Keep the squad visible under the status strip until the player opens the command deck.
+            const float width = std::min(RtsPx(820.0f), vp->WorkSize.x - RtsPx(32.0f));
+            const float height = m_showTacticalMap ? std::min(RtsPx(590.0f), vp->WorkSize.y - RtsPx(32.0f)) : 0.0f;
+            ImGui::SetNextWindowSize(ImVec2(width, height));
         }
 
         if (ImGui::Begin("RTS Tactical Command & Battlefield"))
@@ -547,15 +679,23 @@ namespace RTS
                                    "Free supply: %d  |  Next harvest: %.1f s", resources->FreeSupply(),
                                    RTSResourceSystem::GATHER_INTERVAL - m_resources->GetGatherTimer());
             }
-            ImGui::TextDisabled("LMB Select (Shift+LMB Add) | RMB Move (Shift+RMB Queue) | 1 Workers | 2 Marines | 3 "
-                                "Tanks | M Waypoint | H Hold | S Stop | R Reset");
+            if (ImGui::SmallButton(m_showTacticalMap ? "Close tactical map" : "Tactical map & orders"))
+            {
+                m_showTacticalMap = !m_showTacticalMap;
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("1 Workers | 2 Marines | 3 Tanks | M Waypoint | H Hold | S Stop | R Reset");
+            if (m_showTacticalMap)
+            {
+                ImGui::TextDisabled("LMB Select (Shift+LMB Add) | RMB Move (Shift+RMB Queue)");
+            }
             if (!m_lastOrderFeedback.empty())
             {
                 ImGui::TextColored(warnCol, "Order > %s", m_lastOrderFeedback.c_str());
             }
             ImGui::Separator();
 
-            if (ImGui::BeginTable("##rts_command_layout", 2, ImGuiTableFlags_SizingStretchProp))
+            if (m_showTacticalMap && ImGui::BeginTable("##rts_command_layout", 2, ImGuiTableFlags_SizingStretchProp))
             {
                 ImGui::TableSetupColumn("Battlefield", ImGuiTableColumnFlags_WidthStretch, 1.25f);
                 ImGui::TableSetupColumn("CommandDeck", ImGuiTableColumnFlags_WidthStretch, 1.0f);
@@ -588,16 +728,24 @@ namespace RTS
         // --- Quick Control Groups ---
         ImGui::TextColored(accentCol, "CONTROL GROUPS");
         if (ImGui::SmallButton("[1] Workers"))
+        {
             SelectUnitType(RTSUnitType::Worker);
+        }
         ImGui::SameLine();
         if (ImGui::SmallButton("[2] Marines"))
+        {
             SelectUnitType(RTSUnitType::Marine);
+        }
         ImGui::SameLine();
         if (ImGui::SmallButton("[3] Tanks"))
+        {
             SelectUnitType(RTSUnitType::Tank);
+        }
         ImGui::SameLine();
         if (ImGui::SmallButton("All Army"))
+        {
             SelectArmy();
+        }
 
         ImGui::Separator();
 
@@ -632,17 +780,27 @@ namespace RTS
             {
                 const UnitData* u = m_units->GetUnit(id);
                 if (!u)
+                {
                     continue;
+                }
                 totalHp += std::max(0.0f, u->health);
                 totalMaxHp += std::max(0.0f, u->maxHealth);
                 if (u->type == RTSUnitType::Worker)
+                {
                     ++workers;
+                }
                 else if (u->type == RTSUnitType::Marine)
+                {
                     ++marines;
+                }
                 else if (u->type == RTSUnitType::Tank)
+                {
                     ++tanks;
+                }
                 else
+                {
                     ++others;
+                }
             }
             ImGui::Text("Marines: %u  |  Tanks: %u  |  Workers: %u", marines, tanks, workers);
             if (others > 0)
@@ -723,7 +881,9 @@ namespace RTS
         {
             const BuildingData* b = m_buildings->GetBuilding(bId);
             if (!b)
+            {
                 continue;
+            }
             ImGui::PushID(static_cast<int>(bId));
             ImGui::Text("%s #%u (HP %.0f/%.0f)", BuildingTypeName(b->type), b->buildingId, b->health, b->maxHealth);
             const ImVec2 prodBarSz(RtsPx(230.0f), RtsPx(14.0f));
@@ -800,7 +960,9 @@ namespace RTS
         {
             (void)nodeId;
             if (!m_fog->IsExplored(PLAYER_FACTION, node.posX, node.posY))
+            {
                 continue;
+            }
             const ImVec2 center = toScreen(node.posX, node.posY);
             const ImU32 color =
                 node.type == RTSResourceType::Minerals ? PackRtsCol(79, 218, 255) : PackRtsCol(87, 235, 143);
@@ -818,7 +980,9 @@ namespace RTS
                 const BuildingData* building = m_buildings->GetBuilding(buildingId);
                 if (!building ||
                     (faction != PLAYER_FACTION && !m_fog->IsVisible(PLAYER_FACTION, building->posX, building->posY)))
+                {
                     continue;
+                }
                 const ImVec2 center = toScreen(building->posX, building->posY);
                 const float half = RtsPx(8.0f);
                 drawList->AddRectFilled(ImVec2(center.x - half, center.y - half),
@@ -839,7 +1003,9 @@ namespace RTS
             {
                 const UnitData* unit = m_units->GetUnit(unitId);
                 if (!unit || (faction != PLAYER_FACTION && !m_fog->IsVisible(PLAYER_FACTION, unit->posX, unit->posY)))
+                {
                     continue;
+                }
                 const ImVec2 center = toScreen(unit->posX, unit->posY);
                 const float radius = RtsPx(unit->type == RTSUnitType::Tank ? 6.0f : 4.5f);
                 const bool isSelected = std::ranges::find(selection, unitId) != selection.end();
@@ -875,7 +1041,9 @@ namespace RTS
                 const RTSVisibility visibility =
                     m_fog->GetVisibilityAtPosition(PLAYER_FACTION, x + fogStep * 0.5f, y + fogStep * 0.5f);
                 if (visibility == RTSVisibility::Visible)
+                {
                     continue;
+                }
                 const ImVec2 topLeft = toScreen(static_cast<float>(x), static_cast<float>(y + fogStep));
                 const ImVec2 bottomRight = toScreen(static_cast<float>(x + fogStep), static_cast<float>(y));
                 drawList->AddRectFilled(topLeft, bottomRight,
@@ -892,7 +1060,9 @@ namespace RTS
             {
                 const UnitData* unit = m_units->GetUnit(unitId);
                 if (!unit)
+                {
                     continue;
+                }
                 const float distance = std::hypot(unit->posX - world[0], unit->posY - world[1]);
                 if (distance < nearestDistance)
                 {
@@ -903,20 +1073,30 @@ namespace RTS
             if (nearestUnit != 0)
             {
                 if (ImGui::GetIO().KeyShift)
+                {
                     m_commands->AddToSelection(nearestUnit);
+                }
                 else
+                {
                     m_commands->Select(nearestUnit);
+                }
             }
             else if (!ImGui::GetIO().KeyShift)
+            {
                 m_commands->DeselectAll();
+            }
         }
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
         {
             const auto world = toWorld(ImGui::GetMousePos());
             if (ImGui::GetIO().KeyCtrl)
+            {
                 AttackMoveSelection(world[0], world[1], ImGui::GetIO().KeyShift);
+            }
             else
+            {
                 MoveSelection(world[0], world[1], ImGui::GetIO().KeyShift);
+            }
         }
         drawList->PopClipRect();
 #endif

@@ -7,11 +7,17 @@
 #include "Engine/Cinematic/Sequencer.h"
 #include "Engine/Destruction/DestructionSystem.h"
 #include "Engine/Dialogue/DialogueSystem.h"
+#include "Engine/Localization/LocalizationSystem.h"
 #include "Engine/Replay/ReplaySystem.h"
 #include "Engine/SaveSystem/SaveSystem.h"
+#include "Core/RuntimePackage.h"
+#include "Engine/World/TimeOfDaySystem.h"
 #include "Game/TemplateRuntime.h"
+#include "Graphics/ProjectAssetPath.h"
+#include <Spark/IStateValidation.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <string>
 #include <unordered_set>
@@ -65,47 +71,154 @@ namespace
         std::error_code ec;
         const auto resolved = fs::weakly_canonical(path, ec);
         if (ec)
+        {
             return false;
+        }
         const auto relative = resolved.lexically_relative(root);
         return !relative.empty() && !relative.is_absolute() && *relative.begin() != "..";
     }
 
+    bool IsFinite(const TemplateTransform& t)
+    {
+        return std::isfinite(t.posX) && std::isfinite(t.posY) && std::isfinite(t.posZ) && std::isfinite(t.rotX) &&
+               std::isfinite(t.rotY) && std::isfinite(t.rotZ) && std::isfinite(t.scaleX) && std::isfinite(t.scaleY) &&
+               std::isfinite(t.scaleZ);
+    }
+
+    void AssignTransform(Transform& target, const TemplateTransform& t)
+    {
+        target.position = {t.posX, t.posY, t.posZ};
+        target.rotation = {t.rotX, t.rotY, t.rotZ};
+        target.scale = {t.scaleX, t.scaleY, t.scaleZ};
+    }
+
+    // Keep the member lookup dependent until the matching renderer ships.
+    template <typename Renderer> void ApplyTint(Renderer& mesh, const TemplateColorRgba& tint)
+    {
+        if constexpr (requires(Renderer& r) { r.baseColorTint; })
+        {
+            mesh.baseColorTint = {tint.r, tint.g, tint.b, tint.a};
+        }
+    }
+
+    struct TemplateSessionOwnerTag
+    {
+        uint64_t sessionNonce = 0;
+    };
+
+    uint64_t NextTemplateSessionNonce()
+    {
+        static std::atomic<uint64_t> counter{0};
+        return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+
     struct TemplateSession
     {
-        explicit TemplateSession(std::string_view module) : name(module) {}
+        explicit TemplateSession(std::string_view module) : name(module), sessionNonce(NextTemplateSessionNonce()) {}
 
         std::string name;
+        uint64_t sessionNonce = 0;
         std::string projectRootUtf8;
         Templates::TemplateRuntimeScene scene;
-        // The legacy bridge validates generations but accepts any live world ID.
-        // Keep a session-local membership index for the public handle boundary.
+        World* liveWorld = nullptr;
+        std::unique_ptr<Spark::WorldMeshCache> liveCache;
+        GraphicsEngine* cacheOwner = nullptr;
+        float aspect = 16.0f / 9.0f;
         std::unordered_set<TemplateEntityId> owned;
 
-        template <class T> const T* Get(TemplateEntityId id) const
+        World* GetWorld() { return liveWorld ? liveWorld : scene.GetWorld(); }
+        const World* GetWorld() const { return liveWorld ? liveWorld : scene.GetWorld(); }
+
+        bool Owns(TemplateEntityId id) const
         {
-            return owned.contains(id) ? scene.Get<T>(id) : nullptr;
+            const auto* world = GetWorld();
+            if (!world || !owned.contains(id))
+            {
+                return false;
+            }
+            const auto entity = static_cast<EntityID>(id);
+            const auto& registry = world->GetRegistry();
+            if (!registry.valid(entity))
+            {
+                return false;
+            }
+            const auto* tag = registry.try_get<TemplateSessionOwnerTag>(entity);
+            return tag && tag->sessionNonce == sessionNonce;
+        }
+
+        void TagOwnedEntity(World& world, EntityID entity) const
+        {
+            world.GetRegistry().emplace_or_replace<TemplateSessionOwnerTag>(entity,
+                                                                            TemplateSessionOwnerTag{sessionNonce});
+        }
+
+        ~TemplateSession()
+        {
+            // The bridge retires file-backed entities in reverse creation order. Any remaining
+            // tagged IDs belong to props, cameras and sprites created through this session; an
+            // in-place registry reload strips TemplateSessionOwnerTag so recycled IDs are untouched.
+            auto* world = GetWorld();
+            scene.Unload();
+            if (world)
+            {
+                for (const auto id : owned)
+                {
+                    if (Owns(id))
+                    {
+                        world->DestroyEntity(static_cast<EntityID>(id));
+                    }
+                }
+            }
+        }
+
+        template <class T> T* Get(TemplateEntityId id)
+        {
+            auto* world = GetWorld();
+            if (!Owns(id))
+            {
+                return nullptr;
+            }
+            return world->GetComponent<T>(static_cast<EntityID>(id));
+        }
+
+        EntityID Create(std::string_view entityName, const TemplateTransform& transform)
+        {
+            auto* world = GetWorld();
+            const auto entity = world->CreateEntity(std::string(entityName));
+            TagOwnedEntity(*world, entity);
+            owned.insert(static_cast<TemplateEntityId>(entity));
+            AssignTransform(world->AddComponent<Transform>(entity), transform);
+            return entity;
         }
 
         bool Load(EngineContext& context, const char* const* paths, size_t count)
         {
             auto* world = context.GetWorld();
-            if (!world || !paths || !count || scene.IsActive())
+            if (!world || !paths || !count || GetWorld())
+            {
                 return false;
+            }
 
             std::error_code ec;
             const auto root = fs::current_path(ec);
             if (ec)
+            {
                 return false;
+            }
             const auto canonicalRoot = fs::canonical(root, ec);
             if (ec)
+            {
                 return false;
+            }
 
             // Append runs synchronously on the game thread. Compare complete versioned
             // IDs, including unnamed entities and recycled slots, never names or indices.
             auto& entities = world->GetRegistry().storage<entt::entity>();
             std::unordered_set<TemplateEntityId> existing;
             for (auto&& [id] : entities.each())
+            {
                 existing.insert(static_cast<TemplateEntityId>(id));
+            }
 
             const auto accept = [&](const Templates::TemplateRuntimeScene& staged)
             {
@@ -114,20 +227,35 @@ namespace
                 {
                     const auto raw = static_cast<TemplateEntityId>(id);
                     if (existing.contains(raw))
+                    {
                         continue;
+                    }
                     owned.insert(raw);
                     if (staged.Get<::Camera>(raw) && staged.Get<::Transform>(raw))
+                    {
                         hasCamera = true;
+                    }
                 }
                 if (!hasCamera)
+                {
                     owned.clear();
+                }
+                else
+                {
+                    for (const auto raw : owned)
+                    {
+                        TagOwnedEntity(*world, static_cast<EntityID>(raw));
+                    }
+                }
                 return hasCamera;
             };
 
             for (size_t i = 0; i < count; ++i)
             {
                 if (!paths[i] || !*paths[i])
+                {
                     continue;
+                }
                 const std::string_view utf8(paths[i]);
                 fs::path relative;
                 try
@@ -140,14 +268,18 @@ namespace
                 }
                 if (relative.has_root_path() || relative.extension() != ".sparkscene" ||
                     std::ranges::find(relative, "..") != relative.end())
+                {
                     continue;
+                }
 
                 const auto candidate = root / relative;
                 auto backup = candidate;
                 backup += ".bak";
                 if (!fs::is_regular_file(candidate, ec) || !IsProjectFile(canonicalRoot, candidate) ||
                     !IsProjectFile(canonicalRoot, backup))
+                {
                     continue;
+                }
                 if (scene.Load(&context, name, {relative}, accept))
                 {
                     const auto utf8Root = scene.GetProjectRoot().generic_u8string();
@@ -168,15 +300,19 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
 
     void DetachWorld() override
     {
-        std::erase_if(m_sessions, [](const auto& entry) { return entry.second.scene.IsActive(); });
+        std::erase_if(m_sessions, [](const auto& entry) { return entry.second.GetWorld() != nullptr; });
     }
 
     TemplateSceneSessionId OpenSession(std::string_view moduleName) override
     {
         if (moduleName.empty() || moduleName.find_first_of("\r\n") != std::string_view::npos)
+        {
             return InvalidTemplateSceneSession;
+        }
         while (!m_next || m_sessions.contains(m_next))
+        {
             ++m_next;
+        }
         const auto id = m_next++;
         m_sessions.try_emplace(id, moduleName);
         return id;
@@ -188,24 +324,34 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         return it != m_sessions.end() && it->second.Load(m_context, paths, count);
     }
 
-    // TemplateRuntimeScene's destructor releases its mesh cache and only its own entities.
     void CloseSession(TemplateSceneSessionId session) override { m_sessions.erase(session); }
     bool IsSessionActive(TemplateSceneSessionId session) const override { return Active(session) != nullptr; }
 
     size_t GetOwnedEntityCount(TemplateSceneSessionId session) const override
     {
-        const auto* active = Active(session);
+        auto* active = Active(session);
         if (!active)
+        {
             return 0;
-        const auto& registry = active->scene.GetWorld()->GetRegistry();
-        return static_cast<size_t>(std::ranges::count_if(active->owned, [&](TemplateEntityId id)
-                                                         { return registry.valid(static_cast<EntityID>(id)); }));
+        }
+        return static_cast<size_t>(
+            std::ranges::count_if(active->owned, [&](TemplateEntityId id) { return active->Owns(id); }));
     }
 
     TemplateEntityId FindEntity(TemplateSceneSessionId session, std::string_view name) const override
     {
-        const auto* active = Active(session);
-        return active ? active->scene.Find(name) : InvalidTemplateEntity;
+        auto* active = Active(session);
+        if (active)
+        {
+            for (const auto id : active->owned)
+            {
+                if (const auto* named = active->Get<NameComponent>(id); named && named->name == name)
+                {
+                    return id;
+                }
+            }
+        }
+        return InvalidTemplateEntity;
     }
 
     bool HasTransform(TemplateSceneSessionId session, TemplateEntityId id) const override
@@ -229,7 +375,9 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
     {
         const auto* t = Get<::Transform>(session, id);
         if (!t)
+        {
             return false;
+        }
         out = {t->position.x, t->position.y, t->position.z, t->rotation.x, t->rotation.y,
                t->rotation.z, t->scale.x,    t->scale.y,    t->scale.z};
         return true;
@@ -237,10 +385,17 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
 
     bool SetTransform(TemplateSceneSessionId session, TemplateEntityId id, const TemplateTransform& t) override
     {
-        auto* active = Active(session);
-        return active && active->owned.contains(id) &&
-               active->scene.SetTransform(id, {t.posX, t.posY, t.posZ}, {t.rotX, t.rotY, t.rotZ},
-                                          {t.scaleX, t.scaleY, t.scaleZ});
+        auto* transform = GetMutable<Transform>(session, id);
+        if (!transform || !IsFinite(t))
+        {
+            return false;
+        }
+        AssignTransform(*transform, t);
+        if (auto* mesh = GetMutable<MeshRenderer>(session, id))
+        {
+            mesh->worldMatrixDirty = true;
+        }
+        return true;
     }
 
     TemplateEntityId CreateHudSprite(TemplateSceneSessionId session, std::string_view name, std::string_view texture,
@@ -248,12 +403,19 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
     {
         auto* active = Active(session);
         if (!active)
+        {
             return InvalidTemplateEntity;
-        const auto id = active->scene.CreateSprite(name, std::string(texture), {uv.u0, uv.v0, uv.u1, uv.v1},
-                                                   {tint.r, tint.g, tint.b, tint.a});
-        if (id != InvalidTemplateEntity)
-            active->owned.insert(id);
-        return id;
+        }
+        const auto entity = active->Create(name, {0, 0, 0, 0, 0, 0, 1, 1, 1});
+        auto& sprite = active->GetWorld()->AddComponent<SpriteRenderer>(entity);
+        sprite.texturePath = texture;
+        sprite.sourceRect = {uv.u0, uv.v0, uv.u1, uv.v1};
+        sprite.color = {tint.r, tint.g, tint.b, tint.a};
+        sprite.textureWidth = static_cast<int>(Spark::TemplateRuntimeSheetSize);
+        sprite.textureHeight = sprite.textureWidth;
+        sprite.pixelsPerUnit = Spark::TemplateRuntimeSheetCellSize;
+        sprite.sortingLayer = 100;
+        return static_cast<TemplateEntityId>(entity);
     }
 
     bool PlaceHudSprite(TemplateSceneSessionId session, TemplateEntityId camera, TemplateEntityId sprite, float right,
@@ -262,7 +424,22 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         auto* active = Active(session);
         if (!active || !active->Get<::Camera>(camera) || !active->Get<::Transform>(camera) ||
             !active->Get<::SpriteRenderer>(sprite) || !active->Get<::Transform>(sprite))
+        {
             return false;
+        }
+        if (active->liveWorld)
+        {
+            using namespace DirectX;
+            const auto& t = *active->Get<Transform>(camera);
+            const auto rotation = XMMatrixRotationRollPitchYaw(
+                XMConvertToRadians(t.rotation.x), XMConvertToRadians(t.rotation.y), XMConvertToRadians(t.rotation.z));
+            const auto offset = XMVector3TransformNormal(XMVectorSet(right, up, distance, 0), rotation);
+            XMFLOAT3 pos;
+            XMStoreFloat3(&pos, XMVectorAdd(XMLoadFloat3(&t.position), offset));
+            return SetTransform(session, sprite,
+                                {pos.x, pos.y, pos.z, t.rotation.x, t.rotation.y, t.rotation.z,
+                                 std::max(width, 0.0001f), std::max(height, 0.0001f), 1});
+        }
         active->scene.PlaceHud(camera, sprite, right, up, distance, width, height);
         return true;
     }
@@ -270,15 +447,59 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
     void ResizeViewport(TemplateSceneSessionId session, int width, int height) override
     {
         if (auto* active = Active(session))
+        {
+            if (width > 0 && height > 0)
+            {
+                active->aspect = static_cast<float>(width) / static_cast<float>(height);
+            }
             active->scene.Resize(width, height);
+        }
     }
 
     void RenderSession(TemplateSceneSessionId session, TemplateEntityId camera) override
     {
         auto* active = Active(session);
-        if (active && active->Get<::Camera>(camera) && active->Get<::Transform>(camera) &&
-            active->scene.GetGraphics() == m_context.GetGraphics())
-            active->scene.Render(camera);
+        auto* graphics = m_context.GetGraphics();
+        const auto* lens = Get<Camera>(session, camera);
+        const auto* transform = Get<Transform>(session, camera);
+        if (!active || !graphics || !lens || !transform)
+        {
+            return;
+        }
+        if (!active->liveWorld)
+        {
+            if (active->scene.GetGraphics() == graphics)
+            {
+                active->scene.Render(camera);
+            }
+            return;
+        }
+
+        // The host presents unattended live worlds. Allocate a cache only for explicit render calls.
+        if (active->cacheOwner != graphics)
+        {
+            active->liveCache = std::make_unique<Spark::WorldMeshCache>();
+            active->cacheOwner = graphics;
+        }
+        if (graphics->GetWindowWidth() > 0 && graphics->GetWindowHeight() > 0)
+        {
+            active->aspect =
+                static_cast<float>(graphics->GetWindowWidth()) / static_cast<float>(graphics->GetWindowHeight());
+        }
+        using namespace DirectX;
+        const auto& angles = transform->rotation;
+        const auto rotation = XMMatrixRotationRollPitchYaw(XMConvertToRadians(angles.x), XMConvertToRadians(angles.y),
+                                                           XMConvertToRadians(angles.z));
+        const auto eye = XMLoadFloat3(&transform->position);
+        const auto forward = XMVector3TransformNormal(XMVectorSet(0, 0, 1, 0), rotation);
+        const auto up = XMVector3TransformNormal(XMVectorSet(0, 1, 0, 0), rotation);
+        const auto view = XMMatrixLookAtLH(eye, XMVectorAdd(eye, forward), up);
+        const auto projection =
+            XMMatrixPerspectiveFovLH(XMConvertToRadians(lens->fov), active->aspect, lens->nearPlane, lens->farPlane);
+        graphics->BeginFrame();
+        Spark::RenderWorldBasic(*active->liveWorld, *graphics, *active->liveCache, view, projection,
+                                active->projectRootUtf8);
+        graphics->EndFrame();
     }
 
     bool IsKeyDown(int virtualKey) const override
@@ -370,7 +591,7 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
 
     std::string_view GetProjectRootUtf8(TemplateSceneSessionId session) const override
     {
-        const auto* active = Active(session);
+        auto* active = Active(session);
         return active ? std::string_view(active->projectRootUtf8) : std::string_view{};
     }
 
@@ -418,26 +639,247 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         return input && input->IsMouseCaptured();
     }
 
+    TemplateSceneSessionId OpenLiveWorldSession(std::string_view moduleName) override
+    {
+        auto* world = m_context.GetWorld();
+        std::error_code ec;
+        const auto root = fs::current_path(ec);
+        if (!world || ec)
+        {
+            return InvalidTemplateSceneSession;
+        }
+        const auto id = OpenSession(moduleName);
+        if (id != InvalidTemplateSceneSession)
+        {
+            auto& session = m_sessions.at(id);
+            std::string resolvedRoot =
+                Spark::ResolveModuleProjectRoot(root, Spark::RuntimePackage::GetExecutableDirectory());
+            if (!resolvedRoot.empty())
+            {
+                session.projectRootUtf8 = std::move(resolvedRoot);
+            }
+            else
+            {
+                const auto utf8 = root.generic_u8string();
+                session.projectRootUtf8.assign(reinterpret_cast<const char*>(utf8.data()), utf8.size());
+            }
+            session.liveWorld = world;
+        }
+        return id;
+    }
+
+    TemplateEntityId CreateMeshProp(TemplateSceneSessionId session, std::string_view name,
+                                    std::string_view meshAssetPath, const TemplateTransform& transform) override
+    {
+        auto* active = Active(session);
+        if (!active || name.empty() || meshAssetPath.empty() || !IsFinite(transform))
+        {
+            return InvalidTemplateEntity;
+        }
+        const auto entity = active->Create(name, transform);
+        auto& mesh = active->GetWorld()->AddComponent<MeshRenderer>(entity);
+        mesh.meshPath = meshAssetPath;
+        mesh.visible = true;
+        mesh.worldMatrixDirty = true;
+        return static_cast<TemplateEntityId>(entity);
+    }
+
+    bool SetMeshPropAsset(TemplateSceneSessionId session, TemplateEntityId entity,
+                          std::string_view meshAssetPath) override
+    {
+        auto* mesh = GetMutable<MeshRenderer>(session, entity);
+        if (!mesh || meshAssetPath.empty())
+        {
+            return false;
+        }
+        mesh->meshPath = meshAssetPath;
+        mesh->worldMatrixDirty = true;
+        return true;
+    }
+
+    bool SetEntityColorTint(TemplateSceneSessionId session, TemplateEntityId entity,
+                            const TemplateColorRgba& tint) override
+    {
+        auto* mesh = GetMutable<MeshRenderer>(session, entity);
+        if (!mesh || !std::isfinite(tint.r) || !std::isfinite(tint.g) || !std::isfinite(tint.b) ||
+            !std::isfinite(tint.a))
+        {
+            return false;
+        }
+        ApplyTint(*mesh, tint);
+        return true;
+    }
+
+    TemplateEntityId CreateMainCamera(TemplateSceneSessionId session, std::string_view name,
+                                      const TemplateTransform& transform, float fovDegrees, float nearPlane,
+                                      float farPlane) override
+    {
+        auto* active = Active(session);
+        if (!active || name.empty() || !IsFinite(transform) || !(fovDegrees > 1.0f && fovDegrees < 179.0f) ||
+            !(nearPlane > 0.0f && farPlane > nearPlane) || !std::isfinite(farPlane))
+        {
+            return InvalidTemplateEntity;
+        }
+        for (const auto id : active->owned)
+        {
+            if (auto* camera = active->Get<Camera>(id))
+            {
+                camera->isMainCamera = false;
+            }
+        }
+        const auto entity = active->Create(name, transform);
+        auto& camera = active->GetWorld()->AddComponent<Camera>(entity);
+        camera.fov = fovDegrees;
+        camera.nearPlane = nearPlane;
+        camera.farPlane = farPlane;
+        camera.isMainCamera = true;
+        return static_cast<TemplateEntityId>(entity);
+    }
+
+    bool DestroyOwnedEntity(TemplateSceneSessionId session, TemplateEntityId entity) override
+    {
+        auto* active = Active(session);
+        if (!active)
+        {
+            return false;
+        }
+        const bool stillOwned = active->Owns(entity);
+        active->owned.erase(entity);
+        if (!stillOwned)
+        {
+            return false;
+        }
+        active->GetWorld()->DestroyEntity(static_cast<EntityID>(entity));
+        return true;
+    }
+
+    bool AddBuiltinStateRule(std::string_view ruleName, std::string_view category, uint8_t severity,
+                             Spark::BuiltinStateRuleKind kind) override
+    {
+        using Kind = Spark::BuiltinStateRuleKind;
+        auto* rules = m_context.GetStateValidation();
+        if (!rules || ruleName.empty() || category.empty() ||
+            severity > static_cast<uint8_t>(Spark::StateViolationSeverity::Critical) ||
+            kind > Kind::DeadEntityHasDynamicRigidBody)
+        {
+            return false;
+        }
+        const auto level = static_cast<Spark::StateViolationSeverity>(severity);
+        return rules->AddRule(
+            ruleName, category, level,
+            [name = std::string(ruleName), level, kind](World& world, std::vector<Spark::StateViolation>& out)
+            {
+                const auto report = [&](EntityID entity, const char* message)
+                { out.push_back({name, static_cast<uint32_t>(entity), message, level}); };
+                if (kind == Kind::DeadEntityHasDynamicRigidBody)
+                {
+                    for (auto entity : world.GetEntitiesWith<HealthComponent, RigidBodyComponent>())
+                    {
+                        if (world.GetComponent<HealthComponent>(entity)->isDead &&
+                            world.GetComponent<RigidBodyComponent>(entity)->type == RigidBodyComponent::Type::Dynamic)
+                        {
+                            report(entity, "Dead entity has a dynamic rigid body");
+                        }
+                    }
+                    return;
+                }
+                for (auto entity : world.GetEntitiesWith<AIComponent>())
+                {
+                    const auto& ai = *world.GetComponent<AIComponent>(entity);
+                    if (kind == Kind::IdleAIHasTarget && ai.state == AIComponent::State::Idle &&
+                        ai.targetEntity != entt::null)
+                    {
+                        report(entity, "Idle AI still has a target");
+                    }
+                    if (kind == Kind::DeadAIStillInCombat && ai.state == AIComponent::State::Combat)
+                    {
+                        if (const auto* health = world.GetComponent<HealthComponent>(entity); health && health->isDead)
+                        {
+                            report(entity, "Dead AI still in combat");
+                        }
+                    }
+                }
+            });
+    }
+
+    bool SetTimeOfDay(float hour) override
+    {
+        auto* time = m_context.GetTimeOfDay();
+        if (!time || !std::isfinite(hour) || hour < 0.0f || hour > 24.0f)
+        {
+            return false;
+        }
+        time->SetTimeOfDay(hour);
+        return true;
+    }
+
+    bool ConfigureSaveSystem(std::string_view saveDirectory, int maxAutoSaves) override
+    {
+        auto* saves = m_context.GetSaveSystem();
+        if (!saves || saveDirectory.empty() || saveDirectory.contains('\0') || maxAutoSaves < 1 ||
+            !saves->Initialize(std::string(saveDirectory)))
+        {
+            return false;
+        }
+        saves->SetMaxAutoSaves(maxAutoSaves);
+        return true;
+    }
+
+    void StopReplayPlayback() override
+    {
+        if (auto* replay = m_context.GetReplay())
+        {
+            replay->StopPlayback();
+        }
+    }
+
+    bool LoadLocalizationLanguage(std::string_view languageCode, std::string_view relativeFilePath) override
+    {
+        auto* localization = m_context.GetLocalization();
+        if (!localization || languageCode.empty() || relativeFilePath.empty() || relativeFilePath.contains('\0'))
+        {
+            return false;
+        }
+        std::error_code ec;
+        const auto root = fs::canonical(".", ec);
+        fs::path path;
+        try
+        {
+            path = std::u8string(reinterpret_cast<const char8_t*>(relativeFilePath.data()), relativeFilePath.size());
+        }
+        catch (const std::system_error&)
+        {
+            return false;
+        }
+        if (ec || path.has_root_path() || std::ranges::find(path, "..") != path.end() ||
+            !IsProjectFile(root, root / path))
+        {
+            return false;
+        }
+        return localization->LoadLanguage(std::string(languageCode), std::string(relativeFilePath));
+    }
+
   private:
     TemplateSession* Active(TemplateSceneSessionId id) const
     {
         const auto it = m_sessions.find(id);
-        if (it == m_sessions.end() || !it->second.scene.IsActive() ||
-            it->second.scene.GetWorld() != m_context.GetWorld())
+        if (it == m_sessions.end() || !it->second.GetWorld() || it->second.GetWorld() != m_context.GetWorld())
+        {
             return nullptr;
+        }
         return &it->second;
     }
 
     template <class T> const T* Get(TemplateSceneSessionId session, TemplateEntityId id) const
     {
-        const auto* active = Active(session);
+        auto* active = Active(session);
         return active ? active->Get<T>(id) : nullptr;
     }
 
     template <class T> T* GetMutable(TemplateSceneSessionId session, TemplateEntityId id)
     {
         auto* active = Active(session);
-        return active && active->owned.contains(id) ? active->scene.Get<T>(id) : nullptr;
+        return active ? active->Get<T>(id) : nullptr;
     }
 
     EngineContext& m_context;
@@ -448,6 +890,8 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
 Spark::ITemplateSceneService* EngineContext::GetTemplateSceneService()
 {
     if (!m_templateSceneService)
+    {
         m_templateSceneService = std::make_unique<TemplateSceneService>(*this);
+    }
     return m_templateSceneService.get();
 }

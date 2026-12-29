@@ -278,20 +278,8 @@
         "stable-v1": "outside"
       },
       "sharedRootDependencies": [],
-      "privateEngineHeaders": [
-        "Audio/MusicManager.h",
-        "Engine/Destruction/DestructionSystem.h",
-        "Engine/ECS/Components.h",
-        "Engine/ECS/Components/GameplayComponents.h",
-        "Engine/ECS/Components/PhysicsComponents.h",
-        "Engine/Events/EventSystem.h",
-        "Engine/Localization/LocalizationSystem.h",
-        "Engine/Replay/ReplaySystem.h",
-        "Engine/SaveSystem/SaveSystem.h",
-        "Input/InputManager.h",
-        "Utils/EventBus.h"
-      ],
-      "privateEngineHeaderCount": 11,
+      "privateEngineHeaders": [],
+      "privateEngineHeaderCount": 0,
       "copiedInfrastructureFiles": [
         "GameModules/SparkGamePlatformer/Source/Core/PlatformerEngineSystems.cpp"
       ]
@@ -390,20 +378,8 @@
         "stable-v1": "outside"
       },
       "sharedRootDependencies": [],
-      "privateEngineHeaders": [
-        "Audio/MusicManager.h",
-        "Engine/Destruction/DestructionSystem.h",
-        "Engine/ECS/Components.h",
-        "Engine/ECS/Components/AIComponents.h",
-        "Engine/ECS/Components/GameplayComponents.h",
-        "Engine/Events/EventSystem.h",
-        "Engine/SaveSystem/SaveSystem.h",
-        "Engine/World/TimeOfDaySystem.h",
-        "Graphics/WeatherSystem.h",
-        "Input/InputManager.h",
-        "Utils/EventBus.h"
-      ],
-      "privateEngineHeaderCount": 11,
+      "privateEngineHeaders": [],
+      "privateEngineHeaderCount": 0,
       "copiedInfrastructureFiles": [
         "GameModules/SparkGameRTS/Source/Core/RTSEngineSystems.cpp"
       ]

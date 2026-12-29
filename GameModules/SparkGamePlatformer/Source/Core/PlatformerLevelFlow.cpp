@@ -9,7 +9,8 @@
 #include "Hazard/PlatformerHazardSystem.h"
 #include "Level/PlatformerLevelSystem.h"
 #include "Player/PlatformerPlayerController.h"
-#include "Engine/ECS/Components.h"
+
+#include <Spark/ITemplateSceneService.h>
 
 #include <algorithm>
 #include <cmath>
@@ -25,15 +26,22 @@ namespace Platformer
         constexpr float PlatformMeshHeight = 1.0f;
         constexpr float SpringPadCapHeight = 0.58f;
         constexpr float GoalFlagBackInset = 0.6f; ///< Flag stands this far inside the goal platform's back edge
+        constexpr float MainCameraOffsetX = 6.0f;
+        constexpr float MainCameraOffsetY = 5.0f;
+        constexpr float MainCameraOffsetZ = -16.0f;
+        constexpr float MainCameraPitchDegrees = 12.0f;
+        constexpr float MainCameraFovDegrees = 60.0f;
+        constexpr float MainCameraNearPlane = 0.1f;
+        constexpr float MainCameraFarPlane = 500.0f;
 
-        ::World* EngineWorld(const PlatformerLevelSystem& level)
+        Spark::ITemplateSceneService* SceneService(const PlatformerLevelSystem& level)
         {
             Spark::IEngineContext* context = level.GetContext();
-            return context ? context->GetWorld() : nullptr;
+            return context ? context->GetTemplateSceneService() : nullptr;
         }
 
         /// Kit transform for one platform collider: the mesh's walkable top sits on the collider's top surface.
-        Transform PlatformKitTransform(const PlatformCollider& collider)
+        Spark::TemplateTransform PlatformKitTransform(const PlatformCollider& collider)
         {
             const float centreX = (collider.minX + collider.maxX) * 0.5f;
             const float centreZ = (collider.minZ + collider.maxZ) * 0.5f;
@@ -43,13 +51,12 @@ namespace Platformer
             {
                 // A Bouncy platform is one big spring pad (uniformly scaled to the pad's footprint).
                 const float scale = std::min(width, depth);
-                return Transform{{centreX, collider.maxY - SpringPadCapHeight * scale, centreZ},
-                                 {0.0f, 0.0f, 0.0f},
-                                 {scale, scale, scale}};
+                return {centreX, collider.maxY - SpringPadCapHeight * scale, centreZ, 0.0f, 0.0f, 0.0f, scale, scale,
+                        scale};
             }
-            return Transform{{centreX, collider.maxY - PlatformMeshHeight, centreZ},
-                             {0.0f, 0.0f, 0.0f},
-                             {width / PlatformMeshFootprint, 1.0f, depth / PlatformMeshFootprint}};
+            return {
+                centreX, collider.maxY - PlatformMeshHeight, centreZ, 0.0f, 0.0f, 0.0f, width / PlatformMeshFootprint,
+                1.0f,    depth / PlatformMeshFootprint};
         }
     } // namespace
 
@@ -125,6 +132,19 @@ namespace Platformer
         result.goalReached = m_level.TryCompleteAtPosition(position.x, position.y, position.z, 0);
 
         m_checkpoints.Update(deltaTime);
+
+        if (m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession &&
+            m_cameraEntity != Spark::InvalidTemplateEntity && SceneService(m_level) == m_sceneService)
+        {
+            Spark::TemplateTransform cameraTransform{};
+            if (m_sceneService->GetTransform(m_sceneSession, m_cameraEntity, cameraTransform))
+            {
+                cameraTransform.posX = position.x + MainCameraOffsetX;
+                cameraTransform.posY = position.y + MainCameraOffsetY;
+                cameraTransform.posZ = position.z + MainCameraOffsetZ;
+                m_sceneService->SetTransform(m_sceneSession, m_cameraEntity, cameraTransform);
+            }
+        }
         return result;
     }
 
@@ -147,21 +167,46 @@ namespace Platformer
     void PlatformerLevelFlow::PlaceLevelKit()
     {
         RemoveLevelKit();
-        ::World* world = EngineWorld(m_level);
-        if (!world)
-            return; // No engine world (headless tests): the level plays without meshes.
+        Spark::ITemplateSceneService* service = SceneService(m_level);
+        if (!service)
+        {
+            return; // No scene service (headless tests): the level plays without meshes.
+        }
 
-        m_kitWorld = world;
+        const Spark::TemplateSceneSessionId session = service->OpenLiveWorldSession("SparkGamePlatformer.Level");
+        if (session == Spark::InvalidTemplateSceneSession)
+        {
+            return;
+        }
+
+        m_sceneService = service;
+        m_sceneSession = session;
+
+        // Stage the main camera framing the active level's start and initial platforms.
+        const SpawnPoint spawn = m_level.GetCurrentSpawnPoint();
+        const Spark::TemplateTransform cameraTransform{spawn.x + MainCameraOffsetX,
+                                                       spawn.y + MainCameraOffsetY,
+                                                       spawn.z + MainCameraOffsetZ,
+                                                       MainCameraPitchDegrees,
+                                                       0.0f,
+                                                       0.0f,
+                                                       1.0f,
+                                                       1.0f,
+                                                       1.0f};
+        m_cameraEntity = service->CreateMainCamera(session, "Platformer_MainCamera", cameraTransform,
+                                                   MainCameraFovDegrees, MainCameraNearPlane, MainCameraFarPlane);
+
         const std::vector<PlatformCollider>& colliders = m_level.GetActiveColliders();
+        m_kitEntities.reserve(colliders.size() + 1);
         for (const PlatformCollider& collider : colliders)
         {
             const bool springPad = collider.type == PlatformType::Bouncy;
-            EntityID entity = world->CreateEntity(springPad ? "Platformer_SpringPad" : "Platformer_Platform");
-            world->AddComponent<Transform>(entity, PlatformKitTransform(collider));
-            world->AddComponent<MeshRenderer>(entity).meshPath =
-                springPad ? "Assets/Models/Platformer/Kit/spring_pad.obj"
-                          : "Assets/Models/Platformer/Kit/floating_platform.obj";
-            m_kitEntities.push_back(static_cast<uint32_t>(entity));
+            const Spark::TemplateEntityId entity =
+                service->CreateMeshProp(session, springPad ? "Platformer_SpringPad" : "Platformer_Platform",
+                                        springPad ? "Assets/Models/Platformer/Kit/spring_pad.obj"
+                                                  : "Assets/Models/Platformer/Kit/floating_platform.obj",
+                                        PlatformKitTransform(collider));
+            m_kitEntities.push_back(entity);
         }
 
         // Every level's last platform is its goal platform, centred on the goal point
@@ -170,52 +215,75 @@ namespace Platformer
         if (!colliders.empty())
         {
             const PlatformCollider& goal = colliders.back();
-            EntityID entity = world->CreateEntity("Platformer_GoalFlag");
-            world->AddComponent<Transform>(
-                entity, Transform{{(goal.minX + goal.maxX) * 0.5f, goal.maxY, goal.maxZ - GoalFlagBackInset},
-                                  {0.0f, 180.0f, 0.0f},
-                                  {1.0f, 1.0f, 1.0f}});
-            world->AddComponent<MeshRenderer>(entity).meshPath = "Assets/Models/Platformer/Kit/goal_flag.obj";
-            m_kitEntities.push_back(static_cast<uint32_t>(entity));
+            const Spark::TemplateTransform goalTransform{(goal.minX + goal.maxX) * 0.5f,
+                                                         goal.maxY,
+                                                         goal.maxZ - GoalFlagBackInset,
+                                                         0.0f,
+                                                         180.0f,
+                                                         0.0f,
+                                                         1.0f,
+                                                         1.0f,
+                                                         1.0f};
+            const Spark::TemplateEntityId entity = service->CreateMeshProp(
+                session, "Platformer_GoalFlag", "Assets/Models/Platformer/Kit/goal_flag.obj", goalTransform);
+            m_kitEntities.push_back(entity);
         }
     }
 
     void PlatformerLevelFlow::SyncLevelKit()
     {
-        if (m_kitEntities.empty() || EngineWorld(m_level) != m_kitWorld)
+        if (m_kitEntities.empty() || !m_sceneService || m_sceneSession == Spark::InvalidTemplateSceneSession ||
+            SceneService(m_level) != m_sceneService)
+        {
             return;
+        }
 
         // Moving, falling and disappearing platforms change their colliders every step; the meshes follow them.
         const std::vector<PlatformCollider>& colliders = m_level.GetActiveColliders();
         const size_t count = std::min(colliders.size(), m_kitEntities.size());
         for (size_t index = 0; index < count; ++index)
         {
-            const auto entity = static_cast<EntityID>(m_kitEntities[index]);
-            if (!m_kitWorld->GetRegistry().valid(entity))
+            const Spark::TemplateEntityId entity = m_kitEntities[index];
+            if (entity == Spark::InvalidTemplateEntity)
+            {
                 continue;
-            auto* transform = m_kitWorld->GetComponent<Transform>(entity);
-            auto* renderer = m_kitWorld->GetComponent<MeshRenderer>(entity);
-            if (!transform || !renderer)
+            }
+            Spark::TemplateTransform transform{};
+            if (!m_sceneService->GetTransform(m_sceneSession, entity, transform))
+            {
                 continue;
-            transform->position = PlatformKitTransform(colliders[index]).position;
-            renderer->visible = colliders[index].solid;
-            renderer->worldMatrixDirty = true;
+            }
+            const Spark::TemplateTransform desired = PlatformKitTransform(colliders[index]);
+            transform.posX = desired.posX;
+            transform.posY = desired.posY;
+            transform.posZ = desired.posZ;
+            m_sceneService->SetTransform(m_sceneSession, entity, transform);
+            m_sceneService->SetEntityVisible(m_sceneSession, entity, colliders[index].solid);
         }
     }
 
     void PlatformerLevelFlow::RemoveLevelKit()
     {
-        // Only touch the world the entities were created in, and only while the engine still exposes it.
-        if (m_kitWorld && EngineWorld(m_level) == m_kitWorld)
+        // Only touch the scene service session that created these entities while it is still active.
+        if (m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession &&
+            SceneService(m_level) == m_sceneService)
         {
-            for (uint32_t entityId : m_kitEntities)
+            for (const Spark::TemplateEntityId entity : m_kitEntities)
             {
-                const auto entity = static_cast<EntityID>(entityId);
-                if (m_kitWorld->GetRegistry().valid(entity))
-                    m_kitWorld->DestroyEntity(entity);
+                if (entity != Spark::InvalidTemplateEntity)
+                {
+                    m_sceneService->DestroyOwnedEntity(m_sceneSession, entity);
+                }
             }
+            if (m_cameraEntity != Spark::InvalidTemplateEntity)
+            {
+                m_sceneService->DestroyOwnedEntity(m_sceneSession, m_cameraEntity);
+            }
+            m_sceneService->CloseSession(m_sceneSession);
         }
         m_kitEntities.clear();
-        m_kitWorld = nullptr;
+        m_cameraEntity = Spark::InvalidTemplateEntity;
+        m_sceneSession = Spark::InvalidTemplateSceneSession;
+        m_sceneService = nullptr;
     }
 } // namespace Platformer

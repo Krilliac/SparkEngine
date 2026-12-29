@@ -506,6 +506,86 @@ namespace Spark::Core::Lifecycle
         SPARK_DEBUG_HOOK_SYSTEM(SystemPostInit, "NetworkingLifecycle", 0.0);
     }
 
+    // Game-thread only. The source pool can recycle a voice between any two manager callbacks.
+    Spark::Audio::MusicManager::BackendCallbacks MakeMusicBackend(AudioEngine& audio)
+    {
+        struct Playback
+        {
+            AudioSource* source = nullptr;
+            uint32_t generation = 0;
+        };
+        auto playback = std::make_shared<Playback>();
+        auto stop = [&audio, playback](float)
+        {
+            if (audio.IsSourceLive(playback->source, playback->generation))
+            {
+                audio.StopSound(playback->source);
+            }
+            *playback = {};
+        };
+
+        Spark::Audio::MusicManager::BackendCallbacks callbacks;
+        callbacks.stop = stop;
+        callbacks.play = [&audio, playback, stop](const Spark::Audio::MusicTrack& track, float)
+        {
+            // AudioEngine offers immediate start/stop. Never fade the shared bus to transition a single track.
+            stop(0.0f);
+            if (!audio.IsAvailable())
+            {
+                return;
+            }
+            const std::string key = track.filepath.empty() ? track.name : "music:" + track.filepath;
+            if (!audio.GetSound(key))
+            {
+                if (track.filepath.empty())
+                {
+                    return;
+                }
+                try
+                {
+                    const std::filesystem::path path(std::u8string(track.filepath.begin(), track.filepath.end()));
+                    std::error_code error;
+                    if (!std::filesystem::is_regular_file(path, error) || FAILED(audio.LoadSound(key, path.wstring())))
+                    {
+                        return;
+                    }
+                }
+                catch (const std::system_error&)
+                {
+                    return;
+                }
+            }
+            if (auto* source = audio.PlaySound(key, 1.0f, 1.0f, track.loop, AudioCategory::Music))
+            {
+                *playback = {source, source->Generation};
+            }
+        };
+        callbacks.pause = [&audio, playback](bool paused)
+        {
+            if (audio.IsSourceLive(playback->source, playback->generation) && playback->source->Voice)
+            {
+                if (paused)
+                {
+                    playback->source->Voice->Stop();
+                }
+                else
+                {
+                    playback->source->Voice->Start();
+                }
+            }
+        };
+        callbacks.volume = [&audio](float volume)
+        {
+            // MusicManager publishes every tick, even when the bus did not change.
+            volume = std::clamp(volume, 0.0f, 1.0f);
+            if (audio.GetMusicVolume() != volume)
+            {
+                audio.SetMusicVolume(volume);
+            }
+        };
+        return callbacks;
+    }
+
     static void InitCoreGameplaySystems(EngineContext* ctx)
     {
         SPARK_DEBUG_HOOK_SYSTEM(SystemPreInit, "CoreGameplaySystems", 0.0);
@@ -536,6 +616,7 @@ namespace Spark::Core::Lifecycle
         if (auto* audio = ctx->GetAudio())
         {
             audio->SetMixer(&mixer);
+            Spark::Audio::MusicManager::GetInstance().SetBackendCallbacks(MakeMusicBackend(*audio));
         }
 
         // WeaponSystem is engine-owned (EngineRuntime) so GetWeapons() hands modules
@@ -1620,6 +1701,9 @@ namespace Spark::Core::Lifecycle
         // Drop the ECS phase systems first: they hold non-owning pointers to
         // physics/audio/graphics, which the platform layer tears down next.
         GetPhaseSystemManagerImpl() = Spark::ECS::PhaseSystemManager{};
+
+        Spark::Audio::MusicManager::GetInstance().Stop(0.0f);
+        Spark::Audio::MusicManager::GetInstance().SetBackendCallbacks({});
 
         // Unregister the engine-lifetime services published at init BEFORE the
         // singletons behind them are torn down: between the Shutdown* calls and

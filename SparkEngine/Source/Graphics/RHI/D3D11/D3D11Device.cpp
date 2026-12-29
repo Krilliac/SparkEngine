@@ -2122,7 +2122,15 @@ namespace Spark
 
             void* D3D11Device::MapBuffer(IRHIBuffer* buffer)
             {
+                if (!buffer || !m_immediateContext)
+                {
+                    return nullptr;
+                }
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
+                if (!d3dBuf->GetD3D11Buffer())
+                {
+                    return nullptr;
+                }
 
                 // The map type must match how the buffer was created. A ReadBack/Staging
                 // buffer has CPU read access and D3D11 rejects a WRITE_DISCARD map on it.
@@ -2150,7 +2158,15 @@ namespace Spark
 
             void D3D11Device::UnmapBuffer(IRHIBuffer* buffer)
             {
+                if (!buffer || !m_immediateContext)
+                {
+                    return;
+                }
                 auto* d3dBuf = static_cast<D3D11Buffer*>(buffer);
+                if (!d3dBuf->GetD3D11Buffer())
+                {
+                    return;
+                }
                 m_immediateContext->Unmap(d3dBuf->GetD3D11Buffer(), 0);
             }
 

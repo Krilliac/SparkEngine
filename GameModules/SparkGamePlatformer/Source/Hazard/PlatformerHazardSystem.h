@@ -20,6 +20,8 @@
 
 #include "Spark/IEngineContext.h"
 #include "Enums/PlatformerEnums.h"
+
+#include <Spark/ITemplateSceneService.h>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -136,8 +138,10 @@ namespace Platformer
         void RemoveSpikeTiles();
 
         Spark::IEngineContext* m_context{nullptr};
+        Spark::ITemplateSceneService* m_sceneService{nullptr};
+        Spark::TemplateSceneSessionId m_sceneSession{Spark::InvalidTemplateSceneSession};
         std::vector<HazardInstance> m_hazards;
-        std::vector<uint32_t> m_spikeTileEntities; ///< spike_hazard kit tiles (MeshRenderer entities) this system owns
+        std::vector<Spark::TemplateEntityId> m_spikeTileEntities; ///< spike_hazard kit tiles owned by this system
         std::vector<ActiveProjectile> m_projectiles;
         uint32_t m_nextId{1};
         float m_globalTimer{0.0f};

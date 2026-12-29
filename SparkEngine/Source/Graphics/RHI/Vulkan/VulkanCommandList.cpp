@@ -25,7 +25,9 @@ namespace Spark
                 VkImageAspectFlags AspectMaskFor(PixelFormat format)
                 {
                     if (!IsDepthStencilFormat(format))
+                    {
                         return VK_IMAGE_ASPECT_COLOR_BIT;
+                    }
                     return HasStencilComponent(format) ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
                                                        : VK_IMAGE_ASPECT_DEPTH_BIT;
                 }
@@ -80,13 +82,11 @@ namespace Spark
             // VULKAN COMMAND LIST
             // ============================================================================
 
-            VulkanCommandList::VulkanCommandList(VkDevice device, VkCommandPool commandPool, bool isImmediate,
-                                                 RHIStatistics* statistics,
-                                                 PFN_vkCmdPushDescriptorSetKHR pushDescriptorFn,
+            VulkanCommandList::VulkanCommandList(VkDevice device, const VulkanLoader::DeviceFunctions& functions,
+                                                 VkCommandPool commandPool, bool isImmediate, RHIStatistics* statistics,
                                                  VkDescriptorPool descriptorPool, VkDescriptorSetLayout bindingLayout)
-                : m_device(device), m_commandPool(commandPool), m_isImmediate(isImmediate), m_statistics(statistics),
-                  m_vkCmdPushDescriptorSet(pushDescriptorFn), m_descriptorPool(descriptorPool),
-                  m_bindingLayout(bindingLayout)
+                : m_device(device), m_deviceFns(functions), m_commandPool(commandPool), m_isImmediate(isImmediate),
+                  m_statistics(statistics), m_descriptorPool(descriptorPool), m_bindingLayout(bindingLayout)
             {
                 VkCommandBufferAllocateInfo allocInfo = {};
                 allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -94,11 +94,11 @@ namespace Spark
                 allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
                 allocInfo.commandBufferCount = 1;
 
-                vkAllocateCommandBuffers(device, &allocInfo, &m_commandBuffer);
+                m_deviceFns.AllocateCommandBuffers(device, &allocInfo, &m_commandBuffer);
 
                 VkFenceCreateInfo fenceInfo = {};
                 fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-                vkCreateFence(device, &fenceInfo, nullptr, &m_submitFence);
+                m_deviceFns.CreateFence(device, &fenceInfo, nullptr, &m_submitFence);
             }
 
             VulkanCommandList::~VulkanCommandList()
@@ -109,16 +109,18 @@ namespace Spark
                 ReleaseDescriptorSets();
                 if (m_commandBuffer != VK_NULL_HANDLE)
                 {
-                    vkFreeCommandBuffers(m_device, m_commandPool, 1, &m_commandBuffer);
+                    m_deviceFns.FreeCommandBuffers(m_device, m_commandPool, 1, &m_commandBuffer);
                 }
                 if (m_submitFence != VK_NULL_HANDLE)
-                    vkDestroyFence(m_device, m_submitFence, nullptr);
+                {
+                    m_deviceFns.DestroyFence(m_device, m_submitFence, nullptr);
+                }
             }
 
             VkFence VulkanCommandList::PrepareSubmit()
             {
                 WaitForCompletion();
-                vkResetFences(m_device, 1, &m_submitFence);
+                m_deviceFns.ResetFences(m_device, 1, &m_submitFence);
                 m_executable = false;
                 m_pending = true;
                 return m_submitFence;
@@ -129,7 +131,7 @@ namespace Spark
                 if (m_pending)
                 {
                     constexpr uint64_t kSubmitTimeoutNs = 10ull * 1000ull * 1000ull * 1000ull;
-                    if (vkWaitForFences(m_device, 1, &m_submitFence, VK_TRUE, kSubmitTimeoutNs) != VK_SUCCESS)
+                    if (m_deviceFns.WaitForFences(m_device, 1, &m_submitFence, VK_TRUE, kSubmitTimeoutNs) != VK_SUCCESS)
                     {
                         SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                                         "VulkanCommandList: submission did not complete within 10s");
@@ -142,15 +144,18 @@ namespace Spark
                 // VUID-vkQueueSubmit-pCommandBuffers-00070 "VkDescriptorSet ... was destroyed or updated
                 // without UPDATE_AFTER_BIND". Only drivers without push descriptors take this pool path.
                 if (!m_isRecording && !m_executable)
+                {
                     ReleaseDescriptorSets();
+                }
             }
 
             void VulkanCommandList::ReleaseDescriptorSets()
             {
                 if (!m_liveDescriptorSets.empty())
                 {
-                    vkFreeDescriptorSets(m_device, m_descriptorPool, static_cast<uint32_t>(m_liveDescriptorSets.size()),
-                                         m_liveDescriptorSets.data());
+                    m_deviceFns.FreeDescriptorSets(m_device, m_descriptorPool,
+                                                   static_cast<uint32_t>(m_liveDescriptorSets.size()),
+                                                   m_liveDescriptorSets.data());
                     m_liveDescriptorSets.clear();
                 }
             }
@@ -167,7 +172,7 @@ namespace Spark
                 beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
                 beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
-                vkBeginCommandBuffer(m_commandBuffer, &beginInfo);
+                m_deviceFns.BeginCommandBuffer(m_commandBuffer, &beginInfo);
                 m_isRecording = true;
                 m_executable = false;
 
@@ -187,7 +192,7 @@ namespace Spark
                 if (m_isRecording)
                 {
                     SuspendRendering();
-                    vkEndCommandBuffer(m_commandBuffer);
+                    m_deviceFns.EndCommandBuffer(m_commandBuffer);
                     m_isRecording = false;
                     m_executable = true;
                 }
@@ -197,18 +202,21 @@ namespace Spark
             {
                 WaitForCompletion();
                 ReleaseDescriptorSets();
-                vkResetCommandBuffer(m_commandBuffer, 0);
+                m_deviceFns.ResetCommandBuffer(m_commandBuffer, 0);
                 m_isRecording = false;
                 m_executable = false;
                 m_renderingActive = false;
             }
 
-            void VulkanCommandList::RecordTextureTransition(VkCommandBuffer cmd, VulkanTexture* texture,
+            void VulkanCommandList::RecordTextureTransition(const VulkanLoader::DeviceFunctions& functions,
+                                                            VkCommandBuffer cmd, VulkanTexture* texture,
                                                             VkImageLayout newLayout)
             {
                 const VkImageLayout oldLayout = texture->GetCurrentLayout();
                 if (oldLayout == newLayout)
+                {
                     return;
+                }
 
                 VkImageMemoryBarrier barrier = {};
                 barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -228,23 +236,25 @@ namespace Spark
                 AccessAndStageFor(oldLayout, barrier.srcAccessMask, srcStage, false);
                 AccessAndStageFor(newLayout, barrier.dstAccessMask, dstStage, true);
 
-                vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+                functions.CmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
                 texture->SetCurrentLayout(newLayout);
             }
 
             void VulkanCommandList::TransitionTexture(VulkanTexture* texture, VkImageLayout newLayout)
             {
                 if (!texture || texture->GetCurrentLayout() == newLayout)
+                {
                     return;
+                }
                 SuspendRendering();
-                RecordTextureTransition(m_commandBuffer, texture, newLayout);
+                RecordTextureTransition(m_deviceFns, m_commandBuffer, texture, newLayout);
             }
 
             void VulkanCommandList::SuspendRendering()
             {
                 if (m_renderingActive)
                 {
-                    vkCmdEndRendering(m_commandBuffer);
+                    m_deviceFns.CmdEndRendering(m_commandBuffer);
                     m_renderingActive = false;
                 }
             }
@@ -252,13 +262,20 @@ namespace Spark
             void VulkanCommandList::ResumeRendering()
             {
                 if (m_renderingActive || (m_colorTargets.empty() && !m_depthTarget))
+                {
                     return;
+                }
 
                 for (VulkanTexture* target : m_colorTargets)
-                    RecordTextureTransition(m_commandBuffer, target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                {
+                    RecordTextureTransition(m_deviceFns, m_commandBuffer, target,
+                                            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                }
                 if (m_depthTarget)
-                    RecordTextureTransition(m_commandBuffer, m_depthTarget,
+                {
+                    RecordTextureTransition(m_deviceFns, m_commandBuffer, m_depthTarget,
                                             VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+                }
 
                 // Dynamic rendering (Vulkan 1.3). LOAD keeps whatever clears/draws came before a suspension.
                 std::vector<VkRenderingAttachmentInfo> colorAttachments(m_colorTargets.size());
@@ -290,10 +307,12 @@ namespace Spark
                     depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
                     renderingInfo.pDepthAttachment = &depthAttachment;
                     if (AspectMaskFor(m_depthTarget->GetFormat()) & VK_IMAGE_ASPECT_STENCIL_BIT)
+                    {
                         renderingInfo.pStencilAttachment = &depthAttachment;
+                    }
                 }
 
-                vkCmdBeginRendering(m_commandBuffer, &renderingInfo);
+                m_deviceFns.CmdBeginRendering(m_commandBuffer, &renderingInfo);
                 m_renderingActive = true;
             }
 
@@ -301,13 +320,17 @@ namespace Spark
                                                      IRHITexture* depthStencil)
             {
                 if (count > 8 || (count != 0 && !renderTargets))
+                {
                     return;
+                }
                 SuspendRendering();
                 m_colorTargets.clear();
                 for (uint32_t i = 0; i < count; ++i)
                 {
                     if (renderTargets && renderTargets[i])
+                    {
                         m_colorTargets.push_back(static_cast<VulkanTexture*>(renderTargets[i]));
+                    }
                 }
                 m_depthTarget = static_cast<VulkanTexture*>(depthStencil);
                 if (m_statistics)
@@ -319,7 +342,9 @@ namespace Spark
             void VulkanCommandList::ClearRenderTarget(IRHITexture* target, const float color[4])
             {
                 if (!target)
+                {
                     return;
+                }
                 auto* vkTex = static_cast<VulkanTexture*>(target);
                 TransitionTexture(vkTex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
@@ -333,14 +358,16 @@ namespace Spark
                 range.baseArrayLayer = 0;
                 range.layerCount = 1;
 
-                vkCmdClearColorImage(m_commandBuffer, vkTex->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                     &clearColor, 1, &range);
+                m_deviceFns.CmdClearColorImage(m_commandBuffer, vkTex->GetVkImage(),
+                                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearColor, 1, &range);
             }
 
             void VulkanCommandList::ClearDepthStencil(IRHITexture* target, float depth, uint8_t stencil)
             {
                 if (!target)
+                {
                     return;
+                }
                 auto* vkTex = static_cast<VulkanTexture*>(target);
                 TransitionTexture(vkTex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
@@ -356,8 +383,8 @@ namespace Spark
                 range.baseArrayLayer = 0;
                 range.layerCount = 1;
 
-                vkCmdClearDepthStencilImage(m_commandBuffer, vkTex->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                            &clearValue, 1, &range);
+                m_deviceFns.CmdClearDepthStencilImage(m_commandBuffer, vkTex->GetVkImage(),
+                                                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1, &range);
             }
 
             void VulkanCommandList::SetViewport(const RHIViewport& viewport)
@@ -369,7 +396,7 @@ namespace Spark
                 vp.height = viewport.height;
                 vp.minDepth = viewport.minDepth;
                 vp.maxDepth = viewport.maxDepth;
-                vkCmdSetViewport(m_commandBuffer, 0, 1, &vp);
+                m_deviceFns.CmdSetViewport(m_commandBuffer, 0, 1, &vp);
             }
 
             void VulkanCommandList::SetScissorRect(const RHIScissorRect& rect)
@@ -380,18 +407,22 @@ namespace Spark
                 scissor.offset = {left, top};
                 scissor.extent = {static_cast<uint32_t>(std::max(left, rect.right) - left),
                                   static_cast<uint32_t>(std::max(top, rect.bottom) - top)};
-                vkCmdSetScissor(m_commandBuffer, 0, 1, &scissor);
+                m_deviceFns.CmdSetScissor(m_commandBuffer, 0, 1, &scissor);
             }
 
             void VulkanCommandList::SetPipelineState(IRHIPipelineState* pipelineState)
             {
                 if (!pipelineState)
+                {
                     return;
+                }
                 auto* vkPSO = static_cast<VulkanPipelineState*>(pipelineState);
                 VkPipeline pipeline = vkPSO->GetVkPipeline();
                 if (pipeline == m_currentPipeline)
+                {
                     return; // Skip redundant pipeline bind
-                vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                }
+                m_deviceFns.CmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
                 m_currentPipeline = pipeline;
                 m_currentPipelineLayout = vkPSO->GetVkLayout();
                 m_requiredBindings = vkPSO->GetBindingMask();
@@ -412,28 +443,38 @@ namespace Spark
             void VulkanCommandList::SetVertexBuffer(IRHIBuffer* buffer, uint32_t slot, uint32_t offset)
             {
                 if (!buffer || offset >= buffer->GetSize())
+                {
                     return;
+                }
                 auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
                 VkBuffer buffers[] = {vkBuf->GetVkBuffer()};
                 VkDeviceSize offsets[] = {offset};
-                vkCmdBindVertexBuffers(m_commandBuffer, slot, 1, buffers, offsets);
+                m_deviceFns.CmdBindVertexBuffers(m_commandBuffer, slot, 1, buffers, offsets);
             }
 
             void VulkanCommandList::SetIndexBuffer(IRHIBuffer* buffer, uint32_t offset)
             {
                 if (!buffer || offset >= buffer->GetSize())
+                {
                     return;
+                }
                 auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
                 VkIndexType indexType;
                 if (vkBuf->GetBindingStride(offset) == 4)
+                {
                     indexType = VK_INDEX_TYPE_UINT32;
+                }
 #ifdef VK_API_VERSION_1_4
                 else if (vkBuf->GetBindingStride(offset) == 1)
+                {
                     indexType = VK_INDEX_TYPE_UINT8_KHR; // Vulkan 1.4 core (was VK_KHR_index_type_uint8)
+                }
 #endif
                 else
+                {
                     indexType = VK_INDEX_TYPE_UINT16;
-                vkCmdBindIndexBuffer(m_commandBuffer, vkBuf->GetVkBuffer(), offset, indexType);
+                }
+                m_deviceFns.CmdBindIndexBuffer(m_commandBuffer, vkBuf->GetVkBuffer(), offset, indexType);
             }
 
             void VulkanCommandList::SetConstantBuffer(RHIShaderStage, uint32_t slot, IRHIBuffer* buffer)
@@ -510,9 +551,13 @@ namespace Spark
             bool VulkanCommandList::FlushBindings()
             {
                 if (m_currentPipelineLayout == VK_NULL_HANDLE)
+                {
                     return false;
+                }
                 if (!m_pendingBindings.dirty)
+                {
                     return true;
+                }
                 uint32_t provided = 0;
 
                 // SetConstantBuffer/SetShaderResource only record state; nothing reached the GPU until this
@@ -546,7 +591,9 @@ namespace Spark
                     // unwritten until SetSampler provides one.
                     auto sampIt = m_pendingBindings.samplers.find(slot);
                     if (sampIt == m_pendingBindings.samplers.end())
+                    {
                         continue;
+                    }
 
                     auto& ii = imgInfos.emplace_back();
                     ii.imageView = imageView;
@@ -565,7 +612,9 @@ namespace Spark
                 // Without nullDescriptor, omitted writes cannot unbind a descriptor.
                 // Reject the draw until all shader inputs have been rebound.
                 if ((provided & m_requiredBindings) != m_requiredBindings)
+                {
                     return false;
+                }
                 if (writes.empty())
                 {
                     m_pendingBindings.dirty = false;
@@ -573,34 +622,40 @@ namespace Spark
                 }
 
                 // Push descriptor path (Vulkan 1.4 core / VK_KHR_push_descriptor): no pool allocation.
-                if (m_vkCmdPushDescriptorSet)
+                if (m_descriptorPool == VK_NULL_HANDLE && m_bindingLayout && m_deviceFns.CmdPushDescriptorSetKHR)
                 {
-                    m_vkCmdPushDescriptorSet(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_currentPipelineLayout,
-                                             0, static_cast<uint32_t>(writes.size()), writes.data());
+                    m_deviceFns.CmdPushDescriptorSetKHR(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                                        m_currentPipelineLayout, 0,
+                                                        static_cast<uint32_t>(writes.size()), writes.data());
                     m_pendingBindings.dirty = false;
                     return true;
                 }
 
                 // Pool path: one set per flush, kept alive until this recording's submission completes.
                 if (m_descriptorPool == VK_NULL_HANDLE || m_bindingLayout == VK_NULL_HANDLE)
+                {
                     return false;
+                }
                 VkDescriptorSetAllocateInfo allocInfo = {};
                 allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
                 allocInfo.descriptorPool = m_descriptorPool;
                 allocInfo.descriptorSetCount = 1;
                 allocInfo.pSetLayouts = &m_bindingLayout;
                 VkDescriptorSet set = VK_NULL_HANDLE;
-                if (vkAllocateDescriptorSets(m_device, &allocInfo, &set) != VK_SUCCESS)
+                if (m_deviceFns.AllocateDescriptorSets(m_device, &allocInfo, &set) != VK_SUCCESS)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "VulkanCommandList: descriptor pool exhausted");
                     return false;
                 }
                 m_liveDescriptorSets.push_back(set);
                 for (auto& w : writes)
+                {
                     w.dstSet = set;
-                vkUpdateDescriptorSets(m_device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
-                vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_currentPipelineLayout, 0, 1,
-                                        &set, 0, nullptr);
+                }
+                m_deviceFns.UpdateDescriptorSets(m_device, static_cast<uint32_t>(writes.size()), writes.data(), 0,
+                                                 nullptr);
+                m_deviceFns.CmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                                  m_currentPipelineLayout, 0, 1, &set, 0, nullptr);
                 m_pendingBindings.dirty = false;
                 return true;
             }
@@ -609,8 +664,10 @@ namespace Spark
             {
                 ResumeRendering();
                 if (!FlushBindings())
+                {
                     return;
-                vkCmdDraw(m_commandBuffer, vertexCount, 1, startVertex, 0);
+                }
+                m_deviceFns.CmdDraw(m_commandBuffer, vertexCount, 1, startVertex, 0);
                 if (m_statistics)
                 {
                     m_statistics->drawCalls++;
@@ -623,8 +680,10 @@ namespace Spark
             {
                 ResumeRendering();
                 if (!FlushBindings())
+                {
                     return;
-                vkCmdDrawIndexed(m_commandBuffer, indexCount, 1, startIndex, baseVertex, 0);
+                }
+                m_deviceFns.CmdDrawIndexed(m_commandBuffer, indexCount, 1, startIndex, baseVertex, 0);
                 if (m_statistics)
                 {
                     m_statistics->drawCalls++;
@@ -638,8 +697,10 @@ namespace Spark
             {
                 ResumeRendering();
                 if (!FlushBindings())
+                {
                     return;
-                vkCmdDraw(m_commandBuffer, vertexCount, instanceCount, startVertex, startInstance);
+                }
+                m_deviceFns.CmdDraw(m_commandBuffer, vertexCount, instanceCount, startVertex, startInstance);
                 if (m_statistics)
                 {
                     m_statistics->drawCalls++;
@@ -654,8 +715,11 @@ namespace Spark
             {
                 ResumeRendering();
                 if (!FlushBindings())
+                {
                     return;
-                vkCmdDrawIndexed(m_commandBuffer, indexCount, instanceCount, startIndex, baseVertex, startInstance);
+                }
+                m_deviceFns.CmdDrawIndexed(m_commandBuffer, indexCount, instanceCount, startIndex, baseVertex,
+                                           startInstance);
                 if (m_statistics)
                 {
                     m_statistics->drawCalls++;
@@ -667,7 +731,7 @@ namespace Spark
             void VulkanCommandList::Dispatch(uint32_t x, uint32_t y, uint32_t z)
             {
                 SuspendRendering(); // dispatches are not allowed inside dynamic rendering
-                vkCmdDispatch(m_commandBuffer, x, y, z);
+                m_deviceFns.CmdDispatch(m_commandBuffer, x, y, z);
                 if (m_statistics)
                 {
                     m_statistics->dispatchCalls++;
@@ -677,44 +741,62 @@ namespace Spark
             void VulkanCommandList::DrawInstancedIndirect(IRHIBuffer* argsBuffer, uint32_t argsOffset)
             {
                 if (!argsBuffer)
+                {
                     return;
+                }
                 auto* vkBuf = static_cast<VulkanBuffer*>(argsBuffer);
                 ResumeRendering();
                 if (!FlushBindings())
+                {
                     return;
-                vkCmdDrawIndirect(m_commandBuffer, vkBuf->GetVkBuffer(), argsOffset, 1, 0);
+                }
+                m_deviceFns.CmdDrawIndirect(m_commandBuffer, vkBuf->GetVkBuffer(), argsOffset, 1, 0);
                 if (m_statistics)
+                {
                     m_statistics->drawCalls++;
+                }
             }
 
             void VulkanCommandList::DrawIndexedInstancedIndirect(IRHIBuffer* argsBuffer, uint32_t argsOffset)
             {
                 if (!argsBuffer)
+                {
                     return;
+                }
                 auto* vkBuf = static_cast<VulkanBuffer*>(argsBuffer);
                 ResumeRendering();
                 if (!FlushBindings())
+                {
                     return;
-                vkCmdDrawIndexedIndirect(m_commandBuffer, vkBuf->GetVkBuffer(), argsOffset, 1, 0);
+                }
+                m_deviceFns.CmdDrawIndexedIndirect(m_commandBuffer, vkBuf->GetVkBuffer(), argsOffset, 1, 0);
                 if (m_statistics)
+                {
                     m_statistics->drawCalls++;
+                }
             }
 
             void VulkanCommandList::DispatchIndirect(IRHIBuffer* argsBuffer, uint32_t argsOffset)
             {
                 if (!argsBuffer)
+                {
                     return;
+                }
                 auto* vkBuf = static_cast<VulkanBuffer*>(argsBuffer);
                 SuspendRendering(); // dispatches are not allowed inside dynamic rendering
-                vkCmdDispatchIndirect(m_commandBuffer, vkBuf->GetVkBuffer(), argsOffset);
+                m_deviceFns.CmdDispatchIndirect(m_commandBuffer, vkBuf->GetVkBuffer(), argsOffset);
                 if (m_statistics)
+                {
                     m_statistics->dispatchCalls++;
+                }
             }
 
             void VulkanCommandList::CopyTexture(IRHITexture* dst, IRHITexture* src)
             {
                 if (!dst || !src)
+                {
                     return;
+                }
                 auto* vkDst = static_cast<VulkanTexture*>(dst);
                 auto* vkSrc = static_cast<VulkanTexture*>(src);
                 TransitionTexture(vkSrc, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -725,8 +807,8 @@ namespace Spark
                 region.extent = {std::min(vkSrc->GetWidth(), vkDst->GetWidth()),
                                  std::min(vkSrc->GetHeight(), vkDst->GetHeight()),
                                  std::min(vkSrc->GetDepth(), vkDst->GetDepth())};
-                vkCmdCopyImage(m_commandBuffer, vkSrc->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                               vkDst->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+                m_deviceFns.CmdCopyImage(m_commandBuffer, vkSrc->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                         vkDst->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
             }
 
             void VulkanCommandList::BeginEvent(const char*) {}

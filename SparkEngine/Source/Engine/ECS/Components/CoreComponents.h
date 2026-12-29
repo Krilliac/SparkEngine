@@ -102,6 +102,7 @@ struct MeshRenderer
     float emissive = 0.0f;                   ///< Unlit self-illumination (0 = off); glow strips, holo, warpgates.
     DirectX::XMFLOAT4X4 cachedWorldMatrix{}; ///< Last computed world matrix, updated by RenderSystem.
     bool worldMatrixDirty = true; ///< Cleared by RenderSystem after caching; other systems can set to force recompute.
+    DirectX::XMFLOAT4 baseColorTint{1.0f, 1.0f, 1.0f, 1.0f}; ///< Per-entity RGBA color tint multiplier.
 };
 
 // =============================================================================

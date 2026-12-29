@@ -484,8 +484,8 @@ if(NOT _sdk_line_count EQUAL 1 OR NOT _sdk_lines MATCHES "SPARK_SDK_VERSION[ \t]
     message(FATAL_ERROR "${_version_header} must define SPARK_SDK_VERSION exactly once as a decimal integer")
 endif()
 set(_sdk_version "${CMAKE_MATCH_1}")
-if(SPARK_SDK_WEATHER_CONSUMER AND (NOT CMAKE_HOST_WIN32 OR NOT _sdk_version STREQUAL "14"))
-    message(FATAL_ERROR "Optional weather consumer requires native Windows and installed SDK14")
+if(SPARK_SDK_WEATHER_CONSUMER AND (NOT CMAKE_HOST_WIN32 OR NOT _sdk_version STREQUAL "15"))
+    message(FATAL_ERROR "Optional weather consumer requires native Windows and installed SDK15")
 endif()
 
 # Generate the game with the installed CLI. It must locate the prefix from its

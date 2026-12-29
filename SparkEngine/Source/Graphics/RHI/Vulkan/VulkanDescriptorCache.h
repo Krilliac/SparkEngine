@@ -16,7 +16,10 @@
 
 #ifdef SPARK_VULKAN_SUPPORT
 
-#include <vulkan/vulkan.h>
+#ifndef VK_NO_PROTOTYPES
+#define VK_NO_PROTOTYPES
+#endif
+#include "VulkanLoader.h"
 
 #include <array>
 #include <atomic>
@@ -67,8 +70,8 @@ namespace Spark::RHI::Vulkan
         VulkanDescriptorCache() = default;
         ~VulkanDescriptorCache() = default;
 
-        /// @brief Initialize with Vulkan device.
-        void Initialize(VkDevice device, uint32_t framesInFlight = 2,
+        /// @brief Borrow the device and its dispatch table until Shutdown().
+        void Initialize(VkDevice device, const VulkanLoader::DeviceFunctions* functions, uint32_t framesInFlight = 2,
                         std::shared_ptr<DeferredDeletionQueue> deletionQueue = {});
 
         /// @brief Destroy all cached layouts and pools after the caller has waited for the device to idle.
@@ -116,6 +119,7 @@ namespace Spark::RHI::Vulkan
         static bool LayoutMatches(const CachedLayout& cached, const VkDescriptorSetLayoutCreateInfo& info);
         bool CreateFramePool(FrameDescriptorPool& pool, uint32_t maxSets);
 
+        const VulkanLoader::DeviceFunctions* m_deviceFns = nullptr;
         VkDevice m_device = VK_NULL_HANDLE;
 
         // Layout cache (max 64 unique layouts)

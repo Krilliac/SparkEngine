@@ -367,8 +367,12 @@ namespace MMO
         m_network->SendToClient(clientId, message);
     }
 
-    bool MMOSessionGate::Send(const Packet& packet)
+    bool MMOSessionGate::Send(const Packet& packet, uint32_t* outRequestId)
     {
+        if (outRequestId)
+        {
+            *outRequestId = 0;
+        }
         if (!m_network || m_network->GetRole() != Spark::Net::NetworkRole::Client || packet.response ||
             m_network->GetConnectionState() != Spark::Net::ConnectionState::Connected ||
             m_nextRequest == std::numeric_limits<uint32_t>::max())
@@ -377,7 +381,6 @@ namespace MMO
         }
         Packet request = packet;
         request.requestId = packet.requestId == 0 ? m_nextRequest + 1 : packet.requestId;
-        m_nextRequest = (std::max)(m_nextRequest, request.requestId);
         Spark::Net::NetworkMessage message;
         message.type = RequestType;
         message.channel = Spark::Net::ChannelType::Reliable;
@@ -387,6 +390,11 @@ namespace MMO
         if (message.payload.empty())
         {
             return false;
+        }
+        m_nextRequest = (std::max)(m_nextRequest, request.requestId);
+        if (outRequestId)
+        {
+            *outRequestId = request.requestId;
         }
         m_network->SendMessage(message);
         return true;

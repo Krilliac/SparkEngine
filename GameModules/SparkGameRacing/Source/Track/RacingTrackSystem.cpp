@@ -275,6 +275,85 @@ namespace Racing
         {
             return;
         }
+        m_kitWorld = world;
+
+        // Lush grass run-off terrain plane beneath the entire circuit layout.
+        {
+            const EntityID grassEntity = world->CreateEntity("Track_GrassTerrain");
+            world->AddComponent<Transform>(grassEntity,
+                                           Transform{{0.0f, -0.14f, 0.0f}, {0.0f, 0.0f, 0.0f}, {900.0f, 1.0f, 900.0f}});
+            MeshRenderer& grassMr = world->AddComponent<MeshRenderer>(grassEntity);
+            grassMr.meshPath = "__spark_primitive_ground__.obj";
+            grassMr.baseColorTint = {0.20f, 0.39f, 0.19f, 1.0f};
+            m_kitEntities.push_back(static_cast<uint32_t>(grassEntity));
+        }
+
+        // Continuous 3D asphalt road-ribbon segments and alternating red/white outer kerb strips.
+        const uint32_t segmentCount = GetSegmentCount();
+        for (uint32_t seg = 0; seg < segmentCount; ++seg)
+        {
+            const TrackWaypoint& from = m_currentTrack.waypoints[seg];
+            const TrackWaypoint& to = GetWaypoint(seg + 1);
+            const float dx = to.x - from.x;
+            const float dy = to.y - from.y;
+            const float dz = to.z - from.z;
+            const float horizLen = std::hypot(dx, dz);
+            if (horizLen <= 1.0e-3f)
+            {
+                continue;
+            }
+            const float segLen3D = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const float yawRad = std::atan2(dx, dz);
+            const float yawDeg = yawRad * 57.2957795f;
+            const float pitchDeg = -std::atan2(dy, horizLen) * 57.2957795f;
+            const float roadWidth = 0.5f * (from.width + to.width);
+            const float midX = 0.5f * (from.x + to.x);
+            const float midY = 0.5f * (from.y + to.y);
+            const float midZ = 0.5f * (from.z + to.z);
+
+            {
+                const EntityID roadEntity = world->CreateEntity("Track_AsphaltSegment");
+                world->AddComponent<Transform>(roadEntity, Transform{{midX, midY - 0.05f, midZ},
+                                                                     {pitchDeg, yawDeg, 0.0f},
+                                                                     {roadWidth, 0.12f, segLen3D + 2.5f}});
+                MeshRenderer& roadMr = world->AddComponent<MeshRenderer>(roadEntity);
+                roadMr.meshPath = "__spark_primitive_Cube.obj";
+                roadMr.baseColorTint = {0.19f, 0.20f, 0.22f, 1.0f};
+                m_kitEntities.push_back(static_cast<uint32_t>(roadEntity));
+            }
+
+            constexpr float kKerbWidth = 0.85f;
+            const float kerbLateral = 0.5f * roadWidth + 0.5f * kKerbWidth;
+            const float rightX = std::cos(yawRad);
+            const float rightZ = -std::sin(yawRad);
+            const float halfSegLen = 0.5f * segLen3D + 0.35f;
+
+            for (uint32_t half = 0; half < 2; ++half)
+            {
+                const float t0 = (static_cast<float>(half) + 0.5f) * 0.5f;
+                const float centerX = from.x + dx * t0;
+                const float centerY = from.y + dy * t0 - 0.03f;
+                const float centerZ = from.z + dz * t0;
+                const bool redKerb = ((seg * 2u + half) % 2u) == 0u;
+                const DirectX::XMFLOAT4 kerbTint = redKerb ? DirectX::XMFLOAT4{0.86f, 0.22f, 0.18f, 1.0f}
+                                                           : DirectX::XMFLOAT4{0.95f, 0.95f, 0.93f, 1.0f};
+
+                for (const float side : {-1.0f, 1.0f})
+                {
+                    const EntityID kerbEntity =
+                        world->CreateEntity(side < 0.0f ? "Track_Kerb_Left" : "Track_Kerb_Right");
+                    world->AddComponent<Transform>(kerbEntity,
+                                                   Transform{{centerX + rightX * (side * kerbLateral), centerY,
+                                                              centerZ + rightZ * (side * kerbLateral)},
+                                                             {pitchDeg, yawDeg, 0.0f},
+                                                             {kKerbWidth, 0.16f, halfSegLen}});
+                    MeshRenderer& kerbMr = world->AddComponent<MeshRenderer>(kerbEntity);
+                    kerbMr.meshPath = "__spark_primitive_Cube.obj";
+                    kerbMr.baseColorTint = kerbTint;
+                    m_kitEntities.push_back(static_cast<uint32_t>(kerbEntity));
+                }
+            }
+        }
 
         // Meters, pivot at the ground-contact centre, front facing +Z (source Art/Blender/SparkGameRacing/
         // racing_kit.blend). Each prop is posed against the centerline segment under it: yaw 0 faces the driving
@@ -345,7 +424,7 @@ namespace Racing
     void RacingTrackSystem::RemoveTrackKit()
     {
         auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        if (world && world == m_kitWorld)
         {
             for (uint32_t entityId : m_kitEntities)
             {
@@ -356,6 +435,7 @@ namespace Racing
                 }
             }
         }
+        m_kitWorld = nullptr;
         m_kitEntities.clear();
     }
 
