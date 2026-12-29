@@ -19,14 +19,15 @@ This CMake target produces `FPSStarter.dll` on Windows. `spark.modules.json` dec
 
 These mappings apply when a compatible host supplies the input and graphics adapters:
 
-- `W`, `A`, `S`, `D`: move with normalized, frame-rate-independent planar motion
+- `W`, `A`, `S`, `D`: move with normalized, frame-rate-independent planar acceleration and ground friction
+- `Space`: jump with coyote-time and landing jump-buffer support
 - Mouse: first-person yaw and pitch
-- Left mouse: recapture the mouse when released; subsequent presses fire, and shots only damage the target when the crosshair ray intersects it
+- Left mouse: recapture the mouse when released; subsequent presses fire with dynamic spread recovery and hit-confirm ticks, and shots only damage the target when the crosshair ray intersects it
 - `R`: reload
 - `Enter`: reset the target, player, weapon, and round
 - `Escape`: release the mouse
 
-The module source configures a camera-relative HUD from `Assets/fps_starter_runtime_sheet.png` for its crosshair, weapon, reload indicator, ammunition, and target-health bars. The public basic-renderer path represents these as 2.5D world sprites with read-only depth rather than a depth-disabled screen overlay, so the source geometry can be occluded if the camera moves through other geometry. This is an implementation description, not pixel-level playtest evidence. Projects that require a guaranteed overlay should migrate the HUD to `OnImGui` or a dedicated UI pass. The starter intentionally uses bounded kinematic movement; `CharacterControllerComponent` remains available for projects that add a physics-controller bridge and collision geometry.
+The module uses `TemplateRuntimeScene` and `Spark::ModuleLog` rather than duplicating reflected scene append logic or private logging macros. It configures both the camera-relative 2.5D world-sprite HUD from `Assets/fps_starter_runtime_sheet.png` and an `OnImGui` tactical overlay driven by `Spark::Ui::Sdk` runtime theme tokens when ImGui is active. The starter intentionally uses bounded kinematic movement; `CharacterControllerComponent` remains available for projects that add a physics-controller bridge and collision geometry.
 
 ## Deterministic behavior checkpoints
 

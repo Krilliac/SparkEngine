@@ -949,20 +949,35 @@ void AudioEngine::Apply3DAudioToSource(AudioSource* source)
     }
     source->Voice->SetVolume(finalVolume);
 
-    // Stereo panning based on relative position to listener
-    // Calculate the cross product of listener forward and direction to source
-    // to determine left/right placement
+    // Stereo panning based on 3D relative position to listener.
+    // Left-handed DirectX convention (matching HRTFProcessor): right = normalize(up x forward).
     if (distance > 0.001f)
     {
-        // Normalize direction to source
         float invDist = 1.0f / distance;
         float dirX = dx * invDist;
+        float dirY = dy * invDist;
         float dirZ = dz * invDist;
 
-        // Cross product of listener forward (XZ plane) with source direction gives left/right
-        // Positive = right, Negative = left
-        float pan = m_listenerForward.x * dirZ - m_listenerForward.z * dirX;
-        pan = std::clamp(pan, -1.0f, 1.0f);
+        float rightX = m_listenerUp.y * m_listenerForward.z - m_listenerUp.z * m_listenerForward.y;
+        float rightY = m_listenerUp.z * m_listenerForward.x - m_listenerUp.x * m_listenerForward.z;
+        float rightZ = m_listenerUp.x * m_listenerForward.y - m_listenerUp.y * m_listenerForward.x;
+        float rightLen = sqrtf(rightX * rightX + rightY * rightY + rightZ * rightZ);
+        if (rightLen > 1e-5f)
+        {
+            float invRightLen = 1.0f / rightLen;
+            rightX *= invRightLen;
+            rightY *= invRightLen;
+            rightZ *= invRightLen;
+        }
+        else
+        {
+            rightX = 1.0f;
+            rightY = 0.0f;
+            rightZ = 0.0f;
+        }
+
+        // Dot product with listener right axis: +1 = full right, 0 = center, -1 = full left
+        float pan = std::clamp(dirX * rightX + dirY * rightY + dirZ * rightZ, -1.0f, 1.0f);
 
         // Convert pan to left/right channel volumes using equal-power panning
         // pan: -1 = full left, 0 = center, +1 = full right

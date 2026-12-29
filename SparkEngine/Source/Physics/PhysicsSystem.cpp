@@ -456,8 +456,22 @@ void PhysicsSystem::Shutdown()
             if (body)
             {
                 JPH::BodyID bodyID(body->GetJoltBodyID());
-                bodyInterface.RemoveBody(bodyID);
-                bodyInterface.DestroyBody(bodyID);
+                if (!bodyID.IsInvalid() && bodyInterface.IsAdded(bodyID))
+                {
+                    bodyInterface.RemoveBody(bodyID);
+                    bodyInterface.DestroyBody(bodyID);
+                }
+                body->DetachFromJolt();
+            }
+        }
+    }
+    else
+    {
+        for (auto& body : m_bodies)
+        {
+            if (body)
+            {
+                body->DetachFromJolt();
             }
         }
     }
@@ -524,12 +538,11 @@ namespace
     }
 
     /// Refresh every body's current pose after a step. All bodies are read under one
-    /// multi-body read lock (each Jolt body mutex taken once) instead of one EngineContext
-    /// lookup and one lock per body, through the same EngineContext physics system the
-    /// PhysicsBody accessors resolve.
-    void ReadBackBodyStates(const std::vector<std::shared_ptr<PhysicsBody>>& bodies)
+    /// multi-body read lock (each Jolt body mutex taken once) against @p joltSystem
+    /// (falling back to EngineContext only when null).
+    void ReadBackBodyStates(JPH::PhysicsSystem* joltSystem, const std::vector<std::shared_ptr<PhysicsBody>>& bodies)
     {
-        JPH::PhysicsSystem* const jolt = PhysicsBody::ContextJoltSystem();
+        JPH::PhysicsSystem* const jolt = joltSystem ? joltSystem : PhysicsBody::ContextJoltSystem();
         if (!jolt || bodies.empty())
         {
             return;
@@ -546,9 +559,9 @@ namespace
     }
 
     /// Bodies that PhysicsBody::IsActive() reports active, counted under one multi-body lock.
-    uint32_t CountActiveBodies(const std::vector<std::shared_ptr<PhysicsBody>>& bodies)
+    uint32_t CountActiveBodies(JPH::PhysicsSystem* joltSystem, const std::vector<std::shared_ptr<PhysicsBody>>& bodies)
     {
-        JPH::PhysicsSystem* const jolt = PhysicsBody::ContextJoltSystem();
+        JPH::PhysicsSystem* const jolt = joltSystem ? joltSystem : PhysicsBody::ContextJoltSystem();
         if (!jolt || bodies.empty())
         {
             return 0;
@@ -603,7 +616,7 @@ void PhysicsSystem::Update(float deltaTime)
                 m_joltSystem->Update(m_timeStep, 1, m_tempAllocator.get(), m_jobSystem.get());
 
                 // Read back new state from Jolt
-                ReadBackBodyStates(m_bodies);
+                ReadBackBodyStates(m_joltSystem.get(), m_bodies);
 
                 m_accumulator -= m_timeStep;
             }
@@ -619,7 +632,16 @@ void PhysicsSystem::Update(float deltaTime)
             if (numSteps < 1)
                 numSteps = 1;
 
+            for (auto& body : m_bodies)
+            {
+                if (body)
+                {
+                    body->StoreCurrentState();
+                }
+            }
+
             m_joltSystem->Update(deltaTime, numSteps, m_tempAllocator.get(), m_jobSystem.get());
+            ReadBackBodyStates(m_joltSystem.get(), m_bodies);
         }
     }
 
@@ -678,7 +700,7 @@ uint32_t PhysicsSystem::StepFixed(uint32_t stepCount, float interpolationAlpha)
 
         m_joltSystem->Update(m_timeStep, 1, m_tempAllocator.get(), m_jobSystem.get());
 
-        ReadBackBodyStates(m_bodies);
+        ReadBackBodyStates(m_joltSystem.get(), m_bodies);
     }
 
     ProcessCollisions();
@@ -716,7 +738,7 @@ void PhysicsSystem::UpdateMetrics()
     m_metrics.debugDrawEnabled = m_debugDrawEnabled;
 
     // Count active rigid bodies with PhysicsBody::IsActive() semantics (added and active).
-    m_metrics.activeRigidBodies = CountActiveBodies(m_bodies);
+    m_metrics.activeRigidBodies = CountActiveBodies(m_joltSystem.get(), m_bodies);
 
     // Jolt body stats
     m_metrics.collisionPairs = m_joltSystem->GetNumActiveBodies(JPH::EBodyType::RigidBody);

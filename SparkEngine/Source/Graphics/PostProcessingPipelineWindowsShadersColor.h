@@ -76,7 +76,7 @@ namespace Spark::Graphics::PostProcessShadersWin
         }
     )";
 
-    // Tonemapping pixel shader (ACES, Filmic, Neutral, Reinhard)
+    // Tonemapping pixel shader (ACES, Filmic, Neutral, Reinhard, AgX)
     inline constexpr const char* tonemapPS = R"(
         Texture2D sceneTexture : register(t0);
         SamplerState linearSampler : register(s0);
@@ -95,6 +95,28 @@ namespace Spark::Graphics::PostProcessShadersWin
             float A=0.15, B=0.50, C=0.10, D=0.20, E=0.02, F=0.30;
             return ((x*(A*x+C*B)+D*E) / (x*(A*x+B)+D*F)) - E/F;
         }
+        float3 AgXDefaultContrast(float3 x) {
+            float3 x2 = x * x;
+            float3 x4 = x2 * x2;
+            return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+        }
+        float3 AgXTonemap(float3 color) {
+            float3 v = max(color, 0.0);
+            float3 inset = float3(
+                0.84247906 * v.r + 0.07843360 * v.g + 0.07922375 * v.b,
+                0.04232824 * v.r + 0.87846864 * v.g + 0.07916613 * v.b,
+                0.04237565 * v.r + 0.07843360 * v.g + 0.87914297 * v.b);
+            const float minEv = -12.47393;
+            const float maxEv = 4.026069;
+            float3 ev = clamp(log2(max(inset, 1e-10)), minEv, maxEv);
+            float3 x = saturate((ev - minEv) / (maxEv - minEv));
+            float3 curved = AgXDefaultContrast(x);
+            float3 outset = float3(
+                 1.19687901 * curved.r - 0.09802088 * curved.g - 0.09902974 * curved.b,
+                -0.05289685 * curved.r + 1.15190313 * curved.g - 0.09896118 * curved.b,
+                -0.05297164 * curved.r - 0.09804345 * curved.g + 1.15107367 * curved.b);
+            return saturate(pow(max(outset, 0.0), 2.2));
+        }
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             float3 scene = sceneTexture.Sample(linearSampler, uv).rgb;
             scene *= params0.x;
@@ -108,6 +130,8 @@ namespace Spark::Graphics::PostProcessShadersWin
             } else if (op == 2) { // Neutral
                 mapped = scene / (scene + 1.0);
                 mapped = pow(mapped, 1.0 / 1.1);
+            } else if (op == 4) { // AgX
+                mapped = AgXTonemap(scene);
             } else { // Reinhard
                 float lum = Luminance(scene);
                 float mappedLum = lum * (1.0 + lum / (params0.y * params0.y)) / (1.0 + lum);
@@ -122,17 +146,24 @@ namespace Spark::Graphics::PostProcessShadersWin
         }
     )";
 
-    // Color Grading pixel shader (Lift/Gamma/Gain + temperature/tint)
+    // Color Grading pixel shader (Lift/Gamma/Gain + temperature/tint + hue shift)
     inline constexpr const char* colorGradingPS = R"(
         Texture2D sceneTexture : register(t0);
         SamplerState linearSampler : register(s0);
         cbuffer PostProcessParams : register(b0) {
-            float4 params0; // x=temperature, y=tint, z=hueShift, w=saturation
-            float4 params1; // x=width, y=height, z=brightness, w=contrast
-            float4 params2; // xyz=lift
+            float4 params0; // x=temperature, y=tint, z=hueShift(deg), w=saturation
+            float4 params1; // x=gamma.r, y=gamma.g, z=brightness, w=contrast
+            float4 params2; // xyz=lift, w=gamma.b
             float4 params3; // xyz=gain, w=unused
         };
         float Luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+        float3 RotateHue(float3 c, float degrees) {
+            float rad = degrees * 0.01745329252;
+            float cosA = cos(rad);
+            float sinA = sin(rad);
+            const float3 k = float3(0.57735027, 0.57735027, 0.57735027);
+            return c * cosA + cross(k, c) * sinA + k * dot(k, c) * (1.0 - cosA);
+        }
         float3 ApplyLiftGammaGain(float3 c, float3 lift, float3 gamma, float3 gain) {
             // Lift: shifts shadows (dark values)
             c = c * gain + lift * (1.0 - c);
@@ -146,10 +177,13 @@ namespace Spark::Graphics::PostProcessShadersWin
             scene.r += params0.x * 0.1;
             scene.b -= params0.x * 0.1;
             scene.g += params0.y * 0.05;
-            // Lift/Gamma/Gain (gamma passed via separate CB in real impl, using gain.w=1 placeholder)
+            if (abs(params0.z) > 1e-4) {
+                scene = RotateHue(scene, params0.z);
+            }
+            // Lift/Gamma/Gain
             float3 lift = params2.xyz;
             float3 gain = params3.xyz;
-            float3 gamma = float3(1, 1, 1); // Gamma encoded in gain.w area if needed
+            float3 gamma = float3(params1.x, params1.y, params2.w);
             scene = ApplyLiftGammaGain(scene, lift, gamma, gain);
             // Brightness and contrast
             scene += params1.z;

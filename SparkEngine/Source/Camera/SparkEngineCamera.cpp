@@ -76,7 +76,9 @@ void SparkEngineCamera::Update(float deltaTime)
         if (m_isTransitioning)
         {
             m_transitionElapsed += deltaTime;
-            float t = std::clamp(m_transitionElapsed / m_transitionDuration, 0.0f, 1.0f);
+            float t = (m_transitionDuration > 1e-6f)
+                          ? std::clamp(m_transitionElapsed / m_transitionDuration, 0.0f, 1.0f)
+                          : 1.0f;
 
             // SmoothStep for natural-looking acceleration and deceleration
             float smoothT = t * t * (3.0f - 2.0f * t);
@@ -92,6 +94,7 @@ void SparkEngineCamera::Update(float deltaTime)
             }
             didTransition = true;
         }
+        UpdateViewMatrix();
     }
 
     // Fire the callback outside the lock (see NotifyStateChange).
@@ -99,8 +102,6 @@ void SparkEngineCamera::Update(float deltaTime)
     {
         NotifyStateChange();
     }
-
-    UpdateViewMatrix();
 }
 
 void SparkEngineCamera::MoveForward(float amount)
@@ -245,12 +246,18 @@ SparkEngineCamera::CameraState SparkEngineCamera::GetStateThreadSafe() const
     state.mouseSensitivity = m_mouseSensitivity;
     state.defaultFov = XMConvertToDegrees(m_defaultFov);
     state.zoomedFov = XMConvertToDegrees(m_zoomedFov);
-    state.currentFov = XMConvertToDegrees(m_defaultFov); // Simplified for now
+
+    XMFLOAT4X4 proj{};
+    XMStoreFloat4x4(&proj, m_projectionMatrix);
+    const float currentFovRad = (proj._22 > 1e-6f) ? (2.0f * std::atan(1.0f / proj._22)) : m_defaultFov;
+    state.currentFov = XMConvertToDegrees(currentFovRad);
+
     state.aspectRatio = m_aspectRatio;
     state.nearPlane = m_nearPlane;
     state.farPlane = m_farPlane;
     state.invertY = m_invertY;
     state.smoothMovement = m_smoothMovement;
-    state.isZoomed = false; // Would need to track zoom state
+    state.isZoomed = (std::abs(m_zoomedFov - m_defaultFov) > 1e-4f) &&
+                     (std::abs(currentFovRad - m_zoomedFov) < std::abs(currentFovRad - m_defaultFov));
     return state;
 }

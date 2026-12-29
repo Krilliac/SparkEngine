@@ -18,6 +18,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
@@ -76,13 +77,14 @@ RaycastHit PhysicsSystem::Raycast(const XMFLOAT3& origin, const XMFLOAT3& direct
         auto& bodyInterface = m_joltSystem->GetBodyInterface();
         if (bodyInterface.IsAdded(hitBodyID))
         {
-            // Get surface normal at hit point
-            JPH::Body* joltBody = m_joltSystem->GetBodyLockInterface().TryGetBody(hitBodyID);
-            if (joltBody && joltBody->GetShape())
+            // Get world-space surface normal at hit point under a read lock
             {
-                JPH::Vec3 normal =
-                    joltBody->GetShape()->GetSurfaceNormal(result.mSubShapeID2, ray.GetPointOnRay(result.mFraction));
-                hit.normal = XMFLOAT3(normal.GetX(), normal.GetY(), normal.GetZ());
+                JPH::BodyLockRead lock(m_joltSystem->GetBodyLockInterface(), hitBodyID);
+                if (lock.Succeeded())
+                {
+                    JPH::Vec3 normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, hitPoint);
+                    hit.normal = XMFLOAT3(normal.GetX(), normal.GetY(), normal.GetZ());
+                }
             }
 
             // Find our PhysicsBody wrapper
@@ -141,6 +143,15 @@ std::vector<RaycastHit> PhysicsSystem::RaycastAll(const XMFLOAT3& origin, const 
         JPH::BodyID hitBodyID = result.mBodyID;
         if (bodyInterface.IsAdded(hitBodyID))
         {
+            {
+                JPH::BodyLockRead lock(m_joltSystem->GetBodyLockInterface(), hitBodyID);
+                if (lock.Succeeded())
+                {
+                    JPH::Vec3 normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, hitPoint);
+                    hit.normal = XMFLOAT3(normal.GetX(), normal.GetY(), normal.GetZ());
+                }
+            }
+
             uint64_t userData = bodyInterface.GetUserData(hitBodyID);
             if (userData != 0)
             {

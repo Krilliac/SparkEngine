@@ -167,6 +167,8 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -672,9 +674,81 @@ namespace Spark::Core::Lifecycle
 
         // Runtime prefab registry — data-driven entity templates with
         // component descriptors, spawning, and binary (de)serialization.
-        // Touch the singleton so later RegisterPrefab calls find it in a
-        // constructed state.
-        (void)Spark::ECS::PrefabRegistry::GetInstance();
+        // Bind the live ECS World spawner so PrefabRegistry::SpawnEntity
+        // instantiates real EnTT entities with authored components when a
+        // World is active on EngineContext.
+        Spark::ECS::PrefabRegistry::GetInstance().SetSpawnHandler(
+            [](std::string_view prefabName,
+               const std::vector<Spark::ECS::PrefabComponentData>& components) -> std::optional<uint32_t>
+            {
+                auto* activeCtx = EngineContext::Get();
+                ::World* activeWorld = activeCtx ? activeCtx->GetWorld() : nullptr;
+                if (!activeWorld)
+                {
+                    return std::nullopt;
+                }
+
+                const auto parseFloat = [](const std::unordered_map<std::string, std::string>& props, const char* key,
+                                           float fallback) -> float
+                {
+                    auto it = props.find(key);
+                    if (it == props.end() || it->second.empty())
+                        return fallback;
+                    char* endPtr = nullptr;
+                    const float val = std::strtof(it->second.c_str(), &endPtr);
+                    return (endPtr != it->second.c_str() && std::isfinite(val)) ? val : fallback;
+                };
+
+                const EntityID entity = activeWorld->CreateEntity(std::string(prefabName));
+                for (const auto& comp : components)
+                {
+                    if (comp.typeName == "Transform")
+                    {
+                        auto& tf = activeWorld->GetRegistry().get_or_emplace<Transform>(entity);
+                        tf.position.x = parseFloat(comp.properties, "posX", tf.position.x);
+                        tf.position.y = parseFloat(comp.properties, "posY", tf.position.y);
+                        tf.position.z = parseFloat(comp.properties, "posZ", tf.position.z);
+                        tf.rotation.x = parseFloat(comp.properties, "rotX", tf.rotation.x);
+                        tf.rotation.y = parseFloat(comp.properties, "rotY", tf.rotation.y);
+                        tf.rotation.z = parseFloat(comp.properties, "rotZ", tf.rotation.z);
+                        tf.scale.x = parseFloat(comp.properties, "scaleX", tf.scale.x);
+                        tf.scale.y = parseFloat(comp.properties, "scaleY", tf.scale.y);
+                        tf.scale.z = parseFloat(comp.properties, "scaleZ", tf.scale.z);
+                    }
+                    else if (comp.typeName == "MeshRenderer")
+                    {
+                        auto& mr = activeWorld->GetRegistry().get_or_emplace<MeshRenderer>(entity);
+                        if (auto it = comp.properties.find("mesh"); it != comp.properties.end())
+                            mr.meshPath = it->second;
+                        if (auto it = comp.properties.find("material"); it != comp.properties.end())
+                            mr.materialPath = it->second;
+                    }
+                    else if (comp.typeName == "Health" || comp.typeName == "HealthComponent")
+                    {
+                        auto& hc = activeWorld->GetRegistry().get_or_emplace<HealthComponent>(entity);
+                        hc.maxHealth = std::max(1.0f, parseFloat(comp.properties, "maxHealth", hc.maxHealth));
+                        hc.health = std::clamp(parseFloat(comp.properties, "health", hc.maxHealth), 0.0f, hc.maxHealth);
+                        hc.isDead = (hc.health <= 0.0f);
+                    }
+                    else if (comp.typeName == "Audio" || comp.typeName == "AudioSource" ||
+                             comp.typeName == "AudioSourceComponent")
+                    {
+                        auto& ac = activeWorld->GetRegistry().get_or_emplace<AudioSourceComponent>(entity);
+                        if (auto it = comp.properties.find("clip"); it != comp.properties.end())
+                            ac.soundName = it->second;
+                        if (auto it = comp.properties.find("soundName"); it != comp.properties.end())
+                            ac.soundName = it->second;
+                        ac.volume = std::clamp(parseFloat(comp.properties, "volume", ac.volume), 0.0f, 1.0f);
+                    }
+                    else if (comp.typeName == "Tag" || comp.typeName == "TagComponent")
+                    {
+                        auto& tc = activeWorld->GetRegistry().get_or_emplace<TagComponent>(entity);
+                        if (auto it = comp.properties.find("tag"); it != comp.properties.end() && !it->second.empty())
+                            tc.AddTag(it->second);
+                    }
+                }
+                return static_cast<uint32_t>(entity);
+            });
 
         // Extension point registry for genre-specific quest / dialogue
         // behavior. Game modules (RPG, MMO, etc.) register concrete
@@ -1657,6 +1731,7 @@ namespace Spark::Core::Lifecycle
         Spark::AssetMigrationRegistry::GetInstance().Shutdown();
         Spark::Gameplay::EventResponseSystem::GetInstance().Shutdown();
         Spark::Scripting::ScriptHookManager::GetInstance().Clear();
+        Spark::ECS::PrefabRegistry::GetInstance().SetSpawnHandler({});
         Spark::Gameplay::GameplayExtensionRegistry::GetInstance().Clear();
         Spark::AI::NavMeshLinkSystem::GetInstance().Shutdown();
 

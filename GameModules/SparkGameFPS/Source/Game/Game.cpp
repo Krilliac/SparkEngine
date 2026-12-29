@@ -492,6 +492,10 @@ void Game::Shutdown()
     // Subscription handles capture this Game. Detach them before destroying any
     // systems those callbacks may access.
     m_eventSubscriptions.clear();
+    if (m_player)
+    {
+        m_player->SetLootSystem(nullptr);
+    }
     m_enemies.clear();
     m_gameObjects.clear();
     m_lootSystem.reset();
@@ -567,37 +571,48 @@ void Game::SetEventBus(Spark::EventBus* bus)
     m_eventSubscriptions.emplace_back(bus->Subscribe<Spark::EntityKilledEvent>(
         [this](const Spark::EntityKilledEvent& e)
         {
+            const bool isCritKill = m_projectilePool && (m_projectilePool->GetLastHitSummary().criticalKills > 0);
+
             if (m_gameMode)
             {
-                m_gameMode->RecordKill("Player1", "Enemy");
+                m_gameMode->RecordKill("Player1", "Enemy", isCritKill);
             }
 
             if (m_progression)
             {
-                int xp = Spark::ProgressionSystem::XP_PER_KILL;
+                int xp = Spark::ProgressionSystem::XP_PER_KILL +
+                         (isCritKill ? Spark::ProgressionSystem::XP_PER_HEADSHOT_BONUS : 0);
                 if (m_lootSystem && m_lootSystem->HasBuff(Spark::PowerUpType::DoubleXP))
                 {
                     xp *= 2;
                 }
-                m_progression->AwardXP(xp, "kill");
+                m_progression->AwardXP(xp, isCritKill ? "headshot_kill" : "kill");
             }
 
-            // The event currently carries no world position, so place drops a
-            // short distance from the player instead of stacking them at the origin.
+            // Prefer the actual enemy elimination position recorded by ProjectilePool;
+            // fall back to a nearby offset only for synthetic events with no hit position.
             if (m_lootSystem && m_player)
             {
                 XMFLOAT3 deathPos = m_player->GetPosition();
-                deathPos.x += 2.0f;
-                deathPos.z += 2.0f;
+                if (m_projectilePool && m_projectilePool->GetLastHitSummary().hasKillPosition)
+                {
+                    deathPos = m_projectilePool->GetLastHitSummary().lastKillPosition;
+                }
+                else
+                {
+                    deathPos.x += 2.0f;
+                    deathPos.z += 2.0f;
+                }
                 const bool isBoss = m_waveSpawner && m_waveSpawner->IsBossWave();
                 m_lootSystem->SpawnEnemyLoot(deathPos, 0, isBoss);
             }
 
-            // Show hit marker and add kill feed entry on HUD
+            // Show 3-tier kill hit-marker, combo counter, and kill feed entry on HUD
             if (m_hudSystem)
             {
-                m_hudSystem->ShowHitMarker(false);
-                m_hudSystem->AddKillFeedEntry("Player1", "Enemy", e.cause);
+                m_hudSystem->ShowKillHitMarker(isCritKill);
+                m_hudSystem->RegisterComboKill(isCritKill);
+                m_hudSystem->AddKillFeedEntry("Player1", "Enemy", e.cause, isCritKill);
             }
 
             // Progress kill-based quest objectives
@@ -648,12 +663,6 @@ void Game::SetEventBus(Spark::EventBus* bus)
                 // Respawn also grants spawn protection against enemy attack
                 // cooldowns that expired while the player was dead.
                 m_player->Respawn(e.spawnX, e.spawnY, e.spawnZ);
-            }
-
-            // Reset HUD damage indicators on respawn
-            if (m_hudSystem)
-            {
-                m_hudSystem->ShowHitMarker(false); // Clear any lingering hit marker
             }
 
             std::string msg = "Player respawned at (" + std::to_string(e.spawnX) + ", " + std::to_string(e.spawnY) +
@@ -734,7 +743,20 @@ void Game::Update(float dt)
                                                 if (m_projectilePool)
                                                 {
                                                     m_projectilePool->Update(dt);
-                                                    m_projectilePool->ResolveEnemyHits(m_enemies, m_eventBus);
+                                                    const size_t hits =
+                                                        m_projectilePool->ResolveEnemyHits(m_enemies, m_eventBus);
+                                                    if (hits > 0 && m_hudSystem)
+                                                    {
+                                                        const auto& summary = m_projectilePool->GetLastHitSummary();
+                                                        if (summary.kills > 0)
+                                                        {
+                                                            m_hudSystem->ShowKillHitMarker(summary.criticalKills > 0);
+                                                        }
+                                                        else
+                                                        {
+                                                            m_hudSystem->ShowHitMarker(summary.criticalHits > 0);
+                                                        }
+                                                    }
                                                 }
                                             });
 
@@ -781,6 +803,7 @@ void Game::Update(float dt)
                                                 }
                                                 if (m_hudSystem)
                                                 {
+                                                    SyncHUDTelemetry();
                                                     m_hudSystem->Update(dt);
                                                 }
                                                 Spark::QuestOps::UpdateTimers(m_playerQuests, m_questRegistry, dt);
@@ -1007,6 +1030,71 @@ void Game::Render()
 }
 
 /*-------------------------------------------------------------*/
+void Game::SyncHUDTelemetry()
+{
+    if (!m_hudSystem)
+    {
+        return;
+    }
+
+    if (m_player)
+    {
+        m_hudSystem->SetCrosshairSpread(m_player->GetEffectiveSpread());
+    }
+
+    if (m_input)
+    {
+        m_hudSystem->GetConfig().showScoreboard = NativeControls().IsKeyDown(VK_TAB);
+    }
+
+    // Populate live rotating radar blips for enemies, loot pickups, and vehicles
+    m_hudSystem->ClearMinimapBlips();
+    for (const Enemy* enemy : m_enemies)
+    {
+        if (enemy && enemy->IsActive() && enemy->IsAlive())
+        {
+            const bool isBossArchetype = (enemy->GetType() == EnemyType::Heavy);
+            m_hudSystem->AddMinimapBlip(enemy->GetPosition(), Spark::MinimapBlipType::Enemy, isBossArchetype);
+        }
+    }
+
+    if (m_lootSystem)
+    {
+        for (const auto& drop : m_lootSystem->GetWorldDrops())
+        {
+            if (!drop.collected)
+            {
+                m_hudSystem->AddMinimapBlip(drop.position, Spark::MinimapBlipType::Pickup,
+                                            drop.type == Spark::WorldDrop::DropType::PowerUp);
+            }
+        }
+    }
+
+    if (m_vehicleSystem)
+    {
+        for (const auto& vehicle : m_vehicleSystem->GetVehicles())
+        {
+            if (vehicle && vehicle->IsActive())
+            {
+                m_hudSystem->AddMinimapBlip(vehicle->GetPosition(), Spark::MinimapBlipType::Ally, false);
+            }
+        }
+    }
+
+    // Sync contextual interaction prompt
+    if (m_interactionSystem)
+    {
+        if (const auto* highlighted = m_interactionSystem->GetHighlightedObject())
+        {
+            m_hudSystem->SetInteractionPrompt("", highlighted->GetInteractionPrompt(), "E");
+        }
+        else
+        {
+            m_hudSystem->ClearInteractionPrompt();
+        }
+    }
+}
+
 void Game::UpdateCamera(float dt)
 {
     // No logging for per-frame operations

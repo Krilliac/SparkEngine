@@ -174,13 +174,49 @@ void Game::InitializeGameModeAndHUD()
     m_hudSystem->SetCurrentClass(GetPlayerClass());
     FPS_CONSOLE("HUD system initialized", "SUCCESS");
 
+    if (m_player)
+    {
+        m_player->SetDamageCallback(
+            [this](float appliedDamage, const DirectX::XMFLOAT3& sourcePos, bool hasSource)
+            {
+                if (!m_hudSystem || !m_player)
+                    return;
+                const float maxRef = std::max(1.0f, m_player->GetMaxHealth());
+                const float intensity = std::clamp(appliedDamage / maxRef, 0.12f, 1.0f);
+                m_hudSystem->TriggerDamageFlash(intensity);
+                if (hasSource)
+                {
+                    m_hudSystem->AddDamageFromWorldPos(sourcePos, m_player->GetPosition(),
+                                                       m_player->GetForwardDirection(), intensity);
+                }
+                else
+                {
+                    m_hudSystem->AddDamageIndicator(0.0f, intensity);
+                }
+            });
+
+        m_player->SetWeaponSwitchCallback(
+            [this](WeaponType type, int slotIndex)
+            {
+                if (m_hudSystem)
+                    m_hudSystem->ShowWeaponSwitch(WeaponTypeToString(type), slotIndex + 1);
+            });
+
+        m_player->SetAbilityActivatedCallback(
+            [this](SparkEditor::ClassAbility ability, bool isPrimary)
+            {
+                if (m_hudSystem)
+                    m_hudSystem->ShowAbilityActivation(Spark::ClassSystem::GetAbilityName(ability), isPrimary);
+            });
+    }
+
     // Wire GameMode event callbacks to HUD system
     auto& events = m_gameMode->GetEvents();
 
     events.onPlayerKill = [this](const std::string&)
     {
-        if (m_hudSystem)
-            m_hudSystem->ShowHitMarker(false);
+        if (m_hudSystem && !m_hudSystem->IsHitMarkerVisible())
+            m_hudSystem->ShowKillHitMarker(false);
     };
 
     events.onPlayerDeath = [this](const std::string&)
@@ -475,6 +511,10 @@ void Game::InitializeGameplaySystems()
     // --- Loot System ---
     m_lootSystem = std::make_unique<Spark::LootSystem>();
     m_lootSystem->Initialize();
+    if (m_player)
+    {
+        m_player->SetLootSystem(m_lootSystem.get());
+    }
 
     // Wire loot callbacks
     m_lootSystem->GetCallbacks().onPowerUpCollected = [this](Spark::PowerUpType type, float duration)

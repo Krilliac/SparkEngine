@@ -63,6 +63,10 @@ namespace Spark::Ui
         {
             ImFontConfig config;
             config.FontLoaderFlags = kLoaderFlags;
+            config.OversampleH = 3;
+            config.OversampleV = 2;
+            config.PixelSnapH = true;
+            config.RasterizerMultiply = 1.05f;
             config.Flags |= ImFontFlags_NoLoadError;
             const std::size_t length = std::min(std::strlen(name), sizeof(config.Name) - 1);
             std::memcpy(config.Name, name, length);

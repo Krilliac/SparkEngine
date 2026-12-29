@@ -9,6 +9,7 @@
 #include "Spark/ModuleLog.h"
 
 #ifdef SPARK_HAS_IMGUI
+#include "Spark/UiTheme.h"
 #include <imgui.h>
 #endif
 
@@ -84,6 +85,14 @@ namespace Platformer
 
         ApplyGravity(fixedDeltaTime);
         ApplyMovement(fixedDeltaTime);
+        // MoveAndCollide clears m_grounded at the end of the step when walking off a ledge (dy < 0);
+        // arm coyote time here before the next tick overwrites m_wasGrounded with false.
+        if (m_wasGrounded && !m_grounded && m_velocity.y <= 0.0f && m_coyoteTimer <= 0.0f &&
+            m_state != PlayerState::Jumping && m_state != PlayerState::DoubleJumping &&
+            m_state != PlayerState::WallJumping)
+        {
+            m_coyoteTimer = m_coyoteTime;
+        }
         if (HandleKillPlane())
         {
             return;
@@ -252,12 +261,14 @@ namespace Platformer
             return;
         }
 
-        // Variable jump height: cut velocity when button released early. Only an ascent the player started
-        // with the jump button is cut; a bouncy-platform launch or hazard knockback keeps its full height.
+        // Variable jump height: cut velocity once when button released early. Only an ascent the player started
+        // with the jump button is cut; a bouncy-platform launch or hazard knockback keeps its full height, and
+        // clearing m_jumpCutEligible ensures a single crisp release cut rather than repeated 0.4^N frame decay.
         if (m_jumpCutEligible && !m_jumpHeld && m_velocity.y > 0.0f &&
             (m_state == PlayerState::Jumping || m_state == PlayerState::DoubleJumping))
         {
             m_velocity.y *= m_jumpCutMultiplier;
+            m_jumpCutEligible = false;
         }
     }
 
@@ -513,6 +524,8 @@ namespace Platformer
         m_velocity = {0.0f, 0.0f, 0.0f};
         m_state = PlayerState::Falling;
         m_grounded = false;
+        m_wasGrounded = false;
+        m_coyoteTimer = 0.0f;
         m_groundPlatform = NO_PLATFORM;
         m_touchingWall = false;
         m_deathRestartTimer = 0.0f;
@@ -771,25 +784,32 @@ namespace Platformer
         ImGui::Text("  Climb: %s", m_abilities.climb ? "Unlocked" : "Locked");
         ImGui::Separator();
 
+        const ImVec4 warnCol = ImGui::ColorConvertU32ToFloat4(
+            Spark::Ui::Sdk::Color(Spark::Ui::Sdk::UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning));
+        const ImVec4 okCol = ImGui::ColorConvertU32ToFloat4(
+            Spark::Ui::Sdk::Color(Spark::Ui::Sdk::UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess));
+        const ImVec4 accentCol = ImGui::ColorConvertU32ToFloat4(
+            Spark::Ui::Sdk::Color(Spark::Ui::Sdk::UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
+
         if (m_invincible)
         {
-            ImGui::TextColored(ImVec4(1, 1, 0, 1), "INVINCIBLE (%.1fs)", m_invincibilityTimer);
+            ImGui::TextColored(warnCol, "INVINCIBLE (%.1fs)", m_invincibilityTimer);
         }
         if (m_speedBoostTimer > 0.0f)
         {
-            ImGui::TextColored(ImVec4(0, 1, 1, 1), "Speed Boost (%.1fs)", m_speedBoostTimer);
+            ImGui::TextColored(okCol, "Speed Boost (%.1fs)", m_speedBoostTimer);
         }
         if (m_magnetTimer > 0.0f)
         {
-            ImGui::TextColored(ImVec4(1, 0, 1, 1), "Magnet (%.1fs)", m_magnetTimer);
+            ImGui::TextColored(accentCol, "Magnet (%.1fs)", m_magnetTimer);
         }
         if (m_hasShield)
         {
-            ImGui::TextColored(ImVec4(0, 0.5f, 1, 1), "Shield (%.1fs)", m_shieldTimer);
+            ImGui::TextColored(okCol, "Shield (%.1fs)", m_shieldTimer);
         }
         if (m_ghostTimer > 0.0f)
         {
-            ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1), "Ghost Mode (%.1fs)", m_ghostTimer);
+            ImGui::TextDisabled("Ghost Mode (%.1fs)", m_ghostTimer);
         }
 #endif
     }

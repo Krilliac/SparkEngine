@@ -908,19 +908,39 @@ namespace SparkEditor
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Setting up default dock layout");
         const auto [dockToolbar, dockLeft, dockRight, dockBottom, dockCenter] =
             BuildEditorDockLayout(dockspaceId, ImGui::GetMainViewport()->WorkSize, Spark::Ui::Scale());
+        m_leftDockId = dockLeft;
+        m_rightDockId = dockRight;
+        m_bottomDockId = dockBottom;
         m_centreDockId = dockCenter;
 
-        // Derive dock names from the live panels. Two hard-coded IDs here had
-        // drifted (Hierarchy/Console), leaving those panels as tiny floating
-        // windows after Reset Layout.
+        // Derive dock names from the live panels. Pre-docking secondary tool, inspector, and diagnostic
+        // panels into their natural home slots ensures opening them later tabs cleanly into the workspace
+        // instead of spawning floating windows at (0, 0) over the Hierarchy and Scene View.
         auto dockPanel = [this](const char* key, ImGuiID node)
         {
             const std::string dockName = PanelDockWindowName(key);
-            if (!dockName.empty())
+            if (!dockName.empty() && node != 0)
             {
                 ImGui::DockBuilderDockWindow(dockName.c_str(), node);
             }
         };
+
+        for (const auto& [key, panel] : m_panels)
+        {
+            if (!panel || key == "Hierarchy" || key == "Inspector" || key == "SceneView" || key == "GameView" ||
+                key == "Console" || key == "AssetBrowser")
+            {
+                continue;
+            }
+            const ImGuiID preferred = ResolvePreferredDockNode(key, panel->GetCategory());
+            if (preferred != 0)
+            {
+                const std::string dockName = "###" + panel->GetID();
+                ImGui::DockBuilderDockWindow(dockName.c_str(), preferred);
+            }
+        }
+
+        // Dock primary panels in canonical tab order (first docked becomes active tab in each node)
         dockPanel("Hierarchy", dockLeft);
         dockPanel("Inspector", dockRight);
         dockPanel("SceneView", dockCenter);
@@ -931,6 +951,49 @@ namespace SparkEditor
         dockPanel("AssetBrowser", dockBottom);
 
         ImGui::DockBuilderFinish(dockspaceId);
+    }
+
+    ImGuiID EditorUI::ResolvePreferredDockNode(const std::string& panelKey, PanelCategory category) const
+    {
+        const auto liveDockOf = [this](const char* anchorKey, ImGuiID cached) -> ImGuiID
+        {
+            if (const auto it = m_panels.find(anchorKey); it != m_panels.end() && it->second)
+            {
+                const std::string winName = "###" + it->second->GetID();
+                if (const ImGuiWindow* window = ImGui::FindWindowByName(winName.c_str()))
+                {
+                    if (window->DockId != 0)
+                        return window->DockId;
+                }
+            }
+            return cached;
+        };
+
+        if (panelKey == "Hierarchy")
+            return liveDockOf("Hierarchy", m_leftDockId);
+
+        if (panelKey == "SceneView" || panelKey == "GameView" || panelKey == "MaterialEditor" ||
+            panelKey == "BasicMaterialEditor" || panelKey == "VisualScript" || panelKey == "PrefabEditor" ||
+            panelKey == "SpriteEditor" || panelKey == "TilemapEditor" || panelKey == "SpriteAnimationEditor" ||
+            panelKey == "UIDesigner" || panelKey == "CinematicSequencer" || panelKey == "DialogueEditor" ||
+            panelKey == "SplineEditor" || panelKey == "ParticleEditor")
+        {
+            return liveDockOf("SceneView", m_centreDockId);
+        }
+
+        if (panelKey == "Console" || panelKey == "AssetBrowser" || panelKey == "Profiler" ||
+            panelKey == "UndoHistory" || panelKey == "SceneStatistics" || panelKey == "Search" ||
+            panelKey == "EventMonitor" || panelKey == "Collaboration" || panelKey == "AIDebug" ||
+            panelKey == "ScriptDebug" || panelKey == "DedicatedServer")
+        {
+            return liveDockOf("Console", m_bottomDockId);
+        }
+
+        if (category == PanelCategory::Viewport)
+            return liveDockOf("SceneView", m_centreDockId);
+        if (category == PanelCategory::Debug)
+            return liveDockOf("Console", m_bottomDockId);
+        return liveDockOf("Inspector", m_rightDockId);
     }
 
     std::string EditorUI::PanelDockWindowName(const char* panelKey) const
@@ -1104,7 +1167,7 @@ namespace SparkEditor
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
 
-                // Left: mode, then connection, project and scene. The cell clips them on narrow windows.
+                // Left: mode, workspace link state, active project, and open scene document.
                 if (previewing)
                 {
                     ImGui::AlignTextToFramePadding();
@@ -1122,26 +1185,64 @@ namespace SparkEditor
                 }
 
                 ImGui::SameLine();
-                Ui::StatusChip(m_engineConnected ? Ui::Status::Success : Ui::Status::Error,
-                               m_engineConnected ? "Connected" : "Disconnected",
-                               m_engineConnected ? "Engine connected" : "Engine disconnected");
+                if (m_engineConnected)
+                {
+                    Ui::StatusChip(Ui::Status::Success, "Connected", "Live engine runtime bridge connected");
+                }
+                else
+                {
+                    Ui::Badge("Standalone");
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                    {
+                        ImGui::SetTooltip("Local standalone authoring mode (use Play Control / F5 to launch runtime)");
+                    }
+                }
 
                 if (m_projectManager && m_projectManager->HasOpenProject())
                 {
-                    const std::string& projectName = m_projectManager->GetCurrentProject().name;
-                    const std::string projectTooltip = "Project: " + projectName;
+                    const std::string projectBadge =
+                        std::string(ICON_FA_FOLDER "  ") + m_projectManager->GetCurrentProject().name;
+                    const std::string projectTooltip = "Project: " + m_projectManager->GetCurrentProject().name;
                     ImGui::SameLine();
-                    Ui::StatusChip(Ui::Status::Neutral, projectName.c_str(), projectTooltip.c_str());
+                    Ui::Badge(projectBadge.c_str());
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                    {
+                        ImGui::SetTooltip("%s", projectTooltip.c_str());
+                    }
                 }
 
                 const bool sceneModified = IsSceneModified();
-                const std::string sceneLabel = m_currentSceneName + (sceneModified ? " *" : "");
                 const std::string sceneTooltip =
                     "Scene: " + (m_currentScenePath.empty() ? m_currentSceneName : m_currentScenePath) +
                     (sceneModified ? " (unsaved changes)" : "");
                 ImGui::SameLine();
-                Ui::StatusChip(sceneModified ? Ui::Status::Warning : Ui::Status::Neutral, sceneLabel.c_str(),
-                               sceneTooltip.c_str());
+                if (sceneModified)
+                {
+                    const std::string dirtyLabel = m_currentSceneName + " *";
+                    Ui::StatusChip(Ui::Status::Warning, dirtyLabel.c_str(), sceneTooltip.c_str());
+                }
+                else
+                {
+                    const std::string cleanLabel = std::string(ICON_FA_CUBE "  ") + m_currentSceneName;
+                    Ui::Badge(cleanLabel.c_str());
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                    {
+                        ImGui::SetTooltip("%s", sceneTooltip.c_str());
+                    }
+                }
+
+                if (!previewing && m_commandPalette)
+                {
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(ICON_FA_TERMINAL " Cmd (Ctrl+P)"))
+                    {
+                        m_commandPalette->Open();
+                    }
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                    {
+                        ImGui::SetTooltip("Execute editor command or jump to panel (Ctrl+P)");
+                    }
+                }
 
                 ImGui::TableSetColumnIndex(1);
                 RenderStatusBarMetrics();
@@ -1164,6 +1265,39 @@ namespace SparkEditor
         const int liveObjectCount = world ? static_cast<int>(world->GetEntityCount()) : m_sceneObjectCount;
         const int liveSelectedCount = world && selected != entt::null && world->GetRegistry().valid(selected) ? 1 : 0;
         static constexpr const char* kToolNames[] = {"Move", "Rotate", "Scale"};
+
+        if (!previewing)
+        {
+#ifdef _WIN32
+            int msaa = 1;
+            if (const auto svIt = m_panels.find("SceneView"); svIt != m_panels.end() && svIt->second)
+            {
+                if (const auto* sv = dynamic_cast<const SceneViewPanel*>(svIt->second.get()))
+                {
+                    msaa = sv->GetMSAASampleCount();
+                }
+            }
+            char rhiLabel[32] = {};
+            if (msaa > 1)
+                std::snprintf(rhiLabel, sizeof(rhiLabel), "D3D11 · %dx MSAA", msaa);
+            else
+                std::snprintf(rhiLabel, sizeof(rhiLabel), "D3D11");
+            Ui::Badge(rhiLabel);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+            {
+                ImGui::SetTooltip("Hardware Direct3D 11 studio viewport backend active");
+            }
+#else
+            Ui::Badge("OpenGL");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+            {
+                ImGui::SetTooltip("OpenGL studio viewport backend active");
+            }
+#endif
+            ImGui::SameLine();
+            Ui::VerticalSeparator();
+            ImGui::SameLine();
+        }
 
         ImGui::AlignTextToFramePadding();
         {
@@ -1314,6 +1448,23 @@ namespace SparkEditor
             if (panel && panel->IsVisible())
             {
                 SPARK_GUARDED_UPDATE("EditorPanel:Update", "Editor", { panel->Update(deltaTime); });
+                // Auto-dock newly opened panels that lack a saved dock node (e.g. from older imgui.ini files)
+                // into their preferred category workspace slot so they never float over (0, 0).
+                const std::string winLookup = "###" + panel->GetID();
+                const ImGuiWindow* existingWin = ImGui::FindWindowByName(winLookup.c_str());
+                if (existingWin == nullptr || (existingWin->DockId == 0 && !existingWin->WasActive))
+                {
+                    const ImGuiID targetDock = ResolvePreferredDockNode(name, panel->GetCategory());
+                    if (targetDock != 0)
+                    {
+                        ImGui::SetNextWindowDockID(targetDock, ImGuiCond_Appearing);
+                    }
+                }
+                if (m_pendingFocusPanel == name)
+                {
+                    ImGui::SetNextWindowFocus();
+                    m_pendingFocusPanel.clear();
+                }
                 SPARK_GUARDED_UPDATE("EditorPanel:Render", "Editor", { panel->Render(); });
             }
         }
@@ -1693,6 +1844,10 @@ namespace SparkEditor
         if (it != m_panels.end() && it->second)
         {
             it->second->SetVisible(visible);
+            if (visible)
+            {
+                m_pendingFocusPanel = panelName;
+            }
         }
     }
 
@@ -2739,6 +2894,7 @@ namespace SparkEditor
         fresh->AddComponent<::Camera>(cameraEntity).isMainCamera = true;
 
         SwapWorld(std::move(fresh));
+        SelectPrimaryWorldEntity();
         m_currentScenePath.clear();
         m_currentSceneName = "Untitled";
         m_sceneModified = false;
@@ -2937,11 +3093,55 @@ namespace SparkEditor
         // Inspector reads EditorUI::GetWorld()/GetSelectedEntity() live each
         // frame — no re-wire needed.
 
-        // The previously-selected entity belongs to the old World; clear it
-        // so the Inspector doesn't try to reflect a stale/foreign handle.
+        // The previously-selected entity belongs to the old World; clear both
+        // the World selection and the legacy SelectionManager singleton so
+        // Inspector never falls through to a stale empty legacy SceneObject ID.
         m_document.SetSelectedEntity(entt::null);
+        SelectionManager::GetInstance().ClearSelection();
 
         console.LogSuccess("Panels rewired to current World");
+    }
+
+    void EditorUI::SelectPrimaryWorldEntity()
+    {
+        ::World* world = GetWorld();
+        if (!world)
+        {
+            return;
+        }
+        entt::registry& registry = world->GetRegistry();
+        ::EntityID fallbackFirst = entt::null;
+        ::EntityID firstHeroMesh = entt::null;
+
+        for (auto&& [entity] : registry.storage<entt::entity>().each())
+        {
+            if (fallbackFirst == entt::null)
+            {
+                fallbackFirst = entity;
+            }
+            const ::NameComponent* nc = world->GetComponent<::NameComponent>(entity);
+            const std::string name = nc ? nc->name : std::string{};
+            if (name == "Soldier")
+            {
+                SetSelectedEntity(entity);
+                return;
+            }
+            if (firstHeroMesh == entt::null && world->GetComponent<::MeshRenderer>(entity) != nullptr &&
+                name.find("Ground") == std::string::npos && name.find("Platform") == std::string::npos &&
+                name.find("Floor") == std::string::npos)
+            {
+                firstHeroMesh = entity;
+            }
+        }
+
+        if (firstHeroMesh != entt::null)
+        {
+            SetSelectedEntity(firstHeroMesh);
+        }
+        else if (fallbackFirst != entt::null)
+        {
+            SetSelectedEntity(fallbackFirst);
+        }
     }
 
     bool EditorUI::SaveCurrentScene(const std::string& path)
@@ -3064,6 +3264,7 @@ namespace SparkEditor
         // rewires the caching panels in one step -- so no stale command can
         // reference the freed old World (use-after-free).
         SwapWorld(std::move(fresh));
+        SelectPrimaryWorldEntity();
 
         m_currentScenePath = loadedPath;
         m_currentSceneName = PathToUtf8(PathFromUtf8(loadedPath).stem());
@@ -3113,24 +3314,60 @@ namespace SparkEditor
         // will operate on.
         if (!GetWorld())
         {
-            // Build the seed document on a local World, then install it via
-            // SwapWorld so the initial world creation shares the same
+            // Build the studio architectural courtyard showcase on a local World,
+            // then install it via SwapWorld so initial startup shares the exact
             // history-clear + panel-rewire path as OpenScene().
             auto fresh = std::make_unique<::World>();
-            ::EntityID e = fresh->CreateEntity("Soldier");
-            fresh->AddComponent<::Transform>(e); // identity at origin
-            ::MeshRenderer& mr = fresh->AddComponent<::MeshRenderer>(e);
-            // The test seed must also render when no project is open; reserved
-            // primitives are the only intentionally unrooted mesh identities.
-            mr.meshPath = "__spark_primitive_Cube.obj";
-            SwapWorld(std::move(fresh));
 
-            // The seed is editor-provided onboarding content, not user work.
-            // CommandHistory deliberately preserves dirty state across a
-            // generic World swap, so establish an explicit clean baseline for
-            // this newly created document. Without it, initialization work
-            // performed before the graphics device arrives can make an
-            // untouched editor prompt to save on its first exit.
+            const ::EntityID sunEntity = fresh->CreateEntity("Directional Light");
+            auto& sunTransform = fresh->AddComponent<::Transform>(sunEntity);
+            sunTransform.position = {4.0f, 8.5f, -4.5f};
+            sunTransform.rotation = {48.0f, -34.0f, 0.0f};
+            fresh->AddComponent<::LightComponent>(sunEntity).type = ::LightComponent::Type::Directional;
+
+            const ::EntityID camEntity = fresh->CreateEntity("Main Camera");
+            auto& camTransform = fresh->AddComponent<::Transform>(camEntity);
+            camTransform.position = {-3.8f, 2.4f, -5.2f};
+            camTransform.rotation = {16.0f, 32.0f, 0.0f};
+            fresh->AddComponent<::Camera>(camEntity).isMainCamera = true;
+
+            struct StudioPrimitiveSeed
+            {
+                const char* name;
+                const char* meshPath;
+                DirectX::XMFLOAT3 position;
+                DirectX::XMFLOAT3 scale;
+            };
+            static constexpr std::array<StudioPrimitiveSeed, 4> kStudioPrimitives = {{
+                {"Courtyard Platform", "__spark_primitive_Cube.obj", {0.0f, -0.06f, 0.0f}, {8.0f, 0.12f, 8.0f}},
+                {"Soldier", "__spark_primitive_Cube.obj", {0.0f, 0.65f, 0.0f}, {1.10f, 1.30f, 1.10f}},
+                {"Calibration Sphere", "__spark_primitive_Sphere.obj", {-2.15f, 0.55f, 0.65f}, {1.10f, 1.10f, 1.10f}},
+                {"Architectural Pillar",
+                 "__spark_primitive_Cylinder.obj",
+                 {2.15f, 1.00f, 0.85f},
+                 {0.72f, 2.00f, 0.72f}},
+            }};
+
+            ::EntityID heroEntity = entt::null;
+            for (const StudioPrimitiveSeed& seed : kStudioPrimitives)
+            {
+                const ::EntityID entity = fresh->CreateEntity(seed.name);
+                auto& transform = fresh->AddComponent<::Transform>(entity);
+                transform.position = seed.position;
+                transform.scale = seed.scale;
+                fresh->AddComponent<::MeshRenderer>(entity).meshPath = seed.meshPath;
+                if (std::string_view(seed.name) == "Soldier")
+                {
+                    heroEntity = entity;
+                }
+            }
+
+            SwapWorld(std::move(fresh));
+            if (heroEntity != entt::null)
+            {
+                SetSelectedEntity(heroEntity);
+            }
+
             m_currentScenePath.clear();
             m_currentSceneName = "Untitled";
             m_sceneModified = false;
@@ -3186,9 +3423,13 @@ namespace SparkEditor
                 assetBrowser->SetGraphics(m_graphics.get());
         }
 
-        // Wire document-backed panels. Any subsequent OpenScene() reuses the
-        // same path.
+        // Wire document-backed panels while preserving the primary selected entity.
+        const ::EntityID preservedSelection = GetSelectedEntity();
         RewirePanelsToWorld();
+        if (preservedSelection != entt::null && GetWorld() && GetWorld()->GetRegistry().valid(preservedSelection))
+        {
+            SetSelectedEntity(preservedSelection);
+        }
     }
 #endif
     void EditorUI::HandleKeyboardShortcuts()

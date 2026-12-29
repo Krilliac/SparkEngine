@@ -110,6 +110,7 @@ namespace SparkEditor
     };
 
     // Forward declarations
+    enum class PanelCategory : uint8_t;
     class EditorPanel;
     class EditorPluginManager;
     class ProjectBrowserPanel;
@@ -363,7 +364,11 @@ namespace SparkEditor
         bool m_notificationHistoryRequested = false; ///< OpenNotificationHistory() was called; opens next Render()
         EditorAppearanceWindow m_appearanceWindow;
         EditorStartPage m_startPage;
-        ImGuiID m_centreDockId = 0; ///< Centre dock node of the default layout; the Start page joins it
+        ImGuiID m_leftDockId = 0;        ///< Left dock node (Hierarchy)
+        ImGuiID m_rightDockId = 0;       ///< Right dock node (Inspector & contextual tools)
+        ImGuiID m_bottomDockId = 0;      ///< Bottom dock node (Console, Asset Browser, diagnostics)
+        ImGuiID m_centreDockId = 0;      ///< Centre dock node (Scene View, Game View, Start, graph/material editors)
+        std::string m_pendingFocusPanel; ///< Panel key to focus on next RenderPanels() pass
 
         // Toolbar Layout dropdown: Save Layout As and Delete run as top-level popups opened by these requests.
         bool m_saveLayoutAsRequested = false;
@@ -518,6 +523,7 @@ namespace SparkEditor
         /// selection consumers their platform-neutral EditorUI owner. Must be
         /// called any time the World is (re)assigned.
         void RewirePanelsToWorld();
+        void SelectPrimaryWorldEntity();
         void RenderMainMenuBar();
         void RenderFileMenu();
         void RenderFileSceneItems();
@@ -536,10 +542,13 @@ namespace SparkEditor
         void RenderBuildMenu();
         void RenderHelpMenu();
         void RenderToolbar();
+        void RenderToolbarQuickActions();
         void RenderToolbarTransformTools();
         void RenderToolbarPlayControls(float btnSize);
         void RenderToolbarSnapControls();
+        void RenderToolbarRightCluster();
         void RenderToolbarLayoutMenu();
+        ImGuiID ResolvePreferredDockNode(const std::string& panelKey, PanelCategory category) const;
         void RenderStatusBar();
         void RenderStatusBarMetrics();
         void RenderLayoutDialogs();

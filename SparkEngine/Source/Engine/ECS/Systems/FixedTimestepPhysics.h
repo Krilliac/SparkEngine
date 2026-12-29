@@ -94,6 +94,12 @@ namespace Spark::ECS
             // Interpolation alpha for rendering between physics states
             m_interpolationAlpha = m_accumulator / m_fixedTimestep;
 
+            // Pre-step: auto-create missing PhysicsBody handles and push Kinematic
+            // ECS Transform targets into Jolt BEFORE stepping so newly spawned
+            // bodies simulate on their first frame and kinematic movers have zero
+            // frame lag.
+            m_syncSystem.SyncBeforeStep(world);
+
             // Advance the Jolt simulation by the elapsed whole ticks. StepFixed
             // runs ticks of GetTimeStep() seconds, so keep it in sync with our
             // step size (SetFixedTimestep may have changed it). stepCount == 0
@@ -101,11 +107,9 @@ namespace Spark::ECS
             m_physics->SetTimeStep(m_fixedTimestep);
             m_physics->StepFixed(m_stepCount, m_interpolationAlpha);
 
-            // Post-step: body auto-creation, kinematic ECS → Jolt push, and
-            // dynamic Jolt → ECS read-back are identical to the variable-rate
-            // path, so delegate to PhysicsUpdateSystem instead of duplicating it.
-            // Kinematic targets pushed here take effect on the next tick.
-            m_syncSystem.Update(world, clampedDt);
+            // Post-step: read simulated Dynamic positions, rotations, and velocities
+            // back into ECS components for downstream systems.
+            m_syncSystem.SyncAfterStep(world);
         }
 
         const char* GetName() const override { return "FixedTimestepPhysicsSystem"; }

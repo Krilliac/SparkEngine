@@ -110,14 +110,6 @@ namespace Spark::Net
             out.height = a.height + (b.height - a.height) * t;
         }
 
-        const RewindPose* FindPose(const std::vector<RewindPose>& poses, uint32_t id)
-        {
-            for (const auto& p : poses)
-                if (p.entityId == id)
-                    return &p;
-            return nullptr;
-        }
-
     } // namespace
 
     // ========================================================================
@@ -162,6 +154,9 @@ namespace Spark::Net
         }
         m_ring[slot].time = serverTime;
         m_ring[slot].poses = poses;
+        // Sort poses by entityId once on record so RewindRaycast merges bracketing snapshots in O(N) instead of O(N^2)
+        std::sort(m_ring[slot].poses.begin(), m_ring[slot].poses.end(),
+                  [](const RewindPose& lhs, const RewindPose& rhs) { return lhs.entityId < rhs.entityId; });
 
         // Evict snapshots that fell out of the window. Keep the last snapshot
         // at-or-before (serverTime - windowSec) so that time can still be
@@ -225,27 +220,48 @@ namespace Spark::Net
             }
         };
 
-        // Entities in `before` (lerped when also present in `after`)...
-        for (const RewindPose& pb : before.poses)
+        if (&before == &after)
         {
-            if (const RewindPose* pa = FindPose(after.poses, pb.entityId))
-            {
-                RewindPose lerped;
-                LerpPose(pb, *pa, alpha, lerped);
-                testPose(lerped);
-            }
-            else
+            for (const RewindPose& pb : before.poses)
             {
                 testPose(pb);
             }
         }
-        // ...plus entities only present in `after` (just spawned).
-        if (&before != &after)
+        else
         {
-            for (const RewindPose& pa : after.poses)
+            // Linear O(N) two-pointer merge across entityId-sorted snapshots (zero allocations)
+            size_t ib = 0;
+            size_t ia = 0;
+            const auto& bPoses = before.poses;
+            const auto& aPoses = after.poses;
+            while (ib < bPoses.size() && ia < aPoses.size())
             {
-                if (!FindPose(before.poses, pa.entityId))
-                    testPose(pa);
+                if (bPoses[ib].entityId == aPoses[ia].entityId)
+                {
+                    RewindPose lerped;
+                    LerpPose(bPoses[ib], aPoses[ia], alpha, lerped);
+                    testPose(lerped);
+                    ++ib;
+                    ++ia;
+                }
+                else if (bPoses[ib].entityId < aPoses[ia].entityId)
+                {
+                    testPose(bPoses[ib]);
+                    ++ib;
+                }
+                else
+                {
+                    testPose(aPoses[ia]);
+                    ++ia;
+                }
+            }
+            while (ib < bPoses.size())
+            {
+                testPose(bPoses[ib++]);
+            }
+            while (ia < aPoses.size())
+            {
+                testPose(aPoses[ia++]);
             }
         }
 

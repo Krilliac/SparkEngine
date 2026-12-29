@@ -17,6 +17,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Constraints/Constraint.h>
 
 JPH_SUPPRESS_WARNINGS
@@ -31,44 +32,22 @@ using namespace DirectX;
 #include "../Utils/Assert.h"
 #include "../Utils/LogMacros.h"
 
-static PhysicsSystem* GetPhysicsSystem()
+static PhysicsSystem* GetContextPhysicsSystem()
 {
     auto* ctx = EngineContext::Get();
     return ctx ? ctx->GetPhysics() : nullptr;
 }
 
-// Helper to get the Jolt BodyInterface (returns nullptr if physics unavailable)
-static JPH::BodyInterface* GetBodyInterfacePtr()
+static JPH::BodyInterface* ResolveAddedBodyInterface(const PhysicsBody& body, uint32_t rawBodyId)
 {
-    auto* sys = GetPhysicsSystem();
-    if (!sys)
+    const JPH::BodyID bodyId(rawBodyId);
+    if (bodyId.IsInvalid())
         return nullptr;
-    auto* jolt = sys->GetJoltSystem();
+    JPH::PhysicsSystem* jolt = body.ResolveJoltSystem();
     if (!jolt)
         return nullptr;
-    return &jolt->GetBodyInterface();
-}
-
-// Convenience reference accessor — asserts in debug, aborts with message in Release
-static JPH::BodyInterface& GetBodyInterface()
-{
-    auto* bi = GetBodyInterfacePtr();
-    ASSERT_NOT_NULL(bi);
-    if (!bi)
-    {
-        SPARK_LOG_ERROR(Spark::LogCategory::Physics, "Physics body interface is null — physics system not initialized");
-        std::abort();
-    }
-    return *bi;
-}
-
-static bool HasValidJoltBody(uint32_t id)
-{
-    auto* sys = GetPhysicsSystem();
-    auto* jolt = sys ? sys->GetJoltSystem() : nullptr;
-    if (!jolt)
-        return false;
-    return jolt->GetBodyInterface().IsAdded(JPH::BodyID(id));
+    auto& bi = jolt->GetBodyInterface();
+    return bi.IsAdded(bodyId) ? &bi : nullptr;
 }
 
 static bool IsZeroRelativeOffset(const XMFLOAT3& offset)
@@ -99,29 +78,32 @@ PhysicsBody::~PhysicsBody()
 
 XMFLOAT3 PhysicsBody::GetPosition() const
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return m_desc.position;
 
-    JPH::RVec3 pos = GetBodyInterface().GetPosition(JPH::BodyID(m_joltBodyID));
+    JPH::RVec3 pos = bi->GetPosition(JPH::BodyID(m_joltBodyID));
     return XMFLOAT3(static_cast<float>(pos.GetX()), static_cast<float>(pos.GetY()), static_cast<float>(pos.GetZ()));
 }
 
 void PhysicsBody::SetPosition(const XMFLOAT3& position)
 {
     m_desc.position = position;
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    GetBodyInterface().SetPosition(JPH::BodyID(m_joltBodyID), JPH::RVec3(position.x, position.y, position.z),
-                                   JPH::EActivation::Activate);
+    bi->SetPosition(JPH::BodyID(m_joltBodyID), JPH::RVec3(position.x, position.y, position.z),
+                    JPH::EActivation::Activate);
 }
 
 XMFLOAT3 PhysicsBody::GetRotation() const
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return m_desc.rotation;
 
-    JPH::Quat rot = GetBodyInterface().GetRotation(JPH::BodyID(m_joltBodyID));
+    JPH::Quat rot = bi->GetRotation(JPH::BodyID(m_joltBodyID));
 
     // Convert quaternion to Euler angles (roll, yaw, pitch)
     JPH::Vec3 euler = rot.GetEulerAngles();
@@ -131,23 +113,25 @@ XMFLOAT3 PhysicsBody::GetRotation() const
 void PhysicsBody::SetRotation(const XMFLOAT3& rotation)
 {
     m_desc.rotation = rotation;
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
     JPH::Quat quat = JPH::Quat::sEulerAngles(JPH::Vec3(rotation.x, rotation.y, rotation.z));
-    GetBodyInterface().SetRotation(JPH::BodyID(m_joltBodyID), quat, JPH::EActivation::Activate);
+    bi->SetRotation(JPH::BodyID(m_joltBodyID), quat, JPH::EActivation::Activate);
 }
 
 XMMATRIX PhysicsBody::GetTransform() const
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
     {
         XMMATRIX translation = XMMatrixTranslation(m_desc.position.x, m_desc.position.y, m_desc.position.z);
         XMMATRIX rotation = XMMatrixRotationRollPitchYaw(m_desc.rotation.x, m_desc.rotation.y, m_desc.rotation.z);
         return rotation * translation;
     }
 
-    JPH::RMat44 transform = GetBodyInterface().GetWorldTransform(JPH::BodyID(m_joltBodyID));
+    JPH::RMat44 transform = bi->GetWorldTransform(JPH::BodyID(m_joltBodyID));
 
     // Convert Jolt's column-major 4x4 matrix to DirectX XMMATRIX (row-major)
     JPH::Vec4 col0 = transform.GetColumn4(0);
@@ -171,13 +155,13 @@ void PhysicsBody::SetTransform(const XMMATRIX& transform)
     XMStoreFloat4(&rotQuat, rotation);
     m_desc.rotation = {rotQuat.x, rotQuat.y, rotQuat.z};
 
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    auto& bi = GetBodyInterface();
-    bi.SetPositionAndRotation(JPH::BodyID(m_joltBodyID),
-                              JPH::RVec3(m_desc.position.x, m_desc.position.y, m_desc.position.z),
-                              JPH::Quat(rotQuat.x, rotQuat.y, rotQuat.z, rotQuat.w), JPH::EActivation::Activate);
+    bi->SetPositionAndRotation(JPH::BodyID(m_joltBodyID),
+                               JPH::RVec3(m_desc.position.x, m_desc.position.y, m_desc.position.z),
+                               JPH::Quat(rotQuat.x, rotQuat.y, rotQuat.z, rotQuat.w), JPH::EActivation::Activate);
 }
 
 // ============================================================================
@@ -219,8 +203,17 @@ void PhysicsBody::StoreCurrentState()
 
 JPH::PhysicsSystem* PhysicsBody::ContextJoltSystem()
 {
-    auto* sys = GetPhysicsSystem();
+    auto* sys = GetContextPhysicsSystem();
     return sys ? sys->GetJoltSystem() : nullptr;
+}
+
+JPH::PhysicsSystem* PhysicsBody::ResolveJoltSystem() const noexcept
+{
+    if (m_owningSystem)
+    {
+        return m_owningSystem->GetJoltSystem();
+    }
+    return ContextJoltSystem();
 }
 
 void PhysicsBody::UpdateCurrentState(const JPH::Body* lockedBody)
@@ -238,107 +231,112 @@ void PhysicsBody::UpdateCurrentState(const JPH::Body* lockedBody)
 
 XMFLOAT3 PhysicsBody::GetLinearVelocity() const
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return m_desc.linearVelocity;
 
-    JPH::Vec3 vel = GetBodyInterface().GetLinearVelocity(JPH::BodyID(m_joltBodyID));
+    JPH::Vec3 vel = bi->GetLinearVelocity(JPH::BodyID(m_joltBodyID));
     return XMFLOAT3(vel.GetX(), vel.GetY(), vel.GetZ());
 }
 
 void PhysicsBody::SetLinearVelocity(const XMFLOAT3& velocity)
 {
     m_desc.linearVelocity = velocity;
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    GetBodyInterface().SetLinearVelocity(JPH::BodyID(m_joltBodyID), JPH::Vec3(velocity.x, velocity.y, velocity.z));
+    bi->SetLinearVelocity(JPH::BodyID(m_joltBodyID), JPH::Vec3(velocity.x, velocity.y, velocity.z));
 }
 
 XMFLOAT3 PhysicsBody::GetAngularVelocity() const
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return m_desc.angularVelocity;
 
-    JPH::Vec3 vel = GetBodyInterface().GetAngularVelocity(JPH::BodyID(m_joltBodyID));
+    JPH::Vec3 vel = bi->GetAngularVelocity(JPH::BodyID(m_joltBodyID));
     return XMFLOAT3(vel.GetX(), vel.GetY(), vel.GetZ());
 }
 
 void PhysicsBody::SetAngularVelocity(const XMFLOAT3& velocity)
 {
     m_desc.angularVelocity = velocity;
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    GetBodyInterface().SetAngularVelocity(JPH::BodyID(m_joltBodyID), JPH::Vec3(velocity.x, velocity.y, velocity.z));
+    bi->SetAngularVelocity(JPH::BodyID(m_joltBodyID), JPH::Vec3(velocity.x, velocity.y, velocity.z));
 }
 
 void PhysicsBody::ApplyForce(const XMFLOAT3& force, const XMFLOAT3& relativePos)
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    auto& bi = GetBodyInterface();
     if (IsZeroRelativeOffset(relativePos))
     {
-        bi.AddForce(JPH::BodyID(m_joltBodyID), JPH::Vec3(force.x, force.y, force.z));
+        bi->AddForce(JPH::BodyID(m_joltBodyID), JPH::Vec3(force.x, force.y, force.z));
     }
     else
     {
         // Get body position and add relative offset for world-space application point
-        JPH::RVec3 bodyPos = bi.GetPosition(JPH::BodyID(m_joltBodyID));
+        JPH::RVec3 bodyPos = bi->GetPosition(JPH::BodyID(m_joltBodyID));
         JPH::RVec3 worldPoint = bodyPos + JPH::Vec3(relativePos.x, relativePos.y, relativePos.z);
-        bi.AddForce(JPH::BodyID(m_joltBodyID), JPH::Vec3(force.x, force.y, force.z), worldPoint);
+        bi->AddForce(JPH::BodyID(m_joltBodyID), JPH::Vec3(force.x, force.y, force.z), worldPoint);
     }
 }
 
 void PhysicsBody::ApplyImpulse(const XMFLOAT3& impulse, const XMFLOAT3& relativePos)
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    auto& bi = GetBodyInterface();
     if (IsZeroRelativeOffset(relativePos))
     {
-        bi.AddImpulse(JPH::BodyID(m_joltBodyID), JPH::Vec3(impulse.x, impulse.y, impulse.z));
+        bi->AddImpulse(JPH::BodyID(m_joltBodyID), JPH::Vec3(impulse.x, impulse.y, impulse.z));
     }
     else
     {
-        JPH::RVec3 bodyPos = bi.GetPosition(JPH::BodyID(m_joltBodyID));
+        JPH::RVec3 bodyPos = bi->GetPosition(JPH::BodyID(m_joltBodyID));
         JPH::RVec3 worldPoint = bodyPos + JPH::Vec3(relativePos.x, relativePos.y, relativePos.z);
-        bi.AddImpulse(JPH::BodyID(m_joltBodyID), JPH::Vec3(impulse.x, impulse.y, impulse.z), worldPoint);
+        bi->AddImpulse(JPH::BodyID(m_joltBodyID), JPH::Vec3(impulse.x, impulse.y, impulse.z), worldPoint);
     }
 }
 
 void PhysicsBody::ApplyTorque(const XMFLOAT3& torque)
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    GetBodyInterface().AddTorque(JPH::BodyID(m_joltBodyID), JPH::Vec3(torque.x, torque.y, torque.z));
+    bi->AddTorque(JPH::BodyID(m_joltBodyID), JPH::Vec3(torque.x, torque.y, torque.z));
 }
 
 void PhysicsBody::ApplyTorqueImpulse(const XMFLOAT3& torque)
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    GetBodyInterface().AddAngularImpulse(JPH::BodyID(m_joltBodyID), JPH::Vec3(torque.x, torque.y, torque.z));
+    bi->AddAngularImpulse(JPH::BodyID(m_joltBodyID), JPH::Vec3(torque.x, torque.y, torque.z));
 }
 
 float PhysicsBody::GetMass() const
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    if (!ResolveAddedBodyInterface(*this, m_joltBodyID))
         return m_desc.mass;
 
-    auto* phys = GetPhysicsSystem();
-    if (!phys)
+    auto* sys = ResolveJoltSystem();
+    if (!sys)
         return {};
-    auto* sys = phys->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
-    const JPH::Body* body = sys->GetBodyLockInterface().TryGetBody(bodyID);
-    if (!body || !body->IsDynamic())
+    JPH::BodyLockRead lock(sys->GetBodyLockInterface(), bodyID);
+    if (!lock.Succeeded() || !lock.GetBody().IsDynamic())
         return 0.0f;
-    float invMass = body->GetMotionProperties()->GetInverseMass();
+    float invMass = lock.GetBody().GetMotionProperties()->GetInverseMass();
     if (invMass == 0.0f)
         return 0.0f;
     return 1.0f / invMass;
@@ -347,113 +345,113 @@ float PhysicsBody::GetMass() const
 void PhysicsBody::SetMass(float mass)
 {
     m_desc.mass = mass;
-    if (!HasValidJoltBody(m_joltBodyID))
+    if (!ResolveAddedBodyInterface(*this, m_joltBodyID))
         return;
 
-    auto* phys = GetPhysicsSystem();
-    if (!phys)
+    auto* sys = ResolveJoltSystem();
+    if (!sys)
         return;
-    auto* sys = phys->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
-    JPH::Body* body = const_cast<JPH::Body*>(sys->GetBodyLockInterface().TryGetBody(bodyID));
-    if (body && body->IsDynamic() && mass > 0.0f)
+    JPH::BodyLockWrite lock(sys->GetBodyLockInterface(), bodyID);
+    if (lock.Succeeded() && lock.GetBody().IsDynamic() && mass > 0.0f)
     {
-        body->GetMotionProperties()->SetInverseMass(1.0f / mass);
+        lock.GetBody().GetMotionProperties()->SetInverseMass(1.0f / mass);
     }
 }
 
 void PhysicsBody::SetMaterial(const PhysicsMaterial& material)
 {
     m_desc.material = material;
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    auto& bi = GetBodyInterface();
     JPH::BodyID bodyID(m_joltBodyID);
-    bi.SetFriction(bodyID, material.friction);
-    bi.SetRestitution(bodyID, material.restitution);
+    bi->SetFriction(bodyID, material.friction);
+    bi->SetRestitution(bodyID, material.restitution);
 
-    auto* phys = GetPhysicsSystem();
-    if (!phys)
+    auto* sys = ResolveJoltSystem();
+    if (!sys)
         return;
-    auto* sys = phys->GetJoltSystem();
-    JPH::Body* body = const_cast<JPH::Body*>(sys->GetBodyLockInterface().TryGetBody(bodyID));
-    if (body && body->IsDynamic())
+    JPH::BodyLockWrite lock(sys->GetBodyLockInterface(), bodyID);
+    if (lock.Succeeded() && lock.GetBody().IsDynamic())
     {
-        body->GetMotionProperties()->SetLinearDamping(material.linearDamping);
-        body->GetMotionProperties()->SetAngularDamping(material.angularDamping);
+        lock.GetBody().GetMotionProperties()->SetLinearDamping(material.linearDamping);
+        lock.GetBody().GetMotionProperties()->SetAngularDamping(material.angularDamping);
     }
 }
 
 void PhysicsBody::SetActive(bool active)
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    auto& bi = GetBodyInterface();
     if (active)
     {
-        bi.ActivateBody(JPH::BodyID(m_joltBodyID));
+        bi->ActivateBody(JPH::BodyID(m_joltBodyID));
     }
     else
     {
-        bi.DeactivateBody(JPH::BodyID(m_joltBodyID));
+        bi->DeactivateBody(JPH::BodyID(m_joltBodyID));
     }
 }
 
 bool PhysicsBody::IsActive() const
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return false;
-    return GetBodyInterface().IsActive(JPH::BodyID(m_joltBodyID));
+    return bi->IsActive(JPH::BodyID(m_joltBodyID));
 }
 
 void PhysicsBody::SetKinematic(bool kinematic)
 {
     m_desc.isKinematic = kinematic;
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    auto& bi = GetBodyInterface();
     if (kinematic)
     {
-        bi.SetMotionType(JPH::BodyID(m_joltBodyID), JPH::EMotionType::Kinematic, JPH::EActivation::Activate);
+        bi->SetMotionType(JPH::BodyID(m_joltBodyID), JPH::EMotionType::Kinematic, JPH::EActivation::Activate);
     }
     else
     {
-        bi.SetMotionType(JPH::BodyID(m_joltBodyID), JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
+        bi->SetMotionType(JPH::BodyID(m_joltBodyID), JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
     }
 }
 
 bool PhysicsBody::IsKinematic() const
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return m_desc.isKinematic;
-    return GetBodyInterface().GetMotionType(JPH::BodyID(m_joltBodyID)) == JPH::EMotionType::Kinematic;
+    return bi->GetMotionType(JPH::BodyID(m_joltBodyID)) == JPH::EMotionType::Kinematic;
 }
 
 void PhysicsBody::SetTrigger(bool trigger)
 {
     m_desc.isTrigger = trigger;
-    if (!HasValidJoltBody(m_joltBodyID))
+    auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID);
+    if (!bi)
         return;
 
-    auto& bi = GetBodyInterface();
     if (trigger)
     {
-        bi.SetObjectLayer(JPH::BodyID(m_joltBodyID), 2); // TRIGGER layer
+        bi->SetObjectLayer(JPH::BodyID(m_joltBodyID), 2); // TRIGGER layer
     }
     else
     {
         // Restore based on motion type
-        JPH::EMotionType mt = bi.GetMotionType(JPH::BodyID(m_joltBodyID));
-        bi.SetObjectLayer(JPH::BodyID(m_joltBodyID), mt == JPH::EMotionType::Static ? 0 : 1);
+        JPH::EMotionType mt = bi->GetMotionType(JPH::BodyID(m_joltBodyID));
+        bi->SetObjectLayer(JPH::BodyID(m_joltBodyID), mt == JPH::EMotionType::Static ? 0 : 1);
     }
 }
 
 bool PhysicsBody::IsTrigger() const
 {
-    if (!HasValidJoltBody(m_joltBodyID))
+    if (!ResolveAddedBodyInterface(*this, m_joltBodyID))
         return m_desc.isTrigger;
     return m_desc.isTrigger;
 }
@@ -501,14 +499,14 @@ void PhysicsBody::Console_SetProperty(const std::string& property, float value)
     else if (property == "friction")
     {
         m_desc.material.friction = value;
-        if (HasValidJoltBody(m_joltBodyID))
-            GetBodyInterface().SetFriction(JPH::BodyID(m_joltBodyID), value);
+        if (auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID))
+            bi->SetFriction(JPH::BodyID(m_joltBodyID), value);
     }
     else if (property == "restitution")
     {
         m_desc.material.restitution = value;
-        if (HasValidJoltBody(m_joltBodyID))
-            GetBodyInterface().SetRestitution(JPH::BodyID(m_joltBodyID), value);
+        if (auto* bi = ResolveAddedBodyInterface(*this, m_joltBodyID))
+            bi->SetRestitution(JPH::BodyID(m_joltBodyID), value);
     }
 }
 

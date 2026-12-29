@@ -275,10 +275,13 @@ namespace SparkLauncher
             if (band.gradient)
             {
                 Ui::DrawBrandGradient(drawList, origin, bandMax);
+                Ui::DrawBrandGradient(drawList, ImVec2(origin.x, bandMax.y - Ui::Px(2.5f)), bandMax);
             }
             else
             {
                 drawList->AddRectFilled(origin, bandMax, Ui::Col(Role::SurfaceRaised));
+                drawList->AddLine(ImVec2(origin.x, bandMax.y - 1.0f), ImVec2(bandMax.x, bandMax.y - 1.0f),
+                                  Ui::Col(Role::BorderStrong));
             }
             Ui::DrawLogomark(drawList, ImVec2(origin.x + margin + logo * 0.5f, origin.y + height * 0.5f), logo, false,
                              Ui::Col(band.ink));
@@ -349,7 +352,7 @@ namespace SparkLauncher
             return pressed;
         }
 
-        /// Engine install directory pinned to the bottom of the rail.
+        /// Appearance selector + engine install directory pinned to the bottom of the rail.
         void DrawRailFooter(const std::string& engineDirectory, float width)
         {
             const float margin = Ui::Px(kRailMargin);
@@ -363,20 +366,46 @@ namespace SparkLauncher
                 Ui::ScopedFont mono(FontRole::MonoSmall);
                 pathHeight = ImGui::GetTextLineHeight();
             }
+            const float themeBlockHeight = labelHeight + ImGui::GetFrameHeight() + Ui::Px(10.0f);
             const ImVec2 windowPos = ImGui::GetWindowPos();
-            const float top = windowPos.y + ImGui::GetWindowHeight() - margin - labelHeight - pathHeight;
+            const float top =
+                windowPos.y + ImGui::GetWindowHeight() - margin - themeBlockHeight - labelHeight - pathHeight;
             if (top < ImGui::GetCursorScreenPos().y)
             {
                 return; // Window too short: the navigation keeps the space.
             }
+
+            // Quick studio Appearance switcher (Dark / Light / High Contrast)
             ImGui::SetCursorScreenPos(ImVec2(windowPos.x + margin, top));
+            {
+                Ui::ScopedFont small(FontRole::Small);
+                Ui::SecondaryText("Appearance");
+            }
+            ImGui::SetCursorScreenPos(ImVec2(windowPos.x + margin, top + labelHeight));
+            {
+                static constexpr const char* kAppearanceLabels[] = {"Dark", "Light", "HC"};
+                const Ui::Appearance activeApp = Ui::ActiveTokens().appearance;
+                int appIdx = (activeApp == Ui::Appearance::Light)          ? 1
+                             : (activeApp == Ui::Appearance::HighContrast) ? 2
+                                                                           : 0;
+                if (Ui::SegmentedControl("##LauncherAppearance", kAppearanceLabels, 3, &appIdx))
+                {
+                    const Ui::Appearance chosen = (appIdx == 1)   ? Ui::Appearance::Light
+                                                  : (appIdx == 2) ? Ui::Appearance::HighContrast
+                                                                  : Ui::Appearance::Dark;
+                    SetLauncherAppearance(chosen);
+                }
+            }
+
+            const float engineTop = top + themeBlockHeight;
+            ImGui::SetCursorScreenPos(ImVec2(windowPos.x + margin, engineTop));
             {
                 Ui::ScopedFont small(FontRole::Small);
                 Ui::SecondaryText("Engine");
             }
             // The path is cut at folder boundaries ("D:/.../bin/Release") and sits on a real item (with an
             // ID) so hovering it reliably shows the full path and clicking copies it.
-            const ImVec2 pathPos(windowPos.x + margin, top + labelHeight);
+            const ImVec2 pathPos(windowPos.x + margin, engineTop + labelHeight);
             Ui::ScopedFont mono(FontRole::MonoSmall);
             const std::string shown = EllipsizePath(engineDirectory, width - margin * 2.0f);
             const ImVec2 pathSize(std::max(1.0f, TextWidth(shown)), pathHeight);
@@ -420,6 +449,13 @@ namespace SparkLauncher
             }
             ImGui::PopStyleVar();
             DrawRailFooter(app.EngineDirectory(), width);
+
+            // Crisp right vertical studio rail separator hairline
+            const ImVec2 railPos = ImGui::GetWindowPos();
+            const ImVec2 railSize = ImGui::GetWindowSize();
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(railPos.x + railSize.x - 1.0f, railPos.y),
+                                                ImVec2(railPos.x + railSize.x - 1.0f, railPos.y + railSize.y),
+                                                Ui::Col(Role::BorderSubtle));
             ImGui::EndChild();
         }
 
@@ -528,7 +564,9 @@ namespace SparkLauncher
             {
                 app.SetActiveView(LauncherView::NewProject);
             }
-            ImGui::SetCursorPosY(top + std::max(titleHeight, ImGui::GetFrameHeight()) + Ui::Px(kSectionGap));
+            ImGui::SetCursorPosY(top + std::max(titleHeight, ImGui::GetFrameHeight()) + Ui::Px(4.0f));
+            Ui::SecondaryText("Open a recent workspace, launch a game runtime, or start from a template.");
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap * 0.65f)));
         }
 
         void DrawProjectsToolbar(LauncherApp& app)
@@ -550,7 +588,34 @@ namespace SparkLauncher
                 }
                 ImGui::EndTable();
             }
-            ImGui::Dummy(ImVec2(0.0f, Ui::Px(4.0f)));
+
+            std::size_t missingCount = 0;
+            for (const SparkEditor::RecentProject& rp : app.RecentProjects())
+            {
+                if (!rp.valid)
+                    ++missingCount;
+            }
+            if (missingCount > 0)
+            {
+                ImGui::Checkbox("Hide missing", &state.hideMissing);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Prune Missing"))
+                {
+                    std::vector<std::string> stalePaths;
+                    stalePaths.reserve(missingCount);
+                    for (const SparkEditor::RecentProject& rp : app.RecentProjects())
+                    {
+                        if (!rp.valid)
+                            stalePaths.push_back(rp.path);
+                    }
+                    for (const std::string& stale : stalePaths)
+                    {
+                        app.RemoveRecentProject(stale);
+                    }
+                }
+                HoverTooltip("Remove missing project entries from the recent list (files on disk are untouched)");
+            }
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(6.0f)));
         }
 
         /// One two-line project row. Returns what the user asked for (or Kind::None).
@@ -578,8 +643,25 @@ namespace SparkLauncher
                 min.x, max.x, pad, style.ItemSpacing.x, Ui::Em(kProjectMetaWidthEm),
                 std::max(ButtonWidth(kOpenLabel), ButtonWidth(kLocateLabel)), side);
             const float metaX = columns.metaX;
-            const float textX = columns.textX;
-            const float textWidth = columns.textWidth;
+            const float iconTile = Ui::Px(34.0f);
+            const float showTile = columns.textWidth > iconTile + pad * 2.5f;
+            const float textX = showTile ? (columns.textX + iconTile + pad) : columns.textX;
+            const float textWidth = showTile ? std::max(0.0f, columns.textWidth - iconTile - pad) : columns.textWidth;
+
+            if (showTile)
+            {
+                const ImVec2 tileMin(columns.textX, min.y + (height - iconTile) * 0.5f);
+                const ImVec2 tileMax(tileMin.x + iconTile, tileMin.y + iconTile);
+                drawList->AddRectFilled(tileMin, tileMax, Ui::Col(Role::SurfaceSunken), Ui::Px(5.0f));
+                drawList->AddRect(tileMin, tileMax,
+                                  Ui::Col(project.valid ? Role::BorderStrong : Role::BorderSubtle, 0.65f),
+                                  Ui::Px(5.0f));
+                const char* projGlyph = project.valid ? Icon::kCube : Icon::kFolderOpen;
+                const ImVec2 gSize = ImGui::CalcTextSize(projGlyph);
+                drawList->AddText(
+                    ImVec2(tileMin.x + (iconTile - gSize.x) * 0.5f, tileMin.y + (iconTile - gSize.y) * 0.5f),
+                    Ui::Col(project.valid ? Role::AccentText : Role::WarningText), projGlyph);
+            }
 
             float nameHeight = 0.0f;
             float pathHeight = 0.0f;
@@ -705,7 +787,15 @@ namespace SparkLauncher
             drawList->ChannelsSetCurrent(0);
             const float rounding = Ui::Px(Ui::ActiveTokens().metrics.rCard);
             drawList->AddRectFilled(min, max, Ui::Col(rowHovered ? Role::SurfaceHover : Role::SurfaceRaised), rounding);
-            drawList->AddRect(min, max, Ui::Col(Role::BorderSubtle), rounding, 0, std::max(1.0f, Ui::Px(1.0f)));
+            drawList->AddRect(min, max,
+                              Ui::Col(rowHovered && project.valid ? Role::AccentFill : Role::BorderSubtle,
+                                      rowHovered && project.valid ? 0.72f : 1.0f),
+                              rounding, 0, std::max(1.0f, Ui::Px(1.0f)));
+            if (rowHovered && project.valid)
+            {
+                drawList->AddRectFilled(min, ImVec2(min.x + Ui::Px(kNavAccentBarWidth), max.y),
+                                        Ui::Col(Role::AccentFill), rounding, ImDrawFlags_RoundCornersLeft);
+            }
             drawList->ChannelsMerge();
 
             ImGui::SetCursorScreenPos(min);
@@ -742,9 +832,17 @@ namespace SparkLauncher
             ImGui::BeginChild("##ProjectList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
             for (const SparkEditor::RecentProject& project : projects)
             {
+                if (state.hideMissing && !project.valid)
+                {
+                    continue;
+                }
                 if (!ContainsFolded(project.name, filter) && !ContainsFolded(project.path, filter))
                 {
                     continue;
+                }
+                if (shown > 0)
+                {
+                    ImGui::Dummy(ImVec2(0.0f, Ui::Px(6.0f)));
                 }
                 ++shown;
                 ImGui::PushID(project.path.c_str());
@@ -805,10 +903,14 @@ namespace SparkLauncher
             {
                 checkWidth = TextWidth(Ui::Glyph::kCircleCheck) + Ui::Px(6.0f);
                 const ImVec2 cardMin = ImGui::GetWindowPos();
-                const ImVec2 checkPos(cardMin.x + ImGui::GetWindowWidth() - Ui::Px(kProjectRowPadding) -
-                                          TextWidth(Ui::Glyph::kCircleCheck),
+                const ImVec2 cardMax(cardMin.x + ImGui::GetWindowWidth(), cardMin.y + ImGui::GetWindowHeight());
+                ImDrawList* cardDl = ImGui::GetWindowDrawList();
+                cardDl->AddRectFilled(cardMin, ImVec2(cardMin.x + Ui::Px(kNavAccentBarWidth), cardMax.y),
+                                      Ui::Col(Role::AccentFill), Ui::Px(Ui::ActiveTokens().metrics.rCard),
+                                      ImDrawFlags_RoundCornersLeft);
+                const ImVec2 checkPos(cardMax.x - Ui::Px(kProjectRowPadding) - TextWidth(Ui::Glyph::kCircleCheck),
                                       ImGui::GetCursorScreenPos().y);
-                ImGui::GetWindowDrawList()->AddText(checkPos, Ui::Col(Role::AccentText), Ui::Glyph::kCircleCheck);
+                cardDl->AddText(checkPos, Ui::Col(Role::AccentText), Ui::Glyph::kCircleCheck);
             }
             {
                 Ui::ScopedRoleColor ink(ImGuiCol_Text, selected ? Role::AccentText : Role::TextSecondary);

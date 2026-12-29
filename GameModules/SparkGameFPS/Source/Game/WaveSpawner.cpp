@@ -8,6 +8,7 @@
 
 #include "WaveSpawner.h"
 #include "Game.h"
+#include "Player.h"
 
 #include <algorithm>
 #include <cmath>
@@ -182,14 +183,18 @@ namespace Spark
         if (!game)
             return;
 
+        size_t spawnCursor = static_cast<size_t>(std::max(0, wave.waveNumber));
         auto spawnGroup = [&](EnemyType type, int count)
         {
             for (int i = 0; i < count; ++i)
             {
-                XMFLOAT3 pos = GetRandomSpawnPoint();
+                XMFLOAT3 pos = SelectTacticalSpawnPoint(game, spawnCursor++);
                 auto* enemy = game->SpawnEnemy(type, pos.x, pos.y, pos.z);
                 if (enemy)
+                {
+                    enemy->ApplyWaveScaling(wave.healthMultiplier, wave.damageMultiplier, wave.speedMultiplier);
                     m_enemiesSpawnedThisWave++;
+                }
             }
         };
 
@@ -205,6 +210,54 @@ namespace Spark
         std::string msg = "Wave " + std::to_string(wave.waveNumber) + ": spawned " +
                           std::to_string(m_enemiesSpawnedThisWave) + " enemies";
         FPS_CONSOLE(msg, "INFO");
+    }
+
+    XMFLOAT3 WaveSpawner::SelectTacticalSpawnPoint(const Game* game, size_t spawnIndex) const
+    {
+        if (m_spawnPoints.empty())
+            return {0.0f, 1.0f, 0.0f};
+
+        constexpr float kMinSafePlayerDistanceSq = 8.0f * 8.0f;
+        const Player* player = game ? game->GetPlayer() : nullptr;
+        XMFLOAT3 base = m_spawnPoints[spawnIndex % m_spawnPoints.size()];
+
+        if (player && player->IsAlive())
+        {
+            const XMFLOAT3 playerPos = player->GetPosition();
+            bool foundSafePoint = false;
+            float furthestDistSq = -1.0f;
+            XMFLOAT3 furthestPoint = base;
+
+            for (size_t offsetIdx = 0; offsetIdx < m_spawnPoints.size(); ++offsetIdx)
+            {
+                const XMFLOAT3& candidate = m_spawnPoints[(spawnIndex + offsetIdx) % m_spawnPoints.size()];
+                const float dx = candidate.x - playerPos.x;
+                const float dz = candidate.z - playerPos.z;
+                const float distSq = dx * dx + dz * dz;
+                if (distSq > furthestDistSq)
+                {
+                    furthestDistSq = distSq;
+                    furthestPoint = candidate;
+                }
+                if (distSq >= kMinSafePlayerDistanceSq)
+                {
+                    base = candidate;
+                    foundSafePoint = true;
+                    break;
+                }
+            }
+            if (!foundSafePoint)
+            {
+                base = furthestPoint;
+            }
+        }
+
+        // Deterministic golden-angle ring jitter to prevent exact stacking without popping onto the player
+        const float angle = static_cast<float>(spawnIndex) * 2.3999632f;
+        const float radius = 1.25f + static_cast<float>(spawnIndex % 3u) * 0.65f;
+        base.x += std::cos(angle) * radius;
+        base.z += std::sin(angle) * radius;
+        return base;
     }
 
     XMFLOAT3 WaveSpawner::GetRandomSpawnPoint() const

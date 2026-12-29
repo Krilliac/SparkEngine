@@ -7,12 +7,155 @@
 #include "../../Utils/ContainerUtils.h"
 #include "../../Utils/LogMacros.h"
 #include <algorithm>
+#include <functional>
 #include <iomanip>
-#include <queue>
 #include <sstream>
 
 namespace Spark::Graphics
 {
+    namespace
+    {
+        float SafeInputDefault(const ShaderNode& node, size_t inputIndex, size_t componentIndex) noexcept
+        {
+            if (inputIndex < node.inputs.size() && componentIndex < 4)
+            {
+                return node.inputs[inputIndex].defaultValue[componentIndex];
+            }
+            return 0.0f;
+        }
+
+        int OutputArity(ShaderNodeType type) noexcept
+        {
+            switch (type)
+            {
+            case ShaderNodeType::ConstantFloat:
+            case ShaderNodeType::Time:
+            case ShaderNodeType::DotProduct:
+            case ShaderNodeType::Length:
+            case ShaderNodeType::Distance:
+            case ShaderNodeType::Fresnel:
+            case ShaderNodeType::Noise:
+            case ShaderNodeType::SplitVector:
+                return 1;
+            case ShaderNodeType::ConstantVec2:
+            case ShaderNodeType::UVCoords:
+                return 2;
+            case ShaderNodeType::ConstantVec3:
+            case ShaderNodeType::ConstantColor:
+            case ShaderNodeType::WorldPosition:
+            case ShaderNodeType::WorldNormal:
+            case ShaderNodeType::CameraVector:
+            case ShaderNodeType::CrossProduct:
+                return 3;
+            default:
+                return 4;
+            }
+        }
+
+        std::string CoerceArity(const std::string& expr, int fromArity, int toArity)
+        {
+            if (fromArity == toArity)
+            {
+                return expr;
+            }
+            if (toArity == 1)
+            {
+                return "(" + expr + ").x";
+            }
+            if (toArity == 2)
+            {
+                if (fromArity == 1)
+                    return "float2(" + expr + ", " + expr + ")";
+                return "(" + expr + ").xy";
+            }
+            if (toArity == 3)
+            {
+                if (fromArity == 1)
+                    return "float3(" + expr + ", " + expr + ", " + expr + ")";
+                if (fromArity == 2)
+                    return "float3(" + expr + ", 0.0)";
+                return "(" + expr + ").xyz";
+            }
+            // toArity == 4
+            if (fromArity == 1)
+                return "float4(" + expr + ", " + expr + ", " + expr + ", " + expr + ")";
+            if (fromArity == 2)
+                return "float4(" + expr + ", 0.0, 1.0)";
+            return "float4(" + expr + ", 1.0)";
+        }
+
+        std::string FormatDefaultLiteral(const ShaderNode& node, uint32_t inputIndex, int targetArity)
+        {
+            std::ostringstream ss;
+            ss << std::fixed << std::setprecision(4);
+            const float x = SafeInputDefault(node, inputIndex, 0);
+            const float y = SafeInputDefault(node, inputIndex, 1);
+            const float z = SafeInputDefault(node, inputIndex, 2);
+            const float w = SafeInputDefault(node, inputIndex, 3);
+            if (targetArity == 1)
+            {
+                ss << x;
+            }
+            else if (targetArity == 2)
+            {
+                ss << "float2(" << x << ", " << y << ")";
+            }
+            else if (targetArity == 3)
+            {
+                ss << "float3(" << x << ", " << y << ", " << z << ")";
+            }
+            else
+            {
+                ss << "float4(" << x << ", " << y << ", " << z << ", " << w << ")";
+            }
+            return ss.str();
+        }
+
+        std::unordered_map<uint32_t, const ShaderNode*> BuildNodeLookup(const ShaderGraphInput& graph)
+        {
+            std::unordered_map<uint32_t, const ShaderNode*> lookup;
+            lookup.reserve(graph.nodes.size());
+            for (const auto& n : graph.nodes)
+            {
+                lookup[n.id] = &n;
+            }
+            return lookup;
+        }
+
+        std::vector<uint32_t> TopologicalSortChecked(const ShaderGraphInput& graph, uint32_t outputNodeID,
+                                                     bool& outHasCycle)
+        {
+            outHasCycle = false;
+            // 0 = unvisited, 1 = visiting (on active recursion stack), 2 = visited
+            std::unordered_map<uint32_t, int> visitState;
+            std::vector<uint32_t> order;
+
+            std::function<void(uint32_t)> dfs = [&](uint32_t current)
+            {
+                visitState[current] = 1;
+                for (const auto& conn : graph.connections)
+                {
+                    if (conn.toNodeID != current)
+                        continue;
+                    const int depState = visitState[conn.fromNodeID];
+                    if (depState == 1)
+                    {
+                        outHasCycle = true;
+                        continue;
+                    }
+                    if (depState == 0)
+                    {
+                        dfs(conn.fromNodeID);
+                    }
+                }
+                visitState[current] = 2;
+                order.push_back(current);
+            };
+
+            dfs(outputNodeID);
+            return order;
+        }
+    } // namespace
 
     std::string ShaderGraphCompiler::VarName(uint32_t nodeID, uint32_t socketIndex)
     {
@@ -35,83 +178,77 @@ namespace Spark::Graphics
     {
         auto* conn = FindConnectionToInput(graph, node.id, inputIndex);
         if (conn)
-            return VarName(conn->fromNodeID, conn->fromSocketIndex);
-
-        // Use default value
-        if (inputIndex < node.inputs.size())
         {
-            const auto& def = node.inputs[inputIndex].defaultValue;
-            std::ostringstream ss;
-            ss << std::fixed << std::setprecision(4);
-            ss << "float4(" << def[0] << ", " << def[1] << ", " << def[2] << ", " << def[3] << ")";
-            return ss.str();
+            int fromArity = 4;
+            for (const auto& candidate : graph.nodes)
+            {
+                if (candidate.id == conn->fromNodeID)
+                {
+                    fromArity = OutputArity(candidate.type);
+                    break;
+                }
+            }
+            return CoerceArity(VarName(conn->fromNodeID, conn->fromSocketIndex), fromArity, 4);
         }
-        return "float4(0, 0, 0, 0)";
+
+        return FormatDefaultLiteral(node, inputIndex, 4);
     }
 
     std::vector<uint32_t> ShaderGraphCompiler::TopologicalSort(const ShaderGraphInput& graph, uint32_t outputNodeID)
     {
-        // BFS backward from output node through connections
-        std::unordered_set<uint32_t> visited;
-        std::vector<uint32_t> order;
-        std::queue<uint32_t> queue;
-        queue.push(outputNodeID);
-        visited.insert(outputNodeID);
-
-        while (!queue.empty())
-        {
-            uint32_t current = queue.front();
-            queue.pop();
-
-            // Find all nodes that connect INTO this node
-            for (const auto& conn : graph.connections)
-            {
-                if (conn.toNodeID == current && !Spark::ContainerUtils::Contains(visited, conn.fromNodeID))
-                {
-                    visited.insert(conn.fromNodeID);
-                    queue.push(conn.fromNodeID);
-                }
-            }
-            order.push_back(current);
-        }
-
-        // Reverse so dependencies come before dependents
-        std::reverse(order.begin(), order.end());
-        return order;
+        bool hasCycle = false;
+        return TopologicalSortChecked(graph, outputNodeID, hasCycle);
     }
 
     void ShaderGraphCompiler::EmitNode(const ShaderNode& node, const ShaderGraphInput& graph, std::ostringstream& code,
                                        int& textureSlot)
     {
+        const auto nodeMap = BuildNodeLookup(graph);
+        auto resolveTyped = [&](uint32_t inputIdx, int targetArity) -> std::string
+        {
+            auto* conn = FindConnectionToInput(graph, node.id, inputIdx);
+            if (conn)
+            {
+                int fromArity = 4;
+                auto it = nodeMap.find(conn->fromNodeID);
+                if (it != nodeMap.end())
+                {
+                    fromArity = OutputArity(it->second->type);
+                }
+                return CoerceArity(VarName(conn->fromNodeID, conn->fromSocketIndex), fromArity, targetArity);
+            }
+            return FormatDefaultLiteral(node, inputIdx, targetArity);
+        };
+
         std::string out0 = VarName(node.id, 0);
 
         switch (node.type)
         {
         case ShaderNodeType::ConstantFloat:
-            code << "    float " << out0 << " = " << node.inputs[0].defaultValue[0] << ";\n";
+            code << "    float " << out0 << " = " << SafeInputDefault(node, 0, 0) << ";\n";
             break;
 
         case ShaderNodeType::ConstantVec2:
-            code << "    float2 " << out0 << " = float2(" << node.inputs[0].defaultValue[0] << ", "
-                 << node.inputs[0].defaultValue[1] << ");\n";
+            code << "    float2 " << out0 << " = float2(" << SafeInputDefault(node, 0, 0) << ", "
+                 << SafeInputDefault(node, 0, 1) << ");\n";
             break;
 
         case ShaderNodeType::ConstantVec3:
         case ShaderNodeType::ConstantColor:
-            code << "    float3 " << out0 << " = float3(" << node.inputs[0].defaultValue[0] << ", "
-                 << node.inputs[0].defaultValue[1] << ", " << node.inputs[0].defaultValue[2] << ");\n";
+            code << "    float3 " << out0 << " = float3(" << SafeInputDefault(node, 0, 0) << ", "
+                 << SafeInputDefault(node, 0, 1) << ", " << SafeInputDefault(node, 0, 2) << ");\n";
             break;
 
         case ShaderNodeType::ConstantVec4:
-            code << "    float4 " << out0 << " = float4(" << node.inputs[0].defaultValue[0] << ", "
-                 << node.inputs[0].defaultValue[1] << ", " << node.inputs[0].defaultValue[2] << ", "
-                 << node.inputs[0].defaultValue[3] << ");\n";
+            code << "    float4 " << out0 << " = float4(" << SafeInputDefault(node, 0, 0) << ", "
+                 << SafeInputDefault(node, 0, 1) << ", " << SafeInputDefault(node, 0, 2) << ", "
+                 << SafeInputDefault(node, 0, 3) << ");\n";
             break;
 
         case ShaderNodeType::TextureSample:
         {
-            std::string uv = ResolveInput(node, 0, graph);
-            code << "    float4 " << out0 << " = tex" << textureSlot << ".Sample(linearSampler, " << uv << ".xy);\n";
+            std::string uv = resolveTyped(0, 2);
+            code << "    float4 " << out0 << " = tex" << textureSlot << ".Sample(linearSampler, " << uv << ");\n";
             textureSlot++;
             break;
         }
@@ -138,84 +275,95 @@ namespace Spark::Graphics
 
         // Math operations
         case ShaderNodeType::Add:
-            code << "    float4 " << out0 << " = " << ResolveInput(node, 0, graph) << " + "
-                 << ResolveInput(node, 1, graph) << ";\n";
+            code << "    float4 " << out0 << " = " << resolveTyped(0, 4) << " + " << resolveTyped(1, 4) << ";\n";
             break;
 
         case ShaderNodeType::Subtract:
-            code << "    float4 " << out0 << " = " << ResolveInput(node, 0, graph) << " - "
-                 << ResolveInput(node, 1, graph) << ";\n";
+            code << "    float4 " << out0 << " = " << resolveTyped(0, 4) << " - " << resolveTyped(1, 4) << ";\n";
             break;
 
         case ShaderNodeType::Multiply:
-            code << "    float4 " << out0 << " = " << ResolveInput(node, 0, graph) << " * "
-                 << ResolveInput(node, 1, graph) << ";\n";
+            code << "    float4 " << out0 << " = " << resolveTyped(0, 4) << " * " << resolveTyped(1, 4) << ";\n";
             break;
 
         case ShaderNodeType::Divide:
-            code << "    float4 " << out0 << " = " << ResolveInput(node, 0, graph) << " / max("
-                 << ResolveInput(node, 1, graph) << ", float4(0.001, 0.001, 0.001, 0.001));\n";
+            code << "    float4 " << out0 << " = " << resolveTyped(0, 4) << " / max(" << resolveTyped(1, 4)
+                 << ", float4(0.001, 0.001, 0.001, 0.001));\n";
             break;
 
         case ShaderNodeType::DotProduct:
-            code << "    float " << out0 << " = dot(" << ResolveInput(node, 0, graph) << ".xyz, "
-                 << ResolveInput(node, 1, graph) << ".xyz);\n";
+            code << "    float " << out0 << " = dot(" << resolveTyped(0, 3) << ", " << resolveTyped(1, 3) << ");\n";
             break;
 
         case ShaderNodeType::CrossProduct:
-            code << "    float3 " << out0 << " = cross(" << ResolveInput(node, 0, graph) << ".xyz, "
-                 << ResolveInput(node, 1, graph) << ".xyz);\n";
+            code << "    float3 " << out0 << " = cross(" << resolveTyped(0, 3) << ", " << resolveTyped(1, 3) << ");\n";
             break;
 
         case ShaderNodeType::Normalize:
-            code << "    float4 " << out0 << " = float4(normalize(" << ResolveInput(node, 0, graph) << ".xyz), 0);\n";
+            code << "    float4 " << out0 << " = float4(normalize(" << resolveTyped(0, 3) << "), 0.0);\n";
             break;
 
         case ShaderNodeType::Length:
-            code << "    float " << out0 << " = length(" << ResolveInput(node, 0, graph) << ".xyz);\n";
+            code << "    float " << out0 << " = length(" << resolveTyped(0, 3) << ");\n";
+            break;
+
+        case ShaderNodeType::Distance:
+            code << "    float " << out0 << " = distance(" << resolveTyped(0, 3) << ", " << resolveTyped(1, 3)
+                 << ");\n";
             break;
 
         case ShaderNodeType::Power:
-            code << "    float4 " << out0 << " = pow(abs(" << ResolveInput(node, 0, graph) << "), "
-                 << ResolveInput(node, 1, graph) << ");\n";
+            code << "    float4 " << out0 << " = pow(max(abs(" << resolveTyped(0, 4)
+                 << "), float4(1e-6, 1e-6, 1e-6, 1e-6)), " << resolveTyped(1, 4) << ");\n";
             break;
 
         case ShaderNodeType::Sqrt:
-            code << "    float4 " << out0 << " = sqrt(abs(" << ResolveInput(node, 0, graph) << "));\n";
+            code << "    float4 " << out0 << " = sqrt(abs(" << resolveTyped(0, 4) << "));\n";
             break;
 
         case ShaderNodeType::Sin:
-            code << "    float4 " << out0 << " = sin(" << ResolveInput(node, 0, graph) << ");\n";
+            code << "    float4 " << out0 << " = sin(" << resolveTyped(0, 4) << ");\n";
             break;
 
         case ShaderNodeType::Cos:
-            code << "    float4 " << out0 << " = cos(" << ResolveInput(node, 0, graph) << ");\n";
+            code << "    float4 " << out0 << " = cos(" << resolveTyped(0, 4) << ");\n";
+            break;
+
+        case ShaderNodeType::Tan:
+            code << "    float4 " << out0 << " = tan(" << resolveTyped(0, 4) << ");\n";
             break;
 
         case ShaderNodeType::Lerp:
-            code << "    float4 " << out0 << " = lerp(" << ResolveInput(node, 0, graph) << ", "
-                 << ResolveInput(node, 1, graph) << ", " << ResolveInput(node, 2, graph) << ".x);\n";
+            code << "    float4 " << out0 << " = lerp(" << resolveTyped(0, 4) << ", " << resolveTyped(1, 4) << ", "
+                 << resolveTyped(2, 1) << ");\n";
             break;
 
         case ShaderNodeType::Clamp:
-            code << "    float4 " << out0 << " = clamp(" << ResolveInput(node, 0, graph) << ", "
-                 << ResolveInput(node, 1, graph) << ", " << ResolveInput(node, 2, graph) << ");\n";
+            code << "    float4 " << out0 << " = clamp(" << resolveTyped(0, 4) << ", " << resolveTyped(1, 4) << ", "
+                 << resolveTyped(2, 4) << ");\n";
             break;
 
         case ShaderNodeType::Saturate:
-            code << "    float4 " << out0 << " = saturate(" << ResolveInput(node, 0, graph) << ");\n";
+            code << "    float4 " << out0 << " = saturate(" << resolveTyped(0, 4) << ");\n";
             break;
 
         case ShaderNodeType::Fresnel:
             code << "    float " << out0
-                 << " = pow(1.0 - saturate(dot(input.Normal, normalize(CameraPos - "
-                    "input.WorldPos))), "
-                 << ResolveInput(node, 0, graph) << ".x);\n";
+                 << " = pow(1.0 - saturate(dot(normalize(input.Normal), normalize(CameraPos - "
+                    "input.WorldPos))), max("
+                 << resolveTyped(0, 1) << ", 0.001));\n";
             break;
+
+        case ShaderNodeType::Noise:
+        {
+            std::string p = resolveTyped(0, 2);
+            code << "    float " << out0 << " = frac(sin(dot(" << p << ", float2(12.9898, 78.233))) * 43758.5453);\n";
+            break;
+        }
 
         case ShaderNodeType::SplitVector:
         {
-            std::string in0 = ResolveInput(node, 0, graph);
+            std::string in0 = resolveTyped(0, 4);
             code << "    float " << VarName(node.id, 0) << " = " << in0 << ".x;\n";
             code << "    float " << VarName(node.id, 1) << " = " << in0 << ".y;\n";
             code << "    float " << VarName(node.id, 2) << " = " << in0 << ".z;\n";
@@ -224,9 +372,8 @@ namespace Spark::Graphics
         }
 
         case ShaderNodeType::CombineVector:
-            code << "    float4 " << out0 << " = float4(" << ResolveInput(node, 0, graph) << ".x, "
-                 << ResolveInput(node, 1, graph) << ".x, " << ResolveInput(node, 2, graph) << ".x, "
-                 << ResolveInput(node, 3, graph) << ".x);\n";
+            code << "    float4 " << out0 << " = float4(" << resolveTyped(0, 1) << ", " << resolveTyped(1, 1) << ", "
+                 << resolveTyped(2, 1) << ", " << resolveTyped(3, 1) << ");\n";
             break;
 
         // Output nodes handled separately
@@ -278,8 +425,16 @@ namespace Spark::Graphics
             return output;
         }
 
-        // Topological sort
-        auto sortedIDs = TopologicalSort(graph, outputNodeID);
+        // DFS post-order topological sort with cycle detection
+        bool hasCycle = false;
+        auto sortedIDs = TopologicalSortChecked(graph, outputNodeID, hasCycle);
+        if (hasCycle)
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "Cycle detected in shader graph '%s'",
+                            graph.materialName.c_str());
+            output.errors.push_back("Cycle detected in shader graph");
+            return output;
+        }
 
         // Count texture slots needed
         int textureSlot = 0;

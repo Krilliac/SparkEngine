@@ -33,7 +33,7 @@
     {
       "file": "SparkEditor/Source/Core/EditorUI.cpp",
       "function": "EditorUI::SetGraphicsDevice",
-      "sites": 3,
+      "sites": 9,
       "class": "fresh-world",
       "reason": "Seeds the onboarding World when no document exists yet; SwapWorld installs it with a cleared history."
     },

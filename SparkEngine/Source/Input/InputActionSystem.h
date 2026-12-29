@@ -337,32 +337,29 @@ namespace Spark::Input
             if (!m_initialized)
                 return;
 
-            // Build set of active actions from context stack
-            std::unordered_set<std::string> activeActions;
-            for (auto it = m_contextStack.rbegin(); it != m_contextStack.rend(); ++it)
+            // Build set of active actions from context stack (reusing scratch hash set to avoid per-frame allocations)
+            const bool allContextsActive = m_contextStack.empty();
+            m_activeActionsScratch.clear();
+            if (!allContextsActive)
             {
-                auto ctxIt = m_contexts.find(*it);
-                if (ctxIt == m_contexts.end())
-                    continue;
+                for (auto it = m_contextStack.rbegin(); it != m_contextStack.rend(); ++it)
+                {
+                    auto ctxIt = m_contexts.find(*it);
+                    if (ctxIt == m_contexts.end())
+                        continue;
 
-                for (const auto& actionName : ctxIt->second.actions)
-                    activeActions.insert(actionName);
+                    for (const auto& actionName : ctxIt->second.actions)
+                        m_activeActionsScratch.insert(actionName);
 
-                if (ctxIt->second.consumeInput)
-                    break; // This context consumes — don't process lower contexts
-            }
-
-            // If no contexts, all actions are active
-            if (m_contextStack.empty())
-            {
-                for (const auto& [name, state] : m_actions)
-                    activeActions.insert(name);
+                    if (ctxIt->second.consumeInput)
+                        break; // This context consumes — don't process lower contexts
+                }
             }
 
             // Evaluate each active action
             for (auto& [name, state] : m_actions)
             {
-                bool isActive = activeActions.count(name) > 0;
+                bool isActive = allContextsActive || (m_activeActionsScratch.count(name) > 0);
 
                 // Reset per-frame state
                 state.triggered = false;
@@ -408,6 +405,11 @@ namespace Spark::Input
                     }
                 }
 
+                if (state.type == ActionType::Axis1D)
+                {
+                    state.active = (std::abs(state.axis1D) > 0.0f);
+                }
+
                 // Evaluate composite 2D binding
                 if (state.hasComposite && m_isKeyDown)
                 {
@@ -432,17 +434,18 @@ namespace Spark::Input
                         state.active = true;
                 }
 
-                // Update active state for button types
+                // Update active state for button types (respecting required modifier keys)
                 if (state.type == ActionType::Button)
                 {
                     bool anyHeld = false;
                     for (const auto& binding : state.bindings)
                     {
-                        if (m_isKeyDown && m_isKeyDown(binding.keyCode))
-                        {
-                            anyHeld = true;
-                            break;
-                        }
+                        if (!m_isKeyDown || !m_isKeyDown(binding.keyCode))
+                            continue;
+                        if (binding.modifierKey != 0 && !m_isKeyDown(binding.modifierKey))
+                            continue;
+                        anyHeld = true;
+                        break;
                     }
                     state.active = anyHeld;
                 }
@@ -521,6 +524,7 @@ namespace Spark::Input
         std::unordered_map<std::string, ActionState> m_actions;
         std::unordered_map<std::string, InputContext> m_contexts;
         std::vector<std::string> m_contextStack;
+        std::unordered_set<std::string> m_activeActionsScratch;
 
         KeyStateProvider m_isKeyDown;
         KeyPressedProvider m_wasKeyPressed;

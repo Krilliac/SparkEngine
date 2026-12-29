@@ -37,8 +37,14 @@
 #include <Spark/ModuleDllMain.h>
 #include <Spark/ModuleLog.h>
 
+#ifdef SPARK_HAS_IMGUI
+#include <Spark/UiTheme.h>
+#include <imgui.h>
+#endif
+
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <algorithm>
 
 namespace
@@ -635,24 +641,278 @@ void SparkGameMMOModule::OnImGui()
     if (!m_initialized)
         return;
 
-    m_worldSetup->RenderDebugUI();
-    m_playerSystem->RenderDebugUI();
-    m_chatSystem->RenderDebugUI();
-    m_inventorySystem->RenderDebugUI();
-    m_craftingSystem->RenderDebugUI();
-    m_guildSystem->RenderDebugUI();
-    m_tradingSystem->RenderDebugUI();
-    m_partySystem->RenderDebugUI();
-    m_achievementSystem->RenderDebugUI();
-    m_reputationSystem->RenderDebugUI();
-    m_dungeonSystem->RenderDebugUI();
-    m_worldBossSystem->RenderDebugUI();
-    m_gameplaySession->RenderDebugUI();
-    if (m_persistenceSystem)
-        m_persistenceSystem->RenderDebugUI();
-    m_accountSystem->RenderDebugUI();
-    m_characterSystem->RenderDebugUI();
     m_loginUI->RenderUI();
+
+#ifdef SPARK_HAS_IMGUI
+    using Spark::Ui::Sdk::UiRole;
+
+    float uiScale = 1.0f;
+    if (const auto* block = Spark::Ui::Sdk::Runtime(); block != nullptr && block->scale > 0.0f)
+    {
+        uiScale = block->scale;
+    }
+    const auto px = [uiScale](float logical) { return logical * uiScale; };
+    const auto roleLabel = [](MMO::PartyRole role) -> const char*
+    {
+        switch (role)
+        {
+        case MMO::PartyRole::Tank:
+            return "TANK";
+        case MMO::PartyRole::Healer:
+            return "HEAL";
+        case MMO::PartyRole::DPS:
+            return "DPS";
+        case MMO::PartyRole::Support:
+            return "SUPP";
+        default:
+            return "FLEX";
+        }
+    };
+
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    if (vp)
+    {
+        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + px(16.0f), vp->WorkPos.y + px(16.0f)), ImGuiCond_FirstUseEver);
+        const ImVec2 initSz(px(520.0f), px(570.0f));
+        ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
+    }
+
+    if (ImGui::Begin("Spark MMO — Shard, Party & World HUD"))
+    {
+        const ImVec4 accentCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
+        const ImVec4 okCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess));
+        const ImVec4 warnCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning));
+        const ImVec4 errCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Error, Spark::Ui::Sdk::kFallbackError));
+
+        // --- Server Shard & Zone Header ---
+        const MMO::MMOPlayer* localPlayer = m_playerSystem ? m_playerSystem->GetLocalPlayer() : nullptr;
+        const MMO::MMOAreaInfo* area =
+            (m_worldSetup && localPlayer) ? m_worldSetup->GetArea(localPlayer->currentAreaId) : nullptr;
+        const bool inWorldView = m_loginUI && m_loginUI->GetState() == MMO::LoginUIState::InGame;
+
+        ImGui::TextColored(accentCol, "SHARD: %s", area ? area->name.c_str() : "Aethergate");
+        ImGui::SameLine();
+        if (area)
+        {
+            ImGui::TextColored(area->isPvPEnabled ? errCol : (area->isInstanced ? warnCol : okCol), " [%s]",
+                               area->isPvPEnabled ? "PVP ZONE" : (area->isInstanced ? "INSTANCE" : "SANCTUARY"));
+            ImGui::SameLine();
+        }
+        ImGui::Text(" | Players %zu | DB %s", m_playerSystem ? m_playerSystem->GetPlayerCount() : 0u,
+                    m_persistenceSystem ? "ONLINE" : "LOCAL");
+
+        if (!inWorldView && m_loginUI)
+        {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Quick Enter Demo World"))
+            {
+                m_loginUI->SetState(MMO::LoginUIState::InGame);
+            }
+        }
+
+        // --- Local Character Vitals & Zone Travel ---
+        if (localPlayer && m_gameplaySession)
+        {
+            ImGui::Text("%s  Lv%d  |  Pos (%.0f, %.0f, %.0f)  |  Gold %d  |  Play %.0fs", localPlayer->name.c_str(),
+                        localPlayer->level, localPlayer->posX, localPlayer->posY, localPlayer->posZ,
+                        m_gameplaySession->GetInventory().currency, m_gameplaySession->GetPlayTime());
+
+            const float hpFrac = localPlayer->maxHealth > 0.0f
+                                     ? std::clamp(localPlayer->health / localPlayer->maxHealth, 0.0f, 1.0f)
+                                     : 0.0f;
+            char hpTxt[64];
+            if (localPlayer->health <= 0.0f)
+            {
+                std::snprintf(hpTxt, sizeof(hpTxt), "DEFEATED — Respawn in %.1fs",
+                              m_gameplaySession->GetRespawnTimer());
+            }
+            else
+            {
+                std::snprintf(hpTxt, sizeof(hpTxt), "HP %.0f / %.0f", localPlayer->health, localPlayer->maxHealth);
+            }
+            const ImVec2 hpBarSz(px(320.0f), px(16.0f));
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, hpFrac <= 0.25f ? errCol : okCol);
+            ImGui::ProgressBar(hpFrac, hpBarSz, hpTxt);
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Drink Potion"))
+                m_gameplaySession->UseItem(1);
+
+            if (!m_gameplaySession->GetLastEvent().empty())
+            {
+                ImGui::TextColored(warnCol, "> %s", m_gameplaySession->GetLastEvent().c_str());
+            }
+
+            if (m_worldSetup)
+            {
+                ImGui::TextDisabled("Waygate Travel:");
+                const auto& areas = m_worldSetup->GetAreas();
+                for (size_t i = 0; i < areas.size(); ++i)
+                {
+                    if (i > 0)
+                        ImGui::SameLine();
+                    ImGui::PushID(static_cast<int>(areas[i].areaId));
+                    if (ImGui::SmallButton(areas[i].name.c_str()))
+                        m_gameplaySession->Travel(areas[i].areaId);
+                    ImGui::PopID();
+                }
+            }
+        }
+
+        ImGui::Separator();
+
+        // --- Party Unit Frames ---
+        if (m_partySystem)
+        {
+            const MMO::Party* activeParty = nullptr;
+            uint32_t activePartyId = 0;
+            for (uint32_t candidateId = 1; candidateId <= 8; ++candidateId)
+            {
+                if (const MMO::Party* p = m_partySystem->GetParty(candidateId))
+                {
+                    activeParty = p;
+                    activePartyId = candidateId;
+                    break;
+                }
+            }
+
+            ImGui::TextColored(accentCol, "COOPERATIVE PARTY");
+            if (!activeParty)
+            {
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Form Vanguard Party"))
+                {
+                    const uint32_t leaderId = m_gameplaySession ? m_gameplaySession->GetCharacterId() : 1u;
+                    const std::string leaderName = localPlayer ? localPlayer->name : std::string("Player");
+                    const uint32_t pid = m_partySystem->CreateParty(leaderId, leaderName);
+                    if (pid != 0)
+                    {
+                        m_partySystem->SetRole(pid, leaderId, MMO::PartyRole::Tank);
+                        m_partySystem->InviteMember(pid, leaderId, leaderId + 100u, "Lyra (Cleric)");
+                        m_partySystem->SetRole(pid, leaderId + 100u, MMO::PartyRole::Healer);
+                        m_partySystem->InviteMember(pid, leaderId, leaderId + 101u, "Kael (Ranger)");
+                        m_partySystem->SetRole(pid, leaderId + 101u, MMO::PartyRole::DPS);
+                    }
+                }
+                ImGui::TextDisabled("Solo adventurer — form a party to display group unit frames & ready checks.");
+            }
+            else
+            {
+                if (localPlayer && m_gameplaySession)
+                {
+                    const float selfPct = localPlayer->maxHealth > 0.0f
+                                              ? std::clamp(localPlayer->health / localPlayer->maxHealth, 0.0f, 1.0f)
+                                              : 0.0f;
+                    m_partySystem->UpdateMemberHealth(activePartyId, m_gameplaySession->GetCharacterId(), selfPct);
+                }
+
+                ImGui::SameLine();
+                ImGui::Text("(%d / %d)  |  State: %s", activeParty->GetMemberCount(), MMO::Party::MAX_SIZE,
+                            activeParty->state == MMO::PartyState::ReadyCheck ? "READY CHECK" : "ACTIVE");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Ready Check"))
+                {
+                    m_partySystem->StartReadyCheck(activePartyId, activeParty->leaderId);
+                    m_partySystem->RespondReady(activePartyId, activeParty->leaderId, true);
+                }
+
+                const ImVec2 memberBarSz(px(230.0f), px(14.0f));
+                for (const auto& m : activeParty->members)
+                {
+                    ImGui::Text("%s[%s] %-16s Lv%d", m.isLeader ? "* " : "  ", roleLabel(m.role), m.name.c_str(),
+                                m.level);
+                    ImGui::SameLine();
+                    char pHp[32];
+                    std::snprintf(pHp, sizeof(pHp), "%.0f%%%s", m.healthPercent * 100.0f, m.isReady ? " [RDY]" : "");
+                    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, m.healthPercent <= 0.3f ? errCol : okCol);
+                    ImGui::ProgressBar(std::clamp(m.healthPercent, 0.0f, 1.0f), memberBarSz, pHp);
+                    ImGui::PopStyleColor();
+                }
+            }
+        }
+
+        ImGui::Separator();
+
+        // --- World Boss, Dungeon & Professions ---
+        if (m_gameplaySession && m_worldBossSystem)
+        {
+            ImGui::TextColored(accentCol, "WORLD BOSS & DUNGEON FINDER");
+            const auto* bossDef = m_worldBossSystem->GetBossDef(1);
+            const auto* bossInst = m_worldBossSystem->GetBossInstance(1);
+            if (bossDef)
+            {
+                const float bossPct = (bossInst && bossInst->IsAlive()) ? bossInst->GetHealthPct() : 1.0f;
+                char bossTxt[80];
+                if (bossInst && bossInst->IsAlive())
+                    std::snprintf(bossTxt, sizeof(bossTxt), "%s — %.0f%% HP", bossDef->name.c_str(), bossPct * 100.0f);
+                else
+                    std::snprintf(bossTxt, sizeof(bossTxt), "%s (Dormant — click Strike to engage)",
+                                  bossDef->name.c_str());
+                const ImVec2 bossBarSz(px(330.0f), px(16.0f));
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, errCol);
+                ImGui::ProgressBar(bossPct, bossBarSz, bossTxt);
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Strike Boss"))
+                    m_gameplaySession->AttackWorldBoss(1);
+            }
+
+            const auto& dState = m_gameplaySession->GetDungeonState();
+            ImGui::Text("Dungeons Cleared: %d  |  Bosses Slain: %d  |  Achievements: %d pts", dState.dungeonsCompleted,
+                        dState.bossesKilled, m_gameplaySession->GetAchievementState().totalPoints);
+            if (ImGui::SmallButton("Gather Herbs"))
+                m_gameplaySession->Gather(10, 2);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Craft Potion"))
+                m_gameplaySession->Craft(100);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Enter Dungeon"))
+                m_gameplaySession->EnterDungeon(1);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Defeat Dungeon Boss"))
+                m_gameplaySession->DefeatNextDungeonBoss();
+        }
+
+        // --- Compact Chat Log ---
+        if (m_chatSystem)
+        {
+            ImGui::Separator();
+            const auto& history = m_chatSystem->GetHistory();
+            ImGui::TextColored(accentCol, "SHARD CHAT (%zu messages)", history.size());
+            const size_t start = history.size() > 4 ? (history.size() - 4) : 0;
+            for (size_t i = start; i < history.size(); ++i)
+            {
+                ImGui::Text("[%s] %s", history[i].senderName.c_str(), history[i].text.c_str());
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Subsystem Diagnostics"))
+        {
+            m_worldSetup->RenderDebugUI();
+            m_playerSystem->RenderDebugUI();
+            m_chatSystem->RenderDebugUI();
+            m_inventorySystem->RenderDebugUI();
+            m_craftingSystem->RenderDebugUI();
+            m_guildSystem->RenderDebugUI();
+            m_tradingSystem->RenderDebugUI();
+            m_partySystem->RenderDebugUI();
+            m_achievementSystem->RenderDebugUI();
+            m_reputationSystem->RenderDebugUI();
+            m_dungeonSystem->RenderDebugUI();
+            m_worldBossSystem->RenderDebugUI();
+            m_gameplaySession->RenderDebugUI();
+            if (m_persistenceSystem)
+                m_persistenceSystem->RenderDebugUI();
+            m_accountSystem->RenderDebugUI();
+            m_characterSystem->RenderDebugUI();
+        }
+    }
+    ImGui::End();
+#endif
 }
 
 void SparkGameMMOModule::RegisterConsoleCommands()

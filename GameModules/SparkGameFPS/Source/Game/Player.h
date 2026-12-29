@@ -25,8 +25,9 @@
 #include "GravitySystem.h"
 #include "Projectiles/WeaponStats.h"
 #include <Spark/BoundingSphere.h>
-#include <mutex>
+#include <algorithm>
 #include <functional>
+#include <mutex>
 
 using SparkEditor::WeaponType;
 
@@ -40,6 +41,7 @@ namespace Spark
     class Vehicle;
     class GravitySystem;
     class InteractionSystem;
+    class LootSystem;
 } // namespace Spark
 
 /**
@@ -147,6 +149,14 @@ class SPARK_GAME_API Player : public GameObject
     void TakeDamage(float dmg);
 
     /**
+     * @brief Apply damage from a known world-space attacker or hazard position
+     *
+     * Routes through the same shield/armor/health rules as TakeDamage while
+     * reporting the world-space source to the HUD for directional damage arcs.
+     */
+    void TakeDamageFrom(float dmg, const DirectX::XMFLOAT3& sourcePos);
+
+    /**
      * @brief Restore player health
      * 
      * Increases player health up to the maximum health limit.
@@ -251,9 +261,12 @@ class SPARK_GAME_API Player : public GameObject
 
     /**
      * @brief Get current player velocity
-     * @return Current velocity vector
+     * @return Current combined 3D velocity vector (planar movement + physics impulse)
      */
-    DirectX::XMFLOAT3 GetVelocity() const { return m_velocity; }
+    DirectX::XMFLOAT3 GetVelocity() const
+    {
+        return {m_velocity.x + m_planarMoveVelocity.x, m_velocity.y, m_velocity.z + m_planarMoveVelocity.z};
+    }
 
     /**
      * @brief Get current weapon type
@@ -266,6 +279,35 @@ class SPARK_GAME_API Player : public GameObject
      * @return Current ammunition in magazine
      */
     int GetCurrentAmmo() const { return m_currentAmmo; }
+
+    /** @brief Get current weapon magazine capacity */
+    int GetMagazineSize() const { return m_currentWeapon.MagazineSize; }
+
+    /** @brief Normalized reload completion progress in [0, 1] (0 when not reloading) */
+    float GetReloadProgress() const
+    {
+        if (!m_isReloading || m_currentWeapon.ReloadTime <= 0.0f)
+            return 0.0f;
+        return std::clamp(1.0f - (m_reloadTimer / m_currentWeapon.ReloadTime), 0.0f, 1.0f);
+    }
+
+    /** @brief Remaining reload duration in seconds */
+    float GetReloadTimeRemaining() const { return m_isReloading ? std::max(0.0f, m_reloadTimer) : 0.0f; }
+
+    /** @brief Dynamic weapon spread factor combining base accuracy, recoil bloom, movement, and ADS */
+    float GetEffectiveSpread() const;
+
+    /** @brief Accumulated firing bloom in [0, 1] */
+    float GetSpreadBloom() const { return m_spreadBloom; }
+
+    /** @brief Remaining coyote-time ledge grace window in seconds */
+    float GetCoyoteTimeRemaining() const { return m_coyoteTimer; }
+
+    /** @brief Remaining buffered jump input window in seconds */
+    float GetJumpBufferRemaining() const { return m_jumpBufferTimer; }
+
+    /** @brief Maximum stamina capacity */
+    float GetMaxStamina() const { return m_maxStamina; }
 
     /**
      * @brief Check if the player is alive
@@ -442,6 +484,27 @@ class SPARK_GAME_API Player : public GameObject
      */
     int GetActiveLoadoutSlot() const { return m_activeLoadoutSlot; }
 
+    /** @brief Read-only access to the active class loadout slots */
+    const Spark::ClassLoadout& GetLoadout() const { return m_loadout; }
+
+    /** @brief Whether Recon cloak is currently active */
+    bool IsCloaked() const { return m_cloakActive; }
+
+    /** @brief Whether an active LootSystem Invisibility buff is present */
+    bool HasInvisibilityBuff() const;
+
+    /** @brief Scout jetpack status and fuel accessors */
+    bool IsJetpackActive() const { return m_jetpackActive; }
+    float GetJetpackFuel() const { return m_jetpackFuel; }
+    float GetJetpackMaxFuel() const { return m_jetpackMaxFuel; }
+
+    /** @brief Vanguard energy shield HP accessors */
+    float GetEnergyShieldHP() const { return m_energyShieldHP; }
+    float GetEnergyShieldMaxHP() const { return m_energyShieldMaxHP; }
+
+    /** @brief Wire non-owning LootSystem so active power-ups modify movement, combat, and stealth */
+    void SetLootSystem(const Spark::LootSystem* lootSystem) { m_lootSystem = lootSystem; }
+
     // ============================================================================
     // VEHICLE SYSTEM INTEGRATION
     // ============================================================================
@@ -611,6 +674,19 @@ class SPARK_GAME_API Player : public GameObject
      */
     void SetDeathCallback(std::function<void()> callback) { m_deathCallback = std::move(callback); }
 
+    using DamageFeedbackCallback =
+        std::function<void(float appliedDamage, const DirectX::XMFLOAT3& sourcePos, bool hasSource)>;
+    void SetDamageCallback(DamageFeedbackCallback callback) { m_damageCallback = std::move(callback); }
+
+    using WeaponSwitchCallback = std::function<void(WeaponType weaponType, int slotIndex)>;
+    void SetWeaponSwitchCallback(WeaponSwitchCallback callback) { m_weaponSwitchCallback = std::move(callback); }
+
+    using AbilityActivatedCallback = std::function<void(SparkEditor::ClassAbility ability, bool isPrimary)>;
+    void SetAbilityActivatedCallback(AbilityActivatedCallback callback)
+    {
+        m_abilityActivatedCallback = std::move(callback);
+    }
+
     /**
      * @brief Apply physics settings from console
      * @param gravity Gravity force to apply
@@ -675,15 +751,27 @@ class SPARK_GAME_API Player : public GameObject
     bool m_lockedDown{false}; ///< Titan lockdown state
 
     // Movement
-    DirectX::XMFLOAT3 m_velocity{};              ///< Current velocity vector
+    DirectX::XMFLOAT3 m_velocity{};              ///< External/vertical physics velocity vector
+    DirectX::XMFLOAT3 m_planarMoveVelocity{};    ///< Accelerated horizontal movement velocity (XZ)
     bool m_isGrounded{true}, m_isRunning{false}, ///< Movement state flags
         m_isCrouching{false}, m_isJumping{false};
+    float m_coyoteTimer{0.0f};     ///< Remaining grace window after stepping off ground
+    float m_jumpBufferTimer{0.0f}; ///< Remaining buffered jump press window before touchdown
+
+    static constexpr float kCoyoteTimeSeconds = 0.10f;
+    static constexpr float kJumpBufferSeconds = 0.12f;
+    static constexpr float kGroundAcceleration = 14.0f;
+    static constexpr float kAirAcceleration = 3.0f;
+    static constexpr float kGroundFriction = 10.0f;
 
     // Combat
     WeaponStats m_currentWeapon;                  ///< Current weapon configuration
     int m_currentAmmo{0};                         ///< Current ammunition count
     float m_fireTimer{0}, m_reloadTimer{0};       ///< Weapon timing
     bool m_isReloading{false}, m_isFiring{false}; ///< Combat state
+    float m_spreadBloom{0.0f};                    ///< Dynamic per-shot spread bloom [0, 1]
+    float m_viewmodelKick{0.0f};                  ///< First-person weapon recoil kickback [0, 1]
+    bool m_isAds{false};                          ///< Right-mouse aim-down-sights active
 
     // Weapon models for rendering
     std::unique_ptr<class Model> m_pistolModel;  ///< Pistol weapon model
@@ -702,7 +790,10 @@ class SPARK_GAME_API Player : public GameObject
 
     // Console callback system
     std::function<void(const PlayerState&)> m_stateCallback;
-    std::function<void()> m_deathCallback;     ///< Fired once when health reaches zero
+    std::function<void()> m_deathCallback; ///< Fired once when health reaches zero
+    DamageFeedbackCallback m_damageCallback;
+    WeaponSwitchCallback m_weaponSwitchCallback;
+    AbilityActivatedCallback m_abilityActivatedCallback;
     mutable std::recursive_mutex m_stateMutex; ///< Thread safety for state access
 
     // External references (not owned)
@@ -721,8 +812,9 @@ class SPARK_GAME_API Player : public GameObject
     Spark::GravitySystem* m_gravitySystem{nullptr}; ///< Gravity system reference (not owned)
     Spark::GravityState m_gravityState;             ///< Current gravity state with transitions
 
-    // Interaction system
+    // Interaction & loot systems
     Spark::InteractionSystem* m_interactionSystem{nullptr}; ///< Interaction system (not owned)
+    const Spark::LootSystem* m_lootSystem{nullptr};         ///< Loot/buff system (not owned)
 
     // Collision & animation
     BoundingSphere m_collisionSphere;        ///< Collision bounds for player
@@ -797,6 +889,9 @@ class SPARK_GAME_API Player : public GameObject
      * @param dt Delta time
      */
     void UpdateCloak(float dt);
+
+    void TakeDamageInternal(float dmg, const DirectX::XMFLOAT3& sourcePos, bool hasSource);
+    bool ExecuteJumpNow();
 
     /**
      * @brief Handle energy shield mechanics for Vanguard

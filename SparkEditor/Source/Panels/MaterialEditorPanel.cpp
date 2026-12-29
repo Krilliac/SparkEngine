@@ -52,6 +52,10 @@ namespace SparkEditor
         PopulateAvailableShaders();
 
         LoadDefaultMaterials();
+        if (m_selectedMaterialIndex < 0 && !m_materials.empty())
+        {
+            m_selectedMaterialIndex = 0;
+        }
 
         m_isInitialized = true;
         return true;
@@ -138,9 +142,17 @@ namespace SparkEditor
             RenderToolbar();
             ImGui::Separator();
 
-            // Two-column layout: material list on the left, editor on the right
-            const float listWidth = Spark::Ui::Px(200.0f);
-            float availableHeight = ImGui::GetContentRegionAvail().y;
+            // Three-column UE5/Unity Material Workspace:
+            // [Material Library (185px)] | [2-Column Parameter Inspector] | [Always-Visible Live PBR Sphere Stage (230px)]
+            const float totalW = ImGui::GetContentRegionAvail().x;
+            const float listWidth = Spark::Ui::Px(184.0f);
+            const bool showDockedPreview = totalW >= Spark::Ui::Px(620.0f);
+            const float previewWidth = showDockedPreview ? Spark::Ui::Px(236.0f) : 0.0f;
+            const float spacingX = ImGui::GetStyle().ItemSpacing.x;
+            const float centerWidth =
+                showDockedPreview ? std::max(Spark::Ui::Px(180.0f), totalW - listWidth - previewWidth - spacingX * 2.0f)
+                                  : 0.0f;
+            const float availableHeight = ImGui::GetContentRegionAvail().y;
 
             ImGui::BeginChild("MaterialListRegion", ImVec2(listWidth, availableHeight), true);
             RenderMaterialList();
@@ -148,14 +160,14 @@ namespace SparkEditor
 
             ImGui::SameLine();
 
-            ImGui::BeginChild("MaterialEditorRegion", ImVec2(0, availableHeight), true);
+            ImGui::BeginChild("MaterialEditorRegion", ImVec2(centerWidth, availableHeight), true);
             MaterialDefinition* selected = GetSelectedMaterial();
             if (selected != nullptr)
             {
-                // Material name header
+                // Material Identity Card
                 {
                     Spark::Ui::ScopedRoleColor nameColour(ImGuiCol_Text, Spark::Ui::Role::AccentText);
-                    ImGui::Text("%s %s", ICON_FA_PALETTE, selected->name.c_str());
+                    ImGui::Text("%s  %s", ICON_FA_PALETTE, selected->name.c_str());
                 }
                 if (selected->isModified)
                 {
@@ -172,7 +184,6 @@ namespace SparkEditor
                 RenderShaderSelector();
                 ImGui::Separator();
 
-                // Tabbed sections for parameters, textures, render state, preview
                 if (ImGui::BeginTabBar("MaterialTabs"))
                 {
                     if (ImGui::BeginTabItem(ICON_FA_SLIDERS " Parameters"))
@@ -190,7 +201,7 @@ namespace SparkEditor
                         RenderRenderStateEditor();
                         ImGui::EndTabItem();
                     }
-                    if (ImGui::BeginTabItem(ICON_FA_EYE " Preview"))
+                    if (!showDockedPreview && ImGui::BeginTabItem(ICON_FA_EYE " Preview"))
                     {
                         RenderPreview();
                         ImGui::EndTabItem();
@@ -204,6 +215,21 @@ namespace SparkEditor
                                       "Select a material from the list or create a new one.");
             }
             ImGui::EndChild();
+
+            if (showDockedPreview)
+            {
+                ImGui::SameLine();
+                ImGui::BeginChild("MaterialLivePreviewDock", ImVec2(previewWidth, availableHeight), true);
+                if (selected != nullptr)
+                {
+                    RenderPreview();
+                }
+                else
+                {
+                    Spark::Ui::SecondaryText("No preview active");
+                }
+                ImGui::EndChild();
+            }
         }
         EndPanel();
     }
@@ -450,26 +476,59 @@ namespace SparkEditor
                 }
             }
 
-            // Build display label
-            std::string label = mat.name;
+            // Build display label with generous left inset for the accent bar + inline color swatch dot
+            std::string label = "      " + mat.name;
             if (mat.isModified)
             {
                 label += " *";
             }
-            if (mat.isBuiltIn)
-            {
-                label = ICON_FA_LOCK " " + label;
-            }
-            else
-            {
-                label = ICON_FA_PALETTE " " + label;
-            }
 
-            bool isSelected = (m_selectedMaterialIndex == i);
-            if (ImGui::Selectable(label.c_str(), isSelected))
+            const bool isSelected = (m_selectedMaterialIndex == i);
+            const float rowHeight = ImGui::GetTextLineHeight() + Spark::Ui::Px(8.0f);
+            ImGui::PushID(i);
+            ImGui::PushStyleColor(ImGuiCol_Header, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
+            ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Spark::Ui::ColV(Spark::Ui::Role::SurfaceHover));
+            ImGui::PushStyleColor(ImGuiCol_HeaderActive, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
+            if (ImGui::Selectable(label.c_str(), isSelected, ImGuiSelectableFlags_None, ImVec2(0.0f, rowHeight)))
             {
                 m_selectedMaterialIndex = i;
             }
+            ImGui::PopStyleColor(3);
+            {
+                const ImVec2 rMin = ImGui::GetItemRectMin();
+                const ImVec2 rMax = ImGui::GetItemRectMax();
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+
+                if (isSelected)
+                {
+                    dl->AddRect(rMin, rMax, Spark::Ui::Col(Spark::Ui::Role::AccentFill, 0.72f), Spark::Ui::Px(3.0f));
+                    dl->AddRectFilled(rMin, ImVec2(rMin.x + Spark::Ui::Px(3.0f), rMax.y),
+                                      Spark::Ui::Col(Spark::Ui::Role::AccentFill), Spark::Ui::Px(2.0f),
+                                      ImDrawFlags_RoundCornersLeft);
+                }
+
+                float sr = 0.78f;
+                float sg = 0.78f;
+                float sb = 0.80f;
+                for (const auto& p : mat.parameters)
+                {
+                    if (p.name == "albedoColor" || p.name == "baseColor")
+                    {
+                        sr = std::clamp(p.floatValues[0], 0.0f, 1.0f);
+                        sg = std::clamp(p.floatValues[1], 0.0f, 1.0f);
+                        sb = std::clamp(p.floatValues[2], 0.0f, 1.0f);
+                        break;
+                    }
+                }
+                const ImVec2 dotCenter(rMin.x + Spark::Ui::Px(13.0f), (rMin.y + rMax.y) * 0.5f);
+                const float dotR = Spark::Ui::Px(4.5f);
+                dl->AddCircleFilled(dotCenter, dotR,
+                                    IM_COL32(static_cast<int>(sr * 255.0f), static_cast<int>(sg * 255.0f),
+                                             static_cast<int>(sb * 255.0f), 255),
+                                    14);
+                dl->AddCircle(dotCenter, dotR, Spark::Ui::Col(Spark::Ui::Role::BorderStrong, 0.85f), 14);
+            }
+            ImGui::PopID();
 
             // Context menu
             if (ImGui::BeginPopupContextItem())

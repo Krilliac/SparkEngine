@@ -487,6 +487,9 @@ class SPARK_GAME_API Game
     /** @brief Build a human-readable snapshot of the live arena state. */
     [[nodiscard]] std::string GetStatusString() const;
 
+    /** @brief Render the player-facing tactical HUD and pause/loadout overlay. */
+    void RenderHUD();
+
     /** @brief Render the editor-facing arena controls and live status panel. */
     void RenderDebugUI();
 
@@ -681,6 +684,9 @@ class SPARK_GAME_API Game
 
     /// @brief Step the arena autopilot when enabled and fire when it is on target.
     void UpdateArenaAutopilot(float dt);
+
+    /// @brief Synchronize live player spread, radar blips, and interaction prompts to HUDSystem.
+    void SyncHUDTelemetry();
 
     /**
      * @brief Create initial test objects for the scene

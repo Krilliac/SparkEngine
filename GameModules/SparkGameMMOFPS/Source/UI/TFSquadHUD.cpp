@@ -228,12 +228,14 @@ namespace Terrafront
             }
         }
 
-        constexpr float kListW = 236.0f;
-        constexpr float kRowH = 34.0f;
-        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 10.0f, vp->Pos.y + vp->Size.y * kTFSquadHudListAnchorY01));
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.06f, 0.08f, 0.42f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 4.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
+        const float listW = TFUi::Px(244.0f);
+        const float rowH = TFUi::Px(36.0f);
+        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + TFUi::Px(10.0f), vp->Pos.y + vp->Size.y * kTFSquadHudListAnchorY01));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg,
+                              ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(
+                                  Spark::Ui::Sdk::UiRole::SurfaceOverlay, IM_COL32(13, 15, 20, 128))));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, TFUi::Px(4.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(TFUi::Px(8.0f), TFUi::Px(6.0f)));
         if (!ImGui::Begin("##tf_squadhud", nullptr,
                           ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse |
@@ -246,7 +248,38 @@ namespace Terrafront
             return;
         }
 
-        ImGui::TextColored(ImVec4(0.43f, 0.92f, 0.55f, 0.95f), "SQUAD %u", view.squad);
+        // Pre-compute alive count & cohesion distance to squad leader
+        uint32_t aliveCount = 0;
+        PawnInfo leaderPawn{};
+        const bool haveLeaderPawn = view.leader != kInvalidPlayer &&
+                                    m_ctx->players->GetPawnByPlayer(view.leader, leaderPawn) && leaderPawn.alive;
+        float cohesionDistSum = 0.0f;
+        uint32_t cohesionPeers = 0;
+        for (const PlayerId member : ordered)
+        {
+            PawnInfo mp{};
+            if (m_ctx->players->GetPawnByPlayer(member, mp) && mp.alive)
+            {
+                ++aliveCount;
+                if (haveLeaderPawn && member != view.leader)
+                {
+                    const float dx = mp.pos[0] - leaderPawn.pos[0];
+                    const float dz = mp.pos[2] - leaderPawn.pos[2];
+                    cohesionDistSum += std::sqrt(dx * dx + dz * dz);
+                    ++cohesionPeers;
+                }
+            }
+        }
+        const float avgSpread = cohesionPeers > 0 ? (cohesionDistSum / static_cast<float>(cohesionPeers)) : 0.0f;
+        const bool cohesive = cohesionPeers == 0 || avgSpread <= 55.0f;
+
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(SquadCol(245)), "SQUAD %u  (%u/%zu)", view.squad, aliveCount,
+                           ordered.size());
+        if (cohesionPeers > 0)
+        {
+            ImGui::SameLine();
+            ImGui::TextDisabled(cohesive ? "[COHESIVE]" : "[SPREAD %.0fm]", avgSpread);
+        }
         ImGui::Separator();
 
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -268,50 +301,67 @@ namespace Terrafront
                 FallbackLabel(member, base);
 
             const ImVec2 row = ImGui::GetCursorScreenPos();
-            ImGui::Dummy(ImVec2(kListW - 18.0f, kRowH)); // reserves the row rect
+            const ImVec2 rowDummy(listW - TFUi::Px(16.0f), rowH);
+            ImGui::Dummy(rowDummy); // reserves the DPI-scaled row rect
 
             const int a8 = (alive && !offline) ? 255 : 110; // dead/offline grayed
-            float rowX = row.x + 2.0f;
+            float rowX = row.x + TFUi::Px(2.0f);
 
             // Leader star.
             if (member == view.leader)
-                AddLeaderStar(dl, ImVec2(rowX + 5.0f, row.y + 9.0f), 6.0f, IM_COL32(255, 208, 70, a8));
-            rowX += 14.0f;
+                AddLeaderStar(dl, ImVec2(rowX + TFUi::Px(5.0f), row.y + TFUi::Px(9.0f)), TFUi::Px(6.0f),
+                              IM_COL32(255, 208, 70, a8));
+            rowX += TFUi::Px(14.0f);
 
             // Class tag box (last replicated class; unknown when no pawn).
             const ClassId cls = hasPawn ? pi.cls : ClassId::COUNT;
-            const ImVec2 tb0(rowX, row.y + 2.0f);
-            const ImVec2 tb1(rowX + 24.0f, row.y + 16.0f);
-            dl->AddRectFilled(tb0, tb1, IM_COL32(16, 18, 22, (a8 * 3) / 4), 2.0f);
-            dl->AddRect(tb0, tb1, ClassCol(cls, a8), 2.0f);
+            const ImVec2 tb0(rowX, row.y + TFUi::Px(2.0f));
+            const ImVec2 tb1(rowX + TFUi::Px(24.0f), row.y + TFUi::Px(16.0f));
+            dl->AddRectFilled(tb0, tb1, IM_COL32(16, 18, 22, (a8 * 3) / 4), TFUi::Px(2.0f));
+            dl->AddRect(tb0, tb1, ClassCol(cls, a8), TFUi::Px(2.0f));
             TFUi::AddTextCentered(dl, ImGui::GetFontSize() * 0.78f,
                                   ImVec2((tb0.x + tb1.x) * 0.5f, (tb0.y + tb1.y) * 0.5f), ClassCol(cls, a8),
                                   ClassTag(cls));
-            rowX += 30.0f;
+            rowX += TFUi::Px(30.0f);
 
             // Name (squad green; gray when dead/offline; YOU marker for self).
             char label[48];
             std::snprintf(label, sizeof(label), "%s%s", base, member == local ? " (YOU)" : "");
             const ImU32 nameCol = (alive && !offline) ? SquadCol(255) : IM_COL32(170, 174, 180, 150);
-            dl->AddText(ImVec2(rowX, row.y + 1.0f), nameCol, label);
+            dl->AddText(ImVec2(rowX, row.y + TFUi::Px(1.0f)), nameCol, label);
 
-            // Health bar (nameplates vitals pattern) or DOWN/OFFLINE state.
-            const ImVec2 b0(rowX, row.y + 19.0f);
-            const ImVec2 b1(rowX + 92.0f, row.y + 23.0f);
-            dl->AddRectFilled(b0, b1, IM_COL32(12, 14, 18, 170), 1.0f);
+            // Shield + Health bars (nameplates vitals pattern) or DOWN/OFFLINE state.
+            const float barLen = TFUi::Px(96.0f);
+            const ImVec2 s0(rowX, row.y + TFUi::Px(18.0f));
+            const ImVec2 s1(rowX + barLen, row.y + TFUi::Px(21.0f));
+            const ImVec2 b0(rowX, row.y + TFUi::Px(22.0f));
+            const ImVec2 b1(rowX + barLen, row.y + TFUi::Px(27.0f));
             if (alive)
             {
                 float maxHealth = 500.0f;
+                float maxShield = 500.0f;
                 if (m_ctx->data && m_ctx->data->IsLoaded())
+                {
                     if (const ClassDef* cd = m_ctx->data->GetClass(pi.cls))
+                    {
                         maxHealth = cd->health;
+                        maxShield = cd->shield;
+                    }
+                }
+                dl->AddRectFilled(s0, s1, IM_COL32(12, 14, 18, 170), TFUi::Px(1.0f));
+                const float sh01 = maxShield > 0.0f ? std::clamp(pi.shield / maxShield, 0.0f, 1.0f) : 0.0f;
+                if (sh01 > 0.0f)
+                    dl->AddRectFilled(s0, ImVec2(s0.x + barLen * sh01, s1.y), IM_COL32(115, 205, 255, 225),
+                                      TFUi::Px(1.0f));
+
+                dl->AddRectFilled(b0, b1, IM_COL32(12, 14, 18, 170), TFUi::Px(1.0f));
                 const float hp01 = maxHealth > 0.0f ? std::clamp(pi.health / maxHealth, 0.0f, 1.0f) : 0.0f;
                 if (hp01 > 0.0f)
-                    dl->AddRectFilled(b0, ImVec2(b0.x + 92.0f * hp01, b1.y), SquadCol(230), 1.0f);
+                    dl->AddRectFilled(b0, ImVec2(b0.x + barLen * hp01, b1.y), SquadCol(230), TFUi::Px(1.0f));
             }
             else
             {
-                dl->AddText(ImVec2(b0.x, row.y + 16.0f),
+                dl->AddText(ImVec2(rowX, row.y + TFUi::Px(16.0f)),
                             offline ? IM_COL32(150, 152, 156, 170) : IM_COL32(235, 96, 80, 200),
                             offline ? "OFFLINE" : "DOWN");
             }
@@ -325,14 +375,15 @@ namespace Terrafront
                 char dtxt[16];
                 std::snprintf(dtxt, sizeof(dtxt), "%.0fm", dist);
                 const ImVec2 dsz = ImGui::CalcTextSize(dtxt);
-                dl->AddText(ImVec2(row.x + kListW - 34.0f - dsz.x, row.y + 1.0f), IM_COL32(208, 212, 218, a8), dtxt);
+                dl->AddText(ImVec2(row.x + listW - TFUi::Px(34.0f) - dsz.x, row.y + TFUi::Px(1.0f)),
+                            IM_COL32(208, 212, 218, a8), dtxt);
                 if (haveCamDir && dist > 1.0f)
                 {
                     // Signed angle from camera forward to the member (XZ):
                     // 0 = ahead, +right, -left; chevron up == ahead.
                     const float nx = dx / dist, nz = dz / dist;
                     const float rel = std::atan2(nx * camFZ - nz * camFX, nx * camFX + nz * camFZ);
-                    AddChevron(dl, ImVec2(row.x + kListW - 26.0f, row.y + 8.0f), 6.0f, rel,
+                    AddChevron(dl, ImVec2(row.x + listW - TFUi::Px(24.0f), row.y + TFUi::Px(9.0f)), TFUi::Px(6.0f), rel,
                                IM_COL32(208, 212, 218, a8));
                 }
             }
@@ -395,7 +446,8 @@ namespace Terrafront
                     else
                         std::snprintf(rtxt, sizeof(rtxt), "%s", from);
                     ImGui::TextUnformatted(rtxt);
-                    ImGui::SameLine(kListW - 88.0f);
+                    const float actionOffset = listW - TFUi::Px(88.0f);
+                    ImGui::SameLine(actionOffset);
                     ImGui::PushID(static_cast<int>(i));
                     if (ImGui::SmallButton("SET"))
                     {

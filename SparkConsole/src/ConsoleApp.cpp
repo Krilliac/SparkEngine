@@ -1,13 +1,15 @@
 #include "ConsoleApp.h"
 #include "CommandParser.h"
 #include "ConsoleHistoryPolicy.h"
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <ctime>
+#include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
-#include <filesystem>
 #include <thread>
-#include <chrono>
-#include <algorithm>
-#include <iomanip>
 #ifdef SPARK_PLATFORM_WINDOWS
 #include <conio.h>
 
@@ -40,8 +42,10 @@ namespace
 // ANSI color codes for Linux terminal
 static constexpr const char* ANSI_RESET = "\033[0m";
 static constexpr const char* ANSI_GREEN_BOLD = "\033[1;32m";
+static constexpr const char* ANSI_RED_BOLD = "\033[1;31m";
 static constexpr const char* ANSI_YELLOW = "\033[33m";
 static constexpr const char* ANSI_CYAN = "\033[36m";
+static constexpr const char* ANSI_GRAY = "\033[90m";
 
 // In engine-pipe mode stdin is the engine's log pipe, not the keyboard, so the
 // keyboard helpers take the terminal descriptor explicitly (see PipeKeyboardThreadFunc).
@@ -94,6 +98,44 @@ namespace
 {
     constexpr const char* kConsoleVersion = SPARK_CONSOLE_VERSION;
     constexpr const wchar_t* kConsoleVersionW = SPARK_CONSOLE_VERSION_W;
+
+    void LocalTimeSafe(std::time_t timeVal, std::tm& outTm) noexcept
+    {
+#ifdef SPARK_PLATFORM_WINDOWS
+        localtime_s(&outTm, &timeVal);
+#else
+        localtime_r(&timeVal, &outTm);
+#endif
+    }
+
+    std::wstring Utf8ToWide(const std::string& utf8)
+    {
+        if (utf8.empty())
+            return {};
+#ifdef SPARK_PLATFORM_WINDOWS
+        const int wideLen = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+        if (wideLen > 0)
+        {
+            std::wstring wide(static_cast<size_t>(wideLen), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), wideLen);
+            return wide;
+        }
+#endif
+        return std::wstring(utf8.begin(), utf8.end());
+    }
+
+    std::string WideToAsciiLower(const std::wstring& wide)
+    {
+        std::string out;
+        out.reserve(wide.size());
+        for (wchar_t wc : wide)
+        {
+            const unsigned char ch =
+                (wc >= 0 && wc < 128) ? static_cast<unsigned char>(wc) : static_cast<unsigned char>('?');
+            out.push_back(static_cast<char>(std::tolower(ch)));
+        }
+        return out;
+    }
 } // namespace
 
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -269,8 +311,14 @@ void ConsoleApp::PollStandaloneInput(std::string& input)
 
     if (std::getline(std::cin, input))
     {
-        input.erase(0, input.find_first_not_of(" \t"));
-        input.erase(input.find_last_not_of(" \t") + 1);
+        const size_t first = input.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos)
+        {
+            input.clear();
+            return;
+        }
+        const size_t last = input.find_last_not_of(" \t\r\n");
+        input = input.substr(first, last - first + 1);
         if (!input.empty())
         {
             std::string resolved = ResolveAlias(input);
@@ -305,19 +353,64 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
         return;
     }
 #endif
+    int historyCursor = -1;
+    std::string savedDraft;
+
     while (keyboardThreadRunning && m_running)
     {
 #ifdef SPARK_PLATFORM_WINDOWS
         if (_kbhit())
         {
-            char ch = _getch();
+            int rawKey = _getch();
+            // Consume 2-byte Win32 console extended scan codes (0 or 0xE0) so arrow/function/delete
+            // keys navigate history rather than injecting literal 'H'/'P'/'K'/'M'/'S' characters.
+            if (rawKey == 0 || rawKey == 0xE0)
+            {
+                int scanCode = _getch();
+                if (scanCode == 72) // Up arrow
+                {
+                    HandleHistoryNavigation(input, historyCursor, savedDraft, -1);
+                }
+                else if (scanCode == 80) // Down arrow
+                {
+                    HandleHistoryNavigation(input, historyCursor, savedDraft, 1);
+                }
+                continue;
+            }
+            char ch = static_cast<char>(rawKey);
 #else
         if (LinuxKbhit(keyboardFd))
         {
             char ch = LinuxGetch(keyboardFd);
+            if (ch == 27) // ANSI CSI escape sequence (e.g. ESC [ A / ESC [ B)
+            {
+                if (LinuxKbhit(keyboardFd))
+                {
+                    char bracket = LinuxGetch(keyboardFd);
+                    if (bracket == '[' && LinuxKbhit(keyboardFd))
+                    {
+                        char code = LinuxGetch(keyboardFd);
+                        if (code == 'A')
+                        {
+                            HandleHistoryNavigation(input, historyCursor, savedDraft, -1);
+                        }
+                        else if (code == 'B')
+                        {
+                            HandleHistoryNavigation(input, historyCursor, savedDraft, 1);
+                        }
+                        else if (code >= '0' && code <= '9' && LinuxKbhit(keyboardFd))
+                        {
+                            (void)LinuxGetch(keyboardFd); // trailing '~'
+                        }
+                    }
+                }
+                continue;
+            }
 #endif
             if (ch == '\r' || ch == '\n')
             {
+                historyCursor = -1;
+                savedDraft.clear();
                 if (!input.empty())
                 {
                     std::string resolved = ResolveAlias(input);
@@ -343,10 +436,24 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
             }
             else if (ch == '\b' || ch == 127)
             {
+                historyCursor = -1;
                 HandleBackspaceKey(input);
             }
+            else if (ch == '\t')
+            {
+                HandleTabCompletion(input);
+            }
+#ifdef SPARK_PLATFORM_WINDOWS
+            else if (ch == 27)
+            {
+                historyCursor = -1;
+                savedDraft.clear();
+                ReplaceInputLine(input, "");
+            }
+#endif
             else if (ch >= 32 && ch <= 126)
             {
+                historyCursor = -1;
                 HandlePrintableChar(input, ch);
             }
         }
@@ -381,6 +488,13 @@ void ConsoleApp::Run()
         if (pipeMode)
         {
             PollPipeModeInput(input, noInputCounter, pipeMode, keyboardThreadRunning);
+            if (!pipeMode && keyboardThread.joinable())
+            {
+                // Join before switching to PollStandaloneInput so both threads never touch `input` concurrently.
+                keyboardThreadRunning = false;
+                keyboardThread.join();
+                input.clear();
+            }
         }
         else
         {
@@ -428,7 +542,7 @@ void ConsoleApp::ProcessPipeMessages(const std::string& message)
         OutputDebugStringA(("ReadEngineInput: Processing line: " + pipeLine + "\n").c_str());
 #endif
 
-        std::wstring wMessage(pipeLine.begin(), pipeLine.end());
+        std::wstring wMessage = Utf8ToWide(pipeLine);
         PrintEngineLog(wMessage);
 
         // PrintEngineLog above takes m_outputMutex and releases it before returning,
@@ -473,8 +587,7 @@ bool ConsoleApp::PollWindowsPipeData(HANDLE hStdin)
         {
             if (bytesRead > 0)
             {
-                buffer[bytesRead] = '\0';
-                std::string message(buffer);
+                std::string message(buffer, static_cast<size_t>(bytesRead));
 
                 std::string debugMsg = "ReadEngineInput: Received data: " + message.substr(0, 100) + "\n";
                 OutputDebugStringA(debugMsg.c_str());
@@ -555,8 +668,7 @@ void ConsoleApp::ReadEngineInputPosix()
             ssize_t bytesRead = read(STDIN_FILENO, buffer, sizeof(buffer) - 1);
             if (bytesRead > 0)
             {
-                buffer[bytesRead] = '\0';
-                ProcessPipeMessages(std::string(buffer));
+                ProcessPipeMessages(std::string(buffer, static_cast<size_t>(bytesRead)));
             }
             else if (bytesRead == 0)
             {
@@ -633,12 +745,145 @@ void ConsoleApp::HandlePrintableChar(std::string& input, char ch)
 #endif
 }
 
+void ConsoleApp::ReplaceInputLine(std::string& input, const std::string& replacement)
+{
+    std::lock_guard<std::mutex> lock(m_outputMutex);
+    const size_t oldLen = input.size();
+#ifdef SPARK_PLATFORM_WINDOWS
+    HANDLE hOut = DisplayHandle();
+    for (size_t i = 0; i < oldLen; ++i)
+    {
+        WriteConsoleW(hOut, L"\b \b", 3, NULL, NULL);
+    }
+    if (!replacement.empty())
+    {
+        std::wstring wide(replacement.begin(), replacement.end());
+        WriteConsoleW(hOut, wide.c_str(), static_cast<DWORD>(wide.size()), NULL, NULL);
+    }
+#else
+    for (size_t i = 0; i < oldLen; ++i)
+    {
+        std::cerr << "\b \b";
+    }
+    std::cerr << replacement << std::flush;
+#endif
+    input = replacement;
+}
+
+void ConsoleApp::HandleHistoryNavigation(std::string& input, int& historyCursor, std::string& savedDraft, int direction)
+{
+    std::string nextText;
+    {
+        std::lock_guard<std::mutex> lock(m_historyMutex);
+        if (m_commandHistory.empty())
+        {
+            return;
+        }
+        const int historySize = static_cast<int>(m_commandHistory.size());
+        if (direction < 0)
+        {
+            if (historyCursor < 0)
+            {
+                savedDraft = input;
+                historyCursor = historySize - 1;
+            }
+            else if (historyCursor > 0)
+            {
+                --historyCursor;
+            }
+            nextText = m_commandHistory[static_cast<size_t>(historyCursor)];
+        }
+        else
+        {
+            if (historyCursor < 0)
+            {
+                return;
+            }
+            if (historyCursor + 1 < historySize)
+            {
+                ++historyCursor;
+                nextText = m_commandHistory[static_cast<size_t>(historyCursor)];
+            }
+            else
+            {
+                historyCursor = -1;
+                nextText = savedDraft;
+            }
+        }
+    }
+    ReplaceInputLine(input, nextText);
+}
+
+void ConsoleApp::HandleTabCompletion(std::string& input)
+{
+    // Only auto-complete the leading command token when no spaces have been typed yet
+    const size_t firstNonSpace = input.find_first_not_of(" \t");
+    if (firstNonSpace == std::string::npos || input.find(' ', firstNonSpace) != std::string::npos)
+    {
+        return;
+    }
+
+    const std::string prefix = input.substr(firstNonSpace);
+    std::vector<std::string> candidates = m_commandRegistry.GetCompletions(prefix);
+    {
+        std::lock_guard<std::mutex> lock(m_aliasMutex);
+        for (const auto& [aliasName, target] : m_aliases)
+        {
+            (void)target;
+            if (aliasName.rfind(prefix, 0) == 0 &&
+                std::find(candidates.begin(), candidates.end(), aliasName) == candidates.end())
+            {
+                candidates.push_back(aliasName);
+            }
+        }
+    }
+    static constexpr const char* kForwardedBuiltins[] = {"fps", "info", "memory_info", "test_assert", "crash_mode"};
+    for (const char* engineCmd : kForwardedBuiltins)
+    {
+        std::string name(engineCmd);
+        if (name.rfind(prefix, 0) == 0 && std::find(candidates.begin(), candidates.end(), name) == candidates.end())
+        {
+            candidates.push_back(std::move(name));
+        }
+    }
+
+    if (candidates.empty())
+    {
+        return;
+    }
+    std::sort(candidates.begin(), candidates.end());
+
+    if (candidates.size() == 1)
+    {
+        ReplaceInputLine(input, candidates[0] + " ");
+        return;
+    }
+
+    // Complete longest shared prefix across all candidates
+    std::string common = candidates[0];
+    for (size_t i = 1; i < candidates.size(); ++i)
+    {
+        size_t matchLen = 0;
+        while (matchLen < common.size() && matchLen < candidates[i].size() &&
+               common[matchLen] == candidates[i][matchLen])
+        {
+            ++matchLen;
+        }
+        common.resize(matchLen);
+    }
+    if (common.size() > prefix.size())
+    {
+        ReplaceInputLine(input, common);
+    }
+}
+
 std::string ConsoleApp::ResolveAlias(const std::string& input)
 {
     std::istringstream iss(input);
     std::string firstWord;
     iss >> firstWord;
 
+    std::lock_guard<std::mutex> lock(m_aliasMutex);
     auto it = m_aliases.find(firstWord);
     if (it != m_aliases.end())
     {
@@ -659,16 +904,18 @@ void ConsoleApp::PrintLog(const std::wstring& msg)
     }
     std::lock_guard<std::mutex> lock(m_outputMutex);
 
-    // Add timestamp
+    // Add thread-safe timestamp
     auto now = std::chrono::system_clock::now();
     auto time_t = std::chrono::system_clock::to_time_t(now);
+    std::tm localTm{};
+    LocalTimeSafe(time_t, localTm);
 
 #ifdef SPARK_PLATFORM_WINDOWS
     HANDLE hConsoleOut = DisplayHandle();
 
     // Format timestamp
     std::wstringstream timeStr;
-    timeStr << std::put_time(std::localtime(&time_t), L"[%H:%M:%S] ");
+    timeStr << std::put_time(&localTm, L"[%H:%M:%S] ");
 
     SetConsoleTextAttribute(hConsoleOut, FOREGROUND_BLUE | FOREGROUND_GREEN);
     DWORD written;
@@ -680,7 +927,7 @@ void ConsoleApp::PrintLog(const std::wstring& msg)
     WriteConsoleW(hConsoleOut, L"\n", 1, &written, NULL);
 #else
     std::stringstream timeStr;
-    timeStr << std::put_time(std::localtime(&time_t), "[%H:%M:%S] ");
+    timeStr << std::put_time(&localTm, "[%H:%M:%S] ");
 
     std::string narrowMsg(msg.begin(), msg.end());
     // stderr, not stdout — stdout is the command channel to the engine.
@@ -699,12 +946,14 @@ void ConsoleApp::PrintDuplicateSkipNotice(int skippedCount)
 {
     auto currentTime = std::chrono::system_clock::now();
     auto time_t = std::chrono::system_clock::to_time_t(currentTime);
+    std::tm localTm{};
+    LocalTimeSafe(time_t, localTm);
 #ifdef SPARK_PLATFORM_WINDOWS
     HANDLE hConsoleOut = DisplayHandle();
     SetConsoleTextAttribute(hConsoleOut, FOREGROUND_RED | FOREGROUND_GREEN);
 
     std::wstringstream skipMsg;
-    skipMsg << L"[" << std::put_time(std::localtime(&time_t), L"%H:%M:%S") << L"] ENGINE: (Skipped " << skippedCount
+    skipMsg << L"[" << std::put_time(&localTm, L"%H:%M:%S") << L"] ENGINE: (Skipped " << skippedCount
             << L" duplicate messages)\n";
 
     std::wstring skipStr = skipMsg.str();
@@ -712,7 +961,7 @@ void ConsoleApp::PrintDuplicateSkipNotice(int skippedCount)
     WriteConsoleW(hConsoleOut, skipStr.c_str(), static_cast<DWORD>(skipStr.length()), &written, NULL);
 #else
     std::stringstream skipMsg;
-    skipMsg << "[" << std::put_time(std::localtime(&time_t), "%H:%M:%S") << "] ENGINE: (Skipped " << skippedCount
+    skipMsg << "[" << std::put_time(&localTm, "%H:%M:%S") << "] ENGINE: (Skipped " << skippedCount
             << " duplicate messages)";
     std::cerr << ANSI_YELLOW << skipMsg.str() << ANSI_RESET << std::endl;
 #endif
@@ -722,43 +971,59 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
 {
     std::lock_guard<std::mutex> lock(m_outputMutex);
 
-    // Duplicate message filtering
-    static std::wstring lastMessage;
-    static int duplicateCount = 0;
-    static auto lastLogTime = std::chrono::steady_clock::now();
-
+    // Instance-scoped duplicate burst filtering
     auto now = std::chrono::steady_clock::now();
-    auto timeDiff = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastLogTime).count();
+    auto timeDiff = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastEngineLogTime).count();
 
-    if (msg == lastMessage && timeDiff < 200)
+    if (!m_lastEngineMessage.empty() && msg == m_lastEngineMessage && timeDiff < 200)
     {
-        duplicateCount++;
-        if (duplicateCount > 3)
+        m_duplicateCount++;
+        if (m_duplicateCount > 3)
         {
             return;
         }
     }
     else
     {
-        if (duplicateCount > 3)
+        if (m_duplicateCount > 3)
         {
-            PrintDuplicateSkipNotice(duplicateCount - 3);
+            PrintDuplicateSkipNotice(m_duplicateCount - 3);
         }
-        duplicateCount = 0;
-        lastMessage = msg;
-        lastLogTime = now;
+        m_duplicateCount = 0;
+        m_lastEngineMessage = msg;
+        m_lastEngineLogTime = now;
     }
 
     auto currentTime = std::chrono::system_clock::now();
     auto time_t = std::chrono::system_clock::to_time_t(currentTime);
+    std::tm localTm{};
+    LocalTimeSafe(time_t, localTm);
+
+    const std::string lower = WideToAsciiLower(msg);
+    const bool isError = lower.find("[error") != std::string::npos || lower.find("[fatal") != std::string::npos ||
+                         lower.find("[crash") != std::string::npos;
+    const bool isWarn = !isError && lower.find("[warn") != std::string::npos;
+    const bool isSuccess = !isError && !isWarn && lower.find("[success") != std::string::npos;
+    const bool isDebug = !isError && !isWarn && !isSuccess &&
+                         (lower.find("[debug") != std::string::npos || lower.find("[trace") != std::string::npos);
 
 #ifdef SPARK_PLATFORM_WINDOWS
     HANDLE hConsoleOut = DisplayHandle();
 
     std::wstringstream fullMsg;
-    fullMsg << L"[" << std::put_time(std::localtime(&time_t), L"%H:%M:%S") << L"] ENGINE: " << msg << L"\n";
+    fullMsg << L"[" << std::put_time(&localTm, L"%H:%M:%S") << L"] ENGINE: " << msg << L"\n";
 
-    SetConsoleTextAttribute(hConsoleOut, FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY);
+    WORD attr = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
+    if (isError)
+        attr = FOREGROUND_RED | FOREGROUND_INTENSITY;
+    else if (isWarn)
+        attr = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+    else if (isSuccess)
+        attr = FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+    else if (isDebug)
+        attr = FOREGROUND_INTENSITY;
+
+    SetConsoleTextAttribute(hConsoleOut, attr);
     std::wstring fullStr = fullMsg.str();
     DWORD written;
     WriteConsoleW(hConsoleOut, fullStr.c_str(), static_cast<DWORD>(fullStr.length()), &written, NULL);
@@ -767,10 +1032,19 @@ void ConsoleApp::PrintEngineLog(const std::wstring& msg)
 #else
     std::string narrowMsg(msg.begin(), msg.end());
     std::stringstream fullMsg;
-    fullMsg << "[" << std::put_time(std::localtime(&time_t), "%H:%M:%S") << "] ENGINE: " << narrowMsg;
+    fullMsg << "[" << std::put_time(&localTm, "%H:%M:%S") << "] ENGINE: " << narrowMsg;
+    const char* ansiColor = ANSI_RESET;
+    if (isError)
+        ansiColor = ANSI_RED_BOLD;
+    else if (isWarn)
+        ansiColor = ANSI_YELLOW;
+    else if (isSuccess)
+        ansiColor = ANSI_GREEN_BOLD;
+    else if (isDebug)
+        ansiColor = ANSI_GRAY;
     // stderr: echoing engine logs on stdout sent every log line back to the
     // engine as a command, which logged "Unknown command", which was echoed...
-    std::cerr << ANSI_YELLOW << fullMsg.str() << ANSI_RESET << std::endl;
+    std::cerr << ansiColor << fullMsg.str() << ANSI_RESET << std::endl;
 #endif
 }
 
@@ -949,7 +1223,12 @@ void ConsoleApp::RegisterDiagnosticCommands()
                                           ss << "Version: " << kConsoleVersion << "\n";
                                           ss << "Commands registered: " << m_commandRegistry.GetAllCommands().size()
                                              << "\n";
-                                          ss << "History entries: " << m_commandHistory.size() << "\n";
+                                          size_t historyCount = 0;
+                                          {
+                                              std::lock_guard<std::mutex> lock(m_historyMutex);
+                                              historyCount = m_commandHistory.size();
+                                          }
+                                          ss << "History entries: " << historyCount << "\n";
                                           size_t bufferSize = 0;
                                           {
                                               std::lock_guard<std::mutex> lock(m_outputMutex);
@@ -1077,6 +1356,7 @@ void ConsoleApp::RegisterDiagnosticCommands()
     m_commandRegistry.RegisterCommand("uptime", "Show how long the console has been running", "uptime",
                                       [](const std::vector<std::string>& args) -> std::string
                                       {
+                                          (void)args;
                                           static auto startTime = std::chrono::steady_clock::now();
                                           auto now = std::chrono::steady_clock::now();
                                           auto uptime =
@@ -1088,14 +1368,90 @@ void ConsoleApp::RegisterDiagnosticCommands()
                                           ss << "Console uptime: " << h << "h " << m << "m " << s << "s";
                                           return ss.str();
                                       });
+
+    m_commandRegistry.RegisterCommand("recent", "Show the most recent buffered log messages", "recent [count]",
+                                      [this](const std::vector<std::string>& args) -> std::string
+                                      {
+                                          size_t requested = 20;
+                                          if (!args.empty())
+                                          {
+                                              try
+                                              {
+                                                  int parsed = std::stoi(args[0]);
+                                                  if (parsed > 0)
+                                                      requested = static_cast<size_t>(parsed);
+                                              }
+                                              catch (...)
+                                              {
+                                                  return "Usage: recent [positive_count]";
+                                              }
+                                          }
+
+                                          std::lock_guard<std::mutex> lock(m_outputMutex);
+                                          if (m_messageBuffer.empty())
+                                              return "No buffered log messages.";
+
+                                          const size_t start = (m_messageBuffer.size() > requested)
+                                                                   ? (m_messageBuffer.size() - requested)
+                                                                   : 0;
+                                          std::stringstream ss;
+                                          ss << "Recent Log Messages (" << (m_messageBuffer.size() - start) << "/"
+                                             << m_messageBuffer.size() << "):\n";
+                                          for (size_t i = start; i < m_messageBuffer.size(); ++i)
+                                          {
+                                              const auto& wline = m_messageBuffer[i];
+                                              ss << "  " << std::string(wline.begin(), wline.end()) << "\n";
+                                          }
+                                          return ss.str();
+                                      });
+
+    m_commandRegistry.RegisterCommand(
+        "search", "Search buffered log messages (case-insensitive)", "search <query>",
+        [this](const std::vector<std::string>& args) -> std::string
+        {
+            if (args.empty())
+                return "Usage: search <query>";
+
+            std::string query;
+            for (size_t i = 0; i < args.size(); ++i)
+            {
+                if (i > 0)
+                    query += " ";
+                query += args[i];
+            }
+            std::string lowerQuery = query;
+            std::transform(lowerQuery.begin(), lowerQuery.end(), lowerQuery.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+            std::lock_guard<std::mutex> lock(m_outputMutex);
+            std::stringstream ss;
+            size_t matchCount = 0;
+            for (const auto& wline : m_messageBuffer)
+            {
+                if (WideToAsciiLower(wline).find(lowerQuery) != std::string::npos)
+                {
+                    ++matchCount;
+                    ss << "  " << std::string(wline.begin(), wline.end()) << "\n";
+                }
+            }
+            if (matchCount == 0)
+                return "No buffered log messages matching '" + query + "'.";
+            return "Matches for '" + query + "' (" + std::to_string(matchCount) + "):\n" + ss.str();
+        });
 }
 
 void ConsoleApp::RegisterAliasCommands()
 {
-    m_commandRegistry.RegisterCommand("history", "Show command history", "history",
+    m_commandRegistry.RegisterCommand("history", "Show or clear command history", "history [clear]",
                                       [this](const std::vector<std::string>& args) -> std::string
                                       {
                                           std::lock_guard<std::mutex> lock(m_historyMutex);
+                                          if (!args.empty() && args[0] == "clear")
+                                          {
+                                              const size_t removed = m_commandHistory.size();
+                                              m_commandHistory.clear();
+                                              return "Cleared " + std::to_string(removed) + " history entries.";
+                                          }
                                           std::stringstream ss;
                                           ss << "Command History:\n";
                                           for (size_t i = 0; i < m_commandHistory.size(); ++i)
@@ -1108,6 +1464,7 @@ void ConsoleApp::RegisterAliasCommands()
     m_commandRegistry.RegisterCommand("alias", "Create or list command aliases", "alias [name] [command]",
                                       [this](const std::vector<std::string>& args) -> std::string
                                       {
+                                          std::lock_guard<std::mutex> lock(m_aliasMutex);
                                           if (args.empty())
                                           {
                                               if (m_aliases.empty())
@@ -1141,6 +1498,7 @@ void ConsoleApp::RegisterAliasCommands()
     m_commandRegistry.RegisterCommand("unalias", "Remove a command alias", "unalias <name|all>",
                                       [this](const std::vector<std::string>& args) -> std::string
                                       {
+                                          std::lock_guard<std::mutex> lock(m_aliasMutex);
                                           if (args.empty())
                                               return "Usage: unalias <name|all>";
                                           if (args[0] == "all")

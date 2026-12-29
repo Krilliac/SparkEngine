@@ -16,6 +16,7 @@
 #include "Utils/EventBus.h"
 
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <vector>
@@ -115,6 +116,28 @@ class GameplayShowcase
     std::string SpawnEntity(const std::string& name = "");
 
     /**
+     * @brief Apply finite positive damage to a tracked showcase entity and publish EventBus events.
+     *
+     * Publishes EntityDamagedEvent on the host EventBus; when health drops from > 0 to <= 0, marks
+     * HealthComponent::isDead and publishes EntityKilledEvent.
+     */
+    std::string DamageEntity(uint32_t entityId, float amount = CoroutineHealthDelta);
+
+    /**
+     * @brief Restore finite positive health to a tracked showcase entity (reviving if dead).
+     */
+    std::string HealEntity(uint32_t entityId, float amount = CoroutineHealthDelta);
+
+    /** @brief Restart the chained showcase lifecycle coroutine cleanly. */
+    std::string RestartCoroutineDemo();
+
+    /** @brief Select/focus a tracked entity for HUD inspection and optional camera orbit. */
+    void SelectEntity(uint32_t entityId) { m_selectedEntity = entityId; }
+    std::optional<uint32_t> GetSelectedEntity() const { return m_selectedEntity; }
+    void SetCameraOrbitEnabled(bool enabled) { m_cameraOrbitEnabled = enabled; }
+    bool IsCameraOrbitEnabled() const { return m_cameraOrbitEnabled; }
+
+    /**
      * @brief Snapshot the showcase outcome
      *
      * Checks each exhibit prop's mesh file on disk, so it is meant for the console command and tests,
@@ -153,6 +176,8 @@ class GameplayShowcase
     void HealCoroutineTarget();
     void AbortCoroutineSequence(const std::string& reason);
     HealthComponent* FindCoroutineTargetHealth();
+    void PushTelemetryEvent(std::string entry);
+    void UpdateCameraFocus(float deltaTime);
 
     Spark::IEngineContext* m_context{nullptr};
 
@@ -186,4 +211,14 @@ class GameplayShowcase
     uint32_t m_totalKillEvents{0};
     uint32_t m_totalWeatherChanges{0};
     float m_totalDamageDealt{0.0f};
+
+    // Interactive HUD & camera showcase state (does not alter deterministic ShowcaseOutcome fields)
+    std::optional<uint32_t> m_selectedEntity;
+    bool m_cameraOrbitEnabled{false};
+    float m_cameraOrbitAngle{0.0f};
+    float m_elapsedSeconds{0.0f};
+    float m_lastFrameDelta{0.0f};
+    std::string m_lastFeedback{"Showcase initialized"};
+    std::deque<std::string> m_eventLog;
+    static constexpr size_t MaxEventLogEntries = 8;
 };

@@ -16,14 +16,16 @@ frames; `report` opens the GitHub playtest issue form. The shipped
 `bin/PLAYTESTING.md` explains the workflow and safe report contents. These
 commands do not certify the still-blocked `stable-v1` release.
 
-- `WASD` moves, left mouse fires, `R` reloads, and `Space` jumps.
-- On Windows, click in the window to capture the mouse for mouse-look; `Esc` releases it.
+- `WASD` moves with normalized horizontal acceleration and ground friction, left mouse fires (right mouse ADS), `R` reloads, and `Space` jumps with coyote-time and landing jump-buffer support.
+- On Windows, click in the window to capture the mouse for mouse-look; `Esc` releases it, and holding `Tab` displays the tactical loadout and match summary overlay.
 - `1`-`4` select loadout slots; `F` and `G` activate class abilities.
 - `F2` saves the current world and local profile; `F3` restores the saved slot. Release before pressing again.
   Use one key at a time. These controls work without the developer console.
 - `F5`-`F10` select a class, while `[` and `]` cycle classes.
 - `V` enters or exits the nearest vehicle.
 - `F11` starts or restarts the survival match (this also revives the player).
+
+When ImGui is active on the host (`SPARK_HAS_IMGUI`), `OnImGui` renders a non-interactive perimeter tactical HUD styled through `Spark::Ui::Sdk` runtime theme tokens (dynamic spread crosshair with 3-tier body/critical/kill X-markers and directional damage arcs, shield/armor/health/stamina vitality cluster, weapon ammo/reload bar with loadout slots and ability cooldown pills, wave objective and combo banner, rotating tactical radar, and pause/loadout summary) alongside the developer **Spark Arena** panel in non-Shipping builds.
 
 The death -> respawn -> score loop is complete: `Player::TakeDamage` fires a death callback that `Game` routes to
 `RespawnSystem::OnPlayerDeath` and `GameMode::RecordKill`; the respawn timer publishes `PlayerRespawnEvent`, and

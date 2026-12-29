@@ -27,6 +27,7 @@
 #include "Utils/ContainerUtils.h"
 #include "../../../SparkEngine/Source/Utils/Validate.h"
 #include "Utils/LogMacros.h"
+#include "SparkUI/Fonts.h"
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Widgets.h"
 
@@ -427,6 +428,78 @@ namespace SparkEditor
     // RenameWorldEntity — all of which execute on CommandHistory.
     // ============================================================================
 
+    namespace
+    {
+        /// Semantic icon + short component badge for an ECS World entity row.
+        struct WorldEntityVisual
+        {
+            const char* icon = ICON_FA_CUBE;
+            Spark::Ui::Role iconRole = Spark::Ui::Role::TextSecondary;
+            const char* badge = nullptr;
+        };
+
+        WorldEntityVisual ClassifyWorldEntity(::World& world, ::EntityID entity)
+        {
+            if (world.GetComponent<::Camera>(entity) != nullptr)
+            {
+                return {ICON_FA_CAMERA, Spark::Ui::Role::InfoText, "Cam"};
+            }
+            if (world.GetComponent<::LightComponent>(entity) != nullptr)
+            {
+                return {ICON_FA_SUN, Spark::Ui::Role::WarningText, "Light"};
+            }
+            if (world.GetComponent<::SpawnPointComponent>(entity) != nullptr)
+            {
+                return {ICON_FA_FLAG, Spark::Ui::Role::SuccessText, "Spawn"};
+            }
+            if (world.GetComponent<::AudioSourceComponent>(entity) != nullptr)
+            {
+                return {ICON_FA_VOLUME_UP, Spark::Ui::Role::InfoText, "Audio"};
+            }
+            if (world.GetComponent<::SpriteRenderer>(entity) != nullptr)
+            {
+                return {ICON_FA_IMAGE, Spark::Ui::Role::AccentText, "Sprite"};
+            }
+            if (world.GetComponent<::MeshRenderer>(entity) != nullptr)
+            {
+                return {ICON_FA_CUBE, Spark::Ui::Role::AccentText, "Mesh"};
+            }
+            return {ICON_FA_DOT_CIRCLE, Spark::Ui::Role::TextSecondary, nullptr};
+        }
+
+        bool WorldEntityMatchesFilter(::World& world, ::EntityID entity, std::string_view lowerNeedle)
+        {
+            if (lowerNeedle.empty())
+            {
+                return true;
+            }
+            entt::registry& registry = world.GetRegistry();
+            if (!registry.valid(entity))
+            {
+                return false;
+            }
+            const ::NameComponent* nc = world.GetComponent<::NameComponent>(entity);
+            std::string hay = (nc && !nc->name.empty()) ? nc->name : std::string("Entity");
+            std::transform(hay.begin(), hay.end(), hay.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (hay.find(lowerNeedle) != std::string::npos)
+            {
+                return true;
+            }
+            if (const ::Transform* t = world.GetComponent<::Transform>(entity))
+            {
+                for (::EntityID child : t->children)
+                {
+                    if (WorldEntityMatchesFilter(world, child, lowerNeedle))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+    } // namespace
+
     void HierarchyPanel::RenderWorldToolbar()
     {
         if (!m_world || !Spark::Ui::BeginPanelToolbar("##WorldHierarchyToolbar"))
@@ -434,20 +507,13 @@ namespace SparkEditor
 
         if (Spark::Ui::IconButton("CreateEntity", ICON_FA_PLUS, "Create entity"))
         {
-            if (m_selectionSink)
-                m_selectionSink->CreateDocumentEntity("Empty");
+            ImGui::OpenPopup("CreateWorldEntityPopup");
         }
         ImGui::SameLine();
 
         ::EntityID selected = m_selectionSink ? m_selectionSink->GetSelectedEntity() : entt::null;
         bool hasValidSelection = selected != entt::null && m_world->GetRegistry().valid(selected);
 
-        if (Spark::Ui::IconButton("Delete", ICON_FA_TRASH, "Delete entity (Del)", false, hasValidSelection))
-        {
-            if (m_selectionSink)
-                m_selectionSink->DeleteSelectedDocumentEntity();
-        }
-        ImGui::SameLine();
         if (Spark::Ui::IconButton("Duplicate", ICON_FA_COPY, "Duplicate entity (Ctrl+D)", false, hasValidSelection))
         {
             SceneEditTools::DuplicateEntity(*m_world, selected);
@@ -456,6 +522,61 @@ namespace SparkEditor
         if (Spark::Ui::IconButton("Rename", ICON_FA_EDIT, "Rename entity (F2)", false, hasValidSelection))
         {
             BeginWorldEntityRename(selected);
+        }
+        ImGui::SameLine();
+        if (Spark::Ui::IconButton("Delete", ICON_FA_TRASH, "Delete entity (Del)", false, hasValidSelection))
+        {
+            if (m_selectionSink)
+                m_selectionSink->DeleteSelectedDocumentEntity();
+        }
+        Spark::Ui::ToolbarSeparator();
+        RenderSearchBar();
+
+        if (ImGui::BeginPopup("CreateWorldEntityPopup"))
+        {
+            if (ImGui::MenuItem(ICON_FA_DOT_CIRCLE "  Empty Entity"))
+            {
+                if (m_selectionSink)
+                    m_selectionSink->CreateDocumentEntity("Empty");
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem(ICON_FA_CUBE "  Cube"))
+            {
+                if (m_selectionSink)
+                    m_selectionSink->CreateDocumentEntity("Cube");
+            }
+            if (ImGui::MenuItem(ICON_FA_CIRCLE "  Sphere"))
+            {
+                if (m_selectionSink)
+                    m_selectionSink->CreateDocumentEntity("Sphere");
+            }
+            if (ImGui::MenuItem(ICON_FA_VECTOR_SQUARE "  Plane"))
+            {
+                if (m_selectionSink)
+                    m_selectionSink->CreateDocumentEntity("Plane");
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem(ICON_FA_CAMERA "  Camera"))
+            {
+                if (m_selectionSink)
+                    m_selectionSink->CreateDocumentEntity("Camera");
+            }
+            if (ImGui::MenuItem(ICON_FA_SUN "  Directional Light"))
+            {
+                if (m_selectionSink)
+                    m_selectionSink->CreateDocumentEntity("Directional Light");
+            }
+            if (ImGui::MenuItem(ICON_FA_LIGHTBULB "  Point Light"))
+            {
+                if (m_selectionSink)
+                    m_selectionSink->CreateDocumentEntity("Point Light");
+            }
+            if (ImGui::MenuItem(ICON_FA_FLAG "  FPS Spawn Point"))
+            {
+                if (m_selectionSink)
+                    m_selectionSink->CreateDocumentEntity("FPS Spawn Point");
+            }
+            ImGui::EndPopup();
         }
         Spark::Ui::EndPanelToolbar();
     }
@@ -528,6 +649,39 @@ namespace SparkEditor
             }
         }
 
+        // UE5 World Outliner column header bar (Item Label | Type | Eye)
+        {
+            const std::size_t totalEntities = m_world->GetEntityCount();
+            const ImVec2 hdrMin = ImGui::GetCursorScreenPos();
+            const float hdrW = ImGui::GetContentRegionAvail().x;
+            const float hdrH = Spark::Ui::Px(22.0f);
+            const ImVec2 hdrMax(hdrMin.x + hdrW, hdrMin.y + hdrH);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(hdrMin, hdrMax, Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken));
+            dl->AddLine(ImVec2(hdrMin.x, hdrMax.y - 1.0f), ImVec2(hdrMax.x, hdrMax.y - 1.0f),
+                        Spark::Ui::Col(Spark::Ui::Role::BorderSubtle));
+
+            const Spark::Ui::ScopedFont monoSmall(Spark::Ui::FontRole::MonoSmall);
+            char leftLabel[64] = {};
+            std::snprintf(leftLabel, sizeof(leftLabel), ICON_FA_SITEMAP "  Item Label (%zu)", totalEntities);
+            const float textY = hdrMin.y + (hdrH - ImGui::GetFontSize()) * 0.5f;
+            dl->AddText(ImVec2(hdrMin.x + Spark::Ui::Px(8.0f), textY), Spark::Ui::Col(Spark::Ui::Role::TextSecondary),
+                        leftLabel);
+
+            const char* rightCols = "Type    " ICON_FA_EYE;
+            const ImVec2 rcSize = ImGui::CalcTextSize(rightCols);
+            if (hdrW > rcSize.x + Spark::Ui::Em(10.0f))
+            {
+                dl->AddText(ImVec2(hdrMax.x - rcSize.x - Spark::Ui::Px(8.0f), textY),
+                            Spark::Ui::Col(Spark::Ui::Role::TextSecondary), rightCols);
+            }
+            ImGui::Dummy(ImVec2(hdrW, hdrH));
+        }
+
+        std::string lowerFilter = m_searchFilter;
+        std::transform(lowerFilter.begin(), lowerFilter.end(), lowerFilter.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
         // Non-const overload of entt::registry::storage<Type>() returns a
         // reference (the const overload used by ReflectedSceneSerializer
         // returns a pointer) — use '.' here, not '->'.
@@ -537,7 +691,7 @@ namespace SparkEditor
         {
             const ::Transform* t = m_world->GetComponent<::Transform>(e);
             const bool isRoot = !t || t->parent == entt::null || !registry.valid(t->parent);
-            if (isRoot)
+            if (isRoot && WorldEntityMatchesFilter(*m_world, e, lowerFilter))
             {
                 RenderWorldEntityNode(e);
             }
@@ -649,9 +803,144 @@ namespace SparkEditor
             return;
         }
 
-        const bool nodeOpen = ImGui::TreeNodeEx(label, flags);
+        const WorldEntityVisual visual = ClassifyWorldEntity(*m_world, entity);
+        ::MeshRenderer* meshComp = m_world->GetComponent<::MeshRenderer>(entity);
+        ::SpriteRenderer* spriteComp = m_world->GetComponent<::SpriteRenderer>(entity);
+        ::ActiveComponent* activeComp = m_world->GetComponent<::ActiveComponent>(entity);
+        const bool isEntityVisible = (meshComp ? meshComp->visible : true) &&
+                                     (spriteComp ? spriteComp->visible : true) &&
+                                     (activeComp ? activeComp->active : true);
 
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen() && m_selectionSink)
+        // Subtle alternating Outliner row tint + active selection bar
+        const ImVec2 rowStart = ImGui::GetCursorScreenPos();
+        const float rowAvailW = ImGui::GetContentRegionAvail().x;
+        const float rowH = ImGui::GetFrameHeight();
+        {
+            ImDrawList* bgDl = ImGui::GetWindowDrawList();
+            const uint32_t rowParity = static_cast<uint32_t>(entity) & 1u;
+            if (entity != selected && rowParity == 1u)
+            {
+                bgDl->AddRectFilled(ImVec2(ImGui::GetWindowPos().x, rowStart.y),
+                                    ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), rowStart.y + rowH),
+                                    Spark::Ui::Col(Spark::Ui::Role::SurfaceRaised, 0.25f));
+            }
+        }
+
+        ImGui::PushStyleColor(ImGuiCol_Header, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Spark::Ui::ColV(Spark::Ui::Role::SurfaceHover));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
+        ImGui::PushStyleColor(ImGuiCol_Text, Spark::Ui::ColV(isEntityVisible ? Spark::Ui::Role::TextPrimary
+                                                                             : Spark::Ui::Role::TextDisabled));
+        const bool nodeOpen =
+            ImGui::TreeNodeEx("##world_node", flags | ImGuiTreeNodeFlags_AllowOverlap, "      %s", label);
+        ImGui::PopStyleColor(4);
+
+        const float rightEdge = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+        const float eyeSlotW = Spark::Ui::Px(22.0f);
+        const bool drewEye =
+            (meshComp != nullptr || spriteComp != nullptr || activeComp != nullptr) && rowAvailW > Spark::Ui::Em(9.0f);
+
+        // Semantic colored entity icon, left focus bar, WCAG-AA Type pill, and clickable Eye visibility toggle
+        {
+            const ImVec2 itemMin = ImGui::GetItemRectMin();
+            const ImVec2 itemMax = ImGui::GetItemRectMax();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+
+            // Draw semantic colored icon right after the tree arrow at full 1.0f contrast
+            const float arrowWidth = ImGui::GetTreeNodeToLabelSpacing();
+            const ImVec2 iconPos(itemMin.x + arrowWidth,
+                                 itemMin.y + (itemMax.y - itemMin.y - ImGui::GetFontSize()) * 0.5f);
+            dl->AddText(iconPos, Spark::Ui::Col(isEntityVisible ? visual.iconRole : Spark::Ui::Role::TextDisabled),
+                        visual.icon);
+
+            // Subtle bottom row hairline
+            dl->AddLine(ImVec2(ImGui::GetWindowPos().x, itemMax.y),
+                        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), itemMax.y),
+                        Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.25f));
+
+            if (entity == selected)
+            {
+                dl->AddRectFilled(ImVec2(ImGui::GetWindowPos().x, itemMin.y),
+                                  ImVec2(ImGui::GetWindowPos().x + Spark::Ui::Px(3.0f), itemMax.y),
+                                  Spark::Ui::Col(Spark::Ui::Role::AccentFill));
+            }
+
+            if (visual.badge != nullptr)
+            {
+                const Spark::Ui::ScopedFont monoSmall(Spark::Ui::FontRole::MonoSmall);
+                const ImVec2 badgeSize = ImGui::CalcTextSize(visual.badge);
+                const ImVec2 pillPad = Spark::Ui::Px2(5.0f, 1.5f);
+                const float pillW = badgeSize.x + pillPad.x * 2.0f;
+                const float pillH = badgeSize.y + pillPad.y * 2.0f;
+                const float pillX = rightEdge - eyeSlotW - pillW - Spark::Ui::Px(6.0f);
+                if (pillX > itemMin.x + arrowWidth + ImGui::CalcTextSize(label).x + Spark::Ui::Em(2.4f))
+                {
+                    const float pillY = itemMin.y + (itemMax.y - itemMin.y - pillH) * 0.5f;
+                    const ImVec2 pillMin(pillX, pillY);
+                    const ImVec2 pillMax(pillX + pillW, pillY + pillH);
+                    // Opaque SurfaceSunken pill + full 1.0f alpha semantic ink guarantees >= 5.66:1 WCAG AA
+                    // contrast in Professional Light (and >= 7.5:1 in Dark / >= 10:1 in High Contrast).
+                    dl->AddRectFilled(pillMin, pillMax, Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken),
+                                      Spark::Ui::Px(3.0f));
+                    dl->AddRect(pillMin, pillMax, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.85f),
+                                Spark::Ui::Px(3.0f));
+                    dl->AddText(ImVec2(pillMin.x + pillPad.x, pillMin.y + pillPad.y),
+                                Spark::Ui::Col(isEntityVisible ? visual.iconRole : Spark::Ui::Role::TextSecondary),
+                                visual.badge);
+                }
+            }
+
+            if (drewEye)
+            {
+                const char* eyeGlyph = isEntityVisible ? ICON_FA_EYE : ICON_FA_EYE_SLASH;
+                const ImVec2 eyeSize = ImGui::CalcTextSize(eyeGlyph);
+                const ImVec2 eyeMin(rightEdge - eyeSlotW, itemMin.y);
+                const ImVec2 eyeMax(rightEdge, itemMax.y);
+                const ImVec2 mouse = ImGui::GetIO().MousePos;
+                const bool eyeHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+                                        mouse.x >= eyeMin.x && mouse.x <= eyeMax.x && mouse.y >= eyeMin.y &&
+                                        mouse.y <= eyeMax.y;
+                dl->AddText(ImVec2(eyeMin.x + (eyeSlotW - eyeSize.x) * 0.5f,
+                                   itemMin.y + (itemMax.y - itemMin.y - eyeSize.y) * 0.5f),
+                            Spark::Ui::Col(eyeHovered ? Spark::Ui::Role::TextPrimary
+                                                      : (isEntityVisible ? Spark::Ui::Role::TextSecondary
+                                                                         : Spark::Ui::Role::TextDisabled)),
+                            eyeGlyph);
+                if (eyeHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                {
+                    const std::string before =
+                        m_selectionSink ? m_selectionSink->CaptureDocumentSnapshot() : std::string{};
+                    if (isEntityVisible)
+                    {
+                        // Hiding: prefer renderer visibility first so logic/transform stays intact;
+                        // fall back to ActiveComponent when no renderer is attached.
+                        if (meshComp != nullptr)
+                            meshComp->visible = false;
+                        else if (spriteComp != nullptr)
+                            spriteComp->visible = false;
+                        else if (activeComp != nullptr)
+                            activeComp->active = false;
+                    }
+                    else
+                    {
+                        // Unhiding: restore ALL attached visibility/active flags so an entity that has
+                        // both MeshRenderer/SpriteRenderer and ActiveComponent never stays wedged hidden.
+                        if (meshComp != nullptr)
+                            meshComp->visible = true;
+                        if (spriteComp != nullptr)
+                            spriteComp->visible = true;
+                        if (activeComp != nullptr)
+                            activeComp->active = true;
+                    }
+                    if (m_selectionSink && !before.empty())
+                        m_selectionSink->RecordAppliedDocumentMutation(before, "Toggle Entity Visibility");
+                }
+            }
+        }
+
+        const bool clickedInsideEyeSlot = drewEye && (ImGui::GetIO().MousePos.x >= rightEdge - eyeSlotW);
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen() && m_selectionSink &&
+            !clickedInsideEyeSlot)
         {
             m_selectionSink->SetSelectedEntity(entity);
         }

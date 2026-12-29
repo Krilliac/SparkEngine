@@ -75,6 +75,13 @@ namespace Terrafront
         /// pick in ClientTriggerFire uses). Presentation consumers only.
         bool IsAdsLocal() const { return m_ads; }
 
+        /// Client: 0..1 reload progress for the active weapon slot (0 when not reloading).
+        /// Presentation consumers only (HUD reload progress bar).
+        float ReloadProgress01Local() const;
+
+        /// Client: 0-based active slot index (0=Primary, 1=Secondary, 2=Tool, 3=Melee).
+        int ActiveSlotIndexLocal() const { return m_activeSlot; }
+
         // --- W8 audio-polish additions (remote/distant gunfire) ---
 
         /// Local-audio seam for OTHER shooters: called from ServerHandleFire for

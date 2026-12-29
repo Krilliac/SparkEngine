@@ -138,6 +138,17 @@ namespace Terrafront
         return slot.IsValid() ? &slot.def : nullptr;
     }
 
+    float TFWeaponSystem::ReloadProgress01Local() const
+    {
+        if (!m_reloading || m_localPawn == kNoPawnEntity)
+            return 0.0f;
+        const SlotState& slot = m_slots[m_activeSlot];
+        if (!slot.IsValid() || slot.def.reloadSec <= 0.0f)
+            return 0.0f;
+        const double remaining = std::max(0.0, m_reloadEndTime - m_clock);
+        return std::clamp(1.0f - static_cast<float>(remaining / static_cast<double>(slot.def.reloadSec)), 0.0f, 1.0f);
+    }
+
     // ---------------------------------------------------------------------------
     // Frozen API: client fire
     // ---------------------------------------------------------------------------

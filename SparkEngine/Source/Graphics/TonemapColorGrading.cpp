@@ -82,12 +82,13 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     ev100 = clamp(ev100, colorLift.x, colorLift.y);
     ev100 += colorLift.z; // compensation
 
-    // Target exposure from EV100
-    float targetExposure = 1.0 / (1.2 * exp2(ev100));
+    // Target exposure from EV100 scaled by targetMidGray / 0.18
+    float midGrayScale = max(colorLift.w, 0.001) / 0.18;
+    float targetExposure = midGrayScale / max(1.2 * exp2(ev100), 1e-6);
 
-    // Temporal adaptation
+    // Temporal adaptation (guard against NaN/Inf from uninitialized or corrupted history)
     float prevExposure = prevAdapted.Sample(samp, float2(0.5, 0.5)).r;
-    if (prevExposure <= 0.0) prevExposure = targetExposure;
+    if (!(prevExposure > 0.0 && prevExposure < 65504.0)) prevExposure = targetExposure;
 
     float speed = (targetExposure > prevExposure) ? exposureParams.y : exposureParams.z;
     float adapted = prevExposure + (targetExposure - prevExposure) * (1.0 - exp(-exposureParams.x * speed));
@@ -154,6 +155,31 @@ float3 NeutralTonemap(float3 color) {
     return lerp(color, float3(newPeak, newPeak, newPeak), g);
 }
 
+// Troy Sobotka / Filament AgX
+float3 AgXDefaultContrast(float3 x) {
+    float3 x2 = x * x;
+    float3 x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+
+float3 AgXTonemap(float3 color) {
+    float3 v = max(color, 0.0);
+    float3 inset = float3(
+        0.84247906 * v.r + 0.07843360 * v.g + 0.07922375 * v.b,
+        0.04232824 * v.r + 0.87846864 * v.g + 0.07916613 * v.b,
+        0.04237565 * v.r + 0.07843360 * v.g + 0.87914297 * v.b);
+    const float minEv = -12.47393;
+    const float maxEv = 4.026069;
+    float3 ev = clamp(log2(max(inset, 1e-10)), minEv, maxEv);
+    float3 x = saturate((ev - minEv) / (maxEv - minEv));
+    float3 curved = AgXDefaultContrast(x);
+    float3 outset = float3(
+         1.19687901 * curved.r - 0.09802088 * curved.g - 0.09902974 * curved.b,
+        -0.05289685 * curved.r + 1.15190313 * curved.g - 0.09896118 * curved.b,
+        -0.05297164 * curved.r - 0.09804345 * curved.g + 1.15107367 * curved.b);
+    return saturate(pow(max(outset, 0.0), 2.2));
+}
+
 // --- White balance ---
 float3 ApplyWhiteBalance(float3 color, float temp, float tnt) {
     // Simplified: warm shifts toward orange, cool toward blue
@@ -199,6 +225,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     else if (op == 2) color = ACESFitted(color);
     else if (op == 3) color = FilmicTonemap(color);
     else if (op == 4) color = NeutralTonemap(color);
+    else if (op == 5) color = AgXTonemap(color);
 
     // Lift/Gamma/Gain (post-tonemap in roughly LDR range)
     color = ApplyLGG(color, colorLift.rgb, colorGamma.rgb, colorGain.rgb);
@@ -224,6 +251,13 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     bool TonemapColorGrading::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t width,
                                          uint32_t height)
     {
+        if (!device || !context || width == 0 || height == 0)
+        {
+            SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
+                            "TonemapColorGrading::Initialize: invalid device/context or dimensions (%ux%u)", width,
+                            height);
+            return false;
+        }
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "Initializing TonemapColorGrading (%ux%u)", width, height);
         m_device = device;
         m_context = context;
@@ -247,17 +281,42 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
 
     void TonemapColorGrading::Shutdown()
     {
+        for (int i = 0; i < kLumMips; ++i)
+        {
+            m_lumSRVs[i].Reset();
+            m_lumRTVs[i].Reset();
+            m_lumTextures[i].Reset();
+        }
+        for (int i = 0; i < 2; ++i)
+        {
+            m_adaptedLumSRV[i].Reset();
+            m_adaptedLumRTV[i].Reset();
+            m_adaptedLum[i].Reset();
+        }
+        m_fullscreenVS.Reset();
+        m_luminancePS.Reset();
+        m_lumDownsamplePS.Reset();
+        m_adaptExposurePS.Reset();
+        m_tonemapPS.Reset();
+        m_constantBuffer.Reset();
+        m_linearClampSampler.Reset();
+        m_pointSampler.Reset();
+        m_device = nullptr;
+        m_context = nullptr;
+        m_currentLumBuffer = 0;
+        m_currentExposure = 1.0f;
         m_initialized = false;
     }
 
     void TonemapColorGrading::Resize(uint32_t width, uint32_t height)
     {
-        if (width == m_width && height == m_height)
+        if (width == 0 || height == 0 || (width == m_width && height == m_height))
             return;
         SPARK_LOG_DEBUG(Spark::LogCategory::Graphics, "Resizing tonemap resources to %ux%u", width, height);
         m_width = width;
         m_height = height;
-        CreateResources();
+        if (m_device)
+            CreateResources();
     }
 
     bool TonemapColorGrading::CompileShaders()
@@ -323,7 +382,12 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             lumSize = std::max(lumSize / 2, 1u);
         }
 
-        // Adapted luminance (double-buffered 1x1 R16F)
+        // Adapted luminance (double-buffered 1x1 R16F, seeded to 1.0f [0x3C00 fp16]
+        // so frame-1 temporal adaptation never reads uninitialized VRAM NaN/Inf).
+        const uint16_t kOneFp16 = 0x3C00u;
+        D3D11_SUBRESOURCE_DATA adaptedInit = {};
+        adaptedInit.pSysMem = &kOneFp16;
+        adaptedInit.SysMemPitch = sizeof(uint16_t);
         for (int i = 0; i < 2; ++i)
         {
             D3D11_TEXTURE2D_DESC desc = {};
@@ -336,7 +400,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             desc.Usage = D3D11_USAGE_DEFAULT;
             desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 
-            HRESULT hr = m_device->CreateTexture2D(&desc, nullptr, &m_adaptedLum[i]);
+            HRESULT hr = m_device->CreateTexture2D(&desc, &adaptedInit, &m_adaptedLum[i]);
             if (FAILED(hr))
                 return false;
             hr = m_device->CreateRenderTargetView(m_adaptedLum[i].Get(), nullptr, &m_adaptedLumRTV[i]);
@@ -497,15 +561,26 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             m_context->PSSetShaderResources(0, 3, nullSRVs);
 
             const auto& cg = m_colorGradingSettings;
+            const int activeOp = m_tonemapSettings.enabled ? static_cast<int>(m_tonemapSettings.op) : 0;
             TonemapCB cb = {};
-            cb.exposureParams = {m_tonemapSettings.exposure, static_cast<float>(static_cast<int>(m_tonemapSettings.op)),
-                                 bloomSRV ? 1.0f : 0.0f, 0.0f};
-            cb.colorLift = {cg.lift.x, cg.lift.y, cg.lift.z, cg.saturation};
-            cb.colorGamma = {cg.gamma.x > 0.01f ? 1.0f / cg.gamma.x : 1.0f,
-                             cg.gamma.y > 0.01f ? 1.0f / cg.gamma.y : 1.0f,
-                             cg.gamma.z > 0.01f ? 1.0f / cg.gamma.z : 1.0f, cg.contrast};
-            cb.colorGain = {cg.gain.x, cg.gain.y, cg.gain.z, 0.0f};
-            cb.whiteBalance = {cg.temperature, cg.tint, 0.0f, 0.0f};
+            cb.exposureParams = {m_tonemapSettings.exposure, static_cast<float>(activeOp), bloomSRV ? 1.0f : 0.0f,
+                                 0.0f};
+            if (cg.enabled)
+            {
+                cb.colorLift = {cg.lift.x, cg.lift.y, cg.lift.z, cg.saturation};
+                cb.colorGamma = {cg.gamma.x > 0.01f ? 1.0f / cg.gamma.x : 1.0f,
+                                 cg.gamma.y > 0.01f ? 1.0f / cg.gamma.y : 1.0f,
+                                 cg.gamma.z > 0.01f ? 1.0f / cg.gamma.z : 1.0f, cg.contrast};
+                cb.colorGain = {cg.gain.x, cg.gain.y, cg.gain.z, 0.0f};
+                cb.whiteBalance = {cg.temperature, cg.tint, 0.0f, 0.0f};
+            }
+            else
+            {
+                cb.colorLift = {0.0f, 0.0f, 0.0f, 1.0f};
+                cb.colorGamma = {1.0f, 1.0f, 1.0f, 1.0f};
+                cb.colorGain = {1.0f, 1.0f, 1.0f, 0.0f};
+                cb.whiteBalance = {0.0f, 0.0f, 0.0f, 0.0f};
+            }
             cb.texelSize = {(m_width > 0) ? (1.0f / m_width) : 0.0f, (m_height > 0) ? (1.0f / m_height) : 0.0f, 0.0f,
                             0.0f};
 

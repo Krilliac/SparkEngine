@@ -49,7 +49,14 @@ namespace SparkEditor
 
         /// Returns true while the browser wants to be shown as a modal overlay
         bool IsModalActive() const { return m_showModal; }
-        void SetModalActive(bool active) { m_showModal = active; }
+        void SetModalActive(bool active)
+        {
+            m_showModal = active;
+            if (active)
+            {
+                m_modalOpenPending = true;
+            }
+        }
 
         using OpenProjectRequestHandler = std::function<bool(const std::string&)>;
         using CreateProjectRequestHandler =
@@ -83,6 +90,7 @@ namespace SparkEditor
         OpenProjectRequestHandler m_openProjectRequestHandler;
         CreateProjectRequestHandler m_createProjectRequestHandler;
         bool m_showModal = false;
+        bool m_modalOpenPending = false;
         Tab m_activeTab = Tab::RecentProjects;
 
         // New project form state
@@ -94,6 +102,8 @@ namespace SparkEditor
 
         // Open project state
         std::string m_openError;
+        bool m_hideMissingProjects = false;
+        char m_recentFilter[128] = "";
     };
 
 } // namespace SparkEditor

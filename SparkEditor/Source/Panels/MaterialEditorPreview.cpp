@@ -161,22 +161,29 @@ namespace SparkEditor
         ImGui::Text(ICON_FA_EYE " Material Preview");
         ImGui::Separator();
 
-        float previewSize = std::min(ImGui::GetContentRegionAvail().x, Spark::Ui::Px(300.0f));
+        float previewSize = std::min(ImGui::GetContentRegionAvail().x, Spark::Ui::Px(280.0f));
         ImVec2 previewRegion(previewSize, previewSize);
 
-        // Preview area with border
+        // Studio preview stage with subtle gradient backdrop and ground shadow ellipse
         ImVec2 cursorPos = ImGui::GetCursorScreenPos();
-        ImGui::GetWindowDrawList()->AddRectFilled(cursorPos,
-                                                  ImVec2(cursorPos.x + previewRegion.x, cursorPos.y + previewRegion.y),
-                                                  Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken));
-        ImGui::GetWindowDrawList()->AddRect(cursorPos,
-                                            ImVec2(cursorPos.x + previewRegion.x, cursorPos.y + previewRegion.y),
-                                            Spark::Ui::Col(Spark::Ui::Role::BorderSubtle));
+        ImDrawList* stageDraw = ImGui::GetWindowDrawList();
+        const float stageRounding = Spark::Ui::Px(6.0f);
+        stageDraw->AddRectFilled(cursorPos, ImVec2(cursorPos.x + previewRegion.x, cursorPos.y + previewRegion.y),
+                                 Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken), stageRounding);
+        stageDraw->AddRectFilledMultiColor(
+            cursorPos, ImVec2(cursorPos.x + previewRegion.x, cursorPos.y + previewRegion.y * 0.55f),
+            Spark::Ui::Col(Spark::Ui::Role::SurfaceRaised, 0.45f),
+            Spark::Ui::Col(Spark::Ui::Role::SurfaceRaised, 0.45f), Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.0f),
+            Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.0f));
+        stageDraw->AddRect(cursorPos, ImVec2(cursorPos.x + previewRegion.x, cursorPos.y + previewRegion.y),
+                           Spark::Ui::Col(Spark::Ui::Role::BorderSubtle), stageRounding);
 
         // CPU-side preview: draw a stylized sphere using material parameters
         float centerX = cursorPos.x + previewRegion.x * 0.5f;
-        float centerY = cursorPos.y + previewRegion.y * 0.5f;
-        float radius = previewRegion.x * 0.35f;
+        float centerY = cursorPos.y + previewRegion.y * 0.48f;
+        float radius = previewRegion.x * 0.34f;
+        stageDraw->AddEllipseFilled(ImVec2(centerX, centerY + radius * 1.04f), ImVec2(radius * 0.85f, radius * 0.18f),
+                                    Spark::Ui::Col(Spark::Ui::Role::ModalScrim, 0.55f), 0.0f, 32);
 
         // Get material color from albedo parameter for visualization
         float albedoR = 0.8f;
@@ -219,33 +226,32 @@ namespace SparkEditor
 
         if (m_previewShape == PreviewShape::Sphere)
         {
-            // Draw a sphere with per-pixel-ish shading using concentric filled circles
-            int steps = 32;
+            // Smoother 64-ring studio PBR sphere with warm key light, cool sky rim, and crisp specular lobe
+            int steps = 64;
             for (int i = steps; i >= 0; --i)
             {
                 float t = static_cast<float>(i) / static_cast<float>(steps);
                 float r = radius * t;
 
-                // Normal at this ring approximated as pointing outward
                 float nz = std::sqrt(std::max(0.0f, 1.0f - t * t));
-                float ndotl = std::max(0.0f, nz * (-lightY) + t * lightX * 0.5f);
+                float ndotl = std::max(0.0f, nz * (-lightY) + t * lightX * 0.55f);
 
-                // Fresnel-like effect for metallic materials
-                float fresnel = std::pow(1.0f - nz, 3.0f) * metallic;
+                float fresnel = std::pow(1.0f - nz, 3.2f) * (0.25f + 0.75f * metallic);
+                float specPower = (1.0f - roughness) * 72.0f + 2.0f;
+                float specular = std::pow(std::max(0.0f, ndotl), specPower) * (1.0f - roughness * 0.85f);
 
-                // Roughness affects specular spread
-                float specPower = (1.0f - roughness) * 64.0f + 1.0f;
-                float specular = std::pow(std::max(0.0f, ndotl), specPower) * (1.0f - roughness);
-
-                float ambient = 0.15f;
-                float diffuse = ndotl * 0.7f;
-                float finalR = std::clamp(albedoR * (ambient + diffuse) + specular + fresnel * 0.3f, 0.0f, 1.0f);
-                float finalG = std::clamp(albedoG * (ambient + diffuse) + specular + fresnel * 0.3f, 0.0f, 1.0f);
-                float finalB = std::clamp(albedoB * (ambient + diffuse) + specular + fresnel * 0.3f, 0.0f, 1.0f);
+                float ambient = 0.18f;
+                float diffuse = ndotl * (0.76f * (1.0f - metallic * 0.55f));
+                float finalR = std::clamp(albedoR * (ambient + diffuse) + specular + fresnel * 0.24f, 0.0f, 1.0f);
+                float finalG = std::clamp(albedoG * (ambient + diffuse) + specular + fresnel * 0.30f, 0.0f, 1.0f);
+                float finalB = std::clamp(albedoB * (ambient + diffuse) + specular + fresnel * 0.42f, 0.0f, 1.0f);
 
                 ImU32 color = IM_COL32(static_cast<int>(finalR * 255.0f), static_cast<int>(finalG * 255.0f),
                                        static_cast<int>(finalB * 255.0f), 255);
-                drawList->AddCircleFilled(ImVec2(centerX, centerY), r, color, 48);
+                // Offset inner rings slightly toward key light for convincing 3D spherical highlight
+                const float highlightShift = (1.0f - t) * radius * 0.16f;
+                drawList->AddCircleFilled(
+                    ImVec2(centerX + lightX * highlightShift, centerY + lightY * highlightShift * 0.65f), r, color, 64);
             }
         }
         else if (m_previewShape == PreviewShape::Cube)
@@ -321,16 +327,18 @@ namespace SparkEditor
         ImGui::Dummy(previewRegion);
         ImGui::Spacing();
 
-        // Preview info
+        // Compact PBR surface summary card beneath the live sphere
         const char* shapeNames[] = {"Sphere", "Cube", "Plane", "Cylinder", "Custom"};
         const char* lightingNames[] = {"Default", "Scene Lights", "IBL Only", "Unlit"};
-        Spark::Ui::SecondaryText("Shape: %s | Lighting: %s | Rotation: %s",
-                                 shapeNames[static_cast<int>(m_previewShape)],
-                                 lightingNames[static_cast<int>(m_previewLighting)], m_previewRotate ? "On" : "Off");
+        Spark::Ui::KeyValue("Metallic:", "%.2f", static_cast<double>(metallic));
+        Spark::Ui::KeyValue("Roughness:", "%.2f", static_cast<double>(roughness));
+        Spark::Ui::SecondaryText("%s · %s", shapeNames[static_cast<int>(m_previewShape)],
+                                 lightingNames[static_cast<int>(m_previewLighting)]);
 
         ImGui::Spacing();
-        ImGui::SetNextItemWidth(Spark::Ui::Px(200.0f));
-        ImGui::SliderFloat("Rotation Speed", &m_previewRotationSpeed, 0.0f, 180.0f, "%.1f deg/s");
+        const float speedTrackW = std::max(Spark::Ui::Em(4.0f), ImGui::GetContentRegionAvail().x - Spark::Ui::Em(5.2f));
+        Spark::Ui::SliderWithValue("##PreviewRotSpeed", &m_previewRotationSpeed, 0.0f, 180.0f, "%.0f deg/s",
+                                   speedTrackW, "Preview turntable speed");
     }
 
     // ========================================================================

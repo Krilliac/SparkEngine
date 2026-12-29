@@ -52,7 +52,14 @@ class Projectile : public GameObject
     BoundingSphere m_boundingSphere;         ///< Collision bounds
     bool m_hasGravity;                       ///< Whether gravity affects this projectile
     float m_gravityScale;                    ///< Multiplier for gravity effect
+    float m_dragPer60Hz{0.98f};              ///< Velocity retention factor per 1/60s step
     PhysicsSystem* m_physicsSystem{nullptr}; ///< Physics system for queries (e.g. explosions)
+
+    // Pending AOE detonation state (consumed by ProjectilePool::ResolveEnemyHits)
+    bool m_pendingDetonation{false};
+    DirectX::XMFLOAT3 m_detonationPosition{0.0f, 0.0f, 0.0f};
+    float m_detonationRadius{0.0f};
+    bool m_detonationQuadraticFalloff{false};
 
   public:
     /**
@@ -184,6 +191,33 @@ class Projectile : public GameObject
      * @param ps Physics system pointer
      */
     void SetPhysicsSystem(PhysicsSystem* ps) { m_physicsSystem = ps; }
+
+    /** @brief Configure per-60Hz aerodynamic drag retention factor in (0, 1]. */
+    void SetDragFactor(float dragPer60Hz)
+    {
+        m_dragPer60Hz = (dragPer60Hz > 0.0f && dragPer60Hz <= 1.0f) ? dragPer60Hz : 0.98f;
+    }
+
+    /** @brief Record an AOE detonation so ProjectilePool can apply splash damage to arena enemies. */
+    void RecordDetonation(const DirectX::XMFLOAT3& center, float radius, bool quadraticFalloff)
+    {
+        if (radius <= 0.0f)
+            return;
+        m_pendingDetonation = true;
+        m_detonationPosition = center;
+        m_detonationRadius = radius;
+        m_detonationQuadraticFalloff = quadraticFalloff;
+    }
+
+    [[nodiscard]] bool HasPendingDetonation() const noexcept { return m_pendingDetonation; }
+    [[nodiscard]] const DirectX::XMFLOAT3& GetDetonationPosition() const noexcept { return m_detonationPosition; }
+    [[nodiscard]] float GetDetonationRadius() const noexcept { return m_detonationRadius; }
+    [[nodiscard]] bool IsDetonationQuadratic() const noexcept { return m_detonationQuadraticFalloff; }
+    void ClearPendingDetonation() noexcept
+    {
+        m_pendingDetonation = false;
+        m_detonationRadius = 0.0f;
+    }
 
   protected:
     /**

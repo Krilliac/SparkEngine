@@ -82,29 +82,32 @@ SamplerState linearSampler : register(s0);
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     float2 ts = texelSize.xy;
 
-    // 13-tap downsample (Call of Duty: Advanced Warfare presentation)
-    // Center cross (4 taps)
-    float4 a = inputTex.Sample(linearSampler, uv + float2(-ts.x, -ts.y));
-    float4 b = inputTex.Sample(linearSampler, uv + float2( 0.0,  -ts.y));
-    float4 c = inputTex.Sample(linearSampler, uv + float2( ts.x, -ts.y));
-    float4 d = inputTex.Sample(linearSampler, uv + float2(-ts.x,  0.0));
+    // 13-tap energy-conserving downsample (Jimenez 2014, CoD: Advanced Warfare):
+    // Outer 3x3 grid at +-2 texels (4 overlapping boxes, total weight 0.5):
+    //   corners (a,c,g,i) = 0.03125 each (sum 0.125)
+    //   edges   (b,d,f,h) = 0.0625  each (sum 0.250)
+    //   center  (e)       = 0.125        (sum 0.125)
+    // Inner 2x2 box at +-1 texel (j,k,l,m) = 0.125 each (sum 0.500)
+    // Total weight = 0.125 + 0.250 + 0.125 + 0.500 = 1.000 (exact energy conservation).
+    float4 a = inputTex.Sample(linearSampler, uv + float2(-2.0 * ts.x, -2.0 * ts.y));
+    float4 b = inputTex.Sample(linearSampler, uv + float2( 0.0,        -2.0 * ts.y));
+    float4 c = inputTex.Sample(linearSampler, uv + float2( 2.0 * ts.x, -2.0 * ts.y));
+    float4 d = inputTex.Sample(linearSampler, uv + float2(-2.0 * ts.x,  0.0));
     float4 e = inputTex.Sample(linearSampler, uv);
-    float4 f = inputTex.Sample(linearSampler, uv + float2( ts.x,  0.0));
-    float4 g = inputTex.Sample(linearSampler, uv + float2(-ts.x,  ts.y));
-    float4 h = inputTex.Sample(linearSampler, uv + float2( 0.0,   ts.y));
-    float4 i = inputTex.Sample(linearSampler, uv + float2( ts.x,  ts.y));
+    float4 f = inputTex.Sample(linearSampler, uv + float2( 2.0 * ts.x,  0.0));
+    float4 g = inputTex.Sample(linearSampler, uv + float2(-2.0 * ts.x,  2.0 * ts.y));
+    float4 h = inputTex.Sample(linearSampler, uv + float2( 0.0,         2.0 * ts.y));
+    float4 i = inputTex.Sample(linearSampler, uv + float2( 2.0 * ts.x,  2.0 * ts.y));
 
-    // Corner diagonals (4 taps at half-texel offsets)
-    float4 j = inputTex.Sample(linearSampler, uv + float2(-ts.x, -ts.y) * 2.0);
-    float4 k = inputTex.Sample(linearSampler, uv + float2( ts.x, -ts.y) * 2.0);
-    float4 l = inputTex.Sample(linearSampler, uv + float2(-ts.x,  ts.y) * 2.0);
-    float4 m = inputTex.Sample(linearSampler, uv + float2( ts.x,  ts.y) * 2.0);
+    float4 j = inputTex.Sample(linearSampler, uv + float2(-ts.x, -ts.y));
+    float4 k = inputTex.Sample(linearSampler, uv + float2( ts.x, -ts.y));
+    float4 l = inputTex.Sample(linearSampler, uv + float2(-ts.x,  ts.y));
+    float4 m = inputTex.Sample(linearSampler, uv + float2( ts.x,  ts.y));
 
-    // Weighted combination: center 4 get 0.5 weight, edges get 0.125
     float4 result = e * 0.125;
     result += (a + c + g + i) * 0.03125;
     result += (b + d + f + h) * 0.0625;
-    result += (j + k + l + m) * 0.03125;
+    result += (j + k + l + m) * 0.125;
 
     return result;
 }
@@ -152,6 +155,8 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
 
     bool BloomEffect::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t width, uint32_t height)
     {
+        if (!device || !context || width == 0 || height == 0)
+            return false;
         m_device = device;
         m_context = context;
         m_width = width;
@@ -173,16 +178,26 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         for (auto& mip : m_upsampleChain)
             mip = {};
         m_prefilterTarget = {};
+        m_fullscreenVS.Reset();
+        m_prefilterPS.Reset();
+        m_downsamplePS.Reset();
+        m_upsamplePS.Reset();
+        m_constantBuffer.Reset();
+        m_linearClampSampler.Reset();
+        m_device = nullptr;
+        m_context = nullptr;
+        m_mipCount = 0;
         m_initialized = false;
     }
 
     void BloomEffect::Resize(uint32_t width, uint32_t height)
     {
-        if (width == m_width && height == m_height)
+        if (width == 0 || height == 0 || (width == m_width && height == m_height))
             return;
         m_width = width;
         m_height = height;
-        CreateResources();
+        if (m_device)
+            CreateResources();
     }
 
     bool BloomEffect::CompileShaders()
@@ -226,19 +241,19 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     bool BloomEffect::CreateResources()
     {
         // Calculate mip chain dimensions
-        m_mipCount = std::min(m_settings.maxIterations, kMaxMips);
-        uint32_t w = m_width / 2;
-        uint32_t h = m_height / 2;
+        m_mipCount = std::clamp(m_settings.maxIterations, 1, kMaxMips);
+        uint32_t w = std::max(m_width / 2, 1u);
+        uint32_t h = std::max(m_height / 2, 1u);
 
         // Ensure we don't go below 1x1
         int actualMips = 0;
         for (int i = 0; i < m_mipCount; ++i)
         {
-            if (w < 1 || h < 1)
-                break;
             actualMips = i + 1;
-            w /= 2;
-            h /= 2;
+            if (w == 1 && h == 1)
+                break;
+            w = std::max(w / 2, 1u);
+            h = std::max(h / 2, 1u);
         }
         m_mipCount = actualMips;
 
@@ -278,13 +293,15 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             return true;
         };
 
-        // Prefilter at half resolution
-        if (!createTarget(m_prefilterTarget, m_width / 2, m_height / 2))
+        // Prefilter at half resolution (clamped to >= 1x1)
+        const uint32_t preW = std::max(m_width / 2, 1u);
+        const uint32_t preH = std::max(m_height / 2, 1u);
+        if (!createTarget(m_prefilterTarget, preW, preH))
             return false;
 
         // Downsample chain
-        w = m_width / 2;
-        h = m_height / 2;
+        w = preW;
+        h = preH;
         for (int i = 0; i < m_mipCount; ++i)
         {
             w = std::max(w / 2, 1u);
@@ -442,8 +459,11 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             UpsamplePass(i);
         }
 
-        // Return the finest upsample level as the bloom texture
-        return m_upsampleChain[0].srv.Get();
+        // Unbind SRVs cleanly after the final pass
+        m_context->PSSetShaderResources(0, 2, nullSRVs);
+
+        // When m_mipCount == 1, no upsample pass runs; return m_mipChain[0] rather than uninitialized m_upsampleChain[0].
+        return (m_mipCount > 1) ? m_upsampleChain[0].srv.Get() : m_mipChain[0].srv.Get();
     }
 
 } // namespace Spark::Graphics

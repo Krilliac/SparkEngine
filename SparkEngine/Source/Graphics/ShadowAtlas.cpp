@@ -57,6 +57,7 @@ namespace Spark::Graphics
     void ShadowAtlas::Shutdown()
     {
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "ShadowAtlas shutting down (%zu tiles)", m_tiles.size());
+        m_gpuAtlasTexture.reset();
         m_tiles.clear();
         m_tileMap.clear();
         m_gridCells.clear();
@@ -120,8 +121,25 @@ namespace Spark::Graphics
                     tile.lastUsedFrame = m_frameIndex;
                     tile.active = true;
 
-                    m_tileMap[lightId] = static_cast<uint32_t>(m_tiles.size());
-                    m_tiles.push_back(tile);
+                    // Reuse an empty tombstone slot from a previously freed tile before growing m_tiles.
+                    uint32_t slotIndex = static_cast<uint32_t>(m_tiles.size());
+                    for (uint32_t idx = 0; idx < static_cast<uint32_t>(m_tiles.size()); ++idx)
+                    {
+                        if (m_tiles[idx].size == 0)
+                        {
+                            slotIndex = idx;
+                            break;
+                        }
+                    }
+                    if (slotIndex < static_cast<uint32_t>(m_tiles.size()))
+                    {
+                        m_tiles[slotIndex] = tile;
+                    }
+                    else
+                    {
+                        m_tiles.push_back(tile);
+                    }
+                    m_tileMap[lightId] = slotIndex;
                     return true;
                 }
             }
@@ -168,18 +186,21 @@ namespace Spark::Graphics
     {
         ShadowAtlasMetrics m;
         m.atlasSize = m_atlasSize;
-        m.totalTiles = static_cast<uint32_t>(m_tiles.size());
         uint32_t usedPixels = 0;
         for (const auto& t : m_tiles)
         {
-            if (t.active)
+            if (t.size > 0)
             {
-                m.activeTiles++;
-                usedPixels += t.size * t.size;
+                m.totalTiles++;
+                if (t.active)
+                {
+                    m.activeTiles++;
+                    usedPixels += t.size * t.size;
+                }
             }
         }
         uint32_t totalPixels = m_atlasSize * m_atlasSize;
-        m.wastedPixels = totalPixels - usedPixels;
+        m.wastedPixels = (totalPixels > usedPixels) ? (totalPixels - usedPixels) : 0u;
         m.utilization = totalPixels > 0 ? static_cast<float>(usedPixels) / totalPixels : 0.0f;
         return m;
     }
@@ -311,7 +332,7 @@ namespace Spark::Graphics
         Spark::RHI::RHITextureDesc desc;
         desc.width = m_atlasSize;
         desc.height = m_atlasSize;
-        desc.format = Spark::RHI::PixelFormat::R32_FLOAT;
+        desc.format = Spark::RHI::PixelFormat::D32_FLOAT;
         desc.type = Spark::RHI::RHITextureType::Texture2D;
         desc.usage = Spark::RHI::RHITextureUsage::DepthStencil | Spark::RHI::RHITextureUsage::ShaderResource;
         desc.clearDepth = 1.0f;
@@ -327,7 +348,7 @@ namespace Spark::Graphics
             return false;
         }
 
-        SPARK_LOG_INFO(Spark::LogCategory::Graphics, "ShadowAtlas GPU depth texture created (%ux%u, R32_FLOAT)",
+        SPARK_LOG_INFO(Spark::LogCategory::Graphics, "ShadowAtlas GPU depth texture created (%ux%u, D32_FLOAT)",
                        m_atlasSize, m_atlasSize);
         return true;
     }
@@ -347,6 +368,8 @@ namespace Spark::Graphics
             return;
         }
 
+        cmdList->SetRenderTargets(nullptr, 0, m_gpuAtlasTexture.get());
+
         Spark::RHI::RHIViewport viewport;
         viewport.x = static_cast<float>(tile->x);
         viewport.y = static_cast<float>(tile->y);
@@ -354,8 +377,14 @@ namespace Spark::Graphics
         viewport.height = static_cast<float>(tile->size);
         viewport.minDepth = 0.0f;
         viewport.maxDepth = 1.0f;
-
         cmdList->SetViewport(viewport);
+
+        Spark::RHI::RHIScissorRect scissor;
+        scissor.left = static_cast<int32_t>(tile->x);
+        scissor.top = static_cast<int32_t>(tile->y);
+        scissor.right = static_cast<int32_t>(tile->x + tile->size);
+        scissor.bottom = static_cast<int32_t>(tile->y + tile->size);
+        cmdList->SetScissorRect(scissor);
     }
 
     Spark::RHI::IRHITexture* ShadowAtlas::GetAtlasTexture() const

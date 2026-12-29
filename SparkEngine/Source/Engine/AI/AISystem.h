@@ -57,6 +57,7 @@
 #include "../ECS/Systems/ECSystems.h"
 #include "BehaviorTree.h"
 #include "NavMesh.h"
+#include "SteeringBehaviors.h"
 #include <unordered_map>
 #include <memory>
 
@@ -405,7 +406,19 @@ namespace Spark::AI
      * @param ai         The AIComponent whose behavior tree is ticked.
      * @param deltaTime  Frame time forwarded to the behavior tree.
      */
-        void UpdateBehavior(AIComponent& ai, float deltaTime);
+        void UpdateBehavior(AIComponent& ai, const Transform& transform, float deltaTime);
+
+        struct LiveAgentEntry
+        {
+            ::EntityID entity = entt::null;
+            DirectX::XMFLOAT3 position{0.0f, 0.0f, 0.0f};
+        };
+
+        struct PerceptionTargetEntry
+        {
+            ::EntityID entity = entt::null;
+            DirectX::XMFLOAT3 position{0.0f, 0.0f, 0.0f};
+        };
 
         /**
      * @brief Named behavior tree templates shared across all agents of a given type.
@@ -423,6 +436,12 @@ namespace Spark::AI
      * never removed (destroyed with the system).
      */
         std::vector<std::unique_ptr<BehaviorTree>> m_behaviorInstances;
+
+        /// Reusable contiguous per-frame buffers (zero steady-state heap allocations).
+        std::vector<LiveAgentEntry> m_liveAgents;
+        std::vector<PerceptionTargetEntry> m_perceptionTargets;
+        std::vector<Obstacle> m_nearbyObstaclesScratch;
+        float m_elapsedTime = 0.0f;
     };
 
 } // namespace Spark::AI

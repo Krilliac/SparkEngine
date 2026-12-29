@@ -21,8 +21,10 @@ void Player::Console_SetHealth(float health)
     m_health = std::max(0.0f, std::min(m_maxHealth, health));
     if (m_health <= 0.0f)
     {
-        // A death that bypasses TakeDamage must not leave a stale protection window.
+        // A death that bypasses TakeDamage must not leave a stale protection window or velocity.
         m_spawnProtectionTimer = 0.0f;
+        m_velocity = {0.0f, 0.0f, 0.0f};
+        m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
         SetActive(false);
     }
     else if (!IsActive())
@@ -115,6 +117,7 @@ void Player::Console_SetPosition(float x, float y, float z)
     }
 
     m_velocity = {0.0f, 0.0f, 0.0f};
+    m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
 
     NotifyStateChange();
     FPS_CONSOLE("Player teleported to (" + std::to_string(x) + ", " + std::to_string(y) + ", " + std::to_string(z) +
@@ -224,7 +227,7 @@ PlayerState Player::GetStateThreadSafe() const
     state.energy = m_energy;
     state.maxEnergy = m_maxEnergy;
     state.position = GetPosition();
-    state.velocity = m_velocity;
+    state.velocity = GetVelocity();
     state.currentWeapon = m_currentWeapon.Type;
     state.currentAmmo = m_currentAmmo;
     state.maxAmmo = m_currentWeapon.MagazineSize;

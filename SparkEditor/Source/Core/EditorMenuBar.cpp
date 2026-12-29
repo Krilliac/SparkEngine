@@ -300,7 +300,7 @@ namespace SparkEditor
         {
             SetPanelVisible("Search", true);
         }
-        if (ImGui::MenuItem(ICON_FA_BOLT " Command Palette", "Ctrl+P"))
+        if (ImGui::MenuItem(ICON_FA_BOLT " Command Palette", "Ctrl+P", false, m_commandPalette != nullptr))
         {
             if (m_commandPalette)
             {
@@ -799,7 +799,7 @@ namespace SparkEditor
             }
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Command Palette", "Ctrl+P") && m_commandPalette)
+        if (ImGui::MenuItem("Command Palette", "Ctrl+P", false, m_commandPalette != nullptr) && m_commandPalette)
         {
             m_commandPalette->Open();
         }
@@ -935,6 +935,55 @@ namespace SparkEditor
         ImGui::EndMenu();
     }
 
+    void EditorUI::RenderToolbarQuickActions()
+    {
+        namespace Ui = Spark::Ui;
+        {
+            Ui::ScopedRoleColor accentText(ImGuiCol_Text, Ui::Role::AccentText);
+            if (Ui::IconButton("##brandWelcome", ICON_FA_BOLT, "Spark Engine Studio — Open Welcome / Start tab"))
+            {
+                OpenStartPage();
+            }
+        }
+        ImGui::SameLine();
+        if (Ui::IconButton("##tbNewScene", ICON_FA_FILE, "New Scene (Ctrl+N)"))
+        {
+            NewScene();
+        }
+        ImGui::SameLine();
+        if (Ui::IconButton("##tbOpenScene", ICON_FA_FOLDER_OPEN, "Open Scene (Ctrl+O)"))
+        {
+            ShowOpenSceneDialog();
+        }
+        ImGui::SameLine();
+        if (Ui::IconButton("##tbSaveScene", ICON_FA_SAVE,
+                           IsSceneModified() ? "Save Scene — unsaved changes (Ctrl+S)" : "Save Scene (Ctrl+S)",
+                           IsSceneModified()))
+        {
+            SaveScene();
+        }
+
+        auto& history = Spark::Editor::CommandHistory::GetInstance();
+        const bool canUndo = history.CanUndo();
+        const bool canRedo = history.CanRedo();
+        const std::string undoTip =
+            canUndo ? ("Undo: " + history.GetUndoDescription() + " (Ctrl+Z)") : "Nothing to undo";
+        const std::string redoTip =
+            canRedo ? ("Redo: " + history.GetRedoDescription() + " (Ctrl+Y)") : "Nothing to redo";
+        ImGui::SameLine();
+        if (Ui::IconButton("##tbUndo", ICON_FA_UNDO, undoTip.c_str(), false, canUndo))
+        {
+            history.Undo();
+        }
+        ImGui::SameLine();
+        if (Ui::IconButton("##tbRedo", ICON_FA_REDO, redoTip.c_str(), false, canRedo))
+        {
+            history.Redo();
+        }
+
+        Ui::ToolbarSeparator();
+    }
+
     void EditorUI::RenderToolbarTransformTools()
     {
         namespace Ui = Spark::Ui;
@@ -967,8 +1016,6 @@ namespace SparkEditor
         {
             ImGui::SetTooltip("Gizmo space: world axes or the selection's local axes");
         }
-
-        Ui::ToolbarSeparator();
     }
 
     void EditorUI::RenderToolbarPlayControls(float btnSize)
@@ -981,11 +1028,16 @@ namespace SparkEditor
         const bool previewing = m_playModeManager.IsInPlayMode();
         const float previewWidth =
             previewing ? ImGui::CalcTextSize("Preview").x + ImGui::GetStyle().FramePadding.x * 4.0f : 0.0f;
-        const float clusterWidth = btnSize + previewWidth;
+        const float launchChipWidth = ImGui::CalcTextSize("Launch (F5)").x + ImGui::GetStyle().FramePadding.x * 2.4f;
+        const float clusterWidth = btnSize + launchChipWidth + previewWidth + ImGui::GetStyle().ItemSpacing.x;
         const float centredX = (ImGui::GetWindowWidth() - clusterWidth) * 0.5f;
-        if (centredX > ImGui::GetCursorPosX())
+        if (centredX > ImGui::GetCursorPosX() + Ui::Px(12.0f))
         {
             ImGui::SetCursorPosX(centredX);
+        }
+        else
+        {
+            Ui::ToolbarSeparator();
         }
 
         {
@@ -1001,6 +1053,19 @@ namespace SparkEditor
             ImGui::SetTooltip("Open Play Control; Launch Game runs actual gameplay in SparkEngine.exe");
         }
 
+        ImGui::SameLine();
+        const float chipOffset = std::max(0.0f, (btnSize - ImGui::GetFrameHeight()) * 0.5f);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + chipOffset);
+        if (ImGui::Button("Launch (F5)##OpenPlayControlLabel"))
+        {
+            SetPanelVisible("PlayControl", true);
+            ShowNotification("Play Control opened — select a module, then Launch Game", "info", 3.0f);
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Open Play Control (F5) to launch an external SparkEngine.exe game session");
+        }
+
         // The state preview is not gameplay; say so beside the button while it runs.
         if (previewing)
         {
@@ -1009,8 +1074,6 @@ namespace SparkEditor
                            "Editor state preview is running. It restores the scene when it stops; it is not "
                            "gameplay.");
         }
-
-        Ui::ToolbarSeparator();
     }
 
     void EditorUI::RenderToolbarSnapControls()
@@ -1026,13 +1089,89 @@ namespace SparkEditor
         {
             Ui::ScopedDisabled disabled(!m_snapEnabled, "Turn snap on to change the increment");
             Ui::ScopedFont mono(Ui::FontRole::Mono);
-            ImGui::SetNextItemWidth(Ui::Em(4.0f));
+            ImGui::SetNextItemWidth(Ui::Em(3.8f));
             ImGui::DragFloat("##SnapVal", &m_snapValue, 0.1f, 0.1f, 100.0f, "%.1f");
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
         {
             ImGui::SetTooltip("Snap increment in world units");
         }
+    }
+
+    void EditorUI::RenderToolbarRightCluster()
+    {
+        namespace Ui = Spark::Ui;
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float iconSide = std::max(Ui::Px(24.0f), ImGui::GetFrameHeight());
+        const float cmdBtnW = ImGui::CalcTextSize(ICON_FA_SEARCH " Ctrl+P").x + style.FramePadding.x * 2.0f;
+        const float themeComboW = Ui::Em(11.4f);
+        const float layoutComboW = Ui::Em(8.5f);
+        const float snapClusterW = iconSide + style.ItemSpacing.x + Ui::Em(3.8f);
+        const float sepW = style.ItemSpacing.x * 2.0f + Ui::Px(2.0f);
+        const float totalRightW =
+            snapClusterW + sepW + cmdBtnW + style.ItemSpacing.x + themeComboW + sepW + layoutComboW + Ui::Px(10.0f);
+
+        const float rightStartX = ImGui::GetWindowWidth() - totalRightW;
+        if (rightStartX > ImGui::GetCursorPosX() + Ui::Px(12.0f))
+        {
+            ImGui::SetCursorPosX(rightStartX);
+        }
+        else
+        {
+            Ui::ToolbarSeparator();
+        }
+
+        const float rowY = ImGui::GetCursorPosY();
+        RenderToolbarSnapControls();
+        Ui::ToolbarSeparator();
+
+        ImGui::SetCursorPosY(rowY);
+        {
+            Ui::ScopedDisabled noPalette(m_commandPalette == nullptr, "Command Palette is not initialized");
+            if (ImGui::Button(ICON_FA_SEARCH " Ctrl+P##tbCommandPalette") && m_commandPalette)
+            {
+                m_commandPalette->Open();
+            }
+        }
+        if (m_commandPalette && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        {
+            ImGui::SetTooltip("Open Command Palette (Ctrl+P)");
+        }
+
+        ImGui::SameLine();
+        ImGui::SetCursorPosY(rowY);
+        char themePreview[96] = {};
+        std::snprintf(themePreview, sizeof(themePreview), "%s  %s", ICON_FA_PALETTE, m_currentTheme.c_str());
+        ImGui::SetNextItemWidth(themeComboW);
+        if (ImGui::BeginCombo("##tbThemePicker", themePreview))
+        {
+            for (const std::string& themeName : EditorTheme::GetAvailableThemes())
+            {
+                const bool isCurrent = (themeName == m_currentTheme);
+                if (ImGui::Selectable(themeName.c_str(), isCurrent))
+                {
+                    ApplyTheme(themeName);
+                }
+                if (isCurrent)
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::Separator();
+            if (ImGui::Selectable(ICON_FA_SLIDERS "  Appearance Settings..."))
+            {
+                OpenAppearanceWindow();
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        {
+            ImGui::SetTooltip("Quick theme switcher");
+        }
+
+        ImGui::SameLine();
+        ImGui::SetCursorPosY(rowY);
+        RenderToolbarLayoutMenu();
     }
 
     void EditorUI::RenderToolbarLayoutMenu()
@@ -1044,7 +1183,7 @@ namespace SparkEditor
         const std::string current = m_preferences.lastLayout.empty() ? "Default" : m_preferences.lastLayout;
         char preview[96];
         std::snprintf(preview, sizeof(preview), "%s  %s", ICON_FA_COLUMNS, current.c_str());
-        ImGui::SetNextItemWidth(Ui::Em(11.0f));
+        ImGui::SetNextItemWidth(Ui::Em(8.5f));
         if (!ImGui::BeginCombo("##layoutMenu", preview, ImGuiComboFlags_HeightLarge))
         {
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
@@ -1120,28 +1259,37 @@ namespace SparkEditor
         const ImGuiWindowFlags toolbarFlags =
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse;
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Ui::Px2(8.0f, EditorToolbarPaddingY));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, Ui::ColV(Ui::Role::SurfaceSunken));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Ui::Px2(10.0f, EditorToolbarPaddingY));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, Ui::Px2(4.0f, 4.0f));
 
         if (ImGui::Begin(EditorToolbarWindowName, nullptr, toolbarFlags))
         {
+            const ImVec2 winPos = ImGui::GetWindowPos();
+            const ImVec2 winSize = ImGui::GetWindowSize();
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(winPos.x, winPos.y + winSize.y - 1.0f),
+                                                ImVec2(winPos.x + winSize.x, winPos.y + winSize.y - 1.0f),
+                                                Ui::Col(Ui::Role::BorderSubtle));
+
             const float btnSize = Ui::Px(EditorToolbarButtonSize);
             // One row: centre every control on the play button's height.
             const float rowTop = ImGui::GetCursorPosY();
             const float controlOffset = std::max(0.0f, (btnSize - ImGui::GetFrameHeight()) * 0.5f);
 
             ImGui::SetCursorPosY(rowTop + controlOffset);
+            RenderToolbarQuickActions();
+            ImGui::SetCursorPosY(rowTop + controlOffset);
             RenderToolbarTransformTools();
+            ImGui::SameLine();
             ImGui::SetCursorPosY(rowTop);
             RenderToolbarPlayControls(btnSize);
-            ImGui::SetCursorPosY(rowTop + controlOffset);
-            RenderToolbarSnapControls();
             ImGui::SameLine();
             ImGui::SetCursorPosY(rowTop + controlOffset);
-            RenderToolbarLayoutMenu();
+            RenderToolbarRightCluster();
         }
         ImGui::End();
         ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor();
     }
 
 } // namespace SparkEditor

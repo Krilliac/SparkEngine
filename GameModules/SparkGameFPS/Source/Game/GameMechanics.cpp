@@ -59,7 +59,7 @@ namespace Spark
             // Instant kill zones
             if (zone.instantKill)
             {
-                player->TakeDamage(99999.0f);
+                player->TakeDamageFrom(99999.0f, zone.center);
                 return;
             }
 
@@ -71,24 +71,24 @@ namespace Spark
                 switch (zone.type)
                 {
                 case DamageZoneType::LAVA:
-                    player->TakeDamage(damage);
+                    player->TakeDamageFrom(damage, zone.center);
                     break;
 
                 case DamageZoneType::ACID:
-                    player->TakeDamage(damage * 0.7f); // Acid is slower but persistent
+                    player->TakeDamageFrom(damage * 0.7f, zone.center); // Acid is slower but persistent
                     break;
 
                 case DamageZoneType::ELECTRIC:
                     // Electric does burst damage every tick
-                    player->TakeDamage(damage * 1.5f);
+                    player->TakeDamageFrom(damage * 1.5f, zone.center);
                     break;
 
                 case DamageZoneType::RADIATION:
-                    player->TakeDamage(damage * 0.5f); // Slow constant damage
+                    player->TakeDamageFrom(damage * 0.5f, zone.center); // Slow constant damage
                     break;
 
                 case DamageZoneType::VOID_ZONE:
-                    player->TakeDamage(99999.0f); // Instant kill
+                    player->TakeDamageFrom(99999.0f, zone.center); // Instant kill
                     break;
                 }
             }

@@ -245,6 +245,7 @@ void SparkGameModule::OnImGui()
     if (!g_game)
         return;
 
+    g_game->RenderHUD();
     g_game->RenderDebugUI();
 }
 

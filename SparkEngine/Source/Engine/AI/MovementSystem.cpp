@@ -90,7 +90,9 @@ namespace Spark::AI
     void RandomWanderGenerator::Initialize([[maybe_unused]] EntityID entity)
     {
         hasTarget = false;
+        reachedTarget = false;
         waitTimer = 0.0f;
+        sampleStep = 0;
     }
 
     bool RandomWanderGenerator::Update([[maybe_unused]] EntityID entity, float deltaTime)
@@ -100,23 +102,26 @@ namespace Spark::AI
             waitTimer += deltaTime;
             if (waitTimer >= waitTime)
             {
-                // Pick a random point within radius (simple pseudo-random using origin)
-                float angle = static_cast<float>(std::fmod(waitTimer * 1234.5f, Spark::AngleUtils::TWO_PI));
-                float r = radius * 0.5f + radius * 0.5f * static_cast<float>(std::fmod(waitTimer * 567.8f, 1.0f));
+                // Pick a deterministic pseudo-random point tethered within radius of the true home origin
+                ++sampleStep;
+                const float goldenAngle = 2.39996323f;
+                float angle = std::fmod(static_cast<float>(sampleStep) * goldenAngle + waitTimer * 1.6180339f,
+                                        Spark::AngleUtils::TWO_PI);
+                float radialFrac = 0.35f + 0.65f * std::fmod(static_cast<float>(sampleStep) * 0.75487766f, 1.0f);
+                float r = radius * radialFrac;
                 targetX = originX + std::cos(angle) * r;
                 targetY = originY;
                 targetZ = originZ + std::sin(angle) * r;
                 hasTarget = true;
+                reachedTarget = false;
             }
             return true;
         }
 
-        // Movement is applied by MovementSystem::Update which reads generator target
-        // and writes to the entity's Transform via ECS
-        float dist = Distance3D(originX, originY, originZ, targetX, targetY, targetZ);
-        if (dist < kArrivalThreshold)
+        if (reachedTarget)
         {
             hasTarget = false;
+            reachedTarget = false;
             waitTimer = 0.0f;
         }
 
@@ -128,6 +133,7 @@ namespace Spark::AI
     void RandomWanderGenerator::Reset([[maybe_unused]] EntityID entity)
     {
         hasTarget = false;
+        reachedTarget = false;
         waitTimer = 0.0f;
     }
 
@@ -187,17 +193,21 @@ namespace Spark::AI
     // PointGenerator
     // =============================================================================
 
-    void PointGenerator::Initialize([[maybe_unused]] EntityID entity) {}
+    void PointGenerator::Initialize([[maybe_unused]] EntityID entity)
+    {
+        completed = false;
+    }
 
     bool PointGenerator::Update([[maybe_unused]] EntityID entity, [[maybe_unused]] float deltaTime)
     {
-        // PointGenerator completes when the entity reaches the target.
-        // The actual movement is applied by MovementSystem::Update reading Transform.
-        return true;
+        return !completed;
     }
 
     void PointGenerator::Finalize([[maybe_unused]] EntityID entity) {}
-    void PointGenerator::Reset([[maybe_unused]] EntityID entity) {}
+    void PointGenerator::Reset([[maybe_unused]] EntityID entity)
+    {
+        completed = false;
+    }
 
     // =============================================================================
     // PatrolGenerator
@@ -206,15 +216,16 @@ namespace Spark::AI
     void PatrolGenerator::Initialize([[maybe_unused]] EntityID entity)
     {
         currentIndex = 0;
+        completed = false;
     }
 
     bool PatrolGenerator::Update([[maybe_unused]] EntityID entity, [[maybe_unused]] float deltaTime)
     {
-        if (waypoints.empty())
+        if (waypoints.empty() || completed)
         {
             return false;
         }
-        return true; // Patrol runs indefinitely when looping
+        return true;
     }
 
     void PatrolGenerator::Finalize([[maybe_unused]] EntityID entity) {}
@@ -222,22 +233,28 @@ namespace Spark::AI
     void PatrolGenerator::Reset([[maybe_unused]] EntityID entity)
     {
         currentIndex = 0;
+        completed = false;
     }
 
     // =============================================================================
     // HomeGenerator
     // =============================================================================
 
-    void HomeGenerator::Initialize([[maybe_unused]] EntityID entity) {}
+    void HomeGenerator::Initialize([[maybe_unused]] EntityID entity)
+    {
+        completed = false;
+    }
 
     bool HomeGenerator::Update([[maybe_unused]] EntityID entity, [[maybe_unused]] float deltaTime)
     {
-        // Completes when entity reaches home position (checked by MovementSystem)
-        return true;
+        return !completed;
     }
 
     void HomeGenerator::Finalize([[maybe_unused]] EntityID entity) {}
-    void HomeGenerator::Reset([[maybe_unused]] EntityID entity) {}
+    void HomeGenerator::Reset([[maybe_unused]] EntityID entity)
+    {
+        completed = false;
+    }
 
     // =============================================================================
     // ChargeGenerator
@@ -314,16 +331,21 @@ namespace Spark::AI
     // WaypointGenerator
     // =============================================================================
 
-    void WaypointGenerator::Initialize([[maybe_unused]] EntityID entity) {}
+    void WaypointGenerator::Initialize([[maybe_unused]] EntityID entity)
+    {
+        completed = false;
+    }
 
     bool WaypointGenerator::Update([[maybe_unused]] EntityID entity, [[maybe_unused]] float deltaTime)
     {
-        // Completes when entity reaches the waypoint (checked by MovementSystem::Update)
-        return true;
+        return !completed;
     }
 
     void WaypointGenerator::Finalize([[maybe_unused]] EntityID entity) {}
-    void WaypointGenerator::Reset([[maybe_unused]] EntityID entity) {}
+    void WaypointGenerator::Reset([[maybe_unused]] EntityID entity)
+    {
+        completed = false;
+    }
 
     // =============================================================================
     // MotionController
@@ -468,20 +490,26 @@ namespace Spark::AI
             case MovementType::RandomWander:
             {
                 auto* wander = Spark::CheckedCast<RandomWanderGenerator*>(gen);
+                if (!wander->originCaptured)
+                {
+                    wander->originX = transform->position.x;
+                    wander->originY = transform->position.y;
+                    wander->originZ = transform->position.z;
+                    wander->originCaptured = true;
+                }
                 if (!wander->hasTarget)
                     break;
+                float dxBefore = wander->targetX - transform->position.x;
+                float dzBefore = wander->targetZ - transform->position.z;
+                if (std::abs(dxBefore) > 0.01f || std::abs(dzBefore) > 0.01f)
+                    transform->rotation.y = std::atan2(dxBefore, dzBefore) * MathUtils::RAD_TO_DEG;
                 float step = speed * deltaTime;
-                MoveToward(transform->position.x, transform->position.y, transform->position.z, wander->targetX,
-                           wander->targetY, wander->targetZ, step);
-                // Update origin tracking so distance check works
-                wander->originX = transform->position.x;
-                wander->originY = transform->position.y;
-                wander->originZ = transform->position.z;
-                // Face movement direction
-                float dx = wander->targetX - transform->position.x;
-                float dz = wander->targetZ - transform->position.z;
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
+                                             wander->targetX, wander->targetY, wander->targetZ, step);
+                if (remaining < kArrivalThreshold)
+                {
+                    wander->reachedTarget = true;
+                }
                 break;
             }
 
@@ -557,15 +585,17 @@ namespace Spark::AI
             case MovementType::Point:
             {
                 auto* point = Spark::CheckedCast<PointGenerator*>(gen);
-                float step = point->speed * deltaTime;
-                float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
-                                             point->targetX, point->targetY, point->targetZ, step);
-                // Face movement direction
                 float dx = point->targetX - transform->position.x;
                 float dz = point->targetZ - transform->position.z;
                 if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
                     transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
-                (void)remaining;
+                float step = point->speed * deltaTime;
+                float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
+                                             point->targetX, point->targetY, point->targetZ, step);
+                if (remaining < kArrivalThreshold)
+                {
+                    point->completed = true;
+                }
                 break;
             }
 
@@ -576,14 +606,13 @@ namespace Spark::AI
                     break;
                 int idx = patrol->currentIndex % static_cast<int>(patrol->waypoints.size());
                 const auto& wp = patrol->waypoints[idx];
-                float step = patrol->speed * deltaTime;
-                float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z, wp[0],
-                                             wp[1], wp[2], step);
-                // Face waypoint
                 float dx = wp[0] - transform->position.x;
                 float dz = wp[2] - transform->position.z;
                 if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
                     transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                float step = patrol->speed * deltaTime;
+                float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z, wp[0],
+                                             wp[1], wp[2], step);
                 // Advance to next waypoint if arrived
                 if (remaining < kArrivalThreshold)
                 {
@@ -591,9 +620,14 @@ namespace Spark::AI
                     if (patrol->currentIndex >= static_cast<int>(patrol->waypoints.size()))
                     {
                         if (patrol->loop)
+                        {
                             patrol->currentIndex = 0;
+                        }
                         else
+                        {
                             patrol->currentIndex = static_cast<int>(patrol->waypoints.size()) - 1;
+                            patrol->completed = true;
+                        }
                     }
                 }
                 break;
@@ -602,13 +636,17 @@ namespace Spark::AI
             case MovementType::Home:
             {
                 auto* home = Spark::CheckedCast<HomeGenerator*>(gen);
-                float step = home->speed * deltaTime;
-                MoveToward(transform->position.x, transform->position.y, transform->position.z, home->homeX,
-                           home->homeY, home->homeZ, step);
                 float dx = home->homeX - transform->position.x;
                 float dz = home->homeZ - transform->position.z;
                 if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
                     transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                float step = home->speed * deltaTime;
+                float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
+                                             home->homeX, home->homeY, home->homeZ, step);
+                if (remaining < kArrivalThreshold)
+                {
+                    home->completed = true;
+                }
                 break;
             }
 
@@ -704,15 +742,17 @@ namespace Spark::AI
             case MovementType::Waypoint:
             {
                 auto* wp = Spark::CheckedCast<WaypointGenerator*>(gen);
-                float step = wp->speed * deltaTime;
-                float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
-                                             wp->targetX, wp->targetY, wp->targetZ, step);
-                // Face movement direction
                 float dx = wp->targetX - transform->position.x;
                 float dz = wp->targetZ - transform->position.z;
                 if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
                     transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
-                (void)remaining;
+                float step = wp->speed * deltaTime;
+                float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
+                                             wp->targetX, wp->targetY, wp->targetZ, step);
+                if (remaining < std::max(0.001f, wp->arrivalThreshold))
+                {
+                    wp->completed = true;
+                }
                 break;
             }
 

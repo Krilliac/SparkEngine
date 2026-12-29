@@ -17,15 +17,19 @@
 
 #include "CommandRegistry.h"
 #include "PipeMessageFramer.h"
-#include <string>
-#include <vector>
-#include <thread>
 #include <atomic>
-#include <mutex>
+#include <chrono>
 #include <deque>
 #include <istream>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <unordered_map>
+#include <vector>
 #ifdef SPARK_PLATFORM_WINDOWS
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #endif // SPARK_PLATFORM_WINDOWS
 
@@ -95,6 +99,11 @@ class ConsoleApp
     // --- Keyboard input helpers (pipe-mode line editing) ---
     void HandleBackspaceKey(std::string& input);           ///< Process Backspace/DEL keypress.
     void HandlePrintableChar(std::string& input, char ch); ///< Process a printable character keypress.
+    void ReplaceInputLine(std::string& input,
+                          const std::string& replacement); ///< Rewrite the in-progress prompt line cleanly.
+    void HandleHistoryNavigation(std::string& input, int& historyCursor, std::string& savedDraft,
+                                 int direction);  ///< Recall older (-1) or newer (+1) history entries.
+    void HandleTabCompletion(std::string& input); ///< Auto-complete local/known command prefixes on Tab.
 
     // --- Display ---
     void PrintLog(const std::wstring& msg);          ///< Print a raw log line to the console.
@@ -129,6 +138,7 @@ class ConsoleApp
     std::thread m_engineInputThread; ///< Background thread reading engine pipe input.
     std::mutex m_outputMutex;        ///< Serializes console output from multiple threads.
     std::mutex m_historyMutex;       ///< Guards m_commandHistory.
+    mutable std::mutex m_aliasMutex; ///< Guards m_aliases across main and keyboard threads.
 
     // --- Commands ---
     CommandRegistry m_commandRegistry;         ///< Locally registered console commands.
@@ -147,6 +157,9 @@ class ConsoleApp
     std::deque<std::wstring> m_messageBuffer; ///< Rolling log buffer for display.
     const size_t MAX_BUFFER_SIZE = 1000;      ///< Maximum retained log lines before oldest are discarded.
     PipeMessageFramer m_pipeMessageFramer;    ///< Retains partial records across byte-stream reads.
+    std::wstring m_lastEngineMessage;         ///< Last engine log line for duplicate burst suppression.
+    int m_duplicateCount = 0;                 ///< Consecutive duplicate count within burst window.
+    std::chrono::steady_clock::time_point m_lastEngineLogTime{}; ///< Timestamp of last engine log line.
 
     // --- Aliases ---
     std::unordered_map<std::string, std::string> m_aliases; ///< Shorthand -> full command mappings.

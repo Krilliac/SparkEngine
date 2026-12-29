@@ -148,6 +148,7 @@ std::shared_ptr<PhysicsBody> PhysicsSystem::CreateBody(const PhysicsBodyDesc& de
 
     // Create the PhysicsBody wrapper
     auto body = std::make_shared<PhysicsBody>(desc, bodyID.GetIndexAndSequenceNumber());
+    body->SetOwningSystem(this);
     body->SetCollisionGroup(desc.collisionGroup);
     body->SetCollisionMask(desc.collisionMask);
 
@@ -195,7 +196,7 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
         // Remove from Jolt world
         auto& bodyInterface = m_joltSystem->GetBodyInterface();
         JPH::BodyID bodyID(body->GetJoltBodyID());
-        if (bodyInterface.IsAdded(bodyID))
+        if (!bodyID.IsInvalid() && bodyInterface.IsAdded(bodyID))
         {
             bodyInterface.RemoveBody(bodyID);
             bodyInterface.DestroyBody(bodyID);
@@ -225,6 +226,8 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
     {
         m_bodies.erase(it);
     }
+
+    body->DetachFromJolt();
 }
 
 void PhysicsSystem::RemoveAllBodies()
@@ -237,11 +240,22 @@ void PhysicsSystem::RemoveAllBodies()
             if (body)
             {
                 JPH::BodyID bodyID(body->GetJoltBodyID());
-                if (bodyInterface.IsAdded(bodyID))
+                if (!bodyID.IsInvalid() && bodyInterface.IsAdded(bodyID))
                 {
                     bodyInterface.RemoveBody(bodyID);
                     bodyInterface.DestroyBody(bodyID);
                 }
+                body->DetachFromJolt();
+            }
+        }
+    }
+    else
+    {
+        for (auto& body : m_bodies)
+        {
+            if (body)
+            {
+                body->DetachFromJolt();
             }
         }
     }
@@ -649,8 +663,14 @@ std::shared_ptr<PhysicsBody> PhysicsSystem::CreateMutableCompoundBody(const Phys
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID bodyID = bodyInterface.CreateAndAddBody(bodySettings, JPH::EActivation::Activate);
+    if (bodyID.IsInvalid())
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Physics, "Failed to create compound Jolt body: %s", desc.name.c_str());
+        return nullptr;
+    }
 
     auto body = std::make_shared<PhysicsBody>(desc, bodyID.GetIndexAndSequenceNumber());
+    body->SetOwningSystem(this);
 
     // Mirror CreateBody(): seed the wrapper's layer bits and register the wrapper as
     // Jolt user data so filtered queries and collision callbacks can classify this body.

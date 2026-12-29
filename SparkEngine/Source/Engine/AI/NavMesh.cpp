@@ -4,6 +4,7 @@
  */
 
 #include "NavMesh.h"
+#include "NavMeshLink.h"
 #include "RecastDetourBackend.h"
 #include "../../Utils/MathUtils.h"
 #include "../../Utils/Validate.h"
@@ -91,6 +92,39 @@ namespace Spark::AI
         std::vector<uint32_t> parents(triCount, UINT32_MAX);
         std::vector<bool> closed(triCount, false);
 
+        // Index enabled off-mesh links from NavMeshLinkSystem so A* can bridge
+        // disconnected NavMesh islands (jumps, ladders, drops, teleporters).
+        struct OffMeshEdge
+        {
+            uint32_t toTri = UINT32_MAX;
+            XMFLOAT3 entryPos{};
+            XMFLOAT3 exitPos{};
+            float cost = 0.0f;
+            bool valid = false;
+        };
+        std::unordered_map<uint32_t, std::vector<OffMeshEdge>> offMeshByTri;
+        const auto& linkSystem = NavMeshLinkSystem::GetInstance();
+        if (linkSystem.GetLinkCount() > 0)
+        {
+            for (const auto& [linkId, link] : linkSystem.GetLinks())
+            {
+                (void)linkId;
+                if (!link.enabled)
+                    continue;
+                const uint32_t triA = FindContainingTriangle(link.startPos);
+                const uint32_t triB = FindContainingTriangle(link.endPos);
+                if (triA == UINT32_MAX || triB == UINT32_MAX || triA == triB)
+                    continue;
+                const float linkCost = HeuristicCost(link.startPos, link.endPos) * std::max(0.01f, link.traversalCost);
+                offMeshByTri[triA].push_back({triB, link.startPos, link.endPos, linkCost, true});
+                if (link.bidirectional)
+                {
+                    offMeshByTri[triB].push_back({triA, link.endPos, link.startPos, linkCost, true});
+                }
+            }
+        }
+        std::vector<OffMeshEdge> chosenOffMesh(triCount);
+
         std::priority_queue<AStarNode, std::vector<AStarNode>, std::greater<AStarNode>> openSet;
 
         gCosts[startTri] = 0.0f;
@@ -118,11 +152,21 @@ namespace Spark::AI
                 std::reverse(triPath.begin(), triPath.end());
 
                 result.path.push_back({request.start, startTri});
-                for (size_t i = 1; i + 1 < triPath.size(); ++i)
+                for (size_t i = 1; i < triPath.size(); ++i)
                 {
-                    if (triPath[i] >= m_navMesh->triangles.size())
+                    const uint32_t currTri = triPath[i];
+                    const uint32_t prevTri = triPath[i - 1];
+                    if (currTri >= m_navMesh->triangles.size())
                         return result;
-                    result.path.push_back({m_navMesh->triangles[triPath[i]].centroid, triPath[i]});
+                    if (chosenOffMesh[currTri].valid)
+                    {
+                        result.path.push_back({chosenOffMesh[currTri].entryPos, prevTri});
+                        result.path.push_back({chosenOffMesh[currTri].exitPos, currTri});
+                    }
+                    else if (i + 1 < triPath.size())
+                    {
+                        result.path.push_back({m_navMesh->triangles[currTri].centroid, currTri});
+                    }
                 }
                 result.path.push_back({request.end, endTri});
                 return result;
@@ -135,7 +179,7 @@ namespace Spark::AI
             const auto& tri = m_navMesh->triangles[current.triIndex];
 
             // Helper lambda to process a neighbor triangle
-            auto processNeighbor = [&](uint32_t neighbor)
+            auto processNeighbor = [&](uint32_t neighbor, float customEdgeCost, const OffMeshEdge* viaLink)
             {
                 if (neighbor == UINT32_MAX || neighbor >= triCount || closed[neighbor])
                     return;
@@ -146,13 +190,16 @@ namespace Spark::AI
                 if ((m_navMesh->triangles[neighbor].flags & request.excludeFlags) != 0)
                     return;
 
-                float edgeCost = HeuristicCost(tri.centroid, m_navMesh->triangles[neighbor].centroid);
+                float edgeCost = (viaLink != nullptr)
+                                     ? customEdgeCost
+                                     : HeuristicCost(tri.centroid, m_navMesh->triangles[neighbor].centroid);
                 float newG = gCosts[current.triIndex] + edgeCost;
 
                 if (newG < gCosts[neighbor])
                 {
                     gCosts[neighbor] = newG;
                     parents[neighbor] = current.triIndex;
+                    chosenOffMesh[neighbor] = (viaLink != nullptr) ? *viaLink : OffMeshEdge{};
                     float newH =
                         HeuristicCost(m_navMesh->triangles[neighbor].centroid, m_navMesh->triangles[endTri].centroid);
                     openSet.push({neighbor, newG, newG + newH, current.triIndex});
@@ -162,13 +209,25 @@ namespace Spark::AI
             // Traverse fixed adjacency (shared edges)
             for (int e = 0; e < 3; ++e)
             {
-                processNeighbor(tri.neighborTriangles[e]);
+                processNeighbor(tri.neighborTriangles[e], 0.0f, nullptr);
             }
 
             // Traverse dynamic adjacency (off-mesh connections, jump links)
             for (uint32_t dynNeighbor : tri.adjacency)
             {
-                processNeighbor(dynNeighbor);
+                processNeighbor(dynNeighbor, 0.0f, nullptr);
+            }
+
+            // Traverse registered NavMeshLinkSystem off-mesh links
+            if (!offMeshByTri.empty())
+            {
+                if (auto linkIt = offMeshByTri.find(current.triIndex); linkIt != offMeshByTri.end())
+                {
+                    for (const auto& linkEdge : linkIt->second)
+                    {
+                        processNeighbor(linkEdge.toTri, linkEdge.cost, &linkEdge);
+                    }
+                }
             }
         }
 
@@ -207,7 +266,38 @@ namespace Spark::AI
         constexpr int kMaxIterations = 512;
         std::vector<bool> visited(m_navMesh->triangles.size(), false);
 
+        const auto findNeighborSharingEdge = [this](const NavTriangle& tri, const XMFLOAT3& ea,
+                                                    const XMFLOAT3& eb) -> uint32_t
+        {
+            const auto matchesVertex = [this](const NavTriangle& other, const XMFLOAT3& target) -> bool
+            {
+                for (uint32_t vIdx : other.indices)
+                {
+                    if (vIdx >= m_navMesh->vertices.size())
+                        continue;
+                    const auto& p = m_navMesh->vertices[vIdx].position;
+                    const float dx = p.x - target.x;
+                    const float dy = p.y - target.y;
+                    const float dz = p.z - target.z;
+                    if (dx * dx + dy * dy + dz * dz < 0.001f)
+                        return true;
+                }
+                return false;
+            };
+
+            for (uint32_t candidate : tri.neighborTriangles)
+            {
+                if (candidate == UINT32_MAX || candidate >= m_navMesh->triangles.size())
+                    continue;
+                const auto& other = m_navMesh->triangles[candidate];
+                if (matchesVertex(other, ea) && matchesVertex(other, eb))
+                    return candidate;
+            }
+            return UINT32_MAX;
+        };
+
         float tProgress = 0.0f;
+        uint32_t prevTri = UINT32_MAX;
 
         for (int iter = 0; iter < kMaxIterations; ++iter)
         {
@@ -258,13 +348,20 @@ namespace Spark::AI
             // Find which edge the ray exits through.
             // Edges: (v0,v1), (v1,v2), (v2,v0)
             const XMFLOAT3* edgeVerts[3][2] = {{&v0, &v1}, {&v1, &v2}, {&v2, &v0}};
-            float bestT = 2.0f; // parameter along the ray, looking for smallest t > tProgress
+            float bestT = 2.0f; // parameter along the ray, looking for smallest t >= tProgress
             int bestEdge = -1;
+            uint32_t bestNeighbor = UINT32_MAX;
 
             for (int e = 0; e < 3; ++e)
             {
                 const XMFLOAT3& ea = *edgeVerts[e][0];
                 const XMFLOAT3& eb = *edgeVerts[e][1];
+
+                // Resolve the true neighbor sharing geometric edge (ea, eb); neighborTriangles
+                // is packed rather than edge-slot-indexed. Never re-cross the entry edge from prevTri.
+                const uint32_t edgeNeighbor = findNeighborSharingEdge(tri, ea, eb);
+                if (prevTri != UINT32_MAX && edgeNeighbor == prevTri)
+                    continue;
 
                 // Intersect ray (start -> end) with edge (ea -> eb) in 2D (XZ plane)
                 float edgeDirX = eb.x - ea.x;
@@ -289,6 +386,7 @@ namespace Spark::AI
                     {
                         bestT = tRay;
                         bestEdge = e;
+                        bestNeighbor = edgeNeighbor;
                     }
                 }
             }
@@ -296,8 +394,8 @@ namespace Spark::AI
             if (bestEdge < 0)
                 break; // Could not find exit edge
 
-            // Check if the ray exits the navmesh at this edge (no neighbor)
-            uint32_t neighborTri = tri.neighborTriangles[bestEdge];
+            // Check if the ray exits the navmesh at this edge (no neighbor sharing bestEdge)
+            uint32_t neighborTri = bestNeighbor;
             if (neighborTri == UINT32_MAX)
             {
                 // Ray hit the navmesh boundary
@@ -329,6 +427,7 @@ namespace Spark::AI
 
             // Move to the neighbor triangle
             tProgress = bestT;
+            prevTri = currentTri;
             currentTri = neighborTri;
         }
 

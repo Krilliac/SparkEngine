@@ -340,14 +340,65 @@ namespace ARPG
 
     bool ARPGDemoEncounter::UsePrimarySkill()
     {
+        return UseSkillById(m_state.primarySkillId);
+    }
+
+    bool ARPGDemoEncounter::UseSkillById(uint32_t skillId)
+    {
         HeroData* hero = m_heroes ? m_heroes->GetHero(m_state.heroId) : nullptr;
-        const SkillData* skill = m_skills ? m_skills->GetSkill(m_state.primarySkillId) : nullptr;
-        if (!hero || !skill || !GetTarget() || hero->mana < skill->manaCost ||
-            !m_skills->UseSkill(hero->heroId, skill->skillId))
+        const SkillData* skill = m_skills ? m_skills->GetSkill(skillId) : nullptr;
+        if (!hero || !skill || !GetTarget() || hero->mana < skill->manaCost)
+            return false;
+        // Auto-learn unlocked class skills when cast from the HUD hotbar
+        const auto learned = m_skills->GetLearnedSkills(hero->heroId);
+        if (std::ranges::find(learned, skillId) == learned.end())
+        {
+            if (!m_skills->LearnSkill(hero->heroId, skillId))
+                return false;
+        }
+        if (!m_skills->UseSkill(hero->heroId, skill->skillId))
             return false;
 
         hero->mana -= skill->manaCost;
-        return ResolveAttack(skill->baseDamage, skill->damageType, true);
+        return ResolveAttack(std::max(1.0f, skill->baseDamage), skill->damageType, true);
+    }
+
+    bool ARPGDemoEncounter::AllocateHeroAttribute(const std::string& attribute)
+    {
+        HeroData* hero = m_heroes ? m_heroes->GetHero(m_state.heroId) : nullptr;
+        if (!hero || hero->freeAttributePoints <= 0)
+            return false;
+        const int before = hero->freeAttributePoints;
+        m_heroes->AllocateAttribute(m_state.heroId, attribute);
+        return hero->freeAttributePoints < before;
+    }
+
+    bool ARPGDemoEncounter::SwitchHeroClass(ARPGHeroClass heroClass)
+    {
+        if (!m_heroes || !m_skills || heroClass >= ARPGHeroClass::Count)
+            return false;
+        static constexpr const char* HeroNames[] = {"Astra", "Lyra", "Morath", "Valen", "Kassia", "Shade"};
+        const uint32_t newHeroId = m_heroes->CreateHero(HeroNames[static_cast<size_t>(heroClass)], heroClass);
+        if (newHeroId == 0)
+            return false;
+        m_state.heroId = newHeroId;
+        m_state.primarySkillId = 0;
+        const HeroData* hero = GetHero();
+        if (hero)
+        {
+            const auto available = m_skills->GetAvailableSkills(hero->heroClass, hero->level);
+            if (!available.empty())
+            {
+                m_state.primarySkillId = available.front()->skillId;
+                for (const SkillData* sk : available)
+                {
+                    if (sk)
+                        m_skills->LearnSkill(hero->heroId, sk->skillId);
+                }
+            }
+        }
+        Restart();
+        return GetTarget() != nullptr;
     }
 
     const HeroData* ARPGDemoEncounter::GetHero() const

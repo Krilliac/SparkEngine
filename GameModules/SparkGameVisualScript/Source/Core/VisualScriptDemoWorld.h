@@ -27,6 +27,21 @@ namespace Spark
 
 namespace Spark::VisualScriptDemo
 {
+    /// Read-only topology summary of one visual-script graph asset for the live node inspector HUD.
+    struct ScriptGraphSummary
+    {
+        std::string className;
+        std::string fileName;
+        uint32_t configuredInstances{0};
+        uint32_t nodeCount{0};
+        uint32_t connectionCount{0};
+        uint32_t variableCount{0};
+        uint32_t sourceLineCount{0};
+        bool hasOnStart{false};
+        bool hasOnUpdate{false};
+        std::string keyOperations;
+    };
+
     /**
      * @brief Loads the five-script manifest and builds (or rolls back) the demo's 11 script entities.
      *
@@ -103,10 +118,15 @@ namespace Spark::VisualScriptDemo
         /// Diagnostic for the most recent failure (empty after a success).
         const std::string& GetLastError() const { return m_lastError; }
 
+        /// Read-only graph topology summaries in manifest order, for the live node inspector HUD.
+        const std::vector<ScriptGraphSummary>& GetGraphSummaries() const { return m_graphSummaries; }
+
       private:
         /// Read, compile and check every manifest file under @p root; fills @p sources by class name.
         bool ReadAndValidateScripts(const std::filesystem::path& root,
                                     std::unordered_map<std::string, std::string>& sources);
+        void RefreshGraphSummaries(const std::filesystem::path& root,
+                                   const std::unordered_map<std::string, std::string>& sources);
         bool AttachScript(EntityID entity, const std::string& className);
         void PlaceKitProps();
         void Fail(const std::string& message);
@@ -116,6 +136,7 @@ namespace Spark::VisualScriptDemo
         Spark::IEngineContext* m_context;
         std::filesystem::path m_scriptRoot;
         std::unordered_map<std::string, std::string> m_scriptSources;
+        std::vector<ScriptGraphSummary> m_graphSummaries;
         std::vector<EntityID> m_entities;
         std::vector<EntityID> m_kitProps;
         std::string m_lastError;

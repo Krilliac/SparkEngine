@@ -225,6 +225,7 @@ namespace Spark::Graphics
         // GPU resources
         std::unique_ptr<Spark::RHI::IRHITexture> m_gpuFogVolumeTexture; ///< 3D texture for integrated fog grid
         std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuConstantBuffer;    ///< Constant buffer for fog settings
+        std::vector<uint16_t> m_uploadScratchFp16; ///< Reusable RGBA16F packing buffer (zero per-frame allocations)
     };
 
 } // namespace Spark::Graphics

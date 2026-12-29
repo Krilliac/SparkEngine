@@ -90,6 +90,9 @@ namespace SparkEditor
       private:
         void RenderToolbar();
         void RenderGameContent();
+        void RenderViewportChrome(const ImVec2& pos, const ImVec2& viewportSize, bool hasActiveCamera,
+                                  float activeCameraFov) const;
+        void SyncFromSceneCamera();
         /// @brief Draw the simulated FPS HUD over the content area starting at @p areaMin, @p areaSize large.
         void RenderFPSHUD(const ImVec2& areaMin, const ImVec2& areaSize);
         void HandleInput(float deltaTime);

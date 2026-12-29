@@ -311,6 +311,11 @@ JPH::PhysicsSystem* PhysicsBody::ContextJoltSystem()
     return nullptr;
 }
 
+JPH::PhysicsSystem* PhysicsBody::ResolveJoltSystem() const noexcept
+{
+    return nullptr;
+}
+
 // ============================================================================
 // PhysicsConstraint — stub
 // ============================================================================
@@ -361,6 +366,13 @@ void PhysicsSystem::Shutdown()
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
     SPARK_LOG_INFO(Spark::LogCategory::Physics, "PhysicsSystem stub shutting down");
+    for (auto& body : m_bodies)
+    {
+        if (body)
+        {
+            body->DetachFromJolt();
+        }
+    }
     m_bodies.clear();
     m_constraints.clear();
     m_namedBodies.clear();
@@ -396,6 +408,7 @@ XMFLOAT3 PhysicsSystem::GetGravity() const
 std::shared_ptr<PhysicsBody> PhysicsSystem::CreateBody(const PhysicsBodyDesc& desc)
 {
     auto body = std::make_shared<PhysicsBody>(desc, 0);
+    body->SetOwningSystem(this);
     body->SetCollisionGroup(desc.collisionGroup);
     body->SetCollisionMask(desc.collisionMask);
     m_bodies.push_back(body);
@@ -415,10 +428,18 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
         m_namedBodies.erase(body->GetName());
     }
     m_bodies.erase(std::remove(m_bodies.begin(), m_bodies.end(), body), m_bodies.end());
+    body->DetachFromJolt();
 }
 
 void PhysicsSystem::RemoveAllBodies()
 {
+    for (auto& body : m_bodies)
+    {
+        if (body)
+        {
+            body->DetachFromJolt();
+        }
+    }
     m_bodies.clear();
     m_namedBodies.clear();
     m_bodyIDMap.clear();

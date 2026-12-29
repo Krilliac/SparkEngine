@@ -92,14 +92,23 @@ class SPARK_GAME_API Enemy : public GameObject
     /** @brief Get the enemy type */
     EnemyType GetType() const { return m_type; }
 
+    /** @brief Human-readable archetype name for HUD kill feed and telemetry */
+    static const char* GetArchetypeName(EnemyType type);
+
+    /** @brief Apply wave composition health, damage, and speed multipliers */
+    void ApplyWaveScaling(float healthMultiplier, float damageMultiplier, float speedMultiplier);
+
     /** @brief Set patrol waypoints (replaces current behavior with patrol+combat) */
     void SetPatrolPoints(const std::vector<DirectX::XMFLOAT3>& points);
 
   private:
     void BuildBehaviorTree();
     void UpdatePerception(float dt);
-    void MoveToward(const DirectX::XMFLOAT3& target, float dt);
+    void MoveToward(const DirectX::XMFLOAT3& target, float dt, float flankAngleRadians = 0.0f);
     void MoveAwayFrom(const DirectX::XMFLOAT3& target, float dt);
+    void StrafeAround(const DirectX::XMFLOAT3& target, float dt, float radialBias = 0.0f);
+    void ApplyAllySeparation(float dt);
+    Enemy* FindMostInjuredAlly() const;
     void FaceTarget(const DirectX::XMFLOAT3& target, float dt);
     void Attack(float dt);
     void HealNearby(float dt);
@@ -120,10 +129,14 @@ class SPARK_GAME_API Enemy : public GameObject
     float m_attackCooldown{1.0f};
     float m_attackTimer{0.0f};
 
-    // Movement
+    // Movement & tactical steering
     DirectX::XMFLOAT3 m_velocity{};
     float m_moveSpeed{5.0f};
     float m_turnSpeed{180.0f};
+    float m_strafePhase{0.0f};
+    float m_flankSign{1.0f};
+    float m_reactionRemaining{0.0f};
+    bool m_hadTargetLastTick{false};
 
     // Medic-specific
     float m_healRange{15.0f};

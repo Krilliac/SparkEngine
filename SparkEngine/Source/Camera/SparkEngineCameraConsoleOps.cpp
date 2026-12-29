@@ -217,18 +217,21 @@ void SparkEngineCamera::Console_LookAt(float targetX, float targetY, float targe
 
         // Calculate direction from camera to target
         XMFLOAT3 target(targetX, targetY, targetZ);
-        XMVECTOR direction = XMVectorSubtract(XMLoadFloat3(&target), XMLoadFloat3(&m_position));
-        direction = XMVector3Normalize(direction);
+        XMVECTOR rawDelta = XMVectorSubtract(XMLoadFloat3(&target), XMLoadFloat3(&m_position));
+        if (XMVectorGetX(XMVector3LengthSq(rawDelta)) > 1e-12f)
+        {
+            XMVECTOR direction = XMVector3Normalize(rawDelta);
 
-        // Calculate yaw and pitch from direction vector
-        XMFLOAT3 dir;
-        XMStoreFloat3(&dir, direction);
+            // Calculate yaw and pitch from direction vector (clamp asin input against fast-rsqrt overshoot)
+            XMFLOAT3 dir;
+            XMStoreFloat3(&dir, direction);
 
-        m_yaw = atan2f(dir.x, dir.z);
-        m_pitch = asinf(-dir.y);
+            m_yaw = atan2f(dir.x, dir.z);
+            m_pitch = asinf(std::clamp(-dir.y, -1.0f, 1.0f));
 
-        // Clamp pitch
-        m_pitch = std::clamp(m_pitch, -XM_PIDIV2 + 0.01f, XM_PIDIV2 - 0.01f);
+            // Clamp pitch
+            m_pitch = std::clamp(m_pitch, -XM_PIDIV2 + 0.01f, XM_PIDIV2 - 0.01f);
+        }
 
         UpdateViewMatrix();
     }

@@ -169,41 +169,98 @@ CollisionResult CollisionSystem::RayVsSphere(const Ray& ray, const BoundingSpher
 CollisionResult CollisionSystem::RayVsBox(const Ray& ray, const BoundingBox& box)
 {
     CollisionResult res;
-    XMVECTOR o = XMLoadFloat3(&ray.Origin);
-    XMVECTOR d = XMVector3Normalize(XMLoadFloat3(&ray.Direction));
-    // Manual component intersection
-    float ox = ray.Origin.x, oy = ray.Origin.y, oz = ray.Origin.z;
-    float dx = ray.Direction.x, dy = ray.Direction.y, dz = ray.Direction.z;
-    constexpr float epsilon = 1e-8f;
-    float invX = (fabsf(dx) > epsilon) ? (1.0f / dx) : ((dx >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-    float invY = (fabsf(dy) > epsilon) ? (1.0f / dy) : ((dy >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-    float invZ = (fabsf(dz) > epsilon) ? (1.0f / dz) : ((dz >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-
-    float t1x = (box.Min.x - ox) * invX;
-    float t2x = (box.Max.x - ox) * invX;
-    float tminx = std::min(t1x, t2x), tmaxx = std::max(t1x, t2x);
-
-    float t1y = (box.Min.y - oy) * invY;
-    float t2y = (box.Max.y - oy) * invY;
-    float tminy = std::min(t1y, t2y), tmaxy = std::max(t1y, t2y);
-
-    float t1z = (box.Min.z - oz) * invZ;
-    float t2z = (box.Max.z - oz) * invZ;
-    float tminz = std::min(t1z, t2z), tmaxz = std::max(t1z, t2z);
-
-    float tmin = std::max({tminx, tminy, tminz, 0.0f});
-    float tmax = std::min({tmaxx, tmaxy, tmaxz, FLT_MAX});
-    if (tmin > tmax)
+    const float dirLenSq =
+        ray.Direction.x * ray.Direction.x + ray.Direction.y * ray.Direction.y + ray.Direction.z * ray.Direction.z;
+    if (dirLenSq < 1e-16f)
         return res;
 
+    const float invDirLen = 1.0f / sqrtf(dirLenSq);
+    const float dx = ray.Direction.x * invDirLen;
+    const float dy = ray.Direction.y * invDirLen;
+    const float dz = ray.Direction.z * invDirLen;
+
+    const float ox = ray.Origin.x;
+    const float oy = ray.Origin.y;
+    const float oz = ray.Origin.z;
+
+    constexpr float epsilon = 1e-8f;
+    float tminx = -FLT_MAX, tmaxx = FLT_MAX;
+    if (fabsf(dx) > epsilon)
+    {
+        float invX = 1.0f / dx;
+        float t1 = (box.Min.x - ox) * invX;
+        float t2 = (box.Max.x - ox) * invX;
+        tminx = std::min(t1, t2);
+        tmaxx = std::max(t1, t2);
+    }
+    else if (ox < box.Min.x || ox > box.Max.x)
+    {
+        return res;
+    }
+
+    float tminy = -FLT_MAX, tmaxy = FLT_MAX;
+    if (fabsf(dy) > epsilon)
+    {
+        float invY = 1.0f / dy;
+        float t1 = (box.Min.y - oy) * invY;
+        float t2 = (box.Max.y - oy) * invY;
+        tminy = std::min(t1, t2);
+        tmaxy = std::max(t1, t2);
+    }
+    else if (oy < box.Min.y || oy > box.Max.y)
+    {
+        return res;
+    }
+
+    float tminz = -FLT_MAX, tmaxz = FLT_MAX;
+    if (fabsf(dz) > epsilon)
+    {
+        float invZ = 1.0f / dz;
+        float t1 = (box.Min.z - oz) * invZ;
+        float t2 = (box.Max.z - oz) * invZ;
+        tminz = std::min(t1, t2);
+        tmaxz = std::max(t1, t2);
+    }
+    else if (oz < box.Min.z || oz > box.Max.z)
+    {
+        return res;
+    }
+
+    const float tEnter = std::max({tminx, tminy, tminz});
+    const float tExit = std::min({tmaxx, tmaxy, tmaxz});
+    if (tEnter > tExit || tExit < 0.0f)
+        return res;
+
+    const float tHit = std::max(tEnter, 0.0f);
     res.Hit = true;
-    res.Distance = tmin;
-    XMVECTOR pt = XMVectorAdd(o, XMVectorScale(d, tmin));
-    XMStoreFloat3(&res.Point, pt);
-    XMFLOAT3 center = box.GetCenter();
-    XMVECTOR cen = XMLoadFloat3(&center);
-    XMVECTOR n = XMVector3Normalize(XMVectorSubtract(pt, cen));
-    XMStoreFloat3(&res.Normal, n);
+    res.Distance = tHit;
+    res.Point = XMFLOAT3(ox + dx * tHit, oy + dy * tHit, oz + dz * tHit);
+
+    // True AABB slab face normal (outward axis-aligned unit normal of the hit face)
+    if (tEnter >= 0.0f)
+    {
+        if (tminx >= tminy && tminx >= tminz)
+            res.Normal = XMFLOAT3((dx > 0.0f) ? -1.0f : 1.0f, 0.0f, 0.0f);
+        else if (tminy >= tminx && tminy >= tminz)
+            res.Normal = XMFLOAT3(0.0f, (dy > 0.0f) ? -1.0f : 1.0f, 0.0f);
+        else
+            res.Normal = XMFLOAT3(0.0f, 0.0f, (dz > 0.0f) ? -1.0f : 1.0f);
+    }
+    else
+    {
+        // Origin inside box: point normal outward along nearest face to origin
+        XMFLOAT3 center = box.GetCenter();
+        XMFLOAT3 extents = box.GetExtents();
+        float penX = extents.x - fabsf(ox - center.x);
+        float penY = extents.y - fabsf(oy - center.y);
+        float penZ = extents.z - fabsf(oz - center.z);
+        if (penX <= penY && penX <= penZ)
+            res.Normal = XMFLOAT3((ox >= center.x) ? 1.0f : -1.0f, 0.0f, 0.0f);
+        else if (penY <= penX && penY <= penZ)
+            res.Normal = XMFLOAT3(0.0f, (oy >= center.y) ? 1.0f : -1.0f, 0.0f);
+        else
+            res.Normal = XMFLOAT3(0.0f, 0.0f, (oz >= center.z) ? 1.0f : -1.0f);
+    }
     return res;
 }
 
@@ -281,13 +338,16 @@ XMFLOAT3 CollisionSystem::ClosestPointOnBox(const XMFLOAT3& pt, const BoundingBo
 
 XMFLOAT3 CollisionSystem::ClosestPointOnSphere(const XMFLOAT3& pt, const BoundingSphere& s)
 {
-    XMVECTOR c = XMLoadFloat3(&s.Center);
-    XMVECTOR p = XMLoadFloat3(&pt);
-    XMVECTOR dir = XMVector3Normalize(XMVectorSubtract(p, c));
-    XMVECTOR cp = XMVectorAdd(c, XMVectorScale(dir, s.Radius));
-    XMFLOAT3 out;
-    XMStoreFloat3(&out, cp);
-    return out;
+    const float dx = pt.x - s.Center.x;
+    const float dy = pt.y - s.Center.y;
+    const float dz = pt.z - s.Center.z;
+    const float lenSq = dx * dx + dy * dy + dz * dz;
+    if (lenSq < 1e-12f)
+    {
+        return XMFLOAT3(s.Center.x + s.Radius, s.Center.y, s.Center.z);
+    }
+    const float invLen = s.Radius / sqrtf(lenSq);
+    return XMFLOAT3(s.Center.x + dx * invLen, s.Center.y + dy * invLen, s.Center.z + dz * invLen);
 }
 
 float CollisionSystem::DistancePointToPlane(const XMFLOAT3& pt, const XMFLOAT3& pp, const XMFLOAT3& pn)
@@ -640,71 +700,44 @@ CollisionResult CollisionSystem::SweepBoxVsBox(const BoundingBox& moving, const 
     CollisionResult result;
     hitTime = 0.0f;
 
+    const float velLenSq = velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z;
+    if (velLenSq < 1e-10f)
+    {
+        ContactManifold manifold;
+        if (BoxVsBox(moving, target, manifold))
+        {
+            result.Hit = true;
+            result.Distance = 0.0f;
+            result.Point = manifold.ContactPoints[0];
+            // Manifold normal points A -> B (moving -> target); sweep surface normal opposes moving box
+            result.Normal = XMFLOAT3(-manifold.Normal.x, -manifold.Normal.y, -manifold.Normal.z);
+            hitTime = 0.0f;
+        }
+        return result;
+    }
+
     // Minkowski sum: expand the target box by the moving box's half-extents
     XMFLOAT3 movExt = moving.GetExtents();
     BoundingBox expanded(XMFLOAT3(target.Min.x - movExt.x, target.Min.y - movExt.y, target.Min.z - movExt.z),
                          XMFLOAT3(target.Max.x + movExt.x, target.Max.y + movExt.y, target.Max.z + movExt.z));
 
-    // Ray from moving box center along velocity against expanded box
-    XMFLOAT3 movCenter = moving.GetCenter();
-
-    constexpr float epsilon = 1e-8f;
-    float invX = (std::abs(velocity.x) > epsilon) ? (1.0f / velocity.x)
-                                                  : ((velocity.x >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-    float invY = (std::abs(velocity.y) > epsilon) ? (1.0f / velocity.y)
-                                                  : ((velocity.y >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-    float invZ = (std::abs(velocity.z) > epsilon) ? (1.0f / velocity.z)
-                                                  : ((velocity.z >= 0.0f) ? (1.0f / epsilon) : (-1.0f / epsilon));
-
-    float t1x = (expanded.Min.x - movCenter.x) * invX;
-    float t2x = (expanded.Max.x - movCenter.x) * invX;
-    float tMinX = std::min(t1x, t2x);
-    float tMaxX = std::max(t1x, t2x);
-
-    float t1y = (expanded.Min.y - movCenter.y) * invY;
-    float t2y = (expanded.Max.y - movCenter.y) * invY;
-    float tMinY = std::min(t1y, t2y);
-    float tMaxY = std::max(t1y, t2y);
-
-    float t1z = (expanded.Min.z - movCenter.z) * invZ;
-    float t2z = (expanded.Max.z - movCenter.z) * invZ;
-    float tMinZ = std::min(t1z, t2z);
-    float tMaxZ = std::max(t1z, t2z);
-
-    float tEnter = std::max({tMinX, tMinY, tMinZ});
-    float tExit = std::min({tMaxX, tMaxY, tMaxZ});
-
-    // No intersection or entirely behind
-    if (tEnter > tExit || tExit < 0.0f || tEnter > 1.0f)
+    Ray ray(moving.GetCenter(), velocity);
+    CollisionResult rayHit = RayVsBox(ray, expanded);
+    if (!rayHit.Hit)
         return result;
 
-    // If tEnter < 0, boxes are already overlapping
-    float t = std::max(tEnter, 0.0f);
+    const float velLen = sqrtf(velLenSq);
+    const float t = rayHit.Distance / velLen;
+    if (t < 0.0f || t > 1.0f)
+        return result;
 
     hitTime = t;
     result.Hit = true;
+    result.Distance = rayHit.Distance;
+    result.Normal = rayHit.Normal;
 
-    // Compute contact point: center of moving box at hit time
-    XMFLOAT3 hitCenter(movCenter.x + velocity.x * t, movCenter.y + velocity.y * t, movCenter.z + velocity.z * t);
-
-    result.Point = hitCenter;
-
-    // Determine the normal based on which axis had the latest entry
-    float velLen = sqrtf(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
-    result.Distance = t * velLen;
-
-    if (tMinX >= tMinY && tMinX >= tMinZ)
-    {
-        result.Normal = XMFLOAT3((velocity.x > 0.0f) ? -1.0f : 1.0f, 0.0f, 0.0f);
-    }
-    else if (tMinY >= tMinX && tMinY >= tMinZ)
-    {
-        result.Normal = XMFLOAT3(0.0f, (velocity.y > 0.0f) ? -1.0f : 1.0f, 0.0f);
-    }
-    else
-    {
-        result.Normal = XMFLOAT3(0.0f, 0.0f, (velocity.z > 0.0f) ? -1.0f : 1.0f);
-    }
-
+    const XMFLOAT3 movCenter = moving.GetCenter();
+    const XMFLOAT3 hitCenter(movCenter.x + velocity.x * t, movCenter.y + velocity.y * t, movCenter.z + velocity.z * t);
+    result.Point = ClosestPointOnBox(hitCenter, target);
     return result;
 }

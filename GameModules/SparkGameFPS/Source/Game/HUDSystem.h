@@ -19,10 +19,27 @@
 #include <Spark/GameTypes.h>
 
 // Forward declarations
+class Game;
 class Player;
 
 namespace Spark
 {
+    class ClassSystem;
+    class GameMode;
+    class LootSystem;
+    class ProgressionSystem;
+    class RespawnSystem;
+    class WaveSpawner;
+
+    /**
+     * @brief Visual tier of hit-confirmation X-marker around the reticle
+     */
+    enum class HitMarkerTier
+    {
+        Body,     ///< Crisp white X-ticks (non-lethal body hit)
+        Critical, ///< Gold/amber X-ticks (critical / headshot hit)
+        Kill      ///< Expanded crimson X-ticks (confirmed elimination)
+    };
 
     /**
  * @brief Crosshair style options
@@ -325,9 +342,20 @@ namespace Spark
         // === Hit Marker ===
 
         void ShowHitMarker(bool headshot = false);
+        void ShowKillHitMarker(bool headshot = false);
         bool IsHitMarkerVisible() const { return m_hitMarkerTimer > 0.0f; }
         bool IsHitMarkerHeadshot() const { return m_hitMarkerHeadshot; }
+        HitMarkerTier GetHitMarkerTier() const { return m_hitMarkerTier; }
         float GetHitMarkerAlpha() const;
+
+        // === Damage Flash & Multi-Kill Combo ===
+
+        void TriggerDamageFlash(float intensity);
+        float GetDamageFlashAlpha() const;
+        void RegisterComboKill(bool headshot = false);
+        int GetComboCount() const { return m_comboCount; }
+        int GetBestCombo() const { return m_bestCombo; }
+        float GetComboTimeRemaining() const { return m_comboTimer; }
 
         // === Low Health Effects ===
 
@@ -393,6 +421,16 @@ namespace Spark
      */
         void SetCurrentClass(SparkEditor::PlayerClass classType) { m_currentClass = classType; }
 
+        /**
+         * @brief Render the in-game tactical FPS HUD and optional pause/loadout overlay via ImGui.
+         *
+         * Uses Spark::Ui::Sdk runtime theme tokens on a non-interactive background overlay
+         * during active play so mouse-look and keyboard controls are never intercepted.
+         */
+        void RenderImGui(Game* game, const WaveSpawner* waveSpawner, const GameMode* gameMode,
+                         const ProgressionSystem* progression, const LootSystem* lootSystem,
+                         const RespawnSystem* respawnSystem, const ClassSystem* classSystem, bool isPaused);
+
       private:
         Player* m_player = nullptr;
         HUDConfig m_config;
@@ -419,8 +457,21 @@ namespace Spark
 
         // Hit marker
         float m_hitMarkerTimer = 0.0f;
+        float m_hitMarkerMaxDuration = 0.18f;
         bool m_hitMarkerHeadshot = false;
-        static constexpr float HIT_MARKER_DURATION = 0.3f;
+        HitMarkerTier m_hitMarkerTier = HitMarkerTier::Body;
+        static constexpr float HIT_MARKER_BODY_DURATION = 0.18f;
+        static constexpr float HIT_MARKER_CRIT_DURATION = 0.24f;
+        static constexpr float HIT_MARKER_KILL_DURATION = 0.32f;
+
+        // Damage flash & combo streak
+        float m_damageFlashTimer = 0.0f;
+        float m_damageFlashIntensity = 0.0f;
+        static constexpr float DAMAGE_FLASH_DURATION = 0.35f;
+        int m_comboCount = 0;
+        int m_bestCombo = 0;
+        float m_comboTimer = 0.0f;
+        static constexpr float COMBO_WINDOW_SECONDS = 4.5f;
 
         // Low health effects
         float m_lowHealthVignette = 0.0f;

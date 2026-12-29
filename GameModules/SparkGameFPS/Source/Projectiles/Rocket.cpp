@@ -17,8 +17,9 @@ Rocket::Rocket() : m_explosionRadius(5.0f), m_hasExploded(false), m_trailTimer(0
     m_speed = 30.0f;
     m_maxLifeTime = 10.0f;
 
-    // Enable gravity with reduced scale
-    SetGravity(true, 0.3f);
+    // Rocket motor: zero aerodynamic drag loss and minimal gravity drop
+    SetGravity(true, 0.08f);
+    SetDragFactor(1.0f);
 
     XMFLOAT3 scale{0.2f, 0.2f, 0.8f};
     FPS_REQUIRE_MSG(scale.x > 0 && scale.y > 0 && scale.z > 0, "Rocket scale must be positive");
@@ -38,6 +39,14 @@ HRESULT Rocket::Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 void Rocket::Update(float deltaTime)
 {
     FPS_REQUIRE_MSG(deltaTime >= 0.0f && std::isfinite(deltaTime), "Invalid deltaTime in Rocket::Update");
+    if (m_active && m_lifeTime < 0.45f)
+    {
+        // Sustained thruster boost during initial flight phase
+        const float boost = 1.0f + 0.35f * deltaTime;
+        m_velocity.x *= boost;
+        m_velocity.y *= boost;
+        m_velocity.z *= boost;
+    }
     Projectile::Update(deltaTime);
 
     // Trail effect: record positions at intervals for visual trail rendering
@@ -96,6 +105,7 @@ void Rocket::Explode(const XMFLOAT3& position)
     FPS_REQUIRE_MSG(!m_hasExploded, "Rocket exploded multiple times");
     FPS_LOG_INFO("Rocket exploded at ({:.1f}, {:.1f}, {:.1f})", position.x, position.y, position.z);
     m_hasExploded = true;
+    RecordDetonation(position, m_explosionRadius, /*quadraticFalloff*/ false);
 
     // Apply area damage to all physics bodies within explosion radius
     if (m_physicsSystem)

@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <map>
+#include <string>
 #include <utility>
 
 namespace Spark
@@ -46,13 +47,16 @@ namespace RTS
         void SelectUnitType(RTSUnitType type);
         void SelectArmy();
         bool MoveSelection(float x, float y, bool queued = false);
+        bool AttackMoveSelection(float x, float y, bool queued = false);
         bool HoldSelection();
         bool StopSelection();
         bool TrainMarine();
+        bool TrainUnit(RTSUnitType unitType);
 
       private:
         bool IsPressed(int key, bool& heldState) const;
         void DrawBattlefield();
+        void DrawCommandSidebar();
         void RemoveKitProps();
 
         Spark::IEngineContext* m_context{nullptr};
@@ -73,6 +77,7 @@ namespace RTS
         bool m_holdHeld{false};
         bool m_stopHeld{false};
         bool m_restartHeld{false};
+        std::string m_lastOrderFeedback{"Ready for orders"};
     };
 
 } // namespace RTS

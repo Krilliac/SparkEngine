@@ -100,6 +100,11 @@ void CharacterController::Update(float deltaTime, const XMFLOAT3& gravity)
         }
     }
 
+    if (deltaTime <= 0.0f || !std::isfinite(deltaTime))
+    {
+        return;
+    }
+
     if (!m_joltCharacter || !m_physicsSystem || !m_physicsSystem->GetJoltSystem())
     {
         return;
@@ -108,8 +113,17 @@ void CharacterController::Update(float deltaTime, const XMFLOAT3& gravity)
     auto* character = m_joltCharacter.get();
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
 
-    // Extended update handles gravity, ground detection, and sliding
+    // Extended update handles gravity, ground detection, stairs, and sliding.
+    // Align floor-stick and stair-step vectors with the character's current up axis
+    // so custom gravity zones (SetUp) work rather than assuming hardcoded +Y.
     JPH::CharacterVirtual::ExtendedUpdateSettings updateSettings;
+    JPH::Vec3 upVec = character->GetUp();
+    if (upVec.LengthSq() > 1e-6f)
+    {
+        upVec = upVec.Normalized();
+        updateSettings.mStickToFloorStepDown = -upVec * 0.5f;
+        updateSettings.mWalkStairsStepUp = upVec * 0.4f;
+    }
 
     // Use the broadphase and object layer pair filters from the physics system
     JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter(joltSystem->GetObjectVsBroadPhaseLayerFilter(),

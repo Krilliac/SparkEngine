@@ -325,13 +325,14 @@ namespace Spark::Graphics
             float dz = std::max({boundsMin.z - position.z, position.z - boundsMax.z, 0.0f});
             float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
 
-            if (distance > blendDistance)
-                return 0.0f;
+            const float effectiveBlend = std::max(blendDistance, 0.0f);
             if (distance <= 0.0f)
                 return weight;
+            if (distance > effectiveBlend || effectiveBlend <= 1.0e-6f)
+                return 0.0f;
 
             // Smooth blend over the blend distance
-            float t = 1.0f - (distance / blendDistance);
+            float t = 1.0f - (distance / effectiveBlend);
             return t * t * (3.0f - 2.0f * t) * weight; // Smoothstep
         }
     };
@@ -380,6 +381,7 @@ namespace Spark::Graphics
         void Shutdown()
         {
             m_volumes.clear();
+            m_activeScratch.clear();
             m_initialized = false;
         }
 
@@ -426,30 +428,28 @@ namespace Spark::Graphics
             // Reset stack to defaults
             m_stack = {};
 
-            // Collect active volumes with their blend factors, sorted by priority
-            struct ActiveVolume
+            // Collect active volumes into reusable scratch buffer (zero per-frame heap allocs)
+            m_activeScratch.clear();
+            if (m_activeScratch.capacity() < m_volumes.size())
             {
-                Volume* volume;
-                float blendFactor;
-            };
-            std::vector<ActiveVolume> active;
-            active.reserve(m_volumes.size());
+                m_activeScratch.reserve(m_volumes.size());
+            }
 
             for (const auto& vol : m_volumes)
             {
                 float factor = vol->CalculateBlendFactor(cameraPosition);
                 if (factor > 0.001f)
                 {
-                    active.push_back({vol.get(), factor});
+                    m_activeScratch.push_back({vol.get(), factor});
                 }
             }
 
             // Sort by priority (lowest first so highest overwrites)
-            std::sort(active.begin(), active.end(), [](const ActiveVolume& a, const ActiveVolume& b)
+            std::sort(m_activeScratch.begin(), m_activeScratch.end(), [](const ActiveVolume& a, const ActiveVolume& b)
                       { return a.volume->priority < b.volume->priority; });
 
             // Blend each active volume into the stack
-            for (const auto& av : active)
+            for (const auto& av : m_activeScratch)
             {
                 float t = av.blendFactor;
 
@@ -501,7 +501,14 @@ namespace Spark::Graphics
         }
 
       private:
+        struct ActiveVolume
+        {
+            Volume* volume = nullptr;
+            float blendFactor = 0.0f;
+        };
+
         std::vector<std::unique_ptr<Volume>> m_volumes;
+        std::vector<ActiveVolume> m_activeScratch;
         VolumeStack m_stack;
         bool m_initialized = false;
     };

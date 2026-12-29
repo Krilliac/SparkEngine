@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Spark::AI
 {
@@ -111,8 +112,7 @@ namespace Spark::AI
     // ORCA Solver
     // =========================================================================
 
-    // Intentional: deltaTime reserved for future dynamic time-horizon scaling
-    std::vector<AvoidanceResult> CollisionAvoidanceSystem::Solve([[maybe_unused]] float deltaTime) const
+    std::vector<AvoidanceResult> CollisionAvoidanceSystem::Solve(float deltaTime) const
     {
         std::vector<AvoidanceResult> results;
         results.reserve(m_agents.size());
@@ -122,89 +122,131 @@ namespace Spark::AI
             return results;
         }
 
-        // Collect agents into a flat list for pair iteration
+        // Collect agents into a flat deterministic list and index into a 2D spatial hash grid
+        // of cell size kInteractionRange so crowd avoidance scales in O(N) instead of O(N^2).
         std::vector<const AvoidanceAgent*> agentList;
         agentList.reserve(m_agents.size());
         for (const auto& [id, agent] : m_agents)
         {
+            (void)id;
             agentList.push_back(&agent);
         }
+        std::sort(agentList.begin(), agentList.end(),
+                  [](const AvoidanceAgent* a, const AvoidanceAgent* b) { return a->entityID < b->entityID; });
 
-        // For each agent, accumulate avoidance adjustments from nearby agents
+        const float invCellSize = 1.0f / std::max(0.1f, kInteractionRange);
+        auto quantizeCell = [invCellSize](float coord) noexcept -> int32_t
+        {
+            const double scaled = std::floor(static_cast<double>(coord) * static_cast<double>(invCellSize));
+            if (!std::isfinite(scaled))
+            {
+                return 0;
+            }
+            constexpr double kMinCell = static_cast<double>(std::numeric_limits<int32_t>::min() + 1);
+            constexpr double kMaxCell = static_cast<double>(std::numeric_limits<int32_t>::max() - 1);
+            return static_cast<int32_t>(std::clamp(scaled, kMinCell, kMaxCell));
+        };
+        auto packCell = [](int32_t cx, int32_t cz) -> uint64_t
+        { return (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz); };
+
+        std::unordered_map<uint64_t, std::vector<size_t>> spatialBuckets;
+        spatialBuckets.reserve(agentList.size());
+        for (size_t i = 0; i < agentList.size(); ++i)
+        {
+            const auto& a = *agentList[i];
+            const int32_t cx = quantizeCell(a.position.x);
+            const int32_t cz = quantizeCell(a.position.z);
+            spatialBuckets[packCell(cx, cz)].push_back(i);
+        }
+
+        const float timeHorizon = (deltaTime > 0.0f) ? std::clamp(deltaTime * 30.0f, 1.0f, 3.0f) : 2.0f;
+        const float interactionRangeSq = kInteractionRange * kInteractionRange;
+
+        // For each agent, accumulate avoidance adjustments from agents in the 3x3 cell neighborhood
         for (size_t i = 0; i < agentList.size(); ++i)
         {
             const auto& self = *agentList[i];
 
-            // Start with the preferred velocity
             float safeVx = self.preferredVelocity.x;
             float safeVz = self.preferredVelocity.z;
 
-            for (size_t j = 0; j < agentList.size(); ++j)
+            const int32_t baseCx = quantizeCell(self.position.x);
+            const int32_t baseCz = quantizeCell(self.position.z);
+
+            for (int32_t dcx = -1; dcx <= 1; ++dcx)
             {
-                if (i == j)
+                for (int32_t dcz = -1; dcz <= 1; ++dcz)
                 {
-                    continue;
-                }
+                    auto bucketIt = spatialBuckets.find(packCell(baseCx + dcx, baseCz + dcz));
+                    if (bucketIt == spatialBuckets.end())
+                    {
+                        continue;
+                    }
 
-                const auto& other = *agentList[j];
+                    for (size_t j : bucketIt->second)
+                    {
+                        if (i == j)
+                        {
+                            continue;
+                        }
 
-                // Relative position (other relative to self)
-                float relPosX = other.position.x - self.position.x;
-                float relPosZ = other.position.z - self.position.z;
-                float dist = Length2D(relPosX, relPosZ);
+                        const auto& other = *agentList[j];
 
-                // Skip agents outside interaction range
-                if (dist > kInteractionRange)
-                {
-                    continue;
-                }
+                        float relPosX = other.position.x - self.position.x;
+                        float relPosZ = other.position.z - self.position.z;
+                        float distSq = relPosX * relPosX + relPosZ * relPosZ;
 
-                float combinedRadius = self.radius + other.radius;
+                        if (distSq > interactionRangeSq)
+                        {
+                            continue;
+                        }
 
-                // If agents are overlapping, push directly apart
-                if (dist < combinedRadius && dist > 0.0001f)
-                {
-                    float pushStrength = (combinedRadius - dist) * 2.0f;
-                    float invDist = 1.0f / dist;
-                    safeVx -= relPosX * invDist * pushStrength;
-                    safeVz -= relPosZ * invDist * pushStrength;
-                    continue;
-                }
+                        float combinedRadius = self.radius + other.radius;
+                        float dist = std::sqrt(distSq);
 
-                // Simplified ORCA: compute the velocity obstacle from other agent.
-                // The VO is a cone in velocity space centered on the relative velocity
-                // toward the other agent. If our preferred velocity falls inside the
-                // cone, we adjust by the minimum displacement to escape the cone.
+                        // Exact or near-zero overlap (e.g. co-spawned agents): deterministic opposite push
+                        if (dist <= 0.0001f)
+                        {
+                            const float angle =
+                                static_cast<float>((self.entityID ^ (other.entityID * 2654435761u)) & 0xFFu) *
+                                (3.14159265f / 128.0f);
+                            const float sign = (self.entityID < other.entityID) ? -1.0f : 1.0f;
+                            const float pushStrength = combinedRadius * 2.0f;
+                            safeVx += sign * std::cos(angle) * pushStrength;
+                            safeVz += sign * std::sin(angle) * pushStrength;
+                            continue;
+                        }
 
-                // Time horizon — how far ahead to consider collisions
-                float timeHorizon = 2.0f;
+                        // If agents are overlapping, push directly apart
+                        if (dist < combinedRadius)
+                        {
+                            float pushStrength = (combinedRadius - dist) * 2.0f;
+                            float invDist = 1.0f / dist;
+                            safeVx -= relPosX * invDist * pushStrength;
+                            safeVz -= relPosZ * invDist * pushStrength;
+                            continue;
+                        }
 
-                // Relative velocity (what self is doing relative to other)
-                float relVelX = self.preferredVelocity.x - other.velocity.x;
-                float relVelZ = self.preferredVelocity.z - other.velocity.z;
+                        // Simplified ORCA: compute the velocity obstacle from other agent.
+                        float relVelX = self.preferredVelocity.x - other.velocity.x;
+                        float relVelZ = self.preferredVelocity.z - other.velocity.z;
 
-                // Vector from self to other, scaled by time horizon
-                float scaledRelPosX = relPosX / timeHorizon;
-                float scaledRelPosZ = relPosZ / timeHorizon;
-                float scaledRadius = combinedRadius / timeHorizon;
+                        float scaledRelPosX = relPosX / timeHorizon;
+                        float scaledRelPosZ = relPosZ / timeHorizon;
+                        float scaledRadius = combinedRadius / timeHorizon;
 
-                // Check if relative velocity is inside the velocity obstacle circle
-                float toVoX = relVelX - scaledRelPosX;
-                float toVoZ = relVelZ - scaledRelPosZ;
-                float distToVo = Length2D(toVoX, toVoZ);
+                        float toVoX = relVelX - scaledRelPosX;
+                        float toVoZ = relVelZ - scaledRelPosZ;
+                        float distToVo = Length2D(toVoX, toVoZ);
 
-                if (distToVo < scaledRadius && distToVo > 0.0001f)
-                {
-                    // Inside the VO — compute the minimum adjustment to escape
-                    float penetration = scaledRadius - distToVo;
-                    float invDistVo = 1.0f / distToVo;
-
-                    // Push velocity outward from VO center (half for reciprocal sharing)
-                    float adjustX = toVoX * invDistVo * penetration * 0.5f;
-                    float adjustZ = toVoZ * invDistVo * penetration * 0.5f;
-
-                    safeVx += adjustX;
-                    safeVz += adjustZ;
+                        if (distToVo < scaledRadius && distToVo > 0.0001f)
+                        {
+                            float penetration = scaledRadius - distToVo;
+                            float invDistVo = 1.0f / distToVo;
+                            safeVx += toVoX * invDistVo * penetration * 0.5f;
+                            safeVz += toVoZ * invDistVo * penetration * 0.5f;
+                        }
+                    }
                 }
             }
 

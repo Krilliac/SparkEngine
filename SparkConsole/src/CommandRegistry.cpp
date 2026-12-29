@@ -1,7 +1,8 @@
 #include "CommandRegistry.h"
+#include <algorithm>
 #include <sstream>
-#include <vector>
 #include <string>
+#include <vector>
 
 CommandRegistry::CommandRegistry() {}
 
@@ -56,7 +57,24 @@ std::vector<CommandRegistry::CommandInfo> CommandRegistry::GetAllCommands() cons
         result.push_back(pair.second);
     }
 
+    std::sort(result.begin(), result.end(), [](const CommandInfo& a, const CommandInfo& b) { return a.name < b.name; });
+
     return result;
+}
+
+std::vector<std::string> CommandRegistry::GetCompletions(const std::string& prefix) const
+{
+    std::vector<std::string> matches;
+    for (const auto& [name, info] : m_commands)
+    {
+        (void)info;
+        if (name.rfind(prefix, 0) == 0)
+        {
+            matches.push_back(name);
+        }
+    }
+    std::sort(matches.begin(), matches.end());
+    return matches;
 }
 
 std::string CommandRegistry::GetCommandHelp(const std::string& name) const

@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <utility>
 
@@ -64,6 +65,26 @@ namespace Spark::Net
      */
     inline XMFLOAT4 Lerp(const XMFLOAT4& a, const XMFLOAT4& b, float t)
     {
+        // When both endpoints are unit-length quaternions, enforce shortest-arc hemisphere
+        // alignment (dot < 0 -> negate b) and renormalize so antipodal rotations never
+        // collapse through {0, 0, 0, 0}. Non-unit 4D vectors (e.g. RGBA colors) blend linearly.
+        const float lenSqA = a.x * a.x + a.y * a.y + a.z * a.z + a.w * a.w;
+        const float lenSqB = b.x * b.x + b.y * b.y + b.z * b.z + b.w * b.w;
+        if (std::abs(lenSqA - 1.0f) < 0.05f && std::abs(lenSqB - 1.0f) < 0.05f)
+        {
+            const float dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+            const float sign = (dot < 0.0f) ? -1.0f : 1.0f;
+            XMFLOAT4 blended{a.x + (b.x * sign - a.x) * t, a.y + (b.y * sign - a.y) * t, a.z + (b.z * sign - a.z) * t,
+                             a.w + (b.w * sign - a.w) * t};
+            const float normSq =
+                blended.x * blended.x + blended.y * blended.y + blended.z * blended.z + blended.w * blended.w;
+            if (normSq > 1e-12f)
+            {
+                const float invNorm = 1.0f / std::sqrt(normSq);
+                return XMFLOAT4{blended.x * invNorm, blended.y * invNorm, blended.z * invNorm, blended.w * invNorm};
+            }
+            return XMFLOAT4{0.0f, 0.0f, 0.0f, 1.0f};
+        }
         return XMFLOAT4{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t};
     }
 
@@ -96,12 +117,59 @@ namespace Spark::Net
          */
         void AddSample(const T& value, float timestamp)
         {
+            if (!std::isfinite(timestamp))
+            {
+                return;
+            }
+
+            // Fast path: strictly newer timestamp (normal in-order arrival)
+            if (m_count == 0 || timestamp > GetSample(m_count - 1).timestamp)
+            {
+                m_samples[m_head] = Sample{value, timestamp};
+                m_head = (m_head + 1) % BUFFER_SIZE;
+                if (m_count < BUFFER_SIZE)
+                {
+                    ++m_count;
+                }
+                return;
+            }
+
+            // Duplicate timestamp: update existing sample in-place
+            for (size_t i = 0; i < m_count; ++i)
+            {
+                Sample& existing = GetMutableSample(i);
+                if (existing.timestamp == timestamp)
+                {
+                    existing.value = value;
+                    return;
+                }
+            }
+
+            // If full and older than oldest retained sample, drop stale packet
+            if (m_count == BUFFER_SIZE && timestamp < GetSample(0).timestamp)
+            {
+                return;
+            }
+
+            // Out-of-order arrival within window: append and insertion-sort chronologically
             m_samples[m_head] = Sample{value, timestamp};
             m_head = (m_head + 1) % BUFFER_SIZE;
-
             if (m_count < BUFFER_SIZE)
             {
                 ++m_count;
+            }
+            for (size_t i = m_count - 1; i > 0; --i)
+            {
+                Sample& curr = GetMutableSample(i);
+                Sample& prev = GetMutableSample(i - 1);
+                if (curr.timestamp < prev.timestamp)
+                {
+                    std::swap(curr, prev);
+                }
+                else
+                {
+                    break;
+                }
             }
         }
 
@@ -201,6 +269,12 @@ namespace Spark::Net
 
         /// @brief Get a sample by logical index (0 = oldest)
         const Sample& GetSample(size_t logicalIndex) const
+        {
+            size_t startIndex = (m_head + BUFFER_SIZE - m_count) % BUFFER_SIZE;
+            return m_samples[(startIndex + logicalIndex) % BUFFER_SIZE];
+        }
+
+        Sample& GetMutableSample(size_t logicalIndex)
         {
             size_t startIndex = (m_head + BUFFER_SIZE - m_count) % BUFFER_SIZE;
             return m_samples[(startIndex + logicalIndex) % BUFFER_SIZE];

@@ -91,13 +91,9 @@ namespace Spark::ECS
     // PhysicsUpdateSystem
     // ============================================================================
 
-    void PhysicsUpdateSystem::Update(World& world, float deltaTime)
+    void PhysicsUpdateSystem::SyncBeforeStep(World& world)
     {
-        SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
-        SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "ECS.Physics", 0.0);
         SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Physics, m_physics);
-        SPARK_WARN_IF(Spark::LogCategory::Physics, deltaTime > 0.1f,
-                      "Large deltaTime in PhysicsUpdate — possible frame spike");
 
         auto view = world.GetEntitiesWith<Transform, RigidBodyComponent>();
         for (auto entity : view)
@@ -172,33 +168,59 @@ namespace Spark::ECS
                 continue;
             }
 
+            if (rb.type == RigidBodyComponent::Type::Kinematic)
+            {
+                if (auto* physBody = rb.physicsBodyHandle.As<PhysicsBody>())
+                {
+                    // Kinematic bodies are authority-owned by game code:
+                    // push the ECS Transform into the physics engine before stepping
+                    // so collisions with dynamic bodies use the current frame target.
+                    physBody->SetPosition(transform.position);
+                    physBody->SetRotation(transform.rotation);
+                }
+            }
+        }
+    }
+
+    void PhysicsUpdateSystem::SyncAfterStep(World& world)
+    {
+        SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Physics, m_physics);
+
+        auto view = world.GetEntitiesWith<Transform, RigidBodyComponent>();
+        for (auto entity : view)
+        {
+            auto& rb = view.get<RigidBodyComponent>(entity);
+            if (rb.type != RigidBodyComponent::Type::Dynamic || !rb.physicsBodyHandle)
+                continue;
+
             auto* physBody = rb.physicsBodyHandle.As<PhysicsBody>();
             if (!physBody)
                 continue;
 
-            if (rb.type == RigidBodyComponent::Type::Dynamic)
-            {
-                // Dynamic bodies are authority-owned by the physics engine:
-                // read the simulated position/rotation back into the ECS Transform.
-                DirectX::XMFLOAT3 physPos = physBody->GetPosition();
-                DirectX::XMFLOAT3 physRot = physBody->GetRotation();
-                transform.position = physPos;
-                transform.rotation = physRot;
+            auto& transform = view.get<Transform>(entity);
+            // Dynamic bodies are authority-owned by the physics engine:
+            // read the simulated position/rotation back into the ECS Transform.
+            transform.position = physBody->GetPosition();
+            transform.rotation = physBody->GetRotation();
 
-                // Cache velocity so gameplay code (damage, knockback) can read it
-                // without querying the physics engine directly.
-                rb.linearVelocity = physBody->GetLinearVelocity();
-                rb.angularVelocity = physBody->GetAngularVelocity();
-            }
-            else if (rb.type == RigidBodyComponent::Type::Kinematic)
-            {
-                // Kinematic bodies are authority-owned by game code:
-                // push the ECS Transform into the physics engine so it can
-                // resolve collisions with dynamic bodies.
-                physBody->SetPosition(transform.position);
-                physBody->SetRotation(transform.rotation);
-            }
+            // Cache velocity so gameplay code (damage, knockback) can read it
+            // without querying the physics engine directly.
+            rb.linearVelocity = physBody->GetLinearVelocity();
+            rb.angularVelocity = physBody->GetAngularVelocity();
         }
+    }
+
+    void PhysicsUpdateSystem::Update(World& world, float deltaTime)
+    {
+        SPARK_TRACE_ENTER(Spark::LogCategory::Physics);
+        SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "ECS.Physics", 0.0);
+        SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Physics, m_physics);
+        SPARK_WARN_IF(Spark::LogCategory::Physics, deltaTime > 0.1f,
+                      "Large deltaTime in PhysicsUpdate — possible frame spike");
+
+        SyncBeforeStep(world);
+        SyncAfterStep(world);
+
         SPARK_DEBUG_HOOK_SYSTEM(SystemPostUpdate, "ECS.Physics", 0.0);
     }
 
@@ -212,11 +234,21 @@ namespace Spark::ECS
         SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "ECS.Audio", 0.0);
         SPARK_VALIDATE_NOT_NULL(Spark::LogCategory::Audio, m_audio);
 
+        const auto& registry = world.GetRegistry();
         auto view = world.GetEntitiesWith<Transform, AudioSourceComponent>();
         for (auto entity : view)
         {
             auto& transform = view.get<Transform>(entity);
             auto& audio = view.get<AudioSourceComponent>(entity);
+
+            // Resolve world-space position so child audio emitters parented to moving
+            // vehicles, weapons, or bones spatialize at their true world coordinates.
+            XMFLOAT3 worldPos = transform.position;
+            if (transform.parent != entt::null)
+            {
+                XMMATRIX worldMtx = transform.GetWorldMatrix(registry);
+                XMStoreFloat3(&worldPos, worldMtx.r[3]);
+            }
 
             // Drop a handle whose pooled slot has been recycled for someone else.
             // The bound generation is kept: it records that this component has
@@ -235,9 +267,9 @@ namespace Spark::ECS
             if (!audio.audioSourceHandle && audio.audioSourceGeneration == 0 && audio.playOnAwake &&
                 !audio.soundName.empty())
             {
-                source = audio.is3D ? m_audio->PlaySound3D(audio.soundName, transform.position, audio.volume,
-                                                           audio.pitch, audio.loop)
-                                    : m_audio->PlaySound(audio.soundName, audio.volume, audio.pitch, audio.loop);
+                source = audio.is3D
+                             ? m_audio->PlaySound3D(audio.soundName, worldPos, audio.volume, audio.pitch, audio.loop)
+                             : m_audio->PlaySound(audio.soundName, audio.volume, audio.pitch, audio.loop);
                 if (source)
                 {
                     if (audio.is3D)
@@ -248,7 +280,7 @@ namespace Spark::ECS
                     audio.audioSourceHandle = Spark::AudioHandle(source);
                     audio.audioSourceGeneration = source->Generation;
                     audio.isPlaying = true;
-                    audio.previousPosition = transform.position;
+                    audio.previousPosition = worldPos;
                 }
             }
 
@@ -269,9 +301,9 @@ namespace Spark::ECS
             // pitch shifts, so we treat it as a discontinuity and leave Velocity zero.
             if (deltaTime > 1e-6f)
             {
-                const float vx = (transform.position.x - audio.previousPosition.x) / deltaTime;
-                const float vy = (transform.position.y - audio.previousPosition.y) / deltaTime;
-                const float vz = (transform.position.z - audio.previousPosition.z) / deltaTime;
+                const float vx = (worldPos.x - audio.previousPosition.x) / deltaTime;
+                const float vy = (worldPos.y - audio.previousPosition.y) / deltaTime;
+                const float vz = (worldPos.z - audio.previousPosition.z) / deltaTime;
 
                 // Speed of sound (~343 m/s at 20 C). Beyond this, X3DAudio Doppler is
                 // undefined, so a jump this large is a first-frame/teleport discontinuity.
@@ -291,8 +323,8 @@ namespace Spark::ECS
             }
 
             // Update 3D position and store for next frame's velocity derivation
-            source->Position = transform.position;
-            audio.previousPosition = transform.position;
+            source->Position = worldPos;
+            audio.previousPosition = worldPos;
         }
 
         DrainScriptAudioCues(world);
@@ -456,20 +488,37 @@ namespace Spark::ECS
             // Advance animation time
             anim.currentTime += deltaTime * anim.playbackSpeed;
 
-            // Handle animation looping and completion
-            if (anim.duration > 0.0f && anim.currentTime >= anim.duration)
+            // Handle animation looping and completion (supports forward and reverse playbackSpeed)
+            if (anim.duration > 0.0f)
             {
-                if (anim.loop)
+                if (anim.currentTime >= anim.duration)
                 {
-                    anim.currentTime = std::fmod(anim.currentTime, anim.duration);
+                    if (anim.loop)
+                    {
+                        anim.currentTime = std::fmod(anim.currentTime, anim.duration);
+                    }
+                    else
+                    {
+                        anim.currentTime = anim.duration;
+                        anim.playing = false;
+                        SPARK_LOG_DEBUG(Spark::LogCategory::Animation,
+                                        "AnimationUpdateSystem: animation completed for entity %u",
+                                        static_cast<uint32_t>(entity));
+                    }
                 }
-                else
+                else if (anim.currentTime < 0.0f)
                 {
-                    anim.currentTime = anim.duration;
-                    anim.playing = false;
-                    SPARK_LOG_DEBUG(Spark::LogCategory::Animation,
-                                    "AnimationUpdateSystem: animation completed for entity %u",
-                                    static_cast<uint32_t>(entity));
+                    if (anim.loop)
+                    {
+                        anim.currentTime = anim.duration + std::fmod(anim.currentTime, anim.duration);
+                        if (anim.currentTime >= anim.duration)
+                            anim.currentTime = 0.0f;
+                    }
+                    else
+                    {
+                        anim.currentTime = 0.0f;
+                        anim.playing = false;
+                    }
                 }
             }
 
@@ -547,12 +596,13 @@ namespace Spark::ECS
             {
                 const auto& target = ai.currentPath[ai.currentPathIndex];
                 float dx = target.x - transform.position.x;
+                float dy = target.y - transform.position.y;
                 float dz = target.z - transform.position.z;
-                float distSq = dx * dx + dz * dz;
+                float xzDistSq = dx * dx + dz * dz;
+                float distSq3D = xzDistSq + dy * dy;
 
                 // 0.25 = 0.5m squared; waypoint is "reached" when agent is within 0.5m.
-                // Using squared distance avoids an sqrt per-agent-per-frame.
-                if (distSq < 0.25f)
+                if (xzDistSq < 0.25f && std::abs(dy) < 0.5f)
                 {
                     ai.currentPathIndex++;
                     if (ai.currentPathIndex >= ai.currentPath.size())
@@ -561,13 +611,19 @@ namespace Spark::ECS
                         ai.currentPathIndex = 0;
                     }
                 }
-                else
+                else if (distSq3D > 1e-8f)
                 {
-                    float dist = std::sqrt(distSq);
-                    float speed = ai.config.moveSpeed * deltaTime;
-                    transform.position.x += (dx / dist) * speed;
-                    transform.position.z += (dz / dist) * speed;
-                    transform.rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                    float dist = std::sqrt(distSq3D);
+                    // Clamp step distance to remaining waypoint distance to prevent overshoot oscillation
+                    float step = std::min(std::max(0.0f, ai.config.moveSpeed * deltaTime), dist);
+                    float invDist = 1.0f / dist;
+                    transform.position.x += dx * invDist * step;
+                    transform.position.y += dy * invDist * step;
+                    transform.position.z += dz * invDist * step;
+                    if (xzDistSq > 1e-8f)
+                    {
+                        transform.rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                    }
                 }
             }
         }
@@ -776,31 +832,40 @@ namespace Spark::ECS
             // Advance age
             proj.age += deltaTime;
 
-            // Apply gravity to the direction vector (not position directly),
-            // so the projectile follows a natural parabolic arc.
-            constexpr float kGravity = 9.81f;
-            proj.direction.y -= kGravity * proj.gravityScale * deltaTime;
-
-            // Normalize direction and compute movement — single sqrt, derive moveDist algebraically
+            // Integrate true world-space velocity (v = normalized(direction) * speed)
+            // under gravity rather than subtracting m/s^2 directly from a unit direction
+            // vector (which previously exaggerated gravity drop by a factor of `speed`).
             float dirLenSq = proj.direction.x * proj.direction.x + proj.direction.y * proj.direction.y +
                              proj.direction.z * proj.direction.z;
+            float vx = 0.0f;
+            float vy = 0.0f;
+            float vz = 0.0f;
             if (dirLenSq > 0.0001f * 0.0001f)
             {
-                float dirLen = std::sqrt(dirLenSq);
-                float invLen = 1.0f / dirLen;
-                float scaledSpeed = proj.speed * deltaTime;
-                float moveX = proj.direction.x * invLen * scaledSpeed;
-                float moveY = proj.direction.y * invLen * scaledSpeed;
-                float moveZ = proj.direction.z * invLen * scaledSpeed;
+                float invDirLen = 1.0f / std::sqrt(dirLenSq);
+                vx = proj.direction.x * invDirLen * proj.speed;
+                vy = proj.direction.y * invDirLen * proj.speed;
+                vz = proj.direction.z * invDirLen * proj.speed;
+            }
 
-                transform.position.x += moveX;
-                transform.position.y += moveY;
-                transform.position.z += moveZ;
+            constexpr float kGravity = 9.81f;
+            vy -= kGravity * proj.gravityScale * deltaTime;
 
-                // moveDist = |normalized_dir * scaledSpeed| = scaledSpeed (since dir is normalized)
-                proj.distanceTraveled += scaledSpeed;
+            float velSq = vx * vx + vy * vy + vz * vz;
+            if (velSq > 0.0001f * 0.0001f)
+            {
+                float newSpeed = std::sqrt(velSq);
+                float invSpeed = 1.0f / newSpeed;
+                proj.direction.x = vx * invSpeed;
+                proj.direction.y = vy * invSpeed;
+                proj.direction.z = vz * invSpeed;
+                proj.speed = newSpeed;
 
-                // Orient projectile along its direction — reuse xzLen from dirLen components
+                transform.position.x += vx * deltaTime;
+                transform.position.y += vy * deltaTime;
+                transform.position.z += vz * deltaTime;
+                proj.distanceTraveled += newSpeed * deltaTime;
+
                 float xzLenSq = proj.direction.x * proj.direction.x + proj.direction.z * proj.direction.z;
                 float xzLen = std::sqrt(xzLenSq);
                 transform.rotation.y = std::atan2(proj.direction.x, proj.direction.z) * MathUtils::RAD_TO_DEG;

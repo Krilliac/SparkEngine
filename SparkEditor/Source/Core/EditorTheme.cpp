@@ -730,7 +730,7 @@ namespace SparkEditor
         set(ImGuiCol_TextDisabled, theme.textDisabled);
         set(ImGuiCol_WindowBg, theme.background);
         set(ImGuiCol_PopupBg, theme.menuItem);
-        set(ImGuiCol_Border, theme.borderStrong);
+        set(ImGuiCol_Border, theme.border);
         set(ImGuiCol_FrameBg, theme.frame);
         set(ImGuiCol_FrameBgHovered, theme.frameHovered);
         set(ImGuiCol_FrameBgActive, theme.frameActive);
@@ -764,7 +764,7 @@ namespace SparkEditor
         set(ImGuiCol_TabSelectedOverline, theme.accent);
         set(ImGuiCol_TabDimmed, theme.tabUnfocused);
         set(ImGuiCol_TabDimmedSelected, theme.tabActive);
-        set(ImGuiCol_TabDimmedSelectedOverline, theme.borderStrong);
+        set(ImGuiCol_TabDimmedSelectedOverline, theme.border);
         set(ImGuiCol_DockingPreview, theme.drop);
         set(ImGuiCol_DockingEmptyBg, theme.backgroundDark);
         set(ImGuiCol_PlotLines, theme.accentSecondary);

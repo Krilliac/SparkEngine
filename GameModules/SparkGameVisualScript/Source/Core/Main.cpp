@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <memory>
 #include <sstream>
@@ -35,6 +36,11 @@
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
 #include <Spark/ModuleLog.h>
+
+#ifdef SPARK_HAS_IMGUI
+#include <Spark/UiTheme.h>
+#include <imgui.h>
+#endif
 
 SPARK_IMPLEMENT_MODULE(SparkGameVisualScriptModule)
 
@@ -217,7 +223,257 @@ void SparkGameVisualScriptModule::OnResume()
     m_pausedScripts.clear();
 }
 
-void SparkGameVisualScriptModule::OnImGui() {}
+void SparkGameVisualScriptModule::OnImGui()
+{
+    if (!m_initialized || !m_context || !m_demo)
+        return;
+
+#ifdef SPARK_HAS_IMGUI
+    using Spark::Ui::Sdk::UiRole;
+
+    float uiScale = 1.0f;
+    if (const auto* block = Spark::Ui::Sdk::Runtime(); block != nullptr && block->scale > 0.0f)
+    {
+        uiScale = block->scale;
+    }
+    const auto px = [uiScale](float logical) { return logical * uiScale; };
+
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    if (vp)
+    {
+        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + px(16.0f), vp->WorkPos.y + px(16.0f)), ImGuiCond_FirstUseEver);
+        const ImVec2 initSz(px(560.0f), px(530.0f));
+        ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
+    }
+
+    if (!ImGui::Begin("Visual Script Node & Runtime Inspector"))
+    {
+        ImGui::End();
+        return;
+    }
+
+    const ImVec4 accentCol =
+        ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
+    const ImVec4 okCol =
+        ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess));
+    const ImVec4 warnCol =
+        ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning));
+    const ImVec4 errCol =
+        ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Error, Spark::Ui::Sdk::kFallbackError));
+
+    const auto* world = m_context->GetWorld();
+    uint32_t liveScripts = 0;
+    uint32_t remainingCoins = 0;
+    float playerHealth = 0.0f;
+    float playerMaxHealth = 100.0f;
+    float score = 0.0f;
+
+    if (world)
+    {
+        for (EntityID entity : m_demo->GetEntities())
+        {
+            if (!world->GetRegistry().valid(entity))
+                continue;
+            if (const auto* script = world->GetComponent<Script>(entity); script && script->enabled)
+                ++liveScripts;
+            const auto* name = world->GetComponent<NameComponent>(entity);
+            if (!name)
+                continue;
+            if (name->name == "VS_Player")
+            {
+                if (const auto* health = world->GetComponent<HealthComponent>(entity))
+                {
+                    playerHealth = health->health;
+                    playerMaxHealth = std::max(1.0f, health->maxHealth);
+                }
+            }
+            else if (name->name == "VS_GameManager")
+            {
+                if (const auto* gameState = world->GetComponent<HealthComponent>(entity))
+                    score = std::max(0.0f, gameState->health);
+            }
+            else if (name->name.starts_with("VS_Coin_"))
+            {
+                const auto* transform = world->GetComponent<Transform>(entity);
+                if (transform && transform->position.y > -50.0f)
+                    ++remainingCoins;
+            }
+        }
+    }
+
+    ImGui::TextColored(accentCol, "VISUAL SCRIPT RUNTIME  |  ZERO C++ GAMEPLAY LOGIC");
+    ImGui::Text("Active Graphs: %u / %u  |  Sound Cues: %zu / %zu  |  Kit Props: %zu", liveScripts,
+                Spark::VisualScriptDemo::ExpectedEntityCount, m_loadedSoundCues.size(),
+                Spark::VisualScriptDemo::SoundCues.size(), m_demo->GetKitProps().size());
+
+    // Arena objective & vitals bars (read-only observation of script-driven ECS components)
+    const ImVec2 barSz(px(230.0f), px(16.0f));
+    char hpLabel[48];
+    std::snprintf(hpLabel, sizeof(hpLabel), "Player HP %.0f / %.0f", playerHealth, playerMaxHealth);
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, playerHealth <= 25.0f ? errCol : okCol);
+    ImGui::ProgressBar(std::clamp(playerHealth / playerMaxHealth, 0.0f, 1.0f), barSz, hpLabel);
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    char scoreLabel[64];
+    std::snprintf(scoreLabel, sizeof(scoreLabel), "Score %.0f / 500  (Coins %u/5)", score, 5u - remainingCoins);
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, score >= 500.0f ? okCol : accentCol);
+    ImGui::ProgressBar(std::clamp(score / 500.0f, 0.0f, 1.0f), barSz, scoreLabel);
+    ImGui::PopStyleColor();
+
+    if (score >= 500.0f)
+    {
+        ImGui::TextColored(okCol, "*** VICTORY — All 5 gold collectibles gathered via Collectible.vscript! ***");
+    }
+    else if (playerHealth <= 0.0f)
+    {
+        ImGui::TextColored(errCol, "*** DEFEATED — Restart arena to respawn all 11 visual-script entities ***");
+    }
+
+    // Shell lifecycle actions (same non-gameplay shell controls as vs_reload / vs_restart / OnPause)
+    if (ImGui::Button("Hot-Reload Graphs"))
+    {
+        m_demo->ReloadScripts();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Restart Arena"))
+    {
+        if (m_demo->Spawn() && m_paused)
+        {
+            m_paused = false;
+            OnPause();
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(m_paused ? "Resume Scripts" : "Pause Scripts"))
+    {
+        if (m_paused)
+            OnResume();
+        else
+            OnPause();
+    }
+
+    if (!m_demo->GetLastError().empty())
+    {
+        ImGui::TextColored(errCol, "Diagnostic: %s", m_demo->GetLastError().c_str());
+    }
+
+    ImGui::Separator();
+
+    // --- Graph Topology & Entry-Node Execution Summary ---
+    ImGui::TextColored(accentCol, "Compiled Visual Script Graphs (%zu):", m_demo->GetGraphSummaries().size());
+    const ImGuiTableFlags tableFlags =
+        ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp;
+    if (ImGui::BeginTable("##vs_graphs", 5, tableFlags))
+    {
+        ImGui::TableSetupColumn("Graph Class");
+        ImGui::TableSetupColumn("Topology");
+        ImGui::TableSetupColumn("Entry Events");
+        ImGui::TableSetupColumn("Node Domains");
+        ImGui::TableSetupColumn("Instances");
+        ImGui::TableHeadersRow();
+
+        for (const auto& graph : m_demo->GetGraphSummaries())
+        {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(graph.className.c_str());
+
+            ImGui::TableNextColumn();
+            if (graph.nodeCount > 0)
+            {
+                ImGui::Text("%u nodes / %u wires (%u vars)", graph.nodeCount, graph.connectionCount,
+                            graph.variableCount);
+            }
+            else
+            {
+                ImGui::Text("%u .as lines", graph.sourceLineCount);
+            }
+
+            ImGui::TableNextColumn();
+            ImGui::TextColored(m_paused ? warnCol : okCol, "%s%s%s", graph.hasOnStart ? "OnStart" : "",
+                               (graph.hasOnStart && graph.hasOnUpdate) ? " + " : "",
+                               graph.hasOnUpdate ? "OnUpdate" : "");
+
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(graph.keyOperations.c_str());
+
+            ImGui::TableNextColumn();
+            ImGui::Text("x%u", graph.configuredInstances);
+        }
+        ImGui::EndTable();
+    }
+
+    // --- Live Per-Entity Script Execution Inspector ---
+    if (world && ImGui::CollapsingHeader("Live Entity Node Execution State", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        if (ImGui::BeginTable("##vs_entities", 5, tableFlags))
+        {
+            ImGui::TableSetupColumn("Entity");
+            ImGui::TableSetupColumn("Graph");
+            ImGui::TableSetupColumn("State");
+            ImGui::TableSetupColumn("World Pos");
+            ImGui::TableSetupColumn("Value / Clip");
+            ImGui::TableHeadersRow();
+
+            for (EntityID entity : m_demo->GetEntities())
+            {
+                if (!world->GetRegistry().valid(entity))
+                    continue;
+
+                const auto* name = world->GetComponent<NameComponent>(entity);
+                const auto* script = world->GetComponent<Script>(entity);
+                const auto* transform = world->GetComponent<Transform>(entity);
+                const auto* health = world->GetComponent<HealthComponent>(entity);
+                const auto* anim = world->GetComponent<AnimationController>(entity);
+
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::Text("#%u %s", static_cast<uint32_t>(entity), name ? name->name.c_str() : "Entity");
+
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(script ? script->className.c_str() : "-");
+
+                ImGui::TableNextColumn();
+                const bool running = script && script->enabled;
+                const bool hiddenPickup = transform && transform->position.y <= -50.0f;
+                if (hiddenPickup)
+                    ImGui::TextColored(warnCol, "Collected/Cooldown");
+                else if (running)
+                    ImGui::TextColored(okCol, "Executing");
+                else
+                    ImGui::TextColored(warnCol, "Suspended");
+
+                ImGui::TableNextColumn();
+                if (transform)
+                    ImGui::Text("(%.1f, %.1f, %.1f)", transform->position.x, transform->position.y,
+                                transform->position.z);
+                else
+                    ImGui::TextDisabled("Global");
+
+                ImGui::TableNextColumn();
+                if (name && name->name == "VS_GameManager" && health)
+                    ImGui::Text("Score %.0f/%.0f", health->health, health->maxHealth);
+                else if (health && anim)
+                    ImGui::Text("HP %.0f | %s", health->health, anim->currentAnimation.c_str());
+                else if (health)
+                    ImGui::Text("HP %.0f/%.0f", health->health, health->maxHealth);
+                else if (anim)
+                    ImGui::Text("Clip: %s", anim->currentAnimation.c_str());
+                else
+                    ImGui::TextDisabled("Trigger");
+            }
+            ImGui::EndTable();
+        }
+    }
+
+    if (!m_demo->GetReloadSummary().empty() && ImGui::CollapsingHeader("Last Hot-Reload Field Migration Report"))
+    {
+        ImGui::TextWrapped("%s", m_demo->GetReloadSummary().c_str());
+    }
+
+    ImGui::End();
+#endif
+}
 
 void SparkGameVisualScriptModule::LoadSoundCues()
 {

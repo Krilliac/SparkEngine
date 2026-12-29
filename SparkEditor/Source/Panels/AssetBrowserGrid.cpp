@@ -67,113 +67,117 @@ namespace SparkEditor
 
         if (BeginPanel())
         {
-            // Toolbar with icons
-            ImGui::BeginDisabled(!HasValidProjectRoot());
-            if (ImGui::Button(ICON_FA_DOWNLOAD " Import"))
+            if (Spark::Ui::BeginPanelToolbar("##AssetBrowserToolbar"))
             {
-                ImGui::OpenPopup("ImportAssetPath");
-            }
-            ImGui::EndDisabled();
-            if (!HasValidProjectRoot() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Open a project before importing assets");
-
-            // Simple path input popup for importing an asset
-            if (ImGui::BeginPopup("ImportAssetPath"))
-            {
-                static char importPathBuf[512] = "";
-                Spark::Ui::SubHeader("Enter file path to import");
-                ImGui::SetNextItemWidth(Spark::Ui::Em(28.0f));
-                bool enterPressed = ImGui::InputText("##ImportPath", importPathBuf, sizeof(importPathBuf),
-                                                     ImGuiInputTextFlags_EnterReturnsTrue);
-                ImGui::SameLine();
-                if (Spark::Ui::PrimaryButton("Import") || enterPressed)
+                ImGui::BeginDisabled(!HasValidProjectRoot());
+                if (ImGui::Button(ICON_FA_DOWNLOAD " Import"))
                 {
-                    if (importPathBuf[0] != '\0')
+                    ImGui::OpenPopup("ImportAssetPath");
+                }
+                ImGui::EndDisabled();
+                if (!HasValidProjectRoot() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("Open a project before importing assets");
+
+                if (ImGui::BeginPopup("ImportAssetPath"))
+                {
+                    static char importPathBuf[512] = "";
+                    Spark::Ui::SubHeader("Enter file path to import");
+                    ImGui::SetNextItemWidth(Spark::Ui::Em(28.0f));
+                    bool enterPressed = ImGui::InputText("##ImportPath", importPathBuf, sizeof(importPathBuf),
+                                                         ImGuiInputTextFlags_EnterReturnsTrue);
+                    ImGui::SameLine();
+                    if (Spark::Ui::PrimaryButton("Import") || enterPressed)
                     {
-                        if (ImportAsset(std::string(importPathBuf)))
+                        if (importPathBuf[0] != '\0')
                         {
-                            importPathBuf[0] = '\0';
-                            ImGui::CloseCurrentPopup();
+                            if (ImportAsset(std::string(importPathBuf)))
+                            {
+                                importPathBuf[0] = '\0';
+                                ImGui::CloseCurrentPopup();
+                            }
+                        }
+                        else
+                        {
+                            SetOperationResult(false, "Enter a source file path");
                         }
                     }
-                    else
+                    ImGui::SameLine();
+                    if (Spark::Ui::SecondaryButton("Cancel"))
                     {
-                        SetOperationResult(false, "Enter a source file path");
+                        importPathBuf[0] = '\0';
+                        ImGui::CloseCurrentPopup();
+                    }
+                    if (!m_lastOperationMessage.empty())
+                    {
+                        Spark::Ui::StatusText(m_lastOperationSucceeded ? Spark::Ui::Status::Success
+                                                                       : Spark::Ui::Status::Error,
+                                              "%s", m_lastOperationMessage.c_str());
+                    }
+                    ImGui::EndPopup();
+                }
+
+                ImGui::SameLine();
+                if (ImGui::Button(ICON_FA_SYNC_ALT " Refresh"))
+                {
+                    RefreshAssets();
+                }
+                ImGui::SameLine();
+                Spark::Ui::SliderWithValue("##Size", &m_thumbnailSize, 32.0f, 128.0f, "%.0f px", Spark::Ui::Em(5.5f),
+                                           "Thumbnail Size");
+
+                // Breadcrumb navigation
+                Spark::Ui::ToolbarSeparator();
+
+                std::filesystem::path currentPath = PathFromUtf8(m_currentFolder);
+                std::filesystem::path rootPath = PathFromUtf8(m_projectPath);
+                std::vector<std::filesystem::path> breadcrumbs;
+                std::filesystem::path tempPath = currentPath;
+                while (tempPath != rootPath && tempPath.has_parent_path() && tempPath != tempPath.parent_path())
+                {
+                    breadcrumbs.push_back(tempPath);
+                    tempPath = tempPath.parent_path();
+                }
+                breadcrumbs.push_back(rootPath);
+                std::reverse(breadcrumbs.begin(), breadcrumbs.end());
+
+                for (size_t i = 0; i < breadcrumbs.size(); ++i)
+                {
+                    if (i > 0)
+                    {
+                        const float crumbGap = Spark::Ui::Px(2.0f);
+                        ImGui::SameLine(0.0f, crumbGap);
+                        Spark::Ui::TextRole(Spark::Ui::Role::TextDisabled, "%s", ICON_FA_CHEVRON_RIGHT);
+                        ImGui::SameLine(0.0f, crumbGap);
+                    }
+                    std::string label = (i == 0) ? ICON_FA_HOME " Assets" : PathToUtf8(breadcrumbs[i].filename());
+                    if (ImGui::SmallButton(label.c_str()) && HasValidProjectRoot())
+                    {
+                        NavigateToFolder(PathToUtf8(breadcrumbs[i]));
                     }
                 }
-                ImGui::SameLine();
-                if (Spark::Ui::SecondaryButton("Cancel"))
-                {
-                    importPathBuf[0] = '\0';
-                    ImGui::CloseCurrentPopup();
-                }
+
+                Spark::Ui::ToolbarSeparator();
+                ImGui::SetNextItemWidth(Spark::Ui::Em(14.0f));
+                ImGui::InputTextWithHint("##AssetFilter", ICON_FA_SEARCH "  Filter assets...", m_searchBuffer,
+                                         sizeof(m_searchBuffer));
+
                 if (!m_lastOperationMessage.empty())
                 {
-                    Spark::Ui::StatusText(m_lastOperationSucceeded ? Spark::Ui::Status::Success
-                                                                   : Spark::Ui::Status::Error,
-                                          "%s", m_lastOperationMessage.c_str());
+                    namespace Ui = Spark::Ui;
+                    const Ui::Status status = m_lastOperationSucceeded ? Ui::Status::Success : Ui::Status::Error;
+                    ImGui::SameLine();
+                    ImGui::PushStyleColor(ImGuiCol_Text, Ui::ColV(Ui::StatusTextRole(status)));
+                    ImGui::TextUnformatted(Ui::StatusGlyph(status));
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine(0.0f, Ui::Em(0.4f));
+                    Ui::TruncatedText(m_lastOperationMessage, 0.0f, Ui::StatusTextRole(status));
                 }
-                ImGui::EndPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button(ICON_FA_SYNC_ALT " Refresh"))
-            {
-                RefreshAssets();
-            }
-            ImGui::SameLine();
-            // The value is printed beside the track: a centred "64 px" sat under the grab at every scale.
-            Spark::Ui::SliderWithValue("##Size", &m_thumbnailSize, 32.0f, 128.0f, "%.0f px", Spark::Ui::Em(6.0f),
-                                       "Thumbnail Size");
 
-            // Breadcrumb navigation
-            Spark::Ui::ToolbarSeparator();
-
-            // Build breadcrumb path
-            std::filesystem::path currentPath = PathFromUtf8(m_currentFolder);
-            std::filesystem::path rootPath = PathFromUtf8(m_projectPath);
-            std::vector<std::filesystem::path> breadcrumbs;
-            std::filesystem::path tempPath = currentPath;
-            while (tempPath != rootPath && tempPath.has_parent_path() && tempPath != tempPath.parent_path())
-            {
-                breadcrumbs.push_back(tempPath);
-                tempPath = tempPath.parent_path();
+                Spark::Ui::EndPanelToolbar();
             }
-            breadcrumbs.push_back(rootPath);
-            std::reverse(breadcrumbs.begin(), breadcrumbs.end());
-
-            for (size_t i = 0; i < breadcrumbs.size(); ++i)
-            {
-                if (i > 0)
-                {
-                    const float crumbGap = Spark::Ui::Px(2.0f);
-                    ImGui::SameLine(0.0f, crumbGap);
-                    Spark::Ui::TextRole(Spark::Ui::Role::TextDisabled, "%s", ICON_FA_CHEVRON_RIGHT);
-                    ImGui::SameLine(0.0f, crumbGap);
-                }
-                std::string label = (i == 0) ? ICON_FA_HOME " Assets" : PathToUtf8(breadcrumbs[i].filename());
-                if (ImGui::SmallButton(label.c_str()))
-                {
-                    NavigateToFolder(PathToUtf8(breadcrumbs[i]));
-                }
-            }
-
-            if (!m_lastOperationMessage.empty())
-            {
-                // Glyph plus message, shortened with an ellipsis (full text on hover) when the dock is narrow.
-                namespace Ui = Spark::Ui;
-                const Ui::Status status = m_lastOperationSucceeded ? Ui::Status::Success : Ui::Status::Error;
-                ImGui::SameLine();
-                ImGui::PushStyleColor(ImGuiCol_Text, Ui::ColV(Ui::StatusTextRole(status)));
-                ImGui::TextUnformatted(Ui::StatusGlyph(status));
-                ImGui::PopStyleColor();
-                ImGui::SameLine(0.0f, Ui::Em(0.4f));
-                Ui::TruncatedText(m_lastOperationMessage, 0.0f, Ui::StatusTextRole(status));
-            }
-
-            ImGui::Separator();
 
             // Split view
-            if (ImGui::BeginTable("AssetBrowserTable", 2, ImGuiTableFlags_Resizable))
+            if (ImGui::BeginTable("AssetBrowserTable", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV))
             {
                 ImGui::TableSetupColumn("Folders", ImGuiTableColumnFlags_WidthFixed, Spark::Ui::Px(200.0f));
                 ImGui::TableSetupColumn("Assets", ImGuiTableColumnFlags_WidthStretch);
@@ -198,9 +202,30 @@ namespace SparkEditor
     {
         ImGui::BeginChild("AssetGrid");
 
+        if (!HasValidProjectRoot())
+        {
+            Spark::Ui::EmptyState(ICON_FA_FOLDER_OPEN, "No project asset root loaded",
+                                  "Open a .sparkproject workspace from File > Open Project to browse, filter, and drag "
+                                  "meshes, textures, audio, and .spkmat materials.");
+            ImGui::EndChild();
+            return;
+        }
+
+        std::string needle(m_searchBuffer);
+        std::transform(needle.begin(), needle.end(), needle.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const auto matchesFilter = [&needle](const std::string& name)
+        {
+            if (needle.empty())
+                return true;
+            std::string hay = name;
+            std::transform(hay.begin(), hay.end(), hay.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return hay.find(needle) != std::string::npos;
+        };
+
         // Asset grid
         float panelWidth = ImGui::GetContentRegionAvail().x;
-        // A cell is the thumbnail plus the table's cell padding on both sides.
         float cellWidth = m_thumbnailSize + ImGui::GetStyle().CellPadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
         int columns = std::max(1, (int)(panelWidth / cellWidth));
         std::string requestedFolder;
@@ -210,23 +235,24 @@ namespace SparkEditor
             int itemIndex = 0;
             for (const auto& folder : m_folders)
             {
+                const std::filesystem::path folderPath = PathFromUtf8(folder);
+                const std::string folderName = PathToUtf8(folderPath.filename());
+                if (!matchesFilter(folderName))
+                    continue;
+
                 if (itemIndex % columns == 0)
                     ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(itemIndex % columns);
 
-                const std::filesystem::path folderPath = PathFromUtf8(folder);
-                const std::string folderName = PathToUtf8(folderPath.filename());
                 const ImVec2 pos = ImGui::GetCursorScreenPos();
                 const ImVec2 size(m_thumbnailSize, m_thumbnailSize);
                 ImDrawList* drawList = ImGui::GetWindowDrawList();
-                const float radius = Spark::Ui::Px(4.0f);
+                const float radius = Spark::Ui::Px(5.0f);
                 drawList->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y),
                                         Spark::Ui::Col(Spark::Ui::Role::SurfaceRaised), radius);
                 drawList->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y),
-                                  Spark::Ui::Col(Spark::Ui::Role::BorderStrong), radius);
+                                  Spark::Ui::Col(Spark::Ui::Role::BorderSubtle), radius);
 
-                // Folders take the next category colour after the file types (0-4 in GetFileTypeColor);
-                // a status role such as WarningText would make every folder read as a warning.
                 const char* icon = ICON_FA_FOLDER;
                 const ImVec2 iconSize = ImGui::CalcTextSize(icon);
                 drawList->AddText(ImVec2(pos.x + (size.x - iconSize.x) * 0.5f,
@@ -238,15 +264,23 @@ namespace SparkEditor
                 if (ImGui::IsItemClicked())
                     requestedFolder = folder;
                 if (ImGui::IsItemHovered())
+                {
+                    drawList->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y),
+                                      Spark::Ui::Col(Spark::Ui::Role::AccentFill), radius);
                     ImGui::SetTooltip("Open folder: %s", folderName.c_str());
+                }
 
                 ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + size.y + Spark::Ui::Px(2.0f)));
-                ImGui::TextWrapped("%s", folderName.c_str());
+                Spark::Ui::TruncatedText(folderName, size.x, Spark::Ui::Role::TextPrimary);
                 ++itemIndex;
             }
 
             for (const auto& asset : m_assets)
             {
+                const std::string assetFileName = PathToUtf8(PathFromUtf8(asset).filename());
+                if (!matchesFilter(assetFileName))
+                    continue;
+
                 if (itemIndex % columns == 0)
                 {
                     ImGui::TableNextRow();

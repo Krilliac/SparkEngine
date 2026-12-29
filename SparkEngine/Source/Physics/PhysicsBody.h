@@ -31,6 +31,8 @@ namespace JPH
     class Constraint;
 } // namespace JPH
 
+class PhysicsSystem;
+
 /**
  * @class PhysicsBody
  * @brief DirectX Math-native wrapper around a Jolt `JPH::Body`.
@@ -147,6 +149,16 @@ class PhysicsBody
     uint32_t GetJoltBodyID() const { return m_joltBodyID; }
     const PhysicsBodyDesc& GetDesc() const { return m_desc; }
 
+    /** @brief Bind or clear the PhysicsSystem instance that owns this body's Jolt BodyID. */
+    void SetOwningSystem(PhysicsSystem* system) noexcept { m_owningSystem = system; }
+    PhysicsSystem* GetOwningSystem() const noexcept { return m_owningSystem; }
+    void DetachFromJolt() noexcept
+    {
+        m_owningSystem = nullptr;
+        m_joltBodyID = 0xFFFFFFFFu;
+    }
+    JPH::PhysicsSystem* ResolveJoltSystem() const noexcept;
+
     // =========================================================================
     // Console integration
     // =========================================================================
@@ -175,6 +187,7 @@ class PhysicsBody
     void ApplyCollisionFilter();
 
     PhysicsBodyDesc m_desc;
+    PhysicsSystem* m_owningSystem = nullptr;
     uint32_t m_joltBodyID; ///< Jolt BodyID raw value (BodyID::GetIndexAndSequenceNumber())
     uint16_t m_collisionGroup = 1;
     uint16_t m_collisionMask = 0xFFFF;

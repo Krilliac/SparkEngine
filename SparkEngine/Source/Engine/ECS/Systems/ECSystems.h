@@ -202,6 +202,18 @@ namespace Spark::ECS
      */
         void Update(World& world, float deltaTime) override;
 
+        /**
+         * @brief Pre-simulation sync: auto-creates missing PhysicsBody instances and pushes
+         *        Kinematic ECS Transform state into the physics engine before stepping.
+         */
+        void SyncBeforeStep(World& world);
+
+        /**
+         * @brief Post-simulation sync: pulls simulated Dynamic PhysicsBody transforms and
+         *        velocities back into ECS components after stepping.
+         */
+        void SyncAfterStep(World& world);
+
         const char* GetName() const override { return "PhysicsUpdateSystem"; }
 
         float GetInterpolationAlpha() const { return m_interpolationAlpha; }

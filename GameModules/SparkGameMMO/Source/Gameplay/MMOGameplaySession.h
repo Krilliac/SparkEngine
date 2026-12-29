@@ -61,6 +61,11 @@ namespace MMO
         [[nodiscard]] const AchievementState& GetAchievementState() const { return m_achievements; }
         [[nodiscard]] const ReputationState& GetReputationState() const { return m_reputation; }
         [[nodiscard]] const DungeonPlayerState& GetDungeonState() const { return m_dungeonState; }
+        [[nodiscard]] uint32_t GetCharacterId() const { return m_characterId; }
+        [[nodiscard]] float GetPlayTime() const { return m_playTime; }
+        [[nodiscard]] float GetRespawnTimer() const { return m_respawnTimer; }
+        [[nodiscard]] size_t GetVisitedAreaCount() const { return m_visitedAreas.size(); }
+        [[nodiscard]] const std::string& GetLastEvent() const { return m_lastEvent; }
         [[nodiscard]] std::string GetStatusString() const;
         [[nodiscard]] CharacterSaveData BuildSaveData() const;
         bool LoadSaveData(const CharacterSaveData& data);

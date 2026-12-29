@@ -7,6 +7,7 @@
  */
 
 #include "AISystem.h"
+#include "CoverSystem.h"
 #include "PerceptionSystem.h"
 #include "SteeringBehaviors.h"
 #include "../../Utils/JobSystem.h"
@@ -85,27 +86,39 @@ namespace Spark::AI
         SPARK_WARN_IF(Spark::LogCategory::AI, deltaTime < 0.0f, "Negative deltaTime in AISystem::Update");
         SPARK_WARN_IF(Spark::LogCategory::AI, deltaTime > 0.5f, "Large deltaTime (>0.5s) in AISystem::Update");
 
+        m_elapsedTime += std::max(0.0f, deltaTime);
+
+        auto& registry = world.GetRegistry();
         auto view = world.GetEntitiesWith<Transform, AIComponent>();
+
+        // Snapshot alive non-AI target entities once into a contiguous SoA-friendly buffer
+        // so parallel perception workers never touch EnTT sparse sets concurrently or re-scan all entities.
+        m_perceptionTargets.clear();
+        auto potentialTargets = world.GetEntitiesWith<Transform, HealthComponent>();
+        for (auto targetEntity : potentialTargets)
+        {
+            const auto& targetHealth = potentialTargets.get<HealthComponent>(targetEntity);
+            if (targetHealth.isDead || registry.all_of<AIComponent>(targetEntity))
+                continue;
+            const auto& targetTransform = potentialTargets.get<Transform>(targetEntity);
+            m_perceptionTargets.push_back({targetEntity, targetTransform.position});
+        }
 
         // Phase 1 (serial): Collect live agents, handle deaths and lazy initialization.
         // Lazy init touches shared state (m_behaviorInstances, NavMeshManager) so it
         // must run on the main thread.
-        struct AgentEntry
-        {
-            entt::entity entity;
-        };
-        std::vector<AgentEntry> liveAgents;
-        liveAgents.reserve(128);
+        m_liveAgents.clear();
 
         for (auto entity : view)
         {
+            auto& transform = view.get<Transform>(entity);
             auto& ai = view.get<AIComponent>(entity);
 
             // Skip dead agents
             if (ai.state == AIComponent::State::Dead)
                 continue;
 
-            auto* health = world.GetComponent<HealthComponent>(entity);
+            auto* health = registry.try_get<HealthComponent>(entity);
             if (health && health->isDead)
             {
                 ai.state = AIComponent::State::Dead;
@@ -155,39 +168,35 @@ namespace Spark::AI
                 }
             }
 
-            liveAgents.push_back({entity});
+            m_liveAgents.push_back({entity, transform.position});
         }
 
-        const int agentCount = static_cast<int>(liveAgents.size());
+        const int agentCount = static_cast<int>(m_liveAgents.size());
         if (agentCount == 0)
             return;
 
         // Phase 2a (parallel): Perception and behavior-tree evaluation are per-agent
-        // independent — each job reads only non-AI target entities and writes only its
+        // independent — each job reads only m_perceptionTargets and writes only its
         // own AIComponent + private Blackboard, so they carry no cross-agent data race.
         auto& jobSystem = Spark::JobSystem::Get();
         jobSystem.ParallelFor(
             0, agentCount,
             [&](int i)
             {
-                auto entity = liveAgents[i].entity;
+                auto entity = m_liveAgents[i].entity;
                 auto& transform = view.get<Transform>(entity);
                 auto& ai = view.get<AIComponent>(entity);
 
                 UpdatePerception(world, entity, ai, transform, deltaTime);
-                UpdateBehavior(ai, deltaTime);
+                UpdateBehavior(ai, transform, deltaTime);
             },
             4 /* minBatchSize: amortize job overhead */);
 
-        // Phase 2b (serial): Movement must run single-threaded. UpdateMovement's
-        // obstacle-avoidance scan reads *other* agents' Transform.position while each
-        // agent writes its own Transform / RigidBody — running it concurrently is an
-        // unsynchronized read/write data race (the build-linux-tsan CI job flags it) and
-        // produces nondeterministic pathing/avoidance. A serial pass keeps every read of
-        // peer positions consistent without needing a snapshot/staging buffer.
+        // Phase 2b (serial): Movement runs single-threaded against the pre-movement
+        // m_liveAgents position snapshot so peer avoidance is deterministic and allocation-free.
         for (int i = 0; i < agentCount; ++i)
         {
-            auto entity = liveAgents[i].entity;
+            auto entity = m_liveAgents[i].entity;
             auto& transform = view.get<Transform>(entity);
             auto& ai = view.get<AIComponent>(entity);
             UpdateMovement(world, entity, ai, transform, deltaTime);
@@ -263,50 +272,35 @@ namespace Spark::AI
         // Compute agent forward direction from yaw rotation
         XMFLOAT3 agentForward = ForwardFromYaw(transform.rotation.y);
 
-        // Scan all entities with Transform + HealthComponent for potential targets
-        // (typically the player and other opposing faction entities)
+        // Scan pre-collected live target snapshot (early-out on squared distance before CanSee/CanHear sqrt)
         bool targetVisible = false;
-        float closestThreatDistSq = ai.config.detectionRange * ai.config.detectionRange;
+        const float maxDetectRange = std::max(ai.config.detectionRange, kHearingRadius);
+        float closestThreatDistSq = maxDetectRange * maxDetectRange;
         ::EntityID closestThreat = entt::null;
         XMFLOAT3 closestThreatPos{0, 0, 0};
 
-        auto potentialTargets = world.GetEntitiesWith<Transform, HealthComponent>();
-        for (auto targetEntity : potentialTargets)
+        for (const auto& candidate : m_perceptionTargets)
         {
-            // Skip self — do not target our own entity
-            if (targetEntity == selfEntity)
+            if (candidate.entity == selfEntity)
                 continue;
 
-            auto& targetTransform = potentialTargets.get<Transform>(targetEntity);
-            const auto& targetHealth = potentialTargets.get<HealthComponent>(targetEntity);
-
-            // Skip dead targets
-            if (targetHealth.isDead)
+            float distSq = DistanceSq(transform.position, candidate.position);
+            if (distSq >= closestThreatDistSq)
                 continue;
-
-            // Skip entities that also have AIComponent (don't fight each other by default)
-            // In a real game, faction checks would go here
-            if (world.HasComponent<AIComponent>(targetEntity))
-                continue;
-
-            float distSq = DistanceSq(transform.position, targetTransform.position);
 
             // Vision cone check using PerceptionSystem
-            bool canSee = Perception::CanSee(transform.position, agentForward, targetTransform.position, kVisionFOV,
+            bool canSee = Perception::CanSee(transform.position, agentForward, candidate.position, kVisionFOV,
                                              ai.config.detectionRange);
 
             // Hearing check: detect targets within hearing range
-            bool canHear = Perception::CanHear(transform.position, targetTransform.position, kHearingRadius);
+            bool canHear = !canSee && Perception::CanHear(transform.position, candidate.position, kHearingRadius);
 
-            if ((canSee || canHear) && distSq < closestThreatDistSq)
+            if (canSee || canHear)
             {
                 closestThreatDistSq = distSq;
-                closestThreat = targetEntity;
-                closestThreatPos = targetTransform.position;
-                if (canSee)
-                {
-                    targetVisible = true;
-                }
+                closestThreat = candidate.entity;
+                closestThreatPos = candidate.position;
+                targetVisible = canSee;
             }
         }
 
@@ -389,7 +383,7 @@ namespace Spark::AI
         }
     }
 
-    void AISystem::UpdateBehavior(AIComponent& ai, float deltaTime)
+    void AISystem::UpdateBehavior(AIComponent& ai, const Transform& transform, float deltaTime)
     {
         if (!ai.behaviorTreeHandle)
             return;
@@ -399,27 +393,32 @@ namespace Spark::AI
             return;
         auto& bb = bt->GetBlackboard();
 
-        // Push AI state to blackboard for condition nodes
+        const bool hasTarget = (ai.targetEntity != entt::null);
+        const bool enemyVisible = hasTarget && (ai.timeSinceLastSeen <= 0.0001f);
+
+        // Push AI state to blackboard (both canonical keys and BehaviorTree.h documented aliases)
         bb.Set("state", static_cast<int>(ai.state));
-        bb.Set("hasTarget", ai.targetEntity != entt::null);
+        bb.Set("selfPosition", transform.position);
+        bb.Set("hasTarget", hasTarget);
+        bb.Set("enemyVisible", enemyVisible);
         bb.Set("targetPosition", ai.lastKnownTargetPos);
+        bb.Set("targetPos", ai.lastKnownTargetPos);
         bb.Set("timeSinceLastSeen", ai.timeSinceLastSeen);
         bb.Set("alertTimer", ai.alertTimer);
 
-        // Compute target distance if we have a target
-        if (ai.targetEntity != entt::null)
+        // Compute true distance from the agent's current Transform position (not ai.moveTarget,
+        // which equals lastKnownTargetPos during Combat and previously yielded 0.0f!).
+        float targetDist = 999.0f;
+        if (hasTarget)
         {
-            float targetDist = SteeringDetail::Length(SteeringDetail::Sub(ai.lastKnownTargetPos, ai.moveTarget));
-            bb.Set("targetDistance", targetDist);
+            targetDist = SteeringDetail::Length(SteeringDetail::Sub(ai.lastKnownTargetPos, transform.position));
         }
-        else
-        {
-            bb.Set("targetDistance", 999.0f);
-        }
+        bb.Set("targetDistance", targetDist);
+        bb.Set("distToTarget", targetDist);
 
-        // Compute distance from guard post if applicable
+        // Compute distance from guard post relative to the agent's actual position
         XMFLOAT3 guardPos = bb.Get<XMFLOAT3>("guardPosition", XMFLOAT3{0, 0, 0});
-        float distFromPost = SteeringDetail::Length(SteeringDetail::Sub(ai.moveTarget, guardPos));
+        float distFromPost = SteeringDetail::Length(SteeringDetail::Sub(transform.position, guardPos));
         bb.Set("distFromPost", distFromPost);
 
         // Tick the behavior tree
@@ -523,7 +522,7 @@ namespace Spark::AI
             request.end = moveGoal;
             request.agentRadius = 0.6f;
 
-            PathResult result = navQuery->FindPath(request);
+            PathResult result = navQuery->FindPathCached(request, m_elapsedTime);
             if (result.found && !result.path.empty())
             {
                 ai.currentPath.clear();
@@ -569,27 +568,27 @@ namespace Spark::AI
                 SteeringBehaviors::Arrive(transform.position, waypointTarget, ai.config.moveSpeed, slowRadius);
         }
 
-        // Apply obstacle avoidance by scanning nearby AI agents as obstacles
-        std::vector<Obstacle> nearbyObstacles;
-        auto aiView = world.GetEntitiesWith<Transform, AIComponent>();
-        for (auto otherEntity : aiView)
+        // Apply obstacle avoidance using the pre-collected live agent snapshot
+        // (reusable scratch buffer avoids per-agent heap allocations and sqrt on distant peers)
+        m_nearbyObstaclesScratch.clear();
+        constexpr float kMaxAvoidRange = kObstacleAvoidRadius * 4.0f;
+        constexpr float kMaxAvoidRangeSq = kMaxAvoidRange * kMaxAvoidRange;
+        for (const auto& peer : m_liveAgents)
         {
-            auto& otherTransform = aiView.get<Transform>(otherEntity);
-            // Don't avoid self
-            if (DistanceSq(otherTransform.position, transform.position) < 0.01f)
+            if (peer.entity == entity)
                 continue;
 
-            float dist = Distance(otherTransform.position, transform.position);
-            if (dist < kObstacleAvoidRadius * 4.0f)
-            {
-                nearbyObstacles.push_back({otherTransform.position, 0.5f});
-            }
+            float distSq = DistanceSq(peer.position, transform.position);
+            if (distSq <= 1e-6f || distSq >= kMaxAvoidRangeSq)
+                continue;
+
+            m_nearbyObstaclesScratch.push_back({peer.position, 0.5f});
         }
 
-        if (!nearbyObstacles.empty())
+        if (!m_nearbyObstaclesScratch.empty())
         {
-            desiredVelocity = SteeringBehaviors::ObstacleAvoidance(transform.position, desiredVelocity, nearbyObstacles,
-                                                                   kObstacleAvoidRadius);
+            desiredVelocity = SteeringBehaviors::ObstacleAvoidance(transform.position, desiredVelocity,
+                                                                   m_nearbyObstaclesScratch, kObstacleAvoidRadius);
         }
 
         // Truncate velocity to max speed
@@ -816,19 +815,35 @@ namespace Spark::AI
                                                                return NodeStatus::Running;
                                                            }));
 
-            // Take cover if under fire
+            // Take cover if under fire (queries CoverSystem, with tactical retreat fallback)
             auto coverSeq = std::make_unique<SequenceNode>("CoverSequence");
             coverSeq->AddChild(std::make_unique<ConditionNode>("UnderFire", [](const Blackboard& bb)
                                                                { return bb.Get<bool>("underFire", false); }));
-            coverSeq->AddChild(std::make_unique<ActionNode>("FindCover",
-                                                            [](float dt, Blackboard& bb)
-                                                            {
-                                                                bb.Set("requestedState",
-                                                                       static_cast<int>(AIComponent::State::Alert));
-                                                                bb.Set("newPathRequested", true);
-                                                                // In a full implementation, would query navmesh for cover points
-                                                                return NodeStatus::Running;
-                                                            }));
+            coverSeq->AddChild(std::make_unique<ActionNode>(
+                "FindCover",
+                [](float /*dt*/, Blackboard& bb)
+                {
+                    bb.Set("requestedState", static_cast<int>(AIComponent::State::Alert));
+                    const XMFLOAT3 selfPos = bb.Get<XMFLOAT3>("selfPosition", XMFLOAT3{0, 0, 0});
+                    const XMFLOAT3 threatPos = bb.Get<XMFLOAT3>("targetPosition", selfPos);
+                    const auto covers = CoverSystem::GetInstance().FindCoverFromThreat(selfPos, threatPos, 25.0f, 1);
+                    if (!covers.empty() && covers[0] != nullptr)
+                    {
+                        bb.Set("pathGoal", covers[0]->position);
+                    }
+                    else
+                    {
+                        XMFLOAT3 away = SteeringDetail::Sub(selfPos, threatPos);
+                        away.y = 0.0f;
+                        float len = SteeringDetail::Length(away);
+                        XMFLOAT3 retreatDir =
+                            (len > 1e-4f) ? XMFLOAT3{away.x / len, 0.0f, away.z / len} : XMFLOAT3{0.0f, 0.0f, -1.0f};
+                        bb.Set("pathGoal",
+                               XMFLOAT3{selfPos.x + retreatDir.x * 8.0f, selfPos.y, selfPos.z + retreatDir.z * 8.0f});
+                    }
+                    bb.Set("newPathRequested", true);
+                    return NodeStatus::Running;
+                }));
 
             // Attack if in range
             auto attackSeq = std::make_unique<SequenceNode>("AttackSequence");
@@ -919,15 +934,33 @@ namespace Spark::AI
         {
             auto tree = std::make_unique<BehaviorTree>("FleeBehavior");
 
-            auto root = std::make_unique<SequenceNode>("FleeSequence");
-            root->AddChild(std::make_unique<ActionNode>("RunAway",
-                                                        [](float dt, Blackboard& bb)
+            auto root = std::make_unique<SelectorNode>("FleeRoot");
+            auto safeSeq = std::make_unique<SequenceNode>("SafeIdleSequence");
+            safeSeq->AddChild(std::make_unique<ConditionNode>(
+                "ReachedSafeDistance",
+                [](const Blackboard& bb)
+                {
+                    const float desired = bb.Get<float>("fleeDistance", 30.0f);
+                    return !bb.Get<bool>("hasTarget", false) || bb.Get<float>("targetDistance", 999.0f) >= desired;
+                }));
+            safeSeq->AddChild(std::make_unique<ActionNode>("SafeIdle",
+                                                           [](float /*dt*/, Blackboard& bb)
+                                                           {
+                                                               bb.Set("requestedState",
+                                                                      static_cast<int>(AIComponent::State::Idle));
+                                                               return NodeStatus::Success;
+                                                           }));
+
+            auto runAway = std::make_unique<ActionNode>("RunAway",
+                                                        [](float /*dt*/, Blackboard& bb)
                                                         {
                                                             bb.Set("requestedState",
                                                                    static_cast<int>(AIComponent::State::Fleeing));
                                                             return NodeStatus::Running;
-                                                        }));
+                                                        });
 
+            root->AddChild(std::move(safeSeq));
+            root->AddChild(std::move(runAway));
             tree->SetRoot(std::move(root));
             tree->GetBlackboard().Set("fleeDistance", fleeDistance);
             return tree;

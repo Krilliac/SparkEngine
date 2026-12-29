@@ -815,12 +815,16 @@ void SceneManager::RemoveNode(int index)
         return;
     }
 
-    // Recursively remove children first
-    auto& node = m_sceneNodes[index];
-    for (int childIdx : node.childIndices)
+    // Snapshot and clear children first so recursive child removal cannot
+    // mutate childIndices while this loop iterates over it.
+    std::vector<int> children = std::move(m_sceneNodes[index].childIndices);
+    m_sceneNodes[index].childIndices.clear();
+    for (int childIdx : children)
     {
         RemoveNode(childIdx);
     }
+
+    auto& node = m_sceneNodes[index];
 
     // Remove from parent's child list
     if (node.parentIndex >= 0 && node.parentIndex < static_cast<int>(m_sceneNodes.size()))
@@ -832,26 +836,55 @@ void SceneManager::RemoveNode(int index)
     // Remove from name cache before tombstoning
     if (!node.name.empty())
     {
-        m_nodeNameIndex.erase(node.name);
+        auto nameIt = m_nodeNameIndex.find(node.name);
+        if (nameIt != m_nodeNameIndex.end() && nameIt->second == index)
+        {
+            m_nodeNameIndex.erase(nameIt);
+        }
+    }
+
+    if (static_cast<size_t>(index) < m_objects.size())
+    {
+        m_objects[static_cast<size_t>(index)].reset();
     }
 
     // Mark as removed (tombstone approach to avoid index invalidation)
-    node.name = "";
-    node.type = "";
+    node.name.clear();
+    node.type.clear();
+    node.parentIndex = -1;
     m_dirty = true;
 }
 
 void SceneManager::SetParent(int childIndex, int parentIndex)
 {
-    if (childIndex < 0 || childIndex >= static_cast<int>(m_sceneNodes.size()))
+    const int nodeCount = static_cast<int>(m_sceneNodes.size());
+    if (childIndex < 0 || childIndex >= nodeCount || childIndex == parentIndex)
+    {
+        return;
+    }
+    if (parentIndex >= nodeCount || parentIndex < -1)
     {
         return;
     }
 
+    // Reject ancestor cycles (parentIndex cannot be a descendant of childIndex)
+    for (int ancestor = parentIndex, depth = 0; ancestor >= 0 && ancestor < nodeCount && depth <= nodeCount;
+         ancestor = m_sceneNodes[ancestor].parentIndex, ++depth)
+    {
+        if (ancestor == childIndex)
+        {
+            return;
+        }
+    }
+
     auto& child = m_sceneNodes[childIndex];
+    if (child.parentIndex == parentIndex)
+    {
+        return;
+    }
 
     // Remove from old parent
-    if (child.parentIndex >= 0 && child.parentIndex < static_cast<int>(m_sceneNodes.size()))
+    if (child.parentIndex >= 0 && child.parentIndex < nodeCount)
     {
         auto& oldParentChildren = m_sceneNodes[child.parentIndex].childIndices;
         oldParentChildren.erase(std::remove(oldParentChildren.begin(), oldParentChildren.end(), childIndex),
@@ -860,9 +893,13 @@ void SceneManager::SetParent(int childIndex, int parentIndex)
 
     // Set new parent
     child.parentIndex = parentIndex;
-    if (parentIndex >= 0 && parentIndex < static_cast<int>(m_sceneNodes.size()))
+    if (parentIndex >= 0 && parentIndex < nodeCount)
     {
-        m_sceneNodes[parentIndex].childIndices.push_back(childIndex);
+        auto& newChildren = m_sceneNodes[parentIndex].childIndices;
+        if (std::find(newChildren.begin(), newChildren.end(), childIndex) == newChildren.end())
+        {
+            newChildren.push_back(childIndex);
+        }
     }
 
     m_dirty = true;
@@ -1364,6 +1401,10 @@ bool SceneManager::Console_MoveNode(int index, float x, float y, float z)
         return false;
     }
     node->position = {x, y, z};
+    if (index >= 0 && static_cast<size_t>(index) < m_objects.size() && m_objects[static_cast<size_t>(index)])
+    {
+        m_objects[static_cast<size_t>(index)]->SetPosition(node->position);
+    }
     m_dirty = true;
     return true;
 }
@@ -1385,7 +1426,21 @@ bool SceneManager::Console_RenameNode(int index, const std::string& newName)
         return false;
     }
 
+    if (!node->name.empty())
+    {
+        auto oldIt = m_nodeNameIndex.find(node->name);
+        if (oldIt != m_nodeNameIndex.end() && oldIt->second == index)
+        {
+            m_nodeNameIndex.erase(oldIt);
+        }
+    }
+
     node->name = newName;
+    m_nodeNameIndex[newName] = index;
+    if (index >= 0 && static_cast<size_t>(index) < m_objects.size() && m_objects[static_cast<size_t>(index)])
+    {
+        m_objects[static_cast<size_t>(index)]->SetName(newName);
+    }
     m_dirty = true;
     return true;
 }

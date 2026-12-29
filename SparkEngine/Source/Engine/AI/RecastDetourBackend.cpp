@@ -4,6 +4,7 @@
  */
 
 #include "RecastDetourBackend.h"
+#include "NavMesh.h"
 #include "../../Utils/Validate.h"
 
 #ifdef SPARK_RECAST_AVAILABLE
@@ -269,46 +270,8 @@ namespace Spark::AI
             }
         }
 
-        // Build adjacency (O(n^2) but runs once at bake time)
-        const size_t triCount = navMesh->triangles.size();
-        for (size_t i = 0; i < triCount; ++i)
-        {
-            for (size_t j = i + 1; j < triCount; ++j)
-            {
-                int shared = 0;
-                for (int ei = 0; ei < 3; ++ei)
-                {
-                    for (int ej = 0; ej < 3; ++ej)
-                    {
-                        const auto& vi = navMesh->vertices[navMesh->triangles[i].indices[ei]].position;
-                        const auto& vj = navMesh->vertices[navMesh->triangles[j].indices[ej]].position;
-                        float dx = vi.x - vj.x, dy = vi.y - vj.y, dz = vi.z - vj.z;
-                        if (dx * dx + dy * dy + dz * dz < 0.001f)
-                            shared++;
-                    }
-                }
-                if (shared >= 2)
-                {
-                    // Find empty neighbor slot
-                    for (int e = 0; e < 3; ++e)
-                    {
-                        if (navMesh->triangles[i].neighborTriangles[e] == UINT32_MAX)
-                        {
-                            navMesh->triangles[i].neighborTriangles[e] = static_cast<uint32_t>(j);
-                            break;
-                        }
-                    }
-                    for (int e = 0; e < 3; ++e)
-                    {
-                        if (navMesh->triangles[j].neighborTriangles[e] == UINT32_MAX)
-                        {
-                            navMesh->triangles[j].neighborTriangles[e] = static_cast<uint32_t>(i);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
+        // Build adjacency via shared O(T log T) spatial edge builder
+        RebuildTriangleAdjacency(*navMesh);
 
         rcFreePolyMesh(pmesh);
         rcFreePolyMeshDetail(dmesh);

@@ -72,6 +72,8 @@ namespace Terrafront
         void PushKillfeed(const char* killer, const char* weapon, const char* victim, FactionId killerF,
                           FactionId victimF);
         void SetCaptureProgress(float progress01, FactionId capturing, bool visible);
+        /// Additive capture-point context feed (region name/tier, current owner, contested freeze flag).
+        void SetCaptureContext(const char* regionName, const char* regionTier, FactionId owner, bool contested);
         void SetRespawnState(bool dead, float secondsLeft);
 
         // --- W1 additions (see file header) ---------------------------------
@@ -188,6 +190,10 @@ namespace Terrafront
         // Capture progress (W2 fills in; TF_CaptureTick placeholder)
         float m_captureProgress{0.0f};
         FactionId m_captureFaction{FactionId::None};
+        FactionId m_captureOwner{FactionId::None};
+        bool m_captureContested{false};
+        std::string m_captureRegionName;
+        std::string m_captureRegionTier;
         bool m_captureVisible{false};
         float m_captureTTL{0.0f};
 

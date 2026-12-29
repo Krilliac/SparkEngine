@@ -117,4 +117,6 @@ class Grenade : public Projectile
     float m_fuseTime;        ///< Remaining fuse time in seconds before detonation
     float m_explosionRadius; ///< Radius of the explosion's area-of-effect damage
     bool m_hasExploded;      ///< Guard flag to prevent double detonation
+    int m_bounceCount{0};    ///< Surface bounces consumed on current throw
+    int m_maxBounces{1};     ///< Allowed world bounces before contact detonation
 };

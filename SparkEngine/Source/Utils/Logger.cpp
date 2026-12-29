@@ -33,6 +33,17 @@
 
 namespace Spark
 {
+    namespace
+    {
+        void LocalTimeSafe(std::time_t timeVal, std::tm& outTm) noexcept
+        {
+#ifdef _WIN32
+            localtime_s(&outTm, &timeVal);
+#else
+            localtime_r(&timeVal, &outTm);
+#endif
+        }
+    } // namespace
 
     // ============================================================================
     // FormatLogMessage (free function)
@@ -45,8 +56,10 @@ namespace Spark
         auto ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(msg.timestamp.time_since_epoch()).count() % 1000;
 
+        std::tm localTm{};
+        LocalTimeSafe(timeT, localTm);
         char timeBuf[32];
-        std::strftime(timeBuf, sizeof(timeBuf), "%H:%M:%S", std::localtime(&timeT));
+        std::strftime(timeBuf, sizeof(timeBuf), "%H:%M:%S", &localTm);
 
         // Thread ID to integer
         std::ostringstream tidStream;
@@ -701,8 +714,10 @@ namespace Spark
         // Generate timestamped filename
         auto now = std::chrono::system_clock::now();
         std::time_t t = std::chrono::system_clock::to_time_t(now);
+        std::tm localTm{};
+        LocalTimeSafe(t, localTm);
         char timeBuf[64];
-        std::strftime(timeBuf, sizeof(timeBuf), "%Y%m%d_%H%M%S", std::localtime(&t));
+        std::strftime(timeBuf, sizeof(timeBuf), "%Y%m%d_%H%M%S", &localTm);
 
         m_currentFilePath = m_config.directory + m_config.prefix + "_" + timeBuf + ".log";
         m_file.open(m_currentFilePath, std::ios::out | std::ios::trunc);

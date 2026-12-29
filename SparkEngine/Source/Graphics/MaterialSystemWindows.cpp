@@ -12,8 +12,10 @@
 #ifdef SPARK_PLATFORM_WINDOWS
 
 #include "MaterialSystem.h"
+#include "../Utils/Hash.h"
 #include "../Utils/SparkConsole.h"
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 
 ComPtr<ID3D11SamplerState> MaterialSystem::GetSampler(const TextureSampling& sampling)
@@ -47,63 +49,88 @@ void MaterialSystem::BindMaterial(const std::shared_ptr<Material>& material)
         material->CompileMaterial(m_device);
     }
 
-    // Update the constant buffer with current PBR properties
+    // Update the constant buffer with current PBR properties (skip Map/Unmap when
+    // m_persistentCB's content hash reports unchanged data after initial upload).
+    const auto& pbr = material->GetPBRProperties();
+    MaterialConstants constants = {};
+    constants.albedoColor = pbr.albedoColor;
+    constants.metallicFactor = pbr.metallicFactor;
+    constants.roughnessFactor = pbr.roughnessFactor;
+    constants.normalScale = pbr.normalScale;
+    constants.occlusionStrength = pbr.occlusionStrength;
+    constants.emissiveColor = pbr.emissiveColor;
+    constants.emissiveFactor = pbr.emissiveFactor;
+    constants.alphaCutoff = pbr.alphaCutoff;
+    constants.indexOfRefraction = pbr.indexOfRefraction;
+    constants.pad0 = 0.0f;
+    constants.pad1 = 0.0f;
+
+    bool shouldUploadCB = true;
+    if (m_persistentCB.IsInitialized() && material->m_constantBuffer)
+    {
+        const size_t combinedKey =
+            Spark::HashCombine(static_cast<size_t>(Spark::FNV1a64(material->GetName())),
+                               static_cast<size_t>(reinterpret_cast<uintptr_t>(material->m_constantBuffer.Get())));
+        const uint64_t combined64 = static_cast<uint64_t>(combinedKey);
+        const uint32_t matId = static_cast<uint32_t>(combined64 ^ (combined64 >> 32));
+        const bool newlyRegistered = (m_persistentCB.GetBufferOffset(matId) == UINT32_MAX);
+        if (newlyRegistered)
+        {
+            m_persistentCB.RegisterMaterial(matId);
+        }
+        const bool dataChanged =
+            m_persistentCB.UpdateMaterial(matId, &constants, static_cast<uint32_t>(sizeof(MaterialConstants)));
+        shouldUploadCB = newlyRegistered || dataChanged;
+    }
+
     if (material->m_constantBuffer)
     {
-        D3D11_MAPPED_SUBRESOURCE mapped = {};
-        HRESULT hr = m_context->Map(material->m_constantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-        if (SUCCEEDED(hr) && mapped.pData)
+        if (shouldUploadCB)
         {
-            const auto& pbr = material->GetPBRProperties();
-            MaterialConstants constants = {};
-            constants.albedoColor = pbr.albedoColor;
-            constants.metallicFactor = pbr.metallicFactor;
-            constants.roughnessFactor = pbr.roughnessFactor;
-            constants.normalScale = pbr.normalScale;
-            constants.occlusionStrength = pbr.occlusionStrength;
-            constants.emissiveColor = pbr.emissiveColor;
-            constants.emissiveFactor = pbr.emissiveFactor;
-            constants.alphaCutoff = pbr.alphaCutoff;
-            constants.indexOfRefraction = pbr.indexOfRefraction;
-            constants.pad0 = 0.0f;
-            constants.pad1 = 0.0f;
-            std::memcpy(mapped.pData, &constants, sizeof(MaterialConstants));
-            m_context->Unmap(material->m_constantBuffer.Get(), 0);
+            D3D11_MAPPED_SUBRESOURCE mapped = {};
+            HRESULT hr = m_context->Map(material->m_constantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+            if (SUCCEEDED(hr) && mapped.pData)
+            {
+                std::memcpy(mapped.pData, &constants, sizeof(MaterialConstants));
+                m_context->Unmap(material->m_constantBuffer.Get(), 0);
+            }
         }
 
         ID3D11Buffer* cbuffers[] = {material->m_constantBuffer.Get()};
         m_context->PSSetConstantBuffers(1, 1, cbuffers);
     }
 
-    // Bind texture SRVs for each active texture slot
-    static const std::pair<MaterialTextureType, UINT> textureSlots[] = {
-        {MaterialTextureType::Albedo, 0},    {MaterialTextureType::Normal, 1},    {MaterialTextureType::Metallic, 2},
-        {MaterialTextureType::Roughness, 3}, {MaterialTextureType::Occlusion, 4}, {MaterialTextureType::Emissive, 5},
+    // Batch all 6 PBR texture SRVs and cached samplers into single D3D11 calls
+    // instead of 6 separate per-slot driver round-trips.
+    static constexpr MaterialTextureType kSlotTypes[6] = {
+        MaterialTextureType::Albedo,    MaterialTextureType::Normal,    MaterialTextureType::Metallic,
+        MaterialTextureType::Roughness, MaterialTextureType::Occlusion, MaterialTextureType::Emissive,
     };
 
+    ID3D11ShaderResourceView* srvs[6] = {};
+    ID3D11SamplerState* samplers[6] = {};
+    bool hasAnySampler = false;
     int boundTextures = 0;
-    for (const auto& [texType, slot] : textureSlots)
+    for (UINT slot = 0; slot < 6; ++slot)
     {
+        const MaterialTextureType texType = kSlotTypes[slot];
         if (material->HasTexture(texType))
         {
             const auto& matTex = material->GetTexture(texType);
             if (matTex.enabled && matTex.texture)
             {
-                ID3D11ShaderResourceView* srv = matTex.texture.Get();
-                m_context->PSSetShaderResources(slot, 1, &srv);
+                srvs[slot] = matTex.texture.Get();
+                ComPtr<ID3D11SamplerState> samp = GetSampler(matTex.sampling);
+                samplers[slot] = samp.Get();
+                hasAnySampler = hasAnySampler || (samplers[slot] != nullptr);
                 boundTextures++;
             }
-            else
-            {
-                ID3D11ShaderResourceView* nullSrv = nullptr;
-                m_context->PSSetShaderResources(slot, 1, &nullSrv);
-            }
         }
-        else
-        {
-            ID3D11ShaderResourceView* nullSrv = nullptr;
-            m_context->PSSetShaderResources(slot, 1, &nullSrv);
-        }
+    }
+    m_context->PSSetShaderResources(0, 6, srvs);
+    if (hasAnySampler)
+    {
+        m_context->PSSetSamplers(0, 6, samplers);
     }
 
     // Set blend state

@@ -251,6 +251,7 @@ namespace RPG
         m_activeEnemyId = 0;
         m_activeEnemyName.clear();
         m_activeEnemyHealth = 0.0f;
+        m_activeEnemyMaxHealth = 0.0f;
         m_encounterOrdinal = 0;
         m_lastAction = "Adventure stopped";
         m_characters = nullptr;
@@ -289,6 +290,7 @@ namespace RPG
         m_activeEnemyId = 0;
         m_activeEnemyName.clear();
         m_activeEnemyHealth = 0.0f;
+        m_activeEnemyMaxHealth = 0.0f;
         m_encounterOrdinal = 0;
 
         EquipStarterGear(characterClass);
@@ -366,6 +368,7 @@ namespace RPG
         m_activeEnemyId = enemy.enemyId;
         m_activeEnemyName = enemy.enemyName;
         m_activeEnemyHealth = 35.0f + static_cast<float>(enemy.maxLevel) * 10.0f;
+        m_activeEnemyMaxHealth = m_activeEnemyHealth;
         m_activeEncounterId = m_combat->StartEncounter(m_playerCharacterId, m_activeEnemyId);
         m_lastAction = "Encountered " + m_activeEnemyName + " in " + destination->name;
         return m_lastAction;
@@ -455,10 +458,87 @@ namespace RPG
                 m_activeEnemyId = 0;
                 m_activeEnemyName.clear();
                 m_activeEnemyHealth = 0.0f;
+                m_activeEnemyMaxHealth = 0.0f;
                 message << "; Rowan was defeated";
             }
         }
         m_lastAction = message.str();
+        return m_lastAction;
+    }
+
+    std::string RPGDemoSession::WeaponStrike()
+    {
+        auto* character = m_characters ? m_characters->GetCharacter(m_playerCharacterId) : nullptr;
+        if (!character || !m_combat)
+        {
+            return "RPG demo session is not available";
+        }
+        if (m_activeEncounterId == 0)
+        {
+            return "No enemy is currently engaged; travel to a dangerous area first";
+        }
+        if (character->currentHealth <= 0.0f)
+        {
+            return "Rowan is defeated; rest in Oakhollow or restart the adventure";
+        }
+
+        const auto stats = m_characters->ComputeEffectiveStats(m_playerCharacterId);
+        const auto* combo = m_combat->GetComboState(m_playerCharacterId);
+        const ComboState noCombo{};
+        const ResistanceProfile noResistance{};
+        const auto result = m_combat->CalculateDamage(kWeaponStrikeBaseDamage, DamageType::Physical, stats.strength,
+                                                      8.0f, noResistance, combo ? *combo : noCombo);
+        m_combat->RegisterHit(m_playerCharacterId);
+        m_activeEnemyHealth = std::max(0.0f, m_activeEnemyHealth - result.mitigatedDamage);
+
+        std::ostringstream message;
+        message << "Weapon strike hit " << m_activeEnemyName << " for " << static_cast<int>(result.mitigatedDamage)
+                << " damage";
+        if (result.isCritical)
+        {
+            message << " (critical)";
+        }
+
+        if (m_activeEnemyHealth <= 0.0f)
+        {
+            FinishEnemy();
+            message << "; enemy defeated";
+        }
+        else
+        {
+            const auto* area = m_world->GetArea(m_currentAreaId);
+            const float retaliation = 4.0f + (area ? static_cast<float>(area->suggestedLevel) * 2.0f : 0.0f);
+            character->currentHealth = std::max(0.0f, character->currentHealth - retaliation);
+            message << "; " << m_activeEnemyName << " retaliated for " << static_cast<int>(retaliation);
+            if (character->currentHealth <= 0.0f)
+            {
+                m_combat->EndEncounter(m_activeEncounterId);
+                m_combat->ResetCombo(m_playerCharacterId);
+                m_activeEncounterId = 0;
+                m_activeEnemyId = 0;
+                m_activeEnemyName.clear();
+                m_activeEnemyHealth = 0.0f;
+                m_activeEnemyMaxHealth = 0.0f;
+                message << "; Rowan was defeated";
+            }
+        }
+        m_lastAction = message.str();
+        return m_lastAction;
+    }
+
+    std::string RPGDemoSession::AllocateStat(const std::string& statName)
+    {
+        auto* character = m_characters ? m_characters->GetCharacter(m_playerCharacterId) : nullptr;
+        if (!character || character->freeStatPoints <= 0)
+        {
+            return "No free stat points available";
+        }
+        const int before = character->freeStatPoints;
+        m_characters->AllocateStatPoint(m_playerCharacterId, statName);
+        if (character->freeStatPoints < before)
+        {
+            m_lastAction = "Allocated +1 " + statName;
+        }
         return m_lastAction;
     }
 
@@ -476,6 +556,7 @@ namespace RPG
         m_activeEnemyId = 0;
         m_activeEnemyName.clear();
         m_activeEnemyHealth = 0.0f;
+        m_activeEnemyMaxHealth = 0.0f;
         m_lastAction = "Escaped back to Oakhollow";
         return m_lastAction;
     }
@@ -500,6 +581,7 @@ namespace RPG
         m_activeEnemyId = 0;
         m_activeEnemyName.clear();
         m_activeEnemyHealth = 0.0f;
+        m_activeEnemyMaxHealth = 0.0f;
     }
 
     void RPGDemoSession::CompleteFinishedQuests()
@@ -765,6 +847,7 @@ namespace RPG
         m_activeEnemyId = snapshot.activeEnemyId;
         m_activeEnemyName = std::move(snapshot.activeEnemyName);
         m_activeEnemyHealth = snapshot.activeEnemyHealth;
+        m_activeEnemyMaxHealth = std::max(snapshot.activeEnemyHealth, 35.0f);
         m_activeEncounterId = m_activeEnemyId == 0 ? 0 : m_combat->StartEncounter(m_playerCharacterId, m_activeEnemyId);
         // The NPC snapshot was validated during parsing, so this is the last step that can reject it.
         if ((m_activeEnemyId != 0 && m_activeEncounterId == 0) || !m_npcs->RestoreState(snapshot.npcs))

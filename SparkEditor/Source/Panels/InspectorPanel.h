@@ -223,6 +223,7 @@ namespace SparkEditor
         // legacy SceneFile path above.
         EditorUI* m_editorUI = nullptr;
         bool m_showWorldAddComponentMenu = false;      ///< Whether the World-backed Add-Component popup is open.
+        char m_worldComponentFilter[128] = "";         ///< Live search filter in World Add-Component popup.
         InspectorPendingWorldEdit m_pendingWorldEdit;  ///< Open field-edit gesture, if any (EDT-210).
         ::EntityID m_worldRenderedEntity = entt::null; ///< Entity the World path rendered this frame.
     };

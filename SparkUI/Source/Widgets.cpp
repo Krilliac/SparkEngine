@@ -34,7 +34,7 @@ namespace Spark::Ui
     namespace
     {
         constexpr std::size_t kFormatBufferSize = 1024;
-        constexpr float kPropertyGridStackEm = 18.0f;
+        constexpr float kPropertyGridStackEm = 14.5f;
 
         struct FormatBuffer
         {
@@ -408,12 +408,23 @@ namespace Spark::Ui
             std::snprintf(text, sizeof(text), "%s", label != nullptr ? label : "");
         }
         ScopedFont strong(FontRole::Strong);
+        ImGui::PushStyleColor(ImGuiCol_Header, ColV(Role::SurfaceRaised));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ColV(Role::SurfaceHover));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, ColV(Role::SurfaceSelected));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, Px2(8.0f, 5.0f));
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth;
         if (defaultOpen)
         {
             flags |= ImGuiTreeNodeFlags_DefaultOpen;
         }
-        return ImGui::CollapsingHeader(text, flags);
+        const bool open = ImGui::CollapsingHeader(text, flags);
+        const ImVec2 hMin = ImGui::GetItemRectMin();
+        const ImVec2 hMax = ImGui::GetItemRectMax();
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(hMin.x, hMax.y - 1.0f), ImVec2(hMax.x, hMax.y - 1.0f),
+                                            Col(Role::BorderSubtle, 0.85f));
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(3);
+        return open;
     }
 
     void SubHeader(const char* label)
@@ -436,7 +447,9 @@ namespace Spark::Ui
             state->grids.push_back(Detail::PropertyGridFrame{true});
             return true;
         }
-        if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings))
+        if (!ImGui::BeginTable(id, 2,
+                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH |
+                                   ImGuiTableFlags_NoSavedSettings))
         {
             return false;
         }
@@ -535,6 +548,11 @@ namespace Spark::Ui
 
     void EndPanelToolbar()
     {
+        const ImVec2 winPos = ImGui::GetWindowPos();
+        const ImVec2 winSize = ImGui::GetWindowSize();
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(winPos.x, winPos.y + winSize.y - 1.0f),
+                                            ImVec2(winPos.x + winSize.x, winPos.y + winSize.y - 1.0f),
+                                            Col(Role::BorderSubtle, 0.9f));
         ImGui::EndChild();
     }
 
@@ -780,6 +798,8 @@ namespace Spark::Ui
     bool EmptyState(const char* icon, const char* title, const char* hint, const char* actionLabel)
     {
         const float width = ImGui::GetContentRegionAvail().x;
+        const float availHeight = ImGui::GetContentRegionAvail().y;
+        const bool compact = availHeight > 0.0f && availHeight < Em(10.5f);
         const auto centered = [&](float itemWidth)
         {
             if (width > itemWidth)
@@ -787,10 +807,10 @@ namespace Spark::Ui
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (width - itemWidth) * 0.5f);
             }
         };
-        ImGui::Dummy(ImVec2(0.0f, Em(1.5f)));
+        ImGui::Dummy(ImVec2(0.0f, compact ? Em(0.45f) : Em(1.5f)));
         if (icon != nullptr && icon[0] != '\0')
         {
-            ScopedFont large(FontRole::H1, FontSize(FontRole::H1) * 1.6f);
+            ScopedFont large(FontRole::H1, FontSize(FontRole::H1) * (compact ? 1.15f : 1.6f));
             centered(ImGui::CalcTextSize(icon).x);
             ImGui::PushStyleColor(ImGuiCol_Text, ColV(Role::TextSecondary));
             ImGui::TextUnformatted(icon);
@@ -804,7 +824,7 @@ namespace Spark::Ui
         }
         if (hint != nullptr)
         {
-            const float wrap = std::min(width, Em(28.0f));
+            const float wrap = std::min(width, Em(compact ? 36.0f : 28.0f));
             const ImVec2 hintSize = ImGui::CalcTextSize(hint, nullptr, false, wrap);
             centered(hintSize.x);
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
@@ -816,7 +836,7 @@ namespace Spark::Ui
         bool clicked = false;
         if (actionLabel != nullptr)
         {
-            ImGui::Dummy(ImVec2(0.0f, Em(0.5f)));
+            ImGui::Dummy(ImVec2(0.0f, Em(compact ? 0.25f : 0.5f)));
             const ImGuiStyle& style = ImGui::GetStyle();
             centered(ImGui::CalcTextSize(actionLabel, nullptr, true).x + style.FramePadding.x * 2.0f);
             clicked = PrimaryButton(actionLabel);

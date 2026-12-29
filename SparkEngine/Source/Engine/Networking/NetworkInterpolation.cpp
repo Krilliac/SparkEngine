@@ -22,6 +22,29 @@ namespace Spark::Net
     void NetworkInterpolationBuffer::AddSnapshot(const InterpolationSnapshot& snapshot)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
+        if (!std::isfinite(snapshot.timestamp))
+        {
+            return;
+        }
+
+        // Preserve chronological order: reject stale/out-of-order UDP snapshots older than
+        // the latest snapshot (or overwrite in-place when timestamps match).
+        if (m_count > 0)
+        {
+            const size_t newestLogical = m_count - 1;
+            const size_t startIndex = (m_count == MAX_SNAPSHOTS) ? m_writeIndex : 0;
+            const size_t newestActual = (startIndex + newestLogical) % MAX_SNAPSHOTS;
+            if (snapshot.timestamp == m_snapshots[newestActual].timestamp)
+            {
+                m_snapshots[newestActual] = snapshot;
+                return;
+            }
+            if (snapshot.timestamp < m_snapshots[newestActual].timestamp)
+            {
+                return;
+            }
+        }
+
         m_snapshots[m_writeIndex] = snapshot;
         m_writeIndex = (m_writeIndex + 1) % MAX_SNAPSHOTS;
         if (m_count < MAX_SNAPSHOTS)
@@ -78,10 +101,10 @@ namespace Spark::Net
                 XMVECTOR posB = XMLoadFloat3(&b.position);
                 XMStoreFloat3(&result.position, XMVectorLerp(posA, posB, t));
 
-                // Slerp rotation
-                XMVECTOR rotA = XMLoadFloat4(&a.rotation);
-                XMVECTOR rotB = XMLoadFloat4(&b.rotation);
-                XMStoreFloat4(&result.rotation, XMQuaternionSlerp(rotA, rotB, t));
+                // Slerp rotation (normalize endpoints against network quantization drift)
+                XMVECTOR rotA = XMQuaternionNormalize(XMLoadFloat4(&a.rotation));
+                XMVECTOR rotB = XMQuaternionNormalize(XMLoadFloat4(&b.rotation));
+                XMStoreFloat4(&result.rotation, XMQuaternionNormalize(XMQuaternionSlerp(rotA, rotB, t)));
 
                 return result;
             }

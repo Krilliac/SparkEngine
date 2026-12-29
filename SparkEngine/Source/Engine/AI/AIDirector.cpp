@@ -140,9 +140,9 @@ namespace Spark::AI
             if (tag && tag->HasTag("Player"))
             {
                 auto* health = world.GetComponent<HealthComponent>(entity);
-                if (health)
+                if (health && health->maxHealth > 0.0f)
                 {
-                    m_playerMetrics.healthPercent = health->health / health->maxHealth;
+                    m_playerMetrics.healthPercent = std::clamp(health->health / health->maxHealth, 0.0f, 1.0f);
                 }
                 break;
             }
@@ -163,9 +163,9 @@ namespace Spark::AI
         float skillAdjustment = (m_playerSkillEstimate - 0.5f) * 0.2f;
         m_targetIntensity = std::clamp(m_targetIntensity + skillAdjustment, 0.0f, 1.0f);
 
-        // Smooth interpolation towards target
-        float lerpSpeed = 0.5f * deltaTime;
-        m_currentIntensity += (m_targetIntensity - m_currentIntensity) * lerpSpeed;
+        // Frame-rate independent exponential smoothing (never overshoots even when deltaTime > 2s)
+        float blendFactor = 1.0f - std::exp(-0.5f * std::max(0.0f, deltaTime));
+        m_currentIntensity += (m_targetIntensity - m_currentIntensity) * blendFactor;
         m_currentIntensity = std::clamp(m_currentIntensity, 0.0f, 1.0f);
     }
 

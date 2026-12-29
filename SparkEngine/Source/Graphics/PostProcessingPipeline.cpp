@@ -431,10 +431,8 @@ namespace Spark::Graphics
             m_bloomSettings.scatter = stack.bloom.scatter.value;
         }
 
-        // Color grading: lift / gain triplets + saturation / contrast /
-        // temperature / tint. The volume system tracks gamma but the
-        // pipeline does not expose a gamma curve control — those values
-        // are intentionally dropped.
+        // Color grading: lift / gamma / gain triplets + saturation / contrast /
+        // temperature / tint.
         if (stack.colorGrading.liftR.overrideState)
         {
             m_colorGradingSettings.lift.x = stack.colorGrading.liftR.value;
@@ -446,6 +444,18 @@ namespace Spark::Graphics
         if (stack.colorGrading.liftB.overrideState)
         {
             m_colorGradingSettings.lift.z = stack.colorGrading.liftB.value;
+        }
+        if (stack.colorGrading.gammaR.overrideState)
+        {
+            m_colorGradingSettings.gamma.x = stack.colorGrading.gammaR.value;
+        }
+        if (stack.colorGrading.gammaG.overrideState)
+        {
+            m_colorGradingSettings.gamma.y = stack.colorGrading.gammaG.value;
+        }
+        if (stack.colorGrading.gammaB.overrideState)
+        {
+            m_colorGradingSettings.gamma.z = stack.colorGrading.gammaB.value;
         }
         if (stack.colorGrading.gainR.overrideState)
         {
@@ -1482,10 +1492,12 @@ namespace Spark::Graphics
         case PostProcessPass::ColorGrading:
             cb.params0 = {m_colorGradingSettings.temperature, m_colorGradingSettings.tint,
                           m_colorGradingSettings.hueShift, m_colorGradingSettings.saturation};
+            cb.params1.x = m_colorGradingSettings.gamma.x;
+            cb.params1.y = m_colorGradingSettings.gamma.y;
             cb.params1.z = m_colorGradingSettings.brightness;
             cb.params1.w = m_colorGradingSettings.contrast;
             cb.params2 = {m_colorGradingSettings.lift.x, m_colorGradingSettings.lift.y, m_colorGradingSettings.lift.z,
-                          0.0f};
+                          m_colorGradingSettings.gamma.z};
             cb.params3 = {m_colorGradingSettings.gain.x, m_colorGradingSettings.gain.y, m_colorGradingSettings.gain.z,
                           0.0f};
             ps = m_colorGradingPS.Get();

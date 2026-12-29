@@ -197,10 +197,12 @@ namespace Terrafront
                 const bool live = st.progress > 0.0f || st.capturing != FactionId::None || st.contested;
                 if (!live && !IsCapturable(def.id, f))
                     continue;
+                m_ctx->hud->SetCaptureContext(def.name.c_str(), def.tier.c_str(), st.owner, st.contested);
                 m_ctx->hud->SetCaptureProgress(st.progress, st.capturing, true);
                 return;
             }
         }
+        m_ctx->hud->SetCaptureContext(nullptr, nullptr, FactionId::None, false);
         m_ctx->hud->SetCaptureProgress(0.0f, FactionId::None, false);
     }
 

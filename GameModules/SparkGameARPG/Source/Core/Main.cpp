@@ -29,6 +29,14 @@
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
 
+#ifdef SPARK_HAS_IMGUI
+#include <Spark/UiTheme.h>
+#include <imgui.h>
+#endif
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
 #include <unordered_map>
 #include <string_view>
 #include <utility>
@@ -348,13 +356,341 @@ void SparkGameARPGModule::OnImGui()
     if (!m_initialized)
         return;
 
-    m_heroSystem->RenderDebugUI();
-    m_combatSystem->RenderDebugUI();
-    m_lootSystem->RenderDebugUI();
-    m_dungeonSystem->RenderDebugUI();
-    m_skillSystem->RenderDebugUI();
-    m_monsterSystem->RenderDebugUI();
-    m_engineSystems->RenderDebugUI();
+#ifdef SPARK_HAS_IMGUI
+    using Spark::Ui::Sdk::UiRole;
+
+    float uiScale = 1.0f;
+    if (const auto* block = Spark::Ui::Sdk::Runtime(); block != nullptr && block->scale > 0.0f)
+    {
+        uiScale = block->scale;
+    }
+    const auto px = [uiScale](float logical) { return logical * uiScale; };
+    const auto packCol = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) -> ImVec4
+    {
+        const ImU32 u = (static_cast<ImU32>(a) << IM_COL32_A_SHIFT) | (static_cast<ImU32>(b) << IM_COL32_B_SHIFT) |
+                        (static_cast<ImU32>(g) << IM_COL32_G_SHIFT) | (static_cast<ImU32>(r) << IM_COL32_R_SHIFT);
+        return ImGui::ColorConvertU32ToFloat4(u);
+    };
+
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    if (vp)
+    {
+        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + px(16.0f), vp->WorkPos.y + px(16.0f)), ImGuiCond_FirstUseEver);
+        const ImVec2 initSz(px(520.0f), px(570.0f));
+        ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
+    }
+
+    if (ImGui::Begin("Spark ARPG — Action Combat & Loot HUD"))
+    {
+        const ImVec4 accentCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
+        const ImVec4 okCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess));
+        const ImVec4 warnCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning));
+        const ImVec4 errCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Error, Spark::Ui::Sdk::kFallbackError));
+        const ImVec4 manaCol = packCol(72, 165, 255);
+
+        const auto rarityColor = [&](ARPG::ARPGItemRarity rarity) -> ImVec4
+        {
+            switch (rarity)
+            {
+            case ARPG::ARPGItemRarity::Magic:
+                return packCol(105, 165, 255);
+            case ARPG::ARPGItemRarity::Rare:
+                return warnCol;
+            case ARPG::ARPGItemRarity::Legendary:
+                return accentCol;
+            case ARPG::ARPGItemRarity::Set:
+                return okCol;
+            case ARPG::ARPGItemRarity::Unique:
+                return packCol(225, 165, 255);
+            default:
+                return ImGui::ColorConvertU32ToFloat4(
+                    Spark::Ui::Sdk::Color(UiRole::Text, Spark::Ui::Sdk::kFallbackSuccess));
+            }
+        };
+        const auto rarityName = [](ARPG::ARPGItemRarity rarity) -> const char*
+        {
+            switch (rarity)
+            {
+            case ARPG::ARPGItemRarity::Magic:
+                return "Magic";
+            case ARPG::ARPGItemRarity::Rare:
+                return "Rare";
+            case ARPG::ARPGItemRarity::Legendary:
+                return "Legendary";
+            case ARPG::ARPGItemRarity::Set:
+                return "Set";
+            case ARPG::ARPGItemRarity::Unique:
+                return "Unique";
+            default:
+                return "Normal";
+            }
+        };
+        const auto affixLabel = [](ARPG::ChampionAffix affix) -> const char*
+        {
+            switch (affix)
+            {
+            case ARPG::ChampionAffix::ExtraFast:
+                return "Extra Fast";
+            case ARPG::ChampionAffix::FireEnchanted:
+                return "Fire Enchanted";
+            case ARPG::ChampionAffix::LightningEnchanted:
+                return "Lightning";
+            case ARPG::ChampionAffix::Frozen:
+                return "Frozen";
+            case ARPG::ChampionAffix::Teleporter:
+                return "Teleporter";
+            case ARPG::ChampionAffix::Vampiric:
+                return "Vampiric";
+            case ARPG::ChampionAffix::Plagued:
+                return "Plagued";
+            case ARPG::ChampionAffix::Shielding:
+                return "Shielding";
+            case ARPG::ChampionAffix::Arcane:
+                return "Arcane";
+            case ARPG::ChampionAffix::Molten:
+                return "Molten";
+            default:
+                return "Affix";
+            }
+        };
+
+        if (m_demoEncounter && m_dungeonSystem && m_skillSystem)
+        {
+            const auto& encState = m_demoEncounter->GetState();
+            const ARPG::HeroData* hero = m_demoEncounter->GetHero();
+            const ARPG::MonsterData* target = m_demoEncounter->GetTarget();
+            const int floor = m_dungeonSystem->GetCurrentFloorNumber();
+
+            // --- Dungeon Floor & Target Monster Nameplate ---
+            ImGui::TextColored(accentCol, "CRYPT FLOOR %d / %d", floor, ARPG::ARPGDemoEncounter::RunGoalFloor);
+            ImGui::SameLine();
+            ImGui::Text("  |  Floor Kills %u / %u  |  Total Slain %u", encState.killsOnFloor,
+                        ARPG::ARPGDemoEncounter::KillsPerFloor, encState.totalKills);
+
+            if (encState.runComplete)
+            {
+                ImGui::TextColored(okCol, "*** DUNGEON CLEARED — Floor %d Boss Defeated! ***", floor);
+            }
+            else if (target)
+            {
+                const bool isBoss = target->rank == ARPG::ARPGMonsterRank::Boss;
+                ImGui::TextColored(isBoss ? errCol : warnCol, "%s [%s] Lv%d", target->name.c_str(),
+                                   ARPG::GetMonsterRankName(target->rank), target->level);
+                if (!target->affixes.empty())
+                {
+                    std::string affixes;
+                    for (const auto af : target->affixes)
+                    {
+                        if (!affixes.empty())
+                            affixes += "  *  ";
+                        affixes += affixLabel(af);
+                    }
+                    ImGui::TextDisabled("%s", affixes.c_str());
+                }
+                const float tFrac =
+                    target->maxHealth > 0.0f ? std::clamp(target->health / target->maxHealth, 0.0f, 1.0f) : 0.0f;
+                char tHp[64];
+                std::snprintf(tHp, sizeof(tHp), "%s — %.0f / %.0f HP", target->name.c_str(), target->health,
+                              target->maxHealth);
+                const ImVec2 bossBarSz(px(460.0f), px(20.0f));
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, errCol);
+                ImGui::ProgressBar(tFrac, bossBarSz, tHp);
+                ImGui::PopStyleColor();
+            }
+
+            if (encState.lastDamage > 0.0f)
+            {
+                ImGui::TextColored(okCol, "Last Hit: %.0f dmg (%s)  |  Anim: %s", encState.lastDamage,
+                                   encState.lastAttackWasSkill ? "Skill Cast" : "Weapon Cleave",
+                                   m_engineSystems ? m_engineSystems->GetHeroAnimationState().c_str() : "Idle");
+            }
+
+            ImGui::Separator();
+
+            // --- Hero Vitals, XP & Attributes ---
+            if (hero)
+            {
+                const auto* classDef = m_heroSystem ? m_heroSystem->GetClassDef(hero->heroClass) : nullptr;
+                ImGui::TextColored(accentCol, "%s — %s Lv%d", hero->name.c_str(),
+                                   classDef ? classDef->name.c_str() : "Hero", hero->level);
+                const ImVec2 orbBarSz(px(222.0f), px(16.0f));
+                const float hpFrac =
+                    hero->maxHealth > 0.0f ? std::clamp(hero->health / hero->maxHealth, 0.0f, 1.0f) : 0.0f;
+                char hTxt[48];
+                std::snprintf(hTxt, sizeof(hTxt), "LIFE %.0f / %.0f", hero->health, hero->maxHealth);
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, errCol);
+                ImGui::ProgressBar(hpFrac, orbBarSz, hTxt);
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+
+                const float mpFrac = hero->maxMana > 0.0f ? std::clamp(hero->mana / hero->maxMana, 0.0f, 1.0f) : 0.0f;
+                char mTxt[48];
+                std::snprintf(mTxt, sizeof(mTxt), "MANA %.0f / %.0f", hero->mana, hero->maxMana);
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, manaCol);
+                ImGui::ProgressBar(mpFrac, orbBarSz, mTxt);
+                ImGui::PopStyleColor();
+
+                const float xpFrac =
+                    hero->xpToNextLevel > 0
+                        ? std::clamp(static_cast<float>(hero->experience) / static_cast<float>(hero->xpToNextLevel),
+                                     0.0f, 1.0f)
+                        : 0.0f;
+                char xTxt[64];
+                std::snprintf(xTxt, sizeof(xTxt), "XP %u / %u  |  STR %.0f  DEX %.0f  INT %.0f  VIT %.0f",
+                              hero->experience, hero->xpToNextLevel, hero->strength, hero->dexterity,
+                              hero->intelligence, hero->vitality);
+                const ImVec2 xpBarSz(px(452.0f), px(14.0f));
+                ImGui::ProgressBar(xpFrac, xpBarSz, xTxt);
+
+                if (hero->freeAttributePoints > 0)
+                {
+                    ImGui::TextColored(okCol, "Attribute Points (%d):", hero->freeAttributePoints);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("+STR"))
+                        m_demoEncounter->AllocateHeroAttribute("strength");
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("+DEX"))
+                        m_demoEncounter->AllocateHeroAttribute("dexterity");
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("+INT"))
+                        m_demoEncounter->AllocateHeroAttribute("intelligence");
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("+VIT"))
+                        m_demoEncounter->AllocateHeroAttribute("vitality");
+                }
+
+                ImGui::Separator();
+
+                // --- Action-Combat Ability Cooldown Hotbar ---
+                ImGui::TextColored(accentCol, "ACTION BAR & SKILL COOLDOWNS");
+                const ImVec2 atkBtnSz(px(145.0f), px(28.0f));
+                if (ImGui::Button("[Space] Basic Strike", atkBtnSz))
+                {
+                    if (m_demoEncounter->BasicAttack() && m_engineSystems)
+                        m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::BasicAttack);
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("[R] New Crypt Run", atkBtnSz))
+                {
+                    m_demoEncounter->Restart();
+                    if (m_engineSystems)
+                        m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::Idle);
+                }
+
+                const auto cooldowns = m_skillSystem->GetCooldowns(hero->heroId);
+                const auto availableSkills = m_skillSystem->GetAvailableSkills(hero->heroClass, hero->level);
+                for (const ARPG::SkillData* sk : availableSkills)
+                {
+                    if (!sk || sk->type == ARPG::ARPGSkillType::Passive)
+                        continue;
+                    float remCd = 0.0f;
+                    for (const auto& cd : cooldowns)
+                    {
+                        if (cd.skillId == sk->skillId)
+                            remCd = cd.remainingCooldown;
+                    }
+                    const float cdTotal = std::max(0.001f, sk->cooldown);
+                    const float readyFrac =
+                        sk->cooldown > 0.0f ? (1.0f - std::clamp(remCd / cdTotal, 0.0f, 1.0f)) : 1.0f;
+                    const bool isPrimary = sk->skillId == encState.primarySkillId;
+                    const bool canCast = remCd <= 0.0f && hero->mana >= sk->manaCost && !encState.runComplete;
+
+                    ImGui::PushID(static_cast<int>(sk->skillId));
+                    const ImVec2 skBarSz(px(290.0f), px(18.0f));
+                    char skLabel[96];
+                    if (remCd > 0.0f)
+                    {
+                        std::snprintf(skLabel, sizeof(skLabel), "%s%s — CD %.1fs (%.0f MP)", isPrimary ? "[Q] " : "",
+                                      sk->name.c_str(), remCd, sk->manaCost);
+                    }
+                    else
+                    {
+                        std::snprintf(skLabel, sizeof(skLabel), "%s%s — READY (%.0f DMG, %.0f MP)",
+                                      isPrimary ? "[Q] " : "", sk->name.c_str(), sk->baseDamage, sk->manaCost);
+                    }
+                    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, canCast ? okCol : warnCol);
+                    ImGui::ProgressBar(readyFrac, skBarSz, skLabel);
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine();
+                    if (canCast)
+                        Spark::Ui::Sdk::PushSuccessButton();
+                    if (ImGui::SmallButton("Cast"))
+                    {
+                        if (m_demoEncounter->UseSkillById(sk->skillId) && m_engineSystems)
+                            m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::Cast);
+                    }
+                    if (canCast)
+                        Spark::Ui::Sdk::PopSuccessButton();
+                    ImGui::PopID();
+                }
+
+                // Class switcher pills
+                if (ImGui::CollapsingHeader("Switch Hero Class"))
+                {
+                    constexpr std::array<std::pair<ARPG::ARPGHeroClass, const char*>, 6> kClasses{{
+                        {ARPG::ARPGHeroClass::Barbarian, "Barbarian"},
+                        {ARPG::ARPGHeroClass::Sorceress, "Sorceress"},
+                        {ARPG::ARPGHeroClass::Necromancer, "Necromancer"},
+                        {ARPG::ARPGHeroClass::Paladin, "Paladin"},
+                        {ARPG::ARPGHeroClass::Amazon, "Amazon"},
+                        {ARPG::ARPGHeroClass::Rogue, "Rogue"},
+                    }};
+                    for (size_t i = 0; i < kClasses.size(); ++i)
+                    {
+                        if (i > 0 && (i % 3) != 0)
+                            ImGui::SameLine();
+                        if (ImGui::SmallButton(kClasses[i].second))
+                        {
+                            m_demoEncounter->SwitchHeroClass(kClasses[i].first);
+                            if (m_engineSystems)
+                                m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::Idle);
+                        }
+                    }
+                }
+            }
+
+            ImGui::Separator();
+
+            // --- Loot Satchel & Rolled Affix Feed ---
+            ImGui::TextColored(accentCol, "LOOT SATCHEL (%zu / %zu)", encState.collectedLoot.size(),
+                               ARPG::ARPGDemoEncounter::MaxCarriedLoot);
+            if (encState.collectedLoot.empty())
+            {
+                ImGui::TextDisabled("Slay crypt monsters to roll randomized affix loot.");
+            }
+            else
+            {
+                const size_t count = encState.collectedLoot.size();
+                const size_t startIdx = count > 6 ? (count - 6) : 0;
+                for (size_t idx = count; idx > startIdx; --idx)
+                {
+                    const ARPG::ItemData& item = encState.collectedLoot[idx - 1];
+                    ImGui::TextColored(rarityColor(item.rarity), "[%s] %s (iLv%d)", rarityName(item.rarity),
+                                       item.name.c_str(), item.itemLevel);
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("DMG %.0f | ARM %.0f | %zu affixes", item.baseDamage, item.baseArmor,
+                                        item.affixes.size());
+                }
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Subsystem Diagnostics"))
+        {
+            m_heroSystem->RenderDebugUI();
+            m_combatSystem->RenderDebugUI();
+            m_lootSystem->RenderDebugUI();
+            m_dungeonSystem->RenderDebugUI();
+            m_skillSystem->RenderDebugUI();
+            m_monsterSystem->RenderDebugUI();
+            m_engineSystems->RenderDebugUI();
+        }
+    }
+    ImGui::End();
+#endif
 }
 
 void SparkGameARPGModule::RegisterConsoleCommands()

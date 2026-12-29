@@ -105,9 +105,11 @@ namespace Spark
         WaveState GetState() const { return m_state; }
         int GetCurrentWave() const { return m_currentWave; }
         int GetTotalWaves() const { return m_totalWaves; }
+        int GetEnemiesSpawnedThisWave() const { return m_enemiesSpawnedThisWave; }
         int GetEnemiesKilledThisWave() const { return m_enemiesKilledThisWave; }
         int GetTotalEnemiesKilled() const { return m_totalEnemiesKilled; }
         float GetCountdownRemaining() const { return m_countdownTimer; }
+        float GetDifficultyScale() const { return m_difficultyScale; }
         bool IsBossWave() const;
 
         // === Configuration ===
@@ -126,6 +128,7 @@ namespace Spark
         WaveDefinition GenerateWave(int waveNumber) const;
         void SpawnWave(const WaveDefinition& wave, Game* game);
         DirectX::XMFLOAT3 GetRandomSpawnPoint() const;
+        DirectX::XMFLOAT3 SelectTacticalSpawnPoint(const Game* game, size_t spawnIndex) const;
 
         WaveState m_state{WaveState::Idle};
         int m_currentWave{0};

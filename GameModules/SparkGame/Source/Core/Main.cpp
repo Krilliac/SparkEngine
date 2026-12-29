@@ -282,6 +282,48 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
             return m_showcase->SetLanguage(args[0]);
         },
         "Switch the showcase status language", "showcase_language <en|fr>");
+
+    registerCommand(
+        "showcase_damage",
+        [this](const std::vector<std::string>& args) -> std::string
+        {
+            if (!m_showcase)
+                return "Showcase not initialized";
+            if (args.empty())
+                return "Usage: showcase_damage <entity-id> [amount]";
+            try
+            {
+                const auto id = static_cast<uint32_t>(std::stoul(args[0]));
+                const float dmg = args.size() > 1 ? std::stof(args[1]) : GameplayShowcase::CoroutineHealthDelta;
+                return m_showcase->DamageEntity(id, dmg);
+            }
+            catch (const std::exception&)
+            {
+                return "Usage: showcase_damage <entity-id> [amount]";
+            }
+        },
+        "Damage a tracked showcase entity and emit EventBus events", "showcase_damage <entity-id> [amount]");
+
+    registerCommand(
+        "showcase_heal",
+        [this](const std::vector<std::string>& args) -> std::string
+        {
+            if (!m_showcase)
+                return "Showcase not initialized";
+            if (args.empty())
+                return "Usage: showcase_heal <entity-id> [amount]";
+            try
+            {
+                const auto id = static_cast<uint32_t>(std::stoul(args[0]));
+                const float heal = args.size() > 1 ? std::stof(args[1]) : GameplayShowcase::CoroutineHealthDelta;
+                return m_showcase->HealEntity(id, heal);
+            }
+            catch (const std::exception&)
+            {
+                return "Usage: showcase_heal <entity-id> [amount]";
+            }
+        },
+        "Heal or revive a tracked showcase entity", "showcase_heal <entity-id> [amount]");
 }
 
 void SparkGameDefaultModule::UnregisterConsoleCommands()

@@ -155,6 +155,18 @@ namespace Terrafront
         m_captureFaction = capturing;
         m_captureVisible = visible;
         m_captureTTL = visible ? kCaptureBarTTL : 0.0f;
+        if (!visible)
+        {
+            m_captureContested = false;
+        }
+    }
+
+    void TFHUD::SetCaptureContext(const char* regionName, const char* regionTier, FactionId owner, bool contested)
+    {
+        m_captureRegionName = regionName ? regionName : "";
+        m_captureRegionTier = regionTier ? regionTier : "";
+        m_captureOwner = owner;
+        m_captureContested = contested;
     }
 
     void TFHUD::SetRespawnState(bool dead, float secondsLeft)

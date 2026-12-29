@@ -332,10 +332,10 @@ namespace Spark::Graphics
                 // Optional bloom intermediate.
                 if (m_config.bloomEnabled)
                 {
-                    // Bloom at quarter resolution.
+                    // Bloom at half resolution per axis (clamped >= 1x1).
                     auto bloomDesc = MakeColorDesc(RenderTargetFormat::R11G11B10_FLOAT);
-                    bloomDesc.width = m_config.GetScaledWidth() / 2;
-                    bloomDesc.height = m_config.GetScaledHeight() / 2;
+                    bloomDesc.width = std::max(1u, m_config.GetScaledWidth() / 2);
+                    bloomDesc.height = std::max(1u, m_config.GetScaledHeight() / 2);
                     data.bloom = builder.Create("Bloom", bloomDesc);
                     data.bloom = builder.Write(data.bloom);
                 }
@@ -365,15 +365,11 @@ namespace Spark::Graphics
                     }
                 }
 
-                // Alias bloom with shadow atlas if both lifetimes are disjoint.
-                if (m_config.bloomEnabled && m_config.shadowsEnabled)
-                {
-                    auto* shadowData = graph.GetBlackboard().TryGet<ShadowPassData>();
-                    if (shadowData && shadowData->shadowAtlas.IsValid() && data.bloom.IsValid())
-                    {
-                        builder.Alias(shadowData->shadowAtlas, data.bloom);
-                    }
-                }
+                // Note: RenderGraph::AnalyzeResourceAliasing() automatically aliases
+                // transient resources whose descriptors match and lifetimes are disjoint.
+                // Do not force an explicit builder.Alias(shadowAtlas, bloom): shadowAtlas
+                // (D32_FLOAT 2D array) and bloom (R11G11B10_FLOAT 2D) have incompatible
+                // texture descriptors, which RenderGraph::Compile() rejects with logic_error.
             },
             [executeFn, frameData](const RenderGraphResourceRegistry& registry)
             {

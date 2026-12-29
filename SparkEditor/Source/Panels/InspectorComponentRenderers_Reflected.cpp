@@ -258,7 +258,7 @@ namespace SparkEditor
                 Spark::Ui::SubHeader(category->c_str());
             }
             ImGui::PushID(category->c_str());
-            if (Spark::Ui::BeginPropertyGrid("##fields"))
+            if (Spark::Ui::BeginPropertyGrid("##fields", 0.28f, 5.6f))
             {
                 for (const auto& field : fields)
                 {

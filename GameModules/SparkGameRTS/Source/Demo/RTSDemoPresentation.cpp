@@ -17,12 +17,14 @@
 #include "Spark/ModuleLog.h"
 
 #ifdef SPARK_HAS_IMGUI
+#include <Spark/UiTheme.h>
 #include <imgui.h>
 #endif
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 
 namespace RTS
 {
@@ -52,18 +54,129 @@ namespace RTS
         };
 
 #ifdef SPARK_HAS_IMGUI
+        constexpr ImU32 PackRtsCol(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255)
+        {
+            return (static_cast<ImU32>(a) << IM_COL32_A_SHIFT) | (static_cast<ImU32>(b) << IM_COL32_B_SHIFT) |
+                   (static_cast<ImU32>(g) << IM_COL32_G_SHIFT) | (static_cast<ImU32>(r) << IM_COL32_R_SHIFT);
+        }
+
+        float RtsUiScale()
+        {
+            if (const auto* block = Spark::Ui::Sdk::Runtime(); block != nullptr && block->scale > 0.0f)
+            {
+                return block->scale;
+            }
+            const ImGuiStyle& style = ImGui::GetStyle();
+            return std::max(0.5f, style.FontScaleMain * style.FontScaleDpi);
+        }
+
+        float RtsPx(float logical)
+        {
+            return logical * RtsUiScale();
+        }
+
         ImU32 GetFactionColor(RTSFaction faction)
         {
             switch (faction)
             {
             case RTSFaction::Human:
-                return IM_COL32(72, 168, 255, 255);
+                return PackRtsCol(72, 168, 255);
             case RTSFaction::Sentinel:
-                return IM_COL32(255, 190, 72, 255);
+                return PackRtsCol(255, 190, 72);
             case RTSFaction::Swarm:
-                return IM_COL32(239, 82, 112, 255);
+                return PackRtsCol(239, 82, 112);
             default:
-                return IM_COL32(210, 210, 210, 255);
+                return PackRtsCol(210, 210, 210);
+            }
+        }
+
+        const char* UnitTypeName(RTSUnitType type)
+        {
+            switch (type)
+            {
+            case RTSUnitType::Worker:
+                return "Worker";
+            case RTSUnitType::Marine:
+                return "Marine";
+            case RTSUnitType::Tank:
+                return "Tank";
+            case RTSUnitType::Flyer:
+                return "Flyer";
+            case RTSUnitType::Scout:
+                return "Scout";
+            case RTSUnitType::Hero:
+                return "Hero";
+            case RTSUnitType::Medic:
+                return "Medic";
+            case RTSUnitType::Siege:
+                return "Siege";
+            default:
+                return "Unit";
+            }
+        }
+
+        const char* BuildingTypeName(RTSBuildingType type)
+        {
+            switch (type)
+            {
+            case RTSBuildingType::CommandCenter:
+                return "Command Center";
+            case RTSBuildingType::Barracks:
+                return "Barracks";
+            case RTSBuildingType::Factory:
+                return "Factory";
+            case RTSBuildingType::SupplyDepot:
+                return "Supply Depot";
+            case RTSBuildingType::Refinery:
+                return "Refinery";
+            case RTSBuildingType::Turret:
+                return "Turret";
+            default:
+                return "Structure";
+            }
+        }
+
+        const char* UnitStateLabel(RTSUnitState state)
+        {
+            switch (state)
+            {
+            case RTSUnitState::Idle:
+                return "Idle";
+            case RTSUnitState::Moving:
+                return "Moving";
+            case RTSUnitState::Attacking:
+                return "Engaging";
+            case RTSUnitState::Gathering:
+                return "Harvesting";
+            case RTSUnitState::Building:
+                return "Constructing";
+            case RTSUnitState::Patrolling:
+                return "Patrolling";
+            case RTSUnitState::Holding:
+                return "Holding";
+            case RTSUnitState::Dead:
+                return "Down";
+            default:
+                return "Active";
+            }
+        }
+
+        const char* MatchStateBadge(RTSMatchState state)
+        {
+            switch (state)
+            {
+            case RTSMatchState::Setup:
+                return "SETUP";
+            case RTSMatchState::Playing:
+                return "LIVE SKIRMISH";
+            case RTSMatchState::Paused:
+                return "PAUSED";
+            case RTSMatchState::Victory:
+                return "VICTORY";
+            case RTSMatchState::Defeat:
+                return "DEFEAT";
+            default:
+                return "UNKNOWN";
             }
         }
 #endif
@@ -181,6 +294,34 @@ namespace RTS
             else
                 m_commands->IssueCommand(unitId, command);
         }
+        char msg[80];
+        std::snprintf(msg, sizeof(msg), "%sMove order -> (%.0f, %.0f) [%zu units]", queued ? "Queued " : "", x, y,
+                      selection.size());
+        m_lastOrderFeedback = msg;
+        return true;
+    }
+
+    bool RTSDemoPresentation::AttackMoveSelection(float x, float y, bool queued)
+    {
+        if (!m_commands || !std::isfinite(x) || !std::isfinite(y))
+            return false;
+        x = std::clamp(x, 0.0f, static_cast<float>(DEMO_MAP_SIZE - 1));
+        y = std::clamp(y, 0.0f, static_cast<float>(DEMO_MAP_SIZE - 1));
+        const auto selection = m_commands->GetSelection();
+        if (selection.empty())
+            return false;
+        const UnitCommand command{RTSCommandType::Attack, x, y, 0};
+        for (uint32_t unitId : selection)
+        {
+            if (queued)
+                m_commands->QueueCommand(unitId, command);
+            else
+                m_commands->IssueCommand(unitId, command);
+        }
+        char msg[80];
+        std::snprintf(msg, sizeof(msg), "%sAttack-Move -> (%.0f, %.0f) [%zu units]", queued ? "Queued " : "", x, y,
+                      selection.size());
+        m_lastOrderFeedback = msg;
         return true;
     }
 
@@ -189,6 +330,7 @@ namespace RTS
         if (!m_commands || m_commands->GetSelection().empty())
             return false;
         m_commands->IssueCommandToSelection({RTSCommandType::Hold, 0.0f, 0.0f, 0});
+        m_lastOrderFeedback = "Hold Position issued";
         return true;
     }
 
@@ -197,19 +339,40 @@ namespace RTS
         if (!m_commands || m_commands->GetSelection().empty())
             return false;
         m_commands->IssueCommandToSelection({RTSCommandType::Stop, 0.0f, 0.0f, 0});
+        m_lastOrderFeedback = "Stop order issued";
         return true;
     }
 
     bool RTSDemoPresentation::TrainMarine()
     {
+        return TrainUnit(RTSUnitType::Marine);
+    }
+
+    bool RTSDemoPresentation::TrainUnit(RTSUnitType unitType)
+    {
         if (!m_buildings)
             return false;
+        const RTSBuildingType desiredProducer =
+            (unitType == RTSUnitType::Worker)
+                ? RTSBuildingType::CommandCenter
+                : (unitType == RTSUnitType::Tank ? RTSBuildingType::Factory : RTSBuildingType::Barracks);
         for (uint32_t buildingId : m_buildings->GetBuildingsByFaction(PLAYER_FACTION))
         {
             const BuildingData* building = m_buildings->GetBuilding(buildingId);
-            if (building && building->type == RTSBuildingType::Barracks && building->constructionComplete)
-                return m_buildings->StartProduction(buildingId, RTSUnitType::Marine);
+            if (!building || !building->constructionComplete)
+                continue;
+            if (building->type == desiredProducer ||
+                (unitType == RTSUnitType::Tank && building->type == RTSBuildingType::Barracks))
+            {
+                if (m_buildings->StartProduction(buildingId, unitType))
+                {
+                    m_lastOrderFeedback = std::string("Queued ") + UnitTypeName(unitType) + " for production";
+                    return true;
+                }
+            }
         }
+        m_lastOrderFeedback =
+            std::string("Cannot train ") + UnitTypeName(unitType) + " (insufficient resources/supply or structure)";
         return false;
     }
 
@@ -331,34 +494,259 @@ namespace RTS
 #ifdef SPARK_HAS_IMGUI
         if (!m_units || !m_buildings || !m_resources || !m_commands || !m_fog || !m_match)
             return;
-        if (ImGui::Begin("RTS Battlefield"))
+
+        using Spark::Ui::Sdk::UiRole;
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (vp)
         {
+            ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + RtsPx(16.0f), vp->WorkPos.y + RtsPx(16.0f)),
+                                    ImGuiCond_FirstUseEver);
+            const ImVec2 initSz(RtsPx(820.0f), RtsPx(590.0f));
+            ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
+        }
+
+        if (ImGui::Begin("RTS Tactical Command & Battlefield"))
+        {
+            const ImVec4 accentCol =
+                ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
+            const ImVec4 okCol = ImGui::ColorConvertU32ToFloat4(
+                Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess));
+            const ImVec4 warnCol = ImGui::ColorConvertU32ToFloat4(
+                Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning));
+            const ImVec4 errCol =
+                ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Error, Spark::Ui::Sdk::kFallbackError));
+            const ImVec4 mineralCol = ImGui::ColorConvertU32ToFloat4(PackRtsCol(79, 218, 255));
+            const ImVec4 gasCol = ImGui::ColorConvertU32ToFloat4(PackRtsCol(87, 235, 143));
+
+            // --- Tactical Top Resource & Match Bar ---
             if (const PlayerResources* resources = m_resources->GetPlayerResources(PLAYER_FACTION))
             {
-                ImGui::Text("Minerals %d   Gas %d   Supply %d/%d", resources->minerals, resources->gas,
-                            resources->currentSupply, resources->maxSupply);
+                const bool supplyBlocked = resources->currentSupply >= resources->maxSupply && resources->maxSupply > 0;
+                ImGui::TextColored(mineralCol, "MINERALS %d", resources->minerals);
+                ImGui::SameLine();
+                ImGui::TextColored(gasCol, "  |  VESPENE %d", resources->gas);
+                ImGui::SameLine();
+                ImGui::TextColored(supplyBlocked ? errCol : okCol, "  |  SUPPLY %d / %d%s", resources->currentSupply,
+                                   resources->maxSupply, supplyBlocked ? " [CAPPED]" : "");
             }
             ImGui::SameLine();
-            ImGui::Text("Time %.1fs", m_match->GetMatchTime());
-            if (ImGui::Button("Select army"))
-                SelectArmy();
+            const RTSMatchState matchState = m_match->GetMatchState();
+            const ImVec4 stateCol = matchState == RTSMatchState::Victory
+                                        ? okCol
+                                        : (matchState == RTSMatchState::Defeat ? errCol : accentCol);
+            ImGui::Text("  |  TIME %.1fs  (Tick %llu)  |", m_match->GetMatchTime(),
+                        static_cast<unsigned long long>(m_simulation ? m_simulation->GetTick() : 0));
             ImGui::SameLine();
-            if (ImGui::Button("Hold"))
-                HoldSelection();
-            ImGui::SameLine();
-            if (ImGui::Button("Stop"))
-                StopSelection();
-            ImGui::SameLine();
-            if (ImGui::Button("Train marine"))
-                TrainMarine();
-            ImGui::SameLine();
-            if (ImGui::Button("Restart demo"))
-                Reset();
-            ImGui::TextDisabled("Left click selects | Right click moves | 1 workers | 2 marines | 3 tanks | M waypoint "
-                                "| H hold | S stop | R restart");
-            DrawBattlefield();
+            ImGui::TextColored(stateCol, "[%s]", MatchStateBadge(matchState));
+
+            ImGui::TextDisabled("LMB Select (Shift+LMB Add) | RMB Move (Shift+RMB Queue) | 1 Workers | 2 Marines | 3 "
+                                "Tanks | M Waypoint | H Hold | S Stop | R Reset");
+            if (!m_lastOrderFeedback.empty())
+            {
+                ImGui::TextColored(warnCol, "Order > %s", m_lastOrderFeedback.c_str());
+            }
+            ImGui::Separator();
+
+            if (ImGui::BeginTable("##rts_command_layout", 2, ImGuiTableFlags_SizingStretchProp))
+            {
+                ImGui::TableSetupColumn("Battlefield", ImGuiTableColumnFlags_WidthStretch, 1.25f);
+                ImGui::TableSetupColumn("CommandDeck", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+                ImGui::TableNextRow();
+
+                ImGui::TableNextColumn();
+                DrawBattlefield();
+
+                ImGui::TableNextColumn();
+                DrawCommandSidebar();
+
+                ImGui::EndTable();
+            }
         }
         ImGui::End();
+#endif
+    }
+
+    void RTSDemoPresentation::DrawCommandSidebar()
+    {
+#ifdef SPARK_HAS_IMGUI
+        using Spark::Ui::Sdk::UiRole;
+        const ImVec4 accentCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
+        const ImVec4 okCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess));
+        const ImVec4 warnCol =
+            ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning));
+
+        // --- Quick Control Groups ---
+        ImGui::TextColored(accentCol, "CONTROL GROUPS");
+        if (ImGui::SmallButton("[1] Workers"))
+            SelectUnitType(RTSUnitType::Worker);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("[2] Marines"))
+            SelectUnitType(RTSUnitType::Marine);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("[3] Tanks"))
+            SelectUnitType(RTSUnitType::Tank);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("All Army"))
+            SelectArmy();
+
+        ImGui::Separator();
+
+        // --- Unit Selection Card ---
+        const auto& selection = m_commands->GetSelection();
+        ImGui::TextColored(accentCol, "UNIT SELECTION (%zu)", selection.size());
+        if (selection.empty())
+        {
+            ImGui::TextDisabled("No units selected — click a friendly unit or group button.");
+        }
+        else if (selection.size() == 1)
+        {
+            if (const UnitData* u = m_units->GetUnit(selection.front()))
+            {
+                const float hpFrac = u->maxHealth > 0.0f ? std::clamp(u->health / u->maxHealth, 0.0f, 1.0f) : 0.0f;
+                ImGui::Text("%s #%u  [%s]", UnitTypeName(u->type), u->unitId, UnitStateLabel(u->state));
+                ImGui::TextDisabled("DMG %.0f  |  SPD %.1f  |  POS (%.0f, %.0f)", u->damage, u->moveSpeed, u->posX,
+                                    u->posY);
+                char hpBuf[40];
+                std::snprintf(hpBuf, sizeof(hpBuf), "HP %.0f / %.0f", u->health, u->maxHealth);
+                const ImVec2 hpBarSz(RtsPx(220.0f), RtsPx(15.0f));
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, okCol);
+                ImGui::ProgressBar(hpFrac, hpBarSz, hpBuf);
+                ImGui::PopStyleColor();
+            }
+        }
+        else
+        {
+            uint32_t workers = 0, marines = 0, tanks = 0, others = 0;
+            float totalHp = 0.0f, totalMaxHp = 0.0f;
+            for (uint32_t id : selection)
+            {
+                const UnitData* u = m_units->GetUnit(id);
+                if (!u)
+                    continue;
+                totalHp += std::max(0.0f, u->health);
+                totalMaxHp += std::max(0.0f, u->maxHealth);
+                if (u->type == RTSUnitType::Worker)
+                    ++workers;
+                else if (u->type == RTSUnitType::Marine)
+                    ++marines;
+                else if (u->type == RTSUnitType::Tank)
+                    ++tanks;
+                else
+                    ++others;
+            }
+            ImGui::Text("Marines: %u  |  Tanks: %u  |  Workers: %u", marines, tanks, workers);
+            if (others > 0)
+            {
+                ImGui::SameLine();
+                ImGui::Text(" | Support: %u", others);
+            }
+            const float groupFrac = totalMaxHp > 0.0f ? std::clamp(totalHp / totalMaxHp, 0.0f, 1.0f) : 0.0f;
+            char grpHp[48];
+            std::snprintf(grpHp, sizeof(grpHp), "Squadron HP %.0f / %.0f", totalHp, totalMaxHp);
+            const ImVec2 hpBarSz(RtsPx(220.0f), RtsPx(15.0f));
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, okCol);
+            ImGui::ProgressBar(groupFrac, hpBarSz, grpHp);
+            ImGui::PopStyleColor();
+        }
+
+        ImGui::Separator();
+
+        // --- 3x3 Tactical Command Card ---
+        ImGui::TextColored(accentCol, "COMMAND CARD");
+        const ImVec2 cmdBtnSz(RtsPx(96.0f), RtsPx(26.0f));
+        if (ImGui::Button("Advance [M]", cmdBtnSz))
+        {
+            static constexpr std::array<std::array<float, 2>, 4> waypoints = {
+                {{{42.0f, 32.0f}}, {{59.0f, 43.0f}}, {{70.0f, 60.0f}}, {{31.0f, 52.0f}}}};
+            const auto& wp = waypoints[m_waypointIndex % waypoints.size()];
+            MoveSelection(wp[0], wp[1]);
+            ++m_waypointIndex;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Attack Center", cmdBtnSz))
+        {
+            AttackMoveSelection(DEMO_MAP_SIZE * 0.68f, DEMO_MAP_SIZE * 0.68f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Hold [H]", cmdBtnSz))
+        {
+            HoldSelection();
+        }
+
+        if (ImGui::Button("Stop [S]", cmdBtnSz))
+        {
+            StopSelection();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("+ Worker", cmdBtnSz))
+        {
+            TrainUnit(RTSUnitType::Worker);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("+ Marine", cmdBtnSz))
+        {
+            TrainMarine();
+        }
+
+        if (ImGui::Button("+ Siege Tank", cmdBtnSz))
+        {
+            TrainUnit(RTSUnitType::Tank);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Rally Base", cmdBtnSz))
+        {
+            MoveSelection(18.0f, 18.0f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Restart [R]", cmdBtnSz))
+        {
+            Reset();
+            m_lastOrderFeedback = "Skirmish reset to opening positions";
+        }
+
+        ImGui::Separator();
+
+        // --- Structure & Production Queue Feedback ---
+        ImGui::TextColored(accentCol, "STRUCTURES & PRODUCTION");
+        const auto playerBuildings = m_buildings->GetBuildingsByFaction(PLAYER_FACTION);
+        for (uint32_t bId : playerBuildings)
+        {
+            const BuildingData* b = m_buildings->GetBuilding(bId);
+            if (!b)
+                continue;
+            ImGui::PushID(static_cast<int>(bId));
+            ImGui::Text("%s #%u (HP %.0f/%.0f)", BuildingTypeName(b->type), b->buildingId, b->health, b->maxHealth);
+            const ImVec2 prodBarSz(RtsPx(230.0f), RtsPx(14.0f));
+            if (!b->constructionComplete)
+            {
+                char buildTxt[48];
+                std::snprintf(buildTxt, sizeof(buildTxt), "Constructing %d%%",
+                              static_cast<int>(b->constructionProgress * 100.0f));
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, warnCol);
+                ImGui::ProgressBar(std::clamp(b->constructionProgress, 0.0f, 1.0f), prodBarSz, buildTxt);
+                ImGui::PopStyleColor();
+            }
+            else if (!b->productionQueue.empty())
+            {
+                const ProductionEntry& front = b->productionQueue.front();
+                const float frac = front.totalTime > 0.0f
+                                       ? std::clamp(1.0f - front.timeRemaining / front.totalTime, 0.0f, 1.0f)
+                                       : 1.0f;
+                char prodTxt[64];
+                std::snprintf(prodTxt, sizeof(prodTxt), "%s %.1fs (Queue %zu)", UnitTypeName(front.unitType),
+                              std::max(0.0f, front.timeRemaining), b->productionQueue.size());
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, okCol);
+                ImGui::ProgressBar(frac, prodBarSz, prodTxt);
+                ImGui::PopStyleColor();
+            }
+            else
+            {
+                ImGui::TextDisabled("  Production idle");
+            }
+            ImGui::PopID();
+        }
 #endif
     }
 
@@ -366,7 +754,9 @@ namespace RTS
     {
 #ifdef SPARK_HAS_IMGUI
         const ImVec2 available = ImGui::GetContentRegionAvail();
-        const float extent = std::clamp(std::min(available.x, available.y), 280.0f, 680.0f);
+        const float minExtent = RtsPx(280.0f);
+        const float maxExtent = RtsPx(540.0f);
+        const float extent = std::clamp(std::min(available.x, available.y), minExtent, maxExtent);
         const ImVec2 canvasSize(extent, extent);
         const ImVec2 canvasPos = ImGui::GetCursorScreenPos();
         ImGui::InvisibleButton("##rts_battlefield", canvasSize,
@@ -374,7 +764,7 @@ namespace RTS
         const bool hovered = ImGui::IsItemHovered();
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         const ImVec2 canvasEnd(canvasPos.x + extent, canvasPos.y + extent);
-        drawList->AddRectFilled(canvasPos, canvasEnd, IM_COL32(17, 25, 31, 255), 5.0f);
+        drawList->AddRectFilled(canvasPos, canvasEnd, PackRtsCol(17, 25, 31), RtsPx(5.0f));
         drawList->PushClipRect(canvasPos, canvasEnd, true);
 
         const auto toScreen = [&](float x, float y)
@@ -394,9 +784,9 @@ namespace RTS
             const ImVec2 vertical = toScreen(static_cast<float>(grid), 0.0f);
             const ImVec2 horizontal = toScreen(0.0f, static_cast<float>(grid));
             drawList->AddLine(ImVec2(vertical.x, canvasPos.y), ImVec2(vertical.x, canvasEnd.y),
-                              IM_COL32(70, 91, 100, 65));
-            drawList->AddLine(ImVec2(canvasPos.x, horizontal.y), ImVec2(canvasEnd.x, horizontal.y),
-                              IM_COL32(70, 91, 100, 65));
+                              PackRtsCol(70, 91, 100, 65));
+            drawList->AddLine(canvasPos.x == vertical.x ? canvasPos : ImVec2(canvasPos.x, horizontal.y),
+                              ImVec2(canvasEnd.x, horizontal.y), PackRtsCol(70, 91, 100, 65));
         }
         for (const auto& [nodeId, node] : m_resources->GetNodes())
         {
@@ -405,10 +795,13 @@ namespace RTS
                 continue;
             const ImVec2 center = toScreen(node.posX, node.posY);
             const ImU32 color =
-                node.type == RTSResourceType::Minerals ? IM_COL32(79, 218, 255, 255) : IM_COL32(87, 235, 143, 255);
-            drawList->AddQuadFilled(ImVec2(center.x, center.y - 6.0f), ImVec2(center.x + 6.0f, center.y),
-                                    ImVec2(center.x, center.y + 6.0f), ImVec2(center.x - 6.0f, center.y), color);
+                node.type == RTSResourceType::Minerals ? PackRtsCol(79, 218, 255) : PackRtsCol(87, 235, 143);
+            const float d = RtsPx(6.0f);
+            drawList->AddQuadFilled(ImVec2(center.x, center.y - d), ImVec2(center.x + d, center.y),
+                                    ImVec2(center.x, center.y + d), ImVec2(center.x - d, center.y), color);
         }
+
+        const auto& selection = m_commands->GetSelection();
         for (int factionIndex = 0; factionIndex < static_cast<int>(RTSFaction::Count); ++factionIndex)
         {
             const auto faction = static_cast<RTSFaction>(factionIndex);
@@ -419,10 +812,20 @@ namespace RTS
                     (faction != PLAYER_FACTION && !m_fog->IsVisible(PLAYER_FACTION, building->posX, building->posY)))
                     continue;
                 const ImVec2 center = toScreen(building->posX, building->posY);
-                drawList->AddRectFilled(ImVec2(center.x - 8.0f, center.y - 8.0f),
-                                        ImVec2(center.x + 8.0f, center.y + 8.0f), GetFactionColor(faction), 2.0f);
-                drawList->AddRect(ImVec2(center.x - 9.0f, center.y - 9.0f), ImVec2(center.x + 9.0f, center.y + 9.0f),
-                                  IM_COL32(230, 240, 245, 210), 2.0f);
+                const float half = RtsPx(8.0f);
+                drawList->AddRectFilled(ImVec2(center.x - half, center.y - half),
+                                        ImVec2(center.x + half, center.y + half), GetFactionColor(faction),
+                                        RtsPx(2.0f));
+                drawList->AddRect(ImVec2(center.x - half - 1.0f, center.y - half - 1.0f),
+                                  ImVec2(center.x + half + 1.0f, center.y + half + 1.0f),
+                                  PackRtsCol(230, 240, 245, 210), RtsPx(2.0f));
+
+                // Structure HP / production pip above building
+                const float hpFrac =
+                    building->maxHealth > 0.0f ? std::clamp(building->health / building->maxHealth, 0.0f, 1.0f) : 0.0f;
+                drawList->AddRectFilled(ImVec2(center.x - half, center.y - half - RtsPx(5.0f)),
+                                        ImVec2(center.x - half + (2.0f * half) * hpFrac, center.y - half - RtsPx(2.0f)),
+                                        PackRtsCol(95, 235, 130));
             }
             for (uint32_t unitId : m_units->GetUnitsByFaction(faction))
             {
@@ -430,11 +833,30 @@ namespace RTS
                 if (!unit || (faction != PLAYER_FACTION && !m_fog->IsVisible(PLAYER_FACTION, unit->posX, unit->posY)))
                     continue;
                 const ImVec2 center = toScreen(unit->posX, unit->posY);
-                const float radius = unit->type == RTSUnitType::Tank ? 6.0f : 4.5f;
+                const float radius = RtsPx(unit->type == RTSUnitType::Tank ? 6.0f : 4.5f);
+                const bool isSelected = std::ranges::find(selection, unitId) != selection.end();
+
+                if (isSelected && faction == PLAYER_FACTION)
+                {
+                    if (const UnitCommand* cmd = m_commands->GetCurrentCommand(unitId))
+                    {
+                        if (cmd->type == RTSCommandType::Move || cmd->type == RTSCommandType::Attack ||
+                            cmd->type == RTSCommandType::Patrol)
+                        {
+                            const ImVec2 dst = toScreen(cmd->targetX, cmd->targetY);
+                            const ImU32 lineCol = cmd->type == RTSCommandType::Attack ? PackRtsCol(255, 110, 95, 175)
+                                                                                      : PackRtsCol(120, 235, 160, 165);
+                            drawList->AddLine(center, dst, lineCol, RtsPx(1.5f));
+                            drawList->AddCircle(dst, RtsPx(3.5f), lineCol, 10);
+                        }
+                    }
+                }
+
                 drawList->AddCircleFilled(center, radius, GetFactionColor(faction), 12);
-                const auto& selection = m_commands->GetSelection();
-                if (std::ranges::find(selection, unitId) != selection.end())
-                    drawList->AddCircle(center, radius + 3.0f, IM_COL32(255, 244, 126, 255), 16, 2.0f);
+                if (isSelected)
+                {
+                    drawList->AddCircle(center, radius + RtsPx(3.0f), PackRtsCol(255, 244, 126), 16, RtsPx(2.0f));
+                }
             }
         }
         constexpr int fogStep = 8;
@@ -449,8 +871,8 @@ namespace RTS
                 const ImVec2 topLeft = toScreen(static_cast<float>(x), static_cast<float>(y + fogStep));
                 const ImVec2 bottomRight = toScreen(static_cast<float>(x + fogStep), static_cast<float>(y));
                 drawList->AddRectFilled(topLeft, bottomRight,
-                                        visibility == RTSVisibility::Fog ? IM_COL32(6, 9, 12, 125)
-                                                                         : IM_COL32(2, 4, 7, 225));
+                                        visibility == RTSVisibility::Fog ? PackRtsCol(6, 9, 12, 125)
+                                                                         : PackRtsCol(2, 4, 7, 225));
             }
         }
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
@@ -483,7 +905,10 @@ namespace RTS
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
         {
             const auto world = toWorld(ImGui::GetMousePos());
-            MoveSelection(world[0], world[1], ImGui::GetIO().KeyShift);
+            if (ImGui::GetIO().KeyCtrl)
+                AttackMoveSelection(world[0], world[1], ImGui::GetIO().KeyShift);
+            else
+                MoveSelection(world[0], world[1], ImGui::GetIO().KeyShift);
         }
         drawList->PopClipRect();
 #endif

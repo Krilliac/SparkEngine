@@ -1291,7 +1291,7 @@ target_sources(SparkTests PRIVATE
     TestSceneSaveConfinedReal.cpp
     TestWeaponMechanicsReal.cpp
     TestSEC2ConsoleIpcReal.cpp
-    TestSEC4NarrowPathsReal.cpp
+    TestSEC4NarrowPathsReal.cpp TestSwarmEngineAndGames.cpp
 )
 
 # SEC2 console-IPC security regressions (TestSEC2ConsoleIpcReal.cpp). Seven tests

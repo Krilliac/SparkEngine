@@ -130,6 +130,7 @@ namespace Spark
         float GetBuffTimeRemaining(PowerUpType type) const;
         float GetBuffMagnitude(PowerUpType type) const;
         const std::vector<ActiveBuff>& GetActiveBuffs() const { return m_activeBuffs; }
+        const std::vector<WorldDrop>& GetWorldDrops() const { return m_worldDrops; }
 
         // === Configuration ===
 

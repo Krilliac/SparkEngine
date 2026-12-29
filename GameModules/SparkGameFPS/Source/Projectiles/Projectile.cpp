@@ -3,6 +3,8 @@
 #include <Spark/NativeTypes.h>
 // Projectile.cpp
 #include "Core/FPSAssert.h"
+#include <algorithm>
+#include <cmath>
 
 using namespace DirectX;
 
@@ -47,6 +49,16 @@ void Projectile::Update(float deltaTime)
     XMFLOAT3 delta{m_velocity.x * deltaTime, m_velocity.y * deltaTime, m_velocity.z * deltaTime};
     Translate(delta);
 
+    // Orient projectile mesh along its current velocity vector
+    const float speedSq = m_velocity.x * m_velocity.x + m_velocity.y * m_velocity.y + m_velocity.z * m_velocity.z;
+    if (speedSq > 1.0e-4f)
+    {
+        const float speedMag = std::sqrt(speedSq);
+        const float yaw = std::atan2(m_velocity.x, m_velocity.z);
+        const float pitch = -std::asin(std::clamp(m_velocity.y / speedMag, -1.0f, 1.0f));
+        SetRotation(XMFLOAT3{pitch, yaw, 0.0f});
+    }
+
     // Lifetime
     m_lifeTime += deltaTime;
     if (m_lifeTime >= m_maxLifeTime)
@@ -75,6 +87,7 @@ void Projectile::Render(const XMMATRIX& view, const XMMATRIX& projection)
 void Projectile::Fire(const XMFLOAT3& startPosition, const XMFLOAT3& direction, float speed)
 {
     FPS_REQUIRE_MSG(speed >= 0, "Speed must be non-negative");
+    ClearPendingDetonation();
     SetPosition(startPosition);
     m_previousPosition = startPosition;
     m_speed = speed;
@@ -82,6 +95,14 @@ void Projectile::Fire(const XMFLOAT3& startPosition, const XMFLOAT3& direction, 
     XMVECTOR dirV = XMVector3Normalize(XMLoadFloat3(&direction));
     XMVECTOR velV = XMVectorScale(dirV, speed);
     XMStoreFloat3(&m_velocity, velV);
+
+    const float speedSq = m_velocity.x * m_velocity.x + m_velocity.y * m_velocity.y + m_velocity.z * m_velocity.z;
+    if (speedSq > 1.0e-4f)
+    {
+        const float speedMag = std::sqrt(speedSq);
+        SetRotation(XMFLOAT3{-std::asin(std::clamp(m_velocity.y / speedMag, -1.0f, 1.0f)),
+                             std::atan2(m_velocity.x, m_velocity.z), 0.0f});
+    }
 
     FPS_LOG_DEBUG("Projectile fired: speed={:.1f}, pos=({:.1f}, {:.1f}, {:.1f})", speed, startPosition.x,
                   startPosition.y, startPosition.z);
@@ -105,6 +126,7 @@ void Projectile::Deactivate()
 void Projectile::Reset()
 {
     Deactivate();
+    ClearPendingDetonation();
     SetPosition(XMFLOAT3{0, 0, 0});
     m_previousPosition = {0, 0, 0};
     SetRotation(XMFLOAT3{0, 0, 0});
@@ -159,9 +181,12 @@ void Projectile::UpdatePhysics(float deltaTime)
         m_velocity.y += -9.8f * m_gravityScale * deltaTime;
 
     // Frame-rate independent drag
-    XMVECTOR v = XMLoadFloat3(&m_velocity);
-    v = XMVectorScale(v, powf(0.98f, deltaTime * 60.0f));
-    XMStoreFloat3(&m_velocity, v);
+    if (m_dragPer60Hz < 1.0f)
+    {
+        XMVECTOR v = XMLoadFloat3(&m_velocity);
+        v = XMVectorScale(v, powf(m_dragPer60Hz, deltaTime * 60.0f));
+        XMStoreFloat3(&m_velocity, v);
+    }
 }
 
 void Projectile::UpdateBoundingSphere()

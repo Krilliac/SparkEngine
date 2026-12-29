@@ -18,8 +18,9 @@
 
 // DirectXMath types provided by Platform.h (stubs on Linux).
 
-#include <string>
+#include <cmath>
 #include <cstdint>
+#include <string>
 
 namespace Spark::Graphics
 {
@@ -231,8 +232,74 @@ namespace Spark::Graphics
         Filmic,   ///< Uncharted 2 filmic curve (John Hable)
         Neutral,  ///< Minimal color shift, balanced contrast
         Reinhard, ///< Simple Reinhard (luminance-based)
+        AgX,      ///< Troy Sobotka / Filament AgX filmic curve (inset/log2/sigmoid/outset)
         Count
     };
+
+    /**
+     * @brief Portable CPU reference evaluation of the Troy Sobotka / Filament AgX tonemapper.
+     *
+     * Applies the row-major Rec.709 AgX inset matrix, 16.5-stop log2 encoding
+     * over [-12.47393, 4.026069], 6th-order polynomial base contrast sigmoid,
+     * AgX outset matrix, and display EOTF^2.2 back to linear [0, 1] display light.
+     * Preserves neutral greys without chromatic drift and desaturates intense
+     * primary highlights gracefully toward white without hue skew.
+     */
+    inline void EvaluateAgXTonemap(float r, float g, float b, float& outR, float& outG, float& outB) noexcept
+    {
+        const float sr = (r > 0.0f && r == r) ? ((r < 65504.0f) ? r : 65504.0f) : 0.0f;
+        const float sg = (g > 0.0f && g == g) ? ((g < 65504.0f) ? g : 65504.0f) : 0.0f;
+        const float sb = (b > 0.0f && b == b) ? ((b < 65504.0f) ? b : 65504.0f) : 0.0f;
+
+        // Row-major AgX inset matrix (Rec.709 linear -> AgX working primaries)
+        const float ir = 0.84247906f * sr + 0.07843360f * sg + 0.07922375f * sb;
+        const float ig = 0.04232824f * sr + 0.87846864f * sg + 0.07916613f * sb;
+        const float ib = 0.04237565f * sr + 0.07843360f * sg + 0.87914297f * sb;
+
+        constexpr float kMinEv = -12.47393f;
+        constexpr float kMaxEv = 4.026069f;
+        constexpr float kInvRange = 1.0f / (kMaxEv - kMinEv);
+
+        auto curve = [&](float c) noexcept -> float
+        {
+            const float clamped = (c > 1.0e-10f) ? c : 1.0e-10f;
+            float ev = std::log2(clamped);
+            if (ev < kMinEv)
+                ev = kMinEv;
+            else if (ev > kMaxEv)
+                ev = kMaxEv;
+            float x = (ev - kMinEv) * kInvRange;
+            if (x < 0.0f)
+                x = 0.0f;
+            else if (x > 1.0f)
+                x = 1.0f;
+            const float x2 = x * x;
+            const float x4 = x2 * x2;
+            return 15.5f * x4 * x2 - 40.14f * x4 * x + 31.96f * x4 - 6.868f * x2 * x + 0.4298f * x2 + 0.1191f * x -
+                   0.00232f;
+        };
+
+        const float cr = curve(ir);
+        const float cg = curve(ig);
+        const float cb = curve(ib);
+
+        // Row-major AgX outset matrix (exact inverse of inset matrix)
+        const float dr = 1.19687901f * cr - 0.09802088f * cg - 0.09902974f * cb;
+        const float dg = -0.05289685f * cr + 1.15190313f * cg - 0.09896118f * cb;
+        const float db = -0.05297164f * cr - 0.09804345f * cg + 1.15107367f * cb;
+
+        auto toLinearDisplay = [](float v) noexcept -> float
+        {
+            if (!(v > 0.0f))
+                return 0.0f;
+            const float lin = std::pow(v, 2.2f);
+            return (lin > 1.0f) ? 1.0f : lin;
+        };
+
+        outR = toLinearDisplay(dr);
+        outG = toLinearDisplay(dg);
+        outB = toLinearDisplay(db);
+    }
 
     /**
      * @brief Tonemapping settings (HDR to LDR conversion)

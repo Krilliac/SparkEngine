@@ -147,20 +147,32 @@ namespace SparkEditor
         GizmoMode GetGizmoMode() const { return m_gizmoMode; }
 
 #ifdef _WIN32
-        /// @brief Counts measured by the last RenderWorldBasic() call in this viewport.
+        /// @brief Counts measured by the last RenderWorldBasic() / studio viewport call.
         /// SceneStatisticsPanel publishes these as the editor's render statistics; without
         /// them it can only say "Preview — not connected", because nothing else in the
         /// editor measures what the viewport actually submitted.
         const Spark::WorldBasicRenderStats& GetLastRenderStats() const { return m_lastRenderStats; }
+        int GetMSAASampleCount() const { return m_msaaSamples; }
 #endif
 
       private:
         void RenderToolbar();
         void RenderSceneContent();
+        void SetCameraPreset(float yawRadians, float pitchRadians);
         void RenderPeerOverlays();
         void HandleInput();
         void UpdateCamera(float deltaTime);
         void CreateRenderTexture(int width, int height);
+#ifdef _WIN32
+        void RenderWorldGridOverlay(float imgX, float imgY, float imgW, float imgH);
+        void RenderSelectionBoundsOverlay(float imgX, float imgY, float imgW, float imgH);
+        void RenderSceneEntityBadges(float imgX, float imgY, float imgW, float imgH, bool viewportHovered);
+        void RenderViewportTopOverlayBar(float imgX, float imgY, float imgW, float imgH);
+        void RenderOrientationGizmo(float imgX, float imgY, float imgW, float imgH, bool viewportHovered);
+        void RenderViewportTelemetryOverlay(float imgX, float imgY, float imgW, float imgH);
+        bool EnsureStudioPipelineResources();
+        void RenderStudioViewportPass();
+#endif
 
         // W9 scene-edit tools (translate gizmo / duplicate / align / focus)
         void HandleEditShortcuts();
@@ -181,11 +193,43 @@ namespace SparkEditor
         // Rendering resources
         ComPtr<ID3D11Device> m_device;
         ComPtr<ID3D11DeviceContext> m_context;
+        ComPtr<ID3D11Texture2D> m_msaaRenderTarget;
+        ComPtr<ID3D11RenderTargetView> m_msaaRtv;
         ComPtr<ID3D11Texture2D> m_renderTarget;
         ComPtr<ID3D11RenderTargetView> m_rtv;
         ComPtr<ID3D11ShaderResourceView> m_srv;
         ComPtr<ID3D11Texture2D> m_depthTexture;
         ComPtr<ID3D11DepthStencilView> m_dsv;
+        int m_msaaSamples = 1;
+
+#ifdef _WIN32
+        // Dedicated D3D11 studio viewport pipeline (atmospheric sky, studio PBR + UE5-style
+        // triplanar WorldGrid blockout shader, and depth-tested derivative-AA ground grid).
+        bool m_studioPipelineAttempted = false;
+        bool m_studioPipelineReady = false;
+        ComPtr<ID3D11VertexShader> m_skyVS;
+        ComPtr<ID3D11PixelShader> m_skyPS;
+        ComPtr<ID3D11VertexShader> m_studioMeshVS;
+        ComPtr<ID3D11PixelShader> m_studioMeshPS;
+        ComPtr<ID3D11InputLayout> m_studioMeshLayout;
+        ComPtr<ID3D11VertexShader> m_gridVS;
+        ComPtr<ID3D11PixelShader> m_gridPS;
+        ComPtr<ID3D11Buffer> m_studioFrameCB;
+        ComPtr<ID3D11Buffer> m_studioObjectCB;
+        ComPtr<ID3D11SamplerState> m_studioSampler;
+        ComPtr<ID3D11Texture2D> m_fallbackWhiteTex;
+        ComPtr<ID3D11ShaderResourceView> m_fallbackWhiteSRV;
+        ComPtr<ID3D11RasterizerState> m_solidRasterState;
+        ComPtr<ID3D11RasterizerState> m_wireframeRasterState;
+        ComPtr<ID3D11RasterizerState> m_noCullRasterState;
+        ComPtr<ID3D11DepthStencilState> m_skyDepthState;
+        ComPtr<ID3D11DepthStencilState> m_opaqueDepthState;
+        ComPtr<ID3D11DepthStencilState> m_readOnlyDepthState;
+        ComPtr<ID3D11BlendState> m_alphaBlendState;
+        ComPtr<ID3D11Buffer> m_studioSphereVB;
+        ComPtr<ID3D11Buffer> m_studioSphereIB;
+        UINT m_studioSphereIndexCount = 0;
+#endif
 
 #ifdef _WIN32
         // Non-owning: GraphicsEngine attached to the editor's device, owned by
@@ -204,15 +248,19 @@ namespace SparkEditor
         Spark::WorldBasicRenderStats m_lastRenderStats;
 #endif
 
-        // Camera controls
-        float m_cameraDistance = 10.0f;
-        float m_cameraYaw = 0.0f;
-        float m_cameraPitch = 0.0f;
+        // Camera controls — architectural 3/4 studio perspective so 3D depth, lighting normals,
+        // and ground-plane spatial scale read immediately on first open.
+        static constexpr float kDefaultCameraDistance = 7.4f;
+        static constexpr float kDefaultCameraYaw = -0.62f;
+        static constexpr float kDefaultCameraPitch = 0.42f;
+        float m_cameraDistance = kDefaultCameraDistance;
+        float m_cameraYaw = kDefaultCameraYaw;
+        float m_cameraPitch = kDefaultCameraPitch;
         float m_cameraSpeed = 5.0f;
         // Orbit focus point: eye = m_cameraTarget - forward(yaw,pitch) * m_cameraDistance.
         // WASD/QE (UpdateCamera) pans this point; right-drag/wheel (HandleInput)
         // orbit/zoom around it (see RenderSceneContent()).
-        DirectX::XMFLOAT3 m_cameraTarget = {0.0f, 1.0f, 0.0f};
+        DirectX::XMFLOAT3 m_cameraTarget = {0.0f, 0.55f, 0.20f};
 
         // Scene state
         bool m_showGrid = true;

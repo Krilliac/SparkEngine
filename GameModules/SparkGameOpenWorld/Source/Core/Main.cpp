@@ -24,6 +24,15 @@
 
 #include <Spark/IStateValidation.h>
 #include <Spark/ModuleDllMain.h>
+
+#ifdef SPARK_HAS_IMGUI
+#include <Spark/UiTheme.h>
+#include <imgui.h>
+#endif
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <string_view>
 #include <utility>
 
@@ -329,13 +338,275 @@ void SparkGameOpenWorldModule::OnImGui()
     if (!m_initialized)
         return;
 
-    m_worldSetup->RenderDebugUI();
-    m_playerSystem->RenderDebugUI();
-    m_explorationSystem->RenderDebugUI();
-    m_wildlifeSystem->RenderDebugUI();
-    m_settlementSystem->RenderDebugUI();
-    m_gatheringSystem->RenderDebugUI();
-    m_eventSystem->RenderDebugUI();
+#ifdef SPARK_HAS_IMGUI
+    using Spark::Ui::Sdk::UiRole;
+
+    float uiScale = 1.0f;
+    if (const auto* block = Spark::Ui::Sdk::Runtime(); block != nullptr && block->scale > 0.0f)
+    {
+        uiScale = block->scale;
+    }
+    const auto px = [uiScale](float logical) { return logical * uiScale; };
+    const auto packCol = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) -> ImU32
+    {
+        return (static_cast<ImU32>(a) << IM_COL32_A_SHIFT) | (static_cast<ImU32>(b) << IM_COL32_B_SHIFT) |
+               (static_cast<ImU32>(g) << IM_COL32_G_SHIFT) | (static_cast<ImU32>(r) << IM_COL32_R_SHIFT);
+    };
+
+    const auto biomeName = [](OpenWorld::Biome biome) -> const char*
+    {
+        switch (biome)
+        {
+        case OpenWorld::Biome::Grasslands:
+            return "Grasslands";
+        case OpenWorld::Biome::Forest:
+            return "Forest";
+        case OpenWorld::Biome::Mountains:
+            return "Mountains";
+        case OpenWorld::Biome::Desert:
+            return "Desert";
+        case OpenWorld::Biome::Tundra:
+            return "Tundra";
+        case OpenWorld::Biome::Swamp:
+            return "Swamp";
+        case OpenWorld::Biome::Coast:
+            return "Coast";
+        case OpenWorld::Biome::Volcanic:
+            return "Volcanic";
+        default:
+            return "Frontier";
+        }
+    };
+
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    if (vp)
+    {
+        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + px(16.0f), vp->WorkPos.y + px(16.0f)), ImGuiCond_FirstUseEver);
+        const ImVec2 initSz(px(500.0f), px(560.0f));
+        ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
+    }
+
+    if (ImGui::Begin("Open World Expedition & Compass HUD"))
+    {
+        const ImU32 accentU32 = Spark::Ui::Sdk::Color(UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning);
+        const ImU32 okU32 = Spark::Ui::Sdk::Color(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess);
+        const ImU32 warnU32 = Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning);
+        const ImU32 errU32 = Spark::Ui::Sdk::Color(UiRole::Error, Spark::Ui::Sdk::kFallbackError);
+        const ImU32 textU32 = Spark::Ui::Sdk::Color(UiRole::Text, packCol(236, 240, 245));
+
+        const ImVec4 accentCol = ImGui::ColorConvertU32ToFloat4(accentU32);
+        const ImVec4 okCol = ImGui::ColorConvertU32ToFloat4(okU32);
+        const ImVec4 warnCol = ImGui::ColorConvertU32ToFloat4(warnU32);
+        const ImVec4 errCol = ImGui::ColorConvertU32ToFloat4(errU32);
+        const ImVec4 hydrationCol = ImGui::ColorConvertU32ToFloat4(packCol(76, 178, 255));
+
+        if (m_playerSystem && m_worldSetup)
+        {
+            const auto& ws = m_playerSystem->GetWorldState();
+            const auto& surv = m_playerSystem->GetSurvivalState();
+            const OpenWorld::BiomeRegion* region = m_worldSetup->GetRegionAtPosition(ws.posX, ws.posY, ws.posZ);
+
+            // --- 360-Degree Horizon Bearing Compass Ribbon ---
+            const float stripW = std::max(px(280.0f), ImGui::GetContentRegionAvail().x);
+            const float stripH = px(32.0f);
+            const ImVec2 stripPos = ImGui::GetCursorScreenPos();
+            const ImVec2 stripReserve(stripW, stripH);
+            ImGui::Dummy(stripReserve);
+
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(stripPos, ImVec2(stripPos.x + stripW, stripPos.y + stripH), packCol(14, 18, 24, 210),
+                              px(4.0f));
+            dl->AddRect(stripPos, ImVec2(stripPos.x + stripW, stripPos.y + stripH), packCol(110, 128, 145, 110),
+                        px(4.0f));
+
+            const float heading = m_playerSystem->GetCompassBearing();
+            const float cx = stripPos.x + stripW * 0.5f;
+            constexpr float kHalfSpanDeg = 75.0f;
+            struct CompassTick
+            {
+                float deg;
+                const char* label;
+                bool cardinal;
+            };
+            static constexpr CompassTick kTicks[] = {
+                {0.0f, "N", true},   {45.0f, "NE", false},  {90.0f, "E", true},  {135.0f, "SE", false},
+                {180.0f, "S", true}, {225.0f, "SW", false}, {270.0f, "W", true}, {315.0f, "NW", false},
+            };
+            for (const auto& t : kTicks)
+            {
+                float delta = std::fmod(t.deg - heading + 540.0f, 360.0f) - 180.0f;
+                if (std::abs(delta) > kHalfSpanDeg)
+                    continue;
+                const float x = cx + (delta / kHalfSpanDeg) * (stripW * 0.46f);
+                const ImU32 tickCol = t.cardinal ? accentU32 : textU32;
+                dl->AddLine(ImVec2(x, stripPos.y + px(3.0f)), ImVec2(x, stripPos.y + px(t.cardinal ? 11.0f : 7.0f)),
+                            tickCol, px(1.5f));
+                const ImVec2 sz = ImGui::CalcTextSize(t.label);
+                dl->AddText(ImVec2(x - sz.x * 0.5f, stripPos.y + px(12.0f)), tickCol, t.label);
+            }
+            dl->AddTriangleFilled(ImVec2(cx - px(5.0f), stripPos.y + px(1.0f)),
+                                  ImVec2(cx + px(5.0f), stripPos.y + px(1.0f)), ImVec2(cx, stripPos.y + px(7.0f)),
+                                  okU32);
+
+            // --- Active Biome, Region Danger & Temperature (°C / °F) ---
+            const float bodyTempF = surv.temperature * 1.8f + 32.0f;
+            if (region)
+            {
+                const float biomeTempF = region->baseTemperature * 1.8f + 32.0f;
+                ImGui::TextColored(accentCol, "%s  [%s]", region->name.c_str(), biomeName(region->biome));
+                ImGui::SameLine();
+                ImGui::TextColored(region->dangerLevel >= 7 ? errCol : (region->dangerLevel >= 4 ? warnCol : okCol),
+                                   "  Danger Lv%d/10", region->dangerLevel);
+                ImGui::Text("Bearing %.0f deg (%s)  |  Pos (%.0f, %.0f, %.0f)  |  Ambient %.1f C (%.1f F)", heading,
+                            m_playerSystem->GetCompassDirection().c_str(), ws.posX, ws.posY, ws.posZ,
+                            region->baseTemperature, biomeTempF);
+            }
+            else
+            {
+                ImGui::TextColored(warnCol, "Uncharted Frontier  |  Bearing %.0f deg (%s)", heading,
+                                   m_playerSystem->GetCompassDirection().c_str());
+                ImGui::Text("Pos (%.0f, %.0f, %.0f)", ws.posX, ws.posY, ws.posZ);
+            }
+
+            // Locomotion & shelter badges
+            ImGui::Text("Body Temp: %.1f C (%.1f F)  |  Speed %.1f m/s", surv.temperature, bodyTempF, ws.speed);
+            if (ws.isSprinting)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(warnCol, "[SPRINT]");
+            }
+            if (ws.isSwimming)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(hydrationCol, "[SWIM]");
+            }
+            if (ws.isClimbing)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(accentCol, "[CLIMB]");
+            }
+            if (ws.isInShelter)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(okCol, "[SHELTER]");
+            }
+
+            ImGui::Separator();
+
+            // --- Survival Vitals Cluster ---
+            ImGui::TextColored(accentCol, "SURVIVAL VITALS");
+            const ImVec2 vitalBarSz(px(225.0f), px(15.0f));
+            const float hpFrac = surv.maxHealth > 0.0f ? std::clamp(surv.health / surv.maxHealth, 0.0f, 1.0f) : 0.0f;
+            char hpLabel[48];
+            std::snprintf(hpLabel, sizeof(hpLabel), "Health %.0f / %.0f", surv.health, surv.maxHealth);
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, hpFrac <= 0.25f ? errCol : okCol);
+            ImGui::ProgressBar(hpFrac, vitalBarSz, hpLabel);
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+
+            const float stFrac = surv.maxStamina > 0.0f ? std::clamp(surv.stamina / surv.maxStamina, 0.0f, 1.0f) : 0.0f;
+            char stLabel[48];
+            std::snprintf(stLabel, sizeof(stLabel), "Stamina %.0f / %.0f", surv.stamina, surv.maxStamina);
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, warnCol);
+            ImGui::ProgressBar(stFrac, vitalBarSz, stLabel);
+            ImGui::PopStyleColor();
+
+            const float hungerFrac = std::clamp(surv.hunger / 100.0f, 0.0f, 1.0f);
+            char huLabel[48];
+            std::snprintf(huLabel, sizeof(huLabel), "Hunger %.0f%%", surv.hunger);
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, hungerFrac <= 0.2f ? errCol : accentCol);
+            ImGui::ProgressBar(hungerFrac, vitalBarSz, huLabel);
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+
+            const float thirstFrac = std::clamp(surv.thirst / 100.0f, 0.0f, 1.0f);
+            char thLabel[48];
+            std::snprintf(thLabel, sizeof(thLabel), "Hydration %.0f%%", surv.thirst);
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, thirstFrac <= 0.2f ? errCol : hydrationCol);
+            ImGui::ProgressBar(thirstFrac, vitalBarSz, thLabel);
+            ImGui::PopStyleColor();
+
+            if (ImGui::SmallButton("Eat Ration (+30)"))
+                m_playerSystem->Eat(30.0f);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Drink Canteen (+40)"))
+                m_playerSystem->Drink(40.0f);
+            ImGui::SameLine();
+            if (m_settlementSystem && ImGui::SmallButton("Pitch Camp Here"))
+                m_settlementSystem->PlaceCamp("Expedition Camp", ws.posX, ws.posY, ws.posZ, ws.currentRegionId);
+
+            ImGui::Separator();
+
+            // --- Exploration, Dynamic Events & Fast Travel ---
+            if (m_explorationSystem)
+            {
+                const size_t disc = m_explorationSystem->GetDiscoveredCount();
+                const size_t total = m_explorationSystem->GetPOICount();
+                const float comp = std::clamp(m_explorationSystem->GetOverallCompletion() / 100.0f, 0.0f, 1.0f);
+                char expTxt[64];
+                std::snprintf(expTxt, sizeof(expTxt), "World Discovery: %zu / %zu POIs (%.0f%%)", disc, total,
+                              comp * 100.0f);
+                const ImVec2 fullBarSz(px(456.0f), px(15.0f));
+                ImGui::ProgressBar(comp, fullBarSz, expTxt);
+            }
+
+            if (m_wildlifeSystem && m_settlementSystem && m_gatheringSystem && m_eventSystem)
+            {
+                ImGui::Text("Wildlife: %zu active (%zu tamed)  |  Camps: %zu  |  Active Events: %zu",
+                            m_wildlifeSystem->GetActiveAnimalCount(), m_wildlifeSystem->GetTamedCount(),
+                            m_settlementSystem->GetCampCount(), m_eventSystem->GetActiveEventCount());
+
+                const uint32_t nearbyEvent = m_eventSystem->FindJoinableEventNear(ws.posX, ws.posZ, 120.0f);
+                if (nearbyEvent != 0)
+                {
+                    Spark::Ui::Sdk::PushSuccessButton();
+                    if (ImGui::SmallButton("Join Nearby World Event"))
+                        m_eventSystem->JoinEvent(nearbyEvent);
+                    Spark::Ui::Sdk::PopSuccessButton();
+                    ImGui::SameLine();
+                }
+                if (ImGui::SmallButton("Spawn Dynamic Event"))
+                {
+                    m_eventSystem->TriggerEvent(1, ws.currentRegionId == 0 ? 1 : ws.currentRegionId, ws.posX, ws.posZ);
+                }
+                if (m_eventSystem->GetActiveEventCount() > 0)
+                {
+                    ImGui::TextDisabled("%s", m_eventSystem->GetActiveEventsString().c_str());
+                }
+            }
+
+            const auto& ftPoints = m_playerSystem->GetFastTravelPoints();
+            if (!ftPoints.empty())
+            {
+                ImGui::Separator();
+                ImGui::TextColored(accentCol, "FAST TRAVEL BEACONS (%zu)", ftPoints.size());
+                for (size_t i = 0; i < ftPoints.size(); ++i)
+                {
+                    if (i > 0 && (i % 3) != 0)
+                        ImGui::SameLine();
+                    ImGui::PushID(static_cast<int>(ftPoints[i].pointId));
+                    if (ImGui::SmallButton(ftPoints[i].name.c_str()))
+                    {
+                        m_playerSystem->FastTravelTo(ftPoints[i].pointId);
+                    }
+                    ImGui::PopID();
+                }
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Subsystem Diagnostics"))
+        {
+            m_worldSetup->RenderDebugUI();
+            m_playerSystem->RenderDebugUI();
+            m_explorationSystem->RenderDebugUI();
+            m_wildlifeSystem->RenderDebugUI();
+            m_settlementSystem->RenderDebugUI();
+            m_gatheringSystem->RenderDebugUI();
+            m_eventSystem->RenderDebugUI();
+        }
+    }
+    ImGui::End();
+#endif
 }
 
 void SparkGameOpenWorldModule::RegisterConsoleCommands()

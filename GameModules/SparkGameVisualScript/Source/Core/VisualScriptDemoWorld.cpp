@@ -122,8 +122,88 @@ namespace Spark::VisualScriptDemo
 
         m_scriptRoot = *root;
         m_scriptSources = std::move(sources);
+        RefreshGraphSummaries(m_scriptRoot, m_scriptSources);
         Spark::ModuleLog::Info(m_context, "[VisualScript] Validated 5 visual scripts from {}", m_scriptRoot.string());
         return true;
+    }
+
+    void DemoWorld::RefreshGraphSummaries(const std::filesystem::path& root,
+                                          const std::unordered_map<std::string, std::string>& sources)
+    {
+        auto countOccurrences = [](std::string_view text, std::string_view needle) -> uint32_t
+        {
+            uint32_t count = 0;
+            for (size_t pos = 0; (pos = text.find(needle, pos)) != std::string_view::npos; pos += needle.size())
+            {
+                ++count;
+            }
+            return count;
+        };
+
+        m_graphSummaries.clear();
+        m_graphSummaries.reserve(ScriptManifest.size());
+        const std::filesystem::path graphDir = (root / ".." / ".." / "Graphs").lexically_normal();
+
+        for (const auto& asset : ScriptManifest)
+        {
+            ScriptGraphSummary summary;
+            summary.className = std::string(asset.className);
+            summary.fileName = std::string(asset.fileName);
+            summary.configuredInstances = asset.instanceCount;
+
+            if (const auto srcIt = sources.find(summary.className); srcIt != sources.end())
+            {
+                const std::string& code = srcIt->second;
+                summary.sourceLineCount = 1u + static_cast<uint32_t>(std::count(code.begin(), code.end(), '\n'));
+                summary.hasOnStart = code.find("void Start(") != std::string::npos;
+                summary.hasOnUpdate = code.find("void Update(") != std::string::npos;
+
+                std::string ops;
+                const auto appendOp = [&ops](bool present, const char* label)
+                {
+                    if (!present)
+                        return;
+                    if (!ops.empty())
+                        ops += ", ";
+                    ops += label;
+                };
+                appendOp(code.find("getKey") != std::string::npos, "Input");
+                appendOp(code.find("setPosition") != std::string::npos, "Transform");
+                appendOp(code.find("setHealth") != std::string::npos, "Health");
+                appendOp(code.find("playSound") != std::string::npos, "Audio");
+                appendOp(code.find("playAnimation") != std::string::npos, "Anim");
+                appendOp(code.find("print(") != std::string::npos, "Log");
+                summary.keyOperations = ops.empty() ? "Passive" : ops;
+            }
+
+            const std::filesystem::path graphFile = graphDir / (summary.className + ".vscript");
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(graphFile, ec))
+            {
+                std::ifstream graphStream(graphFile, std::ios::binary);
+                std::ostringstream graphBuf;
+                if (graphStream)
+                {
+                    graphBuf << graphStream.rdbuf();
+                    const std::string graphText = graphBuf.str();
+                    summary.nodeCount = countOccurrences(graphText, "\"position\"");
+                    summary.connectionCount = countOccurrences(graphText, "\"fromNode\"");
+                    const size_t varsPos = graphText.find("\"variables\"");
+                    const size_t nodesPos = graphText.find("\"nodes\"");
+                    if (varsPos != std::string::npos && nodesPos != std::string::npos && varsPos < nodesPos)
+                    {
+                        const std::string_view varsSlice(graphText.data() + varsPos, nodesPos - varsPos);
+                        summary.variableCount = countOccurrences(varsSlice, "\"name\"");
+                    }
+                    if (graphText.find("\"OnStart\"") != std::string::npos)
+                        summary.hasOnStart = true;
+                    if (graphText.find("\"OnUpdate\"") != std::string::npos)
+                        summary.hasOnUpdate = true;
+                }
+            }
+
+            m_graphSummaries.push_back(std::move(summary));
+        }
     }
 
     bool DemoWorld::ReadAndValidateScripts(const std::filesystem::path& root,
@@ -202,6 +282,7 @@ namespace Spark::VisualScriptDemo
             return false;
         }
         m_scriptSources = std::move(sources); // a later Spawn() (vs_restart) binds the new sources too
+        RefreshGraphSummaries(m_scriptRoot, m_scriptSources);
 
         struct ClassTotals
         {

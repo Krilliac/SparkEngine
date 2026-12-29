@@ -45,6 +45,7 @@ namespace Spark::Graphics
         ACES,     ///< Academy Color Encoding System fitted curve
         Filmic,   ///< Uncharted 2 / Hable filmic curve
         Neutral,  ///< Khronos PBR Neutral tone mapper
+        AgX,      ///< Troy Sobotka / Filament AgX filmic curve
         Count
     };
 
