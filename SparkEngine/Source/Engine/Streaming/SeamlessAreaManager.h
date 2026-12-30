@@ -92,6 +92,8 @@ namespace Spark::Streaming
 
         // -- Lifecycle --
 
+        /// Start streaming the definitions already registered by the host and its modules.
+        /// Shutdown, including an aborted startup, is the boundary between registration lifetimes.
         void Initialize();
         void Update(float dt);
         void Shutdown();
@@ -123,6 +125,26 @@ namespace Spark::Streaming
          * @param areaId Area to remove
          */
         void UnregisterArea(AreaID areaId);
+
+        /// ModuleManager scopes OnLoad and OnUnload to a unique image, even when
+        /// two images share the same module name and the same area IDs.
+        class ScopedRegistrationOwner final
+        {
+          public:
+            ScopedRegistrationOwner(SeamlessAreaManager& manager, std::string owner);
+            ~ScopedRegistrationOwner();
+            ScopedRegistrationOwner(const ScopedRegistrationOwner&) = delete;
+            ScopedRegistrationOwner& operator=(const ScopedRegistrationOwner&) = delete;
+
+          private:
+            SeamlessAreaManager& m_manager;
+            std::string m_previous;
+        };
+
+        /// SDK releases are LIFO within their owner (including unscoped callers).
+        void UnregisterModuleAreasByOwner(const std::string& owner);
+        bool RegisterModuleArea(const AreaDefinition& def, SceneManifest manifest);
+        void UnregisterModuleArea(AreaID areaId);
 
         // -- Player tracking --
 
@@ -256,7 +278,16 @@ namespace Spark::Streaming
         std::vector<AreaID> m_loadQueue;
         uint32_t m_activeLoadCount = 0;
 
-        /// @brief History of all area IDs that have ever been registered (for diagnostics).
+        std::string m_registrationOwner;
+        struct ModuleRegistration
+        {
+            std::string owner;
+            AreaDefinition definition;
+            SceneManifest manifest;
+        };
+        std::unordered_map<AreaID, std::vector<ModuleRegistration>> m_moduleRegistrations;
+
+        /// @brief All area IDs registered since the last shutdown, including pre-init registrations.
         std::unordered_set<AreaID> m_registeredHistory;
 
         /// @brief Areas whose non-empty manifest completely failed to load (cleared on leave/re-register).

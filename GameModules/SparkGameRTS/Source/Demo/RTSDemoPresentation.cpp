@@ -47,6 +47,7 @@ namespace RTS
             KIT_GROUND = 5,
             KIT_BASE_DECK = 6,
             KIT_LANDMARK = 7,
+            KIT_BATTLEFIELD = 8,
         };
 
         Spark::TemplateTransform AtCell(float x, float y, float yaw = 0.0f)
@@ -488,9 +489,10 @@ namespace RTS
         if (!scene.HasMeshRenderer(m_session, prop.entity) || !scene.SetTransform(m_session, prop.entity, transform))
         {
             scene.DestroyOwnedEntity(m_session, prop.entity);
-            const auto name = kind == KIT_GROUND      ? std::string("RTS_BattlefieldGround")
-                              : kind == KIT_UNIT_BODY ? std::format("RTS_Unit_{}", id)
-                                                      : std::format("RTS_KitProp_{}_{}", kind, id);
+            const auto name = kind == KIT_GROUND        ? std::string("RTS_BattlefieldGround")
+                              : kind == KIT_BATTLEFIELD ? std::string("RTS_SaltwindBasin")
+                              : kind == KIT_UNIT_BODY   ? std::format("RTS_Unit_{}", id)
+                                                        : std::format("RTS_KitProp_{}_{}", kind, id);
             prop.entity = scene.CreateMeshProp(m_session, name, asset, transform);
         }
         else if (prop.asset != asset)
@@ -531,6 +533,11 @@ namespace RTS
         constexpr Spark::TemplateColorRgba groundTint{0.22f, 0.28f, 0.20f, 1.0f};
         StageProp(*scene, KIT_GROUND, 0, "__spark_primitive_ground__.obj",
                   {span * 0.5f, -0.05f, span * 0.5f, 0, 0, 0, span * 1.4f, 1, span * 1.4f}, &groundTint);
+
+        // Saltwind Basin is centred on the skirmish grid. Keep the fallback plane underneath and
+        // stage the whole landscape as a single session-owned mesh with no simulation footprint.
+        StageProp(*scene, KIT_BATTLEFIELD, 0, "Assets/Models/RTS/Battlefield/saltwind_basin.obj",
+                  AtCell(DEMO_MAP_SIZE * 0.5f, DEMO_MAP_SIZE * 0.5f));
 
         // Industrial perimeter around the starting squad. These are scenery, with no simulation footprint.
         constexpr Spark::TemplateColorRgba uplink{0.46f, 0.78f, 1, 1};

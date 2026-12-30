@@ -84,7 +84,7 @@ namespace Spark::Streaming
         // -- Manifest management --
 
         /**
-         * @brief Associate a SceneManifest with an area
+         * @brief Associate a SceneManifest with an area, including before Initialize().
          * @param areaId The area to set the manifest for
          * @param manifest The asset list for this area
          */
@@ -104,7 +104,7 @@ namespace Spark::Streaming
          * @brief Get the manifest registered for an area
          * @param areaId The area to look up
          * @return The registered manifest, or nullptr when the area has none. The pointer
-         *         is invalidated by the next SetManifest/RemoveManifest call.
+         *         is invalidated by replacement, removal or Shutdown().
          */
         const SceneManifest* GetManifest(AreaID areaId) const;
 

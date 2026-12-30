@@ -92,10 +92,164 @@
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
       "sha256": "fbb609b880cc41b777f9a9e8fa6c74a998e7a035516ab5eb4f610e2a623bb83a"
+    },
+    {
+      "path": "Models/Windpost/balloon.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "8fd23146af03f2dc2c1cccaebffa47171a153b6a062e96d6f6967cd6ee173b93"
+    },
+    {
+      "path": "Models/Windpost/balloon.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "443374cecb4c9c36a37e876891e5f4083742af21921ea4652c56927dc42e5e96"
+    },
+    {
+      "path": "Models/Windpost/beacon.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "21a5f053846205ca2ad6f4f0e05dd22b1c2cb436fac570c8b110307d4831ca0a"
+    },
+    {
+      "path": "Models/Windpost/beacon.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "4b4a54d282d0d75f83401632fea93547a3554fdf6ee005e3947059dceac4ee25"
+    },
+    {
+      "path": "Models/Windpost/boot.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "6198b18d89752d10c63316afc06706203d159052aaa41599a89e02bb84f60972"
+    },
+    {
+      "path": "Models/Windpost/boot.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "b5f89a9d3b843caf430b0b9ede46378df72436aa044b900519f0aee58a319dc1"
+    },
+    {
+      "path": "Models/Windpost/dawn.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "bae4b96bdbd566d23ce9c0563b9e111d0af84a4dfc851919ca8ce51c455fdedb"
+    },
+    {
+      "path": "Models/Windpost/dawn.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "4924662ff452c1aff35ccb2afbc6952ecf651ef15a0408e57219ce2558d3c170"
+    },
+    {
+      "path": "Models/Windpost/islet.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "52c97bb4a30ef12fafba4d29b17a5e410e8970e76d87aeae091734234054a69c"
+    },
+    {
+      "path": "Models/Windpost/islet.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "86fc15b9bef7788040dc7366f6be07e3d8d90b8a4a80275602cb39c9b4572e30"
+    },
+    {
+      "path": "Models/Windpost/pip.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "ae3af6a4b70468fd610649784cb992568e7a74bf03d49cbb8c0b79e4470c4813"
+    },
+    {
+      "path": "Models/Windpost/pip.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "dffd0cec7c321fba75fbb8f6a43b5b834d1f515502a1405fbeb6c135d2d3867e"
+    },
+    {
+      "path": "Models/Windpost/promenade.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "e7bbd8c094dc6877ae80cc7151648066aa56bcafa33690277abb17d252d77a2e"
+    },
+    {
+      "path": "Models/Windpost/promenade.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "3cf9808ce5cafc474e8430ca2309392334a3c8e40ffff1bd1d0c3ca1f7ad2cb7"
+    },
+    {
+      "path": "Models/Windpost/sun_arch.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "5672e8d930e0f9ebb406dd2ea85f0e36aa25d53ecf0a583ea6b8a2b8c4a0a6de"
+    },
+    {
+      "path": "Models/Windpost/sun_arch.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "a14b22e81dbdbd770f991a55c4c317669d7c16e964d131acc6d1ecd6c1986f7a"
+    },
+    {
+      "path": "Models/Windpost/sunseal.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "80a214773af83393dfdfb950aee7a65a2678ff63fc462098359896ec3c50a74c"
+    },
+    {
+      "path": "Models/Windpost/sunseal.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "12120ff7bcf9173214930ff3e5de09483ca30d2852eb97f7691164b271cf61a1"
+    },
+    {
+      "path": "Models/Windpost/thorns.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "8ea20834079f687443ebd1df8fc3cf254c7192c43cdf142c28b2a5638d7de153"
+    },
+    {
+      "path": "Models/Windpost/thorns.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "ad1d8871bff6afe9f91b66726feafc7eeb0cff6a123aed78fc29bca1da168b74"
+    },
+    {
+      "path": "Models/Windpost/viaduct.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "014debfc0d98b18fa3df21581e26a5c9e9250a25c45a733f005ced2c9a45b859"
+    },
+    {
+      "path": "Models/Windpost/viaduct.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "aad09bb5b12e0466c9c6f63e78f94d32980a248ef2f8af8c1432af7cf37f981e"
+    },
+    {
+      "path": "Models/Windpost/windmill.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "477fb8dd731d0cd1ee9fdc103b4e789eda6d7439aadfc5f44a70191bba7668d2"
+    },
+    {
+      "path": "Models/Windpost/windmill.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "a01de1e90867c0d9b2bd8c9855d9ccf1500056392e2c7b9fbc2d4645803a8dff"
+    },
+    {
+      "path": "Models/Windpost/windway.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "288cd986eb09b41c0d989956080abe12e5ef6a31d9b8f9ccefa2801a7ddc4107"
+    },
+    {
+      "path": "Models/Windpost/windway.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "94bae2d627f6875b6086f03eef95ff5e989388a8967989eb54eead5e04c1bda2"
     }
   ],
-  "enginePrimitives": [
-    "__spark_primitive_ground__.obj"
-  ],
-  "notes": "The reflected scene uses repository-original authored OBJ/MTL models; the built-in ground primitive remains for the world floor, and the atlas provides complementary UI and sprite art."
+  "enginePrimitives": [],
+  "notes": "Windpost Reach uses original OBJ geometry and MTL palettes throughout the level and tour. The original starter models, atlas and HUD sheet remain available."
 }

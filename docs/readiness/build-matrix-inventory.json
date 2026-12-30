@@ -4213,10 +4213,10 @@
       "target": "SparkLauncher",
       "kind": "executable",
       "file": "SparkLauncher/CMakeLists.txt",
-      "line": 45,
+      "line": 47,
       "conditionFrames": [
         {
-          "id": "SparkLauncher/CMakeLists.txt:43",
+          "id": "SparkLauncher/CMakeLists.txt:45",
           "branch": 0,
           "branches": [
             "WIN32"
@@ -4231,10 +4231,10 @@
       "target": "SparkLauncher",
       "kind": "executable",
       "file": "SparkLauncher/CMakeLists.txt",
-      "line": 53,
+      "line": 55,
       "conditionFrames": [
         {
-          "id": "SparkLauncher/CMakeLists.txt:43",
+          "id": "SparkLauncher/CMakeLists.txt:45",
           "branch": 1,
           "branches": [
             "WIN32",
@@ -8159,7 +8159,7 @@
       "declarations": [
         {
           "file": "SparkLauncher/CMakeLists.txt",
-          "line": 45,
+          "line": 47,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],
@@ -8167,7 +8167,7 @@
         },
         {
           "file": "SparkLauncher/CMakeLists.txt",
-          "line": 53,
+          "line": 55,
           "kind": "executable",
           "origin": "declaration",
           "definitionScope": [],

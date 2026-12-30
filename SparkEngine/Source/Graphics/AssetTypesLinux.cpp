@@ -26,7 +26,7 @@
 #include <cmath>
 #include <utility>
 #include <sys/stat.h>
-#include <tiny_obj_loader.h>
+#include <cctype>
 
 // ============================================================================
 // Asset implementations (Linux)
@@ -141,55 +141,76 @@ namespace
     }
 } // namespace
 
+bool Spark::Graphics::Detail::ImportPortableOBJ(const std::filesystem::path& path, MeshAssetData& meshData,
+                                                std::string& error)
+{
+    meshData = {};
+    OBJStaticMeshData imported;
+    // The portable RHI uploads one vertex buffer and issues a single indexed
+    // draw. Corners on a material seam need different colors in that buffer.
+    if (!LoadOBJStaticMesh(path, imported, error, /*splitMaterialSeams=*/true))
+    {
+        return false;
+    }
+
+    meshData.vertices.reserve(imported.vertices.size());
+    for (const auto& source : imported.vertices)
+    {
+        MeshAssetData::Vertex vertex{};
+        vertex.position = {source.position[0], source.position[1], source.position[2]};
+        vertex.normal = {source.normal[0], source.normal[1], source.normal[2]};
+        vertex.texCoord0 = {source.texCoord[0], source.texCoord[1]};
+        meshData.vertices.push_back(vertex);
+    }
+    meshData.indices = std::move(imported.indices);
+    meshData.submeshes.reserve(imported.submeshes.size());
+    for (const auto& range : imported.submeshes)
+    {
+        meshData.submeshes.push_back(range.indexStart);
+        const auto& kd = range.diffuseColor;
+        for (uint32_t offset = 0; offset < range.indexCount; ++offset)
+        {
+            auto& vertex = meshData.vertices[meshData.indices[range.indexStart + offset]];
+            vertex.color = {kd[0], kd[1], kd[2], 1.0f};
+        }
+    }
+    return true;
+}
+
 HRESULT MeshAsset::Load(ID3D11Device* /*device*/)
 {
+    const std::filesystem::path source(m_path);
     m_metadata.filePath = m_path;
-    m_metadata.name = std::filesystem::path(m_path).stem().string();
+    m_metadata.name = source.stem().string();
     m_metadata.type = AssetType::Mesh;
-    m_metadata.state = StreamingState::Loaded;
-    if (std::filesystem::exists(m_path))
+    std::string ext = source.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+
+    if (ext == ".obj")
     {
-        m_metadata.fileSize = std::filesystem::file_size(m_path);
-
-        std::string ext = std::filesystem::path(m_path).extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-
-        if (ext == ".obj")
+        // A missing or broken replacement must not preserve a previously uploaded mesh.
+        Unload();
+        m_metadata.fileSize = 0;
+        m_metadata.state = StreamingState::Failed;
+        std::string error;
+        if (!Spark::Graphics::Detail::ImportPortableOBJ(source, m_meshData, error))
         {
-            // Same shared importer as the Windows/D3D11 MeshAsset path.
-            Spark::Graphics::Detail::OBJStaticMeshData imported;
-            std::string error;
-            if (!Spark::Graphics::Detail::LoadOBJStaticMesh(std::filesystem::path(m_path), imported, error))
-            {
-                SPARK_LOG_WARN(Spark::LogCategory::Graphics, "OBJ import failed for '%s': %s", m_path.c_str(),
-                               error.c_str());
-                m_meshData.vertices.clear();
-                m_meshData.indices.clear();
-                m_meshData.submeshes.clear();
-                m_metadata.state = StreamingState::Failed;
-                return E_FAIL;
-            }
-
-            m_meshData.vertices.clear();
-            m_meshData.indices.clear();
-            m_meshData.submeshes.clear();
-            m_meshData.vertices.reserve(imported.vertices.size());
-            for (const auto& source : imported.vertices)
-            {
-                MeshAssetData::Vertex vertex{};
-                vertex.position = {source.position[0], source.position[1], source.position[2]};
-                vertex.normal = {source.normal[0], source.normal[1], source.normal[2]};
-                vertex.texCoord0 = {source.texCoord[0], source.texCoord[1]};
-                vertex.color = {1.0f, 1.0f, 1.0f, 1.0f};
-                m_meshData.vertices.push_back(vertex);
-            }
-            m_meshData.indices = std::move(imported.indices);
-            for (const auto& submesh : imported.submeshes)
-            {
-                m_meshData.submeshes.push_back(submesh.indexStart);
-            }
+            SPARK_LOG_WARN(Spark::LogCategory::Graphics, "OBJ import failed for '%s': %s", m_path.c_str(),
+                           error.c_str());
+            return E_FAIL;
         }
-        else if (ext == ".fbx")
+        std::error_code ec;
+        const auto bytes = std::filesystem::file_size(source, ec);
+        if (!ec)
+        {
+            m_metadata.fileSize = bytes;
+        }
+    }
+    else if (std::filesystem::exists(source))
+    {
+        m_metadata.fileSize = std::filesystem::file_size(source);
+        if (ext == ".fbx")
         {
             Spark::Graphics::FBXImportOptions importOptions{};
             importOptions.targetCoordSystem = Spark::Graphics::CoordinateSystem::LeftHanded;
@@ -290,16 +311,32 @@ HRESULT MeshAsset::Load(ID3D11Device* /*device*/)
     {
         ComputeBounds(m_meshData);
     }
+    m_metadata.state = StreamingState::Loaded;
     m_metadata.memorySize = GetMemoryUsage();
     m_loaded = true;
     return S_OK;
 }
 
+void MeshAsset::CommitReload(MeshAsset&& replacement, uint64_t timestamp)
+{
+    // Keep the cached object and any bound/external references to it alive.
+    // Only replace payload and load-derived fields, preserving host metadata.
+    m_meshData = std::move(replacement.m_meshData);
+    m_rhiVertexBuffer = std::move(replacement.m_rhiVertexBuffer);
+    m_rhiIndexBuffer = std::move(replacement.m_rhiIndexBuffer);
+    m_metadata.fileSize = replacement.m_metadata.fileSize;
+    m_metadata.memorySize = replacement.m_metadata.memorySize;
+    m_metadata.lastModified = timestamp;
+    m_metadata.customProperties = std::move(replacement.m_metadata.customProperties);
+    m_metadata.state = replacement.m_metadata.state;
+    m_loaded = replacement.m_loaded;
+}
+
 void MeshAsset::Unload()
 {
-    m_meshData.vertices.clear();
-    m_meshData.indices.clear();
-    m_meshData.submeshes.clear();
+    m_rhiVertexBuffer.reset();
+    m_rhiIndexBuffer.reset();
+    m_meshData = {};
     m_metadata.state = StreamingState::Unloaded;
     m_metadata.memorySize = 0;
     m_loaded = false;

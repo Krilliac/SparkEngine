@@ -82,6 +82,10 @@ namespace SparkLauncher
         {
             return;
         }
+        // ProjectManager normally runs its own search (including SPARK_ENGINE_ROOT).
+        // Always materialize the package the gallery actually discovered.
+        m_templatesDirectory = templatesDir;
+        m_projectManager->SetEngineRoot(PathToUtf8(m_templatesDirectory));
         // The error_code forms: a directory that cannot be listed, or an entry whose type cannot
         // be read, ends or skips the scan instead of throwing out of Initialize.
         std::error_code error;
@@ -100,6 +104,7 @@ namespace SparkLauncher
         }
         std::sort(m_templates.begin(), m_templates.end(),
                   [](const TemplateEntry& a, const TemplateEntry& b) { return a.displayName < b.displayName; });
+        RefreshTemplatePreview();
     }
 
     void LauncherApp::DefaultNewProjectLocation()
@@ -126,6 +131,10 @@ namespace SparkLauncher
         if (m_appFocusLost && !focusLost)
         {
             RefreshRecentProjects();
+            if (m_activeView == LauncherView::NewProject)
+            {
+                RefreshTemplatePreview();
+            }
         }
         m_appFocusLost = focusLost;
 
@@ -289,15 +298,33 @@ namespace SparkLauncher
 
     void LauncherApp::SelectTemplate(int index)
     {
-        if (index >= 0 && index < static_cast<int>(m_templates.size()))
+        if (index >= 0 && index < static_cast<int>(m_templates.size()) && index != m_selectedTemplate)
         {
             m_selectedTemplate = index;
+            RefreshTemplatePreview();
         }
+    }
+
+    void LauncherApp::RefreshTemplatePreview()
+    {
+        m_scenePreview = {};
+        if (m_selectedTemplate < 0 || static_cast<std::size_t>(m_selectedTemplate) >= m_templates.size())
+        {
+            return;
+        }
+        const auto folder = PathFromUtf8(m_templates[static_cast<std::size_t>(m_selectedTemplate)].directoryName);
+        if (!folder)
+        {
+            m_scenePreview.blockingError = "Choose a template with a valid UTF-8 folder name.";
+            return;
+        }
+        m_scenePreview = InspectTemplateScene(m_templatesDirectory / *folder);
     }
 
     NewProjectValidation LauncherApp::ValidateNewProject() const
     {
         NewProjectValidation result;
+        result.templateError = m_scenePreview.blockingError;
         const std::string_view nameText(m_form.name);
         const std::string_view locationText(m_form.location);
         if (nameText.empty())
@@ -362,6 +389,8 @@ namespace SparkLauncher
         {
             return;
         }
+        // Files may have changed since the gallery was last drawn. Check before touching the destination.
+        RefreshTemplatePreview();
         const NewProjectValidation validation = ValidateNewProject();
         if (!validation.IsValid())
         {

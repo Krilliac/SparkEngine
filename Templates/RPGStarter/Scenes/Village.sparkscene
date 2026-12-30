@@ -12,11 +12,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.800000,0.900000,0.740000",
-            "castShadows": "true",
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
             "emissive": "0.000000",
-            "materialPath": "",
-            "meshPath": "Assets/Models/village_ground.obj",
+            "materialPath": "Assets/Materials/ciderwake.json",
+            "meshPath": "Assets/Models/Ciderwake/valley.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -60,7 +60,7 @@
         {
           "fields": {
             "position": "0.000000,5.000000,-9.000000",
-            "rotation": "23.000000,0.000000,0.000000",
+            "rotation": "18.000000,0.000000,0.000000",
             "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
@@ -91,11 +91,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/hero.obj",
+            "meshPath": "Assets/Models/Ciderwake/pip.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -118,11 +118,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/village_elder.obj",
+            "meshPath": "Assets/Models/Ciderwake/elder.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -145,11 +145,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.700800,0.904800,0.932000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/lost_relic.obj",
+            "meshPath": "Assets/Models/Ciderwake/cider_star.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -172,11 +172,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "1.000000,0.870000,0.830000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_warden.obj",
+            "meshPath": "Assets/Models/Ciderwake/warden.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -192,18 +192,18 @@
         {
           "fields": {
             "position": "-7.200000,0.000000,4.500000",
-            "rotation": "0.000000,18.000000,0.000000",
-            "scale": "4.600000,4.600000,4.600000"
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.614400,0.789600,0.896000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/village_house_a.obj",
+            "meshPath": "Assets/Models/Ciderwake/orchard.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -211,7 +211,7 @@
         }
       ],
       "id": 7,
-      "name": "Village House A",
+      "name": "Ciderwake Orchard",
       "parent": -1
     },
     {
@@ -219,18 +219,18 @@
         {
           "fields": {
             "position": "7.200000,0.000000,4.000000",
-            "rotation": "0.000000,-22.000000,0.000000",
-            "scale": "4.400000,4.400000,4.400000"
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.653600,0.823200,0.834400",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/village_house_b.obj",
+            "meshPath": "Assets/Models/Ciderwake/bakery.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -238,7 +238,7 @@
         }
       ],
       "id": 8,
-      "name": "Village House B",
+      "name": "Ciderwake Bakery",
       "parent": -1
     },
     {
@@ -246,18 +246,18 @@
         {
           "fields": {
             "position": "-1.400000,0.000000,10.000000",
-            "rotation": "0.000000,5.000000,0.000000",
-            "scale": "3.800000,3.800000,3.800000"
+            "rotation": "0.000000,0.000000,0.000000",
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.804800,0.795200,0.756000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/village_house_a.obj",
+            "meshPath": "Assets/Models/Ciderwake/inn.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -265,14 +265,14 @@
         }
       ],
       "id": 9,
-      "name": "Village Inn",
+      "name": "Ciderwake Inn",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "-4.000000,0.000000,8.400000",
+            "position": "-4.350000,0.000000,7.035000",
             "rotation": "0.000000,155.000000,0.000000",
             "scale": "1.250000,1.250000,1.250000"
           },
@@ -280,11 +280,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.934400,0.888800,0.820800",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/village_elder.obj",
+            "meshPath": "Assets/Models/Ciderwake/factor.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -299,7 +299,7 @@
       "components": [
         {
           "fields": {
-            "position": "5.500000,0.000000,8.200000",
+            "position": "3.635000,0.000000,6.129000",
             "rotation": "0.000000,210.000000,0.000000",
             "scale": "1.300000,1.300000,1.300000"
           },
@@ -307,11 +307,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.783200,0.916800,0.899200",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_warden.obj",
+            "meshPath": "Assets/Models/Ciderwake/sentry.obj",
             "receiveShadows": "true",
             "visible": "true"
           },

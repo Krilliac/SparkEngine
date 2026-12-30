@@ -656,16 +656,7 @@ namespace Spark
 
     namespace
     {
-        // The SDK releases by area ID, so overlapping registrations unwind in LIFO order.
-        // Keep the asset manifest paired with the bounds and priority during rollback.
-        struct AreaRegistration
-        {
-            Streaming::AreaDefinition definition;
-            Streaming::SceneManifest manifest;
-        };
-        using AreaStacks = std::unordered_map<Streaming::AreaID, std::vector<AreaRegistration>>;
         std::mutex areaMutex;
-        std::unordered_map<Streaming::SeamlessAreaManager*, AreaStacks> areaRegistrations;
 
         Streaming::SeamlessAreaManager& AreaManager(IEngineContext* context)
         {
@@ -710,34 +701,14 @@ namespace Spark
             manifest.audioPaths.assign(audioPaths, audioPaths + audioCount);
         auto& manager = AreaManager(context);
         std::lock_guard lock(areaMutex);
-        areaRegistrations[&manager][areaId].push_back({def, manifest});
-        manager.RegisterArea(def, std::move(manifest));
-        return true;
+        return manager.RegisterModuleArea(def, std::move(manifest));
     }
 
     void NativeDiagnostics::StreamingUnregisterArea(IEngineContext* context, uint32_t areaId)
     {
         auto& manager = AreaManager(context);
         std::lock_guard lock(areaMutex);
-        const auto areas = areaRegistrations.find(&manager);
-        if (areas != areaRegistrations.end())
-        {
-            const auto entry = areas->second.find(areaId);
-            if (entry != areas->second.end())
-            {
-                auto& stack = entry->second;
-                stack.pop_back();
-                if (!stack.empty())
-                {
-                    manager.RegisterArea(stack.back().definition, stack.back().manifest);
-                    return;
-                }
-                areas->second.erase(entry);
-                if (areas->second.empty())
-                    areaRegistrations.erase(areas);
-            }
-        }
-        manager.UnregisterArea(areaId);
+        manager.UnregisterModuleArea(areaId);
     }
 
     void NativeDiagnostics::StreamingTickFallback(IEngineContext* context, float deltaTime)

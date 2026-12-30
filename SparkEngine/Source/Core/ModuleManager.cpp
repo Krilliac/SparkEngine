@@ -15,6 +15,7 @@
 #include "Utils/CrashHandler.h"
 #include "Engine/ECS/Components.h"
 #include "Engine/SaveSystem/SaveSystem.h"
+#include "Engine/Streaming/SeamlessAreaManager.h"
 #ifdef ENABLE_NETWORKING
 #include "Engine/Networking/NetworkManager.h"
 #endif
@@ -94,7 +95,8 @@ namespace
         ModuleRegistrationScope(const std::string& ownerId, ModuleRegistrationPhase phase)
             : console(Spark::SimpleConsole::GetInstance(), ownerId),
               detector(Spark::InvalidStateDetector::GetInstance(), ownerId),
-              serializers(Spark::ComponentSerializerRegistry::GetInstance(), ownerId)
+              serializers(Spark::ComponentSerializerRegistry::GetInstance(), ownerId),
+              streaming(Spark::Streaming::SeamlessAreaManager::GetInstance(), ownerId)
 #ifdef ENABLE_NETWORKING
               ,
               network(Spark::Net::NetworkManager::GetInstance(), ownerId, phase == ModuleRegistrationPhase::Teardown)
@@ -106,6 +108,7 @@ namespace
         Spark::SimpleConsole::ScopedRegistrationOwner console;
         Spark::InvalidStateDetector::ScopedRegistrationOwner detector;
         Spark::ComponentSerializerRegistry::ScopedRegistrationOwner serializers;
+        Spark::Streaming::SeamlessAreaManager::ScopedRegistrationOwner streaming;
 #ifdef ENABLE_NETWORKING
         Spark::Net::NetworkManager::ScopedRegistrationOwner network;
 #endif
@@ -1576,7 +1579,8 @@ bool ModuleManager::InitializeAll(Spark::IEngineContext* context)
                              [this](const std::string& dependency)
                              {
                                  return std::none_of(m_modules.begin(), m_modules.end(),
-                                                     [&dependency](const LoadedModule& provider) {
+                                                     [&dependency](const LoadedModule& provider)
+                                                     {
                                                          return provider.name == dependency && provider.initialized &&
                                                                 provider.instance != nullptr;
                                                      });
@@ -2735,6 +2739,8 @@ void ModuleManager::UnregisterModuleRegistrations(const LoadedModule& entry, Rel
     }
     const size_t removedSerializers =
         Spark::ComponentSerializerRegistry::GetInstance().UnregisterByOwner(entry.registrationOwner);
+    // An interrupted or failed load may never have reached its paired SDK releases.
+    Spark::Streaming::SeamlessAreaManager::GetInstance().UnregisterModuleAreasByOwner(entry.registrationOwner);
     size_t removedNetworkHandlers = 0;
 #ifdef ENABLE_NETWORKING
     // Every caller runs this while the module image is still mapped: a network callback whose invoker or

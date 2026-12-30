@@ -1,0 +1,36 @@
+# Windpost Reach | solid faceted diffuse palette
+
+newmtl Wp_berry
+Kd 0.3921569 0.1411765 0.254902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_hazard
+Kd 1 0.0901961 0.2
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_honey
+Kd 1 0.6705882 0.2235294
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_ink
+Kd 0.0823529 0.0980392 0.1803922
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_oat
+Kd 1 0.8627451 0.5333333
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

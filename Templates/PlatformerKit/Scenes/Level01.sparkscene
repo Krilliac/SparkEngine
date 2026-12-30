@@ -12,11 +12,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.260000,0.330000,0.430000",
+            "baseColorTint": "0.800000,1.000000,0.940000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "__spark_primitive_ground__.obj",
+            "meshPath": "Assets/Models/Windpost/promenade.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -59,8 +59,8 @@
       "components": [
         {
           "fields": {
-            "position": "9.000000,6.500000,-17.000000",
-            "rotation": "12.000000,0.000000,0.000000",
+            "position": "5.600000,4.080000,-12.050000",
+            "rotation": "4.885606,0.000000,0.000000",
             "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
@@ -68,7 +68,7 @@
         {
           "fields": {
             "farPlane": "1000.000000",
-            "fov": "56.000000",
+            "fov": "44.000000",
             "isMainCamera": "true",
             "nearPlane": "0.100000"
           },
@@ -91,11 +91,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,0.890000,0.820000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/runner.obj",
+            "meshPath": "Assets/Models/Windpost/pip.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -118,11 +118,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "0.800000,1.000000,0.940000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/platform_straight.obj",
+            "meshPath": "Assets/Models/Windpost/windway.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -145,11 +145,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "0.800000,1.000000,0.940000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/platform_straight.obj",
+            "meshPath": "Assets/Models/Windpost/windway.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -172,11 +172,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "1.000000,0.930000,0.680000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/coin.obj",
+            "meshPath": "Assets/Models/Windpost/sunseal.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -199,11 +199,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "1.000000,0.930000,0.680000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/coin.obj",
+            "meshPath": "Assets/Models/Windpost/sunseal.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -226,11 +226,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "1.000000,0.930000,0.680000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/coin.obj",
+            "meshPath": "Assets/Models/Windpost/sunseal.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -253,11 +253,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "1.000000,0.870000,0.830000",
+            "baseColorTint": "1.000000,0.630000,0.610000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/spike_hazard.obj",
+            "meshPath": "Assets/Models/Windpost/thorns.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -280,11 +280,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "0.810000,0.990000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/checkpoint.obj",
+            "meshPath": "Assets/Models/Windpost/beacon.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -307,11 +307,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "1.000000,0.940000,0.780000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/finish_gate.obj",
+            "meshPath": "Assets/Models/Windpost/sun_arch.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -326,73 +326,73 @@
       "components": [
         {
           "fields": {
-            "position": "-5.000000,0.500000,7.000000",
+            "position": "6.000000,0.000000,0.000000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "6.000000,0.300000,2.500000"
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.614400,0.789600,0.896000",
-            "castShadows": "true",
+            "baseColorTint": "0.920000,0.970000,1.000000",
+            "castShadows": "false",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/platform_straight.obj",
-            "receiveShadows": "true",
+            "meshPath": "Assets/Models/Windpost/dawn.obj",
+            "receiveShadows": "false",
             "visible": "true"
           },
           "type": "MeshRenderer"
         }
       ],
       "id": 12,
-      "name": "Backdrop Terrace West",
+      "name": "Windpost Dawn",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "4.000000,3.000000,6.500000",
+            "position": "6.000000,0.000000,13.000000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "4.000000,0.300000,2.500000"
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.653600,0.823200,0.834400",
-            "castShadows": "true",
-            "emissive": "0.020000",
+            "baseColorTint": "0.850000,0.890000,0.990000",
+            "castShadows": "false",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/platform_straight.obj",
-            "receiveShadows": "true",
+            "meshPath": "Assets/Models/Windpost/viaduct.obj",
+            "receiveShadows": "false",
             "visible": "true"
           },
           "type": "MeshRenderer"
         }
       ],
       "id": 13,
-      "name": "Backdrop Terrace Mid",
+      "name": "Windpost Viaduct",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "13.000000,6.000000,7.000000",
+            "position": "12.950000,2.100000,9.500000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "5.000000,0.300000,2.500000"
+            "scale": "0.890000,0.890000,0.890000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.804800,0.795200,0.756000",
+            "baseColorTint": "1.000000,0.890000,0.930000",
             "castShadows": "true",
-            "emissive": "0.020000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/platform_straight.obj",
+            "meshPath": "Assets/Models/Windpost/windmill.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -400,26 +400,26 @@
         }
       ],
       "id": 14,
-      "name": "Backdrop Terrace East",
+      "name": "Windpost Mill",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "-4.000000,-0.300000,-5.500000",
+            "position": "-0.101000,0.655000,-0.118000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "5.000000,0.250000,2.000000"
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
+            "baseColorTint": "1.000000,0.890000,0.820000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/platform_straight.obj",
+            "meshPath": "Assets/Models/Windpost/boot.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -427,26 +427,26 @@
         }
       ],
       "id": 15,
-      "name": "Foreground Terrace West",
+      "name": "Windpost Left Boot",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "16.000000,0.500000,-5.500000",
+            "position": "0.101000,0.655000,0.118000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "5.000000,0.250000,2.000000"
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
+            "baseColorTint": "1.000000,0.890000,0.820000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/platform_straight.obj",
+            "meshPath": "Assets/Models/Windpost/boot.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -454,26 +454,26 @@
         }
       ],
       "id": 16,
-      "name": "Foreground Terrace East",
+      "name": "Windpost Right Boot",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "-4.000000,3.300000,7.000000",
+            "position": "-4.500000,6.400000,5.820000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "0.280000,1.500000,0.280000"
+            "scale": "1.200000,1.200000,1.200000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.700800,0.904800,0.932000",
+            "baseColorTint": "1.000000,0.930000,0.860000",
             "castShadows": "true",
-            "emissive": "0.150000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/checkpoint.obj",
+            "meshPath": "Assets/Models/Windpost/balloon.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -481,26 +481,26 @@
         }
       ],
       "id": 17,
-      "name": "Backdrop Beacon West",
+      "name": "Windpost West Balloon",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "4.000000,5.600000,6.500000",
+            "position": "1.352000,4.093000,6.302000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "0.280000,1.500000,0.280000"
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.740000,0.938400,0.870400",
+            "baseColorTint": "0.810000,0.970000,0.960000",
             "castShadows": "true",
-            "emissive": "0.150000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/checkpoint.obj",
+            "meshPath": "Assets/Models/Windpost/islet.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -508,26 +508,26 @@
         }
       ],
       "id": 18,
-      "name": "Backdrop Beacon Mid",
+      "name": "Windpost West Islet",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "13.000000,8.000000,7.000000",
+            "position": "23.400000,6.953000,8.251000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "0.350000,2.000000,1.800000"
+            "scale": "1.450000,1.450000,1.450000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.934400,0.888800,0.820800",
+            "baseColorTint": "1.000000,0.930000,0.860000",
             "castShadows": "true",
-            "emissive": "0.120000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/finish_gate.obj",
+            "meshPath": "Assets/Models/Windpost/balloon.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -535,26 +535,26 @@
         }
       ],
       "id": 19,
-      "name": "Backdrop Summit Gate",
+      "name": "Windpost East Balloon",
       "parent": -1
     },
     {
       "components": [
         {
           "fields": {
-            "position": "8.000000,3.600000,6.000000",
+            "position": "26.421000,1.832000,5.437000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "1.600000,0.450000,2.200000"
+            "scale": "1.569000,1.569000,1.569000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "1.000000,0.870000,0.830000",
+            "baseColorTint": "0.810000,0.970000,0.960000",
             "castShadows": "true",
-            "emissive": "0.080000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/spike_hazard.obj",
+            "meshPath": "Assets/Models/Windpost/islet.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -562,7 +562,7 @@
         }
       ],
       "id": 20,
-      "name": "Backdrop Hazard",
+      "name": "Windpost East Islet",
       "parent": -1
     },
     {

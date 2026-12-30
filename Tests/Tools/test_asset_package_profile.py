@@ -213,6 +213,88 @@ class ClosureTests(unittest.TestCase):
             self.assertEqual(closure["Models/crate.obj"], ["Scenes/level.scene:3"])
             self.assertEqual(closure["Textures/mixed/a.png"], ["Materials/Wood.json"])
 
+    def test_scene_obj_follows_relative_libraries_with_tinyobj_selection(self) -> None:
+        # SplitString uses spaces and escapes, not shell quotes. A repeated
+        # name doesn't stop a later directive trying the next candidate.
+        model = (b"\xef\xbb\xbf\tmtllib\t./paint/coat\\ one.mtl unused.mtl\r\n"
+                 b"# \xff mtllib ignored.mtl\r"
+                 b"  mtllib ./paint/coat\\ one.mtl missing.mtl detail.mtl unused.mtl\n"
+                 b"mtllib detail.mtl\n"
+                 b"usemtl missing.mtl\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = Fixture(Path(temporary).resolve(), module_source='auto scene = "Scenes/menu.scene";\n',
+                              extra_files={
+                                  "Scenes/menu.scene": b"model=Models/Set/panel.OBJ\n",
+                                  "Models/Set/panel.OBJ": model,
+                                  "Models/Set/paint/coat one.mtl": b"newmtl copper\nKd 1 0.5 0\n",
+                                  "Models/Set/detail.mtl": b"newmtl edge\n",
+                                  "Models/Set/unused.mtl": b"newmtl skipped\n",
+                                  "Models/detail.mtl": b"newmtl wrong_directory\n",
+                              })
+            closure, inputs = vai.derive_profile_closure(fixture.repo, fixture.manifest, "stable-v1")
+            self.assertEqual(closure["Models/Set/paint/coat one.mtl"], ["Models/Set/panel.OBJ:1"])
+            self.assertEqual(closure["Models/Set/detail.mtl"], ["Models/Set/panel.OBJ:3"])
+            self.assertEqual(set(closure), {"Models/Set/panel.OBJ", "Models/Set/paint/coat one.mtl",
+                                            "Models/Set/detail.mtl", "Scenes/menu.scene", "README.md"})
+            for path in ("Models/Set/panel.OBJ", "Models/Set/paint/coat one.mtl", "Models/Set/detail.mtl"):
+                self.assertIn(fixture.assets / path, inputs)
+
+    def test_obj_material_requires_portable_exact_declared_name(self) -> None:
+        for name, message in (
+            (b"missing.mtl", "no declared material"),
+            (b"Paint.mtl paint.mtl", "differs in case"),
+            (b"../paint.mtl", "invalid OBJ-relative"),
+            (b"/paint.mtl", "invalid OBJ-relative"),
+            (b"C:/paint.mtl", "invalid OBJ-relative"),
+            (b"sub\\\\paint.mtl", "invalid OBJ-relative"),
+            (b"\xff.mtl", "invalid UTF-8"),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                fixture = Fixture(Path(temporary).resolve(), extra_files={
+                    "Models/kept.obj": b"o kept\nmtllib " + name + b"\n",
+                    "Models/paint.mtl": b"newmtl paint\n",
+                })
+                with self.assertRaisesRegex(vai.ManifestFormatError, r"Models/kept\.obj:2: .*" + message):
+                    fixture.closure()
+
+    def test_obj_material_is_subject_to_provenance_and_source_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = Fixture(Path(temporary).resolve(), extra_files={
+                "Models/kept.obj": b"mtllib paint.mtl fallback.mtl\n",
+                "Models/paint.mtl": b"newmtl blue\n",
+                "Models/fallback.mtl": b"newmtl gray\n",
+            })
+            primary = next(e for e in fixture.manifest["entries"] if e["path"] == "Models/paint.mtl")
+            primary["license"] = vai.NOASSERTION
+            with self.assertRaisesRegex(vai.ManifestFormatError, r"Models/paint\.mtl: .*NOASSERTION"):
+                fixture.closure()
+            primary["license"] = "LicenseRef-Fixture"
+            target = fixture.assets / primary["path"]
+            target.write_bytes(b"newmtl gray\n")
+            with self.assertRaisesRegex(vai.ManifestFormatError, r"Models/paint\.mtl: Wavefront bytes differ"):
+                fixture.closure()
+            target.unlink()
+            with self.assertRaisesRegex(vai.ManifestFormatError, r"Models/paint\.mtl: cannot read Wavefront"):
+                fixture.closure()
+
+    def test_missing_material_in_installed_manifest_and_tree_is_incomplete(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = Fixture(Path(temporary).resolve(), extra_files={
+                "Models/kept.obj": b"mtllib paint.mtl\n",
+                "Models/paint.mtl": b"newmtl surface\n",
+            })
+            package = Path(temporary).resolve() / "render" / "Assets"
+            package_manifest, _ = vai.derive_package_manifest(fixture.manifest, "stable-v1", Fixture.CLOSURE)
+            for item in package_manifest["entries"]:
+                destination = package / item["path"]
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(fixture.assets / item["path"], destination)
+            path = package / vai.MANIFEST_FILENAME
+            vai.write_manifest(package_manifest, path)
+            errors = vai.verify_package_manifest(path, package, "stable-v1", source_manifest_path=fixture.manifest_path)
+            self.assertEqual([(error.path, error.category) for error in errors],
+                             [("Models/paint.mtl", "profile-incomplete")])
+
     def test_unresolved_or_case_mismatched_reference_fails(self) -> None:
         cases = {
             "Models/missing.obj": "does not declare",
@@ -544,6 +626,22 @@ class RepositoryProfileTests(unittest.TestCase):
         self.assertIn(REPO_ROOT / "Assets" / "Scenes" / "level1.scene", inputs)
         self.assertIn(REPO_ROOT / "SparkEngine" / "Source", inputs)
         self.assertIn(REPO_ROOT / "SparkSDK" / "Include", inputs)
+
+    def test_repository_profile_ships_obj_palettes_and_neutral_pistol_material(self) -> None:
+        closure, inputs = vai.derive_profile_closure(REPO_ROOT, vai.load_manifest(REPO_MANIFEST), "stable-v1")
+        for base in ("Cube", "Plane", "Pyramid", "Ramp", "Sphere", "Wall", "FPS/Kit/spawn_pad", "pistol"):
+            model = f"Models/{base}.obj"
+            library = f"Models/{base}.mtl"
+            self.assertIn(model, closure)
+            self.assertIn(library, closure)
+            self.assertTrue(any(why.startswith(model + ":") for why in closure[library]))
+            self.assertIn(REPO_ROOT / "Assets" / model, inputs)
+        # MeshSubmesh defaults to opaque white without an image when no palette loads.
+        models = REPO_ROOT / "Assets" / "Models"
+        self.assertIn("usemtl PistolMetal", (models / "pistol.obj").read_text(encoding="utf-8").splitlines())
+        directives = [line.split() for line in (models / "pistol.mtl").read_text(encoding="utf-8").splitlines()
+                      if line.strip() and not line.lstrip().startswith("#")]
+        self.assertEqual(directives, [["newmtl", "PistolMetal"], ["Kd", "1", "1", "1"], ["d", "1"], ["illum", "1"]])
 
     def test_every_engine_and_module_asset_literal_is_shipped_or_reviewed_as_unshipped(self) -> None:
         # The derivation itself enforces this (an unlisted literal fails it);

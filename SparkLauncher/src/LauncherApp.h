@@ -16,6 +16,7 @@
 #include "Core/ProjectManager.h"
 #include "LauncherPaths.h"
 #include "LauncherProcess.h"
+#include "LauncherScenePreview.h"
 #include "LauncherTemplates.h"
 #include "LauncherViews.h"
 
@@ -126,13 +127,22 @@ namespace SparkLauncher
         std::string nameError;             ///< Why the name cannot be used; empty when it can.
         std::string locationError;         ///< Why the location cannot be used; empty when it can.
 
+        std::string templateError; ///< Missing required files for the selected template.
+
         /// @brief True when the form can be submitted.
         [[nodiscard]] bool IsValid() const
         {
-            return nameError.empty() && locationError.empty() && !projectRoot.empty();
+            return nameError.empty() && locationError.empty() && templateError.empty() && !projectRoot.empty();
         }
         /// @brief The message to show for a disabled Create button (name first).
-        [[nodiscard]] const std::string& FirstError() const { return nameError.empty() ? locationError : nameError; }
+        [[nodiscard]] const std::string& FirstError() const
+        {
+            if (!nameError.empty())
+            {
+                return nameError;
+            }
+            return locationError.empty() ? templateError : locationError;
+        }
     };
 
     class LauncherApp
@@ -190,6 +200,9 @@ namespace SparkLauncher
         int SelectedTemplate() const { return m_selectedTemplate; }
         /// @brief Select template @p index; out-of-range indices are ignored.
         void SelectTemplate(int index);
+        /// UI thread. The returned snapshot is replaced on selection, recheck and submit.
+        const TemplateScenePreview& SelectedScenePreview() const { return m_scenePreview; }
+        void RefreshTemplatePreview();
         NewProjectForm& Form() { return m_form; }
         /// @brief Validate the form buffers (encoding, required fields, name characters, collisions).
         [[nodiscard]] NewProjectValidation ValidateNewProject() const;
@@ -213,6 +226,8 @@ namespace SparkLauncher
         std::vector<SparkEditor::RecentProject> m_recentProjects;
         std::vector<ProjectPreview> m_projectPreviews;
         std::filesystem::path m_recentProjectsFile;
+        std::filesystem::path m_templatesDirectory;
+        TemplateScenePreview m_scenePreview;
         std::vector<TemplateEntry> m_templates;
         int m_selectedTemplate = 0;
         NewProjectForm m_form;

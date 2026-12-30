@@ -1,5 +1,6 @@
 #pragma once
 
+#include "VillagePaths.h"
 #include <Spark/ISaveService.h>
 #include <Spark/SparkSDK.h>
 
@@ -93,35 +94,35 @@ class RPGStarterModule final : public Spark::IModule
                                         {1.0f, 0.957f, 0.843f},
                                         1.15f,
                                         {{{"Market Quarter",
-                                           {-5.7396f, 3.2378f, -7.9379f, 21.0f, -32.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {-3.071f, 2.3f, -10.112f, 13.0f, -14.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Market Quarter Stall",
-                                              "Assets/Models/village_house_b.obj",
-                                              {-10.3f, 0.0f, -1.6f, 0.0f, 20.0f, 0.0f, 2.7f, 2.7f, 2.7f},
-                                              {0.95f, 0.64f, 0.24f, 1.0f}},
+                                              "Assets/Models/Ciderwake/stall.obj",
+                                              {-5.22f, 0.0f, -4.233f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}},
                                              {"Market Quarter Trader",
-                                              "Assets/Models/village_elder.obj",
-                                              {-8.6f, 0.0f, -2.4f, 0.0f, -15.0f, 0.0f, 1.15f, 1.15f, 1.15f},
-                                              {0.55f, 0.6f, 0.66f, 1.0f}}}}},
+                                              "Assets/Models/Ciderwake/factor.obj",
+                                              {-3.755f, 0.0f, -5.362f, 0.0f, 169.0f, 0.0f, 1.25f, 1.25f, 1.25f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}}}}},
                                           {"Relic Garden",
-                                           {-3.8896f, 3.5678f, 5.3621f, 21.0f, -32.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {-0.423f, 2.271f, -12.897f, 16.0f, -21.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Relic Garden Plinth",
-                                              "__spark_primitive_Cylinder.obj",
-                                              {-7.6f, 0.22f, 11.3f, 0.0f, 0.0f, 0.0f, 1.55f, 0.44f, 1.55f},
-                                              {0.55f, 0.6f, 0.66f, 1.0f}},
+                                              "Assets/Models/Ciderwake/altar.obj",
+                                              {-1.92f, 0.0f, -9.001f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}},
                                              {"Relic Garden Offering",
-                                              "Assets/Models/lost_relic.obj",
-                                              {-7.6f, 0.44f, 11.3f, 0.0f, 0.0f, 0.0f, 0.8f, 0.8f, 0.8f},
-                                              {0.22f, 0.72f, 0.9f, 1.0f}}}}},
+                                              "Assets/Models/Ciderwake/cider_star.obj",
+                                              {-1.92f, 1.2126f, -9.001f, 0.0f, 0.0f, 0.0f, 0.732f, 0.732f, 0.732f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}}}}},
                                           {"Watch Court",
-                                           {7.7896f, 3.2378f, 3.2621f, 21.0f, 32.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {2.922f, 2.649f, -10.765f, 13.0f, 19.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Watch Court Sentinel",
-                                              "Assets/Models/training_warden.obj",
-                                              {10.2f, 0.0f, 8.6f, 0.0f, -20.0f, 0.0f, 1.35f, 1.35f, 1.35f},
-                                              {0.31f, 0.8f, 0.63f, 1.0f}},
+                                              "Assets/Models/Ciderwake/sentry.obj",
+                                              {3.502f, 0.0f, -6.311f, 0.0f, 197.0f, 0.0f, 1.3f, 1.3f, 1.3f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}},
                                              {"Watch Court Shelter",
-                                              "Assets/Models/village_house_b.obj",
-                                              {12.8f, 0.0f, 9.8f, 0.0f, -20.0f, 0.0f, 2.7f, 2.7f, 2.7f},
-                                              {0.18f, 0.27f, 0.4f, 1.0f}}}}}}}};
+                                              "Assets/Models/Ciderwake/shelter.obj",
+                                              {5.812f, 0.0f, -4.431f, 0.0f, 0.0f, 0.0f, 0.816f, 0.816f, 0.816f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}}}}}}}};
         return stage;
     }
 
@@ -137,9 +138,9 @@ class RPGStarterModule final : public Spark::IModule
     {
         // These are normalized key colors with up to two stops of gain.
         const auto& key = stage.keyColor;
-        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy &&
-               stage.hour >= 0.0f && stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f &&
-               key.x >= 0.0f && key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
+        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy && stage.hour >= 0.0f &&
+               stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f && key.x >= 0.0f &&
+               key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
                (key.x > 0.0f || key.y > 0.0f || key.z > 0.0f);
     }
 
@@ -390,7 +391,7 @@ class RPGStarterModule final : public Spark::IModule
 
         UpdateRuntimeInput(deltaTime);
         UpdateWardenRetaliation(deltaTime);
-        SyncRuntimeState();
+        SyncRuntimeState(deltaTime);
     }
 
     void OnRender() override
@@ -410,9 +411,18 @@ class RPGStarterModule final : public Spark::IModule
                     m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_badge, 0.13f, 0.08f, 0.32f, 0.055f, 0.055f);
                 }
             }
+            // A hero anywhere on the map could stand directly in the shot. The offering is
+            // a second instance of the quest relic. Hide the originals for this draw only.
+            if (touring)
+            {
+                m_scene->SetEntityVisible(m_session, m_heroEntity, false);
+                m_scene->SetEntityVisible(m_session, m_relicEntity, false);
+            }
             m_scene->RenderSession(m_session, m_cameraEntity);
             if (touring)
             {
+                m_scene->SetEntityVisible(m_session, m_heroEntity, m_state.health > 0.0f);
+                m_scene->SetEntityVisible(m_session, m_relicEntity, !HasItem("Lost Relic"));
                 m_scene->SetTransform(m_session, m_cameraEntity, saved);
             }
         }
@@ -458,8 +468,12 @@ class RPGStarterModule final : public Spark::IModule
             xAxis /= length;
             zAxis /= length;
         }
-        m_state.x = std::clamp(m_state.x + xAxis * kMoveSpeed * deltaTime, -kVillageLimit, kVillageLimit);
-        m_state.z = std::clamp(m_state.z + zAxis * kMoveSpeed * deltaTime, -kVillageLimit, kVillageLimit);
+        const Ciderwake::Point desired{
+            std::clamp(m_state.x + xAxis * kMoveSpeed * deltaTime, -kVillageLimit, kVillageLimit),
+            std::clamp(m_state.z + zAxis * kMoveSpeed * deltaTime, -kVillageLimit, kVillageLimit)};
+        const auto next = m_village.Walk({m_state.x, m_state.z}, desired, Occupancy(), kVillageLimit);
+        m_state.x = next.x;
+        m_state.z = next.z;
         if (std::abs(xAxis) > 0.0001f || std::abs(zAxis) > 0.0001f)
         {
             m_heroYawDegrees = std::atan2(xAxis, zAxis) * kRadiansToDegrees;
@@ -621,6 +635,12 @@ class RPGStarterModule final : public Spark::IModule
         }
         m_state = m_savedState;
         m_inventory = m_savedInventory;
+        // Legacy slots may be inside new scenery. Preserve quest, inventory and combat state.
+        if (!m_village.Open({m_state.x, m_state.z}, Occupancy()))
+        {
+            m_state.x = m_heroSpawn.x;
+            m_state.z = m_heroSpawn.z;
+        }
         m_rewardClaimed = m_savedRewardClaimed;
         m_heroYawDegrees = m_savedHeroYawDegrees;
         m_wardenYawDegrees = m_savedWardenYawDegrees;
@@ -649,6 +669,7 @@ class RPGStarterModule final : public Spark::IModule
     void NewGame()
     {
         m_state = {};
+        m_boom = 1.0f;
         m_state.x = m_heroSpawn.x;
         m_state.z = m_heroSpawn.z;
         m_stamina = kMaxStamina;
@@ -1350,6 +1371,9 @@ class RPGStarterModule final : public Spark::IModule
         m_heroSpawn = {};
         m_heroHeight = 0.0f;
         m_cameraOffset = {0.0f, 8.0f, -10.0f};
+        m_village = {};
+        m_cameraPitch = 0.0f;
+        m_boom = 1.0f;
         m_elderPosition = {1000.0f, 0.0f, 1000.0f};
         m_relicPosition = {1000.0f, 0.0f, 1000.0f};
         m_wardenPosition = {1000.0f, 0.0f, 1000.0f};
@@ -1425,6 +1449,14 @@ class RPGStarterModule final : public Spark::IModule
             return false;
         }
 
+        m_village.Bind(*m_scene, m_session);
+        if (!IsValidPose(hero) || std::abs(hero.posX) > kVillageLimit || std::abs(hero.posZ) > kVillageLimit ||
+            !m_village.Open({hero.posX, hero.posZ}, {true, true}))
+        {
+            Warn("RPGStarter could not place the hero in a walkable part of this scene");
+            return false;
+        }
+        m_cameraPitch = camera.rotX;
         m_heroSpawn = {hero.posX, hero.posY, hero.posZ};
         m_heroHeight = hero.posY;
         m_heroSpawnYawDegrees = hero.rotY;
@@ -1439,7 +1471,7 @@ class RPGStarterModule final : public Spark::IModule
         {
             Warn("RPGStarter scene has no usable 'Directional Light'");
         }
-        for (const char* house : {"Village House A", "Village House B"})
+        const auto checkHouse = [&](const char* house)
         {
             if (!ReadVisual(m_scene->FindEntity(m_session, house), prop))
             {
@@ -1447,6 +1479,17 @@ class RPGStarterModule final : public Spark::IModule
                     std::string("RPGStarter scene is missing the village house prop '") + house + "'";
                 Warn(message.c_str());
             }
+        };
+        if (m_village.HasLandmarks())
+        {
+            checkHouse(Ciderwake::kOrchardOwner);
+            checkHouse(Ciderwake::kBakeryOwner);
+            checkHouse(Ciderwake::kInnOwner);
+        }
+        else
+        {
+            checkHouse("Village House A");
+            checkHouse("Village House B");
         }
         return true;
     }
@@ -1455,7 +1498,8 @@ class RPGStarterModule final : public Spark::IModule
     {
         const float dx = m_state.x - position.x;
         const float dz = m_state.z - position.z;
-        return dx * dx + dz * dz <= radius * radius;
+        return dx * dx + dz * dz <= radius * radius &&
+               m_village.Clear({m_state.x, m_state.z}, {position.x, position.z});
     }
 
     void UpdateRuntimeInput(float deltaTime)
@@ -1582,7 +1626,9 @@ class RPGStarterModule final : public Spark::IModule
         }
     }
 
-    void SyncRuntimeState()
+    [[nodiscard]] Ciderwake::Occupancy Occupancy() const { return {!HasItem("Lost Relic"), !m_state.enemyDefeated}; }
+
+    void SyncRuntimeState(float deltaTime = 0.0f)
     {
         if (!m_scene)
         {
@@ -1609,9 +1655,14 @@ class RPGStarterModule final : public Spark::IModule
 
         if (m_scene->GetTransform(m_session, m_cameraEntity, t))
         {
-            t.posX = m_state.x + m_cameraOffset.x;
             t.posY = m_heroHeight + m_cameraOffset.y;
-            t.posZ = m_state.z + m_cameraOffset.z;
+            const float safe = m_village.Boom({m_state.x, m_state.z}, {m_cameraOffset.x, m_cameraOffset.z}, t.posY,
+                                              m_heroHeight, Occupancy());
+            // Retract immediately. Ease out after clearing the obstacle. Loads and resets are cuts.
+            m_boom = deltaTime > 0.0f ? std::min(safe, m_boom + 1.8f * deltaTime) : safe;
+            t.posX = m_state.x + m_cameraOffset.x * m_boom;
+            t.posZ = m_state.z + m_cameraOffset.z * m_boom;
+            t.rotX = Ciderwake::Village::Pitch(m_cameraPitch, m_boom);
             m_scene->SetTransform(m_session, m_cameraEntity, t);
         }
 
@@ -1806,6 +1857,9 @@ class RPGStarterModule final : public Spark::IModule
     std::vector<std::string> m_savedInventory;
     Spark::Vec3 m_heroSpawn{};
     Spark::Vec3 m_cameraOffset{};
+    Ciderwake::Village m_village;
+    float m_cameraPitch = 0.0f;
+    float m_boom = 1.0f;
     Spark::Vec3 m_elderPosition{};
     Spark::Vec3 m_relicPosition{};
     Spark::Vec3 m_wardenPosition{};

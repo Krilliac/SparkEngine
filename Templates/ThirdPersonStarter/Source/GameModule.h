@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MistralTerrace.h"
 #include <Spark/SparkSDK.h>
 
 #include <algorithm>
@@ -69,33 +70,33 @@ class ThirdPersonStarterModule final : public Spark::IModule
                                         {{{"Waystation",
                                            {-3.9921f, 2.7791f, -5.2857f, 18.0f, -33.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Waystation Plinth",
-                                              "__spark_primitive_Cylinder.obj",
-                                              {-7.1f, 0.25f, -0.5f, 0.0f, 0.0f, 0.0f, 1.8f, 0.5f, 1.8f},
-                                              {0.55f, 0.6f, 0.66f, 1.0f}},
+                                              "Assets/Models/Mistral/plinth.obj",
+                                              {-7.1f, 0.0f, -0.5f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}},
                                              {"Waystation Crystal",
-                                              "Assets/Models/wayfinder_crystal.obj",
-                                              {-7.1f, 0.5f, -0.5f, 0.0f, 0.0f, 0.0f, 1.25f, 1.8f, 1.25f},
-                                              {0.22f, 0.72f, 0.9f, 1.0f}}}}},
+                                              "Assets/Models/Mistral/amber.obj",
+                                              {-7.1f, 0.0f, -0.5f, 0.0f, 0.0f, 0.0f, 1.4f, 1.4f, 1.4f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}}}}},
                                           {"Trail Shelter",
                                            {4.2421f, 2.4041f, -2.7857f, 18.0f, 33.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Trail Shelter Arch",
-                                              "Assets/Models/goal_portal.obj",
-                                              {8.0f, 0.0f, 2.5f, 0.0f, 0.0f, 0.0f, 1.7f, 1.7f, 1.7f},
-                                              {0.95f, 0.64f, 0.24f, 1.0f}},
+                                              "Assets/Models/Mistral/shelter.obj",
+                                              {8.0f, 0.0f, 2.5f, 0.0f, -18.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}},
                                              {"Trail Shelter Guide",
-                                              "Assets/Models/adventurer.obj",
-                                              {6.7f, 0.0f, 1.5f, 0.0f, -25.0f, 0.0f, 1.35f, 1.35f, 1.35f},
-                                              {0.55f, 0.6f, 0.66f, 1.0f}}}}},
+                                              "Assets/Models/Mistral/keeper.obj",
+                                              {6.517f, 0.0f, 1.056f, 0.0f, 210.0f, 0.0f, 1.8f, 1.8f, 1.8f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}}}}},
                                           {"Ridge Shrine",
-                                           {-1.7921f, 2.7041f, 4.4143f, 18.0f, -33.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {6.261f, 2.52f, -12.7f, 20.0f, 28.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Ridge Shrine Plinth",
-                                              "__spark_primitive_Cylinder.obj",
-                                              {-4.9f, 0.2f, 9.2f, 0.0f, 0.0f, 0.0f, 1.6f, 0.4f, 1.6f},
-                                              {0.55f, 0.6f, 0.66f, 1.0f}},
+                                              "Assets/Models/Mistral/plinth.obj",
+                                              {8.65f, 0.0f, -8.2f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}},
                                              {"Ridge Shrine Crystal",
-                                              "Assets/Models/wayfinder_crystal.obj",
-                                              {-4.9f, 0.4f, 9.2f, 0.0f, 0.0f, 0.0f, 1.05f, 1.8f, 1.05f},
-                                              {0.31f, 0.8f, 0.63f, 1.0f}}}}}}}};
+                                              "Assets/Models/Mistral/instrument.obj",
+                                              {8.65f, 0.736f, -8.2f, 0.0f, 18.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}}}}}}}};
         return stage;
     }
 
@@ -111,9 +112,9 @@ class ThirdPersonStarterModule final : public Spark::IModule
     {
         // These are normalized key colors with up to two stops of gain.
         const auto& key = stage.keyColor;
-        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy &&
-               stage.hour >= 0.0f && stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f &&
-               key.x >= 0.0f && key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
+        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy && stage.hour >= 0.0f &&
+               stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f && key.x >= 0.0f &&
+               key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
                (key.x > 0.0f || key.y > 0.0f || key.z > 0.0f);
     }
 
@@ -364,7 +365,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
                 m_state.grounded = true;
             }
         }
-        SyncRuntimeState();
+        SyncRuntimeState(deltaTime);
     }
 
     void OnRender() override
@@ -384,9 +385,17 @@ class ThirdPersonStarterModule final : public Spark::IModule
                     m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_badge, 0.13f, 0.08f, 0.32f, 0.055f, 0.055f);
                 }
             }
+            // Borrow the lens for this draw, even if the player is standing on the set.
+            if (touring)
+            {
+                m_scene->SetEntityVisible(m_session, m_playerEntity, false);
+                m_scene->SetEntityVisible(m_session, m_pickupEntity, false);
+            }
             m_scene->RenderSession(m_session, m_cameraEntity);
             if (touring)
             {
+                m_scene->SetEntityVisible(m_session, m_playerEntity, true);
+                m_scene->SetEntityVisible(m_session, m_pickupEntity, !m_state.pickupCollected);
                 m_scene->SetTransform(m_session, m_cameraEntity, saved);
             }
         }
@@ -434,8 +443,11 @@ class ThirdPersonStarterModule final : public Spark::IModule
         const float previousZ = m_state.z;
         const float moveSpeed = m_sprintInput ? 8.0f : 5.0f;
         m_state.sprinting = m_sprintInput && (std::abs(worldX) > 0.0001f || std::abs(worldZ) > 0.0001f);
-        m_state.x = std::clamp(m_state.x + worldX * moveSpeed * deltaTime, -20.0f, 20.0f);
-        m_state.z = std::clamp(m_state.z + worldZ * moveSpeed * deltaTime, -20.0f, 20.0f);
+        const Mistral::Point desired{std::clamp(previousX + worldX * moveSpeed * deltaTime, -20.0f, 20.0f),
+                                     std::clamp(previousZ + worldZ * moveSpeed * deltaTime, -20.0f, 20.0f)};
+        const auto next = m_terrace.Walk({previousX, previousZ}, desired, m_state.pickupCollected);
+        m_state.x = std::clamp(next.x, -20.0f, 20.0f);
+        m_state.z = std::clamp(next.z, -20.0f, 20.0f);
         const float movedX = m_state.x - previousX;
         const float movedZ = m_state.z - previousZ;
         if (std::abs(movedX) > 0.0001f || std::abs(movedZ) > 0.0001f)
@@ -471,6 +483,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
 
     void ResetCamera()
     {
+        m_boom = 1.0f;
         m_state.orbitYawDegrees = m_orbitSpawnYawDegrees;
         m_state.orbitPitchDegrees = m_orbitSpawnPitchDegrees;
         m_state.orbitDistance = m_orbitSpawnDistance;
@@ -723,12 +736,17 @@ class ThirdPersonStarterModule final : public Spark::IModule
         Spark::TemplateTransform camera{}, player{}, pickup{}, goal{};
         if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
             !m_scene->GetTransform(m_session, m_cameraEntity, camera) || !IsValidPose(camera) ||
-            !ReadVisual(m_playerEntity, player) ||
-            !ReadVisual(m_pickupEntity, pickup) || !ReadVisual(m_goalEntity, goal))
+            !ReadVisual(m_playerEntity, player) || !ReadVisual(m_pickupEntity, pickup) ||
+            !ReadVisual(m_goalEntity, goal))
         {
             return false;
         }
 
+        m_terrace.Bind(*m_scene, m_session);
+        if (!IsValidPose(player) || !m_terrace.Open({player.posX, player.posZ}))
+        {
+            return false;
+        }
         m_playerSpawnPosition = {player.posX, player.posY, player.posZ};
         m_playerSpawnRotation = {player.rotX, player.rotY, player.rotZ};
         m_pickupPosition = {pickup.posX, pickup.posY, pickup.posZ};
@@ -740,18 +758,23 @@ class ThirdPersonStarterModule final : public Spark::IModule
         const float offsetY = camera.posY - player.posY;
         const float offsetZ = camera.posZ - player.posZ;
         const float horizontalDistance = std::sqrt(offsetX * offsetX + offsetZ * offsetZ);
-        const float distance = std::sqrt(horizontalDistance * horizontalDistance + offsetY * offsetY);
+        // Use the authored lens as well as its position. Intersect the opening sightline with
+        // the vertical line through the player to find the focus point for the orbit.
+        const float pitch = std::clamp(camera.rotX, -10.0f, 75.0f);
+        m_focus = std::clamp(offsetY - std::tan(pitch / kRadiansToDegrees) * horizontalDistance, 0.0f, 2.3f);
+        const float aboveFocus = offsetY - m_focus;
+        const float distance = std::hypot(horizontalDistance, aboveFocus);
         if (distance > 0.001f)
         {
             m_orbitSpawnDistance = std::clamp(distance, 3.0f, 14.0f);
             m_orbitSpawnPitchDegrees =
-                std::clamp(std::atan2(offsetY, horizontalDistance) * kRadiansToDegrees, -10.0f, 75.0f);
+                std::clamp(std::atan2(aboveFocus, horizontalDistance) * kRadiansToDegrees, -10.0f, 75.0f);
             m_orbitSpawnYawDegrees = std::atan2(-offsetX, -offsetZ) * kRadiansToDegrees;
         }
         return true;
     }
 
-    void SyncRuntimeState()
+    void SyncRuntimeState(float deltaTime = 0.0f)
     {
         if (!m_scene)
         {
@@ -772,11 +795,22 @@ class ThirdPersonStarterModule final : public Spark::IModule
         {
             const float yaw = m_state.orbitYawDegrees / kRadiansToDegrees;
             const float pitch = m_state.orbitPitchDegrees / kRadiansToDegrees;
-            const float horizontalDistance = std::cos(pitch) * m_state.orbitDistance;
-            t.posX = m_state.x - std::sin(yaw) * horizontalDistance;
-            t.posY = m_state.y + std::sin(pitch) * m_state.orbitDistance;
-            t.posZ = m_state.z - std::cos(yaw) * horizontalDistance;
-            t.rotX = m_state.orbitPitchDegrees;
+            const float radius = m_state.orbitDistance;
+            // Aim nearer the torso at minimum zoom. Leave the requested orbit alone so reset
+            // and camera-relative steering stay independent of temporary occluders.
+            const float weight = std::clamp((radius - 3.0f) / std::max(.01f, m_orbitSpawnDistance - 3.0f), 0.0f, 1.0f);
+            const float focus = m_state.y + std::lerp(std::min(1.0f, m_focus), m_focus, weight);
+            const float rise = std::max(m_groundY + .65f - focus, std::sin(pitch) * radius);
+            const float reach = std::sqrt(std::max(0.0f, radius * radius - rise * rise));
+            const Mistral::Point offset{-std::sin(yaw) * reach, -std::cos(yaw) * reach};
+            const float safe = m_terrace.SafeFraction({m_state.x, m_state.z}, offset, m_state.y, focus + rise,
+                                                      m_state.pickupCollected);
+            // Cut inward before entering a wall. Lift to keep the character framed and ease back out.
+            m_boom = deltaTime > 0.0f ? std::min(safe, m_boom + 1.8f * deltaTime) : safe;
+            t.posX = m_state.x + offset.x * m_boom;
+            t.posZ = m_state.z + offset.z * m_boom;
+            t.posY = focus + std::lerp(radius, rise, m_boom);
+            t.rotX = std::atan2(t.posY - focus, reach * m_boom) * kRadiansToDegrees;
             t.rotY = m_state.orbitYawDegrees;
             t.rotZ = 0.0f;
             m_scene->SetTransform(m_session, m_cameraEntity, t);
@@ -835,6 +869,9 @@ class ThirdPersonStarterModule final : public Spark::IModule
 
     void ResetSceneDefaults()
     {
+        m_terrace = {};
+        m_focus = 1.0f;
+        m_boom = 1.0f;
         m_playerSpawnPosition = {0.0f, 0.0f, 0.0f};
         m_playerSpawnRotation = {};
         m_pickupPosition = {3.0f, 0.5f, 2.0f};
@@ -951,6 +988,9 @@ class ThirdPersonStarterModule final : public Spark::IModule
     float m_pickupBaseYaw = 0.0f;
     Spark::Vec3 m_goalBaseScale{1.35f, 1.35f, 1.35f};
     float m_groundY = 0.0f;
+    Mistral::Terrace m_terrace;
+    float m_focus = 1.0f;
+    float m_boom = 1.0f;
     float m_orbitSpawnYawDegrees = 0.0f;
     float m_orbitSpawnPitchDegrees = 25.0f;
     float m_orbitSpawnDistance = 8.0f;

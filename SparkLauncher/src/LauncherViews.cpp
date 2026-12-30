@@ -1074,10 +1074,163 @@ namespace SparkLauncher
             return true;
         }
 
+        // A scale-preserving projection of authored root positions. Draw in double precision
+        // through the fit so extreme but finite transform coordinates cannot overflow the span.
+        void DrawSceneMap(const TemplateScenePreview& preview, const ImVec2& size)
+        {
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            const ImVec2 end(origin.x + size.x, origin.y + size.y);
+            ImGui::Dummy(size);
+            if (!ImGui::IsItemVisible())
+            {
+                return;
+            }
+            auto* draw = ImGui::GetWindowDrawList();
+            const float radius = Ui::Px(4.0f);
+            draw->AddRectFilled(origin, end, Ui::Col(Role::SurfaceSunken), radius);
+            draw->AddRect(origin, end, Ui::Col(Role::BorderStrong), radius);
+            if (preview.roots.empty())
+            {
+                const char* caption = !preview.hasLayout    ? "No preview"
+                                      : preview.entityCount ? "No root positions"
+                                                            : "Empty scene";
+                const auto extent = ImGui::CalcTextSize(caption);
+                if (extent.x < size.x)
+                {
+                    draw->AddText(ImVec2(origin.x + (size.x - extent.x) * 0.5f, origin.y + (size.y - extent.y) * 0.5f),
+                                  Ui::Col(Role::TextSecondary), caption);
+                }
+                return;
+            }
+
+            double left = preview.roots.front().x;
+            double right = left;
+            double bottom = preview.roots.front().up;
+            double top = bottom;
+            for (const auto& point : preview.roots)
+            {
+                left = std::min<double>(left, point.x);
+                right = std::max<double>(right, point.x);
+                bottom = std::min<double>(bottom, point.up);
+                top = std::max<double>(top, point.up);
+            }
+            const float pad = radius * 2.5f;
+            const double scale = std::min((size.x - 2.0f * pad) / std::max(0.001, right - left),
+                                          (size.y - 2.0f * pad) / std::max(0.001, top - bottom));
+            const ImVec2 centre(origin.x + size.x * 0.5f, origin.y + size.y * 0.5f);
+            const auto grid = Ui::Col(Role::BorderSubtle, 0.6f);
+            for (int step = 1; step < 8; ++step)
+            {
+                const float x = origin.x + size.x * static_cast<float>(step) / 8.0f;
+                draw->AddLine(ImVec2(x, origin.y + radius), ImVec2(x, end.y - radius), grid);
+                if (step % 2 == 0)
+                {
+                    const float y = origin.y + size.y * static_cast<float>(step) / 8.0f;
+                    draw->AddLine(ImVec2(origin.x + radius, y), ImVec2(end.x - radius, y), grid);
+                }
+            }
+            const bool hovered = ImGui::IsItemHovered();
+            const auto mouse = ImGui::GetMousePos();
+            const ScenePoint* nearest = nullptr;
+            float best = 4.0f * radius * radius;
+            for (const auto& point : preview.roots)
+            {
+                const float x = centre.x + static_cast<float>((point.x - (left + right) * 0.5) * scale);
+                const float y = centre.y - static_cast<float>((point.up - (bottom + top) * 0.5) * scale);
+                const float d2 = (mouse.x - x) * (mouse.x - x) + (mouse.y - y) * (mouse.y - y);
+                if (hovered && d2 <= best)
+                {
+                    nearest = &point;
+                    best = d2;
+                }
+                if (point.marker == SceneMarker::Camera)
+                {
+                    draw->AddTriangleFilled(ImVec2(x, y - radius), ImVec2(x + radius, y + radius),
+                                            ImVec2(x - radius, y + radius), Ui::Col(Role::AccentText));
+                }
+                else if (point.marker == SceneMarker::Light)
+                {
+                    draw->AddCircle(ImVec2(x, y), radius, Ui::Col(Role::WarningText), 0, Ui::Px(1.5f));
+                }
+                else if (point.marker == SceneMarker::Mesh)
+                {
+                    draw->AddRectFilled(ImVec2(x - radius * 0.7f, y - radius * 0.7f),
+                                        ImVec2(x + radius * 0.7f, y + radius * 0.7f), Ui::Col(Role::InfoText),
+                                        Ui::Px(1.0f));
+                }
+                else
+                {
+                    draw->AddCircleFilled(ImVec2(x, y), radius * 0.5f, Ui::Col(Role::TextSecondary));
+                }
+            }
+            if (nearest)
+            {
+                ImGui::SetTooltip("%s\nX %.2f   %s %.2f", nearest->name.c_str(), nearest->x,
+                                  preview.sideView ? "Y" : "Z", nearest->up);
+            }
+        }
+
+        void DrawTemplatePreview(LauncherApp& app)
+        {
+            const auto& preview = app.SelectedScenePreview();
+            const auto& entry = app.Templates()[static_cast<std::size_t>(app.SelectedTemplate())];
+            const float room = ImGui::GetContentRegionAvail().x;
+            const bool horizontal = room >= Ui::Em(35.0f);
+            if (room >= Ui::Em(7.0f))
+            {
+                DrawSceneMap(preview, ImVec2(horizontal ? Ui::Em(16.0f) : room, Ui::Em(7.5f)));
+                if (horizontal)
+                {
+                    ImGui::SameLine();
+                }
+            }
+
+            ImGui::BeginGroup();
+            ImGui::PushTextWrapPos(0.0f);
+            {
+                Ui::ScopedFont strong(FontRole::Strong);
+                const auto title = MiddleEllipsis(entry.displayName, std::max(0.0f, ImGui::GetContentRegionAvail().x));
+                ImGui::TextUnformatted(title.c_str());
+            }
+            if (!preview.scene.empty())
+            {
+                Ui::MonoText("%s", preview.scene.c_str());
+            }
+            if (preview.hasLayout)
+            {
+                if (preview.entityCount == 0)
+                {
+                    Ui::SecondaryText("This scene opens empty. Add your first entity in the editor.");
+                }
+                else
+                {
+                    Ui::SecondaryText("%s    %zu entities    %zu root positions",
+                                      preview.sideView ? "Side view (X/Y)" : "Overhead (X/Z)", preview.entityCount,
+                                      preview.roots.size());
+                    Ui::SecondaryText(
+                        "Squares mark meshes, rings mark lights, triangles mark cameras and dots mark other roots.");
+                }
+            }
+            if (!preview.blockingError.empty())
+            {
+                Ui::StatusText(Status::Error, "%s", preview.blockingError.c_str());
+            }
+            else if (!preview.warning.empty())
+            {
+                Ui::StatusText(Status::Warning, "%s", preview.warning.c_str());
+            }
+            ImGui::PopTextWrapPos();
+            if (Ui::SecondaryButton("Recheck template"))
+            {
+                app.RefreshTemplatePreview();
+            }
+            ImGui::EndGroup();
+        }
+
         void DrawNewProjectForm(LauncherApp& app)
         {
             NewProjectForm& form = app.Form();
-            const NewProjectValidation validation = app.ValidateNewProject();
+            NewProjectValidation validation = app.ValidateNewProject();
             const ImGuiStyle& style = ImGui::GetStyle();
             if (Ui::BeginPropertyGrid("##NewProjectForm"))
             {
@@ -1087,7 +1240,10 @@ namespace SparkLauncher
                     ImGui::SetKeyboardFocusHere();
                     app.ViewState().focusProjectName = false;
                 }
-                ImGui::InputText("##Name", form.name, sizeof(form.name));
+                if (ImGui::InputText("##Name", form.name, sizeof(form.name)))
+                {
+                    validation = app.ValidateNewProject();
+                }
                 if (!validation.nameError.empty())
                 {
                     Ui::StatusText(Status::Error, "%s", validation.nameError.c_str());
@@ -1095,11 +1251,15 @@ namespace SparkLauncher
 
                 Ui::PropertyLabel("Location");
                 ImGui::SetNextItemWidth(-(ButtonWidth(kBrowseLabel) + style.ItemInnerSpacing.x));
-                ImGui::InputText("##Location", form.location, sizeof(form.location));
+                if (ImGui::InputText("##Location", form.location, sizeof(form.location)))
+                {
+                    validation = app.ValidateNewProject();
+                }
                 ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
                 if (Ui::SecondaryButton(kBrowseLabel))
                 {
                     app.BrowseNewProjectLocation();
+                    validation = app.ValidateNewProject();
                 }
                 if (!validation.locationError.empty())
                 {
@@ -1148,6 +1308,9 @@ namespace SparkLauncher
             {
                 return;
             }
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
+            Ui::SubHeader("Default scene layout");
+            DrawTemplatePreview(app);
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
             Ui::SubHeader("Project");
             DrawNewProjectForm(app);

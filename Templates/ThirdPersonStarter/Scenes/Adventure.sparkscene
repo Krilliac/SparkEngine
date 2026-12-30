@@ -12,11 +12,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.320000,0.440000,0.380000",
-            "castShadows": "true",
+            "baseColorTint": "1.000000,1.000000,1.000000",
+            "castShadows": "false",
             "emissive": "0.000000",
-            "materialPath": "",
-            "meshPath": "__spark_primitive_ground__.obj",
+            "materialPath": "Assets/Materials/mistral.json",
+            "meshPath": "Assets/Models/Mistral/summit.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -59,8 +59,8 @@
       "components": [
         {
           "fields": {
-            "position": "0.000000,5.000000,-10.000000",
-            "rotation": "25.000000,0.000000,0.000000",
+            "position": "0.000000,4.440000,-8.400000",
+            "rotation": "18.890305,0.000000,0.000000",
             "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
@@ -84,18 +84,18 @@
         {
           "fields": {
             "position": "0.000000,0.000000,-2.000000",
-            "rotation": "0.000000,180.000000,0.000000",
+            "rotation": "0.000000,0.000000,0.000000",
             "scale": "2.400000,2.400000,2.400000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/adventurer.obj",
+            "meshPath": "Assets/Models/Mistral/iona.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -118,11 +118,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/wayfinder_crystal.obj",
+            "meshPath": "Assets/Models/Mistral/amber.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -145,11 +145,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/goal_portal.obj",
+            "meshPath": "Assets/Models/Mistral/iris.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -164,7 +164,7 @@
       "components": [
         {
           "fields": {
-            "position": "-3.200000,0.100000,5.000000",
+            "position": "-3.200000,0.115000,5.000000",
             "rotation": "0.000000,-18.000000,0.000000",
             "scale": "1.150000,1.150000,1.150000"
           },
@@ -172,11 +172,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.783200,0.916800,0.899200",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.150000",
             "materialPath": "",
-            "meshPath": "Assets/Models/wayfinder_crystal.obj",
+            "meshPath": "Assets/Models/Mistral/lamp.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -191,7 +191,7 @@
       "components": [
         {
           "fields": {
-            "position": "3.200000,0.100000,7.000000",
+            "position": "3.200000,0.125000,7.000000",
             "rotation": "0.000000,24.000000,0.000000",
             "scale": "1.250000,1.250000,1.250000"
           },
@@ -199,11 +199,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.180000",
             "materialPath": "",
-            "meshPath": "Assets/Models/wayfinder_crystal.obj",
+            "meshPath": "Assets/Models/Mistral/lamp.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -218,7 +218,7 @@
       "components": [
         {
           "fields": {
-            "position": "1.800000,0.100000,7.600000",
+            "position": "1.800000,0.085000,7.600000",
             "rotation": "0.000000,12.000000,0.000000",
             "scale": "0.850000,0.850000,0.850000"
           },
@@ -226,11 +226,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.783200,0.916800,0.899200",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.220000",
             "materialPath": "",
-            "meshPath": "Assets/Models/wayfinder_crystal.obj",
+            "meshPath": "Assets/Models/Mistral/lamp.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -253,11 +253,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.744000,0.883200,0.960800",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/adventurer.obj",
+            "meshPath": "Assets/Models/Mistral/keeper.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -280,11 +280,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.934400,0.888800,0.820800",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/adventurer.obj",
+            "meshPath": "Assets/Models/Mistral/spotter.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -300,18 +300,18 @@
         {
           "fields": {
             "position": "-7.800000,0.000000,9.500000",
-            "rotation": "0.000000,24.000000,0.000000",
+            "rotation": "0.000000,-24.000000,0.000000",
             "scale": "2.500000,2.500000,2.500000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.614400,0.789600,0.896000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.080000",
             "materialPath": "",
-            "meshPath": "Assets/Models/goal_portal.obj",
+            "meshPath": "Assets/Models/Mistral/west.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -327,18 +327,18 @@
         {
           "fields": {
             "position": "7.800000,0.000000,10.000000",
-            "rotation": "0.000000,-28.000000,0.000000",
+            "rotation": "0.000000,28.000000,0.000000",
             "scale": "2.700000,2.700000,2.700000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.804800,0.795200,0.756000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.080000",
             "materialPath": "",
-            "meshPath": "Assets/Models/goal_portal.obj",
+            "meshPath": "Assets/Models/Mistral/east.obj",
             "receiveShadows": "true",
             "visible": "true"
           },

@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*830 test-bearing `.cpp`/`.mm` files, 11275 source-level test definitions*
+*837 test-bearing `.cpp`/`.mm` files, 11312 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1637,6 +1637,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestResult` | 8 |
 | `TestRingBuffer` | 14 |
 | `TestRingBufferReal` | 7 |
+| `TestRpgCiderwake` | 6 |
 | `TestRunnerSemanticsReal` | 17 |
 | `TestRuntimePackage` | 2 |
 | `TestRuntimePackageContentRoots` | 4 |
@@ -1787,6 +1788,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestTextureStexBoundsReal` | 11 |
 | `TestTextureZombiePool` | 6 |
 | `TestThirdPartyIntegration` | 27 |
+| `TestThirdPersonMistral` | 4 |
 | `TestThreadDebugger` | 22 |
 | `TestThreadSafeQueue` | 10 |
 | `TestTimeOfDaySystem` | 18 |
@@ -1845,6 +1847,11 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave13Lighting` | 21 |
 | `TestWave13PhysicsLifetime` | 4 |
 | `TestWave13Systems` | 23 |
+| `TestWave14Launcher` | 5 |
+| `TestWave14Platformer` | 5 |
+| `TestWave14PortableOBJ` | 6 |
+| `TestWave14RtsBattlefield` | 3 |
+| `TestWave14Streaming` | 8 |
 | `TestWave2AnimAiSubsystems` | 17 |
 | `TestWave2EditorAndLauncher` | 21 |
 | `TestWave2GamesAndMMO` | 16 |

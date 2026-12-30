@@ -74,33 +74,33 @@ class PlatformerKitModule final : public Spark::IModule
                                         {{{"Starting Overlook",
                                            {-5.8819f, 2.2875f, -2.1966f, 12.0f, -9.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Starting Overlook Ledge",
-                                              "Assets/Models/platform_straight.obj",
+                                              "Assets/Models/Windpost/windway.obj",
                                               {-6.8f, 0.3f, 3.6f, 0.0f, 0.0f, 0.0f, 3.1f, 0.8f, 2.0f},
-                                              {0.22f, 0.72f, 0.9f, 1.0f}},
+                                              {0.64f, 0.867f, 0.97f, 1.0f}},
                                              {"Starting Overlook Banner",
-                                              "Assets/Models/checkpoint.obj",
-                                              {-6.8f, 0.68f, 3.6f, 0.0f, 0.0f, 0.0f, 0.65f, 1.5f, 0.65f},
-                                              {0.31f, 0.8f, 0.63f, 1.0f}}}}},
+                                              "Assets/Models/Windpost/beacon.obj",
+                                              {-6.8f, 1.27f, 3.6f, 0.0f, 0.0f, 0.0f, 0.65f, 1.5f, 0.65f},
+                                              {0.648f, 0.858f, 1.0f, 1.0f}}}}},
                                           {"Summit Rest",
                                            {6.8819f, 6.7225f, 3.6034f, 12.0f, 9.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Summit Rest Ledge",
-                                              "Assets/Models/platform_straight.obj",
+                                              "Assets/Models/Windpost/windway.obj",
                                               {7.8f, 4.7f, 9.4f, 0.0f, 0.0f, 0.0f, 3.6f, 0.8f, 2.2f},
-                                              {0.31f, 0.8f, 0.63f, 1.0f}},
+                                              {0.64f, 0.867f, 0.97f, 1.0f}},
                                              {"Summit Rest Medal",
-                                              "Assets/Models/coin.obj",
-                                              {7.8f, 5.15f, 9.4f, 0.0f, 0.0f, 0.0f, 0.95f, 0.95f, 0.95f},
-                                              {0.95f, 0.64f, 0.24f, 1.0f}}}}},
+                                              "Assets/Models/Windpost/sunseal.obj",
+                                              {7.8f, 6.3f, 9.4f, 0.0f, 0.0f, 0.0f, 0.8f, 0.8f, 0.8f},
+                                              {0.8f, 0.806f, 0.702f, 1.0f}}}}},
                                           {"Finish Celebration",
                                            {20.0819f, 2.6075f, -1.9966f, 12.0f, 9.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Celebration Podium",
-                                              "Assets/Models/platform_straight.obj",
+                                              "Assets/Models/Windpost/windway.obj",
                                               {21.0f, 0.6f, 3.8f, 0.0f, 0.0f, 0.0f, 3.6f, 0.9f, 2.5f},
-                                              {0.95f, 0.64f, 0.24f, 1.0f}},
+                                              {0.64f, 0.867f, 0.97f, 1.0f}},
                                              {"Celebration Standard",
-                                              "Assets/Models/finish_gate.obj",
-                                              {21.0f, 1.02f, 3.8f, 0.0f, 0.0f, 0.0f, 1.5f, 2.4f, 1.4f},
-                                              {0.95f, 0.64f, 0.24f, 1.0f}}}}}}}};
+                                              "Assets/Models/Windpost/sun_arch.obj",
+                                              {21.0f, 2.108f, 3.8f, 0.0f, 0.0f, 0.0f, 0.282f, 2.115f, 1.4f},
+                                              {0.8f, 0.815f, 0.805f, 1.0f}}}}}}}};
         return stage;
     }
 
@@ -116,9 +116,9 @@ class PlatformerKitModule final : public Spark::IModule
     {
         // These are normalized key colors with up to two stops of gain.
         const auto& key = stage.keyColor;
-        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy &&
-               stage.hour >= 0.0f && stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f &&
-               key.x >= 0.0f && key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
+        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy && stage.hour >= 0.0f &&
+               stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f && key.x >= 0.0f &&
+               key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
                (key.x > 0.0f || key.y > 0.0f || key.z > 0.0f);
     }
 
@@ -396,6 +396,7 @@ class PlatformerKitModule final : public Spark::IModule
             return;
         }
 
+        m_viewAspect = static_cast<float>(width) / static_cast<float>(height);
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);
@@ -429,11 +430,21 @@ class PlatformerKitModule final : public Spark::IModule
         {
             return false;
         }
+        m_jumpBuffer = 0.0f;
         ++m_state.jumpsUsed;
         m_state.grounded = false;
         m_coyoteRemaining = 0.0f;
         m_state.velocityY = kJumpVelocity;
         return true;
+    }
+
+    /// A fresh key press may carry across a nearby landing. Scripted Jump() is still immediate.
+    void RequestJump()
+    {
+        if (!Jump() && !m_state.grounded && !m_state.finished && m_state.lives > 0)
+        {
+            m_jumpBuffer = kJumpBufferSeconds;
+        }
     }
 
     bool CollectCoin(std::size_t index)
@@ -464,6 +475,7 @@ class PlatformerKitModule final : public Spark::IModule
         {
             return;
         }
+        m_jumpBuffer = 0.0f;
         --m_state.lives;
         ++m_state.deaths;
         if (m_state.lives > 0)
@@ -478,6 +490,7 @@ class PlatformerKitModule final : public Spark::IModule
         {
             return false;
         }
+        m_jumpBuffer = 0.0f;
         m_state.finished = true;
         m_state.velocityX = 0.0f;
         m_state.velocityY = 0.0f;
@@ -489,6 +502,7 @@ class PlatformerKitModule final : public Spark::IModule
 
     void RestartLevel()
     {
+        m_jumpBuffer = 0.0f;
         m_state = {};
         m_state.x = m_playerSpawn.x;
         m_state.y = m_playerSpawn.y;
@@ -579,6 +593,7 @@ class PlatformerKitModule final : public Spark::IModule
     static constexpr float kGravity = 24.0f;
     static constexpr float kJumpVelocity = 10.0f;
     static constexpr float kCoyoteSeconds = 0.12f;
+    static constexpr float kJumpBufferSeconds = 0.1f;
 
     void ResetRuntimeHandles()
     {
@@ -586,6 +601,7 @@ class PlatformerKitModule final : public Spark::IModule
         m_groundEntity = invalid;
         m_cameraEntity = invalid;
         m_playerEntity = invalid;
+        m_bootEntities.fill(invalid);
         m_platformEntities.fill(invalid);
         m_coinEntities.fill(invalid);
         m_hazardEntity = invalid;
@@ -666,11 +682,21 @@ class PlatformerKitModule final : public Spark::IModule
         Spark::TemplateTransform camera{}, player{}, ground{}, hazard{}, checkpoint{}, finish{};
         if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
             !m_scene->GetTransform(m_session, m_cameraEntity, camera) || !IsValidPose(camera) ||
-            !ReadVisual(m_playerEntity, player) ||
-            !ReadVisual(m_groundEntity, ground) || !ReadVisual(m_hazardEntity, hazard) ||
-            !ReadVisual(m_checkpointEntity, checkpoint) || !ReadVisual(m_finishEntity, finish))
+            !ReadVisual(m_playerEntity, player) || !ReadVisual(m_groundEntity, ground) ||
+            !ReadVisual(m_hazardEntity, hazard) || !ReadVisual(m_checkpointEntity, checkpoint) ||
+            !ReadVisual(m_finishEntity, finish))
         {
             return false;
+        }
+
+        // Legacy saves and custom levels may have a one-piece runner.
+        const auto left = m_scene->FindEntity(m_session, "Windpost Left Boot");
+        const auto right = m_scene->FindEntity(m_session, "Windpost Right Boot");
+        Spark::TemplateTransform boot{};
+        if (left != Spark::InvalidTemplateEntity && right != Spark::InvalidTemplateEntity && ReadVisual(left, boot) &&
+            ReadVisual(right, boot))
+        {
+            m_bootEntities = {left, right};
         }
 
         m_playerSpawn = {player.posX, player.posY, player.posZ};
@@ -766,7 +792,14 @@ class PlatformerKitModule final : public Spark::IModule
         }
         else
         {
+            const bool hadGrace = m_coyoteRemaining > 0.0f;
             m_coyoteRemaining = std::max(0.0f, m_coyoteRemaining - deltaTime);
+            // A walk-off spends the ground jump only when grace expires. A level that
+            // spawns in midair has never left a ledge and keeps its authored jump budget.
+            if (hadGrace && m_coyoteRemaining <= 0.0f && m_state.jumpsUsed == 0)
+            {
+                m_state.jumpsUsed = 1;
+            }
         }
 
         const float previousY = m_state.y;
@@ -800,11 +833,21 @@ class PlatformerKitModule final : public Spark::IModule
             }
         }
 
-        ProcessTriggers();
+        // No authored trigger volumes exist in the standalone rules simulation.
+        if (m_scene)
+        {
+            ProcessTriggers();
+        }
         if (m_state.y < m_killPlaneY)
         {
             HitHazard();
         }
+        // Resolve contact first. Death, respawn and finishing cancel the pending input.
+        if (m_jumpBuffer > 0.0f && m_state.grounded)
+        {
+            Jump();
+        }
+        m_jumpBuffer = std::max(0.0f, m_jumpBuffer - deltaTime);
     }
 
     void ProcessTriggers()
@@ -852,7 +895,7 @@ class PlatformerKitModule final : public Spark::IModule
 
         if (m_scene->WasKeyPressed(Spark::TemplateKey::Space))
         {
-            Jump();
+            RequestJump();
         }
         if (m_scene->WasKeyPressed('R'))
         {
@@ -865,6 +908,36 @@ class PlatformerKitModule final : public Spark::IModule
             ToggleControlsLegend();
         }
         m_controlsLegendHeld = legendDown;
+    }
+
+    void AnimateBoots()
+    {
+        if (m_bootEntities.front() == Spark::InvalidTemplateEntity)
+        {
+            return;
+        }
+        // Hip pivots are in metres relative to the original 0.8 x 1.6 x 0.8 runner.
+        const float unitX = m_playerHalfWidth / 0.4f;
+        const float unitY = m_playerHalfHeight / 0.8f;
+        const float phase = m_state.elapsedSeconds * (m_state.sprinting ? 19.0f : 14.0f);
+        const float stride = m_state.grounded ? 26.0f * std::sin(phase) * (m_state.velocityX / kSprintSpeed) : 29.0f;
+        float side = -1.0f;
+        for (const auto id : m_bootEntities)
+        {
+            Spark::TemplateTransform boot{};
+            if (m_scene->GetTransform(m_session, id, boot))
+            {
+                boot.posX = m_state.x + side * 0.101f * unitX;
+                boot.posY = m_state.y - 0.345f * unitY;
+                boot.posZ = m_playerDepth + side * 0.118f * unitX;
+                boot.rotZ = side * stride;
+                boot.scaleX = boot.scaleZ = unitX;
+                boot.scaleY = unitY;
+                m_scene->SetTransform(m_session, id, boot);
+                m_scene->SetEntityVisible(m_session, id, m_state.lives > 0);
+            }
+            side = 1.0f;
+        }
     }
 
     void SyncRuntimeState()
@@ -883,6 +956,7 @@ class PlatformerKitModule final : public Spark::IModule
             m_scene->SetTransform(m_session, m_playerEntity, t);
         }
         m_scene->SetEntityVisible(m_session, m_playerEntity, m_state.lives > 0);
+        AnimateBoots();
         for (std::size_t index = 0; index < m_coinEntities.size(); ++index)
         {
             const auto coin = m_coinEntities[index];
@@ -904,7 +978,14 @@ class PlatformerKitModule final : public Spark::IModule
 
         if (m_scene->GetTransform(m_session, m_cameraEntity, t))
         {
-            t.posX = m_state.x + m_cameraOffset.x;
+            float lead = m_cameraOffset.x;
+            if (m_bootEntities.front() != Spark::InvalidTemplateEntity && lead > 0.0f)
+            {
+                // Frame the exit on approach and keep the runner on narrow viewports.
+                const float toExit = std::max(0.0f, m_finishTrigger.center.x - m_state.x);
+                lead = std::min({lead, 0.65f * toExit, 3.15f * m_viewAspect});
+            }
+            t.posX = m_state.x + lead;
             t.posY = m_state.y + m_cameraOffset.y;
             t.posZ = m_playerDepth + m_cameraOffset.z;
             m_scene->SetTransform(m_session, m_cameraEntity, t);
@@ -1004,11 +1085,10 @@ class PlatformerKitModule final : public Spark::IModule
                     m_state.checkpointActive ? p.info : p.muted, line3);
 
         const char* goalText =
-            m_state.finished
-                ? "GOAL REACHED! [R: RESTART]"
-                : (m_state.lives == 0 ? "OUT OF LIVES  [R: RESTART]"
-                                      : (GetCoinsRemaining() == 0 ? "GOAL UNLOCKED â€” REACH FINISH"
-                                                                  : "GOAL LOCKED â€” COLLECT ALL COINS"));
+            m_state.finished ? "GOAL REACHED! [R: RESTART]"
+                             : (m_state.lives == 0 ? "OUT OF LIVES  [R: RESTART]"
+                                                   : (GetCoinsRemaining() == 0 ? "GOAL UNLOCKED â€” REACH FINISH"
+                                                                               : "GOAL LOCKED â€” COLLECT ALL COINS"));
         dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(94.0f)), statusCol,
                     goalText);
 
@@ -1048,12 +1128,15 @@ class PlatformerKitModule final : public Spark::IModule
     float m_moveInput = 0.0f;
     float m_fixedAccumulator = 0.0f;
     float m_coyoteRemaining = kCoyoteSeconds;
+    float m_jumpBuffer = 0.0f;
+    float m_viewAspect = 16.0f / 9.0f;
     bool m_sprintInput = false;
     bool m_controlsLegendHeld = false;
     bool m_controlsLegendVisible = true;
     Spark::TemplateEntityId m_groundEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_playerEntity = Spark::InvalidTemplateEntity;
+    std::array<Spark::TemplateEntityId, 2> m_bootEntities{Spark::InvalidTemplateEntity, Spark::InvalidTemplateEntity};
     std::array<Spark::TemplateEntityId, 2> m_platformEntities{};
     std::array<Spark::TemplateEntityId, 3> m_coinEntities{};
     Spark::TemplateEntityId m_hazardEntity = Spark::InvalidTemplateEntity;

@@ -1,0 +1,11 @@
+{
+  "name": "Ciderwake",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/Ciderwake/vale.png",
+  "normal": "Assets/Textures/Ciderwake/vale_n.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.88
+}

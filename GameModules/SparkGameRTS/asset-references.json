@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
   "module": "SparkGameRTS",
-  "description": "Every asset path SparkGameRTS source names (the Blender RTS kit under Models/RTS/Kit, staged on the skirmish map by RTSDemoPresentation::SyncKitProps, and the music tracks RTSEngineSystems registers), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
+  "description": "Every asset path SparkGameRTS source names (the Saltwind Basin battlefield and Blender kit under Models/RTS, staged on the skirmish map by RTSDemoPresentation::SyncKitProps, and the music tracks RTSEngineSystems registers), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
   "references": [
     {
       "path": "Assets/Audio/RTS/Music/battle_music.wav",
@@ -38,6 +38,12 @@
       "sha256": "e86fb96eabd3d5906a443519e573f6138b01c2a8d6c3a340c08cab541b6150bc",
       "kind": "music stinger (WAV)",
       "provenanceRule": "module-music-composer"
+    },
+    {
+      "path": "Assets/Models/RTS/Battlefield/saltwind_basin.obj",
+      "sha256": "7e28d7c928abab1150802b61f9121d18f740f20a3c2c77f1b3b9da03a6d61759",
+      "kind": "Procedural battlefield (OBJ + MTL)",
+      "provenanceRule": "rts-saltwind-basin"
     },
     {
       "path": "Assets/Models/RTS/Kit/barracks.obj",

@@ -104,8 +104,182 @@
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
       "sha256": "a661c56a10d243e35914c708be0d8b1c6eed366202ba3d642b8f72210b76bcf5"
+    },
+    {
+      "path": "Materials/ciderwake.json",
+      "kind": "PBR material descriptor",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/export_village.py",
+      "sha256": "f4e1fc13f0a259f7a5f0357f5ef341a60dcaf4588b8dfc5e0070c0c1432758ab"
+    },
+    {
+      "path": "Models/Ciderwake/altar.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "258ca523aa96dcb4575fe632aa1c04cd756226fdb36e19be929c477336d194b9"
+    },
+    {
+      "path": "Models/Ciderwake/altar.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "a95006cf8860ecdaffb0f1b3237829b66f63d4e1533d53d42644c0affe567aa1"
+    },
+    {
+      "path": "Models/Ciderwake/bakery.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "31f5cb40383ac56fcca860f916f19c6949bb138616fc8190c675e4261c69621d"
+    },
+    {
+      "path": "Models/Ciderwake/bakery.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "cd8f6d9866b793afdf7ea54f52c1422788daa2307dc17668dc177e685d49dc71"
+    },
+    {
+      "path": "Models/Ciderwake/cider_star.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "2b19375d2ba0a7cc291605acd580259ac1db0596ba7cdb01c91cd942b0a2acd9"
+    },
+    {
+      "path": "Models/Ciderwake/cider_star.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "d4923928117be6fa4ace015c9603d4bb1fae2d6743acab9e3871bd0260bba7ba"
+    },
+    {
+      "path": "Models/Ciderwake/elder.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "b9c4102909737279d9b6e95711551ad2630450353281ff690d6f82a1ef39b43d"
+    },
+    {
+      "path": "Models/Ciderwake/elder.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "9852eec2919f11493397db991e47c603405524653204923f4f30b7a4cfa4ff36"
+    },
+    {
+      "path": "Models/Ciderwake/factor.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "a0aca0a51000850be0fc627c4788088f04f904b20b3a9f7b7dbd1b5e6cc8d392"
+    },
+    {
+      "path": "Models/Ciderwake/factor.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "ff700a36d3347a26eba3624b315faf640a9ec3a80310c4ff664a3cde412dcc13"
+    },
+    {
+      "path": "Models/Ciderwake/inn.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "a6de90ea06b00428a406ccad8f0106b83fa1e2fa8723a48630b8ae0408b57289"
+    },
+    {
+      "path": "Models/Ciderwake/inn.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "b4458d9b47a3d491a3328c08d0f79de70887acca122410c0aebef871b9570f03"
+    },
+    {
+      "path": "Models/Ciderwake/orchard.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "c7a2f94d9f9d7982e758e16a2aa8abab9942b188bf03b5acd044b561f10aa389"
+    },
+    {
+      "path": "Models/Ciderwake/orchard.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "c04e6876e86fd655e7306a8ef9632dc8273ace17f3626e6e78cfdcf7ecfc07f4"
+    },
+    {
+      "path": "Models/Ciderwake/pip.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "50ee5bbe747309c2e9221cfaedb068461530b36c9a4f79b30f71787b54b9fcff"
+    },
+    {
+      "path": "Models/Ciderwake/pip.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "de2c84187f18a4181ae24c06e7c0e5028362c5de73b4b25fd37cc95de395d310"
+    },
+    {
+      "path": "Models/Ciderwake/sentry.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "b4e570cc2a660fa5e657c05a88c2957e4a503d89586201c818ba6167ccff0338"
+    },
+    {
+      "path": "Models/Ciderwake/sentry.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "9984c36a95580c3b95486f2a7f05524617769167bc68b9a7357d0f32c36f9758"
+    },
+    {
+      "path": "Models/Ciderwake/shelter.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "2dfea45931ac65be63cfb180d4da9c82ab27b73ae28c09b9092cf3f9ea3ad09e"
+    },
+    {
+      "path": "Models/Ciderwake/shelter.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "1dc693205bce36117ec63414fb52cb0a86adca7312910224b6531361bc793b3d"
+    },
+    {
+      "path": "Models/Ciderwake/stall.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "7b183e56be1248417cf28c10d9b4422ed7a4b53b3afeb59623d3c9df47f6fed0"
+    },
+    {
+      "path": "Models/Ciderwake/stall.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "9fe2bcd78eb37faa8869eee5fe0ec47b61a147c5bc59629ebaf1bd1f8fd28c38"
+    },
+    {
+      "path": "Models/Ciderwake/valley.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "6cf4d3843b419cd839f45bd0505c0b072d4d99be1c5bee193d06e752a2715425"
+    },
+    {
+      "path": "Models/Ciderwake/valley.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "b6ba603aaa2c74c890a763837de22ef5abeff48c215d5ad08e100c5e5afe2883"
+    },
+    {
+      "path": "Models/Ciderwake/warden.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "68982ba3d1b1a3c9f0b5ae7e20356b298d4bc37b3ab15490dae6d9ba74595e80"
+    },
+    {
+      "path": "Models/Ciderwake/warden.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/author.py",
+      "sha256": "109e1fb7e9bde2d05de8b5381d6511e5d23d2e4b6eb85fe6917db461488657d3"
+    },
+    {
+      "path": "Textures/Ciderwake/vale.png",
+      "kind": "terrain and sky atlas",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/surface.py",
+      "sha256": "7743e3fc92e92e2264378263623b92f2594ff01fb648b7d0b8eb7ad4d53409a6"
+    },
+    {
+      "path": "Textures/Ciderwake/vale_n.png",
+      "kind": "terrain normal map",
+      "origin": "SparkEngine Ciderwake, Art/Blender/StarterTemplates/RPGStarter/surface.py",
+      "sha256": "d73415b63bb016576f6941e9d52e57e09052b6aee8411af7438a496991640d5f"
     }
   ],
   "enginePrimitives": [],
-  "notes": "The reflected scene uses repository-original authored OBJ/MTL models, including a color-blocked village road and quest plaza; the atlas provides complementary UI and sprite art."
+  "notes": "Ciderwake uses its own terrain and sky atlas, cast and village models. Original Wavefront assets, HUD sheet and reference atlas remain available."
 }

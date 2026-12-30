@@ -18,7 +18,9 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <limits>
+#include <utility>
 
 namespace Spark::Streaming
 {
@@ -60,11 +62,12 @@ namespace Spark::Streaming
         SPARK_LOG_INFO(Spark::LogCategory::Scene, "SeamlessAreaManager::Initialize");
         ++m_lifecycleGeneration;
 
-        m_areas.clear();
+        // Module OnLoad can precede this stage. Registration already created
+        // unloaded areas and seeded their manifests, history and rollback stacks.
+        // Only transient scheduling state belongs to this initialization.
         m_loadedAreaIds.clear();
         m_loadQueue.clear();
         m_failedAreaIds.clear();
-        m_registeredHistory.clear();
         m_currentAreaId = INVALID_AREA_ID;
         m_activeLoadCount = 0;
         m_timeSinceLastUpdate = 0.0f;
@@ -144,6 +147,7 @@ namespace Spark::Streaming
         }
 
         m_areas.clear();
+        m_moduleRegistrations.clear();
         m_loadedAreaIds.clear();
         m_loadQueue.clear();
         m_failedAreaIds.clear();
@@ -211,8 +215,100 @@ namespace Spark::Streaming
         m_assetLoader.SetManifest(areaId, std::move(manifest));
     }
 
+    SeamlessAreaManager::ScopedRegistrationOwner::ScopedRegistrationOwner(SeamlessAreaManager& manager,
+                                                                          std::string owner)
+        : m_manager(manager), m_previous(std::exchange(manager.m_registrationOwner, std::move(owner)))
+    {
+    }
+
+    SeamlessAreaManager::ScopedRegistrationOwner::~ScopedRegistrationOwner()
+    {
+        m_manager.m_registrationOwner = std::move(m_previous);
+    }
+
+    bool SeamlessAreaManager::RegisterModuleArea(const AreaDefinition& def, SceneManifest manifest)
+    {
+        if (!IsValidArea(def))
+        {
+            return false;
+        }
+        m_moduleRegistrations[def.areaId].push_back({m_registrationOwner, def, manifest});
+        RegisterArea(def, std::move(manifest));
+        return true;
+    }
+
+    void SeamlessAreaManager::UnregisterModuleArea(AreaID areaId)
+    {
+        const auto it = m_moduleRegistrations.find(areaId);
+        if (it == m_moduleRegistrations.end())
+        {
+            if (!m_registrationOwner.empty() && m_areas.contains(areaId))
+            {
+                SPARK_LOG_WARN(Spark::LogCategory::Scene, "Module '%s' does not own host area %u",
+                               m_registrationOwner.c_str(), areaId);
+                return;
+            }
+            UnregisterArea(areaId); // Preserve the normal unknown-area diagnostics.
+            return;
+        }
+
+        auto& stack = it->second;
+        const auto match = std::find_if(stack.rbegin(), stack.rend(), [this](const ModuleRegistration& registration)
+                                        { return registration.owner == m_registrationOwner; });
+        if (match == stack.rend())
+        {
+            SPARK_LOG_WARN(Spark::LogCategory::Scene, "No registration for area %u owned by '%s'", areaId,
+                           m_registrationOwner.c_str());
+            return;
+        }
+
+        if (match != stack.rbegin())
+        {
+            // Outgoing image unloaded after a successful replacement. The active
+            // definition, manifest, retained handles and pending requests stay put.
+            stack.erase(std::prev(match.base()));
+            return;
+        }
+        if (stack.size() == 1)
+        {
+            UnregisterArea(areaId);
+            return;
+        }
+        stack.pop_back();
+        RegisterArea(stack.back().definition, stack.back().manifest);
+    }
+
+    void SeamlessAreaManager::UnregisterModuleAreasByOwner(const std::string& owner)
+    {
+        if (owner.empty())
+        {
+            return;
+        }
+
+        // Retire leftovers in one pass, never publishing an intermediate version
+        // from the same image during cleanup of a failed or partial load.
+        for (auto it = m_moduleRegistrations.begin(); it != m_moduleRegistrations.end();)
+        {
+            const AreaID id = it->first;
+            auto& stack = it->second;
+            ++it;
+            const bool wasActive = !stack.empty() && stack.back().owner == owner;
+            std::erase_if(stack, [&](const ModuleRegistration& registration) { return registration.owner == owner; });
+            if (stack.empty())
+            {
+                UnregisterArea(id);
+            }
+            else if (wasActive)
+            {
+                RegisterArea(stack.back().definition, stack.back().manifest);
+            }
+        }
+    }
+
     void SeamlessAreaManager::UnregisterArea(AreaID areaId)
     {
+        // An unconditional removal must not leave a module snapshot that can revive this area.
+        m_moduleRegistrations.erase(areaId);
         auto it = m_areas.find(areaId);
         if (it == m_areas.end())
         {

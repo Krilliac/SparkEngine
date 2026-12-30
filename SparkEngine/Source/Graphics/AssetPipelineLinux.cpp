@@ -175,7 +175,10 @@ std::shared_ptr<Asset> AssetPipeline::LoadAsset(const std::string& path, AssetTy
 std::shared_ptr<MeshAsset> AssetPipeline::LoadMesh(const std::string& path)
 {
     auto mesh = std::make_shared<MeshAsset>(path);
-    mesh->Load(m_device);
+    if (mesh->Load(m_device) != S_OK)
+    {
+        return nullptr;
+    }
     // Linux/macOS render path consumes the RHI buffer handles, not the
     // D3D11 ComPtr members. Populate them here so `BindMesh` / `DrawBoundMesh`
     // (and `GraphicsEngine::ProcessDrawList`) can actually issue draws.

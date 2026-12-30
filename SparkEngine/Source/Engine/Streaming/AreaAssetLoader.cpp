@@ -27,7 +27,8 @@ namespace Spark::Streaming
         }
 
         m_aliveToken = std::make_shared<bool>(true);
-        m_manifests.clear();
+        // SetManifest is valid before I/O starts. Shutdown clears these declarations
+        // even when initialization never ran. Only requests belong to this token.
         m_loadStates.clear();
         m_initialized = true;
 

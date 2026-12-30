@@ -1,7 +1,7 @@
 # RPGStarter
 
 A complete village RPG quest with bounded exploration, dialogue, relic inventory, reactive combat, objective HUD,
-reward, and save/load.
+reward, and save/load. The village is Ciderwake, an orchard market celebrating the harvest.
 
 This installed-SDK example exposes a complete tiny quest flow: talk to the elder, recover a relic, defeat the warden,
 claim a reward, and save or reload the run. Movement is normalized and village-bounded; the hero and warden face
@@ -37,7 +37,7 @@ HUD keeps showing the empty cell, and the failure is logged rather than reported
 ## Quest walkthrough
 
 1. Walk northeast to the elder and press `E` to accept the relic quest; press `E` again to close dialogue.
-2. Travel northwest to the glowing relic and press `E` to add it to the inventory.
+2. Travel west across the star mosaic to the floating turquoise relic and press `E` to add it to the inventory.
 3. Cross to the northeast training yard and use `Space` or left mouse while near the warden. Do not linger in range:
    the warden retaliates once per second.
 4. Return to the elder and press `E` to complete the quest and claim 50 gold plus 100 experience.
@@ -46,6 +46,20 @@ HUD keeps showing the empty cell, and the failure is logged rather than reported
 The center HUD card changes from elder to relic, warden, return-scroll, and completion art. The left card tints with
 health, and the right card changes when a save slot exists, so every major state transition has visible feedback.
 
+## Village layout
+
+The elder wears purple and the training warden carries a hammer. The second guard beside the market wears teal
+and carries a spear. Only the hammer bearer takes part in the quest. Follow the central road toward the windmill
+to explore the village. The camera moves above nearby obstacles and eases back to the opening angle in the clear.
+
+The `Ciderwake Orchard`, `Ciderwake Bakery` and `Ciderwake Inn` entities own static scenery groups.
+Their names bind the local bounds in `VillageLandmarks.h`. Earlier scenes with standalone houses
+retain their original movement area. If a previous save places the hero inside a new prop, loading
+restores the quest and inventory and places the hero at the plaza entrance.
+
+The source checkout includes `Art/Blender/StarterTemplates/RPGStarter/README.md` with Blender and material
+instructions. The installed template contains the runtime models and maps locally.
+
 ## License and assets
 
 See the SparkEngine root license and package provenance files.
@@ -53,11 +67,11 @@ See the SparkEngine root license and package provenance files.
 ## Showcase tour
 
 Press **F2** to visit Market Quarter, Relic Garden, and Watch Court in order.
-The fourth press resumes the regular camera and simulation. The six display props stay in the scene until unload.
+The fourth press resumes the regular camera and simulation. The active pair of display props is removed on each cut and when the tour ends.
 Use `GetShowcase()` for the authored poses and atmosphere, and `GetShowcaseView()` and `GetShowcaseSeconds()`
 to inspect the active shot and its elapsed time.
 
-For the textured floor, badge, and entry cue, run
+For the optional shared badge and entry cue, run
 `python tools/pbr/stage_showcase.py RPGStarter <new-project-directory>` from the engine checkout.
 Build the new copy against SDK 17. The source template can run the tour without the shared media.
 

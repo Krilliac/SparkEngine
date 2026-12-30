@@ -1,6 +1,8 @@
 # PlatformerKit
 
-A polished side-view platformer challenge with double jump, collectibles, hazards, checkpoint recovery, sprinting, and a gated finish.
+Run the Windpost Reach mail route as Pip, a red panda courier. Follow the gold arrows over the viaduct,
+collect three sun medals and reach the matching crest on the gate. The lantern on the second ledge
+marks the checkpoint. The wooded islands and balloons sit behind the playable lane.
 
 The installed-SDK module exposes deterministic movement physics, jump/double-jump, three collectibles, hazard/lives,
 checkpoint, finish, and restart behavior through public accessors. Its shared runtime bridge loads the authored scene and
@@ -19,7 +21,8 @@ Load `PlatformerKit.dll` through `spark.modules.json`; the scene is `Scenes/Leve
 
 - `A` / `D` -- move left or right
 - Hold `Shift` -- sprint (useful for the long jump after the hazard)
-- `Space` -- jump; press again in the air for the double jump
+- `Space` -- jump, then press again for the double jump. After walking off a ledge, the first jump
+  stays available for 120 ms. An extra press within 100 ms of landing carries into the next takeoff.
 - `R` -- restart the level, including coins, lives, checkpoint, and timer
 
 Coins, the checkpoint, hazards, and the exit activate on contact. The exit completes the level only after all three
@@ -47,11 +50,11 @@ See the SparkEngine root license and package provenance files.
 ## Showcase tour
 
 Press **F2** to visit Starting Overlook, Summit Rest, and Finish Celebration in order.
-The fourth press resumes the regular camera and simulation. The six display props stay in the scene until unload.
+The fourth press resumes the regular camera and simulation. Each cut replaces the previous pair of props. Resuming removes the last pair.
 Use `GetShowcase()` for the authored poses and atmosphere, and `GetShowcaseView()` and `GetShowcaseSeconds()`
 to inspect the active shot and its elapsed time.
 
-For the textured floor, badge, and entry cue, run
+For the optional shared material, badge and entry cue, run
 `python tools/pbr/stage_showcase.py PlatformerKit <new-project-directory>` from the engine checkout.
 Build the new copy against SDK 17. The source template can run the tour without the shared media.
 

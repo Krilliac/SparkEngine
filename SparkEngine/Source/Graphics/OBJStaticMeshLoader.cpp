@@ -367,7 +367,8 @@ namespace Spark::Graphics::Detail
         return true;
     }
 
-    bool LoadOBJStaticMesh(const std::filesystem::path& path, OBJStaticMeshData& meshData, std::string& error)
+    bool LoadOBJStaticMesh(const std::filesystem::path& path, OBJStaticMeshData& meshData, std::string& error,
+                           bool splitMaterialSeams)
     {
         meshData = {};
         error.clear();
@@ -435,9 +436,9 @@ namespace Spark::Graphics::Detail
             const size_t texCoordCount = attrib.texcoords.size() / 2;
 
             // Corners with an authored normal are shared by their exact
-            // (position, texcoord, normal) index triple; corners without one
-            // get their own vertex because their generated normal is per face.
-            std::map<std::array<int, 3>, uint32_t> sharedVertices;
+            // (position, texcoord, normal) indices. Vertex-color consumers also
+            // split material boundaries. Face normals never share across triangles.
+            std::map<std::array<int, 4>, uint32_t> sharedVertices;
 
             for (const tinyobj::shape_t& shape : shapes)
             {
@@ -476,6 +477,17 @@ namespace Spark::Graphics::Detail
                         OBJStaticSubmesh submesh;
                         submesh.indexStart = static_cast<uint32_t>(meshData.indices.size());
                         submesh.materialId = materialId;
+                        if (materialId >= 0 && static_cast<size_t>(materialId) < materials.size())
+                        {
+                            const auto& kd = materials[static_cast<size_t>(materialId)].diffuse;
+                            const float r = static_cast<float>(kd[0]);
+                            const float g = static_cast<float>(kd[1]);
+                            const float b = static_cast<float>(kd[2]);
+                            if (std::isfinite(r) && std::isfinite(g) && std::isfinite(b))
+                            {
+                                submesh.diffuseColor = {r, g, b};
+                            }
+                        }
                         meshData.submeshes.push_back(submesh);
                     }
 
@@ -497,19 +509,8 @@ namespace Spark::Graphics::Detail
                                 return false;
                             }
 
-                            if (hasNormal)
-                            {
-                                const std::array<int, 3> key = {index.vertex_index, index.texcoord_index,
-                                                                index.normal_index};
-                                const auto found = sharedVertices.find(key);
-                                if (found != sharedVertices.end())
-                                {
-                                    meshData.indices.push_back(found->second);
-                                    continue;
-                                }
-                            }
-
-                            if (meshData.vertices.size() >= kMaxVertices || meshData.indices.size() >= kMaxIndices)
+                            // Reused vertices count toward the index budget too.
+                            if (meshData.indices.size() >= kMaxIndices)
                             {
                                 error = "OBJ mesh exceeds import limits";
                                 meshData = {};
@@ -517,20 +518,31 @@ namespace Spark::Graphics::Detail
                             }
 
                             OBJStaticVertex vertex;
-                            vertex.position = polygon[triangle[corner]];
+                            const std::array<int, 4> key{index.vertex_index, index.texcoord_index, index.normal_index,
+                                                         splitMaterialSeams ? materialId : -1};
+                            bool share = false;
                             if (hasNormal)
                             {
-                                const size_t base = static_cast<size_t>(index.normal_index) * 3;
-                                // OBJ does not require unit normals (Kenney's
-                                // repair_tool.obj export writes length 0.5).
-                                if (!Normalize(attrib.normals[base], attrib.normals[base + 1], attrib.normals[base + 2],
-                                               vertex.normal))
+                                const auto found = sharedVertices.find(key);
+                                if (found != sharedVertices.end())
                                 {
-                                    vertex.normal =
-                                        FaceNormal(polygon[triangle[0]], polygon[triangle[1]], polygon[triangle[2]]);
+                                    meshData.indices.push_back(found->second);
+                                    continue;
                                 }
+                                const size_t base = static_cast<size_t>(index.normal_index) * 3;
+                                share = Normalize(attrib.normals[base], attrib.normals[base + 1],
+                                                  attrib.normals[base + 2], vertex.normal);
                             }
-                            else
+
+                            if (meshData.vertices.size() >= kMaxVertices)
+                            {
+                                error = "OBJ mesh exceeds import limits";
+                                meshData = {};
+                                return false;
+                            }
+
+                            vertex.position = polygon[triangle[corner]];
+                            if (!share)
                             {
                                 if (!faceNormalReady)
                                 {
@@ -550,11 +562,9 @@ namespace Spark::Graphics::Detail
                             const uint32_t newIndex = static_cast<uint32_t>(meshData.vertices.size());
                             meshData.vertices.push_back(vertex);
                             meshData.indices.push_back(newIndex);
-                            if (hasNormal)
+                            if (share)
                             {
-                                sharedVertices.emplace(
-                                    std::array<int, 3>{index.vertex_index, index.texcoord_index, index.normal_index},
-                                    newIndex);
+                                sharedVertices.emplace(key, newIndex);
                             }
                         }
                     }
