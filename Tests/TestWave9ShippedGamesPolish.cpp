@@ -12,6 +12,7 @@
 
 #if defined(SPARK_TEST_HAS_GAME_MODULES)
 #include "TF120PeerProcess.h"
+#include "Persistence/TFWorldSave.h"
 #include <Spark/JsonUtils.h>
 #include <iostream>
 #include <sstream>
@@ -767,6 +768,97 @@ TEST(Wave9ShippedGamesPolish_SparkGameMMO_LifecycleTortureAndReload)
 TEST(Wave9ShippedGamesPolish_SparkGameMMOFPS_LifecycleTortureAndReload)
 {
     RunTortureSequence(FindSpec("SparkGameMMOFPS"));
+}
+
+TEST(Wave17MMOFPS_ColdStartCreatesBothSaveLeases)
+{
+    // The DLL caches its root on first use. Run in a fresh peer with a genuinely absent nested root.
+    constexpr char testName[] = "Wave17MMOFPS_ColdStartCreatesBothSaveLeases";
+    if (TF120Peer::EnvOrEmpty("SPARK_W17_COLD_SAVE_PEER") != "1")
+    {
+        ScopedTempDirectory temp("cold");
+        const auto root = temp.path / "profile" / "Saves";
+        ASSERT_TRUE(temp.path.is_absolute() && fs::is_directory(temp.path));
+        ASSERT_FALSE(fs::exists(root));
+        auto peer = TF120Peer::SpawnPeer(testName, {"SPARK_W17_COLD_SAVE_PEER=1", "SPARK_TEST_EXPECT_COUNT=1",
+                                                    "TF_CONTINENT=cindral_wastes", "TF_SAVE_ROOT=" + PathToUtf8(root)});
+        ASSERT_TRUE(peer.has_value());
+        std::vector<Spark::Process> peers;
+        peers.push_back(std::move(*peer));
+        std::vector<std::string> logs(1);
+        const auto codes = TF120Peer::WaitPeers(peers, logs, std::chrono::seconds(60));
+        ASSERT_EQ(codes.size(), size_t{1});
+        if (codes.front() != 0)
+        {
+            std::cerr << logs.front();
+        }
+        ASSERT_EQ(codes.front(), 0);
+        ASSERT_TRUE(fs::is_regular_file(root / "terrafront_territory.cindral_wastes.json"));
+        ASSERT_TRUE(fs::is_regular_file(root / "terrafront_state.cindral_wastes.json"));
+        return;
+    }
+
+    const auto root = fs::u8path(TF120Peer::EnvOrEmpty("TF_SAVE_ROOT"));
+    ASSERT_TRUE(root.is_absolute() && !fs::exists(root));
+    const auto& spec = FindSpec("SparkGameMMOFPS");
+    ScopedWorkingDirectory cwd{fs::path(SPARK_TEST_SOURCE_DIR)};
+    ASSERT_TRUE(cwd.active);
+    HostRegistryScope host;
+    ModuleTestHost env(spec);
+    ModuleManager manager;
+    ManagerScope scope{manager, &env};
+    ASSERT_TRUE(manager.LoadModule(PathToUtf8(ResolveModuleBinaryPath(spec.targetName))));
+    ASSERT_TRUE(manager.InitializeAll(&env.context));
+    ASSERT_TRUE(fs::is_directory(root));
+
+    const auto territory = root / "terrafront_territory.cindral_wastes.json";
+    const auto state = root / "terrafront_state.cindral_wastes.json";
+    Terrafront::SavePaths::ExclusiveFileLock rival;
+    std::string detail;
+    for (const auto& path : {territory, state})
+    {
+        ASSERT_FALSE(Terrafront::WorldSave::AcquireWriterLease(rival, path, detail));
+        EXPECT_TRUE(detail == "owned by another authority");
+        EXPECT_FALSE(rival.IsLocked());
+    }
+    ASSERT_TRUE(host.console.ExecuteCommand("tf_save"));
+    Spark::Json::Value snapshot;
+    ASSERT_TRUE(Terrafront::WorldSave::ReadJson(territory, "cindral_wastes", "Cindral Wastes", false, snapshot,
+                                                detail) == Terrafront::WorldSave::ReadStatus::Loaded);
+    EXPECT_EQ(snapshot["owners"].Size(), size_t{13});
+    ASSERT_TRUE(Terrafront::WorldSave::ReadJson(state, "cindral_wastes", "Cindral Wastes", false, snapshot, detail) ==
+                Terrafront::WorldSave::ReadStatus::Loaded);
+    EXPECT_TRUE(snapshot["progression"]["players"].IsArray());
+    ASSERT_TRUE(manager.ShutdownAll());
+    EXPECT_EQ(manager.GetLifecycleEvidence().faults, std::uint64_t{0});
+    ASSERT_TRUE(Terrafront::WorldSave::AcquireWriterLease(rival, state, detail));
+    EXPECT_TRUE(Terrafront::WorldSave::AcquireWriterLease(rival, state, detail));
+    EXPECT_FALSE(Terrafront::WorldSave::AcquireWriterLease(rival, territory, detail));
+    EXPECT_TRUE(rival.LockedTarget() == state);
+    rival.Unlock();
+    ASSERT_TRUE(Terrafront::WorldSave::AcquireWriterLease(rival, territory, detail));
+}
+
+TEST(Wave17MMOFPS_SavePathErrorsAreNotAuthorityContention)
+{
+    ScopedTempDirectory temp("blocked");
+    ASSERT_TRUE(fs::is_directory(temp.path));
+    const auto parent = temp.path / "Saves";
+    std::ofstream(parent) << "existing file";
+    ASSERT_TRUE(fs::is_regular_file(parent));
+    Terrafront::SavePaths::ExclusiveFileLock lease;
+    std::string detail;
+    EXPECT_FALSE(Terrafront::WorldSave::AcquireWriterLease(lease, parent / "world.json", detail));
+    EXPECT_TRUE(detail.starts_with("cannot create save directory:"));
+    EXPECT_FALSE(lease.IsLocked());
+    EXPECT_TRUE(fs::is_regular_file(parent));
+
+    const auto path = temp.path / "world.json";
+    ASSERT_TRUE(fs::create_directory(temp.path / "world.json.lock"));
+    EXPECT_FALSE(Terrafront::WorldSave::AcquireWriterLease(lease, path, detail));
+    EXPECT_TRUE(detail.starts_with("cannot acquire writer lease:"));
+    EXPECT_FALSE(lease.IsLocked());
+    EXPECT_FALSE(fs::exists(path));
 }
 
 TEST(Wave9ShippedGamesPolish_MMOFPSRedundantLoadHonorsFailedCheckpoint)

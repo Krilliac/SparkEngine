@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "module": "SparkGameMMOFPS",
+  "title": "Dawn Relay",
+  "blender_version": "5.2.1 LTS",
+  "author_script": {
+    "path": "Art/Blender/SparkGameMMOFPS/Relay/author_relay.py",
+    "sha256": "9a852d5ceb289f4cd408bc60fdaa097081bc888576297e47aa9930dd4a377c57"
+  },
+  "blend": {
+    "path": "Art/Blender/SparkGameMMOFPS/Relay/Relay.blend",
+    "sha256": "29f7e3f23adf08ce13b264713eee5b50372c6004714eeada21a799de0c4cb433"
+  },
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0"
+  },
+  "notes": "Original onboarding-only models in metres, Y up. The editable scene contains only the original meshes. The optional CPU study uses the existing Sanctuary kit for context after saving.",
+  "assets": [
+    {
+      "name": "apron",
+      "triangles": 18180,
+      "vertices": 10208,
+      "material_ranges": 10,
+      "bounds": [
+        [
+          -44.1549988,
+          0.03,
+          -60.7050018
+        ],
+        [
+          59.9749985,
+          6.7649999,
+          35.9749985
+        ]
+      ],
+      "obj_path": "Assets/Models/MMOFPS/Relay/apron.obj",
+      "obj_sha256": "55b1e6f6ab35b4e96eb7ae28aabc60650cdc95e5749d52e638d5682c10a2731a",
+      "mtl_path": "Assets/Models/MMOFPS/Relay/apron.mtl",
+      "mtl_sha256": "a6780a4d9d04096094d195d41c8d68131ae1a5f781ff7df0a4cea67b3c87ff4e"
+    },
+    {
+      "name": "highline",
+      "triangles": 14282,
+      "vertices": 8117,
+      "material_ranges": 26,
+      "bounds": [
+        [
+          -920.0,
+          -25.0,
+          -150.424408
+        ],
+        [
+          920.0,
+          410.0,
+          265.4299011
+        ]
+      ],
+      "obj_path": "Assets/Models/MMOFPS/Relay/highline.obj",
+      "obj_sha256": "584b35021bf87c3c5ce9754753c28b5eb04a528fecfdb9b028129afb93e6560f",
+      "mtl_path": "Assets/Models/MMOFPS/Relay/highline.mtl",
+      "mtl_sha256": "8382cbc5cfb988f17a9a59b1323420a5bd57bd7a6d904fbc9b9f31718e3dd6b8"
+    },
+    {
+      "name": "meridian",
+      "triangles": 7724,
+      "vertices": 4232,
+      "material_ranges": 12,
+      "bounds": [
+        [
+          -14.2849998,
+          -3.0699999,
+          -14.6099997
+        ],
+        [
+          15.7700005,
+          5.245852,
+          14.6099997
+        ]
+      ],
+      "obj_path": "Assets/Models/MMOFPS/Relay/meridian.obj",
+      "obj_sha256": "02fa1e9232c2aa3e3d4b10258b56e155d4f551b69cbc52062e5f845b668b9b45",
+      "mtl_path": "Assets/Models/MMOFPS/Relay/meridian.mtl",
+      "mtl_sha256": "9da17e4c96cb0ded25cefcbce3c908843d84065b4f335012642da9e5b3d1f199"
+    }
+  ]
+}

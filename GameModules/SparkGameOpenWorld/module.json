@@ -13,13 +13,22 @@
       {
         "directory": "Assets/Audio/OpenWorld",
         "manifest": "Assets/assets.integrity.json"
+      },
+      {
+        "directory": "Assets/Materials/OpenWorld",
+        "manifest": "Assets/assets.integrity.json"
+      },
+      {
+        "directory": "Assets/Textures/OpenWorld",
+        "manifest": "Assets/assets.integrity.json"
       }
     ]
   },
   "tests": {
     "files": [
       "Tests/TestOpenWorldModule.cpp",
-      "Tests/TestMOD360OpenWorldTraversalReal.cpp"
+      "Tests/TestMOD360OpenWorldTraversalReal.cpp",
+      "Tests/TestOpenWorldHighmere.cpp"
     ],
     "prefixes": [
       {
@@ -33,6 +42,10 @@
       {
         "prefix": "OpenWorldTraversal_",
         "count": 5
+      },
+      {
+        "prefix": "OpenWorldHighmere_",
+        "count": 6
       }
     ]
   },

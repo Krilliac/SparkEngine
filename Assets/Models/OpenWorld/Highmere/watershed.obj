@@ -1,0 +1,14 @@
+mtllib watershed.mtl
+o watershed
+v -64 -0.007 -48
+v -64 -0.007 80
+v 64 -0.007 80
+v 64 -0.007 -48
+vt 0 0
+vt 0 1
+vt 1 1
+vt 1 0
+vn 0 1 0
+usemtl Mere_camp
+f 1/1/1 2/2/1 3/3/1
+f 1/1/1 3/3/1 4/4/1

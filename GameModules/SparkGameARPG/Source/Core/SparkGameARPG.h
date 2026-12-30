@@ -80,7 +80,10 @@ class SparkGameARPGModule : public Spark::IModule
     void UnregisterConsoleCommands();
     void UpdateDemoInput();
     void EnsureDungeonShowcase();
-    void RetireLoadedPresentation(::World& world);
+    void SyncRaiment();
+    void ClearSanctuary();
+    static constexpr const char* SavedCameraKey = "SparkGameARPG.camera.v1";
+    void RetireLoadedPresentation(::World& world, bool savedModuleCamera);
     void DestroyDungeonShowcase();
 
     ARPG::SceneOwner m_sceneOwner;
@@ -102,6 +105,8 @@ class SparkGameARPGModule : public Spark::IModule
     std::unique_ptr<ARPG::ARPGActorPresentation> m_actorPresentation; ///< Hero/monster actors in the World
     std::unique_ptr<ARPG::ARPGHud> m_hud;      ///< Runtime UI HUD; null when the engine exposes no UISystem
     std::vector<uint32_t> m_sanctuaryEntities; ///< Non-headless module set dressing owned by m_sceneOwner
+    std::optional<uint32_t> m_pilgrimEntity;
+    std::optional<uint32_t> m_wardenEntity;
     std::optional<uint32_t> m_cryptFloorEntity;
     std::optional<uint32_t> m_mainCameraEntity;
     bool m_ownsMainCamera{false};

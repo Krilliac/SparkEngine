@@ -50,17 +50,16 @@ namespace Terrafront
 
         // The state file is single-writer (SaveNow read-modify-writes it). Take the lease before anything is
         // read or migrated, so a second authority for this continent can never report a successful save.
-        std::error_code leaseEc;
-        if (m_saveLease.LockedTarget() != saveFile && !m_saveLease.TryLock(saveFile, leaseEc))
+        std::string detail;
+        if (!WorldSave::AcquireWriterLease(m_saveLease, saveFile, detail))
         {
             m_persistenceBlocked = true;
-            Spark::ModuleLog::Error("[TF] progression save {} is owned by another authority; writes latched off ({})",
-                                    SavePaths::Utf8ForLog(saveFile).c_str(), leaseEc.message().c_str());
+            Spark::ModuleLog::Error("[TF] progression save {}: {}; writes latched off",
+                                    SavePaths::Utf8ForLog(saveFile).c_str(), detail.c_str());
             return false;
         }
 
         Spark::Json::Value root;
-        std::string detail;
         ReadStatus status = WorldSave::ReadJson(saveFile, continent.key, continent.name, false, root, detail);
         bool migratingLegacy = false;
         std::filesystem::path source = saveFile;

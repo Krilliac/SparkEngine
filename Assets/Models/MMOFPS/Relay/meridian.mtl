@@ -1,0 +1,85 @@
+# Dawn Relay | solid faceted diffuse palette
+
+newmtl Dr_alloy
+Kd 0.1607843 0.2235294 0.2862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_amber
+Kd 0.9803922 0.545098 0.1921569
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_aqua
+Kd 0.4039216 0.9882353 0.9647059
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_carbon
+Kd 0.0666667 0.1098039 0.1607843
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_chalk
+Kd 0.9843137 0.9647059 0.854902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_china
+Kd 0.8431373 0.8705882 0.8431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_ember
+Kd 0.8705882 0.2705882 0.1529412
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_nickel
+Kd 0.2784314 0.345098 0.4431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_night
+Kd 0.0392157 0.0666667 0.1176471
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_ocean
+Kd 0.0666667 0.454902 0.5960784
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_rim
+Kd 0.2352941 0.7098039 0.8
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_signal
+Kd 1 0.9843137 0.6392157
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

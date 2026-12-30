@@ -124,6 +124,12 @@ namespace Terrafront
                 const auto entities = Spark::NativeDiagnostics::WorldGetMeshEntities(*world);
                 for (const uint32_t entity : entities)
                 {
+                    // Network update follows the world tick. Suppress the login set immediately
+                    // on welcome, before the next game-thread Sync removes it from the registry.
+                    if (m_ctx->InWorld() && m_outpostShowcase.IsArrivalEntity(*world, entity))
+                    {
+                        continue;
+                    }
                     if (!Spark::NativeDiagnostics::WorldHasTransform(*world, entity) ||
                         !Spark::NativeDiagnostics::WorldIsActive(*world, entity))
                         continue;

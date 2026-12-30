@@ -682,7 +682,7 @@
 | `Rarity` | enum | SparkEngine | [InventorySystem.h:L50](../../SparkEngine/Source/Engine/Gameplay/InventorySystem.h#L50) |  |
 | `RayTracingBackend` | enum | SparkEngine | [RHITypes.h:L293](../../SparkEngine/Source/Graphics/RHI/RHITypes.h#L293) | Active ray tracing backend — selected at init based on hardware |
 | `RayTracingQuality` | enum | SparkEngine | [RHITypes.h:L304](../../SparkEngine/Source/Graphics/RHI/RHITypes.h#L304) | Quality tier for hybrid ray tracing |
-| `ReadStatus` | enum | GameModules | [TFWorldSave.h:L26](../../GameModules/SparkGameMMOFPS/Source/Persistence/TFWorldSave.h#L26) |  |
+| `ReadStatus` | enum | GameModules | [TFWorldSave.h:L68](../../GameModules/SparkGameMMOFPS/Source/Persistence/TFWorldSave.h#L68) |  |
 | `RecvStatus` | enum | Tests | [TestCollaborativeEditing.cpp:L98](../../Tests/TestCollaborativeEditing.cpp#L98) |  |
 | `ReflAttrMetadataFixture` | enum | Tests | [TestReflectionReal.cpp:L45](../../Tests/TestReflectionReal.cpp#L45) |  |
 | `ReloadResult` | enum | SparkEngine | [ModuleHotReload.h:L44](../../SparkEngine/Source/Engine/HotReload/ModuleHotReload.h#L44) | Result of a module reload attempt |
@@ -872,7 +872,7 @@
 | `TemperatureZone` | enum | GameModules | [OpenWorldEnums.h:L191](../../GameModules/SparkGameOpenWorld/Source/Enums/OpenWorldEnums.h#L191) | Temperature range affecting survival |
 | `TemplateLoadResult` | enum | SparkEngine | [TemplateRuntime.h:L75](../../SparkEngine/Source/Game/TemplateRuntime.h#L75) |  |
 | `TerrainTool` | enum | SparkEditor | [TerrainData.h:L25](../../SparkEditor/Source/Terrain/TerrainData.h#L25) |  |
-| `TerritoryDecodeResult` | enum | GameModules | [TFWorldSave.h:L109](../../GameModules/SparkGameMMOFPS/Source/Persistence/TFWorldSave.h#L109) |  |
+| `TerritoryDecodeResult` | enum | GameModules | [TFWorldSave.h:L151](../../GameModules/SparkGameMMOFPS/Source/Persistence/TFWorldSave.h#L151) |  |
 | `TestBottleneck` | enum | Tests | [TestGPUStallProfiler.cpp:L16](../../Tests/TestGPUStallProfiler.cpp#L16) |  |
 | `TestCompression` | enum | Tests | [TestCompressionUtils.cpp:L17](../../Tests/TestCompressionUtils.cpp#L17) |  |
 | `TestFlag` | enum | Tests | [TestBitFlags.cpp:L5](../../Tests/TestBitFlags.cpp#L5) |  |

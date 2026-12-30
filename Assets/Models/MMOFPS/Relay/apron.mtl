@@ -1,0 +1,71 @@
+# Dawn Relay | solid faceted diffuse palette
+
+newmtl Dr_amber
+Kd 0.9803922 0.545098 0.1921569
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_aqua
+Kd 0.4039216 0.9882353 0.9647059
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_asphalt
+Kd 0.1490196 0.2196078 0.345098
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_carbon
+Kd 0.0666667 0.1098039 0.1607843
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_china
+Kd 0.8431373 0.8705882 0.8431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_grid
+Kd 0.2039216 0.3176471 0.4156863
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_nickel
+Kd 0.2784314 0.345098 0.4431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_rail
+Kd 0.3137255 0.3843137 0.4392157
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_rim
+Kd 0.2352941 0.7098039 0.8
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_shadow
+Kd 0.0901961 0.145098 0.1960784
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

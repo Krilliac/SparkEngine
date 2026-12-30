@@ -66,6 +66,26 @@ namespace Terrafront::TFLoginLayout
         return panel;
     }
 
+    struct Onboarding
+    {
+        PanelRect panel;
+        bool docked = false;
+    };
+
+    /// Leave the right half to the moving sanctuary overview when both halves fit.
+    /// Preserve the entire input and LAN list width, even at high DPI or compact sizes.
+    inline Onboarding ComputeOnboarding(float x, float y, float width, float height, float scale, bool signIn)
+    {
+        Onboarding layout{ComputePanel(x, y, width, height, scale), false};
+        const float room = width * 0.5f - layout.panel.w;
+        if (signIn && room >= 20.0f * scale && width >= 1.6f * height)
+        {
+            layout.panel.x = x + (std::min)(width * 0.05f, room);
+            layout.docked = true;
+        }
+        return layout;
+    }
+
     /// @brief Every position and size of the sign-in / create-account form inside the panel.
     struct SignInForm
     {
@@ -105,8 +125,9 @@ namespace Terrafront::TFLoginLayout
         using namespace Metric;
         SignInForm form;
         form.centerX = panel.x + panel.w * 0.5f;
-        form.fieldX = panel.x + kSideMargin * scale;
-        form.fieldW = std::max(0.0f, panel.w - kSideMargin * scale * 2.0f);
+        const float margin = std::clamp((panel.w - 264.0f * scale) * 0.5f, 8.0f * scale, kSideMargin * scale);
+        form.fieldX = panel.x + margin;
+        form.fieldW = std::max(0.0f, panel.w - 2.0f * margin);
         form.inputHeight = inputHeight;
 
         float y = panel.y + kTopMargin * scale;
@@ -146,5 +167,26 @@ namespace Terrafront::TFLoginLayout
             form.lanListH = 0.0f;
         }
         return form;
+    }
+
+    // Only oversized forms need a scrollable child. Keep the original form height for deciding
+    // LAN eligibility so scrolling a small screen never overrides the list suppression policy.
+    struct SignInCanvas
+    {
+        float width, height;
+        bool scroll;
+    };
+
+    inline SignInCanvas ComputeSignInCanvas(const PanelRect& panel, float scale, float inputHeight, float bar)
+    {
+        const auto form = ComputeSignInForm(panel, scale, inputHeight);
+        const float bottom = form.buttonY + form.buttonH - panel.y;
+        const float minWidth = 280.0f * scale;
+        const bool scroll = bottom > panel.h || panel.w < minWidth;
+        if (!scroll)
+        {
+            return {panel.w, panel.h, false};
+        }
+        return {(std::max)(minWidth, panel.w - bar), (std::max)(panel.h, bottom + 8.0f * scale), true};
     }
 } // namespace Terrafront::TFLoginLayout

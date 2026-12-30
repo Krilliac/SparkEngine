@@ -175,6 +175,7 @@ bool SparkGameARPGModule::OnLoad(Spark::IEngineContext* context)
 
     // Place the dark-slate crypt floor and three-quarter isometric sanctuary camera for live 3D rendering
     EnsureDungeonShowcase();
+    SyncRaiment();
 
     // Player HUD on the engine's runtime UI canvas (absent in tooling contexts without a UISystem)
     if (context->GetUI())
@@ -314,14 +315,7 @@ void SparkGameARPGModule::OnUpdate(float deltaTime)
     constexpr float kMaxFrameDeltaSeconds = 0.25f;
     const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
 
-    ::World* world = m_context ? m_context->GetWorld() : nullptr;
-    if (world != m_sceneOwner.WorldIfAlive() || !m_cryptFloorEntity || !m_sceneOwner.Owns(*m_cryptFloorEntity) ||
-        !m_mainCameraEntity || !world || m_context->IsHeadless() ||
-        !Spark::NativeDiagnostics::WorldHasCamera(*world, *m_mainCameraEntity) ||
-        (m_ownsMainCamera && !m_sceneOwner.Owns(*m_mainCameraEntity)))
-    {
-        EnsureDungeonShowcase();
-    }
+    EnsureDungeonShowcase();
 
     m_heroSystem->Update(clampedDelta);
     m_combatSystem->Update(clampedDelta);
@@ -333,6 +327,7 @@ void SparkGameARPGModule::OnUpdate(float deltaTime)
     UpdateDemoInput();
     // Last, so the World reflects this frame's attacks, kills, spawns and any console-driven restart or load.
     m_actorPresentation->SyncActors();
+    SyncRaiment();
     // The HUD is a projection of the authoritative state, so a load or restart shows up on the next frame.
     if (m_hud)
     {
@@ -401,15 +396,33 @@ void SparkGameARPGModule::OnImGui()
         return ImGui::ColorConvertU32ToFloat4(u);
     };
 
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    if (vp)
+    constexpr const char* strike = "[Space] Basic Strike";
+    constexpr const char* restart = "[R] New Crypt Run";
+    constexpr const char* diagnostics = "Subsystem Diagnostics";
+    constexpr const char* classes = "Switch Hero Class";
+    const auto& style = ImGui::GetStyle();
+    const auto labelWidth = [&](const char* label)
+    { return ImGui::CalcTextSize(label).x + 2.0f * style.FramePadding.x; };
+    const float actionWidth = std::max(labelWidth(strike), labelWidth(restart));
+    // Framed headers reserve a font-sized disclosure arrow even when closed.
+    const float headerWidth =
+        std::max(labelWidth(diagnostics), labelWidth(classes)) + ImGui::GetFontSize() + style.FramePadding.x;
+    if (const ImGuiViewport* vp = ImGui::GetMainViewport())
     {
-        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + px(16.0f), vp->WorkPos.y + px(16.0f)), ImGuiCond_FirstUseEver);
-        const ImVec2 initSz(px(520.0f), px(570.0f));
-        ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
+        const float inset = px(16.0f);
+        const ImVec2 available(std::max(1.0f, vp->WorkSize.x - 2.0f * inset),
+                               std::max(1.0f, vp->WorkSize.y - 2.0f * inset));
+        const float minimumWidth =
+            std::min(available.x, std::max(actionWidth, headerWidth) + 2.0f * style.WindowPadding.x +
+                                      style.ScrollbarSize + px(4.0f));
+        // Reserve the left quarter by default. Respect a player's resized window within the work area.
+        const float width = std::clamp(std::min(px(350.0f), vp->WorkSize.x * 0.25f), minimumWidth, available.x);
+        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + inset, vp->WorkPos.y + inset), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(minimumWidth, 0.0f), available);
+        ImGui::SetNextWindowSize(ImVec2(width, std::min(available.y, px(570.0f))), ImGuiCond_FirstUseEver);
     }
 
-    if (ImGui::Begin("Spark ARPG — Action Combat & Loot HUD"))
+    if (ImGui::Begin("Spark ARPG - Action Combat & Loot HUD"))
     {
         const ImVec4 accentCol =
             ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
@@ -489,6 +502,28 @@ void SparkGameARPGModule::OnImGui()
 
         if (m_demoEncounter && m_dungeonSystem && m_skillSystem)
         {
+            ImGui::PushTextWrapPos(0.0f);
+            const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+            const float gap = style.ItemSpacing.x;
+            const float half = std::floor((width - gap) * 0.5f);
+            const float rightEdge = ImGui::GetCursorScreenPos().x + width;
+            const auto besideIfFits = [&](const char* label)
+            {
+                if (ImGui::GetItemRectMax().x + gap + labelWidth(label) <= rightEdge)
+                {
+                    ImGui::SameLine();
+                }
+            };
+            const auto meter = [&](float fraction, float size, const char* label)
+            {
+                const bool fits = labelWidth(label) <= size;
+                if (!fits)
+                {
+                    ImGui::TextUnformatted(label);
+                }
+                ImGui::ProgressBar(fraction, ImVec2(size, ImGui::GetFrameHeight()), fits ? label : "");
+            };
+
             const auto& encState = m_demoEncounter->GetState();
             const ARPG::HeroData* hero = m_demoEncounter->GetHero();
             const ARPG::MonsterData* target = m_demoEncounter->GetTarget();
@@ -496,8 +531,7 @@ void SparkGameARPGModule::OnImGui()
 
             // --- Dungeon Floor & Target Monster Nameplate ---
             ImGui::TextColored(accentCol, "CRYPT FLOOR %d / %d", floor, ARPG::ARPGDemoEncounter::RunGoalFloor);
-            ImGui::SameLine();
-            ImGui::Text("  |  Floor Kills %u / %u  |  Total Slain %u", encState.killsOnFloor,
+            ImGui::Text("Floor Kills %u / %u  |  Total Slain %u", encState.killsOnFloor,
                         m_demoEncounter->GetFloorGoal(), encState.totalKills);
             const auto slots = ARPG::ARPGDemoEncounter::MaxCarriedLoot - encState.collectedLoot.size();
             if (slots == 0)
@@ -534,11 +568,9 @@ void SparkGameARPGModule::OnImGui()
                 const float tFrac =
                     target->maxHealth > 0.0f ? std::clamp(target->health / target->maxHealth, 0.0f, 1.0f) : 0.0f;
                 char tHp[64];
-                std::snprintf(tHp, sizeof(tHp), "%s — %.0f / %.0f HP", target->name.c_str(), target->health,
-                              target->maxHealth);
-                const ImVec2 bossBarSz(px(460.0f), px(20.0f));
+                std::snprintf(tHp, sizeof(tHp), "%.0f / %.0f HP", target->health, target->maxHealth);
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram, errCol);
-                ImGui::ProgressBar(tFrac, bossBarSz, tHp);
+                meter(tFrac, width, tHp);
                 ImGui::PopStyleColor();
             }
 
@@ -557,21 +589,23 @@ void SparkGameARPGModule::OnImGui()
                 const auto* classDef = m_heroSystem ? m_heroSystem->GetClassDef(hero->heroClass) : nullptr;
                 ImGui::TextColored(accentCol, "%s — %s Lv%d", hero->name.c_str(),
                                    classDef ? classDef->name.c_str() : "Hero", hero->level);
-                const ImVec2 orbBarSz(px(222.0f), px(16.0f));
                 const float hpFrac =
                     hero->maxHealth > 0.0f ? std::clamp(hero->health / hero->maxHealth, 0.0f, 1.0f) : 0.0f;
                 char hTxt[48];
                 std::snprintf(hTxt, sizeof(hTxt), "LIFE %.0f / %.0f", hero->health, hero->maxHealth);
-                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, errCol);
-                ImGui::ProgressBar(hpFrac, orbBarSz, hTxt);
-                ImGui::PopStyleColor();
-                ImGui::SameLine();
-
                 const float mpFrac = hero->maxMana > 0.0f ? std::clamp(hero->mana / hero->maxMana, 0.0f, 1.0f) : 0.0f;
                 char mTxt[48];
                 std::snprintf(mTxt, sizeof(mTxt), "MANA %.0f / %.0f", hero->mana, hero->maxMana);
+                const bool pairedVitals = half >= std::max(labelWidth(hTxt), labelWidth(mTxt));
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, errCol);
+                meter(hpFrac, pairedVitals ? half : width, hTxt);
+                ImGui::PopStyleColor();
+                if (pairedVitals)
+                {
+                    ImGui::SameLine();
+                }
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram, manaCol);
-                ImGui::ProgressBar(mpFrac, orbBarSz, mTxt);
+                meter(mpFrac, pairedVitals ? half : width, mTxt);
                 ImGui::PopStyleColor();
 
                 const float xpFrac =
@@ -580,31 +614,30 @@ void SparkGameARPGModule::OnImGui()
                                      0.0f, 1.0f)
                         : 0.0f;
                 char xTxt[64];
-                std::snprintf(xTxt, sizeof(xTxt), "XP %u / %u  |  STR %.0f  DEX %.0f  INT %.0f  VIT %.0f",
-                              hero->experience, hero->xpToNextLevel, hero->strength, hero->dexterity,
-                              hero->intelligence, hero->vitality);
-                const ImVec2 xpBarSz(px(452.0f), px(14.0f));
-                ImGui::ProgressBar(xpFrac, xpBarSz, xTxt);
+                std::snprintf(xTxt, sizeof(xTxt), "XP %u / %u", hero->experience, hero->xpToNextLevel);
+                meter(xpFrac, width, xTxt);
+                ImGui::Text("STR %.0f  DEX %.0f  INT %.0f  VIT %.0f", hero->strength, hero->dexterity,
+                            hero->intelligence, hero->vitality);
 
                 if (hero->freeAttributePoints > 0)
                 {
                     ImGui::TextColored(okCol, "Attribute Points (%d):", hero->freeAttributePoints);
-                    ImGui::SameLine();
+                    besideIfFits("+STR");
                     if (ImGui::SmallButton("+STR"))
                     {
                         m_demoEncounter->AllocateHeroAttribute("strength");
                     }
-                    ImGui::SameLine();
+                    besideIfFits("+DEX");
                     if (ImGui::SmallButton("+DEX"))
                     {
                         m_demoEncounter->AllocateHeroAttribute("dexterity");
                     }
-                    ImGui::SameLine();
+                    besideIfFits("+INT");
                     if (ImGui::SmallButton("+INT"))
                     {
                         m_demoEncounter->AllocateHeroAttribute("intelligence");
                     }
-                    ImGui::SameLine();
+                    besideIfFits("+VIT");
                     if (ImGui::SmallButton("+VIT"))
                     {
                         m_demoEncounter->AllocateHeroAttribute("vitality");
@@ -615,16 +648,20 @@ void SparkGameARPGModule::OnImGui()
 
                 // --- Action-Combat Ability Cooldown Hotbar ---
                 ImGui::TextColored(accentCol, "ACTION BAR & SKILL COOLDOWNS");
-                const ImVec2 atkBtnSz(px(145.0f), px(28.0f));
-                if (ImGui::Button("[Space] Basic Strike", atkBtnSz))
+                const bool pairedActions = half >= actionWidth;
+                const ImVec2 atkBtnSz(pairedActions ? half : width, std::max(px(28.0f), ImGui::GetFrameHeight()));
+                if (ImGui::Button(strike, atkBtnSz))
                 {
                     if (m_demoEncounter->BasicAttack() && m_engineSystems)
                     {
                         m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::BasicAttack);
                     }
                 }
-                ImGui::SameLine();
-                if (ImGui::Button("[R] New Crypt Run", atkBtnSz))
+                if (pairedActions)
+                {
+                    ImGui::SameLine();
+                }
+                if (ImGui::Button(restart, atkBtnSz))
                 {
                     m_demoEncounter->Restart();
                     if (m_engineSystems)
@@ -656,27 +693,20 @@ void SparkGameARPGModule::OnImGui()
                     const bool canCast = remCd <= 0.0f && hero->mana >= sk->manaCost && !encState.runComplete;
 
                     ImGui::PushID(static_cast<int>(sk->skillId));
-                    const ImVec2 skBarSz(px(290.0f), px(18.0f));
-                    char skLabel[96];
-                    if (remCd > 0.0f)
-                    {
-                        std::snprintf(skLabel, sizeof(skLabel), "%s%s — CD %.1fs (%.0f MP)", isPrimary ? "[Q] " : "",
-                                      sk->name.c_str(), remCd, sk->manaCost);
-                    }
-                    else
-                    {
-                        std::snprintf(skLabel, sizeof(skLabel), "%s%s — READY (%.0f DMG, %.0f MP)",
-                                      isPrimary ? "[Q] " : "", sk->name.c_str(), sk->baseDamage, sk->manaCost);
-                    }
+                    ImGui::Text("%s%s  |  %.0f DMG  |  %.0f MP", isPrimary ? "[Q] " : "", sk->name.c_str(),
+                                sk->baseDamage, sk->manaCost);
+                    char skLabel[48];
+                    std::snprintf(skLabel, sizeof(skLabel), "CD %.1fs", remCd);
+                    const float cooldownWidth = std::max(1.0f, width - gap - labelWidth("Cast"));
                     ImGui::PushStyleColor(ImGuiCol_PlotHistogram, canCast ? okCol : warnCol);
-                    ImGui::ProgressBar(readyFrac, skBarSz, skLabel);
+                    meter(readyFrac, cooldownWidth, remCd > 0.0f ? skLabel : "READY");
                     ImGui::PopStyleColor();
-                    ImGui::SameLine();
+                    besideIfFits("Cast");
                     if (canCast)
                     {
                         Spark::Ui::Sdk::PushSuccessButton();
                     }
-                    if (ImGui::SmallButton("Cast"))
+                    if (ImGui::Button("Cast"))
                     {
                         if (m_demoEncounter->UseSkillById(sk->skillId) && m_engineSystems)
                         {
@@ -691,7 +721,7 @@ void SparkGameARPGModule::OnImGui()
                 }
 
                 // Class switcher pills
-                if (ImGui::CollapsingHeader("Switch Hero Class"))
+                if (ImGui::CollapsingHeader(classes))
                 {
                     constexpr std::array<std::pair<ARPG::ARPGHeroClass, const char*>, 6> kClasses{{
                         {ARPG::ARPGHeroClass::Barbarian, "Barbarian"},
@@ -703,9 +733,9 @@ void SparkGameARPGModule::OnImGui()
                     }};
                     for (size_t i = 0; i < kClasses.size(); ++i)
                     {
-                        if (i > 0 && (i % 3) != 0)
+                        if (i > 0)
                         {
-                            ImGui::SameLine();
+                            besideIfFits(kClasses[i].second);
                         }
                         if (ImGui::SmallButton(kClasses[i].second))
                         {
@@ -737,14 +767,14 @@ void SparkGameARPGModule::OnImGui()
                     const ARPG::ItemData& item = encState.collectedLoot[idx - 1];
                     ImGui::TextColored(rarityColor(item.rarity), "[%s] %s (iLv%d)", rarityName(item.rarity),
                                        item.name.c_str(), item.itemLevel);
-                    ImGui::SameLine();
                     ImGui::TextDisabled("DMG %.0f | ARM %.0f | %zu affixes", item.baseDamage, item.baseArmor,
                                         item.affixes.size());
                 }
             }
+            ImGui::PopTextWrapPos();
         }
 
-        if (ImGui::CollapsingHeader("Subsystem Diagnostics"))
+        if (ImGui::CollapsingHeader(diagnostics))
         {
             m_heroSystem->RenderDebugUI();
             m_combatSystem->RenderDebugUI();
@@ -867,7 +897,12 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                             return "Failed to snapshot ARPG demo state";
                         }
                         const std::unordered_map<std::string, std::string> customState = {
-                            {"SparkGameARPG.demo.v1", demoState}};
+                            {"SparkGameARPG.demo.v1", demoState},
+                            {SavedCameraKey, m_ownsMainCamera && m_mainCameraEntity &&
+                                                     m_sceneOwner.WorldIfAlive() == world &&
+                                                     m_sceneOwner.Owns(*m_mainCameraEntity)
+                                                 ? "module"
+                                                 : "host"}};
 
                         if (saveService->Save(slot, *world, meta, customState))
                         {
@@ -909,7 +944,11 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                             // Serialized presentation copies have no live ownership probes.
                             // Only this confirmed load permits cleanup of the reserved names,
                             // before restoring gameplay or staging a replacement generation.
-                            RetireLoadedPresentation(*world);
+                            // The host can take or release the view between a save and its restore.
+                            // Legacy slots without the marker retain their original ownership rule.
+                            const auto camera = customState.find(SavedCameraKey);
+                            RetireLoadedPresentation(*world, camera == customState.end() ? m_ownsMainCamera
+                                                                                         : camera->second == "module");
                             const auto state = customState.find("SparkGameARPG.demo.v1");
                             const bool restored = m_demoEncounter->RestoreState(state->second);
                             // The load replaced every World entity: re-place the kit, actors, floor and camera
@@ -917,6 +956,7 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                             m_dungeonSystem->RebuildCryptKitAfterWorldLoad();
                             m_actorPresentation->RebuildAfterWorldLoad();
                             EnsureDungeonShowcase();
+                            SyncRaiment();
                             if (!restored)
                             {
                                 return "ARPG demo restore failed after validated world load: " + slot;
@@ -997,6 +1037,61 @@ void SparkGameARPGModule::UpdateDemoInput()
     m_restartHeld = restartDown;
 }
 
+void SparkGameARPGModule::SyncRaiment()
+{
+    // These two decorative shells borrow the final actor poses. Combat, health, class and rank
+    // remain on the original actors, including the raised altar pose of the current boss.
+    using Host = Spark::NativeDiagnostics;
+    auto* world = m_sceneOwner.WorldIfAlive();
+    if (!world || !m_context || m_context->IsHeadless() || m_context->GetWorld() != world || !m_actorPresentation)
+    {
+        return;
+    }
+
+    const auto attach = [this, world](std::optional<uint32_t>& shell, std::optional<uint32_t> actor, const char* name,
+                                      const char* mesh, float glow)
+    {
+        std::array<float, 3> position{}, rotation{}, scale{};
+        if (!actor || !Host::WorldGetTransform(*world, *actor, position.data(), rotation.data(), scale.data()))
+        {
+            if (shell)
+            {
+                m_sceneOwner.Destroy(*shell);
+                shell.reset();
+            }
+            return;
+        }
+        if (!shell || !m_sceneOwner.Owns(*shell))
+        {
+            shell = Host::WorldCreateEntity(*world, name);
+            m_sceneOwner.Track(*world, *shell);
+        }
+        if (!Host::WorldHasMesh(*world, *shell))
+        {
+            Host::WorldSetMesh(*world, *shell, mesh, glow, true);
+        }
+        else
+        {
+            Host::WorldSetMeshEmissive(*world, *shell, glow);
+        }
+
+        std::array<float, 3> previousPosition{}, previousRotation{}, previousScale{};
+        if (!Host::WorldGetTransform(*world, *shell, previousPosition.data(), previousRotation.data(),
+                                     previousScale.data()) ||
+            position != previousPosition || rotation != previousRotation || scale != previousScale)
+        {
+            Host::WorldSetTransform(*world, *shell, position.data(), rotation.data(), scale.data());
+        }
+    };
+
+    attach(m_pilgrimEntity, m_actorPresentation->GetHeroEntity(), "Crypt_AshveilPilgrim",
+           "Assets/Models/ARPG/Ashveil/pilgrim.obj", 0.29f);
+    const auto* target = m_demoEncounter ? m_demoEncounter->GetTarget() : nullptr;
+    attach(m_wardenEntity, target ? m_actorPresentation->GetMonsterEntity(target->monsterId) : std::nullopt,
+           "Crypt_AshveilWarden", "Assets/Models/ARPG/Ashveil/warden.obj",
+           target && target->rank == ARPG::ARPGMonsterRank::Boss ? 0.29f : 0.17f);
+}
+
 void SparkGameARPGModule::EnsureDungeonShowcase()
 {
     ::World* world = m_context && !m_context->IsHeadless() ? m_context->GetWorld() : nullptr;
@@ -1022,6 +1117,12 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
         m_cryptFloorEntity = floorEntity;
     }
 
+    // A host may remove one prop while keeping the rest of this generation.
+    if (std::any_of(m_sanctuaryEntities.begin(), m_sanctuaryEntities.end(), [this, world](uint32_t id)
+                    { return !m_sceneOwner.Owns(id) || !Spark::NativeDiagnostics::WorldHasMesh(*world, id); }))
+    {
+        ClearSanctuary();
+    }
     if (m_sanctuaryEntities.empty())
     {
         // Game-thread set dressing belongs to this module generation and allocates only when staged.
@@ -1119,44 +1220,57 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
         {
             stage(prop);
         }
+        // The imported architectural meshes share the slab origin, leaving the encounter kit intact.
+        stage({"Crypt_AshveilPavement", "Assets/Models/ARPG/Ashveil/pavement.obj", {0, 0, 0}, 0, {1, 1, 1, 1}, 0.12f});
+        stage({"Crypt_AshveilAmbulatory",
+               "Assets/Models/ARPG/Ashveil/ambulatory.obj",
+               {0, 0, 0},
+               0,
+               {1, 1, 1, 1},
+               0.14f});
+        stage({"Crypt_AshveilEclipse", "Assets/Models/ARPG/Ashveil/eclipse.obj", {0, 0, 0}, 0, {1, 1, 1, 1}, 0.38f});
+        stage({"Crypt_AshveilLanterns", "Assets/Models/ARPG/Ashveil/pilgrims.obj", {0, 0, 0}, 0, {1, 1, 1, 1}, 0.42f});
         // The module sanctuary owns these landmarks independently of the eleven encounter props.
         for (const auto& prop : ARPGLandmarks::Showcase)
         {
             if (ARPGLandmarks::IsValid(prop))
             {
-                stage({prop.name, prop.path, {prop.x, prop.y, prop.z}, prop.yaw,
-                       {prop.r, prop.g, prop.b, 1}, prop.emissive, prop.scale});
+                stage({prop.name,
+                       prop.path,
+                       {prop.x, prop.y, prop.z},
+                       prop.yaw,
+                       {prop.r, prop.g, prop.b, 1},
+                       prop.emissive,
+                       prop.scale});
             }
         }
     }
 
-    // The immutable camera frames the sanctuary and belfry through the host's LH projection.
-    if (m_mainCameraEntity && m_ownsMainCamera && m_sceneOwner.Owns(*m_mainCameraEntity))
+    // Yield to a late host before asking the SDK for the main camera. The SDK creates one
+    // only if none is active. This also handles demotion without allocating a list of cameras.
+    const bool hostMain = m_sceneOwner.HasForeignMainCamera();
+    if (m_ownsMainCamera && m_mainCameraEntity && hostMain)
     {
-        if (Spark::NativeDiagnostics::WorldHasCamera(*world, *m_mainCameraEntity))
-        {
-            return;
-        }
+        m_sceneOwner.Destroy(*m_mainCameraEntity);
+        m_ownsMainCamera = false;
+    }
+    const uint32_t mainCamera = Spark::NativeDiagnostics::WorldEnsureMainCamera(
+        *world, MainCameraEntityName, ARPGLandmarks::CameraPosition.data(), ARPGLandmarks::CameraRotation.data(),
+        ARPGLandmarks::CameraFov, ARPGLandmarks::CameraNear, ARPGLandmarks::CameraFar);
+    if (m_ownsMainCamera && m_mainCameraEntity && *m_mainCameraEntity != mainCamera)
+    {
         m_sceneOwner.Destroy(*m_mainCameraEntity);
     }
-    const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
-    m_mainCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, MainCameraEntityName,
-                                                                         ARPGLandmarks::CameraPosition.data(),
-                                                                         ARPGLandmarks::CameraRotation.data(),
-                                                                         ARPGLandmarks::CameraFov,
-                                                                         ARPGLandmarks::CameraNear,
-                                                                         ARPGLandmarks::CameraFar);
-    m_ownsMainCamera = *m_mainCameraEntity != UINT32_MAX && std::find(existingCameras.begin(), existingCameras.end(),
-                                                                      *m_mainCameraEntity) == existingCameras.end();
-    if (m_ownsMainCamera)
+    m_mainCameraEntity = mainCamera;
+    m_ownsMainCamera = !hostMain && mainCamera != UINT32_MAX;
+    if (m_ownsMainCamera && !m_sceneOwner.Owns(mainCamera))
     {
-        m_sceneOwner.Track(*world, *m_mainCameraEntity);
+        m_sceneOwner.Track(*world, mainCamera);
     }
 }
 
-void SparkGameARPGModule::RetireLoadedPresentation(::World& world)
+void SparkGameARPGModule::RetireLoadedPresentation(::World& world, bool savedModuleCamera)
 {
-    const bool ownedCamera = m_ownsMainCamera;
     DestroyDungeonShowcase();
     const auto removeCopies = [&world](const char* name, bool prefix)
     {
@@ -1172,19 +1286,32 @@ void SparkGameARPGModule::RetireLoadedPresentation(::World& world)
     removeCopies(ARPG::ARPGActorPresentation::HeroEntityName, false);
     removeCopies(ARPG::ARPGActorPresentation::MonsterEntityPrefix, true);
     removeCopies(CryptFloorEntityName, false);
-    if (ownedCamera)
+    if (savedModuleCamera)
     {
         removeCopies(MainCameraEntityName, false);
     }
 }
 
-void SparkGameARPGModule::DestroyDungeonShowcase()
+void SparkGameARPGModule::ClearSanctuary()
 {
     for (const uint32_t id : m_sanctuaryEntities)
     {
         m_sceneOwner.Destroy(id);
     }
     m_sanctuaryEntities.clear();
+}
+
+void SparkGameARPGModule::DestroyDungeonShowcase()
+{
+    ClearSanctuary();
+    for (auto* shell : {&m_pilgrimEntity, &m_wardenEntity})
+    {
+        if (*shell)
+        {
+            m_sceneOwner.Destroy(**shell);
+            shell->reset();
+        }
+    }
     if (m_ownsMainCamera && m_mainCameraEntity)
     {
         m_sceneOwner.Destroy(*m_mainCameraEntity);

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Player/OWPlayerSystem.h"
+#include "OWBridgeProfile.h"
 #include "OWLandmarks.h"
 #include <Spark/ITemplateSceneService.h>
 #include <Spark/NativeDiagnostics.h>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <numbers>
 #include <string>
@@ -37,7 +39,7 @@ namespace OpenWorld
                   Spark::IEngineContext* context = nullptr)
         {
             Close();
-            if (!scene || headless)
+            if (!scene || headless || (context && context->GetTemplateSceneService() != scene))
             {
                 return;
             }
@@ -53,16 +55,13 @@ namespace OpenWorld
             m_elapsed = 0.0f;
             const auto& state = player.GetWorldState();
             m_view = CameraPose(state);
-            // A live session promotes cameras only within that session. Leave an
-            // existing editor or outgoing module camera in sole control.
-            const bool hostCamera = HasHostCamera();
-            if (!hostCamera)
-            {
-                m_camera = scene->CreateMainCamera(m_session, "OpenWorld_MainCamera", m_view, OWLandmarks::CameraFov,
-                                                   OWLandmarks::CameraNear, OWLandmarks::CameraFar);
-            }
-            m_hero = Prop("OpenWorld_Explorer", "Assets/Models/character.obj", HeroPose(state), {1, 0.45f, 0.12f, 1});
-            if ((!hostCamera && m_camera == Spark::InvalidTemplateEntity) || m_hero == Spark::InvalidTemplateEntity)
+            m_hero = Prop("OpenWorld_Explorer", "Assets/Models/OpenWorld/Highmere/scout.obj", HeroPose(state),
+                          {1, 1, 1, 1}, .318f);
+            m_dawn = Prop("OpenWorld_Dawn", "Assets/Models/OpenWorld/Highmere/dawn.obj", HorizonPose(), {1, 1, 1, 1},
+                          .03f, "Assets/Materials/OpenWorld/Highmere/dawn.json");
+            m_glaciers = Prop("OpenWorld_Glaciers", "Assets/Models/OpenWorld/Highmere/glaciers.obj", HorizonPose(),
+                              {1, 1, 1, 1}, .024f);
+            if (m_hero == Spark::InvalidTemplateEntity || !SyncView())
             {
                 Close();
                 return;
@@ -78,7 +77,7 @@ namespace OpenWorld
             }
             constexpr float kMaxFrameDeltaSeconds = 0.25f;
             const float clampedDt = (std::min)(dt, kMaxFrameDeltaSeconds);
-            if (!m_scene->IsSessionActive(m_session) || (m_camera == Spark::InvalidTemplateEntity && !HasHostCamera()))
+            if (!m_scene->IsSessionActive(m_session))
             {
                 Open(m_scene, player, m_context && m_context->IsHeadless(), m_context);
                 return;
@@ -94,8 +93,7 @@ namespace OpenWorld
             m_view.posX = std::lerp(m_view.posX, target.posX, blend);
             m_view.posY = std::lerp(m_view.posY, target.posY, blend);
             m_view.posZ = std::lerp(m_view.posZ, target.posZ, blend);
-            if ((m_camera != Spark::InvalidTemplateEntity && !m_scene->SetTransform(m_session, m_camera, m_view)) ||
-                !m_scene->SetTransform(m_session, m_hero, HeroPose(state)))
+            if (!SyncView() || !m_scene->SetTransform(m_session, m_hero, HeroPose(state)))
             {
                 Open(m_scene, player, m_context && m_context->IsHeadless(), m_context);
                 return;
@@ -143,34 +141,108 @@ namespace OpenWorld
             m_scene = nullptr;
             m_context = nullptr;
             m_session = Spark::InvalidTemplateSceneSession;
-            m_camera = m_hero = Spark::InvalidTemplateEntity;
+            m_camera = m_hero = m_dawn = m_glaciers = Spark::InvalidTemplateEntity;
         }
 
       private:
-        bool HasHostCamera() const
+        Pose HorizonPose() const
         {
-            const auto* world = m_context ? m_context->GetWorld() : nullptr;
-            return world && Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, 0);
+            return {m_view.posX - OWLandmarks::CameraPosition[0],
+                    m_view.posY - OWLandmarks::CameraPosition[1],
+                    m_view.posZ - OWLandmarks::CameraPosition[2],
+                    0,
+                    0,
+                    0,
+                    1,
+                    1,
+                    1};
+        }
+
+        // The editor can add or remove its camera after Open. Yield just our
+        // camera, keeping the existing live session and grazing animation intact.
+        bool SyncView()
+        {
+            auto* world = m_context ? m_context->GetWorld() : nullptr;
+            const auto owner = reinterpret_cast<std::uintptr_t>(this);
+            const bool foreign = world && Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, owner);
+            // The session only reports component presence. With foreign mains excluded,
+            // querying again without ignoring our nonzero owner detects an editor demotion.
+            const bool lostMain = world && !foreign && m_camera != Spark::InvalidTemplateEntity &&
+                                  !Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, 0);
+            if (m_camera != Spark::InvalidTemplateEntity &&
+                (foreign || lostMain || !m_scene->HasCamera(m_session, m_camera)))
+            {
+                m_scene->DestroyOwnedEntity(m_session, m_camera);
+                m_camera = Spark::InvalidTemplateEntity;
+            }
+            if (!foreign && m_camera == Spark::InvalidTemplateEntity)
+            {
+                m_camera = m_scene->CreateMainCamera(m_session, "OpenWorld_MainCamera", m_view, OWLandmarks::CameraFov,
+                                                     OWLandmarks::CameraNear, OWLandmarks::CameraFar);
+                if (m_camera == Spark::InvalidTemplateEntity)
+                {
+                    return false;
+                }
+                if (world)
+                {
+                    Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, m_camera, owner, {});
+                }
+            }
+
+            // Do not put a camera-relative sky shell across an editor view.
+            for (const Entity id : {m_dawn, m_glaciers})
+            {
+                if (id != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->SetEntityVisible(m_session, id, !foreign);
+                    if (!foreign)
+                    {
+                        m_scene->SetTransform(m_session, id, HorizonPose());
+                    }
+                }
+            }
+            return foreign || m_scene->SetTransform(m_session, m_camera, m_view);
         }
 
         static Pose CameraPose(const PlayerWorldState& state)
         {
-            return {state.posX + OWLandmarks::CameraPosition[0], state.posY + OWLandmarks::CameraPosition[1],
-                    state.posZ + OWLandmarks::CameraPosition[2], OWLandmarks::CameraRotation[0],
-                    OWLandmarks::CameraRotation[1], OWLandmarks::CameraRotation[2], 1, 1, 1};
+            return {state.posX + OWLandmarks::CameraPosition[0],
+                    state.posY + OWLandmarks::CameraPosition[1],
+                    state.posZ + OWLandmarks::CameraPosition[2],
+                    OWLandmarks::CameraRotation[0],
+                    OWLandmarks::CameraRotation[1],
+                    OWLandmarks::CameraRotation[2],
+                    1,
+                    1,
+                    1};
         }
 
         static Pose HeroPose(const PlayerWorldState& state)
         {
-            return {state.posX, state.posY, state.posZ, 0, state.yaw, 0, 1.35f, 1.35f, 1.35f};
+            return {state.posX, Bridge::Footing(state.posX, state.posY, state.posZ), state.posZ, 0, state.yaw, 0, 1, 1,
+                    1};
         }
 
-        Entity Prop(std::string_view name, std::string_view mesh, const Pose& pose, Tint color)
+        Entity Prop(std::string_view name, std::string_view mesh, const Pose& pose, Tint color, float glow = 0,
+                    std::string_view material = {})
         {
             const auto id = m_scene->CreateMeshProp(m_session, name, mesh, pose);
             if (id != Spark::InvalidTemplateEntity)
             {
-                m_scene->SetEntityColorTint(m_session, id, color);
+                if (!material.empty() && m_context && m_context->GetWorld())
+                {
+                    const float rgba[]{color.r, color.g, color.b, color.a};
+                    Spark::NativeDiagnostics::WorldSetMeshProperties(*m_context->GetWorld(), id, mesh, material, rgba,
+                                                                     glow, true, false);
+                }
+                else
+                {
+                    m_scene->SetEntityColorTint(m_session, id, color);
+                    if (glow > 0)
+                    {
+                        m_scene->SetEntityEmissive(m_session, id, glow);
+                    }
+                }
             }
             return id;
         }
@@ -182,15 +254,28 @@ namespace OpenWorld
             constexpr Tint stone{0.68f, 0.64f, 0.53f, 1};
             // Plane.obj is a 3.5 cm slab. The bridge deck is 1.32 m above its pivot and runs along local X.
             Prop("OpenWorld_Meadow", plane, {0, -0.05f, 0, 0, 0, 0, 4000, 1, 4000}, {0.24f, 0.52f, 0.24f, 1});
-            Prop("OpenWorld_River", plane, {0, -0.025f, 14, 0, 0, 0, 4000, 1, 7}, {0.12f, 0.48f, 0.64f, 1});
-            Prop("OpenWorld_SouthRoad", plane, {0, -0.035f, -23, 0, 0, 0, 3.5f, 1, 54}, road);
-            Prop("OpenWorld_NorthRoad", plane, {0, -0.035f, 53, 0, 0, 0, 3.5f, 1, 58}, road);
-            Prop("OpenWorld_CampTrail", plane, {6, -0.021f, 2, 0, 0, 0, 12, 1, 2}, road);
-            // Match the deck with two six-metre approaches, leaving the masonry above the river.
-            Prop("OpenWorld_SouthRamp", plane, {0, 0.62f, 7, -12.4f, 0, 0, 3.5f, 1, 6.2f}, stone);
-            Prop("OpenWorld_NorthRamp", plane, {0, 0.62f, 21, 12.4f, 0, 0, 3.5f, 1, 6.2f}, stone);
+            Prop("OpenWorld_River", plane, {0, -0.025f, Bridge::Centre, 0, 0, 0, 4000, 1, 7}, {0.12f, 0.48f, 0.64f, 1},
+                 .279f);
+            constexpr auto roadbed = "Assets/Models/OpenWorld/Highmere/roadbed.obj";
+            constexpr auto wheelRuts = "Assets/Materials/OpenWorld/Highmere/roadbed.json";
+            Prop("OpenWorld_SouthRoad", roadbed, {0, -0.035f, -23, 0, 0, 0, 3.5f, 1, 54}, road, .21f, wheelRuts);
+            Prop("OpenWorld_NorthRoad", roadbed, {0, -0.035f, 53, 0, 0, 0, 3.5f, 1, 58}, road, .21f, wheelRuts);
+            Prop("OpenWorld_CampTrail", roadbed, {6.875f, -0.021f, 2, 0, 0, 0, 10.25f, 1, 2}, road, .21f, wheelRuts);
+            Prop("OpenWorld_SouthRamp", plane, Bridge::Approach(false), stone, .15f);
+            Prop("OpenWorld_NorthRamp", plane, Bridge::Approach(true), stone, .15f);
             Prop("OpenWorld_Bridge", "Assets/Models/OpenWorld/Kit/bridge_segment.obj",
-                 {0, 0, 14, 0, 90, 0, 1.34f, 1, 1.65f}, {0.96f, 0.88f, 0.77f, 1});
+                 {0, 0, Bridge::Centre, 0, 90, 0, 1.34f, 1, 1.65f}, {1, .772f, .562f, 1}, .18f);
+
+            constexpr Pose origin{0, 0, 0, 0, 0, 0, 1, 1, 1};
+            constexpr Tint white{1, 1, 1, 1};
+            Prop("OpenWorld_Watershed", "Assets/Models/OpenWorld/Highmere/watershed.obj", origin, white, .026f,
+                 "Assets/Materials/OpenWorld/Highmere/watershed.json");
+            Prop("OpenWorld_Wildflowers", "Assets/Models/OpenWorld/Highmere/flowers.obj", origin, white, .17f);
+            Prop("OpenWorld_KingfisherBank", "Assets/Models/OpenWorld/Highmere/riverbank.obj", origin, white, .23f);
+            Prop("OpenWorld_PathStones", "Assets/Models/OpenWorld/Highmere/trail.obj", origin, white, .053f);
+            Prop("OpenWorld_LarchGrove", "Assets/Models/OpenWorld/Highmere/pinewood.obj", origin, white, .106f);
+            Prop("OpenWorld_Waypost", "Assets/Models/OpenWorld/Highmere/waypost.obj",
+                 {2.89f, 0, -1.3f, 0, 0, 0, 1, 1, 1}, white, .234f);
             Prop("OpenWorld_Watchtower", "Assets/Models/OpenWorld/Kit/watchtower.obj",
                  {-10, 0, 5, 0, 151, 0, 1.65f, 1.65f, 1.65f}, {1, 0.88f, 0.71f, 1});
             Prop("OpenWorld_RuinedArch", "Assets/Models/OpenWorld/Kit/ruined_arch.obj",
@@ -264,20 +349,14 @@ namespace OpenWorld
 
         void Grazer(size_t index, float x, float z)
         {
-            constexpr auto sphere = "Assets/Models/Sphere.obj";
-            constexpr Tint coat{0.56f, 0.28f, 0.12f, 1};
+            constexpr Tint coat{1, 1, 1, 1};
             const auto prefix = std::format("OpenWorld_Deer_{}_", index);
-            Prop(prefix + "Body", sphere, {x, 0.65f, z, 0, 0, 0, 1.8f, 0.86f, 0.68f}, coat);
-            for (int i = 0; i < 4; ++i)
-            {
-                Prop(prefix + std::to_string(i), "Assets/Models/Cube.obj",
-                     {x + (i < 2 ? -0.5f : 0.5f), 0, z + (i % 2 ? 0.21f : -0.21f), 0, 0, 0, 0.13f, 0.9f, 0.13f},
-                     {0.28f, 0.16f, 0.09f, 1});
-            }
+            Prop(prefix + "Body", "Assets/Models/OpenWorld/Highmere/stag.obj", {x, 0, z, 0, 0, 0, 1, 1, 1}, coat,
+                 .208f);
             auto& deer = m_grazers[index];
-            deer.shoulder = {x + 0.55f, 1.15f, z, 0, 0, -90, 0.42f, 1.05f, 0.43f};
-            deer.neck = Prop(prefix + "Neck", sphere, deer.shoulder, coat);
-            deer.head = Prop(prefix + "Head", sphere, deer.shoulder, coat);
+            deer.shoulder = {x + .55f, 1.15f, z, 0, 0, -90, 1, 1.05f, 1};
+            deer.neck = Prop(prefix + "Neck", "Assets/Models/OpenWorld/Highmere/neck.obj", deer.shoulder, coat, .208f);
+            deer.head = Prop(prefix + "Head", "Assets/Models/OpenWorld/Highmere/head.obj", deer.shoulder, coat, .208f);
             UpdateGrazer(index);
         }
 
@@ -285,7 +364,7 @@ namespace OpenWorld
         {
             auto& deer = m_grazers[index];
             const float phase = m_elapsed * 1.4f + 2.0f * static_cast<float>(index);
-            // Pivot the neck at the shoulder. The head follows the far end of the Y-up, base-pivoted sphere.
+            // Pivot the neck at the shoulder. The model neck runs from local Y=0 to Y=1.
             deer.shoulder.rotZ = -110 + 40 * std::sin(phase);
             const float angle = deer.shoulder.rotZ * std::numbers::pi_v<float> / 180;
             const float x = deer.shoulder.posX - std::sin(angle) * deer.shoulder.scaleY;
@@ -297,7 +376,7 @@ namespace OpenWorld
             if (deer.head != Spark::InvalidTemplateEntity)
             {
                 m_scene->SetTransform(m_session, deer.head,
-                                      {x + 0.12f, y - 0.21f, deer.shoulder.posZ, 0, 0, -14, 0.68f, 0.44f, 0.41f});
+                                      {x + .038f, y + .044f, deer.shoulder.posZ, 0, 0, -11, 1, 1, 1});
             }
         }
 
@@ -314,6 +393,8 @@ namespace OpenWorld
         Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
         Entity m_camera = Spark::InvalidTemplateEntity;
         Entity m_hero = Spark::InvalidTemplateEntity;
+        Entity m_dawn = Spark::InvalidTemplateEntity;
+        Entity m_glaciers = Spark::InvalidTemplateEntity;
         Pose m_view{};
     };
 } // namespace OpenWorld

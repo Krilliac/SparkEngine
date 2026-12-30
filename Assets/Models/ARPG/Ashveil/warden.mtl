@@ -1,0 +1,41 @@
+# Ashveil | SparkGameARPG | tools/art/author_ashveil.py
+newmtl blood
+Kd 0.40784 0.1098 0.23137
+d 1
+illum 1
+newmtl bronze
+Kd 0.58431 0.39216 0.24314
+d 1
+illum 1
+newmtl crimson
+Kd 0.61569 0.16078 0.27451
+d 1
+illum 1
+newmtl ember
+Kd 1 0.45098 0.27059
+d 1
+illum 1
+newmtl gold
+Kd 0.85882 0.6 0.31765
+d 1
+illum 1
+newmtl helm
+Kd 0.14118 0.12941 0.21569
+d 1
+illum 1
+newmtl pearl
+Kd 1 0.64706 0.45098
+d 1
+illum 1
+newmtl rose
+Kd 0.8549 0.28627 0.35294
+d 1
+illum 1
+newmtl scarlet
+Kd 0.82745 0.2 0.21569
+d 1
+illum 1
+newmtl steel
+Kd 0.22353 0.25098 0.36863
+d 1
+illum 1

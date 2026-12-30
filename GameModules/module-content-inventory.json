@@ -63,9 +63,9 @@
           "path": "Assets/Models",
           "buildDeclarationPresent": true,
           "exists": true,
-          "fileCount": 1232,
+          "fileCount": 1276,
           "integrityManifest": true,
-          "integrityCoveredFileCount": 1232
+          "integrityCoveredFileCount": 1276
         },
         {
           "path": "Assets/Scenes",
@@ -133,7 +133,7 @@
       "directory": "GameModules/SparkGameOpenWorld",
       "cmakeLists": true,
       "sourceDirectory": "GameModules/SparkGameOpenWorld/Source",
-      "sourceFileCount": 25,
+      "sourceFileCount": 26,
       "moduleLocalContentState": "unclassified",
       "releaseClassification": "unclassified",
       "cmakeDeclarationParseError": false,

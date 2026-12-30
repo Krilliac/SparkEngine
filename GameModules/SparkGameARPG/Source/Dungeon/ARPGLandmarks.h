@@ -46,19 +46,31 @@ namespace ARPGLandmarks
     }};
 
     // Keep the plinth inside the crypt slab (X +/-16, Z -27 to 9).
-    inline constexpr Landmark Vista{
-        "Crypt_VistaEclipseBelfry", "Assets/Models/ARPG/Kit/arpg_eclipse_belfry.obj",
-        10.9f, 0.0f, -22.1f, 10.0f, 1.3f, Zone::Background,
-        0.84f, 0.88f, 1.0f, 0.055f, 3.0f, 9.3f, 2.6f};
+    inline constexpr Landmark Vista{"Crypt_VistaEclipseBelfry",
+                                    "Assets/Models/ARPG/Kit/arpg_eclipse_belfry.obj",
+                                    10.9f,
+                                    0.0f,
+                                    -22.1f,
+                                    10.0f,
+                                    1.3f,
+                                    Zone::Background,
+                                    0.84f,
+                                    0.88f,
+                                    1.0f,
+                                    0.055f,
+                                    3.0f,
+                                    9.3f,
+                                    2.6f};
 
     // The runtime and framing tests use the same complete set, including the vista.
     inline constexpr std::array Showcase{Layout[0], Layout[1], Layout[2], Vista};
 
+    // Offset the view to leave room for the combat HUD on the left.
     // LH +Z forward, Euler degrees, positive pitch down. The field of view is vertical.
-    inline constexpr std::array<float, 3> CameraPosition{14.0f, 19.0f, 17.0f};
-    inline constexpr std::array<float, 3> CameraTarget{0.0f, 2.0f, -6.0f};
+    inline constexpr std::array<float, 3> CameraPosition{22.8f, 17.7f, 11.9f};
+    inline constexpr std::array<float, 3> CameraTarget{8.8f, 0.7f, -11.1f};
     inline constexpr std::array<float, 3> CameraRotation{32.266846f, -148.671307f, 0.0f};
-    inline constexpr float CameraFov = 58.0f;
+    inline constexpr float CameraFov = 54.0f;
     inline constexpr float CameraNear = 0.2f;
     inline constexpr float CameraFar = 400.0f;
 

@@ -23,6 +23,7 @@
 #include "TFOutpostCamera.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -79,8 +80,8 @@ namespace Terrafront
             outTarget = {view.targetX, view.targetY, view.targetZ};
         }
 
-        // Game-thread only. Camera handoffs leave the staged props in place.
-        void Sync(Spark::IEngineContext* engine, bool hasLocalPlayer, double timeSec = 0.0)
+        // Game-thread only. Camera handoffs leave the permanent kit in place.
+        void Sync(Spark::IEngineContext* engine, bool hasLocalPlayer, double timeSec = 0.0, bool arrival = false)
         {
             if (!hasLocalPlayer || !engine || engine->IsHeadless())
             {
@@ -111,6 +112,7 @@ namespace Terrafront
             }
 
             SyncCamera(*world, timeSec);
+            SyncArrival(*world, arrival && m_cameraEntity != UINT32_MAX, timeSec);
 
             if (IsOwnedEntityValid(*world, m_holoTreeEntity))
             {
@@ -135,6 +137,7 @@ namespace Terrafront
             m_showcaseLifetimeToken.reset();
             m_showcaseNonce = 0;
             m_entities.clear();
+            m_arrival.fill(UINT32_MAX);
             m_cameraEntity = UINT32_MAX;
             m_holoTreeEntity = UINT32_MAX;
             m_built = false;
@@ -151,12 +154,17 @@ namespace Terrafront
                 return 0;
             }
             return static_cast<size_t>(std::count_if(m_entities.begin(), m_entities.end(), [this](uint32_t id)
-            {
-                return IsOwnedEntityValid(*m_showcaseWorld, id);
-            }));
+                                                     { return IsOwnedEntityValid(*m_showcaseWorld, id); }));
         }
         uint32_t CameraEntity() const { return m_cameraEntity; }
         ::World* OwningWorld() const { return m_showcaseWorld; }
+
+        // The welcome can arrive between the world tick and this frame's draw.
+        bool IsArrivalEntity(const ::World& world, uint32_t id) const
+        {
+            return m_showcaseWorld == &world && std::find(m_arrival.begin(), m_arrival.end(), id) != m_arrival.end() &&
+                   IsOwnedEntityValid(world, id);
+        }
 
       private:
         bool IsOwnedEntityValid(const ::World& world, uint32_t rawId) const
@@ -207,6 +215,79 @@ namespace Terrafront
                     m_entities.push_back(m_cameraEntity);
                 }
             }
+        }
+
+        // Only the onboarding overview owns the ferry, painted touchdown deck and distant ring.
+        // As with the camera, a reassigned entity must never be moved or destroyed by this stage.
+        void SyncArrival(::World& world, bool enabled, double timeSec)
+        {
+            using Bridge = Spark::NativeDiagnostics;
+            if (!enabled)
+            {
+                for (auto& id : m_arrival)
+                {
+                    if (id == UINT32_MAX)
+                    {
+                        continue;
+                    }
+                    Bridge::WorldDestroyOwnedByNonce(world, id, m_showcaseNonce);
+                    std::erase(m_entities, id);
+                    id = UINT32_MAX;
+                }
+                return;
+            }
+
+            const float t = OutpostShowcaseDetail::Phase(timeSec);
+            auto stage = [&](uint32_t& id, std::string_view name, std::string_view mesh, float x, float y, float z,
+                             float yaw, float scale, float emissive, bool animated)
+            {
+                bool fresh = false;
+                if (!IsOwnedEntityValid(world, id))
+                {
+                    if (id != UINT32_MAX)
+                    {
+                        // A surviving prop with a new owner keeps its identity until the next entry.
+                        if (Bridge::WorldIsEntityValid(world, id))
+                        {
+                            return;
+                        }
+                        std::erase(m_entities, id);
+                        id = UINT32_MAX;
+                    }
+                    const auto token = m_showcaseLifetimeToken.lock();
+                    if (!token)
+                    {
+                        return;
+                    }
+                    id = Bridge::WorldCreateEntity(world, name);
+                    if (id == UINT32_MAX)
+                    {
+                        return;
+                    }
+                    Bridge::WorldAttachOwnerProbe(world, id, m_showcaseNonce, token);
+                    m_entities.push_back(id);
+                    fresh = true;
+                }
+                if (fresh || animated)
+                {
+                    const float pos[3]{x, y, z};
+                    const float rot[3]{0.0f, yaw, 0.0f};
+                    const float size[3]{scale, scale, scale};
+                    Bridge::WorldSetTransform(world, id, pos, rot, size);
+                }
+                if (fresh)
+                {
+                    constexpr float neutral[4]{1, 1, 1, 1};
+                    Bridge::WorldSetMeshProperties(world, id, mesh, "", neutral, emissive, true, false);
+                }
+            };
+            stage(m_arrival[0], "TF_Arrival_Apron", "Assets/Models/MMOFPS/Relay/apron.obj", 246.0f, kTFSanctuaryPadY,
+                  3840.0f, 0.0f, 1.0f, 0.18f, false);
+            stage(m_arrival[1], "TF_Arrival_Highline", "Assets/Models/MMOFPS/Relay/highline.obj", 303.2f,
+                  kTFSanctuaryPadY, 3959.5f, 21.8014f, 1.0f, 0.27f, false);
+            stage(m_arrival[2], "TF_Arrival_Meridian", "Assets/Models/MMOFPS/Relay/meridian.obj",
+                  266.5f + 0.8f * std::sin(t * 0.24f), kTFSanctuaryPadY + 12.0f + 0.38f * std::sin(t * 0.56f), 3813.0f,
+                  5.0f + 1.8f * std::sin(t * 0.16f), 1.04f, 0.22f, true);
         }
 
         void Build(::World* world)
@@ -352,6 +433,7 @@ namespace Terrafront
         std::weak_ptr<void> m_showcaseLifetimeToken;
         uint64_t m_showcaseNonce{0};
         std::vector<uint32_t> m_entities;
+        std::array<uint32_t, 3> m_arrival{UINT32_MAX, UINT32_MAX, UINT32_MAX};
         uint32_t m_cameraEntity{UINT32_MAX};
         uint32_t m_holoTreeEntity{UINT32_MAX};
         bool m_built{false};

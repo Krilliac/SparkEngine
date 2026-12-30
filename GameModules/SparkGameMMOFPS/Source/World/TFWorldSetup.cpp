@@ -218,9 +218,11 @@ namespace Terrafront
         }
         const auto* previousWorld = m_outpostShowcase.OwningWorld();
         const auto previousCamera = m_outpostShowcase.CameraEntity();
-        m_outpostShowcase.Sync(m_ctx->engine, m_ctx->HasLocalPlayer(), m_fxClock);
+        const auto previousCount = m_outpostShowcase.EntityCount();
+        m_outpostShowcase.Sync(m_ctx->engine, m_ctx->HasLocalPlayer(), m_fxClock, !m_ctx->InWorld());
         // Only walk the ownership probes on a stage transition, never on a steady-state frame.
-        if (previousWorld != m_outpostShowcase.OwningWorld() || previousCamera != m_outpostShowcase.CameraEntity())
+        if (previousWorld != m_outpostShowcase.OwningWorld() || previousCamera != m_outpostShowcase.CameraEntity() ||
+            previousCount != m_outpostShowcase.EntityCount())
         {
             Spark::ModuleLog::Info("[TF] Outpost stage live={}/{} camera={}", m_outpostShowcase.OwnedEntityCount(),
                                    m_outpostShowcase.EntityCount(), m_outpostShowcase.CameraEntity() != UINT32_MAX);

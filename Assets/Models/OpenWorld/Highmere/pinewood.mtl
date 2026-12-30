@@ -1,0 +1,39 @@
+newmtl Mere_bark
+Kd 0.380392 0.211765 0.188235
+illum 2
+
+newmtl Mere_crown
+Kd 0.709804 0.486275 0.192157
+illum 2
+
+newmtl Mere_lichen
+Kd 0.505882 0.576471 0.329412
+illum 2
+
+newmtl Mere_moss
+Kd 0.200000 0.349020 0.247059
+illum 2
+
+newmtl Mere_pine
+Kd 0.121569 0.309804 0.325490
+illum 2
+
+newmtl Mere_sage
+Kd 0.360784 0.513726 0.407843
+illum 2
+
+newmtl Mere_sea
+Kd 0.125490 0.392157 0.384314
+illum 2
+
+newmtl Mere_teal
+Kd 0.074510 0.376471 0.364706
+illum 2
+
+newmtl Mere_wheat
+Kd 0.635294 0.345098 0.188235
+illum 2
+
+newmtl Mere_yew
+Kd 0.207843 0.309804 0.286275
+illum 2

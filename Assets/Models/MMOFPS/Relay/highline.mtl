@@ -1,0 +1,183 @@
+# Dawn Relay | solid faceted diffuse palette
+
+newmtl Dr_alloy
+Kd 0.1607843 0.2235294 0.2862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_amber
+Kd 0.9803922 0.545098 0.1921569
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_aqua
+Kd 0.4039216 0.9882353 0.9647059
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_bluff
+Kd 0.3254902 0.2745098 0.3647059
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_cold
+Kd 0.3921569 0.5254902 0.6078431
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_dusk
+Kd 0.5372549 0.3294118 0.3843137
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_ember
+Kd 0.8705882 0.2705882 0.1529412
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_flare
+Kd 1 0.8 0.427451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_nickel
+Kd 0.2784314 0.345098 0.4431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_pale
+Kd 0.8745098 0.5921569 0.4901961
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_ridge
+Kd 0.1882353 0.2078431 0.3333333
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_rim
+Kd 0.2352941 0.7098039 0.8
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_signal
+Kd 1 0.9843137 0.6392157
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_sky
+Kd 0.6470588 0.3960784 0.427451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_smoke
+Kd 0.6392157 0.7294118 0.7686275
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum0
+Kd 0.972549 0.5686275 0.4078431
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum1
+Kd 0.8901961 0.4588235 0.4039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum10
+Kd 0.1254902 0.1529412 0.2745098
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum2
+Kd 0.8 0.3882353 0.3843137
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum3
+Kd 0.6784314 0.3411765 0.372549
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum4
+Kd 0.5529412 0.3137255 0.3921569
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum5
+Kd 0.4509804 0.2823529 0.4156863
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum6
+Kd 0.3686275 0.2588235 0.4
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum7
+Kd 0.2941176 0.2313725 0.3764706
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum8
+Kd 0.2156863 0.2 0.3411765
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Dr_stratum9
+Kd 0.1686275 0.1764706 0.3058824
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

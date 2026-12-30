@@ -1,0 +1,10 @@
+{
+  "name": "dawn",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/OpenWorld/Highmere/dawn.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.89
+}

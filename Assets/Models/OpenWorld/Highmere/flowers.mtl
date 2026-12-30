@@ -1,0 +1,43 @@
+newmtl Mere_apricot
+Kd 1.000000 0.647059 0.180392
+illum 2
+
+newmtl Mere_fern
+Kd 0.447059 0.584314 0.227451
+illum 2
+
+newmtl Mere_honey
+Kd 1.000000 0.925490 0.454902
+illum 2
+
+newmtl Mere_ivory
+Kd 1.000000 0.976471 0.858824
+illum 2
+
+newmtl Mere_mint
+Kd 0.670588 0.776471 0.396078
+illum 2
+
+newmtl Mere_moss
+Kd 0.200000 0.349020 0.247059
+illum 2
+
+newmtl Mere_olive
+Kd 0.384314 0.423529 0.247059
+illum 2
+
+newmtl Mere_pansy
+Kd 0.647059 0.588235 0.870588
+illum 2
+
+newmtl Mere_rush
+Kd 0.439216 0.486275 0.211765
+illum 2
+
+newmtl Mere_silk
+Kd 0.921569 0.239216 0.298039
+illum 2
+
+newmtl Mere_wheat
+Kd 0.635294 0.345098 0.188235
+illum 2

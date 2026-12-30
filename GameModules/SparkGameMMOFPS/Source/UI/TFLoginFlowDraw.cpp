@@ -41,7 +41,7 @@ namespace Terrafront
         /// Field label in the HUD face at an explicit (already scaled) size, top-left at @p pos.
         void AddLabel(ImDrawList* dl, float fontSize, ImVec2 pos, const char* text)
         {
-            dl->AddText(Spark::Ui::Sdk::HudFont(), fontSize, pos, TFUi::Ink(TFUi::Role::TextSecondary, 200), text);
+            dl->AddText(Spark::Ui::Sdk::HudFont(), fontSize, pos, TFUi::Ink(TFUi::Role::Text, 219), text);
         }
     } // namespace
 
@@ -63,24 +63,70 @@ namespace Terrafront
         }
 
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
-                          TFUi::Ink(TFUi::Role::SurfaceOverlay, 235));
-
-        const TFLoginLayout::PanelRect panel =
-            TFLoginLayout::ComputePanel(vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y, TFUi::UiScale());
+        const bool signIn = m_state == TFFlowState::Login || m_state == TFFlowState::Register;
+        const auto layout =
+            TFLoginLayout::ComputeOnboarding(vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y, TFUi::UiScale(), signIn);
+        const auto& panel = layout.panel;
         const ImVec2 panelMin(panel.x, panel.y);
         const ImVec2 panelMax(panel.x + panel.w, panel.y + panel.h);
+        if (layout.docked)
+        {
+            const ImU32 shade = TFUi::Ink(TFUi::Role::SurfaceOverlay, 188);
+            const ImU32 clear = TFUi::Ink(TFUi::Role::SurfaceOverlay, 0);
+            const ImVec2 end(panelMax.x + TFUi::Px(48.0f), vp->Pos.y + vp->Size.y);
+            dl->AddRectFilledMultiColor(vp->Pos, end, shade, clear, clear, shade);
+        }
+        else
+        {
+            dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
+                              TFUi::Ink(TFUi::Role::SurfaceOverlay, signIn ? 128 : 190));
+        }
         const float rounding = TFUi::Px(6.0f);
-        dl->AddRectFilled(panelMin, panelMax, TFUi::Ink(TFUi::Role::SurfaceOverlay, 235), rounding);
-        dl->AddRect(panelMin, panelMax, TFUi::Ink(TFUi::Role::TextSecondary, 150), rounding, 0,
-                    std::max(1.0f, TFUi::Px(2.0f)));
+        dl->AddRectFilled(panelMin, panelMax, TFUi::Ink(TFUi::Role::SurfaceOverlay, 248), rounding);
+        dl->AddRect(panelMin, panelMax, TFUi::Ink(TFUi::Role::TextSecondary, 110), rounding);
+        if (layout.docked)
+        {
+            const float inset = TFUi::Px(TFLoginLayout::Metric::kSideMargin);
+            const float lineY = panel.y + TFUi::Px(34.0f);
+            const float weight = (std::max)(1.0f, TFUi::Px(2.0f));
+            const ImU32 accent = TFUi::Ink(TFUi::Role::Accent);
+            // Twin chevrons echo the markings on the ferry doors and apron.
+            for (const float x : {panel.x + inset + TFUi::Px(11.0f), panelMax.x - inset - TFUi::Px(11.0f)})
+            {
+                for (const float dy : {-4.0f, 4.0f})
+                {
+                    const ImVec2 tip(x, lineY + TFUi::Px(dy + 3.0f));
+                    dl->AddLine(ImVec2(x - TFUi::Px(10.0f), lineY + TFUi::Px(dy - 2.0f)), tip, accent, weight);
+                    dl->AddLine(tip, ImVec2(x + TFUi::Px(10.0f), lineY + TFUi::Px(dy - 2.0f)), accent, weight);
+                }
+            }
+        }
 
         switch (m_state)
         {
         case TFFlowState::Login:
         case TFFlowState::Register:
-            RenderLoginScreen(panel.x, panel.y, panel.w, panel.h);
+        {
+            const auto canvas = TFLoginLayout::ComputeSignInCanvas(panel, TFUi::UiScale(), ImGui::GetFrameHeight(),
+                                                                   ImGui::GetStyle().ScrollbarSize);
+            if (!canvas.scroll)
+            {
+                RenderLoginScreen(panel.x, panel.y, panel.w, panel.h);
+            }
+            else
+            {
+                ImGui::SetCursorScreenPos(panelMin);
+                ImGui::SetNextWindowContentSize(ImVec2(canvas.width, canvas.height));
+                if (ImGui::BeginChild("##tf_compact", ImVec2(panel.w, panel.h), ImGuiChildFlags_None,
+                                      ImGuiWindowFlags_HorizontalScrollbar))
+                {
+                    const ImVec2 origin = ImGui::GetCursorScreenPos();
+                    RenderLoginScreen(origin.x, origin.y, canvas.width, panel.h);
+                }
+                ImGui::EndChild();
+            }
             break;
+        }
         case TFFlowState::CharSelect:
             RenderCharacterSelectScreen(panel.x, panel.y, panel.w, panel.h);
             break;
@@ -130,6 +176,10 @@ namespace Terrafront
 
         ImGui::SetCursorScreenPos(ImVec2(form.fieldX, form.buttonY));
         ImGui::BeginDisabled(blocked);
+        ImGui::PushStyleColor(ImGuiCol_Button, Ink(Role::Accent, 225));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Ink(Role::Accent));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, Ink(Role::Accent, 196));
+        ImGui::PushStyleColor(ImGuiCol_Text, Ink(Role::TextOnAccent));
         if (ImGui::Button(registering ? "Register##tf_submit" : "Login##tf_submit", buttonSize))
         {
             if (registering)
@@ -137,6 +187,7 @@ namespace Terrafront
             else
                 SendLogin();
         }
+        ImGui::PopStyleColor(4);
         ImGui::EndDisabled();
 
         ImGui::SameLine(0.0f, form.buttonGap);

@@ -262,6 +262,24 @@
       "provenanceRule": "mmofps-blender-kit"
     },
     {
+      "path": "Assets/Models/MMOFPS/Relay/apron.obj",
+      "sha256": "55b1e6f6ab35b4e96eb7ae28aabc60650cdc95e5749d52e638d5682c10a2731a",
+      "kind": "Dawn Relay apron mesh (OBJ + MTL)",
+      "provenanceRule": "mmofps-relay"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Relay/highline.obj",
+      "sha256": "584b35021bf87c3c5ce9754753c28b5eb04a528fecfdb9b028129afb93e6560f",
+      "kind": "Dawn Relay highline mesh (OBJ + MTL)",
+      "provenanceRule": "mmofps-relay"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Relay/meridian.obj",
+      "sha256": "02fa1e9232c2aa3e3d4b10258b56e155d4f551b69cbc52062e5f845b668b9b45",
+      "kind": "Dawn Relay meridian mesh (OBJ + MTL)",
+      "provenanceRule": "mmofps-relay"
+    },
+    {
       "path": "Assets/Models/MMOFPS/buildings/cap_banner_ring.obj",
       "sha256": "f14107a9811e3853825bf6a528c00c4e6aca212cd6c8d1bc90ac8d2afae26a58",
       "kind": "static mesh (OBJ)",

@@ -1,8 +1,44 @@
 {
   "manifestVersion": 1,
   "module": "SparkGameARPG",
-  "description": "Crypt props, sanctuary landmarks, knight and sentinel actor meshes, floor and music used by SparkGameARPG. Each entry records the asset hash and provenance rule.",
+  "description": "Crypt props, sanctuary landmarks, Ashveil architecture and armor, knight and sentinel actor meshes, floor and music used by SparkGameARPG. Each entry records the asset hash and provenance rule.",
   "references": [
+    {
+      "path": "Assets/Models/ARPG/Ashveil/ambulatory.obj",
+      "sha256": "8016dc6be2c43e8cfde325bc46d7951c3ff15a54b73e011c9b11708709da2a24",
+      "kind": "vaulted arcade and guard stones (OBJ + MTL)",
+      "provenanceRule": "arpg-ashveil"
+    },
+    {
+      "path": "Assets/Models/ARPG/Ashveil/eclipse.obj",
+      "sha256": "777aaa037096807e3bd4219866d4b1023df0f414216f899ce9371035dccfcc6f",
+      "kind": "violet horizon, spires and bridge (OBJ + MTL)",
+      "provenanceRule": "arpg-ashveil"
+    },
+    {
+      "path": "Assets/Models/ARPG/Ashveil/pavement.obj",
+      "sha256": "ad64a27b8a473bb6115fae03cfc64331a0e837814832fff00e29b385b55ad9ef",
+      "kind": "beveled paving, inlaid floor dials and plinth (OBJ + MTL)",
+      "provenanceRule": "arpg-ashveil"
+    },
+    {
+      "path": "Assets/Models/ARPG/Ashveil/pilgrim.obj",
+      "sha256": "d0845403e10ac12b871e7857449b3a60c7bfc8993031db976bec49735b32c2d1",
+      "kind": "hero regalia and sword (OBJ + MTL)",
+      "provenanceRule": "arpg-ashveil"
+    },
+    {
+      "path": "Assets/Models/ARPG/Ashveil/pilgrims.obj",
+      "sha256": "848dd11b749ab6feda69b526f655521d1017edda4f561dc5ebfcb38681f28d5d",
+      "kind": "votive candles, lanterns and beacon pillars (OBJ + MTL)",
+      "provenanceRule": "arpg-ashveil"
+    },
+    {
+      "path": "Assets/Models/ARPG/Ashveil/warden.obj",
+      "sha256": "e43e802571319523f80a51b1d4a1195b015c8d34153286c319bd29b703c7e21e",
+      "kind": "target regalia and scepter (OBJ + MTL)",
+      "provenanceRule": "arpg-ashveil"
+    },
     {
       "path": "Assets/Models/ARPG/Kit/arpg_chained_reliquary_throne.obj",
       "sha256": "6fd96ea37daed5bb71f6131ad828a6b717de7e458834bca85ccc764bded63128",

@@ -1,0 +1,7 @@
+newmtl Mere_muzzle
+Kd 1.000000 0.894118 0.674510
+illum 2
+
+newmtl Mere_sienna
+Kd 0.662745 0.345098 0.192157
+illum 2

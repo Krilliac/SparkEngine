@@ -43,6 +43,11 @@ namespace ARPG
             return WorldIfAlive() && Spark::NativeDiagnostics::WorldIsOwnedByNonce(*m_world, id, m_nonce);
         }
 
+        bool HasForeignMainCamera() const
+        {
+            return WorldIfAlive() && Spark::NativeDiagnostics::WorldHasForeignMainCamera(*m_world, m_nonce);
+        }
+
         void Destroy(uint32_t id) const
         {
             if (WorldIfAlive())

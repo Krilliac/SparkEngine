@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*845 test-bearing `.cpp`/`.mm` files, 11365 source-level test definitions*
+*848 test-bearing `.cpp`/`.mm` files, 11386 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1553,6 +1553,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestOnlineServices` | 26 |
 | `TestOnlineServicesLocalStack` | 6 |
 | `TestOpaqueHandle` | 7 |
+| `TestOpenWorldHighmere` | 6 |
 | `TestOpenWorldModule` | 61 |
 | `TestPLT210AngelScriptVector3Real` | 2 |
 | `TestPLT210ProcessPosixReal` | 7 |
@@ -1860,6 +1861,8 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave15Project` | 5 |
 | `TestWave15SceneShading` | 2 |
 | `TestWave16Sunreach` | 4 |
+| `TestWave17Ashveil` | 8 |
+| `TestWave17Mmofps` | 5 |
 | `TestWave2AnimAiSubsystems` | 17 |
 | `TestWave2EditorAndLauncher` | 21 |
 | `TestWave2GamesAndMMO` | 16 |
@@ -1912,7 +1915,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave9PersistenceReplay` | 29 |
 | `TestWave9PhysicsAnimation` | 26 |
 | `TestWave9RhiRenderGraph` | 36 |
-| `TestWave9ShippedGamesPolish` | 24 |
+| `TestWave9ShippedGamesPolish` | 26 |
 | `TestWeaponMechanicsReal` | 22 |
 | `TestWeaponSystem` | 18 |
 | `TestWeatherSystem` | 8 |

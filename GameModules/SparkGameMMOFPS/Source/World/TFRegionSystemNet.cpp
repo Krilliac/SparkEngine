@@ -55,17 +55,16 @@ namespace Terrafront
         // The territory file is single-writer. Take the lease before anything is read or migrated, so a
         // second authority for this continent can neither load a snapshot it would later overwrite nor
         // report a successful save.
-        std::error_code leaseEc;
-        if (m_saveLease.LockedTarget() != path && !m_saveLease.TryLock(path, leaseEc))
+        std::string detail;
+        if (!WorldSave::AcquireWriterLease(m_saveLease, path, detail))
         {
             m_persistBlocked = true;
-            Spark::ModuleLog::Error("[TF] territory save {} is owned by another authority; writes latched off ({})",
-                                    SavePaths::Utf8ForLog(path), leaseEc.message());
+            Spark::ModuleLog::Error("[TF] territory save {}: {}; writes latched off", SavePaths::Utf8ForLog(path),
+                                    detail);
             return false;
         }
 
         Value root;
-        std::string detail;
         ReadStatus status = WorldSave::ReadJson(path, continent.key, continent.name, false, root, detail);
         bool migratingLegacy = false;
         std::filesystem::path source = path;
