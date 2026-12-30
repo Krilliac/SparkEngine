@@ -11,26 +11,26 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 386800 |
-| **SparkEditor/Source** | 119012 |
-| **GameModules** | 180243 |
-| **External services** | 13843 |
+| **SparkEngine/Source** | 387199 |
+| **SparkEditor/Source** | 119331 |
+| **GameModules** | 180399 |
+| **External services** | 13844 |
 | **Asset pipeline** | 6964 |
-| **Tests** | 329403 |
+| **Tests** | 335892 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1069185** |
+| **Total C++ (excl. ThirdParty)** | **~1076693** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1360 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2108 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1374 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2114 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 804 |
+| Test-bearing implementation files (.cpp/.mm) | 810 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
@@ -43,10 +43,10 @@ Graphics contains 135072 lines, or 34% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 135072 | 34.9% |
-| Engine (all subsystems) | 109155 | 28.2% |
-| Utils | 48389 | 12.5% |
-| Core | 39529 | 10.2% |
+| Graphics | 135072 | 34.8% |
+| Engine (all subsystems) | 109155 | 28.1% |
+| Utils | 48389 | 12.4% |
+| Core | 39535 | 10.2% |
 | Physics | 12644 | 3.2% |
 | Audio | 7506 | 1.9% |
 | Input | 4227 | 1.0% |
@@ -104,14 +104,14 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | `*Panel.h` class inventory | 64 |
-| Total editor lines | 119012 |
+| Total editor lines | 119331 |
 
 ## Testing Metrics
 
 | Metric | Count |
 |--------|------:|
-| Test files | 804 |
-| TEST() definitions | 9916 |
+| Test files | 810 |
+| TEST() definitions | 10249 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics

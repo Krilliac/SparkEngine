@@ -61,6 +61,12 @@
 
 static std::string g_linuxSceneProjectRoot;
 
+static std::string PathToUtf8Linux(const std::filesystem::path& path)
+{
+    const std::u8string utf8 = path.generic_u8string();
+    return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
+}
+
 static std::string ResolveModuleProjectRootLinux()
 {
     std::error_code ec;

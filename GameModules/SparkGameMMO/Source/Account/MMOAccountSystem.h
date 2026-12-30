@@ -146,12 +146,12 @@ namespace MMO
         std::string GetAccountInfoString(uint32_t accountId) const;
         std::string GetOnlineListString() const;
 
+        using PasswordVerifier = bool (*)(std::string_view password, std::string_view encodedHash);
+        using TimestampProvider = uint64_t (*)();
 #ifdef SPARK_TEST_MMO_AUTH_VERIFIER
         /// Test-only seam for observing that Login performs one verification on every path.
-        using PasswordVerifier = bool (*)(std::string_view password, std::string_view encodedHash);
         void SetPasswordVerifier(PasswordVerifier verifier);
         /// Test-only clock override for deterministic lockout and session-timeout verification.
-        using TimestampProvider = uint64_t (*)();
         void SetTimestampProvider(TimestampProvider provider);
 #endif
 
@@ -164,10 +164,10 @@ namespace MMO
         bool VerifyPassword(std::string_view password, std::string_view encodedHash) const;
 
         Spark::IEngineContext* m_context{nullptr};
-#ifdef SPARK_TEST_MMO_AUTH_VERIFIER
+        // Unconditional so sizeof(MMOAccountSystem) and m_mutex offset remain ABI-identical
+        // between libSparkGameMMO.so and SparkTests (-DSPARK_TEST_MMO_AUTH_VERIFIER) on ELF.
         PasswordVerifier m_passwordVerifier{nullptr};
         TimestampProvider m_timestampProvider{nullptr};
-#endif
         std::unordered_map<uint32_t, AccountData> m_accounts;
         mutable std::unordered_map<std::string, SessionData> m_sessions;
         mutable std::recursive_mutex m_mutex;

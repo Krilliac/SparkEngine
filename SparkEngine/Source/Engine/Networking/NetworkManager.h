@@ -66,11 +66,11 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
-using SOCKET = int;
-constexpr SOCKET INVALID_SOCKET = -1;
-constexpr int SOCKET_ERROR = -1;
 #ifndef SPARK_HAS_CLOSESOCKET_SHIM
 #define SPARK_HAS_CLOSESOCKET_SHIM 1
+using SOCKET = int;
+inline constexpr SOCKET INVALID_SOCKET = -1;
+inline constexpr int SOCKET_ERROR = -1;
 inline int closesocket(SOCKET s)
 {
     return ::close(s);

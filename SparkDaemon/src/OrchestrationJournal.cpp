@@ -143,8 +143,9 @@ namespace Spark::Daemon
                 {
                     // A failed append must not strand a torn record in front of
                     // subsequent successful records, which recovery would ignore.
-                    if (append)
-                        (void)::ftruncate(file, information.st_size);
+                    if (append && ::ftruncate(file, information.st_size) != 0)
+                    {
+                    }
                     return false;
                 }
                 position += static_cast<size_t>(written);

@@ -712,7 +712,7 @@ add_executable(SparkTests
     TestMOD320MMOPersistenceReal.cpp
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Persistence/MMOPersistenceSystem.cpp"
     "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Persistence/MMOCharacterRecord.cpp"
-    "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Reputation/MMOReputationSystem.cpp" "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Achievement/MMOAchievementSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Reputation/MMOReputationSystem.cpp" "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Achievement/MMOAchievementSystem.cpp" "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Guild/MMOGuildSystem.cpp"
     # W7/W8 outfit persistence + secondary-motion chain math â€” both module
     # .cpps are deliberately minimal-dependency and link standalone into
     # SparkTests (the TFDatabase.cpp pattern above).
@@ -1408,7 +1408,7 @@ if(TARGET imgui)
     # MMO module sources
     target_sources(SparkTests PRIVATE
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Character/MMOCharacterSystem.cpp"
-        "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Guild/MMOGuildSystem.cpp"
+        # MMOGuildSystem.cpp is compiled unconditionally at line 715 for headless/no-ImGui builds
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Chat/MMOChatSystem.cpp"
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Chat/MMOChatWire.cpp"
         "${CMAKE_SOURCE_DIR}/GameModules/SparkGameMMO/Source/Inventory/MMOInventorySystem.cpp"
