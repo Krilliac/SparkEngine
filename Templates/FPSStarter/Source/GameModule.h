@@ -1,6 +1,8 @@
 #pragma once
 
+#include "BreakwaterHud.h"
 #include "BreakwaterRange.h"
+#include <Spark/NativeGraphics.h>
 #include <Spark/ModuleLog.h>
 #include <Spark/SparkSDK.h>
 
@@ -327,9 +329,17 @@ class FPSStarterModule final : public Spark::IModule
         m_hasSpawnState = true;
         m_yawDegrees = m_cameraSpawnYawDegrees;
         m_pitchDegrees = m_cameraSpawnPitchDegrees;
-        if (context->GetGraphics())
+        if (auto* graphics = context->GetGraphics())
         {
-            CreateHud();
+            // The window can exist before the module receives its first resize event.
+            const Spark::NativeGraphics window(*graphics);
+            m_hud.Resize(static_cast<float>(window.GetWindowWidth()), static_cast<float>(window.GetWindowHeight()));
+            const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
+            const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
+            std::error_code ec;
+            const bool atlas =
+                !root.empty() && std::filesystem::is_regular_file(root / Breakwater::RangeHud::kAtlas, ec);
+            m_hud.Create(*m_scene, m_session, atlas);
         }
         if (context->GetInput())
         {
@@ -504,6 +514,11 @@ class FPSStarterModule final : public Spark::IModule
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);
+            m_hud.Resize(static_cast<float>(width), static_cast<float>(height));
+            if (m_scene->IsSessionActive(m_session) && m_context->GetGraphics())
+            {
+                PlaceHud();
+            }
         }
     }
 
@@ -895,7 +910,7 @@ class FPSStarterModule final : public Spark::IModule
     }
 
     static constexpr Spark::TemplateEntityId kInvalidEntity = Spark::InvalidTemplateEntity;
-    static constexpr uint32_t kMagazineCapacity = 8;
+    static constexpr uint32_t kMagazineCapacity = Breakwater::RangeHud::kCapacity;
     static constexpr float kRespawnDelay = 2.0f;
     static constexpr float kEyeHeight = 0.7f;
     static constexpr float kMouseSensitivity = 0.12f;
@@ -958,49 +973,6 @@ class FPSStarterModule final : public Spark::IModule
                 m_coyoteRemaining = kCoyoteTimeSeconds;
             }
         }
-    }
-
-    void CreateHud()
-    {
-        constexpr auto sheet = "Assets/fps_starter_runtime_sheet.png";
-        constexpr Spark::Color white{};
-        constexpr Spark::TemplateColorRgba icon{white.r, white.g, white.b, 0.95f};
-        auto weapon = icon;
-        weapon.a = 0.9f;
-        m_hudCrosshair =
-            m_scene->CreateHudSprite(m_session, "FPS HUD Crosshair", sheet, Spark::MakeTemplateSheetCell(2, 0), icon);
-        m_hudWeapon =
-            m_scene->CreateHudSprite(m_session, "FPS HUD Weapon", sheet, Spark::MakeTemplateSheetCell(0, 0), weapon);
-        m_hudReload =
-            m_scene->CreateHudSprite(m_session, "FPS HUD Reload", sheet, Spark::MakeTemplateSheetCell(1, 1), icon);
-
-        // Untextured bars stay readable even when the package has no ImGui dependency.
-        Spark::TemplateColorRgba background{};
-        background.a = 0.82f;
-        auto ammo = icon;
-        auto target = icon;
-#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
-        const auto palette = Spark::Templates::Hud::CurrentPalette();
-        const auto tint = [](ImU32 color, float opacity)
-        {
-            const auto rgba = ImGui::ColorConvertU32ToFloat4(color);
-            return Spark::TemplateColorRgba{rgba.x, rgba.y, rgba.z, opacity};
-        };
-        background = tint(palette.surface, background.a);
-        ammo = tint(palette.info, ammo.a);
-        target = tint(palette.error, target.a);
-#endif
-        const auto bar = [this](const char* name, const Spark::TemplateColorRgba& color)
-        {
-            constexpr Spark::TemplateSpriteUvRect full{0.0f, 0.0f, 1.0f, 1.0f};
-            const auto id = m_scene->CreateHudSprite(m_session, name, "", full, color);
-            m_scene->SetSpriteMetrics(m_session, id, 100, 100, 100.0f, 100);
-            return id;
-        };
-        m_hudAmmoBackground = bar("FPS HUD Ammo Background", background);
-        m_hudAmmoFill = bar("FPS HUD Ammo Fill", ammo);
-        m_hudTargetBackground = bar("FPS HUD Target Background", background);
-        m_hudTargetFill = bar("FPS HUD Target Fill", target);
     }
 
     void UpdateRuntimeInput(float deltaTime)
@@ -1154,18 +1126,8 @@ class FPSStarterModule final : public Spark::IModule
 
     void PlaceHud()
     {
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudCrosshair, 0.0f, 0.0f, 0.25f, 0.035f, 0.035f);
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudWeapon, 0.12f, -0.105f, 0.42f, 0.20f, 0.20f);
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudReload, 0.0f, -0.075f, 0.30f, 0.055f, 0.055f);
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudAmmoBackground, 0.09f, -0.09f, 0.31f, 0.13f, 0.012f);
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudTargetBackground, 0.0f, 0.10f, 0.31f, 0.18f, 0.012f);
-
-        const float ammoRatio = static_cast<float>(m_weapon.magazine) / static_cast<float>(kMagazineCapacity);
-        const float targetRatio = std::clamp(m_target.health / 100.0f, 0.0f, 1.0f);
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudAmmoFill, 0.09f - 0.062f * (1.0f - ammoRatio), -0.09f,
-                                0.305f, 0.124f * ammoRatio, 0.007f);
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudTargetFill, -0.087f * (1.0f - targetRatio), 0.10f,
-                                0.305f, 0.174f * targetRatio, 0.007f);
+        m_hud.Update(*m_scene, m_session, m_cameraEntity, m_weapon.magazine, m_weapon.reserve,
+                     m_target.destroyed ? 0.0f : m_target.health, m_reloadRemaining > 0.0f);
     }
 
     [[nodiscard]] bool IsTargetInCrosshair() const
@@ -1191,9 +1153,6 @@ class FPSStarterModule final : public Spark::IModule
         m_scene->SetEntityVisible(m_session, m_targetEntity, !m_target.destroyed);
         if (m_context->GetGraphics())
         {
-            m_scene->SetEntityVisible(m_session, m_hudReload, m_reloadRemaining > 0.0f);
-            m_scene->SetEntityVisible(m_session, m_hudAmmoFill, m_weapon.magazine > 0);
-            m_scene->SetEntityVisible(m_session, m_hudTargetFill, !m_target.destroyed && m_target.health > 0.0f);
             PlaceHud();
         }
     }
@@ -1242,19 +1201,25 @@ class FPSStarterModule final : public Spark::IModule
     void ResetEntityHandles()
     {
         m_cameraEntity = m_playerEntity = m_targetEntity = kInvalidEntity;
-        m_hudCrosshair = m_hudWeapon = m_hudReload = kInvalidEntity;
-        m_hudAmmoBackground = m_hudAmmoFill = kInvalidEntity;
-        m_hudTargetBackground = m_hudTargetFill = kInvalidEntity;
+        m_hud = {};
     }
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
-    void RenderTacticalOverlay() const
+    void RenderTacticalOverlay()
     {
         using Spark::Templates::Hud::ApplyAlpha;
-        using Spark::Ui::Sdk::HudFont;
         using Spark::Ui::Sdk::HudFontBold;
 
-        const auto palette = Spark::Templates::Hud::CurrentPalette();
+        auto palette = Spark::Templates::Hud::CurrentPalette();
+        if (Spark::Ui::Sdk::Runtime())
+        {
+            const auto tint = [](ImU32 color)
+            {
+                const auto rgba = ImGui::ColorConvertU32ToFloat4(color);
+                return Spark::TemplateColorRgba{rgba.x, rgba.y, rgba.z, 1.0f};
+            };
+            m_hud.SetAccents(tint(palette.info), tint(palette.error), tint(palette.warn));
+        }
         const auto px = [&palette](float logical) { return palette.Px(logical); };
 
         const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -1263,6 +1228,7 @@ class FPSStarterModule final : public Spark::IModule
             return;
         }
 
+        palette.scale = std::min({palette.scale, vp->Size.x / 320.0f, vp->Size.y / 450.0f});
         ImDrawList* dl = ImGui::GetBackgroundDrawList();
         if (!dl)
         {
@@ -1296,41 +1262,40 @@ class FPSStarterModule final : public Spark::IModule
                         thick);
         }
 
-        // Bottom-right tactical ammo & reload card
-        const float cardW = px(190.0f);
-        const float cardH = px(62.0f);
-        const ImVec2 ammoMin(vp->Pos.x + vp->Size.x - cardW - px(20.0f), vp->Pos.y + vp->Size.y - cardH - px(20.0f));
-        const ImVec2 ammoMax(ammoMin.x + cardW, ammoMin.y + cardH);
-        dl->AddRectFilled(ammoMin, ammoMax, palette.surface, px(6.0f));
-        dl->AddRect(ammoMin, ammoMax, ApplyAlpha(palette.accent, 0.45f), px(6.0f));
-
-        char ammoBuf[64];
-        std::snprintf(ammoBuf, sizeof(ammoBuf), "%u / %u", m_weapon.magazine, m_weapon.reserve);
-        dl->AddText(HudFontBold(), px(20.0f), ImVec2(ammoMin.x + px(14.0f), ammoMin.y + px(10.0f)),
-                    m_weapon.magazine == 0 ? palette.error : palette.text, ammoBuf);
-        dl->AddText(HudFont(), px(12.0f), ImVec2(ammoMin.x + px(14.0f), ammoMin.y + px(38.0f)),
-                    m_reloadRemaining > 0.0f ? palette.warn : palette.muted,
-                    m_reloadRemaining > 0.0f ? "RELOADING..." : "TRAINING RIFLE  [R]");
-
-        // Top-center round / target banner
-        const float topW = px(260.0f);
-        const float topH = px(38.0f);
-        const ImVec2 topMin(center.x - topW * 0.5f, vp->Pos.y + px(16.0f));
-        const ImVec2 topMax(topMin.x + topW, topMin.y + topH);
-        dl->AddRectFilled(topMin, topMax, palette.surface, px(6.0f));
-        char statusBuf[96];
-        if (m_roundWon)
+        // Supplement the native gauges without covering the weapon or repeating a banner over the aim lane.
+        Breakwater::HudFrame frame;
+        frame.Resize(vp->Size.x, vp->Size.y);
+        const float unit = vp->Size.y / frame.height;
+        const ImVec2 minPos(vp->Pos.x + frame.AmmoLeft() * unit, vp->Pos.y + (frame.AmmoTop() - 34.0f) * unit);
+        const ImVec2 maxPos(minPos.x + frame.kCardWidth * unit, minPos.y + 28.0f * unit);
+        auto strip = palette;
+        strip.scale = unit;
+        const bool exhausted = m_weapon.reserve == 0 && m_weapon.magazine == 0;
+        const ImU32 accent = m_roundWon                 ? palette.success
+                             : exhausted                ? palette.error
+                             : m_reloadRemaining > 0.0f ? palette.warn
+                                                        : palette.info;
+        Spark::Templates::Hud::DrawCard(dl, strip, minPos, maxPos, accent);
+        char label[64];
+        if (m_roundWon || exhausted)
         {
-            std::snprintf(statusBuf, sizeof(statusBuf), "TARGET ELIMINATED  [ENTER: RESET]");
+            std::snprintf(label, sizeof(label), "[ENTER] RESET ROUND");
         }
         else
-        {
-            std::snprintf(statusBuf, sizeof(statusBuf), "TARGET INTEGRITY  %.0f%%", m_target.health);
-        }
-        dl->AddText(HudFontBold(), px(13.0f), ImVec2(topMin.x + px(16.0f), topMin.y + px(11.0f)),
-                    m_roundWon ? palette.success : palette.text, statusBuf);
+            std::snprintf(label, sizeof(label), "%u / %u   %s", m_weapon.magazine, m_weapon.reserve,
+                          m_reloadRemaining > 0.0f ? "RELOADING" : "TRAINING RIFLE");
+        dl->AddText(HudFontBold(), 13.0f * unit, ImVec2(minPos.x + 12.0f * unit, minPos.y + 7.0f * unit), accent,
+                    label);
 
-        Spark::Templates::Hud::DrawControlsLegend(dl, palette, vp, "FPS CONTROLS [F1]",
+        // In a narrow viewport put the controls under the top-left status card instead.
+        ImGuiViewport controls;
+        controls.Pos = vp->Pos;
+        controls.Size = vp->Size;
+        if (px(306.0f) > frame.AmmoLeft() * unit)
+        {
+            controls.Size.y = (frame.kMargin + frame.kCardHeight) * unit + px(m_controlsLegendVisible ? 200.0f : 66.0f);
+        }
+        Spark::Templates::Hud::DrawControlsLegend(dl, palette, &controls, "FPS CONTROLS [F1]",
                                                   {{"WASD", "Move"},
                                                    {"Space", "Jump"},
                                                    {"LMB", "Fire / Capture"},
@@ -1389,11 +1354,5 @@ class FPSStarterModule final : public Spark::IModule
     Spark::TemplateEntityId m_cameraEntity = kInvalidEntity;
     Spark::TemplateEntityId m_playerEntity = kInvalidEntity;
     Spark::TemplateEntityId m_targetEntity = kInvalidEntity;
-    Spark::TemplateEntityId m_hudCrosshair = kInvalidEntity;
-    Spark::TemplateEntityId m_hudWeapon = kInvalidEntity;
-    Spark::TemplateEntityId m_hudReload = kInvalidEntity;
-    Spark::TemplateEntityId m_hudAmmoBackground = kInvalidEntity;
-    Spark::TemplateEntityId m_hudAmmoFill = kInvalidEntity;
-    Spark::TemplateEntityId m_hudTargetBackground = kInvalidEntity;
-    Spark::TemplateEntityId m_hudTargetFill = kInvalidEntity;
+    Breakwater::RangeHud m_hud;
 };

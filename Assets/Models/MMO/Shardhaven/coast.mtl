@@ -1,0 +1,35 @@
+newmtl Quay_blue
+Kd 0.231373 0.325490 0.423529
+illum 2
+
+newmtl Quay_dusk
+Kd 0.466667 0.490196 0.639216
+illum 2
+
+newmtl Quay_far
+Kd 0.552941 0.674510 0.729412
+illum 2
+
+newmtl Quay_haze
+Kd 0.607843 0.784314 0.835294
+illum 2
+
+newmtl Quay_last
+Kd 0.254902 0.333333 0.396078
+illum 2
+
+newmtl Quay_near
+Kd 0.188235 0.286275 0.345098
+illum 2
+
+newmtl Quay_ridge
+Kd 0.313726 0.400000 0.501961
+illum 2
+
+newmtl Quay_sky
+Kd 0.427451 0.580392 0.713726
+illum 2
+
+newmtl Quay_snow
+Kd 0.776471 0.839216 0.847059
+illum 2

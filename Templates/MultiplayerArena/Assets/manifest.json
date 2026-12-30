@@ -68,10 +68,128 @@
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
       "sha256": "4b9dfece0eda6065dde16c7a385ea569dea73beadc899aba08abb1386bc5ad86"
+    },
+    {
+      "path": "Models/IonCourt/court.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "e76aea38918bc27d6701e3884a62a8041ec5a99ab2931f09a375fa66feb10427"
+    },
+    {
+      "path": "Models/IonCourt/court.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "2e091775dfe21e6ea31f208f42b0c90789abd36ce5d4ae1c90417d1ca0212ca3"
+    },
+    {
+      "path": "Models/IonCourt/crest.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "0cd5ee4e680cc246feb22dd73516ca5f8b180156a85e7a86dc36cd5b90e53c60"
+    },
+    {
+      "path": "Models/IonCourt/crest.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "53e0430c023b347d3fc814c8a529ce570adc5d7647203effb9af06976830764a"
+    },
+    {
+      "path": "Models/IonCourt/flare.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "deba6d99a57f9843e8d0cef9013e093888da00408e6cbcd1dea39a14f7b146ce"
+    },
+    {
+      "path": "Models/IonCourt/flare.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "889aa79b59bdfb448f515ae1e8f2171d60377777f180599845167366df156be1"
+    },
+    {
+      "path": "Models/IonCourt/north_stand.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "c02b655a6b30c20f8ba4a66507bc4719164b9289db682e49f18988745e925ce3"
+    },
+    {
+      "path": "Models/IonCourt/north_stand.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "40a3ecced87a79fc18ba1872ec5196d5293dfb5451079d96e2bb134ba16f96fb"
+    },
+    {
+      "path": "Models/IonCourt/pulse.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "6920e861f61fd6fa51462b7219509d26842ac266d82670c08ab348c4fcdc539a"
+    },
+    {
+      "path": "Models/IonCourt/pulse.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "4f54915918f8d2e9d2d000521dbe9dd10d509902969e6d78355907e1edd2630b"
+    },
+    {
+      "path": "Models/IonCourt/rail.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "44c17c63d3f447888baa49ed808159a6d7e51b7a8ff88fb7acbfbf3af57dc565"
+    },
+    {
+      "path": "Models/IonCourt/rail.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "77136a0ede73c75e30495f490cc6aa9e67b01478df6201728b2156f485a5ec93"
+    },
+    {
+      "path": "Models/IonCourt/rapids.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "eeefc3a57875e4aa309fdaeed2bdd087114dac97f46501f5ce80704757a981ad"
+    },
+    {
+      "path": "Models/IonCourt/rapids.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "25acd1b4c87e10234a4d5fa374ddfdfa92f281dec0f61fc39c5d75c0f8b4811d"
+    },
+    {
+      "path": "Models/IonCourt/relay.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "b590ee7465fbc294a7d2df78b6137f5357e6e5376acbeab321d1f2fd72f83b2f"
+    },
+    {
+      "path": "Models/IonCourt/relay.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "521919580570af312288dcbf2831dd429ee36935d4bc01d97985840c7291f040"
+    },
+    {
+      "path": "Models/IonCourt/surge.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "33f3313655f5290b9b55cfebf3150188c5ed9b8a0634929c70d9adb1bd36940e"
+    },
+    {
+      "path": "Models/IonCourt/surge.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "d764554c373e3bf7de85bd1738ce95a92177ff1e4cebec90bb0e01907def02d7"
+    },
+    {
+      "path": "Models/IonCourt/wicket.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "c9feee62867678667afe7f16f51d187e9570e152d057e4ee5cbcacbc938fbdeb"
+    },
+    {
+      "path": "Models/IonCourt/wicket.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
+      "sha256": "01335f1cad799dc0258d7574849922d15dd75f21540c608ed7c9215fcec04030"
     }
   ],
-  "enginePrimitives": [
-    "__spark_primitive_ground__.obj"
-  ],
-  "notes": "The reflected scene uses repository-original authored OBJ/MTL models; the built-in ground primitive remains for the world floor, and the atlas provides complementary UI and sprite art."
+  "enginePrimitives": [],
+  "notes": "Ion Court uses original OBJ geometry and MTL palettes throughout the arena and tour. The original starter models, atlas and HUD sheet remain available."
 }

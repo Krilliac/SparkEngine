@@ -1,0 +1,11 @@
+{
+  "name": "plaza",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/MMO/Shardhaven/plaza.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.86,
+  "normal": "Assets/Textures/MMO/Shardhaven/plaza_n.png"
+}

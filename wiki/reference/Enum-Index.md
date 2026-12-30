@@ -437,7 +437,7 @@
 | `Kind` | enum | SparkBuild | [Config.cpp:L870](../../SparkBuild/src/Config.cpp#L870) |  |
 | `Kind` | enum | SparkBuild | [PathSecurity.h:L61](../../SparkBuild/src/PathSecurity.h#L61) |  |
 | `Kind` | enum | SparkEngine | [TransientResourcePool.h:L59](../../SparkEngine/Source/Graphics/RenderGraph/TransientResourcePool.h#L59) | Render-thread-only entry owning its optional GPU resource. Move-only with noexcept implicit moves. |
-| `Kind` | enum | SparkLauncher | [LauncherViews.cpp:L528](../../SparkLauncher/src/LauncherViews.cpp#L528) |  |
+| `Kind` | enum | SparkLauncher | [LauncherViews.cpp:L527](../../SparkLauncher/src/LauncherViews.cpp#L527) |  |
 | `KitPropKind` | enum | GameModules | [RTSDemoPresentation.cpp:L40](../../GameModules/SparkGameRTS/Source/Demo/RTSDemoPresentation.cpp#L40) |  |
 | `LauncherView` | enum | SparkLauncher | [LauncherApp.h:L110](../../SparkLauncher/src/LauncherApp.h#L110) | Page shown in the content area; the left rail selects it. |
 | `LaunchTarget` | enum | SparkLauncher | [LauncherProcess.h:L17](../../SparkLauncher/src/LauncherProcess.h#L17) |  |
@@ -663,7 +663,7 @@
 | `ProjectileType` | enum | GameModules | [ProjectilePool.h:L23](../../GameModules/SparkGameFPS/Source/Projectiles/ProjectilePool.h#L23) | Enumeration of projectile types for factory creation |
 | `ProjectionType` | enum | SparkEditor | [SceneSystemEnums.h:L114](../../SparkEditor/Source/Enums/SceneSystemEnums.h#L114) | Camera projection types |
 | `ProjectionType` | enum | SparkEditor | [SceneFileTypes.h:L148](../../SparkEditor/Source/SceneSystem/SceneFileTypes.h#L148) | Camera component data |
-| `ProjectTemplate` | enum | SparkEditor | [ProjectManager.h:L46](../../SparkEditor/Source/Core/ProjectManager.h#L46) | Project template types for new project creation |
+| `ProjectTemplate` | enum | SparkEditor | [ProjectManager.h:L47](../../SparkEditor/Source/Core/ProjectManager.h#L47) | Project template types for new project creation |
 | `Prop` | enum | Templates | [VillagePaths.h:L33](../../Templates/RPGStarter/Source/VillagePaths.h#L33) |  |
 | `PropertyType` | enum | SparkEngine | [MaterialPropertyHandle.h:L29](../../SparkEngine/Source/Graphics/MaterialPropertyHandle.h#L29) | Type of a material property value. |
 | `QualityPreset` | enum | SparkEngine | [GraphicsEngineTypes.h:L60](../../SparkEngine/Source/Graphics/GraphicsEngineTypes.h#L60) | Rendering quality presets |
@@ -696,7 +696,7 @@
 | `RenderingPipeline` | enum | SparkEditor | [RenderingEnums.h:L19](../../SparkEditor/Source/Enums/RenderingEnums.h#L19) | Rendering pipeline types |
 | `RenderJobState` | enum | SparkEngine | [MovieRenderPipeline.h:L111](../../SparkEngine/Source/Engine/Rendering/MovieRenderPipeline.h#L111) | State of a prototype movie-render job sequence |
 | `RenderLayer` | enum | SparkEngine | [DrawSortKey.h:L60](../../SparkEngine/Source/Graphics/DrawSortKey.h#L60) | Render layer determines major sort bucket and depth direction. |
-| `RenderMode` | enum | SparkEditor | [SceneViewPanel.h:L279](../../SparkEditor/Source/Panels/SceneViewPanel.h#L279) |  |
+| `RenderMode` | enum | SparkEditor | [SceneViewPanel.h:L281](../../SparkEditor/Source/Panels/SceneViewPanel.h#L281) |  |
 | `RenderPath` | enum | SparkEngine | [GraphicsEngineTypes.h:L22](../../SparkEngine/Source/Graphics/GraphicsEngineTypes.h#L22) | Render path / pipeline types for advanced graphics |
 | `RenderQuality` | enum | SparkEngine | [MovieRenderPipeline.h:L29](../../SparkEngine/Source/Engine/Rendering/MovieRenderPipeline.h#L29) | Preset for prototype job-state step counts |
 | `RenderQueue` | enum | SparkEngine | [GraphicsEnums.h:L119](../../SparkEngine/Source/Enums/GraphicsEnums.h#L119) | Render queue types |

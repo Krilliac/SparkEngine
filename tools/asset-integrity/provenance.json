@@ -240,6 +240,41 @@
       ]
     },
     {
+      "id": "mmo-shardhaven",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Shardhaven sky port, courier, guild costumes and world-space artwork for SparkGameMMO, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameMMO/Shardhaven/provenance.json.",
+      "evidence": [
+        "Art/Blender/SparkGameMMO/Shardhaven/provenance.json",
+        "Art/Blender/SparkGameMMO/Shardhaven/shardhaven.blend",
+        "Art/Blender/SparkGameMMO/Shardhaven/author.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/courier.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/cutter.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/exchange.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/export_shardhaven.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/horizon.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/regatta.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/surface.py",
+        "Art/Blender/SparkGameMMO/Shardhaven/workshop.py",
+        "Art/Blender/StarterTemplates/author_io.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGameMMO/Shardhaven/provenance.json",
+          "format": "blender-provenance"
+        }
+      ],
+      "files": {
+        "Materials/MMO/Shardhaven/apricot_sky.json": "91b6dfc3dcfb2c218f1b71ac16353cd2e6fdcfa12707cc3acd0d16af87eb5323",
+        "Materials/MMO/Shardhaven/meadow.json": "86d872d80edf9652756cc85e16f45af3a82de5083bffa6bb23ae1001d92f1922",
+        "Materials/MMO/Shardhaven/plaza.json": "faf8c9a6c746ff8554b652d94e6997a58358d381b8527b8612c37e49b3927344",
+        "Textures/MMO/Shardhaven/apricot_sky.png": "f9c6602cb83ff6ad6379b583246039487edb9ea0f33ad6a77e40da8be33d5365",
+        "Textures/MMO/Shardhaven/meadow.png": "ee9a94adfa1b6ae13471778348787c4d7dd521fc098fe96672a6c5dca3d09a27",
+        "Textures/MMO/Shardhaven/plaza.png": "55162fe39bfa8df7ea982010952228a8e2fb8e440859fd85ba8ab3b62819edbb",
+        "Textures/MMO/Shardhaven/plaza_n.png": "2dd6ede8c9429cb790af0ddd2cd820f370dbb36f31634d16d3bc4678c0aa3b1c"
+      }
+    },
+    {
       "id": "mmo-blender-kit",
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMO/mmo_kit.blend via tools/blender/author_mmo_kit.py; hash-bound by Art/Blender/SparkGameMMO/provenance.json",

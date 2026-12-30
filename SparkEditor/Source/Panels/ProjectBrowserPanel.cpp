@@ -16,7 +16,6 @@
 #include <iostream>
 #include <chrono>
 #include <ctime>
-#include <cstring>
 #include <Spark/Version.h>
 #include "SparkUI/Brand.h"
 #include "SparkUI/Fonts.h"
@@ -53,9 +52,14 @@ namespace SparkEditor
 
         template <size_t N> void CopyProjectPath(char (&buffer)[N], std::string_view path)
         {
-            const auto prefix = Utf8Prefix(path, N - 1);
-            prefix.copy(buffer, prefix.size());
-            buffer[prefix.size()] = '\0';
+            // Never turn an oversized choice into a different, valid destination.
+            if (path.size() >= N)
+            {
+                buffer[0] = '\0';
+                return;
+            }
+            path.copy(buffer, path.size());
+            buffer[path.size()] = '\0';
         }
 
         float MeasureCurrentFontWidth(std::string_view text)
@@ -168,12 +172,14 @@ namespace SparkEditor
         ImGuiViewport* viewport = ImGui::GetMainViewport();
         ImVec2 center = ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
                                viewport->WorkPos.y + viewport->WorkSize.y * 0.5f);
-        const float maxW = std::max(Ui::Px(640.0f), viewport->WorkSize.x - Ui::Px(48.0f));
-        const float maxH = std::max(Ui::Px(460.0f), viewport->WorkSize.y - Ui::Px(48.0f));
+        const float maxW = viewport->WorkSize.x - std::min(Ui::Px(48.0f), viewport->WorkSize.x * 0.05f);
+        const float maxH = viewport->WorkSize.y - std::min(Ui::Px(48.0f), viewport->WorkSize.y * 0.05f);
         ImVec2 modalSize(std::min(Ui::Px(900.0f), maxW), std::min(Ui::Px(610.0f), maxH));
 
         constexpr const char* kProjectHubModalId = "Spark Engine — Project Hub###project_browser_modal";
-        if (m_modalOpenPending)
+        const bool opening = m_modalOpenPending;
+        const Tab requestedTab = m_activeTab;
+        if (opening)
         {
             ImGui::OpenPopup(kProjectHubModalId);
             m_modalOpenPending = false;
@@ -191,7 +197,8 @@ namespace SparkEditor
         {
             // Studio Hero Header
             {
-                const float bannerHeight = Ui::Px(74.0f);
+                const bool stacked = ImGui::GetContentRegionAvail().x < Ui::Em(38.0f);
+                const float bannerHeight = Ui::Px(74.0f) + (stacked ? ImGui::GetFrameHeightWithSpacing() : 0.0f);
                 const float markSize = Ui::Px(42.0f);
                 const float inset = Ui::Px(16.0f);
                 const ImVec2 bMin = ImGui::GetCursorScreenPos();
@@ -212,7 +219,7 @@ namespace SparkEditor
                     dl->AddRect(bMin, bMax, Ui::Col(Ui::Role::BorderStrong), rounding);
                 }
 
-                Ui::DrawLogomark(dl, ImVec2(bMin.x + inset + markSize * 0.5f, bMin.y + bannerHeight * 0.5f), markSize,
+                Ui::DrawLogomark(dl, ImVec2(bMin.x + inset + markSize * 0.5f, bMin.y + Ui::Px(37.0f)), markSize,
                                  heroStyle.gradient);
 
                 const float textLeft = bMin.x + inset * 1.8f + markSize;
@@ -237,7 +244,9 @@ namespace SparkEditor
                 const char* sandboxLabel = ICON_FA_CUBE "  Continue in Sandbox";
                 const float btnW = ImGui::CalcTextSize(sandboxLabel).x + ImGui::GetStyle().FramePadding.x * 2.4f;
                 const float btnH = ImGui::GetFrameHeight();
-                ImGui::SetCursorScreenPos(ImVec2(bMax.x - inset - btnW, bMin.y + (bannerHeight - btnH) * 0.5f));
+                ImGui::SetCursorScreenPos(stacked
+                                              ? ImVec2(textLeft, bMin.y + Ui::Px(68.0f))
+                                              : ImVec2(bMax.x - inset - btnW, bMin.y + (bannerHeight - btnH) * 0.5f));
                 if (Ui::SecondaryButton(sandboxLabel, ImVec2(btnW, btnH)))
                 {
                     m_showModal = false;
@@ -253,13 +262,17 @@ namespace SparkEditor
             // Tab bar
             if (ImGui::BeginTabBar("ProjectBrowserTabs"))
             {
-                if (ImGui::BeginTabItem(ICON_FA_FOLDER_OPEN "  Recent Projects"))
+                if (ImGui::BeginTabItem(ICON_FA_FOLDER_OPEN "  Recent Projects", nullptr,
+                                        opening && requestedTab == Tab::RecentProjects ? ImGuiTabItemFlags_SetSelected
+                                                                                       : ImGuiTabItemFlags_None))
                 {
                     m_activeTab = Tab::RecentProjects;
                     RenderRecentProjects();
                     ImGui::EndTabItem();
                 }
-                if (ImGui::BeginTabItem(ICON_FA_PLUS "  New Project"))
+                if (ImGui::BeginTabItem(ICON_FA_PLUS "  New Project", nullptr,
+                                        opening && requestedTab == Tab::NewProject ? ImGuiTabItemFlags_SetSelected
+                                                                                   : ImGuiTabItemFlags_None))
                 {
                     m_activeTab = Tab::NewProject;
                     RenderNewProjectForm();
@@ -554,21 +567,41 @@ namespace SparkEditor
     // ------------------------------------------------------------------
     void ProjectBrowserPanel::RenderNewProjectForm()
     {
+        namespace Ui = Spark::Ui;
         ImGui::Spacing();
 
         // Template selection
         Spark::Ui::SubHeader("Choose a Template");
 
-        // One row of cards plus padding and a horizontal scrollbar's worth of slack.
+        // One row with room for the keyboard focus ring.
         const ImGuiStyle& style = ImGui::GetStyle();
         const ImVec2 cardSize = TemplateCardSize();
         const float selectionHeight = cardSize.y + style.WindowPadding.y * 2.0f + style.ScrollbarSize;
-        if (ImGui::BeginChild("TemplateSelection", ImVec2(0.0f, selectionHeight), ImGuiChildFlags_Borders))
+        const float width = ImGui::GetContentRegionAvail().x;
+        const float pageHeight = ImGui::GetWindowHeight();
+        const float top = ImGui::GetCursorPosY() - ImGui::GetScrollY();
+        const bool clipped = top < 0 || top + selectionHeight > pageHeight;
+        const bool show = ImGui::BeginChild("TemplateSelection", ImVec2(0.0f, selectionHeight),
+                                            ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened);
+        const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
+        const bool reveal = focused && (m_templateWidth != width || m_templateHeight != selectionHeight ||
+                                        m_templatePageHeight != pageHeight);
+        // Keep the old dimensions until a focused gallery can reveal its actual selected row.
+        if (show)
         {
             float cardWidth = cardSize.x;
             float spacing = style.ItemSpacing.x;
             float totalWidth = ImGui::GetContentRegionAvail().x;
             int cols = std::max(1, static_cast<int>((totalWidth + spacing) / (cardWidth + spacing)));
+
+            const bool revealRow = ImGui::IsWindowAppearing() || reveal || (focused && cols != m_templateColumns);
+            if (revealRow)
+            {
+                m_templateWidth = width;
+                m_templateHeight = selectionHeight;
+                m_templatePageHeight = pageHeight;
+                m_templateColumns = cols;
+            }
 
             int idx = 0;
             for (const auto& descriptor : ProjectManager::GetProjectTemplateDescriptors())
@@ -578,112 +611,110 @@ namespace SparkEditor
                     ImGui::SameLine(0, spacing);
                 }
                 RenderTemplateCard(descriptor.type, descriptor.iconText.data());
+                if (descriptor.type == m_selectedTemplate && revealRow)
+                {
+                    ImGui::SetScrollHereY();
+                }
                 idx++;
             }
         }
         ImGui::EndChild();
+        if (reveal && clipped)
+        {
+            ImGui::SetScrollHereY();
+        }
 
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
 
-        // Project details
-        ImGui::Text("Project Settings:");
-        ImGui::Spacing();
-
-        ImGui::SetNextItemWidth(Spark::Ui::Em(24.0f));
-        ImGui::InputText("Project Name", m_newProjectName, sizeof(m_newProjectName));
-
-        ImGui::SetNextItemWidth(Spark::Ui::Em(24.0f));
-        ImGui::InputText("Location", m_newProjectPath, sizeof(m_newProjectPath));
-        ImGui::SameLine();
-        if (ImGui::Button("Browse...##location"))
+        Ui::SubHeader("Project Settings");
+        if (Ui::BeginPropertyGrid("##ProjectSettings"))
         {
-            std::string path;
-            if (BrowseForFolder(path))
+            Ui::PropertyLabel("Project Name");
+            if (ImGui::InputText("##ProjectName", m_newProjectName, sizeof(m_newProjectName)))
             {
-                CopyProjectPath(m_newProjectPath, path);
+                m_createError.clear();
             }
-        }
 
-        // Show full project path preview with crisp contrast & explicit "..." truncation
-        if (strlen(m_newProjectName) > 0 && strlen(m_newProjectPath) > 0)
-        {
-            const std::string fullPath = std::string(m_newProjectPath) + "/" + m_newProjectName;
-            const std::string prefix = "Project will be created at: ";
-            const float availPathW = std::max(Spark::Ui::Em(12.0f),
-                                              ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(prefix.c_str()).x);
-            const std::string fittedFull = FitPathWithAsciiEllipsis(fullPath, availPathW);
-            Spark::Ui::SecondaryText("%s%s", prefix.c_str(), fittedFull.c_str());
-            if (fittedFull != fullPath && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+            Ui::PropertyLabel("Location");
+            const float browseWidth = ImGui::CalcTextSize("Browse...").x + style.FramePadding.x * 2.0f;
+            const bool inlineBrowse = ImGui::GetContentRegionAvail().x > browseWidth + Ui::Em(8.0f);
+            if (inlineBrowse)
             {
-                ImGui::SetTooltip("%s", fullPath.c_str());
+                ImGui::SetNextItemWidth(-(browseWidth + style.ItemInnerSpacing.x));
             }
-        }
-
-        ImGui::SetNextItemWidth(Spark::Ui::Em(24.0f));
-        ImGui::InputText("Description (optional)", m_newProjectDescription, sizeof(m_newProjectDescription));
-
-        ImGui::Spacing();
-
-        // Error message
-        if (!m_createError.empty())
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, Spark::Ui::ColV(Spark::Ui::Role::ErrorText));
-            ImGui::TextWrapped("%s", m_createError.c_str());
-            ImGui::PopStyleColor();
-        }
-
-        // Create button
-        ImGui::Spacing();
-        bool canCreate = strlen(m_newProjectName) > 0 && strlen(m_newProjectPath) > 0;
-        if (!canCreate)
-        {
-            ImGui::BeginDisabled();
-        }
-
-        if (Spark::Ui::PrimaryButton("Create Project", Spark::Ui::Px2(160.0f, 36.0f)))
-        {
-            m_createError.clear();
-
-            // Validate project name (no special filesystem characters)
-            std::string name(m_newProjectName);
-            for (char c : name)
+            if (ImGui::InputText("##Location", m_newProjectPath, sizeof(m_newProjectPath)))
             {
-                if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' ||
-                    c == '|')
+                m_createError.clear();
+            }
+            if (inlineBrowse)
+            {
+                ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+            }
+            if (Ui::SecondaryButton("Browse...##location"))
+            {
+                std::string path;
+                if (BrowseForFolder(path))
                 {
-                    m_createError = "Project name contains invalid characters.";
-                    break;
+                    CopyProjectPath(m_newProjectPath, path);
+                    m_createError =
+                        path.size() >= sizeof(m_newProjectPath) ? "Choose a shorter path for this project." : "";
                 }
             }
-
-            if (m_createError.empty())
+            Ui::PropertyLabel("Description");
+            if (ImGui::InputTextWithHint("##Description", "Optional", m_newProjectDescription,
+                                         sizeof(m_newProjectDescription)))
             {
-                if (RequestCreateProject(name, m_newProjectPath, m_selectedTemplate, m_newProjectDescription))
+                m_createError.clear();
+            }
+            Ui::EndPropertyGrid();
+        }
+
+        const auto destination = ProjectManager::InspectProjectDestination(m_newProjectName, m_newProjectPath);
+        ImGui::PushTextWrapPos(0.0f);
+        if (!m_createError.empty())
+            Ui::StatusText(Ui::Status::Error, "%s", m_createError.c_str());
+        else if (!destination.IsValid())
+        {
+            Ui::StatusText(Ui::Status::Error, "%s", destination.FirstError().c_str());
+        }
+        else
+        {
+            const auto path = destination.projectRoot.u8string();
+            const std::string fullPath(path.begin(), path.end());
+            Ui::SecondaryText("Project folder  %s", fullPath.c_str());
+        }
+        ImGui::PopTextWrapPos();
+
+        ImGui::Spacing();
+        {
+            Ui::ScopedDisabled disabled(!destination.IsValid(), destination.FirstError().c_str());
+            if (Ui::PrimaryButton("Create Project", Ui::Px2(160.0f, 36.0f)))
+            {
+                m_createError.clear();
+                if (RequestCreateProject(m_newProjectName, m_newProjectPath, m_selectedTemplate,
+                                         m_newProjectDescription))
                 {
                     m_showModal = false;
                     SPARK_LOG_INFO(Spark::LogCategory::Editor,
-                                   "ProjectBrowserPanel: accepted create request for '%s' at '%s'", name.c_str(),
+                                   "ProjectBrowserPanel: accepted create request for '%s' at '%s'", m_newProjectName,
                                    m_newProjectPath);
                 }
                 else
                 {
-                    m_createError = "Failed to create project. Check that the path is writable "
-                                    "and the directory doesn't already contain a project.";
+                    m_createError = "Could not create the project. Check the template files and folder write access.";
                     SPARK_LOG_ERROR(Spark::LogCategory::Editor,
-                                    "ProjectBrowserPanel: failed to create project '%s' at '%s'", name.c_str(),
+                                    "ProjectBrowserPanel: failed to create project '%s' at '%s'", m_newProjectName,
                                     m_newProjectPath);
                 }
             }
         }
 
-        if (!canCreate)
+        if (ImGui::GetContentRegionAvail().x >= Ui::Px(260.0f) + ImGui::GetStyle().ItemSpacing.x)
         {
-            ImGui::EndDisabled();
+            ImGui::SameLine();
         }
-
-        ImGui::SameLine();
         if (Spark::Ui::SecondaryButton("Cancel", Spark::Ui::Px2(100.0f, 36.0f)))
         {
             m_showModal = false;
@@ -702,6 +733,19 @@ namespace SparkEditor
         const float cardPad = Spark::Ui::Px(12.0f);
         const float line = ImGui::GetTextLineHeightWithSpacing();
 
+        const auto select = [&]
+        {
+            m_selectedTemplate = tmpl;
+            m_createError.clear();
+        };
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        ImGui::SetNextItemAllowOverlap();
+        if (ImGui::InvisibleButton("##SelectTemplate", cardSize, ImGuiButtonFlags_EnableNav))
+        {
+            select();
+        }
+        ImGui::SetCursorScreenPos(origin);
+
         // Card background: the selected card is filled and outlined in the accent roles, and a
         // thicker border marks it too so the selection never relies on hue alone.
         const Spark::Ui::ScopedRoleColor cardBg(ImGuiCol_ChildBg, isSelected ? Spark::Ui::Role::SurfaceSelected
@@ -710,12 +754,13 @@ namespace SparkEditor
                                                                                 : Spark::Ui::Role::BorderSubtle);
         ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, isSelected ? 2.0f * Spark::Ui::Scale() : 1.0f);
 
-        if (ImGui::BeginChild("##card", cardSize, ImGuiChildFlags_Borders))
+        if (ImGui::BeginChild("##card", cardSize, ImGuiChildFlags_Borders,
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
             // Make the child window clickable
             if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             {
-                m_selectedTemplate = tmpl;
+                select();
             }
 
             // Center icon

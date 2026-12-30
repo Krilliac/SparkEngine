@@ -12,11 +12,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.220000,0.270000,0.350000",
+            "baseColorTint": "0.760000,0.793000,0.890000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "__spark_primitive_ground__.obj",
+            "meshPath": "Assets/Models/IonCourt/court.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -91,11 +91,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "0.840000,0.990000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/cyan_duelist.obj",
+            "meshPath": "Assets/Models/IonCourt/surge.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -118,11 +118,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "1.000000,0.870000,0.830000",
+            "baseColorTint": "1.000000,0.830000,0.910000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/magenta_duelist.obj",
+            "meshPath": "Assets/Models/IonCourt/pulse.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -145,11 +145,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.891200,0.910400,0.792000",
+            "baseColorTint": "1.000000,0.934000,0.819000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/shield_pickup.obj",
+            "meshPath": "Assets/Models/IonCourt/crest.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -166,18 +166,18 @@
           "fields": {
             "position": "0.000000,0.000000,10.000000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "20.000000,2.000000,0.500000"
+            "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
-            "castShadows": "true",
+            "baseColorTint": "0.810000,0.820000,0.910000",
+            "castShadows": "false",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
-            "receiveShadows": "true",
+            "meshPath": "Assets/Models/IonCourt/north_stand.obj",
+            "receiveShadows": "false",
             "visible": "true"
           },
           "type": "MeshRenderer"
@@ -199,11 +199,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
+            "baseColorTint": "0.840000,0.890000,0.991000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/rail.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -226,11 +226,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
+            "baseColorTint": "0.840000,0.890000,0.991000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/rail.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -253,11 +253,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
+            "baseColorTint": "0.840000,0.890000,0.991000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/rail.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -329,18 +329,18 @@
         {
           "fields": {
             "position": "-7.500000,0.000000,7.500000",
-            "rotation": "0.000000,45.000000,0.000000",
+            "rotation": "0.000000,-45.000000,0.000000",
             "scale": "4.000000,2.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
+            "baseColorTint": "0.890000,0.899000,0.940000",
             "castShadows": "true",
-            "emissive": "0.040000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/wicket.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -356,18 +356,18 @@
         {
           "fields": {
             "position": "7.500000,0.000000,7.500000",
-            "rotation": "0.000000,-45.000000,0.000000",
+            "rotation": "0.000000,45.000000,0.000000",
             "scale": "4.000000,2.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
+            "baseColorTint": "0.890000,0.899000,0.940000",
             "castShadows": "true",
-            "emissive": "0.040000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/wicket.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -383,18 +383,18 @@
         {
           "fields": {
             "position": "-7.500000,0.000000,-7.500000",
-            "rotation": "0.000000,-45.000000,0.000000",
+            "rotation": "0.000000,45.000000,0.000000",
             "scale": "4.000000,2.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
+            "baseColorTint": "0.890000,0.899000,0.940000",
             "castShadows": "true",
-            "emissive": "0.040000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/wicket.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -410,18 +410,18 @@
         {
           "fields": {
             "position": "7.500000,0.000000,-7.500000",
-            "rotation": "0.000000,45.000000,0.000000",
+            "rotation": "0.000000,-45.000000,0.000000",
             "scale": "4.000000,2.000000,1.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.760000,0.840000,0.910000",
+            "baseColorTint": "0.890000,0.899000,0.940000",
             "castShadows": "true",
-            "emissive": "0.040000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/wicket.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -444,11 +444,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.614400,0.789600,0.896000",
+            "baseColorTint": "0.775000,0.964000,1.000000",
             "castShadows": "true",
-            "emissive": "0.060000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/rapids.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -471,11 +471,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.782400,0.711200,0.837200",
+            "baseColorTint": "1.000000,0.786000,0.916000",
             "castShadows": "true",
-            "emissive": "0.060000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/flare.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -490,7 +490,7 @@
       "components": [
         {
           "fields": {
-            "position": "-6.500000,0.000000,-4.500000",
+            "position": "-5.650000,0.000000,-4.050000",
             "rotation": "0.000000,-55.000000,0.000000",
             "scale": "3.000000,1.000000,0.650000"
           },
@@ -498,11 +498,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.614400,0.789600,0.896000",
+            "baseColorTint": "0.775000,0.964000,1.000000",
             "castShadows": "true",
-            "emissive": "0.040000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/rapids.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -517,7 +517,7 @@
       "components": [
         {
           "fields": {
-            "position": "6.500000,0.000000,4.500000",
+            "position": "5.650000,0.000000,4.050000",
             "rotation": "0.000000,-55.000000,0.000000",
             "scale": "3.000000,1.000000,0.650000"
           },
@@ -525,11 +525,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.782400,0.711200,0.837200",
+            "baseColorTint": "1.000000,0.786000,0.916000",
             "castShadows": "true",
-            "emissive": "0.040000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/arena_divider.obj",
+            "meshPath": "Assets/Models/IonCourt/flare.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -544,7 +544,7 @@
       "components": [
         {
           "fields": {
-            "position": "-6.800000,0.000000,6.400000",
+            "position": "-6.620000,0.000000,6.650000",
             "rotation": "0.000000,0.000000,0.000000",
             "scale": "0.700000,0.700000,0.700000"
           },
@@ -552,11 +552,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.934400,0.888800,0.820800",
+            "baseColorTint": "0.948000,0.941000,0.819000",
             "castShadows": "true",
-            "emissive": "0.180000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/shield_pickup.obj",
+            "meshPath": "Assets/Models/IonCourt/relay.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -571,7 +571,7 @@
       "components": [
         {
           "fields": {
-            "position": "6.800000,0.000000,6.400000",
+            "position": "6.620000,0.000000,6.650000",
             "rotation": "0.000000,0.000000,0.000000",
             "scale": "0.700000,0.700000,0.700000"
           },
@@ -579,11 +579,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "0.948000,0.941000,0.819000",
             "castShadows": "true",
-            "emissive": "0.180000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/shield_pickup.obj",
+            "meshPath": "Assets/Models/IonCourt/relay.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -598,7 +598,7 @@
       "components": [
         {
           "fields": {
-            "position": "-6.800000,0.000000,-6.400000",
+            "position": "-6.620000,0.000000,-6.650000",
             "rotation": "0.000000,0.000000,0.000000",
             "scale": "0.700000,0.700000,0.700000"
           },
@@ -606,11 +606,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "0.948000,0.941000,0.819000",
             "castShadows": "true",
-            "emissive": "0.180000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/shield_pickup.obj",
+            "meshPath": "Assets/Models/IonCourt/relay.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -625,7 +625,7 @@
       "components": [
         {
           "fields": {
-            "position": "6.800000,0.000000,-6.400000",
+            "position": "6.620000,0.000000,-6.650000",
             "rotation": "0.000000,0.000000,0.000000",
             "scale": "0.700000,0.700000,0.700000"
           },
@@ -633,11 +633,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "0.948000,0.941000,0.819000",
             "castShadows": "true",
-            "emissive": "0.180000",
+            "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/shield_pickup.obj",
+            "meshPath": "Assets/Models/IonCourt/relay.obj",
             "receiveShadows": "true",
             "visible": "true"
           },

@@ -99,6 +99,10 @@ namespace SparkEditor
         char m_newProjectDescription[512] = "";
         ProjectTemplate m_selectedTemplate = ProjectTemplate::Blank3D;
         std::string m_createError;
+        float m_templateWidth = 0.0f;
+        float m_templateHeight = 0.0f;
+        float m_templatePageHeight = 0.0f;
+        int m_templateColumns = 0;
 
         // Open project state
         std::string m_openError;

@@ -537,16 +537,29 @@ namespace SparkEditor
             return result;
         }
 
-        bool IsPortableProjectName(const std::string& value)
+        std::string_view ProjectNameError(const std::string& value)
         {
-            if (value.empty() || value.size() > 120 || !IsValidUtf8(value) || value == "." || value == ".." ||
-                value.front() == ' ' || value.back() == ' ' || value.back() == '.')
-                return false;
+            if (value.empty())
+            {
+                return "Enter a project name.";
+            }
+            if (value.size() > 120)
+            {
+                return "Shorten the project name to 120 UTF-8 bytes or fewer.";
+            }
+            if (!IsValidUtf8(value))
+            {
+                return "Enter a project name in valid UTF-8.";
+            }
+            if (value == "." || value == ".." || value.front() == ' ' || value.back() == ' ' || value.back() == '.')
+            {
+                return "Remove leading or trailing spaces and any trailing dots.";
+            }
             static constexpr std::string_view invalid = "\\/:*?\"<>|";
             for (unsigned char c : value)
             {
                 if (c < 0x20 || invalid.find(static_cast<char>(c)) != std::string_view::npos)
-                    return false;
+                    return "Remove control characters and any of \\ / : * ? \" < > | from the name.";
             }
 
             std::string stem = value;
@@ -564,7 +577,16 @@ namespace SparkEditor
                                                            "COM4", "COM5",   "COM6",   "COM7",   "COM8", "COM9", "LPT1",
                                                            "LPT2", "LPT3",   "LPT4",   "LPT5",   "LPT6", "LPT7", "LPT8",
                                                            "LPT9", "CLOCK$", "CONIN$", "CONOUT$"};
-            return !reserved.contains(stem);
+            if (reserved.contains(stem))
+            {
+                return "Choose another name. This name is reserved for a Windows device.";
+            }
+            return {};
+        }
+
+        bool IsPortableProjectName(const std::string& value)
+        {
+            return ProjectNameError(value).empty();
         }
 
         fs::path CreateOwnedStagingDirectory(const fs::path& destination)
@@ -787,6 +809,82 @@ namespace SparkEditor
     // ------------------------------------------------------------------
     // Project lifecycle
     // ------------------------------------------------------------------
+    ProjectDestination ProjectManager::InspectProjectDestination(const std::string& name,
+                                                                 std::string_view parentDirectory)
+    {
+        ProjectDestination result;
+        result.nameError = ProjectNameError(name);
+        if (parentDirectory.empty())
+        {
+            result.locationError = "Choose a parent folder.";
+        }
+        else if (parentDirectory.find('\0') != std::string_view::npos || !IsValidUtf8(parentDirectory))
+        {
+            result.locationError = "Choose a folder with a valid UTF-8 path.";
+        }
+        if (!result.FirstError().empty())
+        {
+            return result;
+        }
+
+        std::error_code ec;
+        fs::path destination;
+        try
+        {
+            // Match the path used for staging by both creation paths, including relative parents.
+            destination = fs::absolute(PathFromUtf8(parentDirectory) / PathFromUtf8(name), ec).lexically_normal();
+        }
+        catch (const std::exception&)
+        {
+            result.locationError = "Choose a valid parent folder.";
+            return result;
+        }
+        if (ec || destination.filename().empty())
+        {
+            result.locationError = "Could not resolve this location. Choose another parent folder.";
+            return result;
+        }
+
+        // A new folder tree is allowed. Stop at the first existing ancestor and follow
+        // directory links there, but treat even a dangling link at the destination as occupied.
+        for (auto path = destination;; path = path.parent_path())
+        {
+            const auto target = ExtendedLengthPath(path);
+            const auto status = fs::symlink_status(target, ec);
+            if (ec == std::errc::not_a_directory)
+            {
+                result.locationError = "Part of this location is a file. Choose a folder.";
+                return result;
+            }
+            if ((ec && ec != std::errc::no_such_file_or_directory) || !fs::status_known(status))
+            {
+                result.locationError = "Cannot inspect this location. Check the path and access permissions.";
+                return result;
+            }
+            if (fs::exists(status))
+            {
+                if (path == destination)
+                {
+                    result.nameError = "A file or folder already has this name. Change the name or location.";
+                }
+                else if (fs::is_directory(status) || (fs::is_symlink(status) && fs::is_directory(target, ec)))
+                {
+                    result.projectRoot = std::move(destination);
+                }
+                else
+                {
+                    result.locationError = "Part of this location is not a folder. Choose a different location.";
+                }
+                return result;
+            }
+            if (path == path.root_path())
+            {
+                result.locationError = "This location is unavailable. Choose an existing drive or folder.";
+                return result;
+            }
+        }
+    }
+
     bool ProjectManager::CreateProject(const std::string& projectName, const std::string& parentDirectory,
                                        ProjectTemplate templateType, const std::string& description)
     {

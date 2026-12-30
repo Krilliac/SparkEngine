@@ -11,31 +11,31 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 390007 |
-| **SparkEditor/Source** | 122122 |
-| **GameModules** | 185909 |
+| **SparkEngine/Source** | 390033 |
+| **SparkEditor/Source** | 122565 |
+| **GameModules** | 186703 |
 | **External services** | 13844 |
 | **Asset pipeline** | 6964 |
-| **Tests** | 356205 |
+| **Tests** | 358194 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1109068** |
+| **Total C++ (excl. ThirdParty)** | **~1112436** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1401 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2140 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1407 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2146 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 835 |
+| Test-bearing implementation files (.cpp/.mm) | 841 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
 
-Graphics contains 135667 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
+Graphics contains 135693 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
 
 ## SparkEngine/Source Breakdown
 
@@ -43,8 +43,8 @@ Graphics contains 135667 lines, or 34% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 135667 | 34.7% |
-| Engine (all subsystems) | 110378 | 28.3% |
+| Graphics | 135693 | 34.7% |
+| Engine (all subsystems) | 110378 | 28.2% |
 | Utils | 48389 | 12.4% |
 | Core | 39513 | 10.1% |
 | Physics | 13235 | 3.3% |
@@ -104,14 +104,14 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | `*Panel.h` class inventory | 64 |
-| Total editor lines | 122122 |
+| Total editor lines | 122565 |
 
 ## Testing Metrics
 
 | Metric | Count |
 |--------|------:|
-| Test files | 835 |
-| TEST() definitions | 11312 |
+| Test files | 841 |
+| TEST() definitions | 11342 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics
@@ -174,7 +174,7 @@ inventory is implementation evidence, not support certification.
 |------|------:|
 | `RenderGraph.h` | 1504 |
 | `Telemetry.h` | 1424 |
-| `GraphicsEngine.h` | 1375 |
+| `GraphicsEngine.h` | 1385 |
 | `OnlineServices.h` | 1338 |
 | `EngineSettings.h` | 1149 |
 | `DataTableSystem.h` | 1144 |
@@ -187,9 +187,9 @@ inventory is implementation evidence, not support certification.
 
 | File | Lines |
 |------|------:|
-| `SceneViewPanel.cpp` | 3651 |
 | `EditorUI.cpp` | 3602 |
-| `ProjectManager.cpp` | 2509 |
+| `SceneViewPanel.cpp` | 3014 |
+| `ProjectManager.cpp` | 2607 |
 | `HierarchyPanel.cpp` | 1952 |
 | `CollaborativeEditSession.cpp` | 1933 |
 | `BuildPipeline.cpp` | 1917 |

@@ -221,6 +221,8 @@ namespace SparkEditor
         ComPtr<ID3D11PixelShader> m_gridPS;
         ComPtr<ID3D11Buffer> m_studioFrameCB;
         ComPtr<ID3D11Buffer> m_studioObjectCB;
+        ComPtr<ID3D11Buffer> m_sceneBasicFrameCB;
+        ComPtr<ID3D11Buffer> m_sceneBasicObjectCB;
         ComPtr<ID3D11SamplerState> m_studioSampler;
         ComPtr<ID3D11Texture2D> m_fallbackWhiteTex;
         ComPtr<ID3D11ShaderResourceView> m_fallbackWhiteSRV;

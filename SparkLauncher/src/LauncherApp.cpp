@@ -17,7 +17,6 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
-#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -37,15 +36,6 @@ namespace SparkLauncher
             }
             std::memcpy(buffer, text.c_str(), text.size() + 1);
             return true;
-        }
-
-        /// Characters ProjectManager refuses in a project name (it is also a folder name).
-        bool HasForbiddenNameCharacter(std::string_view name)
-        {
-            constexpr std::string_view kForbidden = "\\/:*?\"<>|";
-            return std::any_of(
-                name.begin(), name.end(), [&](char c)
-                { return static_cast<unsigned char>(c) < 0x20 || kForbidden.find(c) != std::string_view::npos; });
         }
     } // namespace
 
@@ -216,15 +206,17 @@ namespace SparkLauncher
         {
             return;
         }
-        // BrowseForFolder returns active-code-page text on Windows, which
-        // fs::path(std::string) decodes. From here on the project is a path, and
-        // it only becomes text again as UTF-8 (ProjectManager, status line).
-        const fs::path folderPath(folder);
+        const auto folderPath = PathFromUtf8(folder);
+        if (!folderPath)
+        {
+            ReportStatus(folderPath.error(), true);
+            return;
+        }
         // A project directory contains a single .sparkproject file.
-        const fs::path chosen = FindLauncherProjectFile(folderPath);
+        const fs::path chosen = FindLauncherProjectFile(*folderPath);
         if (chosen.empty())
         {
-            ReportStatus("No .sparkproject file found in " + PathToUtf8(folderPath), true);
+            ReportStatus("No .sparkproject file found in " + folder, true);
         }
         else if (OpenAndRemember(PathToUtf8(chosen)))
         {
@@ -271,11 +263,16 @@ namespace SparkLauncher
         {
             return;
         }
-        const fs::path folderPath(folder);
-        const fs::path chosen = FindLauncherProjectFile(folderPath);
+        const auto folderPath = PathFromUtf8(folder);
+        if (!folderPath)
+        {
+            ReportStatus(folderPath.error(), true);
+            return;
+        }
+        const fs::path chosen = FindLauncherProjectFile(*folderPath);
         if (chosen.empty())
         {
-            ReportStatus("No .sparkproject file found in " + PathToUtf8(folderPath), true);
+            ReportStatus("No .sparkproject file found in " + folder, true);
             return;
         }
         const std::string chosenText = PathToUtf8(chosen);
@@ -307,6 +304,7 @@ namespace SparkLauncher
 
     void LauncherApp::RefreshTemplatePreview()
     {
+        m_viewState.projectError.clear();
         m_scenePreview = {};
         if (m_selectedTemplate < 0 || static_cast<std::size_t>(m_selectedTemplate) >= m_templates.size())
         {
@@ -323,50 +321,7 @@ namespace SparkLauncher
 
     NewProjectValidation LauncherApp::ValidateNewProject() const
     {
-        NewProjectValidation result;
-        result.templateError = m_scenePreview.blockingError;
-        const std::string_view nameText(m_form.name);
-        const std::string_view locationText(m_form.location);
-        if (nameText.empty())
-        {
-            result.nameError = "Name and location are required";
-        }
-        if (locationText.empty())
-        {
-            result.locationError = "Name and location are required";
-        }
-
-        // Both buffers are ImGui (UTF-8) text. fs::path(const char*) would read them as
-        // the active code page on Windows, and path::string() throws for characters
-        // outside it -- every frame, from whatever the user typed.
-        const auto name = PathFromUtf8(nameText);
-        const auto location = PathFromUtf8(locationText);
-        if (result.nameError.empty() && !name)
-        {
-            result.nameError = "Project name and location must be valid UTF-8 text";
-        }
-        if (result.locationError.empty() && !location)
-        {
-            result.locationError = "Project name and location must be valid UTF-8 text";
-        }
-        if (result.nameError.empty() && (HasForbiddenNameCharacter(nameText) || nameText.front() == ' ' ||
-                                         nameText.back() == ' ' || nameText.back() == '.'))
-        {
-            result.nameError = "Project name cannot contain \\ / : * ? \" < > | or begin or end with a space, or end "
-                               "with a dot";
-        }
-        if (!result.nameError.empty() || !result.locationError.empty())
-        {
-            return result;
-        }
-
-        result.projectRoot = *location / *name;
-        std::error_code existsError;
-        if (fs::exists(result.projectRoot, existsError))
-        {
-            result.nameError = "Project destination already exists: " + PathToUtf8(result.projectRoot);
-        }
-        return result;
+        return NewProjectValidation::Inspect(m_form, m_scenePreview);
     }
 
     void LauncherApp::BrowseNewProjectLocation()
@@ -374,10 +329,12 @@ namespace SparkLauncher
         std::string folder;
         if (SparkEditor::Utils::BrowseForFolder(folder, "Select Parent Folder"))
         {
-            // Active-code-page text from the dialog; the ImGui buffer holds UTF-8.
-            if (!CopyWhole(PathToUtf8(fs::path(folder)), m_form.location))
+            m_viewState.projectError.clear();
+            if (!CopyWhole(folder, m_form.location))
             {
-                ReportStatus("Selected folder path is too long", true);
+                m_form.location[0] = '\0';
+                m_viewState.focusProjectLocation = true;
+                m_viewState.projectError = "Choose a shorter folder path for this project.";
             }
         }
     }
@@ -394,24 +351,24 @@ namespace SparkLauncher
         const NewProjectValidation validation = ValidateNewProject();
         if (!validation.IsValid())
         {
-            ReportStatus(validation.FirstError(), true);
+            m_viewState.focusProjectName = !validation.nameError.empty();
+            m_viewState.focusProjectLocation = !m_viewState.focusProjectName && !validation.locationError.empty();
+            // Field errors are visible alongside their inputs. Repeat a late template failure here at the form.
+            if (!m_viewState.focusProjectName && !m_viewState.focusProjectLocation)
+            {
+                m_viewState.projectError = validation.templateError;
+            }
             return;
         }
         const TemplateEntry& tpl = m_templates[static_cast<std::size_t>(m_selectedTemplate)];
         const fs::path& projectRoot = validation.projectRoot;
 
-        std::error_code ec;
-        fs::create_directories(projectRoot.parent_path(), ec);
-        if (ec)
-        {
-            ReportStatus("Cannot create directory: " + ec.message(), true);
-            return;
-        }
-
+        // ProjectManager creates missing ancestors only after verifying the chosen package.
         auto projects = RecentHistory::Snapshot(m_recentProjectsFile, m_recentProjects);
         if (!m_projectManager->CreateProjectFromTemplate(m_form.name, PathToUtf8(projectRoot), tpl.directoryName))
         {
-            ReportStatus("CreateProjectFromTemplate failed for " + tpl.directoryName, true);
+            m_viewState.projectError = "Could not create " + tpl.directoryName +
+                                       ". Check the template files and write access to the selected folder.";
             return;
         }
 

@@ -1,0 +1,419 @@
+{
+  "schema_version": 1,
+  "module": "SparkGameMMO",
+  "title": "Shardhaven, regatta morning",
+  "blender_version": "5.2.1 LTS",
+  "material_tools": {
+    "Python": "3.12.10",
+    "NumPy": "2.5.2",
+    "Pillow": "12.3.0"
+  },
+  "author_script": {
+    "path": "Art/Blender/SparkGameMMO/Shardhaven/author.py",
+    "sha256": "a48a80a9c5ae130b96702e3c38b5b7fc1fba13c6ee1ae0b341d73e7224941ac5"
+  },
+  "source_files": [
+    {
+      "path": "Art/Blender/SparkGameMMO/Shardhaven/courier.py",
+      "sha256": "0cd762f8e6f0dab6cea52d91438602c15af28b9577219e5beb2e60d854201a1a"
+    },
+    {
+      "path": "Art/Blender/SparkGameMMO/Shardhaven/cutter.py",
+      "sha256": "e9f7c5e77f62cfa08503b475ebaf33e0a1d2fbbc84d6f398fa7cb97fdb9042bc"
+    },
+    {
+      "path": "Art/Blender/SparkGameMMO/Shardhaven/exchange.py",
+      "sha256": "23bf7de2ee6f809e17bcbaf12e81dd5d3d7ea1ba1a297ab6c5602672fe214336"
+    },
+    {
+      "path": "Art/Blender/SparkGameMMO/Shardhaven/export_shardhaven.py",
+      "sha256": "8a043d04d905590627435c5e0c0735d777f7b0efcdcacffd3bdb1484bc2196c5"
+    },
+    {
+      "path": "Art/Blender/SparkGameMMO/Shardhaven/horizon.py",
+      "sha256": "84898944ca77b7bd8efeab6f026318630e1e2fca2f785cf8c12127d5900ad36e"
+    },
+    {
+      "path": "Art/Blender/SparkGameMMO/Shardhaven/regatta.py",
+      "sha256": "6616a7ca76588ab8896980ea42fec304e1c411705e1e1891b597cce1aea5afd2"
+    },
+    {
+      "path": "Art/Blender/SparkGameMMO/Shardhaven/surface.py",
+      "sha256": "00c20085efea64f1acf8ae89f6615890e9d518a26df3052eb01aec6bef1b480d"
+    },
+    {
+      "path": "Art/Blender/SparkGameMMO/Shardhaven/workshop.py",
+      "sha256": "21366d539925c207d751ca2385c1bd96d1e58eb4fbdc8e9472ec1ceb0671ebbc"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/author_io.py",
+      "sha256": "2207664af19b9acf8bedd86b0a75cf77861fd5fa00cd0f0dfc434fb6e660ef80"
+    }
+  ],
+  "blend": {
+    "path": "Art/Blender/SparkGameMMO/Shardhaven/shardhaven.blend",
+    "sha256": "f22696c43b577874aba06fd305fa84b376bbc2137efe5b4f85c5fa80e0ca7f8e"
+  },
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0"
+  },
+  "assets": [
+    {
+      "name": "apricot_sky",
+      "triangles": 256,
+      "vertices": 256,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          -278.0,
+          -125.0,
+          -278.0
+        ],
+        [
+          278.0,
+          242.0,
+          278.0
+        ]
+      ],
+      "min_area_m2": 2503.842039851704,
+      "minimum_normal_dot": 0.9996982677107331,
+      "minimum_uv_area": 0.003905999999999993,
+      "obj_path": "Assets/Models/MMO/Shardhaven/apricot_sky.obj",
+      "obj_sha256": "e99524d4e8a648918553e79a605b35ef5fd2d85d30483f70f3dd74d695c0b5b9",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/apricot_sky.mtl",
+      "mtl_sha256": "010eaffe09545fb6e9e8cc16bee567227702bda3ea70c0e69af24c4286cc1ed3"
+    },
+    {
+      "name": "brokers_row",
+      "triangles": 16236,
+      "vertices": 10554,
+      "material_ranges": 17,
+      "bounds": [
+        [
+          -83.525002,
+          -0.06,
+          -10.245
+        ],
+        [
+          83.525002,
+          21.0968,
+          74.222588
+        ]
+      ],
+      "min_area_m2": 0.00022837853700003827,
+      "minimum_normal_dot": 0.9999993059915362,
+      "minimum_uv_area": 0.00022837853700003827,
+      "obj_path": "Assets/Models/MMO/Shardhaven/brokers_row.obj",
+      "obj_sha256": "0e5e4c5e9e3ff3661fd8f5e179fc893d58118145c7e323b2c0fa37d8ab77b622",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/brokers_row.mtl",
+      "mtl_sha256": "9be31d2a6f9e828584bce8817a94a6e0271d5363c11af5e688874f035d6279c8"
+    },
+    {
+      "name": "cloud_finch",
+      "triangles": 1676,
+      "vertices": 1054,
+      "material_ranges": 16,
+      "bounds": [
+        [
+          -59.217293,
+          11.04,
+          41.681499
+        ],
+        [
+          -25.133818,
+          24.439991,
+          59.209999
+        ]
+      ],
+      "min_area_m2": 0.0005000591400000298,
+      "minimum_normal_dot": 0.9999993170547181,
+      "minimum_uv_area": 0.0005000591400000298,
+      "obj_path": "Assets/Models/MMO/Shardhaven/cloud_finch.obj",
+      "obj_sha256": "36d12923ce1f55a59f1faca14f759acea46f3fbf4b363095c678564224f9b6db",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/cloud_finch.mtl",
+      "mtl_sha256": "3288958128d53d696951dee35b59a25a0e8d8b8b3399a5278a650222c3215a1c"
+    },
+    {
+      "name": "coast",
+      "triangles": 5784,
+      "vertices": 3130,
+      "material_ranges": 9,
+      "bounds": [
+        [
+          -236.758469,
+          -10.0,
+          -242.891006
+        ],
+        [
+          236.498825,
+          36.283451,
+          238.878296
+        ]
+      ],
+      "min_area_m2": 0.10585178232999048,
+      "minimum_normal_dot": 0.9999992333156763,
+      "minimum_uv_area": 0.10585178232999048,
+      "obj_path": "Assets/Models/MMO/Shardhaven/coast.obj",
+      "obj_sha256": "3f9eed9da5a577b9bb954f321317c13b1a0ba91669341167bc099b266e9436cd",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/coast.mtl",
+      "mtl_sha256": "7e162af75ab94e2c9f853cdcc537e30b0ced71347b54aa1348e953ba8afea9c7"
+    },
+    {
+      "name": "copse",
+      "triangles": 8636,
+      "vertices": 4826,
+      "material_ranges": 6,
+      "bounds": [
+        [
+          -71.96759,
+          -0.025,
+          -10.651776
+        ],
+        [
+          73.550003,
+          9.268123,
+          65.3498
+        ]
+      ],
+      "min_area_m2": 0.011744668120499388,
+      "minimum_normal_dot": 0.9999992313219522,
+      "minimum_uv_area": 0.011744668120499388,
+      "obj_path": "Assets/Models/MMO/Shardhaven/copse.obj",
+      "obj_sha256": "a2d2696fa737a0c249a8629266636c99ece511612e7e1cf662aa830999e9300c",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/copse.mtl",
+      "mtl_sha256": "09dff5cf51e1086b6363fa7f627406413079fac5b14b22914946dd4498f2b8fa"
+    },
+    {
+      "name": "courier",
+      "triangles": 2476,
+      "vertices": 1338,
+      "material_ranges": 15,
+      "bounds": [
+        [
+          -0.44276,
+          0.0,
+          -0.366373
+        ],
+        [
+          0.522,
+          1.957432,
+          0.287
+        ]
+      ],
+      "min_area_m2": 1.5339511999999973e-05,
+      "minimum_normal_dot": 0.9999993310463469,
+      "minimum_uv_area": 1.5339511999999973e-05,
+      "obj_path": "Assets/Models/MMO/Shardhaven/courier.obj",
+      "obj_sha256": "73143f97396bab24cd7680c80fa3e2c1bb18864bc3b5384f73d0639aab78385a",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/courier.mtl",
+      "mtl_sha256": "e115c6875e15e928742f17966388907e7f12601139644de554b46975db844bb6"
+    },
+    {
+      "name": "exchange",
+      "triangles": 3860,
+      "vertices": 2138,
+      "material_ranges": 15,
+      "bounds": [
+        [
+          -16.41,
+          -0.085,
+          38.950001
+        ],
+        [
+          16.41,
+          26.1544,
+          56.197178
+        ]
+      ],
+      "min_area_m2": 0.00013601589199985548,
+      "minimum_normal_dot": 0.9999992907788499,
+      "minimum_uv_area": 0.00013601589199985548,
+      "obj_path": "Assets/Models/MMO/Shardhaven/exchange.obj",
+      "obj_sha256": "60eefbc8c62a8c475986f6d2d46ae7a8626109c92d81f7e5079a942537a595b3",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/exchange.mtl",
+      "mtl_sha256": "0af9b6eed78248d1485f3eb360259cae7f78cc43759b2cb262e7be4a59d21cfd"
+    },
+    {
+      "name": "meadow",
+      "triangles": 2,
+      "vertices": 4,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          -100.0,
+          0.035,
+          -100.0
+        ],
+        [
+          100.0,
+          0.035,
+          100.0
+        ]
+      ],
+      "min_area_m2": 20000.0,
+      "minimum_normal_dot": 1.0,
+      "minimum_uv_area": 0.5,
+      "obj_path": "Assets/Models/MMO/Shardhaven/meadow.obj",
+      "obj_sha256": "75a13764f16a6592c0105585b923e9fe6c57cda320d90b1074355b7601d57916",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/meadow.mtl",
+      "mtl_sha256": "010eaffe09545fb6e9e8cc16bee567227702bda3ea70c0e69af24c4286cc1ed3"
+    },
+    {
+      "name": "plaza",
+      "triangles": 2,
+      "vertices": 4,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          -22.0,
+          0.035,
+          -22.0
+        ],
+        [
+          22.0,
+          0.035,
+          22.0
+        ]
+      ],
+      "min_area_m2": 968.0,
+      "minimum_normal_dot": 1.0,
+      "minimum_uv_area": 0.5,
+      "obj_path": "Assets/Models/MMO/Shardhaven/plaza.obj",
+      "obj_sha256": "bc74d1e5040b37afc5edcc79a351c2af4dc282368132cfe6d87bcdeab403f118",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/plaza.mtl",
+      "mtl_sha256": "010eaffe09545fb6e9e8cc16bee567227702bda3ea70c0e69af24c4286cc1ed3"
+    },
+    {
+      "name": "ranger",
+      "triangles": 766,
+      "vertices": 441,
+      "material_ranges": 9,
+      "bounds": [
+        [
+          -0.430813,
+          0.001,
+          -0.261
+        ],
+        [
+          0.430813,
+          2.344,
+          0.241568
+        ]
+      ],
+      "min_area_m2": 3.5068499999999924e-05,
+      "minimum_normal_dot": 0.9999993440880413,
+      "minimum_uv_area": 3.5068499999995593e-05,
+      "obj_path": "Assets/Models/MMO/Shardhaven/ranger.obj",
+      "obj_sha256": "ec4fedb28b9b4f8fc7cc5ebd68cf5110360ceb2185c3f0f808a0221bd2a36043",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/ranger.mtl",
+      "mtl_sha256": "339d8b3be12e98cfee7c5659d067a59ef3e6d3c499000f50ac2403d3c90ec4a6"
+    },
+    {
+      "name": "regatta",
+      "triangles": 10828,
+      "vertices": 6120,
+      "material_ranges": 14,
+      "bounds": [
+        [
+          -23.786961,
+          -0.02,
+          -9.764607
+        ],
+        [
+          23.787001,
+          8.985,
+          20.654999
+        ]
+      ],
+      "min_area_m2": 1.6775723999998724e-05,
+      "minimum_normal_dot": 0.9999992948080663,
+      "minimum_uv_area": 1.6775723999998724e-05,
+      "obj_path": "Assets/Models/MMO/Shardhaven/regatta.obj",
+      "obj_sha256": "1edfd4280e02492c3f8a806ffebbb93d8723a4be2b6ad6e9b6a8accb66c3455e",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/regatta.mtl",
+      "mtl_sha256": "5cdae76704fb5337b54e08125a96512e79d5982f409d04d0b0aefedca598b42f"
+    },
+    {
+      "name": "trader",
+      "triangles": 766,
+      "vertices": 441,
+      "material_ranges": 9,
+      "bounds": [
+        [
+          -0.430813,
+          0.001,
+          -0.290071
+        ],
+        [
+          0.430813,
+          2.119,
+          0.290071
+        ]
+      ],
+      "min_area_m2": 3.5068499999999924e-05,
+      "minimum_normal_dot": 0.9999993280777132,
+      "minimum_uv_area": 3.5068499999995593e-05,
+      "obj_path": "Assets/Models/MMO/Shardhaven/trader.obj",
+      "obj_sha256": "b577ac48ef2575062ad982a2e4882e02635bcc1e4346d455280391512b4139aa",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/trader.mtl",
+      "mtl_sha256": "410ab4fb57914629bfa853b519498dbadeb20dacd4fb495ec609c10fed26c665"
+    },
+    {
+      "name": "watch",
+      "triangles": 766,
+      "vertices": 441,
+      "material_ranges": 9,
+      "bounds": [
+        [
+          -0.430813,
+          0.001,
+          -0.261
+        ],
+        [
+          0.430813,
+          2.164,
+          0.217793
+        ]
+      ],
+      "min_area_m2": 3.5068499999999924e-05,
+      "minimum_normal_dot": 0.9999994112991433,
+      "minimum_uv_area": 3.506849999999765e-05,
+      "obj_path": "Assets/Models/MMO/Shardhaven/watch.obj",
+      "obj_sha256": "b40ad14db3a3d618be908816be74604ff527d91009eb8506d3277698603c12ac",
+      "mtl_path": "Assets/Models/MMO/Shardhaven/watch.mtl",
+      "mtl_sha256": "024618b238bdb801307a2167855f6fe0d46c6a7e61c1259613e818e1d7d3f555"
+    }
+  ],
+  "surfaces": [
+    {
+      "path": "Assets/Materials/MMO/Shardhaven/apricot_sky.json",
+      "sha256": "91b6dfc3dcfb2c218f1b71ac16353cd2e6fdcfa12707cc3acd0d16af87eb5323"
+    },
+    {
+      "path": "Assets/Materials/MMO/Shardhaven/meadow.json",
+      "sha256": "86d872d80edf9652756cc85e16f45af3a82de5083bffa6bb23ae1001d92f1922"
+    },
+    {
+      "path": "Assets/Materials/MMO/Shardhaven/plaza.json",
+      "sha256": "faf8c9a6c746ff8554b652d94e6997a58358d381b8527b8612c37e49b3927344"
+    },
+    {
+      "path": "Assets/Textures/MMO/Shardhaven/apricot_sky.png",
+      "sha256": "f9c6602cb83ff6ad6379b583246039487edb9ea0f33ad6a77e40da8be33d5365"
+    },
+    {
+      "path": "Assets/Textures/MMO/Shardhaven/meadow.png",
+      "sha256": "ee9a94adfa1b6ae13471778348787c4d7dd521fc098fe96672a6c5dca3d09a27"
+    },
+    {
+      "path": "Assets/Textures/MMO/Shardhaven/plaza.png",
+      "sha256": "55162fe39bfa8df7ea982010952228a8e2fb8e440859fd85ba8ab3b62819edbb"
+    },
+    {
+      "path": "Assets/Textures/MMO/Shardhaven/plaza_n.png",
+      "sha256": "2dd6ede8c9429cb790af0ddd2cd820f370dbb36f31634d16d3bc4678c0aa3b1c"
+    }
+  ]
+}

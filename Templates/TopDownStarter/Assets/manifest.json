@@ -68,10 +68,194 @@
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
       "sha256": "9c8d61f2ff2a652b209e08d407b3151c8369fd88bbe782c9e4d5b373d95eac65"
+    },
+    {
+      "path": "Materials/switchyard.json",
+      "kind": "PBR material descriptor",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/export_switchyard.py",
+      "sha256": "fee84942db8f7dc815a014634c3a94910c47f98953a55b5c707c26f93e13fb97"
+    },
+    {
+      "path": "Models/Switchyard/baffle.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "366144334e5888df5617eb600345438c0fc8551405802b7c0b74af8293f802de"
+    },
+    {
+      "path": "Models/Switchyard/baffle.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "7433da6883de1766e364f50d497d215202ae260f4f1e79bbfe3ad6b4934340cb"
+    },
+    {
+      "path": "Models/Switchyard/charger.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "c60906898bd2c571582b895ce83dbdb4f6be1bc7a8bb51e141db56cfad2644ca"
+    },
+    {
+      "path": "Models/Switchyard/charger.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "8119f267c21df0a2d05c6c052a35964f52017237be88212e22815b98d99f0e11"
+    },
+    {
+      "path": "Models/Switchyard/court.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "5a7c6c8a38c2b80e577f5466b7cfbf04d56870a86b9e5b961ba1b13f291081fc"
+    },
+    {
+      "path": "Models/Switchyard/court.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "39427115934dad73a3683fb4dd46eeeeb1d1abda6472f4b0de0408033fe010a1"
+    },
+    {
+      "path": "Models/Switchyard/express.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "7bd9263d720e975c0d890d89692631f1fdf59212f983ad9e691d88342453ee3b"
+    },
+    {
+      "path": "Models/Switchyard/express.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "80896460de7bc55ffb2bbbd3774277cd6327f703be5e79dbc7d36100717205a2"
+    },
+    {
+      "path": "Models/Switchyard/flux.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "441662c730cfe439a7f7a106b8efe87b4cb3515d7fd9ad42d6c1f9d9d3f8ee60"
+    },
+    {
+      "path": "Models/Switchyard/flux.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "6694b2c6f75e939824a166100182784e1e50a137d9e9009c562de57e393db767"
+    },
+    {
+      "path": "Models/Switchyard/kite.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "c03573f80a3cbd57cde028cf112366062890fa6aa8a05ecb124cb886155f57ed"
+    },
+    {
+      "path": "Models/Switchyard/kite.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "ee49c848df62f8b7cd8a39427aabb0ae0727448cd227834ad314f77f81925720"
+    },
+    {
+      "path": "Models/Switchyard/marquee.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "eec7711379069bb5bb752d40ab926a33a0001412a6eef9049656accc49688165"
+    },
+    {
+      "path": "Models/Switchyard/marquee.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "cdbb0c7916a2ab3f6eac7a28b7b43f5b4861453ed87f8cf25f0c54b7c05bc4a4"
+    },
+    {
+      "path": "Models/Switchyard/north.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "4416d2a3370de1b01febc868e975f848f89df0ab2a0d0b111be4aa495d297301"
+    },
+    {
+      "path": "Models/Switchyard/north.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "e05e4f6088005f728304ff9f725facf85f393fa88fa0646fc82beaa4d4a2e09d"
+    },
+    {
+      "path": "Models/Switchyard/razor.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "d99f0e5039634b4fbc1cd824ea00655a5205c2dcc49f3da4d7bfcb557fa45ed7"
+    },
+    {
+      "path": "Models/Switchyard/razor.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "500e8048b38db28755d84143cb39c8054bda663764b49c34c1e971081747c406"
+    },
+    {
+      "path": "Models/Switchyard/south.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "c3d75a47813889ec1f1340289458d28c3738e9e6b8b14e0feaccfb7e795e0f44"
+    },
+    {
+      "path": "Models/Switchyard/south.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "d4b85315e3e2e03f2aa9636143461315eb7ae4faea34eeb2c67d4d2fa17d25ed"
+    },
+    {
+      "path": "Models/Switchyard/terminal.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "d1502ad6ee665238d293257b9497c2971d682d1e8567b048206151a5a19b47a9"
+    },
+    {
+      "path": "Models/Switchyard/terminal.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "886f12e688afbb463af8c6204a2a7f53889feb20f2312c098113483fd1a21ffb"
+    },
+    {
+      "path": "Models/Switchyard/tower.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "af9b8f7d042332951bf1daa582efdcd74c8119c6bb9873ae6b59a24368d787fd"
+    },
+    {
+      "path": "Models/Switchyard/tower.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "52d765700c164b03cb9e8c7a0503454c813159c7618b3bb8dc3cbdb7ae0e47d6"
+    },
+    {
+      "path": "Models/Switchyard/uplink.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "aec430c915f3b243b255745f4b6f0a5243fe310b1d3c83e8f99b9a08dd685130"
+    },
+    {
+      "path": "Models/Switchyard/uplink.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "50fdc20cf5ac230e56fc63664d05a7c5785e17d591f2ac76fec97c3a44b7c078"
+    },
+    {
+      "path": "Models/Switchyard/west.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "dbcc1d3dc3f56ab11e5051b33408ee47e546a01f777bc04029eb67528ab32d03"
+    },
+    {
+      "path": "Models/Switchyard/west.obj",
+      "kind": "triangulated Wavefront model",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/author.py",
+      "sha256": "0ca374a4cc1a7d6351e16ece4c462e584167a5a7fff5fc6ea0b7cb4e86eaba3e"
+    },
+    {
+      "path": "Textures/Switchyard/nightshift.png",
+      "kind": "court and city atlas",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/surface.py",
+      "sha256": "53941cf1e95ea4220433e910b00cbab9f447ab82bddeaf1269aeee2e77da4020"
+    },
+    {
+      "path": "Textures/Switchyard/nightshift_n.png",
+      "kind": "court normal map",
+      "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/surface.py",
+      "sha256": "f67294dd26b719c4b0f6ad6dbe50c88396b15e4bf7a6dfb76ea7a7027fc71157"
     }
   ],
-  "enginePrimitives": [
-    "__spark_primitive_ground__.obj"
-  ],
-  "notes": "The reflected scene uses repository-original authored OBJ/MTL models; the built-in ground primitive remains for the world floor, and the atlas provides complementary UI and sprite art."
+  "enginePrimitives": [],
+  "notes": "Switchyard 09 uses its own playing surface, skyline, vehicles, hunter and pilot. The original Wavefront models, HUD sheet and reference atlas remain available."
 }

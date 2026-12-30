@@ -4,6 +4,24 @@
   "description": "Area scenes, sculpted Shardhaven props, town square kit, plaza and character meshes used by the MMO world setup and engine systems. Each entry records the asset hash and provenance rule.",
   "references": [
     {
+      "path": "Assets/Materials/MMO/Shardhaven/apricot_sky.json",
+      "sha256": "91b6dfc3dcfb2c218f1b71ac16353cd2e6fdcfa12707cc3acd0d16af87eb5323",
+      "kind": "material (JSON)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Materials/MMO/Shardhaven/meadow.json",
+      "sha256": "86d872d80edf9652756cc85e16f45af3a82de5083bffa6bb23ae1001d92f1922",
+      "kind": "material (JSON)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Materials/MMO/Shardhaven/plaza.json",
+      "sha256": "faf8c9a6c746ff8554b652d94e6997a58358d381b8527b8612c37e49b3927344",
+      "kind": "material (JSON)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
       "path": "Assets/Models/MMO/Kit/guild_waystone.obj",
       "sha256": "c4a68ad9b585f69e6ff68e051f074a9ad8af7ac975fb976b4f9196b506e125d7",
       "kind": "Blender kit prop (OBJ + MTL)",
@@ -56,6 +74,84 @@
       "sha256": "8624ef089ede795c71f62784658e29b9c6a29809d7d546a032a33444605afa7d",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "mmo-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/apricot_sky.obj",
+      "sha256": "e99524d4e8a648918553e79a605b35ef5fd2d85d30483f70f3dd74d695c0b5b9",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/brokers_row.obj",
+      "sha256": "0e5e4c5e9e3ff3661fd8f5e179fc893d58118145c7e323b2c0fa37d8ab77b622",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/cloud_finch.obj",
+      "sha256": "36d12923ce1f55a59f1faca14f759acea46f3fbf4b363095c678564224f9b6db",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/coast.obj",
+      "sha256": "3f9eed9da5a577b9bb954f321317c13b1a0ba91669341167bc099b266e9436cd",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/copse.obj",
+      "sha256": "a2d2696fa737a0c249a8629266636c99ece511612e7e1cf662aa830999e9300c",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/courier.obj",
+      "sha256": "73143f97396bab24cd7680c80fa3e2c1bb18864bc3b5384f73d0639aab78385a",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/exchange.obj",
+      "sha256": "60eefbc8c62a8c475986f6d2d46ae7a8626109c92d81f7e5079a942537a595b3",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/meadow.obj",
+      "sha256": "75a13764f16a6592c0105585b923e9fe6c57cda320d90b1074355b7601d57916",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/plaza.obj",
+      "sha256": "bc74d1e5040b37afc5edcc79a351c2af4dc282368132cfe6d87bcdeab403f118",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/ranger.obj",
+      "sha256": "ec4fedb28b9b4f8fc7cc5ebd68cf5110360ceb2185c3f0f808a0221bd2a36043",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/regatta.obj",
+      "sha256": "1edfd4280e02492c3f8a806ffebbb93d8723a4be2b6ad6e9b6a8accb66c3455e",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/trader.obj",
+      "sha256": "b577ac48ef2575062ad982a2e4882e02635bcc1e4346d455280391512b4139aa",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
+    },
+    {
+      "path": "Assets/Models/MMO/Shardhaven/watch.obj",
+      "sha256": "b40ad14db3a3d618be908816be74604ff527d91009eb8506d3277698603c12ac",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "mmo-shardhaven"
     },
     {
       "path": "Assets/Models/MMO/alchemy_shop.obj",

@@ -15,6 +15,7 @@
 #include <vector>
 #include <span>
 #include <memory>
+#include <filesystem>
 #include <functional>
 #include <cstdint>
 #include <mutex>
@@ -102,6 +103,20 @@ namespace SparkEditor
         bool valid = true; ///< False if project directory no longer exists
     };
 
+    /// Read-only result for the editor and launcher's UTF-8 project forms.
+    struct ProjectDestination
+    {
+        std::filesystem::path projectRoot; ///< Absolute normalized destination when valid.
+        std::string nameError;
+        std::string locationError;
+
+        [[nodiscard]] bool IsValid() const
+        {
+            return nameError.empty() && locationError.empty() && !projectRoot.empty();
+        }
+        [[nodiscard]] const std::string& FirstError() const { return nameError.empty() ? locationError : nameError; }
+    };
+
     /**
  * @brief Project management system
  *
@@ -128,6 +143,10 @@ namespace SparkEditor
         void Shutdown();
 
         // --- Project lifecycle ---
+        /// Checks existing ancestors without creating them or probing write access.
+        /// The result is a snapshot. Creation still checks the destination and owns all writes.
+        [[nodiscard]] static ProjectDestination InspectProjectDestination(const std::string& name,
+                                                                          std::string_view parentDirectory);
         bool CreateProject(const std::string& projectName, const std::string& parentDirectory,
                            ProjectTemplate templateType = ProjectTemplate::Blank3D,
                            const std::string& description = "");

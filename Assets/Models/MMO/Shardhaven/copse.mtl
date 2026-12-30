@@ -1,0 +1,23 @@
+newmtl Quay_leaf
+Kd 0.560784 0.650980 0.341176
+illum 2
+
+newmtl Quay_moss
+Kd 0.266667 0.466667 0.337255
+illum 2
+
+newmtl Quay_olive
+Kd 0.384314 0.423529 0.247059
+illum 2
+
+newmtl Quay_pine
+Kd 0.121569 0.309804 0.325490
+illum 2
+
+newmtl Quay_teal
+Kd 0.074510 0.376471 0.364706
+illum 2
+
+newmtl Quay_wood
+Kd 0.372549 0.207843 0.188235
+illum 2

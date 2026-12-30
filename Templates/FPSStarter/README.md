@@ -27,7 +27,7 @@ These mappings apply when a compatible host supplies the input and graphics adap
 - `Enter`: reset the target, player, weapon, and round
 - `Escape`: release the mouse
 
-The module uses `TemplateRuntimeScene` and `Spark::ModuleLog` rather than duplicating reflected scene append logic or private logging macros. It configures both the camera-relative 2.5D world-sprite HUD from `Assets/fps_starter_runtime_sheet.png` and an `OnImGui` tactical overlay driven by `Spark::Ui::Sdk` runtime theme tokens when ImGui is active. The starter uses a kinematic controller. It reads movement speed from `CharacterControllerComponent` and uses the authored 0.30 m radius plus 0.08 m skin in its local sweep.
+The module uses `TemplateRuntimeScene` and `Spark::ModuleLog` rather than duplicating reflected scene append logic or private logging macros. The native HUD uses a camera-relative target card at the upper left and a magazine card below the rifle at the lower right. Each shot spends one of eight slots. A hit removes one of four target segments. The cards show reload, empty and reset prompts without a font dependency. An ImGui host supplies theme accents, reserve ammunition, hit feedback and a controls legend. The starter uses a kinematic controller. It reads movement speed from `CharacterControllerComponent` and uses the authored 0.30 m radius plus 0.08 m skin in its local sweep.
 
 ## Deterministic behavior checkpoints
 
@@ -62,4 +62,4 @@ Build the new copy against SDK 17. The source template can run the tour without 
 
 ## Runtime asset sheet
 
-`Assets/fps_starter_runtime_sheet.png` is the normalized 3x3 sprite sheet referenced by the module's crosshair, ammo, health, target, and victory HUD setup. `Assets/runtime_sheet.json` gives nine fixed, named 418x418 source rectangles with transparent gutters. The source mirrors that version-1 grid through named constants; update those constants together with the descriptor if the sheet contract changes. The larger atlas remains concept and reference art.
+`Assets/fps_starter_runtime_sheet.png` supplies the crosshair, rifle and reload sprites. `Assets/runtime_sheet.json` records the 3x3 grid of padded 418x418 cells. The separate `Assets/Textures/Breakwater/range_hud.png` holds the gauge lettering, symbols and segment masks. The layout uses the arena's 68-degree vertical field of view. If you change that lens, update the projection in `Source/BreakwaterHud.h` too. The larger atlas remains concept and reference art.

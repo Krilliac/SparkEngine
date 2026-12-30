@@ -5,6 +5,7 @@
 
 #include "MMOWorldSetup.h"
 #include "MMOLandmarks.h"
+#include "Shardhaven.h"
 #include "MMOClientStateCodec.h"
 
 #include <Spark/AreaServerTypes.h>
@@ -680,7 +681,8 @@ namespace MMO
 
         auto spawnProp = [&](const char* name, const std::string& meshPath, const DirectX::XMFLOAT3& pos,
                              const DirectX::XMFLOAT3& rotDeg, const DirectX::XMFLOAT3& scale,
-                             const DirectX::XMFLOAT4& tint, float emissive = 0.0f) -> uint32_t
+                             const DirectX::XMFLOAT4& tint, float emissive = 0.0f, const char* material = "",
+                             bool castShadows = true) -> uint32_t
         {
             const uint32_t rawId = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
             const float posArr[3]{pos.x, pos.y, pos.z};
@@ -688,8 +690,8 @@ namespace MMO
             const float scaleArr[3]{scale.x, scale.y, scale.z};
             const float tintArr[4]{tint.x, tint.y, tint.z, tint.w};
             Spark::NativeDiagnostics::WorldSetTransform(*world, rawId, posArr, rotArr, scaleArr);
-            Spark::NativeDiagnostics::WorldSetMeshProperties(*world, rawId, meshPath, "", tintArr, emissive, true,
-                                                             true);
+            Spark::NativeDiagnostics::WorldSetMeshProperties(*world, rawId, meshPath, material, tintArr, emissive, true,
+                                                             castShadows);
             Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, rawId, m_showcaseNonce, lifetimeToken);
             m_showcaseEntities.push_back(rawId);
             return rawId;
@@ -710,16 +712,25 @@ namespace MMO
             m_showcaseEntities.push_back(m_showcaseCameraEntity);
         }
 
-        // 2. Ground stone plaza & surrounding meadow courtyard (Assets/Models/Plane.obj).
+        // 2. Retain the biome anchors and top elevations of the original plaza and meadow.
         const std::string planeMesh = "Assets/Models/Plane.obj";
-        m_showcaseMeadowEntity = spawnProp("MMO_CourtyardMeadow", planeMesh, {0.0f, -0.06f, 4.0f}, {0.0f, 0.0f, 0.0f},
-                                           {200.0f, 1.0f, 200.0f}, AreaMeadowTint(1));
-        m_showcasePlazaEntity = spawnProp("MMO_TownSquarePlaza", planeMesh, {0.0f, -0.035f, 4.0f}, {0.0f, 0.0f, 0.0f},
-                                          {44.0f, 1.0f, 44.0f}, AreaPlazaTint(1));
+        m_showcaseMeadowEntity =
+            spawnProp("MMO_CourtyardMeadow", "Assets/Models/MMO/Shardhaven/meadow.obj", {0, -0.06f, 4}, {}, {1, 1, 1},
+                      AreaMeadowTint(1), 0.12f, "Assets/Materials/MMO/Shardhaven/meadow.json");
+        m_showcasePlazaEntity =
+            spawnProp("MMO_TownSquarePlaza", "Assets/Models/MMO/Shardhaven/plaza.obj", {0, -0.035f, 4}, {}, {1, 1, 1},
+                      AreaPlazaTint(1), 0.16f, "Assets/Materials/MMO/Shardhaven/plaza.json");
 
-        // 3. Central Town Fountain (local Y in [-1, 1] -> pos.y = scale.y places base on plaza).
-        spawnProp("MMO_CentralFountain", "Assets/Models/MMO/fountain.obj", {0.0f, 1.85f, 2.0f}, {0.0f, 0.0f, 0.0f},
-                  {2.05f, 1.85f, 2.05f}, {0.58f, 0.76f, 0.92f, 1.0f}, 0.12f);
+        // The new geometry is world-aligned. Keep the nearest roofs beyond the hero's travel envelope.
+        for (const auto& item : Shardhaven::Quayside)
+        {
+            spawnProp(item.name, item.path, {}, {}, {1, 1, 1}, {item.value, item.value, item.value, 1}, item.emissive,
+                      item.material, item.castShadows);
+        }
+
+        // 3. Keep the rim clear of the TownSquare spawn at (0, 0). The mesh spans +/-1.5 m.
+        spawnProp("MMO_CentralFountain", "Assets/Models/MMO/fountain.obj", {0, 1.12f, 2}, {}, {0.95f, 1.12f, 0.95f},
+                  {0.58f, 0.76f, 0.92f, 1.0f}, 0.12f);
 
         // 4. Grand Guild Hall flanked by faction banners and stone pillars.
         spawnProp("MMO_GrandGuildHall", "Assets/Models/MMO/guild_hall.obj", {0.0f, 5.35f, 24.0f}, {0.0f, 180.0f, 0.0f},
@@ -842,25 +853,34 @@ namespace MMO
         }
 
         // 10. NPC Vendors, Guild Guards, and Class-Colored Adventurer Characters (Assets/Models/character.obj).
-        const std::string charMesh = "Assets/Models/character.obj";
-        m_showcaseLocalHeroEntity = spawnProp("MMO_Hero_LocalChampion", charMesh, {0.0f, 0.02f, -3.5f},
-                                              {0.0f, 0.0f, 0.0f}, {1.15f, 1.15f, 1.15f}, {0.24f, 0.58f, 0.96f, 1.0f});
-        spawnProp("MMO_NPC_MasterBlacksmith", charMesh, {10.2f, 0.02f, 2.3f}, {0.0f, -100.0f, 0.0f},
-                  {1.12f, 1.12f, 1.12f}, {0.88f, 0.46f, 0.20f, 1.0f});
-        spawnProp("MMO_NPC_ArchAlchemist", charMesh, {-10.0f, 0.02f, 3.2f}, {0.0f, 110.0f, 0.0f}, {1.05f, 1.08f, 1.05f},
-                  {0.68f, 0.36f, 0.88f, 1.0f});
-        spawnProp("MMO_NPC_Quartermaster", charMesh, {-8.2f, 0.02f, 8.3f}, {0.0f, 140.0f, 0.0f}, {1.08f, 1.08f, 1.08f},
-                  {0.94f, 0.78f, 0.26f, 1.0f});
-        spawnProp("MMO_NPC_GuildGuard_Left", charMesh, {-3.0f, 0.02f, 17.5f}, {0.0f, 180.0f, 0.0f},
-                  {1.15f, 1.18f, 1.15f}, {0.76f, 0.80f, 0.88f, 1.0f});
-        spawnProp("MMO_NPC_GuildGuard_Right", charMesh, {3.0f, 0.02f, 17.5f}, {0.0f, 180.0f, 0.0f},
-                  {1.15f, 1.18f, 1.15f}, {0.76f, 0.80f, 0.88f, 1.0f});
-        spawnProp("MMO_Adventurer_Mage", charMesh, {10.8f, 0.02f, 11.2f}, {0.0f, 45.0f, 0.0f}, {1.05f, 1.05f, 1.05f},
-                  {0.26f, 0.84f, 0.92f, 1.0f});
-        spawnProp("MMO_Adventurer_Ranger", charMesh, {3.8f, 0.02f, 4.6f}, {0.0f, 25.0f, 0.0f}, {1.06f, 1.06f, 1.06f},
-                  {0.28f, 0.78f, 0.40f, 1.0f});
-        spawnProp("MMO_Adventurer_Warrior", charMesh, {-3.4f, 0.02f, 1.4f}, {0.0f, 65.0f, 0.0f}, {1.14f, 1.14f, 1.14f},
-                  {0.88f, 0.26f, 0.28f, 1.0f});
+        // Static residents keep their class-coloured bodies. Attach matching guild accessories
+        // at the same pose when the hub is created, with the same owner and teardown path.
+        const auto dressResident = [&](const char* name, const char* attire, const DirectX::XMFLOAT3& pos,
+                                       const DirectX::XMFLOAT3& rotDeg, const DirectX::XMFLOAT3& scale,
+                                       const DirectX::XMFLOAT4& tint)
+        {
+            spawnProp(name, "Assets/Models/character.obj", pos, rotDeg, scale, tint);
+            const std::string garment = std::string(name) + "_Attire";
+            spawnProp(garment.c_str(), attire, pos, rotDeg, scale, {1, 1, 1, 1}, 0.09f);
+        };
+        m_showcaseLocalHeroEntity = spawnProp("MMO_Hero_LocalChampion", "Assets/Models/MMO/Shardhaven/courier.obj",
+                                              {0.0f, 0.02f, -3.5f}, {}, {1, 1, 1}, {1, 1, 1, 1}, 0.14f);
+        dressResident("MMO_NPC_MasterBlacksmith", "Assets/Models/MMO/Shardhaven/trader.obj", {10.2f, 0.02f, 2.3f},
+                      {0.0f, -100.0f, 0.0f}, {1.12f, 1.12f, 1.12f}, {0.88f, 0.46f, 0.20f, 1.0f});
+        dressResident("MMO_NPC_ArchAlchemist", "Assets/Models/MMO/Shardhaven/ranger.obj", {-10.0f, 0.02f, 3.2f},
+                      {0.0f, 110.0f, 0.0f}, {1.05f, 1.08f, 1.05f}, {0.68f, 0.36f, 0.88f, 1.0f});
+        dressResident("MMO_NPC_Quartermaster", "Assets/Models/MMO/Shardhaven/trader.obj", {-8.2f, 0.02f, 8.3f},
+                      {0.0f, 140.0f, 0.0f}, {1.08f, 1.08f, 1.08f}, {0.94f, 0.78f, 0.26f, 1.0f});
+        dressResident("MMO_NPC_GuildGuard_Left", "Assets/Models/MMO/Shardhaven/watch.obj", {-3.0f, 0.02f, 17.5f},
+                      {0.0f, 180.0f, 0.0f}, {1.15f, 1.18f, 1.15f}, {0.76f, 0.80f, 0.88f, 1.0f});
+        dressResident("MMO_NPC_GuildGuard_Right", "Assets/Models/MMO/Shardhaven/watch.obj", {3.0f, 0.02f, 17.5f},
+                      {0.0f, 180.0f, 0.0f}, {1.15f, 1.18f, 1.15f}, {0.76f, 0.80f, 0.88f, 1.0f});
+        dressResident("MMO_Adventurer_Mage", "Assets/Models/MMO/Shardhaven/ranger.obj", {10.8f, 0.02f, 11.2f},
+                      {0.0f, 45.0f, 0.0f}, {1.05f, 1.05f, 1.05f}, {0.26f, 0.84f, 0.92f, 1.0f});
+        dressResident("MMO_Adventurer_Ranger", "Assets/Models/MMO/Shardhaven/trader.obj", {3.8f, 0.02f, 4.6f},
+                      {0.0f, 25.0f, 0.0f}, {1.06f, 1.06f, 1.06f}, {0.28f, 0.78f, 0.40f, 1.0f});
+        dressResident("MMO_Adventurer_Warrior", "Assets/Models/MMO/Shardhaven/watch.obj", {-3.4f, 0.02f, 1.4f},
+                      {0.0f, 65.0f, 0.0f}, {1.14f, 1.14f, 1.14f}, {0.88f, 0.26f, 0.28f, 1.0f});
 
         m_showcaseBuilt = true;
     }
@@ -955,9 +975,10 @@ namespace MMO
 
                 if (inWorldView && hasLocalPlayer)
                 {
+                    const auto rig = Shardhaven::Follow(heroX, heroZ);
                     eyeX = heroX;
-                    eyeY = heroY + 13.5f;
-                    eyeZ = heroZ - 22.0f;
+                    eyeY = heroY + rig.height;
+                    eyeZ = heroZ - rig.distance;
                     targetX = heroX;
                     targetY = heroY + 2.0f;
                     targetZ = heroZ + 3.5f;

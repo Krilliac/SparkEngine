@@ -1,0 +1,63 @@
+newmtl Quay_brass
+Kd 0.749020 0.454902 0.196078
+illum 2
+
+newmtl Quay_clay
+Kd 0.894118 0.454902 0.274510
+illum 2
+
+newmtl Quay_copper
+Kd 0.564706 0.258824 0.172549
+illum 2
+
+newmtl Quay_edge
+Kd 0.811765 0.717647 0.564706
+illum 2
+
+newmtl Quay_flax
+Kd 1.000000 0.858824 0.494118
+illum 2
+
+newmtl Quay_gold
+Kd 0.968627 0.701961 0.282353
+illum 2
+
+newmtl Quay_ivory
+Kd 1.000000 0.976471 0.858824
+illum 2
+
+newmtl Quay_lead
+Kd 0.254902 0.231373 0.286275
+illum 2
+
+newmtl Quay_light
+Kd 1.000000 0.796078 0.309804
+illum 2
+
+newmtl Quay_oak
+Kd 0.564706 0.250980 0.164706
+illum 2
+
+newmtl Quay_pale
+Kd 1.000000 0.960784 0.756863
+illum 2
+
+newmtl Quay_silk
+Kd 0.921569 0.239216 0.298039
+illum 2
+
+newmtl Quay_teal
+Kd 0.074510 0.376471 0.364706
+illum 2
+
+newmtl Quay_warm
+Kd 1.000000 0.925490 0.749020
+illum 2
+
+newmtl Quay_wine
+Kd 0.615686 0.145098 0.254902
+illum 2
+
+newmtl Quay_wood
+Kd 0.372549 0.207843 0.188235
+illum 2

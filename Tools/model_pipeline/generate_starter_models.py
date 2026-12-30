@@ -1032,12 +1032,8 @@ def sync_template_asset_manifests(root: Path, records: list[ModelRecord]) -> Non
                 lock_key = f"{template_name}/Assets/{relative}"
                 locked_assets[lock_key] = digest
 
-        manifest["enginePrimitives"] = ["__spark_primitive_ground__.obj"]
-        manifest["notes"] = (
-            "The reflected scene uses repository-original authored OBJ/MTL models; "
-            "the built-in ground primitive remains for the world floor, and the atlas "
-            "provides complementary UI and sprite art."
-        )
+        # Scene authors own enginePrimitives and notes. Rebuilding the shared model
+        # library does not change the scene's floor, material or other primitives.
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     lock["assets"] = dict(sorted(locked_assets.items()))

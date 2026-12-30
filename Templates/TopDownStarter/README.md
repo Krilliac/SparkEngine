@@ -1,7 +1,6 @@
 # TopDownStarter
 
-A top-down arena skirmish with bounded movement, pan/zoom follow camera, pursuing enemy combat, an energy upgrade,
-live feedback, and restart.
+Pilot the mint service robot on Switchyard 09, a rooftop transfer deck above a neon rail interchange. One red twin-rotor hunter pursues you across four striped baffles.
 
 This installed-SDK example keeps bounded movement, pickup, enemy pursuit/combat, win, health, and restart rules in a
 deterministic public API while a complete runtime bridge loads and renders the reflected scene. The hunter drone attacks
@@ -20,6 +19,8 @@ Load `TopDownStarter.dll` through `spark.modules.json`; the scene is `Scenes/Ski
 
 ## Controls
 
+Hold a movement key to face a direction and press **Shift** to dash up to two metres. Dashes recharge in 1.5 seconds.
+
 - `W`, `A`, `S`, `D`: normalized player movement; the camera follows the player
 - Arrow keys: pan the camera around its follow target
 - `Q` / `E`: zoom in / out
@@ -29,13 +30,26 @@ Load `TopDownStarter.dll` through `spark.modules.json`; the scene is `Scenes/Ski
 
 ## Playable loop
 
-1. Move northwest and press `F` near the hovering energy cell. It restores 25 health and raises attack damage from 20
+1. Move forward along the cyan chevrons and press **F** at the gold ring. It restores 25 health and raises attack damage from 20
    to 30, reducing the hits needed to destroy the drone.
-2. Keep moving as the hunter drone pursues. It deals 12 damage at most once every 0.8 seconds while in contact range.
+2. Use the striped baffles for cover. The hunter navigates around them and the uncollected cell. It deals 12 damage at most once every 0.8 seconds while in contact range.
 3. Press `Space` within attack range until the drone is defeated, then use `R` to replay the encounter.
 
 The camera-relative HUD uses three cards: round state on the left, enemy health/visibility in the center, and energy
 upgrade state on the right. It switches to objective and restart art for victory or defeat.
+
+## Playing on the roof
+
+The red hunter brightens when a shot is available within 2.5 metres. The baffles and the uncollected
+cell block shots. Taking the cell opens the centre lane. A dash stopped immediately by a barrier
+keeps its charge. The follow camera scales its offset and limits pan as you zoom to keep the pilot in view.
+
+The `Switchyard 09` marquee opts the scene into these rules. Keep the four `Switchyard` baffles at
+quarter-turn rotations and use their X and Z scales to set their footprint. The original stock scene
+has no such marquee. Its movement, camera and four-model F2 tour remain available in earlier projects.
+
+The source checkout contains the editable master and export instructions in
+`Art/Blender/StarterTemplates/TopDownStarter/README.md`.
 
 ## License and assets
 
@@ -44,11 +58,11 @@ See the SparkEngine root license and the package asset provenance files.
 ## Showcase tour
 
 Press **F2** to visit Supply Cache, Sensor Station, and Uplink Dais in order.
-The fourth press resumes the regular camera and simulation. The six display props stay in the scene until unload.
+The fourth press resumes the regular camera and simulation. Each shot replaces its pair of temporary props. Returning to gameplay removes the last pair.
 Use `GetShowcase()` for the authored poses and atmosphere, and `GetShowcaseView()` and `GetShowcaseSeconds()`
 to inspect the active shot and its elapsed time.
 
-For the textured floor, badge, and entry cue, run
+For the optional shared badge and entry cue, run
 `python tools/pbr/stage_showcase.py TopDownStarter <new-project-directory>` from the engine checkout.
 Build the new copy against SDK 17. The source template can run the tour without the shared media.
 

@@ -121,27 +121,21 @@ namespace SparkLauncher
     };
 
     /// @brief Live validation of the New Project form, recomputed from the buffers every frame.
-    struct NewProjectValidation
+    struct NewProjectValidation : SparkEditor::ProjectDestination
     {
-        std::filesystem::path projectRoot; ///< location / name; empty while either field is invalid.
-        std::string nameError;             ///< Why the name cannot be used; empty when it can.
-        std::string locationError;         ///< Why the location cannot be used; empty when it can.
-
         std::string templateError; ///< Missing required files for the selected template.
 
-        /// @brief True when the form can be submitted.
-        [[nodiscard]] bool IsValid() const
+        [[nodiscard]] static NewProjectValidation Inspect(const NewProjectForm& form,
+                                                          const TemplateScenePreview& preview)
         {
-            return nameError.empty() && locationError.empty() && templateError.empty() && !projectRoot.empty();
+            return {SparkEditor::ProjectManager::InspectProjectDestination(form.name, form.location),
+                    preview.blockingError};
         }
-        /// @brief The message to show for a disabled Create button (name first).
+
+        [[nodiscard]] bool IsValid() const { return ProjectDestination::IsValid() && templateError.empty(); }
         [[nodiscard]] const std::string& FirstError() const
         {
-            if (!nameError.empty())
-            {
-                return nameError;
-            }
-            return locationError.empty() ? templateError : locationError;
+            return ProjectDestination::FirstError().empty() ? templateError : ProjectDestination::FirstError();
         }
     };
 

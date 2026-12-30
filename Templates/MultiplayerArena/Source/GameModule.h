@@ -118,33 +118,33 @@ class MultiplayerArenaModule final : public Spark::IModule
                                         {{{"Cyan Equipment Bay",
                                            {-4.7694f, 3.9302f, -6.2708f, 34.0f, -26.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Cyan Equipment Screen",
-                                              "Assets/Models/arena_divider.obj",
-                                              {-7.3f, 0.0f, -1.8f, 0.0f, 90.0f, 0.0f, 2.2f, 1.0f, 1.1f},
-                                              {0.22f, 0.72f, 0.9f, 1.0f}},
+                                              "Assets/Models/IonCourt/rapids.obj",
+                                              {-7.65f, 0.0f, -1.8f, 0.0f, 90.0f, 0.0f, 2.2f, 1.0f, 0.68f},
+                                              {0.89f, 0.99f, 1.0f, 1.0f}},
                                              {"Cyan Equipment Cell",
-                                              "Assets/Models/shield_pickup.obj",
+                                              "Assets/Models/IonCourt/crest.obj",
                                               {-6.6f, 0.05f, -1.8f, 0.0f, 0.0f, 0.0f, 0.8f, 0.8f, 0.8f},
-                                              {0.22f, 0.72f, 0.9f, 1.0f}}}}},
+                                              {1.0f, 0.96f, 0.9f, 1.0f}}}}},
                                           {"Magenta Equipment Bay",
-                                           {4.7694f, 3.9302f, -2.6708f, 34.0f, 26.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {4.7694f, 3.9302f, 6.2708f, 34.0f, 154.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Magenta Equipment Screen",
-                                              "Assets/Models/arena_divider.obj",
-                                              {7.3f, 0.0f, 1.8f, 0.0f, 90.0f, 0.0f, 2.2f, 1.0f, 1.1f},
-                                              {0.86f, 0.32f, 0.62f, 1.0f}},
+                                              "Assets/Models/IonCourt/flare.obj",
+                                              {7.65f, 0.0f, 1.8f, 0.0f, 90.0f, 0.0f, 2.2f, 1.0f, 0.68f},
+                                              {1.0f, 0.88f, 0.95f, 1.0f}},
                                              {"Magenta Equipment Cell",
-                                              "Assets/Models/shield_pickup.obj",
+                                              "Assets/Models/IonCourt/crest.obj",
                                               {6.6f, 0.05f, 1.8f, 0.0f, 0.0f, 0.0f, 0.8f, 0.8f, 0.8f},
-                                              {0.86f, 0.32f, 0.62f, 1.0f}}}}},
+                                              {1.0f, 0.96f, 0.9f, 1.0f}}}}},
                                           {"Spectator Gantry",
                                            {-2.1806f, 4.2802f, 4.2292f, 34.0f, 26.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Spectator Gantry Rail",
-                                              "Assets/Models/arena_divider.obj",
+                                              "Assets/Models/IonCourt/wicket.obj",
                                               {0.0f, 0.0f, 8.7f, 0.0f, 0.0f, 0.0f, 4.0f, 0.8f, 1.0f},
-                                              {0.18f, 0.27f, 0.4f, 1.0f}},
+                                              {0.89f, 0.92f, 1.0f, 1.0f}},
                                              {"Spectator Signal Beacon",
-                                              "Assets/Models/shield_pickup.obj",
-                                              {0.0f, 0.75f, 8.7f, 0.0f, 0.0f, 0.0f, 0.65f, 0.65f, 0.65f},
-                                              {0.95f, 0.64f, 0.24f, 1.0f}}}}}}}};
+                                              "Assets/Models/IonCourt/crest.obj",
+                                              {0.0f, 0.86f, 8.7f, 0.0f, 0.0f, 0.0f, 0.65f, 0.65f, 0.65f},
+                                              {1.0f, 0.96f, 0.9f, 1.0f}}}}}}}};
         return stage;
     }
 
@@ -160,9 +160,9 @@ class MultiplayerArenaModule final : public Spark::IModule
     {
         // These are normalized key colors with up to two stops of gain.
         const auto& key = stage.keyColor;
-        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy &&
-               stage.hour >= 0.0f && stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f &&
-               key.x >= 0.0f && key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
+        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy && stage.hour >= 0.0f &&
+               stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f && key.x >= 0.0f &&
+               key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
                (key.x > 0.0f || key.y > 0.0f || key.z > 0.0f);
     }
 
@@ -714,6 +714,10 @@ class MultiplayerArenaModule final : public Spark::IModule
         m_cyanEntity = m_scene->FindEntity(m_session, "Cyan Player");
         m_magentaEntity = m_scene->FindEntity(m_session, "Magenta Player");
         m_shieldEntity = m_scene->FindEntity(m_session, "Shield Pickup");
+        for (std::size_t i = 0; i < kCoverNames.size(); ++i)
+        {
+            m_coverEntities[i] = m_scene->FindEntity(m_session, kCoverNames[i]);
+        }
         Spark::TemplateTransform camera{};
         return m_scene->HasCamera(m_session, m_cameraEntity) &&
                m_scene->GetTransform(m_session, m_cameraEntity, camera) && IsValidPose(camera) &&
@@ -733,6 +737,113 @@ class MultiplayerArenaModule final : public Spark::IModule
     static constexpr float ArenaLimit = 9.0f;
     static constexpr float AttackRangeSquared = 9.0f;
 
+    // The court pieces are drawn as unit XZ footprints. Read their transforms
+    // through the scene service so moving or rescaling a panel also moves its cover.
+    static constexpr std::array kCoverNames{
+        "Cyan Midfield Cover",    "Magenta Midfield Cover", "Southwest Cover",        "Northeast Cover",
+        "Northwest Corner Pylon", "Northeast Corner Pylon", "Southwest Corner Pylon", "Southeast Corner Pylon"};
+    static constexpr float PlayerRadius = 0.65f;
+
+    struct Cover
+    {
+        float x, z, halfX, halfZ, cosine, sine;
+
+        // Test both local axes and the segment normal. A parallel strike
+        // beside the panel remains clear without a reciprocal direction.
+        [[nodiscard]] bool Blocks(const Spark::TemplateTransform& a, const Spark::TemplateTransform& b) const
+        {
+            const float dx = (b.posX - a.posX) * 0.5f;
+            const float dz = (b.posZ - a.posZ) * 0.5f;
+            const float mx = a.posX + dx - x;
+            const float mz = a.posZ + dz - z;
+            const float u = dx * cosine - dz * sine;
+            const float v = dx * sine + dz * cosine;
+            return std::abs(mx * cosine - mz * sine) <= halfX + std::abs(u) &&
+                   std::abs(mx * sine + mz * cosine) <= halfZ + std::abs(v) &&
+                   std::abs(mx * dz - mz * dx) <= halfX * std::abs(v) + halfZ * std::abs(u);
+        }
+
+        // Closest point on the oriented footprint. Preserve tangential motion
+        // along the face and roll around the end of the panel.
+        bool Separate(float& worldX, float& worldZ) const
+        {
+            const float u = (worldX - x) * cosine - (worldZ - z) * sine;
+            const float v = (worldX - x) * sine + (worldZ - z) * cosine;
+            float dx = u - std::clamp(u, -halfX, halfX);
+            float dz = v - std::clamp(v, -halfZ, halfZ);
+            const float distanceSq = dx * dx + dz * dz;
+            if (distanceSq >= PlayerRadius * PlayerRadius - 1e-6f)
+            {
+                return false;
+            }
+
+            if (distanceSq > 1e-8f)
+            {
+                const float adjustment = PlayerRadius / std::sqrt(distanceSq) - 1.0f;
+                dx *= adjustment;
+                dz *= adjustment;
+            }
+            else if (halfX - std::abs(u) < halfZ - std::abs(v))
+            {
+                dx = std::copysign(halfX + PlayerRadius, u) - u;
+            }
+            else
+            {
+                dz = std::copysign(halfZ + PlayerRadius, v) - v;
+            }
+            worldX += cosine * dx + sine * dz;
+            worldZ += cosine * dz - sine * dx;
+            return true;
+        }
+    };
+
+    void ReadCover()
+    {
+        m_coverCount = 0;
+        for (const auto id : m_coverEntities)
+        {
+            Spark::TemplateTransform pose{};
+            if (id == Spark::InvalidTemplateEntity || !m_scene->GetTransform(m_session, id, pose) ||
+                !m_scene->HasMeshRenderer(m_session, id) || !IsValidPose(pose))
+            {
+                continue;
+            }
+
+            const float yaw = pose.rotY * (std::numbers::pi_v<float> / 180.0f);
+            m_cover[m_coverCount++] = {pose.posX,          pose.posZ,     pose.scaleX * 0.5f,
+                                       pose.scaleZ * 0.5f, std::cos(yaw), std::sin(yaw)};
+        }
+    }
+
+    void MoveOnCourt(Spark::TemplateTransform& pose, float dx, float dz) const
+    {
+        // Even at the 250 ms input cap, each step is smaller than half a player radius.
+        const int steps = std::max(1, static_cast<int>(std::ceil(std::hypot(dx, dz) / 0.25f)));
+        for (int step = 0; step < steps; ++step)
+        {
+            float x = pose.posX + dx / static_cast<float>(steps);
+            float z = pose.posZ + dz / static_cast<float>(steps);
+            // A pylon can push into the perimeter. Settle both constraints,
+            // keeping the last valid position if this step cannot fit.
+            for (int pass = 0; pass < 6; ++pass)
+            {
+                x = std::clamp(x, -ArenaLimit, ArenaLimit);
+                z = std::clamp(z, -ArenaLimit, ArenaLimit);
+                bool corrected = false;
+                for (std::size_t i = 0; i < m_coverCount; ++i)
+                {
+                    corrected = m_cover[i].Separate(x, z) || corrected;
+                }
+                if (!corrected)
+                {
+                    pose.posX = x;
+                    pose.posZ = z;
+                    break;
+                }
+            }
+        }
+    }
+
     std::vector<NetPlayer>::iterator FindPlayer(uint32_t playerId)
     {
         return std::find_if(m_players.begin(), m_players.end(),
@@ -747,6 +858,8 @@ class MultiplayerArenaModule final : public Spark::IModule
 
     void ResetRuntimeHandles()
     {
+        m_coverEntities.fill(Spark::InvalidTemplateEntity);
+        m_coverCount = 0;
         m_cameraEntity = Spark::InvalidTemplateEntity;
         m_cyanEntity = Spark::InvalidTemplateEntity;
         m_magentaEntity = Spark::InvalidTemplateEntity;
@@ -871,8 +984,7 @@ class MultiplayerArenaModule final : public Spark::IModule
         Spark::TemplateTransform transform{};
         if (m_scene->GetTransform(m_session, entity, transform))
         {
-            transform.posX = std::clamp(transform.posX + x * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
-            transform.posZ = std::clamp(transform.posZ + z * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
+            MoveOnCourt(transform, x * PlayerMoveSpeed * deltaTime, z * PlayerMoveSpeed * deltaTime);
             m_scene->SetTransform(m_session, entity, transform);
         }
     }
@@ -888,7 +1000,18 @@ class MultiplayerArenaModule final : public Spark::IModule
         }
         const float x = cyan.posX - magenta.posX;
         const float z = cyan.posZ - magenta.posZ;
-        return x * x + z * z <= AttackRangeSquared;
+        if (!(x * x + z * z <= AttackRangeSquared))
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < m_coverCount; ++i)
+        {
+            if (m_cover[i].Blocks(cyan, magenta))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     void UpdateRuntimeInput(float deltaTime)
@@ -915,6 +1038,7 @@ class MultiplayerArenaModule final : public Spark::IModule
         }
         m_controlsLegendHeld = legendDown;
 
+        ReadCover();
         float cyanX = 0.0f;
         float cyanZ = 0.0f;
         if (m_scene->IsKeyDown('W'))
@@ -1108,6 +1232,9 @@ class MultiplayerArenaModule final : public Spark::IModule
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     MatchState m_match;
     std::vector<NetPlayer> m_players;
+    std::array<Spark::TemplateEntityId, kCoverNames.size()> m_coverEntities{};
+    std::array<Cover, kCoverNames.size()> m_cover{};
+    std::size_t m_coverCount = 0;
     Spark::TemplateTransform m_cyanSpawn{};
     Spark::TemplateTransform m_magentaSpawn{};
     Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;

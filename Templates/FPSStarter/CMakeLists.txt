@@ -15,6 +15,7 @@ find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
 set(GAME_SOURCES
     Source/GameModule.cpp
     Source/GameModule.h
+    Source/BreakwaterHud.h
 )
 
 spark_add_game_module(FPSStarter ${GAME_SOURCES})

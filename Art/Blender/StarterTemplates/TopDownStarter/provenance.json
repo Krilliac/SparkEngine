@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "template": "TopDownStarter",
+  "title": "Switchyard 09",
+  "blender_version": "5.2.1 LTS",
+  "material_tools": {
+    "Python": "3.12.10",
+    "NumPy": "2.5.2",
+    "Pillow": "12.3.0"
+  },
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0",
+    "line_endings": "LF"
+  },
+  "author_script": {
+    "path": "Art/Blender/StarterTemplates/TopDownStarter/author.py",
+    "sha256": "b533981b73ec5599f6fbf9d87c3ba43764baed86ea94fe548a4df2a8575656ce"
+  },
+  "blend": {
+    "path": "Art/Blender/StarterTemplates/TopDownStarter/switchyard.blend",
+    "sha256": "6ec0a50306a261586748b547be5e84f412600e47dfe36817c7947a4dcebbfe58"
+  },
+  "source_files": [
+    {
+      "path": "Art/Blender/StarterTemplates/TopDownStarter/canvas.py",
+      "sha256": "41c430d530f097bcfb5cf665d897ba8c36470de91f6b2f12ea2059db83e77287"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/TopDownStarter/city.py",
+      "sha256": "cf9478edf3d7c479ff48d08058309c5af59669e96f76282cc680a6959e98b1f6"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/TopDownStarter/depot.py",
+      "sha256": "76d6ea7538d52726fe52e558d5ec5dc263efd54e732564abd6742be9a8fe3045"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/TopDownStarter/export_switchyard.py",
+      "sha256": "0dec14778b5f424b6d18aa331a30cff4d3356d3c401b7db13aa04df37aadf61b"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/TopDownStarter/fighters.py",
+      "sha256": "75b12846f5395b86059de8c52791243480ddfca2d91cc8536a9a0b7fa08d1680"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/TopDownStarter/layout.py",
+      "sha256": "88433a3ce1e0fc5d663b147f766ed0f525a2c0eb530fd74bbe81ee177662229b"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/TopDownStarter/placement.py",
+      "sha256": "6d7e2025ac203eb9fa754659d07374210c304689a788728ac5207a88a2c9e514"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/TopDownStarter/surface.py",
+      "sha256": "f3a65916bdb690e64b31328be6f939f41cf9c9a014f22b91e085331f02511684"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/reexport.py",
+      "sha256": "c28da51f901e04f9783f5e1a786130bbc79de6db2f386f23b36bf7c9fad41ec1"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/author_io.py",
+      "sha256": "2207664af19b9acf8bedd86b0a75cf77861fd5fa00cd0f0dfc434fb6e660ef80"
+    }
+  ],
+  "inputs": [],
+  "runtime_assets": [
+    {
+      "path": "Templates/TopDownStarter/Assets/Materials/switchyard.json",
+      "sha256": "fee84942db8f7dc815a014634c3a94910c47f98953a55b5c707c26f93e13fb97"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/baffle.mtl",
+      "sha256": "366144334e5888df5617eb600345438c0fc8551405802b7c0b74af8293f802de"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/baffle.obj",
+      "sha256": "7433da6883de1766e364f50d497d215202ae260f4f1e79bbfe3ad6b4934340cb"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/charger.mtl",
+      "sha256": "c60906898bd2c571582b895ce83dbdb4f6be1bc7a8bb51e141db56cfad2644ca"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/charger.obj",
+      "sha256": "8119f267c21df0a2d05c6c052a35964f52017237be88212e22815b98d99f0e11"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/court.mtl",
+      "sha256": "5a7c6c8a38c2b80e577f5466b7cfbf04d56870a86b9e5b961ba1b13f291081fc"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/court.obj",
+      "sha256": "39427115934dad73a3683fb4dd46eeeeb1d1abda6472f4b0de0408033fe010a1"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/express.mtl",
+      "sha256": "7bd9263d720e975c0d890d89692631f1fdf59212f983ad9e691d88342453ee3b"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/express.obj",
+      "sha256": "80896460de7bc55ffb2bbbd3774277cd6327f703be5e79dbc7d36100717205a2"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/flux.mtl",
+      "sha256": "441662c730cfe439a7f7a106b8efe87b4cb3515d7fd9ad42d6c1f9d9d3f8ee60"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/flux.obj",
+      "sha256": "6694b2c6f75e939824a166100182784e1e50a137d9e9009c562de57e393db767"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/kite.mtl",
+      "sha256": "c03573f80a3cbd57cde028cf112366062890fa6aa8a05ecb124cb886155f57ed"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/kite.obj",
+      "sha256": "ee49c848df62f8b7cd8a39427aabb0ae0727448cd227834ad314f77f81925720"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/marquee.mtl",
+      "sha256": "eec7711379069bb5bb752d40ab926a33a0001412a6eef9049656accc49688165"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/marquee.obj",
+      "sha256": "cdbb0c7916a2ab3f6eac7a28b7b43f5b4861453ed87f8cf25f0c54b7c05bc4a4"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/north.mtl",
+      "sha256": "4416d2a3370de1b01febc868e975f848f89df0ab2a0d0b111be4aa495d297301"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/north.obj",
+      "sha256": "e05e4f6088005f728304ff9f725facf85f393fa88fa0646fc82beaa4d4a2e09d"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/razor.mtl",
+      "sha256": "d99f0e5039634b4fbc1cd824ea00655a5205c2dcc49f3da4d7bfcb557fa45ed7"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/razor.obj",
+      "sha256": "500e8048b38db28755d84143cb39c8054bda663764b49c34c1e971081747c406"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/south.mtl",
+      "sha256": "c3d75a47813889ec1f1340289458d28c3738e9e6b8b14e0feaccfb7e795e0f44"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/south.obj",
+      "sha256": "d4b85315e3e2e03f2aa9636143461315eb7ae4faea34eeb2c67d4d2fa17d25ed"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/terminal.mtl",
+      "sha256": "d1502ad6ee665238d293257b9497c2971d682d1e8567b048206151a5a19b47a9"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/terminal.obj",
+      "sha256": "886f12e688afbb463af8c6204a2a7f53889feb20f2312c098113483fd1a21ffb"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/tower.mtl",
+      "sha256": "af9b8f7d042332951bf1daa582efdcd74c8119c6bb9873ae6b59a24368d787fd"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/tower.obj",
+      "sha256": "52d765700c164b03cb9e8c7a0503454c813159c7618b3bb8dc3cbdb7ae0e47d6"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/uplink.mtl",
+      "sha256": "aec430c915f3b243b255745f4b6f0a5243fe310b1d3c83e8f99b9a08dd685130"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/uplink.obj",
+      "sha256": "50fdc20cf5ac230e56fc63664d05a7c5785e17d591f2ac76fec97c3a44b7c078"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/west.mtl",
+      "sha256": "dbcc1d3dc3f56ab11e5051b33408ee47e546a01f777bc04029eb67528ab32d03"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Models/Switchyard/west.obj",
+      "sha256": "0ca374a4cc1a7d6351e16ece4c462e584167a5a7fff5fc6ea0b7cb4e86eaba3e"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Textures/Switchyard/nightshift.png",
+      "sha256": "53941cf1e95ea4220433e910b00cbab9f447ab82bddeaf1269aeee2e77da4020"
+    },
+    {
+      "path": "Templates/TopDownStarter/Assets/Textures/Switchyard/nightshift_n.png",
+      "sha256": "f67294dd26b719c4b0f6ad6dbe50c88396b15e4bf7a6dfb76ea7a7027fc71157"
+    }
+  ]
+}

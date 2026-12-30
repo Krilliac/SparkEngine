@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*837 test-bearing `.cpp`/`.mm` files, 11312 source-level test definitions*
+*843 test-bearing `.cpp`/`.mm` files, 11342 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1500,6 +1500,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestMetalRayTracing` | 16 |
 | `TestMetalRayTracingLive` | 10 |
 | `TestMmoLumenreach` | 12 |
+| `TestMmoShardhaven` | 5 |
 | `TestModSystem` | 9 |
 | `TestModuleABI` | 39 |
 | `TestModuleABIDiagnostics` | 6 |
@@ -1795,6 +1796,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestTimerManager` | 11 |
 | `TestTimerManagerReal` | 19 |
 | `TestTimerReal` | 6 |
+| `TestTopDownSwitchyard` | 8 |
 | `TestTransientBufferAllocator` | 10 |
 | `TestTransientBufferAllocatorPhaseX` | 14 |
 | `TestTutorialSystem` | 22 |
@@ -1852,6 +1854,10 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave14PortableOBJ` | 6 |
 | `TestWave14RtsBattlefield` | 3 |
 | `TestWave14Streaming` | 8 |
+| `TestWave15Arena` | 4 |
+| `TestWave15FpsHud` | 6 |
+| `TestWave15Project` | 5 |
+| `TestWave15SceneShading` | 2 |
 | `TestWave2AnimAiSubsystems` | 17 |
 | `TestWave2EditorAndLauncher` | 21 |
 | `TestWave2GamesAndMMO` | 16 |

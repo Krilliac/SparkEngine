@@ -1,0 +1,11 @@
+{
+  "name": "Switchyard 09",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/Switchyard/nightshift.png",
+  "normal": "Assets/Textures/Switchyard/nightshift_n.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.724
+}

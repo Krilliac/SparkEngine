@@ -9,6 +9,22 @@
 
 namespace SparkLauncher
 {
+    /// Consume an explicit focus request once, even when this form starts below the fold.
+    template <std::size_t N> bool ProjectInput(const char* id, char (&text)[N], bool& focus, bool reflow)
+    {
+        if (focus)
+        {
+            ImGui::SetKeyboardFocusHere();
+        }
+        const bool changed = ImGui::InputText(id, text, N);
+        if (focus || (reflow && ImGui::IsItemActive() && !ImGui::IsItemVisible()))
+        {
+            ImGui::SetScrollHereY(0.25f);
+            focus = false;
+        }
+        return changed;
+    }
+
     // Render on the UI thread, then filter the list and pass this frame's input to GalleryKeyboard.
     template <std::size_t N>
     Spark::Ui::SearchFieldNavigation GallerySearch(const char* id, std::array<char, N>& text,
@@ -23,7 +39,8 @@ namespace SparkLauncher
             (void)navigation.Apply(GalleryCommand::FocusSearch, 0);
         }
         ImGui::BeginGroup();
-        if (navigation.focusSearch)
+        const bool reveal = navigation.focusSearch;
+        if (reveal)
         {
             ImGui::SetKeyboardFocusHere();
             navigation.focusSearch = false;
@@ -34,6 +51,10 @@ namespace SparkLauncher
             navigation.selected = -1;
         }
         ImGui::EndGroup();
+        if (reveal)
+        {
+            ImGui::SetScrollHereY(0.0f);
+        }
         if (focused && (search.active || (!io.WantTextInput && !ImGui::IsAnyItemActive())) &&
             ImGui::IsKeyPressed(ImGuiKey_Escape, false))
         {

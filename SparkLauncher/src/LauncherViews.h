@@ -230,6 +230,20 @@ namespace SparkLauncher
         }
     } // namespace LauncherLayout
 
+    /// Last visible layout. Scrolling by hand should not snap back to the selection every frame.
+    struct TemplateGridState
+    {
+        int selected = -1;
+        int templateIndex = -1;
+        int columns = 0;
+        float height = 0.0f;
+        float width = 0.0f;
+        float pageHeight = 0.0f;
+        float rowPitch = 0.0f;
+        bool reflow = false;
+        bool pendingReveal = false;
+    };
+
     /// @brief Transient page state that only the views read and write (search text, filter, pending confirm).
     struct LauncherViewState
     {
@@ -239,7 +253,10 @@ namespace SparkLauncher
         GalleryCategory templateCategory = GalleryCategory::All;
         GalleryNavigation projectNavigation;
         GalleryNavigation templateNavigation;
+        TemplateGridState templateGrid;
         bool focusProjectName = false;
+        bool focusProjectLocation = false;
+        std::string projectError;
         bool hideMissing = false;        ///< Hide missing project entries when ticked.
         std::string pendingRemovalPath;  ///< Recent-project path awaiting the remove confirmation.
         std::string pendingRemovalName;  ///< Display name shown in the remove confirmation.

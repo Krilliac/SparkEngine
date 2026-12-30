@@ -105,18 +105,9 @@ void GraphicsEngine::UpdateBasicConstants(const XMMATRIX& world, const XMMATRIX&
     }
 }
 
-void GraphicsEngine::UpdateFrameConstants(const XMMATRIX& view, const XMMATRIX& proj, const XMFLOAT3& cameraPos)
+PerFrameConstants GraphicsEngine::MakeBasicFrameConstants(const XMMATRIX& view, const XMMATRIX& proj,
+                                                          const XMFLOAT3& cameraPos) const
 {
-    // Store per-frame camera state for system queries (e.g. ClusteredLightCulling)
-    m_frameViewMatrix = view;
-    m_frameProjMatrix = proj;
-    m_frameCameraPos = cameraPos;
-
-    if (!m_basicFrameConstantBuffer || !m_context)
-    {
-        return;
-    }
-
     PerFrameConstants frameConstants = {};
     frameConstants.ViewMatrix = XMMatrixTranspose(view);
     frameConstants.ProjectionMatrix = XMMatrixTranspose(proj);
@@ -141,7 +132,22 @@ void GraphicsEngine::UpdateFrameConstants(const XMMATRIX& view, const XMMATRIX& 
     frameConstants.DirectionalLightColor = m_envLightingSet ? m_envLightColor : XMFLOAT3(1.0f, 0.97f, 0.9f);
     frameConstants.AmbientIntensity = m_envLightingSet ? m_envAmbientIntensity : 0.6f;
     frameConstants.AmbientColor = m_envLightingSet ? m_envAmbientColor : XMFLOAT3(0.52f, 0.5f, 0.46f);
+    return frameConstants;
+}
 
+void GraphicsEngine::UpdateFrameConstants(const XMMATRIX& view, const XMMATRIX& proj, const XMFLOAT3& cameraPos)
+{
+    // Store per-frame camera state for system queries (e.g. ClusteredLightCulling)
+    m_frameViewMatrix = view;
+    m_frameProjMatrix = proj;
+    m_frameCameraPos = cameraPos;
+
+    if (!m_basicFrameConstantBuffer || !m_context)
+    {
+        return;
+    }
+
+    const auto frameConstants = MakeBasicFrameConstants(view, proj, cameraPos);
     D3D11_MAPPED_SUBRESOURCE mappedResource;
     HRESULT hr = m_context->Map(m_basicFrameConstantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource);
     if (SUCCEEDED(hr))
@@ -176,13 +182,11 @@ void GraphicsEngine::UpdateBasicConstants(const XMMATRIX& world, const XMMATRIX&
     }
 }
 
-void GraphicsEngine::UpdateBasicConstants(const XMMATRIX& world, const XMMATRIX& view, const XMMATRIX& proj,
-                                          const XMFLOAT4& color, const XMFLOAT2& uvTiling, float emissive, float alpha,
-                                          const XMFLOAT2& uvOffset)
+PerObjectConstants GraphicsEngine::MakeBasicObjectConstants(const XMMATRIX& world, const XMMATRIX& view,
+                                                            const XMMATRIX& proj, const XMFLOAT4& color,
+                                                            const XMFLOAT2& uvTiling, float emissive, float alpha,
+                                                            const XMFLOAT2& uvOffset)
 {
-    if (!m_basicConstantBuffer || !m_context)
-        return;
-
     PerObjectConstants constants = {};
     constants.WorldMatrix = XMMatrixTranspose(world);
     constants.WorldViewProjectionMatrix = XMMatrixTranspose(world * view * proj);
@@ -191,7 +195,19 @@ void GraphicsEngine::UpdateBasicConstants(const XMMATRIX& world, const XMMATRIX&
     // z: emissive glow, w: alpha — read by the basic PS (both default to no-op).
     constants.MaterialProperties = XMFLOAT4(0.0f, 0.5f, emissive, alpha);
     constants.UVTiling = XMFLOAT4(uvTiling.x, uvTiling.y, uvOffset.x, uvOffset.y);
+    return constants;
+}
 
+void GraphicsEngine::UpdateBasicConstants(const XMMATRIX& world, const XMMATRIX& view, const XMMATRIX& proj,
+                                          const XMFLOAT4& color, const XMFLOAT2& uvTiling, float emissive, float alpha,
+                                          const XMFLOAT2& uvOffset)
+{
+    if (!m_basicConstantBuffer || !m_context)
+    {
+        return;
+    }
+
+    const auto constants = MakeBasicObjectConstants(world, view, proj, color, uvTiling, emissive, alpha, uvOffset);
     D3D11_MAPPED_SUBRESOURCE mappedResource;
     HRESULT hr = m_context->Map(m_basicConstantBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource);
     if (SUCCEEDED(hr))

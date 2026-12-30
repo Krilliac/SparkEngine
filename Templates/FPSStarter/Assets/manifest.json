@@ -220,6 +220,12 @@
       "sha256": "3e63f4956a5185092d194b91c78e644f04175a4479460aa7feb56afd65a3af14"
     },
     {
+      "path": "Textures/Breakwater/range_hud.png",
+      "kind": "RGBA instrument cards, original pixel lettering and segmented masks",
+      "origin": "SparkEngine Breakwater 07, original geometric artwork from tools/templates/generate_breakwater_hud.py",
+      "sha256": "40df700c8c48175fa05f6ad13d0f0ab4896fb23fb7fffd751a6cc2a441e696ef"
+    },
+    {
       "path": "Textures/Breakwater/signal.png",
       "kind": "generated texture",
       "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",

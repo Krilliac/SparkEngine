@@ -706,6 +706,15 @@ TEST(Wave6Mmo3d_MmoMainCameraEulerAlignmentAndClipPlanes)
     // Ambient login orbit keeps camera locked onto the TownSquare focal point.
     worldSetup.Update(2.5f);
     worldSetup.SyncShowcaseHub(1, false);
+    // Update clamps long stalls to a quarter second. Verify the clamp, then
+    // advance the remaining nine quarter-second ticks to sample 2.5 s of orbit.
+    EXPECT_NEAR(camTr->position.x, 1.4f * std::sin(0.36f * 0.25f), 1.0e-4f);
+    for (int tick = 1; tick < 10; ++tick)
+    {
+        worldSetup.Update(0.25f);
+    }
+    worldSetup.SyncShowcaseHub(1, false);
+    EXPECT_NEAR(camTr->position.x, 1.4f * std::sin(0.36f * 2.5f), 1.0e-4f);
     EXPECT_GT(std::fabs(camTr->position.x), 0.5f);
     EXPECT_GT(ComputeLhCameraForwardDot(*camTr, {0.0f, 2.5f, 4.0f}), 0.9999f);
 

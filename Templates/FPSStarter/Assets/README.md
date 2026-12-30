@@ -7,3 +7,7 @@ No third-party art, audio, or fonts are bundled. Template source, metadata, and 
 ## Normalized sprite sheet
 
 `fps_starter_runtime_sheet.png` contains nine normalized transparent assets on a fixed 3x3 grid. `runtime_sheet.json` is the machine-readable slicing contract. Every 418x418 cell has at least 38 pixels of safe padding; the repository validator checks PNG alpha, geometry, gutters, and locked hashes.
+
+## Range instruments
+
+`Textures/Breakwater/range_hud.png` is a repository-original RGBA atlas generated from geometric masks and hand-drawn pixel lettering. From the repository root, run `python tools/templates/generate_breakwater_hud.py Templates/FPSStarter/Assets/Textures/Breakwater/range_hud.png` to reproduce it. Runtime needs only the PNG. The alpha masks occupy the lower right of the atlas, separate from the card wells. The module crops them horizontally and supplies the color at draw time.

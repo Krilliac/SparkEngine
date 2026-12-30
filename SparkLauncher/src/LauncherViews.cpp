@@ -8,6 +8,7 @@
 #include "LauncherApp.h"
 #include "LauncherGalleryInput.h"
 #include "LauncherPaths.h"
+#include "LauncherTemplateGrid.h"
 
 #include "SparkUI/Brand.h"
 #include "SparkUI/Fonts.h"
@@ -87,8 +88,6 @@ namespace SparkLauncher
         constexpr float kProjectRowPadding = 12.0f;
         constexpr float kProjectMetaWidthEm = 9.0f;
         constexpr float kChipPaddingY = 2.0f; ///< Vertical padding of the kit's status chip (SparkUI Pill).
-        constexpr float kCardWidthEm = 15.0f;
-        constexpr float kCardHeightEm = 7.0f;
         constexpr float kCardItemSpacingY = 4.0f;
         constexpr float kSectionGap = 12.0f;
         constexpr int kCardDescriptionLines = 2;
@@ -956,7 +955,11 @@ namespace SparkLauncher
             }
             ImGui::SetCursorScreenPos(origin);
 
-            Ui::BeginCard("##Card", size, selected);
+            if (!Ui::BeginCard("##Card", size, selected))
+            {
+                Ui::EndCard();
+                return;
+            }
             if (Ui::IsCardClicked())
             {
                 app.SelectTemplate(index);
@@ -1028,11 +1031,15 @@ namespace SparkLauncher
             }
             if (visible.empty())
             {
+                state.templateGrid = {};
+                state.templateNavigation.selected = -1;
+                state.focusProjectName = state.focusProjectLocation = false;
                 Ui::EmptyState(Ui::Glyph::kMagnifyingGlass, "No matching templates",
                                "Try a category or clear the filter to see every starter.");
                 return false;
             }
             auto& nav = state.templateNavigation;
+            const bool refiltered = nav.selected < 0;
             const auto selected = std::find(visible.begin(), visible.end(), app.SelectedTemplate());
             nav.selected = selected == visible.end() ? 0 : static_cast<int>(selected - visible.begin());
             const int previousSelection = nav.selected;
@@ -1042,36 +1049,14 @@ namespace SparkLauncher
             }
             const bool selectionMoved = nav.selected != previousSelection;
             if (nav.selected >= 0)
-            {
                 app.SelectTemplate(visible[static_cast<std::size_t>(nav.selected)]);
-            }
-            const ImGuiStyle& style = ImGui::GetStyle();
-            const float available = ImGui::GetContentRegionAvail().x;
-            const float scale = Ui::ControlScale(Ui::Scale());
-            const int columns =
-                LauncherLayout::CardGridColumns(available, scale > 0.0f ? Ui::Em(kCardWidthEm) / scale : 0.0f,
-                                                scale > 0.0f ? style.ItemSpacing.x / scale : 0.0f, scale);
-            if (columns == 0)
+            if (refiltered)
             {
-                return false;
+                state.templateGrid = {};
             }
-            const ImVec2 cardSize(std::min(available, Ui::Em(kCardWidthEm)), Ui::Em(kCardHeightEm));
-            for (std::size_t position = 0; position < visible.size(); ++position)
-            {
-                if (position % static_cast<std::size_t>(columns) != 0)
-                {
-                    ImGui::SameLine();
-                }
-                const int index = visible[position];
-                ImGui::PushID(index);
-                DrawTemplateCard(app, index, cardSize);
-                if (index == app.SelectedTemplate() && selectionMoved)
-                {
-                    ImGui::SetScrollHereY();
-                }
-                ImGui::PopID();
-            }
-            return true;
+            return DrawTemplateCards(state.templateGrid, visible, nav.selected, selectionMoved,
+                                     search.active && !search.submitted,
+                                     [&](int index, ImVec2 size) { DrawTemplateCard(app, index, size); });
         }
 
         // A scale-preserving projection of authored root positions. Draw in double precision
@@ -1235,27 +1220,35 @@ namespace SparkLauncher
             if (Ui::BeginPropertyGrid("##NewProjectForm"))
             {
                 Ui::PropertyLabel("Name");
-                if (app.ViewState().focusProjectName)
+                auto& state = app.ViewState();
+                if (ProjectInput("##Name", form.name, state.focusProjectName, state.templateGrid.reflow))
                 {
-                    ImGui::SetKeyboardFocusHere();
-                    app.ViewState().focusProjectName = false;
-                }
-                if (ImGui::InputText("##Name", form.name, sizeof(form.name)))
-                {
+                    state.projectError.clear();
                     validation = app.ValidateNewProject();
                 }
                 if (!validation.nameError.empty())
                 {
+                    ImGui::PushTextWrapPos(0.0f);
                     Ui::StatusText(Status::Error, "%s", validation.nameError.c_str());
+                    ImGui::PopTextWrapPos();
                 }
 
                 Ui::PropertyLabel("Location");
-                ImGui::SetNextItemWidth(-(ButtonWidth(kBrowseLabel) + style.ItemInnerSpacing.x));
-                if (ImGui::InputText("##Location", form.location, sizeof(form.location)))
+                const float browseWidth = ButtonWidth(kBrowseLabel);
+                const bool inlineBrowse = ImGui::GetContentRegionAvail().x > browseWidth + Ui::Em(8.0f);
+                if (inlineBrowse)
                 {
+                    ImGui::SetNextItemWidth(-(browseWidth + style.ItemInnerSpacing.x));
+                }
+                if (ProjectInput("##Location", form.location, state.focusProjectLocation, state.templateGrid.reflow))
+                {
+                    state.projectError.clear();
                     validation = app.ValidateNewProject();
                 }
-                ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+                if (inlineBrowse)
+                {
+                    ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+                }
                 if (Ui::SecondaryButton(kBrowseLabel))
                 {
                     app.BrowseNewProjectLocation();
@@ -1263,10 +1256,12 @@ namespace SparkLauncher
                 }
                 if (!validation.locationError.empty())
                 {
+                    ImGui::PushTextWrapPos(0.0f);
                     Ui::StatusText(Status::Error, "%s", validation.locationError.c_str());
+                    ImGui::PopTextWrapPos();
                 }
 
-                Ui::PropertyLabel("Will be created at:");
+                Ui::PropertyLabel("Project folder");
                 ImGui::PushTextWrapPos(0.0f);
                 if (validation.projectRoot.empty())
                 {
@@ -1281,6 +1276,12 @@ namespace SparkLauncher
             }
 
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
+            if (!app.ViewState().projectError.empty())
+            {
+                ImGui::PushTextWrapPos(0.0f);
+                Ui::StatusText(Status::Error, "%s", app.ViewState().projectError.c_str());
+                ImGui::PopTextWrapPos();
+            }
             Ui::ScopedDisabled disabled(!validation.IsValid(), validation.FirstError().c_str());
             if (Ui::PrimaryButton("Create Project"))
             {
@@ -1294,7 +1295,9 @@ namespace SparkLauncher
                 Ui::ScopedFont title(FontRole::H1);
                 ImGui::TextUnformatted("New Project");
             }
+            ImGui::PushTextWrapPos(0.0f);
             Ui::SecondaryText("Pick a template, name the project and choose where to create it.");
+            ImGui::PopTextWrapPos();
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
 
             if (app.Templates().empty())
@@ -1313,6 +1316,10 @@ namespace SparkLauncher
             DrawTemplatePreview(app);
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
             Ui::SubHeader("Project");
+            if (app.ViewState().focusProjectName || app.ViewState().focusProjectLocation)
+            {
+                ImGui::SetScrollHereY(0.15f);
+            }
             DrawNewProjectForm(app);
         }
     } // namespace

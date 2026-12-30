@@ -961,6 +961,16 @@ class GraphicsEngine
      */
     void UpdateFrameConstants(const XMMATRIX& view, const XMMATRIX& proj, const XMFLOAT3& cameraPos);
 
+#ifdef SPARK_PLATFORM_WINDOWS
+    // Compute the exact basic shader payloads without writing the game camera or its GPU buffers.
+    PerFrameConstants MakeBasicFrameConstants(const XMMATRIX& view, const XMMATRIX& proj,
+                                              const XMFLOAT3& cameraPos) const;
+    static PerObjectConstants MakeBasicObjectConstants(const XMMATRIX& world, const XMMATRIX& view,
+                                                       const XMMATRIX& proj, const XMFLOAT4& color,
+                                                       const XMFLOAT2& uvTiling, float emissive, float alpha,
+                                                       const XMFLOAT2& uvOffset);
+#endif
+
     /// @brief Get the view matrix from the most recent frame.
     const DirectX::XMMATRIX& GetFrameViewMatrix() const { return m_frameViewMatrix; }
 

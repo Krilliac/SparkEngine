@@ -315,8 +315,18 @@ TEST(Wave5PublicSdkPlatformer_LevelFlowStagesKitPropsAndMainCamera)
         EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Platform"), size_t{10});
         EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SpringPad"), size_t{1});
         EXPECT_EQ(CountNamedEntities(host.world, "Platformer_GoalFlag"), size_t{1});
-        EXPECT_EQ(CountMeshAssetProps(host.world, "Assets/Models/Platformer/Kit/floating_platform.obj"), size_t{10});
-        EXPECT_EQ(CountMeshAssetProps(host.world, "Assets/Models/Platformer/Kit/spring_pad.obj"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SkyIsland"), size_t{5});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SkySpring"), size_t{2});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SkyGem"), size_t{5});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SpringLauncher"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_GoalArch"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_CheckpointBeacon"), size_t{3});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_BellTower"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_GearBridge"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_WindmillLift"), size_t{1});
+        // Sky islands and sky springs reuse the playable meshes but have no platform collider.
+        EXPECT_EQ(CountMeshAssetProps(host.world, "Assets/Models/Platformer/Kit/floating_platform.obj"), size_t{15});
+        EXPECT_EQ(CountMeshAssetProps(host.world, "Assets/Models/Platformer/Kit/spring_pad.obj"), size_t{3});
         EXPECT_EQ(CountMeshAssetProps(host.world, "Assets/Models/Platformer/Kit/goal_flag.obj"), size_t{1});
     }
 
@@ -412,16 +422,25 @@ TEST(Wave5PublicSdkPlatformer_LevelFlowSwitchReplacesKitWithoutLeak)
     PlatformerLevelFlow flow(level, player, collectibles, hazards, checkpoints);
     ASSERT_TRUE(flow.StartLevel(0));
     const size_t level0Entities = host.world.GetEntityCount();
-    // 1 sentinel + 1 camera + 11 platforms + 1 goal flag = 14
-    EXPECT_EQ(level0Entities, size_t{14});
+    // Three landmarks, five islands and gems, three decorative springs, a goal flag and an arch.
+    constexpr size_t sharedScenery = 3 + 5 + 5 + 3 + 2;
+    constexpr size_t hostAndCamera = 2;
+    ASSERT_EQ(level.GetActiveColliders().size(), size_t{11});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_CheckpointBeacon"), size_t{3});
+    EXPECT_EQ(level0Entities, hostAndCamera + size_t{11} + sharedScenery + size_t{3});
 
     // Unlock level 1 via 3-star completion of level 0
     level.CompleteLevel(10.0f, 0);
     ASSERT_TRUE(flow.StartLevel(1));
 
-    // Level 1 (Scorching Sands): 9 platforms + 1 goal flag + 1 camera + 1 sentinel = 12
-    const size_t level1Platforms = level.GetActiveColliders().size();
-    EXPECT_EQ(host.world.GetEntityCount(), size_t{1} + size_t{1} + level1Platforms + size_t{1});
+    // Scorching Sands has nine platforms, no playable spring and two checkpoints.
+    ASSERT_EQ(level.GetActiveColliders().size(), size_t{9});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Platform"), size_t{9});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SpringPad"), size_t{0});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_CheckpointBeacon"), size_t{2});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SkyIsland"), size_t{5});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SkySpring"), size_t{2});
+    EXPECT_EQ(host.world.GetEntityCount(), hostAndCamera + size_t{9} + sharedScenery + size_t{2});
     EXPECT_EQ(CountNamedEntities(host.world, "Platformer_MainCamera"), size_t{1});
     EXPECT_EQ(CountNamedEntities(host.world, "Platformer_GoalFlag"), size_t{1});
 
