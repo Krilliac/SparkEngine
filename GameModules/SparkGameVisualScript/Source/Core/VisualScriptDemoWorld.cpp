@@ -6,11 +6,13 @@
 #include "VisualScriptDemoWorld.h"
 
 #include "VisualScriptDemoRuntime.h"
+#include "VisualScriptGraphMetrics.h"
 #include "Spark/ModuleLog.h"
 #include <Spark/NativeDiagnostics.h>
 #include <Spark/IEngineContext.h>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -21,6 +23,15 @@ namespace Spark::VisualScriptDemo
 {
     namespace
     {
+        struct Socket
+        {
+            float x, z;
+        };
+        constexpr Socket CoinSocket(std::size_t index)
+        {
+            return {-10.0f + static_cast<float>(index) * 5.0f, 8.0f + static_cast<float>(index % 2) * 4.0f};
+        }
+
         /// 1-based line number of a byte offset inside a script source.
         size_t LineOfOffset(std::string_view source, size_t offset)
         {
@@ -67,6 +78,8 @@ namespace Spark::VisualScriptDemo
         m_lastError.clear();
         m_scriptSources.clear();
         m_scriptRoot.clear();
+        m_graphSummaries.clear();
+        m_reloadSummary.clear();
 
         const auto root = SelectCompleteScriptRoot(searchPaths,
                                                    [](const std::filesystem::path& path)
@@ -116,16 +129,6 @@ namespace Spark::VisualScriptDemo
     void DemoWorld::RefreshGraphSummaries(const std::filesystem::path& root,
                                           const std::unordered_map<std::string, std::string>& sources)
     {
-        auto countOccurrences = [](std::string_view text, std::string_view needle) -> uint32_t
-        {
-            uint32_t count = 0;
-            for (size_t pos = 0; (pos = text.find(needle, pos)) != std::string_view::npos; pos += needle.size())
-            {
-                ++count;
-            }
-            return count;
-        };
-
         m_graphSummaries.clear();
         m_graphSummaries.reserve(ScriptManifest.size());
         const std::filesystem::path graphDir = (root / ".." / ".." / "Graphs").lexically_normal();
@@ -167,33 +170,12 @@ namespace Spark::VisualScriptDemo
             }
 
             const std::filesystem::path graphFile = graphDir / (summary.className + ".vscript");
-            std::error_code ec;
-            if (std::filesystem::is_regular_file(graphFile, ec))
+            if (const auto counts = ReadGraphMetrics(graphFile, summary.className))
             {
-                std::ifstream graphStream(graphFile, std::ios::binary);
-                std::ostringstream graphBuf;
-                if (graphStream)
-                {
-                    graphBuf << graphStream.rdbuf();
-                    const std::string graphText = graphBuf.str();
-                    summary.nodeCount = countOccurrences(graphText, "\"position\"");
-                    summary.connectionCount = countOccurrences(graphText, "\"fromNode\"");
-                    const size_t varsPos = graphText.find("\"variables\"");
-                    const size_t nodesPos = graphText.find("\"nodes\"");
-                    if (varsPos != std::string::npos && nodesPos != std::string::npos && varsPos < nodesPos)
-                    {
-                        const std::string_view varsSlice(graphText.data() + varsPos, nodesPos - varsPos);
-                        summary.variableCount = countOccurrences(varsSlice, "\"name\"");
-                    }
-                    if (graphText.find("\"OnStart\"") != std::string::npos)
-                    {
-                        summary.hasOnStart = true;
-                    }
-                    if (graphText.find("\"OnUpdate\"") != std::string::npos)
-                    {
-                        summary.hasOnUpdate = true;
-                    }
-                }
+                summary.hasTopology = true;
+                summary.nodeCount = counts->nodes;
+                summary.connectionCount = counts->connections;
+                summary.variableCount = counts->variables;
             }
 
             m_graphSummaries.push_back(std::move(summary));
@@ -287,8 +269,8 @@ namespace Spark::VisualScriptDemo
         {
             std::string className, moduleName;
             bool enabled = false;
-            if (!NativeDiagnostics::GetEntityScriptBinding(m_world, static_cast<uint32_t>(entity), className,
-                                                           moduleName, enabled))
+            if (!Owns(entity) || !NativeDiagnostics::GetEntityScriptBinding(m_world, static_cast<uint32_t>(entity),
+                                                                            className, moduleName, enabled))
             {
                 continue;
             }
@@ -349,11 +331,13 @@ namespace Spark::VisualScriptDemo
 
     bool DemoWorld::Spawn()
     {
-        DestroyEntities();
+        // A restart can arrive from the HUD or console while a host swaps worlds.
         if (m_context && m_context->GetWorld() != &m_world)
         {
+            Fail("Cannot restart while the demo world is detached. Reattach it or reload the module.");
             return false;
         }
+        DestroyEntities();
         const auto lifetime = NativeDiagnostics::WorldCreateLifetimeToken({});
         m_sceneLifetime = lifetime;
         m_lastError.clear();
@@ -369,9 +353,9 @@ namespace Spark::VisualScriptDemo
 
         // Only scene setup lives here. Movement, scoring and combat stay in the five scripts.
         const auto spawn = [this, &lifetime](const std::string& name, const char* script, const char* mesh,
-                                             const float(&position)[3], const float(&scale)[3], const float(&tint)[3],
-                                             float health, float maxHealth, const char* const* clips, size_t clipCount,
-                                             float emissive)
+                                             const float (&position)[3], const float (&scale)[3],
+                                             const float (&tint)[3], float health, float maxHealth,
+                                             const char* const* clips, size_t clipCount, float emissive)
         {
             const uint32_t id = NativeDiagnostics::WorldCreateEntity(m_world, name);
             NativeDiagnostics::WorldAttachOwnerProbe(m_world, id, reinterpret_cast<uintptr_t>(this), lifetime);
@@ -397,26 +381,28 @@ namespace Spark::VisualScriptDemo
         };
         const char* coinClips[] = {"idle", "collect_burst"};
         const char* enemyClips[] = {"idle", "walk", "attack_swing"};
-        if (!spawn("VS_Player", "PlayerController", "Assets/Models/character.obj", {0, 1, 0}, {1, 1, 1},
-                   {0.12f, 0.65f, 1.0f}, 100, 100, nullptr, 0, 0))
+        if (!spawn("VS_Player", "PlayerController", "Assets/Models/VisualScript/Copperline/courier.obj", {0, 1, 0},
+                   {1, 1, 1}, {0.94f, 0.98f, 1.0f}, 100, 100, nullptr, 0, 0.35f))
         {
             return rollBack();
         }
-        for (int i = 0; i < 5; ++i)
+        m_player = static_cast<uint32_t>(m_entities.back());
+        for (std::size_t i = 0; i < m_contacts.size(); ++i)
         {
-            const float x = -10.0f + i * 5.0f;
-            const float z = 8.0f + (i % 2) * 4.0f;
-            if (!spawn("VS_Coin_" + std::to_string(i), "Collectible", "Assets/Models/Sphere.obj", {x, 0.5f, z},
-                       {0.5f, 0.5f, 0.5f}, {1.0f, 0.76f, 0.08f}, 0, 0, coinClips, 2, 1))
+            const auto [x, z] = CoinSocket(i);
+            if (!spawn("VS_Coin_" + std::to_string(i), "Collectible", "Assets/Models/VisualScript/Copperline/token.obj",
+                       {x, 0.5f, z}, {0.5f, 0.5f, 0.5f}, {1, 0.97f, 0.87f}, 0, 0, coinClips, 2, 0.54f))
             {
                 return rollBack();
             }
+            m_contacts[i].coin = static_cast<uint32_t>(m_entities.back());
         }
         for (int i = 0; i < 3; ++i)
         {
             const float x = 15.0f + i * 10.0f;
-            if (!spawn("VS_Enemy_" + std::to_string(i), "EnemyPatrol", "Assets/Models/Pyramid.obj", {x, 0, 5},
-                       {1, 1, 1}, {1.0f, 0.18f, 0.26f}, 50, 50, enemyClips, 3, 0))
+            if (!spawn("VS_Enemy_" + std::to_string(i), "EnemyPatrol",
+                       "Assets/Models/VisualScript/Copperline/sentry.obj", {x, 0, 5}, {1, 1, 1}, {1.0f, 0.93f, 0.91f},
+                       50, 50, enemyClips, 3, 0.39f))
             {
                 return rollBack();
             }
@@ -425,8 +411,8 @@ namespace Spark::VisualScriptDemo
         {
             return rollBack();
         }
-        if (!spawn("VS_HealthPack", "HealthPickup", "Assets/Models/Cube.obj", {-5, 0.3f, -5}, {0.7f, 0.7f, 0.7f},
-                   {0.12f, 1.0f, 0.38f}, 0, 0, nullptr, 0, 0.5f))
+        if (!spawn("VS_HealthPack", "HealthPickup", "Assets/Models/VisualScript/Copperline/fieldkit.obj",
+                   {-5, 0.3f, -5}, {0.7f, 0.7f, 0.7f}, {0.94f, 1.0f, 0.95f}, 0, 0, nullptr, 0, 0.27f))
         {
             return rollBack();
         }
@@ -508,6 +494,7 @@ namespace Spark::VisualScriptDemo
             {
                 NativeDiagnostics::WorldSetMeshEmissive(m_world, prop, placement.emission);
             }
+            return prop;
         };
         for (const auto& control : controls)
         {
@@ -550,8 +537,7 @@ namespace Spark::VisualScriptDemo
              {1, 0.68f, 0.28f},
              0.22f},
             {"VSKit_StateInput", trace, {-4.9f, -0.035f, 8.2f}, 0, {3.4f, 0.069f, 0.16f}, {1, 0.63f, 0.2f}, 0.28f},
-            {"VSKit_RouterFeed", trace, {5.4f, -0.035f, 8.1f}, 0, {2.4f, 0.069f, 0.16f}, {0.16f, 0.92f, 0.57f},
-             0.2f},
+            {"VSKit_RouterFeed", trace, {5.4f, -0.035f, 8.1f}, 0, {2.4f, 0.069f, 0.16f}, {0.16f, 0.92f, 0.57f}, 0.2f},
             {"VSKit_SignalRouter",
              "Assets/Models/VisualScript/Kit/vs_rotary_signal_router.obj",
              {4.2f, 0, 8.1f},
@@ -562,6 +548,39 @@ namespace Spark::VisualScriptDemo
         for (const auto& prop : stage)
         {
             place(prop);
+        }
+        place({"VSKit_Motherboard",
+               "Assets/Models/VisualScript/Copperline/motherboard.obj",
+               {0, 0, 0},
+               0,
+               {1, 1, 1},
+               {1, 1, 1},
+               0.13f});
+        place({"VSKit_Gantries",
+               "Assets/Models/VisualScript/Copperline/gantries.obj",
+               {0, 0, 0},
+               0,
+               {1, 1, 1},
+               {1, 1, 1},
+               0.15f});
+        place({"VSKit_Casting",
+               "Assets/Models/VisualScript/Copperline/casting.obj",
+               {0, 0, 0},
+               0,
+               {1, 1, 1},
+               {1, 1, 1},
+               0.12f});
+        for (std::size_t i = 0; i < m_contacts.size(); ++i)
+        {
+            const auto [x, z] = CoinSocket(i);
+            const std::string name = "VSKit_Contact_" + std::to_string(i);
+            m_contacts[i].lamp = place({name.c_str(),
+                                        "Assets/Models/VisualScript/Copperline/contact.obj",
+                                        {x, 0, z},
+                                        0,
+                                        {1, 1, 1},
+                                        {1, 0.67f, 0.13f},
+                                        0.38f});
         }
         EnsureStageCamera();
         Spark::ModuleLog::Info(m_context, "[VisualScript] Placed {} blueprint-lab stage meshes", GetLiveKitPropCount());
@@ -587,18 +606,81 @@ namespace Spark::VisualScriptDemo
         return count;
     }
 
+    bool DemoWorld::Owns(EntityID entity) const
+    {
+        return !m_sceneLifetime.expired() && (!m_context || m_context->GetWorld() == &m_world) &&
+               NativeDiagnostics::WorldIsOwnedByNonce(m_world, static_cast<uint32_t>(entity),
+                                                      reinterpret_cast<uintptr_t>(this));
+    }
+
+    void DemoWorld::SyncContacts()
+    {
+        // Collectible.as parks a collected coin at y = -100. Mirror the script's state without modifying it.
+        for (auto& contact : m_contacts)
+        {
+            if (contact.lamp == UINT32_MAX || !Owns(static_cast<EntityID>(contact.coin)) ||
+                !Owns(static_cast<EntityID>(contact.lamp)))
+            {
+                continue;
+            }
+            float position[3], rotation[3], scale[3];
+            if (!NativeDiagnostics::WorldGetTransform(m_world, contact.coin, position, rotation, scale) ||
+                !std::isfinite(position[1]))
+            {
+                continue;
+            }
+            const bool hidden = position[1] <= -50.0f;
+            if (hidden == contact.collected || !NativeDiagnostics::WorldHasMesh(m_world, contact.lamp))
+            {
+                continue;
+            }
+            contact.collected = hidden;
+            if (hidden)
+            {
+                NativeDiagnostics::WorldSetMeshTint(m_world, contact.lamp, 0.11f, 1, 0.83f, 1);
+            }
+            else
+            {
+                NativeDiagnostics::WorldSetMeshTint(m_world, contact.lamp, 1, 0.67f, 0.13f, 1);
+            }
+            NativeDiagnostics::WorldSetMeshEmissive(m_world, contact.lamp, hidden ? 0.8f : 0.38f);
+        }
+    }
+
     void DemoWorld::EnsureStageCamera()
     {
         if (m_context && !m_context->IsHeadless() && m_context->GetWorld() == &m_world && !m_entities.empty() &&
             !m_sceneLifetime.expired())
         {
             const auto owner = reinterpret_cast<uintptr_t>(this);
+            SyncContacts();
             const bool host = NativeDiagnostics::WorldHasForeignMainCamera(m_world, owner);
+            // Keep the entire coin route still. Pan only as the player departs for the outer patrol lanes.
+            float cameraPosition[3] = {-6, 25, -13};
+            constexpr float cameraRotation[3] = {53.13f, 0, 0};
+            float position[3], rotation[3], scale[3];
+            if (!host && Owns(static_cast<EntityID>(m_player)) &&
+                NativeDiagnostics::WorldGetTransform(m_world, m_player, position, rotation, scale) &&
+                std::isfinite(position[0]) && std::isfinite(position[2]))
+            {
+                cameraPosition[0] += position[0] - std::clamp(position[0], -10.0f, 10.0f);
+                cameraPosition[2] += position[2] - std::clamp(position[2], -5.0f, 12.0f);
+            }
             if (m_stageCamera != UINT32_MAX)
             {
+                // With no foreign main, a nonzero owner's main must be ours. A demoted camera
+                // still has a Camera component, so presence alone cannot prove it drives the view.
                 if (!host && NativeDiagnostics::WorldIsOwnedByNonce(m_world, m_stageCamera, owner) &&
-                    NativeDiagnostics::WorldHasCamera(m_world, m_stageCamera))
+                    NativeDiagnostics::WorldHasCamera(m_world, m_stageCamera) &&
+                    NativeDiagnostics::WorldHasForeignMainCamera(m_world, 0))
                 {
+                    if (!NativeDiagnostics::WorldGetTransform(m_world, m_stageCamera, position, rotation, scale) ||
+                        position[0] != cameraPosition[0] || position[2] != cameraPosition[2])
+                    {
+                        constexpr float unitScale[3] = {1, 1, 1};
+                        NativeDiagnostics::WorldSetTransform(m_world, m_stageCamera, cameraPosition, cameraRotation,
+                                                             unitScale);
+                    }
                     return;
                 }
                 NativeDiagnostics::WorldDestroyOwnedByNonce(m_world, m_stageCamera, owner);
@@ -610,10 +692,8 @@ namespace Spark::VisualScriptDemo
                 return;
             }
             const auto previousCameras = NativeDiagnostics::WorldGetCameraEntities(m_world);
-            const float cameraPosition[3] = {4.1f, 10.4f, -12.6f};
-            const float cameraRotation[3] = {23.2f, -10.8f, 0.0f};
             const auto camera = NativeDiagnostics::WorldEnsureMainCamera(m_world, "VS_MainCamera", cameraPosition,
-                                                                         cameraRotation, 49, 0.1f, 500);
+                                                                         cameraRotation, 52, 0.1f, 500);
             if (camera != 0xFFFFFFFFu &&
                 std::find(previousCameras.begin(), previousCameras.end(), camera) == previousCameras.end())
             {
@@ -683,6 +763,8 @@ namespace Spark::VisualScriptDemo
                 NativeDiagnostics::WorldDestroyOwnedByNonce(m_world, static_cast<uint32_t>(*it), owner);
             }
         }
+        m_contacts = {};
+        m_player = UINT32_MAX;
         m_sceneLifetime.reset();
         m_entities.clear();
         m_kitProps.clear();

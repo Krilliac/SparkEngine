@@ -1,0 +1,11 @@
+newmtl Solar_cyan
+Kd 0.313726 0.905882 0.925490
+illum 2
+
+newmtl Solar_ivory
+Kd 1.000000 0.949020 0.796078
+illum 2
+
+newmtl Solar_turquoise
+Kd 0.137255 0.768627 0.788235
+illum 2

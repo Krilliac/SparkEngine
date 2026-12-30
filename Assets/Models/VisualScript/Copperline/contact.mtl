@@ -1,0 +1,13 @@
+# Copperline | SparkGameVisualScript | tools/art/author_copperline.py
+newmtl frost
+Kd 0.67843 0.76863 0.79216
+d 1
+illum 1
+newmtl snow
+Kd 0.8902 0.98431 0.99216
+d 1
+illum 1
+newmtl white
+Kd 0.9098 0.93333 0.94902
+d 1
+illum 1

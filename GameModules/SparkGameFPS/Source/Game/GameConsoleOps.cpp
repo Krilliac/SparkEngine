@@ -24,6 +24,7 @@
 #include <Spark/PlaneObject.h>
 #include <Spark/SphereObject.h>
 #include "ModelObject.h"
+#include "FPSPalette.h"
 #include "FPSAssetPaths.h"
 #include "FPSTrainingKitPlacements.h"
 #include "Enemy.h"
@@ -287,6 +288,7 @@ void Game::ClearScene(bool keepPlayer)
     size_t originalCount = m_gameObjects.size();
     m_enemies.clear();
     m_gameObjects.clear();
+    m_rangeBackdrop.reset();
 
     if (!keepPlayer)
     {
@@ -544,6 +546,7 @@ bool Game::LoadScene(const std::string& scenePath)
             // of leaving the player in a mostly empty blue scene.
             m_enemies.clear();
             m_gameObjects.clear();
+            m_rangeBackdrop.reset();
             if (m_renderingEnabled && isBuiltInArena)
             {
                 CreateCombatArena();
@@ -739,21 +742,12 @@ namespace
 
     std::string ProceduralMaterialFor(const wchar_t* modelPath, const std::string& name)
     {
-        if (name == "Center_Building" || name == "Arena_CommandTerminal" || name == "Arena_RearCommsLandmark")
+        if (name == "Center_Building")
         {
             return "Assets/Materials/Arena_CenterBuilding.json";
         }
 
         const std::wstring path(modelPath ? modelPath : L"");
-        // Training-kit props (Assets/Models/FPS/Kit) carry palette colours in their MTL files, but the D3D11
-        // Model ignores MTL data, so give each one the procedural material of its dominant surface.
-        if (path.find(L"FPS/Kit/") != std::wstring::npos)
-        {
-            const bool concrete = path.find(L"cover_barrier") != std::wstring::npos ||
-                                  path.find(L"spawn_pad") != std::wstring::npos ||
-                                  path.find(L"fps_tactical_command_bunker") != std::wstring::npos;
-            return concrete ? "Assets/Materials/Concrete.json" : "Assets/Materials/Metal.json";
-        }
         if (path.find(L"crate.obj") != std::wstring::npos)
         {
             return "Assets/Materials/Wood.json";
@@ -777,7 +771,8 @@ namespace
                     ID3D11DeviceContext* context, std::vector<std::unique_ptr<GameObject>>& objects,
                     XMFLOAT3 scale = {1.0f, 1.0f, 1.0f}, float yaw = 0.0f)
     {
-        auto obj = std::make_unique<ModelObject>(Spark::FPSAssets::Resolve(modelPath));
+        const bool usePalette = SparkFPS::Palette::IsKit(modelPath);
+        auto obj = std::make_unique<ModelObject>(Spark::FPSAssets::Resolve(modelPath), usePalette);
         HRESULT hr = obj->Initialize(device, context);
         if (FAILED(hr))
         {
@@ -785,7 +780,10 @@ namespace
         }
         obj->SetPosition(pos);
         obj->SetName(name);
-        obj->SetMaterialPath(ProceduralMaterialFor(modelPath, name));
+        if (!usePalette)
+        {
+            obj->SetMaterialPath(ProceduralMaterialFor(modelPath, name));
+        }
         if (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f)
         {
             obj->SetScale(scale);
@@ -818,6 +816,8 @@ void Game::CreateCombatArena()
 
     auto* device = NativeRenderer().GetDevice();
     auto* context = NativeRenderer().GetContext();
+
+    m_rangeBackdrop = SparkFPS::Palette::LoadOptional(SparkFPS::Palette::Range, device, context);
 
     // === LARGE GROUND PLANE (200x200 arena) ===
     {
@@ -967,6 +967,7 @@ void Game::CreateTestScene(const std::string& sceneType)
     // Clear existing objects
     m_enemies.clear();
     m_gameObjects.clear();
+    m_rangeBackdrop.reset();
 
     if (sceneType == "basic")
     {

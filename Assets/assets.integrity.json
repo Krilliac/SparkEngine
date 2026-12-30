@@ -2,7 +2,7 @@
   "version": 2,
   "algorithm": "sha256",
   "root": "Assets",
-  "fileCount": 1955,
+  "fileCount": 2013,
   "entries": [
     {
       "path": "Audio/MMO/ambient_arena.wav",
@@ -1553,15 +1553,15 @@
     },
     {
       "path": "Localization/SparkGame/showcase_en.json",
-      "sha256": "26551fc7423d43381fde89589b269c97edb07f40ddefab5795be7d90ddd7e468",
-      "size": 614,
+      "sha256": "a92b81d73a70948d0905d11e655356ec2ba9a901892451d396d6039340c0452e",
+      "size": 1617,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-authored scene, data, script, model, or documentation file covered by the repository LICENSE [repository-authored]"
     },
     {
       "path": "Localization/SparkGame/showcase_fr.json",
-      "sha256": "954435e5d92281ac19c8c577734fb35de449519d3f0196cce9f785138f0f7d82",
-      "size": 686,
+      "sha256": "1f41e6603e393787a3e84a0648b38031fd3c97adc38f79af3e2e4123231d3593",
+      "size": 1774,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-authored scene, data, script, model, or documentation file covered by the repository LICENSE [repository-authored]"
     },
@@ -1963,6 +1963,20 @@
       "size": 209,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
+    },
+    {
+      "path": "Materials/Showcase/Meridian/celestial.json",
+      "sha256": "5c3f8317ed08136ce04ad072599a50dac4256fe7fcaa6961fa91993ce2a6a429",
+      "size": 161,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json. [showcase-meridian]"
+    },
+    {
+      "path": "Materials/Showcase/Meridian/map.json",
+      "sha256": "5459ee99359060266dea1ace18221513c0578097e4df8dad6e99119038c35cca",
+      "size": 149,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json. [showcase-meridian]"
     },
     {
       "path": "Materials/Terrain_Dirt.json",
@@ -3132,6 +3146,118 @@
       "size": 38718,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameFPS/fps_kit.blend via tools/blender/author_fps_kit.py; hash-bound by Art/Blender/SparkGameFPS/provenance.json [fps-blender-kit]"
+    },
+    {
+      "path": "Models/FPS/Volt/atlas.mtl",
+      "sha256": "eb6352245d7462a7ee215d31124919b4ea161b9f17942bb2d935198e0ccfba58",
+      "size": 1033,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored atlas [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/atlas.obj",
+      "sha256": "dda4cd5605f2d0160752d35e10b93dc933b47d3c4d3822f505b1c36ed781c230",
+      "size": 298257,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored atlas [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/beacon.mtl",
+      "sha256": "1632686794cb8b7b3db7f56640d997435f0e5143e583d6edcf938fa9faa8c2a1",
+      "size": 792,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored beacon [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/beacon.obj",
+      "sha256": "783f9b18d58bbf59adf4cbf49396d647d08c006e990533d61ab2bfb9ddc916eb",
+      "size": 145501,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored beacon [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/forge.mtl",
+      "sha256": "1982f7820fc19ee68fe8b9398c40cab82e91d5245d91659d5a7ff4fae5346441",
+      "size": 870,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored forge [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/forge.obj",
+      "sha256": "61efc67955c6a2e85c3a6680d07cf20ce5355c42a8ab1752951402d1ef923fbe",
+      "size": 288174,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored forge [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/kite.mtl",
+      "sha256": "2603d11944a1e3e12939af1ec0c721b00e7b482b7229556a414cd847191c0cdf",
+      "size": 947,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored kite [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/kite.obj",
+      "sha256": "db3f7326677a6ac040454f6d6862eea489650f7113cc6c0368dc33fe205ab934",
+      "size": 276771,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored kite [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/perch.mtl",
+      "sha256": "12c12e1b49d13dc930d31e6566fb4b127e0aba375fc0906d31a9e6d696879975",
+      "size": 1041,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored perch [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/perch.obj",
+      "sha256": "f5c9cfc3bbbfaf876a0c4f4d6b3105e5ce88490ec94dcb835168d9c32cc43a8a",
+      "size": 311212,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored perch [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/range.mtl",
+      "sha256": "242a3604916a1358596abf3f391f8e34cb4c16d1e86c864ec0bd703b536ed488",
+      "size": 2132,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored range [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/range.obj",
+      "sha256": "2353a67288f3324f7e7d8dd94c51b1b32e225a493cffe71aa9f46b55329491bb",
+      "size": 1417534,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored range [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/swift.mtl",
+      "sha256": "b5748e6d71ca49b377ba03f4577ad3b51899adf747d371e852795fce71662136",
+      "size": 955,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored swift [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/swift.obj",
+      "sha256": "0f4002b5486234b77856313beee5180b3f71c8efaace33ba1ea468eec79e7235",
+      "size": 277878,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored swift [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/vortex.mtl",
+      "sha256": "7e1c45429a310e8b368e528196e72762433f32dc47daa4a6ba617e26a7a8d55b",
+      "size": 1035,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored vortex [fps-volt]"
+    },
+    {
+      "path": "Models/FPS/Volt/vortex.obj",
+      "sha256": "abfecfe49285740eb2e8f47fa3b53ca409203fcc5dc1b108347ab86af0b9467d",
+      "size": 299831,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Volt Yard art for SparkGameFPS, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGameFPS/Volt/provenance.json: Blender-authored vortex [fps-volt]"
     },
     {
       "path": "Models/Generated/starter_assets_manifest.json",
@@ -10463,6 +10589,160 @@
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGame/showcase_kit.blend via tools/blender/author_showcase_kit.py; hash-bound by Art/Blender/SparkGame/provenance.json [showcase-blender-kit]"
     },
     {
+      "path": "Models/Showcase/Meridian/arcade.mtl",
+      "sha256": "19144b08fffd6d4fa357831a322a06e44dee39172fa3c1a60b6ac14e5df5f3ae",
+      "size": 695,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored arcade [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/arcade.obj",
+      "sha256": "8a0f1a3b139e1a5d4852c94f984913df2c390639fdc14b74763175510f71e37a",
+      "size": 636463,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored arcade [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/bezel.mtl",
+      "sha256": "2004721d3c1d030295eb912110f9345c7f7d8a3ed83f383276d9bca015a28878",
+      "size": 399,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored bezel [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/bezel.obj",
+      "sha256": "5f31f5d6b70ecafdb85ec6af30dbb75d75fb3bce4f77dd8b6343a5549ef2757f",
+      "size": 118808,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored bezel [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/celestial.mtl",
+      "sha256": "5140877f14dee393159efe02996672de31f74c3f5220fcd509ba794f760c74ab",
+      "size": 56,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored celestial [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/celestial.obj",
+      "sha256": "05da788842f96f2ec27ac944579fc5c76878d2ba463ba8def63d46c0588b41fc",
+      "size": 18687,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored celestial [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/helper.mtl",
+      "sha256": "4b50be7b677d21c56828866036dd9a4e1f665aa48b371a856b8febc9b5d5d2a2",
+      "size": 516,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored helper [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/helper.obj",
+      "sha256": "8c384950f223cc3463834b5025da522ac1b513b165c9eea781430da679db54ab",
+      "size": 50986,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored helper [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/lamps.mtl",
+      "sha256": "9785cb37962705fed7ed7394acbe9d22dd21e5d810352f0e179e7189ab98ab46",
+      "size": 399,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored lamps [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/lamps.obj",
+      "sha256": "7305caf2008be8376151fbaba7e396c0a9b605f2c9143c63936d1455993ddcbf",
+      "size": 214639,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored lamps [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/lunar.mtl",
+      "sha256": "16e443f1901927611ba327bf84e8722de126cefdc23ff2b5c819e787c78e4bac",
+      "size": 517,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored lunar [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/lunar.obj",
+      "sha256": "dcfbe63b5a2bd9bebbbe7ea35f1358f51c5ac5e228a687da87ec70f11efab2c7",
+      "size": 193832,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored lunar [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/map.mtl",
+      "sha256": "cb31f11a75f5a56ebdff25d12bc553703900791d3f346a78e29ffe07a6c506ff",
+      "size": 56,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored map [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/map.obj",
+      "sha256": "a266ef5449f6948d6e8c3dc42cad88e5e990e6b6dd25c570b3f0c3dbe4e2e637",
+      "size": 180,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored map [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/pointer.mtl",
+      "sha256": "b959acc280dce3394008dcf9b1e9d050e4537333d1abd75c8f538b99ad1b8dfd",
+      "size": 176,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored pointer [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/pointer.obj",
+      "sha256": "9192de0f5c22d18c142868c34d610baba78ede42a3a9d4e35962737599f35d62",
+      "size": 28319,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored pointer [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/province.mtl",
+      "sha256": "478e27b20236acaa5503ba7cbcf215840eca48772fbc53085ce91ebbf41ce482",
+      "size": 630,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored province [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/province.obj",
+      "sha256": "59a7011a7cc2c82b5e8b8200f641bbfd6d82c971244b8d7a48789810d3d659ce",
+      "size": 844796,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored province [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/solar.mtl",
+      "sha256": "94f2b1c00b8f02a214429f3e36e9b5394970dee706181b532b80c73f0cf13ee2",
+      "size": 459,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored solar [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/solar.obj",
+      "sha256": "291318511d11214d1080cf7652506b26d20c374721abccb26dfb69c25dbb88e0",
+      "size": 211741,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored solar [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/stellar.mtl",
+      "sha256": "055d6ea2890c4c849a844103031c54c649dd1b5580abdf5aaf1f9e051bd50f9f",
+      "size": 574,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored stellar [showcase-meridian]"
+    },
+    {
+      "path": "Models/Showcase/Meridian/stellar.obj",
+      "sha256": "fefc6e8ba4139fafbc2e5aeb6ed2666198f2c9c30cf2a8107416b34fda432135",
+      "size": 193158,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json.: Blender-authored stellar [showcase-meridian]"
+    },
+    {
       "path": "Models/Sphere.mtl",
       "sha256": "3c118a67d4f256035bad387fbb8453f59ef9545b67bce324a4af0da2c35b14fb",
       "size": 235,
@@ -10475,6 +10755,118 @@
       "size": 53704,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original starter/module-kit model from Tools/model_pipeline/generate_starter_models.py; hash-bound by Assets/Models/Generated/starter_assets_manifest.json: starter model core_primitives/Sphere [starter-model-pipeline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/casting.mtl",
+      "sha256": "272fa43d3e766b0cde889c51b64f22de3262194103e162a654bbd7c3fb8b22f2",
+      "size": 1047,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/casting.obj",
+      "sha256": "765baaa25c8a6a01a3bdfbe0f59d232542d7a664ca98ae19cbcc267d8bf81314",
+      "size": 688587,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/contact.mtl",
+      "sha256": "3a77bcf9442beb9940f6faac6792565ea11db981d4d948df9b8791e5c865b07f",
+      "size": 223,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/contact.obj",
+      "sha256": "8f1f37b0e7bdda6bd1b954b729e10d34bd8ca1100cad3b8dbebed26f7aeb2f95",
+      "size": 4484,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/courier.mtl",
+      "sha256": "9eb39c781fd35baba8d1ebae4062d40ab161d5a4040283fd2db61a52684dcfbe",
+      "size": 837,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/courier.obj",
+      "sha256": "dc47a17c289a61873fce70d53c28dcab118ec9b23b742edd59a8f5318b31b341",
+      "size": 31925,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/fieldkit.mtl",
+      "sha256": "f718e3a5fd43fd9c8d69f29c6bc6899c73ea655a51e816d7590587352c241408",
+      "size": 425,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/fieldkit.obj",
+      "sha256": "c69e9644a1df40c16588015b2c9d142acc61628b133dd6f926099f8a74ffb93f",
+      "size": 7115,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/gantries.mtl",
+      "sha256": "0b0c765389a9b98b07572d1efe296ef15799daf383dc8054e6f9f0557565c5c8",
+      "size": 733,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/gantries.obj",
+      "sha256": "bd00b2bc24b364e40a9bcd8896e491f662a0d26a12b8f7d9c3acf452ae223b0c",
+      "size": 287820,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/motherboard.mtl",
+      "sha256": "34b6f2f29e80c30847cc7c7d1859622e8aa50ba1b5f1276fd568cc451deed86b",
+      "size": 1200,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/motherboard.obj",
+      "sha256": "a5fda06733e6f39f1e04acdd67a19ab9ee86d8eb50c4d6ffa3ab7798506eda93",
+      "size": 504115,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/sentry.mtl",
+      "sha256": "8c7cdcfa0287faa3911b119230658b3281938000b071c14fc3e014bf34251a54",
+      "size": 571,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/sentry.obj",
+      "sha256": "e81df37aabe3141ff9e8236ba25ac7bfa015c97263ae2a6aa54714460e3f24b7",
+      "size": 23721,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/token.mtl",
+      "sha256": "c65a2120bb722f095721a29bf97f279030b6055da1a5cf70f0b58866354ef71c",
+      "size": 313,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
+    },
+    {
+      "path": "Models/VisualScript/Copperline/token.obj",
+      "sha256": "f1d03eab239f227e60d2b1671a334927a6dbb5462209a86e49002395110aaf28",
+      "size": 9845,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Copperline foundry, circuit board tilework, illuminated contacts, courier, patrol drone, token and medical case generated by tools/art/author_copperline.py for SparkGameVisualScript. No external meshes, textures or fonts. [visualscript-copperline]"
     },
     {
       "path": "Models/VisualScript/Kit/energy_node.mtl",
@@ -13590,6 +13982,20 @@
       "size": 62598,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Textures/Showcase/Meridian/celestial.png",
+      "sha256": "fa29064bc17a70f479266b02ad1ffcbf39884afb355f0e09140f92140730efcd",
+      "size": 75873,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json. [showcase-meridian]"
+    },
+    {
+      "path": "Textures/Showcase/Meridian/map.png",
+      "sha256": "4e87c1d87502a770a504b3edd8f59da74673b7a85d61c476829e902dedf0be87",
+      "size": 448360,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Meridian clockwork keepers, calibration dials, star map, pavilion, evening sky and aerial province for SparkGame, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGame/Meridian/provenance.json. [showcase-meridian]"
     },
     {
       "path": "Textures/Sky/sky_gradient.png",

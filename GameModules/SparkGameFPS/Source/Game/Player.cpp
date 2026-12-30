@@ -11,6 +11,8 @@
 #include "Projectiles/ProjectilePool.h"
 #include <Spark/Model.h>
 #include "FPSAssetPaths.h"
+#include "FPSPalette.h"
+#include "FPSWeaponView.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -18,6 +20,11 @@
 #include <random>
 
 using namespace DirectX;
+
+struct Player::ViewmodelSet
+{
+    std::array<std::unique_ptr<Mesh>, SparkFPS::WeaponView::Models.size()> meshes;
+};
 
 // Destructor - defined here (not = default in header) so that the compiler
 // can see the full definition of Model when instantiating unique_ptr<Model>'s
@@ -45,6 +52,8 @@ HRESULT Player::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, S
     m_camera = camera;
     m_input = input;
     SetVisible(false);
+    m_viewmodels.reset();
+    m_viewmodelAim = 0.0f;
 
     // A device-less host (NullRHI / headless smoke) still needs a live player for
     // the gameplay loop; only GPU resource creation is skipped.
@@ -54,7 +63,13 @@ HRESULT Player::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, S
         return S_OK;
     }
 
-    // Initialize weapon models
+    m_viewmodels = std::make_unique<ViewmodelSet>();
+    for (std::size_t i = 0; i < m_viewmodels->meshes.size(); ++i)
+    {
+        m_viewmodels->meshes[i] = SparkFPS::Palette::LoadOptional(SparkFPS::WeaponView::Models[i], device, context);
+    }
+
+    // Keep the legacy meshes for packages without the new art.
     m_pistolModel = std::make_unique<Model>();
     m_rifleModel = std::make_unique<Model>();
     m_shotgunModel = std::make_unique<Model>();
@@ -144,92 +159,64 @@ void Player::Update(float dt)
     GameObject::Update(dt);
 }
 
-// No mesh rendering for first-person
 void Player::Render(const XMMATRIX& view, const XMMATRIX& proj)
 {
-    // **ENHANCED: Now render weapon models in first-person view**
     RenderWeapon(view, proj);
 }
 
-// Render weapon model in first-person view
 void Player::RenderWeapon(const XMMATRIX& view, const XMMATRIX& proj)
 {
-    if (!m_camera)
+    if (!m_camera || !m_graphics || !m_context || !m_viewmodels || !IsAlive() || IsInVehicle())
     {
         return;
     }
 
-    // Get the appropriate weapon model based on current weapon
-    Model* currentWeaponModel = nullptr;
-    switch (m_currentWeapon.Type)
+    namespace Sight = SparkFPS::WeaponView;
+    const auto family = Sight::Select(m_currentWeapon.Type);
+    const auto velocity = GetVelocity();
+    const Sight::Motion motion{m_viewmodelAim, m_viewmodelKick, GetReloadProgress(), m_bobTimer,
+                               std::hypot(velocity.x, velocity.z)};
+    const XMMATRIX world = Sight::World(view, motion);
+    const XMMATRIX projection = Sight::Projection(proj);
+    auto* mesh = m_viewmodels->meshes[static_cast<std::size_t>(family)].get();
+    try
     {
-    case WeaponType::PISTOL:
-        currentWeaponModel = m_pistolModel.get();
-        break;
-    case WeaponType::RIFLE:
-        currentWeaponModel = m_rifleModel.get();
-        break;
-    case WeaponType::SHOTGUN:
-        currentWeaponModel = m_shotgunModel.get();
-        break;
-    case WeaponType::ROCKET_LAUNCHER:
-        currentWeaponModel = m_rocketModel.get();
-        break;
-    case WeaponType::GRENADE_LAUNCHER:
-        currentWeaponModel = m_grenadeModel.get();
-        break;
-    default:
-        currentWeaponModel = m_pistolModel.get(); // Fallback
-        break;
+        Spark::NativeGraphics renderer(*m_graphics);
+        if (mesh)
+        {
+            SparkFPS::Palette::Draw(renderer, *mesh, m_context, world, view, projection, 0.13f);
+            return;
+        }
+
+        // Preserve project-local fallback choices while keeping the rifle classes distinct from the pistol.
+        Model* legacy = m_rifleModel.get();
+        if (family == Sight::Family::Sidearm)
+        {
+            legacy = m_pistolModel.get();
+        }
+        else if (family == Sight::Family::Scatter)
+        {
+            legacy = m_shotgunModel.get();
+        }
+        else if (m_currentWeapon.Type == WeaponType::ROCKET_LAUNCHER)
+        {
+            legacy = m_rocketModel.get();
+        }
+        else if (m_currentWeapon.Type == WeaponType::GRENADE_LAUNCHER)
+        {
+            legacy = m_grenadeModel.get();
+        }
+        if (legacy)
+        {
+            renderer.SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+            renderer.SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+            const XMMATRIX scaled = XMMatrixScaling(0.5f, 0.5f, 0.5f) * world;
+            legacy->Render(m_context, m_graphics, &scaled, &view, &projection);
+        }
     }
-
-    if (currentWeaponModel && m_context)
+    catch (...)
     {
-        // Position weapon relative to camera for first-person view
-        XMFLOAT3 cameraPos = m_camera->GetPosition();
-        XMFLOAT3 cameraForward = m_camera->GetForward();
-
-        // Calculate right vector from forward vector (cross product with world up)
-        XMVECTOR forwardVec = XMLoadFloat3(&cameraForward);
-        XMVECTOR worldUp = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
-        XMVECTOR rightVec = XMVector3Normalize(XMVector3Cross(worldUp, forwardVec));
-        XMFLOAT3 cameraRight;
-        XMStoreFloat3(&cameraRight, rightVec);
-
-        // Calculate weapon position (down and to the right from camera, with recoil kick, reload dip, and walk bob)
-        const float bobSwayX = std::sin(m_bobTimer) * 0.008f;
-        const float bobSwayY = std::abs(std::cos(m_bobTimer)) * -0.010f;
-        const float reloadDip = m_isReloading ? -0.09f * std::sin(GetReloadProgress() * 3.14159265f) : 0.0f;
-        const float adsSide = m_isAds ? 0.14f : 0.30f;
-        const float adsDown = m_isAds ? -0.15f : -0.20f;
-        const float kickBack = 0.10f + m_viewmodelKick * 0.075f;
-        XMFLOAT3 weaponOffset = {cameraRight.x * (adsSide + bobSwayX) - cameraForward.x * kickBack,
-                                 adsDown + bobSwayY + reloadDip + m_viewmodelKick * 0.02f,
-                                 cameraRight.z * (adsSide + bobSwayX) - cameraForward.z * kickBack};
-
-        XMFLOAT3 weaponPos = {cameraPos.x + weaponOffset.x, cameraPos.y + weaponOffset.y, cameraPos.z + weaponOffset.z};
-
-        // Create weapon transformation matrix
-        XMMATRIX weaponWorld = XMMatrixTranslation(weaponPos.x, weaponPos.y, weaponPos.z);
-
-        // Apply weapon rotation to match camera orientation
-        XMMATRIX cameraRotation = XMMatrixInverse(nullptr, view);
-        weaponWorld = weaponWorld * cameraRotation;
-
-        // Set up shaders and constant buffers, then render the weapon model
-        try
-        {
-            currentWeaponModel->Render(m_context, m_graphics, &weaponWorld, &view, &proj);
-        }
-        catch (...)
-        {
-            // Handle any rendering errors gracefully
-            static int errorCount = 0;
-            if (++errorCount <= 3)
-            { // Only log first few errors
-                FPS_CONSOLE("Warning: Weapon model rendering error", "WARNING");
-            }
-        }
+        FPS_LOG_EVERY_SECONDS(Error, 5, "Weapon model rendering error");
     }
 }
 
@@ -916,6 +903,8 @@ void Player::UpdatePhysics(float dt)
 // Animation (head bob & footsteps) - **REMOVED PER-FRAME LOGGING**
 void Player::UpdateAnimation(float dt)
 {
+    m_viewmodelAim = SparkFPS::WeaponView::ApproachAim(m_viewmodelAim, m_isAds && !m_isReloading && !IsInVehicle(), dt);
+
     // **FIXED: No per-frame logging**
     if (m_input && (NativeControls().IsKeyDown('W') || NativeControls().IsKeyDown('A') ||
                     NativeControls().IsKeyDown('S') || NativeControls().IsKeyDown('D')))
@@ -1125,6 +1114,7 @@ void Player::ResetClassRuntimeState()
     m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
     m_spreadBloom = 0.0f;
     m_viewmodelKick = 0.0f;
+    m_viewmodelAim = 0.0f;
     m_coyoteTimer = kCoyoteTimeSeconds;
     m_jumpBufferTimer = 0.0f;
 }

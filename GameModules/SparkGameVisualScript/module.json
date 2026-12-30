@@ -22,7 +22,8 @@
       "Tests/TestMOD390VisualScriptDiagnosticsReal.cpp",
       "Tests/TestMOD390VisualScriptGameplayReal.cpp",
       "Tests/TestMOD390VisualScriptGraphsReal.cpp",
-      "Tests/TestMOD390VisualScriptHotReloadReal.cpp"
+      "Tests/TestMOD390VisualScriptHotReloadReal.cpp",
+      "Tests/TestWave18Copperline.cpp"
     ],
     "prefixes": [
       {
@@ -59,6 +60,10 @@
         "requires": [
           "angelscript"
         ]
+      },
+      {
+        "prefix": "Wave18Copperline_",
+        "count": 10
       }
     ]
   },

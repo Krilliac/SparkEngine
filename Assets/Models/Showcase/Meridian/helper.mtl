@@ -1,0 +1,35 @@
+newmtl Solar_brass
+Kd 0.784314 0.474510 0.235294
+illum 2
+
+newmtl Solar_bronze
+Kd 0.521569 0.301961 0.207843
+illum 2
+
+newmtl Solar_copper
+Kd 0.670588 0.333333 0.211765
+illum 2
+
+newmtl Solar_gold
+Kd 1.000000 0.717647 0.250980
+illum 2
+
+newmtl Solar_ink
+Kd 0.062745 0.058824 0.149020
+illum 2
+
+newmtl Solar_iron
+Kd 0.207843 0.282353 0.400000
+illum 2
+
+newmtl Solar_mint
+Kd 0.537255 1.000000 0.890196
+illum 2
+
+newmtl Solar_steel
+Kd 0.329412 0.450980 0.556863
+illum 2
+
+newmtl Solar_sun
+Kd 1.000000 0.890196 0.490196
+illum 2

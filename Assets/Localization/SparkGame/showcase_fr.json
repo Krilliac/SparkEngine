@@ -10,5 +10,22 @@
   "showcase.status.weather_timer": "Minuteur météo",
   "showcase.status.time_of_day": "Heure de la journée",
   "showcase.status.day_count": "Nombre de jours",
-  "showcase.status.language": "Langue"
+  "showcase.status.language": "Langue",
+  "showcase.meridian.title": "MÉRIDIEN   /   Cour du soleil",
+  "showcase.meridian.intro": "Synchronisez les trois gardiens pour illuminer le trophée solaire.",
+  "showcase.meridian.rule": "Visez 0 partout. Chaque bouton avance son cadran et le suivant de 1, de l’étoile à la lune en fin de rangée. Après 5, retour à 0.",
+  "showcase.meridian.offline": "Vérifiez les cadrans et ranimez les gardiens tombés avec +25 dans l’inspecteur.",
+  "showcase.meridian.start": "Commencer le réglage",
+  "showcase.meridian.chart": "Carte",
+  "showcase.meridian.moon": "Lune",
+  "showcase.meridian.sun": "Soleil",
+  "showcase.meridian.star": "Étoile",
+  "showcase.meridian.retry": "Recommencer",
+  "showcase.meridian.hint": "Indice",
+  "showcase.meridian.next": "Carte suivante",
+  "showcase.meridian.replay": "Rejouer",
+  "showcase.meridian.done": "Les trois cadrans sont alignés.",
+  "showcase.meridian.finale": "Les trois cartes sont terminées. La cour du soleil brille à nouveau.",
+  "showcase.meridian.orbit": "Vue orbitale",
+  "showcase.meridian.tools": "Inspecteur du moteur"
 }

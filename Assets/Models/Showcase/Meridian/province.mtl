@@ -1,0 +1,43 @@
+newmtl Solar_bronze
+Kd 0.521569 0.301961 0.207843
+illum 2
+
+newmtl Solar_dusk
+Kd 0.450980 0.329412 0.509804
+illum 2
+
+newmtl Solar_fog
+Kd 0.231373 0.258824 0.427451
+illum 2
+
+newmtl Solar_gold
+Kd 1.000000 0.717647 0.250980
+illum 2
+
+newmtl Solar_mist
+Kd 0.403922 0.360784 0.568627
+illum 2
+
+newmtl Solar_plum
+Kd 0.380392 0.270588 0.509804
+illum 2
+
+newmtl Solar_sand
+Kd 0.858824 0.647059 0.352941
+illum 2
+
+newmtl Solar_scarlet
+Kd 0.921569 0.274510 0.133333
+illum 2
+
+newmtl Solar_shade
+Kd 0.125490 0.149020 0.270588
+illum 2
+
+newmtl Solar_sun
+Kd 1.000000 0.890196 0.490196
+illum 2
+
+newmtl Solar_teal
+Kd 0.070588 0.313726 0.380392
+illum 2

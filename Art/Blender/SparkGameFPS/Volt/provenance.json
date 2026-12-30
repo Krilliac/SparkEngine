@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "module": "SparkGameFPS",
+  "title": "Volt Yard",
+  "blender_version": "5.2.1 LTS",
+  "author_script": {
+    "path": "Art/Blender/SparkGameFPS/Volt/author_volt.py",
+    "sha256": "887ea911659c259249d341b20c36843aee0911ca73c00530e6166599c2335862"
+  },
+  "blend": {
+    "path": "Art/Blender/SparkGameFPS/Volt/Volt.blend",
+    "sha256": "ca4ccb19e9cd41540c86e9e496294a09bf90f23cef2785310162697325886584"
+  },
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0"
+  },
+  "notes": "Original first-person and perimeter models in metres, Y up. The editable scene contains only the original meshes. The optional CPU composition imports existing kit assets after saving.",
+  "assets": [
+    {
+      "name": "atlas",
+      "triangles": 3688,
+      "vertices": 2036,
+      "material_ranges": 12,
+      "bounds": [
+        [
+          -0.2577357,
+          -0.3482659,
+          -0.2612093
+        ],
+        [
+          0.2510037,
+          0.153,
+          0.485
+        ]
+      ],
+      "obj_path": "Assets/Models/FPS/Volt/atlas.obj",
+      "obj_sha256": "dda4cd5605f2d0160752d35e10b93dc933b47d3c4d3822f505b1c36ed781c230",
+      "mtl_path": "Assets/Models/FPS/Volt/atlas.mtl",
+      "mtl_sha256": "eb6352245d7462a7ee215d31124919b4ea161b9f17942bb2d935198e0ccfba58"
+    },
+    {
+      "name": "beacon",
+      "triangles": 1918,
+      "vertices": 1051,
+      "material_ranges": 9,
+      "bounds": [
+        [
+          -0.0516997,
+          -0.3469102,
+          -0.2612093
+        ],
+        [
+          0.2510037,
+          0.153,
+          0.212
+        ]
+      ],
+      "obj_path": "Assets/Models/FPS/Volt/beacon.obj",
+      "obj_sha256": "783f9b18d58bbf59adf4cbf49396d647d08c006e990533d61ab2bfb9ddc916eb",
+      "mtl_path": "Assets/Models/FPS/Volt/beacon.mtl",
+      "mtl_sha256": "1632686794cb8b7b3db7f56640d997435f0e5143e583d6edcf938fa9faa8c2a1"
+    },
+    {
+      "name": "forge",
+      "triangles": 3540,
+      "vertices": 1956,
+      "material_ranges": 10,
+      "bounds": [
+        [
+          -0.2577357,
+          -0.3482659,
+          -0.2612093
+        ],
+        [
+          0.2510037,
+          0.153,
+          0.555
+        ]
+      ],
+      "obj_path": "Assets/Models/FPS/Volt/forge.obj",
+      "obj_sha256": "61efc67955c6a2e85c3a6680d07cf20ce5355c42a8ab1752951402d1ef923fbe",
+      "mtl_path": "Assets/Models/FPS/Volt/forge.mtl",
+      "mtl_sha256": "1982f7820fc19ee68fe8b9398c40cab82e91d5245d91659d5a7ff4fae5346441"
+    },
+    {
+      "name": "kite",
+      "triangles": 3396,
+      "vertices": 1876,
+      "material_ranges": 11,
+      "bounds": [
+        [
+          -0.2577357,
+          -0.3482659,
+          -0.2612093
+        ],
+        [
+          0.2510037,
+          0.153,
+          0.515
+        ]
+      ],
+      "obj_path": "Assets/Models/FPS/Volt/kite.obj",
+      "obj_sha256": "db3f7326677a6ac040454f6d6862eea489650f7113cc6c0368dc33fe205ab934",
+      "mtl_path": "Assets/Models/FPS/Volt/kite.mtl",
+      "mtl_sha256": "2603d11944a1e3e12939af1ec0c721b00e7b482b7229556a414cd847191c0cdf"
+    },
+    {
+      "name": "perch",
+      "triangles": 3908,
+      "vertices": 2132,
+      "material_ranges": 12,
+      "bounds": [
+        [
+          -0.2577357,
+          -0.3482659,
+          -0.2612093
+        ],
+        [
+          0.2510037,
+          0.166,
+          0.695
+        ]
+      ],
+      "obj_path": "Assets/Models/FPS/Volt/perch.obj",
+      "obj_sha256": "f5c9cfc3bbbfaf876a0c4f4d6b3105e5ce88490ec94dcb835168d9c32cc43a8a",
+      "mtl_path": "Assets/Models/FPS/Volt/perch.mtl",
+      "mtl_sha256": "12c12e1b49d13dc930d31e6566fb4b127e0aba375fc0906d31a9e6d696879975"
+    },
+    {
+      "name": "range",
+      "triangles": 18056,
+      "vertices": 10246,
+      "material_ranges": 25,
+      "bounds": [
+        [
+          -426.0,
+          -80.0000305,
+          -426.0
+        ],
+        [
+          426.0,
+          520.0,
+          426.0
+        ]
+      ],
+      "obj_path": "Assets/Models/FPS/Volt/range.obj",
+      "obj_sha256": "2353a67288f3324f7e7d8dd94c51b1b32e225a493cffe71aa9f46b55329491bb",
+      "mtl_path": "Assets/Models/FPS/Volt/range.mtl",
+      "mtl_sha256": "242a3604916a1358596abf3f391f8e34cb4c16d1e86c864ec0bd703b536ed488"
+    },
+    {
+      "name": "swift",
+      "triangles": 3396,
+      "vertices": 1876,
+      "material_ranges": 11,
+      "bounds": [
+        [
+          -0.2569815,
+          -0.3469787,
+          -0.2612093
+        ],
+        [
+          0.2510037,
+          0.153,
+          0.395
+        ]
+      ],
+      "obj_path": "Assets/Models/FPS/Volt/swift.obj",
+      "obj_sha256": "0f4002b5486234b77856313beee5180b3f71c8efaace33ba1ea468eec79e7235",
+      "mtl_path": "Assets/Models/FPS/Volt/swift.mtl",
+      "mtl_sha256": "b5748e6d71ca49b377ba03f4577ad3b51899adf747d371e852795fce71662136"
+    },
+    {
+      "name": "vortex",
+      "triangles": 3696,
+      "vertices": 2044,
+      "material_ranges": 12,
+      "bounds": [
+        [
+          -0.2577357,
+          -0.3482659,
+          -0.2612093
+        ],
+        [
+          0.2510037,
+          0.153,
+          0.51
+        ]
+      ],
+      "obj_path": "Assets/Models/FPS/Volt/vortex.obj",
+      "obj_sha256": "abfecfe49285740eb2e8f47fa3b53ca409203fcc5dc1b108347ab86af0b9467d",
+      "mtl_path": "Assets/Models/FPS/Volt/vortex.mtl",
+      "mtl_sha256": "7e1c45429a310e8b368e528196e72762433f32dc47daa4a6ba617e26a7a8d55b"
+    }
+  ]
+}

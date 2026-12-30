@@ -24,7 +24,7 @@ class ModelObject : public GameObject
      * @brief Constructor with model file path
      * @param modelPath Path to the .obj file to load
      */
-    ModelObject(const std::wstring& modelPath);
+    ModelObject(const std::wstring& modelPath, bool usePalette = false);
 
     /**
      * @brief Destructor
@@ -69,6 +69,10 @@ class ModelObject : public GameObject
     void SetGraphicsEngine(GraphicsEngine* gfx) { m_graphics = gfx; }
 
   protected:
+    void CreateMesh() override;
+
+    bool m_usePalette{false}; ///< Only opt in for the module's opaque, multicolor kit.
+    bool m_paletteLoaded{false};
     GraphicsEngine* m_graphics{nullptr}; ///< Graphics engine for rendering
     std::wstring m_modelPath;            ///< Path to the model file
     std::unique_ptr<Model> m_model;      ///< The loaded model

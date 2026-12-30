@@ -3001,6 +3001,17 @@
       ]
     },
     {
+      "source_file": "GameModules/SparkGameFPS/Source/Game/FPSPalette.h",
+      "classification": "delegating-call-site",
+      "justification": "LoadOptional resolves a module asset path and passes it to Mesh::LoadFromFile. The mesh-obj-tinyobj loader decodes the OBJ data.",
+      "detected_by": [
+        "parse-entry"
+      ],
+      "delegates_to": [
+        "mesh-obj-tinyobj"
+      ]
+    },
+    {
       "source_file": "GameModules/SparkGameFPS/Source/Game/Game.cpp",
       "classification": "delegating-call-site",
       "justification": "Loads Scenes/level1.scene through SceneManager::LoadScene; ParseAuthoredFiniteFloat only converts one already-decoded scene property string to a finite float.",
@@ -3036,12 +3047,14 @@
     {
       "source_file": "GameModules/SparkGameFPS/Source/Game/ModelObject.cpp",
       "classification": "delegating-call-site",
-      "justification": "Calls Model::LoadObj with the object's model path; OBJ decoding happens in the inventoried Model loader.",
+      "justification": "ModelObject delegates OBJ decoding to Model::LoadObj for legacy models and Mesh::LoadFromFile for authored palette meshes.",
       "detected_by": [
-        "load-format-entry"
+        "load-format-entry",
+        "parse-entry"
       ],
       "delegates_to": [
-        "game-model-obj"
+        "game-model-obj",
+        "mesh-obj-tinyobj"
       ]
     },
     {

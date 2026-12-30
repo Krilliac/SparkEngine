@@ -1,7 +1,7 @@
 # SparkGame
 
 SparkGame is the base showcase module. It demonstrates how a game module reaches engine subsystems through
-`Spark::IEngineContext`; it is not a game.
+`Spark::IEngineContext` and includes an optional calibration puzzle.
 
 **Release classification:** experimental showcase, outside the stable-v1 release profile
 (`tools/module-evidence/manifest.json`). Completing and repositioning it is tracked under MOD-300.
@@ -28,10 +28,24 @@ SparkGame is the base showcase module. It demonstrates how a game module reaches
   switches it). A host without a `LocalizationSystem`, or tables that fail the check, leaves the labels in English
   and logs a warning.
 - places the Engine Showcase exhibit: four `MeshRenderer` props (`display_pedestal`, `info_signpost`,
-  `supply_crate`, `light_pylon` from `Assets/Models/Showcase/Kit/`) in a row 4 m behind the spawned entities,
-  facing them. They are removed with the other showcase entities on unload.
+  `supply_crate`, `light_pylon` from `Assets/Models/Showcase/Kit/`) in the Sun Court. Stage meshes and
+  the showcase camera use a separate save tag. A headless host skips the court and camera.
+
+## Meridian
+
+Select **Begin calibration** to play the three charts. Moon advances Moon and Sun, Sun advances Sun and
+Star, and Star advances Star and Moon. Each dial wraps from 5 to 0. Line up all three with the brass
+chevrons at 0 to light the trophy. **Hint** suggests one move on a shortest route. The small front dial
+shows the current chart. **Orbit camera** follows the selected keeper. Clear it to return to the gallery.
+
+The inspector retains the weather, time, save, coroutine, health and spawn controls. A defeated keeper
+pauses calibration until healed. Quickload restores the four physical hands, including a solved chart.
+Saves from before Meridian retain their existing scenery and lack the calibration controls.
 
 ## Assets
+
+The [Meridian source kit](../../Art/Blender/SparkGame/Meridian/README.md) contains the new actors, dials,
+pavilion, sky and map. The gallery uses these alongside the original engine exhibit.
 
 The exhibit props are an original Blender 4.0.2 kit: `tools/blender/author_showcase_kit.py` (built on
 `tools/blender/spark_kit.py`) writes the editable source `Art/Blender/SparkGame/showcase_kit.blend`, the OBJ/MTL
@@ -45,7 +59,7 @@ PYTHONHOME=/usr xvfb-run -a blender -b --factory-startup --python-exit-code 1 \
 python3 tools/blender/validate_kit.py Art/Blender/SparkGame/provenance.json
 ```
 
-`xvfb-run` is only needed for the preview render on a host without an EGL/GPU context. Every mesh and string-table
+`xvfb-run` is only needed for the preview render on a host without an EGL/GPU context. Every mesh, material and string-table
 path the source names is recorded in `asset-references.json`; the string tables are repository-authored.
 
 Console commands: `showcase_status`, `showcase_outcome`, `showcase_weather`, `showcase_save`, `showcase_load`,
@@ -62,7 +76,7 @@ no step callable that lives in this image is left in the scheduler.
 
 ## Known limitations
 
-- Only the `showcase_status` labels are localized; status values (coroutine stage, weather names, clock) and
+- The calibration controls and `showcase_status` labels support English and French. Status values (coroutine stage, weather names, clock) and
   other console output stay in English. Loading replaces any `en`/`fr` table the host already had, which is the
   documented contract for the one game module a process loads.
 - The module has no networking. The exhibit props are placed but not yet reviewed in a rendered run, and the

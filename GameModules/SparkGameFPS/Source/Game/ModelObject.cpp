@@ -1,4 +1,5 @@
 #include "ModelObject.h"
+#include "FPSPalette.h"
 #include "Core/FPSLog.h"
 #include <Spark/NativeTypes.h>
 /**
@@ -11,7 +12,8 @@
 
 #include <iostream>
 
-ModelObject::ModelObject(const std::wstring& modelPath) : m_modelPath(modelPath), m_model(std::make_unique<Model>())
+ModelObject::ModelObject(const std::wstring& modelPath, bool usePalette)
+    : m_usePalette(usePalette), m_modelPath(modelPath), m_model(usePalette ? nullptr : std::make_unique<Model>())
 {
     FPS_LOG_INFO("ModelObject constructed");
     SetName("ModelObject");
@@ -21,6 +23,22 @@ HRESULT ModelObject::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
 {
     FPS_REQUIRE_NOT_NULL(device);
     FPS_REQUIRE_NOT_NULL(context);
+
+    if (m_usePalette)
+    {
+        m_paletteLoaded = false;
+        const HRESULT hr = GameObject::Initialize(device, context);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        if (!m_paletteLoaded)
+        {
+            FPS_LOG_ERROR("Failed to load training kit geometry");
+            return E_FAIL;
+        }
+        return hr;
+    }
 
     // Load the model
     HRESULT hr = m_model->LoadObj(m_modelPath, device);
@@ -35,9 +53,21 @@ HRESULT ModelObject::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
     return GameObject::Initialize(device, context);
 }
 
+void ModelObject::CreateMesh()
+{
+    if (m_usePalette)
+    {
+        // GameObject::Initialize has already allocated and initialized the SDK mesh.
+        // A fallback cube must never count as a successfully loaded kit prop.
+        m_paletteLoaded = m_mesh && m_mesh->LoadFromFile(m_modelPath) && m_mesh->GetIndexCount() > 0;
+        return;
+    }
+    GameObject::CreateMesh();
+}
+
 void ModelObject::Render(const DirectX::XMMATRIX& view, const DirectX::XMMATRIX& proj)
 {
-    if (!IsVisible() || !m_model)
+    if (!IsVisible() || (m_usePalette ? (!m_mesh || !m_paletteLoaded || !m_graphics) : !m_model))
     {
         return;
     }
@@ -63,6 +93,22 @@ void ModelObject::Render(const DirectX::XMMATRIX& view, const DirectX::XMMATRIX&
     // Prepare the state first and pass nullptr so Model does not reset it.
     try
     {
+        if (m_usePalette)
+        {
+            if (GetMaterialPath().empty())
+            {
+                Spark::NativeGraphics renderer(*graphics);
+                SparkFPS::Palette::Draw(renderer, *m_mesh, m_context, world, view, proj);
+            }
+            else
+            {
+                // An explicit JSON override still takes priority over the kit palette.
+                PrepareBasicMaterialRender(graphics, world, view, proj);
+                m_mesh->Render(m_context);
+            }
+            return;
+        }
+
         PrepareBasicMaterialRender(graphics, world, view, proj);
         m_model->Render(m_context, nullptr, &world, &view, &proj);
     }

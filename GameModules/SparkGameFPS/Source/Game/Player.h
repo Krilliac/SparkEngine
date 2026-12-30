@@ -774,6 +774,9 @@ class SPARK_GAME_API Player : public GameObject
     bool m_isAds{false};                          ///< Right-mouse aim-down-sights active
 
     // Weapon models for rendering
+    struct ViewmodelSet;
+    std::unique_ptr<ViewmodelSet> m_viewmodels;
+    float m_viewmodelAim{0.0f};                  ///< Smoothed presentation only. Gameplay ADS is immediate.
     std::unique_ptr<class Model> m_pistolModel;  ///< Pistol weapon model
     std::unique_ptr<class Model> m_rifleModel;   ///< Rifle weapon model
     std::unique_ptr<class Model> m_shotgunModel; ///< Shotgun weapon model

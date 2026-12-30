@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
   "module": "SparkGameFPS",
-  "description": "Every asset path SparkGameFPS source names (arena and weapon models, the Blender training kit under Models/FPS/Kit placed by Game::CreateCombatArena, procedural materials, scene and music tracks), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. The module resolves most of these below its asset root (FPSAssets::Resolve), so its source spells them relative to Assets/. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
+  "description": "Every asset path SparkGameFPS source names (arena and weapon models, Volt Yard first-person meshes and perimeter under Models/FPS/Volt, the Blender training kit under Models/FPS/Kit placed by Game::CreateCombatArena, procedural materials, scene and music tracks), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. The module resolves most of these below its asset root (FPSAssets::Resolve), so its source spells them relative to Assets/. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
   "references": [
     {
       "path": "Assets/Audio/ambient_wind.wav",
@@ -98,6 +98,54 @@
       "sha256": "2ee1c171a484c3f982f0f4e4e9c3e5bee36a06d97580d9b56c4b62babf8f40b7",
       "kind": "training-kit static mesh (OBJ)",
       "provenanceRule": "fps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/FPS/Volt/atlas.obj",
+      "sha256": "dda4cd5605f2d0160752d35e10b93dc933b47d3c4d3822f505b1c36ed781c230",
+      "kind": "Volt Yard atlas mesh (OBJ + MTL)",
+      "provenanceRule": "fps-volt"
+    },
+    {
+      "path": "Assets/Models/FPS/Volt/beacon.obj",
+      "sha256": "783f9b18d58bbf59adf4cbf49396d647d08c006e990533d61ab2bfb9ddc916eb",
+      "kind": "Volt Yard beacon mesh (OBJ + MTL)",
+      "provenanceRule": "fps-volt"
+    },
+    {
+      "path": "Assets/Models/FPS/Volt/forge.obj",
+      "sha256": "61efc67955c6a2e85c3a6680d07cf20ce5355c42a8ab1752951402d1ef923fbe",
+      "kind": "Volt Yard forge mesh (OBJ + MTL)",
+      "provenanceRule": "fps-volt"
+    },
+    {
+      "path": "Assets/Models/FPS/Volt/kite.obj",
+      "sha256": "db3f7326677a6ac040454f6d6862eea489650f7113cc6c0368dc33fe205ab934",
+      "kind": "Volt Yard kite mesh (OBJ + MTL)",
+      "provenanceRule": "fps-volt"
+    },
+    {
+      "path": "Assets/Models/FPS/Volt/perch.obj",
+      "sha256": "f5c9cfc3bbbfaf876a0c4f4d6b3105e5ce88490ec94dcb835168d9c32cc43a8a",
+      "kind": "Volt Yard perch mesh (OBJ + MTL)",
+      "provenanceRule": "fps-volt"
+    },
+    {
+      "path": "Assets/Models/FPS/Volt/range.obj",
+      "sha256": "2353a67288f3324f7e7d8dd94c51b1b32e225a493cffe71aa9f46b55329491bb",
+      "kind": "Volt Yard range mesh (OBJ + MTL)",
+      "provenanceRule": "fps-volt"
+    },
+    {
+      "path": "Assets/Models/FPS/Volt/swift.obj",
+      "sha256": "0f4002b5486234b77856313beee5180b3f71c8efaace33ba1ea468eec79e7235",
+      "kind": "Volt Yard swift mesh (OBJ + MTL)",
+      "provenanceRule": "fps-volt"
+    },
+    {
+      "path": "Assets/Models/FPS/Volt/vortex.obj",
+      "sha256": "abfecfe49285740eb2e8f47fa3b53ca409203fcc5dc1b108347ab86af0b9467d",
+      "kind": "Volt Yard vortex mesh (OBJ + MTL)",
+      "provenanceRule": "fps-volt"
     },
     {
       "path": "Assets/Models/barrier.obj",

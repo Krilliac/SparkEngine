@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include "Meridian.h"
 #include "Spark/IEngineContext.h"
 #include <Spark/EventBus.h>
 
@@ -45,8 +46,8 @@ struct ShowcaseOutcome
     uint32_t stageTracked{0};        ///< Stage IDs retained for quickload and teardown, including the camera
     uint32_t stageAlive{0};          ///< Tracked stage entities still carrying this showcase's owner probe
     uint32_t stageResolved{0};       ///< Live stage entities whose mesh file exists
-    bool stageCameraOwned{false};   ///< The tracked camera remains valid and owned by this showcase
-    bool worldAttached{false};      ///< The host still exposes the world captured during initialization
+    bool stageCameraOwned{false};    ///< The tracked camera remains valid and owned by this showcase
+    bool worldAttached{false};       ///< The host still exposes the world captured during initialization
 };
 
 /**
@@ -84,6 +85,15 @@ class GameplayShowcase
 
     /** @brief Render debug UI overlay (compiled in when SPARK_HAS_IMGUI is defined) */
     void RenderDebugUI();
+
+    /** @brief Read the four owned dials. Detached, legacy or incomplete courts return no value. */
+    std::optional<ShowcaseMeridian::Calibration> ReadCalibration() const;
+    /** @brief Start the first chart, advance a solved chart or replay the finished sequence. */
+    bool AdvanceCalibration();
+    /** @brief Restore this chart's opening positions while it is in play. */
+    bool ResetCalibration();
+    /** @brief Advance this keeper and its neighbour, wrapping Star back to Moon. */
+    bool TurnDial(unsigned keeper);
 
     // --- Console command handlers ---
 
@@ -138,7 +148,7 @@ class GameplayShowcase
     /** @brief Select/focus a tracked entity for HUD inspection and optional camera orbit. */
     void SelectEntity(uint32_t entityId) { m_selectedEntity = entityId; }
     std::optional<uint32_t> GetSelectedEntity() const { return m_selectedEntity; }
-    void SetCameraOrbitEnabled(bool enabled) { m_cameraOrbitEnabled = enabled; }
+    void SetCameraOrbitEnabled(bool enabled);
     bool IsCameraOrbitEnabled() const { return m_cameraOrbitEnabled; }
 
     /**
@@ -176,6 +186,14 @@ class GameplayShowcase
     static constexpr float CoroutineHealthDelta = 25.0f;
 
   private:
+    bool HasForeignShowcaseEntities() const;
+    void BindMeridian();
+    void WriteCalibration(const ShowcaseMeridian::Calibration& calibration);
+    void RenderCalibration();
+    void SyncMeridianSky(bool visible);
+    ShowcaseMeridian::Bindings m_meridian;
+    std::optional<unsigned> m_meridianHint;
+
     void SetupEventSubscriptions();
     void SetupLocalization();
     void SetupTimeOfDay();

@@ -6,7 +6,7 @@
       "directory": "GameModules/SparkGame",
       "cmakeLists": true,
       "sourceDirectory": "GameModules/SparkGame/Source",
-      "sourceFileCount": 8,
+      "sourceFileCount": 9,
       "moduleLocalContentState": "unclassified",
       "releaseClassification": "unclassified",
       "cmakeDeclarationParseError": false,
@@ -48,7 +48,7 @@
       "directory": "GameModules/SparkGameFPS",
       "cmakeLists": true,
       "sourceDirectory": "GameModules/SparkGameFPS/Source",
-      "sourceFileCount": 85,
+      "sourceFileCount": 87,
       "moduleLocalContentState": "root-dependent",
       "releaseClassification": "shipping",
       "cmakeDeclarationParseError": false,
@@ -63,9 +63,9 @@
           "path": "Assets/Models",
           "buildDeclarationPresent": true,
           "exists": true,
-          "fileCount": 1276,
+          "fileCount": 1330,
           "integrityManifest": true,
-          "integrityCoveredFileCount": 1276
+          "integrityCoveredFileCount": 1330
         },
         {
           "path": "Assets/Scenes",
@@ -243,7 +243,7 @@
       "directory": "GameModules/SparkGameVisualScript",
       "cmakeLists": true,
       "sourceDirectory": "GameModules/SparkGameVisualScript/Source",
-      "sourceFileCount": 5,
+      "sourceFileCount": 6,
       "moduleLocalContentState": "packaged",
       "releaseClassification": "unclassified",
       "cmakeDeclarationParseError": false,

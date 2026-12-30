@@ -1,19 +1,31 @@
 {
   "manifestVersion": 1,
   "module": "SparkGame",
-  "description": "Every asset path SparkGame source names (the Engine Showcase exhibit props placed by GameplayShowcase::SpawnExhibit and the showcase string tables loaded by ShowcaseLocalization), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
+  "description": "SparkGame source references for the Engine Showcase exhibit, Meridian calibration court, headless actors and English and French tables. tools/check-module-asset-refs.py checks these against the source literals, files and integrity manifest.",
   "references": [
     {
       "path": "Assets/Localization/SparkGame/showcase_en.json",
-      "sha256": "26551fc7423d43381fde89589b269c97edb07f40ddefab5795be7d90ddd7e468",
+      "sha256": "a92b81d73a70948d0905d11e655356ec2ba9a901892451d396d6039340c0452e",
       "kind": "localization string table (JSON)",
       "provenanceRule": "repository-authored"
     },
     {
       "path": "Assets/Localization/SparkGame/showcase_fr.json",
-      "sha256": "954435e5d92281ac19c8c577734fb35de449519d3f0196cce9f785138f0f7d82",
+      "sha256": "1f41e6603e393787a3e84a0648b38031fd3c97adc38f79af3e2e4123231d3593",
       "kind": "localization string table (JSON)",
       "provenanceRule": "repository-authored"
+    },
+    {
+      "path": "Assets/Materials/Showcase/Meridian/celestial.json",
+      "sha256": "5c3f8317ed08136ce04ad072599a50dac4256fe7fcaa6961fa91993ce2a6a429",
+      "kind": "Meridian material (JSON + PNG)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Materials/Showcase/Meridian/map.json",
+      "sha256": "5459ee99359060266dea1ace18221513c0578097e4df8dad6e99119038c35cca",
+      "kind": "Meridian material (JSON + PNG)",
+      "provenanceRule": "showcase-meridian"
     },
     {
       "path": "Assets/Models/Plane.obj",
@@ -74,6 +86,72 @@
       "sha256": "b9f6a78375b601242561b007e1324135f1755eda328bf0da4bea755b61ac28fc",
       "kind": "static mesh (OBJ + MTL)",
       "provenanceRule": "showcase-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/arcade.obj",
+      "sha256": "8a0f1a3b139e1a5d4852c94f984913df2c390639fdc14b74763175510f71e37a",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/bezel.obj",
+      "sha256": "5f31f5d6b70ecafdb85ec6af30dbb75d75fb3bce4f77dd8b6343a5549ef2757f",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/celestial.obj",
+      "sha256": "05da788842f96f2ec27ac944579fc5c76878d2ba463ba8def63d46c0588b41fc",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/helper.obj",
+      "sha256": "8c384950f223cc3463834b5025da522ac1b513b165c9eea781430da679db54ab",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/lamps.obj",
+      "sha256": "7305caf2008be8376151fbaba7e396c0a9b605f2c9143c63936d1455993ddcbf",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/lunar.obj",
+      "sha256": "dcfbe63b5a2bd9bebbbe7ea35f1358f51c5ac5e228a687da87ec70f11efab2c7",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/map.obj",
+      "sha256": "a266ef5449f6948d6e8c3dc42cad88e5e990e6b6dd25c570b3f0c3dbe4e2e637",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/pointer.obj",
+      "sha256": "9192de0f5c22d18c142868c34d610baba78ede42a3a9d4e35962737599f35d62",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/province.obj",
+      "sha256": "59a7011a7cc2c82b5e8b8200f641bbfd6d82c971244b8d7a48789810d3d659ce",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/solar.obj",
+      "sha256": "291318511d11214d1080cf7652506b26d20c374721abccb26dfb69c25dbb88e0",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
+    },
+    {
+      "path": "Assets/Models/Showcase/Meridian/stellar.obj",
+      "sha256": "fefc6e8ba4139fafbc2e5aeb6ed2666198f2c9c30cf2a8107416b34fda432135",
+      "kind": "Meridian static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-meridian"
     },
     {
       "path": "Assets/Models/character.obj",

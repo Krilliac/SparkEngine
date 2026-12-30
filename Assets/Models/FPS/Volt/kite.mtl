@@ -1,0 +1,78 @@
+# Volt Yard | solid faceted diffuse palette
+
+newmtl Vy_alloy
+Kd 0.1921569 0.2745098 0.3882353
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_amber
+Kd 1 0.6784314 0.1568627
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_aqua
+Kd 0.3529412 1 1
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_carbon
+Kd 0.0980392 0.145098 0.2235294
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_chalk
+Kd 1 0.945098 0.7372549
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_cold
+Kd 0.3960784 0.5254902 0.6666667
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_ember
+Kd 0.8941176 0.2901961 0.1294118
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_night
+Kd 0.0392157 0.0666667 0.1254902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_seam
+Kd 0.2823529 0.3254902 0.3960784
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_slate
+Kd 0.2980392 0.4 0.4862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Vy_smoke
+Kd 0.627451 0.7215686 0.7921569
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

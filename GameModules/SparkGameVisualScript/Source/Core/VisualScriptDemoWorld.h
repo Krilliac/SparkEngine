@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -47,6 +48,7 @@ namespace Spark::VisualScriptDemo
         uint32_t connectionCount{0};
         uint32_t variableCount{0};
         uint32_t sourceLineCount{0};
+        bool hasTopology{false};
         bool hasOnStart{false};
         bool hasOnUpdate{false};
         std::string keyOperations;
@@ -87,8 +89,9 @@ namespace Spark::VisualScriptDemo
         /**
          * @brief Spawn all demo entities, bind each validated script to its entity and call Start().
          *
-         * Entities from a previous Spawn() are destroyed first, so this also
-         * restarts the demo. Binds the world to the AngelScript API. A partial demo is a failure:
+         * If the host has detached this world, restart fails without disturbing the previous scene.
+         * Otherwise it destroys the previous entities and binds the world to the AngelScript API.
+         * A partial demo is a failure:
          * every entity created by this call is destroyed and the world binding
          * made here is released before returning false.
          */
@@ -122,7 +125,10 @@ namespace Spark::VisualScriptDemo
         /// Script entities currently owned by the builder, in creation order.
         const std::vector<EntityID>& GetEntities() const { return m_entities; }
 
-        /// Script-less Blender kit props (Assets/Models/VisualScript/Kit) placed by the last successful Spawn().
+        /// Check both the host world and the lifetime tag before reading a cached entity ID.
+        [[nodiscard]] bool Owns(EntityID entity) const;
+
+        /// Script-less stage props and any camera created by the last successful Spawn().
         const std::vector<EntityID>& GetKitProps() const { return m_kitProps; }
         /// Game-thread diagnostic. Counts live owned meshes, excludes script entities and cameras, allocates nothing.
         std::size_t GetLiveKitPropCount() const;
@@ -144,6 +150,16 @@ namespace Spark::VisualScriptDemo
                                    const std::unordered_map<std::string, std::string>& sources);
         bool AttachScript(EntityID entity, const std::string& className);
         void PlaceKitProps();
+        void SyncContacts();
+
+        struct Contact
+        {
+            uint32_t coin{UINT32_MAX};
+            uint32_t lamp{UINT32_MAX};
+            bool collected{false};
+        };
+        std::array<Contact, 5> m_contacts{};
+        uint32_t m_player{UINT32_MAX};
         void Fail(const std::string& message);
 
         World& m_world;

@@ -21,6 +21,7 @@
 #include <Spark/SphereObject.h>
 #include <Spark/WallObject.h>
 #include "ModelObject.h"
+#include "FPSPalette.h"
 #include "FPSAssetPaths.h"
 #include "MultiplayerSystem.h"
 #ifdef ENABLE_NETWORKING
@@ -503,6 +504,7 @@ void Game::Shutdown()
     }
     m_enemies.clear();
     m_gameObjects.clear();
+    m_rangeBackdrop.reset();
     m_lootSystem.reset();
     m_progression.reset();
     m_waveSpawner.reset();
@@ -1004,18 +1006,31 @@ void Game::Render()
         XMMATRIX view = m_camera->GetViewMatrix();
         XMMATRIX proj = m_camera->GetProjectionMatrix();
 
-        // Call the unified RenderScene method
-        NativeRenderer().RenderScene(view, proj, renderableObjects);
+        auto renderer = NativeRenderer();
+        {
+#ifdef _WIN32
+            SparkFPS::Palette::SceneTargets targets(renderer.GetContext());
+#endif
+            renderer.RenderScene(view, proj, renderableObjects);
+        }
 
-        // **ENHANCED: Render player weapons in first-person view**
+        // Draw against the resolved scene depth. The kit and center building remain
+        // ordinary world objects. The optional perimeter adds no gameplay IDs.
+        renderer.UpdateFrameConstants(view, proj, m_camera->GetPosition());
+        if (m_rangeBackdrop)
+        {
+            SparkFPS::Palette::Draw(renderer, *m_rangeBackdrop, renderer.GetContext(), XMMatrixIdentity(), view, proj,
+                                    0.19f);
+        }
+        if (m_projectilePool)
+        {
+            renderer.SetBasicBlendMode(Spark::NativeBasicBlendMode::Opaque);
+            renderer.SetBasicDepthMode(Spark::NativeBasicDepthMode::Default);
+            m_projectilePool->Render(view, proj);
+        }
         if (m_player)
         {
             m_player->Render(view, proj);
-        }
-
-        if (m_projectilePool)
-        {
-            m_projectilePool->Render(view, proj);
         }
     }
     catch (const std::exception& e)

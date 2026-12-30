@@ -776,6 +776,7 @@ class SPARK_GAME_API Game
 #endif
 
     // Scene objects
+    std::unique_ptr<Mesh> m_rangeBackdrop; ///< Visual-only layer for the built-in arena, outside gameplay IDs.
     std::vector<std::unique_ptr<GameObject>> m_gameObjects; ///< All game objects in the scene
     std::vector<Enemy*> m_enemies;                          ///< Non-owning refs to enemies in m_gameObjects
 

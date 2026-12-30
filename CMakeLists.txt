@@ -3249,7 +3249,7 @@ endforeach()
 # executable in build trees and from the samples share directory in installed
 # packages, keeping bin/Assets sealed to Assets/assets.integrity.json.
 if(TARGET SparkGameVisualScript)
-    foreach(_visual_content IN ITEMS Scripts/Generated Audio/VisualScript)
+    foreach(_visual_content IN ITEMS Scripts/Generated Audio/VisualScript Graphs)
         spark_install_tracked_directory(
             SOURCE "GameModules/SparkGameVisualScript/Assets/${_visual_content}"
             DESTINATION "share/SparkEngine/samples/SparkGameVisualScript/Assets/${_visual_content}"

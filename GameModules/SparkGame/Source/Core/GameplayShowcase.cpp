@@ -28,6 +28,26 @@
 #include <imgui.h>
 #endif
 
+namespace
+{
+    constexpr float cameraPosition[3] = {-4.25f, 9.5f, -12.88f};
+    constexpr float cameraRotation[3] = {23.8f, 11.8f, 0};
+    constexpr const char* KeeperNames[] = {"Player", "Enemy_Alpha", "Enemy_Bravo"};
+    constexpr const char* KeeperPaths[] = {
+        "Assets/Models/Showcase/Meridian/lunar.obj",
+        "Assets/Models/Showcase/Meridian/solar.obj",
+        "Assets/Models/Showcase/Meridian/stellar.obj",
+    };
+    constexpr const char* HandNames[] = {"Showcase_LunarNeedle", "Showcase_SolarNeedle", "Showcase_StellarNeedle",
+                                         "Showcase_ChartNeedle"};
+    constexpr const char* BezelNames[] = {"Showcase_LunarBezel", "Showcase_SolarBezel", "Showcase_StellarBezel",
+                                          "Showcase_ChartBezel"};
+    constexpr auto HandPath = "Assets/Models/Showcase/Meridian/pointer.obj";
+    constexpr auto BezelPath = "Assets/Models/Showcase/Meridian/bezel.obj";
+    constexpr auto SkyPath = "Assets/Models/Showcase/Meridian/celestial.obj";
+    constexpr auto TrophyPath = "Assets/Models/Showcase/Kit/solar_trophy.obj";
+} // namespace
+
 // =============================================================================
 // Initialization and shutdown
 // =============================================================================
@@ -112,6 +132,10 @@ void GameplayShowcase::Shutdown()
     m_stageCamera = UINT32_MAX;
     m_selectedEntity.reset();
     m_eventLog.clear();
+    m_meridian = {};
+    m_meridianHint.reset();
+    m_cameraOrbitEnabled = false;
+    m_cameraOrbitAngle = 0.0f;
 
     // Release RAII subscription handles (auto-unsubscribes from EventBus)
     m_subscriptions.clear();
@@ -165,6 +189,24 @@ void GameplayShowcase::PushTelemetryEvent(std::string entry)
     m_eventLog.push_back(std::move(entry));
 }
 
+void GameplayShowcase::SetCameraOrbitEnabled(bool enabled)
+{
+    m_cameraOrbitEnabled = enabled;
+    if (enabled)
+    {
+        return;
+    }
+    m_cameraOrbitAngle = 0.0f;
+    auto* world = GetOwnedWorld();
+    const auto owner = reinterpret_cast<uintptr_t>(this);
+    using Diagnostics = Spark::NativeDiagnostics;
+    if (world && m_stageCamera != UINT32_MAX && Diagnostics::WorldIsOwnedByNonce(*world, m_stageCamera, owner) &&
+        Diagnostics::WorldHasCamera(*world, m_stageCamera) && !Diagnostics::WorldHasForeignMainCamera(*world, owner))
+    {
+        Diagnostics::WorldSetTransform(*world, m_stageCamera, cameraPosition, cameraRotation, nullptr);
+    }
+}
+
 void GameplayShowcase::UpdateCameraFocus(float deltaTime)
 {
     if (!m_context || m_context->IsHeadless() || m_stageCamera == UINT32_MAX || !m_cameraOrbitEnabled ||
@@ -179,24 +221,29 @@ void GameplayShowcase::UpdateCameraFocus(float deltaTime)
         return;
     }
 
-    float focus[3] = {3.0f, 0.8f, -1.5f};
+    if (!m_selectedEntity ||
+        !Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, *m_selectedEntity, reinterpret_cast<uintptr_t>(this)))
+    {
+        return;
+    }
+    float focus[3]{};
     float ignoredRotation[3], ignoredScale[3];
-    if (m_selectedEntity && (!Spark::NativeDiagnostics::WorldGetTransform(*world, *m_selectedEntity, focus,
-                                                                          ignoredRotation, ignoredScale) ||
-                             !std::isfinite(focus[0]) || !std::isfinite(focus[1]) || !std::isfinite(focus[2])))
+    if (!Spark::NativeDiagnostics::WorldGetTransform(*world, *m_selectedEntity, focus, ignoredRotation, ignoredScale) ||
+        !std::isfinite(focus[0]) || !std::isfinite(focus[1]) || !std::isfinite(focus[2]))
     {
         return;
     }
 
     m_cameraOrbitAngle = std::fmod(m_cameraOrbitAngle + deltaTime * 0.45f, 6.2831853f);
-    constexpr float radius = 9.5f;
+    constexpr float radius = 3.394f;
     constexpr float radiansToDegrees = 57.2957795f;
     // EnsureStageCamera already validated the owner this frame. Never move the host's camera.
     float position[3], rotation[3], scale[3];
     if (Spark::NativeDiagnostics::WorldGetTransform(*world, m_stageCamera, position, rotation, scale))
     {
         position[0] = focus[0] + std::sin(m_cameraOrbitAngle) * radius;
-        position[1] = focus[1] + 4.2f;
+        position[1] = focus[1] + 3.59f;
+        focus[1] += 1.122f;
         position[2] = focus[2] - std::cos(m_cameraOrbitAngle) * radius;
         const float dx = focus[0] - position[0], dy = focus[1] - position[1], dz = focus[2] - position[2];
         rotation[1] = std::atan2(dx, dz) * radiansToDegrees;
@@ -554,6 +601,11 @@ std::string GameplayShowcase::DoQuickSave()
         return "Save system or world not available";
     }
 
+    if (HasForeignShowcaseEntities())
+    {
+        return "QuickSave unavailable during showcase handoff";
+    }
+
     if (Spark::NativeDiagnostics::SaveSystemQuickSave(saveSystem, *world))
     {
         Spark::ModuleLog::Info(m_context, "[Showcase] QuickSave succeeded");
@@ -569,6 +621,11 @@ std::string GameplayShowcase::DoQuickLoad()
     if (!saveSystem || !world)
     {
         return "Save system or world not available";
+    }
+
+    if (HasForeignShowcaseEntities())
+    {
+        return "QuickLoad unavailable during showcase handoff";
     }
 
     if (!Spark::NativeDiagnostics::SaveSystemQuickLoad(saveSystem, *world))
@@ -614,7 +671,12 @@ std::string GameplayShowcase::DoQuickLoad()
             break;
         }
     }
+    BindMeridian();
     EnsureStageCamera();
+    if (m_meridian.sky != UINT32_MAX)
+    {
+        SetCameraOrbitEnabled(false);
+    }
     m_selectedEntity.reset();
     if (!m_spawnedEntities.empty())
     {
@@ -643,11 +705,23 @@ std::string GameplayShowcase::SpawnEntity(const std::string& name)
     Spark::NativeDiagnostics::WorldSetHealth(*world, entity, 100, 100);
     Spark::NativeDiagnostics::WorldAddTag(*world, entity, "showcase");
     Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, reinterpret_cast<uintptr_t>(this), {});
-    Spark::NativeDiagnostics::WorldSetMesh(*world, entity, "Assets/Models/character.obj");
-    const bool player = entityName == "Player";
-    const bool target = entityName == "CoroutineTarget";
-    Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, player ? 0.15f : 1.0f,
-                                               target ? 0.8f : (player ? 0.7f : 0.25f), player ? 1.0f : 0.18f, 1.0f);
+    if (m_context->IsHeadless())
+    {
+        Spark::NativeDiagnostics::WorldSetMesh(*world, entity, "Assets/Models/character.obj");
+        const bool player = entityName == "Player";
+        const bool target = entityName == "CoroutineTarget";
+        Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, player ? 0.15f : 1.0f,
+                                                   target ? 0.8f : (player ? 0.7f : 0.25f), player ? 1.0f : 0.18f,
+                                                   1.0f);
+    }
+    else
+    {
+        // Later console spawns, even a duplicate name, are workshop helpers.
+        const auto index = m_spawnedEntities.size();
+        const auto* path = index < 3 && entityName == KeeperNames[index] ? KeeperPaths[index]
+                                                                         : "Assets/Models/Showcase/Meridian/helper.obj";
+        Spark::NativeDiagnostics::WorldSetMesh(*world, entity, path, 0.186f);
+    }
 
     m_spawnedEntities.push_back(static_cast<uint32_t>(entity));
     if (!m_selectedEntity)
@@ -790,57 +864,132 @@ void GameplayShowcase::SpawnExhibit()
         float scale[3];
         float tint[3];
         float emission = 0.0f;
+        const char* material = nullptr;
     };
-    constexpr auto podium = "Assets/Models/Showcase/Kit/display_pedestal.obj";
-    constexpr auto arch = "Assets/Models/Showcase/Kit/gallery_frame.obj";
-    constexpr auto spot = "Assets/Models/Showcase/Kit/light_pylon.obj";
-    constexpr auto crate = "Assets/Models/Showcase/Kit/supply_crate.obj";
     constexpr ExhibitProp exhibit[] = {
-        {"Exhibit_DisplayPedestal", podium, {3, 0, -1.95f}, 180, {1.5f, 1.5f, 1.5f}, {0.77f, 0.88f, 1}},
+        {"Exhibit_DisplayPedestal",
+         "Assets/Models/Showcase/Kit/display_pedestal.obj",
+         {3, 0.155f, 4.44f},
+         180,
+         {1.5f, 1.5f, 1.5f},
+         {0.77f, 0.88f, 1}},
         {"Exhibit_InfoSignpost",
          "Assets/Models/Showcase/Kit/info_signpost.obj",
-         {-0.57f, 0, -2.3f},
+         {-3.561f, 0, -3.117f},
          154,
          {1, 1, 1},
          {0.98f, 0.92f, 0.75f}},
-        {"Exhibit_SupplyCrate", crate, {6.17f, 0, -2.52f}, 202, {1, 1, 1}, {1, 0.52f, 0.24f}},
-        {"Exhibit_LightPylon", spot, {0.72f, 0, -1.5f}, 130, {1, 1, 1}, {0.42f, 0.86f, 1}},
+        {"Exhibit_SupplyCrate",
+         "Assets/Models/Showcase/Kit/supply_crate.obj",
+         {10.847f, 0, -3.218f},
+         202,
+         {1, 1, 1},
+         {1, 0.52f, 0.24f}},
+        {"Exhibit_LightPylon",
+         "Assets/Models/Showcase/Kit/light_pylon.obj",
+         {-2.38f, 0, 3.06f},
+         130,
+         {1, 1, 1},
+         {0.42f, 0.86f, 1}},
     };
     constexpr ExhibitProp propStage[] = {
-        {"Showcase_StageFloor", "Assets/Models/Plane.obj", {3, -0.012f, 1}, 0, {28, 1, 21}, {0.08f, 0.14f, 0.22f}},
-        {"Showcase_SolarTrophy",
-         "Assets/Models/Showcase/Kit/solar_trophy.obj",
-         {3, 1.65f, -1.95f},
-         171,
-         {1.28f, 1.28f, 1.28f},
-         {1, 0.74f, 0.26f}},
-        {"Showcase_CenterSpan", arch, {3, 0, 1.95f}, 180, {1.36f, 1.28f, 1}, {0.91f, 0.95f, 1}},
+        {"Showcase_StageFloor", "Assets/Models/Plane.obj", {3, -0.071f, 4}, 0, {42, 1, 36}, {0.1f, 0.14f, 0.23f}},
+        {"Showcase_SolarTrophy", TrophyPath, {3, 1.805f, 4.44f}, 171, {1.28f, 1.28f, 1.28f}, {1, 0.74f, 0.26f}},
+        {"Showcase_CenterSpan",
+         "Assets/Models/Showcase/Kit/gallery_frame.obj",
+         {3, 0, 6.773f},
+         180,
+         {1.36f, 1.28f, 1},
+         {0.91f, 0.95f, 1}},
         {"Showcase_Orrery",
          "Assets/Models/Showcase/Kit/showcase_orrery_monument.obj",
-         {-3.7f, 0, 1.75f},
+         {-4, 0, 6.8f},
          151,
          {1.17f, 1.17f, 1.17f},
          {1, 0.77f, 0.43f},
          0.08f},
         {"Showcase_CalibrationBay",
          "Assets/Models/Showcase/Kit/showcase_lighting_arch_pavilion.obj",
-         {10.3f, 0, 3.55f},
+         {12, 0, 5.42f},
          202,
          {0.92f, 0.92f, 0.92f},
          {0.65f, 0.86f, 1},
          0.14f},
         {"Showcase_FoucaultPendulum",
          "Assets/Models/Showcase/Kit/showcase_foucault_pendulum.obj",
-         {3, 0, 7.5f},
+         {8.78f, 0, 10.6f},
          180,
          {1, 1, 1},
          {1, 1, 1}},
-        {"Showcase_RearSpan", arch, {3, 0, 6.5f}, 180, {1.61f, 1.58f, 1}, {0.24f, 0.46f, 0.69f}},
-        {"Showcase_KeyLight", spot, {5.28f, 0, -1.5f}, 230, {1, 1, 1}, {1, 0.83f, 0.46f}},
-        {"Showcase_RimLeft", spot, {-6.6f, 0, 2}, 119, {1.31f, 1.31f, 1.31f}, {0.48f, 0.89f, 1}},
-        {"Showcase_RimRight", spot, {14.5f, 0, 0.5f}, 241, {1.31f, 1.31f, 1.31f}, {0.48f, 0.89f, 1}},
-        {"Showcase_FlightCase", crate, {6.97f, 0, -1.85f}, 162, {1.3f, 1.3f, 1.3f}, {0.48f, 0.62f, 0.82f}},
-        {"Showcase_Dais", podium, {3, -0.01f, -1.95f}, 0, {3.45f, 0.15f, 3.45f}, {0.18f, 0.4f, 0.72f}},
+        {"Showcase_RearSpan",
+         "Assets/Models/Showcase/Kit/gallery_frame.obj",
+         {-5.1f, 0, 11.7f},
+         180,
+         {1.61f, 1.58f, 1},
+         {0.24f, 0.46f, 0.69f}},
+        {"Showcase_KeyLight",
+         "Assets/Models/Showcase/Kit/light_pylon.obj",
+         {7.27f, 0, 3.21f},
+         230,
+         {1, 1, 1},
+         {1, 0.83f, 0.46f}},
+        {"Showcase_RimLeft",
+         "Assets/Models/Showcase/Kit/light_pylon.obj",
+         {-7.8f, 0, 0.78f},
+         119,
+         {1.31f, 1.31f, 1.31f},
+         {0.48f, 0.89f, 1}},
+        {"Showcase_RimRight",
+         "Assets/Models/Showcase/Kit/light_pylon.obj",
+         {14.5f, 0, 0.5f},
+         241,
+         {1.31f, 1.31f, 1.31f},
+         {0.48f, 0.89f, 1}},
+        {"Showcase_FlightCase",
+         "Assets/Models/Showcase/Kit/supply_crate.obj",
+         {11.69f, 0, -2.44f},
+         162,
+         {1.3f, 1.3f, 1.3f},
+         {0.48f, 0.62f, 0.82f}},
+        {"Showcase_Dais",
+         "Assets/Models/Showcase/Kit/display_pedestal.obj",
+         {3, -0.01f, 4.44f},
+         0,
+         {3.45f, 0.15f, 3.45f},
+         {0.18f, 0.4f, 0.72f}},
+        {"Showcase_MeridianSky",
+         SkyPath,
+         {0, 0, 0},
+         0,
+         {1, 1, 1},
+         {1, 1, 1},
+         0.076f,
+         "Assets/Materials/Showcase/Meridian/celestial.json"},
+        {"Showcase_Province",
+         "Assets/Models/Showcase/Meridian/province.obj",
+         {0, 0, 0},
+         0,
+         {1, 1, 1},
+         {1, 1, 1},
+         0.131f},
+        {"Showcase_Chart",
+         "Assets/Models/Showcase/Meridian/map.obj",
+         {0, 0, 0},
+         0,
+         {1, 1, 1},
+         {1, 1, 1},
+         0.046f,
+         "Assets/Materials/Showcase/Meridian/map.json"},
+        {"Showcase_Arcade", "Assets/Models/Showcase/Meridian/arcade.obj", {0, 0, 0}, 0, {1, 1, 1}, {1, 1, 1}, 0.17f},
+        {"Showcase_LampRail", "Assets/Models/Showcase/Meridian/lamps.obj", {0, 0, 0}, 0, {1, 1, 1}, {1, 1, 1}, 0.143f},
+        {"Showcase_LunarBezel", BezelPath, {0, 0, 0}, 0, {1, 1, 1}, {1, 1, 1}, 0.145f},
+        {"Showcase_LunarNeedle", HandPath, {0, 0, 0}, 0, {1, 1, 1}, {1, 1, 1}, 0.23f},
+        {"Showcase_SolarBezel", BezelPath, {3, 0, 0}, 0, {1, 1, 1}, {1, 1, 1}, 0.145f},
+        {"Showcase_SolarNeedle", HandPath, {3, 0, 0}, 0, {1, 1, 1}, {1, 1, 1}, 0.23f},
+        {"Showcase_StellarBezel", BezelPath, {6, 0, 0}, 0, {1, 1, 1}, {1, 1, 1}, 0.145f},
+        {"Showcase_StellarNeedle", HandPath, {6, 0, 0}, 0, {1, 1, 1}, {1, 1, 1}, 0.23f},
+        {"Showcase_ChartBezel", BezelPath, {3, 0, -3.119f}, 0, {0.8f, 0.8f, 0.8f}, {1, 1, 1}, 0.139f},
+        {"Showcase_ChartNeedle", HandPath, {3, 0, -3.119f}, 0, {0.8f, 0.8f, 0.8f}, {1, 1, 1}, 0.23f},
     };
     const auto place = [this, world](const ExhibitProp& prop, const char* tag, std::vector<uint32_t>& owned)
     {
@@ -850,8 +999,10 @@ void GameplayShowcase::SpawnExhibit()
         Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, reinterpret_cast<uintptr_t>(this), {});
         const float rotation[3] = {0, prop.yaw, 0};
         Spark::NativeDiagnostics::WorldSetTransform(*world, entity, prop.position, rotation, prop.scale);
-        Spark::NativeDiagnostics::WorldSetMesh(*world, entity, prop.meshPath, prop.emission);
-        Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, prop.tint[0], prop.tint[1], prop.tint[2], 1);
+        const float rgba[4]{prop.tint[0], prop.tint[1], prop.tint[2], 1};
+        Spark::NativeDiagnostics::WorldSetMeshProperties(*world, entity, prop.meshPath,
+                                                         prop.material ? prop.material : "", rgba, prop.emission, true,
+                                                         !prop.material);
     };
     for (const ExhibitProp& prop : exhibit)
     {
@@ -861,6 +1012,7 @@ void GameplayShowcase::SpawnExhibit()
     {
         place(prop, "showcase.stage", m_stageEntities);
     }
+    BindMeridian();
     EnsureStageCamera();
 
     Spark::ModuleLog::Info(m_context, "[Showcase] Placed {} exhibit props from Assets/Models/Showcase/Kit",
@@ -881,10 +1033,12 @@ void GameplayShowcase::EnsureStageCamera()
     // Each concurrently loaded showcase has a distinct owner, including during hot reload.
     const auto owner = reinterpret_cast<uintptr_t>(this);
     const bool host = Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, owner);
+    SyncMeridianSky(!host);
     if (m_stageCamera != UINT32_MAX)
     {
         if (!host && Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, m_stageCamera, owner) &&
-            Spark::NativeDiagnostics::WorldHasCamera(*world, m_stageCamera))
+            Spark::NativeDiagnostics::WorldHasCamera(*world, m_stageCamera) &&
+            Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, 0))
         {
             return;
         }
@@ -897,8 +1051,6 @@ void GameplayShowcase::EnsureStageCamera()
         return;
     }
     const auto previousCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
-    const float cameraPosition[3] = {4.35f, 9.5f, -13.9f};
-    const float cameraRotation[3] = {24.0f, -3.5f, 0};
     const auto camera = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, "Showcase_MainCamera", cameraPosition,
                                                                         cameraRotation, 60, 0.1f, 500);
     if (camera != 0xFFFFFFFFu &&
@@ -909,6 +1061,242 @@ void GameplayShowcase::EnsureStageCamera()
         m_stageCamera = camera;
         m_stageEntities.push_back(camera);
     }
+}
+
+// =============================================================================
+// Meridian calibration. Only the existing actors and stage meshes participate.
+// =============================================================================
+
+bool GameplayShowcase::HasForeignShowcaseEntities() const
+{
+    // A world snapshot preserves tags but discards runtime owner probes. A second
+    // live instance must finish handing off before either side saves or reloads.
+    const auto* world = GetOwnedWorld();
+    if (!world || m_meridian.trophy == UINT32_MAX)
+    {
+        return false;
+    }
+    using Diagnostics = Spark::NativeDiagnostics;
+    for (const auto id : Diagnostics::WorldFindEntitiesByTag(*world, "showcase.stage"))
+    {
+        if (id != m_meridian.trophy && Diagnostics::WorldGetEntityName(*world, id) == "Showcase_SolarTrophy" &&
+            Diagnostics::WorldGetMeshPath(*world, id) == TrophyPath &&
+            !Diagnostics::WorldIsOwnedByNonce(*world, id, reinterpret_cast<uintptr_t>(this)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void GameplayShowcase::BindMeridian()
+{
+    m_meridian = {};
+    m_meridianHint.reset();
+    auto* world = GetOwnedWorld();
+    if (!world || m_context->IsHeadless())
+    {
+        return;
+    }
+
+    using Diagnostics = Spark::NativeDiagnostics;
+    const auto find = [&](const std::vector<uint32_t>& group, const char* name, const char* path)
+    {
+        uint32_t result = UINT32_MAX;
+        for (const auto id : group)
+        {
+            if (Diagnostics::WorldIsOwnedByNonce(*world, id, reinterpret_cast<uintptr_t>(this)) &&
+                Diagnostics::WorldGetEntityName(*world, id) == name &&
+                Diagnostics::WorldGetMeshPath(*world, id) == path)
+            {
+                if (result != UINT32_MAX)
+                {
+                    return UINT32_MAX; // Ambiguous restored scene. Never choose by entity number.
+                }
+                result = id;
+            }
+        }
+        return result;
+    };
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        m_meridian.keepers[i] = find(m_spawnedEntities, KeeperNames[i], KeeperPaths[i]);
+    }
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        m_meridian.hands[i] = find(m_stageEntities, HandNames[i], HandPath);
+        m_meridian.bezels[i] = find(m_stageEntities, BezelNames[i], BezelPath);
+    }
+    m_meridian.trophy = find(m_stageEntities, "Showcase_SolarTrophy", TrophyPath);
+    m_meridian.sky = find(m_stageEntities, "Showcase_MeridianSky", SkyPath);
+}
+
+void GameplayShowcase::SyncMeridianSky(bool visible)
+{
+    using Diagnostics = Spark::NativeDiagnostics;
+    auto* world = GetOwnedWorld();
+    const auto id = m_meridian.sky;
+    if (world && id != UINT32_MAX && Diagnostics::WorldIsOwnedByNonce(*world, id, reinterpret_cast<uintptr_t>(this)) &&
+        Diagnostics::WorldIsMeshVisible(*world, id) != visible && Diagnostics::WorldGetMeshPath(*world, id) == SkyPath)
+    {
+        Diagnostics::WorldSetMeshVisible(*world, id, visible);
+    }
+}
+
+std::optional<ShowcaseMeridian::Calibration> GameplayShowcase::ReadCalibration() const
+{
+    using Diagnostics = Spark::NativeDiagnostics;
+    using namespace ShowcaseMeridian;
+    const auto* world = GetOwnedWorld();
+    if (!world || m_context->IsHeadless())
+    {
+        return std::nullopt;
+    }
+    const auto owned = [&](uint32_t id, const char* path)
+    {
+        return id != UINT32_MAX && Diagnostics::WorldIsOwnedByNonce(*world, id, reinterpret_cast<uintptr_t>(this)) &&
+               Diagnostics::WorldIsActive(*world, id) && Diagnostics::WorldIsMeshVisible(*world, id) &&
+               Diagnostics::WorldGetMeshPath(*world, id) == path;
+    };
+    if (!owned(m_meridian.trophy, TrophyPath))
+    {
+        return std::nullopt;
+    }
+
+    Calibration state;
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        const auto hand = m_meridian.hands[i], bezel = m_meridian.bezels[i];
+        if (!owned(hand, HandPath) || !owned(bezel, BezelPath))
+        {
+            return std::nullopt;
+        }
+        float p[3], r[3], s[3], base[3], br[3], bs[3];
+        if (!Diagnostics::WorldGetTransform(*world, hand, p, r, s) ||
+            !Diagnostics::WorldGetTransform(*world, bezel, base, br, bs))
+        {
+            return std::nullopt;
+        }
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            if (!(std::abs(base[axis] - p[axis]) < 0.001f && std::abs(bs[axis] - s[axis]) < 0.001f && s[axis] > 0.0f &&
+                  std::abs(br[axis]) < 0.001f && (axis == 1 || std::abs(r[axis]) < 0.001f)))
+            {
+                return std::nullopt;
+            }
+        }
+        const float notch = std::round(r[1] / Degrees);
+        if (!(notch >= 0 && notch < Notches && std::abs(r[1] - notch * Degrees) < 0.001f))
+        {
+            return std::nullopt;
+        }
+        if (i == 3)
+        {
+            state.chart = static_cast<unsigned>(notch);
+            continue;
+        }
+        const auto keeper = m_meridian.keepers[i];
+        float hp, capacity;
+        bool dead;
+        if (!owned(keeper, KeeperPaths[i]) || !Diagnostics::WorldGetHealth(*world, keeper, hp, capacity, dead) ||
+            dead || !(hp > 0.0f) || !Diagnostics::WorldGetTransform(*world, keeper, p, r, s))
+        {
+            return std::nullopt;
+        }
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            if (!(std::abs(base[axis] - p[axis]) < 0.001f))
+            {
+                return std::nullopt;
+            }
+        }
+        state.dials[i] = static_cast<unsigned>(notch);
+    }
+    // Each legal move advances exactly two hands. Reject unreachable saved positions.
+    if (state.chart > Charts.size() || (state.chart == 0 && state.dials != Dials{}) ||
+        (state.dials[0] + state.dials[1] + state.dials[2]) % 2 != 0)
+    {
+        return std::nullopt;
+    }
+    return state;
+}
+
+void GameplayShowcase::WriteCalibration(const ShowcaseMeridian::Calibration& state)
+{
+    // Game thread only, directly after validating the complete set and before callbacks.
+    using Diagnostics = Spark::NativeDiagnostics;
+    auto* world = GetOwnedWorld();
+    if (!world)
+    {
+        return;
+    }
+    m_meridianHint.reset();
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        const unsigned notch = i < 3 ? state.dials[i] : state.chart;
+        const auto hand = m_meridian.hands[i];
+        float p[3], r[3], s[3];
+        if (!Diagnostics::WorldGetTransform(*world, hand, p, r, s))
+        {
+            return;
+        }
+        r[1] = static_cast<float>(notch) * ShowcaseMeridian::Degrees;
+        Diagnostics::WorldSetTransform(*world, hand, p, r, s);
+        const bool aligned = i < 3 ? notch == 0 && state.chart != 0 : state.Solved();
+        Diagnostics::WorldSetMeshEmissive(*world, hand, aligned ? 0.85f : 0.23f);
+        Diagnostics::WorldSetMeshEmissive(*world, m_meridian.bezels[i], aligned ? 0.56f : 0.145f);
+    }
+    Diagnostics::WorldSetMeshEmissive(*world, m_meridian.trophy, state.Solved() ? 0.72f : 0.0f);
+}
+
+bool GameplayShowcase::AdvanceCalibration()
+{
+    using namespace ShowcaseMeridian;
+    auto state = ReadCalibration();
+    if (!state || (state->chart != 0 && !state->Solved()))
+    {
+        return false;
+    }
+    state->chart = state->chart == Charts.size() ? 1u : state->chart + 1;
+    state->dials = Charts[state->chart - 1];
+    WriteCalibration(*state);
+    SetCameraOrbitEnabled(false);
+    return true;
+}
+
+bool GameplayShowcase::ResetCalibration()
+{
+    auto state = ReadCalibration();
+    if (!state || state->chart == 0 || state->Solved())
+    {
+        return false;
+    }
+    state->dials = ShowcaseMeridian::Charts[state->chart - 1];
+    WriteCalibration(*state);
+    return true;
+}
+
+bool GameplayShowcase::TurnDial(unsigned keeper)
+{
+    auto state = ReadCalibration();
+    if (!state || keeper >= 3 || state->chart == 0 || state->Solved())
+    {
+        return false;
+    }
+    for (unsigned index : {keeper, (keeper + 1) % 3})
+    {
+        state->dials[index] = (state->dials[index] + 1) % ShowcaseMeridian::Notches;
+    }
+    WriteCalibration(*state);
+    m_selectedEntity = m_meridian.keepers[keeper];
+    if (auto* bus = m_context->GetEventBus())
+    {
+        constexpr const char* actions[] = {"Meridian.Moon", "Meridian.Sun", "Meridian.Star"};
+        PushTelemetryEvent(actions[keeper]);
+        bus->Publish(Spark::InputActionEvent{.actionName = actions[keeper], .pressed = true});
+        bus->Publish(Spark::InputActionEvent{.actionName = actions[keeper], .pressed = false});
+    }
+    return true;
 }
 
 // =============================================================================
@@ -940,21 +1328,118 @@ namespace
 } // namespace
 #endif
 
+void GameplayShowcase::RenderCalibration()
+{
+#ifdef SPARK_HAS_IMGUI
+    using Spark::Ui::Sdk::UiRole;
+    const auto* locale = m_context ? m_context->GetLocalization() : nullptr;
+    const auto tr = [locale](const char* key) { return ShowcaseLocalization::ShowcaseText(locale, key); };
+    const auto state = ReadCalibration();
+    ImGui::Separator();
+    if (!state)
+    {
+        ImGui::TextWrapped("%s", tr("showcase.meridian.offline").c_str());
+        return;
+    }
+    if (!state->chart)
+    {
+        ImGui::TextWrapped("%s", tr("showcase.meridian.intro").c_str());
+        if (ImGui::Button((tr("showcase.meridian.start") + "###MeridianAdvance").c_str(), ImVec2(-1, 0)))
+        {
+            AdvanceCalibration();
+        }
+        return;
+    }
+
+    ImGui::Text("%s  %u / 3", tr("showcase.meridian.chart").c_str(), state->chart);
+    if (state->Solved())
+    {
+        const bool finalChart = state->chart == ShowcaseMeridian::Charts.size();
+        const auto message = tr(finalChart ? "showcase.meridian.finale" : "showcase.meridian.done");
+        ImGui::PushStyleColor(ImGuiCol_Text, ShowcaseRoleVec4(UiRole::Success, Spark::Ui::Sdk::kFallbackSuccess));
+        ImGui::TextWrapped("%s", message.c_str());
+        ImGui::PopStyleColor();
+        if (ImGui::Button(
+                (tr(finalChart ? "showcase.meridian.replay" : "showcase.meridian.next") + "###MeridianAdvance").c_str(),
+                ImVec2(-1, 0)))
+        {
+            AdvanceCalibration();
+        }
+        return;
+    }
+
+    ImGui::TextWrapped("%s", tr("showcase.meridian.rule").c_str());
+    const auto& style = ImGui::GetStyle();
+    const float available = ImGui::GetContentRegionAvail().x;
+    const float width = (available - 2 * style.ItemSpacing.x) / 3;
+    const auto buttonWidth = [&](const std::string& label)
+    { return ImGui::CalcTextSize(label.c_str()).x + 2 * style.FramePadding.x; };
+    const std::string labels[] = {tr("showcase.meridian.moon"), tr("showcase.meridian.sun"),
+                                  tr("showcase.meridian.star")};
+    bool row = true;
+    for (const auto& label : labels)
+    {
+        row = row && buttonWidth(label + "  5") <= width;
+    }
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        if (row && i)
+        {
+            ImGui::SameLine();
+        }
+        const auto label = labels[i] + "  " + std::to_string(state->dials[i]) + "###MeridianKeeper" + std::to_string(i);
+        const bool aligned = state->dials[i] == 0;
+        if (aligned)
+        {
+            Spark::Ui::Sdk::PushSuccessButton();
+        }
+        const bool pressed = ImGui::Button(label.c_str(), ImVec2(row ? width : -1.0f, ImGui::GetFrameHeight() * 1.3f));
+        if (aligned)
+        {
+            Spark::Ui::Sdk::PopSuccessButton();
+        }
+        if (pressed)
+        {
+            TurnDial(i);
+        }
+    }
+    const auto retry = tr("showcase.meridian.retry");
+    const auto hint = tr("showcase.meridian.hint");
+    if (ImGui::Button((retry + "###MeridianReset").c_str()))
+    {
+        ResetCalibration();
+    }
+    if (buttonWidth(retry) + buttonWidth(hint) + style.ItemSpacing.x <= available)
+    {
+        ImGui::SameLine();
+    }
+    if (ImGui::Button((hint + "###MeridianHint").c_str()))
+    {
+        m_meridianHint = state->Hint();
+    }
+    if (m_meridianHint)
+    {
+        ImGui::TextWrapped("%s   %s", hint.c_str(), labels[*m_meridianHint].c_str());
+    }
+#endif
+}
+
 void GameplayShowcase::RenderDebugUI()
 {
 #ifdef SPARK_HAS_IMGUI
     using Spark::Ui::Sdk::UiRole;
 
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    if (vp)
+    if (const auto* vp = ImGui::GetMainViewport())
     {
-        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + ShowcasePx(16.0f), vp->WorkPos.y + ShowcasePx(16.0f)),
-                                ImGuiCond_FirstUseEver);
-        const ImVec2 initialSize(ShowcasePx(470.0f), ShowcasePx(560.0f));
-        ImGui::SetNextWindowSize(initialSize, ImGuiCond_FirstUseEver);
+        const float margin = ShowcasePx(12.0f);
+        const float width = std::min(ShowcasePx(350.0f), std::max(200.0f, vp->WorkSize.x * 0.39f));
+        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + margin, vp->WorkPos.y + margin), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(width, 0), ImGuiCond_Always);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(std::max(1.0f, vp->WorkSize.x - 2 * margin),
+                                                                 std::max(1.0f, vp->WorkSize.y - 2 * margin)));
     }
 
-    if (!ImGui::Begin("Spark Engine Showcase HUD"))
+    if (!ImGui::Begin("Spark Engine Showcase HUD", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         ImGui::End();
         return;
@@ -969,12 +1454,10 @@ void GameplayShowcase::RenderDebugUI()
     const std::string currentLang =
         localization ? Spark::NativeDiagnostics::LocalizationGetCurrentLanguage(*localization) : std::string("en");
 
-    // --- Header & Live Telemetry Strip ---
-    ImGui::TextColored(accentCol, "%s",
-                       ShowcaseLocalization::ShowcaseText(localization, "showcase.status.title").c_str());
-    const float fps = m_lastFrameDelta > 1e-5f ? (1.0f / m_lastFrameDelta) : 0.0f;
-    ImGui::TextDisabled("Frame %.2f ms (%.0f FPS)  |  Uptime %.1f s  |  Props %zu", m_lastFrameDelta * 1000.0f, fps,
-                        m_elapsedSeconds, m_exhibitEntities.size());
+    const auto text = [localization](const char* key) { return ShowcaseLocalization::ShowcaseText(localization, key); };
+    ImGui::PushStyleColor(ImGuiCol_Text, accentCol);
+    ImGui::TextWrapped("%s", text("showcase.meridian.title").c_str());
+    ImGui::PopStyleColor();
 
     // Localization live toggle + camera orbit toggle
     ImGui::Text("%s:", ShowcaseLocalization::ShowcaseText(localization, "showcase.status.language").c_str());
@@ -1004,8 +1487,39 @@ void GameplayShowcase::RenderDebugUI()
     {
         Spark::Ui::Sdk::PopSuccessButton();
     }
-    ImGui::SameLine();
-    ImGui::Checkbox("Orbit Camera", &m_cameraOrbitEnabled);
+    bool orbit = m_cameraOrbitEnabled;
+    if (ImGui::GetContentRegionAvail().x > ShowcasePx(288.0f))
+    {
+        ImGui::SameLine();
+    }
+    if (ImGui::Checkbox((text("showcase.meridian.orbit") + "###MeridianOrbit").c_str(), &orbit))
+    {
+        SetCameraOrbitEnabled(orbit);
+    }
+
+    RenderCalibration();
+    ImGui::Separator();
+    if (!ImGui::CollapsingHeader((text("showcase.meridian.tools") + "###MeridianTools").c_str()))
+    {
+        ImGui::End();
+        return;
+    }
+
+    // Retain the full telemetry and inspector in a scrollable pane on narrow windows.
+    ImGui::SetNextWindowContentSize(ImVec2(ShowcasePx(512), 0));
+    if (!ImGui::BeginChild("##MeridianInspector", ImVec2(0, ShowcasePx(340)), ImGuiChildFlags_None,
+                           ImGuiWindowFlags_HorizontalScrollbar))
+    {
+        ImGui::EndChild();
+        ImGui::End();
+        return;
+    }
+    // --- Header & Live Telemetry Strip ---
+    ImGui::TextColored(accentCol, "%s",
+                       ShowcaseLocalization::ShowcaseText(localization, "showcase.status.title").c_str());
+    const float fps = m_lastFrameDelta > 1e-5f ? (1.0f / m_lastFrameDelta) : 0.0f;
+    ImGui::TextDisabled("Frame %.2f ms (%.0f FPS)  |  Uptime %.1f s  |  Props %zu", m_lastFrameDelta * 1000.0f, fps,
+                        m_elapsedSeconds, m_exhibitEntities.size());
 
     ImGui::Separator();
 
@@ -1219,6 +1733,7 @@ void GameplayShowcase::RenderDebugUI()
         }
     }
 
+    ImGui::EndChild();
     ImGui::End();
 #endif
 }
