@@ -12,25 +12,25 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 | Section | Lines |
 |---------|------:|
 | **SparkEngine/Source** | 390033 |
-| **SparkEditor/Source** | 122565 |
-| **GameModules** | 189174 |
+| **SparkEditor/Source** | 123003 |
+| **GameModules** | 189789 |
 | **External services** | 13844 |
 | **Asset pipeline** | 6964 |
-| **Tests** | 362110 |
+| **Tests** | 363036 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1118823** |
+| **Total C++ (excl. ThirdParty)** | **~1120802** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1413 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2154 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1417 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2157 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 849 |
+| Test-bearing implementation files (.cpp/.mm) | 852 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
@@ -104,14 +104,14 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | `*Panel.h` class inventory | 64 |
-| Total editor lines | 122565 |
+| Total editor lines | 123003 |
 
 ## Testing Metrics
 
 | Metric | Count |
 |--------|------:|
-| Test files | 849 |
-| TEST() definitions | 11411 |
+| Test files | 852 |
+| TEST() definitions | 11428 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics
@@ -188,7 +188,7 @@ inventory is implementation evidence, not support certification.
 | File | Lines |
 |------|------:|
 | `EditorUI.cpp` | 3602 |
-| `SceneViewPanel.cpp` | 3014 |
+| `SceneViewPanel.cpp` | 3058 |
 | `ProjectManager.cpp` | 2607 |
 | `HierarchyPanel.cpp` | 1952 |
 | `CollaborativeEditSession.cpp` | 1933 |

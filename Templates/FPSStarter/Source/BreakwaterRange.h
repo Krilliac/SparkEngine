@@ -185,7 +185,7 @@ namespace Breakwater
     class Range
     {
       public:
-        void Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session)
+        bool Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session)
         {
             *this = {};
             // Older arenas use the same prop names for different meshes.
@@ -193,7 +193,7 @@ namespace Breakwater
             if (marker == Spark::InvalidTemplateEntity || !scene.HasMeshRenderer(session, marker) ||
                 !scene.HasTransform(session, marker))
             {
-                return;
+                return false;
             }
             for (const auto name : {"Left Lane Cover", "Right Lane Cover", "Left Midfield Cover",
                                     "Right Midfield Cover", "Left Spawn Cover", "Right Spawn Cover", "Command Cover",
@@ -209,6 +209,7 @@ namespace Breakwater
                     Add(name, pose);
                 }
             }
+            return true;
         }
 
         void Add(std::string_view name, const Spark::TemplateTransform& pose)

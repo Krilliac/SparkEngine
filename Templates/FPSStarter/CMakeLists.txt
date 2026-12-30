@@ -15,6 +15,7 @@ find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
 set(GAME_SOURCES
     Source/GameModule.cpp
     Source/GameModule.h
+    Source/BreakwaterCarbine.h
     Source/BreakwaterHud.h
 )
 

@@ -75,3 +75,16 @@ Build the new copy against SDK 17. The source template can run the tour without 
 ## Runtime asset sheet
 
 `Assets/third_person_runtime_sheet.png` is the normalized 3x3 sprite sheet referenced by the module's objective-HUD setup. `Assets/runtime_sheet.json` gives nine fixed, named 418x418 source rectangles with transparent gutters. The larger atlas remains concept and reference art; sheet consumers should use the descriptor rather than guessing coordinates.
+
+## Following the wind
+
+Look for the warm arrows along the meridian. Iona's red compass needle points toward the active
+objective relative to her heading. Approach the floating amber, press E and follow the cyan
+lights to the iris. Press E again in reach to salute. Hold Shift to lengthen the stride or
+jump to see the boots tuck. The survey sloop rides the wind above two distant beacon islands.
+
+The graphical session builds the articulated courier and scenery from `Assets/Models/Mistral/Flight`
+when the scene includes the `Mistral Wind Rose` light. The original Player still drives collisions,
+the orbit and movement. Its single mesh is the fallback in the editor, in a headless session,
+or when a model pair is missing. Rename the marker back to `Trail Light` to use a custom Player
+without the courier set. The islets, flower drifts and sloop are decorative and add no obstacles.

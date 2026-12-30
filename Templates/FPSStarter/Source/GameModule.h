@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BreakwaterCarbine.h"
 #include "BreakwaterHud.h"
 #include "BreakwaterRange.h"
 #include <Spark/NativeGraphics.h>
@@ -248,6 +249,11 @@ class FPSStarterModule final : public Spark::IModule
         const bool entering = m_showcaseView == 0 && index != 0;
         m_showcaseView = index;
         m_viewSeconds = 0.0f;
+        if (m_scene && m_scene->IsSessionActive(m_session) && m_context->GetGraphics())
+        {
+            m_hud.SetTouring(*m_scene, m_session, index != 0);
+            PlaceHud();
+        }
         if (entering && m_scene && m_cueLoaded)
         {
             m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
@@ -325,7 +331,7 @@ class FPSStarterModule final : public Spark::IModule
             return false;
         }
 
-        m_range.Bind(*m_scene, m_session);
+        const bool breakwater = m_range.Bind(*m_scene, m_session);
         m_hasSpawnState = true;
         m_yawDegrees = m_cameraSpawnYawDegrees;
         m_pitchDegrees = m_cameraSpawnPitchDegrees;
@@ -340,6 +346,10 @@ class FPSStarterModule final : public Spark::IModule
             const bool atlas =
                 !root.empty() && std::filesystem::is_regular_file(root / Breakwater::RangeHud::kAtlas, ec);
             m_hud.Create(*m_scene, m_session, atlas);
+            if (breakwater && !context->IsHeadless())
+            {
+                m_carbine.Create(*m_scene, m_session, root);
+            }
         }
         if (context->GetInput())
         {
@@ -1126,8 +1136,23 @@ class FPSStarterModule final : public Spark::IModule
 
     void PlaceHud()
     {
-        m_hud.Update(*m_scene, m_session, m_cameraEntity, m_weapon.magazine, m_weapon.reserve,
-                     m_target.destroyed ? 0.0f : m_target.health, m_reloadRemaining > 0.0f);
+        const bool touring = GetShowcaseView() != nullptr;
+        // The marker lasts 220 ms, longer than the 200 ms lockout. A new miss must not borrow
+        // the preceding hit's amber tail when the shooter fires at the first legal instant.
+        const bool confirmed = m_hitMarkerRemaining > m_fireCooldown;
+        const Breakwater::CarbineState state{m_hud.Aspect(),
+                                             static_cast<float>(m_weapon.magazine) / kMagazineCapacity,
+                                             m_fireCooldown / m_weapon.fireInterval,
+                                             m_reloadRemaining / m_weapon.reloadDuration,
+                                             confirmed,
+                                             m_player.alive && !touring};
+        const bool equipped = m_carbine.Update(*m_scene, m_session, m_cameraEntity, state);
+        if (!touring)
+        {
+            m_hud.Update(*m_scene, m_session, m_cameraEntity, m_weapon.magazine, m_weapon.reserve,
+                         m_target.destroyed ? 0.0f : m_target.health, m_reloadRemaining > 0.0f, equipped,
+                         m_player.alive);
+        }
     }
 
     [[nodiscard]] bool IsTargetInCrosshair() const
@@ -1202,6 +1227,7 @@ class FPSStarterModule final : public Spark::IModule
     {
         m_cameraEntity = m_playerEntity = m_targetEntity = kInvalidEntity;
         m_hud = {};
+        m_carbine = {};
     }
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
@@ -1355,4 +1381,5 @@ class FPSStarterModule final : public Spark::IModule
     Spark::TemplateEntityId m_playerEntity = kInvalidEntity;
     Spark::TemplateEntityId m_targetEntity = kInvalidEntity;
     Breakwater::RangeHud m_hud;
+    Breakwater::Carbine m_carbine;
 };

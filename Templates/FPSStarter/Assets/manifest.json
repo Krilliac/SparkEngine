@@ -112,6 +112,54 @@
       "sha256": "5da5ed5e4695079a96ed8ee34748d92808d81890283773a0da10da0dc2f07599"
     },
     {
+      "path": "Models/Breakwater/gull_charge.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "7c9cbff6edef035efd4da4085bc8da0064e4fef08c889d5a42d2bc82eb908f77"
+    },
+    {
+      "path": "Models/Breakwater/gull_charge.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "7317e0cf2f01fccc4a083728e2579b915ddbd9aaa046d65f7b4514ed6be04dd4"
+    },
+    {
+      "path": "Models/Breakwater/gull_frame.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "64e16223d74702d2dfc4c14a89fc83c23bd13db7b46a5079a212e7106ef518d0"
+    },
+    {
+      "path": "Models/Breakwater/gull_frame.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "91792466aca7a7dc4c494dd24fc7d17cac618e358f9fb88aa47a4f8045f8b160"
+    },
+    {
+      "path": "Models/Breakwater/gull_pack.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "41393544ec0081cda2b2873a9bc4c1db34f51a3296f94e651c81364ca81aa6c4"
+    },
+    {
+      "path": "Models/Breakwater/gull_pack.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "3205fece257d360a4ae9ee6c062620ef3b1aa7a7de1b21a4eaa5d3170a1f36e1"
+    },
+    {
+      "path": "Models/Breakwater/gull_slide.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "a7eb6133d834e709044d9bc3b8153ed42efbe23820d0742fa6629d201b0f264a"
+    },
+    {
+      "path": "Models/Breakwater/gull_slide.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Gull 07, Blender 5.2.0 LTS, ArtSource/author_gull.py",
+      "sha256": "3d7320582882f89f9d38e275b5ee7d7deb53f34e9d29dfdd5c0fcfa808f93e21"
+    },
+    {
       "path": "Models/Breakwater/harbour_sky.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine Breakwater 07, Blender 5.2.1 LTS, author_revision.py",

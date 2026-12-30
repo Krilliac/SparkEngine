@@ -6,6 +6,7 @@
  */
 
 #include "SceneViewPanel.h"
+#include "SceneToolbar.h"
 #include "SelectionManager.h"
 #include "../Core/EditorIcons.h"
 #include "../Core/EditorFonts.h"
@@ -104,7 +105,7 @@ namespace SparkEditor
         {
             m_requestFocusOnNextRender = false;
             m_hasRenderedActiveFrame = true;
-            RenderToolbar();
+            const bool frameSelection = RenderToolbar();
 
             // Get available space for scene rendering
             ImVec2 viewportSize = ImGui::GetContentRegionAvail();
@@ -120,6 +121,13 @@ namespace SparkEditor
                 }
 
                 RenderSceneContent();
+
+                // Match the F shortcut: wait until this draw has observed both the current
+                // viewport aspect and the selected mesh before computing the next view.
+                if (frameSelection && m_srv)
+                {
+                    FocusSelectedEntity();
+                }
 
                 // Display scene texture
                 if (m_srv)
@@ -351,6 +359,8 @@ namespace SparkEditor
         SetDevice(nullptr, nullptr);
 #endif
         m_world = nullptr;
+        m_selectionBounds = {};
+        m_previousView.reset();
         m_selectionSink = nullptr;
         m_collabSession = nullptr;
         m_gizmoDragging = false;
@@ -435,11 +445,67 @@ namespace SparkEditor
 #endif
     }
 
-    void SceneViewPanel::RenderToolbar()
+    bool SceneViewPanel::RenderToolbar()
     {
         if (!Spark::Ui::BeginPanelToolbar("##SceneViewToolbar"))
         {
-            return;
+            return false;
+        }
+
+        const ::EntityID entity = GetSelectedWorldEntity();
+        SceneToolbar::Selection state{"No selection", false, false, m_previousView.has_value()};
+        if (entity != entt::null)
+        {
+            const auto* name = m_world->GetComponent<::NameComponent>(entity);
+            state.name = SceneToolbar::Label(name ? std::string_view(name->name) : std::string_view{},
+                                             static_cast<unsigned>(entt::to_entity(entity)));
+            state.selected = true;
+            state.transform = m_world->GetComponent<::Transform>(entity) != nullptr;
+        }
+        const auto action = SceneToolbar::Draw(state, [this](bool stacked) { RenderViewTools(stacked); });
+        Spark::Ui::EndPanelToolbar();
+
+        switch (action)
+        {
+        case SceneToolbar::Action::Frame:
+            return true;
+        case SceneToolbar::Action::Return:
+            if (m_previousView && RestoreCamera(*m_previousView))
+            {
+                m_previousView.reset();
+            }
+            break;
+        case SceneToolbar::Action::Clear:
+            SceneSelection::Clear(m_selectionSink, m_world, entity);
+            break;
+        case SceneToolbar::Action::Duplicate:
+            DuplicateSelectedEntity();
+            break;
+        case SceneToolbar::Action::Ground:
+            AlignSelectedEntityToGround();
+            break;
+        case SceneToolbar::Action::NoAction:
+            break;
+        }
+        return false;
+    }
+
+    void SceneViewPanel::RenderViewTools(bool stacked)
+    {
+        const auto group = [stacked](const char* title)
+        {
+            if (stacked)
+            {
+                Spark::Ui::SubHeader(title);
+            }
+            else
+            {
+                Spark::Ui::ToolbarSeparator();
+            }
+        };
+        if (stacked)
+        {
+            Spark::Ui::SubHeader("Transform");
         }
 
         // Transform tool buttons with icons
@@ -469,18 +535,18 @@ namespace SparkEditor
                     SetGizmoMode(mode);
                 }
             }
-            ImGui::SameLine();
         };
 
         GizmoButton("Move", ICON_FA_ARROWS_ALT, GizmoMode::Move, "Move (W)");
+        ImGui::SameLine();
         GizmoButton("Rotate", ICON_FA_SYNC_ALT, GizmoMode::Rotate, "Rotate (E)");
+        ImGui::SameLine();
         GizmoButton("Scale", ICON_FA_EXPAND, GizmoMode::Scale, "Scale (R)");
-        Spark::Ui::ToolbarSeparator();
+        group("Shading");
 
         // Render mode dropdown, sized to its longest entry.
         const char* renderModeNames[] = {"Shaded", "Wireframe", "Unlit", "Normals", "Depth"};
-        ImGui::SetNextItemWidth(ImGui::CalcTextSize("Wireframe").x + ImGui::GetFrameHeight() +
-                                ImGui::GetStyle().FramePadding.x * 2.0f);
+        ImGui::SetNextItemWidth(SceneToolbar::RenderModeWidth());
         if (ImGui::BeginCombo("##RenderMode", renderModeNames[(int)m_renderMode]))
         {
             for (int i = 0; i < 5; i++)
@@ -501,7 +567,7 @@ namespace SparkEditor
         {
             ImGui::SetTooltip("Render Mode");
         }
-        Spark::Ui::ToolbarSeparator();
+        group("Overlays");
 
         // Overlay toggles
         if (Spark::Ui::IconButton("Grid", ICON_FA_GRID, "Show grid", m_showGrid))
@@ -513,33 +579,10 @@ namespace SparkEditor
         {
             m_showGizmos = !m_showGizmos;
         }
-        Spark::Ui::ToolbarSeparator();
-
+        group("Snapping");
         RenderSnapControls();
-        Spark::Ui::ToolbarSeparator();
-
-        // Scene-edit actions on the current World selection (W9).
-        {
-            const bool hasSelection = GetSelectedWorldEntity() != entt::null;
-            if (Spark::Ui::IconButton("FocusSel", ICON_FA_CROSSHAIRS, "Frame Selection (F)", false, hasSelection))
-            {
-                FocusSelectedEntity();
-            }
-            ImGui::SameLine();
-            if (Spark::Ui::IconButton("Duplicate", ICON_FA_COPY, "Duplicate (Ctrl+D)", false, hasSelection))
-            {
-                DuplicateSelectedEntity();
-            }
-            ImGui::SameLine();
-            if (Spark::Ui::IconButton("AlignGround", ICON_FA_ARROW_DOWN, "Align to Ground (End)", false, hasSelection))
-            {
-                AlignSelectedEntityToGround();
-            }
-        }
-        Spark::Ui::ToolbarSeparator();
-
+        group("View");
         RenderCameraMenu();
-        Spark::Ui::EndPanelToolbar();
     }
 
     void SceneViewPanel::RenderSnapControls()
@@ -622,7 +665,7 @@ namespace SparkEditor
 
     void SceneViewPanel::RenderCameraMenu()
     {
-        if (ImGui::Button(ICON_FA_CAMERA " Camera"))
+        if (ImGui::Button(SceneToolbar::kCamera))
         {
             ImGui::OpenPopup("Camera views");
         }
@@ -654,15 +697,9 @@ namespace SparkEditor
             ImGui::Text("%zu", i);
             ImGui::SameLine();
             ImGui::BeginDisabled(!saved);
-            if (ImGui::SmallButton("Recall") && saved)
+            if (ImGui::SmallButton("Recall") && saved && RestoreCamera(*saved))
             {
-                if (const auto orbit = BookmarkOrbit(*saved))
-                {
-                    m_cameraTarget = {saved->target[0], saved->target[1], saved->target[2]};
-                    m_cameraDistance = orbit->distance;
-                    SetCameraPreset(orbit->yaw, orbit->pitch);
-                    ImGui::CloseCurrentPopup();
-                }
+                ImGui::CloseCurrentPopup();
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
@@ -675,6 +712,19 @@ namespace SparkEditor
             ImGui::PopID();
         }
         ImGui::EndPopup();
+    }
+
+    bool SceneViewPanel::RestoreCamera(const CameraBookmark& camera)
+    {
+        const auto orbit = BookmarkOrbit(camera);
+        if (!orbit)
+        {
+            return false;
+        }
+        m_cameraTarget = {camera.target[0], camera.target[1], camera.target[2]};
+        m_cameraDistance = orbit->distance;
+        SetCameraPreset(orbit->yaw, orbit->pitch);
+        return true;
     }
 
     void SceneViewPanel::SetCameraPreset(float yawRadians, float pitchRadians)
@@ -1092,16 +1142,7 @@ namespace SparkEditor
 
     ::EntityID SceneViewPanel::GetSelectedWorldEntity() const
     {
-        if (!m_world || !m_selectionSink)
-        {
-            return entt::null;
-        }
-        const ::EntityID selected = m_selectionSink->GetSelectedEntity();
-        if (selected == entt::null || !m_world->GetRegistry().valid(selected))
-        {
-            return entt::null;
-        }
-        return selected;
+        return SceneSelection::Active(m_selectionSink, m_world);
     }
 
     void SceneViewPanel::HandleEditShortcuts()
@@ -1132,32 +1173,55 @@ namespace SparkEditor
         }
     }
 
-    void SceneViewPanel::FocusSelectedEntity()
+    std::optional<SceneSelection::Corners> SceneViewPanel::SelectedCorners() const
     {
         const ::EntityID selected = GetSelectedWorldEntity();
         if (selected == entt::null)
-        {
-            return;
-        }
-        entt::registry& registry = m_world->GetRegistry();
-        const ::Transform* transform = registry.try_get<::Transform>(selected);
+            return std::nullopt;
+
+        const auto& registry = m_world->GetRegistry();
+        const auto* transform = registry.try_get<::Transform>(selected);
         if (!transform)
         {
+            return std::nullopt;
+        }
+        SceneSelection::Bounds local;
+        if (const auto* mesh = registry.try_get<::MeshRenderer>(selected))
+        {
+            local = m_selectionBounds.Lookup(ProjectManager::GetActiveProjectPath(), mesh->meshPath);
+        }
+        return SceneSelection::WorldCorners(local, transform->GetWorldMatrix(registry));
+    }
+
+    void SceneViewPanel::FocusSelectedEntity()
+    {
+        const auto corners = SelectedCorners();
+        if (!corners || m_renderTextureHeight <= 0)
+        {
+            return;
+        }
+        const float aspect = static_cast<float>(m_renderTextureWidth) / static_cast<float>(m_renderTextureHeight);
+        const auto view = SceneSelection::Fit(*corners, m_cameraYaw, m_cameraPitch, aspect);
+        if (!view)
+        {
             return;
         }
 
-        using namespace DirectX;
-        const XMVECTOR worldPos = XMVector3TransformCoord(XMVectorZero(), transform->GetWorldMatrix(registry));
-        XMStoreFloat3(&m_cameraTarget, worldPos);
-
-        // Frame the unit-cube proxy: ~3x the largest scale axis, clamped to
-        // the zoom range HandleInput() enforces. Camera state is not a
-        // document mutation, so focusing is intentionally NOT routed through
-        // CommandHistory (it would dirty the scene and pollute the undo
-        // stack).
-        const float maxScale =
-            std::max({std::abs(transform->scale.x), std::abs(transform->scale.y), std::abs(transform->scale.z)});
-        m_cameraDistance = std::clamp(maxScale * 3.0f, 2.0f, 50.0f);
+        // Repeated F on an already framed object must preserve the way back.
+        // Neither the document history nor the ten explicit bookmarks are touched.
+        const auto& target = view->target;
+        if (target.x == m_cameraTarget.x && target.y == m_cameraTarget.y && target.z == m_cameraTarget.z &&
+            view->distance == m_cameraDistance)
+        {
+            return;
+        }
+        const CameraBookmark previous = CurrentCamera();
+        if (BookmarkOrbit(previous))
+        {
+            m_previousView = previous;
+        }
+        m_cameraTarget = target;
+        m_cameraDistance = view->distance;
     }
 
     void SceneViewPanel::DuplicateSelectedEntity()
@@ -1198,7 +1262,7 @@ namespace SparkEditor
         const float aspect = (m_renderTextureHeight > 0)
                                  ? static_cast<float>(m_renderTextureWidth) / static_cast<float>(m_renderTextureHeight)
                                  : 1.0f;
-        proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(60.0f), aspect, 0.1f, 6000.0f);
+        proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(SceneSelection::kVerticalFovDegrees), aspect, 0.1f, 6000.0f);
     }
 
     namespace
@@ -2030,35 +2094,17 @@ namespace SparkEditor
 
     void SceneViewPanel::RenderSelectionBoundsOverlay(float imgX, float imgY, float imgW, float imgH)
     {
-        const ::EntityID selected = GetSelectedWorldEntity();
-        if (selected == entt::null || imgW <= 1.0f || imgH <= 1.0f)
+        const auto corners = SelectedCorners();
+        if (!corners || imgW <= 1.0f || imgH <= 1.0f)
         {
             return;
         }
-
-        entt::registry& registry = m_world->GetRegistry();
-        const ::Transform* transform = registry.try_get<::Transform>(selected);
-        if (!transform)
-        {
-            return;
-        }
+        const auto& worldCorners = *corners;
 
         using namespace DirectX;
         XMMATRIX view;
         XMMATRIX proj;
         ComputeCameraMatrices(view, proj);
-        const XMMATRIX worldMtx = transform->GetWorldMatrix(registry);
-
-        static constexpr std::array<XMFLOAT3, 8> kLocalCorners = {{
-            {-0.5f, -0.5f, -0.5f},
-            {0.5f, -0.5f, -0.5f},
-            {0.5f, 0.5f, -0.5f},
-            {-0.5f, 0.5f, -0.5f},
-            {-0.5f, -0.5f, 0.5f},
-            {0.5f, -0.5f, 0.5f},
-            {0.5f, 0.5f, 0.5f},
-            {-0.5f, 0.5f, 0.5f},
-        }};
         static constexpr std::array<std::pair<int, int>, 12> kEdges = {{
             {0, 1},
             {1, 2},
@@ -2073,12 +2119,6 @@ namespace SparkEditor
             {2, 6},
             {3, 7},
         }};
-
-        std::array<XMFLOAT3, 8> worldCorners{};
-        for (std::size_t i = 0; i < kLocalCorners.size(); ++i)
-        {
-            XMStoreFloat3(&worldCorners[i], XMVector3TransformCoord(XMLoadFloat3(&kLocalCorners[i]), worldMtx));
-        }
 
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         drawList->PushClipRect(ImVec2(imgX, imgY), ImVec2(imgX + imgW, imgY + imgH), true);
@@ -2818,6 +2858,10 @@ namespace SparkEditor
 
             const ::Transform* t = m_world->GetComponent<::Transform>(e);
             const XMMATRIX wmat = t->GetWorldMatrix(registry);
+            if (e == selectedEntity && mesh && !mesh->IsPlaceholder())
+            {
+                m_selectionBounds.Observe(projectRoot, mr->meshPath);
+            }
             surface.Resolve(*mr, *m_graphics, m_meshCache, projectRoot, stats);
             if (meshPass.UsesBasic(surface))
             {

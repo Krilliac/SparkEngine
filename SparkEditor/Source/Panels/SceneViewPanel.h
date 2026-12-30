@@ -9,6 +9,7 @@
 
 #include "../Core/EditorPanel.h"
 #include "ViewportHud.h"
+#include "SceneSelection.h"
 #include "../Communication/CollaborativeEditSession.h"
 #include "Engine/ECS/Components.h"
 #ifdef _WIN32
@@ -103,6 +104,8 @@ namespace SparkEditor
         void SetWorld(World* world)
         {
             m_world = world;
+            m_selectionBounds = {};
+            m_previousView.reset();
             // Opening/replacing a document happens while the Project Browser
             // modal still owns focus.  ImGui can consequently leave this dock
             // node with no selected tab: its background looks like a black
@@ -159,7 +162,10 @@ namespace SparkEditor
 #endif
 
       private:
-        void RenderToolbar();
+        [[nodiscard]] bool RenderToolbar();
+        void RenderViewTools(bool stacked);
+        bool RestoreCamera(const CameraBookmark& camera);
+        std::optional<SceneSelection::Corners> SelectedCorners() const;
         void RenderCameraMenu();
         CameraBookmark CurrentCamera() const;
         void RenderSceneContent();
@@ -249,6 +255,8 @@ namespace SparkEditor
         // and called SetWorld(). The mesh cache stays panel-side (a rendering
         // concern) even though the World itself moved to EditorUI.
         World* m_world = nullptr;
+        SceneSelection::MeshBounds m_selectionBounds;
+        std::optional<CameraBookmark> m_previousView;
 
 #ifdef _WIN32
         Spark::WorldMeshCache m_meshCache;

@@ -1,0 +1,8 @@
+# Breakwater 07 | solid faceted diffuse palette
+
+newmtl G07_lamp
+Kd 1 1 1
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

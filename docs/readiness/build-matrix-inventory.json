@@ -2292,7 +2292,7 @@
       "target": "FPSStarter",
       "kind": "shared_library",
       "file": "Templates/FPSStarter/CMakeLists.txt",
-      "line": 21,
+      "line": 22,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -5377,7 +5377,7 @@
       "declarations": [
         {
           "file": "Templates/FPSStarter/CMakeLists.txt",
-          "line": 21,
+          "line": 22,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],

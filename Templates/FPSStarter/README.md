@@ -60,6 +60,19 @@ Staging the optional badge and entry cue keeps the Dry Dock floor and its lane m
 `python tools/pbr/stage_showcase.py FPSStarter <new-project-directory>` from the engine checkout.
 Build the new copy against SDK 17. The source template can run the tour without the shared media.
 
+## Gull 07 training carbine
+
+At the Breakwater range the sight, glove, slide and side cassette follow the gameplay camera.
+The rear strip shows one lit window per round. It flashes amber on a hit and during reload.
+The slide locks open after the last round. Press **R** to reseat the cassette.
+These animations follow the existing shot and reload timers and never steer the shot.
+The carbine and instruments hide on the F2 tour and return when you resume.
+
+The sprite rifle remains available for older scenes, missing or empty OBJ and MTL files at load,
+and viewports narrower than 5:4. Headless hosts skip the mesh kit. The carbine uses the arena's
+0.10 m near plane and the player clearance in the starter collision layout. If you change those,
+review the grip offset in `Source/BreakwaterCarbine.h` and HUD depth in `Source/BreakwaterHud.h`.
+
 ## Runtime asset sheet
 
-`Assets/fps_starter_runtime_sheet.png` supplies the crosshair, rifle and reload sprites. `Assets/runtime_sheet.json` records the 3x3 grid of padded 418x418 cells. The separate `Assets/Textures/Breakwater/range_hud.png` holds the gauge lettering, symbols and segment masks. The layout uses the arena's 68-degree vertical field of view. If you change that lens, update the projection in `Source/BreakwaterHud.h` too. The larger atlas remains concept and reference art.
+`Assets/fps_starter_runtime_sheet.png` supplies the crosshair, fallback rifle and reload sprites. `Assets/runtime_sheet.json` records the 3x3 grid of padded 418x418 cells. The separate `Assets/Textures/Breakwater/range_hud.png` holds the gauge lettering, symbols and segment masks. The layout uses the arena's 68-degree vertical field of view. If you change that lens, update the projection in `Source/BreakwaterHud.h` too. The larger atlas remains concept and reference art.

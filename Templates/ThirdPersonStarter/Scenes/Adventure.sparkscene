@@ -68,7 +68,7 @@
         {
           "fields": {
             "farPlane": "1000.000000",
-            "fov": "58.000000",
+            "fov": "54.000000",
             "isMainCamera": "true",
             "nearPlane": "0.100000"
           },
@@ -430,7 +430,7 @@
         }
       ],
       "id": 15,
-      "name": "Trail Light",
+      "name": "Mistral Wind Rose",
       "parent": -1
     }
   ],

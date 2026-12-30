@@ -1945,11 +1945,12 @@
     },
     {
       "id": "editor-obj-lod-loader",
-      "description": "Editor OBJ mesh loader used for LOD generation.",
+      "description": "Editor OBJ mesh loader used for LOD generation and selected mesh bounds.",
       "trust_boundary": "untrusted-file",
       "source_files": [
         "SparkEditor/Source/AssetPipeline/AssetProcessors.cpp",
-        "SparkEditor/Source/AssetPipeline/ObjMeshLoader.h"
+        "SparkEditor/Source/AssetPipeline/ObjMeshLoader.h",
+        "SparkEditor/Source/Panels/SceneSelection.h"
       ],
       "formats": [
         ".obj"

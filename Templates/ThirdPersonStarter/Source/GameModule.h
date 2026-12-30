@@ -1,6 +1,8 @@
 #pragma once
 
 #include "MistralTerrace.h"
+#include "MistralWind.h"
+#include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
 
 #include <algorithm>
@@ -274,6 +276,18 @@ class ThirdPersonStarterModule final : public Spark::IModule
         ResetAdventure();
         if (context && context->GetGraphics() != nullptr)
         {
+            if (!context->IsHeadless())
+            {
+                const Spark::NativeGraphics window(*context->GetGraphics());
+                if (window.GetWindowWidth() && window.GetWindowHeight())
+                {
+                    m_aspect =
+                        static_cast<float>(window.GetWindowWidth()) / static_cast<float>(window.GetWindowHeight());
+                }
+                m_wind.Bind(*m_scene, m_session, m_playerEntity, m_playerSpawnPosition, m_pickupPosition,
+                            m_goalPosition);
+                m_wind.ResetStride();
+            }
             m_hudEntity = m_scene->CreateHudSprite(m_session, "ThirdPerson Objective HUD",
                                                    "Assets/third_person_runtime_sheet.png",
                                                    Spark::MakeTemplateSheetCell(1, 0), {1.0f, 1.0f, 1.0f, 1.0f});
@@ -316,6 +330,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
         m_badge = Spark::InvalidTemplateEntity;
+        m_wind = {};
         CloseScene();
         m_scene = nullptr;
         m_sprintInput = false;
@@ -388,13 +403,23 @@ class ThirdPersonStarterModule final : public Spark::IModule
             // Borrow the lens for this draw, even if the player is standing on the set.
             if (touring)
             {
+                m_wind.SetVisible(false);
+                if (m_hudEntity != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->SetEntityVisible(m_session, m_hudEntity, false);
+                }
                 m_scene->SetEntityVisible(m_session, m_playerEntity, false);
                 m_scene->SetEntityVisible(m_session, m_pickupEntity, false);
             }
             m_scene->RenderSession(m_session, m_cameraEntity);
             if (touring)
             {
-                m_scene->SetEntityVisible(m_session, m_playerEntity, true);
+                m_wind.SetVisible(true);
+                if (m_hudEntity != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->SetEntityVisible(m_session, m_hudEntity, true);
+                }
+                m_scene->SetEntityVisible(m_session, m_playerEntity, !m_wind.Active());
                 m_scene->SetEntityVisible(m_session, m_pickupEntity, !m_state.pickupCollected);
                 m_scene->SetTransform(m_session, m_cameraEntity, saved);
             }
@@ -410,7 +435,9 @@ class ThirdPersonStarterModule final : public Spark::IModule
 
         if (m_scene)
         {
+            m_aspect = static_cast<float>(width) / static_cast<float>(height);
             m_scene->ResizeViewport(m_session, width, height);
+            PlaceObjectiveIcon();
         }
     }
 
@@ -538,6 +565,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
         m_sprintInput = false;
         m_groundY = m_playerSpawnPosition.y;
         m_playerYawDegrees = m_playerSpawnRotation.y;
+        m_wind.ResetStride();
         SyncRuntimeState();
     }
 
@@ -781,6 +809,13 @@ class ThirdPersonStarterModule final : public Spark::IModule
             return;
         }
 
+        if (m_wind.Active() &&
+            (!m_scene->HasTransform(m_session, m_playerEntity) || !m_scene->HasTransform(m_session, m_goalEntity) ||
+             !m_scene->HasTransform(m_session, m_pickupEntity)))
+        {
+            m_wind.Retire();
+        }
+
         Spark::TemplateTransform t{};
         if (m_scene->GetTransform(m_session, m_playerEntity, t))
         {
@@ -832,6 +867,15 @@ class ThirdPersonStarterModule final : public Spark::IModule
             t.scaleY = m_goalBaseScale.y * pulse;
             t.scaleZ = m_goalBaseScale.z * pulse;
             m_scene->SetTransform(m_session, m_goalEntity, t);
+            m_wind.Update({{m_state.x, m_state.y, m_state.z},
+                           m_playerYawDegrees,
+                           m_groundY,
+                           m_state.elapsedSeconds,
+                           deltaTime,
+                           m_state.sprinting,
+                           m_state.pickupCollected,
+                           m_state.goalReached},
+                          t);
         }
         m_scene->SetEntityVisible(m_session, m_goalEntity, true);
         m_scene->SetEntityEmissive(m_session, m_goalEntity,
@@ -856,7 +900,17 @@ class ThirdPersonStarterModule final : public Spark::IModule
                     IsObjectiveInReach() ? 0.85f + std::sin(m_state.elapsedSeconds * 6.0f) * 0.15f : 1.0f;
                 m_scene->SetSpriteColor(m_session, m_hudEntity, {proximityPulse, 1.0f, 1.0f, 0.95f});
             }
-            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudEntity, -0.13f, 0.09f, 0.32f, 0.07f, 0.07f);
+            PlaceObjectiveIcon();
+        }
+    }
+
+    void PlaceObjectiveIcon()
+    {
+        if (m_hudEntity != Spark::InvalidTemplateEntity)
+        {
+            // Keep the icon in the top margin and clear of the archive in the opening view.
+            const float right = std::clamp(.035f - .157f * m_aspect, -.265f, 0.f);
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudEntity, right, .125f, .32f, .034f, .034f);
         }
     }
 
@@ -870,6 +924,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
     void ResetSceneDefaults()
     {
         m_terrace = {};
+        m_aspect = 4.f / 3.f;
         m_focus = 1.0f;
         m_boom = 1.0f;
         m_playerSpawnPosition = {0.0f, 0.0f, 0.0f};
@@ -989,6 +1044,8 @@ class ThirdPersonStarterModule final : public Spark::IModule
     Spark::Vec3 m_goalBaseScale{1.35f, 1.35f, 1.35f};
     float m_groundY = 0.0f;
     Mistral::Terrace m_terrace;
+    Mistral::Wind m_wind;
+    float m_aspect = 4.f / 3.f;
     float m_focus = 1.0f;
     float m_boom = 1.0f;
     float m_orbitSpawnYawDegrees = 0.0f;

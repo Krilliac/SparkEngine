@@ -49,6 +49,20 @@ namespace Breakwater
 
         void Resize(float w, float h) { m_frame.Resize(w, h); }
 
+        float Aspect() const { return m_frame.width / m_frame.height; }
+
+        // The tour borrows the lens. The HUD must not appear as scenery at the old eye position.
+        void SetTouring(Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session, bool touring) const
+        {
+            for (const auto id : {m_crosshair, m_ammo, m_target, m_weapon, m_reload, m_health, m_rounds})
+            {
+                if (id != Spark::InvalidTemplateEntity)
+                {
+                    scene.SetEntityVisible(session, id, !touring);
+                }
+            }
+        }
+
         // Copy semantic colors during the host's ImGui pass. Gameplay updates never touch ImGui.
         void SetAccents(Spark::TemplateColorRgba ammo, Spark::TemplateColorRgba target,
                         Spark::TemplateColorRgba loading)
@@ -89,8 +103,8 @@ namespace Breakwater
         }
 
         void Update(Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session,
-                    Spark::TemplateEntityId camera, uint32_t magazine, uint32_t reserve, float health,
-                    bool reloading) const
+                    Spark::TemplateEntityId camera, uint32_t magazine, uint32_t reserve, float health, bool reloading,
+                    bool equipped = false, bool alive = true) const
         {
             if (m_crosshair == Spark::InvalidTemplateEntity)
             {
@@ -99,7 +113,8 @@ namespace Breakwater
             // Arena.sparkscene uses a vertical 68-degree lens. PlaceHudSprite takes camera-space
             // offsets and world scale at a depth, so use the same projection for tracks and fills.
             // WorldBasicRenderer uses read-only depth and explicit sprite layers for blending.
-            constexpr float depth = 0.24f;
+            // The arena near plane is at 0.10 m. Even at full recoil the slide stays beyond 0.12 m.
+            const float depth = equipped ? 0.108f : 0.24f;
             const float unit = 2.0f * depth * std::tan(34.0f * std::numbers::pi_v<float> / 180.0f) / m_frame.height;
             const auto place = [&](Spark::TemplateEntityId id, float cx, float cy, float sx, float sy)
             {
@@ -109,6 +124,7 @@ namespace Breakwater
             constexpr float left = HudFrame::kMargin, top = HudFrame::kMargin;
             const float ammoX = m_frame.AmmoLeft(), ammoY = m_frame.AmmoTop();
             place(m_crosshair, m_frame.width * 0.5f, m_frame.height * 0.5f, 72, 72);
+            scene.SetEntityVisible(session, m_weapon, alive && !equipped);
             place(m_weapon, ammoX + HudFrame::kCardWidth * 0.5f, ammoY - 132.0f, 180, 180);
             scene.SetEntityVisible(session, m_reload, reloading);
             place(m_reload, ammoX + 21.0f, ammoY + 17.0f, 56, 56);
