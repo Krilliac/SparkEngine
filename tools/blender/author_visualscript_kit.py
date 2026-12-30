@@ -245,6 +245,67 @@ def energy_node(kit):
                      collision_cap=COLLISION_CAP)
 
 
+def vs_logic_gate_archway(kit):
+    """Twin node pillars joined by an illuminated execution bus and directional flow glyphs."""
+    for side in (-1, 1):
+        x = side * 2.45
+        kit.box("Node pillar footing", (1.25, 1.8, 0.22), (x, 0, 0.11), "navy")
+        kit.box("Pillar chassis", (0.95, 1.0, 3.9), (x, 0, 2.15), "navy_steel", bevel=0.08)
+        kit.box("Pillar inset", (0.67, 0.06, 3.2), (x, 0.53, 2.13), "navy", bevel=0.03)
+        for z in (0.8, 1.75, 2.7):
+            kit.ring("Node port socket", 0.27, 0.17, 0.12, (x, 0.6, z), "grey_steel",
+                     segments=12, rotation=(HALF_PI, 0, 0))
+            kit.cylinder("Port state lens", 0.15, 0.05, (x, 0.68, z), "green" if side > 0 else "grey",
+                         segments=12, rotation=(HALF_PI, 0, 0))
+            kit.box("Node socket trace", (0.045, 0.04, 0.45), (x + side * 0.3, 0.58, z + 0.32), "cyan")
+        kit.box("Pillar status stripe", (0.12, 1.04, 3.5), (x - side * 0.38, 0, 2.2), "cyan",
+                bevel=0.025)
+        kit.box("Pillar crown", (1.15, 1.25, 0.3), (x, 0, 4.2), "grey_steel", bevel=0.05)
+    kit.box("Execution bus housing", (6.0, 1.15, 0.75), (0, 0, 4.6), "navy", bevel=0.09)
+    for z in (4.34, 4.86):
+        kit.box("Execution bus rail", (5.8, 1.22, 0.075), (0, 0, z), "grey_steel", bevel=0.02)
+    kit.box("Execution bus luminous strip", (5.5, 0.055, 0.09), (0, 0.61, 4.6), "cyan")
+    for x in (-1.6, -0.8, 0, 0.8, 1.6):
+        kit.extrude("Execution flow arrow", [(-0.24, -0.18), (0.08, -0.18), (0.3, 0),
+                    (0.08, 0.18), (-0.24, 0.18), (-0.02, 0)], 0.075, (x, 0.65, 4.6), "green")
+    kit.ring("Top junction socket", 0.33, 0.23, 0.14, (0, 0, 4.98), "cyan", segments=12)
+    kit.cylinder("Top junction cap", 0.2, 0.12, (0, 0, 5.02), "grey_steel", segments=12)
+    kit.export_asset("vs_logic_gate_archway", triangle_budget=6500, lod_ratio=LOD_RATIO,
+                     collision="box", collision_cap=COLLISION_CAP)
+
+
+def vs_state_machine_core_pedestal(kit):
+    """Hexagonal telemetry reactor with socket rings, a floating core and six state indicator vanes."""
+    kit.lathe("Hexagonal machine foundation", [(1.5, 0), (1.5, 0.18), (1.27, 0.36),
+                                               (1.17, 0.5)], (0, 0, 0), "navy", segments=6)
+    kit.cylinder("Foundation cyan course", 1.3, 0.11, (0, 0, 0.33), "cyan", segments=6)
+    kit.lathe("Telemetry pedestal", [(0.87, 0.5), (0.68, 0.85), (0.65, 1.35), (0.97, 1.65)],
+              (0, 0, 0), "navy_steel", segments=12)
+    kit.cylinder("Lower socket deck", 1.12, 0.17, (0, 0, 1.68), "grey_steel", segments=12)
+    kit.ring("Lower socket ring", 1.14, 0.98, 0.09, (0, 0, 1.81), "cyan", segments=24)
+    kit.lathe("Floating telemetry crystal", [(0.025, 2.04), (0.52, 2.4), (0.52, 2.95), (0.025, 3.44)],
+              (0, 0, 0), "green", segments=6)
+    kit.ring("Core equator", 0.56, 0.48, 0.13, (0, 0, 2.65), "cyan", segments=6)
+    kit.ring("Upper socket ring", 1.0, 0.84, 0.14, (0, 0, 3.48), "grey_steel", segments=24)
+    kit.torus("Upper data bus", 0.91, 0.045, (0, 0, 3.6), "cyan", major_segments=24, minor_segments=4)
+    for i in range(6):
+        a = math.tau * i / 6
+        x, y = math.cos(a), math.sin(a)
+        kit.box("State cage rib", (0.12, 0.14, 1.9), (0.96 * x, 0.96 * y, 2.65), "navy_steel",
+                bevel=0.025, rotation=(0, 0, a))
+        kit.box("State vane", (0.29, 0.12, 0.7), (1.1 * x, 1.1 * y, 2.65),
+                "green" if i % 2 else "grey", bevel=0.03, rotation=(0, 0, a))
+        kit.cylinder("Lower input socket", 0.12, 0.11, (0.94 * x, 0.94 * y, 1.87),
+                     "green" if i % 2 else "grey", segments=8)
+        kit.cylinder("Upper output socket", 0.1, 0.1, (0.9 * x, 0.9 * y, 3.68), "cyan", segments=8)
+        kit.box("Footing circuit trace", (0.4, 0.045, 0.025), (1.09 * x, 1.09 * y, 0.495),
+                "cyan", rotation=(0, 0, a))
+    kit.cylinder("Telemetry antenna", 0.065, 0.44, (0, 0, 3.91), "grey_steel", segments=8)
+    kit.sphere("Telemetry beacon", 0.14, (0, 0, 4.15), "green", segments=8, ring_count=4)
+    kit.export_asset("vs_state_machine_core_pedestal", triangle_budget=6500, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -310,13 +371,17 @@ def main():
     signal_lamp(kit)
     logic_gate(kit)
     energy_node(kit)
+    vs_logic_gate_archway(kit)
+    vs_state_machine_core_pedestal(kit)
     check_lod_limits(kit)
     canonicalize_vertex_order(kit)
     kit.save_blend()
     kit.write_provenance()
     layout = {"signal_lamp": (-2.17, -0.43, 0, -18), "sliding_door": (-0.38, -0.95, 0, -5),
               "lever": (1.43, 1.12, 0, 13), "pressure_plate": (0.06, 1.1, 0, -8),
-              "logic_gate": (2.05, -0.92, 0, 14), "energy_node": (-1.51, 1.25, 0, -22)}
+              "logic_gate": (2.05, -0.92, 0, 14), "energy_node": (-1.51, 1.25, 0, -22),
+              "vs_logic_gate_archway": (0, -4, 0, -8),
+              "vs_state_machine_core_pedestal": (4.5, 1.3, 0, 15)}
     studio_preview(kit, layout, 20, 8, (0.18, 0.235, 0.32))
 
 

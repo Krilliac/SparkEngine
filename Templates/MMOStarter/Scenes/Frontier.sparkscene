@@ -40,7 +40,7 @@
         {
           "fields": {
             "castShadows": "false",
-            "color": "1.000000,0.960000,0.840000",
+            "color": "1.000000,0.957000,0.843000",
             "intensity": "1.000000",
             "range": "10.000000",
             "shadowMapResolution": "1024",
@@ -145,7 +145,7 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "0.891200,0.910400,0.792000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -172,7 +172,7 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "0.891200,0.910400,0.792000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -307,7 +307,7 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "0.744000,0.883200,0.960800",
             "castShadows": "true",
             "emissive": "0.060000",
             "materialPath": "",
@@ -334,7 +334,7 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "0.783200,0.916800,0.899200",
             "castShadows": "true",
             "emissive": "0.060000",
             "materialPath": "",
@@ -361,7 +361,7 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "0.700800,0.904800,0.932000",
             "castShadows": "true",
             "emissive": "0.050000",
             "materialPath": "",
@@ -388,7 +388,7 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "0.740000,0.938400,0.870400",
             "castShadows": "true",
             "emissive": "0.050000",
             "materialPath": "",
@@ -470,7 +470,7 @@
         {
           "fields": {
             "castShadows": "false",
-            "color": "0.050000,0.700000,1.000000",
+            "color": "0.088000,0.692000,0.972000",
             "intensity": "2.250000",
             "range": "16.000000",
             "shadowMapResolution": "512",
@@ -498,7 +498,7 @@
         {
           "fields": {
             "castShadows": "false",
-            "color": "1.000000,0.280000,0.040000",
+            "color": "0.876000,0.380000,0.160000",
             "intensity": "2.250000",
             "range": "16.000000",
             "shadowMapResolution": "512",

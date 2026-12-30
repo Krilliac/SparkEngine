@@ -1,6 +1,6 @@
 # SparkGameOpenWorld landmark kit
 
-Seven Blender 5.2.1 LTS props mark the river crossing and the route to the high pass. The clay roofs,
+Ten Blender 5.2.1 LTS props mark the river crossing and the route to the high pass. The clay roofs,
 sun dials and cut chevrons share a palette of weathered stone #7D7A70, moss #4E6B3A, pine #2F4A2A
 and sunset clay #B8643C. The faceted surfaces use material colours without texture maps.
 
@@ -13,6 +13,9 @@ and sunset clay #B8643C. The faceted surfaces use material colours without textu
 | `pathfinder_tent` | 3.595 x 2.266 x 3.870 | 956 / 1400 | 342 | box, 12 |
 | `campfire` | 2.380 x 1.610 x 1.855 | 996 / 1400 | 358 | hull, 144 |
 | `high_pass` | 17.064 x 8.652 x 6.971 | 702 / 900 | 250 | hull, 82 |
+| `ow_stone_aqueduct_span` | 15.720 x 8.835 x 2.800 | 3892 / 6500 | 1382 | box, 12 |
+| `ow_windcrest_signal_beacon` | 6.400 x 11.200 x 3.900 | 2284 / 5500 | 822 | hull, 158 |
+| `ow_wayfarer_covered_shrine` | 5.526 x 4.870 x 4.800 | 2048 / 5000 | 736 | box, 12 |
 
 ## Layout and conventions
 
@@ -20,7 +23,7 @@ The tower has a stepped hip roof, merlons and a forked pennant. Thirteen stone v
 bridge deck. The broken gateway and sun needle share paired chisel marks. The camp includes a reinforced
 canvas tent, bedroll, field kettle and fire. The distant ridgeline uses individually tilted rock faces.
 
-`OWWorldSetup` streams the tower, bridge and arch in each region. `OWFrontierScene` places all seven
+`OWWorldSetup` streams the tower, bridge and arch in each region. `OWFrontierScene` places all ten
 models through its live SDK session. The meadow road rises onto the bridge and leads to a broken arch
 between two mountain ridges. The tower sits west of the crossing and the camp faces the east approach.
 
@@ -37,3 +40,16 @@ Both landmarks need separate walkable collision for gameplay.
 blender -b --factory-startup --python-exit-code 1 --python tools/blender/author_openworld_kit.py -- --repo .
 python tools/blender/validate_kit.py Art/Blender/SparkGameOpenWorld/provenance.json
 ```
+
+The Wave 11 architectural set adds a two-tier aqueduct with clay coping and moss ledges,
+an open-frame signal tower with a cantilevered fire basket, and a carved timber shrine with a
+compass milestone beneath a slate gable. Each hero uses at least four materials. The Workbench
+preview stages all ten collections together. Unchanged reruns retain the preview after comparing
+the authored scene and script hashes, matching the byte-stable export contract.
+
+The new aqueduct and shrine use box collision proxies. They cover the arch openings and pavilion
+interior, so walkable routes require separate compound collision or gameplay volumes. The beacon
+convex hull also covers the space between its timber members.
+
+A repeat Blender 5.2.1 LTS export produced identical SHA-256 hashes for the manifest and all
+60 OBJ and MTL files. The kit validator checked the complete manifest.

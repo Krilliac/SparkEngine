@@ -169,6 +169,11 @@ namespace SparkLauncher
         // --- recent projects ---
         /// @brief Recent projects as of the last refresh or launcher action.
         const std::vector<SparkEditor::RecentProject>& RecentProjects() const { return m_recentProjects; }
+        /// Refresh snapshot, returned by value. UI thread only, no allocation.
+        [[nodiscard]] ProjectPreview RecentProjectPreview(std::size_t index) const
+        {
+            return index < m_projectPreviews.size() ? m_projectPreviews[index] : ProjectPreview{};
+        }
         /// @brief Re-check which recent projects still exist and reload the cache.
         void RefreshRecentProjects();
         /// @brief Browse for a project folder, open it and start the editor on it.
@@ -195,6 +200,7 @@ namespace SparkLauncher
 
       private:
         void LoadTemplates();
+        void RefreshProjectPreviews();
         void DefaultNewProjectLocation();
         bool OpenAndRemember(const std::string& path, const std::string& originalPath = {});
         void RememberCurrentProject(RecentHistory::List projects);
@@ -205,6 +211,7 @@ namespace SparkLauncher
 
         std::unique_ptr<SparkEditor::ProjectManager> m_projectManager;
         std::vector<SparkEditor::RecentProject> m_recentProjects;
+        std::vector<ProjectPreview> m_projectPreviews;
         std::filesystem::path m_recentProjectsFile;
         std::vector<TemplateEntry> m_templates;
         int m_selectedTemplate = 0;

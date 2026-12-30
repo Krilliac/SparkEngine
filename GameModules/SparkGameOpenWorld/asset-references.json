@@ -172,6 +172,24 @@
       "provenanceRule": "openworld-blender-kit"
     },
     {
+      "path": "Assets/Models/OpenWorld/Kit/ow_stone_aqueduct_span.obj",
+      "sha256": "6ff14ba3ff7669e7d885a04f8dbd5d2b4a7cfeecad790d0f6250d51b8b508549",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "openworld-blender-kit"
+    },
+    {
+      "path": "Assets/Models/OpenWorld/Kit/ow_wayfarer_covered_shrine.obj",
+      "sha256": "2a5ad122359c8bb0a4a2f49ea7c64f670417cc08cc5baae81bc90281fb742607",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "openworld-blender-kit"
+    },
+    {
+      "path": "Assets/Models/OpenWorld/Kit/ow_windcrest_signal_beacon.obj",
+      "sha256": "9f17bf999f107633ef5d11cc4bab7754adf668a6cb6410b11cd0d8d12574dd3c",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "openworld-blender-kit"
+    },
+    {
       "path": "Assets/Models/OpenWorld/Kit/pathfinder_tent.obj",
       "sha256": "6e8c106ce45c67e9294a28525322682e21033c3347446f86d0a2cea9b8446665",
       "kind": "Blender kit prop (OBJ + MTL)",

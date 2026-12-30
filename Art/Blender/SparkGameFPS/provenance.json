@@ -4,7 +4,7 @@
   "module": "SparkGameFPS",
   "author_script": {
     "path": "tools/blender/author_fps_kit.py",
-    "sha256": "640930abecb6412346c7a0fbf24b311f08abb9b635d5f915799797b99b48f7fb"
+    "sha256": "0ca733be018e40f45e66e633c9277fee57fe2e0b71af69c53e1f19449b0bccb0"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameFPS/fps_kit.blend",
-    "sha256": "149cce1638828be944d4e3ee0141be42b2971458cd26be37a4feefac44a4d058",
-    "scene_sha256": "e4755eda281b87012c6f8136071146ec93157ce1c417112421abc635088b09af"
+    "sha256": "66fc96ca99fa0b05d5515a048a762b178a7920d85a231796bf70cdfb4667c89b",
+    "scene_sha256": "465fe1ef74cba11c8f27155684a67849cb762eab8ffbb3a45cfcc718e215b84b"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -405,10 +405,138 @@
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "fps_tactical_command_bunker",
+      "obj_path": "Assets/Models/FPS/Kit/fps_tactical_command_bunker.obj",
+      "mtl_path": "Assets/Models/FPS/Kit/fps_tactical_command_bunker.mtl",
+      "bounds": {
+        "min": [
+          -3.6,
+          0.0,
+          -2.85
+        ],
+        "max": [
+          3.6,
+          5.59,
+          2.85
+        ]
+      },
+      "triangle_count": 5364,
+      "obj_sha256": "ede9e2b1841fa26ba3e6120cbc6414b89fcfefb22454fc8c1fe921de1ac27bfa",
+      "mtl_sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0",
+      "triangle_budget": 6500,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/FPS/Kit/fps_tactical_command_bunker_lod1.obj",
+          "mtl_path": "Assets/Models/FPS/Kit/fps_tactical_command_bunker_lod1.mtl",
+          "bounds": {
+            "min": [
+              -3.6,
+              0.0,
+              -2.841667
+            ],
+            "max": [
+              3.6,
+              5.59,
+              2.841667
+            ]
+          },
+          "triangle_count": 1822,
+          "obj_sha256": "a09d500783b7a4b51b01f63f7f6984fb994f9a48e953c3d938d56dc9d4ba552a",
+          "mtl_sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0",
+          "decimate_ratio": 0.34
+        },
+        "collision": {
+          "obj_path": "Assets/Models/FPS/Kit/fps_tactical_command_bunker_collision.obj",
+          "mtl_path": "Assets/Models/FPS/Kit/fps_tactical_command_bunker_collision.mtl",
+          "bounds": {
+            "min": [
+              -3.6,
+              0.0,
+              -2.85
+            ],
+            "max": [
+              3.6,
+              5.59,
+              2.85
+            ]
+          },
+          "triangle_count": 138,
+          "obj_sha256": "a1f560cd0f10482bb6b653edf8f6593d74b9b1cc3fd26ba8d642ba48f8932d79",
+          "mtl_sha256": "f3d58f9816a56386a0ef01225bb86bcbc73847e642e06e94816f178ec5ffe9ea",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "fps_armory_supply_gantry",
+      "obj_path": "Assets/Models/FPS/Kit/fps_armory_supply_gantry.obj",
+      "mtl_path": "Assets/Models/FPS/Kit/fps_armory_supply_gantry.mtl",
+      "bounds": {
+        "min": [
+          -3.6,
+          0.0,
+          -1.8
+        ],
+        "max": [
+          3.6,
+          5.13,
+          1.83
+        ]
+      },
+      "triangle_count": 2480,
+      "obj_sha256": "0b1e7fb62e6059a01a191f7a0d147b815569be2085cc48b9b146d428d9a2fe15",
+      "mtl_sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0",
+      "triangle_budget": 5200,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/FPS/Kit/fps_armory_supply_gantry_lod1.obj",
+          "mtl_path": "Assets/Models/FPS/Kit/fps_armory_supply_gantry_lod1.mtl",
+          "bounds": {
+            "min": [
+              -3.584615,
+              0.0,
+              -1.789283
+            ],
+            "max": [
+              3.584615,
+              5.1175,
+              1.83
+            ]
+          },
+          "triangle_count": 842,
+          "obj_sha256": "5b71fc866819513a8f5f7939bfeed0e591bec57032482e330a2273517e8192cc",
+          "mtl_sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0",
+          "decimate_ratio": 0.34
+        },
+        "collision": {
+          "obj_path": "Assets/Models/FPS/Kit/fps_armory_supply_gantry_collision.obj",
+          "mtl_path": "Assets/Models/FPS/Kit/fps_armory_supply_gantry_collision.mtl",
+          "bounds": {
+            "min": [
+              -3.6,
+              0.0,
+              -1.8
+            ],
+            "max": [
+              3.6,
+              5.13,
+              1.83
+            ]
+          },
+          "triangle_count": 86,
+          "obj_sha256": "ec77db583fc08560df83310b5a9599e5a661478571fac672722fb3089b47c41c",
+          "mtl_sha256": "f3d58f9816a56386a0ef01225bb86bcbc73847e642e06e94816f178ec5ffe9ea",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
     }
   ],
   "author_support": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "dcb06bf5d3a049202c8cff9fa9ae584fd0cf5bd39c5d303110627b3d02f97b08"
+    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
   }
 }

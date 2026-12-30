@@ -226,7 +226,7 @@ bool PhysicsSystem::SphereOverlapFiltered(const XMFLOAT3& center, float radius, 
                                           std::vector<PhysicsBody*>& results, const PhysicsBody* ignoreBody)
 {
     results.clear();
-    if (!m_joltSystem || !IsFiniteFloat3(center) || !std::isfinite(radius) || radius <= 0.0f)
+    if (!m_joltSystem || !IsFiniteFloat3(center) || !IsSafeQueryExtent(radius))
     {
         return false;
     }

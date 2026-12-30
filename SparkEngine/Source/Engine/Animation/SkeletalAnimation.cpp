@@ -340,7 +340,7 @@ namespace Spark::Animation
         XMVECTOR q0 = XMLoadFloat4(&r0);
         XMVECTOR q1 = XMLoadFloat4(&r1);
         XMFLOAT4 result{};
-        XMStoreFloat4(&result, XMQuaternionSlerp(q0, q1, alpha));
+        XMStoreFloat4(&result, XMQuaternionSlerp(q0, Detail::AlignHemisphere(q0, q1), alpha));
         return SanitizeQuaternion(result);
     }
 
@@ -512,8 +512,9 @@ namespace Spark::Animation
             }
 
             const XMVECTOR s = XMVectorLerp(XMLoadFloat3(&sA), XMLoadFloat3(&sB), safeFactor);
-            const XMVECTOR r =
-                SanitizeQuaternionVec(XMQuaternionSlerp(XMLoadFloat4(&rA), XMLoadFloat4(&rB), safeFactor));
+            const XMVECTOR qA = XMLoadFloat4(&rA);
+            const XMVECTOR qB = Detail::AlignHemisphere(qA, XMLoadFloat4(&rB));
+            const XMVECTOR r = SanitizeQuaternionVec(XMQuaternionSlerp(qA, qB, safeFactor));
             const XMVECTOR t = XMVectorLerp(XMLoadFloat3(&tA), XMLoadFloat3(&tB), safeFactor);
 
             const XMMATRIX result =
@@ -567,10 +568,10 @@ namespace Spark::Animation
             return;
         }
 
-        const float invTotal = static_cast<float>(1.0 / positiveSum);
         for (auto& entry : activeEntries)
         {
-            entry.weight *= invTotal;
+            // Divide in double before narrowing: the reciprocal can underflow for large totals.
+            entry.weight = static_cast<float>(static_cast<double>(entry.weight) / positiveSum);
         }
 
         if (activeEntries.size() == 1)
@@ -593,6 +594,10 @@ namespace Spark::Animation
             for (size_t k = 0; k < activeEntries.size(); ++k)
             {
                 const float w = activeEntries[k].weight;
+                if (w <= 0.0f)
+                {
+                    continue;
+                }
                 XMFLOAT3 s{};
                 XMFLOAT4 r{};
                 XMFLOAT3 t{};
@@ -617,7 +622,8 @@ namespace Spark::Animation
                 else
                 {
                     const float slerpAlpha = std::clamp(w / cumulativeWeight, 0.0f, 1.0f);
-                    accumRot = SanitizeQuaternionVec(XMQuaternionSlerp(accumRot, qCurrent, slerpAlpha));
+                    const XMVECTOR aligned = Detail::AlignHemisphere(accumRot, qCurrent);
+                    accumRot = SanitizeQuaternionVec(XMQuaternionSlerp(accumRot, aligned, slerpAlpha));
                 }
             }
 

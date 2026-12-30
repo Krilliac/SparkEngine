@@ -149,6 +149,21 @@ namespace SparkLauncher
     {
         m_viewState.projectNavigation.selected = -1;
         m_recentProjects = ReadLauncherRecentProjects(m_recentProjectsFile);
+        RefreshProjectPreviews();
+    }
+
+    void LauncherApp::RefreshProjectPreviews()
+    {
+        m_projectPreviews.clear();
+        m_projectPreviews.reserve(m_recentProjects.size());
+        const SparkEditor::EngineVersion version{EDITOR_VERSION_MAJOR, EDITOR_VERSION_MINOR, EDITOR_VERSION_PATCH};
+        const std::string expected = version.ToString();
+        for (auto& project : m_recentProjects)
+        {
+            const ProjectPreview preview = InspectProjectPreview(project.path, project.engineVersion, expected);
+            project.valid = preview.health == ProjectHealth::Healthy || preview.health == ProjectHealth::SdkMismatch;
+            m_projectPreviews.push_back(preview);
+        }
     }
 
     bool LauncherApp::OpenAndRemember(const std::string& path, const std::string& originalPath)
@@ -173,6 +188,7 @@ namespace SparkLauncher
         RecentHistory::RecordOpen(projects, *m_projectManager);
         m_viewState.projectNavigation.selected = -1;
         m_recentProjects = std::move(projects);
+        RefreshProjectPreviews();
         PersistRecentProjects();
     }
 
@@ -209,6 +225,14 @@ namespace SparkLauncher
 
     void LauncherApp::OpenRecentProject(const SparkEditor::RecentProject& project, LaunchTarget target)
     {
+        const SparkEditor::EngineVersion version{EDITOR_VERSION_MAJOR, EDITOR_VERSION_MINOR, EDITOR_VERSION_PATCH};
+        const auto preview = InspectProjectPreview(project.path, project.engineVersion, version.ToString());
+        if (preview.health != ProjectHealth::Healthy && preview.health != ProjectHealth::SdkMismatch)
+        {
+            ReportStatus(std::string(ProjectHealthLabel(preview.health)) + ": " + project.path, true);
+            RefreshRecentProjects();
+            return;
+        }
         // ProjectManager stores recent-project paths as UTF-8 text.
         auto projectFile = PathFromUtf8(project.path);
         if (!projectFile)
@@ -259,6 +283,7 @@ namespace SparkLauncher
         RecentHistory::Erase(projects, path);
         m_viewState.projectNavigation.selected = -1;
         m_recentProjects = std::move(projects);
+        RefreshProjectPreviews();
         PersistRecentProjects();
     }
 

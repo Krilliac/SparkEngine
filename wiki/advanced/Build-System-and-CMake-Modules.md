@@ -142,8 +142,14 @@ Xvfb :99 -screen 0 1024x768x24 &
 DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 ./build/bin/SparkEngine
 ```
 
-The GLAD OpenGL loader is bundled in `ThirdParty/glad/`. A bare
-`RHIFactory::CreateDevice` call does not retry a failed backend, but runtime
+The GLAD OpenGL loader is bundled in `ThirdParty/glad/`. Linux builds still
+need development headers at configure time. The engine loads libGL and its
+EGL or GLX context functions when the OpenGL device starts. This lets
+`SPARK_RHI_BACKEND=null` run CPU tests from an OpenGL-enabled `SparkTests`
+binary without `libGLdispatch.so.0`. Selecting OpenGL still requires a working
+driver stack, as do the editor, launcher and graphical installer.
+
+A bare `RHIFactory::CreateDevice` call does not retry a failed backend, but runtime
 `RHIBridge::Initialize` retries its available GPU candidates after device or
 swap-chain setup fails and creates `NullRHIDevice` only after all candidates
 fail. That no-render resilience path is in `stable-v1` only on Windows 11 x64;

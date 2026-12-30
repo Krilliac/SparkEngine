@@ -12,6 +12,7 @@
 #include "Combat/ARPGCombatSystem.h"
 #include "Loot/ARPGLootSystem.h"
 #include "Dungeon/ARPGDungeonSystem.h"
+#include "Dungeon/ARPGLandmarks.h"
 #include "Skill/ARPGSkillSystem.h"
 #include "Monster/ARPGMonsterSystem.h"
 #include "Demo/ARPGDemoEncounter.h"
@@ -1011,9 +1012,9 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
     if (!m_cryptFloorEntity || !m_sceneOwner.Owns(*m_cryptFloorEntity))
     {
         const uint32_t floorEntity = Spark::NativeDiagnostics::WorldCreateEntity(*world, CryptFloorEntityName);
-        const float floorPos[3] = {0.0f, -0.035f, -7.0f};
+        const float floorPos[3] = {0.0f, -0.035f, -9.0f};
         const float floorRot[3] = {0.0f, 0.0f, 0.0f};
-        const float floorScale[3] = {24.0f, 1.0f, 26.0f};
+        const float floorScale[3] = {32.0f, 1.0f, 36.0f};
         Spark::NativeDiagnostics::WorldSetTransform(*world, floorEntity, floorPos, floorRot, floorScale);
         Spark::NativeDiagnostics::WorldSetMesh(*world, floorEntity, CryptFloorMeshPath, 0.0f, true);
         Spark::NativeDiagnostics::WorldSetMeshTint(*world, floorEntity, 0.18f, 0.20f, 0.26f, 1.0f);
@@ -1102,7 +1103,7 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
              {0.64f, 0.4f, 0.78f, 1},
              0.08f},
         };
-        for (const auto& prop : sanctuary)
+        const auto stage = [this, world](const SanctuaryProp& prop)
         {
             const uint32_t id = Spark::NativeDiagnostics::WorldCreateEntity(*world, prop.name);
             const float rotation[3] = {0, prop.yawDegrees, 0};
@@ -1113,6 +1114,21 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
                                                        prop.tint[3]);
             m_sceneOwner.Track(*world, id);
             m_sanctuaryEntities.push_back(id);
+        };
+        for (const auto& prop : sanctuary)
+        {
+            stage(prop);
+        }
+        // The module sanctuary owns these landmarks independently of the eleven encounter props.
+        for (const auto& prop : ARPGLandmarks::Layout)
+        {
+            stage({prop.name,
+                   prop.path,
+                   {prop.x, prop.y, prop.z},
+                   prop.yaw,
+                   {prop.r, prop.g, prop.b, 1},
+                   prop.emissive,
+                   prop.scale});
         }
     }
 
@@ -1121,8 +1137,8 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
     // urns, ritual braziers, and glowing portal gate (z = -14.0).
     // LH Euler RollPitchYaw(pitch, yaw, 0) applied to +Z yields (cos(p)*sin(y), -sin(p), cos(p)*cos(y)).
     constexpr float kRadToDeg = 57.29577951308232f;
-    constexpr float camPos[3] = {7.5f, 13.5f, 6.5f};
-    constexpr float targetPos[3] = {0.0f, 1.0f, -6.0f};
+    constexpr float camPos[3] = {13.0f, 18.0f, 14.0f};
+    constexpr float targetPos[3] = {0.0f, 2.0f, -8.0f};
     const float dx = targetPos[0] - camPos[0];
     const float dy = targetPos[1] - camPos[1];
     const float dz = targetPos[2] - camPos[2];
@@ -1141,7 +1157,7 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
     }
     const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
     m_mainCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, MainCameraEntityName, camPos, camRot,
-                                                                         52.0f, 0.2f, 400.0f);
+                                                                         58.0f, 0.2f, 400.0f);
     m_ownsMainCamera = *m_mainCameraEntity != UINT32_MAX && std::find(existingCameras.begin(), existingCameras.end(),
                                                                       *m_mainCameraEntity) == existingCameras.end();
     if (m_ownsMainCamera)

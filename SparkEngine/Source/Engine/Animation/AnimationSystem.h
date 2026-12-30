@@ -129,6 +129,8 @@ namespace Spark::Animation
      * @brief Advance the state machine by one frame.
      *
      * Evaluates conditions, advances clip playback time, and progresses crossfades.
+     * Fires at most one transition per tick, including instant edges, so cycles are bounded.
+     * Self-transitions and transitions to unregistered states are ignored.
      *
      * @param deltaTime  Time elapsed since the last update (seconds).
      */

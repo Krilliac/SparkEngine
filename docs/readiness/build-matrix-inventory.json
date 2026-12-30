@@ -589,7 +589,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2802,
+      "line": 2820,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -625,7 +625,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3820,
+      "line": 3838,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1369,7 +1369,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2802,
+      "line": 2820,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1517,7 +1517,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3820,
+      "line": 3838,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -4763,7 +4763,7 @@
       "target": "glad",
       "kind": "static_library",
       "file": "CMakeLists.txt",
-      "line": 2519,
+      "line": 2526,
       "conditionFrames": [
         {
           "id": "CMakeLists.txt:2514",
@@ -4773,7 +4773,7 @@
           ]
         },
         {
-          "id": "CMakeLists.txt:2518",
+          "id": "CMakeLists.txt:2525",
           "branch": 0,
           "branches": [
             "GLAD_FOUND"
@@ -5227,7 +5227,7 @@
       "target": "uninstall",
       "kind": "utility",
       "file": "CMakeLists.txt",
-      "line": 2865,
+      "line": 2883,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -8829,7 +8829,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2519,
+          "line": 2526,
           "kind": "static_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -9431,7 +9431,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2865,
+          "line": 2883,
           "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],
@@ -13903,7 +13903,7 @@
         "matrixResolved": true,
         "defaultShell": "",
         "permissions": {},
-        "stepCount": 21,
+        "stepCount": 22,
         "steps": [
           {
             "index": 0,
@@ -14015,6 +14015,18 @@
           },
           {
             "index": 9,
+            "name": "Start OpenGL-enabled SparkTests without GL dispatch",
+            "id": "",
+            "uses": "",
+            "shell": "",
+            "if": "absent",
+            "continueOnError": "absent",
+            "hasRun": true,
+            "env": [],
+            "runDigest": "dfb8ac969bc71bf4"
+          },
+          {
+            "index": 10,
             "name": "Refuse a below-floor CPU under Intel SDE",
             "id": "",
             "uses": "",
@@ -14026,7 +14038,7 @@
             "runDigest": "eaa622a3440b8582"
           },
           {
-            "index": 10,
+            "index": 11,
             "name": "Print ccache stats",
             "id": "",
             "uses": "",
@@ -14038,7 +14050,7 @@
             "runDigest": "09e0dc05b951a397"
           },
           {
-            "index": 11,
+            "index": 12,
             "name": "Execute documented subsystem commands",
             "id": "",
             "uses": "",
@@ -14050,7 +14062,7 @@
             "runDigest": "4346425f292cc9b8"
           },
           {
-            "index": 12,
+            "index": 13,
             "name": "Run Tests",
             "id": "",
             "uses": "",
@@ -14062,7 +14074,7 @@
             "runDigest": "579e1945c3f11982"
           },
           {
-            "index": 13,
+            "index": 14,
             "name": "Validate and summarize test statistics",
             "id": "",
             "uses": "",
@@ -14074,7 +14086,7 @@
             "runDigest": "8d7518b4302271f9"
           },
           {
-            "index": 14,
+            "index": 15,
             "name": "Upload machine-readable test results",
             "id": "",
             "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -14086,7 +14098,7 @@
             "runDigest": ""
           },
           {
-            "index": 15,
+            "index": 16,
             "name": "Assert Vulkan preset is enabled (Release gate)",
             "id": "",
             "uses": "",
@@ -14098,7 +14110,7 @@
             "runDigest": "4057c17ae774e6c1"
           },
           {
-            "index": 16,
+            "index": 17,
             "name": "Assert Vulkan backend tests are compiled in (Release gate)",
             "id": "",
             "uses": "",
@@ -14110,7 +14122,7 @@
             "runDigest": "0cac91df58caa9a0"
           },
           {
-            "index": 17,
+            "index": 18,
             "name": "Extract error summary",
             "id": "",
             "uses": "",
@@ -14122,7 +14134,7 @@
             "runDigest": "216085f38b450ddc"
           },
           {
-            "index": 18,
+            "index": 19,
             "name": "Upload error summary",
             "id": "",
             "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -14134,7 +14146,7 @@
             "runDigest": ""
           },
           {
-            "index": 19,
+            "index": 20,
             "name": "Package build output",
             "id": "",
             "uses": "",
@@ -14146,7 +14158,7 @@
             "runDigest": "d59243a20fca28e4"
           },
           {
-            "index": 20,
+            "index": 21,
             "name": "Upload Build Artifacts",
             "id": "",
             "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -21264,7 +21276,7 @@
       {
         "job": "build-linux-gcc",
         "step": "Refuse a below-floor CPU under Intel SDE",
-        "stepIndex": 9,
+        "stepIndex": 10,
         "matrix": {
           "config": "Debug"
         },
@@ -21289,7 +21301,7 @@
       {
         "job": "build-linux-gcc",
         "step": "Run Tests",
-        "stepIndex": 12,
+        "stepIndex": 13,
         "matrix": {
           "config": "Debug"
         },
@@ -21400,7 +21412,7 @@
       {
         "job": "build-linux-gcc",
         "step": "Refuse a below-floor CPU under Intel SDE",
-        "stepIndex": 9,
+        "stepIndex": 10,
         "matrix": {
           "config": "Release"
         },
@@ -21425,7 +21437,7 @@
       {
         "job": "build-linux-gcc",
         "step": "Run Tests",
-        "stepIndex": 12,
+        "stepIndex": 13,
         "matrix": {
           "config": "Release"
         },
@@ -28418,7 +28430,7 @@
       {
         "job": "build-linux-gcc",
         "step": "Refuse a below-floor CPU under Intel SDE",
-        "stepIndex": 9,
+        "stepIndex": 10,
         "matrix": {
           "config": "Debug"
         },
@@ -28443,7 +28455,7 @@
       {
         "job": "build-linux-gcc",
         "step": "Run Tests",
-        "stepIndex": 12,
+        "stepIndex": 13,
         "matrix": {
           "config": "Debug"
         },
@@ -28493,7 +28505,7 @@
       {
         "job": "build-linux-gcc",
         "step": "Refuse a below-floor CPU under Intel SDE",
-        "stepIndex": 9,
+        "stepIndex": 10,
         "matrix": {
           "config": "Release"
         },
@@ -28518,7 +28530,7 @@
       {
         "job": "build-linux-gcc",
         "step": "Run Tests",
-        "stepIndex": 12,
+        "stepIndex": 13,
         "matrix": {
           "config": "Release"
         },

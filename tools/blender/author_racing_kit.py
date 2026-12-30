@@ -275,6 +275,144 @@ def grandstand(kit):
                      collision_cap=COLLISION_CAP)
 
 
+def racing_start_finish_timing_gantry(kit):
+    """Open lattice timing bridge with checkered fins and five double start-light pods."""
+    for side in (-1, 1):
+        x = side * 7.1
+        # The flat ballast underside keeps ground contact through collapse decimation.
+        kit.box(f"Timing ballast {side}", (1.25, 2.4, 0.34), (x, 0, 0.17), "asphalt")
+        for y in (-0.6, 0.6):
+            for dx in (-0.32, 0.32):
+                kit.box("Tower chord", (0.14, 0.14, 6.4), (x + dx, y, 3.48), "kerb_white_steel",
+                        bevel=0.025)
+            for row in range(5):
+                kit.box("Tower crossbar", (0.78, 0.11, 0.1), (x, y, 0.7 + row * 1.2), "kerb_red")
+                kit.box("Tower diagonal", (0.09, 0.09, 1.36), (x, y, 1.18 + row * 1.2),
+                        "kerb_white_steel", rotation=(0, (-1 if row % 2 else 1) * 0.56, 0))
+        kit.box("Checkered fin", (0.72, 0.16, 2.8), (x, 0.76, 5.6), "asphalt", bevel=0.025)
+        for row in range(7):
+            for col in range(2):
+                kit.box("Flag tile", (0.34, 0.04, 0.38),
+                        (x - 0.18 + col * 0.36, 0.86, 4.42 + row * 0.4),
+                        "kerb_white" if (row + col) % 2 else "asphalt")
+    for y in (-0.56, 0.56):
+        for z in (6.25, 7.25):
+            kit.box("Timing bridge chord", (15.6, 0.16, 0.16), (0, y, z), "kerb_white_steel",
+                    bevel=0.025)
+        for col in range(12):
+            kit.box("Bridge diagonal", (0.1, 0.1, 1.65), (-7.15 + col * 1.3, y, 6.75),
+                    "kerb_white_steel", rotation=(0, 0.92 if col % 2 else -0.92, 0))
+    kit.box("Timing display bezel", (7.1, 0.22, 0.92), (0, 0.65, 6.72), "asphalt", bevel=0.04)
+    # Segmented LED strokes make the timing board readable without textures or text fonts.
+    for digit in range(6):
+        x = -2.7 + digit * 1.08
+        for dx, z, width, height in ((0, 6.98, 0.48, 0.055), (0, 6.72, 0.48, 0.055),
+                                      (0, 6.46, 0.48, 0.055), (-0.26, 6.85, 0.055, 0.2),
+                                      (0.26, 6.59, 0.055, 0.2)):
+            kit.box("LED timing segment", (width, 0.035, height), (x + dx, 0.78, z), "sponsor_cyan")
+    for col in range(5):
+        x = (col - 2) * 0.95
+        kit.box("Start pod hanger", (0.1, 0.14, 0.38), (x, 0, 5.98), "kerb_white_steel")
+        kit.box("Start pod", (0.62, 0.48, 1.02), (x, 0, 5.32), "asphalt", bevel=0.06)
+        for z in (5.08, 5.55):
+            kit.ring("Start lens bezel", 0.205, 0.16, 0.07, (x, 0.27, z), "kerb_white_steel",
+                     segments=12, rotation=(HALF_PI, 0, 0))
+            kit.cylinder("Start lens", 0.155, 0.06, (x, 0.3, z), "kerb_red", segments=12,
+                         rotation=(HALF_PI, 0, 0))
+    kit.export_asset("racing_start_finish_timing_gantry", triangle_budget=9000, lod_ratio=LOD_RATIO,
+                     collision="box", collision_cap=COLLISION_CAP)
+
+
+def racing_pit_lane_service_bay(kit):
+    """Cantilevered pit workshop with articulated tool booms and a four-wheel storage rack."""
+    kit.box("Service apron", (8.4, 6, 0.18), (0, 0, 0.09), "asphalt")
+    for side in (-1, 1):
+        kit.box("Pit lane stripe", (0.18, 5.7, 0.025), (side * 3.6, 0, 0.195), "kerb_white")
+        kit.box("Canopy pillar", (0.3, 0.34, 4.0), (side * 3.45, -2.35, 2.18),
+                "kerb_white_steel", bevel=0.035)
+        kit.box("Swept canopy support", (0.19, 5.35, 0.2), (side * 3.45, -0.15, 4.1),
+                "kerb_white_steel", bevel=0.03, rotation=(-0.12, 0, 0))
+        kit.box("Pit canopy stay", (0.16, 0.16, 2.5), (side * 3.45, -1.5, 3.1),
+                "kerb_red", rotation=(-0.7, 0, 0))
+    kit.box("Canopy roof", (8.15, 5.7, 0.16), (0, -0.1, 4.45), "kerb_white_steel",
+            bevel=0.05, rotation=(-0.045, 0, 0))
+    kit.box("Cyan pit fascia", (8.2, 0.16, 0.42), (0, 2.72, 4.26), "sponsor_cyan", bevel=0.03)
+    for x in (-2.6, 0, 2.6):
+        kit.box("Undercanopy strip", (1.5, 0.2, 0.06), (x, 1.3, 4.25), "kerb_white")
+    kit.box("Tool chest", (1.55, 0.8, 1.18), (-2.65, -2.05, 0.77), "kerb_red", bevel=0.05)
+    for row in range(4):
+        kit.box("Chest drawer", (1.4, 0.035, 0.2), (-2.65, -1.63, 0.4 + row * 0.25), "asphalt")
+        kit.box("Drawer handle", (0.55, 0.07, 0.04), (-2.65, -1.59, 0.45 + row * 0.25),
+                "kerb_white_steel")
+    for side in (-1, 1):
+        x = side * 2.1
+        kit.cylinder("Tool boom pivot", 0.19, 0.24, (x, -1.4, 3.75), "kerb_red", segments=12)
+        kit.box("Tool boom arm", (0.15, 2.4, 0.18), (x, -0.3, 3.78), "sponsor_cyan", bevel=0.03,
+                rotation=(0, 0, -side * 0.22))
+        kit.cylinder("Suspended hose", 0.045, 2.2, (x + side * 0.23, 0.75, 2.62), "asphalt_rubber",
+                     segments=8)
+        kit.box("Pneumatic wrench", (0.36, 0.14, 0.27), (x + side * 0.23, 0.75, 1.5),
+                "kerb_white_steel", bevel=0.025)
+    for x in (0.8, 3.2):
+        kit.box("Rack upright", (0.13, 0.8, 1.45), (x, -2.1, 0.905), "kerb_white_steel")
+    for z in (0.4, 1.3):
+        kit.box("Rack rail", (2.5, 0.14, 0.12), (2, -1.75, z), "kerb_white_steel")
+    for x in (1.15, 1.7, 2.25, 2.8):
+        kit.ring("Spare tire", 0.39, 0.22, 0.28, (x, -2.1, 0.82), "asphalt_rubber", segments=16,
+                 rotation=(0, HALF_PI, 0))
+    kit.export_asset("racing_pit_lane_service_bay", triangle_budget=6500, lod_ratio=LOD_RATIO,
+                     collision="box", collision_cap=COLLISION_CAP)
+
+
+def racing_aero_prototype_car(kit):
+    """Low endurance prototype, nose +Y, with transverse X axles and four upright racing slicks."""
+    profile = [(-2.48, 0.18), (-2.28, 0.46), (-1.5, 0.65), (0.7, 0.62), (2.35, 0.32), (2.55, 0.16)]
+    kit.extrude("Prototype carbon keel", profile, 1.44, (0, 0, 0), "asphalt", bevel=0.025,
+                rotation=(0, 0, HALF_PI))
+    kit.box("Front splitter", (2.12, 0.65, 0.075), (0, 2.22, 0.16), "asphalt", bevel=0.02)
+    kit.box("Sculpted nose", (1.6, 1.4, 0.24), (0, 1.55, 0.4), "kerb_white", bevel=0.11,
+            bevel_segments=2, rotation=(-0.08, 0, 0))
+    kit.sphere("Teardrop canopy", 0.68, (0, -0.08, 0.79), "asphalt", segments=16, ring_count=8,
+               scale=(0.7, 1.4, 0.65))
+    kit.box("Canopy roof stripe", (0.12, 0.82, 0.055), (0, -0.08, 1.23), "sponsor_cyan", bevel=0.018)
+    kit.box("Nose racing stripe", (0.22, 1.5, 0.035), (0, 1.48, 0.553), "sponsor_cyan",
+            rotation=(-0.08, 0, 0))
+    for side in (-1, 1):
+        kit.box("Sidepod shoulder", (0.43, 2.7, 0.38), (side * 0.75, -0.2, 0.55),
+                "kerb_white", bevel=0.14, bevel_segments=3)
+        kit.box("Side cooling intake", (0.045, 0.68, 0.19), (side * 0.979, -0.6, 0.57),
+                "asphalt", bevel=0.025)
+        for axle in (-1.58, 1.58):
+            # A local-Z lathe rotates 90 degrees about Y, placing its axis along X.
+            # The tire's circular cross-section therefore remains vertical after Y-up export.
+            kit.lathe("Prototype slick", [(0.32, -0.16), (0.4, -0.12), (0.4, 0.12), (0.32, 0.16)],
+                      (side * 0.96, axle, 0.4), "asphalt_rubber", segments=24,
+                      rotation=(0, HALF_PI, 0))
+            kit.cylinder("Forged wheel", 0.235, 0.335, (side * 0.96, axle, 0.4),
+                         "kerb_white_steel", segments=12, rotation=(0, HALF_PI, 0))
+            kit.ring("Cyan wheel rim", 0.265, 0.22, 0.04, (side * 1.135, axle, 0.4),
+                     "sponsor_cyan", segments=16, rotation=(0, HALF_PI, 0))
+            kit.cylinder("Central wheel nut", 0.065, 0.36, (side * 0.96, axle, 0.4),
+                         "kerb_red", segments=6, rotation=(0, HALF_PI, 0))
+            kit.arch("Aerodynamic fender", 0.43, 0.51, 0.4, (side * 0.96, axle, 0.4),
+                     "kerb_white", segments=14, rotation=(0, 0, HALF_PI))
+        kit.box("Headlight housing", (0.35, 0.16, 0.11), (side * 0.66, 2.15, 0.48),
+                "asphalt", bevel=0.025)
+        kit.box("Headlight lens", (0.26, 0.03, 0.06), (side * 0.66, 2.245, 0.48), "sponsor_cyan")
+        kit.box("Wing pylon", (0.075, 0.3, 0.74), (side * 0.55, -2.0, 0.89), "asphalt",
+                rotation=(-0.18, 0, 0))
+        kit.box("Rear wing endplate", (0.055, 0.7, 0.36), (side * 1.04, -2.05, 1.22),
+                "kerb_red", bevel=0.02)
+        kit.box("Tail light", (0.36, 0.04, 0.05), (side * 0.65, -2.46, 0.43), "kerb_red")
+    kit.box("Rear aerofoil", (2.1, 0.66, 0.09), (0, -2.05, 1.25), "sponsor_cyan", bevel=0.035,
+            rotation=(-0.1, 0, 0))
+    for x in (-0.55, -0.27, 0, 0.27, 0.55):
+        kit.box("Diffuser strake", (0.035, 0.7, 0.2), (x, -2.08, 0.22), "asphalt",
+                rotation=(0.1, 0, 0))
+    kit.export_asset("racing_aero_prototype_car", triangle_budget=8500, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -286,7 +424,8 @@ def main():
     args = spark_kit.parse_args()
     kit = ActionKit(args.repo, "SparkGameRacing", __file__, PALETTE, short="Racing")
     kit.blend_path = kit.art_dir / "racing_kit.blend"
-    for build in (barrier_segment, traffic_cone, checkpoint_arch, start_gantry, tyre_stack, race_car, grandstand):
+    for build in (barrier_segment, traffic_cone, checkpoint_arch, start_gantry, tyre_stack, race_car, grandstand,
+                  racing_start_finish_timing_gantry, racing_pit_lane_service_bay, racing_aero_prototype_car):
         build(kit)
     check_lod_limits(kit)
     kit.save_blend()
@@ -294,7 +433,10 @@ def main():
     layout = {"start_gantry": (0, -1.8, 0, 0), "checkpoint_arch": (-14.7, -6, 0, -18),
               "barrier_segment": (-7.4, 4.5, 0, -15), "tyre_stack": (-4.7, 4.64, 0, -14),
               "traffic_cone": (-3.7, 5.45, 0, 0), "race_car": (1.75, 6.05, 0, -46),
-              "grandstand": (12.1, 2.7, 0, -118)}
+              "grandstand": (18, -7, 0, -118),
+              "racing_start_finish_timing_gantry": (0, -12, 0, 0),
+              "racing_pit_lane_service_bay": (13, 4, 0, -18),
+              "racing_aero_prototype_car": (-5, 9, 0, -35)}
     studio_preview(kit, layout, 21, 8, (0.16, 0.19, 0.22))
 
 

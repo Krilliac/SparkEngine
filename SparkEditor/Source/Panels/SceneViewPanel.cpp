@@ -255,8 +255,8 @@ namespace SparkEditor
                 }
 
 #ifdef _WIN32
-                const ViewportHud hud =
-                    FormatViewportHud(m_gizmoMode, m_snapEnabled, m_snapSize, m_cameraSpeed, ImGui::GetIO().Framerate);
+                const ViewportHud hud = FormatViewportHud(m_gizmoMode, m_snapEnabled, m_snapSize, m_cameraSpeed,
+                                                          ImGui::GetIO().Framerate, m_angleSnap);
                 // Keep entity/transform clicks from passing through the orientation control.
                 const float corner = Spark::Ui::Px(84.0f);
                 const ImVec2 mouse = ImGui::GetMousePos();
@@ -361,7 +361,7 @@ namespace SparkEditor
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Scene View panel shut down");
     }
 
-    bool SceneViewPanel::HandleEvent(const std::string& eventType, void* eventData)
+    bool SceneViewPanel::HandleEvent(const std::string&, void*)
     {
         return false;
     }
@@ -435,7 +435,9 @@ namespace SparkEditor
     void SceneViewPanel::RenderToolbar()
     {
         if (!Spark::Ui::BeginPanelToolbar("##SceneViewToolbar"))
+        {
             return;
+        }
 
         // Transform tool buttons with icons
         auto GizmoButton = [&](const char* id, const char* icon, GizmoMode mode, const char* tooltip)
@@ -482,109 +484,194 @@ namespace SparkEditor
             {
                 bool selected = ((int)m_renderMode == i);
                 if (ImGui::Selectable(renderModeNames[i], selected))
+                {
                     m_renderMode = (RenderMode)i;
+                }
                 if (selected)
+                {
                     ImGui::SetItemDefaultFocus();
+                }
             }
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetTooltip("Render Mode");
+        }
         Spark::Ui::ToolbarSeparator();
 
         // Overlay toggles
         if (Spark::Ui::IconButton("Grid", ICON_FA_GRID, "Show grid", m_showGrid))
+        {
             m_showGrid = !m_showGrid;
+        }
         ImGui::SameLine();
         if (Spark::Ui::IconButton("Gizmos", ICON_FA_CUBE, "Show gizmos", m_showGizmos))
+        {
             m_showGizmos = !m_showGizmos;
+        }
         Spark::Ui::ToolbarSeparator();
 
-        // One snap toggle controls all tools. Only translation uses the editable grid size.
-        {
-            if (Spark::Ui::IconButton("Snap", ICON_FA_MAGNET, "Snap translation, rotation and scale", m_snapEnabled))
-            {
-                m_snapEnabled = !m_snapEnabled;
-            }
-            ImGui::SameLine();
-
-            constexpr float kSnapSizes[] = {0.25f, 0.5f, 1.0f, 2.0f};
-            const char* kSnapLabels[] = {"0.25", "0.5", "1", "2"};
-            int snapIndex = 2;
-            for (int i = 0; i < 4; i++)
-            {
-                if (m_snapSize == kSnapSizes[i])
-                {
-                    snapIndex = i;
-                }
-            }
-            ImGui::SetNextItemWidth(Spark::Ui::Em(3.5f));
-            if (ImGui::BeginCombo("##SnapSize", kSnapLabels[snapIndex]))
-            {
-                for (int i = 0; i < 4; i++)
-                {
-                    const bool selected = (i == snapIndex);
-                    if (ImGui::Selectable(kSnapLabels[i], selected))
-                    {
-                        m_snapSize = kSnapSizes[i];
-                    }
-                    if (selected)
-                    {
-                        ImGui::SetItemDefaultFocus();
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            if (ImGui::IsItemHovered())
-            {
-                ImGui::SetTooltip("Translation grid size (m)");
-            }
-        }
+        RenderSnapControls();
         Spark::Ui::ToolbarSeparator();
 
         // Scene-edit actions on the current World selection (W9).
         {
             const bool hasSelection = GetSelectedWorldEntity() != entt::null;
             if (Spark::Ui::IconButton("FocusSel", ICON_FA_CROSSHAIRS, "Frame Selection (F)", false, hasSelection))
+            {
                 FocusSelectedEntity();
+            }
             ImGui::SameLine();
             if (Spark::Ui::IconButton("Duplicate", ICON_FA_COPY, "Duplicate (Ctrl+D)", false, hasSelection))
+            {
                 DuplicateSelectedEntity();
+            }
             ImGui::SameLine();
             if (Spark::Ui::IconButton("AlignGround", ICON_FA_ARROW_DOWN, "Align to Ground (End)", false, hasSelection))
+            {
                 AlignSelectedEntityToGround();
+            }
         }
         Spark::Ui::ToolbarSeparator();
 
-        // Quick camera viewpoint presets
-        if (ImGui::SmallButton("3/4"))
-            SetCameraPreset(kDefaultCameraYaw, kDefaultCameraPitch);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Reset to studio 3/4 perspective view");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Top"))
-            SetCameraPreset(0.0f, 1.48f);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Top-down plan view (+Y)");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Front"))
-            SetCameraPreset(0.0f, 0.0f);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Front elevation view (+Z)");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Right"))
-            SetCameraPreset(-1.5707963f, 0.0f);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Right elevation view (+X)");
-        Spark::Ui::ToolbarSeparator();
-
-        // Camera speed
-        ImGui::SetNextItemWidth(Spark::Ui::Em(5.5f));
-        ImGui::DragFloat("##CamSpeed", &m_cameraSpeed, 0.1f, 0.1f, 50.0f, ICON_FA_CAMERA " %.1f");
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Camera Speed (RMB + WASD/QE)");
-
+        RenderCameraMenu();
         Spark::Ui::EndPanelToolbar();
+    }
+
+    void SceneViewPanel::RenderSnapControls()
+    {
+        namespace Ui = Spark::Ui;
+        if (Ui::IconButton("Snap", ICON_FA_MAGNET, "Snap translation, rotation and scale", m_snapEnabled))
+        {
+            m_snapEnabled = !m_snapEnabled;
+        }
+        ImGui::SameLine();
+        char preview[32];
+        if (m_gizmoMode == GizmoMode::Rotate)
+        {
+            std::snprintf(preview, sizeof(preview), "%.4g deg", static_cast<double>(m_angleSnap));
+        }
+        else if (m_gizmoMode == GizmoMode::Scale)
+        {
+            std::snprintf(preview, sizeof(preview), "%.1f", static_cast<double>(kScaleSnap));
+        }
+        else
+        {
+            std::snprintf(preview, sizeof(preview), "%.4g m", static_cast<double>(m_snapSize));
+        }
+        ImGui::SetNextItemWidth(Ui::Em(5.0f));
+        if (!ImGui::BeginCombo("##SnapSize", preview, ImGuiComboFlags_HeightLarge))
+        {
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+            {
+                ImGui::SetTooltip("Grid and rotation increments");
+            }
+            return;
+        }
+
+        Ui::SubHeader("Translation grid (m)");
+        const char* series[] = {"Powers of two", "Decimal"};
+        int index = static_cast<int>(m_gridSeries);
+        if (Ui::SegmentedControl("Grid series", series, 2, &index))
+        {
+            m_gridSeries = static_cast<GridSeries>(index);
+            m_snapSize = StepGrid(m_snapSize, m_gridSeries, 0).value_or(1.0f);
+        }
+        if (ImGui::Button("Smaller"))
+        {
+            m_snapSize = StepGrid(m_snapSize, m_gridSeries, -1).value_or(1.0f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Larger"))
+        {
+            m_snapSize = StepGrid(m_snapSize, m_gridSeries, 1).value_or(1.0f);
+        }
+        ImGui::SameLine();
+        ImGui::Text("%.4g m", static_cast<double>(m_snapSize));
+        for (const float step : GridSteps(m_gridSeries))
+        {
+            char label[24];
+            std::snprintf(label, sizeof(label), "%.4g", static_cast<double>(step));
+            if (ImGui::Selectable(label, m_snapSize == step))
+            {
+                m_snapSize = step;
+            }
+        }
+
+        Ui::SubHeader("Rotation");
+        int degrees = static_cast<int>(m_angleSnap);
+        if (ImGui::SliderInt("Degrees", &degrees, 1, 180, "%d", ImGuiSliderFlags_AlwaysClamp))
+        {
+            m_angleSnap = ClampAngleSnap(static_cast<float>(degrees));
+        }
+        ImGui::EndCombo();
+    }
+
+    CameraBookmark SceneViewPanel::CurrentCamera() const
+    {
+        const float horizontal = std::cos(m_cameraPitch) * m_cameraDistance;
+        return {{m_cameraTarget.x - std::sin(m_cameraYaw) * horizontal,
+                 m_cameraTarget.y + std::sin(m_cameraPitch) * m_cameraDistance,
+                 m_cameraTarget.z - std::cos(m_cameraYaw) * horizontal},
+                {m_cameraTarget.x, m_cameraTarget.y, m_cameraTarget.z}};
+    }
+
+    void SceneViewPanel::RenderCameraMenu()
+    {
+        if (ImGui::Button(ICON_FA_CAMERA " Camera"))
+        {
+            ImGui::OpenPopup("Camera views");
+        }
+        if (!ImGui::BeginPopup("Camera views"))
+        {
+            return;
+        }
+        const auto preset = [this](const char* label, float yaw, float pitch)
+        {
+            if (ImGui::MenuItem(label))
+            {
+                SetCameraPreset(yaw, pitch);
+            }
+        };
+        preset("Studio 3/4", kDefaultCameraYaw, kDefaultCameraPitch);
+        preset("Top", 0.0f, 1.48f);
+        preset("Front", 0.0f, 0.0f);
+        preset("Right", -1.5707963f, 0.0f);
+        ImGui::SetNextItemWidth(Spark::Ui::Em(8.0f));
+        ImGui::DragFloat("Speed (m/s)", &m_cameraSpeed, 0.1f, 0.1f, 50.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+
+        Spark::Ui::SubHeader("Session bookmarks");
+        const CameraBookmark current = CurrentCamera();
+        const bool canSave = BookmarkOrbit(current).has_value();
+        for (std::size_t i = 0; i < CameraBookmarks::kCount; ++i)
+        {
+            ImGui::PushID(static_cast<int>(i));
+            const auto saved = m_bookmarks.Recall(i);
+            ImGui::Text("%zu", i);
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!saved);
+            if (ImGui::SmallButton("Recall") && saved)
+            {
+                if (const auto orbit = BookmarkOrbit(*saved))
+                {
+                    m_cameraTarget = {saved->target[0], saved->target[1], saved->target[2]};
+                    m_cameraDistance = orbit->distance;
+                    SetCameraPreset(orbit->yaw, orbit->pitch);
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!canSave);
+            if (ImGui::SmallButton(saved ? "Replace" : "Save") && m_bookmarks.Save(i, current))
+            {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+        ImGui::EndPopup();
     }
 
     void SceneViewPanel::SetCameraPreset(float yawRadians, float pitchRadians)
@@ -1099,19 +1186,9 @@ namespace SparkEditor
     {
         using namespace DirectX;
 
-        // Spherical orbit camera: derive the eye from the same yaw/pitch
-        // forward-vector formula UpdateCamera() uses, so right-drag orbit
-        // (HandleInput), wheel zoom (HandleInput), and WASD/QE pan
-        // (UpdateCamera) all visibly move this view.
-        const float cosP = cosf(m_cameraPitch);
-        const float forwardX = cosP * sinf(m_cameraYaw);
-        const float forwardY = -sinf(m_cameraPitch);
-        const float forwardZ = cosP * cosf(m_cameraYaw);
-
-        const XMVECTOR at = XMVectorSet(m_cameraTarget.x, m_cameraTarget.y, m_cameraTarget.z, 1.0f);
-        const XMVECTOR eye =
-            XMVectorSet(m_cameraTarget.x - forwardX * m_cameraDistance, m_cameraTarget.y - forwardY * m_cameraDistance,
-                        m_cameraTarget.z - forwardZ * m_cameraDistance, 1.0f);
+        const auto camera = CurrentCamera();
+        const XMVECTOR at = XMVectorSet(camera.target[0], camera.target[1], camera.target[2], 1.0f);
+        const XMVECTOR eye = XMVectorSet(camera.eye[0], camera.eye[1], camera.eye[2], 1.0f);
         const XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
         view = XMMatrixLookAtLH(eye, at, up);
 
@@ -1629,7 +1706,7 @@ namespace SparkEditor
                 float degrees = XMConvertToDegrees(deltaScreen) * (facing > 0.0f ? -1.0f : 1.0f);
                 if (m_snapEnabled)
                 {
-                    degrees = std::round(degrees / kRotationSnapDegrees) * kRotationSnapDegrees;
+                    degrees = std::round(degrees / m_angleSnap) * m_angleSnap;
                 }
 
                 XMFLOAT3 rotation = m_dragStartRotation;

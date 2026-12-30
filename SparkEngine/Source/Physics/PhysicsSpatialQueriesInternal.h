@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 // ============================================================================
 // SPATIAL QUERY INPUT VALIDATION & LAYER-MASK BODY FILTER
@@ -35,13 +36,20 @@ namespace
 
     inline bool IsFiniteFloat3(const DirectX::XMFLOAT3& value) noexcept
     {
-        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+        const double lengthSq = static_cast<double>(value.x) * value.x + static_cast<double>(value.y) * value.y +
+                                static_cast<double>(value.z) * value.z;
+        return std::isfinite(lengthSq) && lengthSq <= std::numeric_limits<float>::max() / 16.0;
+    }
+
+    inline bool IsSafeQueryExtent(float extent) noexcept
+    {
+        return std::isfinite(extent) && extent > 0.0f && extent <= std::sqrt(std::numeric_limits<float>::max()) / 16.0f;
     }
 
     inline bool TryBuildScaledRayDirection(const DirectX::XMFLOAT3& direction, float maxDistance,
                                            JPH::Vec3& outScaledDirection) noexcept
     {
-        if (!IsFiniteFloat3(direction) || !std::isfinite(maxDistance) || maxDistance <= 0.0f)
+        if (!IsFiniteFloat3(direction) || !IsSafeQueryExtent(maxDistance))
         {
             return false;
         }

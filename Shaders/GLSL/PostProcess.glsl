@@ -38,6 +38,16 @@ layout(binding = 0) uniform sampler2D u_InputTexture;
 // ============================================================================
 
 // ACES Filmic Tonemapping
+float Bounded(float value, float upper, float fallback)
+{
+    return isnan(value) || isinf(value) || value < 0.0 ? fallback : min(value, upper);
+}
+
+vec2 TexelSize()
+{
+    return vec2(Bounded(u_InvScreenSize.x, 1.0, 0.0), Bounded(u_InvScreenSize.y, 1.0, 0.0));
+}
+
 vec3 ACESFilm(vec3 x)
 {
     float a = 2.51;
@@ -75,7 +85,10 @@ vec3 ApplyVignette(vec3 color, vec2 uv)
 {
     vec2 center = uv - 0.5;
     float dist = length(center);
-    float vignette = smoothstep(u_VignetteRadius, u_VignetteRadius - u_VignetteStrength, dist);
+    float radius = Bounded(u_VignetteRadius, 4.0, 0.75);
+    float strength = Bounded(u_VignetteStrength, 1.0, 0.0);
+    // GLSL requires strictly ascending smoothstep edges, including when the effect is off.
+    float vignette = strength > 0.0 ? 1.0 - smoothstep(radius - max(strength, 0.0001), radius, dist) : 1.0;
     return color * vignette;
 }
 
@@ -84,7 +97,7 @@ vec3 ApplyChromaticAberration(vec2 uv)
 {
     vec2 dir = uv - 0.5;
     float dist = length(dir);
-    vec2 offset = dir * dist * u_ChromaticStrength * u_InvScreenSize;
+    vec2 offset = dir * dist * Bounded(u_ChromaticStrength, 3.0, 0.0) * TexelSize();
 
     float r = texture(u_InputTexture, uv + offset).r;
     float g = texture(u_InputTexture, uv).g;
@@ -101,15 +114,15 @@ float Random(vec2 co)
 
 vec3 ApplyGrain(vec3 color, vec2 uv)
 {
-    float noise = Random(uv + vec2(u_Time)) * 2.0 - 1.0;
-    return color + noise * u_GrainStrength;
+    float noise = Random(uv + vec2(Bounded(u_Time, 1.0e6, 0.0))) * 2.0 - 1.0;
+    return color + noise * Bounded(u_GrainStrength, 1.0, 0.0);
 }
 
 // Saturation adjustment
 vec3 ApplySaturation(vec3 color)
 {
     float luma = dot(color, vec3(0.299, 0.587, 0.114));
-    return mix(vec3(luma), color, u_Saturation);
+    return mix(vec3(luma), color, Bounded(u_Saturation, 2.0, 1.0));
 }
 
 // ============================================================================
@@ -145,7 +158,7 @@ vec3 ApplyFXAA(vec2 uv)
 
     float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.25 * 0.25, 1.0 / 128.0);
     float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-    dir = min(vec2(8.0), max(vec2(-8.0), dir * rcpDirMin)) * u_InvScreenSize;
+    dir = min(vec2(8.0), max(vec2(-8.0), dir * rcpDirMin)) * TexelSize();
 
     vec3 rgbA = 0.5 * (
         texture(u_InputTexture, uv + dir * (1.0 / 3.0 - 0.5)).rgb +
@@ -178,7 +191,10 @@ void main()
 #endif
 
     // Apply exposure
-    color *= u_Exposure;
+    // Keep the filmic polynomials and their denominators in a finite HDR domain.
+    color = vec3(Bounded(color.r, 65504.0, 0.0), Bounded(color.g, 65504.0, 0.0),
+                 Bounded(color.b, 65504.0, 0.0));
+    color = min(color * Bounded(u_Exposure, 65504.0, 1.0), vec3(65504.0));
 
     // Tonemapping
 #ifdef TONEMAP_REINHARD
@@ -204,7 +220,8 @@ void main()
 #endif
 
     // Gamma correction
-    color = pow(max(color, vec3(0.0)), vec3(1.0 / max(u_Gamma, 1e-4)));
+    float gamma = Bounded(u_Gamma, 5.0, 1.0);
+    color = pow(clamp(color, 0.0, 1.0), vec3(1.0 / (gamma > 0.0 ? max(gamma, 0.01) : 1.0)));
 
     outColor = vec4(color, 1.0);
 }

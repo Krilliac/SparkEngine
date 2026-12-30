@@ -15,11 +15,14 @@
 #pragma once
 
 #include "SparkUI/Tokens.h"
+#include "SparkUI/QuickChips.h"
 #include "LauncherGallery.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cmath>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -69,6 +72,24 @@ namespace SparkLauncher
             columns.textX = rowMinX + padding;
             columns.textWidth = std::max(0.0f, columns.metaX - padding - columns.textX);
             return columns;
+        }
+
+        /// Responsive geometry in physical pixels from logical card width and gap.
+        /// Any thread, pure and allocation-free. Returns zero for invalid inputs, bounds integer conversion.
+        [[nodiscard]] inline int CardGridColumns(float availableWidth, float cardWidth, float gap,
+                                                 float dpiScale) noexcept
+        {
+            const float scale = Spark::Ui::ControlScale(dpiScale);
+            if (!std::isfinite(availableWidth) || !std::isfinite(cardWidth) || !std::isfinite(gap) ||
+                availableWidth <= 0.0f || cardWidth <= 0.0f || gap < 0.0f || scale <= 0.0f)
+            {
+                return 0;
+            }
+            const double scaledCard = static_cast<double>(cardWidth) * scale;
+            const double scaledGap = static_cast<double>(gap) * scale;
+            const double count =
+                std::floor((static_cast<double>(availableWidth) + scaledGap) / (scaledCard + scaledGap));
+            return static_cast<int>(std::clamp(count, 1.0, static_cast<double>((std::numeric_limits<int>::max)())));
         }
 
         /// @brief Byte offset of every UTF-8 code point start in @p text.
@@ -183,6 +204,8 @@ namespace SparkLauncher
     {
         std::array<char, 256> search{}; ///< Projects page filter (UTF-8), matched against name and path.
         std::array<char, 256> templateSearch{};
+        GalleryCategory projectCategory = GalleryCategory::All;
+        GalleryCategory templateCategory = GalleryCategory::All;
         GalleryNavigation projectNavigation;
         GalleryNavigation templateNavigation;
         bool focusProjectName = false;

@@ -45,7 +45,8 @@ cbuffer CompositeConstants : register(b0)
 [numthreads(8, 8, 1)]
 void CSComposite(uint3 dtid : SV_DispatchThreadID)
 {
-    if (dtid.x >= (uint)ScreenWidth || dtid.y >= (uint)ScreenHeight)
+    if (!(ScreenWidth >= 1.0 && ScreenWidth <= 16384.0 && ScreenHeight >= 1.0 && ScreenHeight <= 16384.0) ||
+        dtid.x >= ScreenWidth || dtid.y >= ScreenHeight)
         return;
 
     float4 lighting = g_LightingBuffer[dtid.xy];
@@ -57,10 +58,10 @@ void CSComposite(uint3 dtid : SV_DispatchThreadID)
     float4 normalData = g_GBufferNormals[dtid.xy];
 
     // Extract roughness from GBuffer alpha (convention: normal.a = roughness)
-    float roughness = normalData.a;
+    float roughness = isfinite(normalData.a) ? saturate(normalData.a) : 1.0;
 
     // --- Reflections: blend RT and SS based on confidence and roughness ---
-    float rtConfidence = rtRefl.a; // Alpha encodes hit confidence
+    float rtConfidence = saturate(rtRefl.a); // Alpha encodes hit confidence
     float ssWeight = SSRFallbackWeight * (1.0 - rtConfidence);
     float rtWeight = rtConfidence * ReflectionStrength;
 
@@ -86,7 +87,14 @@ void CSComposite(uint3 dtid : SV_DispatchThreadID)
 
     // --- Temporal accumulation ---
     float4 history = g_History[dtid.xy];
-    float3 temporalResult = lerp(result, history.rgb, TemporalBlend);
+    // A first frame (including counter wrap) has no preceding color to reproject.
+    if (!(FrameIndex > 0.0) || !isfinite(FrameIndex) || !all(isfinite(history.rgb)) || !isfinite(TemporalBlend))
+    {
+        g_Output[dtid.xy] = float4(result, 1.0);
+        return;
+    }
+    float blend = clamp(TemporalBlend, 0.0, 0.98);
+    float3 temporalResult = lerp(result, history.rgb, blend);
 
     // Simple luminance-based rejection: if current differs too much, reduce history weight
     float lumCurrent = dot(result, float3(0.2126, 0.7152, 0.0722));
@@ -94,7 +102,7 @@ void CSComposite(uint3 dtid : SV_DispatchThreadID)
     float lumDiff = abs(lumCurrent - lumHistory) / max(lumCurrent, 0.001);
     if (lumDiff > 0.5)
     {
-        temporalResult = lerp(result, history.rgb, TemporalBlend * 0.3); // Reduce history on disocclusion
+        temporalResult = lerp(result, history.rgb, blend * 0.3); // Reduce history on disocclusion
     }
 
     g_Output[dtid.xy] = float4(temporalResult, 1.0);

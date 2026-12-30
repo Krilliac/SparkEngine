@@ -76,6 +76,7 @@ namespace Platformer
 
       private:
         void PlaceLevelKit();
+        void SyncCamera(float x, float y, float z);
         void SyncLevelKit();
         void RemoveLevelKit();
 

@@ -528,6 +528,133 @@ def enemy_proxy(kit):
     armored_proxy(kit, "enemy_proxy", enemy=True)
 
 
+def ossuary_archway(kit):
+    """Paired circular arcs form the lancet, with recessed skull shrines on each jamb."""
+    def rib(side, inner, outer, y, depth, material):
+        # Each half of the pointed vault springs from a centre on the opposite side.
+        def arc(radius):
+            sweep = math.acos(1.14 / radius)
+            return [(side * (radius * math.cos(sweep * i / 12) - 1.14),
+                     radius * math.sin(sweep * i / 12)) for i in range(13)]
+
+        kit.extrude("Lancet rib", arc(outer) + arc(inner)[::-1], depth, (0, y, 2.78), material)
+
+    for side in (-1, 1):
+        x = side * 2.43
+        rib(side, 2.88, 3.52, 0, 1.14, "obsidian_slab")
+        for y in (-0.57, 0.57):
+            rib(side, 2.84, 2.99, y, 0.18, "bone")
+            rib(side, 3.26, 3.36, y, 0.16, "arcane")
+            rib(side, 3.43, 3.61, y, 0.24, "obsidian")
+        kit.box("Kneeler", (1.78, 1.84, 0.33), (x, 0, 0.165), "obsidian_slab", BEVEL)
+        kit.box("Mortuary pier", (1.32, 1.22, 3.18), (x, 0, 1.91), "obsidian", BEVEL)
+        for z in (0.52, 2.76, 3.53):
+            kit.box("Abacus", (1.54, 1.47, 0.18), (x, 0, z), "obsidian_slab", BEVEL)
+        for offset in (-0.56, 0.56):
+            flat(kit.cylinder("Clustered shaft", 0.149, 2.17, (x + offset, 0.64, 1.65), "bone", 6))
+            spire(kit, "Lesser pinnacle", 0.26, 1.08, (x + offset, 0.45, 3.59), "obsidian")
+        spire(kit, "High pinnacle", 0.68, 2.4, (x, -0.1, 3.58), "obsidian", segments=6)
+        spire(kit, "Pinnacle vein", 0.16, 1.63, (x, 0.45, 3.58), "arcane", tilt=(0.21, 0))
+        kit.arch("Bone niche", 0.35, 0.44, 0.21, (x, 0.63, 2.13), "obsidian_slab", 8, leg_height=0.89)
+        flat(ordered_sphere(kit, "Skull", 0.30, (x, 0.72, 2.03), "bone", segments=10,
+                            ring_count=6, scale=(1, 0.73, 1.15)))
+        for dx in (-0.115, 0.115):
+            flat(kit.cylinder("Eye socket", 0.081, 0.067, (x + dx, 0.918, 2.04), "obsidian", 6,
+                              rotation=(HALF_PI, 0, 0)))
+        for dx in (-0.118, 0, 0.118):
+            kit.box("Tooth", (0.094, 0.13, 0.18), (x + dx, 0.84, 1.78), "bone", 0.014)
+        kit.box("Sconce corbel", (0.24, 0.65, 0.17), (x, 0.87, 1.12), "obsidian_slab", SMALL_BEVEL)
+        flat(kit.cylinder("Soul cup", 0.15, 0.19, (x, 1.12, 1.25), "bone", 8, radius_top=0.345))
+        for dx in (-0.15, 0, 0.15):
+            spire(kit, "Soul wisp", 0.115, 0.56 - abs(dx), (x + dx, 1.12, 1.33),
+                  "arcane", segments=5, tilt=(-0.14, dx * 1.6))
+    kit.extrude("Vault seal", [(0, -0.78), (0.43, 0), (0, 0.79), (-0.43, 0)], 1.48,
+                (0, 0, 5.81), "bone", SMALL_BEVEL)
+    kit.extrude("Seal inset", [(0, -0.51), (0.26, 0), (0, 0.52), (-0.26, 0)], 0.09,
+                (0, 0.75, 5.81), "ember")
+    spire(kit, "Crown thorn", 0.22, 0.96, (0, 0, 6.25), "obsidian", segments=5)
+    kit.export_asset("arpg_ossuary_archway", triangle_budget=4200, lod_ratio=LOD_RATIO, collision_cap=COLLISION_CAP)
+
+
+def runic_ritual_dais(kit):
+    """Four basalt needles direct energy into a floating, double-terminated crystal."""
+    for radius, z, h in ((2.7, 0, 0.18), (2.44, 0.18, 0.21), (1.84, 0.39, 0.16), (0.94, 0.55, 0.14)):
+        chamfer(kit.cylinder("Basalt drum", radius, h, (0, 0, z + h / 2), "obsidian_slab", 24))
+    for r, z, mat in ((2.55, 0.18, "ember"), (1.76, 0.55, "arcane"), (1.05, 0.55, "arcane"),
+                      (0.83, 0.69, "bone_gilt")):
+        flat(kit.ring("Inscription register", r, r - 0.057, 0.022, (0, 0, z), mat, 24))
+    for i in range(16):
+        angle = i * math.pi / 8
+        c, s = math.cos(angle), math.sin(angle)
+        # Each sigil has a stem and a fork. Cardinal sigils carry an extra crossbar.
+        inlay(kit, "Rune stem", (0.37, 0.047, 0.016), (1.36 * c, 1.36 * s, 0.556), yaw=angle)
+        for side in (-1, 1):
+            inlay(kit, "Rune fork", (0.2, 0.05, 0.016),
+                  (1.47 * c - side * 0.072 * s, 1.47 * s + side * 0.072 * c, 0.558),
+                  mat="bone_gilt", yaw=angle + side * 0.83)
+        if i % 4 == 0:
+            inlay(kit, "Cardinal bar", (0.05, 0.28, 0.017), (1.25 * c, 1.25 * s, 0.56), "ember", angle)
+    for i in range(4):
+        angle = (i + 0.5) * HALF_PI
+        x, y = 2.1 * math.cos(angle), 2.1 * math.sin(angle)
+        kit.box("Obelisk shoe", (0.7, 0.7, 0.32), (x, y, 0.55), "obsidian", BEVEL)
+        flat(kit.cylinder("Obelisk", 0.43, 1.97, (x, y, 1.685), "obsidian", 4,
+                          radius_top=0.236, rotation=(0, 0, math.pi / 4)))
+        for z, w in ((0.8, 0.64), (2.51, 0.41)):
+            kit.box("Binding", (w, w, 0.095), (x, y, z), "bone_gilt", SMALL_BEVEL)
+        for side in (-1, 1):
+            kit.box("Obelisk groove", (0.071, 0.036, 1.48), (x, y + side * 0.24, 1.65),
+                    "arcane", rotation=(side * 0.069, 0, 0))
+        spire(kit, "Crystal tip", 0.26, 0.69, (x, y, 2.66), "ember", yaw=math.pi / 4)
+    lathe(kit, "Focus socket", [(0.64, 0), (0.46, 0.18), (0.56, 0.23), (0.31, 0.49)],
+          (0, 0, 0.69), "obsidian", 8)
+    lathe(kit, "Suspended amethyst", [(0.014, 0), (0.55, 0.86), (0.46, 1.43), (0.018, 2.02)],
+          (0, 0, 1.49), "arcane", 6)
+    for side in (-1, 1):
+        flat(kit.ring("Orbit", 0.88, 0.826, 0.051, (0, 0, 2.41), "bone_gilt", 20,
+                      rotation=(0.35, side * 0.57, 0)))
+    kit.export_asset("arpg_runic_ritual_dais", triangle_budget=4200, lod_ratio=LOD_RATIO, collision_cap=COLLISION_CAP)
+
+
+def chained_reliquary_throne(kit):
+    """Pale ribs fan behind the throne. Hanging links alternate between intersecting planes."""
+    for width, depth, z in ((4.8, 3.8, 0), (4.36, 3.38, 0.2), (3.95, 2.95, 0.4)):
+        kit.box("Basalt stair", (width, depth, 0.2), (0, 0, z + 0.1), "obsidian_slab", BEVEL)
+    kit.box("Throne base", (1.87, 1.44, 0.71), (0, -0.48, 0.955), "obsidian", BEVEL)
+    kit.box("Votive cushion", (1.62, 1.19, 0.17), (0, -0.37, 1.37), "ember", BEVEL)
+    kit.extrude("High back", [(-1.02, 0), (1.02, 0), (1.02, 2.38), (0, 3.82), (-1.02, 2.38)],
+                0.41, (0, -1.04, 1.18), "obsidian", BEVEL)
+    for i in range(-3, 4):
+        x = i * 0.29
+        h = 4.05 - abs(i) * 0.48
+        spire(kit, "Fan rib", 0.16, h, (x, -0.78, 1.55), "bone", tilt=(0, i * 0.082))
+    kit.extrude("Reliquary gem", [(0, -0.62), (0.32, 0), (0, 0.62), (-0.32, 0)], 0.26,
+                (0, -0.64, 3.1), "arcane", SMALL_BEVEL)
+    for side in (-1, 1):
+        x = 0.91 * side
+        kit.box("Armrest", (0.33, 1.46, 0.54), (x, -0.39, 1.54), "obsidian", BEVEL)
+        kit.box("Ivory rest", (0.32, 1.43, 0.13), (x, -0.39, 1.87), "bone", SMALL_BEVEL)
+        spire(kit, "Wing", 0.33, 2.84, (x, -0.98, 1.74), "obsidian", tilt=(0, side * 0.23))
+        kit.box("Chain post", (0.43, 0.43, 1.62), (1.73 * side, 0.19, 1.41), "obsidian", BEVEL)
+        spire(kit, "Anchor spike", 0.29, 0.63, (side * 1.73, 0.19, 2.2), "ember", yaw=math.pi / 4)
+        for end in (0.91, 1.73):
+            flat(kit.ring("Iron eye", 0.176, 0.094, 0.086, (side * end, 0.39, 1.69),
+                          "obsidian_iron", 10, rotation=(HALF_PI, 0, 0)))
+        for i in range(1, 8):
+            t = i / 8
+            centre = (side * (0.91 + t * 0.82), 0.43, 1.69 - 1.46 * t * (1 - t))
+            pitch = math.atan2(side * 1.46 * (1 - 2 * t), 0.82)
+            flat(kit.torus("Fetter", 0.101, 0.025, centre, "bone", major_segments=8, minor_segments=4,
+                           rotation=(HALF_PI if i % 2 == 0 else 0, pitch, 0)))
+    lathe(kit, "Chalice pedestal", [(0.42, 0), (0.42, 0.12), (0.24, 0.23), (0.19, 0.61),
+                                   (0.36, 0.72), (0.36, 0.82)], (0, 1, 0.6), "obsidian", 8)
+    lathe(kit, "Blood chalice", [(0.2, 0), (0.09, 0.08), (0.062, 0.24), (0.27, 0.39), (0.31, 0.55)],
+          (0, 1, 1.42), "bone", 10)
+    flat(kit.cylinder("Blood offering", 0.252, 0.027, (0, 1, 1.98), "ember", 10))
+    kit.export_asset("arpg_chained_reliquary_throne", triangle_budget=3400, lod_ratio=LOD_RATIO,
+                     collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -545,11 +672,13 @@ def render_preview(path):
 
     # Workbench looks toward -Y. Positive X appears on the left of frame.
     layout = {
-        "portal_gate": (0.0, -3.5, 0, 0), "crypt_pillar": (3.35, -2.3, 0, 16),
-        "rune_shrine": (5.18, -0.65, 0, 28), "boss_dais": (-3.7, -0.5, 0, -16),
+        "arpg_ossuary_archway": (0, -7, 0, 0), "arpg_chained_reliquary_throne": (6.1, -4, 0, 21),
+        "arpg_runic_ritual_dais": (-5.81, 0.86, 0, -18),
+        "portal_gate": (-5.74, -4.38, 0, -24), "crypt_pillar": (3.03, -2.3, 0, 16),
+        "rune_shrine": (6.42, 0.7, 0, 28), "boss_dais": (-0.76, -2.15, 0, -16),
         "spike_trap": (0, 1.1, 0, 0), "crypt_brazier": (2.08, 0.02, 0, 18),
-        "enemy_proxy": (-1.5, -0.76, 0, -23), "hero_proxy": (1.95, 2.8, 0, 42),
-        "destructible_urn": (3.56, 1.58, 0, 0), "reliquary_chest": (-3.9, 2.1, 0, -18),
+        "enemy_proxy": (-1.24, -1.12, 0.44, -23), "hero_proxy": (1.95, 2.8, 0, 42),
+        "destructible_urn": (3.56, 1.58, 0, 0), "reliquary_chest": (-3.3, 3.0, 0, -18),
         "loot_pile": (-2.34, 2.61, 0, -6),
     }
     for name, (x, y, z, yaw) in layout.items():
@@ -572,8 +701,8 @@ def render_preview(path):
     camera_data.lens = 34
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0, 13.1, 6.8)
-    camera.rotation_euler = (math.radians(67), 0.0, math.pi)
+    camera.location = (0, 17.35, 8.9)
+    camera.rotation_euler = (math.radians(71), 0.0, math.pi)
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -605,12 +734,22 @@ def render_preview(path):
         raise RuntimeError(f"Workbench preview was not written to {path}")
 
 
+class CryptKit(spark_kit.Kit):
+    def _decimate(self, obj, ratio):
+        super()._decimate(obj, ratio)
+        # Collapse extrapolates the narrow lancet ribs just beyond the UV tile.
+        # Repack that reduced mesh from its final faces, leaving legacy UVs intact.
+        if obj.name == "arpg_ossuary_archway_lod1":
+            self._unwrap(obj)
+
+
 def main():
     args = spark_kit.parse_args()
-    kit = spark_kit.Kit(args.repo, "SparkGameARPG", __file__, PALETTE, short="ARPG")
+    kit = CryptKit(args.repo, "SparkGameARPG", __file__, PALETTE, short="ARPG")
     kit.blend_path = kit.art_dir / "arpg_kit.blend"
     for build in (spike_trap, destructible_urn, loot_pile, portal_gate, crypt_pillar,
-                  rune_shrine, boss_dais, reliquary_chest, crypt_brazier, hero_proxy, enemy_proxy):
+                  rune_shrine, boss_dais, reliquary_chest, crypt_brazier, hero_proxy, enemy_proxy,
+                  ossuary_archway, runic_ritual_dais, chained_reliquary_throne):
         build(kit)
     check_lod_limits(kit)
     # Batch assets carry their explicit preview.png and need no desktop file thumbnail.

@@ -249,6 +249,7 @@ namespace Racing
         std::vector<TrackData> m_tracks;
         TrackData m_currentTrack;
         ::World* m_kitWorld{nullptr};        ///< World that owns m_kitEntities; non-owning
+        std::shared_ptr<bool> m_kitAlive;    ///< Invalidated when the last tracked prop leaves the world.
         std::vector<uint32_t> m_kitEntities; ///< Trackside kit props (MeshRenderer entities) owned by this system
         std::vector<std::shared_ptr<PhysicsBody>> m_colliders; ///< Solid static track bodies owned by this system
         /// A checkpoint's sensor body and the checkpoint it reports.

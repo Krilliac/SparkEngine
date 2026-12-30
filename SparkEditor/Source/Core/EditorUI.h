@@ -49,6 +49,7 @@ struct ID3D11DeviceContext;
 
 namespace SparkEditor
 {
+    struct WorkspacePreset;
 
     /// Destructive document operation waiting for unsaved-change confirmation.
     enum class DocumentTransitionAction
@@ -357,6 +358,7 @@ namespace SparkEditor
         bool m_showDemoWindow = false;
         bool m_firstFrame = true;
         bool m_defaultDockLayoutResetRequested = false;
+        const WorkspacePreset* m_workspacePreset = nullptr; // Borrowed from kWorkspacePresets.
 
         // Appearance, Start page and the persisted preferences behind them, adopted from EditorApplication's single
         // startup read. Test-mode launches never write the preferences file (m_persistPreferences stays false), so
@@ -450,9 +452,6 @@ namespace SparkEditor
             Local
         };
         TransformSpace m_transformSpace = TransformSpace::World;
-
-        bool m_snapEnabled = false;
-        float m_snapValue = 1.0f;
 
         // The document: the single live ECS World being edited and the
         // selected entity (entt::null when nothing is selected). Panels that

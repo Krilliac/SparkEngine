@@ -75,11 +75,10 @@ namespace Spark::Animation
             return 0.0f;
         }
 
-        const float invTotal = static_cast<float>(1.0 / totalPositive);
         std::erase_if(animations,
-                      [invTotal](WeightedAnimation& entry)
+                      [totalPositive](WeightedAnimation& entry)
                       {
-                          entry.weight *= invTotal;
+                          entry.weight = static_cast<float>(static_cast<double>(entry.weight) / totalPositive);
                           return !std::isfinite(entry.weight) || entry.weight <= kMinBlendSpaceWeightSum;
                       });
 
@@ -103,7 +102,8 @@ namespace Spark::Animation
             return 0.0f;
         }
 
-        return static_cast<float>(totalPositive);
+        constexpr double maxWeight = (std::numeric_limits<float>::max)();
+        return static_cast<float>((std::min)(totalPositive, maxWeight));
     }
 
     void BlendSpace2D::BlendPoses(const std::vector<XMFLOAT4X4>& basePose,
@@ -652,7 +652,6 @@ namespace Spark::Animation
         }
 
         // Remove triangles referencing super-triangle vertices or having zero area
-        size_t validTriCount = 0;
         for (const auto& tri : tris)
         {
             if (tri.a >= static_cast<uint32_t>(n) || tri.b >= static_cast<uint32_t>(n) ||
@@ -670,11 +669,10 @@ namespace Spark::Animation
             bt.indices[1] = tri.b;
             bt.indices[2] = tri.c;
             m_triangles.push_back(bt);
-            ++validTriCount;
         }
 
         SPARK_LOG_DEBUG(LogCategory::Animation, "BlendSpace '%s': triangulation complete (%zu samples, %zu triangles)",
-                        m_name.c_str(), n, validTriCount);
+                        m_name.c_str(), n, m_triangles.size());
     }
 
     // =========================================================================

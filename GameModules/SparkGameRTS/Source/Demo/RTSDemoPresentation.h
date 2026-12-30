@@ -65,7 +65,8 @@ namespace RTS
         void DrawCommandSidebar();
         void SyncCamera(Spark::ITemplateSceneService& scene);
         void StageProp(Spark::ITemplateSceneService& scene, uint8_t kind, uint32_t id, std::string_view asset,
-                       const Spark::TemplateTransform& transform, const Spark::TemplateColorRgba* tint = nullptr);
+                       const Spark::TemplateTransform& transform, const Spark::TemplateColorRgba* tint = nullptr,
+                       float emissive = 0.0f);
 
         Spark::IEngineContext* m_context{nullptr};
         RTSUnitSystem* m_units{nullptr};

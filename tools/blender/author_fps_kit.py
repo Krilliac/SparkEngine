@@ -17,6 +17,7 @@ from pathlib import Path
 import sys
 
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spark_kit  # noqa: E402
@@ -181,6 +182,87 @@ def radar_terminal(kit):
                      collision_cap=COLLISION_CAP)
 
 
+def structural_beam(kit, name, start, end, width, mat="gunmetal"):
+    """Build an editable structural member between two authored points on the Blender main thread."""
+    a, b = Vector(start), Vector(end)
+    kit.box(name, (width, width, (b - a).length), (a + b) / 2, mat, bevel=0.02,
+            rotation=(b - a).to_track_quat('Z', 'Y').to_euler())
+
+
+def tactical_command_bunker(kit):
+    """Reinforced pillbox with splayed cheeks, shuttered embrasures and a sandbagged comms roof."""
+    kit.box("Bunker foundation", (7.2, 5.4, 0.3), (0, 0, 0.15), "concrete", bevel=0.06)
+    kit.extrude("Splayed pillbox", [(-3.25, 0.3), (3.25, 0.3), (2.8, 2.65), (-2.8, 2.65)],
+                4.6, (0, 0, 0), "concrete", bevel=0.06)
+    kit.box("Roof shadow course", (6.15, 4.85, 0.18), (0, 0, 2.65), "gunmetal", bevel=0.04)
+    kit.box("Armoured roof slab", (6.6, 5.1, 0.3), (0, 0, 2.85), "concrete", bevel=0.06)
+    kit.box("Recessed observation slit", (5.0, 0.09, 0.46), (0, 2.32, 1.88), "gunmetal", bevel=0.03)
+    for x in (-2.0, -1.0, 0.0, 1.0, 2.0):
+        kit.box("Blast shutter", (0.84, 0.12, 0.37), (x, 2.39, 1.89), "gunmetal_paint", bevel=0.025)
+        kit.box("Shutter vision slot", (0.6, 0.025, 0.075), (x, 2.46, 1.91), "signal", bevel=0.008)
+        for z in (1.76, 2.03):
+            kit.box("Shutter reinforcing rail", (0.9, 0.16, 0.04), (x, 2.4, z), "hazard")
+    for x in (-3.0, 3.0):
+        kit.extrude("Sloping corner buttress", [(-0.3, 0.3), (0.35, 0.3), (0.15, 2.56), (-0.17, 2.56)],
+                    0.85, (x, 1.75, 0), "gunmetal_paint", bevel=0.04)
+    kit.box("Rear command door", (1.1, 0.09, 1.95), (0, -2.34, 1.29), "gunmetal", bevel=0.03)
+    kit.box("Door hazard lintel", (1.3, 0.15, 0.14), (0, -2.4, 2.31), "hazard", bevel=0.02)
+    for side in (-1, 1):
+        kit.box("Access step", (1.6, 0.5, 0.15), (0, side * 2.6, 0.075), "gunmetal_paint", bevel=0.02)
+        for row in range(2):
+            for index in range(9):
+                kit.box("Sandbag parapet", (0.61, 0.35, 0.24),
+                        (-2.55 + index * 0.64 + row * 0.11, side * 2.2, 3.12 + row * 0.23),
+                        "concrete", bevel=0.08, bevel_segments=2)
+        kit.box("Roof warning strip", (5.6, 0.07, 0.07), (0, side * 2.4, 3.04), "hazard")
+    kit.cylinder("Comms mast foot", 0.35, 0.2, (1.7, -0.8, 3.1), "gunmetal", 12)
+    kit.cylinder("Roof comms mast", 0.06, 2.3, (1.7, -0.8, 4.25), "gunmetal", 10)
+    for z, span in ((4.1, 1.3), (4.65, 0.95), (5.1, 0.65)):
+        kit.box("Antenna crossbar", (span, 0.07, 0.06), (1.7, -0.8, z), "hazard", bevel=0.015)
+    kit.cylinder("Comms warning beacon", 0.11, 0.22, (1.7, -0.8, 5.48), "signal", 10)
+    for x in (-1.9, -1.2):
+        kit.box("Roof ventilation cowling", (0.5, 0.8, 0.4), (x, -0.3, 3.2), "gunmetal", bevel=0.04)
+        for y in (-0.5, -0.3, -0.1):
+            kit.box("Vent louvre", (0.4, 0.05, 0.04), (x, y, 3.42), "hazard")
+    kit.export_asset("fps_tactical_command_bunker", triangle_budget=6500, lod_ratio=0.34,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def armory_supply_gantry(kit):
+    """Braced crane portal with a suspended hoist, ammunition shelves and a floodlight bank."""
+    kit.box("Gantry loading apron", (7.2, 3.6, 0.16), (0, 0, 0.08), "concrete", bevel=0.04)
+    for x in (-3.0, 3.0):
+        kit.box("Gantry foot", (0.8, 1.2, 0.24), (x, 0, 0.28), "gunmetal", bevel=0.04)
+        for y in (-0.42, 0.42):
+            kit.box("Portal column", (0.22, 0.22, 4.5), (x, y, 2.55), "gunmetal", bevel=0.03)
+        structural_beam(kit, "Column diagonal", (x, -0.42, 0.5), (x, 0.42, 4.6), 0.12, "hazard")
+        kit.box("Column safety cuff", (0.38, 1.08, 0.55), (x, 0, 0.8), "hazard", bevel=0.03)
+    for z in (4.55, 5.05):
+        kit.box("Overhead crane rail", (6.5, 0.9, 0.16), (0, 0, z), "gunmetal", bevel=0.03)
+    for index in range(8):
+        a, b = -3.1 + index * 0.78, -2.32 + index * 0.78
+        structural_beam(kit, "Bridge truss diagonal", (a, 0.46, 4.6), (b, 0.46, 5.0), 0.10, "hazard")
+    kit.box("Hoist trolley", (0.9, 0.85, 0.35), (-0.45, 0, 4.42), "signal", bevel=0.05)
+    kit.cylinder("Hoist cable", 0.035, 1.1, (-0.45, 0, 3.75), "gunmetal", 8)
+    kit.ring("Lifting hook", 0.16, 0.10, 0.12, (-0.45, 0, 3.14), "hazard", 12,
+             rotation=(HALF_PI, 0, 0))
+    for x in (-2.15, 0, 2.15):
+        kit.box("Floodlight housing", (0.65, 0.3, 0.32), (x, 0.59, 4.75), "gunmetal", bevel=0.04)
+        kit.box("Floodlight lens", (0.5, 0.04, 0.21), (x, 0.76, 4.75), "hazard", bevel=0.025)
+    for x in (0.8, 2.15):
+        for y in (-1.1, -0.45):
+            kit.box("Rack upright", (0.1, 0.1, 2.55), (x, y, 1.45), "gunmetal", bevel=0.02)
+        for z in (0.45, 1.25, 2.05):
+            kit.box("Ammunition shelf", (1.45, 0.85, 0.1), (1.48, -0.75, z), "gunmetal", bevel=0.02)
+    for z in (0.68, 1.48, 2.28):
+        for x in (1.1, 1.75):
+            kit.box("Ammo pallet case", (0.5, 0.6, 0.35), (x, -0.75, z), "gunmetal_paint", bevel=0.04)
+            kit.box("Ammo pallet band", (0.1, 0.62, 0.37), (x, -0.75, z), "hazard", bevel=0.015)
+    stripes(kit, "Apron exclusion stripe", -2.6, 2.6, 0.05, 0.08, 0.04, "hazard", width=0.14, pitch=0.4, y=1.81)
+    kit.export_asset("fps_armory_supply_gantry", triangle_budget=5200, lod_ratio=0.34,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -192,14 +274,17 @@ def main():
     args = spark_kit.parse_args()
     kit = ActionKit(args.repo, "SparkGameFPS", __file__, PALETTE, short="FPS")
     kit.blend_path = kit.art_dir / "fps_kit.blend"
-    for build in (cover_barrier, ammo_crate, spawn_pad, target_dummy, weapon_rack, radar_terminal):
+    for build in (cover_barrier, ammo_crate, spawn_pad, target_dummy, weapon_rack, radar_terminal,
+                  tactical_command_bunker, armory_supply_gantry):
         build(kit)
     check_lod_limits(kit)
     kit.save_blend()
     kit.write_provenance()
     layout = {"cover_barrier": (1.64, 1.15, 0, 9), "ammo_crate": (0.75, 1.75, 0, -19),
               "spawn_pad": (-0.94, 1.0, 0, 0), "target_dummy": (0.32, -0.35, 0, 0),
-              "weapon_rack": (1.98, -0.62, 0, 19), "radar_terminal": (-2.1, -0.88, 0, -18)}
+              "weapon_rack": (1.98, -0.62, 0, 19), "radar_terminal": (-2.1, -0.88, 0, -18),
+              "fps_tactical_command_bunker": (-5.5, -6.2, 0, -12),
+              "fps_armory_supply_gantry": (4.0, -5.5, 0, 8)}
     studio_preview(kit, layout, 24, 10, (0.24, 0.28, 0.32))
 
 

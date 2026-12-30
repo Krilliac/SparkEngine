@@ -149,7 +149,6 @@ bool SparkGameVisualScriptModule::OnLoad(Spark::IEngineContext* context)
     }
 
     m_initialized = true;
-    m_checkStageCamera = true;
     Spark::ModuleLog::Info(m_context, "[VisualScript] Module loaded — game is running entirely on visual scripts");
     return true;
 }
@@ -171,7 +170,6 @@ void SparkGameVisualScriptModule::OnUnload()
 
     m_context = nullptr;
     m_initialized = false;
-    m_checkStageCamera = false;
     m_paused = false;
     m_pausedScripts.clear();
 }
@@ -183,12 +181,10 @@ void SparkGameVisualScriptModule::OnUpdate(float deltaTime)
         return;
     }
 
-    // Script dispatch stays in ECS. The outgoing module can own the camera
-    // during OnLoad and release it before this instance receives its first frame.
-    if (m_checkStageCamera && m_demo)
+    // A host can add or retire its camera at any point, including during a staged reload.
+    if (m_demo)
     {
         m_demo->EnsureStageCamera();
-        m_checkStageCamera = false;
     }
 }
 

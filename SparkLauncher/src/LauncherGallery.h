@@ -7,6 +7,7 @@
 #include "LauncherTemplates.h"
 #include "SparkUI/TextFilter.h"
 
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <string_view>
@@ -38,6 +39,120 @@ namespace SparkLauncher
         return (!hideMissing || valid) &&
                (Spark::Ui::ContainsIgnoreCase(name, query) || Spark::Ui::ContainsIgnoreCase(path, query));
     }
+
+    /// Immutable, allocation-free category predicates. Borrowed text is never retained.
+    enum class GalleryCategory
+    {
+        All,
+        Action3D,
+        RpgMmo,
+        StrategyRacing,
+        Starter
+    };
+
+    inline constexpr std::array<std::string_view, 5> kGalleryCategoryLabels{"All", "3D Action", "RPG & MMO",
+                                                                            "Strategy & Racing", "Starter"};
+
+    [[nodiscard]] inline GalleryCategory CategoryForText(std::string_view text) noexcept
+    {
+        const auto has = [text](std::string_view term) { return Spark::Ui::ContainsIgnoreCase(text, term); };
+        if (has("rpg") || has("mmo"))
+        {
+            return GalleryCategory::RpgMmo;
+        }
+        if (has("strategy") || has("rts") || has("racing"))
+        {
+            return GalleryCategory::StrategyRacing;
+        }
+        if (has("action") || has("fps") || has("first-person") || has("third-person") || has("platformer") ||
+            has("open-world") || has("first person") || has("third person") || has("firstperson") ||
+            has("thirdperson") || has("arena"))
+        {
+            return GalleryCategory::Action3D;
+        }
+        return GalleryCategory::Starter;
+    }
+
+    [[nodiscard]] inline GalleryCategory TemplateGalleryCategory(const TemplateEntry& entry) noexcept
+    {
+        const GalleryCategory genre = CategoryForText(entry.genre);
+        return genre == GalleryCategory::Starter ? CategoryForText(entry.gameModule) : genre;
+    }
+
+    [[nodiscard]] inline bool TemplateMatchesFilter(const TemplateEntry& entry, std::string_view query,
+                                                    GalleryCategory category)
+    {
+        return (category == GalleryCategory::All || TemplateGalleryCategory(entry) == category) &&
+               TemplateMatchesFilter(entry, query);
+    }
+
+    [[nodiscard]] inline bool ProjectMatchesFilter(std::string_view name, std::string_view path, bool valid,
+                                                   bool hideMissing, std::string_view query, GalleryCategory category,
+                                                   GalleryCategory projectCategory)
+    {
+        return (category == GalleryCategory::All || category == projectCategory) &&
+               ProjectMatchesFilter(name, path, valid, hideMissing, query);
+    }
+
+    enum class ProjectHealth
+    {
+        Healthy,
+        MissingDirectory,
+        MissingProjectManifest,
+        SdkMismatch,
+        ReparseOrUnsafePath
+    };
+
+    /// Pure snapshot values. Any thread, trivially copyable/movable, no allocation or retained references.
+    struct ProjectHealthFacts
+    {
+        bool safePath = true;
+        bool directoryExists = true;
+        bool manifestExists = true;
+        bool sdkMatches = true;
+    };
+
+    [[nodiscard]] inline ProjectHealth ClassifyProjectHealth(ProjectHealthFacts facts) noexcept
+    {
+        if (!facts.safePath)
+        {
+            return ProjectHealth::ReparseOrUnsafePath;
+        }
+        if (!facts.directoryExists)
+        {
+            return ProjectHealth::MissingDirectory;
+        }
+        if (!facts.manifestExists)
+        {
+            return ProjectHealth::MissingProjectManifest;
+        }
+        return facts.sdkMatches ? ProjectHealth::Healthy : ProjectHealth::SdkMismatch;
+    }
+
+    [[nodiscard]] inline std::string_view ProjectHealthLabel(ProjectHealth health) noexcept
+    {
+        switch (health)
+        {
+        case ProjectHealth::Healthy:
+            return "Healthy";
+        case ProjectHealth::MissingDirectory:
+            return "Missing folder";
+        case ProjectHealth::MissingProjectManifest:
+            return "Missing manifest";
+        case ProjectHealth::SdkMismatch:
+            return "SDK mismatch";
+        case ProjectHealth::ReparseOrUnsafePath:
+            return "Unsafe path";
+        }
+        return "Unsafe path";
+    }
+
+    /// Cached by LauncherApp at refresh, never performs filesystem work during drawing.
+    struct ProjectPreview
+    {
+        ProjectHealth health = ProjectHealth::ReparseOrUnsafePath;
+        GalleryCategory category = GalleryCategory::Starter;
+    };
 
     enum class GalleryCommand
     {

@@ -350,6 +350,12 @@ namespace Spark::VisualScriptDemo
     bool DemoWorld::Spawn()
     {
         DestroyEntities();
+        if (m_context && m_context->GetWorld() != &m_world)
+        {
+            return false;
+        }
+        const auto lifetime = NativeDiagnostics::WorldCreateLifetimeToken({});
+        m_sceneLifetime = lifetime;
         m_lastError.clear();
         NativeDiagnostics::BindScriptWorld(&m_world, this);
 
@@ -362,12 +368,13 @@ namespace Spark::VisualScriptDemo
         };
 
         // Only scene setup lives here. Movement, scoring and combat stay in the five scripts.
-        const auto spawn = [this](const std::string& name, const char* script, const char* mesh,
-                                  const float(&position)[3], const float(&scale)[3], const float(&tint)[3],
-                                  float health, float maxHealth, const char* const* clips, size_t clipCount,
-                                  float emissive)
+        const auto spawn = [this, &lifetime](const std::string& name, const char* script, const char* mesh,
+                                             const float(&position)[3], const float(&scale)[3], const float(&tint)[3],
+                                             float health, float maxHealth, const char* const* clips, size_t clipCount,
+                                             float emissive)
         {
             const uint32_t id = NativeDiagnostics::WorldCreateEntity(m_world, name);
+            NativeDiagnostics::WorldAttachOwnerProbe(m_world, id, reinterpret_cast<uintptr_t>(this), lifetime);
             const float rotation[3] = {};
             if (mesh)
             {
@@ -452,6 +459,7 @@ namespace Spark::VisualScriptDemo
             float yaw;
             float scale[3];
             float tint[3];
+            float emission = 0.0f;
         };
         static constexpr KitPlacement controls[] = {
             {"VSKit_SpawnPlate",
@@ -488,12 +496,18 @@ namespace Spark::VisualScriptDemo
         const auto place = [this](const KitPlacement& placement)
         {
             const uint32_t prop = NativeDiagnostics::WorldCreateEntity(m_world, placement.name);
+            NativeDiagnostics::WorldAttachOwnerProbe(m_world, prop, reinterpret_cast<uintptr_t>(this),
+                                                     m_sceneLifetime.lock());
             m_kitProps.push_back(static_cast<EntityID>(prop));
             const float rotation[3] = {0, placement.yaw, 0};
             NativeDiagnostics::WorldSetTransform(m_world, prop, placement.position, rotation, placement.scale);
             NativeDiagnostics::WorldSetMesh(m_world, prop, placement.meshPath);
             NativeDiagnostics::WorldSetMeshTint(m_world, prop, placement.tint[0], placement.tint[1], placement.tint[2],
                                                 1.0f);
+            if (placement.emission > 0)
+            {
+                NativeDiagnostics::WorldSetMeshEmissive(m_world, prop, placement.emission);
+            }
         };
         for (const auto& control : controls)
         {
@@ -521,6 +535,21 @@ namespace Spark::VisualScriptDemo
             {"VSKit_Trigger", trace, {0, -0.035f, 2.1f}, 0, {0.16f, 0.069f, 4.2f}, {0.91f, 0.57f, 0.19f}},
             {"VSKit_LeftOutput", trace, {-5.5f, -0.035f, 14.35f}, 25, {0.16f, 0.069f, 5.2f}, {0.1f, 0.67f, 1}},
             {"VSKit_RightOutput", trace, {5.5f, -0.035f, 14.35f}, -25, {0.16f, 0.069f, 5.2f}, {0.16f, 0.92f, 0.57f}},
+            {"VSKit_ExecutionArch",
+             "Assets/Models/VisualScript/Kit/vs_logic_gate_archway.obj",
+             {0, 0, 16.4f},
+             180,
+             {1.12f, 1.12f, 1},
+             {0.56f, 0.76f, 1},
+             0.15f},
+            {"VSKit_StateCore",
+             "Assets/Models/VisualScript/Kit/vs_state_machine_core_pedestal.obj",
+             {-3.2f, 0, 8.2f},
+             152,
+             {1, 1, 1},
+             {1, 0.68f, 0.28f},
+             0.22f},
+            {"VSKit_StateInput", trace, {-4.9f, -0.035f, 8.2f}, 0, {3.4f, 0.069f, 0.16f}, {1, 0.63f, 0.2f}, 0.28f},
         };
         for (const auto& prop : stage)
         {
@@ -532,16 +561,36 @@ namespace Spark::VisualScriptDemo
 
     void DemoWorld::EnsureStageCamera()
     {
-        if (m_context && !m_context->IsHeadless() && !m_entities.empty())
+        if (m_context && !m_context->IsHeadless() && m_context->GetWorld() == &m_world && !m_entities.empty() &&
+            !m_sceneLifetime.expired())
         {
+            const auto owner = reinterpret_cast<uintptr_t>(this);
+            const bool host = NativeDiagnostics::WorldHasForeignMainCamera(m_world, owner);
+            if (m_stageCamera != UINT32_MAX)
+            {
+                if (!host && NativeDiagnostics::WorldIsOwnedByNonce(m_world, m_stageCamera, owner) &&
+                    NativeDiagnostics::WorldHasCamera(m_world, m_stageCamera))
+                {
+                    return;
+                }
+                NativeDiagnostics::WorldDestroyOwnedByNonce(m_world, m_stageCamera, owner);
+                std::erase(m_kitProps, static_cast<EntityID>(m_stageCamera));
+                m_stageCamera = UINT32_MAX;
+            }
+            if (host)
+            {
+                return;
+            }
             const auto previousCameras = NativeDiagnostics::WorldGetCameraEntities(m_world);
-            const float cameraPosition[3] = {3.6f, 9.4f, -11.6f};
-            const float cameraRotation[3] = {24.4f, -9.8f, 0.0f};
+            const float cameraPosition[3] = {4.1f, 10.4f, -12.6f};
+            const float cameraRotation[3] = {23.2f, -10.8f, 0.0f};
             const auto camera = NativeDiagnostics::WorldEnsureMainCamera(m_world, "VS_MainCamera", cameraPosition,
-                                                                         cameraRotation, 47, 0.1f, 500);
+                                                                         cameraRotation, 49, 0.1f, 500);
             if (camera != 0xFFFFFFFFu &&
                 std::find(previousCameras.begin(), previousCameras.end(), camera) == previousCameras.end())
             {
+                NativeDiagnostics::WorldAttachOwnerProbe(m_world, camera, owner, m_sceneLifetime.lock());
+                m_stageCamera = camera;
                 m_kitProps.push_back(static_cast<EntityID>(camera));
             }
         }
@@ -587,23 +636,28 @@ namespace Spark::VisualScriptDemo
 
     void DemoWorld::DestroyEntities()
     {
-        for (auto it = m_entities.rbegin(); it != m_entities.rend(); ++it)
+        // A world replacement can retire the registry before this module unloads.
+        // Recycled IDs in a replacement scene must never receive the old script teardown.
+        if (!m_sceneLifetime.expired())
         {
-            NativeDiagnostics::DetachEntityScript(m_world, m_scriptEngine, static_cast<uint32_t>(*it));
-            if (NativeDiagnostics::WorldIsEntityValid(m_world, static_cast<uint32_t>(*it)))
+            const auto owner = reinterpret_cast<uintptr_t>(this);
+            for (auto it = m_entities.rbegin(); it != m_entities.rend(); ++it)
             {
-                NativeDiagnostics::WorldDestroyEntity(m_world, static_cast<uint32_t>(*it));
+                const auto id = static_cast<uint32_t>(*it);
+                if (NativeDiagnostics::WorldIsOwnedByNonce(m_world, id, owner))
+                {
+                    NativeDiagnostics::DetachEntityScript(m_world, m_scriptEngine, id);
+                    NativeDiagnostics::WorldDestroyOwnedByNonce(m_world, id, owner);
+                }
+            }
+            for (auto it = m_kitProps.rbegin(); it != m_kitProps.rend(); ++it)
+            {
+                NativeDiagnostics::WorldDestroyOwnedByNonce(m_world, static_cast<uint32_t>(*it), owner);
             }
         }
+        m_sceneLifetime.reset();
         m_entities.clear();
-
-        for (auto it = m_kitProps.rbegin(); it != m_kitProps.rend(); ++it)
-        {
-            if (NativeDiagnostics::WorldIsEntityValid(m_world, static_cast<uint32_t>(*it)))
-            {
-                NativeDiagnostics::WorldDestroyEntity(m_world, static_cast<uint32_t>(*it));
-            }
-        }
         m_kitProps.clear();
+        m_stageCamera = UINT32_MAX;
     }
 } // namespace Spark::VisualScriptDemo

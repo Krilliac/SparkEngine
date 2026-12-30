@@ -4,6 +4,7 @@
  */
 
 #include "MovementSystem.h"
+#include "SteeringBehaviors.h"
 #include "../../Core/FaultIsolation.h"
 #include "../../Core/SafeCast.h"
 #include "../ECS/Components.h"
@@ -13,6 +14,7 @@
 #include "../../Utils/Validate.h"
 #include <cmath>
 #include <algorithm>
+#include <limits>
 
 namespace Spark::AI
 {
@@ -23,13 +25,6 @@ namespace Spark::AI
 
     static constexpr float kArrivalThreshold = 0.3f;
     static constexpr float kDefaultMoveSpeed = 5.0f;
-
-    static float DistanceXZ(float x1, float z1, float x2, float z2)
-    {
-        float dx = x2 - x1;
-        float dz = z2 - z1;
-        return std::sqrt(dx * dx + dz * dz);
-    }
 
     static float Distance3D(float x1, float y1, float z1, float x2, float y2, float z2)
     {
@@ -43,10 +38,15 @@ namespace Spark::AI
     static float MoveToward(float& posX, float& posY, float& posZ, float targetX, float targetY, float targetZ,
                             float step)
     {
-        float dx = targetX - posX;
-        float dy = targetY - posY;
-        float dz = targetZ - posZ;
-        float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!SteeringDetail::IsFinite({posX, posY, posZ}) || !SteeringDetail::IsFinite({targetX, targetY, targetZ}) ||
+            !std::isfinite(step) || step <= 0.0f)
+        {
+            return (std::numeric_limits<float>::max)();
+        }
+        const double dx = static_cast<double>(targetX) - posX;
+        const double dy = static_cast<double>(targetY) - posY;
+        const double dz = static_cast<double>(targetZ) - posZ;
+        const double dist = std::hypot(dx, dy, dz);
 
         if (dist < 0.001f)
         {
@@ -61,11 +61,11 @@ namespace Spark::AI
             return 0.0f;
         }
 
-        float ratio = step / dist;
-        posX += dx * ratio;
-        posY += dy * ratio;
-        posZ += dz * ratio;
-        return dist - step;
+        const double ratio = step / dist;
+        posX = static_cast<float>(posX + dx * ratio);
+        posY = static_cast<float>(posY + dy * ratio);
+        posZ = static_cast<float>(posZ + dz * ratio);
+        return static_cast<float>(std::min(dist - step, static_cast<double>((std::numeric_limits<float>::max)())));
     }
 
     // =============================================================================
@@ -97,6 +97,11 @@ namespace Spark::AI
 
     bool RandomWanderGenerator::Update([[maybe_unused]] EntityID entity, float deltaTime)
     {
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f || !std::isfinite(radius) || radius <= 0.0f ||
+            !std::isfinite(waitTime) || !std::isfinite(waitTimer))
+        {
+            return true;
+        }
         if (!hasTarget)
         {
             waitTimer += deltaTime;
@@ -178,6 +183,10 @@ namespace Spark::AI
 
     bool FleeGenerator::Update([[maybe_unused]] EntityID entity, float deltaTime)
     {
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
+            return elapsed < duration;
+        }
         elapsed += deltaTime;
         return elapsed < duration; // Completes when duration expires
     }
@@ -267,6 +276,10 @@ namespace Spark::AI
 
     bool ChargeGenerator::Update([[maybe_unused]] EntityID entity, float deltaTime)
     {
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
+            return elapsed < duration;
+        }
         elapsed += deltaTime;
         return elapsed < duration; // Completes when duration expires or arrival (checked in MovementSystem::Update)
     }
@@ -422,6 +435,10 @@ namespace Spark::AI
 
     void MotionController::Update(EntityID entity, float deltaTime)
     {
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
+            return;
+        }
         auto* gen = GetActiveGenerator();
         if (!gen)
         {
@@ -463,7 +480,7 @@ namespace Spark::AI
 
     void MovementSystem::Update(World& world, float deltaTime)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         {
             return;
         }
@@ -480,9 +497,18 @@ namespace Spark::AI
 
             auto entId = static_cast<entt::entity>(entityId);
             auto* transform = world.GetComponent<Transform>(entId);
-            if (!transform)
+            if (!transform || !SteeringDetail::IsFinite(transform->position))
+            {
                 continue;
+            }
 
+            const auto faceDirection = [transform](float dx, float dz)
+            {
+                if (std::isfinite(dx) && std::isfinite(dz) && (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f))
+                {
+                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                }
+            };
             float speed = kDefaultMoveSpeed;
 
             switch (gen->GetType())
@@ -501,8 +527,7 @@ namespace Spark::AI
                     break;
                 float dxBefore = wander->targetX - transform->position.x;
                 float dzBefore = wander->targetZ - transform->position.z;
-                if (std::abs(dxBefore) > 0.01f || std::abs(dzBefore) > 0.01f)
-                    transform->rotation.y = std::atan2(dxBefore, dzBefore) * MathUtils::RAD_TO_DEG;
+                faceDirection(dxBefore, dzBefore);
                 float step = speed * deltaTime;
                 float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
                                              wander->targetX, wander->targetY, wander->targetZ, step);
@@ -517,8 +542,10 @@ namespace Spark::AI
             {
                 auto* chase = Spark::CheckedCast<ChaseGenerator*>(gen);
                 auto* targetTf = world.GetComponent<Transform>(static_cast<entt::entity>(chase->target));
-                if (!targetTf)
+                if (!targetTf || !SteeringDetail::IsFinite(targetTf->position))
+                {
                     break;
+                }
                 float dist = Distance3D(transform->position.x, transform->position.y, transform->position.z,
                                         targetTf->position.x, targetTf->position.y, targetTf->position.z);
                 if (dist > chase->minDist)
@@ -530,8 +557,7 @@ namespace Spark::AI
                 // Face the target
                 float dx = targetTf->position.x - transform->position.x;
                 float dz = targetTf->position.z - transform->position.z;
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                faceDirection(dx, dz);
                 break;
             }
 
@@ -539,8 +565,10 @@ namespace Spark::AI
             {
                 auto* follow = Spark::CheckedCast<FollowGenerator*>(gen);
                 auto* targetTf = world.GetComponent<Transform>(static_cast<entt::entity>(follow->target));
-                if (!targetTf)
+                if (!targetTf || !SteeringDetail::IsFinite(targetTf->position))
+                {
                     break;
+                }
                 // Compute offset position behind target at desired distance
                 float angleRad = follow->angle * MathUtils::DEG_TO_RAD;
                 float followX = targetTf->position.x - std::sin(angleRad) * follow->distance;
@@ -552,8 +580,7 @@ namespace Spark::AI
                 // Face the target
                 float dx = targetTf->position.x - transform->position.x;
                 float dz = targetTf->position.z - transform->position.z;
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                faceDirection(dx, dz);
                 break;
             }
 
@@ -561,24 +588,28 @@ namespace Spark::AI
             {
                 auto* flee = Spark::CheckedCast<FleeGenerator*>(gen);
                 auto* threatTf = world.GetComponent<Transform>(static_cast<entt::entity>(flee->threatEntity));
-                if (!threatTf)
-                    break;
-                // Move directly away from threat
-                float dx = transform->position.x - threatTf->position.x;
-                float dy = transform->position.y - threatTf->position.y;
-                float dz = transform->position.z - threatTf->position.z;
-                float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (dist < flee->fleeDistance && dist > 0.001f)
+                if (!threatTf || !SteeringDetail::IsFinite(threatTf->position) || !std::isfinite(flee->fleeDistance) ||
+                    flee->fleeDistance <= 0.0f)
                 {
-                    float step = speed * deltaTime;
-                    float ratio = step / dist;
-                    transform->position.x += dx * ratio;
-                    transform->position.y += dy * ratio;
-                    transform->position.z += dz * ratio;
+                    break;
                 }
-                // Face away from threat
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                const auto& position = transform->position;
+                const auto& threat = threatTf->position;
+                const float dist = Distance3D(position.x, position.y, position.z, threat.x, threat.y, threat.z);
+                if (dist < flee->fleeDistance)
+                {
+                    const float direction = entityId < flee->threatEntity ? -1.0f : 1.0f;
+                    const auto escape = SteeringBehaviors::Flee(position, threat, speed, {direction, 0, 0});
+                    const XMFLOAT3 next{position.x + escape.x * deltaTime, position.y + escape.y * deltaTime,
+                                        position.z + escape.z * deltaTime};
+                    if (SteeringDetail::IsFinite(next))
+                    {
+                        transform->position = next;
+                    }
+                }
+                const float dx = position.x - threat.x;
+                const float dz = position.z - threat.z;
+                faceDirection(dx, dz);
                 break;
             }
 
@@ -587,8 +618,7 @@ namespace Spark::AI
                 auto* point = Spark::CheckedCast<PointGenerator*>(gen);
                 float dx = point->targetX - transform->position.x;
                 float dz = point->targetZ - transform->position.z;
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                faceDirection(dx, dz);
                 float step = point->speed * deltaTime;
                 float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
                                              point->targetX, point->targetY, point->targetZ, step);
@@ -602,14 +632,16 @@ namespace Spark::AI
             case MovementType::Patrol:
             {
                 auto* patrol = Spark::CheckedCast<PatrolGenerator*>(gen);
-                if (patrol->waypoints.empty())
+                if (patrol->waypoints.empty() || patrol->currentIndex < 0 ||
+                    static_cast<size_t>(patrol->currentIndex) >= patrol->waypoints.size())
+                {
                     break;
-                int idx = patrol->currentIndex % static_cast<int>(patrol->waypoints.size());
+                }
+                const size_t idx = static_cast<size_t>(patrol->currentIndex);
                 const auto& wp = patrol->waypoints[idx];
                 float dx = wp[0] - transform->position.x;
                 float dz = wp[2] - transform->position.z;
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                faceDirection(dx, dz);
                 float step = patrol->speed * deltaTime;
                 float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z, wp[0],
                                              wp[1], wp[2], step);
@@ -638,8 +670,7 @@ namespace Spark::AI
                 auto* home = Spark::CheckedCast<HomeGenerator*>(gen);
                 float dx = home->homeX - transform->position.x;
                 float dz = home->homeZ - transform->position.z;
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                faceDirection(dx, dz);
                 float step = home->speed * deltaTime;
                 float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
                                              home->homeX, home->homeY, home->homeZ, step);
@@ -654,8 +685,10 @@ namespace Spark::AI
             {
                 auto* charge = Spark::CheckedCast<ChargeGenerator*>(gen);
                 auto* targetTf = world.GetComponent<Transform>(static_cast<entt::entity>(charge->target));
-                if (!targetTf)
+                if (!targetTf || !SteeringDetail::IsFinite(targetTf->position))
+                {
                     break;
+                }
                 float dist = Distance3D(transform->position.x, transform->position.y, transform->position.z,
                                         targetTf->position.x, targetTf->position.y, targetTf->position.z);
                 if (dist > charge->arrivalDist)
@@ -672,14 +705,20 @@ namespace Spark::AI
                 // Face the charge target
                 float dx = targetTf->position.x - transform->position.x;
                 float dz = targetTf->position.z - transform->position.z;
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                faceDirection(dx, dz);
                 break;
             }
 
             case MovementType::Spline:
             {
                 auto* spline = Spark::CheckedCast<SplineGenerator*>(gen);
+                if (!std::isfinite(spline->speed) || spline->speed <= 0.0f || !std::isfinite(spline->t) ||
+                    spline->t < 0.0f || spline->t > 1.0f ||
+                    !std::all_of(spline->controlPoints.begin(), spline->controlPoints.end(), [](const auto& point)
+                                 { return SteeringDetail::IsFinite({point[0], point[1], point[2]}); }))
+                {
+                    break;
+                }
                 int numPts = static_cast<int>(spline->controlPoints.size());
                 if (numPts < 2)
                     break;
@@ -688,13 +727,17 @@ namespace Spark::AI
                 int segments = numPts - 1;
                 float segLen = 1.0f / static_cast<float>(segments);
                 float step = (spline->speed * deltaTime) / (static_cast<float>(segments) * 2.0f); // approximate
+                if (!std::isfinite(step))
+                {
+                    break;
+                }
                 spline->t += step;
 
                 if (spline->t >= 1.0f)
                 {
                     if (spline->loop)
                     {
-                        spline->t -= 1.0f;
+                        spline->t = std::fmod(spline->t, 1.0f);
                     }
                     else
                     {
@@ -726,11 +769,14 @@ namespace Spark::AI
                 CatmullRom(spline->controlPoints[i0], spline->controlPoints[i1], spline->controlPoints[i2],
                            spline->controlPoints[i3], localT, newX, newY, newZ);
 
+                if (!SteeringDetail::IsFinite({newX, newY, newZ}))
+                {
+                    break;
+                }
                 // Face movement direction
                 float dx = newX - transform->position.x;
                 float dz = newZ - transform->position.z;
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                faceDirection(dx, dz);
 
                 transform->position.x = newX;
                 transform->position.y = newY;
@@ -744,8 +790,7 @@ namespace Spark::AI
                 auto* wp = Spark::CheckedCast<WaypointGenerator*>(gen);
                 float dx = wp->targetX - transform->position.x;
                 float dz = wp->targetZ - transform->position.z;
-                if (std::abs(dx) > 0.01f || std::abs(dz) > 0.01f)
-                    transform->rotation.y = std::atan2(dx, dz) * MathUtils::RAD_TO_DEG;
+                faceDirection(dx, dz);
                 float step = wp->speed * deltaTime;
                 float remaining = MoveToward(transform->position.x, transform->position.y, transform->position.z,
                                              wp->targetX, wp->targetY, wp->targetZ, step);

@@ -5,10 +5,10 @@ and a rear wing. The grandstand uses stepped steel supports and alternating benc
 The start gantry carries five pairs of signals above the grid.
 
 `RacingTrackSystem::PlaceTrackKit` aligns the gantry, stands, tyre walls and pit apron with the
-finish segment. Three display cars sit off the driving line. The live grid uses the same chassis
-with per-vehicle colours and headings. `RacingCameraSystem` frames the chase from 13 metres behind
+finish segment. Three display cars sit off the driving line. `RacingCameraSystem` frames the chase from 13 metres behind
 and 5.5 metres above the target. Track changes clear the old set. Checkpoint triggers and vehicle
 physics remain separate from the exported collision proxies.
+A second timing bridge spans the straight. The prototype sits on the raised service apron with its axles along local X.
 
 ## Mesh inventory
 
@@ -21,6 +21,9 @@ physics remain separate from the exported collision proxies.
 | `tyre_stack` | 0.64 × 1.198 × 0.657 | 1024 / 1200 | 368 | hull, 116 / 200 |
 | `race_car` | 2.159 × 1.204 × 4.105 | 2232 / 2600 | 802 | hull, 180 / 200 |
 | `grandstand` | 12 × 4.69 × 5.08 | 1212 / 1400 | 436 | box, 12 / 200 |
+| `racing_start_finish_timing_gantry` | 15.673 × 7.33 × 2.4 | 3828 / 9000 | 1318 | box, 12 / 200 |
+| `racing_pit_lane_service_bay` | 8.4 × 4.656 × 6 | 1380 / 6500 | 496 | box, 12 / 200 |
+| `racing_aero_prototype_car` | 2.32 × 1.4 × 5.025 | 3300 / 8500 | 1188 | hull, 176 / 200 |
 
 ## Authoring and validation
 

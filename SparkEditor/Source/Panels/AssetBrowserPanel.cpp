@@ -7,6 +7,7 @@
 
 #include "AssetBrowserPanel.h"
 #include "AssetBrowserPathUtils.h"
+#include "AssetImportDirectory.h"
 #include "../AssetPipeline/EditorAssetDrag.h"
 
 #include "Graphics/GraphicsEngine.h"
@@ -42,29 +43,6 @@ namespace SparkEditor
             return ec ? std::string{} : PathToUtf8(canonical);
         }
 
-        bool IsContainedPath(const fs::path& root, const fs::path& candidate)
-        {
-            std::error_code ec;
-            const fs::path canonicalRoot = fs::weakly_canonical(root, ec);
-            if (ec)
-                return false;
-
-            const fs::path canonicalCandidate = fs::weakly_canonical(candidate, ec);
-            if (ec)
-                return false;
-
-            const fs::path relative = fs::relative(canonicalCandidate, canonicalRoot, ec);
-            if (ec || relative.is_absolute())
-                return false;
-
-            for (const auto& component : relative)
-            {
-                if (component == "..")
-                    return false;
-            }
-            return true;
-        }
-
         std::vector<fs::path> ChildDirectories(const fs::path& folder)
         {
             std::vector<fs::path> directories;
@@ -75,7 +53,9 @@ namespace SparkEditor
                 std::error_code typeError;
                 const fs::file_status linkStatus = it->symlink_status(typeError);
                 if (!typeError && !fs::is_symlink(linkStatus) && it->is_directory(typeError) && !typeError)
+                {
                     directories.push_back(it->path());
+                }
             }
             std::sort(directories.begin(), directories.end(), [](const fs::path& lhs, const fs::path& rhs)
                       { return PathToUtf8(lhs.filename()) < PathToUtf8(rhs.filename()); });
@@ -92,7 +72,7 @@ namespace SparkEditor
         return true;
     }
 
-    void AssetBrowserPanel::Update(float deltaTime)
+    void AssetBrowserPanel::Update(float)
     {
         // Update asset browser logic
     }
@@ -102,7 +82,7 @@ namespace SparkEditor
         std::cout << "Shutting down Asset Browser panel\n";
     }
 
-    bool AssetBrowserPanel::HandleEvent(const std::string& eventType, void* eventData)
+    bool AssetBrowserPanel::HandleEvent(const std::string&, void*)
     {
         return false;
     }
@@ -110,7 +90,13 @@ namespace SparkEditor
     bool AssetBrowserPanel::OpenAsset(const std::string& filePath)
     {
         std::error_code error;
-        const auto path = std::filesystem::weakly_canonical(PathFromUtf8(filePath), error);
+        const auto candidate = PathFromUtf8(filePath);
+        if (!IsContainedByProject(candidate))
+        {
+            SetOperationResult(false, "Cannot open an asset outside the active project");
+            return false;
+        }
+        const auto path = std::filesystem::weakly_canonical(candidate, error);
         if (error || !IsContainedByProject(path) || !std::filesystem::is_regular_file(path, error) || error)
         {
             SetOperationResult(false, "Cannot open an asset outside the active project or a missing file");
@@ -155,6 +141,12 @@ namespace SparkEditor
         m_currentFolder.clear();
         m_assets.clear();
         m_folders.clear();
+        m_assetHealth.clear();
+        m_searchBuffer[0] = '\0';
+        for (auto& chip : m_typeChips)
+        {
+            chip.active = false;
+        }
         m_selectedAsset.clear();
         m_lastOperationMessage.clear();
         m_lastOperationSucceeded = false;
@@ -163,7 +155,8 @@ namespace SparkEditor
     bool AssetBrowserPanel::NavigateToFolder(const std::string& folderPath)
     {
         std::error_code ec;
-        const std::string canonical = CanonicalDirectoryString(PathFromUtf8(folderPath), ec);
+        const auto candidate = PathFromUtf8(folderPath);
+        const std::string canonical = IsContainedByProject(candidate) ? CanonicalDirectoryString(candidate, ec) : "";
         if (canonical.empty() || !IsContainedByProject(PathFromUtf8(canonical)))
         {
             SetOperationResult(false, "Cannot leave the active project's Assets folder");
@@ -184,24 +177,32 @@ namespace SparkEditor
         std::string rootLabel = std::string(ICON_FA_FOLDER) + "  Assets";
         ImGuiTreeNodeFlags rootFlags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow;
         if (m_currentFolder == m_projectPath && !m_projectPath.empty())
+        {
             rootFlags |= ImGuiTreeNodeFlags_Selected;
+        }
 
         const bool rootOpen = ImGui::TreeNodeEx((rootLabel + "###asset_root").c_str(), rootFlags);
         if (ImGui::IsItemClicked() && HasValidProjectRoot())
+        {
             NavigateToFolder(m_projectPath);
+        }
 
         if (rootOpen)
         {
             if (HasValidProjectRoot())
             {
                 for (const auto& folder : ChildDirectories(PathFromUtf8(m_projectPath)))
+                {
                     RenderFolderNode(folder);
+                }
             }
             ImGui::TreePop();
         }
 
         if (!HasValidProjectRoot())
+        {
             ImGui::TextDisabled("Open a project to browse assets");
+        }
 
         ImGui::EndChild();
     }
@@ -209,7 +210,9 @@ namespace SparkEditor
     void AssetBrowserPanel::RenderFolderNode(const std::filesystem::path& folderPath)
     {
         if (!IsContainedByProject(folderPath))
+        {
             return;
+        }
 
         const auto children = ChildDirectories(folderPath);
         const bool isCurrentFolder = PathFromUtf8(m_currentFolder) == folderPath;
@@ -218,18 +221,26 @@ namespace SparkEditor
 
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
         if (children.empty())
+        {
             flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        }
         if (isCurrentFolder)
+        {
             flags |= ImGuiTreeNodeFlags_Selected;
+        }
 
         const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
         if (ImGui::IsItemClicked())
+        {
             NavigateToFolder(PathToUtf8(folderPath));
+        }
 
         if (open && !children.empty())
         {
             for (const auto& child : children)
+            {
                 RenderFolderNode(child);
+            }
             ImGui::TreePop();
         }
     }
@@ -238,11 +249,14 @@ namespace SparkEditor
     {
         m_assets.clear();
         m_folders.clear();
+        m_assetHealth.clear();
 
         try
         {
             if (!HasValidProjectRoot())
+            {
                 return;
+            }
 
             if (!IsContainedByProject(PathFromUtf8(m_currentFolder)) ||
                 !std::filesystem::is_directory(PathFromUtf8(m_currentFolder)))
@@ -253,9 +267,12 @@ namespace SparkEditor
 
             for (const auto& entry : std::filesystem::directory_iterator(PathFromUtf8(m_currentFolder)))
             {
-                if (entry.is_regular_file())
+                if (entry.is_regular_file() && IsContainedByProject(entry.path()))
                 {
-                    m_assets.push_back(PathToUtf8(entry.path()));
+                    const auto asset = PathToUtf8(entry.path());
+                    m_assets.push_back(asset);
+                    m_assetHealth.emplace(
+                        asset, AssetBrowserDetail::InspectAssetHealth(PathFromUtf8(m_projectPath), entry.path()));
                 }
                 else if (!entry.is_symlink() && entry.is_directory() && IsContainedByProject(entry.path()))
                 {
@@ -345,7 +362,12 @@ namespace SparkEditor
 
         try
         {
-            std::filesystem::copy_file(sourcePath, destPath, std::filesystem::copy_options::none);
+            const AssetBrowserDetail::AssetImportDirectory destination(PathFromUtf8(m_projectPath), destDir);
+            if (!destination.CopyNew(sourcePath, destPath.filename()))
+            {
+                SetOperationResult(false, "Import failed: cannot safely copy to the destination");
+                return false;
+            }
             if (m_graphics)
             {
                 // std::filesystem::path::string() uses the active Windows code
@@ -354,7 +376,9 @@ namespace SparkEditor
                 // API boundary.
                 const std::string destinationUtf8 = PathToUtf8(destPath);
                 if (!destinationUtf8.empty())
+                {
                     m_graphics->InvalidateBasicTexture(destinationUtf8);
+                }
 
                 std::string extension = PathToUtf8(destPath.extension());
                 std::transform(extension.begin(), extension.end(), extension.begin(),
@@ -373,7 +397,9 @@ namespace SparkEditor
                         const std::string relativeUtf8 = PathToUtf8(projectRelative);
                         const std::string projectRootUtf8 = PathToUtf8(projectRoot);
                         if (!relativeUtf8.empty() && !projectRootUtf8.empty())
+                        {
                             m_graphics->InvalidateBasicMaterial(relativeUtf8, projectRootUtf8);
+                        }
                     }
                 }
             }
@@ -396,7 +422,9 @@ namespace SparkEditor
     bool AssetBrowserPanel::HasValidProjectRoot() const
     {
         if (m_projectPath.empty())
+        {
             return false;
+        }
         std::error_code ec;
         const std::string canonical = CanonicalDirectoryString(PathFromUtf8(m_projectPath), ec);
         return !canonical.empty() && PathFromUtf8(canonical) == PathFromUtf8(m_projectPath);
@@ -404,7 +432,7 @@ namespace SparkEditor
 
     bool AssetBrowserPanel::IsContainedByProject(const std::filesystem::path& candidate) const
     {
-        return HasValidProjectRoot() && IsContainedPath(PathFromUtf8(m_projectPath), candidate);
+        return HasValidProjectRoot() && AssetBrowserDetail::IsConfinedAssetPath(PathFromUtf8(m_projectPath), candidate);
     }
 
     void AssetBrowserPanel::SetOperationResult(bool succeeded, std::string message)

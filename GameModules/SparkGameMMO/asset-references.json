@@ -10,6 +10,24 @@
       "provenanceRule": "mmo-blender-kit"
     },
     {
+      "path": "Assets/Models/MMO/Kit/mmo_grand_aether_portal.obj",
+      "sha256": "3655e5734ce9b01fa0f17a67484bddcb95d292b553e13174a6eca55f5601777c",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/mmo_guild_herald_pavilion.obj",
+      "sha256": "7a9e8434e6c83a719bfdbdf4e938ed1ddb9e8105d0df310936ae9fa0cf860884",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/mmo_skyship_mooring_pylon.obj",
+      "sha256": "d2428da2de86f93991128dd73cc12566bf1404fb4a98ddc3dda6006ec256f2ae",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
       "path": "Assets/Models/MMO/Kit/plaza_lamp.obj",
       "sha256": "36336d9c179ed5cea782785519fd32bba6e525f1343a2948efbf8545de2ea912",
       "kind": "Blender kit prop (OBJ + MTL)",

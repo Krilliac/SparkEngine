@@ -101,10 +101,10 @@ void* PhysicsSystem::CreateCollisionShape(const CollisionShapeDesc& desc)
         }
         else
         {
-            float samples = static_cast<float>(desc.heightfieldSamples);
+            const float sampleCount = static_cast<float>(samples);
             JPH::HeightFieldShapeSettings hfSettings(
                 desc.heightfieldData.data(), JPH::Vec3::sZero(),
-                JPH::Vec3(desc.dimensions.x / samples, desc.heightfieldScale, desc.dimensions.z / samples),
+                JPH::Vec3(desc.dimensions.x / sampleCount, desc.heightfieldScale, desc.dimensions.z / sampleCount),
                 desc.heightfieldSamples);
             auto result = hfSettings.Create();
             if (!result.HasError())

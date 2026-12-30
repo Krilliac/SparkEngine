@@ -15,6 +15,11 @@ All pieces are original procedural geometry authored with Blender 5.2.1 LTS unde
 | `hearth_brazier` | 0.700 x 1.160 x 0.700 | 768 / 1400 | 264 | hull, 124 |
 | `oath_altar` | 1.900 x 1.300 x 1.200 | 624 / 2000 | 218 | hull, 76 |
 | `village_cottage` | 3.480 x 3.635 x 3.560 | 2448 / 3200 | 774 | hull, 120 |
+| `rpg_citadel_gatehouse` | 9.920 x 8.580 x 3.850 | 3984 / 5200 | 1419 | hull, 116 |
+| `rpg_sunspire_gazebo` | 5.460 x 5.910 x 5.460 | 3084 / 4000 | 1080 | hull, 128 |
+| `rpg_blacksmith_forge_hearth` | 5.071 x 3.785 x 2.655 | 2288 / 3400 | 818 | hull, 144 |
+
+The smithy faces the village road with a horn anvil, hot billet, bellows and a rack of blades. Beyond it, an octagonal arcade carries the sunspire dome. The raised portcullis and gallery frame the road between the citadel towers. `RPGLandmarks::Layout` places these pieces in the live showcase. The gatehouse and gazebo hulls cover the spaces between their supports, so they cannot serve as walkable interiors.
 
 Exports are in `Assets/Models/RPG/Kit/`. Each prop has source, `_lod1` and `_collision` OBJ/MTL pairs with UVs and normals. Exports use metres, +Y up, front +Z and a ground-contact centre pivot. `rpg_kit.blend` retains every prop as an editable collection. `provenance.json` binds the author script, shared library, blend source, exports and license by SHA-256. `preview.png` shows every collection in a fixed Workbench diorama and is outside the provenance hash contract.
 

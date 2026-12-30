@@ -4,6 +4,7 @@
  */
 
 #include "RPGWorldSetup.h"
+#include "RPGLandmarks.h"
 #include "NPC/RPGNPCSystem.h"
 #include <Spark/NativeDiagnostics.h>
 #include <Spark/NativeTypes.h>
@@ -277,8 +278,8 @@ namespace RPG
         };
 
         // Main showcase camera framed so the 3D diorama sits clearly on the center/right beside the RPG HUD.
-        const float cameraPosition[3] = {-3.5f, 5.35f, -10.2f};
-        const float cameraRotation[3] = {14.8f, 19.8f, 0.0f};
+        const float cameraPosition[3] = {-6.5f, 8.2f, -18.0f};
+        const float cameraRotation[3] = {9.78f, 15.98f, 0.0f};
         const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
         m_showcaseCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(
             *world, "RPG_ShowcaseCamera", cameraPosition, cameraRotation, 55.0f, 0.2f, 500.0f);
@@ -331,6 +332,13 @@ namespace RPG
             spawnMesh(side < 0 ? "RPG_HearthWest" : "RPG_HearthEast", "Assets/Models/RPG/Kit/hearth_brazier.obj",
                       {1.05f + side * 3.35f, 0, -1.85f}, {0, 12.0f * side, 0}, {1.16f, 1.16f, 1.16f},
                       {1, 0.68f, 0.37f, 1}, 0.36f);
+        }
+
+        // Warm forge, cool copper colonnade and blue stone skyline form three depth layers.
+        for (const auto& prop : RPGLandmarks::Layout)
+        {
+            spawnMesh(prop.name, prop.path, {prop.x, prop.y, prop.z}, {0, prop.yaw, 0},
+                      {prop.scale, prop.scale, prop.scale}, {prop.r, prop.g, prop.b, 1}, prop.emissive);
         }
 
         // Hero silhouette (royal blue tunic + gold crown/helm).

@@ -19,6 +19,7 @@ from pathlib import Path
 import sys
 
 import bpy
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spark_kit  # noqa: E402
@@ -272,6 +273,116 @@ def field_rover(kit):
                      collision_cap=COLLISION_CAP)
 
 
+def structural_member(kit, name, start, end, radius, mat="steel", segments=8):
+    """Add a closed cylindrical member between authored points on Blender's main thread."""
+    a, b = Vector(start), Vector(end)
+    kit.cylinder(name, radius, (b - a).length, (a + b) / 2, mat, segments,
+                 rotation=(b - a).to_track_quat('Z', 'Y').to_euler())
+
+
+def phased_radar_array(kit):
+    """Octagonal foundation, exposed azimuth yoke and a ribbed parabolic radar reflector."""
+    prism(kit, "Radar foundation", 4.8, 0.0, 0.32, "composite", bevel=0.05)
+    prism(kit, "Radar safety skirt", 3.8, 0.32, 0.5, "orange")
+    kit.cylinder("Azimuth bearing", 1.4, 0.35, (0, 0, 0.68), "night", 24)
+    kit.ring("Azimuth bearing track", 1.44, 1.26, 0.1, (0, 0, 0.9), "steel", 24)
+    kit.box("Drive cabinet", (1.4, 1.2, 1.25), (0, 0, 1.55), "olive", bevel=0.06)
+    for x in (-1.1, 1.1):
+        kit.extrude("Elevation fork", [(-0.28, 1.0), (0.35, 1.0), (0.23, 3.8), (-0.18, 3.8)],
+                    0.4, (x, 0, 0), "steel", bevel=0.04)
+        kit.cylinder("Dish elevation trunnion", 0.34, 0.55, (x, 0, 3.55), "orange", 16,
+                     rotation=(0, HALF_PI, 0))
+    tilt, origin = -0.65, Vector((0, 0, 4.0))
+    rotation = Matrix.Rotation(tilt, 4, 'X')
+    profile = [(0.1, 0), (0.5, 0.04), (1.1, 0.2), (1.7, 0.48), (2.0, 0.7),
+               (2.06, 0.66), (1.74, 0.4), (1.1, 0.12), (0.5, -0.04), (0.1, -0.08)]
+    kit.lathe("Parabolic reflector", profile, origin, "composite", 32, rotation=(tilt, 0, 0))
+    rim = origin + rotation @ Vector((0, 0, 0.68))
+    kit.torus("Reflector rolled rim", 2.04, 0.045, rim, "orange", 32, 5, (tilt, 0, 0))
+    for index in range(8):
+        angle = 2 * math.pi * index / 8
+        points = [origin + rotation @ Vector((r * math.cos(angle), r * math.sin(angle), z - 0.06))
+                  for r, z in ((0.12, -0.08), (0.55, -0.03), (1.1, 0.12), (1.74, 0.4), (2.04, 0.66))]
+        for a, b in zip(points, points[1:]):
+            structural_member(kit, "Parabolic dish rib", a, b, 0.035, "steel")
+    feed = origin + rotation @ Vector((0, 0, 1.3))
+    for angle in (0, 2 * math.pi / 3, 4 * math.pi / 3):
+        edge = origin + rotation @ Vector((1.9 * math.cos(angle), 1.9 * math.sin(angle), 0.65))
+        structural_member(kit, "Feedhorn support", edge, feed, 0.035)
+    kit.cylinder("Receiver feedhorn", 0.16, 0.3, feed, "night", 12, radius_top=0.1, rotation=(tilt, 0, 0))
+    for x in (-1.8, 1.8):
+        kit.box("Radar stabilizer", (0.3, 2.5, 0.3), (x, 0, 0.65), "olive", bevel=0.04)
+        kit.box("Hazard beacon pedestal", (0.28, 0.28, 0.55), (x, -1, 1.0), "night", bevel=0.03)
+        kit.cylinder("Hazard beacon", 0.1, 0.18, (x, -1, 1.36), "orange", 12)
+    stencil_id(kit, "Radar unit code", 0, 0.61, 1.6, "orange", scale=2)
+    kit.export_asset("tf_phased_radar_array", triangle_budget=6500, lod_ratio=0.34,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def dropship_landing_beacon_pad(kit):
+    """Armoured hexagonal landing apron with approach lamps and an exposed fuel manifold."""
+    kit.cylinder("Hex apron foundation", 4.6, 0.26, (0, 0, 0.13), "composite", 6)
+    kit.cylinder("Armoured hex deck", 4.35, 0.14, (0, 0, 0.33), "olive", 6)
+    kit.ring("Landing target ring", 2.65, 2.5, 0.025, (0, 0, 0.415), "orange", 48)
+    for x in (-0.65, 0.65):
+        kit.box("Landing H upright", (0.2, 2.4, 0.03), (x, 0, 0.42), "orange")
+    kit.box("Landing H crossbar", (1.3, 0.22, 0.03), (0, 0, 0.42), "orange")
+    for index in range(6):
+        angle = index * math.pi / 3
+        x, y = 4.05 * math.cos(angle), 4.05 * math.sin(angle)
+        kit.box("Deck radial seam", (1.25, 0.04, 0.035), (3.42 * math.cos(angle), 3.42 * math.sin(angle), 0.42),
+                "night", rotation=(0, 0, angle))
+        kit.cylinder("Beacon socket", 0.2, 0.16, (x, y, 0.48), "night", 8)
+        kit.cylinder("Approach beacon", 0.11, 0.18, (x, y, 0.65), "orange", 12)
+        for offset in (-0.17, 0.17):
+            kit.box("Corner hazard tab", (0.12, 0.4, 0.025), (x + offset, y, 0.425), "orange",
+                    rotation=(0, 0, angle))
+    kit.box("Fuel manifold enclosure", (2.3, 0.7, 0.8), (0, -3.25, 0.8), "night", bevel=0.06)
+    kit.box("Fuel manifold cover", (2.4, 0.85, 0.12), (0, -3.25, 1.26), "olive", bevel=0.04)
+    for x in (-0.8, 0, 0.8):
+        kit.cylinder("Fuel riser", 0.09, 0.7, (x, -2.91, 0.76), "steel", 10)
+        kit.torus("Fuel isolation wheel", 0.15, 0.035, (x, -2.85, 1.03), "orange", 12, 5,
+                  rotation=(HALF_PI, 0, 0))
+    for side in (-1, 1):
+        kit.box("Approach ramp", (1.25, 1.1, 0.16), (side * 1.5, 3.2, 0.08), "composite", bevel=0.04)
+        kit.box("Ramp centre stripe", (0.14, 1.0, 0.025), (side * 1.5, 3.2, 0.17), "orange")
+    kit.export_asset("tf_dropship_landing_beacon_pad", triangle_budget=4200, lod_ratio=0.34,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def twin_aa_turret_emplacement(kit):
+    """Twin elevated autocannons on an armoured cupola with paired ammunition drums."""
+    prism(kit, "AA emplacement foundation", 4.8, 0, 0.3, "composite", bevel=0.05)
+    kit.cylinder("Turret traverse bearing", 1.65, 0.3, (0, 0, 0.45), "night", 24)
+    kit.ring("Traverse hazard band", 1.68, 1.53, 0.09, (0, 0, 0.66), "orange", 24)
+    kit.extrude("Angled turret cupola", [(-1.5, 0.65), (1.5, 0.65), (1.18, 1.8), (0.65, 2.15),
+                                         (-0.95, 2.15), (-1.4, 1.65)],
+                2.35, (0, 0, 0), "olive", bevel=0.06)
+    for side in (-1, 1):
+        x = side * 0.65
+        kit.box("Gun elevation cradle", (0.52, 1.3, 0.5), (x, 0.4, 1.95), "composite", bevel=0.05)
+        a, b = (x, 0.45, 2.1), (x, 3.1, 3.55)
+        structural_member(kit, "Elevated autocannon barrel", a, b, 0.095, "steel", 12)
+        axis = (Vector(b) - Vector(a)).normalized()
+        structural_member(kit, "Barrel cooling sleeve", Vector(a) + axis * 0.25,
+                          Vector(a) + axis * 1.3, 0.17, "night", 12)
+        muzzle = Vector(b) + axis * 0.15
+        kit.ring("Open muzzle brake", 0.17, 0.10, 0.3, muzzle, "composite", 12,
+                 rotation=axis.to_track_quat('Z', 'Y').to_euler())
+        kit.cylinder("Ammunition drum", 0.55, 0.65, (side * 1.45, -0.2, 1.65), "night", 16,
+                     rotation=(0, HALF_PI, 0))
+        kit.ring("Ammo drum retaining band", 0.57, 0.5, 0.12, (side * 1.6, -0.2, 1.65), "orange", 16,
+                 rotation=(0, HALF_PI, 0))
+        kit.box("Cupola side armour", (0.18, 1.5, 0.6), (side * 1.45, -0.3, 1.0), "composite", bevel=0.04)
+    kit.cylinder("Target acquisition mast", 0.06, 0.8, (0, -0.65, 2.5), "steel", 8)
+    kit.sphere("Target acquisition radome", 0.28, (0, -0.65, 3.0), "composite", 12, 6)
+    kit.box("Optical range finder", (0.65, 0.28, 0.2), (0, 1.22, 1.8), "night", bevel=0.03)
+    for x in (-0.2, 0.2):
+        kit.cylinder("Optical lens", 0.07, 0.04, (x, 1.38, 1.8), "orange", 12, rotation=(HALF_PI, 0, 0))
+    kit.export_asset("tf_twin_aa_turret_emplacement", triangle_budget=4700, lod_ratio=0.34,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -284,7 +395,8 @@ def main():
     kit = ActionKit(args.repo, "SparkGameMMOFPS", __file__, PALETTE, short="MMOFPS")
     kit.blend_path = kit.art_dir / "mmofps_kit.blend"
     for build in (supply_drop_pod, deployable_barricade, comms_relay, vehicle_pad,
-                  outpost_bunker, defense_turret, energy_barrier, field_rover):
+                  outpost_bunker, defense_turret, energy_barrier, field_rover,
+                  phased_radar_array, dropship_landing_beacon_pad, twin_aa_turret_emplacement):
         build(kit)
     check_lod_limits(kit)
     kit.save_blend()
@@ -292,7 +404,10 @@ def main():
     layout = {"supply_drop_pod": (4.82, -0.5, 0, 15), "deployable_barricade": (4.21, 2.6, 0, 20),
               "comms_relay": (1.82, -2.04, 0, -12), "vehicle_pad": (0.35, 2.6, 0, 0),
               "outpost_bunker": (-2.58, -2.48, 0, -10), "defense_turret": (-3.43, 1.43, 0, -31),
-              "energy_barrier": (-4.61, 4.12, 0, -22), "field_rover": (0.51, 2.51, 0.18, -29)}
+              "energy_barrier": (-4.61, 4.12, 0, -22), "field_rover": (0.51, 2.51, 0.18, -29),
+              "tf_phased_radar_array": (-6.5, -8, 0, -10),
+              "tf_dropship_landing_beacon_pad": (5.2, -7.2, 0, 0),
+              "tf_twin_aa_turret_emplacement": (-8.7, 2.4, 0, 33)}
     studio_preview(kit, layout, 25, 12, (0.32, 0.3, 0.26))
 
 

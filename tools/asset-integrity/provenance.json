@@ -447,6 +447,12 @@
         "Audio/RPG/Music/rpg_forest.wav": "486ab2c98015de693595b523dd1cfbeae2df092eb402fae5e2f4cf087ce9bfd7",
         "Audio/RPG/Music/rpg_victory.wav": "f7191d14d41f42429684e9894cbfe11fffd8b5f494aae3d6ea357d7244dea35c",
         "Audio/RPG/Music/rpg_village.wav": "5a23d844f788aff4ea400896daf8a8989831d5c613dc558cc7fa545e6ad24cfb",
+        "Audio/RTS/Music/battle_music.wav": "c995c33eccbb7d66c80000e2577efca85e7605e40ffe1e23f0812c17a7aa04be",
+        "Audio/RTS/Music/defeat.wav": "ebe57c25fe075c656cf86442e85a3327577633b65d8e4759097618ee3baa5edb",
+        "Audio/RTS/Music/faction_1_theme.wav": "078df7ac626e1c4e91b92ed3fb0de1a0015c0dc6f719779e5d5d4a55e62f1da0",
+        "Audio/RTS/Music/faction_2_theme.wav": "8fc22eba6164a3e0e1b645cfca0c5c4fefc1c27eb26a893a8b699408253fcc97",
+        "Audio/RTS/Music/faction_3_theme.wav": "c5da8f1397b9ef196bd8107302b9b0384f45ec22fe335a74621cda76e38d0cb7",
+        "Audio/RTS/Music/victory.wav": "e86fb96eabd3d5906a443519e573f6138b01c2a8d6c3a340c08cab541b6150bc",
         "Audio/Racing/Music/countdown.wav": "a7b4492828f45bedf14463d829828d0ac75823d7dea127f5e21b63b4ca709250",
         "Audio/Racing/Music/defeat.wav": "718dbaa319a862609066312610b15419095f12c4129c24dd843b2b4e60b908a3",
         "Audio/Racing/Music/final_lap.wav": "6dda32692f4ba0663f97a30b4649cbdb22f61e9f69fedbc45bb30240b57ad88e",
@@ -454,12 +460,71 @@
         "Audio/Racing/Music/race_track_02.wav": "6cb62e93967bdb717165d0fabbf01495d7a90e55269cd317ab8ebe07e1659f04",
         "Audio/Racing/Music/racing_menu.wav": "521c6b953b1ec94cef4dc018b5f63944cc0a49d4eb65184b275f67dd8502a603",
         "Audio/Racing/Music/victory.wav": "21bd325e23bfe92da5fd3df5f38dbd85a42b643198aecd2deeb9f0a2d16e818f",
-        "Audio/RTS/Music/battle_music.wav": "c995c33eccbb7d66c80000e2577efca85e7605e40ffe1e23f0812c17a7aa04be",
-        "Audio/RTS/Music/defeat.wav": "ebe57c25fe075c656cf86442e85a3327577633b65d8e4759097618ee3baa5edb",
-        "Audio/RTS/Music/faction_1_theme.wav": "078df7ac626e1c4e91b92ed3fb0de1a0015c0dc6f719779e5d5d4a55e62f1da0",
-        "Audio/RTS/Music/faction_2_theme.wav": "8fc22eba6164a3e0e1b645cfca0c5c4fefc1c27eb26a893a8b699408253fcc97",
-        "Audio/RTS/Music/faction_3_theme.wav": "c5da8f1397b9ef196bd8107302b9b0384f45ec22fe335a74621cda76e38d0cb7",
-        "Audio/RTS/Music/victory.wav": "e86fb96eabd3d5906a443519e573f6138b01c2a8d6c3a340c08cab541b6150bc"
+        "Audio/Showcase/blank_3d.wav": "e403aac8e08dfe3abcb5febadddd6f372fc4c5b5e053b723299d06d9d81368ba",
+        "Audio/Showcase/empty_project.wav": "6bcf5ccb71d48e270562ae79f5d0e985945a017fb73fc39e85ac28a58aaabd75",
+        "Audio/Showcase/fps_starter.wav": "d4ec3c471278dc74716e707879dd924cf477b75097c07e58e5a71d4ddb25f1db",
+        "Audio/Showcase/mmo_starter.wav": "6ef826a65a6fcc9882ffdb1cdc7c65b51d3969f87ed140b08f2695ba4c80c9df",
+        "Audio/Showcase/multiplayer_arena.wav": "da639cdfc50efd54c5fd87c7ee6ecbe781e1079bb56c0bb4d08cfd8917bf9028",
+        "Audio/Showcase/platformer_kit.wav": "219a7d8ac5ee29603b0e51790efa43f7ddb95da8e0a24c5463bf3047f35eb0ac",
+        "Audio/Showcase/rpg_starter.wav": "56ad60d51e93cbcfb545169ede2a8781d0dd01a5414f7ca6905d5c1dc59a0cd0",
+        "Audio/Showcase/third_person_starter.wav": "644990c1ef52a1188e9727022087d17f675d5965afb80ab5a9e1a918ca29cfca",
+        "Audio/Showcase/top_down_starter.wav": "96aff37f249cfc8caaa847e713f04c3ffa1fbc2ff4fd464f3a8c58db4d35ea31"
+      }
+    },
+    {
+      "id": "wave11-pbr-showcase-generator",
+      "license": "CC0-1.0",
+      "provenance": "Repository-original procedural PBR textures and material JSON definitions emitted by tools/pbr/generate_showcase.py via tools/generate_default_assets.py (CC0-1.0); bytes reproduce deterministically and are hash-bound",
+      "evidence": [
+        "tools/pbr/generate_showcase.py",
+        "tools/generate_default_assets.py"
+      ],
+      "files": {
+        "Materials/arcane_runed_basalt.json": "7a445687c94a66c693c397d00e58e63c7cf9f45980a45b73ace87369c1d44325",
+        "Materials/forged_trim_bronze.json": "9a6799d71b453a505bb2132c87844a68ef626b1fe000c793e9a6ca7670d869c0",
+        "Materials/frontier_timber_plank.json": "eb1c2bbf9d866240a5b5a963444697f75f97e5aa9b598432b139f9560263627a",
+        "Materials/racing_asphalt_curb.json": "41acf110ca25bb46030931d3f033f231770a56aaf5f7baa9c69640d42c64a3d9",
+        "Materials/tactical_carbon_plate.json": "24f9c7202e269301f6ec2a74933fb16cb17fa6df94e5b5fceb64ccbe7ef5719c",
+        "Materials/weathered_ashlar_stone.json": "9fa577866bb1afc6ee530630e87e58b73da3ccb0e7f801804c20f6c7aff42288",
+        "Textures/PBR/arcane_runed_basalt_albedo.png": "3f70b52393bb3f398ec199db1221022167aacb39d18eb864b34f604298d43b56",
+        "Textures/PBR/arcane_runed_basalt_emissive.png": "a31de364d61b66013f234357e37568b905fa81e8bd873d4fbdeea9d72ce5978c",
+        "Textures/PBR/arcane_runed_basalt_normal.png": "ac55407132da345e3efb82b703e98f9a9966a0a1ce77bb12d632bb256107dee0",
+        "Textures/PBR/arcane_runed_basalt_orm.png": "bd6678f12d10bd85c12440813c00b16da25fbedc216d72fa94e5a77c1e52a55b",
+        "Textures/PBR/forged_trim_bronze_albedo.png": "f6a66537a295170a7a089fe525d66d4bdd150e213a01511d2c0204114e897567",
+        "Textures/PBR/forged_trim_bronze_normal.png": "ae9dbb69d3883c67b9cf90a6969dab14dd1e75778d118421c0099c41855e784c",
+        "Textures/PBR/forged_trim_bronze_orm.png": "7c4ac0acb9b07c8a178313b6e60d7f2843ac758a11cbf60e7f1e2267c0d57fe0",
+        "Textures/PBR/frontier_timber_plank_albedo.png": "8a2b8f6cd80e9f686421d6c0d262476b1549101e0353d9d38af262b981b8fb8b",
+        "Textures/PBR/frontier_timber_plank_normal.png": "c71936c7ed923252a72a45b1f870d7ebd140ac3100581e90a52d1a74e0815792",
+        "Textures/PBR/frontier_timber_plank_orm.png": "13e463847ad92434b3b6094fac155c6070a461a4cb41744c82c5ebdb020459c9",
+        "Textures/PBR/racing_asphalt_curb_albedo.png": "8b77de019ef64f6c38fd539b868da2cdfe294e7169b9558a6c15e8a87cb391f8",
+        "Textures/PBR/racing_asphalt_curb_normal.png": "09618f15fa61b1fc3bc732a95f5a1ffa1dcf62314b1a743c8709db12f818baa1",
+        "Textures/PBR/racing_asphalt_curb_orm.png": "047698fe13fb4e6dd33103798ae47a0a0303403c2d0b73e3c51ef87880af6ef3",
+        "Textures/PBR/tactical_carbon_plate_albedo.png": "8ecda87f54fd539c887febc2f5b93139f80095e232a2eca070709bffc1b6f62d",
+        "Textures/PBR/tactical_carbon_plate_normal.png": "1fdc59c9e15b8659dc18fd1165cb91bc5d3175978c3383ec24e607c6b8be68ef",
+        "Textures/PBR/tactical_carbon_plate_orm.png": "e5a4be5990506875918657ac4c107b7518ae01c51cace7b01571317e45ac6583",
+        "Textures/PBR/weathered_ashlar_stone_albedo.png": "080a07b4dfac256b1221546e52154511154d5120791982b308e7bcf795e94e19",
+        "Textures/PBR/weathered_ashlar_stone_normal.png": "b1894ee86814b68629c2b748a21da15ecb5cc7be00271dfcf394751fdd319709",
+        "Textures/PBR/weathered_ashlar_stone_orm.png": "5ef080cad36269ee71de1949af39884cfd1738d1e9369618a74185d26a90b6bc"
+      }
+    },
+    {
+      "id": "wave11-template-badge-generator",
+      "license": "CC0-1.0",
+      "provenance": "Repository-original starter template vector emblem badges rasterized deterministically by tools/icons/generate_badges.py via tools/generate_default_assets.py (CC0-1.0); bytes reproduce deterministically and are hash-bound",
+      "evidence": [
+        "tools/icons/generate_badges.py",
+        "tools/generate_default_assets.py"
+      ],
+      "files": {
+        "Textures/Badges/blank_3d_badge.png": "421ea83aacdd0c00ae645e79302329a1c881a9d137de7896f2a0cafa8bc887e2",
+        "Textures/Badges/empty_project_badge.png": "ccc6c8c6c7050128e29161eaa910a842cf82ee88994873d2df411d71b14177d1",
+        "Textures/Badges/fps_starter_badge.png": "0f94df8485d490d75bfb5dd3d3eb2167b569fb7c31c68e7ef019dd71929ede70",
+        "Textures/Badges/mmo_starter_badge.png": "ff37802202a5376c20f8a4a644ffca07cc617a8bb604106d923fd90d7b0c168d",
+        "Textures/Badges/multiplayer_arena_badge.png": "86894e2cfd4e5bb1151e348eb15405b16853f1f35b2f7700749532645ccb5061",
+        "Textures/Badges/platformer_kit_badge.png": "22c779df4e0c8a067608ba33b5aab3bd4992b241b24f8490dd123d110052516c",
+        "Textures/Badges/rpg_starter_badge.png": "c5a6c22c89a3a1799d801740561211398c736d6ae38846b11fa781c95445cbdd",
+        "Textures/Badges/third_person_starter_badge.png": "8bb7e9c4f78e3cbd070463e466703a2933c6ea88e9e719b137f6650e2a54cab5",
+        "Textures/Badges/top_down_starter_badge.png": "9d900c74a0bfa8430f36e426b54381ef5cd6602ab161b2bc75d942d17438f1e4"
       }
     },
     {

@@ -64,6 +64,24 @@
       "provenanceRule": "rpg-blender-kit"
     },
     {
+      "path": "Assets/Models/RPG/Kit/rpg_blacksmith_forge_hearth.obj",
+      "sha256": "fc7474f1aebf4484f0985287797dd15a309d1f709c453484ed9fd2f345124823",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "rpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/rpg_citadel_gatehouse.obj",
+      "sha256": "52ea096cf4eb13ce2bf6b2fe7ea4aa741b2be85707cda0c92762cf736b2bb344",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "rpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/rpg_sunspire_gazebo.obj",
+      "sha256": "a81baaca23c820e3f9616bea387b60e8a7947a8a7915e0c0ebf4267d15b39355",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "rpg-blender-kit"
+    },
+    {
       "path": "Assets/Models/RPG/Kit/treasure_chest.obj",
       "sha256": "2aed3d581738f5f577303b3111062f7f110e74477bd1f500ec022ebdad6c5d9d",
       "kind": "dungeon loot prop mesh (OBJ)",

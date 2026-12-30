@@ -1,0 +1,12 @@
+{
+    "name": "forged_trim_bronze",
+    "shader": "PBR",
+    "albedoColor": "#FFFFFF",
+    "emissiveColor": "#000000",
+    "ao": 0.9541,
+    "roughness": 0.4664,
+    "metallic": 0.7334,
+    "albedo": "Textures/PBR/forged_trim_bronze_albedo.png",
+    "normal": "Textures/PBR/forged_trim_bronze_normal.png",
+    "orm": "Textures/PBR/forged_trim_bronze_orm.png"
+}

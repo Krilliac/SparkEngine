@@ -18,6 +18,7 @@
 
 // DirectXMath types provided by Platform.h (stubs on Linux).
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -124,6 +125,7 @@ namespace Spark::Graphics
         float roundness = 1.0f;              ///< Shape (1=circular, 0=rectangular)
         XMFLOAT3 color = {0.0f, 0.0f, 0.0f}; ///< Vignette color (default: black)
         XMFLOAT2 center = {0.5f, 0.5f};      ///< Vignette center in UV space
+        float radius = 0.5f;                 ///< Outer fade radius in aspect-corrected UV space
     };
 
     /**
@@ -228,11 +230,12 @@ namespace Spark::Graphics
      */
     enum class TonemapOperator
     {
-        ACES,     ///< Academy Color Encoding System (filmic, industry standard)
-        Filmic,   ///< Uncharted 2 filmic curve (John Hable)
-        Neutral,  ///< Minimal color shift, balanced contrast
-        Reinhard, ///< Simple Reinhard (luminance-based)
-        AgX,      ///< Troy Sobotka / Filament AgX filmic curve (inset/log2/sigmoid/outset)
+        None = -1, ///< Linear pass-through (keep the existing shader indices)
+        ACES,      ///< Academy Color Encoding System (filmic, industry standard)
+        Filmic,    ///< Uncharted 2 filmic curve (John Hable)
+        Neutral,   ///< Minimal color shift, balanced contrast
+        Reinhard,  ///< Simple Reinhard (luminance-based)
+        AgX,       ///< Troy Sobotka / Filament AgX filmic curve (inset/log2/sigmoid/outset)
         Count
     };
 
@@ -263,16 +266,8 @@ namespace Spark::Graphics
         auto curve = [&](float c) noexcept -> float
         {
             const float clamped = (c > 1.0e-10f) ? c : 1.0e-10f;
-            float ev = std::log2(clamped);
-            if (ev < kMinEv)
-                ev = kMinEv;
-            else if (ev > kMaxEv)
-                ev = kMaxEv;
-            float x = (ev - kMinEv) * kInvRange;
-            if (x < 0.0f)
-                x = 0.0f;
-            else if (x > 1.0f)
-                x = 1.0f;
+            const float ev = std::clamp(std::log2(clamped), kMinEv, kMaxEv);
+            const float x = std::clamp((ev - kMinEv) * kInvRange, 0.0f, 1.0f);
             const float x2 = x * x;
             const float x4 = x2 * x2;
             return 15.5f * x4 * x2 - 40.14f * x4 * x + 31.96f * x4 - 6.868f * x2 * x + 0.4298f * x2 + 0.1191f * x -
@@ -291,7 +286,9 @@ namespace Spark::Graphics
         auto toLinearDisplay = [](float v) noexcept -> float
         {
             if (!(v > 0.0f))
+            {
                 return 0.0f;
+            }
             const float lin = std::pow(v, 2.2f);
             return (lin > 1.0f) ? 1.0f : lin;
         };
@@ -314,6 +311,13 @@ namespace Spark::Graphics
         float saturation = 1.0f;                    ///< Post-tonemap saturation [0, 2]
     };
 
+    enum class ExposureMode : uint8_t
+    {
+        Fixed,
+        Automatic,
+        Count
+    };
+
     /**
      * @brief Auto-exposure / eye adaptation settings
      */
@@ -328,6 +332,14 @@ namespace Spark::Graphics
         float histogramMin = -8.0f;    ///< Log2 luminance histogram lower bound
         float histogramMax = 4.0f;     ///< Log2 luminance histogram upper bound
         float compensationEV = 0.0f;   ///< Manual EV compensation offset
+
+        // The standalone luminance pass works in EV100, unlike the pipeline's multiplier limits.
+        ExposureMode mode = ExposureMode::Automatic;
+        float minEV = -2.0f;
+        float maxEV = 14.0f;
+        float adaptationSpeedUp = 3.0f;
+        float adaptationSpeedDown = 1.0f;
+        float targetMidGray = 0.18f;
     };
 
     /**
@@ -352,6 +364,7 @@ namespace Spark::Graphics
         float saturation = 1.0f;  ///< Global saturation [0=mono, 2=oversaturated]
         float brightness = 0.0f;  ///< Global brightness offset [-1, 1]
         float contrast = 1.0f;    ///< Global contrast [0.5, 2.0]
+        float lutWeight = 0.0f;   ///< Fraction of a supplied LUT sample to mix into the graded color
     };
 
     // =============================================================================

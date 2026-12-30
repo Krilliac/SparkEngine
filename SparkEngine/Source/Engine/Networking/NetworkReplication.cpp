@@ -13,7 +13,6 @@
 #include "../../Utils/Validate.h"
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <limits>
 
 #ifdef SendMessage
@@ -38,7 +37,7 @@ namespace Spark::Net
         // use this directly; locking wrappers must not call SerializeEntityState
         // while holding the mutex (non-recursive).
         void SerializeEntityStateUnlocked(uint32_t networkID, const ReplicatedEntity& entity, NetBuffer& outBuffer,
-                                          const std::vector<bool>* includePropertyMask = nullptr)
+                                          const std::vector<FieldSnapshot>* delta = nullptr)
         {
             outBuffer.WriteUint32(networkID);
             outBuffer.WriteVector3(entity.position);
@@ -53,25 +52,27 @@ namespace Spark::Net
             };
 
             std::vector<FramedProperty> framedProps;
-            framedProps.reserve(entity.properties.size());
+            const size_t candidates = delta ? delta->size() : entity.properties.size();
+            framedProps.reserve((std::min)(candidates, size_t{256}));
             constexpr size_t kMaxPropCount = static_cast<size_t>((std::numeric_limits<uint16_t>::max)());
             constexpr size_t kMaxValueBytes = static_cast<size_t>((std::numeric_limits<uint16_t>::max)());
 
-            for (size_t i = 0; i < entity.properties.size() && framedProps.size() < kMaxPropCount; ++i)
+            for (size_t i = 0; i < candidates && framedProps.size() < kMaxPropCount; ++i)
             {
-                const auto& prop = entity.properties[i];
-                const bool shouldInclude = includePropertyMask
-                                               ? (i < includePropertyMask->size() && (*includePropertyMask)[i])
-                                               : (prop.dirty || entity.needsFullSync);
-                if (!shouldInclude)
+                const auto& prop = entity.properties[delta ? (*delta)[i].fieldIndex : i];
+                if (!delta && !prop.dirty && !entity.needsFullSync)
+                {
                     continue;
+                }
 
+                // A delta ACK must refer to exactly what was sent. Calling a game
+                // serializer again here can return a different value for each peer.
                 NetBuffer valueBuf;
-                if (prop.serialize)
+                if (!delta && prop.serialize)
                 {
                     prop.serialize(valueBuf);
                 }
-                const auto& bytes = valueBuf.GetData();
+                const auto& bytes = delta ? (*delta)[i].serializedValue : valueBuf.GetData();
                 if (bytes.size() > kMaxValueBytes)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Network,
@@ -101,47 +102,6 @@ namespace Spark::Net
             }
         }
 
-        // Extract sequence and changed field-index mask from a DeltaSnapshotManager packet:
-        // [uint32 entityId][uint32 sequence][uint16 fieldCount]{ [uint8 fieldIndex][uint16 dataSize][data...] }...
-        bool ParseDeltaRecordHeader(const std::vector<uint8_t>& deltaRecord, size_t propertyCount,
-                                    uint32_t& outSequence, std::vector<bool>& outIncludeMask)
-        {
-            constexpr size_t kHeaderBytes = sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint16_t);
-            if (deltaRecord.size() < kHeaderBytes)
-                return false;
-
-            std::memcpy(&outSequence, deltaRecord.data() + sizeof(uint32_t), sizeof(outSequence));
-            uint16_t fieldCount = 0;
-            std::memcpy(&fieldCount, deltaRecord.data() + 2 * sizeof(uint32_t), sizeof(fieldCount));
-
-            constexpr size_t fieldHeader = sizeof(uint8_t) + sizeof(uint16_t);
-            if (fieldCount > (deltaRecord.size() - kHeaderBytes) / fieldHeader)
-            {
-                return false;
-            }
-            outIncludeMask.assign(propertyCount, false);
-            size_t offset = kHeaderBytes;
-            for (uint16_t i = 0; i < fieldCount; ++i)
-            {
-                if (deltaRecord.size() - offset < fieldHeader)
-                {
-                    return false;
-                }
-                const uint8_t fieldIndex = deltaRecord[offset];
-                offset += sizeof(uint8_t);
-                uint16_t dataSize = 0;
-                std::memcpy(&dataSize, deltaRecord.data() + offset, sizeof(dataSize));
-                offset += sizeof(uint16_t);
-                if (dataSize > deltaRecord.size() - offset)
-                    return false;
-                offset += dataSize;
-                if (fieldIndex < outIncludeMask.size())
-                {
-                    outIncludeMask[fieldIndex] = true;
-                }
-            }
-            return offset == deltaRecord.size();
-        }
     } // namespace
 
     // --------------------------------------------------------------------------
@@ -633,7 +593,12 @@ namespace Spark::Net
                     fieldSnapshots.push_back(std::move(fs));
                 }
 
-                deltaManager.RecordEntityState(netID, fieldSnapshots);
+                if (!deltaManager.RecordEntityState(netID, fieldSnapshots))
+                {
+                    // Keep the dirty state for retry. Never send the previous record
+                    // under a new sequence when a current property cannot be framed.
+                    continue;
+                }
             }
 
             // Snapshot admitted (Connected) clients once so we can apply per-connection
@@ -687,11 +652,14 @@ namespace Spark::Net
                     }
 
                     uint32_t deltaSequence = 0;
-                    std::vector<bool> includeMask;
+                    std::vector<FieldSnapshot> pendingFields;
                     const std::vector<uint8_t> deltaRecord = deltaManager.BuildDeltaPacket(clientId, netID);
-                    const bool hasDelta =
-                        !deltaRecord.empty() &&
-                        ParseDeltaRecordHeader(deltaRecord, entity.properties.size(), deltaSequence, includeMask);
+                    const bool hasDelta = !deltaRecord.empty();
+                    if (hasDelta && !deltaManager.GetPendingFields(clientId, netID, entity.properties.size(),
+                                                                   deltaRecord, deltaSequence, pendingFields))
+                    {
+                        continue;
+                    }
 
                     if (!hasDelta && !hasDirty)
                     {
@@ -699,11 +667,11 @@ namespace Spark::Net
                     }
 
                     NetBuffer clientStateBuf;
-                    const std::vector<bool>* maskPtr = hasDelta ? &includeMask : nullptr;
                     apiLock.unlock();
                     try
                     {
-                        SerializeEntityStateUnlocked(netID, entity, clientStateBuf, maskPtr);
+                        SerializeEntityStateUnlocked(netID, entity, clientStateBuf,
+                                                     hasDelta ? &pendingFields : nullptr);
                     }
                     catch (...)
                     {

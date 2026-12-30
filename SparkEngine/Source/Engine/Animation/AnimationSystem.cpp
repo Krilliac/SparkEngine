@@ -356,7 +356,7 @@ namespace Spark::Animation
             rA = SafeNormalizeQuat(rA);
             rB = SafeNormalizeQuat(rB);
             const XMVECTOR s = XMVectorLerp(sA, sB, weight);
-            const XMVECTOR r = SafeNormalizeQuat(XMQuaternionSlerp(rA, rB, weight));
+            const XMVECTOR r = SafeNormalizeQuat(XMQuaternionSlerp(rA, Detail::AlignHemisphere(rA, rB), weight));
             const XMVECTOR t = XMVectorLerp(tA, tB, weight);
             XMStoreFloat4x4(&out, XMMatrixScalingFromVector(s) * XMMatrixRotationQuaternion(r) *
                                       XMMatrixTranslationFromVector(t));
@@ -450,6 +450,23 @@ namespace Spark::Animation
 
                 AnimationEvaluator::SampleClip(*clipPtr, skeleton, layer.currentTime, scratchLayerTransforms);
 
+                // A mask is a set. As with skinning scratch, grow only when a
+                // worker first sees a larger rig. Duplicates must not compound weights.
+                thread_local std::vector<uint8_t> visited;
+                if (!layer.boneMask.empty())
+                {
+                    visited.assign(boneCount, 0);
+                }
+                auto firstVisit = [boneCount](int32_t index)
+                {
+                    if (index < 0 || static_cast<size_t>(index) >= boneCount || visited[index] != 0)
+                    {
+                        return false;
+                    }
+                    visited[index] = 1;
+                    return true;
+                };
+
                 // Apply blend mode
                 switch (layer.blendMode)
                 {
@@ -473,7 +490,7 @@ namespace Spark::Animation
                         // Masked override: only affect bones in the mask; unmasked bones retain base pose
                         for (int32_t boneIdx : layer.boneMask)
                         {
-                            if (boneIdx >= 0 && static_cast<size_t>(boneIdx) < boneCount)
+                            if (firstVisit(boneIdx))
                             {
                                 if (weight >= 1.0f - kMinActiveLayerWeight)
                                 {
@@ -525,7 +542,8 @@ namespace Spark::Animation
                         XMVECTOR zeroTranslation = XMVectorSet(0.0f, 0.0f, 0.0f, 0.0f);
 
                         XMVECTOR sWeighted = XMVectorLerp(identityScale, sDelta, weight);
-                        XMVECTOR rWeighted = SafeNormalizeQuat(XMQuaternionSlerp(identityQuat, rDelta, weight));
+                        XMVECTOR rWeighted = SafeNormalizeQuat(
+                            XMQuaternionSlerp(identityQuat, Detail::AlignHemisphere(identityQuat, rDelta), weight));
                         XMVECTOR tWeighted = XMVectorLerp(zeroTranslation, tDelta, weight);
 
                         XMMATRIX weightedDelta = XMMatrixScalingFromVector(sWeighted) *
@@ -548,7 +566,10 @@ namespace Spark::Animation
                     {
                         for (int32_t boneIdx : layer.boneMask)
                         {
-                            ApplyAdditive(boneIdx);
+                            if (firstVisit(boneIdx))
+                            {
+                                ApplyAdditive(boneIdx);
+                            }
                         }
                     }
                     break;
@@ -565,7 +586,7 @@ namespace Spark::Animation
                     {
                         for (int32_t boneIdx : layer.boneMask)
                         {
-                            if (boneIdx >= 0 && static_cast<size_t>(boneIdx) < boneCount)
+                            if (firstVisit(boneIdx))
                             {
                                 BlendSingleBoneMatrix(blendResult.localTransforms[boneIdx],
                                                       scratchLayerTransforms[boneIdx], weight,

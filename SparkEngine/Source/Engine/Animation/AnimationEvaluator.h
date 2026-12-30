@@ -20,6 +20,22 @@
 
 namespace Spark::Animation
 {
+    namespace Detail
+    {
+        // q and -q encode the same rotation. Keep both inputs to each slerp
+        // in one hemisphere, including on platforms using the math stubs.
+        inline DirectX::XMVECTOR AlignHemisphere(DirectX::XMVECTOR reference, DirectX::XMVECTOR value) noexcept
+        {
+            DirectX::XMFLOAT4 a{}, b{};
+            DirectX::XMStoreFloat4(&a, reference);
+            DirectX::XMStoreFloat4(&b, value);
+            if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0f)
+            {
+                return DirectX::XMVectorSet(-b.x, -b.y, -b.z, -b.w);
+            }
+            return value;
+        }
+    } // namespace Detail
 
     /**
  * @class AnimationEvaluator
@@ -56,7 +72,7 @@ namespace Spark::Animation
         /**
      * @brief Linearly blend two sets of local bone transforms.
      *
-     * Component-wise LERP on matrices. Used for cross-fading between two states
+     * TRS interpolation with shortest-arc quaternion SLERP. Used for cross-fading between two states
      * or blending two animation layers.
      *
      * @param a            Source pose (blend factor 0).

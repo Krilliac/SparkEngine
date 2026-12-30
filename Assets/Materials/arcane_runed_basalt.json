@@ -1,0 +1,13 @@
+{
+    "name": "arcane_runed_basalt",
+    "shader": "PBR",
+    "albedoColor": "#FFFFFF",
+    "emissiveColor": "#26F6D3",
+    "ao": 0.9587,
+    "roughness": 0.7231,
+    "metallic": 0.0426,
+    "albedo": "Textures/PBR/arcane_runed_basalt_albedo.png",
+    "normal": "Textures/PBR/arcane_runed_basalt_normal.png",
+    "orm": "Textures/PBR/arcane_runed_basalt_orm.png",
+    "emissive": "Textures/PBR/arcane_runed_basalt_emissive.png"
+}

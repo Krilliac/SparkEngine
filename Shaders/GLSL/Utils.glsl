@@ -23,13 +23,13 @@ const float EPSILON    = 0.0001;
 // Linear to sRGB
 vec3 LinearToSRGB(vec3 color)
 {
-    return pow(color, vec3(1.0 / 2.2));
+    return pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
 }
 
 // sRGB to Linear
 vec3 SRGBToLinear(vec3 color)
 {
-    return pow(color, vec3(2.2));
+    return pow(max(color, vec3(0.0)), vec3(2.2));
 }
 
 // RGB to luminance
@@ -64,12 +64,14 @@ vec3 HSVToRGB(vec3 c)
 // Remap value from one range to another
 float Remap(float value, float inMin, float inMax, float outMin, float outMax)
 {
+    if (abs(inMax - inMin) < EPSILON) return outMin;
     return outMin + (value - inMin) * (outMax - outMin) / (inMax - inMin);
 }
 
 // Smooth minimum (for smooth blending)
 float SmoothMin(float a, float b, float k)
 {
+    if (k <= EPSILON) return min(a, b);
     float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
     return mix(b, a, h) - k * h * (1.0 - h);
 }
@@ -77,6 +79,7 @@ float SmoothMin(float a, float b, float k)
 // Inverse lerp
 float InverseLerp(float a, float b, float v)
 {
+    if (abs(b - a) < EPSILON) return 0.0;
     return clamp((v - a) / (b - a), 0.0, 1.0);
 }
 
@@ -130,7 +133,7 @@ float FBM(vec2 p, int octaves)
 vec2 ParallaxOffset(float height, float scale, vec3 viewDir)
 {
     float h = height * scale - scale * 0.5;
-    return viewDir.xy / viewDir.z * h;
+    return abs(viewDir.z) < EPSILON ? vec2(0.0) : viewDir.xy / viewDir.z * h;
 }
 
 // Normal map decode (standard tangent-space)
@@ -156,7 +159,9 @@ vec2 PackNormal(vec3 n)
 float ShadowPCF4(sampler2D shadowMap, vec3 shadowCoord, float bias)
 {
     float shadow = 0.0;
-    vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
+    ivec2 size = textureSize(shadowMap, 0);
+    if (any(lessThanEqual(size, ivec2(0)))) return 1.0;
+    vec2 texelSize = 1.0 / vec2(size);
 
     for (int x = -1; x <= 1; x += 2)
     {

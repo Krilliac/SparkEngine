@@ -195,7 +195,7 @@ bool PhysicsSystem::SphereOverlap(const XMFLOAT3& center, float radius, std::vec
     SPARK_LOG_TRACE(Spark::LogCategory::Physics, "SphereOverlap at (%.2f, %.2f, %.2f) radius=%.2f", center.x, center.y,
                     center.z, radius);
 
-    if (!m_joltSystem || !IsFiniteFloat3(center) || !std::isfinite(radius) || radius <= 0.0f)
+    if (!m_joltSystem || !IsFiniteFloat3(center) || !IsSafeQueryExtent(radius))
     {
         return false;
     }

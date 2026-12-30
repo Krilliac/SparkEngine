@@ -8,8 +8,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <limits>
 #include <string>
+#include <string_view>
 
 struct PlatformerKitState
 {
@@ -33,6 +35,110 @@ struct PlatformerKitState
 class PlatformerKitModule final : public Spark::IModule
 {
   public:
+    /// F2 tours three optional sets. Meshes live in this project, media in the shared Assets pack.
+    struct ShowcaseProp
+    {
+        std::string_view name, mesh;
+        Spark::TemplateTransform pose;
+        Spark::TemplateColorRgba tint;
+    };
+    struct ShowcaseZone
+    {
+        std::string_view name;
+        Spark::TemplateTransform camera;
+        std::array<ShowcaseProp, 2> props;
+    };
+    struct Showcase
+    {
+        std::string_view material, badge, cue;
+        std::string_view sky;
+        Spark::WeatherPreset weather;
+        float hour;
+        Spark::Vec3 keyColor;
+        float keyIntensity;
+        std::array<ShowcaseZone, 3> zones;
+    };
+
+    [[nodiscard]] static const Showcase& GetShowcase()
+    {
+        static constexpr Showcase stage{"Assets/Materials/forged_trim_bronze.json",
+                                        "Assets/Textures/Badges/platformer_kit_badge.png",
+                                        "Assets/Audio/Showcase/platformer_kit.wav",
+                                        "Apricot dawn",
+                                        Spark::WeatherPreset::Clear,
+                                        7.0f,
+                                        {1.0f, 0.923f, 0.775f},
+                                        1.25f,
+                                        {{{"Starting Overlook",
+                                           {-5.8819f, 2.2875f, -2.1966f, 12.0f, -9.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Starting Overlook Ledge",
+                                              "Assets/Models/platform_straight.obj",
+                                              {-6.8f, 0.3f, 3.6f, 0.0f, 0.0f, 0.0f, 3.1f, 0.8f, 2.0f},
+                                              {0.22f, 0.72f, 0.9f, 1.0f}},
+                                             {"Starting Overlook Banner",
+                                              "Assets/Models/checkpoint.obj",
+                                              {-6.8f, 0.68f, 3.6f, 0.0f, 0.0f, 0.0f, 0.65f, 1.5f, 0.65f},
+                                              {0.31f, 0.8f, 0.63f, 1.0f}}}}},
+                                          {"Summit Rest",
+                                           {6.8819f, 6.7225f, 3.6034f, 12.0f, 9.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Summit Rest Ledge",
+                                              "Assets/Models/platform_straight.obj",
+                                              {7.8f, 4.7f, 9.4f, 0.0f, 0.0f, 0.0f, 3.6f, 0.8f, 2.2f},
+                                              {0.31f, 0.8f, 0.63f, 1.0f}},
+                                             {"Summit Rest Medal",
+                                              "Assets/Models/coin.obj",
+                                              {7.8f, 5.15f, 9.4f, 0.0f, 0.0f, 0.0f, 0.95f, 0.95f, 0.95f},
+                                              {0.95f, 0.64f, 0.24f, 1.0f}}}}},
+                                          {"Finish Celebration",
+                                           {20.0819f, 2.6075f, -1.9966f, 12.0f, 9.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Celebration Podium",
+                                              "Assets/Models/platform_straight.obj",
+                                              {21.0f, 0.6f, 3.8f, 0.0f, 0.0f, 0.0f, 3.6f, 0.9f, 2.5f},
+                                              {0.95f, 0.64f, 0.24f, 1.0f}},
+                                             {"Celebration Standard",
+                                              "Assets/Models/finish_gate.obj",
+                                              {21.0f, 1.02f, 3.8f, 0.0f, 0.0f, 0.0f, 1.5f, 2.4f, 1.4f},
+                                              {0.95f, 0.64f, 0.24f, 1.0f}}}}}}}};
+        return stage;
+    }
+
+    /// Index zero returns control to gameplay. Scene-owned decoration survives repeat tours.
+    void CycleShowcaseView()
+    {
+        const auto& stage = GetShowcase();
+        m_showcaseView = (m_showcaseView + 1) % (stage.zones.size() + 1);
+        m_viewSeconds = 0.0f;
+        if (m_showcaseView != 1 || !m_scene)
+        {
+            return;
+        }
+        if (!m_staged)
+        {
+            for (const auto& zone : stage.zones)
+            {
+                for (const auto& prop : zone.props)
+                {
+                    const auto id = m_scene->CreateMeshProp(m_session, prop.name, prop.mesh, prop.pose);
+                    if (id != Spark::InvalidTemplateEntity)
+                    {
+                        m_scene->SetEntityColorTint(m_session, id, prop.tint);
+                    }
+                }
+            }
+            m_staged = true;
+        }
+        if (m_cueLoaded)
+        {
+            m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
+        }
+    }
+
+    [[nodiscard]] const ShowcaseZone* GetShowcaseView() const
+    {
+        return m_showcaseView ? &GetShowcase().zones[m_showcaseView - 1] : nullptr;
+    }
+    [[nodiscard]] float GetShowcaseSeconds() const { return m_viewSeconds; }
+
     Spark::ModuleInfo GetModuleInfo() const override
     {
         Spark::ModuleInfo info{};
@@ -69,11 +175,43 @@ class PlatformerKitModule final : public Spark::IModule
                                          Spark::MakeTemplateSheetCell(1, 2), {1.0f, 1.0f, 1.0f, 1.0f});
         }
         SyncRuntimeState();
+        if (m_scene && context->GetGraphics())
+        {
+            const auto& stage = GetShowcase();
+            const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
+            const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
+            std::error_code ec;
+            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            {
+                m_badge =
+                    m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
+                if (m_badge != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->SetSpriteMetrics(m_session, m_badge, 128, 128, 128.0f, 101);
+                    m_scene->SetEntityVisible(m_session, m_badge, false);
+                }
+            }
+            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            {
+                const auto file = (root / stage.cue).generic_u8string();
+                m_cueLoaded =
+                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+            }
+        }
         return true;
     }
 
     void OnUnload() override
     {
+        if (m_scene && m_cueLoaded)
+        {
+            m_scene->UnloadSoundCue(GetShowcase().cue);
+        }
+        m_cueLoaded = false;
+        m_staged = false;
+        m_showcaseView = 0;
+        m_viewSeconds = 0.0f;
+        m_badge = Spark::InvalidTemplateEntity;
         CloseScene();
         m_scene = nullptr;
         m_sprintInput = false;
@@ -95,6 +233,16 @@ class PlatformerKitModule final : public Spark::IModule
 
         // Bound simulation work after stalls; invalid frame times above advance nothing.
         deltaTime = std::min(deltaTime, 0.25f);
+        constexpr int tourKey = 0x71; // F2
+        if (m_scene && m_scene->WasKeyPressed(tourKey))
+        {
+            CycleShowcaseView();
+        }
+        if (GetShowcaseView())
+        {
+            m_viewSeconds += deltaTime;
+            return;
+        }
 
         UpdateRuntimeInput();
         if (m_state.finished || m_state.lives == 0)
@@ -117,7 +265,24 @@ class PlatformerKitModule final : public Spark::IModule
     {
         if (m_scene)
         {
+            // Borrow the existing lens for the draw only. Never replace the gameplay camera.
+            Spark::TemplateTransform saved{};
+            const auto* view = GetShowcaseView();
+            const bool touring = view && m_scene->GetTransform(m_session, m_cameraEntity, saved) &&
+                                 m_scene->SetTransform(m_session, m_cameraEntity, view->camera);
+            if (m_badge != Spark::InvalidTemplateEntity)
+            {
+                m_scene->SetEntityVisible(m_session, m_badge, touring);
+                if (touring)
+                {
+                    m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_badge, 0.13f, 0.08f, 0.32f, 0.055f, 0.055f);
+                }
+            }
             m_scene->RenderSession(m_session, m_cameraEntity);
+            if (touring)
+            {
+                m_scene->SetTransform(m_session, m_cameraEntity, saved);
+            }
         }
     }
 
@@ -233,6 +398,10 @@ class PlatformerKitModule final : public Spark::IModule
 
     [[nodiscard]] std::string FormatHudSummary() const
     {
+        if (const auto* view = GetShowcaseView())
+        {
+            return std::string(view->name) + " | " + std::string(GetShowcase().sky) + " | F2";
+        }
         const char* jumpState = m_state.grounded ? "Grounded" : (m_coyoteRemaining > 0.0f ? "Coyote" : "Airborne");
         const char* goalState =
             m_state.finished ? "Finished" : (m_state.coins == m_collected.size() ? "Unlocked" : "Collect Coins");
@@ -696,8 +865,8 @@ class PlatformerKitModule final : public Spark::IModule
             m_state.finished
                 ? "GOAL REACHED! [R: RESTART]"
                 : (m_state.lives == 0 ? "OUT OF LIVES  [R: RESTART]"
-                                      : (m_state.coins == m_collected.size() ? "GOAL UNLOCKED — REACH FINISH"
-                                                                             : "GOAL LOCKED — COLLECT ALL COINS"));
+                                      : (m_state.coins == m_collected.size() ? "GOAL UNLOCKED â€” REACH FINISH"
+                                                                             : "GOAL LOCKED â€” COLLECT ALL COINS"));
         dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(cardMin.x + p.Px(12.0f), cardMin.y + p.Px(94.0f)), statusCol,
                     goalText);
 
@@ -712,6 +881,11 @@ class PlatformerKitModule final : public Spark::IModule
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
+    std::size_t m_showcaseView = 0;
+    float m_viewSeconds = 0.0f;
+    bool m_staged = false;
+    bool m_cueLoaded = false;
+    Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     PlatformerKitState m_state;

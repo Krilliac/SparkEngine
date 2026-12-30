@@ -5,11 +5,11 @@ The barracks has a ribbed gable and portcullis. A refinery, gun tower, tracked o
 and shield-bearing sentinel give the base and armies separate silhouettes.
 
 `RTSDemoPresentation::SyncKitProps` maps the skirmish grid at 2.5 metres per cell.
-The camera looks across the diagonal between headquarters and follows a small fraction of
-the selected squad’s movement. Live structures, units, selection rings and resource nodes
+The camera follows the selected squad and falls back to the midpoint of the starting base. Live structures, units, selection rings and resource nodes
 retain their simulation IDs. Decks and support buildings around each headquarters are visual.
-Workers and heavy units share the hauler silhouette. Non-turret support buildings share the refinery.
+Units use procedural bodies. Non-turret support buildings share the refinery.
 The SDK session removes scenery when the corresponding object disappears or the module unloads.
+A factory, uplink citadel and shield projector mark the industrial perimeter around the starting squad.
 
 ## Mesh inventory
 
@@ -27,6 +27,9 @@ The SDK session removes scenery when the corresponding object disappears or the 
 | `defense_turret` | 1.7 × 2.73 × 2.615 | 532 / 1300 | 190 | hull, 100 / 200 |
 | `harvester` | 2.16 × 2.016 × 2.66 | 630 / 1500 | 226 | hull, 128 / 200 |
 | `unit_sentinel` | 1.227 × 1.892 × 0.95 | 668 / 1400 | 240 | hull, 102 / 200 |
+| `rts_orbital_uplink_citadel` | 8.4 × 9.53 × 8.4 | 1952 / 5700 | 690 | hull, 140 / 200 |
+| `rts_heavy_war_factory` | 9.6 × 6.87 × 9 | 2316 / 6500 | 832 | hull, 124 / 200 |
+| `rts_shield_dome_projector` | 7.5 × 4.66 × 7.5 | 1782 / 4300 | 640 | hull, 116 / 200 |
 
 ## Authoring and validation
 

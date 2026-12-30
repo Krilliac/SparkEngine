@@ -12,6 +12,7 @@
  */
 #include "EditorUI.h"
 
+#include "../Panels/SceneViewPanel.h"
 #include "../Search/CommandPalette.h"
 #include "../UndoRedo/UndoRedoManager.h"
 #include "../Prefabs/PrefabManager.h"
@@ -211,7 +212,18 @@ namespace SparkEditor
         m_commandPalette->RegisterAction(
             "Tool: Scale", "Command", [this]() { SetTransformTool(TransformTool::Scale); }, "R");
 
-        m_commandPalette->RegisterAction("Toggle Snap", "Command", [this]() { m_snapEnabled = !m_snapEnabled; });
+        m_commandPalette->RegisterAction("Toggle Snap", "Command",
+                                         [this]()
+                                         {
+                                             const auto it = m_panels.find("SceneView");
+                                             if (it != m_panels.end())
+                                             {
+                                                 if (auto* scene = dynamic_cast<SceneViewPanel*>(it->second.get()))
+                                                 {
+                                                     scene->ToggleSnap();
+                                                 }
+                                             }
+                                         });
     }
 
 } // namespace SparkEditor

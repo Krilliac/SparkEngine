@@ -747,8 +747,9 @@ namespace
         // Model ignores MTL data, so give each one the procedural material of its dominant surface.
         if (path.find(L"FPS/Kit/") != std::wstring::npos)
         {
-            const bool concrete =
-                path.find(L"cover_barrier") != std::wstring::npos || path.find(L"spawn_pad") != std::wstring::npos;
+            const bool concrete = path.find(L"cover_barrier") != std::wstring::npos ||
+                                  path.find(L"spawn_pad") != std::wstring::npos ||
+                                  path.find(L"fps_tactical_command_bunker") != std::wstring::npos;
             return concrete ? "Assets/Materials/Concrete.json" : "Assets/Materials/Metal.json";
         }
         if (path.find(L"crate.obj") != std::wstring::npos)
@@ -976,6 +977,9 @@ void Game::CreateCombatArena()
             {L"Models/FPS/Kit/cover_barrier.obj", "Arena_ForwardCoverLeft", {-7.0f, 0.0f, -7.0f}, 0.35f},
             {L"Models/FPS/Kit/cover_barrier.obj", "Arena_ForwardCoverRight", {7.0f, 0.0f, -2.0f}, -0.35f},
             {L"Models/FPS/Kit/weapon_rack.obj", "Arena_EquipmentWall", {-8.5f, 0.0f, -10.0f}, 0.5f},
+            // Face the two service lanes toward the north spawn, leaving the central firing line clear.
+            {L"Models/FPS/Kit/fps_tactical_command_bunker.obj", "Arena_CommandBunker", {-12.5f, 0, 4.8f}, 2.7f},
+            {L"Models/FPS/Kit/fps_armory_supply_gantry.obj", "Arena_ArmoryGantry", {12.0f, 0, -4.0f}, 3.64f},
         };
         for (const auto& placement : kitPlacements)
         {

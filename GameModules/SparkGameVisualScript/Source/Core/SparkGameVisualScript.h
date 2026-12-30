@@ -66,7 +66,6 @@ class SparkGameVisualScriptModule : public Spark::IModule
     std::vector<std::string> m_consoleCommands; ///< Registered through m_context->GetConsole(); removed in OnUnload
     std::vector<EntityID> m_pausedScripts;      ///< Enabled scripts suspended by this module
     bool m_initialized{false};
-    bool m_checkStageCamera{false};
     bool m_paused{false};
 };
 

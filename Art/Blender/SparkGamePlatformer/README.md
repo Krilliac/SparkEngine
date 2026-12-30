@@ -8,8 +8,9 @@ background ascent. The latter is scenery. The raised gems there do not add colle
 Real checkpoints receive beacons. The arch and flag sit on the last platform.
 `SyncLevelKit` updates moving and disappearing platform meshes in collider order.
 Hazard and collectible systems still own spike tiles and the spinning coins.
-The camera looks down 15 degrees from behind the spawn. The rendered platform footprint
+The 60-degree camera looks down 15 degrees from behind the spawn. The rendered platform footprint
 can stretch to fit its axis-aligned gameplay collider.
+The gear bridge connects the bell tower to the first sky island. A spring launcher sits below the third island's gem.
 
 ## Mesh inventory
 
@@ -23,6 +24,9 @@ can stretch to fit its axis-aligned gameplay collider.
 | `gem` | 0.58 × 0.72 × 0.509 | 128 / 300 | 44 | hull, 66 / 200 |
 | `checkpoint_beacon` | 1.1 × 2.098 × 1.1 | 264 / 600 | 94 | hull, 102 / 200 |
 | `goal_arch` | 4.45 × 3.721 × 0.85 | 676 / 850 | 242 | box, 12 / 200 |
+| `platformer_clockwork_gear_bridge` | 8.85 × 2.63 × 2.85 | 10256 / 11000 | 3692 | box, 12 / 200 |
+| `platformer_crystal_bell_tower` | 3.1 × 7.76 × 3.1 | 2064 / 7000 | 740 | hull, 94 / 200 |
+| `platformer_spring_launcher_pad` | 2.42 × 1.532 × 2.42 | 2032 / 5000 | 730 | hull, 174 / 200 |
 
 ## Authoring and validation
 

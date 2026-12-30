@@ -84,11 +84,13 @@ namespace Terrafront
         {
             if (!hasLocalPlayer || !engine || engine->IsHeadless())
             {
+                Clear();
                 return;
             }
             ::World* world = engine->GetWorld();
             if (!world)
             {
+                Clear();
                 return;
             }
 
@@ -299,6 +301,12 @@ namespace Terrafront
                       {252.2f, kPadY + 0.06f, 3821.4f}, -152.0f, {1.08f, 1.08f, 1.08f}, {0.94f, 0.78f, 0.36f, 1.0f});
 
             // Layer the fortified approach, command roof and supply depot across the overview sightline.
+            spawnProp("TF_Outpost_TwinBattery", "Assets/Models/MMOFPS/Kit/tf_twin_aa_turret_emplacement.obj",
+                      {236.5f, kPadY + 0.05f, 3818.5f}, -125, {1.4f, 1.4f, 1.4f}, {1, 0.68f, 0.34f, 1}, 0.06f);
+            spawnProp("TF_Outpost_BeaconPad", "Assets/Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad.obj",
+                      {271.5f, kPadY + 0.06f, 3813.5f}, -135, {1.18f, 1.18f, 1.18f}, {0.42f, 0.83f, 1, 1}, 0.16f);
+            spawnProp("TF_Outpost_PhasedRadar", "Assets/Models/MMOFPS/Kit/tf_phased_radar_array.obj",
+                      {254, kPadY + 0.05f, 3846}, -137, {2.5f, 2.5f, 2.5f}, {0.72f, 0.89f, 1, 1}, 0.11f);
             spawnProp("TF_Outpost_KitCommandBunker", "Assets/Models/MMOFPS/Kit/outpost_bunker.obj",
                       {236.0f, kPadY + 0.05f, 3842.0f}, -155.0f, {1.8f, 1.8f, 1.8f}, {0.86f, 0.94f, 0.72f, 1.0f});
             spawnProp("TF_Outpost_KitTurretWest", "Assets/Models/MMOFPS/Kit/defense_turret.obj",

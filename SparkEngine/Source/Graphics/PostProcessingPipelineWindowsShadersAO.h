@@ -43,18 +43,18 @@ namespace Spark::Graphics::PostProcessShadersWin
             float dd = depthTexture.Sample(pointSampler, uv + float2(0, texelSize.y)).r;
             float3 dx = float3(texelSize.x, 0.0, rd - centerDepth);
             float3 dy = float3(0.0, texelSize.y, dd - centerDepth);
-            return normalize(cross(dy, dx));
+            return abs(rd) <= 65504.0 && abs(dd) <= 65504.0 ? normalize(cross(dy, dx)) : float3(0, 0, -1);
         }
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             float3 scene = sceneTexture.Sample(linearSampler, uv).rgb;
             float depth = depthTexture.Sample(linearSampler, uv).r;
-            if (depth <= 0.0001)
+            if (!(depth > 0.0001 && depth <= 65504.0))
                 return float4(scene, 1);
-            float2 texelSize = 1.0 / float2(params1.x, params1.y);
-            int directions = (int)params0.w;
-            int steps = (int)params1.z;
-            float radius = params0.x;
-            float power = params0.y;
+            float2 texelSize = 1.0 / max(params1.xy, 1.0);
+            int directions = (int)clamp(params0.w, 1.0, 16.0);
+            int steps = (int)clamp(params1.z, 1.0, 16.0);
+            float radius = clamp(params0.x, 0.001, 65504.0);
+            float power = clamp(params0.y, 0.01, 64.0);
             float projScale = max(params0.z, 0.001);
             float falloffStart = params2.x * radius;
             float falloffEnd = params2.y * radius;
@@ -184,7 +184,7 @@ namespace Spark::Graphics::PostProcessShadersWin
             }
             // Blend toward the blurred AO proxy using the SSAOTemporal
             // "blendFactor" — matches the CPU reference's history weight.
-            float w = saturate(params0.x);
+            float w = clamp(params0.x, 0.0, 0.98);
             return float4(lerp(center, blurred, w), 1);
         }
     )";

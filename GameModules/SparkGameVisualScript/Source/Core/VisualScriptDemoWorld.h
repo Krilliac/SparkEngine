@@ -20,6 +20,7 @@ namespace entt
 using EntityID = entt::entity;
 
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -92,7 +93,7 @@ namespace Spark::VisualScriptDemo
          */
         bool Spawn();
 
-        /// Recheck once after staged reload, when the outgoing module has released its camera.
+        /// Yield to a host camera and recover when it leaves the world.
         void EnsureStageCamera();
 
         /**
@@ -150,6 +151,9 @@ namespace Spark::VisualScriptDemo
         std::vector<ScriptGraphSummary> m_graphSummaries;
         std::vector<EntityID> m_entities;
         std::vector<EntityID> m_kitProps;
+        // The ECS owner probes hold the only strong references after Spawn returns.
+        std::weak_ptr<void> m_sceneLifetime;
+        uint32_t m_stageCamera{UINT32_MAX};
         std::string m_lastError;
         std::string m_reloadSummary;
     };

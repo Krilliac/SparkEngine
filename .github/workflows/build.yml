@@ -3114,6 +3114,20 @@ jobs:
         find build -name '*.pch' -delete 2>/dev/null || true
         cmake --build build --parallel $(nproc) 2>&1 | tee cmake-build.log
 
+    - name: Start OpenGL-enabled SparkTests without GL dispatch
+      run: |
+        set -euo pipefail
+        # Shadow GLVND for this process only. Any eager GL/EGL/GLX dependency
+        # on Ubuntu will now fail in the ELF loader before main can select NullRHI.
+        scratch=$(mktemp -d)
+        trap 'rm -f "$scratch/libGLdispatch.so.0"; rmdir "$scratch"' EXIT
+        : > "$scratch/libGLdispatch.so.0"
+        cd build
+        LD_LIBRARY_PATH="$scratch${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+          SPARK_RHI_BACKEND=null SPARK_TEST_EXPECT_COUNT=1 \
+          SPARK_TEST_NAME=Wave9RhiRenderGraph_GLRejectsNullAndEmptyNativeHandles \
+          ./bin/SparkTests --empty-is-error --warn-is-error
+
     - name: Refuse a below-floor CPU under Intel SDE
       if: matrix.config == 'Release'
       run: |

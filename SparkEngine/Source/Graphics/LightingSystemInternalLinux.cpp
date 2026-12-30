@@ -32,7 +32,7 @@ void LightingSystem::UpdateShadowMaps(const XMMATRIX& /*viewMatrix*/, const XMMA
 void LightingSystem::CullLights(const XMMATRIX& /*viewMatrix*/, const XMMATRIX& /*projMatrix*/) {}
 void LightingSystem::CalculateCSMSplits(float /*nearPlane*/, float /*farPlane*/, CascadedShadowMap& /*csm*/) {}
 XMMATRIX LightingSystem::CalculateLightMatrix(const Light& /*light*/, const XMMATRIX& /*viewMatrix*/,
-                                              float /*nearPlane*/, float /*farPlane*/)
+                                              float /*nearPlane*/, float /*farPlane*/, uint32_t /*shadowResolution*/)
 {
     return XMMATRIX{};
 }

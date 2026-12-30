@@ -58,20 +58,35 @@ void AORayGen()
     float2 uv = (float2(launchIndex) + 0.5) / float2(launchDim);
 
     float depth = GBufferDepth[launchIndex];
-    if (depth >= 1.0)
+    if (!(depth >= 0.0 && depth < 1.0))
     {
         OutputAO[launchIndex] = 1.0;
         return;
     }
 
-    float3 normal = normalize(GBufferNormals[launchIndex].xyz * 2.0 - 1.0);
+    float3 normal = GBufferNormals[launchIndex].xyz * 2.0 - 1.0;
     float4 clipPos = float4(uv * 2.0 - 1.0, depth, 1.0);
     clipPos.y = -clipPos.y;
     float4 worldPos = mul(InvViewProj, clipPos);
+    // Invalid reprojection cannot define a ray origin. Leave visibility unoccluded.
+    if (!all(isfinite(worldPos)) || abs(worldPos.w) < 1e-6 ||
+        !all(isfinite(normal)) || dot(normal, normal) < 1e-8)
+    {
+        OutputAO[launchIndex] = 1.0;
+        return;
+    }
     worldPos /= worldPos.w;
+    // A finite numerator can still overflow when divided by a small, valid w.
+    if (!all(isfinite(worldPos.xyz)))
+    {
+        OutputAO[launchIndex] = 1.0;
+        return;
+    }
+    normal = normalize(normal);
+    int samples = clamp(SamplesPerPixel, 1, 64);
 
     float totalOcclusion = 0.0;
-    for (int s = 0; s < max(SamplesPerPixel, 1); s++)
+    for (int s = 0; s < samples; s++)
     {
         float r1 = Random(launchIndex, s * 2);
         float r2 = Random(launchIndex, s * 2 + 1);
@@ -81,7 +96,7 @@ void AORayGen()
         ray.Origin = worldPos.xyz + normal * 0.01;
         ray.Direction = dir;
         ray.TMin = 0.001;
-        ray.TMax = MaxDistance;
+        ray.TMax = isfinite(MaxDistance) ? clamp(MaxDistance, 0.002, 1e6) : 1.0;
 
         AOPayload payload;
         payload.occlusion = 0.0;
@@ -92,7 +107,8 @@ void AORayGen()
         totalOcclusion += payload.occlusion;
     }
 
-    float ao = 1.0 - pow(totalOcclusion / float(max(SamplesPerPixel, 1)), AOPower);
+    float power = isfinite(AOPower) ? clamp(AOPower, 0.01, 100.0) : 1.0;
+    float ao = 1.0 - pow(saturate(totalOcclusion / float(samples)), power);
     OutputAO[launchIndex] = ao;
 }
 

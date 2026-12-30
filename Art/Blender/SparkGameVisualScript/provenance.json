@@ -4,7 +4,7 @@
   "module": "SparkGameVisualScript",
   "author_script": {
     "path": "tools/blender/author_visualscript_kit.py",
-    "sha256": "004b2e976b99e3dab907018fc0b4332934c4486707f6a7ef5af00a15275ceee9"
+    "sha256": "5aebb9bbeb65f8bc8ddaba5d3117b9fac6f2c4b932a40fabd69fcb2ef26b2852"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameVisualScript/visualscript_kit.blend",
-    "sha256": "812fd6be7708837553910183eeeafe8585df7d176d1ce609c0c923e5c0d912af",
-    "scene_sha256": "6130e474d45c9a6c3d0f643948f0d31a286cb08dc03f58666ebf1c45e0d0c409"
+    "sha256": "7cf8b9fce49656eb4380044ef754117677a2a2afafd09b2d8ac358c50186ff97",
+    "scene_sha256": "42f159df6b5ac3d24f7740b15bb25c37e11f9da5c13f07828805a151bb338c40"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -405,10 +405,138 @@
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "vs_logic_gate_archway",
+      "obj_path": "Assets/Models/VisualScript/Kit/vs_logic_gate_archway.obj",
+      "mtl_path": "Assets/Models/VisualScript/Kit/vs_logic_gate_archway.mtl",
+      "bounds": {
+        "min": [
+          -3.075,
+          0.0,
+          -0.9
+        ],
+        "max": [
+          3.075,
+          5.08,
+          0.9
+        ]
+      },
+      "triangle_count": 1672,
+      "obj_sha256": "e9b7b8d69fe19eb184dd244a5f31818317df1d8e1e0777c699c73577bb69b00e",
+      "mtl_sha256": "fc5fefb14aa74f093558a0380f4e28ec9bc4210b59ba32f21dbf11b25b835fb9",
+      "triangle_budget": 6500,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/VisualScript/Kit/vs_logic_gate_archway_lod1.obj",
+          "mtl_path": "Assets/Models/VisualScript/Kit/vs_logic_gate_archway_lod1.mtl",
+          "bounds": {
+            "min": [
+              -3.075,
+              0.0,
+              -0.9
+            ],
+            "max": [
+              3.075,
+              5.08,
+              0.9
+            ]
+          },
+          "triangle_count": 588,
+          "obj_sha256": "3df6c1630635e29c03ecf425a8c83a4f7ed859611981f1e1c470bb74bacd8b02",
+          "mtl_sha256": "fc5fefb14aa74f093558a0380f4e28ec9bc4210b59ba32f21dbf11b25b835fb9",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/VisualScript/Kit/vs_logic_gate_archway_collision.obj",
+          "mtl_path": "Assets/Models/VisualScript/Kit/vs_logic_gate_archway_collision.mtl",
+          "bounds": {
+            "min": [
+              -3.075,
+              0.0,
+              -0.9
+            ],
+            "max": [
+              3.075,
+              5.08,
+              0.9
+            ]
+          },
+          "triangle_count": 12,
+          "obj_sha256": "e592d06685cee2d6edc9c1da788a35f13c20cf8b7ed7cc994c70a1b4f40c1a33",
+          "mtl_sha256": "fe6aafdf7ca5ea45d79478112a7d209ad9e3ae004ef6ff6eb38bc3c30699e0c6",
+          "kind": "box",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "vs_state_machine_core_pedestal",
+      "obj_path": "Assets/Models/VisualScript/Kit/vs_state_machine_core_pedestal.obj",
+      "mtl_path": "Assets/Models/VisualScript/Kit/vs_state_machine_core_pedestal.mtl",
+      "bounds": {
+        "min": [
+          -1.5,
+          0.0,
+          -1.3
+        ],
+        "max": [
+          1.5,
+          4.29,
+          1.3
+        ]
+      },
+      "triangle_count": 1880,
+      "obj_sha256": "8e41bb8435d939ec1eab428e27a306bfe7a1c1cb394ac6194cf37e9b6d03a343",
+      "mtl_sha256": "fc5fefb14aa74f093558a0380f4e28ec9bc4210b59ba32f21dbf11b25b835fb9",
+      "triangle_budget": 6500,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/VisualScript/Kit/vs_state_machine_core_pedestal_lod1.obj",
+          "mtl_path": "Assets/Models/VisualScript/Kit/vs_state_machine_core_pedestal_lod1.mtl",
+          "bounds": {
+            "min": [
+              -1.5,
+              0.0,
+              -1.3
+            ],
+            "max": [
+              1.515312,
+              4.284867,
+              1.310199
+            ]
+          },
+          "triangle_count": 664,
+          "obj_sha256": "96eefdccff40d21451e896204ce91c7ac55030a1242d7c5f8244988bfb996133",
+          "mtl_sha256": "fc5fefb14aa74f093558a0380f4e28ec9bc4210b59ba32f21dbf11b25b835fb9",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/VisualScript/Kit/vs_state_machine_core_pedestal_collision.obj",
+          "mtl_path": "Assets/Models/VisualScript/Kit/vs_state_machine_core_pedestal_collision.mtl",
+          "bounds": {
+            "min": [
+              -1.5,
+              0.0,
+              -1.3
+            ],
+            "max": [
+              1.5,
+              4.29,
+              1.3
+            ]
+          },
+          "triangle_count": 150,
+          "obj_sha256": "c6f25b3c6b689555041077647b3a16878145a3732c73d4119ef565deba1982c4",
+          "mtl_sha256": "fe6aafdf7ca5ea45d79478112a7d209ad9e3ae004ef6ff6eb38bc3c30699e0c6",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
     }
   ],
   "author_support": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "dcb06bf5d3a049202c8cff9fa9ae584fd0cf5bd39c5d303110627b3d02f97b08"
+    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
   }
 }

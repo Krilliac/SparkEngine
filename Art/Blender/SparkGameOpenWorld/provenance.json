@@ -4,7 +4,7 @@
   "module": "SparkGameOpenWorld",
   "author_script": {
     "path": "tools/blender/author_openworld_kit.py",
-    "sha256": "9d8b9c2088706f01718c31d63cd04826a5b160323737241dfa21fa07c2f5e60f"
+    "sha256": "c4891e873e83eb08b52130a28feb5f3d8edbc8e44352c20aa440c6ab31d0a0bb"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameOpenWorld/openworld_kit.blend",
-    "sha256": "b1aa581653f06f37abf3bf541833263dd1a979cfefab7d498cb0e122c376b2ce",
-    "scene_sha256": "9569b4d5b6294ffd31ce8b178f170811bd4cae26c3b0954d3d115e743a40fda4"
+    "sha256": "16fcdf01bf907ecaa15fcc74dbeacd22a0cebf4d6b2dc2dd00101295fd036352",
+    "scene_sha256": "259e9fea80c4310fc0bd23ffae237605a502c195182689cc72c4cc8339dbb8a3"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -466,6 +466,198 @@
           "obj_sha256": "d63cd0905deefb9a8ae2ae4319d91cb011dc30126f456976287fb3d6d129894c",
           "mtl_sha256": "5622453bf635da7313da5d7b3486e8ef1fec80654bef5f4d8ac6fa492dd523a1",
           "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "ow_stone_aqueduct_span",
+      "obj_path": "Assets/Models/OpenWorld/Kit/ow_stone_aqueduct_span.obj",
+      "mtl_path": "Assets/Models/OpenWorld/Kit/ow_stone_aqueduct_span.mtl",
+      "bounds": {
+        "min": [
+          -7.86,
+          0.0,
+          -1.4
+        ],
+        "max": [
+          7.86,
+          8.835,
+          1.4
+        ]
+      },
+      "triangle_count": 3892,
+      "obj_sha256": "6ff14ba3ff7669e7d885a04f8dbd5d2b4a7cfeecad790d0f6250d51b8b508549",
+      "mtl_sha256": "58de7c921ff40654064d0e5ef018e84197d15628067762b8f60b180693e51138",
+      "triangle_budget": 6500,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/OpenWorld/Kit/ow_stone_aqueduct_span_lod1.obj",
+          "mtl_path": "Assets/Models/OpenWorld/Kit/ow_stone_aqueduct_span_lod1.mtl",
+          "bounds": {
+            "min": [
+              -7.852307,
+              0.0125,
+              -1.3875
+            ],
+            "max": [
+              7.852307,
+              8.812274,
+              1.3875
+            ]
+          },
+          "triangle_count": 1382,
+          "obj_sha256": "f6942bbf16c86c83a5d3d52017cd32554df311cb734603f47bec991e88eeb990",
+          "mtl_sha256": "58de7c921ff40654064d0e5ef018e84197d15628067762b8f60b180693e51138",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/OpenWorld/Kit/ow_stone_aqueduct_span_collision.obj",
+          "mtl_path": "Assets/Models/OpenWorld/Kit/ow_stone_aqueduct_span_collision.mtl",
+          "bounds": {
+            "min": [
+              -7.86,
+              0.0,
+              -1.4
+            ],
+            "max": [
+              7.86,
+              8.835,
+              1.4
+            ]
+          },
+          "triangle_count": 12,
+          "obj_sha256": "41bc5e9bb2402b9b931cbd41fcf26c9735e538cf453060b43958e2508b963671",
+          "mtl_sha256": "5622453bf635da7313da5d7b3486e8ef1fec80654bef5f4d8ac6fa492dd523a1",
+          "kind": "box",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "ow_windcrest_signal_beacon",
+      "obj_path": "Assets/Models/OpenWorld/Kit/ow_windcrest_signal_beacon.obj",
+      "mtl_path": "Assets/Models/OpenWorld/Kit/ow_windcrest_signal_beacon.mtl",
+      "bounds": {
+        "min": [
+          -4.35,
+          0.0,
+          -1.95
+        ],
+        "max": [
+          2.05,
+          11.2,
+          1.95
+        ]
+      },
+      "triangle_count": 2284,
+      "obj_sha256": "9f17bf999f107633ef5d11cc4bab7754adf668a6cb6410b11cd0d8d12574dd3c",
+      "mtl_sha256": "42d5197e92e0029f90319d0e53114354ff4752fbdb2d5ef989a721e488ccf02c",
+      "triangle_budget": 5500,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/OpenWorld/Kit/ow_windcrest_signal_beacon_lod1.obj",
+          "mtl_path": "Assets/Models/OpenWorld/Kit/ow_windcrest_signal_beacon_lod1.mtl",
+          "bounds": {
+            "min": [
+              -4.35,
+              0.0125,
+              -1.941667
+            ],
+            "max": [
+              2.042308,
+              11.2,
+              1.941667
+            ]
+          },
+          "triangle_count": 822,
+          "obj_sha256": "ffae209aa99bd5f580e7a61bff8c7b38d8f38c7dc866c2d0e144e1bc19905be2",
+          "mtl_sha256": "42d5197e92e0029f90319d0e53114354ff4752fbdb2d5ef989a721e488ccf02c",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/OpenWorld/Kit/ow_windcrest_signal_beacon_collision.obj",
+          "mtl_path": "Assets/Models/OpenWorld/Kit/ow_windcrest_signal_beacon_collision.mtl",
+          "bounds": {
+            "min": [
+              -4.35,
+              0.0,
+              -1.95
+            ],
+            "max": [
+              2.05,
+              11.2,
+              1.95
+            ]
+          },
+          "triangle_count": 158,
+          "obj_sha256": "9a1fec4ddc8563f9e387cac6c97cdb6d83e0cf5ddc93e49d140454e975f3683f",
+          "mtl_sha256": "5622453bf635da7313da5d7b3486e8ef1fec80654bef5f4d8ac6fa492dd523a1",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "ow_wayfarer_covered_shrine",
+      "obj_path": "Assets/Models/OpenWorld/Kit/ow_wayfarer_covered_shrine.obj",
+      "mtl_path": "Assets/Models/OpenWorld/Kit/ow_wayfarer_covered_shrine.mtl",
+      "bounds": {
+        "min": [
+          -2.763195,
+          0.0,
+          -2.4
+        ],
+        "max": [
+          2.763195,
+          4.87,
+          2.4
+        ]
+      },
+      "triangle_count": 2048,
+      "obj_sha256": "2a5ad122359c8bb0a4a2f49ea7c64f670417cc08cc5baae81bc90281fb742607",
+      "mtl_sha256": "42d5197e92e0029f90319d0e53114354ff4752fbdb2d5ef989a721e488ccf02c",
+      "triangle_budget": 5000,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/OpenWorld/Kit/ow_wayfarer_covered_shrine_lod1.obj",
+          "mtl_path": "Assets/Models/OpenWorld/Kit/ow_wayfarer_covered_shrine_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.759468,
+              0.0125,
+              -2.391667
+            ],
+            "max": [
+              2.759468,
+              4.861667,
+              2.391667
+            ]
+          },
+          "triangle_count": 736,
+          "obj_sha256": "e8c171680bc8ec3a8aafcd63a29c6f7e926ffee258f932c546373d373786a9ef",
+          "mtl_sha256": "42d5197e92e0029f90319d0e53114354ff4752fbdb2d5ef989a721e488ccf02c",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/OpenWorld/Kit/ow_wayfarer_covered_shrine_collision.obj",
+          "mtl_path": "Assets/Models/OpenWorld/Kit/ow_wayfarer_covered_shrine_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.763195,
+              0.0,
+              -2.4
+            ],
+            "max": [
+              2.763195,
+              4.87,
+              2.4
+            ]
+          },
+          "triangle_count": 12,
+          "obj_sha256": "2530b24bc08eb8ec355cc90670927d55037de5dbaef029a3b156f3dde342d7f6",
+          "mtl_sha256": "5622453bf635da7313da5d7b3486e8ef1fec80654bef5f4d8ac6fa492dd523a1",
+          "kind": "box",
           "triangle_cap": 200
         }
       }

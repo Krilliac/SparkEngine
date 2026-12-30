@@ -143,6 +143,11 @@ namespace SparkEditor
         }
 
         GizmoMode GetGizmoMode() const { return m_gizmoMode; }
+        bool IsSnapEnabled() const { return m_snapEnabled; }
+        void SetSnapEnabled(bool enabled) { m_snapEnabled = enabled; }
+        void ToggleSnap() { m_snapEnabled = !m_snapEnabled; }
+        /// The main and panel toolbars both edit the gizmos' live increments.
+        void RenderSnapControls();
 
 #ifdef _WIN32
         /// @brief Counts measured by the last RenderWorldBasic() / studio viewport call.
@@ -155,6 +160,8 @@ namespace SparkEditor
 
       private:
         void RenderToolbar();
+        void RenderCameraMenu();
+        CameraBookmark CurrentCamera() const;
         void RenderSceneContent();
         void SetCameraPreset(float yawRadians, float pitchRadians);
         void RenderPeerOverlays();
@@ -297,7 +304,10 @@ namespace SparkEditor
         EditorUI* m_selectionSink = nullptr;
 
         bool m_snapEnabled = false; ///< Grid snap applied to gizmo translation drags.
-        float m_snapSize = 1.0f;    ///< Snap size in meters (0.25 / 0.5 / 1 / 2).
+        float m_snapSize = 1.0f;
+        GridSeries m_gridSeries = GridSeries::Binary;
+        float m_angleSnap = kRotationSnapDegrees;
+        CameraBookmarks m_bookmarks;
 
         // Translate-gizmo drag state (Move mode). Captures entity id + start
         // snapshots — never component pointers, which EnTT invalidates on

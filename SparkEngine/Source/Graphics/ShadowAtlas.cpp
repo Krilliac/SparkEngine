@@ -8,7 +8,12 @@
  */
 
 #include "ShadowAtlas.h"
-#include "../Utils/Validate.h"
+#include "../Utils/LogMacros.h"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <limits>
 
 namespace Spark::Graphics
 {
@@ -45,6 +50,8 @@ namespace Spark::Graphics
             return false;
         }
 
+        // A successful reinitialization invalidates the old texture as well as tile IDs.
+        m_gpuAtlasTexture.reset();
         m_atlasSize = atlasSize;
         m_minTileSize = minTileSize;
         m_tiles.clear();
@@ -68,6 +75,8 @@ namespace Spark::Graphics
         m_tiles.clear();
         m_tileMap.clear();
         m_gridCells.clear();
+        m_gridSize = 0;
+        m_frameIndex = 0;
         m_initialized = false;
     }
 
@@ -83,14 +92,12 @@ namespace Spark::Graphics
 
     bool ShadowAtlas::RequestTile(uint32_t lightId, float priority, uint32_t desiredSize)
     {
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(priority) || desiredSize == 0 || desiredSize > m_atlasSize)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Graphics, "ShadowAtlas::RequestTile called before initialization");
+            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
+                           "ShadowAtlas::RequestTile: invalid tile request or inactive atlas");
             return false;
         }
-
-        // Clamp to valid tile sizes (power of 2, within bounds)
-        desiredSize = std::clamp(desiredSize, m_minTileSize, m_atlasSize);
 
         auto it = m_tileMap.find(lightId);
         if (it != m_tileMap.end())
@@ -103,12 +110,15 @@ namespace Spark::Graphics
             return true;
         }
 
-        // Allocate new tile from grid
-        const uint32_t cellsNeeded = 1 + (desiredSize - 1) / m_minTileSize;
-        if (cellsNeeded > m_gridSize)
+        // Only whole cells can be allocated. Reject oversized requests before
+        // rounding, but don't let power-of-two padding push a valid tile off the grid.
+        const uint32_t gridExtent = m_gridSize * m_minTileSize;
+        if (desiredSize > gridExtent)
         {
             return false;
         }
+        desiredSize = std::min(std::bit_ceil(desiredSize), gridExtent);
+        const uint32_t cellsNeeded = 1 + (desiredSize - 1) / m_minTileSize;
 
         // Find a free region in the grid (shelf-based scan: row by row, left to right)
         for (uint32_t gy = 0; gy <= m_gridSize - cellsNeeded; ++gy)
@@ -117,43 +127,48 @@ namespace Spark::Graphics
             {
                 if (IsRegionFree(gx, gy, cellsNeeded))
                 {
-                    MarkRegion(gx, gy, cellsNeeded, true);
-
-                    ShadowTile tile;
-                    tile.x = gx * m_minTileSize;
-                    tile.y = gy * m_minTileSize;
-                    tile.size = cellsNeeded * m_minTileSize;
-                    tile.lightId = lightId;
-                    tile.priority = priority;
-                    tile.lastUsedFrame = m_frameIndex;
-                    tile.active = true;
-
-                    // Reuse an empty tombstone slot from a previously freed tile before growing m_tiles.
-                    uint32_t slotIndex = static_cast<uint32_t>(m_tiles.size());
-                    for (uint32_t idx = 0; idx < static_cast<uint32_t>(m_tiles.size()); ++idx)
-                    {
-                        if (m_tiles[idx].size == 0)
-                        {
-                            slotIndex = idx;
-                            break;
-                        }
-                    }
-                    if (slotIndex < static_cast<uint32_t>(m_tiles.size()))
-                    {
-                        m_tiles[slotIndex] = tile;
-                    }
-                    else
-                    {
-                        m_tiles.push_back(tile);
-                    }
-                    m_tileMap[lightId] = slotIndex;
-                    return true;
+                    return AllocateRegion(lightId, priority, gx, gy, cellsNeeded);
                 }
             }
         }
 
         // Evict lowest-priority inactive tile if atlas is full
         return EvictAndAllocate(lightId, priority, cellsNeeded);
+    }
+
+    bool ShadowAtlas::AllocateRegion(uint32_t lightId, float priority, uint32_t gx, uint32_t gy, uint32_t cellsNeeded)
+    {
+        MarkRegion(gx, gy, cellsNeeded, true);
+
+        ShadowTile tile;
+        tile.x = gx * m_minTileSize;
+        tile.y = gy * m_minTileSize;
+        tile.size = cellsNeeded * m_minTileSize;
+        tile.lightId = lightId;
+        tile.priority = priority;
+        tile.lastUsedFrame = m_frameIndex;
+        tile.active = true;
+
+        // Reuse an empty tombstone slot from a previously freed tile before growing m_tiles.
+        uint32_t slotIndex = static_cast<uint32_t>(m_tiles.size());
+        for (uint32_t idx = 0; idx < static_cast<uint32_t>(m_tiles.size()); ++idx)
+        {
+            if (m_tiles[idx].size == 0)
+            {
+                slotIndex = idx;
+                break;
+            }
+        }
+        if (slotIndex < static_cast<uint32_t>(m_tiles.size()))
+        {
+            m_tiles[slotIndex] = tile;
+        }
+        else
+        {
+            m_tiles.push_back(tile);
+        }
+        m_tileMap[lightId] = slotIndex;
+        return true;
     }
 
     void ShadowAtlas::ReleaseTile(uint32_t lightId)
@@ -182,7 +197,7 @@ namespace Spark::Graphics
         constexpr uint32_t kStaleFrames = 10;
         for (size_t i = 0; i < m_tiles.size(); ++i)
         {
-            if (!m_tiles[i].active && m_frameIndex - m_tiles[i].lastUsedFrame > kStaleFrames)
+            if (m_tiles[i].size != 0 && !m_tiles[i].active && m_frameIndex - m_tiles[i].lastUsedFrame > kStaleFrames)
             {
                 FreeTile(static_cast<uint32_t>(i));
             }
@@ -288,42 +303,68 @@ namespace Spark::Graphics
 
     bool ShadowAtlas::EvictAndAllocate(uint32_t lightId, float priority, uint32_t cellsNeeded)
     {
-        // Find lowest-priority inactive tile large enough to evict
-        float lowestPri = priority;
-        int evictIdx = -1;
-        for (size_t i = 0; i < m_tiles.size(); ++i)
+        // Find a complete reclaimable region before evicting anything. One large
+        // request can replace several smaller inactive tiles, but a failed request
+        // must leave every existing allocation intact.
+        uint32_t bestCount = std::numeric_limits<uint32_t>::max();
+        uint32_t bestX = 0;
+        uint32_t bestY = 0;
+        double bestPriority = std::numeric_limits<double>::max();
+        for (uint32_t gy = 0; gy <= m_gridSize - cellsNeeded; ++gy)
         {
-            if (!m_tiles[i].active && m_tiles[i].size >= cellsNeeded * m_minTileSize && m_tiles[i].priority < lowestPri)
+            for (uint32_t gx = 0; gx <= m_gridSize - cellsNeeded; ++gx)
             {
-                lowestPri = m_tiles[i].priority;
-                evictIdx = static_cast<int>(i);
+                const uint32_t x = gx * m_minTileSize;
+                const uint32_t y = gy * m_minTileSize;
+                const uint32_t size = cellsNeeded * m_minTileSize;
+                uint32_t count = 0;
+                double prioritySum = 0.0;
+                bool reclaimable = true;
+                for (const auto& tile : m_tiles)
+                {
+                    if (tile.size == 0 || tile.x >= x + size || tile.x + tile.size <= x || tile.y >= y + size ||
+                        tile.y + tile.size <= y)
+                    {
+                        continue;
+                    }
+                    if (tile.active || tile.priority >= priority)
+                    {
+                        reclaimable = false;
+                        break;
+                    }
+                    ++count;
+                    prioritySum += tile.priority;
+                }
+                if (reclaimable && (count < bestCount || (count == bestCount && prioritySum < bestPriority)))
+                {
+                    bestCount = count;
+                    bestPriority = prioritySum;
+                    bestX = x;
+                    bestY = y;
+                }
             }
         }
-        if (evictIdx < 0)
+        if (bestCount == std::numeric_limits<uint32_t>::max())
         {
             SPARK_LOG_WARN(Spark::LogCategory::Graphics,
                            "ShadowAtlas tile allocation failed for light %u (no eviction candidate)", lightId);
             return false;
         }
 
-        uint32_t gx = m_tiles[evictIdx].x / m_minTileSize;
-        uint32_t gy = m_tiles[evictIdx].y / m_minTileSize;
-        FreeTile(static_cast<uint32_t>(evictIdx));
-
-        // Reuse the freed region
-        MarkRegion(gx, gy, cellsNeeded, true);
-        ShadowTile tile;
-        tile.x = gx * m_minTileSize;
-        tile.y = gy * m_minTileSize;
-        tile.size = cellsNeeded * m_minTileSize;
-        tile.lightId = lightId;
-        tile.priority = priority;
-        tile.lastUsedFrame = m_frameIndex;
-        tile.active = true;
-
-        m_tileMap[lightId] = static_cast<uint32_t>(evictIdx);
-        m_tiles[evictIdx] = tile;
-        return true;
+        const uint32_t size = cellsNeeded * m_minTileSize;
+        for (size_t index = 0; index < m_tiles.size(); ++index)
+        {
+            const auto& tile = m_tiles[index];
+            if (tile.size != 0 && tile.x < bestX + size && tile.x + tile.size > bestX && tile.y < bestY + size &&
+                tile.y + tile.size > bestY)
+            {
+                FreeTile(static_cast<uint32_t>(index));
+            }
+        }
+        // The scan proved a region is free; this request cannot recurse into eviction.
+        // The selected span is already cell-aligned. Rounding that span to a power of two
+        // again could enlarge it when the atlas has a non-power-of-two minimum tile size.
+        return AllocateRegion(lightId, priority, bestX / m_minTileSize, bestY / m_minTileSize, cellsNeeded);
     }
 
     // =========================================================================

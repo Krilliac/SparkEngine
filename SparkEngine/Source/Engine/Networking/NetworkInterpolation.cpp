@@ -13,6 +13,7 @@
 #include "Core/Platform.h"
 #endif // SPARK_PLATFORM_WINDOWS
 #include <algorithm>
+#include <cmath>
 
 using namespace DirectX;
 
@@ -22,10 +23,21 @@ namespace Spark::Net
     void NetworkInterpolationBuffer::AddSnapshot(const InterpolationSnapshot& snapshot)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
-        if (!std::isfinite(snapshot.timestamp))
+        const auto& p = snapshot.position;
+        const auto& q = snapshot.rotation;
+        const double lengthSq = static_cast<double>(q.x) * q.x + static_cast<double>(q.y) * q.y +
+                                static_cast<double>(q.z) * q.z + static_cast<double>(q.w) * q.w;
+        if (!std::isfinite(snapshot.timestamp) || !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+            !std::isfinite(lengthSq) || lengthSq <= 0.0)
         {
             return;
         }
+
+        // Normalize once on ingress, including endpoints returned without interpolation.
+        InterpolationSnapshot normalized = snapshot;
+        const double scale = 1.0 / std::sqrt(lengthSq);
+        normalized.rotation = {static_cast<float>(q.x * scale), static_cast<float>(q.y * scale),
+                               static_cast<float>(q.z * scale), static_cast<float>(q.w * scale)};
 
         // Preserve chronological order: reject stale/out-of-order UDP snapshots older than
         // the latest snapshot (or overwrite in-place when timestamps match).
@@ -36,7 +48,7 @@ namespace Spark::Net
             const size_t newestActual = (startIndex + newestLogical) % MAX_SNAPSHOTS;
             if (snapshot.timestamp == m_snapshots[newestActual].timestamp)
             {
-                m_snapshots[newestActual] = snapshot;
+                m_snapshots[newestActual] = normalized;
                 return;
             }
             if (snapshot.timestamp < m_snapshots[newestActual].timestamp)
@@ -45,7 +57,7 @@ namespace Spark::Net
             }
         }
 
-        m_snapshots[m_writeIndex] = snapshot;
+        m_snapshots[m_writeIndex] = normalized;
         m_writeIndex = (m_writeIndex + 1) % MAX_SNAPSHOTS;
         if (m_count < MAX_SNAPSHOTS)
         {
@@ -65,7 +77,11 @@ namespace Spark::Net
             return GetSnapshot(0);
         }
 
-        float renderTime = currentTime - m_interpolationDelay;
+        if (!std::isfinite(currentTime))
+        {
+            return GetSnapshot(m_count - 1);
+        }
+        const float renderTime = currentTime - m_interpolationDelay;
 
         // Find the two snapshots bracketing renderTime
         // Snapshots are stored chronologically; GetSnapshot(0) is the oldest
@@ -90,22 +106,27 @@ namespace Spark::Net
 
             if (renderTime >= a.timestamp && renderTime <= b.timestamp)
             {
-                float range = b.timestamp - a.timestamp;
-                float t = (range > 0.0001f) ? (renderTime - a.timestamp) / range : 0.0f;
-
+                // Use a wider difference for opposite finite extremes. Even very short
+                // positive intervals have a meaningful midpoint.
+                const double range = static_cast<double>(b.timestamp) - a.timestamp;
+                if (range <= 0.0)
+                {
+                    return b;
+                }
+                const float t = static_cast<float>((static_cast<double>(renderTime) - a.timestamp) / range);
                 InterpolationSnapshot result;
                 result.timestamp = renderTime;
+                result.position = {std::lerp(a.position.x, b.position.x, t), std::lerp(a.position.y, b.position.y, t),
+                                   std::lerp(a.position.z, b.position.z, t)};
 
-                // Lerp position
-                XMVECTOR posA = XMLoadFloat3(&a.position);
-                XMVECTOR posB = XMLoadFloat3(&b.position);
-                XMStoreFloat3(&result.position, XMVectorLerp(posA, posB, t));
-
-                // Slerp rotation (normalize endpoints against network quantization drift)
-                XMVECTOR rotA = XMQuaternionNormalize(XMLoadFloat4(&a.rotation));
-                XMVECTOR rotB = XMQuaternionNormalize(XMLoadFloat4(&b.rotation));
-                XMStoreFloat4(&result.rotation, XMQuaternionNormalize(XMQuaternionSlerp(rotA, rotB, t)));
-
+                const auto& qa = a.rotation;
+                auto qb = b.rotation;
+                if (qa.x * qb.x + qa.y * qb.y + qa.z * qb.z + qa.w * qb.w < 0.0f)
+                {
+                    qb = {-qb.x, -qb.y, -qb.z, -qb.w};
+                }
+                const auto rotation = XMQuaternionSlerp(XMLoadFloat4(&qa), XMLoadFloat4(&qb), t);
+                XMStoreFloat4(&result.rotation, XMQuaternionNormalize(rotation));
                 return result;
             }
         }
@@ -116,7 +137,10 @@ namespace Spark::Net
 
     void NetworkInterpolationBuffer::SetInterpolationDelay(float seconds)
     {
-        m_interpolationDelay = std::clamp(seconds, 0.0f, 1.0f);
+        if (std::isfinite(seconds))
+        {
+            m_interpolationDelay = std::clamp(seconds, 0.0f, 1.0f);
+        }
     }
 
     void NetworkInterpolationBuffer::Clear()

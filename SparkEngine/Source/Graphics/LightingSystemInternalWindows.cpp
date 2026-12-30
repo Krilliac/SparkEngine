@@ -19,6 +19,7 @@
  */
 
 #include "LightingSystem.h"
+#include "ShadowCascadeMath.h"
 #include "../Utils/Assert.h"
 #include "../Utils/SparkConsole.h"
 #include "../Utils/LogMacros.h"
@@ -39,7 +40,9 @@ using Microsoft::WRL::ComPtr;
 HRESULT LightingSystem::CreateConstantBuffers()
 {
     if (!m_device)
+    {
         return E_FAIL;
+    }
 
     // Create light data buffer (supports up to 64 lights)
     D3D11_BUFFER_DESC bufferDesc = {};
@@ -50,7 +53,9 @@ HRESULT LightingSystem::CreateConstantBuffers()
 
     HRESULT hr = m_device->CreateBuffer(&bufferDesc, nullptr, &m_lightDataBuffer);
     if (FAILED(hr))
+    {
         return hr;
+    }
 
     // Create environment buffer.
     // NOTE: sizeof(EnvironmentLighting) is 104 bytes (4 ComPtrs + floats + a
@@ -61,13 +66,17 @@ HRESULT LightingSystem::CreateConstantBuffers()
     bufferDesc.ByteWidth = (sizeof(EnvironmentLighting) + 15u) & ~15u;
     hr = m_device->CreateBuffer(&bufferDesc, nullptr, &m_environmentBuffer);
     if (FAILED(hr))
+    {
         return hr;
+    }
 
     // Create shadow data buffer
     bufferDesc.ByteWidth = sizeof(XMMATRIX) * 16; // Up to 16 shadow matrices
     hr = m_device->CreateBuffer(&bufferDesc, nullptr, &m_shadowDataBuffer);
     if (FAILED(hr))
+    {
         return hr;
+    }
 
     SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                    "LightingSystem: constant buffers created (light, environment, shadow)");
@@ -76,8 +85,10 @@ HRESULT LightingSystem::CreateConstantBuffers()
 
 HRESULT LightingSystem::CreateShadowMap(uint32_t size, ShadowMap& shadowMap)
 {
-    if (!m_device)
-        return E_FAIL;
+    if (!m_device || size == 0 || size > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+    {
+        return E_INVALIDARG;
+    }
 
     shadowMap.size = size;
 
@@ -94,7 +105,9 @@ HRESULT LightingSystem::CreateShadowMap(uint32_t size, ShadowMap& shadowMap)
 
     HRESULT hr = m_device->CreateTexture2D(&texDesc, nullptr, &shadowMap.texture);
     if (FAILED(hr))
+    {
         return hr;
+    }
 
     // Create depth stencil view
     D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
@@ -103,7 +116,9 @@ HRESULT LightingSystem::CreateShadowMap(uint32_t size, ShadowMap& shadowMap)
 
     hr = m_device->CreateDepthStencilView(shadowMap.texture.Get(), &dsvDesc, &shadowMap.dsv);
     if (FAILED(hr))
+    {
         return hr;
+    }
 
     // Create shader resource view
     D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
@@ -126,18 +141,24 @@ HRESULT LightingSystem::CreateShadowMap(uint32_t size, ShadowMap& shadowMap)
 HRESULT LightingSystem::CreateCascadedShadowMap()
 {
     if (!m_device)
+    {
         return E_FAIL;
+    }
 
-    m_csmShadowMap = std::make_unique<CascadedShadowMap>();
-    m_csmShadowMap->cascades.resize(m_csmShadowMap->cascadeCount);
+    // Publish only a complete set so a failed creation can be retried next frame.
+    auto candidate = std::make_unique<CascadedShadowMap>();
+    candidate->cascades.resize(candidate->cascadeCount);
 
-    for (auto& cascade : m_csmShadowMap->cascades)
+    for (auto& cascade : candidate->cascades)
     {
         HRESULT hr = CreateShadowMap(m_shadowMapSize, cascade);
         if (FAILED(hr))
+        {
             return hr;
+        }
     }
 
+    m_csmShadowMap = std::move(candidate);
     SPARK_LOG_INFO(Spark::LogCategory::Graphics, "LightingSystem: cascaded shadow map created (%u cascades, %u size)",
                    m_csmShadowMap->cascadeCount, m_shadowMapSize);
     return S_OK;
@@ -232,18 +253,10 @@ void LightingSystem::UpdateShadowMaps(const XMMATRIX& viewMatrix, const XMMATRIX
 
     // Extract near and far planes from the projection matrix
     // For LH perspective projection: projMatrix._33 = far/(far-near), projMatrix._43 = -near*far/(far-near)
-    float projNear = -XMVectorGetZ(projMatrix.r[3]) / XMVectorGetZ(projMatrix.r[2]);
-    float projFar = XMVectorGetZ(projMatrix.r[3]) / (1.0f - XMVectorGetZ(projMatrix.r[2]));
-
-    // Clamp to reasonable defaults if extraction fails
-    if (projNear <= 0.0f || projNear != projNear)
-    {
-        projNear = 0.1f;
-    }
-    if (projFar <= projNear || projFar != projFar)
-    {
-        projFar = 1000.0f;
-    }
+    const auto planes =
+        Spark::Graphics::ProjectionDepthRange(XMVectorGetZ(projMatrix.r[2]), XMVectorGetZ(projMatrix.r[3]));
+    const float projNear = planes[0];
+    const float projFar = planes[1];
 
     for (const auto& light : m_lights)
     {
@@ -298,7 +311,11 @@ void LightingSystem::UpdateShadowMaps(const XMMATRIX& viewMatrix, const XMMATRIX
                 float cascadeNear = m_csmShadowMap->splitDistances[cascade];
                 float cascadeFar = m_csmShadowMap->splitDistances[cascade + 1];
 
-                XMMATRIX cascadeLightMatrix = CalculateLightMatrix(*light, viewMatrix, cascadeNear, cascadeFar);
+                const uint32_t resolution = cascade < m_csmShadowMap->cascades.size()
+                                                ? m_csmShadowMap->cascades[cascade].size
+                                                : m_shadowMapSize;
+                XMMATRIX cascadeLightMatrix =
+                    CalculateLightMatrix(*light, viewMatrix, cascadeNear, cascadeFar, resolution);
                 m_csmShadowMap->lightMatrices[cascade] = cascadeLightMatrix;
 
                 if (cascade < m_csmShadowMap->cascades.size())
@@ -319,7 +336,7 @@ void LightingSystem::UpdateShadowMaps(const XMMATRIX& viewMatrix, const XMMATRIX
             // view-only matrix here and its own projection in shadowMatrix. The invariant the
             // depth pass and the shadow constant buffer both rely on is
             // lightMatrix * shadowMatrix == the light view-projection.
-            it->second->lightMatrix = CalculateLightMatrix(*light, viewMatrix, projNear, projFar);
+            it->second->lightMatrix = CalculateLightMatrix(*light, viewMatrix, projNear, projFar, it->second->size);
             it->second->shadowMatrix =
                 (light->GetType() == LightType::Directional) ? XMMatrixIdentity() : light->GetShadowMatrix();
         }

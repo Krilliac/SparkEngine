@@ -20,6 +20,7 @@
 
 namespace SparkEditor
 {
+    enum class MaterialTextureHealth : std::uint8_t;
 
     // ========================================================================
     // Material Data Structures
@@ -194,6 +195,13 @@ namespace SparkEditor
         void Shutdown() override;
         bool HandleEvent(const std::string& eventType, void* eventData) override;
 
+        /// Project-relative texture slots resolve against this project's Assets directory.
+        void SetTextureRoot(const std::string& assets)
+        {
+            m_textureRoot = assets;
+            m_textureHealth.clear();
+        }
+
         /// @brief Open a material for editing by path.
         void OpenMaterial(const std::string& materialPath);
 
@@ -223,6 +231,11 @@ namespace SparkEditor
         void RenderToolbar();
         void LoadDefaultMaterials();
         void PopulateDefaultPBRParameters(MaterialDefinition& material);
+
+        // Cached on the UI thread. Editing a path probes the new value immediately.
+        std::string m_textureRoot;
+        std::unordered_map<std::string, MaterialTextureHealth> m_textureHealth;
+        double m_nextTextureRefresh = 0;
 
         // Materials
         std::vector<MaterialDefinition> m_materials;

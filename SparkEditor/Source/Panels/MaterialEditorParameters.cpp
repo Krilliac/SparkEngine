@@ -10,6 +10,9 @@
  */
 
 #include "MaterialEditorPanel.h"
+#include "MaterialEditorParameters.h"
+#include "AssetBrowserPathUtils.h"
+#include <filesystem>
 #include "../Core/EditorIcons.h"
 #include "Utils/ContainerUtils.h"
 #include "Utils/LogMacros.h"
@@ -105,6 +108,39 @@ namespace SparkEditor
             Spark::Ui::TextRole(Spark::Ui::Role::WarningText, ICON_FA_LOCK " Built-in material (read-only)");
             ImGui::Spacing();
         }
+
+        const auto summary = SummarizeMaterialChannels(*selected);
+        Spark::Ui::StatusText(summary.validParameters ? Spark::Ui::Status::Success : Spark::Ui::Status::Error, "%s",
+                              summary.validParameters ? "PBR parameters valid" : "Invalid PBR parameters");
+        Spark::Ui::SecondaryText("%s | %s | %zu texture channels", summary.metallic ? "Metal" : "Dielectric",
+                                 summary.emissive ? "Emissive" : "Emission off", summary.assignedTextures);
+        ImGui::BeginDisabled(selected->isBuiltIn);
+        static constexpr const char* presetNames[] = {"Dielectric", "Polished Metal", "Emissive"};
+        for (int preset = 0; preset < 3; ++preset)
+        {
+            const auto& style = ImGui::GetStyle();
+            const float width = ImGui::CalcTextSize(presetNames[preset]).x + 2 * style.FramePadding.x;
+            if (preset > 0 && ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <=
+                                  ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
+            {
+                ImGui::SameLine();
+            }
+            if (ImGui::Button(presetNames[preset]) &&
+                ApplyPbrParameters(*selected, PbrPreset(static_cast<MaterialPreset>(preset))))
+            {
+                if (preset == static_cast<int>(MaterialPreset::Emissive))
+                {
+                    if (auto* emission = selected->FindParameter("emissionColor");
+                        emission != nullptr && emission->type == ShaderParamType::Color)
+                    {
+                        std::fill_n(emission->floatValues, 4, 1.0f);
+                    }
+                }
+                SetModified(true);
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::Spacing();
 
         // Group parameters by their group name
         std::unordered_map<std::string, std::vector<ShaderParameter*>> groups;
@@ -406,9 +442,56 @@ namespace SparkEditor
         }
     }
 
+    // File references may include the Assets/ prefix. Never fall back to the process's
+    // current directory when a project closes or has no usable texture root.
+    static MaterialTextureHealth InspectTexture(std::string_view assets, std::string_view reference)
+    {
+        namespace fs = std::filesystem;
+        if (assets.empty() || !IsMaterialTexturePathSafe(reference))
+        {
+            return ClassifyMaterialTexture(reference, false, 0);
+        }
+        std::string local(reference);
+        std::replace(local.begin(), local.end(), '\\', '/');
+        if (local.starts_with("Assets/"))
+        {
+            local.erase(0, 7);
+        }
+        const auto root = AssetBrowserDetail::PathFromUtf8(assets);
+        const auto relative = AssetBrowserDetail::PathFromUtf8(local);
+        const auto path = root / relative;
+        if (relative.empty() || !AssetBrowserDetail::IsConfinedAssetPath(root, path))
+        {
+            return MaterialTextureHealth::UnsafePath;
+        }
+        std::error_code error;
+        if (!fs::is_regular_file(path, error) || error)
+        {
+            return MaterialTextureHealth::Missing;
+        }
+        const auto bytes = fs::file_size(path, error);
+        return ClassifyMaterialTexture(reference, !error, bytes);
+    }
+
     void MaterialEditorPanel::RenderTextureSlotEditor(TextureSlot& slot)
     {
         MaterialDefinition* selected = GetSelectedMaterial();
+
+        if (ImGui::GetTime() >= m_nextTextureRefresh)
+        {
+            m_textureHealth.clear();
+            m_nextTextureRefresh = ImGui::GetTime() + 1.0;
+        }
+        const auto [it, inserted] = m_textureHealth.try_emplace(slot.texturePath);
+        if (inserted)
+        {
+            it->second = InspectTexture(m_textureRoot, slot.texturePath);
+        }
+        const auto health = it->second;
+        const auto status = health == MaterialTextureHealth::Ready        ? Spark::Ui::Status::Success
+                            : health == MaterialTextureHealth::Unassigned ? Spark::Ui::Status::Neutral
+                                                                          : Spark::Ui::Status::Warning;
+        Spark::Ui::StatusText(status, "%s", MaterialTextureHealthLabel(health));
 
         // Collapsing header for each slot
         std::string headerLabel = slot.name + " (Slot " + std::to_string(slot.bindSlot) + ")";

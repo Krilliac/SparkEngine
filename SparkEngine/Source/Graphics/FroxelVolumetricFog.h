@@ -117,6 +117,11 @@ namespace Spark::Graphics
      * GPU implementation maps each pass to a compute shader dispatch.
      * The froxel grid is stored as a flat 3D array indexed by
      * (sliceZ * gridWidth * gridHeight + y * gridWidth + x).
+     * Render-thread affinity: callers serialize all access. Owns CPU grids and
+     * GPU resources; raw device/input arrays are borrowed for each call. Grid
+     * allocation occurs at initialization, upload scratch may grow on first upload;
+     * media, scatter, temporal, integration and queries allocate no memory.
+     * Copying is disabled by unique ownership; this type has no implicit moves.
      */
     class FroxelVolumetricFog
     {

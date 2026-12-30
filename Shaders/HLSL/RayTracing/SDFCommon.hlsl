@@ -66,6 +66,8 @@ float SDFRoundedBox(float3 p, float3 center, float3 halfExtents, float rounding)
 /// Smooth minimum for blending SDF shapes
 float SmoothMin(float a, float b, float k)
 {
+    if (!(k > 1e-6))
+        return min(a, b);
     float h = saturate(0.5 + 0.5 * (b - a) / k);
     return lerp(b, a, h) - k * h * (1.0 - h);
 }
@@ -117,10 +119,18 @@ float SDFPrimitiveDistance(float3 p, SDFPrimitive prim)
 /// Estimate normal at point p via central differences on the SDF
 /// Caller must provide the scene evaluation function externally;
 /// this version uses a single-primitive normal (for per-hit refinement).
+float3 SafeSDFNormal(float3 v)
+{
+    float lengthSquared = dot(v, v);
+    if (!isfinite(lengthSquared) || lengthSquared < 1e-16)
+        return float3(0, 1, 0);
+    return v * rsqrt(lengthSquared);
+}
+
 float3 SDFPrimitiveNormal(float3 p, SDFPrimitive prim)
 {
     float e = 0.001;
-    return normalize(float3(
+    return SafeSDFNormal(float3(
         SDFPrimitiveDistance(p + float3(e, 0, 0), prim) - SDFPrimitiveDistance(p - float3(e, 0, 0), prim),
         SDFPrimitiveDistance(p + float3(0, e, 0), prim) - SDFPrimitiveDistance(p - float3(0, e, 0), prim),
         SDFPrimitiveDistance(p + float3(0, 0, e), prim) - SDFPrimitiveDistance(p - float3(0, 0, e), prim)));
@@ -132,6 +142,8 @@ float3 ReconstructWorldPos(float2 uv, float depth, float4x4 invViewProj)
     float4 clipPos = float4(uv * 2.0 - 1.0, depth, 1.0);
     clipPos.y = -clipPos.y; // D3D convention: Y flipped
     float4 worldPos = mul(clipPos, invViewProj);
+    if (!all(isfinite(worldPos)) || abs(worldPos.w) < 1e-6)
+        return float3(0, 0, 0);
     return worldPos.xyz / worldPos.w;
 }
 
@@ -164,6 +176,7 @@ float SDFSoftShadow(float3 origin, float3 dir, float maxDist, float k,
 float SDFAmbientOcclusion(float3 p, float3 n, StructuredBuffer<SDFPrimitive> scene,
                           int primitiveCount, int steps, float maxDist)
 {
+    steps = clamp(steps, 1, 64);
     float ao = 0.0;
     float weight = 1.0;
     for (int i = 0; i < steps; i++)

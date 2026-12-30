@@ -19,6 +19,8 @@
  */
 #pragma once
 
+#include "../Workflow/WorkspacePresets.h"
+
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -91,8 +93,13 @@ namespace SparkEditor
     /// Build geometry for first launch or explicit Reset Layout, never each frame.
     /// @param scale Effective UI scale (Spark::Ui::Scale()); the toolbar strip and the scaled minimum extents of the
     ///              side and bottom docks grow with it. Non-finite or non-positive means 1.
-    inline EditorDockNodes BuildEditorDockLayout(ImGuiID root, ImVec2 size, float scale)
+    inline EditorDockNodes BuildEditorDockLayout(ImGuiID root, ImVec2 size, float scale,
+                                                 const WorkspacePreset* preset = nullptr)
     {
+        if (!Spark::Ui::OverlayRect{0, 0, size.x, size.y}.Valid())
+        {
+            return {};
+        }
         ImGui::DockBuilderRemoveNode(root);
         ImGui::DockBuilderAddNode(root, ImGuiDockNodeFlags_DockSpace);
         ImGui::DockBuilderSetNodeSize(root, size);
@@ -117,14 +124,24 @@ namespace SparkEditor
             const ImGuiDockNode* node = ImGui::DockBuilderGetNode(id);
             return node != nullptr ? node->Size[axis] - separator : 0.0f;
         };
-        ImGui::DockBuilderSplitNode(main, ImGuiDir_Left,
-                                    EditorDockSplitRatio(EditorLeftDockExtent, splitSpace(main, ImGuiAxis_X), scale),
-                                    &nodes.left, &main);
+        std::optional<WorkspaceExtents> extents;
+        if (preset)
+        {
+            extents = MeasureWorkspace(
+                *preset, {0, 0, splitSpace(main, ImGuiAxis_X) - separator, splitSpace(main, ImGuiAxis_Y)}, scale);
+        }
+        const auto ratio = [&](ImGuiAxis axis, const EditorDockExtent& fallback, float WorkspaceExtents::* field)
+        {
+            const float space = splitSpace(main, axis);
+            return extents && space > 0 ? (*extents).*field / space : EditorDockSplitRatio(fallback, space, scale);
+        };
+        ImGui::DockBuilderSplitNode(
+            main, ImGuiDir_Left, ratio(ImGuiAxis_X, EditorLeftDockExtent, &WorkspaceExtents::left), &nodes.left, &main);
         ImGui::DockBuilderSplitNode(main, ImGuiDir_Right,
-                                    EditorDockSplitRatio(EditorRightDockExtent, splitSpace(main, ImGuiAxis_X), scale),
-                                    &nodes.right, &main);
+                                    ratio(ImGuiAxis_X, EditorRightDockExtent, &WorkspaceExtents::right), &nodes.right,
+                                    &main);
         ImGui::DockBuilderSplitNode(main, ImGuiDir_Down,
-                                    EditorDockSplitRatio(EditorBottomDockExtent, splitSpace(main, ImGuiAxis_Y), scale),
+                                    ratio(ImGuiAxis_Y, EditorBottomDockExtent, &WorkspaceExtents::bottom),
                                     &nodes.bottom, &nodes.center);
         return nodes;
     }

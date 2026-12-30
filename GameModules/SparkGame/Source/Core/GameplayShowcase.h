@@ -193,7 +193,7 @@ class GameplayShowcase
     // Exhibit prop entities (MeshRenderer only), kept apart so they do not shift the SpawnEntity grid
     std::vector<uint32_t> m_exhibitEntities;
     std::vector<uint32_t> m_stageEntities; // Floor and any camera created by this showcase
-    bool m_checkStageCamera{false};
+    uint32_t m_stageCamera{UINT32_MAX};
     bool m_timePaused{false};
 
     // True only when this module installed the TagComponent serializer. The

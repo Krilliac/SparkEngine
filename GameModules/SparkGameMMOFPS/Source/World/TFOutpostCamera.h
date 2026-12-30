@@ -33,9 +33,9 @@ namespace Terrafront::OutpostShowcaseDetail
         return {229.0f + 4.0f * std::sin(t * 0.16f),
                 ground + 26.0f + 0.6f * std::sin(t * 0.24f),
                 3774.0f + 2.0f * (1.0f - std::cos(t * 0.16f)),
-                254.0f,
-                ground + 4.0f,
-                3836.0f};
+                253.0f,
+                ground + 4.5f,
+                3834.0f};
     }
 
     inline ViewAngles LookAt(float x, float y, float z, float targetX, float targetY, float targetZ)

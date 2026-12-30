@@ -4,6 +4,7 @@
  */
 
 #include "MMOWorldSetup.h"
+#include "MMOLandmarks.h"
 #include "MMOClientStateCodec.h"
 
 #include <Spark/AreaServerTypes.h>
@@ -841,6 +842,13 @@ namespace MMO
         spawnProp("MMO_Rock_East", rockMesh, {19.5f, 0.85f, -5.5f}, {0.0f, -40.0f, 0.0f}, {2.6f, 1.7f, 2.2f},
                   {0.49f, 0.51f, 0.55f, 1.0f});
 
+        // Warm herald canopy opens onto the cool aether gate and mooring skyline.
+        for (const auto& prop : MMOLandmarks::Layout)
+        {
+            spawnProp(prop.name, prop.path, {prop.x, prop.y, prop.z}, {0, prop.yaw, 0},
+                      {prop.scale, prop.scale, prop.scale}, {prop.r, prop.g, prop.b, 1}, prop.emissive);
+        }
+
         // 10. NPC Vendors, Guild Guards, and Class-Colored Adventurer Characters (Assets/Models/character.obj).
         const std::string charMesh = "Assets/Models/character.obj";
         m_showcaseLocalHeroEntity = spawnProp("MMO_Hero_LocalChampion", charMesh, {0.0f, 0.02f, -3.5f},
@@ -965,9 +973,9 @@ namespace MMO
                 else if (m_worldTime > 0.0f)
                 {
                     const float phase = m_worldTime * 0.46f;
-                    eyeX = 4.5f * std::sin(phase);
+                    eyeX = 2.0f * std::sin(phase);
                     eyeY = 15.0f + 0.5f * std::sin(m_worldTime * 0.27f);
-                    eyeZ = -28.0f + 2.0f * (1.0f - std::cos(phase));
+                    eyeZ = -28.0f - 2.0f * (1.0f - std::cos(phase));
                 }
 
                 float pitchDeg = 0.0f;

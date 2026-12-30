@@ -52,7 +52,7 @@ else()
     list(APPEND LAUNCHER_SOURCES src/LauncherBackendLinux.cpp)
     add_executable(SparkLauncher ${LAUNCHER_SOURCES})
     find_package(Threads REQUIRED)
-    target_link_libraries(SparkLauncher PRIVATE Threads::Threads)
+    target_link_libraries(SparkLauncher PRIVATE Threads::Threads OpenGL::GL)
 endif()
 
 # Pull ProjectManager + FolderDialog directly from the editor tree — no copy, no new lib.

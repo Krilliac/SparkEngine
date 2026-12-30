@@ -9,6 +9,7 @@ The gallery of logic gates, relays and circuit traces uses the same cleanup path
 script-less props. The null-context fixture keeps its original five controls. An engine in headless
 mode skips stage creation. The eleven script bindings and their gameplay stay separate from the
 scenery. The author script still canonicalizes vertex and normal indices after export.
+A gold trace leads to the state core. The execution arch spans the exit door between the output pylons.
 
 ## Mesh inventory
 
@@ -20,6 +21,8 @@ scenery. The author script still canonicalizes vertex and normal indices after e
 | `signal_lamp` | 0.5 × 2.4 × 0.5 | 664 / 700 | 238 | hull, 80 / 200 |
 | `logic_gate` | 1.524 × 2.946 × 1.424 | 860 / 1550 | 306 | hull, 122 / 200 |
 | `energy_node` | 1.064 × 1.512 × 1.064 | 580 / 850 | 208 | hull, 114 / 200 |
+| `vs_logic_gate_archway` | 6.15 × 5.08 × 1.8 | 1672 / 6500 | 588 | box, 12 / 200 |
+| `vs_state_machine_core_pedestal` | 3 × 4.29 × 2.6 | 1880 / 6500 | 664 | hull, 150 / 200 |
 
 ## Authoring and validation
 

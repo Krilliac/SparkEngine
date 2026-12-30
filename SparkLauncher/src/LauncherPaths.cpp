@@ -96,6 +96,17 @@ namespace SparkLauncher
             return true;
         }
 
+        // Folder selection and recents must agree on what constitutes a readable manifest.
+        bool ReadProjectManifest(const std::filesystem::path& file, Spark::Json::Value& document)
+        {
+            constexpr std::size_t kMaxProjectBytes = 4U * 1024U * 1024U;
+            const auto bytes = ReadBoundedRegularFile(file, kMaxProjectBytes);
+            const Spark::Json::JsonLimits limits{kMaxProjectBytes, 32, 65536, true};
+            return bytes && Spark::Json::ParseBounded(WithoutBom(*bytes), limits, &document) && document.IsObject() &&
+                   document["name"].IsString() && !document["name"].AsString().empty() &&
+                   CleanText(document["name"].AsString()) && CleanProjectStrings(document);
+        }
+
         // Owns only this call's exclusively-created sibling. Never removes another writer's file.
         // Noncopyable; stack-bound on any calling thread. Destructor is best-effort and non-throwing.
         struct TemporaryRecentFile
@@ -324,13 +335,8 @@ namespace SparkLauncher
         {
             return {};
         }
-        constexpr std::size_t kMaxProjectBytes = 4U * 1024U * 1024U;
-        const auto bytes = ReadBoundedRegularFile(selected, kMaxProjectBytes);
         Spark::Json::Value document;
-        const Spark::Json::JsonLimits limits{kMaxProjectBytes, 32, 65536, true};
-        if (!bytes || !Spark::Json::ParseBounded(WithoutBom(*bytes), limits, &document) || !document.IsObject() ||
-            !document["name"].IsString() || document["name"].AsString().empty() ||
-            !CleanText(document["name"].AsString()) || !CleanProjectStrings(document))
+        if (!ReadProjectManifest(selected, document))
         {
             return {};
         }
@@ -409,4 +415,108 @@ namespace SparkLauncher
         }
         return {};
     }
+
+    ProjectPreview InspectProjectPreview(std::string_view path, std::string_view savedVersion,
+                                         std::string_view expectedVersion)
+    {
+        namespace fs = std::filesystem;
+        ProjectPreview preview;
+        const auto decoded = PathFromUtf8(path);
+        if (!decoded || decoded->empty() || decoded->extension() != ".sparkproject" || !CleanText(path))
+        {
+            return preview;
+        }
+        // Check before absolute() can collapse parent segments on Windows.
+        for (const auto& component : *decoded)
+        {
+            if (component == "..")
+            {
+                return preview;
+            }
+        }
+        ProjectHealthFacts facts;
+        facts.sdkMatches = savedVersion.empty() || expectedVersion.empty() || savedVersion == expectedVersion;
+        try
+        {
+            std::error_code error;
+            const fs::path absolute = fs::absolute(*decoded, error);
+            if (error)
+            {
+                return preview;
+            }
+            fs::path current = absolute.root_path();
+            for (const auto& component : absolute.relative_path())
+            {
+                const auto native = component.native();
+                if (component == ".." ||
+                    native.find_first_of(fs::path("*?\"<>|:").native()) != fs::path::string_type::npos ||
+                    std::any_of(native.begin(), native.end(),
+                                [](auto c) { return (c > 0 && c < 32) || c == 0 || c == 127; }))
+                {
+                    return preview;
+                }
+                current /= component;
+                const auto status = fs::symlink_status(current, error);
+                if (fs::is_symlink(status))
+                {
+                    return preview;
+                }
+#ifdef _WIN32
+                const DWORD attributes = GetFileAttributesW(current.c_str());
+                if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                {
+                    return preview;
+                }
+#endif
+                if (error && error != std::errc::no_such_file_or_directory && error != std::errc::not_a_directory)
+                {
+                    return preview;
+                }
+                error.clear();
+            }
+            facts.directoryExists = fs::is_directory(absolute.parent_path(), error) && !error;
+            facts.manifestExists = false;
+            if (facts.directoryExists)
+            {
+                Spark::Json::Value document;
+                facts.manifestExists = ReadProjectManifest(absolute, document);
+                if (facts.manifestExists)
+                {
+                    const auto& version = document["engineVersion"];
+                    if (version.IsString())
+                    {
+                        const auto actual = version.AsString();
+                        facts.sdkMatches = actual.empty() || expectedVersion.empty() || actual == expectedVersion;
+                    }
+                    const auto& identity = document["template"];
+                    if (identity.IsString())
+                    {
+                        preview.category = CategoryForText(identity.AsString());
+                    }
+                    const auto& modules = document["modules"];
+                    if (preview.category == GalleryCategory::Starter && modules.IsArray())
+                    {
+                        for (std::size_t index = 0; index < modules.Size(); ++index)
+                        {
+                            if (modules[index].IsString())
+                            {
+                                preview.category = CategoryForText(modules[index].AsString());
+                                if (preview.category != GalleryCategory::Starter)
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            preview.health = ClassifyProjectHealth(facts);
+        }
+        catch (const fs::filesystem_error&)
+        {
+            preview.health = ProjectHealth::ReparseOrUnsafePath;
+        }
+        return preview;
+    }
+
 } // namespace SparkLauncher

@@ -681,7 +681,7 @@ namespace Spark::Net
         m_reconnectNextRetryTime = 0.0f;
     }
 
-    std::function<void()> NetworkManager::TryAutoReconnect(float deltaTime)
+    std::function<void()> NetworkManager::TryAutoReconnect(float /*deltaTime*/)
     {
         if (!m_autoReconnect.enabled || !m_wasConnected)
             return {};
@@ -728,7 +728,11 @@ namespace Spark::Net
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
         SPARK_DEBUG_HOOK_SYSTEM(SystemPreUpdate, "Network", 0.0);
 
-        SPARK_WARN_IF(Spark::LogCategory::Network, deltaTime < 0.0f, "Negative deltaTime in NetworkManager::Update");
+        // A poisoned server clock would invalidate every subsequent snapshot.
+        if (!std::isfinite(deltaTime) || deltaTime < 0.0f || !std::isfinite(m_serverTime + deltaTime))
+        {
+            return;
+        }
 
         // Auto-reconnect: when disconnected and auto-reconnect enabled, try to reconnect
         auto currentRole = GetRole(); // thread-safe read

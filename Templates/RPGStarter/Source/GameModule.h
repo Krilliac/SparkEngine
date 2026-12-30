@@ -4,6 +4,7 @@
 #include <Spark/SparkSDK.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <charconv>
 #include <chrono>
@@ -54,6 +55,110 @@ struct RPGStarterState
 class RPGStarterModule final : public Spark::IModule
 {
   public:
+    /// F2 tours three optional sets. Meshes live in this project, media in the shared Assets pack.
+    struct ShowcaseProp
+    {
+        std::string_view name, mesh;
+        Spark::TemplateTransform pose;
+        Spark::TemplateColorRgba tint;
+    };
+    struct ShowcaseZone
+    {
+        std::string_view name;
+        Spark::TemplateTransform camera;
+        std::array<ShowcaseProp, 2> props;
+    };
+    struct Showcase
+    {
+        std::string_view material, badge, cue;
+        std::string_view sky;
+        Spark::WeatherPreset weather;
+        float hour;
+        Spark::Vec3 keyColor;
+        float keyIntensity;
+        std::array<ShowcaseZone, 3> zones;
+    };
+
+    [[nodiscard]] static const Showcase& GetShowcase()
+    {
+        static constexpr Showcase stage{"Assets/Materials/frontier_timber_plank.json",
+                                        "Assets/Textures/Badges/rpg_starter_badge.png",
+                                        "Assets/Audio/Showcase/rpg_starter.wav",
+                                        "Harvest mist",
+                                        Spark::WeatherPreset::Fog,
+                                        8.0f,
+                                        {1.0f, 0.957f, 0.843f},
+                                        1.15f,
+                                        {{{"Market Quarter",
+                                           {-5.7396f, 3.2378f, -7.9379f, 21.0f, -32.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Market Quarter Stall",
+                                              "Assets/Models/village_house_b.obj",
+                                              {-10.3f, 0.0f, -1.6f, 0.0f, 20.0f, 0.0f, 2.7f, 2.7f, 2.7f},
+                                              {0.95f, 0.64f, 0.24f, 1.0f}},
+                                             {"Market Quarter Trader",
+                                              "Assets/Models/village_elder.obj",
+                                              {-8.6f, 0.0f, -2.4f, 0.0f, -15.0f, 0.0f, 1.15f, 1.15f, 1.15f},
+                                              {0.55f, 0.6f, 0.66f, 1.0f}}}}},
+                                          {"Relic Garden",
+                                           {-3.8896f, 3.5678f, 5.3621f, 21.0f, -32.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Relic Garden Plinth",
+                                              "__spark_primitive_Cylinder.obj",
+                                              {-7.6f, 0.22f, 11.3f, 0.0f, 0.0f, 0.0f, 1.55f, 0.44f, 1.55f},
+                                              {0.55f, 0.6f, 0.66f, 1.0f}},
+                                             {"Relic Garden Offering",
+                                              "Assets/Models/lost_relic.obj",
+                                              {-7.6f, 0.44f, 11.3f, 0.0f, 0.0f, 0.0f, 0.8f, 0.8f, 0.8f},
+                                              {0.22f, 0.72f, 0.9f, 1.0f}}}}},
+                                          {"Watch Court",
+                                           {7.7896f, 3.2378f, 3.2621f, 21.0f, 32.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Watch Court Sentinel",
+                                              "Assets/Models/training_warden.obj",
+                                              {10.2f, 0.0f, 8.6f, 0.0f, -20.0f, 0.0f, 1.35f, 1.35f, 1.35f},
+                                              {0.31f, 0.8f, 0.63f, 1.0f}},
+                                             {"Watch Court Shelter",
+                                              "Assets/Models/village_house_b.obj",
+                                              {12.8f, 0.0f, 9.8f, 0.0f, -20.0f, 0.0f, 2.7f, 2.7f, 2.7f},
+                                              {0.18f, 0.27f, 0.4f, 1.0f}}}}}}}};
+        return stage;
+    }
+
+    /// Index zero returns control to gameplay. Scene-owned decoration survives repeat tours.
+    void CycleShowcaseView()
+    {
+        const auto& stage = GetShowcase();
+        m_showcaseView = (m_showcaseView + 1) % (stage.zones.size() + 1);
+        m_viewSeconds = 0.0f;
+        if (m_showcaseView != 1 || !m_scene)
+        {
+            return;
+        }
+        if (!m_staged)
+        {
+            for (const auto& zone : stage.zones)
+            {
+                for (const auto& prop : zone.props)
+                {
+                    const auto id = m_scene->CreateMeshProp(m_session, prop.name, prop.mesh, prop.pose);
+                    if (id != Spark::InvalidTemplateEntity)
+                    {
+                        m_scene->SetEntityColorTint(m_session, id, prop.tint);
+                    }
+                }
+            }
+            m_staged = true;
+        }
+        if (m_cueLoaded)
+        {
+            m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
+        }
+    }
+
+    [[nodiscard]] const ShowcaseZone* GetShowcaseView() const
+    {
+        return m_showcaseView ? &GetShowcase().zones[m_showcaseView - 1] : nullptr;
+    }
+    [[nodiscard]] float GetShowcaseSeconds() const { return m_viewSeconds; }
+
     Spark::ModuleInfo GetModuleInfo() const override
     {
         Spark::ModuleInfo info{};
@@ -103,11 +208,43 @@ class RPGStarterModule final : public Spark::IModule
                                          Spark::MakeTemplateSheetCell(1, 0), {1.0f, 1.0f, 1.0f, 1.0f});
         }
         SyncRuntimeState();
+        if (m_scene && context->GetGraphics())
+        {
+            const auto& stage = GetShowcase();
+            const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
+            const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
+            std::error_code ec;
+            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            {
+                m_badge =
+                    m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
+                if (m_badge != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->SetSpriteMetrics(m_session, m_badge, 128, 128, 128.0f, 101);
+                    m_scene->SetEntityVisible(m_session, m_badge, false);
+                }
+            }
+            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            {
+                const auto file = (root / stage.cue).generic_u8string();
+                m_cueLoaded =
+                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+            }
+        }
         return true;
     }
 
     void OnUnload() override
     {
+        if (m_scene && m_cueLoaded)
+        {
+            m_scene->UnloadSoundCue(GetShowcase().cue);
+        }
+        m_cueLoaded = false;
+        m_staged = false;
+        m_showcaseView = 0;
+        m_viewSeconds = 0.0f;
+        m_badge = Spark::InvalidTemplateEntity;
         CloseScene();
         m_scene = nullptr;
         m_controlsLegendHeld = false;
@@ -136,6 +273,16 @@ class RPGStarterModule final : public Spark::IModule
 
         // Bound simulation work after stalls; invalid frame times above advance nothing.
         deltaTime = std::min(deltaTime, 0.25f);
+        constexpr int tourKey = 0x71; // F2
+        if (m_scene && m_scene->WasKeyPressed(tourKey))
+        {
+            CycleShowcaseView();
+        }
+        if (GetShowcaseView())
+        {
+            m_viewSeconds += deltaTime;
+            return;
+        }
 
         UpdateRuntimeInput(deltaTime);
         UpdateWardenRetaliation(deltaTime);
@@ -146,7 +293,24 @@ class RPGStarterModule final : public Spark::IModule
     {
         if (m_scene)
         {
+            // Borrow the existing lens for the draw only. Never replace the gameplay camera.
+            Spark::TemplateTransform saved{};
+            const auto* view = GetShowcaseView();
+            const bool touring = view && m_scene->GetTransform(m_session, m_cameraEntity, saved) &&
+                                 m_scene->SetTransform(m_session, m_cameraEntity, view->camera);
+            if (m_badge != Spark::InvalidTemplateEntity)
+            {
+                m_scene->SetEntityVisible(m_session, m_badge, touring);
+                if (touring)
+                {
+                    m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_badge, 0.13f, 0.08f, 0.32f, 0.055f, 0.055f);
+                }
+            }
             m_scene->RenderSession(m_session, m_cameraEntity);
+            if (touring)
+            {
+                m_scene->SetTransform(m_session, m_cameraEntity, saved);
+            }
         }
     }
 
@@ -410,6 +574,10 @@ class RPGStarterModule final : public Spark::IModule
 
     [[nodiscard]] std::string FormatHudSummary() const
     {
+        if (const auto* view = GetShowcaseView())
+        {
+            return std::string(view->name) + " | " + std::string(GetShowcase().sky) + " | F2";
+        }
         const char* saveLabel = m_hasDiskSave ? "Disk" : (m_hasSave ? "Memory" : "None");
         char buf[320];
         std::snprintf(buf, sizeof(buf),
@@ -1404,7 +1572,7 @@ class RPGStarterModule final : public Spark::IModule
         if (m_state.health <= 0.0f)
         {
             dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(leftMin.x + p.Px(12.0f), leftMin.y + p.Px(100.0f)), p.error,
-                        "HERO DEFEATED — Press [R] to Respawn");
+                        "HERO DEFEATED â€” Press [R] to Respawn");
         }
         else
         {
@@ -1474,6 +1642,11 @@ class RPGStarterModule final : public Spark::IModule
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
+    std::size_t m_showcaseView = 0;
+    float m_viewSeconds = 0.0f;
+    bool m_staged = false;
+    bool m_cueLoaded = false;
+    Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     RPGStarterState m_state;

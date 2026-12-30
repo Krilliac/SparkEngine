@@ -398,6 +398,144 @@ def village_cottage(kit):
                      collision="hull", collision_cap=COLLISION_CAP)
 
 
+def citadel_gatehouse(kit):
+    """A raised portcullis under a timber fighting gallery, flanked by crenellated keeps."""
+    for sign in (-1, 1):
+        x = 3.3 * sign
+        kit.box("Keep footing", (3.26, 3.18, 0.48), (x, 0, 0.24), "stone", BEVEL)
+        kit.box("Ashlar core", (2.72, 2.68, 6.18), (x, 0, 3.54), "stone", BEVEL)
+        for z, width in ((0.66, 3.04), (3.22, 2.92), (6.38, 3.02), (6.68, 3.32)):
+            kit.box("String course", (width, width, 0.24), (x, 0, z), "stone", BEVEL)
+        for side in (-1, 1):
+            # Battered buttresses widen at the base and drain away from the wall.
+            kit.extrude("Battered pier", [(-0.36, 0), (0.36, 0), (0.26, 3.0), (0.18, 5.9), (-0.25, 5.9)],
+                        0.54, (x + side * 1.08, 1.38, 0), "stone", BEVEL, rotation=(0, 0, math.pi / 2))
+            for j in range(3):
+                kit.box("Merlon", (0.78, 0.56, 0.83), (x + (j - 1) * 1.24, 1.34 * side, 7.18), "stone", BEVEL)
+            kit.box("Side merlon", (0.56, 0.84, 0.83), (x + side * 1.34, 0, 7.18), "stone", BEVEL)
+        kit.arch("Arrow loop surround", 0.18, 0.34, 0.18, (x, 1.36, 5.57), "stone", 8, leg_height=1.2)
+        kit.box("Lit embrasure", (0.35, 0.08, 1.25), (x, 1.36, 5.0), "thatch")
+        kit.box("Mullion", (0.08, 0.12, 1.26), (x, 1.40, 5.0), "timber")
+        kit.box("Sconce arm", (0.16, 0.75, 0.16), (x, 1.64, 2.12), "iron", SMALL_BEVEL)
+        flat(kit.cylinder("Lantern", 0.245, 0.56, (x, 1.87, 2.48), "flame", 6))
+        for z, r in ((2.20, 0.27), (2.78, 0.32)):
+            flat(kit.cylinder("Lantern cap", r, 0.16, (x, 1.87, z), "brass", 6, radius_top=0.14))
+        for dx in (-0.18, 0.18):
+            kit.box("Lantern stile", (0.052, 0.06, 0.56), (x + dx, 2.0, 2.48), "iron")
+        flat(kit.cylinder("Parapet staff", 0.055, 1.88, (x, 0, 7.64), "timber", 8))
+        kit.extrude("Forked pennon", [(0, 0), (1.26, -0.15), (0.93, 0.22), (1.44, 0.47), (0, 0.67)],
+                    0.05, (x, 0, 7.83), "flame")
+        kit.box("Pennon device", (0.26, 0.07, 0.26), (x + 0.36, 0, 8.12), "thatch", rotation=(0, math.pi / 4, 0))
+
+    kit.arch("Gate vault", 1.79, 2.25, 1.82, (0, 0, 2.42), "stone", 18, leg_height=2.42)
+    for i in range(13):
+        start, end = math.pi * (i + 0.025) / 13, math.pi * (i + 0.975) / 13
+        crown = i == 6
+        outer = 2.52 if crown else 2.31
+        wedge = [(r * math.cos(a), r * math.sin(a)) for a, r in
+                 ((start, 1.77), (start, outer), (end, outer), (end, 1.77))]
+        kit.extrude("Keystone" if crown else "Voussoir", wedge, 0.29 if crown else 0.18,
+                    (0, 0.96, 2.42), "brass" if crown else "stone", SMALL_BEVEL)
+    for i in range(-5, 6):
+        x = 0.31 * i
+        kit.box("Portcullis bar", (0.085, 0.12, 1.92), (x, 0.45, 3.78), "iron")
+        flat(kit.cylinder("Portcullis tooth", 0.012, 0.31, (x, 0.45, 2.68), "iron", 4, radius_top=0.12))
+    for z in (3.04, 3.65):
+        kit.box("Gate strap", (3.48 if z < 3.5 else 2.94, 0.14, 0.11), (0, 0.5, z), "timber")
+    for side in (-1, 1):
+        kit.extrude("Walk corbel", [(-0.19, 0), (0.19, 0), (0.19, 0.74), (-0.82, 0.74)],
+                    0.28, (side * 1.82, 0.74, 3.97), "timber", SMALL_BEVEL, rotation=(0, 0, -math.pi / 2))
+    for i in range(-3, 4):
+        kit.box("Walk plank", (0.56, 2.85, 0.19), (i * 0.58, 0, 4.79), "endgrain", SMALL_BEVEL)
+    for side in (-1, 1):
+        kit.box("Gallery rail", (4.2, 0.18, 0.17), (0, 1.29 * side, 5.8), "timber", SMALL_BEVEL)
+        for x in (-1.7, -0.56, 0.56, 1.7):
+            kit.box("Baluster", (0.14, 0.15, 1.09), (x, 1.29 * side, 5.33), "timber", SMALL_BEVEL)
+    kit.extrude("Sun shield", [(-0.51, 0.5), (0.51, 0.5), (0.44, -0.18), (0, -0.62), (-0.44, -0.18)],
+                0.12, (0, 1.44, 5.35), "thatch", SMALL_BEVEL)
+    flat(kit.cylinder("Shield boss", 0.27, 0.14, (0, 1.54, 5.39), "brass", 8, rotation=(math.pi / 2, 0, 0)))
+    kit.export_asset("rpg_citadel_gatehouse", triangle_budget=5200, lod_ratio=LOD_RATIO, collision_cap=COLLISION_CAP)
+
+
+def sunspire_gazebo(kit):
+    """Open octagonal sun temple. A stepped copper cupola echoes the rings on the altar."""
+    for r, h, z, mat in ((2.73, 0.18, 0.09, "stone"), (2.48, 0.19, 0.275, "stone"),
+                         (2.24, 0.16, 0.45, "thatch"), (2.34, 0.22, 3.39, "timber"),
+                         (2.61, 0.16, 3.55, "brass")):
+        chamfer(kit.cylinder("Octagon course", r, h, (0, 0, z), mat, 8))
+    for i in range(8):
+        a = (i + 0.5) * math.pi / 4
+        x, y = 1.91 * math.cos(a), 1.91 * math.sin(a)
+        flat(kit.cylinder("Tapered shaft", 0.205, 2.46, (x, y, 1.9), "stone", 8, radius_top=0.145))
+        for z, r, h, mat in ((0.65, 0.32, 0.26, "stone"), (0.84, 0.245, 0.13, "brass"),
+                              (3.01, 0.22, 0.16, "brass"), (3.20, 0.305, 0.23, "stone")):
+            flat(kit.cylinder("Capital or base", r, h, (x, y, z), mat, 8))
+        kit.arch("Scalloped arcade", 0.61, 0.77, 0.19,
+                 (1.76 * math.cos(i * math.pi / 4), 1.76 * math.sin(i * math.pi / 4), 2.61),
+                 "timber", 8, rotation=(0, 0, (i + 2) * math.pi / 4))
+    # Successive frusta model just the dome above the cornice, leaving the inside clear.
+    for low, high, z, top in ((2.54, 2.27, 3.63, 4.03), (2.27, 1.72, 4.03, 4.43),
+                              (1.72, 1.04, 4.43, 4.71), (1.04, 0.32, 4.71, 4.86)):
+        flat(kit.cylinder("Burnished copper", low, top - z, (0, 0, (z + top) / 2), "brass", 16, radius_top=high))
+        flat(kit.ring("Standing seam", high + 0.047, high - 0.05, 0.07, (0, 0, top), "thatch", 16))
+    flat(kit.cylinder("Roof pinnacle", 0.28, 0.82, (0, 0, 5.26), "brass", 8, radius_top=0.04))
+    flat(kit.ring("Solar halo", 0.39, 0.31, 0.085, (0, 0, 5.52), "thatch", 16, rotation=(math.pi / 2, 0, 0)))
+    for r, depth, z, mat in ((0.8, 0.15, 0.6, "stone"), (0.49, 0.67, 0.98, "timber"),
+                             (0.69, 0.16, 1.38, "stone"), (0.47, 0.1, 1.51, "brass")):
+        flat(kit.cylinder("Offering table", r, depth, (0, 0, z), mat, 8))
+    flat(ordered_sphere(kit, "Sun pearl", 0.25, (0, 0, 1.75), "flame", segments=10, ring_count=6))
+    kit.export_asset("rpg_sunspire_gazebo", triangle_budget=4000, lod_ratio=LOD_RATIO, collision_cap=COLLISION_CAP)
+
+
+def blacksmith_forge_hearth(kit):
+    """A working hearth with a treadle bellows, horn anvil and three unfinished swords."""
+    kit.box("Firebrick base", (2.15, 1.42, 0.76), (0, -0.35, 0.38), "stone", BEVEL)
+    kit.box("Fire shelf", (2.36, 1.67, 0.19), (0, -0.32, 0.84), "stone", BEVEL)
+    kit.box("Back wall", (2.1, 0.26, 1.1), (0, -0.94, 1.44), "stone", BEVEL)
+    for sign in (-1, 1):
+        for z in (1.11, 1.46, 1.81):
+            kit.box("Jamb block", (0.35, 1.31, 0.345), (0.88 * sign, -0.35, z), "stone", SMALL_BEVEL)
+    kit.extrude("Smoke hood", [(-1.18, 0), (1.18, 0), (0.48, 0.83), (-0.48, 0.83)],
+                1.48, (0, -0.35, 1.97), "stone", BEVEL)
+    kit.box("Chimney", (0.95, 1.12, 0.95), (0, -0.43, 3.21), "stone", BEVEL)
+    for z, width, depth in ((1.99, 2.48, 1.59), (2.83, 1.1, 1.22), (3.7, 1.21, 1.31)):
+        kit.box("Smoke belt", (width, depth, 0.17), (0, -0.39, z), "timber", SMALL_BEVEL)
+    for i in range(5):
+        x = 0.28 * (i - 2)
+        kit.box("Grate", (0.18, 1.14, 0.09), (x, -0.17, 0.98), "iron", SMALL_BEVEL)
+        for j in range(3):
+            h = 0.16 + 0.07 * ((3 * i + j) % 4)
+            flat(kit.cylinder("Coals", 0.18, h, (x, -0.47 + 0.31 * j, 1.02 + h / 2),
+                              "flame" if (i + j) % 3 else "thatch", 5, radius_top=0.10))
+        flat(kit.cylinder("Flame tongue", 0.15, 0.69 - abs(x) * 0.57, (x, -0.28, 1.41),
+                          "flame", 5, radius_top=0.012, rotation=(0, 0.23 * (-1) ** i, 0)))
+    for x in (-2.18, -1.31):
+        kit.box("Bellows trestle", (0.14, 0.69, 1.04), (x, -0.26, 0.52), "timber", SMALL_BEVEL)
+    for j in range(5):
+        kit.extrude("Bellows fold", [(-0.63, -0.088), (0.62, -0.04), (0.62, 0.04), (-0.63, 0.088)],
+                    0.87 if j % 2 else 0.76, (-1.64, -0.26, 1.06 + j * 0.136),
+                    "endgrain" if j % 2 else "thatch", SMALL_BEVEL, rotation=(0, 0.054 * j, 0))
+    kit.box("Pump handle", (1.69, 0.145, 0.13), (-1.82, -0.26, 1.78), "timber", SMALL_BEVEL, rotation=(0, 0.24, 0))
+    for x in (1.34, 2.28):
+        kit.box("Rack upright", (0.14, 0.28, 1.84), (x, -0.32, 0.92), "timber", SMALL_BEVEL)
+        kit.box("Rack foot", (0.23, 0.88, 0.13), (x, -0.32, 0.065), "endgrain", SMALL_BEVEL)
+    for z in (0.47, 1.35):
+        kit.box("Sword rail", (1.22, 0.13, 0.15), (1.81, -0.18, z), "timber", SMALL_BEVEL)
+    for x in (1.52, 1.81, 2.1):
+        kit.extrude("Blade", [(-0.072, 0), (0, -0.22), (0.072, 0), (0.087, 1.05), (-0.087, 1.05)],
+                    0.05, (x, -0.077, 0.40), "iron")
+        kit.box("Guard", (0.28, 0.14, 0.09), (x, -0.077, 1.47), "brass", SMALL_BEVEL)
+        flat(kit.cylinder("Grip", 0.046, 0.32, (x, -0.077, 1.64), "endgrain", 6))
+    flat(kit.cylinder("Stump", 0.44, 0.65, (0.65, 1.03, 0.325), "timber", 10, radius_top=0.37))
+    flat(kit.ring("Hoop", 0.415, 0.35, 0.083, (0.65, 1.03, 0.52), "iron", 10))
+    kit.extrude("Horn anvil", [(-0.34, 0), (0.34, 0), (0.17, 0.16), (0.19, 0.29), (0.46, 0.36),
+                               (0.46, 0.51), (-0.76, 0.51), (-0.48, 0.36), (-0.18, 0.3), (-0.16, 0.15)],
+                0.37, (0.65, 1.03, 0.65), "iron", SMALL_BEVEL)
+    kit.box("Hot billet", (0.64, 0.12, 0.075), (0.66, 1.03, 1.19), "flame", 0.015, rotation=(0, 0, -0.24))
+    kit.export_asset("rpg_blacksmith_forge_hearth", triangle_budget=3400, lod_ratio=LOD_RATIO,
+                     collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -415,8 +553,10 @@ def render_preview(path):
 
     # Workbench looks toward -Y. Positive X appears on the left of frame.
     layout = {
-        "village_cottage": (3.25, -1.5, 0, 17), "dungeon_arch": (-0.4, -2.4, 0, -6),
-        "wall_sconce": (0.82, -2.08, 1.2, -6), "village_well": (-3.4, -0.5, 0, -19),
+        "rpg_citadel_gatehouse": (0, -7, 0, 0), "rpg_sunspire_gazebo": (-6.65, -3.2, 0, -13),
+        "rpg_blacksmith_forge_hearth": (5.84, 1.32, 0, 26),
+        "village_cottage": (5.02, -3.15, 0, 17), "dungeon_arch": (1.12, -2.4, 0, -6),
+        "wall_sconce": (2.34, -2.08, 1.2, -6), "village_well": (-4.75, 1.0, 0, -19),
         "quest_signpost": (3.25, 1.55, 0, 12), "barrel": (2.22, 1.3, 0, 5),
         "treasure_chest": (1.22, 1.88, 0, 19), "hearth_brazier": (-0.1, 1.95, 0, 0),
         "oath_altar": (-1.67, 1.18, 0, -12),
@@ -441,8 +581,8 @@ def render_preview(path):
     camera_data.lens = 35
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0.3, 11.4, 5.25)
-    camera.rotation_euler = (math.radians(71), 0.0, math.pi)
+    camera.location = (0.3, 18.85, 7.8)
+    camera.rotation_euler = (math.radians(78), 0.0, math.pi)
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -479,7 +619,8 @@ def main():
     kit = spark_kit.Kit(args.repo, "SparkGameRPG", __file__, PALETTE, short="RPG")
     kit.blend_path = kit.art_dir / "rpg_kit.blend"
     for build in (village_well, quest_signpost, treasure_chest, wall_sconce, barrel,
-                  dungeon_arch, hearth_brazier, oath_altar, village_cottage):
+                  dungeon_arch, hearth_brazier, oath_altar, village_cottage,
+                  citadel_gatehouse, sunspire_gazebo, blacksmith_forge_hearth):
         build(kit)
     check_lod_limits(kit)
     # Batch assets carry their explicit preview.png and need no desktop file thumbnail.

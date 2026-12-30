@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Core/ProjectManager.h"
+#include "LauncherGallery.h"
 
 namespace SparkLauncher
 {
@@ -46,6 +47,11 @@ namespace SparkLauncher
      * Ambiguous directories, symlinks, and malformed candidates return an empty path.
      */
     [[nodiscard]] std::filesystem::path FindLauncherProjectFile(const std::filesystem::path& folder);
+
+    /// Refresh-time bounded manifest inspection. Borrows inputs, returns a value snapshot.
+    /// Any thread, no shared state. Filesystem and JSON allocations are bounded by the 4 MiB manifest.
+    [[nodiscard]] ProjectPreview InspectProjectPreview(std::string_view path, std::string_view savedVersion,
+                                                       std::string_view expectedVersion);
 
     /// Any thread, no ownership or allocations. True for finite positive device-pixel extents.
     [[nodiscard]] bool IsLauncherExtentUsable(float width, float height) noexcept;

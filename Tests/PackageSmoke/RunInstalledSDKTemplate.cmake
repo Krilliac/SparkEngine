@@ -244,6 +244,60 @@ function(_spark_sdk_template_same_path out a b)
     endif()
 endfunction()
 
+# CTest can run outside the developer prompt that configured the host. Pinning
+# cl.exe alone leaves Ninja without the SDK tools (rc/mt), headers and libraries.
+# Use the compiler's own VS installation, host/target pair and toolset version.
+function(_spark_sdk_template_prepare_msvc compiler)
+    if(NOT CMAKE_HOST_WIN32)
+        return()
+    endif()
+    file(TO_CMAKE_PATH "${compiler}" _compiler)
+    string(TOLOWER "${_compiler}" _lower)
+    if(NOT _lower MATCHES "^(.+/vc)/tools/msvc/([0-9.]+)/bin/host(x64|x86|arm64)/(x64|x86|arm64)/cl[.]exe$")
+        return()
+    endif()
+    string(LENGTH "${CMAKE_MATCH_1}" _vc_length)
+    string(SUBSTRING "${_compiler}" 0 ${_vc_length} _vc)
+    set(_vcvars_dir "${_vc}/Auxiliary/Build")
+    set(_version "${CMAKE_MATCH_2}")
+    set(_arch "${CMAKE_MATCH_3}")
+    if(NOT _arch STREQUAL CMAKE_MATCH_4)
+        string(APPEND _arch "_${CMAKE_MATCH_4}")
+    endif()
+
+    find_program(_rc rc.exe PATHS ENV PATH NO_DEFAULT_PATH NO_CACHE)
+    find_program(_mt mt.exe PATHS ENV PATH NO_DEFAULT_PATH NO_CACHE)
+    if(_rc AND _mt AND NOT "$ENV{INCLUDE}" STREQUAL "" AND NOT "$ENV{LIB}" STREQUAL "")
+        return()
+    endif()
+
+    # Keep paths out of cmd's command string and read only the build variables.
+    execute_process(
+        COMMAND "$ENV{ComSpec}" /d /c call .\\vcvarsall.bat "${_arch}" "-vcvars_ver=${_version}"
+            "&&" set PATH "&&" set INCLUDE "&&" set LIB
+        WORKING_DIRECTORY "${_vcvars_dir}"
+        RESULT_VARIABLE _result OUTPUT_VARIABLE _vars TIMEOUT 30)
+    if(NOT _result STREQUAL "0")
+        message(FATAL_ERROR "Cannot initialize MSVC for ${compiler} with ${_vcvars_dir}/vcvarsall.bat (${_result})")
+    endif()
+    string(REPLACE "\nPath=" "\nPATH=" _vars "\n${_vars}")
+    foreach(_key IN ITEMS PATH INCLUDE LIB)
+        if(NOT _vars MATCHES "(^|\n)${_key}=([^\r\n]+)")
+            message(FATAL_ERROR "vcvarsall.bat did not provide ${_key} for ${compiler}")
+        endif()
+        set(_saved_${_key} "$ENV{${_key}}" PARENT_SCOPE)
+        set(ENV{${_key}} "${CMAKE_MATCH_2}")
+    endforeach()
+endfunction()
+
+function(_spark_sdk_template_restore_msvc)
+    foreach(_key IN ITEMS PATH INCLUDE LIB)
+        if(DEFINED _saved_${_key})
+            set(ENV{${_key}} "${_saved_${_key}}")
+        endif()
+    endforeach()
+endfunction()
+
 # Scans <build_dir>. <out_error> is empty only when there are no violations and
 # every file in <required_dumps> was among the scanned files.
 function(_spark_sdk_template_check_boundary build_dir forbidden_roots allowed_roots required_dumps out_scanned out_error)
@@ -392,6 +446,40 @@ if(SPARK_SDK_TEMPLATE_SELF_TEST)
         "${_empty}/spark-boundary/ninja-deps.d" _scanned _error)
     if(NOT _error MATCHES "did not read")
         message(FATAL_ERROR "SDK template boundary case 'unscanned-dump' was not rejected: ${_error}")
+    endif()
+
+    if(CMAKE_HOST_WIN32)
+        # Simulate a plain CTest shell and a matching VS install. No compiler runs.
+        set(_vc "${_fixture}/Visual Studio/VC")
+        set(_tools "${_vc}/Auxiliary/Build")
+        set(_cl "${_vc}/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe")
+        file(MAKE_DIRECTORY "${_tools}")
+        file(WRITE "${_tools}/vcvarsall.bat" [=[@echo off
+if not "%*"=="x64 -vcvars_ver=14.44.35207" exit /b 1
+set "PATH=%~dp0;%PATH%"
+set "INCLUDE=VC headers;SDK headers"
+set "LIB=VC libs;SDK libs"
+]=])
+        file(TOUCH "${_tools}/rc.exe" "${_tools}/mt.exe")
+        set(_path_before "$ENV{PATH}")
+        unset(ENV{INCLUDE})
+        unset(ENV{LIB})
+        _spark_sdk_template_prepare_msvc("${_cl}")
+        find_program(_fixture_rc rc.exe PATHS ENV PATH NO_DEFAULT_PATH NO_CACHE REQUIRED)
+        find_program(_fixture_mt mt.exe PATHS ENV PATH NO_DEFAULT_PATH NO_CACHE REQUIRED)
+        _spark_sdk_template_same_path(_rc_ok "${_fixture_rc}" "${_tools}/rc.exe")
+        _spark_sdk_template_same_path(_mt_ok "${_fixture_mt}" "${_tools}/mt.exe")
+        if(NOT _rc_ok OR NOT _mt_ok OR NOT "$ENV{INCLUDE}" STREQUAL "VC headers;SDK headers"
+           OR NOT "$ENV{LIB}" STREQUAL "VC libs;SDK libs")
+            message(FATAL_ERROR "SDK template did not recover the compiler's Windows SDK environment")
+        endif()
+        # A ready developer prompt must work even without a bootstrap script.
+        file(REMOVE "${_tools}/vcvarsall.bat")
+        _spark_sdk_template_prepare_msvc("${_cl}")
+        _spark_sdk_template_restore_msvc()
+        if(NOT "$ENV{PATH}" STREQUAL _path_before OR DEFINED ENV{INCLUDE} OR DEFINED ENV{LIB})
+            message(FATAL_ERROR "SDK template leaked the compiler environment into runtime qualification")
+        endif()
     endif()
 
     file(REMOVE_RECURSE "${_fixture}")
@@ -576,6 +664,7 @@ if(DEFINED SPARK_CONSUMER_TOOLSET AND NOT "${SPARK_CONSUMER_TOOLSET}" STREQUAL "
     list(APPEND _configure -T "${SPARK_CONSUMER_TOOLSET}")
 endif()
 if(DEFINED SPARK_CONSUMER_COMPILER AND NOT "${SPARK_CONSUMER_COMPILER}" STREQUAL "")
+    _spark_sdk_template_prepare_msvc("${SPARK_CONSUMER_COMPILER}")
     list(APPEND _configure "-DCMAKE_CXX_COMPILER=${SPARK_CONSUMER_COMPILER}")
 endif()
 if(DEFINED SPARK_CONSUMER_TOOLCHAIN AND NOT "${SPARK_CONSUMER_TOOLCHAIN}" STREQUAL "")
@@ -584,6 +673,7 @@ endif()
 _run_checked("Configure the installed ${_module_name} example" ${_configure})
 _run_checked("Build the installed ${_module_name} example"
     "${CMAKE_COMMAND}" --build "${_build}" --config "${SPARK_CONFIG}" --parallel 2)
+_spark_sdk_template_restore_msvc()
 
 # Exactly one module image with its pre-load sidecar.
 file(GLOB_RECURSE _images LIST_DIRECTORIES FALSE

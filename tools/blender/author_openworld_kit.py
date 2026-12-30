@@ -15,6 +15,7 @@ Run (the Workbench preview needs an OpenGL context; on a display-less Linux host
     --python tools/blender/author_openworld_kit.py -- --repo .
   python3 tools/blender/validate_kit.py Art/Blender/SparkGameOpenWorld/provenance.json
 """
+import json
 import math
 from pathlib import Path
 import random
@@ -22,6 +23,7 @@ import sys
 
 import bmesh
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spark_kit  # noqa: E402
@@ -376,6 +378,133 @@ def high_pass(kit):
     kit.export_asset("high_pass", triangle_budget=900, lod_ratio=LOD_RATIO, collision_cap=COLLISION_CAP)
 
 
+def ow_stone_aqueduct_span(kit):
+    """Two arcaded tiers, a recessed watercourse and mossy pier feet on a 15.4 m span."""
+    for i, x in enumerate((-7.2, -2.4, 2.4, 7.2)):
+        kit.box(f"Aqueduct footing {i}", (1.25, 2.8, 0.32), (x, 0, 0.16), "stone", bevel=BEVEL)
+        kit.box(f"Moss shoe {i}", (1.32, 2.5, 0.08), (x, 0, 0.36), "moss", bevel=SMALL_BEVEL)
+        kit.box(f"Lower pier {i}", (0.95, 1.8, 2.7), (x, 0, 1.77), "stone", bevel=BEVEL)
+        for y in (-1.05, 1.05):
+            kit.extrude(f"Pier buttress {i}", [(-0.45, 0), (0.45, 0), (0.26, 2.1), (-0.26, 2.1)],
+                        0.4, (x, y, 0.32), "stone_dressed", bevel=SMALL_BEVEL)
+    for i, x in enumerate((-4.8, 0, 4.8)):
+        flat(kit.arch(f"Lower arcade {i}", 1.9, 2.4, 1.8, (x, 0, 2.6), "stone", segments=16))
+        for j in range(9):
+            angle = math.pi * (j + 0.5) / 9
+            kit.box(f"Lower voussoir {i}-{j}", (0.52, 0.2, 0.25),
+                    (x + 2.2 * math.cos(angle), 1.0, 2.6 + 2.2 * math.sin(angle)),
+                    "clay" if j == 4 else "stone_dressed", bevel=SMALL_BEVEL,
+                    rotation=(0, math.pi / 2 - angle, 0))
+    kit.box("Aqueduct string course", (15.4, 2.15, 0.28), (0, 0, 5.03), "stone_dressed", bevel=BEVEL)
+    for i, x in enumerate((-6.15, -3.075, 0, 3.075, 6.15)):
+        flat(kit.arch(f"Upper arcade {i}", 1.15, 1.52, 1.65, (x, 0, 6.2), "stone_dressed",
+                      segments=12, leg_height=1.03))
+        kit.box(f"Upper keystone {i}", (0.3, 1.85, 0.46), (x, 0, 7.6), "clay", bevel=SMALL_BEVEL)
+    kit.box("Channel bed", (15.4, 2.45, 0.35), (0, 0, 7.93), "stone_dressed", bevel=BEVEL)
+    kit.box("Watercourse inlay", (15.1, 1.3, 0.04), (0, 0, 8.13), "pine")
+    for y in (-1.07, 1.07):
+        kit.box("Channel parapet", (15.4, 0.3, 0.55), (0, y, 8.38), "stone", bevel=BEVEL)
+        kit.box("Coping", (15.55, 0.4, 0.13), (0, y, 8.72), "clay", bevel=SMALL_BEVEL)
+        for i, x in enumerate((-6.1, -2.6, 2.9, 6.1)):
+            kit.box(f"Parapet moss {i}", (1.0, 0.28, 0.05), (x, y, 8.81), "moss", bevel=SMALL_BEVEL)
+    kit.export_asset("ow_stone_aqueduct_span", triangle_budget=6500, lod_ratio=LOD_RATIO,
+                     collision="box", collision_cap=COLLISION_CAP)
+
+
+def ow_windcrest_signal_beacon(kit):
+    """Cliff watchtower with an open lookout, cantilevered fire basket and wind vane."""
+    kit.box("Beacon foundation", (3.5, 3.5, 0.32), (0, 0, 0.16), "stone", bevel=BEVEL)
+    for i in range(5):
+        width = 3.0 - 0.16 * i
+        kit.box(f"Beacon masonry {i}", (width, width, 0.68), (0, 0, 0.66 + i * 0.68),
+                "stone_dressed" if i % 2 else "stone", bevel=BEVEL)
+    kit.box("Corbelled sill", (3.5, 3.5, 0.26), (0, 0, 3.8), "stone_dressed", bevel=BEVEL)
+    for x in (-1.45, 1.45):
+        for y in (-1.45, 1.45):
+            kit.box("Tower upright", (0.27, 0.27, 3.56), (x, y, 5.72), "pine", bevel=SMALL_BEVEL)
+            kit.box("Foot collar", (0.36, 0.36, 0.24), (x, y, 4.2), "clay", bevel=SMALL_BEVEL)
+    for y in (-1.44, 1.44):
+        for angle in (-0.71, 0.71):
+            kit.box("Tower cross brace", (0.18, 0.18, 4.36), (0, y, 5.73), "pine",
+                    bevel=SMALL_BEVEL, rotation=(0, angle, 0))
+        flat(kit.cylinder("Brace pin", 0.14, 0.3, (0, y, 5.73), "clay", 8, rotation=(math.pi / 2, 0, 0)))
+    for z in (4.0, 7.45):
+        kit.box("Lookout floor", (3.9, 3.9, 0.22), (0, 0, z), "pine", bevel=SMALL_BEVEL)
+        for y in (-1.86, 1.86):
+            kit.box("Stage rim", (4.1, 0.16, 0.3), (0, y, z), "clay", bevel=SMALL_BEVEL)
+    for x in (-1.65, 1.65):
+        for y in (-1.65, 1.65):
+            kit.box("Lookout post", (0.18, 0.18, 1.7), (x, y, 8.33), "pine", bevel=SMALL_BEVEL)
+    for y in (-1.65, 1.65):
+        kit.box("Lookout rail", (3.5, 0.14, 0.17), (0, y, 8.2), "pine", bevel=SMALL_BEVEL)
+    kit.box("Boom ledger", (0.24, 3.46, 0.22), (1.65, 0, 8.54), "pine", bevel=SMALL_BEVEL)
+    flat(kit.cylinder("Beacon pyramid roof", 2.7, 1.3, (0, 0, 9.45), "clay", segments=4,
+                      radius_top=0.06, rotation=(0, 0, math.pi / 4)))
+    kit.box("Signal basket boom", (3.2, 0.23, 0.24), (2.2, 0, 8.55), "pine", bevel=SMALL_BEVEL)
+    kit.box("Boom knee", (2.2, 0.2, 0.2), (2.25, 0, 7.95), "pine", bevel=SMALL_BEVEL,
+            rotation=(0, -0.6, 0))
+    flat(kit.ring("Fire basket lower hoop", 0.5, 0.4, 0.12, (3.6, 0, 8.6), "stone_dressed", segments=12))
+    flat(kit.ring("Fire basket lip", 0.75, 0.64, 0.14, (3.6, 0, 9.3), "stone_dressed", segments=12))
+    for i in range(8):
+        a = math.tau * i / 8
+        kit.box("Basket stave", (0.08, 0.08, 0.77), (3.6 + 0.577 * math.cos(a), 0.577 * math.sin(a), 8.95),
+                "pine", bevel=0.012, rotation=(0, 0.31, a))
+    flat(kit.cylinder("Signal ember", 0.46, 0.3, (3.6, 0, 8.82), "clay", segments=9, radius_top=0.3))
+    for i in range(3):
+        flat(kit.cylinder("Signal flame", 0.2, 0.8 + i * 0.16, (3.35 + i * 0.23, 0, 9.3), "clay",
+                          segments=5, radius_top=0.015))
+    flat(kit.cylinder("Vane staff", 0.06, 1.3, (0, 0, 10.55), "pine", segments=8))
+    kit.extrude("Wind vane pennant", [(-0.8, -0.12), (0.65, -0.12), (1.05, 0.16),
+                                     (0.65, 0.38), (-0.8, 0.38), (-0.5, 0.1)],
+                0.09, (0, 0, 10.75), "clay", bevel=SMALL_BEVEL)
+    kit.export_asset("ow_windcrest_signal_beacon", triangle_budget=5500, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def ow_wayfarer_covered_shrine(kit):
+    """Carved pine wayside pavilion with a slate gable and compass milestone."""
+    for width, depth, height, z, mat in ((5.5, 4.7, 0.22, 0.11, "stone"),
+                                       (5.0, 4.2, 0.22, 0.33, "stone_dressed")):
+        kit.box("Shrine plinth", (width, depth, height), (0, 0, z), mat, bevel=BEVEL)
+    for x in (-2.05, 2.05):
+        for y in (-1.55, 1.55):
+            kit.box("Carved pavilion post", (0.3, 0.3, 2.9), (x, y, 1.89), "pine", bevel=BEVEL)
+            for z in (0.62, 2.9):
+                kit.box("Post collar", (0.43, 0.43, 0.17), (x, y, z), "clay", bevel=SMALL_BEVEL)
+            for side in (-1, 1):
+                kit.box("Carved knee brace", (0.15, 0.16, 0.86), (x - side * 0.25, y, 2.9), "pine",
+                        bevel=SMALL_BEVEL, rotation=(0, side * 0.65, 0))
+    for y in (-1.68, 1.68):
+        kit.box("Lintel", (4.9, 0.3, 0.28), (0, y, 3.35), "pine", bevel=BEVEL)
+        kit.extrude("Carved gable", [(-2.4, 0), (0, 1.25), (2.4, 0), (1.9, 0), (0, 0.95), (-1.9, 0)],
+                    0.18, (0, y, 3.45), "clay", bevel=SMALL_BEVEL)
+    slope = math.atan2(1.35, 2.7)
+    for side in (-1, 1):
+        kit.box("Slate roof plane", (3.05, 4.7, 0.18), (side * 1.35, 0, 4.03), "stone_dressed",
+                bevel=SMALL_BEVEL, rotation=(0, side * slope, 0))
+        for y in (-2.27, 2.27):
+            kit.box("Roof bargeboard", (3.08, 0.16, 0.2), (side * 1.35, y, 4.0), "pine",
+                    bevel=SMALL_BEVEL, rotation=(0, side * slope, 0))
+    kit.box("Clay ridge cap", (0.22, 4.8, 0.22), (0, 0, 4.76), "clay", bevel=SMALL_BEVEL)
+    flat(kit.cylinder("Compass pedestal foot", 0.85, 0.18, (0, 0, 0.53), "stone", segments=8))
+    flat(kit.cylinder("Compass milestone", 0.57, 1.0, (0, 0, 1.12), "stone_dressed", segments=8,
+                      radius_top=0.45))
+    flat(kit.cylinder("Compass dial", 0.62, 0.1, (0, 0, 1.63), "stone", segments=16))
+    flat(kit.ring("Compass rim", 0.7, 0.56, 0.12, (0, 0, 1.65), "clay", segments=16))
+    for i in range(4):
+        angle = i * math.pi / 2
+        kit.extrude("Compass point", [(-0.12, 0), (0.12, 0), (0, 0.55)], 0.05,
+                    (0, 0, 1.7), "pine", rotation=(math.pi / 2, 0, angle))
+    kit.box("Lantern hook arm", (0.75, 0.1, 0.1), (1.72, 1.75, 3.05), "pine", bevel=SMALL_BEVEL)
+    flat(kit.torus("Lantern hook", 0.16, 0.04, (1.38, 1.75, 2.89), "pine", major_segments=12,
+                   minor_segments=4, rotation=(math.pi / 2, 0, 0)))
+    kit.box("Lantern body", (0.32, 0.32, 0.43), (1.38, 1.75, 2.5), "clay", bevel=BEVEL)
+    for z in (2.24, 2.76):
+        kit.box("Lantern cap", (0.43, 0.43, 0.1), (1.38, 1.75, z), "pine", bevel=SMALL_BEVEL)
+    kit.export_asset("ow_wayfarer_covered_shrine", triangle_budget=5000, lod_ratio=LOD_RATIO,
+                     collision="box", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -392,7 +521,8 @@ def render_preview(path):
     # The camera looks down -Y at the props' fronts, so +X is screen left: list them left to right.
     offsets = {"watchtower": (6.3, 0), "ruined_arch": (0.5, -0.7), "bridge_segment": (-6.3, 1),
                "sun_needle": (-3.0, -1), "pathfinder_tent": (3.2, 3.1), "campfire": (0.2, 4.3),
-               "high_pass": (-4, -11)}
+               "high_pass": (-10, -22), "ow_stone_aqueduct_span": (-2, -13),
+               "ow_windcrest_signal_beacon": (11, -8), "ow_wayfarer_covered_shrine": (-10, -3)}
     for name, (x, y) in offsets.items():
         for obj in bpy.data.collections[name].objects:
             obj.location.x += x
@@ -405,7 +535,7 @@ def render_preview(path):
     ground_mesh.from_pydata([(-60, -40, 0), (60, -40, 0), (60, 40, 0), (-60, 40, 0)], [], [(0, 1, 2, 3)])
     ground = bpy.data.objects.new("Preview ground", ground_mesh)
     ground_mat = bpy.data.materials.new("Preview_ground")
-    ground_mat.diffuse_color = (0.42, 0.42, 0.42, 1.0)
+    ground_mat.diffuse_color = (0.31, 0.38, 0.25, 1.0)
     ground_mesh.materials.append(ground_mat)
     bpy.context.scene.collection.objects.link(ground)
 
@@ -413,8 +543,8 @@ def render_preview(path):
     camera_data.lens = 35
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (4.1, 21.0, 8.1)
-    camera.rotation_euler = (math.radians(77), 0.0, math.radians(170))
+    camera.location = (3.5, 31.0, 14.0)
+    camera.rotation_euler = ((Vector((0, -8, 3.4)) - camera.location).to_track_quat("-Z", "Y").to_euler())
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -429,7 +559,7 @@ def render_preview(path):
     scene.display.render_aa = "8"
     scene.display_settings.display_device = "sRGB"
     scene.view_settings.view_transform = "Standard"
-    scene.view_settings.exposure = 1.1
+    scene.view_settings.exposure = 1.34
     shading = scene.display.shading
     shading.light = "STUDIO"
     shading.studiolight_rotate_z = 0.0
@@ -438,7 +568,7 @@ def render_preview(path):
     shading.shadow_intensity = 0.35
     shading.show_cavity = False  # screen-space cavity adds per-pixel noise and doubles the PNG size
     shading.background_type = "VIEWPORT"
-    shading.background_color = (0.62, 0.64, 0.66)
+    shading.background_color = (0.23, 0.32, 0.38)
     scene.display.light_direction = (0.45, 0.35, 0.82)
     scene.render.filepath = str(path)
     bpy.ops.render.render(write_still=True)
@@ -450,7 +580,10 @@ def main():
     args = spark_kit.parse_args()
     kit = spark_kit.Kit(args.repo, "SparkGameOpenWorld", __file__, PALETTE, short="OpenWorld")
     kit.blend_path = kit.art_dir / "openworld_kit.blend"
-    for build in (watchtower, bridge_segment, ruined_arch, sun_needle, pathfinder_tent, campfire, high_pass):
+    provenance_path = kit.art_dir / "provenance.json"
+    previous = json.loads(provenance_path.read_text(encoding="utf-8")) if provenance_path.is_file() else {}
+    for build in (watchtower, bridge_segment, ruined_arch, sun_needle, pathfinder_tent, campfire, high_pass,
+                  ow_stone_aqueduct_span, ow_windcrest_signal_beacon, ow_wayfarer_covered_shrine):
         build(kit)
     check_lod_limits(kit)
     bpy.context.preferences.filepaths.file_preview_type = "NONE"
@@ -460,7 +593,12 @@ def main():
     # Preserve the actual Git paths for case-sensitive validation on Linux.
     if sys.platform == "win32":
         manifest.write_bytes(manifest.read_bytes().replace(b'"Tools/blender/', b'"tools/blender/'))
-    render_preview(kit.art_dir / "preview.png")
+    current = json.loads(manifest.read_text(encoding="utf-8"))
+    preview = kit.art_dir / "preview.png"
+    unchanged = all(previous.get(key, {}).get(field) == current[key][field]
+                    for key, field in (("blend", "scene_sha256"), ("author_script", "sha256")))
+    if not (unchanged and preview.is_file()):
+        render_preview(preview)
 
 
 main()

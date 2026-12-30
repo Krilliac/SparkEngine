@@ -44,6 +44,17 @@ The cover and perimeter are presentation geometry for this compact sample, while
 
 See the SparkEngine root license. `Assets/README.md` and `Assets/manifest.json` record the repository-original model and sprite provenance; the template asset set declares no third-party content.
 
+## Showcase tour
+
+Press **F2** to visit Armory, Maintenance Bay, and Telemetry Station in order.
+The fourth press resumes the regular camera and simulation. The six display props stay in the scene until unload.
+Use `GetShowcase()` for the authored poses and atmosphere, and `GetShowcaseView()` and `GetShowcaseSeconds()`
+to inspect the active shot and its elapsed time.
+
+For the textured floor, badge, and entry cue, run
+`python tools/pbr/stage_showcase.py FPSStarter <new-project-directory>` from the engine checkout.
+Build the new copy against SDK 17. The source template can run the tour without the shared media.
+
 ## Runtime asset sheet
 
 `Assets/fps_starter_runtime_sheet.png` is the normalized 3x3 sprite sheet referenced by the module's crosshair, ammo, health, target, and victory HUD setup. `Assets/runtime_sheet.json` gives nine fixed, named 418x418 source rectangles with transparent gutters. The source mirrors that version-1 grid through named constants; update those constants together with the descriptor if the sheet contract changes. The larger atlas remains concept and reference art.

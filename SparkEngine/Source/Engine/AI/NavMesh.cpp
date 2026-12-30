@@ -108,7 +108,11 @@ namespace Spark::AI
         {
             result.found = true;
             result.path.push_back({request.start, startTri});
-            result.path.push_back({request.end, endTri});
+            if (request.start.x != request.end.x || request.start.y != request.end.y ||
+                request.start.z != request.end.z)
+            {
+                result.path.push_back({request.end, endTri});
+            }
             return result;
         }
 
@@ -235,6 +239,13 @@ namespace Spark::AI
                     }
                 }
                 result.path.push_back({request.end, endTri});
+                // Keep off-mesh transitions (different triangle IDs) while removing zero-length steps.
+                const auto duplicates = [](const PathPoint& a, const PathPoint& b)
+                {
+                    return a.triangleIndex == b.triangleIndex && a.position.x == b.position.x &&
+                           a.position.y == b.position.y && a.position.z == b.position.z;
+                };
+                result.path.erase(std::unique(result.path.begin(), result.path.end(), duplicates), result.path.end());
                 return result;
             }
 
@@ -1159,9 +1170,9 @@ namespace Spark::AI
 
     uint64_t NavMeshQuery::HashPathKey(const XMFLOAT3& start, const XMFLOAT3& goal)
     {
-        // Quantize positions to 0.5m grid to allow cache hits for nearby queries
+        // Nearby requests share a bucket. Verify exact endpoints before reusing a path.
         constexpr float quantGrid = 0.5f;
-        const auto quantize = [quantGrid](float value) -> int32_t
+        const auto quantize = [](float value) -> int32_t
         {
             const double cell = std::floor(static_cast<double>(value) / quantGrid);
             const double clamped = std::clamp(cell, static_cast<double>((std::numeric_limits<int32_t>::min)()),
@@ -1220,7 +1231,10 @@ namespace Spark::AI
             const auto& cached = it->second;
             const auto& path = cached.result.path;
             if (currentTime >= cached.timestamp && currentTime - cached.timestamp < PATH_CACHE_EXPIRY &&
-                std::all_of(path.begin(), path.end(), allowed))
+                cached.result.found && !path.empty() && path.front().position.x == request.start.x &&
+                path.front().position.y == request.start.y && path.front().position.z == request.start.z &&
+                path.back().position.x == request.end.x && path.back().position.y == request.end.y &&
+                path.back().position.z == request.end.z && std::all_of(path.begin(), path.end(), allowed))
             {
                 return cached.result;
             }
@@ -1229,7 +1243,7 @@ namespace Spark::AI
 
         // Cache miss — compute path while holding this query's cache lock.
         PathResult result = FindPath(request);
-        if (result.found && (!allowed(result.path.front()) || !allowed(result.path.back())))
+        if (result.found && (result.path.empty() || !allowed(result.path.front()) || !allowed(result.path.back())))
         {
             result = {};
         }

@@ -17,7 +17,7 @@
 #ifdef SPARK_PLATFORM_WINDOWS
 
 #include "../Core/Platform.h"
-#include "../Utils/Validate.h"
+#include "../Utils/LogMacros.h"
 #include "PostProcessingPipelineWindowsShadersAO.h"
 #include "PostProcessingPipelineWindowsShadersColor.h"
 #include "PostProcessingPipelineWindowsShadersFilter.h"
@@ -34,7 +34,9 @@ namespace Spark::Graphics
     {
 #ifdef SPARK_PLATFORM_WINDOWS
         if (!m_device)
+        {
             return false;
+        }
 
         ComPtr<ID3D11Texture2D> textures[2];
         ComPtr<ID3D11RenderTargetView> rtvs[2];
@@ -54,15 +56,21 @@ namespace Spark::Graphics
 
             HRESULT hr = m_device->CreateTexture2D(&texDesc, nullptr, textures[i].GetAddressOf());
             if (FAILED(hr))
+            {
                 return false;
+            }
 
             hr = m_device->CreateRenderTargetView(textures[i].Get(), nullptr, rtvs[i].GetAddressOf());
             if (FAILED(hr))
+            {
                 return false;
+            }
 
             hr = m_device->CreateShaderResourceView(textures[i].Get(), nullptr, srvs[i].GetAddressOf());
             if (FAILED(hr))
+            {
                 return false;
+            }
         }
 
         // Commit only after the complete replacement set exists. This keeps a
@@ -83,7 +91,9 @@ namespace Spark::Graphics
     {
 #ifdef SPARK_PLATFORM_WINDOWS
         if (!m_device)
+        {
             return false;
+        }
 
         // Full-screen triangle vertex shader (no vertex buffer needed)
         const char* vsSource = R"(
@@ -103,12 +113,16 @@ namespace Spark::Graphics
         HRESULT hr = D3DCompile(vsSource, strlen(vsSource), "FullscreenVS", nullptr, nullptr, "main", "vs_5_0", 0, 0,
                                 &vsBlob, &errorBlob);
         if (FAILED(hr))
+        {
             return false;
+        }
 
         hr =
             m_device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &m_fullscreenVS);
         if (FAILED(hr))
+        {
             return false;
+        }
 
         // Create constant buffer for post-process parameters
         D3D11_BUFFER_DESC cbDesc = {};
@@ -119,7 +133,9 @@ namespace Spark::Graphics
 
         hr = m_device->CreateBuffer(&cbDesc, nullptr, &m_constantBuffer);
         if (FAILED(hr))
+        {
             return false;
+        }
 
         // Create sampler states
         D3D11_SAMPLER_DESC sampDesc = {};
@@ -130,12 +146,16 @@ namespace Spark::Graphics
 
         hr = m_device->CreateSamplerState(&sampDesc, &m_linearSampler);
         if (FAILED(hr))
+        {
             return false;
+        }
 
         sampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
         hr = m_device->CreateSamplerState(&sampDesc, &m_pointSampler);
         if (FAILED(hr))
+        {
             return false;
+        }
 
         CompileEffectShaders();
 

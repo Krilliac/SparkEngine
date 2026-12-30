@@ -21,6 +21,7 @@ namespace Racing
 
     RacingTrackSystem::~RacingTrackSystem()
     {
+        RemoveTrackKit();
         RemoveTrackColliders();
     }
 
@@ -48,7 +49,11 @@ namespace Racing
     void RacingTrackSystem::Update(float deltaTime)
     {
         (void)deltaTime;
-        // Track is static; nothing to update per frame
+        auto* world = m_context && !m_context->IsHeadless() ? m_context->GetWorld() : nullptr;
+        if (m_initialized && (world != m_kitWorld || (m_kitAlive && !*m_kitAlive)))
+        {
+            PlaceTrackKit();
+        }
     }
 
     void RacingTrackSystem::Shutdown()
@@ -277,14 +282,18 @@ namespace Racing
             return;
         }
         m_kitWorld = world;
+        m_kitAlive = std::make_shared<bool>(true);
+        const auto lifetime = Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_kitAlive);
 
         using Point = std::array<float, 3>;
         auto addMesh = [&](const char* name, const char* path, Point position, Point rotation, Point scale,
-                           Spark::TemplateColorRgba tint = {1, 1, 1, 1})
+                           Spark::TemplateColorRgba tint = {1, 1, 1, 1}, float emissive = 0.0f)
         {
             const uint32_t entity = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, reinterpret_cast<uintptr_t>(this),
+                                                            lifetime);
             Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position.data(), rotation.data(), scale.data());
-            Spark::NativeDiagnostics::WorldSetMesh(*world, entity, path);
+            Spark::NativeDiagnostics::WorldSetMesh(*world, entity, path, emissive);
             Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, tint.r, tint.g, tint.b, tint.a);
             m_kitEntities.push_back(entity);
         };
@@ -381,6 +390,23 @@ namespace Racing
                 const float forwardX = std::sin(heading);
                 const float forwardZ = std::cos(heading);
                 const float ground = start.y + (next.y - start.y) * projection.t;
+                // Keep the timing bridge on the graded finish straight. On the point-to-point track
+                // the approach ends at the finish line, so dress the incoming side of the gate.
+                const float run = m_currentTrack.layout == TrackLayout::PointToPoint ? -1.0f : 1.0f;
+                const float grade =
+                    (next.y - start.y) / (std::max)(0.01f, std::hypot(next.x - start.x, next.z - start.z));
+                const auto offset = [&](float across, float along, float lift = 0.0f) -> Point
+                {
+                    return {cp.x + across * rightX + run * along * forwardX, ground + run * along * grade + lift,
+                            cp.z + across * rightZ + run * along * forwardZ};
+                };
+                const float degrees = heading * 57.2957795f;
+                addMesh("Track_TimingBridge", "Assets/Models/Racing/Kit/racing_start_finish_timing_gantry.obj",
+                        offset(0, 24), {0, degrees + 180, 0}, {1.12f, 1, 1}, {0.46f, 0.84f, 1, 1}, 0.16f);
+                addMesh("Track_ServiceBay", "Assets/Models/Racing/Kit/racing_pit_lane_service_bay.obj", offset(-12, 16),
+                        {0, degrees + 90, 0}, {1, 1, 1}, {0.88f, 0.94f, 1, 1});
+                addMesh("Track_Prototype", "Assets/Models/Racing/Kit/racing_aero_prototype_car.obj",
+                        offset(-11.5f, 16, 0.18f), {0, degrees + 154, 0}, {1, 1, 1}, {1, 0.41f, 0.15f, 1});
                 // Track-owned presentation, created only at track load and removed through RemoveTrackKit.
                 for (const float side : {-1.0f, 1.0f})
                 {
@@ -447,18 +473,17 @@ namespace Racing
 
     void RacingTrackSystem::RemoveTrackKit()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world && world == m_kitWorld)
+        // The owner probes expire with the old world, even if the context has already switched.
+        if (m_kitWorld && m_kitAlive && *m_kitAlive)
         {
             for (uint32_t entityId : m_kitEntities)
             {
-                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, entityId))
-                {
-                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
-                }
+                Spark::NativeDiagnostics::WorldDestroyOwnedByNonce(*m_kitWorld, entityId,
+                                                                   reinterpret_cast<uintptr_t>(this));
             }
         }
         m_kitWorld = nullptr;
+        m_kitAlive.reset();
         m_kitEntities.clear();
     }
 

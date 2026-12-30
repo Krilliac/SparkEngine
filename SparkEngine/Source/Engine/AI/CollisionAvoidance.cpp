@@ -24,7 +24,7 @@ namespace Spark::AI
 
     static float Length2D(float x, float z)
     {
-        return std::sqrt(x * x + z * z);
+        return std::hypot(x, z);
     }
 
     /// Clamp a 2D velocity vector to a maximum magnitude
@@ -37,7 +37,7 @@ namespace Spark::AI
             return;
         }
         const double speed = std::hypot(static_cast<double>(vx), static_cast<double>(vz));
-        if (speed > maxSpeed && speed > 0.0001)
+        if (speed > maxSpeed)
         {
             const double scale = maxSpeed / speed;
             vx = static_cast<float>(vx * scale);
@@ -187,6 +187,7 @@ namespace Spark::AI
 
             float safeVx = self.preferredVelocity.x;
             float safeVz = self.preferredVelocity.z;
+            ClampSpeed(safeVx, safeVz, self.maxSpeed);
 
             const int32_t baseCx = quantizeCell(self.position.x);
             const int32_t baseCz = quantizeCell(self.position.z);
@@ -224,9 +225,10 @@ namespace Spark::AI
                         // Exact or near-zero overlap (e.g. co-spawned agents): deterministic opposite push
                         if (dist <= 0.0001f)
                         {
+                            const uint32_t first = std::min(self.entityID, other.entityID);
+                            const uint32_t second = std::max(self.entityID, other.entityID);
                             const float angle =
-                                static_cast<float>((self.entityID ^ (other.entityID * 2654435761u)) & 0xFFu) *
-                                (3.14159265f / 128.0f);
+                                static_cast<float>((first ^ (second * 2654435761u)) & 0xFFu) * (3.14159265f / 128.0f);
                             const float sign = (self.entityID < other.entityID) ? -1.0f : 1.0f;
                             const float pushStrength = combinedRadius * 2.0f;
                             safeVx += sign * std::cos(angle) * pushStrength;
@@ -256,7 +258,14 @@ namespace Spark::AI
                         float toVoZ = relVelZ - scaledRelPosZ;
                         float distToVo = Length2D(toVoX, toVoZ);
 
-                        if (distToVo < scaledRadius && distToVo > 0.0001f)
+                        if (distToVo <= 0.0001f)
+                        {
+                            // At the VO center, use the pair's opposite lateral axes.
+                            const float push = scaledRadius * 0.5f;
+                            safeVx -= (relPosZ / dist) * push;
+                            safeVz += (relPosX / dist) * push;
+                        }
+                        else if (distToVo < scaledRadius)
                         {
                             float penetration = scaledRadius - distToVo;
                             float invDistVo = 1.0f / distToVo;
@@ -269,10 +278,20 @@ namespace Spark::AI
 
             // Clamp to max speed
             ClampSpeed(safeVx, safeVz, self.maxSpeed);
+            float safeVy = self.preferredVelocity.y;
+            const double speed =
+                std::hypot(static_cast<double>(safeVx), static_cast<double>(safeVy), static_cast<double>(safeVz));
+            if (speed > self.maxSpeed)
+            {
+                const double scale = self.maxSpeed / speed;
+                safeVx = static_cast<float>(safeVx * scale);
+                safeVy = static_cast<float>(safeVy * scale);
+                safeVz = static_cast<float>(safeVz * scale);
+            }
 
             AvoidanceResult result{};
             result.entityID = self.entityID;
-            result.safeVelocity = {safeVx, self.preferredVelocity.y, safeVz};
+            result.safeVelocity = {safeVx, safeVy, safeVz};
             results.push_back(result);
         }
 

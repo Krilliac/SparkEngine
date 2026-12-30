@@ -7,8 +7,9 @@ complete the exhibition kit.
 `GameplayShowcase::SpawnExhibit` keeps the four original inspector exhibits in the
 `showcase.exhibit` group. It tracks the solar trophy, dais, portals, floor, cases, extra lamps
 and any camera it creates separately under `showcase.stage`. Quickload rebinds both groups.
-The 45-degree camera looks through the trophy toward a second arch. The optional orbit only
+The 60-degree camera frames the trophy and both wings. The optional orbit only
 moves a camera that belongs to the stage.
+The brass orrery occupies the west wing. Four surface samples sit beneath the east pavilion's ribbed light cove.
 
 ## Mesh inventory
 
@@ -20,6 +21,8 @@ moves a camera that belongs to the stage.
 | `light_pylon` | 0.862 × 2.905 × 1.057 | 948 / 1200 | 340 | hull, 56 / 64 |
 | `solar_trophy` | 2.596 × 2.421 × 1.223 | 1720 / 2200 | 618 | hull, 86 / 96 |
 | `gallery_frame` | 4.79 × 4.653 × 0.93 | 1376 / 1700 | 494 | box, 12 / 12 |
+| `showcase_orrery_monument` | 4.934 × 5.78 × 4.207 | 4964 / 5200 | 1984 | hull, 114 / 128 |
+| `showcase_lighting_arch_pavilion` | 8.6 × 6.367 × 3.27 | 3916 / 4800 | 1644 | box, 12 / 12 |
 
 ## Authoring and validation
 

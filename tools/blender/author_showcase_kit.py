@@ -36,6 +36,8 @@ PALETTE = {
     "steel": (STEEL, 0.32, 0.9),              # brushed-steel ribs and trims
     "amber": (AMBER, 0.42, 0.0),              # the single brand accent
     "porcelain": (PORCELAIN, 0.55, 0.0),      # display faces
+    "brass": ((0.83, 0.49, 0.17), 0.24, 0.87),
+    "basalt": ((0.105, 0.124, 0.16), 0.83, 0.04),
 }
 BEVEL = 0.03        # default 45-degree chamfer on hard edges (art direction: 2-4 cm)
 THIN_BEVEL = 0.02   # thin ribs and inlays
@@ -176,6 +178,72 @@ def gallery_frame(kit):
                 "porcelain" if i else "amber", bevel=0.022, rotation=(0, a, 0))
 
 
+def orrery_monument(kit):
+    """A brass armillary on a stepped basalt bearing, indexed in twelve hours."""
+    flat(kit.lathe("Basalt stylobate", [(1.84, 0), (1.9, 0.06), (1.9, 0.21), (1.81, 0.28),
+                                        (1.57, 0.28), (1.57, 0.46), (1.5, 0.53), (1.18, 0.53),
+                                        (0.84, 0.96), (0.84, 1.13)], (0, 0, 0), "basalt", 16))
+    for i, (radius, z) in enumerate(((1.91, 0.16), (1.58, 0.4), (0.91, 1.1))):
+        flat(kit.ring(f"Gilt course {i}", radius, radius - 0.09, 0.065, (0, 0, z), "brass", 16))
+    for i in range(8):
+        kit.extrude(f"Escapement fin {i}", [(0.76, 0.54), (1.31, 0.54), (1.24, 0.71),
+                                            (0.83, 1.03), (0.74, 1.03)], 0.115, (0, 0, 0), "steel",
+                    bevel=0.018, rotation=(0, 0, i * math.pi / 4))
+    flat(kit.lathe("Polar bearing", [(0.71, 1.12), (0.79, 1.2), (0.79, 1.3), (0.33, 1.57),
+                                     (0.21, 1.57), (0.17, 1.84)], (0, 0, 0), "brass", 16))
+    centre = Vector((0, 0, 3.6))
+    vertical = (math.pi / 2, 0, 0)
+    flat(kit.ring("Graduated meridian", 2.03, 1.86, 0.16, centre, "brass", 48, vertical))
+    for i in range(12):
+        a = i * math.pi / 6
+        location = (1.96 * math.sin(a), 0, centre.z + 1.96 * math.cos(a))
+        kit.box(f"Hour index {i}", (0.09, 0.23, 0.36 if i % 3 == 0 else 0.21),
+                location, "porcelain", bevel=0.018, rotation=(0, a, 0))
+    kit.cylinder("Spindle", 0.062, 4.36, centre, "steel", 10)
+    kit.sphere("Solar heart", 0.535, centre, "amber", 16, 10)
+    kit.torus("Solar corona", 0.63, 0.034, centre, "brass", 24, 6, vertical)
+    # Build each planet in its own inclined orbital plane so it sits exactly on its track.
+    for i, (r, tilt, node, phase, size, mat) in enumerate((
+            (0.95, -0.46, 0.18, 0.48, 0.15, "steel"),
+            (1.4, 0.92, -0.37, 2.35, 0.24, "porcelain"),
+            (2.22, 0.4, 0.32, -0.32, 0.31, "amber"))):
+        plane = Matrix.Rotation(node, 3, 'Z') @ Matrix.Rotation(tilt, 3, 'X')
+        kit.torus(f"Ecliptic {i}", r, 0.045, centre, "steel" if i == 1 else "brass", 40, 6, plane.to_euler())
+        planet = centre + plane @ Vector((r * math.cos(phase), r * math.sin(phase), 0))
+        kit.sphere(f"Planet {i}", size, planet, mat, 12, 8)
+        if i == 2:
+            flat(kit.ring("Planetary belt", 0.49, 0.355, 0.043, planet, "porcelain", 20, (-0.42, 0.2, 0)))
+
+
+def lighting_arch_pavilion(kit):
+    """Open calibration bay with a graduated soffit, rim lights and paired material swatches."""
+    kit.box("Dais", (8.6, 3.25, 0.22), (0, 0, 0.11), "basalt", bevel=0.09)
+    kit.box("Threshold", (6.84, 0.09, 0.06), (0, 1.6, 0.16), "amber", bevel=0.012)
+    for side in (-1, 1):
+        kit.arch(f"Vault rib {side}", 2.97, 3.26, 0.34, (0, side * 0.75, 2.81),
+                 "graphite_metal", 28, leg_height=2.62)
+        kit.arch(f"Light cove {side}", 2.92, 3.04, 0.08, (0, side * 0.92, 2.81),
+                 "amber", 28, leg_height=2.4)
+        x = side * 3.68
+        kit.extrude(f"Rim tower {side}", [(side * u, h) for u, h in
+                    ((-0.45, 0.2), (0.49, 0.2), (0.49, 0.68), (0.2, 4.18), (-0.2, 4.76), (-0.45, 1.4))],
+                    1.13, (x, 0, 0), "steel", bevel=0.045)
+        for j in range(5):
+            kit.box(f"Strip diffuser {side} {j}", (0.26, 0.14, 0.61), (x, 0.59, 0.79 + j * 0.71),
+                    "porcelain", bevel=0.026)
+        for j, mat in enumerate(("graphite_metal", "brass") if side < 0 else ("porcelain", "steel")):
+            foot = (side * (2.3 - 1.08 * j), 0.58 - 0.58 * j, 0.22)
+            h = 1.08 - j * 0.35
+            flat(kit.lathe(f"Sample stand {mat}", [(0.46, 0), (0.45, 0.12), (0.28, h - 0.1),
+                                                   (0.43, h), (0.43, h + 0.08)], foot, "graphite", 12))
+            kit.sphere(f"BRDF sample {mat}", 0.405, (foot[0], foot[1], foot[2] + h + 0.48), mat, 16, 10)
+    for i in range(-7, 8):
+        a = i * math.pi / 16
+        kit.box(f"Vault baffle {i}", (0.28, 2.15, 0.25 + 0.055 * (7 - abs(i))),
+                (3.24 * math.sin(a), 0, 2.81 + 3.24 * math.cos(a)), "porcelain" if i else "amber",
+                bevel=0.025, rotation=(0, a, 0))
+
+
 PROPS = (
     # name, builder, triangle budget (art direction), LOD1 decimate ratio, collision kind, collision cap
     ("display_pedestal", display_pedestal, 900, 0.36, "box", 200),
@@ -184,6 +252,8 @@ PROPS = (
     ("light_pylon", light_pylon, 1200, 0.36, "hull", 64),
     ("solar_trophy", solar_trophy, 2200, 0.36, "hull", 96),
     ("gallery_frame", gallery_frame, 1700, 0.36, "box", 12),
+    ("showcase_orrery_monument", orrery_monument, 5200, 0.4, "hull", 128),
+    ("showcase_lighting_arch_pavilion", lighting_arch_pavilion, 4800, 0.42, "box", 12),
 )
 
 
@@ -202,6 +272,13 @@ class ActionKit(spark_kit.Kit):
         # mesh by position before export, leaving distinct coincident vertices intact.
         bm = bmesh.new()
         bm.from_mesh(obj.data)
+        # A collapsed bevel can lift a foot by several centimetres. Keep the
+        # namespaced landmarks on the same plane when switching detail levels,
+        # without reauthoring the unprefixed legacy kit or its collision hulls.
+        prefixes = ("showcase_", "fps_", "tf_", "rts_", "racing_", "platformer_", "vs_")
+        if obj.name.endswith("_lod1") and obj.name.startswith(prefixes):
+            floor = min(v.co.z for v in bm.verts)
+            bmesh.ops.translate(bm, vec=Vector((0, 0, -floor)), verts=bm.verts)
         # Tiny closed fittings can collapse to a triangle and its exact reverse.
         # Remove only those isolated zero-volume shells, never one side of a surface.
         flakes = [v for v in bm.verts if len(v.link_faces) == 2 and len(v.link_edges) == 2
@@ -312,10 +389,12 @@ def main():
         kit.export_asset(name, triangle_budget=budget, lod_ratio=lod_ratio, collision=collision, collision_cap=cap)
     kit.save_blend()
     kit.write_provenance()
-    layout = {"display_pedestal": (0, 1.8, 0, 0), "solar_trophy": (0, 1.8, 1.1, 0),
-              "gallery_frame": (0, -0.3, 0, 0), "light_pylon": (3.37, 0, 0, 29),
-              "info_signpost": (-3.26, 0.1, 0, -23), "supply_crate": (-2.61, 2.01, 0, -18)}
-    studio_preview(kit, layout, 14, 8, (0.15, 0.19, 0.25))
+    layout = {"display_pedestal": (0.5, 2.2, 0, 0), "solar_trophy": (0.5, 2.2, 1.1, 0),
+              "gallery_frame": (0.5, 0, 0, 0), "light_pylon": (3.24, 3.1, 0, 29),
+              "info_signpost": (-2.26, 3.2, 0, -23), "supply_crate": (-1.47, 4.04, 0, -18),
+              "showcase_orrery_monument": (6.31, 0.48, 0, 26),
+              "showcase_lighting_arch_pavilion": (-6.7, -0.8, 0, -12)}
+    studio_preview(kit, layout, 15, 6, (0.15, 0.19, 0.25))
 
 
 if __name__ == "__main__":

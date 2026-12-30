@@ -15,6 +15,7 @@
 #include <SparkUI/Runtime.h>
 #include <SparkUI/Widgets.h>
 #include "../Panels/HierarchyPanel.h"
+#include "../Panels/SceneViewPanel.h"
 #include "Utils/SparkConsole.h"
 #include "Utils/LogMacros.h"
 #include "EditorApplication.h"
@@ -1092,23 +1093,13 @@ namespace SparkEditor
 
     void EditorUI::RenderToolbarSnapControls()
     {
-        namespace Ui = Spark::Ui;
-        if (Ui::IconButton("##snapToggle", ICON_FA_MAGNET,
-                           m_snapEnabled ? "Snap is on: click to turn it off" : "Snap is off: click to turn it on",
-                           m_snapEnabled))
+        const auto it = m_panels.find("SceneView");
+        if (it != m_panels.end())
         {
-            m_snapEnabled = !m_snapEnabled;
-        }
-        ImGui::SameLine();
-        {
-            Ui::ScopedDisabled disabled(!m_snapEnabled, "Turn snap on to change the increment");
-            Ui::ScopedFont mono(Ui::FontRole::Mono);
-            ImGui::SetNextItemWidth(Ui::Em(3.8f));
-            ImGui::DragFloat("##SnapVal", &m_snapValue, 0.1f, 0.1f, 100.0f, "%.1f");
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-        {
-            ImGui::SetTooltip("Snap increment in world units");
+            if (auto* scene = dynamic_cast<SceneViewPanel*>(it->second.get()))
+            {
+                scene->RenderSnapControls();
+            }
         }
     }
 
@@ -1120,7 +1111,7 @@ namespace SparkEditor
         const float cmdBtnW = ImGui::CalcTextSize(ICON_FA_SEARCH " Ctrl+P").x + style.FramePadding.x * 2.0f;
         const float themeComboW = Ui::Em(11.4f);
         const float layoutComboW = Ui::Em(8.5f);
-        const float snapClusterW = iconSide + style.ItemSpacing.x + Ui::Em(3.8f);
+        const float snapClusterW = iconSide + style.ItemSpacing.x + Ui::Em(5.0f);
         const float sepW = style.ItemSpacing.x * 2.0f + Ui::Px(2.0f);
         const float totalRightW =
             snapClusterW + sepW + cmdBtnW + style.ItemSpacing.x + themeComboW + sepW + layoutComboW + Ui::Px(10.0f);
@@ -1194,7 +1185,9 @@ namespace SparkEditor
         namespace Ui = Spark::Ui;
         Ui::ToolbarSeparator();
 
-        const std::string current = m_preferences.lastLayout.empty() ? "Default" : m_preferences.lastLayout;
+        const std::string current = m_workspacePreset
+                                        ? m_workspacePreset->name
+                                        : (m_preferences.lastLayout.empty() ? "Default" : m_preferences.lastLayout);
         char preview[96];
         std::snprintf(preview, sizeof(preview), "%s  %s", ICON_FA_COLUMNS, current.c_str());
         ImGui::SetNextItemWidth(Ui::Em(8.5f));
@@ -1207,10 +1200,34 @@ namespace SparkEditor
             return;
         }
 
-        if (ImGui::Selectable("Default", m_preferences.lastLayout.empty()))
+        if (ImGui::Selectable("Default", !m_workspacePreset && m_preferences.lastLayout.empty()))
         {
             ResetToDefaultLayout();
         }
+
+        ImGui::PushID("WorkspacePresets");
+        for (const auto& preset : kWorkspacePresets)
+        {
+            if (ImGui::Selectable(preset.name, m_workspacePreset == &preset))
+            {
+                // User layouts keep their own names and files. Only replace the live tree.
+                m_workspacePreset = &preset;
+                m_startPage.Close();
+                for (const auto& [key, panel] : m_panels)
+                {
+                    if (panel)
+                    {
+                        panel->SetVisible(preset.Shows(key));
+                    }
+                }
+                m_pendingFocusPanel = preset.center;
+                m_pendingLayoutIniPath.clear();
+                m_defaultDockLayoutResetRequested = true;
+                m_preferences.lastLayout.clear();
+                SavePreferences();
+            }
+        }
+        ImGui::PopID();
 
         const auto layouts = m_layoutManager ? m_layoutManager->GetSavedLayouts() : std::vector<LayoutInfo>{};
         if (!layouts.empty())

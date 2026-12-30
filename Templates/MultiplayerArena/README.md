@@ -27,6 +27,17 @@ The wall and corner-pylon meshes are visual composition guides. Movement remains
 
 All source and repository-original artwork are covered by the SparkEngine repository license. No third-party content is bundled.
 
+## Showcase tour
+
+Press **F2** to visit Cyan Equipment Bay, Magenta Equipment Bay, and Spectator Gantry in order.
+The fourth press resumes the regular camera and simulation. The six display props stay in the scene until unload.
+Use `GetShowcase()` for the authored poses and atmosphere, and `GetShowcaseView()` and `GetShowcaseSeconds()`
+to inspect the active shot and its elapsed time.
+
+For the textured floor, badge, and entry cue, run
+`python tools/pbr/stage_showcase.py MultiplayerArena <new-project-directory>` from the engine checkout.
+Build the new copy against SDK 17. The source template can run the tour without the shared media.
+
 ## Runtime asset sheet
 
 `Assets/multiplayer_arena_runtime_sheet.png` is the normalized 3x3 sprite sheet referenced by the module's HUD setup. `Assets/runtime_sheet.json` gives nine fixed, named 418x418 source rectangles with transparent gutters. The larger atlas remains concept and reference art; other sheet consumers should use the descriptor rather than guessing coordinates.

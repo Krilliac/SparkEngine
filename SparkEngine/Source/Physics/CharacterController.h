@@ -110,6 +110,16 @@ class CharacterController
      */
     void Update(float deltaTime, const XMFLOAT3& gravity);
 
+    /**
+     * Game-thread-only jump requests. No allocations; this controller owns the pending request.
+     * Gravity remains caller-integrated, matching SetLinearVelocity/Update semantics.
+     * ConfigureJump rejects invalid timing; maxAirJumps explicitly enables additional jumps.
+     * RequestJump replaces an unconsumed request, and Update consumes it exactly once.
+     */
+    void ConfigureJump(float graceSeconds, float bufferSeconds, uint32_t maxAirJumps = 0);
+    bool RequestJump(float speed);
+    void CancelJump();
+
     // =========================================================================
     // Position and velocity
     // =========================================================================
@@ -157,5 +167,14 @@ class CharacterController
     PhysicsSystem* m_physicsSystem; ///< Non-owning; lifetime tied to engine
     CharacterControllerDesc m_desc;
     std::unique_ptr<JPH::CharacterVirtual> m_joltCharacter; ///< RAII-owned Jolt character
+    float m_jumpGraceSeconds = 0.1f;
+    float m_jumpBufferSeconds = 0.1f;
+    float m_jumpGraceRemaining = 0.0f;
+    float m_jumpBufferRemaining = 0.0f;
+    float m_pendingJumpSpeed = 0.0f;
+    uint32_t m_maxAirJumps = 0;
+    uint32_t m_airJumpsUsed = 0;
+    bool m_jumpConsumed = false;
+    bool m_jumpPending = false;
     bool m_pendingInit = false; ///< True if construction was deferred due to null PhysicsSystem
 };

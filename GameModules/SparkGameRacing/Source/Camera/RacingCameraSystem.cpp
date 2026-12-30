@@ -343,9 +343,15 @@ namespace Racing
     void RacingCameraSystem::SyncWorldCameraEntity()
     {
         auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world || m_context->IsHeadless() || !std::isfinite(m_state.fov) || !std::isfinite(m_state.posX) ||
-            !std::isfinite(m_state.posY) || !std::isfinite(m_state.posZ) || !std::isfinite(m_state.lookX) ||
-            !std::isfinite(m_state.lookY) || !std::isfinite(m_state.lookZ))
+        const auto owner = reinterpret_cast<uintptr_t>(this);
+        if (!world || m_context->IsHeadless() || Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, owner))
+        {
+            DestroyWorldCameraEntity();
+            return;
+        }
+        if (!std::isfinite(m_state.fov) || !std::isfinite(m_state.posX) || !std::isfinite(m_state.posY) ||
+            !std::isfinite(m_state.posZ) || !std::isfinite(m_state.lookX) || !std::isfinite(m_state.lookY) ||
+            !std::isfinite(m_state.lookZ))
         {
             return;
         }
@@ -364,27 +370,36 @@ namespace Racing
         const float position[3]{m_state.posX, m_state.posY, m_state.posZ};
         const float rotation[3]{pitchDeg, yawDeg, 0.0f};
         const float fov = std::clamp(m_state.fov, 10.0f, 170.0f);
-        // Projection parameters are set at creation. Retire only our own camera when the lens changes.
-        if (m_cameraWorld && (world != m_cameraWorld || fov != m_cameraFov ||
-                              !Spark::NativeDiagnostics::WorldIsEntityValid(*world, m_cameraEntity)))
+        // The lens changes with speed. Reuse the live session across lens changes.
+        auto* scenes = m_context->GetTemplateSceneService();
+        if (m_cameraWorld &&
+            (world != m_cameraWorld || !Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, m_cameraEntity, owner) ||
+             !Spark::NativeDiagnostics::WorldHasCamera(*world, m_cameraEntity)))
         {
             DestroyWorldCameraEntity();
+        }
+        if (m_cameraWorld && fov != m_cameraFov)
+        {
+            if (scenes && m_cameraSession != Spark::InvalidTemplateSceneSession &&
+                scenes->DestroyOwnedEntity(m_cameraSession, m_cameraEntity))
+            {
+                m_cameraWorld = nullptr;
+                m_cameraEntity = UINT32_MAX;
+            }
+            else
+            {
+                DestroyWorldCameraEntity();
+            }
         }
 
         if (!m_cameraWorld)
         {
-            const auto existing = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
-            m_cameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, "Racing_MainCamera", position,
-                                                                             rotation, fov, 0.3f, 2000.0f);
-            if (std::ranges::find(existing, m_cameraEntity) != existing.end())
+            if (scenes)
             {
-                // Ensure returned a host camera. Create a session-owned Racing camera without editing the host's.
-                auto* scenes = m_context->GetTemplateSceneService();
-                if (!scenes)
+                if (m_cameraSession == Spark::InvalidTemplateSceneSession)
                 {
-                    return;
+                    m_cameraSession = scenes->OpenLiveWorldSession("SparkGameRacing");
                 }
-                m_cameraSession = scenes->OpenLiveWorldSession("SparkGameRacing");
                 if (m_cameraSession == Spark::InvalidTemplateSceneSession)
                 {
                     return;
@@ -399,6 +414,20 @@ namespace Racing
                     return;
                 }
             }
+            else
+            {
+                const auto existing = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
+                m_cameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, "Racing_MainCamera", position,
+                                                                                 rotation, fov, 0.3f, 2000.0f);
+                if (m_cameraEntity == UINT32_MAX || std::ranges::find(existing, m_cameraEntity) != existing.end())
+                {
+                    m_cameraEntity = UINT32_MAX;
+                    return;
+                }
+            }
+            m_cameraAlive = std::make_shared<bool>(true);
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(
+                *world, m_cameraEntity, owner, Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_cameraAlive));
             m_cameraWorld = world;
             m_cameraFov = fov;
         }
@@ -408,7 +437,6 @@ namespace Racing
 
     void RacingCameraSystem::DestroyWorldCameraEntity()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
         if (m_cameraSession != Spark::InvalidTemplateSceneSession)
         {
             if (auto* scenes = m_context ? m_context->GetTemplateSceneService() : nullptr)
@@ -417,12 +445,12 @@ namespace Racing
             }
             m_cameraSession = Spark::InvalidTemplateSceneSession;
         }
-        else if (world && world == m_cameraWorld && m_cameraEntity != UINT32_MAX &&
-                 Spark::NativeDiagnostics::WorldIsEntityValid(*world, m_cameraEntity) &&
-                 Spark::NativeDiagnostics::WorldGetEntityName(*world, m_cameraEntity) == "Racing_MainCamera")
+        if (m_cameraWorld && m_cameraAlive && *m_cameraAlive)
         {
-            Spark::NativeDiagnostics::WorldDestroyEntity(*world, m_cameraEntity);
+            Spark::NativeDiagnostics::WorldDestroyOwnedByNonce(*m_cameraWorld, m_cameraEntity,
+                                                               reinterpret_cast<uintptr_t>(this));
         }
+        m_cameraAlive.reset();
         m_cameraWorld = nullptr;
         m_cameraEntity = UINT32_MAX;
     }

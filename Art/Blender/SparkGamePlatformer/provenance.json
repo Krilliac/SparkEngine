@@ -4,7 +4,7 @@
   "module": "SparkGamePlatformer",
   "author_script": {
     "path": "tools/blender/author_platformer_kit.py",
-    "sha256": "125d5f5477d305ca5f7c2d808dee2f683973cc585e59e3842f2b55b93c9a3702"
+    "sha256": "773bfaf29302a6d9056a4ea54f16330975dd42f2066170f77feb77dfa56f9542"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGamePlatformer/platformer_kit.blend",
-    "sha256": "f83152d26e4c8644cd299e226cd391b9d808dc9f923b54090ad4a8358ae00609",
-    "scene_sha256": "5c21ac50efccdddcdcc7e69736f15820031468977dd78e32c17711f3d130f8de"
+    "sha256": "3b5e65fe5ab3222c6873f8be0e3be46b0dcfff2560242e47e8e4d653e3b9c588",
+    "scene_sha256": "f87d97dd973ff3478e2c0900c6b2ac16880271474382562d12965aa71339c5a2"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -533,10 +533,202 @@
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "platformer_clockwork_gear_bridge",
+      "obj_path": "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge.obj",
+      "mtl_path": "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge.mtl",
+      "bounds": {
+        "min": [
+          -4.425,
+          0.0,
+          -1.425
+        ],
+        "max": [
+          4.425,
+          2.63,
+          1.425
+        ]
+      },
+      "triangle_count": 10256,
+      "obj_sha256": "bbdfff9d179d4e276987265d551cb5db017b275a51d2d196daabfeb0a5cf1cbd",
+      "mtl_sha256": "79aa776e6e0821a2bad23faec2c329011d772d81fd8187bdc3da7c72698cfc78",
+      "triangle_budget": 11000,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge_lod1.obj",
+          "mtl_path": "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge_lod1.mtl",
+          "bounds": {
+            "min": [
+              -4.431316,
+              0.0,
+              -1.431316
+            ],
+            "max": [
+              4.431316,
+              2.63,
+              1.431316
+            ]
+          },
+          "triangle_count": 3692,
+          "obj_sha256": "bc98fda82e7ad46054ae0ef19bb699b3cb69dc019e3c0ddcd96194631bc3a01d",
+          "mtl_sha256": "79aa776e6e0821a2bad23faec2c329011d772d81fd8187bdc3da7c72698cfc78",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge_collision.obj",
+          "mtl_path": "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge_collision.mtl",
+          "bounds": {
+            "min": [
+              -4.425,
+              0.0,
+              -1.425
+            ],
+            "max": [
+              4.425,
+              2.63,
+              1.425
+            ]
+          },
+          "triangle_count": 12,
+          "obj_sha256": "64ad6b2cff8b6dd19a61bc5c58a09b31f102b154c2a00e8555b2e0c9bbb11995",
+          "mtl_sha256": "41826a9152f1157c7f572b6fbecf92aef10980175381be8c315e4d1886791c58",
+          "kind": "box",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "platformer_crystal_bell_tower",
+      "obj_path": "Assets/Models/Platformer/Kit/platformer_crystal_bell_tower.obj",
+      "mtl_path": "Assets/Models/Platformer/Kit/platformer_crystal_bell_tower.mtl",
+      "bounds": {
+        "min": [
+          -1.55,
+          0.0,
+          -1.55
+        ],
+        "max": [
+          1.55,
+          7.76,
+          1.55
+        ]
+      },
+      "triangle_count": 2064,
+      "obj_sha256": "cb6ae1057b9efebf65ee684e5f726ae51f60d50a1c4640691fbe298b46f5e7ee",
+      "mtl_sha256": "17a47b1db059980e52d72ca79cda8160987d88c9356e8e8fd606e751760f6031",
+      "triangle_budget": 7000,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Platformer/Kit/platformer_crystal_bell_tower_lod1.obj",
+          "mtl_path": "Assets/Models/Platformer/Kit/platformer_crystal_bell_tower_lod1.mtl",
+          "bounds": {
+            "min": [
+              -1.55,
+              0.0,
+              -1.55
+            ],
+            "max": [
+              1.55,
+              7.754133,
+              1.55
+            ]
+          },
+          "triangle_count": 740,
+          "obj_sha256": "049942c645f50c6652cdc36cb347158a75e46f5c291809193643d8e6a6b5df2e",
+          "mtl_sha256": "17a47b1db059980e52d72ca79cda8160987d88c9356e8e8fd606e751760f6031",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Platformer/Kit/platformer_crystal_bell_tower_collision.obj",
+          "mtl_path": "Assets/Models/Platformer/Kit/platformer_crystal_bell_tower_collision.mtl",
+          "bounds": {
+            "min": [
+              -1.55,
+              0.0,
+              -1.55
+            ],
+            "max": [
+              1.55,
+              7.76,
+              1.55
+            ]
+          },
+          "triangle_count": 94,
+          "obj_sha256": "a5f0840c3b2659e2774826013cdf9b47f81f5494879814e7fcb955107a02b084",
+          "mtl_sha256": "41826a9152f1157c7f572b6fbecf92aef10980175381be8c315e4d1886791c58",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "platformer_spring_launcher_pad",
+      "obj_path": "Assets/Models/Platformer/Kit/platformer_spring_launcher_pad.obj",
+      "mtl_path": "Assets/Models/Platformer/Kit/platformer_spring_launcher_pad.mtl",
+      "bounds": {
+        "min": [
+          -1.21,
+          0.0,
+          -1.21
+        ],
+        "max": [
+          1.21,
+          1.5325,
+          1.21
+        ]
+      },
+      "triangle_count": 2032,
+      "obj_sha256": "e6f9a0591206cf0c08977a315d3b7343c1ddb69c66881e45f89fd2daa1c615c2",
+      "mtl_sha256": "81f7de1b1a0fdf4d82f1bee433b48f98d452187190dde00f7e030472c8e8efed",
+      "triangle_budget": 5000,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Platformer/Kit/platformer_spring_launcher_pad_lod1.obj",
+          "mtl_path": "Assets/Models/Platformer/Kit/platformer_spring_launcher_pad_lod1.mtl",
+          "bounds": {
+            "min": [
+              -1.21,
+              0.0,
+              -1.21
+            ],
+            "max": [
+              1.21,
+              1.5325,
+              1.21
+            ]
+          },
+          "triangle_count": 730,
+          "obj_sha256": "edbb23c83c475b14e08da1ffc60c852c02a4743255d31739f2ab2c512997243a",
+          "mtl_sha256": "81f7de1b1a0fdf4d82f1bee433b48f98d452187190dde00f7e030472c8e8efed",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Platformer/Kit/platformer_spring_launcher_pad_collision.obj",
+          "mtl_path": "Assets/Models/Platformer/Kit/platformer_spring_launcher_pad_collision.mtl",
+          "bounds": {
+            "min": [
+              -1.21,
+              0.0,
+              -1.21
+            ],
+            "max": [
+              1.21,
+              1.5325,
+              1.21
+            ]
+          },
+          "triangle_count": 174,
+          "obj_sha256": "8d5db5f637f5b1180b5b6ebbe2f197b2f32791f0524389534b4820a150af5193",
+          "mtl_sha256": "41826a9152f1157c7f572b6fbecf92aef10980175381be8c315e4d1886791c58",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
     }
   ],
   "author_support": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "dcb06bf5d3a049202c8cff9fa9ae584fd0cf5bd39c5d303110627b3d02f97b08"
+    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
   }
 }

@@ -23,6 +23,7 @@ import sys
 
 import bmesh
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spark_kit  # noqa: E402
@@ -302,6 +303,140 @@ def plaza_lamp(kit):
                      collision_cap=COLLISION_CAP)
 
 
+def mmo_grand_aether_portal(kit):
+    """Monumental ringed gateway with rune voussoirs and paired conduit spires."""
+    for i, (width, depth) in enumerate(((12.1, 4.2), (11.4, 3.8), (10.7, 3.4))):
+        kit.box(f"Portal processional step {i}", (width, depth, 0.25), (0, 0, 0.125 + i * 0.25),
+                "plaster", bevel=BEVEL)
+        kit.box(f"Step brass nosing {i}", (width, 0.1, 0.07), (0, depth / 2 + 0.01, 0.21 + i * 0.25),
+                "brass", bevel=0.015)
+    kit.box("Ring saddle", (3.55, 1.38, 0.32), (0, 0, 0.9), "brass", bevel=BEVEL)
+    flat(kit.ring("Aether gateway ring", 4.15, 3.35, 0.85, (0, 0, 4.95), "plaster", segments=32,
+                  rotation=FACE_FRONT))
+    for y in (-0.46, 0.46):
+        flat(kit.torus("Gateway inner fillet", 3.42, 0.11, (0, y, 4.95), "brass", major_segments=32,
+                       minor_segments=4, rotation=FACE_FRONT))
+        flat(kit.torus("Gateway outer fillet", 4.1, 0.1, (0, y, 4.95), "brass", major_segments=32,
+                       minor_segments=4, rotation=FACE_FRONT))
+    for i in range(12):
+        a = math.tau * i / 12
+        x, z = 3.76 * math.cos(a), 4.95 + 3.76 * math.sin(a)
+        kit.box(f"Rune keystone {i}", (0.48, 1.08, 0.7), (x, 0, z), "brass", bevel=BEVEL,
+                rotation=(0, math.pi / 2 - a, 0))
+        kit.box(f"Aether rune {i}", (0.12, 0.08, 0.4), (x, 0.56, z), "teal_glass", bevel=SMALL_BEVEL,
+                rotation=(0, math.pi / 2 - a, 0))
+        if i % 3 == 0:
+            kit.box("Cardinal crossbar", (0.34, 0.09, 0.08), (x, 0.56, z), "teal_glass",
+                    bevel=0.012, rotation=(0, math.pi / 2 - a, 0))
+    # The open center keeps the landmark readable as a gateway from the approach.
+    for x in (-5.05, 5.05):
+        flat(kit.cylinder("Conduit plinth", 0.73, 0.35, (x, 0, 0.925), "brass", segments=8))
+        flat(kit.cylinder("Conduit shaft", 0.45, 6.8, (x, 0, 4.5), "plaster", segments=8,
+                          radius_top=0.26))
+        for z in (1.3, 3.4, 5.8, 7.75):
+            flat(kit.ring("Conduit collar", 0.54, 0.27, 0.18, (x, 0, z), "brass", segments=8))
+        flat(kit.cylinder("Aether crystal", 0.47, 1.4, (x, 0, 8.55), "teal_glass", segments=6,
+                          radius_top=0.025))
+        for y in (-0.5, 0.5):
+            kit.extrude("Conduit buttress", [(-0.58, 0), (0.58, 0), (0.26, 2.2), (-0.26, 2.2)],
+                        0.3, (x, y, 1.0), "oak", bevel=SMALL_BEVEL)
+    flat(kit.cylinder("Crown aether gem", 0.43, 1.2, (0, 0, 9.45), "teal_glass", segments=6,
+                      radius_top=0.025))
+    kit.export_asset("mmo_grand_aether_portal", triangle_budget=6500, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def mmo_guild_herald_pavilion(kit):
+    """Vaulted guild canopy, four heraldic standards and a command lectern."""
+    kit.box("Herald plaza base", (8.2, 6.5, 0.22), (0, 0, 0.11), "plaster", bevel=BEVEL)
+    kit.box("Herald raised stage", (7.5, 5.8, 0.24), (0, 0, 0.34), "oak", bevel=BEVEL)
+    for x in (-3.1, 3.1):
+        for y in (-2.25, 2.25):
+            kit.box("Pavilion column base", (0.78, 0.78, 0.24), (x, y, 0.58), "brass", bevel=BEVEL)
+            kit.box("Pavilion column", (0.39, 0.39, 3.8), (x, y, 2.6), "oak", bevel=BEVEL)
+            kit.box("Pavilion capital", (0.7, 0.7, 0.25), (x, y, 4.52), "brass", bevel=BEVEL)
+            for side in (-1, 1):
+                kit.box("Vault knee brace", (0.18, 0.19, 1.0), (x - side * 0.3, y, 4.1), "oak_polished",
+                        bevel=SMALL_BEVEL, rotation=(0, side * 0.7, 0))
+    # Shallow supporting arches meet the beam below the barrel vault at both eaves.
+    arc = [(3.1 * math.cos(i * math.pi / 16), 1.44 * math.sin(i * math.pi / 16)) for i in range(17)]
+    for y in (-2.25, 2.25):
+        kit.extrude("Herald vaulted lintel", arc + [(x * 0.927, z * 0.85) for x, z in reversed(arc)],
+                    0.32, (0, y, 3.05), "oak_polished")
+        kit.box("Canopy brass beam", (7.3, 0.23, 0.22), (0, y, 4.6), "brass", bevel=SMALL_BEVEL)
+        for x in (-2.3, -1.55, 1.55, 2.3):
+            h = 1.55 - 1.44 * math.sqrt(1 - (x / 3.1) ** 2)
+            kit.box("Vault strut", (0.15, 0.14, h), (x, y, 4.58 - h / 2), "oak", bevel=SMALL_BEVEL)
+    kit.extrude("Herald shield", [(-0.5, 0.4), (0.5, 0.4), (0.44, -0.26), (0, -0.69), (-0.44, -0.26)],
+                0.14, (0, 2.46, 4.35), "teal", bevel=SMALL_BEVEL)
+    flat(kit.ring("Herald seal", 0.304, 0.236, 0.08, (0, 2.55, 4.31), "brass", 12, rotation=FACE_FRONT))
+    kit.box("Herald diamond", (0.21, 0.08, 0.21), (0, 2.55, 4.31), "plaster", rotation=(0, math.pi / 4, 0))
+    curved_roof(kit, "Guild vaulted canopy", 7.7, 5.5, 1.55, 0.16, 4.65, "teal", segments=10)
+    for x in (-3.85, 3.85):
+        # Profile lies along Y, matching the canopy's arc.
+        kit.extrude("Gilded canopy end", [(-2.75, 0), (-1.8, 0.92), (0, 1.55), (1.8, 0.92),
+                                         (2.75, 0), (2.6, 0), (1.7, 0.76), (0, 1.38),
+                                         (-1.7, 0.76), (-2.6, 0)],
+                    0.12, (x, 0, 4.65), "brass", rotation=(0, 0, HALF_PI))
+    for x in (-3.45, 3.45):
+        for y in (-2.7, 2.7):
+            flat(kit.cylinder("Banner standard", 0.055, 4.45, (x, y, 2.65), "brass", segments=8))
+            kit.box("Banner rod", (1.09, 0.15, 0.1), (x, y + 0.05, 4.26), "brass", bevel=SMALL_BEVEL)
+            flat(kit.cylinder("Standard finial", 0.17, 0.42, (x, y, 5.0), "brass", segments=4,
+                              radius_top=0.015))
+            kit.extrude("Guild swallowtail banner", [(-0.45, 0), (0, 0.25), (0.45, 0),
+                                                    (0.45, 1.55), (-0.45, 1.55)],
+                        0.045, (x, y + 0.09, 2.7), "teal")
+            kit.box("Banner crest", (0.24, 0.055, 0.24), (x, y + 0.15, 3.78), "brass", bevel=SMALL_BEVEL,
+                    rotation=(0, math.pi / 4, 0))
+    kit.box("Command lectern foot", (1.7, 1.35, 0.18), (0, 0.9, 0.55), "brass", bevel=BEVEL)
+    kit.box("Command lectern pedestal", (1.1, 0.8, 1.15), (0, 0.9, 1.2), "oak", bevel=BEVEL)
+    kit.box("Lectern sloping top", (1.8, 1.3, 0.16), (0, 0.9, 1.84), "oak_polished", bevel=BEVEL,
+            rotation=(math.radians(15), 0, 0))
+    kit.box("Guild command chart", (1.25, 0.9, 0.04), (0, 0.92, 1.96), "plaster",
+            rotation=(math.radians(15), 0, 0))
+    kit.export_asset("mmo_guild_herald_pavilion", triangle_budget=6500, lod_ratio=LOD_RATIO,
+                     collision="box", collision_cap=COLLISION_CAP)
+
+
+def mmo_skyship_mooring_pylon(kit):
+    """Buttressed harbor spire with a mooring boom, ring and boarding gangway."""
+    for i, width in enumerate((4.8, 4.2, 3.6)):
+        kit.box("Mooring foundation step", (width, width, 0.22), (0, 0, 0.11 + i * 0.22),
+                "plaster", bevel=BEVEL)
+    flat(kit.cylinder("Mooring octagonal shaft", 1.25, 7.9, (0, 0, 4.61), "plaster", segments=8,
+                      radius_top=0.6))
+    for a in (0, HALF_PI, math.pi, 3 * HALF_PI):
+        kit.extrude("Radial mooring buttress", [(0.6, 0), (2.15, 0), (1.5, 0.8), (0.7, 5.2)],
+                    0.4, (0, 0, 0.66), "oak", bevel=BEVEL, rotation=(0, 0, a))
+    for z, radius in ((1.25, 1.37), (3.4, 1.2), (6.2, 1.02)):
+        flat(kit.ring("Spire brass binding", radius, radius - 0.32, 0.2, (0, 0, z), "brass", segments=12))
+    flat(kit.cylinder("Flared deck capital", 0.7, 0.83, (0, 0, 8.31), "brass", 8, radius_top=1.46))
+    flat(kit.cylinder("Mooring lookout deck", 1.65, 0.3, (0, 0, 8.8), "oak_polished", segments=8))
+    for i in range(8):
+        a = math.tau * i / 8
+        flat(kit.cylinder("Lookout baluster", 0.055, 0.75, (1.52 * math.cos(a), 1.52 * math.sin(a), 9.3),
+                          "brass", segments=6))
+    flat(kit.ring("Lookout rail", 1.64, 1.5, 0.11, (0, 0, 9.7), "brass", segments=16))
+    flat(kit.cylinder("Mooring crown", 0.8, 2.5, (0, 0, 10.25), "teal", segments=8, radius_top=0.08))
+    kit.box("Mooring brass boom", (4.4, 0.28, 0.3), (1.95, 0, 9.15), "brass", bevel=BEVEL)
+    kit.box("Boom truss", (3.4, 0.22, 0.24), (1.6, 0, 8.25), "oak", bevel=SMALL_BEVEL,
+            rotation=(0, -0.52, 0))
+    flat(kit.torus("Skyship mooring ring", 0.68, 0.13, (4.15, 0, 8.5), "brass", major_segments=20,
+                   minor_segments=6, rotation=FACE_FRONT))
+    # A flat deck projects from the first landing, with side rails and pegged treads.
+    kit.box("Boarding gangway deck", (1.7, 4.5, 0.22), (0, 3.05, 1.12), "oak", bevel=SMALL_BEVEL)
+    for i in range(10):
+        kit.box("Gangway tread", (1.72, 0.31, 0.08), (0, 1.13 + i * 0.42, 1.26), "oak_polished",
+                bevel=0.012)
+    for x in (-0.85, 0.85):
+        kit.box("Gangway handrail", (0.12, 4.5, 0.14), (x, 3.05, 2.18), "brass", bevel=SMALL_BEVEL)
+        for y in (1.05, 3.05, 5.05):
+            kit.box("Gangway rail post", (0.13, 0.13, 1.0), (x, y, 1.65), "oak", bevel=SMALL_BEVEL)
+    kit.export_asset("mmo_skyship_mooring_pylon", triangle_budget=6500, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -322,6 +457,9 @@ def render_preview(kit, path):
         "quest_board": (4.36, -0.65, 0, 22), "vendor_stall": (1.44, -1.1, 0, 8),
         "portal_ring": (-2.7, -1.35, 0, -18), "guild_waystone": (2.85, 1.7, 0, 10),
         "plaza_lamp": (-4.56, 1.52, 0, -21),
+        "mmo_grand_aether_portal": (0, -11, 0, 0),
+        "mmo_guild_herald_pavilion": (10, -6, 0, -10),
+        "mmo_skyship_mooring_pylon": (-10, -8, 0, 12),
     }
     for name, (x, y, z, yaw) in layout.items():
         pose = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(yaw), 4, "Z")
@@ -343,8 +481,8 @@ def render_preview(kit, path):
     camera_data.lens = 36
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0, 12.15, 5.3)
-    camera.rotation_euler = (math.radians(73), 0.0, math.pi)
+    camera.location = (0, 34, 13)
+    camera.rotation_euler = ((Vector((0, -5, 3.4)) - camera.location).to_track_quat("-Z", "Y").to_euler())
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -382,7 +520,8 @@ def main():
     kit.blend_path = kit.art_dir / "mmo_kit.blend"
     provenance_path = kit.art_dir / "provenance.json"
     previous = json.loads(provenance_path.read_text(encoding="utf-8")) if provenance_path.is_file() else {}
-    for build in (quest_board, vendor_stall, portal_ring, guild_waystone, plaza_lamp):
+    for build in (quest_board, vendor_stall, portal_ring, guild_waystone, plaza_lamp,
+                  mmo_grand_aether_portal, mmo_guild_herald_pavilion, mmo_skyship_mooring_pylon):
         build(kit)
     check_lod_limits(kit)
     bpy.context.preferences.filepaths.file_preview_type = "NONE"

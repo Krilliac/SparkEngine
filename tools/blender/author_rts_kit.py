@@ -29,6 +29,7 @@ import sys
 
 import bmesh
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spark_kit  # noqa: E402
@@ -360,6 +361,118 @@ def unit_sentinel(kit):
                      collision_cap=COLLISION_CAP)
 
 
+def landmark_beam(kit, name, start, end, width, mat="iron"):
+    """Create one editable structural member on Blender's main thread, with no retained temporary mesh."""
+    a, b = Vector(start), Vector(end)
+    kit.box(name, (width, width, (b - a).length), (a + b) / 2, mat, bevel=BEVEL,
+            rotation=(b - a).to_track_quat('Z', 'Y').to_euler())
+
+
+def orbital_uplink_citadel(kit):
+    """Four flying buttresses frame a stepped command spire and its orbital dish crown."""
+    flat(kit.cylinder("Citadel octagonal foundation", 4.2, 0.3, (0, 0, 0.15), "stone", 8))
+    flat(kit.cylinder("Citadel upper terrace", 3.65, 0.35, (0, 0, 0.475), "stone_dressed", 8))
+    flat(kit.ring("Citadel faction course", 3.67, 3.45, 0.12, (0, 0, 0.7), "azure_trim", 8))
+    flat(kit.lathe("Command spire", [(1.85, 0.65), (1.85, 2.1), (1.35, 2.65), (1.2, 5.4),
+                                     (0.8, 5.9), (0.65, 7.2), (0.42, 7.6)],
+                   (0, 0, 0), "stone_dressed", 8))
+    for index in range(4):
+        angle = math.pi / 4 + index * HALF_PI
+        kit.extrude("Flying stabilizer", [(1.15, 0.65), (3.7, 0.65), (3.5, 1.05), (2.2, 1.6),
+                                         (1.18, 5.6), (0.98, 5.5)],
+                    0.45, (0, 0, 0), "iron", bevel=0.04, rotation=(0, 0, angle))
+        x, y = 2.5 * math.cos(angle), 2.5 * math.sin(angle)
+        kit.box("Stabilizer faction plate", (0.6, 0.6, 0.14), (x, y, 1.3), "azure_trim", bevel=BEVEL)
+    for z, radius in ((2.2, 1.7), (4.8, 1.3), (6.9, 0.75)):
+        flat(kit.ring("Command spire collar", radius, radius - 0.12, 0.18, (0, 0, z), "azure_trim", 8))
+    for index in range(8):
+        angle = index * math.pi / 4
+        kit.box("Telemetry core window", (0.25, 0.06, 1.6),
+                (1.27 * math.sin(angle), 1.27 * math.cos(angle), 3.8), "azure_trim", bevel=0.02,
+                rotation=(0, 0, -angle))
+    flat(kit.cylinder("Crown bearing", 0.7, 0.25, (0, 0, 7.7), "iron", 16))
+    kit.lathe("Orbital uplink dish", [(0.1, 0), (0.4, 0.08), (0.85, 0.3), (1.3, 0.68),
+                                     (1.35, 0.64), (0.85, 0.22), (0.4, 0.0), (0.1, -0.08)],
+              (0, 0, 8.0), "iron", 24, rotation=(-0.35, 0, 0))
+    kit.cylinder("Dish focal mast", 0.045, 1.25, (0, 0.17, 8.7), "azure_trim", 8,
+                 rotation=(-0.35, 0, 0))
+    kit.sphere("Orbital focal crystal", 0.22, (0, 0.4, 9.31), "crystal", 8, 4)
+    for side in (-1, 1):
+        kit.cylinder("Secondary array mast", 0.065, 2.4, (side * 2.1, 0, 2.0), "iron", 8)
+        kit.box("Secondary phased array", (0.9, 0.18, 0.85), (side * 2.1, 0.1, 3.25), "azure_trim",
+                bevel=BEVEL, rotation=(-0.25, 0, side * 0.25))
+        for row in range(3):
+            kit.box("Array receiving strip", (0.7, 0.05, 0.055),
+                    (side * 2.1, 0.24, 2.98 + row * 0.22), "crystal")
+    kit.export_asset("rts_orbital_uplink_citadel", triangle_budget=5700, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def heavy_war_factory(kit):
+    """Open vehicle bay with armoured side workshops, crane gantry, roof vents and paired smokestacks."""
+    kit.box("Factory foundation", (9.6, 7.8, 0.3), (0, 0, 0.15), "stone", bevel=0.05)
+    for side in (-1, 1):
+        x = side * 3.0
+        kit.box("Armoured side workshop", (2.6, 6.5, 2.6), (x, -0.1, 1.6), "stone_dressed", bevel=0.08)
+        kit.extrude("Sloped workshop roof", [(-1.45, 0), (1.45, 0), (1.1, 0.7), (-1.1, 0.7)],
+                    6.8, (x, -0.1, 2.9), "azure_trim", bevel=0.04)
+        kit.box("Bay jamb", (0.6, 0.65, 3.3), (side * 2.0, 3.1, 1.95), "iron", bevel=0.04)
+        kit.box("Bay faction pilaster", (0.22, 0.08, 2.7), (side * 2.0, 3.46, 2.0), "azure_trim", bevel=0.02)
+        for row in range(5):
+            kit.box("Workshop vent louvre", (0.08, 3.9, 0.14),
+                    (side * 4.32, -0.4, 1.0 + row * 0.31), "iron", bevel=0.025)
+        for y in (-2.5, -0.7, 1.1):
+            kit.box("Roof ventilation plenum", (1.25, 1.0, 0.4), (x, y, 3.65), "iron", bevel=0.04)
+            for offset in (-0.3, 0, 0.3):
+                kit.box("Roof louvre", (0.13, 0.85, 0.08), (x + offset, y, 3.9), "stone_dressed")
+        flat(kit.lathe("Factory smokestack", [(0.5, 0), (0.42, 0.5), (0.34, 3.0), (0.47, 3.15)],
+                       (side * 3.0, -2.4, 3.55), "iron", 12))
+        flat(kit.ring("Open stack crown", 0.5, 0.33, 0.24, (side * 3.0, -2.4, 6.75), "azure_trim", 12))
+    kit.box("Bay lintel", (4.8, 0.9, 0.75), (0, 3.1, 3.8), "stone_dressed", bevel=0.06)
+    kit.box("Bay identification banner", (3.3, 0.08, 0.35), (0, 3.59, 3.82), "azure_trim", bevel=0.025)
+    for x in (-1.3, -0.65, 0, 0.65, 1.3):
+        kit.box("Bay signal inset", (0.3, 0.05, 0.12), (x, 3.65, 3.82), "crystal", bevel=0.02)
+    kit.box("Bay rear wall", (3.8, 0.25, 2.8), (0, -3.2, 1.7), "iron", bevel=0.03)
+    for x in (-1.4, 1.4):
+        kit.box("Overhead production rail", (0.14, 6.2, 0.2), (x, 0, 3.18), "iron", bevel=0.02)
+    kit.box("Production crane bridge", (3.2, 0.5, 0.35), (0, -0.7, 3.12), "azure_trim", bevel=0.03)
+    kit.cylinder("Production crane hoist", 0.055, 0.8, (0, -0.7, 2.55), "iron", 8)
+    kit.box("Hoist grabber", (0.65, 0.45, 0.18), (0, -0.7, 2.1), "azure_trim", bevel=0.03)
+    kit.extrude("Vehicle rollout ramp", [(2.8, 0), (5.1, 0), (5.1, 0.12), (2.8, 0.65)],
+                3.8, (0, 0, 0), "iron", bevel=0.02, rotation=(0, 0, HALF_PI))
+    for x in (-1.55, 1.55):
+        kit.box("Rollout lane strip", (0.12, 2.0, 0.04), (x, 4.0, 0.37), "azure_trim",
+                rotation=(-0.225, 0, 0))
+    kit.export_asset("rts_heavy_war_factory", triangle_budget=6500, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def shield_dome_projector(kit):
+    """Three swept emitter pylons surround a polished focal core and a suspended calibration ring."""
+    flat(kit.cylinder("Shield foundation", 3.75, 0.24, (0, 0, 0.12), "stone", 12))
+    flat(kit.cylinder("Shield central dais", 1.55, 0.45, (0, 0, 0.46), "stone_dressed", 12))
+    flat(kit.ring("Projector power track", 3.2, 3.04, 0.08, (0, 0, 0.28), "azure_trim", 36))
+    for index in range(3):
+        angle = HALF_PI + index * 2 * math.pi / 3
+        kit.extrude("Swept shield pylon", [(2.35, 0.24), (3.15, 0.24), (3.28, 1.2), (2.9, 3.7),
+                                          (1.7, 4.65), (1.48, 4.4), (2.3, 3.2), (2.6, 1.3)],
+                    0.5, (0, 0, 0), "iron", bevel=0.05, rotation=(0, 0, angle))
+        kit.extrude("Pylon azure facing", [(2.7, 0.7), (2.93, 0.8), (2.65, 3.4),
+                                           (1.7, 4.45), (1.66, 4.23), (2.46, 3.1)],
+                    0.54, (0, 0, 0), "azure_trim", bevel=0.02, rotation=(0, 0, angle))
+        x, y = 1.64 * math.cos(angle), 1.64 * math.sin(angle)
+        flat(kit.sphere("Focal emitter tip", 0.23, (x, y, 4.43), "crystal", 8, 4))
+        landmark_beam(kit, "Power bus spoke", (0, 0, 0.47),
+                      (2.8 * math.cos(angle), 2.8 * math.sin(angle), 0.47), 0.18, "azure_trim")
+    flat(kit.lathe("Core pedestal", [(0.85, 0.65), (0.95, 0.85), (0.45, 1.35), (0.4, 2.2),
+                                    (0.75, 2.5)], (0, 0, 0), "iron", 12))
+    flat(kit.ring("Core socket", 0.78, 0.5, 0.16, (0, 0, 2.55), "azure_trim", 16))
+    crystal(kit, "Focal crystal", 0.52, 1.7, (0, 0, 2.55), (0, 0, 0))
+    flat(kit.torus("Suspended calibration ring", 1.2, 0.065, (0, 0, 3.8), "azure_trim", 32, 6))
+    kit.export_asset("rts_shield_dome_projector", triangle_budget=4300, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -377,7 +490,8 @@ def main():
         rally_flag(kit, suffix, faction)
     resource_node(kit)
     unit_marker(kit)
-    for build in (refinery, defense_turret, harvester, unit_sentinel):
+    for build in (refinery, defense_turret, harvester, unit_sentinel,
+                  orbital_uplink_citadel, heavy_war_factory, shield_dome_projector):
         build(kit)
     check_lod_limits(kit)
     kit.save_blend()
@@ -387,7 +501,10 @@ def main():
               "unit_marker": (1.6, 6, 0, 0), "command_center_crimson": (-11, -4, 0, -16),
               "barracks_crimson": (-11, 5.6, 0, -20), "rally_flag_crimson": (-5.6, 4.8, 0, 0),
               "refinery": (0, -6, 0, 0), "defense_turret": (3.6, 0.08, 0, 26),
-              "harvester": (-3.2, 1.8, 0, -25), "unit_sentinel": (1.6, 6, 0.05, 15)}
+              "harvester": (-3.2, 1.8, 0, -25), "unit_sentinel": (1.6, 6, 0.05, 15),
+              "rts_orbital_uplink_citadel": (0, 18, 0, 0),
+              "rts_heavy_war_factory": (11.5, 18, 0, 0),
+              "rts_shield_dome_projector": (-11.5, 18, 0, 0)}
     studio_preview(kit, layout, 39, 4, (0.235, 0.285, 0.23))
 
 

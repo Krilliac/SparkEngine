@@ -328,7 +328,8 @@ namespace Spark::Graphics
          * the current global state. ShaderFeature variants are only included
          * if they appear in the usedKeywords set.
          */
-        std::vector<ShaderVariantKey> GetWarmupVariants(const std::unordered_set<std::string>& usedKeywords) const
+        std::vector<ShaderVariantKey> GetWarmupVariants(
+            [[maybe_unused]] const std::unordered_set<std::string>& usedKeywords) const
         {
             std::vector<ShaderVariantKey> variants;
 

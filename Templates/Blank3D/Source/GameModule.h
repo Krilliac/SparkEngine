@@ -10,11 +10,14 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <numbers>
 #include <string>
+#include <string_view>
 
 struct Blank3DCameraState
 {
@@ -29,6 +32,110 @@ struct Blank3DCameraState
 class Blank3DModule final : public Spark::IModule
 {
   public:
+    /// F2 tours three optional sets. Meshes live in this project, media in the shared Assets pack.
+    struct ShowcaseProp
+    {
+        std::string_view name, mesh;
+        Spark::TemplateTransform pose;
+        Spark::TemplateColorRgba tint;
+    };
+    struct ShowcaseZone
+    {
+        std::string_view name;
+        Spark::TemplateTransform camera;
+        std::array<ShowcaseProp, 2> props;
+    };
+    struct Showcase
+    {
+        std::string_view material, badge, cue;
+        std::string_view sky;
+        Spark::WeatherPreset weather;
+        float hour;
+        Spark::Vec3 keyColor;
+        float keyIntensity;
+        std::array<ShowcaseZone, 3> zones;
+    };
+
+    [[nodiscard]] static const Showcase& GetShowcase()
+    {
+        static constexpr Showcase stage{"Assets/Materials/weathered_ashlar_stone.json",
+                                        "Assets/Textures/Badges/blank_3d_badge.png",
+                                        "Assets/Audio/Showcase/blank_3d.wav",
+                                        "Northlight",
+                                        Spark::WeatherPreset::Clear,
+                                        11.0f,
+                                        {1.0f, 0.957f, 0.843f},
+                                        1.0f,
+                                        {{{"Cool Shape Gallery",
+                                           {-4.4822f, 2.6915f, -4.6321f, 18.0f, -26.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Cool Gallery Plinth",
+                                              "Assets/Models/studio_block.obj",
+                                              {-6.4f, 0.24f, -0.7f, 0.0f, 0.0f, 0.0f, 2.0f, 0.48f, 2.0f},
+                                              {0.18f, 0.27f, 0.4f, 1.0f}},
+                                             {"Cool Gallery Sphere",
+                                              "__spark_primitive_Sphere.obj",
+                                              {-6.4f, 1.2f, -0.7f, 0.0f, 0.0f, 0.0f, 1.35f, 1.35f, 1.35f},
+                                              {0.22f, 0.72f, 0.9f, 1.0f}}}}},
+                                          {"Warm Silhouette Gallery",
+                                           {4.4822f, 2.8915f, -3.5321f, 18.0f, 26.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Warm Gallery Plinth",
+                                              "Assets/Models/studio_block.obj",
+                                              {6.4f, 0.24f, 0.4f, 0.0f, 0.0f, 0.0f, 1.9f, 0.48f, 1.9f},
+                                              {0.18f, 0.27f, 0.4f, 1.0f}},
+                                             {"Warm Gallery Spire",
+                                              "__spark_primitive_Cylinder.obj",
+                                              {6.4f, 1.6f, 0.4f, 0.0f, 0.0f, 0.0f, 0.65f, 2.25f, 0.65f},
+                                              {0.95f, 0.64f, 0.24f, 1.0f}}}}},
+                                          {"Depth Study",
+                                           {-1.9178f, 2.5315f, 4.7679f, 18.0f, 26.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {{{"Depth Study Dais",
+                                              "Assets/Models/studio_block.obj",
+                                              {0.0f, 0.17f, 8.7f, 0.0f, 0.0f, 0.0f, 4.8f, 0.34f, 1.4f},
+                                              {0.18f, 0.27f, 0.4f, 1.0f}},
+                                             {"Depth Study Orb",
+                                              "__spark_primitive_Sphere.obj",
+                                              {0.0f, 0.95f, 8.7f, 0.0f, 0.0f, 0.0f, 1.15f, 1.15f, 1.15f},
+                                              {0.31f, 0.8f, 0.63f, 1.0f}}}}}}}};
+        return stage;
+    }
+
+    /// Index zero returns control to gameplay. Scene-owned decoration survives repeat tours.
+    void CycleShowcaseView()
+    {
+        const auto& stage = GetShowcase();
+        m_showcaseView = (m_showcaseView + 1) % (stage.zones.size() + 1);
+        m_viewSeconds = 0.0f;
+        if (m_showcaseView != 1 || !m_scene)
+        {
+            return;
+        }
+        if (!m_staged)
+        {
+            for (const auto& zone : stage.zones)
+            {
+                for (const auto& prop : zone.props)
+                {
+                    const auto id = m_scene->CreateMeshProp(m_session, prop.name, prop.mesh, prop.pose);
+                    if (id != Spark::InvalidTemplateEntity)
+                    {
+                        m_scene->SetEntityColorTint(m_session, id, prop.tint);
+                    }
+                }
+            }
+            m_staged = true;
+        }
+        if (m_cueLoaded)
+        {
+            m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
+        }
+    }
+
+    [[nodiscard]] const ShowcaseZone* GetShowcaseView() const
+    {
+        return m_showcaseView ? &GetShowcase().zones[m_showcaseView - 1] : nullptr;
+    }
+    [[nodiscard]] float GetShowcaseSeconds() const { return m_viewSeconds; }
+
     Spark::ModuleInfo GetModuleInfo() const override
     {
         Spark::ModuleInfo info{};
@@ -87,11 +194,43 @@ class Blank3DModule final : public Spark::IModule
                                                    Spark::MakeTemplateSheetCell(0, 0), tint);
         }
         SyncRuntimeState();
+        if (m_scene && context->GetGraphics())
+        {
+            const auto& stage = GetShowcase();
+            const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
+            const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
+            std::error_code ec;
+            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            {
+                m_badge =
+                    m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
+                if (m_badge != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->SetSpriteMetrics(m_session, m_badge, 128, 128, 128.0f, 101);
+                    m_scene->SetEntityVisible(m_session, m_badge, false);
+                }
+            }
+            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            {
+                const auto file = (root / stage.cue).generic_u8string();
+                m_cueLoaded =
+                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+            }
+        }
         return true;
     }
 
     void OnUnload() override
     {
+        if (m_scene && m_cueLoaded)
+        {
+            m_scene->UnloadSoundCue(GetShowcase().cue);
+        }
+        m_cueLoaded = false;
+        m_staged = false;
+        m_showcaseView = 0;
+        m_viewSeconds = 0.0f;
+        m_badge = Spark::InvalidTemplateEntity;
         if (m_scene && m_session != Spark::InvalidTemplateSceneSession)
         {
             m_scene->CloseSession(m_session);
@@ -119,6 +258,16 @@ class Blank3DModule final : public Spark::IModule
 
         // Bound simulation work after stalls; invalid frame times above advance nothing.
         deltaTime = std::min(deltaTime, 0.25f);
+        constexpr int tourKey = 0x71; // F2
+        if (m_scene && m_scene->WasKeyPressed(tourKey))
+        {
+            CycleShowcaseView();
+        }
+        if (GetShowcaseView())
+        {
+            m_viewSeconds += deltaTime;
+            return;
+        }
 
         ++m_frameCount;
         m_lastDeltaTime = deltaTime;
@@ -131,7 +280,24 @@ class Blank3DModule final : public Spark::IModule
     {
         if (m_scene)
         {
+            // Borrow the existing lens for the draw only. Never replace the gameplay camera.
+            Spark::TemplateTransform saved{};
+            const auto* view = GetShowcaseView();
+            const bool touring = view && m_scene->GetTransform(m_session, m_cameraEntity, saved) &&
+                                 m_scene->SetTransform(m_session, m_cameraEntity, view->camera);
+            if (m_badge != Spark::InvalidTemplateEntity)
+            {
+                m_scene->SetEntityVisible(m_session, m_badge, touring);
+                if (touring)
+                {
+                    m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_badge, 0.13f, 0.08f, 0.32f, 0.055f, 0.055f);
+                }
+            }
             m_scene->RenderSession(m_session, m_cameraEntity);
+            if (touring)
+            {
+                m_scene->SetTransform(m_session, m_cameraEntity, saved);
+            }
         }
     }
     void OnResize(int width, int height) override
@@ -201,6 +367,10 @@ class Blank3DModule final : public Spark::IModule
 
     [[nodiscard]] std::string FormatHudSummary() const
     {
+        if (const auto* view = GetShowcaseView())
+        {
+            return std::string(view->name) + " | " + std::string(GetShowcase().sky) + " | F2";
+        }
         char buf[256];
         std::snprintf(buf, sizeof(buf),
                       "Blank3D | Scene: %s | Frames: %llu | FPS: %.0f | Cam: (%.1f, %.1f, %.1f) Yaw:%.0f Pitch:%.0f",
@@ -388,6 +558,11 @@ class Blank3DModule final : public Spark::IModule
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
+    std::size_t m_showcaseView = 0;
+    float m_viewSeconds = 0.0f;
+    bool m_staged = false;
+    bool m_cueLoaded = false;
+    Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     Blank3DCameraState m_camera;

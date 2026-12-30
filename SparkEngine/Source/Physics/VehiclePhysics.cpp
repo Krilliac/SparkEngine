@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 JPH_SUPPRESS_WARNINGS
 #include "JoltWarningRestore.h"
@@ -37,6 +38,60 @@ namespace
     /// Below this forward speed (m/s) a steer input with no throttle or brake pivots a tracked
     /// vehicle in place; above it the vehicle coasts through the turn instead.
     constexpr float kPivotTurnMaxSpeed = 1.0f;
+
+    // Pure validation, no allocation or ownership transfer. Called on the physics/game thread
+    // before constructing Jolt constraints; protects wheel-radius and drivetrain divisions.
+    bool IsUsableVehicleDesc(const VehicleDesc& desc) noexcept
+    {
+        const auto finite = [](float value)
+        { return std::isfinite(value) && std::fabs(value) <= std::sqrt(std::numeric_limits<float>::max()) / 64.0f; };
+        const auto nonnegative = [&finite](float value) { return finite(value) && value >= 0.0f; };
+        const auto unit = [&finite](const XMFLOAT3& value)
+        {
+            const double lengthSq = static_cast<double>(value.x) * value.x + static_cast<double>(value.y) * value.y +
+                                    static_cast<double>(value.z) * value.z;
+            return finite(value.x) && finite(value.y) && finite(value.z) && std::fabs(lengthSq - 1.0) < 0.01;
+        };
+        if ((desc.type != PhysicsVehicleType::Wheeled && desc.type != PhysicsVehicleType::Tracked &&
+             desc.type != PhysicsVehicleType::Motorcycle) ||
+            desc.wheels.size() < 2 || !nonnegative(desc.maxEngineTorque) || !finite(desc.minRPM) ||
+            desc.minRPM <= 0.0f || !finite(desc.maxRPM) || desc.maxRPM <= desc.minRPM ||
+            !finite(desc.reverseGearRatio) || std::fabs(desc.reverseGearRatio) < 1.0e-6f ||
+            !finite(desc.clutchStrength) || desc.clutchStrength <= 0.0f || !finite(desc.differentialRatio) ||
+            desc.differentialRatio <= 0.0f || desc.gearRatios.empty() || !nonnegative(desc.antiRollBarStiffness) ||
+            !nonnegative(desc.leanSpringConstant) || !nonnegative(desc.leanSpringDamping) ||
+            !finite(desc.trackedFullSteerAngle) || desc.trackedFullSteerAngle <= 0.0f)
+        {
+            return false;
+        }
+        for (float ratio : desc.gearRatios)
+        {
+            if (!finite(ratio) || ratio < 1.0e-6f)
+            {
+                return false;
+            }
+        }
+        for (const auto& wheel : desc.wheels)
+        {
+            const double axesDot = static_cast<double>(wheel.wheelForward.x) * wheel.wheelUp.x +
+                                   static_cast<double>(wheel.wheelForward.y) * wheel.wheelUp.y +
+                                   static_cast<double>(wheel.wheelForward.z) * wheel.wheelUp.z;
+            if (!finite(wheel.position.x) || !finite(wheel.position.y) || !finite(wheel.position.z) ||
+                !unit(wheel.suspensionDir) || !unit(wheel.steeringAxis) || !unit(wheel.wheelForward) ||
+                !unit(wheel.wheelUp) || std::fabs(axesDot) > 0.01 || !finite(wheel.radius) || wheel.radius < 1.0e-6f ||
+                !finite(wheel.width) || wheel.width <= 0.0f || !nonnegative(wheel.suspensionMinLength) ||
+                !finite(wheel.suspensionMaxLength) || wheel.suspensionMaxLength <= wheel.suspensionMinLength ||
+                !nonnegative(wheel.suspensionFrequency) || !nonnegative(wheel.suspensionDamping) ||
+                wheel.suspensionDamping > 1.0f || !nonnegative(wheel.maxSteerAngle) ||
+                wheel.maxSteerAngle >= 1.5707963f || !nonnegative(wheel.maxBrakeTorque) ||
+                !nonnegative(wheel.maxHandBrakeTorque) || !nonnegative(wheel.lateralFriction) ||
+                !nonnegative(wheel.longitudinalFriction))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 
     /// Fill the WheelSettings fields shared by wheeled (WV) and tracked (TV) wheels.
     void ApplyCommonWheelSettings(JPH::WheelSettings& ws, const VehicleWheelDesc& wheelDesc)
@@ -251,6 +306,12 @@ VehiclePhysics::VehiclePhysics(PhysicsSystem* physicsSystem, std::shared_ptr<Phy
         return;
     }
 
+    if (!IsUsableVehicleDesc(desc))
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Physics, "VehiclePhysics: invalid wheel or drivetrain descriptor");
+        return;
+    }
+
     // Build vehicle constraint settings
     JPH::VehicleConstraintSettings vehicleSettings;
     vehicleSettings.mUp = JPH::Vec3(0, 1, 0);
@@ -441,7 +502,10 @@ float VehiclePhysics::GetSpeed() const
 
     auto& bi = m_physicsSystem->GetJoltSystem()->GetBodyInterface();
     JPH::Vec3 vel = bi.GetLinearVelocity(JPH::BodyID(m_body->GetJoltBodyID()));
-    return vel.Length();
+    const double speed =
+        std::sqrt(static_cast<double>(vel.GetX()) * vel.GetX() + static_cast<double>(vel.GetY()) * vel.GetY() +
+                  static_cast<double>(vel.GetZ()) * vel.GetZ());
+    return std::isfinite(speed) && speed <= std::numeric_limits<float>::max() ? static_cast<float>(speed) : 0.0f;
 }
 
 uint32_t VehiclePhysics::GetWheelCount() const

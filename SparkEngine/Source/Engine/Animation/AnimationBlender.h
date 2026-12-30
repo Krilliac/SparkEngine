@@ -49,7 +49,7 @@ namespace Spark::Animation
         std::string clipName;
 
         /**
-     * @brief Blend weight in [0, 1]. Only used when `blendMode == BlendMode::Layered`.
+     * @brief Layer opacity in [0, 1]. Each mode skips non-finite or non-positive weights.
      *
      * Animate this over time to cross-fade between animations smoothly.
      */
@@ -75,7 +75,7 @@ namespace Spark::Animation
         bool loop = true;
 
         /**
-     * @brief Optional set of bone indices this layer affects.
+     * @brief Optional set of bone indices this layer affects (duplicate indices are ignored).
      *
      * If empty, ALL bones are affected. If non-empty, only the listed bone indices
      * receive this layer's contribution. Use `Skeleton::FindBone()` to obtain indices.

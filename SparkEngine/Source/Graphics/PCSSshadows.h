@@ -66,7 +66,7 @@ namespace Spark::Graphics
         /** @brief Generate a Poisson disk distribution */
         void GeneratePoisson(int numSamples, uint32_t seed = 0)
         {
-            count = std::min(numSamples, kMaxSamples);
+            count = std::clamp(numSamples, 0, kMaxSamples);
 
             // Stratified jittered spiral pattern
             float goldenAngle = 2.399963f; // pi * (3 - sqrt(5))
@@ -118,7 +118,22 @@ namespace Spark::Graphics
       public:
         PCSSShadowEvaluator() { m_pattern.GeneratePoisson(32); }
 
-        void SetSettings(const PCSSSettings& settings) { m_settings = settings; }
+        void SetSettings(const PCSSSettings& settings)
+        {
+            if (!std::isfinite(settings.nearPlane) || settings.nearPlane <= 0.0f ||
+                !std::isfinite(settings.lightSize) || settings.lightSize < 0.0f ||
+                !std::isfinite(settings.minPenumbraSize) || !std::isfinite(settings.maxPenumbraSize) ||
+                settings.minPenumbraSize < 0.0f || settings.maxPenumbraSize < settings.minPenumbraSize ||
+                !std::isfinite(settings.shadowBias) || !std::isfinite(settings.normalBias))
+            {
+                return;
+            }
+            m_settings = settings;
+            m_settings.pcfSamples = std::clamp(settings.pcfSamples, 1, PCSSSamplePattern::kMaxSamples);
+            m_settings.blockerSearchSamples =
+                std::clamp(settings.blockerSearchSamples, 1, PCSSSamplePattern::kMaxSamples);
+            m_pattern.GeneratePoisson(std::max(m_settings.pcfSamples, m_settings.blockerSearchSamples));
+        }
         const PCSSSettings& GetSettings() const { return m_settings; }
 
         /**
@@ -136,9 +151,14 @@ namespace Spark::Graphics
                        float receiverDepth) const
         {
             // Step 1: Blocker search — find average depth of occluders
+            if (!m_settings.enabled || !shadowMapDepths || !mapWidth || !mapHeight || mapWidth > 16384 ||
+                mapHeight > 16384 || !std::isfinite(uvX) || !std::isfinite(uvY) || !std::isfinite(receiverDepth))
+            {
+                return 1.0f;
+            }
             float avgBlockerDepth = 0.0f;
             int blockerCount = 0;
-            float searchRadius = m_settings.lightSize / m_settings.nearPlane;
+            float searchRadius = std::min(m_settings.lightSize / std::max(m_settings.nearPlane, 1e-6f), 16384.0f);
 
             for (int i = 0; i < m_settings.blockerSearchSamples && i < m_pattern.count; ++i)
             {
@@ -155,7 +175,9 @@ namespace Spark::Graphics
 
             // No blockers = fully lit
             if (blockerCount == 0)
+            {
                 return 1.0f;
+            }
 
             avgBlockerDepth /= blockerCount;
 
@@ -184,8 +206,10 @@ namespace Spark::Graphics
          */
         float EstimatePenumbra(float receiverDepth, float blockerDepth) const
         {
-            if (blockerDepth <= 0.0001f)
+            if (!std::isfinite(receiverDepth) || !std::isfinite(blockerDepth) || blockerDepth <= 0.0001f)
+            {
                 return m_settings.minPenumbraSize;
+            }
 
             float penumbra = m_settings.lightSize * (receiverDepth - blockerDepth) / blockerDepth;
             return std::clamp(penumbra, m_settings.minPenumbraSize, m_settings.maxPenumbraSize);
@@ -222,12 +246,20 @@ float PCSShadow(Texture2D shadowMap, SamplerComparisonState shadowSampler,
     // Step 1: Blocker search
     float blockerSum = 0;
     int blockerCount = 0;
+    uint width, height;
+    shadowMap.GetDimensions(width, height);
+    if (width == 0 || height == 0 || !all(isfinite(uv)) || !isfinite(depth) ||
+        !all(isfinite(texelSize)) || !isfinite(lightSize))
+        return 1.0;
+    float2 dimensions = float2(width, height);
     float searchRadius = lightSize * texelSize.x * 20.0;
 
     for (int i = 0; i < PCSS_BLOCKER_SAMPLES; i++)
     {
         float2 offset = poissonDisk[i] * searchRadius;
-        float d = shadowMap.SampleLevel(shadowSampler, uv + offset, 0).r;
+        // Blocker search needs raw depths. Comparison samplers only support SampleCmp.
+        int2 pixel = int2(min(saturate(uv + offset) * dimensions, dimensions - 1.0));
+        float d = shadowMap.Load(int3(pixel, 0)).r;
         if (d < depth)
         {
             blockerSum += d;
@@ -240,7 +272,7 @@ float PCSShadow(Texture2D shadowMap, SamplerComparisonState shadowSampler,
     float avgBlocker = blockerSum / blockerCount;
 
     // Step 2: Penumbra estimation
-    float penumbra = lightSize * (depth - avgBlocker) / avgBlocker;
+    float penumbra = lightSize * (depth - avgBlocker) / max(avgBlocker, 1e-4);
     penumbra = clamp(penumbra, 1.0, 32.0) * texelSize.x;
 
     // Step 3: Variable-size PCF
@@ -263,7 +295,8 @@ float PCSShadow(Texture2D shadowMap, SamplerComparisonState shadowSampler,
             v = std::clamp(v, 0.0f, 1.0f);
             uint32_t x = std::min(static_cast<uint32_t>(u * w), w - 1);
             uint32_t y = std::min(static_cast<uint32_t>(v * h), h - 1);
-            return depths[y * w + x];
+            const float depth = depths[y * w + x];
+            return std::isfinite(depth) ? std::clamp(depth, 0.0f, 1.0f) : 1.0f;
         }
 
         PCSSSettings m_settings;

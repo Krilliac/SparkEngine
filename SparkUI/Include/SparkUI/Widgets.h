@@ -14,6 +14,7 @@
 #pragma once
 
 #include "SparkUI/Enums.h"
+#include "SparkUI/QuickChips.h"
 #include "SparkUI/Tokens.h"
 #include "SparkUI/TextFilter.h"
 #include "SparkUI/Viewport.h"
@@ -146,6 +147,8 @@ namespace Spark::Ui
     /// @brief Row of mutually exclusive buttons.
     /// @return True when @p current changed.
     bool SegmentedControl(const char* id, const char* const* labels, int count, int* current);
+    /// Wrap whole filter buttons to the available width. Scope with PushID for repeated bars.
+    bool DrawQuickChips(std::span<QuickFilterChip> chips, bool exclusive = false);
     /// @brief Separator between toolbar groups.
     void ToolbarSeparator();
     /// @brief Slider whose value is printed beside the track in the monospace face, so the grab

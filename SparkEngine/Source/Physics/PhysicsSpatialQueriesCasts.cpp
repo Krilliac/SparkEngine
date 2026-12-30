@@ -54,7 +54,7 @@ static RaycastHit PerformShapeCast(JPH::PhysicsSystem* joltSystem, const JPH::Sh
 
     const double lenSq = static_cast<double>(delta.x) * delta.x + static_cast<double>(delta.y) * delta.y +
                          static_cast<double>(delta.z) * delta.z;
-    if (!std::isfinite(lenSq) || lenSq <= kMinDirectionLengthSq)
+    if (!std::isfinite(lenSq) || lenSq <= kMinDirectionLengthSq || lenSq > std::numeric_limits<float>::max() / 16.0)
     {
         return hit;
     }
@@ -114,7 +114,7 @@ RaycastHit PhysicsSystem::SphereCast(float radius, const XMFLOAT3& from, const X
 {
     SPARK_LOG_TRACE(Spark::LogCategory::Physics, "SphereCast radius=%.2f from (%.2f,%.2f,%.2f) to (%.2f,%.2f,%.2f)",
                     radius, from.x, from.y, from.z, to.x, to.y, to.z);
-    if (!m_joltSystem || !std::isfinite(radius) || radius <= 0.0f)
+    if (!m_joltSystem || !IsSafeQueryExtent(radius))
     {
         return {};
     }
@@ -139,8 +139,8 @@ RaycastHit PhysicsSystem::BoxCast(const XMFLOAT3& halfExtents, const XMFLOAT3& f
 
 RaycastHit PhysicsSystem::CapsuleCast(float radius, float height, const XMFLOAT3& from, const XMFLOAT3& to)
 {
-    if (!m_joltSystem || !std::isfinite(radius) || !std::isfinite(height) || !std::isfinite(radius + height) ||
-        radius <= 0.0f || height < 0.0f)
+    if (!m_joltSystem || !IsSafeQueryExtent(radius) || !std::isfinite(height) || height < 0.0f ||
+        !IsSafeQueryExtent(radius + height))
     {
         return {};
     }
@@ -155,7 +155,7 @@ RaycastHit PhysicsSystem::CapsuleCast(float radius, float height, const XMFLOAT3
 RaycastHit PhysicsSystem::SphereCastFiltered(float radius, const XMFLOAT3& from, const XMFLOAT3& to, uint16_t layerMask,
                                              const PhysicsBody* ignoreBody)
 {
-    if (!m_joltSystem || !std::isfinite(radius) || radius <= 0.0f)
+    if (!m_joltSystem || !IsSafeQueryExtent(radius))
     {
         return {};
     }
@@ -181,8 +181,8 @@ RaycastHit PhysicsSystem::BoxCastFiltered(const XMFLOAT3& halfExtents, const XMF
 RaycastHit PhysicsSystem::CapsuleCastFiltered(float radius, float height, const XMFLOAT3& from, const XMFLOAT3& to,
                                               uint16_t layerMask, const PhysicsBody* ignoreBody)
 {
-    if (!m_joltSystem || !std::isfinite(radius) || !std::isfinite(height) || !std::isfinite(radius + height) ||
-        radius <= 0.0f || height < 0.0f)
+    if (!m_joltSystem || !IsSafeQueryExtent(radius) || !std::isfinite(height) || height < 0.0f ||
+        !IsSafeQueryExtent(radius + height))
     {
         return {};
     }

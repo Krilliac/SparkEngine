@@ -488,6 +488,14 @@ namespace SparkEditor
                     }
                 }
 
+                if (const auto it = m_panels.find("MaterialEditor"); it != m_panels.end())
+                {
+                    if (auto* material = dynamic_cast<MaterialEditorPanel*>(it->second.get()))
+                    {
+                        material->SetTextureRoot(m_projectManager->GetProjectAssetsPath());
+                    }
+                }
+
                 // Update asset browser path
                 auto it = m_panels.find("AssetBrowser");
                 if (it != m_panels.end())
@@ -565,6 +573,13 @@ namespace SparkEditor
                     if (auto* assetBrowser = dynamic_cast<AssetBrowserPanel*>(it->second.get()))
                     {
                         assetBrowser->ClearProject();
+                    }
+                }
+                if (const auto materialPanel = m_panels.find("MaterialEditor"); materialPanel != m_panels.end())
+                {
+                    if (auto* material = dynamic_cast<MaterialEditorPanel*>(materialPanel->second.get()))
+                    {
+                        material->SetTextureRoot({});
                     }
                 }
                 ShowNotification("Project closed: " + project.name, "info");
@@ -848,7 +863,9 @@ namespace SparkEditor
 
         // Preserve a dock tree loaded from ImGui settings. A reset remains an
         // explicit destructive action, while a new workspace is still seeded.
-        if (m_firstFrame || m_defaultDockLayoutResetRequested)
+        const auto dockSize = ImGui::GetMainViewport()->WorkSize;
+        if ((m_firstFrame || m_defaultDockLayoutResetRequested) &&
+            Spark::Ui::OverlayRect{0, 0, dockSize.x, dockSize.y}.Valid())
         {
             if (NeedsDefaultEditorDockLayout(dockspaceId, m_defaultDockLayoutResetRequested))
             {
@@ -922,8 +939,8 @@ namespace SparkEditor
     void EditorUI::SetupDefaultDockLayout(ImGuiID dockspaceId)
     {
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Setting up default dock layout");
-        const auto [dockToolbar, dockLeft, dockRight, dockBottom, dockCenter] =
-            BuildEditorDockLayout(dockspaceId, ImGui::GetMainViewport()->WorkSize, Spark::Ui::Scale());
+        const auto [dockToolbar, dockLeft, dockRight, dockBottom, dockCenter] = BuildEditorDockLayout(
+            dockspaceId, ImGui::GetMainViewport()->WorkSize, Spark::Ui::Scale(), m_workspacePreset);
         m_leftDockId = dockLeft;
         m_rightDockId = dockRight;
         m_bottomDockId = dockBottom;
@@ -943,8 +960,9 @@ namespace SparkEditor
 
         for (const auto& [key, panel] : m_panels)
         {
-            if (!panel || key == "Hierarchy" || key == "Inspector" || key == "SceneView" || key == "GameView" ||
-                key == "Console" || key == "AssetBrowser")
+            if (!panel || (m_workspacePreset && m_workspacePreset->Shows(key)) || key == "Hierarchy" ||
+                key == "Inspector" || key == "SceneView" || key == "GameView" || key == "Console" ||
+                key == "AssetBrowser")
             {
                 continue;
             }
@@ -956,15 +974,29 @@ namespace SparkEditor
             }
         }
 
-        // Dock primary panels in canonical tab order (first docked becomes active tab in each node)
+        // Dock each panel once. The preset chooses the visible tools. Keep the other
+        // primary windows docked in their usual places for later use via the Window menu.
         dockPanel("Hierarchy", dockLeft);
-        dockPanel("Inspector", dockRight);
-        dockPanel("SceneView", dockCenter);
-        dockPanel("GameView", dockCenter);
+        if (m_workspacePreset)
+        {
+            dockPanel(m_workspacePreset->center, dockCenter);
+            dockPanel(m_workspacePreset->right, dockRight);
+            dockPanel(m_workspacePreset->bottom, dockBottom);
+        }
+        const auto dockRemaining = [&](const char* key, ImGuiID node)
+        {
+            if (!m_workspacePreset || !m_workspacePreset->Shows(key))
+            {
+                dockPanel(key, node);
+            }
+        };
+        dockRemaining("Inspector", dockRight);
+        dockRemaining("SceneView", dockCenter);
+        dockRemaining("GameView", dockCenter);
         ImGui::DockBuilderDockWindow(EditorStartPage::kWindowName, dockCenter);
         ImGui::DockBuilderDockWindow(EditorToolbarWindowName, dockToolbar);
-        dockPanel("Console", dockBottom);
-        dockPanel("AssetBrowser", dockBottom);
+        dockRemaining("Console", dockBottom);
+        dockRemaining("AssetBrowser", dockBottom);
 
         ImGui::DockBuilderFinish(dockspaceId);
     }
@@ -1929,6 +1961,7 @@ namespace SparkEditor
             }
 
             // The toolbar Layout dropdown shows the layout last saved or loaded.
+            m_workspacePreset = nullptr;
             m_preferences.lastLayout = layoutName;
             SavePreferences();
             return true;
@@ -1973,6 +2006,8 @@ namespace SparkEditor
             // Loading an ini file rebuilds ImGui's dock tree.  Queue it for
             // the start of the next frame so no dockspace/window is active.
             m_pendingLayoutIniPath = filePath.string();
+            m_workspacePreset = nullptr;
+            m_defaultDockLayoutResetRequested = false;
 
             m_preferences.lastLayout = layoutName;
             SavePreferences();
@@ -1989,6 +2024,7 @@ namespace SparkEditor
     {
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Resetting to default layout");
         // Keep one canonical visibility policy for first launch and reset.
+        m_workspacePreset = nullptr;
         SetDefaultPanelVisibility();
 
         // Re-apply the current theme instead of resetting to bare defaults
@@ -2071,7 +2107,7 @@ namespace SparkEditor
 
     void EditorUI::RegisterCommand(const std::string& name,
                                    std::function<std::string(const std::vector<std::string>&)> handler,
-                                   const std::string& description)
+                                   const std::string&)
     {
         if (name.empty() || !handler)
         {

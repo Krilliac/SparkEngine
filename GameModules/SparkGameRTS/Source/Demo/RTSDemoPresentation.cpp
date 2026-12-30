@@ -13,6 +13,7 @@
 #include "Simulation/RTSSkirmishSimulation.h"
 #include "Unit/RTSUnitSystem.h"
 #include <Spark/IEngineContext.h>
+#include <Spark/NativeDiagnostics.h>
 #include <format>
 
 #ifdef SPARK_HAS_IMGUI
@@ -45,6 +46,7 @@ namespace RTS
             KIT_UNIT_BODY = 4,
             KIT_GROUND = 5,
             KIT_BASE_DECK = 6,
+            KIT_LANDMARK = 7,
         };
 
         Spark::TemplateTransform AtCell(float x, float y, float yaw = 0.0f)
@@ -451,6 +453,18 @@ namespace RTS
                           AtCell(unit->posX, unit->posY));
             }
         }
+        // Keep the selection markers live even when the editor supplies the view.
+        auto* world = m_context->GetWorld();
+        const auto owner = reinterpret_cast<uintptr_t>(this);
+        if (world && Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, owner))
+        {
+            if (m_camera != Spark::InvalidTemplateEntity)
+            {
+                scene.DestroyOwnedEntity(m_session, m_camera);
+                m_camera = Spark::InvalidTemplateEntity;
+            }
+            return;
+        }
         const float focusX = (count > 0 && std::isfinite(x) ? x / count : 23.5f) * METERS_PER_CELL;
         const float focusZ = (count > 0 && std::isfinite(z) ? z / count : 18.5f) * METERS_PER_CELL;
         const Spark::TemplateTransform view{focusX - 18.0f, 46.0f, focusZ - 42.0f, 45.2f, 23.2f, 0, 1, 1, 1};
@@ -458,12 +472,16 @@ namespace RTS
         {
             scene.DestroyOwnedEntity(m_session, m_camera);
             m_camera = scene.CreateMainCamera(m_session, "RTS_BattlefieldCamera", view, 52.0f, 0.5f, 1200.0f);
+            if (world && m_camera != Spark::InvalidTemplateEntity)
+            {
+                Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, m_camera, owner, {});
+            }
         }
     }
 
     void RTSDemoPresentation::StageProp(Spark::ITemplateSceneService& scene, uint8_t kind, uint32_t id,
                                         std::string_view asset, const Spark::TemplateTransform& transform,
-                                        const Spark::TemplateColorRgba* tint)
+                                        const Spark::TemplateColorRgba* tint, float emissive)
     {
         auto& prop = m_kitProps[{kind, id}];
         prop.present = true;
@@ -483,6 +501,10 @@ namespace RTS
         if (tint)
         {
             scene.SetEntityColorTint(m_session, prop.entity, *tint);
+        }
+        if (emissive > 0.0f && prop.entity != Spark::InvalidTemplateEntity)
+        {
+            scene.SetEntityEmissive(m_session, prop.entity, emissive);
         }
     }
 
@@ -508,6 +530,17 @@ namespace RTS
         constexpr Spark::TemplateColorRgba groundTint{0.22f, 0.28f, 0.20f, 1.0f};
         StageProp(*scene, KIT_GROUND, 0, "__spark_primitive_ground__.obj",
                   {span * 0.5f, -0.05f, span * 0.5f, 0, 0, 0, span * 1.4f, 1, span * 1.4f}, &groundTint);
+
+        // Industrial perimeter around the starting squad. These are scenery, with no simulation footprint.
+        constexpr Spark::TemplateColorRgba uplink{0.46f, 0.78f, 1, 1};
+        constexpr Spark::TemplateColorRgba foundry{1, 0.64f, 0.34f, 1};
+        constexpr Spark::TemplateColorRgba shield{0.32f, 1, 0.84f, 1};
+        StageProp(*scene, KIT_LANDMARK, 0, "Assets/Models/RTS/Kit/rts_orbital_uplink_citadel.obj", AtCell(29, 36, 192),
+                  &uplink, 0.12f);
+        StageProp(*scene, KIT_LANDMARK, 1, "Assets/Models/RTS/Kit/rts_heavy_war_factory.obj", AtCell(17, 26, 167),
+                  &foundry);
+        StageProp(*scene, KIT_LANDMARK, 2, "Assets/Models/RTS/Kit/rts_shield_dome_projector.obj", AtCell(34, 24, 214),
+                  &shield, 0.25f);
 
         for (const RTSFaction faction : {RTSFaction::Human, RTSFaction::Sentinel, RTSFaction::Swarm})
         {

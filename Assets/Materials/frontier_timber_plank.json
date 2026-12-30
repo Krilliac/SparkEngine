@@ -1,0 +1,12 @@
+{
+    "name": "frontier_timber_plank",
+    "shader": "PBR",
+    "albedoColor": "#FFFFFF",
+    "emissiveColor": "#000000",
+    "ao": 0.9664,
+    "roughness": 0.659,
+    "metallic": 0.0028,
+    "albedo": "Textures/PBR/frontier_timber_plank_albedo.png",
+    "normal": "Textures/PBR/frontier_timber_plank_normal.png",
+    "orm": "Textures/PBR/frontier_timber_plank_orm.png"
+}

@@ -164,8 +164,11 @@ namespace Spark::AI
         /// @param position  Current position of the agent
         /// @param threat    Position to flee from
         /// @param maxSpeed  Maximum speed of the agent
+        /// @param escapeAxis Optional direction for coincident agents. Callers with
+        /// agent IDs can supply opposite axes. The default preserves zero velocity.
         /// @return Desired velocity vector
-        inline XMFLOAT3 Flee(const XMFLOAT3& position, const XMFLOAT3& threat, float maxSpeed)
+        inline XMFLOAT3 Flee(const XMFLOAT3& position, const XMFLOAT3& threat, float maxSpeed,
+                             const XMFLOAT3& escapeAxis = {0, 0, 0})
         {
             if (!SteeringDetail::IsFinite(position) || !SteeringDetail::IsFinite(threat) || !std::isfinite(maxSpeed) ||
                 maxSpeed <= 0.0f)
@@ -174,6 +177,10 @@ namespace Spark::AI
             }
 
             XMFLOAT3 desired = SteeringDetail::Sub(position, threat);
+            if (SteeringDetail::LengthSq(desired) < 1e-12f)
+            {
+                desired = escapeAxis;
+            }
             desired = SteeringDetail::Normalize(desired);
             return SteeringDetail::Scale(desired, maxSpeed);
         }
@@ -468,9 +475,10 @@ namespace Spark::AI
         /// @param position          Current position of the agent
         /// @param neighbors         Positions of neighboring agents
         /// @param separationRadius  Distance within which neighbors exert influence
+        /// @param escapeAxis Optional tie-break direction for a zero-distance neighbor
         /// @return Steering force away from nearby neighbors
         inline XMFLOAT3 Separation(const XMFLOAT3& position, const std::vector<XMFLOAT3>& neighbors,
-                                   float separationRadius)
+                                   float separationRadius, const XMFLOAT3& escapeAxis = {0, 0, 0})
         {
             if (!SteeringDetail::IsFinite(position) || !std::isfinite(separationRadius) || separationRadius <= 0.0f)
             {
@@ -478,7 +486,7 @@ namespace Spark::AI
             }
 
             XMFLOAT3 force(0.0f, 0.0f, 0.0f);
-            int count = 0;
+            size_t count = 0;
 
             for (const auto& neighbor : neighbors)
             {
@@ -489,8 +497,19 @@ namespace Spark::AI
                 XMFLOAT3 toAgent = SteeringDetail::Sub(position, neighbor);
                 float dist = SteeringDetail::Length(toAgent);
 
-                if (dist < 1e-6f || dist > separationRadius)
+                if (dist > separationRadius)
                 {
+                    continue;
+                }
+                if (dist < 1e-6f)
+                {
+                    // Do not dilute other neighbors when no tie-break axis is available.
+                    const auto fallback = SteeringDetail::Normalize(escapeAxis);
+                    if (SteeringDetail::LengthSq(fallback) > 0.0f)
+                    {
+                        force = SteeringDetail::Add(force, fallback);
+                        ++count;
+                    }
                     continue;
                 }
 

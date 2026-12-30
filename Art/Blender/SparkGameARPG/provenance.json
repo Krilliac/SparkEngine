@@ -4,7 +4,7 @@
   "module": "SparkGameARPG",
   "author_script": {
     "path": "tools/blender/author_arpg_kit.py",
-    "sha256": "6c7d4e65ebe0de097dfa675cc10013f917525614e8697ddb0d6d1672baf37ebe"
+    "sha256": "e74d1287fd236340c242e0a63d5f60442c7c14c928b4f3a699b808bd946cf089"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameARPG/arpg_kit.blend",
-    "sha256": "3149609326cf899c12581992e3d43a7019d4d8cd673e36c01374d60fb3838878",
-    "scene_sha256": "6f946cae38ce262ea128233b405988a75d3643a7f59d4ecafed2c483b1cae844"
+    "sha256": "f280f45c95b12830bdc8984e4f4fd5fcc053850bc53cc10ee4b42ba9cb94237a",
+    "scene_sha256": "93d570b1f56d4e7c44007f375847c97b0c1c0f90fe37285ee9377eb4fb480bb7"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -720,6 +720,198 @@
           },
           "triangle_count": 98,
           "obj_sha256": "f89202fec0e54ab5b5b2a737651473e91ca01a80b26b475986b201a06d265f65",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "arpg_ossuary_archway",
+      "obj_path": "Assets/Models/ARPG/Kit/arpg_ossuary_archway.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/arpg_ossuary_archway.mtl",
+      "bounds": {
+        "min": [
+          -3.32,
+          0.0,
+          -0.92
+        ],
+        "max": [
+          3.32,
+          7.21,
+          1.465
+        ]
+      },
+      "triangle_count": 3056,
+      "obj_sha256": "fd639578e9c098216f33bea6f95bf880117a35044463b7389a24640f54d18018",
+      "mtl_sha256": "d049d9c6a13e924af6334393587ae303ac866be871b6c35b99802d55aa2d8b8c",
+      "triangle_budget": 4200,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/arpg_ossuary_archway_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/arpg_ossuary_archway_lod1.mtl",
+          "bounds": {
+            "min": [
+              -3.308462,
+              0.0125,
+              -0.9075
+            ],
+            "max": [
+              3.308462,
+              7.211343,
+              1.440095
+            ]
+          },
+          "triangle_count": 1100,
+          "obj_sha256": "c5a403bcfd8f082885be16aa6678ae7afb5d4662477010530d2112056e85f326",
+          "mtl_sha256": "d049d9c6a13e924af6334393587ae303ac866be871b6c35b99802d55aa2d8b8c",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/arpg_ossuary_archway_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/arpg_ossuary_archway_collision.mtl",
+          "bounds": {
+            "min": [
+              -3.32,
+              0.0,
+              -0.92
+            ],
+            "max": [
+              3.32,
+              7.21,
+              1.465
+            ]
+          },
+          "triangle_count": 116,
+          "obj_sha256": "d379a26c947d2074f84b86822dd6e200f74bcbf69eacf17ada5e4afcbed3bac0",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "arpg_runic_ritual_dais",
+      "obj_path": "Assets/Models/ARPG/Kit/arpg_runic_ritual_dais.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/arpg_runic_ritual_dais.mtl",
+      "bounds": {
+        "min": [
+          -2.7,
+          0.0,
+          -2.7
+        ],
+        "max": [
+          2.7,
+          3.51,
+          2.7
+        ]
+      },
+      "triangle_count": 3288,
+      "obj_sha256": "8843b398c4490602d689aa4dfba4b6482fb44a3e5e8f1e771be0801b0d292f46",
+      "mtl_sha256": "d34bd8d57d05927a84376dc762bf70de463202006732be0646943b58a16debd1",
+      "triangle_budget": 4200,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/arpg_runic_ritual_dais_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/arpg_runic_ritual_dais_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.695778,
+              0.002544,
+              -2.693998
+            ],
+            "max": [
+              2.695778,
+              3.517392,
+              2.693998
+            ]
+          },
+          "triangle_count": 1170,
+          "obj_sha256": "74c886abed67d503718147468782ef7eccbadd853f060e1da621a93d8aed8298",
+          "mtl_sha256": "d34bd8d57d05927a84376dc762bf70de463202006732be0646943b58a16debd1",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/arpg_runic_ritual_dais_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/arpg_runic_ritual_dais_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.7,
+              0.0,
+              -2.7
+            ],
+            "max": [
+              2.7,
+              3.51,
+              2.7
+            ]
+          },
+          "triangle_count": 184,
+          "obj_sha256": "cdba4c8b0b76e3e2eafd5516d01ee07e5a8590a0141b41ec7adfa0c8939aaa89",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "arpg_chained_reliquary_throne",
+      "obj_path": "Assets/Models/ARPG/Kit/arpg_chained_reliquary_throne.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/arpg_chained_reliquary_throne.mtl",
+      "bounds": {
+        "min": [
+          -2.4,
+          0.0,
+          -1.9
+        ],
+        "max": [
+          2.4,
+          5.6,
+          1.9
+        ]
+      },
+      "triangle_count": 2156,
+      "obj_sha256": "6fd96ea37daed5bb71f6131ad828a6b717de7e458834bca85ccc764bded63128",
+      "mtl_sha256": "f0f521406ecbb5fdd9e33d4cf88f7899a8dee79148ca8084da8ba86512d12260",
+      "triangle_budget": 3400,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/arpg_chained_reliquary_throne_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/arpg_chained_reliquary_throne_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.388462,
+              0.0125,
+              -1.8875
+            ],
+            "max": [
+              2.388462,
+              5.600228,
+              1.8875
+            ]
+          },
+          "triangle_count": 772,
+          "obj_sha256": "058f02c4fda8bc3498b1378098a0c6a4772c44ba11eca25dd54778cd33328619",
+          "mtl_sha256": "f0f521406ecbb5fdd9e33d4cf88f7899a8dee79148ca8084da8ba86512d12260",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/arpg_chained_reliquary_throne_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/arpg_chained_reliquary_throne_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.4,
+              0.0,
+              -1.9
+            ],
+            "max": [
+              2.4,
+              5.6,
+              1.9
+            ]
+          },
+          "triangle_count": 66,
+          "obj_sha256": "f50b96c15426436e7bbec6263be4d230f439a9d1602e285ef90a9230715821f8",
           "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
           "kind": "hull",
           "triangle_cap": 200

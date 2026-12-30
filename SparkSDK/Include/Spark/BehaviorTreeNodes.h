@@ -376,10 +376,12 @@ namespace Spark::AI
         {
         }
 
-        NodeStatus Tick(float deltaTime, Blackboard& blackboard) override
+        NodeStatus Tick([[maybe_unused]] float deltaTime, Blackboard& blackboard) override
         {
             if (!m_condition)
+            {
                 return m_status = NodeStatus::Failure;
+            }
             return m_status = m_condition(blackboard) ? NodeStatus::Success : NodeStatus::Failure;
         }
 
@@ -401,7 +403,7 @@ namespace Spark::AI
       public:
         explicit WaitNode(float duration) : m_duration(duration) {}
 
-        NodeStatus Tick(float deltaTime, Blackboard& blackboard) override
+        NodeStatus Tick(float deltaTime, [[maybe_unused]] Blackboard& blackboard) override
         {
             m_elapsed += deltaTime;
             if (m_elapsed >= m_duration)

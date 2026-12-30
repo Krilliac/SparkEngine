@@ -32,14 +32,18 @@ namespace Spark::Graphics
     {
 #ifdef SPARK_PLATFORM_WINDOWS
         if (!m_context || !ps)
+        {
             return false;
+        }
 
         const uint32_t passOrdinal = static_cast<uint32_t>(m_activePassCount);
         const int dst = PostProcessTargetRouting::DestinationForPass(passOrdinal);
         ID3D11ShaderResourceView* sourceSRV = passOrdinal == 0 ? m_inputSRV : m_pingPongSRVs[1 - dst].Get();
         ID3D11RenderTargetView* destinationRTV = m_pingPongRTVs[dst].Get();
         if (!sourceSRV || !destinationRTV)
+        {
             return false;
+        }
 
         // Remove both scene/depth inputs before changing outputs. This avoids
         // carrying a prior pass's SRV into a conflicting RTV binding.
@@ -73,11 +77,17 @@ namespace Spark::Graphics
             memcpy(mapped.pData, &cb, sizeof(PostProcessCB));
             m_context->Unmap(m_constantBuffer.Get(), 0);
         }
+        else
+        {
+            return false;
+        }
 
         // Set source texture and optional depth
         m_context->PSSetShaderResources(0, 1, &sourceSRV);
         if (m_depthSRV)
+        {
             m_context->PSSetShaderResources(1, 1, &m_depthSRV);
+        }
         return true;
 #else
         (void)ps;
@@ -90,13 +100,15 @@ namespace Spark::Graphics
     {
 #ifdef SPARK_PLATFORM_WINDOWS
         if (!m_context)
+        {
             return;
+        }
         // Topology and input layout already set in BeginPass (first pass only)
         m_context->Draw(3, 0);
 #endif
     }
 
-    bool PostProcessingPipeline::ProcessPass(PostProcessPass pass, float deltaTime)
+    bool PostProcessingPipeline::ProcessPass(PostProcessPass pass, float)
     {
         auto startTime = std::chrono::high_resolution_clock::now();
 
@@ -127,7 +139,7 @@ namespace Spark::Graphics
         case PostProcessPass::SSAOTemporal:
         {
             const auto& s = m_ssaoTemporalFilter.GetSettings();
-            cb.params0 = {std::clamp(s.blendFactor, 0.0f, 1.0f), s.motionRejectionScale, s.depthRejectionScale,
+            cb.params0 = {s.blendFactor, s.motionRejectionScale, s.depthRejectionScale,
                           std::max(s.varianceGamma, 0.001f)};
             cb.params1.z = s.useVarianceClipping ? 1.0f : 0.0f;
             ps = m_ssaoTemporalPS.Get();
@@ -143,24 +155,9 @@ namespace Spark::Graphics
             break;
 
         case PostProcessPass::AutoExposure:
-        {
-            // CPU-side luminance adaptation: estimate target exposure from previous frame state
-            // and interpolate toward it over time for smooth eye adaptation
-            float targetExposure = 1.0f / std::max(m_autoExposureSettings.targetLuminance, 0.001f);
-            targetExposure *= std::exp2(m_autoExposureSettings.compensationEV);
-            targetExposure =
-                std::clamp(targetExposure, m_autoExposureSettings.minExposure, m_autoExposureSettings.maxExposure);
-
-            float adaptSpeed = (targetExposure > m_currentExposure) ? m_autoExposureSettings.adaptSpeedUp
-                                                                    : m_autoExposureSettings.adaptSpeedDown;
-            float adaptFactor = 1.0f - std::exp(-deltaTime * adaptSpeed);
-            m_currentExposure += (targetExposure - m_currentExposure) * adaptFactor;
-
-            cb.params0 = {m_currentExposure, m_autoExposureSettings.targetLuminance,
-                          m_autoExposureSettings.compensationEV, 0.0f};
+            cb.params0 = {m_currentExposure, m_autoExposureSettings.targetLuminance, 0.0f, 0.0f};
             ps = m_autoExposurePS.Get();
             break;
-        }
 
         case PostProcessPass::Tonemapping:
             cb.params0 = {m_tonemappingSettings.exposure, m_tonemappingSettings.whitePoint,
@@ -180,7 +177,7 @@ namespace Spark::Graphics
             cb.params2 = {m_colorGradingSettings.lift.x, m_colorGradingSettings.lift.y, m_colorGradingSettings.lift.z,
                           m_colorGradingSettings.gamma.z};
             cb.params3 = {m_colorGradingSettings.gain.x, m_colorGradingSettings.gain.y, m_colorGradingSettings.gain.z,
-                          0.0f};
+                          m_colorLUT ? m_colorGradingSettings.lutWeight : 0.0f};
             ps = m_colorGradingPS.Get();
             break;
 
@@ -208,7 +205,7 @@ namespace Spark::Graphics
 
         case PostProcessPass::Vignette:
             cb.params0 = {m_vignetteSettings.intensity, m_vignetteSettings.smoothness, m_vignetteSettings.roundness,
-                          0.0f};
+                          m_vignetteSettings.radius};
             cb.params1.z = m_vignetteSettings.center.x;
             cb.params1.w = m_vignetteSettings.center.y;
             cb.params2 = {m_vignetteSettings.color.x, m_vignetteSettings.color.y, m_vignetteSettings.color.z, 0.0f};
@@ -292,18 +289,22 @@ namespace Spark::Graphics
 
             ScopedGPUEvent gpuEvent(m_gpuMarkers, kPassNamesW[static_cast<int>(pass)]);
             ScopedTimestamp gpuTs(m_gpuTimer, m_context, kPassNames[static_cast<int>(pass)]);
-            if (BeginPass(ps, cb))
-            {
-                DrawFullscreen();
-                executed = true;
-            }
-#else
-            if (BeginPass(ps, cb))
-            {
-                DrawFullscreen();
-                executed = true;
-            }
 #endif
+            if (BeginPass(ps, cb))
+            {
+                const bool sampleLUT = pass == PostProcessPass::ColorGrading && cb.params3.w > 0.0f;
+                if (sampleLUT)
+                {
+                    m_context->PSSetShaderResources(2, 1, m_colorLUT.GetAddressOf());
+                }
+                DrawFullscreen();
+                if (sampleLUT)
+                {
+                    ID3D11ShaderResourceView* nullView = nullptr;
+                    m_context->PSSetShaderResources(2, 1, &nullView);
+                }
+                executed = true;
+            }
         }
 
         auto endTime = std::chrono::high_resolution_clock::now();

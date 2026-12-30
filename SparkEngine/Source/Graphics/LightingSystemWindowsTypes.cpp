@@ -11,8 +11,10 @@
 #ifdef SPARK_PLATFORM_WINDOWS
 
 #include "LightingSystem.h"
+#include "ShadowCascadeMath.h"
 
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <string>
 
@@ -63,27 +65,30 @@ Light::Light(LightType type) : m_type(type)
 
 XMMATRIX Light::GetLightMatrix() const
 {
-    XMVECTOR position = XMLoadFloat3(&m_position);
-    XMVECTOR direction = XMLoadFloat3(&m_direction);
-    XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
-
-    // Create look-at matrix for light
-    XMVECTOR target = XMVectorAdd(position, direction);
-    return XMMatrixLookAtLH(position, target, up);
+    const auto basis = Spark::Graphics::BuildLightBasis({m_direction.x, m_direction.y, m_direction.z});
+    const XMVECTOR position = XMVectorSet(std::isfinite(m_position.x) ? m_position.x : 0.0f,
+                                          std::isfinite(m_position.y) ? m_position.y : 0.0f,
+                                          std::isfinite(m_position.z) ? m_position.z : 0.0f, 1.0f);
+    // Supply direction directly to avoid cancellation when position is very large.
+    const XMVECTOR forward = XMVectorSet(basis.forward[0], basis.forward[1], basis.forward[2], 0.0f);
+    const XMVECTOR up = XMVectorSet(basis.up[0], basis.up[1], basis.up[2], 0.0f);
+    return XMMatrixLookToLH(position, forward, up);
 }
 
 XMMATRIX Light::GetShadowMatrix() const
 {
+    const float range = std::isfinite(m_range) ? std::clamp(m_range, 0.101f, 1.0e7f) : 100.0f;
+    const float angle = std::isfinite(m_spotAngle) ? std::clamp(m_spotAngle, 1.0f, 179.0f) : 30.0f;
     switch (m_type)
     {
     case LightType::Directional:
         return XMMatrixOrthographicLH(20.0f, 20.0f, 0.1f, 100.0f);
     case LightType::Point:
-        return XMMatrixPerspectiveFovLH(XM_PIDIV2, 1.0f, 0.1f, m_range);
+        return XMMatrixPerspectiveFovLH(XM_PIDIV2, 1.0f, 0.1f, range);
     case LightType::Spot:
-        return XMMatrixPerspectiveFovLH(XMConvertToRadians(m_spotAngle), 1.0f, 0.1f, m_range);
+        return XMMatrixPerspectiveFovLH(XMConvertToRadians(angle), 1.0f, 0.1f, range);
     case LightType::Area:
-        return XMMatrixPerspectiveFovLH(XM_PIDIV4, 1.0f, 0.1f, m_range);
+        return XMMatrixPerspectiveFovLH(XM_PIDIV4, 1.0f, 0.1f, range);
     default:
         return XMMatrixIdentity();
     }

@@ -154,8 +154,12 @@ namespace Spark
             // m_lastRecordTime is negative until the first frame of a recording
             // is stored, which is exactly "StartRecording has just run": the
             // first tick timestamps at zero, every later tick advances by dt.
-            m_captureTime = (m_lastRecordTime < 0.0f) ? 0.0f : m_captureTime + deltaSeconds;
-            timestamp = m_captureTime;
+            timestamp = (m_lastRecordTime < 0.0f) ? 0.0f : m_captureTime + deltaSeconds;
+            if (!std::isfinite(timestamp))
+            {
+                return;
+            }
+            m_captureTime = timestamp;
         }
         RecordFrame(entities, timestamp);
     }
@@ -348,7 +352,7 @@ namespace Spark
     {
         XMFLOAT3 LerpFloat3(const XMFLOAT3& a, const XMFLOAT3& b, float alpha)
         {
-            return XMFLOAT3{a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha};
+            return XMFLOAT3{std::lerp(a.x, b.x, alpha), std::lerp(a.y, b.y, alpha), std::lerp(a.z, b.z, alpha)};
         }
 
         XMFLOAT4 NormalizeQuat(const XMFLOAT4& q)
@@ -447,7 +451,7 @@ namespace Spark
             blended.position = LerpFloat3(entityA.position, entityB.position, alpha);
             blended.rotation = ShortestArcSlerp(entityA.rotation, entityB.rotation, alpha);
             blended.velocity = LerpFloat3(entityA.velocity, entityB.velocity, alpha);
-            blended.health = entityA.health + (entityB.health - entityA.health) * alpha;
+            blended.health = std::lerp(entityA.health, entityB.health, alpha);
             blended.animationState = (alpha < 0.5f) ? entityA.animationState : entityB.animationState;
             blended.flags = (alpha < 0.5f) ? entityA.flags : entityB.flags;
             result.entities.push_back(blended);
@@ -584,7 +588,7 @@ namespace Spark
             }
             try
             {
-                outNative = std::filesystem::u8path(filePath);
+                outNative = std::filesystem::path(std::u8string(filePath.begin(), filePath.end()));
                 if (SaveFileDurability::HasUnsafePathComponents(outNative, /*rejectTraversalSegments=*/true))
                 {
                     return false;
@@ -626,12 +630,12 @@ namespace Spark
             return static_cast<uint64_t>(fileEnd - position);
         }
 
-        bool ReadString(std::ifstream& file, std::string& str, std::streamoff fileEnd,
-                        uint32_t maxLen = kMaxStringLength)
+        bool ReadString(std::ifstream& file, std::string& str, std::streamoff fileEnd, uint64_t requiredTail)
         {
             uint32_t len = 0;
             file.read(reinterpret_cast<char*>(&len), sizeof(len));
-            if (!file || len > maxLen || static_cast<uint64_t>(len) > BytesRemaining(file, fileEnd))
+            const uint64_t remaining = BytesRemaining(file, fileEnd);
+            if (!file || len > kMaxStringLength || remaining < requiredTail || len > remaining - requiredTail)
             {
                 return false;
             }
@@ -683,7 +687,7 @@ namespace Spark
             {
                 return false;
             }
-            float previousTimestamp = -std::numeric_limits<float>::infinity();
+            float previousTimestamp = 0.0f;
             for (const ReplayFrame& frame : data.frames)
             {
                 if (!std::isfinite(frame.timestamp) || frame.timestamp < previousTimestamp ||
@@ -875,7 +879,9 @@ namespace Spark
         ReplayData loaded;
         file.read(reinterpret_cast<char*>(&loaded.version), sizeof(loaded.version));
         if (!file)
+        {
             return false;
+        }
         if (loaded.version != kReplayVersion)
         {
             SPARK_LOG_WARN(Spark::LogCategory::Core,
@@ -885,16 +891,17 @@ namespace Spark
         }
 
         // Metadata
-        if (!ReadString(file, loaded.mapName, fileEnd))
+        constexpr uint64_t metadataTail = sizeof(float) + sizeof(uint32_t); // duration and frame count
+        if (!ReadString(file, loaded.mapName, fileEnd, sizeof(uint32_t) + metadataTail))
         {
             return false;
         }
-        if (!ReadString(file, loaded.gameMode, fileEnd))
+        if (!ReadString(file, loaded.gameMode, fileEnd, metadataTail))
         {
             return false;
         }
         file.read(reinterpret_cast<char*>(&loaded.duration), sizeof(loaded.duration));
-        if (!file)
+        if (!file || !std::isfinite(loaded.duration) || loaded.duration < 0.0f)
         {
             return false;
         }
@@ -910,24 +917,25 @@ namespace Spark
         {
             return false;
         }
-        if (BytesRemaining(file, fileEnd) < sizeof(uint32_t) + static_cast<uint64_t>(frameCount) * kFrameRecordMinBytes)
-        {
-            return false;
-        }
-
-        loaded.frames.resize(frameCount);
+        // The per-frame entity check below reserves the final event count. Read the
+        // frame header first so a truncated entity array reports the declared count.
+        // Grow only as frames validate. A bad first timestamp must not materialize
+        // the entire declared frame/event array just because the file has padding.
+        float previousTimestamp = 0.0f;
         for (uint32_t f = 0; f < frameCount; ++f)
         {
-            auto& frame = loaded.frames[f];
+            auto& frame = loaded.frames.emplace_back();
             file.read(reinterpret_cast<char*>(&frame.timestamp), sizeof(frame.timestamp));
             file.read(reinterpret_cast<char*>(&frame.frameNumber), sizeof(frame.frameNumber));
 
             uint32_t entityCount = 0;
             file.read(reinterpret_cast<char*>(&entityCount), sizeof(entityCount));
-            if (!file || entityCount > kMaxEntityCount)
+            if (!file || !std::isfinite(frame.timestamp) || frame.timestamp < previousTimestamp ||
+                frame.timestamp > loaded.duration || entityCount > kMaxEntityCount)
             {
                 return false;
             }
+            previousTimestamp = frame.timestamp;
             if (!CountFitsRemaining(filePath, "entities", entityCount, kEntityRecordBytes, file, fileEnd))
             {
                 return false;
@@ -952,7 +960,8 @@ namespace Spark
                 file.read(reinterpret_cast<char*>(&entity.health), sizeof(entity.health));
                 file.read(reinterpret_cast<char*>(&entity.animationState), sizeof(entity.animationState));
                 file.read(reinterpret_cast<char*>(&entity.flags), sizeof(entity.flags));
-                if (!file)
+                if (!file || !IsFinite(entity.position) || !IsFinite(entity.rotation) || !IsFinite(entity.velocity) ||
+                    !std::isfinite(entity.health))
                 {
                     return false;
                 }
@@ -971,7 +980,6 @@ namespace Spark
             return false;
         }
 
-        loaded.events.resize(eventCount);
         for (uint32_t i = 0; i < eventCount; ++i)
         {
             const uint64_t subsequentEventsMinBytes = static_cast<uint64_t>(eventCount - 1u - i) * kEventRecordMinBytes;
@@ -979,16 +987,19 @@ namespace Spark
             {
                 return false;
             }
-            auto& event = loaded.events[i];
+            auto& event = loaded.events.emplace_back();
             file.read(reinterpret_cast<char*>(&event.timestamp), sizeof(event.timestamp));
-            if (!ReadString(file, event.type, fileEnd))
+            constexpr uint64_t eventTail = kEventRecordMinBytes - sizeof(float) - sizeof(uint32_t);
+            if (!file || !std::isfinite(event.timestamp) || event.timestamp < 0.0f ||
+                event.timestamp > loaded.duration ||
+                !ReadString(file, event.type, fileEnd, eventTail + subsequentEventsMinBytes))
             {
                 return false;
             }
             file.read(reinterpret_cast<char*>(&event.sourceEntity), sizeof(event.sourceEntity));
             file.read(reinterpret_cast<char*>(&event.targetEntity), sizeof(event.targetEntity));
             file.read(reinterpret_cast<char*>(&event.position), sizeof(event.position));
-            if (!ReadString(file, event.data, fileEnd))
+            if (!file || !IsFinite(event.position) || !ReadString(file, event.data, fileEnd, subsequentEventsMinBytes))
             {
                 return false;
             }
@@ -996,14 +1007,6 @@ namespace Spark
 
         if (!file || BytesRemaining(file, fileEnd) != 0)
         {
-            return false;
-        }
-
-        if (!IsPlayableReplay(loaded))
-        {
-            SPARK_LOG_WARN(Spark::LogCategory::Core,
-                           "ReplaySystem::LoadFromFile: '%s' has a non-finite, negative or out-of-order timeline",
-                           filePath.c_str());
             return false;
         }
 

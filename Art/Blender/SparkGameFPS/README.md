@@ -9,6 +9,7 @@ a raised communications landmark beyond the centre. The legacy D3D11 model path 
 JSON materials for the dominant surfaces. The preview shows the authored MTL colours.
 The fallback uses a 65-degree field of view. Authored cameras keep their settings, and packaged
 startup continues to skip the procedural arena.
+The bunker and armory gantry face the north spawn from opposite sides of the firing lane.
 
 ## Mesh inventory
 
@@ -20,6 +21,8 @@ startup continues to skip the procedural arena.
 | `target_dummy` | 0.725 × 1.8 × 0.68 | 836 / 1600 | 300 | hull, 120 / 200 |
 | `weapon_rack` | 1.6 × 1.2 × 0.49 | 1104 / 1400 | 396 | box, 12 / 200 |
 | `radar_terminal` | 1.4 × 2.108 × 0.9 | 1048 / 1400 | 356 | hull, 114 / 200 |
+| `fps_tactical_command_bunker` | 7.2 × 5.59 × 5.7 | 5364 / 6500 | 1822 | hull, 138 / 200 |
+| `fps_armory_supply_gantry` | 7.2 × 5.13 × 3.63 | 2480 / 5200 | 842 | hull, 86 / 200 |
 
 ## Authoring and validation
 

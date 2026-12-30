@@ -145,7 +145,7 @@ namespace Spark::Animation
         /**
          * @brief Clamp negative/non-finite weights to 0.0f and normalize positive weights to sum to 1.0f.
          * @param animations  In/out weighted animation list; zero-weight entries are pruned.
-         * @return            Total positive weight prior to normalization (0.0f when all weights <= 1e-6f).
+         * @return            Total before normalization, saturated to float max (0 if the sum is <= 1e-6f).
          */
         static float NormalizeWeights(std::vector<WeightedAnimation>& animations);
 

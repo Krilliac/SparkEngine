@@ -2,7 +2,7 @@
 """
 Compose the music tracks the Platformer, Racing, RPG and RTS game modules register.
 
-A deterministic procedural composer (Python standard library only). Every track is
+A deterministic procedural composer (legacy tracks use the Python standard library). Every track is
 written from a small score description: key and mode, tempo, a chord progression,
 and a style that decides the bass line, pad, lead melody/arpeggio and noise-based
 percussion. Output is mono 16-bit 22050 Hz WAV, the one format the engine audio
@@ -19,16 +19,19 @@ generated from this script and contains no third-party content. Output bytes are
 identical across runs.
 
 Usage:
-    python3 tools/audio/compose_module_music.py [--repo .] [--output-root DIR]
+    python3 tools/audio/compose_module_music.py [--repo .] [--output-root DIR] [--showcase-only]
 
 ``--output-root`` defaults to ``<repo>/Assets``; tracks land in
 ``<output-root>/Audio/<Module>/Music/<stem>.wav``.
+The nine starter showcase cues use NumPy and SciPy and land directly in
+``<output-root>/Audio/Showcase``. ``--showcase-only`` renders only those cues.
 """
 from __future__ import annotations
 
 import argparse
 import array
 import math
+import os
 import sys
 import wave
 from dataclasses import dataclass
@@ -702,13 +705,155 @@ def compose_all(output_root: Path) -> list[Path]:
     return written
 
 
+@dataclass(frozen=True)
+class ShowcaseCue:
+    """Immutable offline score, shared read-only with no engine/thread affinity.
+
+    All degrees and rhythms are original authored material. Frequencies use MIDI
+    equal temperament, and timbres contain only synthesized partials and noise.
+    """
+
+    stem: str
+    seconds: float
+    root: int
+    mode: str
+    degrees: tuple[int, ...]
+    rhythm: tuple[float, ...]
+    beat_seconds: float
+    brightness: float
+    percussion: float
+    loop: bool
+    seed: int
+
+
+SHOWCASE_CUES = (
+    ShowcaseCue("blank_3d", 8.0, 57, "lydian", (0, 4, 1, 6), (0, 2.5, 5, 6.5), 0.5, 1800, 0.02, True, 1101),
+    ShowcaseCue("empty_project", 8.0, 60, "ionian", (0, 2, 6, 4), (0, 1.5, 4.5, 7), 0.5, 2300, 0.01, True, 1102),
+    ShowcaseCue("fps_starter", 8.0, 45, "phrygian", (0, 1, 4, 3), (0, 0.75, 2.5, 3.5), 0.5, 2900, 0.32, True, 1103),
+    ShowcaseCue("mmo_starter", 10.0, 55, "dorian", (0, 5, 2, 4), (0, 2, 3.5, 6.5), 0.625, 2100, 0.07, True, 1104),
+    ShowcaseCue("multiplayer_arena", 3.0, 62, "mixolydian", (0, 4, 2, 7), (0, 0.5, 1.25, 2), 0.5, 4600, 0.34, False, 1105),
+    ShowcaseCue("platformer_kit", 2.4, 74, "lydian", (0, 3, 2, 7), (0, 0.5, 1.5, 2.25), 0.4, 5200, 0.12, False, 1106),
+    ShowcaseCue("rpg_starter", 10.0, 53, "ionian", (0, 3, 1, 4), (0, 1, 3.5, 6), 0.625, 2400, 0.05, True, 1107),
+    ShowcaseCue("third_person_starter", 8.0, 58, "dorian", (0, 2, 5, 3), (0, 1.5, 3, 6.5), 0.5, 2800, 0.14, True, 1108),
+    ShowcaseCue("top_down_starter", 1.2, 69, "aeolian", (0, 2, 5, 4), (0, 0.5, 1.25, 2), 0.2, 4100, 0.2, False, 1109),
+)
+
+
+def compose_showcase(cue: ShowcaseCue) -> list[int]:
+    """Return an owned PCM buffer from an offline, reentrant layered DSP render.
+
+    NumPy/SciPy are imported only for the new showcase path. Arrays and filter
+    state belong to this call. O(frame count) buffers are bounded by the fixed
+    score duration. No playback thread, external samples or mutable RNG is used.
+    """
+    import numpy as np
+    from scipy import signal
+
+    count = round(cue.seconds * SAMPLE_RATE)
+    time = np.arange(count, dtype=np.float64) / SAMPLE_RATE
+    mix = np.zeros(count, dtype=np.float64)
+    noise = Noise(cue.seed)
+    air = np.fromiter((noise.next() for _ in range(count)), dtype=np.float64, count=count)
+    air_filter = signal.butter(2, (180, cue.brightness), btype="bandpass", fs=SAMPLE_RATE, output="sos")
+    # Prime the filters from the preceding period so looping ambience is circular.
+    air = signal.sosfilt(air_filter, np.tile(air, 2))[-count:]
+    mix += air * (0.012 + 0.006 * np.sin(2 * np.pi * time / cue.seconds))
+
+    def place(onset: float, frequency: float, duration: float, amplitude: float, pluck: bool) -> None:
+        length = max(2, round(duration * SAMPLE_RATE))
+        local = np.arange(length, dtype=np.float64) / SAMPLE_RATE
+        envelope = np.sin(np.pi * np.arange(length, dtype=np.float64) / (length - 1)) ** 2
+        if pluck:
+            envelope *= np.exp(-local / max(0.07, duration * 0.24))
+        voice = np.zeros(length, dtype=np.float64)
+        for partial, gain in ((1, 1.0), (2, 0.24), (3, 0.1), (5, 0.035)):
+            if frequency * partial < SAMPLE_RATE * 0.45:
+                voice += gain * np.sin(2 * np.pi * frequency * partial * local)
+        voice *= amplitude * envelope
+        start = round(onset * SAMPLE_RATE)
+        if cue.loop:
+            np.add.at(mix, (start + np.arange(length)) % count, voice)
+        elif start < count:
+            available = min(length, count - start)
+            mix[start:start + available] += voice[:available]
+
+    # Long pads, an answering bell and a low pulse share the harmonic plan.
+    section = cue.seconds / 4 if cue.loop else cue.beat_seconds * 0.5
+    for index, degree in enumerate(cue.degrees):
+        onset = index * section
+        held = section * 1.35 if cue.loop else min(1.0, cue.seconds - onset)
+        for offset in (0, 2, 4):
+            pitch = degree_to_midi(cue.root, cue.mode, degree + offset) - 12
+            place(onset, midi_to_hz(pitch), held, 0.1, False)
+        place(onset, midi_to_hz(degree_to_midi(cue.root, cue.mode, degree) - 24), held, 0.17, False)
+
+    repeats = 2 if cue.loop else 1
+    phrase = cue.seconds / repeats
+    for repeat in range(repeats):
+        for index, beat in enumerate(cue.rhythm):
+            onset = repeat * phrase + beat * cue.beat_seconds
+            pitch = degree_to_midi(cue.root + 12, cue.mode, cue.degrees[index] + (2 if repeat else 0))
+            duration = min(0.9, cue.seconds - onset) if not cue.loop else 0.9
+            place(onset, midi_to_hz(pitch), duration, 0.31, True)
+
+    # Filtered noise transients and a decaying sine supply percussion without samples.
+    step = cue.beat_seconds * (2 if cue.loop else 1)
+    for index in range(max(1, int((cue.seconds - 0.3) / step))):
+        onset = index * step
+        start = round(onset * SAMPLE_RATE)
+        length = min(round(0.24 * SAMPLE_RATE), count - start)
+        local = np.arange(length, dtype=np.float64) / SAMPLE_RATE
+        attack = np.minimum(1.0, local / 0.004)
+        hit = np.sin(2 * np.pi * (55 * local + 3 * (1 - np.exp(-local * 40))))
+        hit += 0.18 * air[start:start + length]
+        mix[start:start + length] += cue.percussion * attack * np.exp(-local * 20) * hit
+
+    # A finite room impulse is convolved once. Loop tails wrap into the next bar.
+    impulse = np.zeros(round(0.43 * SAMPLE_RATE), dtype=np.float64)
+    impulse[0] = 1
+    for seconds, gain in ((0.037, 0.17), (0.071, 0.12), (0.113, 0.09), (0.191, 0.05), (0.359, 0.025)):
+        impulse[round(seconds * SAMPLE_RATE)] = gain
+    # Evaluate the sparse FIR directly, avoiding FFT rounding and large work arrays.
+    reflected = np.zeros(count + len(impulse) - 1, dtype=np.float64)
+    for delay in np.flatnonzero(impulse):
+        reflected[delay:delay + count] += mix * impulse[delay]
+    if cue.loop:
+        reflected[:len(reflected) - count] += reflected[count:]
+    mix = reflected[:count]
+    mix -= np.mean(mix)
+    mix = np.tanh(mix * 1.3)
+    # Smooth zero crossings have zero edge slope and preserve the exact sample count.
+    fade = round((0.012 if cue.loop else 0.04) * SAMPLE_RATE)
+    taper = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, fade))
+    mix[:fade] *= taper
+    mix[-fade:] *= taper[::-1]
+    mix *= 0.82 * 32767 / max(float(np.max(np.abs(mix))), 1e-12)
+    pcm = np.rint(mix).astype(np.int16)
+    pcm[0] = pcm[-1] = 0
+    return pcm.tolist()
+
+
+def compose_showcases(output_root: Path) -> list[Path]:
+    """Render the nine immutable showcase scores into caller-selected asset storage."""
+    written = []
+    for cue in SHOWCASE_CUES:
+        path = output_root / "Audio" / "Showcase" / f"{cue.stem}.wav"
+        write_wav(path, compose_showcase(cue))
+        os.utime(path, (0, 0))
+        written.append(path)
+    return written
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output-root", type=Path, default=None, help="defaults to <repo>/Assets")
+    parser.add_argument("--showcase-only", action="store_true", help="render only the nine starter showcase cues")
     args = parser.parse_args(argv)
     output_root = args.output_root or args.repo / "Assets"
-    for path in compose_all(output_root):
+    paths = [] if args.showcase_only else compose_all(output_root)
+    paths.extend(compose_showcases(output_root))
+    for path in paths:
         print(path)
     return 0
 

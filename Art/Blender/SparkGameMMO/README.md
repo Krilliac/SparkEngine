@@ -1,6 +1,6 @@
 # SparkGameMMO TownSquare kit
 
-Five original props for the MMO hub, authored by `tools/blender/author_mmo_kit.py` on the shared
+Eight props for the MMO hub, authored by `tools/blender/author_mmo_kit.py` on the shared
 `tools/blender/spark_kit.py` library (see `Art/Blender/README.md`, "Per-module kits"). Art direction:
 a warm fantasy market town matching the existing MMO props. Carved oak, brass fittings and teal guild
 cloth; timber frames with pegged joints, brass corner caps and gently curved roofs. Every MTL diffuse is
@@ -14,6 +14,9 @@ one of four palette colours (oak `#6B3A1E`, brass `#9E6A2A`, guild teal `#1F5C55
 | `portal_ring` | 3.2 x 3.63 x 1.8 (3.2 m ring) | 2400 (2400) | 862 | hull, 144 |
 | `guild_waystone` | 1.5 x 2.422 x 1.5 | 1056 (2400) | 380 | hull, 108 |
 | `plaza_lamp` | 0.56 x 3.17 x 0.56 | 376 (1400) | 134 | hull, 70 |
+| `mmo_grand_aether_portal` | 12.100 x 10.050 x 4.260 | 3680 (6500) | 1292 | hull, 112 |
+| `mmo_guild_herald_pavilion` | 8.200 x 6.360 x 6.500 | 2808 (6500) | 1008 | box, 12 |
+| `mmo_skyship_mooring_pylon` | 7.360 x 11.500 x 7.700 | 2160 (6500) | 740 | hull, 116 |
 
 The board carries a star seal and rolled guild charts. The stall adds carved canopy braces, hanging
 sign links, turned pantry jars and a seeded harvest arrangement. The portal has radial divisions,
@@ -41,8 +44,8 @@ python3 tools/blender/validate_kit.py Art/Blender/SparkGameMMO/provenance.json
 Reruns are byte-identical for the exports, `.blend` and `provenance.json`. Workbench output varies by a
 few pixels between runs, so the script re-renders `preview.png` only when the scene digest or the
 authoring script changed (or the PNG is missing); an unchanged rerun leaves it untouched too.
-Blender 5.2.1 LTS generated all fifteen OBJ files on 2026-12-29. The independent kit validator passes
-for triangle counts, authored attributes, normal winding, materials, bounds and provenance hashes.
+Blender 5.2.1 LTS generated all twenty-four OBJ files on 2026-12-29. The independent kit validator passes
+for triangle counts, UV and normal references, materials, bounds and provenance hashes.
 This source validation does not establish live D3D11 appearance.
 An independent trimesh/NumPy pass also found finite vertices and positive face areas in every source,
 LOD1 and collision mesh. Source and collision minimum Y are exactly zero. Decimation moves the board
@@ -60,3 +63,12 @@ Known limits:
   material group with its MTL `Kd` colour. Roughness and metalness are only in the MTL `Ns`/`illum`
   values, which that renderer does not read.
 - Nobody has reviewed the props in game yet.
+
+The Wave 11 monumental set adds a ringed aether gateway with twelve rune keystones and paired
+conduit spires, a vaulted guild pavilion with four banner standards and a command lectern, and a
+buttressed mooring pylon with a brass boom, mooring ring and boarded gangway. The open gateway center
+keeps the approach silhouette clear. All eight editable collections appear in the preview.
+
+The gateway and mooring pylon use capped convex collision hulls. Their openings and cantilevered
+spaces are filled by these proxies. The pavilion box also covers its interior. Traversal and ship
+boarding need purpose-built gameplay collision and interaction volumes.

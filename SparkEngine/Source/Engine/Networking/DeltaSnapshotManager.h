@@ -108,7 +108,8 @@ namespace Spark::Net
         /// @brief Record the current replicated state of an entity
         /// @param entityId  Entity whose state is being recorded
         /// @param fields    Serialized snapshots of all replicated fields
-        void RecordEntityState(uint32_t entityId, const std::vector<FieldSnapshot>& fields);
+        /// @return False for ambiguous indices or values beyond the wire length limit.
+        bool RecordEntityState(uint32_t entityId, const std::vector<FieldSnapshot>& fields);
 
         // ----- Delta building -----
 
@@ -129,6 +130,12 @@ namespace Spark::Net
          * @return Serialized delta packet, or empty vector if nothing changed
          */
         std::vector<uint8_t> BuildDeltaPacket(uint32_t connectionId, uint32_t entityId);
+
+        /// Resolve a locally built record only while its exact per-peer, per-entity
+        /// sequence and bytes are pending. Both outputs stay untouched on failure.
+        [[nodiscard]] bool GetPendingFields(uint32_t connectionId, uint32_t entityId, size_t propertyCount,
+                                            const std::vector<uint8_t>& record, uint32_t& sequence,
+                                            std::vector<FieldSnapshot>& fields) const;
 
         // ----- Acknowledgement -----
 

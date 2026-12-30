@@ -4,7 +4,7 @@
   "module": "SparkGameMMOFPS",
   "author_script": {
     "path": "tools/blender/author_mmofps_kit.py",
-    "sha256": "a8d3206fac83d9e62cb7805fd56102afecfa8b657405d1a4f753a9d2af6857c7"
+    "sha256": "4a792e1ee105df3fec7d7e94ad7327bceaa16615aa6788456dd9591accad18b8"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameMMOFPS/mmofps_kit.blend",
-    "sha256": "7cd3a4ee58840343436d2ef1096a10d70561ac60090f1115aa6224402a83000b",
-    "scene_sha256": "3d63c5da1d683be87fadd2902daa3871d8afe137a95f27db5c8daa36cd03648f"
+    "sha256": "a0a5e5f13e4ce8a5ff6ab3171e1fedc12d7ceffcbf82ff8ff6bae8bb98beafb2",
+    "scene_sha256": "8ddb074bb8292c758560a3003a5a298e00668c10b439a5778af4def82320b59f"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -533,10 +533,202 @@
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "tf_phased_radar_array",
+      "obj_path": "Assets/Models/MMOFPS/Kit/tf_phased_radar_array.obj",
+      "mtl_path": "Assets/Models/MMOFPS/Kit/tf_phased_radar_array.mtl",
+      "bounds": {
+        "min": [
+          -2.4,
+          -0.0,
+          -2.4
+        ],
+        "max": [
+          2.4,
+          5.818403,
+          2.4
+        ]
+      },
+      "triangle_count": 3024,
+      "obj_sha256": "49177cd09e25a929574d22e946278a6321e3b3bd461bcabbf55aee6654cd33aa",
+      "mtl_sha256": "7cf9bbe306d98c34c6d6773e6ab37006ae4c829c2c53b45722af566879b9aeae",
+      "triangle_budget": 6500,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/MMOFPS/Kit/tf_phased_radar_array_lod1.obj",
+          "mtl_path": "Assets/Models/MMOFPS/Kit/tf_phased_radar_array_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.386322,
+              0.0,
+              -2.384005
+            ],
+            "max": [
+              2.386322,
+              5.804212,
+              2.384005
+            ]
+          },
+          "triangle_count": 1024,
+          "obj_sha256": "d4b5836234cfe9483ef1feaec5f0b35563d10a12a6611bd30a6760d7803d9768",
+          "mtl_sha256": "7cf9bbe306d98c34c6d6773e6ab37006ae4c829c2c53b45722af566879b9aeae",
+          "decimate_ratio": 0.34
+        },
+        "collision": {
+          "obj_path": "Assets/Models/MMOFPS/Kit/tf_phased_radar_array_collision.obj",
+          "mtl_path": "Assets/Models/MMOFPS/Kit/tf_phased_radar_array_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.4,
+              -0.0,
+              -2.4
+            ],
+            "max": [
+              2.4,
+              5.818403,
+              2.4
+            ]
+          },
+          "triangle_count": 180,
+          "obj_sha256": "455ce42f0db8618c049326d7ad836802503bbacd8db20fdc9035058017be459e",
+          "mtl_sha256": "a52571c8026963f9c20df33f98bcff8c05d199213c7bd4250e859cfe2334141a",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "tf_dropship_landing_beacon_pad",
+      "obj_path": "Assets/Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad.obj",
+      "mtl_path": "Assets/Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad.mtl",
+      "bounds": {
+        "min": [
+          -4.28,
+          0.0,
+          -4.6
+        ],
+        "max": [
+          4.28,
+          1.32,
+          4.6
+        ]
+      },
+      "triangle_count": 1776,
+      "obj_sha256": "377ddb4958aa3e7b712ec0c71ee0370191dccf61332c5992d5e5a578bcb47f0e",
+      "mtl_sha256": "7cf9bbe306d98c34c6d6773e6ab37006ae4c829c2c53b45722af566879b9aeae",
+      "triangle_budget": 4200,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad_lod1.obj",
+          "mtl_path": "Assets/Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad_lod1.mtl",
+          "bounds": {
+            "min": [
+              -4.28,
+              0.0,
+              -4.6
+            ],
+            "max": [
+              4.28,
+              1.292195,
+              4.6
+            ]
+          },
+          "triangle_count": 590,
+          "obj_sha256": "0f3645d341f559dd96549a0c67324bd79ff2c57c84973d09120f38e4a9a5a46f",
+          "mtl_sha256": "7cf9bbe306d98c34c6d6773e6ab37006ae4c829c2c53b45722af566879b9aeae",
+          "decimate_ratio": 0.34
+        },
+        "collision": {
+          "obj_path": "Assets/Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad_collision.obj",
+          "mtl_path": "Assets/Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad_collision.mtl",
+          "bounds": {
+            "min": [
+              -4.28,
+              0.0,
+              -4.6
+            ],
+            "max": [
+              4.28,
+              1.32,
+              4.6
+            ]
+          },
+          "triangle_count": 126,
+          "obj_sha256": "0dfdb74b770376c6e4a016cf0894844e145d677776e5876e3581d36be44aa2e0",
+          "mtl_sha256": "a52571c8026963f9c20df33f98bcff8c05d199213c7bd4250e859cfe2334141a",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "tf_twin_aa_turret_emplacement",
+      "obj_path": "Assets/Models/MMOFPS/Kit/tf_twin_aa_turret_emplacement.obj",
+      "mtl_path": "Assets/Models/MMOFPS/Kit/tf_twin_aa_turret_emplacement.mtl",
+      "bounds": {
+        "min": [
+          -2.4,
+          -0.0,
+          -2.4
+        ],
+        "max": [
+          2.4,
+          3.843138,
+          3.444781
+        ]
+      },
+      "triangle_count": 1644,
+      "obj_sha256": "5e35ae3bd37f7bb8125023d831a9b91476318942f8299f5ffcf7bbb49baf2274",
+      "mtl_sha256": "7cf9bbe306d98c34c6d6773e6ab37006ae4c829c2c53b45722af566879b9aeae",
+      "triangle_budget": 4700,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/MMOFPS/Kit/tf_twin_aa_turret_emplacement_lod1.obj",
+          "mtl_path": "Assets/Models/MMOFPS/Kit/tf_twin_aa_turret_emplacement_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.386322,
+              0.0,
+              -2.384005
+            ],
+            "max": [
+              2.386322,
+              3.844591,
+              3.440657
+            ]
+          },
+          "triangle_count": 558,
+          "obj_sha256": "6c5b724d834c883064f95f93436eff11038ac029cc766b8630406271ff3ffe31",
+          "mtl_sha256": "7cf9bbe306d98c34c6d6773e6ab37006ae4c829c2c53b45722af566879b9aeae",
+          "decimate_ratio": 0.34
+        },
+        "collision": {
+          "obj_path": "Assets/Models/MMOFPS/Kit/tf_twin_aa_turret_emplacement_collision.obj",
+          "mtl_path": "Assets/Models/MMOFPS/Kit/tf_twin_aa_turret_emplacement_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.4,
+              -0.0,
+              -2.4
+            ],
+            "max": [
+              2.4,
+              3.843138,
+              3.444781
+            ]
+          },
+          "triangle_count": 142,
+          "obj_sha256": "5dcf78d78a951ece37b1858449492282b5eb09f7b578b43ded2f5a631fbc1f5e",
+          "mtl_sha256": "a52571c8026963f9c20df33f98bcff8c05d199213c7bd4250e859cfe2334141a",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
     }
   ],
   "author_support": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "dcb06bf5d3a049202c8cff9fa9ae584fd0cf5bd39c5d303110627b3d02f97b08"
+    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
   }
 }

@@ -2,14 +2,16 @@
 """
 Generate SparkEngine's starter textures, sounds and OpenWorld ground tiles.
 
-All textures and sounds are synthesized with the Python standard library. The
-shared surface and audio routines are also used by generate_mmo_assets.py.
+The default run uses the Python standard library. The shared surface and
+audio routines are also used by generate_mmo_assets.py. The optional showcase
+run writes only the six new materials and their PBR maps.
 
 All generated assets are free to use (public domain / CC0) since they are
 procedurally generated and contain no third-party content.
 
 Usage:
     python3 tools/generate_default_assets.py
+    python3 tools/generate_default_assets.py --showcase-only  # NumPy, SciPy, Pillow
 """
 
 import struct
@@ -20,6 +22,7 @@ import wave
 import array
 import io
 import random
+import sys
 
 ASSET_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Assets")
 
@@ -800,6 +803,12 @@ def generate_openworld_assets() -> None:
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--showcase-only"]:
+        from pbr.generate_showcase import generate
+        generate(ASSET_ROOT)
+        return
+    if sys.argv[1:]:
+        raise SystemExit("Usage: generate_default_assets.py [--showcase-only]")
     print(f"Generating default assets in: {ASSET_ROOT}")
     generate_textures()
     generate_audio()

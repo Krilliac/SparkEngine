@@ -199,6 +199,44 @@ namespace SparkLauncher
             return searching;
         }
 
+        void DrawGalleryCategories(GalleryCategory& category, GalleryNavigation& navigation)
+        {
+            std::array<Ui::QuickFilterChip, kGalleryCategoryLabels.size()> chips{};
+            for (std::size_t index = 0; index < chips.size(); ++index)
+            {
+                chips[index] = {kGalleryCategoryLabels[index], static_cast<std::size_t>(category) == index};
+            }
+            if (Ui::DrawQuickChips(chips, true))
+            {
+                for (std::size_t index = 0; index < chips.size(); ++index)
+                {
+                    if (chips[index].active)
+                    {
+                        category = static_cast<GalleryCategory>(index);
+                        navigation.selected = -1;
+                        break;
+                    }
+                }
+            }
+        }
+
+        void DrawGalleryShortcuts(const char* action)
+        {
+            const auto fits = [](const std::string& hint)
+            { return Ui::ShortcutBadgeWidth(TextWidth(hint), ImGui::GetContentRegionAvail().x, Ui::Scale()) > 0; };
+            const std::string search = Ui::FormatShortcut("F", true) + "   Search";
+            const std::string full =
+                std::string("Up / Down   Select     Enter   ") + action + "     " + search + "     Esc   Clear";
+            if (fits(full))
+            {
+                Ui::KeyHint(full.c_str());
+            }
+            else if (fits(search))
+            {
+                Ui::KeyHint(search.c_str());
+            }
+        }
+
         /// Local date and time of @p epochSeconds ("2026-10-14 09:30"), or "never".
         std::string FormatTimestamp(std::uint64_t epochSeconds)
         {
@@ -625,6 +663,7 @@ namespace SparkLauncher
                 ImGui::EndTable();
             }
 
+            DrawGalleryCategories(state.projectCategory, state.projectNavigation);
             std::size_t missingCount = 0;
             for (const SparkEditor::RecentProject& rp : app.RecentProjects())
             {
@@ -664,7 +703,7 @@ namespace SparkLauncher
 
         /// One two-line project row. Returns what the user asked for (or Kind::None).
         RowAction DrawProjectRow(const SparkEditor::RecentProject& project, LauncherViewState& state, std::time_t now,
-                                 bool selected)
+                                 bool selected, ProjectHealth health)
         {
             RowAction action;
             const ImGuiStyle& style = ImGui::GetStyle();
@@ -739,25 +778,17 @@ namespace SparkLauncher
                 }
             }
 
-            // Metadata column: first line "Opened ..." (or the Missing chip), second line the engine
-            // version badge, for present and missing projects alike.
+            // Reserve the same metadata column for each health state.
             {
                 Ui::ScopedFont small(FontRole::Small);
-                if (project.valid)
-                {
-                    ImGui::SetCursorScreenPos(ImVec2(metaX, top));
-                    Ui::SecondaryText("%s", OpenedAgo(project.lastOpened, now).c_str());
-                    HoverTooltip(FormatTimestamp(project.lastOpened).c_str());
-                }
-                else
-                {
-                    // The chip's own vertical padding sits above the line so its label shares the
-                    // baseline of "Opened ..." in the other rows.
-                    ImGui::SetCursorScreenPos(ImVec2(metaX, top - Ui::Px(kChipPaddingY)));
-                    Ui::StatusChip(Status::Error, "Missing",
-                                   "The project file no longer exists at this path. Locate it or remove it from "
-                                   "the list.");
-                }
+                ImGui::SetCursorScreenPos(ImVec2(metaX, top - Ui::Px(kChipPaddingY)));
+                const std::string_view label = ProjectHealthLabel(health);
+                const auto status = health == ProjectHealth::Healthy       ? Status::Success
+                                    : health == ProjectHealth::SdkMismatch ? Status::Warning
+                                                                           : Status::Error;
+                const std::string tooltip =
+                    health == ProjectHealth::Healthy ? OpenedAgo(project.lastOpened, now) : std::string(label);
+                Ui::StatusChip(status, label.data(), tooltip.c_str());
             }
             if (!project.engineVersion.empty())
             {
@@ -884,7 +915,9 @@ namespace SparkLauncher
             for (std::size_t index = 0; index < projects.size(); ++index)
             {
                 const auto& project = projects[index];
-                if (ProjectMatchesFilter(project.name, project.path, project.valid, state.hideMissing, filter))
+                const ProjectPreview preview = app.RecentProjectPreview(index);
+                if (ProjectMatchesFilter(project.name, project.path, project.valid, state.hideMissing, filter,
+                                         state.projectCategory, preview.category))
                 {
                     visible.push_back(index);
                 }
@@ -895,7 +928,7 @@ namespace SparkLauncher
                 requested.kind = project.valid ? RowAction::Kind::Launch : RowAction::Kind::Locate;
                 requested.project = project;
             }
-            Ui::KeyHint("Up / Down   Select     Enter   Open     Ctrl+F   Search     Esc   Clear");
+            DrawGalleryShortcuts("Open");
             std::size_t shown = 0;
             ImGui::BeginChild("##ProjectList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
             for (const std::size_t index : visible)
@@ -908,7 +941,8 @@ namespace SparkLauncher
                 ++shown;
                 ImGui::PushID(project.path.c_str());
                 const bool selected = state.projectNavigation.selected == static_cast<int>(shown - 1);
-                RowAction action = DrawProjectRow(project, state, now, selected);
+                RowAction action =
+                    DrawProjectRow(project, state, now, selected, app.RecentProjectPreview(index).health);
                 if (selected && (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)))
                 {
                     ImGui::SetScrollHereY();
@@ -922,7 +956,7 @@ namespace SparkLauncher
             if (shown == 0)
             {
                 Ui::EmptyState(Ui::Glyph::kMagnifyingGlass, "No matching projects",
-                               "No recent project name or path contains the search text.");
+                               "Try another category or clear the search and missing-project filters.");
             }
             ImGui::EndChild();
 
@@ -1016,10 +1050,12 @@ namespace SparkLauncher
             LauncherViewState& state = app.ViewState();
             const bool searching = GallerySearch("##TemplateSearch", state.templateSearch, state.templateNavigation,
                                                  "Search templates, categories or SDK");
+            DrawGalleryCategories(state.templateCategory, state.templateNavigation);
+            DrawGalleryShortcuts("Name project");
             std::vector<int> visible;
             for (std::size_t index = 0; index < app.Templates().size(); ++index)
             {
-                if (TemplateMatchesFilter(app.Templates()[index], state.templateSearch.data()))
+                if (TemplateMatchesFilter(app.Templates()[index], state.templateSearch.data(), state.templateCategory))
                 {
                     visible.push_back(static_cast<int>(index));
                 }
@@ -1042,10 +1078,16 @@ namespace SparkLauncher
                 app.SelectTemplate(visible[static_cast<std::size_t>(nav.selected)]);
             }
             const ImGuiStyle& style = ImGui::GetStyle();
-            const ImVec2 cardSize(Ui::Em(kCardWidthEm), Ui::Em(kCardHeightEm));
             const float available = ImGui::GetContentRegionAvail().x;
+            const float scale = Ui::ControlScale(Ui::Scale());
             const int columns =
-                std::max(1, static_cast<int>((available + style.ItemSpacing.x) / (cardSize.x + style.ItemSpacing.x)));
+                LauncherLayout::CardGridColumns(available, scale > 0.0f ? Ui::Em(kCardWidthEm) / scale : 0.0f,
+                                                scale > 0.0f ? style.ItemSpacing.x / scale : 0.0f, scale);
+            if (columns == 0)
+            {
+                return false;
+            }
+            const ImVec2 cardSize(std::min(available, Ui::Em(kCardWidthEm)), Ui::Em(kCardHeightEm));
             for (std::size_t position = 0; position < visible.size(); ++position)
             {
                 if (position % static_cast<std::size_t>(columns) != 0)
@@ -1135,7 +1177,6 @@ namespace SparkLauncher
                 return;
             }
             Ui::SubHeader("Template");
-            Ui::KeyHint("Up / Down   Select     Enter   Name project     Ctrl+F   Search     Esc   Clear");
             if (!DrawTemplateGrid(app))
             {
                 return;

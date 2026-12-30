@@ -39,11 +39,15 @@ void GraphicsEngine::RenderForward(const XMMATRIX& viewMatrix, const XMMATRIX& p
 {
     auto& rhi = GetRHI();
     if (!rhi.initialized)
+    {
         return;
+    }
 
     Spark::RHI::IRHICommandList* cmd = rhi.bridge.GetCommandList();
     if (!cmd)
+    {
         return;
+    }
 
     cmd->BeginEvent("ForwardPass");
     ApplyGraphicsState();
@@ -51,7 +55,9 @@ void GraphicsEngine::RenderForward(const XMMATRIX& viewMatrix, const XMMATRIX& p
     for (auto* obj : objects)
     {
         if (!obj || !obj->IsActive() || !obj->IsVisible())
+        {
             continue;
+        }
         obj->Render(viewMatrix, projMatrix);
     }
 
@@ -63,11 +69,15 @@ void GraphicsEngine::RenderDeferred(const XMMATRIX& viewMatrix, const XMMATRIX& 
 {
     auto& rhi = GetRHI();
     if (!rhi.initialized)
+    {
         return;
+    }
 
     Spark::RHI::IRHICommandList* cmd = rhi.bridge.GetCommandList();
     if (!cmd)
+    {
         return;
+    }
 
     cmd->BeginEvent("DeferredPass");
 
@@ -95,11 +105,15 @@ void GraphicsEngine::RenderForwardPlus(const XMMATRIX& viewMatrix, const XMMATRI
 {
     auto& rhi = GetRHI();
     if (!rhi.initialized)
+    {
         return;
+    }
 
     Spark::RHI::IRHICommandList* cmd = rhi.bridge.GetCommandList();
     if (!cmd)
+    {
         return;
+    }
 
     cmd->BeginEvent("ForwardPlusPass");
 
@@ -110,7 +124,9 @@ void GraphicsEngine::RenderForwardPlus(const XMMATRIX& viewMatrix, const XMMATRI
     for (auto* obj : objects)
     {
         if (!obj || !obj->IsActive() || !obj->IsVisible())
+        {
             continue;
+        }
         obj->Render(viewMatrix, projMatrix);
     }
     cmd->EndEvent();
@@ -123,18 +139,24 @@ void GraphicsEngine::FillGBuffer(const std::vector<GameObject*>& objects, const 
 {
     auto& rhi = GetRHI();
     if (!rhi.initialized)
+    {
         return;
+    }
 
     Spark::RHI::IRHICommandList* cmd = rhi.bridge.GetCommandList();
     if (!cmd)
+    {
         return;
+    }
 
     cmd->BeginEvent("GBufferFill");
 
     for (auto* obj : objects)
     {
         if (!obj || !obj->IsActive() || !obj->IsVisible())
+        {
             continue;
+        }
         obj->Render(viewMatrix, projMatrix);
     }
 
@@ -161,7 +183,9 @@ void GraphicsEngine::CullObjects(const std::vector<GameObject*>& objects, const 
         for (auto* obj : objects)
         {
             if (obj && obj->IsActive() && obj->IsVisible())
+            {
                 visibleObjects.push_back(obj);
+            }
         }
     }
     else
@@ -173,14 +197,18 @@ void GraphicsEngine::CullObjects(const std::vector<GameObject*>& objects, const 
         for (auto* obj : objects)
         {
             if (!obj || !obj->IsActive() || !obj->IsVisible())
+            {
                 continue;
+            }
 
             // Sphere-based frustum test
             XMFLOAT3 pos = obj->GetPosition();
             constexpr float boundingRadius = 5.0f;
             const bool visible = Spark::Graphics::D3D11RenderMath::SphereIntersects(planes, pos, boundingRadius);
             if (visible)
+            {
                 visibleObjects.push_back(obj);
+            }
         }
     }
 
@@ -270,8 +298,9 @@ void GraphicsEngine::RenderPostProcessing()
     Spark::RHI::IRHITexture* backBuffer = rhi.initialized ? rhi.bridge.GetBackBuffer() : nullptr;
     Spark::RHI::IRHITexture* hdrScene = rhi.hdrLighting.get();
     if (cmd && device && backBuffer && m_postProcessing && hdrScene && rhi.sceneTarget == hdrScene &&
-        rhi.tonemap.pipeline)
+        rhi.tonemap.pipeline && backBuffer->GetWidth() && backBuffer->GetHeight())
     {
+        m_postProcessing->ValidateSettings();
         const auto& settings = m_postProcessing->GetTonemappingSettings();
         PostProcessConstants constants{};
         constants.screenSize =

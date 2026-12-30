@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include "../Core/Platform.h"
+#include "PostProcessingColor.h"
 
 #ifdef SPARK_PLATFORM_WINDOWS
 #include "Core/Platform.h"
@@ -33,84 +33,13 @@ using Microsoft::WRL::ComPtr;
 
 namespace Spark::Graphics
 {
-
-    // =========================================================================
-    // Tonemapping
-    // =========================================================================
-
-    enum class TonemapOperator : uint8_t
-    {
-        None,     ///< Linear (no tonemapping)
-        Reinhard, ///< Simple Reinhard (L / (1+L))
-        ACES,     ///< Academy Color Encoding System fitted curve
-        Filmic,   ///< Uncharted 2 / Hable filmic curve
-        Neutral,  ///< Khronos PBR Neutral tone mapper
-        AgX,      ///< Troy Sobotka / Filament AgX filmic curve
-        Count
-    };
-
     struct TonemapSettings
     {
         bool enabled = true;
         TonemapOperator op = TonemapOperator::ACES;
-        float exposure = 1.0f; ///< Manual exposure multiplier (pre-tonemap)
+        float exposure = 1.0f;
     };
 
-    // =========================================================================
-    // Auto-Exposure
-    // =========================================================================
-
-    enum class ExposureMode : uint8_t
-    {
-        Fixed,     ///< Manual exposure control
-        Automatic, ///< Histogram-based auto-exposure
-        Count
-    };
-
-    struct AutoExposureSettings
-    {
-        bool enabled = false;
-        ExposureMode mode = ExposureMode::Automatic;
-        float minEV = -2.0f;              ///< Minimum exposure value (EV100)
-        float maxEV = 14.0f;              ///< Maximum exposure value (EV100)
-        float adaptationSpeedUp = 3.0f;   ///< Speed of brightening adaptation
-        float adaptationSpeedDown = 1.0f; ///< Speed of darkening adaptation
-        float compensationEV = 0.0f;      ///< Exposure compensation bias
-        float targetMidGray = 0.18f;      ///< Target middle gray luminance
-    };
-
-    // =========================================================================
-    // Color Grading
-    // =========================================================================
-
-    struct ColorGradingSettings
-    {
-        bool enabled = false;
-
-        // Lift / Gamma / Gain (shadows / midtones / highlights)
-        XMFLOAT3 lift = {0.0f, 0.0f, 0.0f};  ///< Shadow color offset [-1, 1]
-        XMFLOAT3 gamma = {1.0f, 1.0f, 1.0f}; ///< Midtone gamma [0.01, 5]
-        XMFLOAT3 gain = {1.0f, 1.0f, 1.0f};  ///< Highlight multiplier [0, 5]
-
-        // Global adjustments
-        float saturation = 1.0f;  ///< Color saturation [0=grayscale, 2=vivid]
-        float contrast = 1.0f;    ///< Contrast around mid-gray [0.5, 2]
-        float temperature = 0.0f; ///< White balance temperature shift [-1=cool, 1=warm]
-        float tint = 0.0f;        ///< White balance tint [-1=green, 1=magenta]
-    };
-
-    // =========================================================================
-    // Combined Tonemap + Color Grading Effect
-    // =========================================================================
-
-    /**
-     * @brief Combined auto-exposure, tonemapping, and color grading pass
-     *
-     * Executes in a single fullscreen draw:
-     * 1. Compute average luminance (via downsampled luminance reduction)
-     * 2. Adapt exposure over time
-     * 3. Apply exposure, tonemap, then color grade
-     */
     class TonemapColorGrading
     {
       public:
@@ -119,7 +48,27 @@ namespace Spark::Graphics
 
         bool Initialize(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t width, uint32_t height);
         void Shutdown();
-        void Resize(uint32_t width, uint32_t height);
+        // Luminance targets have fixed sizes (128 down to 1), independent of the viewport.
+        void Resize(uint32_t width, uint32_t height) noexcept
+        {
+            if (width && height)
+            {
+                m_width = std::min(width, 16384u);
+                m_height = std::min(height, 16384u);
+            }
+        }
+
+        uint32_t GetWidth() const noexcept { return m_width; }
+        uint32_t GetHeight() const noexcept { return m_height; }
+
+        /// Commit each edited block as a unit, retaining the last good block on invalid input.
+        bool ValidateSettings() noexcept
+        {
+            const bool tone = PostProcessColor::Commit(m_tonemapSettings, m_validTone);
+            const bool grade = PostProcessColor::Commit(m_colorGradingSettings, m_validGrade);
+            const bool exposure = PostProcessColor::Commit(m_autoExposureSettings, m_validExposure);
+            return tone && grade && exposure;
+        }
 
         /**
          * @brief Execute tonemap + color grading on the input HDR texture
@@ -130,6 +79,25 @@ namespace Spark::Graphics
          */
         void Execute(ID3D11ShaderResourceView* inputSRV, ID3D11ShaderResourceView* bloomSRV,
                      ID3D11RenderTargetView* outputRTV, float deltaTime);
+
+
+#ifdef SPARK_PLATFORM_WINDOWS
+        /// Retain a 3D SDR grading LUT. A null view disables sampling.
+        bool SetColorGradingLUT(ID3D11ShaderResourceView* lut) noexcept
+        {
+            if (lut)
+            {
+                D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
+                lut->GetDesc(&desc);
+                if (desc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE3D)
+                {
+                    return false;
+                }
+            }
+            m_colorLUT = lut;
+            return true;
+        }
+#endif
 
         TonemapSettings& GetTonemapSettings() { return m_tonemapSettings; }
         const TonemapSettings& GetTonemapSettings() const { return m_tonemapSettings; }
@@ -162,18 +130,22 @@ namespace Spark::Graphics
             XMFLOAT4 texelSize;      // x=1/w, y=1/h, z=unused, w=unused
         };
 
+        TonemapSettings m_validTone;
+        ColorGradingSettings m_validGrade;
+        AutoExposureSettings m_validExposure;
         TonemapSettings m_tonemapSettings;
         AutoExposureSettings m_autoExposureSettings;
         ColorGradingSettings m_colorGradingSettings;
 
         // Device
+        ComPtr<ID3D11ShaderResourceView> m_colorLUT;
         ID3D11Device* m_device = nullptr;
         ID3D11DeviceContext* m_context = nullptr;
         uint32_t m_width = 0;
         uint32_t m_height = 0;
 
         // Luminance reduction chain (for auto-exposure)
-        static constexpr int kLumMips = 7; // 128→64→32→16→8→4→2→1
+        static constexpr int kLumMips = 8; // 128→64→32→16→8→4→2→1
         ComPtr<ID3D11Texture2D> m_lumTextures[kLumMips];
         ComPtr<ID3D11RenderTargetView> m_lumRTVs[kLumMips];
         ComPtr<ID3D11ShaderResourceView> m_lumSRVs[kLumMips];

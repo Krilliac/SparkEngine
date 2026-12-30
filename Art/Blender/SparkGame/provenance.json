@@ -4,7 +4,7 @@
   "module": "SparkGame",
   "author_script": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "dcb06bf5d3a049202c8cff9fa9ae584fd0cf5bd39c5d303110627b3d02f97b08"
+    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGame/showcase_kit.blend",
-    "sha256": "4ee4110f14ca2e855913c402c323b2d0c08af596061bad58070bff4c0d437fb0",
-    "scene_sha256": "1d794c0c638130a598ebd01f6cf198d6cf133dc67254bca0489484cfa96f3fc9"
+    "sha256": "e0590cc5cda9696d4d09bb59b5ed3947575758ec2559fcefc9be4e0a81340dd3",
+    "scene_sha256": "0598e284c96ab7345e6ec73e0d4195166f10721223277d80cda677af50b5642f"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -400,6 +400,134 @@
           },
           "triangle_count": 12,
           "obj_sha256": "afbd56d01b4969dd49c67439dbd14e73e1f01a14b067019abb4b16ed7e05e660",
+          "mtl_sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
+          "kind": "box",
+          "triangle_cap": 12
+        }
+      }
+    },
+    {
+      "name": "showcase_orrery_monument",
+      "obj_path": "Assets/Models/Showcase/Kit/showcase_orrery_monument.obj",
+      "mtl_path": "Assets/Models/Showcase/Kit/showcase_orrery_monument.mtl",
+      "bounds": {
+        "min": [
+          -2.686792,
+          0.0,
+          -2.103548
+        ],
+        "max": [
+          2.247581,
+          5.78,
+          2.103548
+        ]
+      },
+      "triangle_count": 4964,
+      "obj_sha256": "a1798143ae2c53f7b87bf4a438b70b155ec999b6ad6915cc0467e2671960fc43",
+      "mtl_sha256": "099097719ed77806bb582f3eca09abf5bbc3b1f8e90205147cff48eb4571f659",
+      "triangle_budget": 5200,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Showcase/Kit/showcase_orrery_monument_lod1.obj",
+          "mtl_path": "Assets/Models/Showcase/Kit/showcase_orrery_monument_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.685856,
+              0.0,
+              -2.111667
+            ],
+            "max": [
+              2.246051,
+              5.766764,
+              2.093743
+            ]
+          },
+          "triangle_count": 1984,
+          "obj_sha256": "31c7fa1a344bd0d3a52c456c45ef8b6c005e9e48929c4d6e9aa86d7416cb1bbb",
+          "mtl_sha256": "099097719ed77806bb582f3eca09abf5bbc3b1f8e90205147cff48eb4571f659",
+          "decimate_ratio": 0.4
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Showcase/Kit/showcase_orrery_monument_collision.obj",
+          "mtl_path": "Assets/Models/Showcase/Kit/showcase_orrery_monument_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.691315,
+              0.0,
+              -2.095711
+            ],
+            "max": [
+              2.249616,
+              5.785121,
+              2.108213
+            ]
+          },
+          "triangle_count": 114,
+          "obj_sha256": "10ec1b44d8820e5c8f3d48e152a3f04c80cda1f3299b821752de27a0e07459be",
+          "mtl_sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
+          "kind": "hull",
+          "triangle_cap": 128
+        }
+      }
+    },
+    {
+      "name": "showcase_lighting_arch_pavilion",
+      "obj_path": "Assets/Models/Showcase/Kit/showcase_lighting_arch_pavilion.obj",
+      "mtl_path": "Assets/Models/Showcase/Kit/showcase_lighting_arch_pavilion.mtl",
+      "bounds": {
+        "min": [
+          -4.3,
+          0.0,
+          -1.625
+        ],
+        "max": [
+          4.3,
+          6.3675,
+          1.645
+        ]
+      },
+      "triangle_count": 3916,
+      "obj_sha256": "b4119826efbdcacfc5707b09a531d7eb7cc3bb612869b6292945583f7e14a0c5",
+      "mtl_sha256": "a4f3e36840f055c58ffc4c2d8122b226ab386f2f8dc68f99d94f07f9b7e72a78",
+      "triangle_budget": 4800,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Showcase/Kit/showcase_lighting_arch_pavilion_lod1.obj",
+          "mtl_path": "Assets/Models/Showcase/Kit/showcase_lighting_arch_pavilion_lod1.mtl",
+          "bounds": {
+            "min": [
+              -4.306316,
+              0.0,
+              -1.631316
+            ],
+            "max": [
+              4.306316,
+              6.357084,
+              1.64
+            ]
+          },
+          "triangle_count": 1644,
+          "obj_sha256": "055c99465dce0e6a7c67e3e4e96a5b12308fd6054b8f6385990f49d9b93693f4",
+          "mtl_sha256": "a4f3e36840f055c58ffc4c2d8122b226ab386f2f8dc68f99d94f07f9b7e72a78",
+          "decimate_ratio": 0.42
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Showcase/Kit/showcase_lighting_arch_pavilion_collision.obj",
+          "mtl_path": "Assets/Models/Showcase/Kit/showcase_lighting_arch_pavilion_collision.mtl",
+          "bounds": {
+            "min": [
+              -4.3,
+              0.0,
+              -1.625
+            ],
+            "max": [
+              4.3,
+              6.3675,
+              1.645
+            ]
+          },
+          "triangle_count": 12,
+          "obj_sha256": "44e796a4d3d3dd7e8d190f8f85112e0a5c14c0b4838552bc6b47bec671214c50",
           "mtl_sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
           "kind": "box",
           "triangle_cap": 12

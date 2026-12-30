@@ -3997,6 +3997,14 @@
       ]
     },
     {
+      "source_file": "SparkEngine/Source/Graphics/RHI/OpenGL/LinuxGLContextLoader.h",
+      "classification": "not-a-parser",
+      "justification": "Opens fixed libGL and libEGL sonames with dlopen and resolves EGL or GLX entry points with dlsym. The dynamic linker handles the library format, and this header decodes no input bytes.",
+      "detected_by": [
+        "parser-like-filename"
+      ]
+    },
+    {
       "source_file": "SparkEngine/Source/Graphics/RHI/RHIFactory.h",
       "classification": "delegating-call-site",
       "justification": "Declares LoadPrecompiledShader, implemented in the inventoried RHIFactory.cpp.",

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Player/OWPlayerSystem.h"
+#include "OWLandmarks.h"
 #include <Spark/ITemplateSceneService.h>
 #include <Spark/NativeDiagnostics.h>
 
@@ -236,6 +237,17 @@ namespace OpenWorld
             {
                 Prop(std::format("OpenWorld_Boulder_{}", index++), "Assets/Models/MMO/rock_large.obj",
                      {x, s * 0.24f, z, 0, x * 6, 0, s, s * 0.7f, s}, {0.42f, 0.44f, 0.47f, 1});
+            }
+
+            // Covered foreground shelter, open aqueduct arches and the distant signal spire.
+            for (const auto& prop : OWLandmarks::Layout)
+            {
+                const Pose pose{prop.x, prop.y, prop.z, 0, prop.yaw, 0, prop.scale, prop.scale, prop.scale};
+                const auto id = Prop(prop.name, prop.path, pose, {prop.r, prop.g, prop.b, 1});
+                if (id != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->SetEntityEmissive(m_session, id, prop.emissive);
+                }
             }
 
             Grazer(0, -8, -3);

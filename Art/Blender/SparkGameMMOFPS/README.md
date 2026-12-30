@@ -8,6 +8,7 @@ Twin-barrel emplacements protect an energy gate and a run of perimeter panels.
 depot. Its overview pans across the Sanctuary plateau. Additional meshes use the existing owner
 nonce and lifetime probe. `TFSanctuaryDecor` still places the logistics kit east of the plaza.
 These props add no vehicle simulation, collision bodies or spawn points.
+The twin autocannons cover the approach. An illuminated landing apron and a high radar dish mark the logistics yard.
 
 ## Mesh inventory
 
@@ -21,6 +22,9 @@ These props add no vehicle simulation, collision bodies or spawn points.
 | `defense_turret` | 2 × 1.827 × 2.667 | 908 / 1600 | 308 | hull, 114 / 200 |
 | `energy_barrier` | 3.55 × 1.92 × 0.75 | 344 / 1000 | 116 | box, 12 / 200 |
 | `field_rover` | 2.411 × 2.001 × 4.341 | 1272 / 2200 | 432 | hull, 164 / 200 |
+| `tf_phased_radar_array` | 4.8 × 5.818 × 4.8 | 3024 / 6500 | 1024 | hull, 180 / 200 |
+| `tf_dropship_landing_beacon_pad` | 8.56 × 1.32 × 9.2 | 1776 / 4200 | 590 | hull, 126 / 200 |
+| `tf_twin_aa_turret_emplacement` | 4.8 × 3.843 × 5.845 | 1644 / 4700 | 558 | hull, 142 / 200 |
 
 ## Authoring and validation
 

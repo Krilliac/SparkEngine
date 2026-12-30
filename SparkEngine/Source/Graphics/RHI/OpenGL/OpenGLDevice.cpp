@@ -17,6 +17,7 @@
 #ifdef SPARK_OPENGL_SUPPORT
 
 #include "OpenGLDevice.h"
+#include "LinuxGLContextLoader.h"
 #include "RHIValidation.h"
 #include <limits>
 #include "../RHIFormatUtils.h"
@@ -541,7 +542,7 @@ namespace Spark
                 // Linux: FBO and texture are owned by the GLTexture destructor
             }
 
-            bool GLSwapChain::Present(bool vsync)
+            bool GLSwapChain::Present([[maybe_unused]] bool vsync)
             {
 #if defined(__linux__)
                 if (m_windowed && m_sdlWindow)
@@ -1459,6 +1460,16 @@ namespace Spark
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "GLDevice::Initialize starting");
                 m_debugEnabled = desc.enableDebugLayer;
 
+#if defined(__linux__)
+                const auto& contextApi = LinuxGLContextLoader::Get();
+                if (!contextApi.Error().empty())
+                {
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "OpenGL runtime unavailable: %s",
+                                    contextApi.Error().c_str());
+                    return false;
+                }
+#endif
+
                 // OpenGL requires a current context before any GL calls (including GLAD loading).
                 // Create a temporary hidden window and context to bootstrap GLAD, then tear it down.
                 // The real context is created later by GLSwapChain with the application window.
@@ -1472,13 +1483,13 @@ namespace Spark
                 // making it current would route all rendering to the pbuffer while
                 // SDL_GL_SwapWindow still swaps the window — frames never reach the
                 // screen. Match the GLX branch's detect-and-reuse pattern.
-                if (eglGetCurrentContext() != EGL_NO_CONTEXT)
+                if (contextApi.eglGetCurrentContext() != EGL_NO_CONTEXT)
                 {
                     SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                                    "Existing EGL context detected (SDL2/host-owned) — skipping EGL bootstrap");
-                    m_bootstrapDisplay = eglGetCurrentDisplay();
-                    m_bootstrapContext = eglGetCurrentContext();
-                    m_bootstrapSurface = eglGetCurrentSurface(EGL_DRAW);
+                    m_bootstrapDisplay = contextApi.eglGetCurrentDisplay();
+                    m_bootstrapContext = contextApi.eglGetCurrentContext();
+                    m_bootstrapSurface = contextApi.eglGetCurrentSurface(EGL_DRAW);
                     m_ownsEglContext = false; // host owns this context
                     if (!gladLoadGL())
                     {
@@ -1502,7 +1513,8 @@ namespace Spark
                 }
 
                 // EGL headless bootstrap — works with Mesa llvmpipe, no X11/GPU required
-                m_bootstrapDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+                m_ownsEglContext = true;
+                m_bootstrapDisplay = contextApi.eglGetDisplay(EGL_DEFAULT_DISPLAY);
                 if (m_bootstrapDisplay == EGL_NO_DISPLAY)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglGetDisplay failed");
@@ -1511,21 +1523,22 @@ namespace Spark
 
                 EGLint major = 0;
                 EGLint minor = 0;
-                if (!eglInitialize(m_bootstrapDisplay, &major, &minor))
+                if (!contextApi.eglInitialize(m_bootstrapDisplay, &major, &minor))
                 {
                     // EGL_DEFAULT_DISPLAY needs X11/Wayland. With no display server (CI, containers)
                     // Mesa's surfaceless platform still provides llvmpipe for FBO-only rendering.
-                    const EGLint defaultError = eglGetError();
+                    const EGLint defaultError = contextApi.eglGetError();
                     auto getPlatformDisplay = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
-                        eglGetProcAddress("eglGetPlatformDisplayEXT"));
+                        contextApi.eglGetProcAddress("eglGetPlatformDisplayEXT"));
                     m_bootstrapDisplay = getPlatformDisplay ? getPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA,
                                                                                  EGL_DEFAULT_DISPLAY, nullptr)
                                                             : EGL_NO_DISPLAY;
-                    if (m_bootstrapDisplay == EGL_NO_DISPLAY || !eglInitialize(m_bootstrapDisplay, &major, &minor))
+                    if (m_bootstrapDisplay == EGL_NO_DISPLAY ||
+                        !contextApi.eglInitialize(m_bootstrapDisplay, &major, &minor))
                     {
                         SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                                         "eglInitialize failed: 0x%x (default display), 0x%x (surfaceless)",
-                                        defaultError, eglGetError());
+                                        defaultError, contextApi.eglGetError());
                         m_bootstrapDisplay = EGL_NO_DISPLAY;
                         return false;
                     }
@@ -1535,11 +1548,11 @@ namespace Spark
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "EGL %d.%d initialized", major, minor);
 
                 // Request an OpenGL context (not OpenGL ES)
-                if (!eglBindAPI(EGL_OPENGL_API))
+                if (!contextApi.eglBindAPI(EGL_OPENGL_API))
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglBindAPI(EGL_OPENGL_API) failed: 0x%x",
-                                    eglGetError());
-                    eglTerminate(m_bootstrapDisplay);
+                                    contextApi.eglGetError());
+                    DestroyLinuxContext();
                     return false;
                 }
 
@@ -1560,11 +1573,12 @@ namespace Spark
 
                 EGLConfig config;
                 EGLint numConfigs = 0;
-                if (!eglChooseConfig(m_bootstrapDisplay, configAttribs, &config, 1, &numConfigs) || numConfigs == 0)
+                if (!contextApi.eglChooseConfig(m_bootstrapDisplay, configAttribs, &config, 1, &numConfigs) ||
+                    numConfigs == 0)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglChooseConfig failed: 0x%x (configs=%d)",
-                                    eglGetError(), numConfigs);
-                    eglTerminate(m_bootstrapDisplay);
+                                    contextApi.eglGetError(), numConfigs);
+                    DestroyLinuxContext();
                     return false;
                 }
 
@@ -1577,11 +1591,12 @@ namespace Spark
                 };
                 // clang-format on
 
-                m_bootstrapSurface = eglCreatePbufferSurface(m_bootstrapDisplay, config, pbufferAttribs);
+                m_bootstrapSurface = contextApi.eglCreatePbufferSurface(m_bootstrapDisplay, config, pbufferAttribs);
                 if (m_bootstrapSurface == EGL_NO_SURFACE)
                 {
                     SPARK_LOG_WARN(Spark::LogCategory::Graphics,
-                                   "eglCreatePbufferSurface failed: 0x%x — trying surfaceless", eglGetError());
+                                   "eglCreatePbufferSurface failed: 0x%x — trying surfaceless",
+                                   contextApi.eglGetError());
                     // Surfaceless context is fine for FBO-only rendering
                     m_bootstrapSurface = EGL_NO_SURFACE;
                 }
@@ -1598,23 +1613,22 @@ namespace Spark
                 };
                 // clang-format on
 
-                m_bootstrapContext = eglCreateContext(m_bootstrapDisplay, config, EGL_NO_CONTEXT, contextAttribs);
+                m_bootstrapContext =
+                    contextApi.eglCreateContext(m_bootstrapDisplay, config, EGL_NO_CONTEXT, contextAttribs);
                 if (m_bootstrapContext == EGL_NO_CONTEXT)
                 {
-                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglCreateContext failed: 0x%x", eglGetError());
-                    if (m_bootstrapSurface != EGL_NO_SURFACE)
-                        eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
-                    eglTerminate(m_bootstrapDisplay);
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglCreateContext failed: 0x%x",
+                                    contextApi.eglGetError());
+                    DestroyLinuxContext();
                     return false;
                 }
 
-                if (!eglMakeCurrent(m_bootstrapDisplay, m_bootstrapSurface, m_bootstrapSurface, m_bootstrapContext))
+                if (!contextApi.eglMakeCurrent(m_bootstrapDisplay, m_bootstrapSurface, m_bootstrapSurface,
+                                               m_bootstrapContext))
                 {
-                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglMakeCurrent failed: 0x%x", eglGetError());
-                    eglDestroyContext(m_bootstrapDisplay, m_bootstrapContext);
-                    if (m_bootstrapSurface != EGL_NO_SURFACE)
-                        eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
-                    eglTerminate(m_bootstrapDisplay);
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "eglMakeCurrent failed: 0x%x",
+                                    contextApi.eglGetError());
+                    DestroyLinuxContext();
                     return false;
                 }
 
@@ -1623,12 +1637,12 @@ namespace Spark
                 // If an OpenGL context is already current (e.g. SDL2 created it), skip the GLX bootstrap.
                 // This is the normal case when running in SDL2 windowed mode — SDL2 creates the GL context
                 // and we just need to load GLAD and continue.
-                if (glXGetCurrentContext() != nullptr)
+                if (contextApi.glXGetCurrentContext() != nullptr)
                 {
                     SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                                    "Existing GLX context detected (SDL2) — skipping GLX bootstrap");
                     m_glxDisplay = XOpenDisplay(nullptr);
-                    m_glxContext = glXGetCurrentContext();
+                    m_glxContext = contextApi.glXGetCurrentContext();
                     m_ownsGLXContext = false; // SDL2 owns this context
                     // Load GLAD using the existing context
                     if (!gladLoadGL())
@@ -1677,12 +1691,14 @@ namespace Spark
 
                 int fbCount = 0;
                 GLXFBConfig* fbConfigs =
-                    glXChooseFBConfig(bootstrapDpy, DefaultScreen(bootstrapDpy), fbAttribs, &fbCount);
+                    contextApi.glXChooseFBConfig(bootstrapDpy, DefaultScreen(bootstrapDpy), fbAttribs, &fbCount);
                 if (!fbConfigs || fbCount == 0)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "glXChooseFBConfig failed — no suitable config");
                     if (fbConfigs)
+                    {
                         XFree(fbConfigs);
+                    }
                     XCloseDisplay(bootstrapDpy);
                     return false;
                 }
@@ -1696,11 +1712,11 @@ namespace Spark
                 };
                 // clang-format on
 
-                GLXPbuffer bootstrapPbuffer = glXCreatePbuffer(bootstrapDpy, fbConfigs[0], pbAttribs);
+                GLXPbuffer bootstrapPbuffer = contextApi.glXCreatePbuffer(bootstrapDpy, fbConfigs[0], pbAttribs);
 
                 // Try to create a GL 4.5 Core context via ARB extension
                 auto glXCreateContextAttribsARB = reinterpret_cast<PFNGLXCREATECONTEXTATTRIBSARBPROC>(
-                    glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXCreateContextAttribsARB")));
+                    contextApi.glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXCreateContextAttribsARB")));
 
                 GLXContext bootstrapCtx = nullptr;
                 if (glXCreateContextAttribsARB)
@@ -1722,10 +1738,10 @@ namespace Spark
                 if (!bootstrapCtx)
                 {
                     // Fallback: legacy context (may give a Compatibility Profile)
-                    XVisualInfo* vi = glXGetVisualFromFBConfig(bootstrapDpy, fbConfigs[0]);
+                    XVisualInfo* vi = contextApi.glXGetVisualFromFBConfig(bootstrapDpy, fbConfigs[0]);
                     if (vi)
                     {
-                        bootstrapCtx = glXCreateContext(bootstrapDpy, vi, nullptr, 1 /*direct*/);
+                        bootstrapCtx = contextApi.glXCreateContext(bootstrapDpy, vi, nullptr, 1 /*direct*/);
                         XFree(vi);
                     }
                 }
@@ -1735,16 +1751,21 @@ namespace Spark
                 if (!bootstrapCtx)
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "Failed to create GLX bootstrap context");
-                    glXDestroyPbuffer(bootstrapDpy, bootstrapPbuffer);
+                    contextApi.glXDestroyPbuffer(bootstrapDpy, bootstrapPbuffer);
                     XCloseDisplay(bootstrapDpy);
                     return false;
                 }
 
-                glXMakeCurrent(bootstrapDpy, bootstrapPbuffer, bootstrapCtx);
                 m_glxDisplay = bootstrapDpy;
                 m_glxContext = bootstrapCtx;
                 m_glxPbuffer = bootstrapPbuffer;
                 m_ownsGLXContext = true; // We created this context
+                if (!contextApi.glXMakeCurrent(bootstrapDpy, bootstrapPbuffer, bootstrapCtx))
+                {
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "glXMakeCurrent failed");
+                    DestroyLinuxContext();
+                    return false;
+                }
 
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                                "GLX bootstrap context created (software rendering via Xvfb)");
@@ -1885,17 +1906,8 @@ namespace Spark
                 if (!gladLoadGL() || !HasRequiredGLVersion())
                 {
                     SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "gladLoadGL failed — no valid GL context");
-#if defined(__linux__) && defined(SPARK_EGL_SUPPORT)
-                    eglMakeCurrent(m_bootstrapDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-                    eglDestroyContext(m_bootstrapDisplay, m_bootstrapContext);
-                    if (m_bootstrapSurface != EGL_NO_SURFACE)
-                        eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
-                    eglTerminate(m_bootstrapDisplay);
-#elif defined(__linux__) && !defined(SPARK_EGL_SUPPORT)
-                    glXMakeCurrent(m_glxDisplay, 0, nullptr);
-                    glXDestroyContext(m_glxDisplay, m_glxContext);
-                    glXDestroyPbuffer(m_glxDisplay, m_glxPbuffer);
-                    XCloseDisplay(m_glxDisplay);
+#if defined(__linux__)
+                    DestroyLinuxContext();
 #elif defined(_WIN32)
                     DestroyWGLContext();
 #endif
@@ -1971,7 +1983,9 @@ namespace Spark
                 // calls it again. Without this guard we log "GLDevice::Shutdown" twice and
                 // risk re-closing the GLX display on ownership paths.
                 if (m_shutdownCalled)
+                {
                     return;
+                }
                 m_shutdownCalled = true;
                 SPARK_LOG_INFO(Spark::LogCategory::Graphics, "GLDevice::Shutdown");
                 // Phase Z Theme 3B: release transient allocator buffers before
@@ -1979,48 +1993,74 @@ namespace Spark
                 m_transientBuffers.Shutdown(this);
                 m_immediateCommandList.reset();
 
-#if defined(__linux__) && !defined(SPARK_EGL_SUPPORT)
+#if defined(__linux__)
+                DestroyLinuxContext();
+#elif defined(_WIN32)
+                DestroyWGLContext();
+#endif
+            }
+
+#if defined(__linux__)
+            void GLDevice::DestroyLinuxContext()
+            {
+#ifndef SPARK_EGL_SUPPORT
                 if (m_glxDisplay)
                 {
                     if (m_ownsGLXContext)
                     {
+                        const auto& contextApi = LinuxGLContextLoader::Get();
                         // Only destroy resources we created (GLX bootstrap path).
                         // When SDL2 created the context, SDL2 owns it and will destroy it.
-                        glXMakeCurrent(m_glxDisplay, 0, nullptr);
                         if (m_glxContext)
-                            glXDestroyContext(m_glxDisplay, m_glxContext);
+                        {
+                            if (contextApi.glXGetCurrentContext() == m_glxContext)
+                            {
+                                contextApi.glXMakeCurrent(m_glxDisplay, 0, nullptr);
+                            }
+                            contextApi.glXDestroyContext(m_glxDisplay, m_glxContext);
+                        }
                         if (m_glxPbuffer)
-                            glXDestroyPbuffer(m_glxDisplay, m_glxPbuffer);
+                        {
+                            contextApi.glXDestroyPbuffer(m_glxDisplay, m_glxPbuffer);
+                        }
                     }
                     XCloseDisplay(m_glxDisplay);
                     m_glxDisplay = nullptr;
                     m_glxContext = nullptr;
                     m_glxPbuffer = 0;
                 }
-#elif defined(__linux__) && defined(SPARK_EGL_SUPPORT)
+#else
                 if (m_bootstrapDisplay != EGL_NO_DISPLAY)
                 {
                     if (m_ownsEglContext)
                     {
+                        const auto& contextApi = LinuxGLContextLoader::Get();
                         // Only destroy resources we created (EGL bootstrap path).
                         // When the host (SDL2) created the context, it owns it and
                         // will destroy it — we must not call eglTerminate on a
                         // display we didn't initialize.
-                        eglMakeCurrent(m_bootstrapDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
                         if (m_bootstrapContext != EGL_NO_CONTEXT)
-                            eglDestroyContext(m_bootstrapDisplay, m_bootstrapContext);
+                        {
+                            if (contextApi.eglGetCurrentContext() == m_bootstrapContext)
+                            {
+                                contextApi.eglMakeCurrent(m_bootstrapDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                                                          EGL_NO_CONTEXT);
+                            }
+                            contextApi.eglDestroyContext(m_bootstrapDisplay, m_bootstrapContext);
+                        }
                         if (m_bootstrapSurface != EGL_NO_SURFACE)
-                            eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
-                        eglTerminate(m_bootstrapDisplay);
+                        {
+                            contextApi.eglDestroySurface(m_bootstrapDisplay, m_bootstrapSurface);
+                        }
+                        contextApi.eglTerminate(m_bootstrapDisplay);
                     }
                     m_bootstrapDisplay = EGL_NO_DISPLAY;
                     m_bootstrapContext = EGL_NO_CONTEXT;
                     m_bootstrapSurface = EGL_NO_SURFACE;
                 }
-#elif defined(_WIN32)
-                DestroyWGLContext();
 #endif
             }
+#endif
 
 #if defined(_WIN32)
             void GLDevice::DestroyWGLContext()

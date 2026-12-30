@@ -502,6 +502,8 @@ namespace Spark
                 void QueryCapabilities();
 #if defined(_WIN32)
                 void DestroyWGLContext();
+#elif defined(__linux__)
+                void DestroyLinuxContext();
 #endif
                 std::string PrepareGLSLSource(const RHIShaderDesc& desc) const;
 

@@ -13,6 +13,7 @@
 #include "Spark/IEngineContext.h"
 #include "Enums/RacingEnums.h"
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace Racing
@@ -117,6 +118,7 @@ namespace Racing
         float m_cinematicAngle = 0.0f;
         float m_shakePhase = 0.0f;
         ::World* m_cameraWorld{nullptr};
+        std::shared_ptr<bool> m_cameraAlive;
         uint32_t m_cameraEntity{UINT32_MAX};
         Spark::TemplateSceneSessionId m_cameraSession{Spark::InvalidTemplateSceneSession};
         float m_cameraFov{0.0f};

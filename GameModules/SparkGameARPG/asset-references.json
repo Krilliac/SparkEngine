@@ -4,6 +4,24 @@
   "description": "Crypt props, sanctuary landmarks, knight and sentinel actor meshes, floor and music used by SparkGameARPG. Each entry records the asset hash and provenance rule.",
   "references": [
     {
+      "path": "Assets/Models/ARPG/Kit/arpg_chained_reliquary_throne.obj",
+      "sha256": "6fd96ea37daed5bb71f6131ad828a6b717de7e458834bca85ccc764bded63128",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/ARPG/Kit/arpg_ossuary_archway.obj",
+      "sha256": "fd639578e9c098216f33bea6f95bf880117a35044463b7389a24640f54d18018",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/ARPG/Kit/arpg_runic_ritual_dais.obj",
+      "sha256": "8843b398c4490602d689aa4dfba4b6482fb44a3e5e8f1e771be0801b0d292f46",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
       "path": "Assets/Models/ARPG/Kit/boss_dais.obj",
       "sha256": "c9635f43f12e98b185c93758b653ed9bd420b151309e042168129829ec0fb074",
       "kind": "Blender kit prop (OBJ + MTL)",

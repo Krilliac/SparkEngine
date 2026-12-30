@@ -11,6 +11,7 @@
 #ifdef SPARK_PLATFORM_WINDOWS
 
 #include "LightingSystem.h"
+#include "ShadowCascadeMath.h"
 #include "../Utils/LogMacros.h"
 
 #include <windows.h>
@@ -57,7 +58,6 @@ void LightingSystem::CullLights(const XMMATRIX& viewMatrix, const XMMATRIX& proj
     // Normalize all planes
     for (int i = 0; i < 6; ++i)
     {
-        XMVECTOR planeVec = XMLoadFloat4(&planes[i]);
         XMVECTOR normalLength = XMVector3Length(XMVectorSet(planes[i].x, planes[i].y, planes[i].z, 0.0f));
         float len = XMVectorGetX(normalLength);
         if (len > 0.0f)
@@ -119,42 +119,42 @@ void LightingSystem::CullLights(const XMMATRIX& viewMatrix, const XMMATRIX& proj
 
 void LightingSystem::CalculateCSMSplits(float nearPlane, float farPlane, CascadedShadowMap& csm)
 {
+    Spark::Graphics::SanitizeDepthRange(nearPlane, farPlane);
+    csm.cascadeCount = std::clamp(csm.cascadeCount, 1u, static_cast<uint32_t>(CascadedShadowMap::MAX_CASCADES));
+    csm.splitLambda = std::isfinite(csm.splitLambda) ? std::clamp(csm.splitLambda, 0.0f, 1.0f) : 0.5f;
     csm.splitDistances.clear();
     csm.splitDistances.resize(csm.cascadeCount + 1);
 
     for (uint32_t i = 0; i < csm.cascadeCount; ++i)
     {
         float p = static_cast<float>(i + 1) / static_cast<float>(csm.cascadeCount);
-        float log = nearPlane * std::pow(farPlane / nearPlane, p);
-        float uniform = nearPlane + (farPlane - nearPlane) * p;
-        float d = csm.splitLambda * (log - uniform) + uniform;
-        csm.splitDistances[i + 1] = d;
+        csm.splitDistances[i + 1] = Spark::Graphics::CascadeSplit(nearPlane, farPlane, p, csm.splitLambda);
     }
 
     csm.splitDistances[0] = nearPlane;
+    csm.splitDistances.back() = farPlane;
 }
 
 XMMATRIX LightingSystem::CalculateLightMatrix(const Light& light, const XMMATRIX& viewMatrix, float nearPlane,
-                                              float farPlane)
+                                              float farPlane, uint32_t shadowResolution)
 {
     // For non-directional lights, use the basic light matrix
     if (light.GetType() != LightType::Directional)
     {
         return light.GetLightMatrix();
     }
+    Spark::Graphics::SanitizeDepthRange(nearPlane, farPlane);
 
     // For directional lights, compute a tight-fitting orthographic projection
     // that encompasses the view frustum slice [nearPlane, farPlane].
 
-    // Step 1: Build the inverse view-projection for the frustum slice
-    // Use a temporary projection matrix matching the slice
-    // We assume a symmetric perspective projection; extract aspect and fov
-    // from the current projection indirectly, but we only need the 8 frustum
-    // corners in world space. We reconstruct them from the inverse view matrix
-    // and the near/far distances with a standard FPS FOV.
-
-    // Compute the 8 corners of the frustum slice in world space
-    // NDC corners: x,y in {-1,+1}, z in {0,1} (LH)
+    // Keep camera translation out of the footprint. Adding it to every corner
+    // before subtraction makes the measured extent jitter at large world offsets.
+    const float determinant = XMVectorGetX(XMMatrixDeterminant(viewMatrix));
+    if (!std::isfinite(determinant) || std::abs(determinant) < 1e-8f)
+    {
+        return XMMatrixIdentity();
+    }
     XMMATRIX invView = XMMatrixInverse(nullptr, viewMatrix);
 
     // Extract forward, right, up from the inverse view matrix
@@ -172,8 +172,8 @@ XMMATRIX LightingSystem::CalculateLightMatrix(const Light& light, const XMMATRIX
     float farHeight = 2.0f * farPlane * std::tan(fovY * 0.5f);
     float farWidth = farHeight * aspect;
 
-    XMVECTOR nearCenter = XMVectorAdd(camPos, XMVectorScale(camForward, nearPlane));
-    XMVECTOR farCenter = XMVectorAdd(camPos, XMVectorScale(camForward, farPlane));
+    XMVECTOR nearCenter = XMVectorScale(camForward, nearPlane);
+    XMVECTOR farCenter = XMVectorScale(camForward, farPlane);
 
     // Compute the 8 frustum corners
     XMVECTOR frustumCorners[8];
@@ -196,30 +196,13 @@ XMMATRIX LightingSystem::CalculateLightMatrix(const Light& light, const XMMATRIX
     frustumCorners[7] = XMVectorAdd(
         farCenter, XMVectorAdd(XMVectorScale(camUp, -farHeight * 0.5f), XMVectorScale(camRight, farWidth * 0.5f)));
 
-    // Step 2: Compute the frustum centroid
-    XMVECTOR centroid = XMVectorZero();
-    for (int i = 0; i < 8; ++i)
-    {
-        centroid = XMVectorAdd(centroid, frustumCorners[i]);
-    }
-    centroid = XMVectorScale(centroid, 1.0f / 8.0f);
-
-    // Step 3: Build the light view matrix looking at the centroid
+    // Fixed world-space origin is essential: a centroid-following XY origin
+    // would cancel projection snapping as the camera moves between texels.
     const XMFLOAT3& lightDir = light.GetDirection();
-    XMVECTOR lightDirVec = XMVector3Normalize(XMLoadFloat3(&lightDir));
-
-    // Place the light far enough back along the light direction
-    XMVECTOR lightPos = XMVectorSubtract(centroid, XMVectorScale(lightDirVec, farPlane));
-
-    XMVECTOR lightUp = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
-    // If light direction is nearly parallel to up, choose a different up vector
-    if (std::abs(XMVectorGetX(XMVector3Dot(lightDirVec, lightUp))) > 0.99f)
-    {
-        lightUp = XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);
-    }
-
-    XMVECTOR lightTarget = XMVectorAdd(lightPos, lightDirVec);
-    XMMATRIX lightView = XMMatrixLookAtLH(lightPos, lightTarget, lightUp);
+    const auto basis = Spark::Graphics::BuildLightBasis({lightDir.x, lightDir.y, lightDir.z});
+    const XMVECTOR lightDirVec = XMVectorSet(basis.forward[0], basis.forward[1], basis.forward[2], 0.0f);
+    const XMVECTOR lightUp = XMVectorSet(basis.up[0], basis.up[1], basis.up[2], 0.0f);
+    const XMMATRIX lightView = XMMatrixLookAtLH(XMVectorZero(), lightDirVec, lightUp);
 
     // Step 4: Transform frustum corners into light space and find AABB
     float minX = FLT_MAX, maxX = -FLT_MAX;
@@ -242,11 +225,20 @@ XMMATRIX LightingSystem::CalculateLightMatrix(const Light& light, const XMMATRIX
     }
 
     // Expand the Z range to capture shadow casters behind the camera frustum
-    float zRange = maxZ - minZ;
-    minZ -= zRange * 0.5f;
+    const XMVECTOR origin = XMVector3TransformCoord(camPos, lightView);
+    const float zRange = maxZ - minZ;
+    minZ += XMVectorGetZ(origin) - zRange * 0.5f;
+    maxZ += XMVectorGetZ(origin);
 
-    // Step 5: Build an orthographic projection from the light-space AABB
-    XMMATRIX lightProj = XMMatrixOrthographicOffCenterLH(minX, maxX, minY, maxY, minZ, maxZ);
+    const auto bounds = Spark::Graphics::SnapOrthographicBounds(minX, maxX, minY, maxY, shadowResolution,
+                                                                XMVectorGetX(origin), XMVectorGetY(origin));
+    if (!std::isfinite(minZ) || !std::isfinite(maxZ) || maxZ <= minZ)
+    {
+        minZ = -farPlane;
+        maxZ = farPlane;
+    }
+    XMMATRIX lightProj =
+        XMMatrixOrthographicOffCenterLH(bounds.minX, bounds.maxX, bounds.minY, bounds.maxY, minZ, maxZ);
 
     return XMMatrixMultiply(lightView, lightProj);
 }

@@ -606,6 +606,53 @@ namespace Spark::Ui
         return changed;
     }
 
+    bool DrawQuickChips(std::span<QuickFilterChip> chips, bool exclusive)
+    {
+        const auto& style = ImGui::GetStyle();
+        ChipFlow flow{ImGui::GetContentRegionAvail().x, style.ItemSpacing.x};
+        const float padding = 2.0f * style.FramePadding.x;
+        std::optional<std::size_t> clicked;
+        for (std::size_t i = 0; i < chips.size(); ++i)
+        {
+            const auto& chip = chips[i];
+            if (chip.label.empty() || !(flow.width > padding))
+            {
+                continue;
+            }
+            // A visible mark also conveys selection when the accent cannot be distinguished.
+            // Reserve the mark on inactive buttons too, so clicking does not reflow the row.
+            const float mark = ImGui::CalcTextSize("+ ").x;
+            const std::string shown = FitTextToWidth(chip.label, flow.width - padding - mark);
+            if (shown.empty())
+            {
+                continue;
+            }
+            const float width = std::ceil(ImGui::CalcTextSize(shown.c_str()).x + padding + mark);
+            const auto x = flow.Place(width);
+            if (!x)
+            {
+                continue;
+            }
+            if (*x > 0)
+            {
+                ImGui::SameLine();
+            }
+            ImGui::PushID(static_cast<int>(i));
+            const std::string label = (chip.active ? "+ " + shown : shown) + "###QuickChip";
+            const ImVec2 size(width, 0);
+            if (chip.active ? PrimaryButton(label.c_str(), size) : SecondaryButton(label.c_str(), size))
+            {
+                clicked = i;
+            }
+            if (shown != chip.label && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+            {
+                ImGui::SetTooltip("%s", std::string(chip.label).c_str());
+            }
+            ImGui::PopID();
+        }
+        return clicked && ToggleChip(chips, *clicked, exclusive);
+    }
+
     void ToolbarSeparator()
     {
         ImGui::SameLine();

@@ -62,6 +62,12 @@ namespace Spark
         /// Suffix of the retained last-good copy written next to each slot file.
         constexpr const char* kSaveBackupSuffix = ".bak";
 
+        // Keep save paths strictly UTF-8 on Windows, with no legacy code-page fallback.
+        fs::path NativeSavePath(const std::string& path)
+        {
+            return fs::path(std::u8string(path.begin(), path.end()));
+        }
+
         bool IsAsciiSlotChar(char c) noexcept
         {
             return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
@@ -75,7 +81,7 @@ namespace Spark
             }
             try
             {
-                const fs::path dirPath = fs::u8path(saveDir);
+                const fs::path dirPath = NativeSavePath(saveDir);
                 if (SaveFileDurability::HasUnsafePathComponents(dirPath, /*rejectTraversalSegments=*/true))
                 {
                     return false;
@@ -100,7 +106,7 @@ namespace Spark
             }
             try
             {
-                const fs::path nativePath = fs::u8path(filepath);
+                const fs::path nativePath = NativeSavePath(filepath);
                 if (SaveFileDurability::HasUnsafePathComponents(nativePath, /*rejectTraversalSegments=*/true))
                 {
                     return false;
@@ -259,7 +265,7 @@ namespace Spark
                                operation, filepath.c_str());
                 return false;
             }
-            const fs::path nativeFilepath = fs::u8path(filepath);
+            const fs::path nativeFilepath = NativeSavePath(filepath);
             std::error_code statusError;
             const fs::file_status fileStatus = fs::symlink_status(nativeFilepath, statusError);
             if (statusError || fileStatus.type() != fs::file_type::regular)
@@ -356,7 +362,7 @@ namespace Spark
                 {
                     return false;
                 }
-                const fs::path nativeFilepath = fs::u8path(filepath);
+                const fs::path nativeFilepath = NativeSavePath(filepath);
                 std::error_code statusError;
                 if (fs::symlink_status(nativeFilepath, statusError).type() != fs::file_type::regular || statusError)
                 {
@@ -1114,7 +1120,7 @@ namespace Spark
         m_saveDirectory = saveDirectory;
         try
         {
-            const fs::path dirPath = fs::u8path(m_saveDirectory);
+            const fs::path dirPath = NativeSavePath(m_saveDirectory);
             fs::create_directories(dirPath);
             if (!fs::is_directory(fs::symlink_status(dirPath)) || !IsConfinedSaveDirectory(m_saveDirectory))
             {
@@ -1304,8 +1310,8 @@ namespace Spark
             // would destroy the only recoverable revision even when the primary remove
             // fails (locked file, permission denied) and DeleteSave reports "nothing was
             // deleted".
-            const fs::path nativePath = fs::u8path(path);
-            const fs::path nativeBackupPath = fs::u8path(backupPath);
+            const fs::path nativePath = NativeSavePath(path);
+            const fs::path nativeBackupPath = NativeSavePath(backupPath);
             if (fs::exists(fs::symlink_status(nativePath)) && !fs::remove(nativePath))
             {
                 return false;
@@ -1391,7 +1397,7 @@ namespace Spark
             };
 
             std::vector<std::string> retainedSlots;
-            for (const auto& entry : fs::directory_iterator(fs::u8path(m_saveDirectory)))
+            for (const auto& entry : fs::directory_iterator(NativeSavePath(m_saveDirectory)))
             {
                 const fs::path& entryPath = entry.path();
                 if (SaveFileDurability::IsLinkOrReparsePoint(entryPath))
@@ -1503,7 +1509,7 @@ namespace Spark
             return false;
         }
         std::error_code statusError;
-        if (fs::symlink_status(fs::u8path(path), statusError).type() == fs::file_type::regular && !statusError)
+        if (fs::symlink_status(NativeSavePath(path), statusError).type() == fs::file_type::regular && !statusError)
         {
             return true;
         }
@@ -1518,7 +1524,8 @@ namespace Spark
             return false;
         }
         std::error_code backupError;
-        return fs::symlink_status(fs::u8path(backupPath), backupError).type() == fs::file_type::regular && !backupError;
+        return fs::symlink_status(NativeSavePath(backupPath), backupError).type() == fs::file_type::regular &&
+               !backupError;
     }
 
     SaveData SaveSystem::SerializeWorld(World& world, const SaveMetadata& metadata) const
@@ -1907,7 +1914,7 @@ namespace Spark
             // SetSaveDirectory() promises the directory is created on the next Save.
             // Without this the temp-file open failed and every Save returned false with
             // a misleading "cannot open temp file" error.
-            const std::filesystem::path outputPath = std::filesystem::u8path(filepath);
+            const std::filesystem::path outputPath = NativeSavePath(filepath);
             if (outputPath.has_parent_path())
             {
                 if (SaveFileDurability::PathContainsLinkOrReparseEscape(outputPath.parent_path()))
@@ -1929,8 +1936,8 @@ namespace Spark
             // (prevents corruption on crash). The staging file is created exclusively and
             // never through a link planted at its predictable name.
             const std::string tmpPath = filepath + ".tmp";
-            const std::filesystem::path nativeTmpPath = std::filesystem::u8path(tmpPath);
-            const std::filesystem::path nativeBackupPath = std::filesystem::u8path(filepath + kSaveBackupSuffix);
+            const std::filesystem::path nativeTmpPath = NativeSavePath(tmpPath);
+            const std::filesystem::path nativeBackupPath = NativeSavePath(filepath + kSaveBackupSuffix);
 
             // WriteStagingFile removes the staging file it created when it fails.
             std::error_code ec;
@@ -2051,14 +2058,14 @@ namespace Spark
             SPARK_LOG_WARN(Spark::LogCategory::Core, "Save system error (WriteToFile): %s", e.what());
             // Clean up temp file on failure
             std::error_code ec;
-            std::filesystem::remove(std::filesystem::u8path(filepath + ".tmp"), ec);
+            std::filesystem::remove(NativeSavePath(filepath + ".tmp"), ec);
             return false;
         }
         catch (...)
         {
             SPARK_LOG_WARN(Spark::LogCategory::Core, "Save system: unknown exception in WriteToFile");
             std::error_code ec;
-            std::filesystem::remove(std::filesystem::u8path(filepath + ".tmp"), ec);
+            std::filesystem::remove(NativeSavePath(filepath + ".tmp"), ec);
             return false;
         }
     }

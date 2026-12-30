@@ -41,6 +41,17 @@ upgrade state on the right. It switches to objective and restart art for victory
 
 See the SparkEngine root license and the package asset provenance files.
 
+## Showcase tour
+
+Press **F2** to visit Supply Cache, Sensor Station, and Uplink Dais in order.
+The fourth press resumes the regular camera and simulation. The six display props stay in the scene until unload.
+Use `GetShowcase()` for the authored poses and atmosphere, and `GetShowcaseView()` and `GetShowcaseSeconds()`
+to inspect the active shot and its elapsed time.
+
+For the textured floor, badge, and entry cue, run
+`python tools/pbr/stage_showcase.py TopDownStarter <new-project-directory>` from the engine checkout.
+Build the new copy against SDK 17. The source template can run the tour without the shared media.
+
 ## Runtime asset sheet
 
 `Assets/top_down_runtime_sheet.png` is the normalized 3x3 sprite sheet used by the live status HUD. `Assets/runtime_sheet.json` gives nine stable, named 418x418 source rectangles with transparent gutters. The larger atlas remains concept and reference art; sheet consumers should use the descriptor rather than guessing coordinates.

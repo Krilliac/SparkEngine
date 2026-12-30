@@ -6,6 +6,7 @@
 #include "EntityReplicator.h"
 #include "../../Utils/Validate.h"
 
+#include <bit>
 #include <cstring>
 #include <limits>
 
@@ -168,56 +169,53 @@ namespace Spark::Net
 
     bool EntityReplicator::ProcessIncoming(const std::vector<uint8_t>& buffer, size_t& offset)
     {
-        if (offset + sizeof(uint32_t) + sizeof(uint64_t) > buffer.size())
+        constexpr size_t headerBytes = sizeof(uint32_t) + sizeof(uint64_t);
+        if (offset > buffer.size() || buffer.size() - offset < headerBytes)
         {
             return false;
         }
 
+        size_t cursor = offset;
         uint32_t entityID = 0;
-        std::memcpy(&entityID, buffer.data() + offset, sizeof(uint32_t));
-        offset += sizeof(uint32_t);
+        std::memcpy(&entityID, buffer.data() + cursor, sizeof(entityID));
+        cursor += sizeof(entityID);
 
         uint64_t dirtyMask = 0;
-        std::memcpy(&dirtyMask, buffer.data() + offset, sizeof(uint64_t));
-        offset += sizeof(uint64_t);
+        std::memcpy(&dirtyMask, buffer.data() + cursor, sizeof(dirtyMask));
+        cursor += sizeof(dirtyMask);
 
         auto it = m_entities.find(entityID);
         if (it == m_entities.end() || !it->second.deserializer)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Network,
-                           "ProcessIncoming: entity %u not registered — queueing for late binding", entityID);
-            // Store the unprocessed entity data offset so the caller can skip it
-            // We can't deserialize without a registered schema, but we don't treat this as fatal
             return false;
         }
 
         auto& entry = it->second;
         const uint8_t fieldCount = entry.fieldSet.GetFieldCount();
+        size_t fieldsLeft = static_cast<size_t>(std::popcount(dirtyMask));
+        if (fieldCount > MAX_REPLICATED_FIELDS || (fieldCount < MAX_REPLICATED_FIELDS && (dirtyMask >> fieldCount)) ||
+            fieldsLeft > buffer.size() - cursor)
+        {
+            return false;
+        }
 
         for (uint8_t i = 0; i < fieldCount; ++i)
         {
             if ((dirtyMask >> i) & 1ULL)
             {
-                if (offset >= buffer.size())
+                // A successful callback consumes at least one byte. Preserve that
+                // minimum for every remaining field, even if a callback overreports.
+                --fieldsLeft;
+                const size_t bytesRead = entry.deserializer(i, buffer, cursor);
+                if (bytesRead == 0 || bytesRead > buffer.size() - cursor - fieldsLeft)
                 {
-                    SPARK_LOG_WARN(Spark::LogCategory::Network,
-                                   "ProcessIncoming: buffer exhausted at field %u/%u for entity %u", i, fieldCount,
-                                   entityID);
                     return false;
                 }
-                size_t bytesRead = entry.deserializer(i, buffer, offset);
-                if (bytesRead == 0)
-                {
-                    SPARK_LOG_WARN(Spark::LogCategory::Network,
-                                   "ProcessIncoming: deserializer returned 0 bytes for entity %u field %u — skipping "
-                                   "remaining fields",
-                                   entityID, i);
-                    return false;
-                }
-                offset += bytesRead;
+                cursor += bytesRead;
             }
         }
 
+        offset = cursor;
         return true;
     }
 

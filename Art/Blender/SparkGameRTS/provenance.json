@@ -4,7 +4,7 @@
   "module": "SparkGameRTS",
   "author_script": {
     "path": "tools/blender/author_rts_kit.py",
-    "sha256": "2f393f00d4f06ef45b6b4859f13931824f4f496403667fb29c9831dd1e5e3b29"
+    "sha256": "dc011d18e86eabe1126d893e5e0f17883c18c962f9f6783347beabdcd1d9615a"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameRTS/rts_kit.blend",
-    "sha256": "188a0cb2e471765c8abe25f5b6db31b9e0894737b4140578634dfde6990bd24b",
-    "scene_sha256": "270c317b3459318944bd2f6c968e73ef5da5abbcabc594f780c39f9772e5e1de"
+    "sha256": "3fd5f9844d002ad6de61eb1cd0dce021f603901c7b45f56fb6810f39ad82cdbb",
+    "scene_sha256": "9476ac848eeda502cc8eb125b821a15c28159e7d31c8fa7fbf557434beb51145"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -789,10 +789,202 @@
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "rts_orbital_uplink_citadel",
+      "obj_path": "Assets/Models/RTS/Kit/rts_orbital_uplink_citadel.obj",
+      "mtl_path": "Assets/Models/RTS/Kit/rts_orbital_uplink_citadel.mtl",
+      "bounds": {
+        "min": [
+          -4.2,
+          0.0,
+          -4.2
+        ],
+        "max": [
+          4.2,
+          9.530001,
+          4.2
+        ]
+      },
+      "triangle_count": 1952,
+      "obj_sha256": "231ad072c2d1a6b7864ba51a429964986412a67b1df05ee518dae6b5607aa94b",
+      "mtl_sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+      "triangle_budget": 5700,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/RTS/Kit/rts_orbital_uplink_citadel_lod1.obj",
+          "mtl_path": "Assets/Models/RTS/Kit/rts_orbital_uplink_citadel_lod1.mtl",
+          "bounds": {
+            "min": [
+              -4.2,
+              0.0,
+              -4.2
+            ],
+            "max": [
+              4.2,
+              9.526367,
+              4.2
+            ]
+          },
+          "triangle_count": 690,
+          "obj_sha256": "6ff38441fe507831fd136d03afcdd2e0b395c25c267962e602a51c9e3b7d0541",
+          "mtl_sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/RTS/Kit/rts_orbital_uplink_citadel_collision.obj",
+          "mtl_path": "Assets/Models/RTS/Kit/rts_orbital_uplink_citadel_collision.mtl",
+          "bounds": {
+            "min": [
+              -4.2,
+              0.0,
+              -4.2
+            ],
+            "max": [
+              4.2,
+              9.530001,
+              4.2
+            ]
+          },
+          "triangle_count": 140,
+          "obj_sha256": "3b6271df0f6d696c5e65cf6d8f9d3f01317b33c7f8ac9f75ee3099d789f1e426",
+          "mtl_sha256": "ab162ee09f0ec7fbf3ebfe8cd1368d3769158b6d8d9baefd28a60844ddce1d89",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "rts_heavy_war_factory",
+      "obj_path": "Assets/Models/RTS/Kit/rts_heavy_war_factory.obj",
+      "mtl_path": "Assets/Models/RTS/Kit/rts_heavy_war_factory.mtl",
+      "bounds": {
+        "min": [
+          -4.8,
+          0.0,
+          -3.9
+        ],
+        "max": [
+          4.8,
+          6.87,
+          5.1
+        ]
+      },
+      "triangle_count": 2316,
+      "obj_sha256": "38035e8f0e7b05be33c45d3bd38d34c3cd6e4b6d2b742abbb43899f80c34dee0",
+      "mtl_sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+      "triangle_budget": 6500,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/RTS/Kit/rts_heavy_war_factory_lod1.obj",
+          "mtl_path": "Assets/Models/RTS/Kit/rts_heavy_war_factory_lod1.mtl",
+          "bounds": {
+            "min": [
+              -4.780769,
+              0.0,
+              -3.879167
+            ],
+            "max": [
+              4.780769,
+              6.862308,
+              5.092308
+            ]
+          },
+          "triangle_count": 832,
+          "obj_sha256": "4223c8ba833e738aab6a280cefadd130e1e2b831535dab266ddf5f51576b66c7",
+          "mtl_sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/RTS/Kit/rts_heavy_war_factory_collision.obj",
+          "mtl_path": "Assets/Models/RTS/Kit/rts_heavy_war_factory_collision.mtl",
+          "bounds": {
+            "min": [
+              -4.8,
+              0.0,
+              -3.9
+            ],
+            "max": [
+              4.8,
+              6.87,
+              5.1
+            ]
+          },
+          "triangle_count": 124,
+          "obj_sha256": "0bfa67997e7d6f103d0e9b61baf37e6eda89aefc845aa8f6e03b1dfbd9d70d00",
+          "mtl_sha256": "ab162ee09f0ec7fbf3ebfe8cd1368d3769158b6d8d9baefd28a60844ddce1d89",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "rts_shield_dome_projector",
+      "obj_path": "Assets/Models/RTS/Kit/rts_shield_dome_projector.obj",
+      "mtl_path": "Assets/Models/RTS/Kit/rts_shield_dome_projector.mtl",
+      "bounds": {
+        "min": [
+          -3.75,
+          0.0,
+          -3.75
+        ],
+        "max": [
+          3.75,
+          4.66,
+          3.75
+        ]
+      },
+      "triangle_count": 1782,
+      "obj_sha256": "3247ca5b8e8f7aea6495661e3665cab21df2caa064c0c777d96e027600621867",
+      "mtl_sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+      "triangle_budget": 4300,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/RTS/Kit/rts_shield_dome_projector_lod1.obj",
+          "mtl_path": "Assets/Models/RTS/Kit/rts_shield_dome_projector_lod1.mtl",
+          "bounds": {
+            "min": [
+              -3.75,
+              0.0,
+              -3.75
+            ],
+            "max": [
+              3.75,
+              4.656524,
+              3.75
+            ]
+          },
+          "triangle_count": 640,
+          "obj_sha256": "93fb3484edc1aeb1803dd673945e22d02bcbb754e865f9a38ce2c4f4803eeb75",
+          "mtl_sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/RTS/Kit/rts_shield_dome_projector_collision.obj",
+          "mtl_path": "Assets/Models/RTS/Kit/rts_shield_dome_projector_collision.mtl",
+          "bounds": {
+            "min": [
+              -3.75,
+              0.0,
+              -3.75
+            ],
+            "max": [
+              3.75,
+              4.66,
+              3.75
+            ]
+          },
+          "triangle_count": 116,
+          "obj_sha256": "a55f29c24399784d0a409c889af46d924d9a5eb8a1d0b52ec854b26e0c72a70c",
+          "mtl_sha256": "ab162ee09f0ec7fbf3ebfe8cd1368d3769158b6d8d9baefd28a60844ddce1d89",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
     }
   ],
   "author_support": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "dcb06bf5d3a049202c8cff9fa9ae584fd0cf5bd39c5d303110627b3d02f97b08"
+    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
   }
 }

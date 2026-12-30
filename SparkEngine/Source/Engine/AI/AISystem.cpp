@@ -643,6 +643,10 @@ namespace Spark::AI
     void AISystem::UpdateMovement(World& world, ::EntityID entity, AIComponent& ai, Transform& transform,
                                   float deltaTime)
     {
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
+            return;
+        }
         // Dead or idle agents don't move — clear physics velocity if present
         if (ai.state == AIComponent::State::Dead || ai.state == AIComponent::State::Idle)
         {
@@ -694,10 +698,15 @@ namespace Spark::AI
             }
             else
             {
-                // No navmesh path found; fall back to direct movement
+                // A failed navigation query must not send the agent across an unreachable gap.
                 ai.currentPath.clear();
-                ai.currentPath.push_back(moveGoal);
                 ai.currentPathIndex = 0;
+                if (auto* body = world.GetComponent<RigidBodyComponent>(entity))
+                {
+                    body->linearVelocity.x = 0.0f;
+                    body->linearVelocity.z = 0.0f;
+                }
+                return;
             }
         }
         else if (needNewPath && !ai.navQueryHandle)
@@ -708,9 +717,24 @@ namespace Spark::AI
             ai.currentPathIndex = 0;
         }
 
+        // Skip already reached and duplicate points before selecting this frame's steering target.
+        while (ai.currentPathIndex < ai.currentPath.size() &&
+               DistanceSq(ai.currentPath[ai.currentPathIndex], transform.position) <
+                   kWaypointArrivalRadius * kWaypointArrivalRadius)
+        {
+            ++ai.currentPathIndex;
+        }
+
         // Nothing to follow
         if (ai.currentPath.empty() || ai.currentPathIndex >= ai.currentPath.size())
         {
+            ai.currentPath.clear();
+            ai.currentPathIndex = 0;
+            if (auto* body = world.GetComponent<RigidBodyComponent>(entity))
+            {
+                body->linearVelocity.x = 0.0f;
+                body->linearVelocity.z = 0.0f;
+            }
             return;
         }
 

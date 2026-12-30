@@ -36,31 +36,32 @@ const vec2 samples[16] = vec2[16](
     vec2( 0.0,  0.5),   vec2( 0.0, -0.5)
 );
 
-vec3 ReconstructViewPos(vec2 uv, float depth)
+bool ViewDepth(vec2 uv, out float viewZ)
 {
-    vec4 clipPos = vec4(uv * 2.0 - 1.0, depth, 1.0);
-    vec4 viewPos = u_InvProjection * clipPos;
-    return viewPos.xyz / viewPos.w;
+    float depth = textureLod(u_DepthTexture, uv, 0.0).r;
+    vec4 v = u_InvProjection * vec4(uv * 2.0 - 1.0, depth, 1.0);
+    viewZ = 0.0;
+    if (abs(v.w) < 1e-6 || any(isnan(v)) || any(isinf(v)))
+        return false;
+    viewZ = v.z / v.w;
+    return !isnan(viewZ) && !isinf(viewZ);
 }
 
 void main()
 {
-    float z = texture(u_DepthTexture, fragTexCoord).r;
-    vec3 pos = ReconstructViewPos(fragTexCoord, z);
+    outColor = vec4(1.0);
+    float center;
+    if (!ViewDepth(fragTexCoord, center) || !all(greaterThanEqual(u_ScreenSize, vec2(1.0))) ||
+        any(isinf(u_ScreenSize)) || !(u_Radius > 0.0 && u_Radius <= 1e6) || !(u_Bias >= 0.0))
+        return;
 
     float occlusion = 0.0;
-
     for (int i = 0; i < 16; i++)
     {
         vec2 offset = samples[i] / u_ScreenSize * u_Radius;
-        float z2 = texture(u_DepthTexture, fragTexCoord + offset).r;
-        vec3 pos2 = ReconstructViewPos(fragTexCoord + offset, z2);
-
-        occlusion += (pos.z - pos2.z > u_Bias) ? 1.0 : 0.0;
+        float neighbor;
+        if (ViewDepth(fragTexCoord + offset, neighbor) && center - neighbor > u_Bias)
+            occlusion += 1.0;
     }
-
-    occlusion /= 16.0;
-    float ao = 1.0 - occlusion;
-
-    outColor = vec4(ao, ao, ao, 1.0);
+    outColor = vec4(vec3(1.0 - occlusion / 16.0), 1.0);
 }

@@ -11,6 +11,7 @@
 #include "../Security/MemoryIntegrity.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace Spark::Net
@@ -209,6 +210,12 @@ namespace Spark::Net
                     std::format("Payload {} bytes exceeds global max {}", payloadSize, maxPayload)};
         }
         SPARK_BRANCH_GUARD_END("packet_size_check")
+
+        if (!std::isfinite(msg.timestamp))
+        {
+            m_stats.totalRejected++;
+            return {false, PacketViolation::SchemaViolation, "Non-finite packet timestamp"};
+        }
 
         // Look up per-type schema
         auto schemaIt = m_schemas.find(msg.type);

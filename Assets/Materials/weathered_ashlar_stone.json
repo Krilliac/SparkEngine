@@ -1,0 +1,12 @@
+{
+    "name": "weathered_ashlar_stone",
+    "shader": "PBR",
+    "albedoColor": "#FFFFFF",
+    "emissiveColor": "#000000",
+    "ao": 0.9395,
+    "roughness": 0.7665,
+    "metallic": 0.0,
+    "albedo": "Textures/PBR/weathered_ashlar_stone_albedo.png",
+    "normal": "Textures/PBR/weathered_ashlar_stone_normal.png",
+    "orm": "Textures/PBR/weathered_ashlar_stone_orm.png"
+}

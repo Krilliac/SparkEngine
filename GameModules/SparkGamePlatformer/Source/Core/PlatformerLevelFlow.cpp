@@ -11,6 +11,7 @@
 #include "Player/PlatformerPlayerController.h"
 
 #include <Spark/ITemplateSceneService.h>
+#include <Spark/NativeDiagnostics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +31,7 @@ namespace Platformer
         constexpr float MainCameraOffsetY = 7.5f;
         constexpr float MainCameraOffsetZ = -23.0f;
         constexpr float MainCameraPitchDegrees = 15.0f;
-        constexpr float MainCameraFovDegrees = 54.0f;
+        constexpr float MainCameraFovDegrees = 60.0f;
         constexpr float MainCameraNearPlane = 0.1f;
         constexpr float MainCameraFarPlane = 500.0f;
 
@@ -138,17 +139,15 @@ namespace Platformer
 
         m_checkpoints.Update(deltaTime);
 
-        if (m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession &&
-            m_cameraEntity != Spark::InvalidTemplateEntity && SceneService(m_level) == m_sceneService)
+        auto* scene = SceneService(m_level);
+        if (scene && !m_level.GetContext()->IsHeadless() &&
+            (scene != m_sceneService || !scene->IsSessionActive(m_sceneSession)))
         {
-            Spark::TemplateTransform cameraTransform{};
-            if (m_sceneService->GetTransform(m_sceneSession, m_cameraEntity, cameraTransform))
-            {
-                cameraTransform.posX = position.x + MainCameraOffsetX;
-                cameraTransform.posY = position.y + MainCameraOffsetY;
-                cameraTransform.posZ = position.z + MainCameraOffsetZ;
-                m_sceneService->SetTransform(m_sceneSession, m_cameraEntity, cameraTransform);
-            }
+            PlaceLevelKit();
+        }
+        if (scene && scene == m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession)
+        {
+            SyncCamera(position.x, position.y, position.z);
         }
         return result;
     }
@@ -172,6 +171,37 @@ namespace Platformer
         m_player.ApplyImpulse(windX * fixedDeltaTime, windY * fixedDeltaTime);
     }
 
+    void PlatformerLevelFlow::SyncCamera(float x, float y, float z)
+    {
+        auto* context = m_level.GetContext();
+        auto* world = context->GetWorld();
+        const auto owner = reinterpret_cast<uintptr_t>(this);
+        if (context->IsHeadless() || (world && Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, owner)))
+        {
+            if (m_cameraEntity != Spark::InvalidTemplateEntity)
+            {
+                m_sceneService->DestroyOwnedEntity(m_sceneSession, m_cameraEntity);
+                m_cameraEntity = Spark::InvalidTemplateEntity;
+            }
+            return;
+        }
+        const Spark::TemplateTransform view{
+            x + MainCameraOffsetX, y + MainCameraOffsetY, z + MainCameraOffsetZ, MainCameraPitchDegrees, 0, 0, 1, 1, 1};
+        if (m_sceneService->HasCamera(m_sceneSession, m_cameraEntity) &&
+            m_sceneService->SetTransform(m_sceneSession, m_cameraEntity, view))
+        {
+            return;
+        }
+        m_sceneService->DestroyOwnedEntity(m_sceneSession, m_cameraEntity);
+        m_cameraEntity =
+            m_sceneService->CreateMainCamera(m_sceneSession, "Platformer_MainCamera", view, MainCameraFovDegrees,
+                                             MainCameraNearPlane, MainCameraFarPlane);
+        if (world && m_cameraEntity != Spark::InvalidTemplateEntity)
+        {
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, m_cameraEntity, owner, {});
+        }
+    }
+
     void PlatformerLevelFlow::PlaceLevelKit()
     {
         RemoveLevelKit();
@@ -192,20 +222,10 @@ namespace Platformer
 
         // Stage the main camera framing the active level's start and initial platforms.
         const SpawnPoint spawn = m_level.GetCurrentSpawnPoint();
-        const Spark::TemplateTransform cameraTransform{spawn.x + MainCameraOffsetX,
-                                                       spawn.y + MainCameraOffsetY,
-                                                       spawn.z + MainCameraOffsetZ,
-                                                       MainCameraPitchDegrees,
-                                                       0.0f,
-                                                       0.0f,
-                                                       1.0f,
-                                                       1.0f,
-                                                       1.0f};
-        m_cameraEntity = service->CreateMainCamera(session, "Platformer_MainCamera", cameraTransform,
-                                                   MainCameraFovDegrees, MainCameraNearPlane, MainCameraFarPlane);
+        SyncCamera(spawn.x, spawn.y, spawn.z);
 
         const std::vector<PlatformCollider>& colliders = m_level.GetActiveColliders();
-        m_kitEntities.reserve(colliders.size() + 14 + m_checkpoints.GetCheckpoints().size());
+        m_kitEntities.reserve(colliders.size() + 17 + m_checkpoints.GetCheckpoints().size());
         for (const PlatformCollider& collider : colliders)
         {
             const bool springPad = collider.type == PlatformType::Bouncy;
@@ -225,6 +245,23 @@ namespace Platformer
 
         // Main-thread presentation owned by this scene session. Keep scenery after collider meshes because
         // SyncLevelKit addresses the first colliders.size() entries directly. These props have no gameplay collision.
+        const auto landmark = [&](const char* name, const char* path, const Spark::TemplateTransform& pose,
+                                  const Spark::TemplateColorRgba& tint, float emissive)
+        {
+            const auto entity = service->CreateMeshProp(session, name, path, pose);
+            m_kitEntities.push_back(entity);
+            if (entity != Spark::InvalidTemplateEntity)
+            {
+                service->SetEntityColorTint(session, entity, tint);
+                service->SetEntityEmissive(session, entity, emissive);
+            }
+        };
+        // A second, elevated route in the backdrop joins the bell tower to the first sky island.
+        landmark("Platformer_BellTower", "Assets/Models/Platformer/Kit/platformer_crystal_bell_tower.obj",
+                 {spawn.x - 7.45f, spawn.y + 1, spawn.z + 8, 0, 154, 0, 1.28f, 1.28f, 1.28f}, {0.55f, 0.82f, 1, 1},
+                 0.18f);
+        landmark("Platformer_GearBridge", "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge.obj",
+                 {spawn.x - 1.85f, spawn.y + 1.55f, spawn.z + 8, 0, 180, 0, 1, 1, 1}, {1, 0.71f, 0.35f, 1}, 0.04f);
         for (int island = 0; island < 5; ++island)
         {
             const float step = static_cast<float>(island);
@@ -234,14 +271,19 @@ namespace Platformer
             m_kitEntities.push_back(service->CreateMeshProp(session, "Platformer_SkyIsland",
                                                             "Assets/Models/Platformer/Kit/floating_platform.obj",
                                                             {x, y, z, 0, step * 12.0f, 0, 1.05f, 1.8f, 1.05f}));
-            m_kitEntities.push_back(service->CreateMeshProp(session, "Platformer_SkyGem",
-                                                            "Assets/Models/Platformer/Kit/gem.obj",
-                                                            {x, y + 2.3f, z, 0, step * 30.0f, 0, 1.8f, 1.8f, 1.8f}));
+            m_kitEntities.push_back(
+                service->CreateMeshProp(session, "Platformer_SkyGem", "Assets/Models/Platformer/Kit/gem.obj",
+                                        {x, y + (island == 2 ? 4.1f : 2.3f), z, 0, step * 30.0f, 0, 1.8f, 1.8f, 1.8f}));
             if (m_kitEntities.back() != Spark::InvalidTemplateEntity)
             {
                 service->SetEntityColorTint(session, m_kitEntities.back(), {0.44f, 0.94f, 1, 1});
             }
-            if (island == 1 || island == 3)
+            if (island == 2)
+            {
+                landmark("Platformer_SpringLauncher", "Assets/Models/Platformer/Kit/platformer_spring_launcher_pad.obj",
+                         {x, y + 1.8f, z, 0, 196, 0, 1, 1, 1}, {1, 0.43f, 0.29f, 1}, 0.12f);
+            }
+            else if (island == 1 || island == 3)
             {
                 m_kitEntities.push_back(service->CreateMeshProp(session, "Platformer_SkySpring",
                                                                 "Assets/Models/Platformer/Kit/spring_pad.obj",

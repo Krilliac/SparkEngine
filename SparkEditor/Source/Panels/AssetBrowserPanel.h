@@ -8,11 +8,15 @@
 #pragma once
 
 #include "../Core/EditorPanel.h"
+#include "AssetBrowserFilters.h"
+#include "SparkUI/QuickChips.h"
+#include <array>
 #include <filesystem>
 #include <string>
 #include <vector>
 #include <memory>
 #include <utility>
+#include <unordered_map>
 
 class GraphicsEngine;
 
@@ -127,6 +131,14 @@ namespace SparkEditor
         std::string m_currentFolder;
         std::vector<std::string> m_assets;
         std::vector<std::string> m_folders;
+        std::unordered_map<std::string, AssetBrowserDetail::AssetHealth> m_assetHealth;
+        std::array<Spark::Ui::QuickFilterChip, 7> m_typeChips{{{"Mesh", false},
+                                                               {"Material", false},
+                                                               {"Texture", false},
+                                                               {"Audio", false},
+                                                               {"Prefab", false},
+                                                               {"Scene", false},
+                                                               {"Script", false}}};
         std::string m_selectedAsset;
         std::string m_lastOperationMessage;
         bool m_lastOperationSucceeded = false;

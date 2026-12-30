@@ -4,7 +4,7 @@
   "module": "SparkGameRPG",
   "author_script": {
     "path": "tools/blender/author_rpg_kit.py",
-    "sha256": "1d0d314c1dc3bdd710ee8c769823c8539bd0c01e3022de6c199c7330f79a728d"
+    "sha256": "d4f1b1a4c5f69ea7e54dab0a9760ed6fb1bd6a4a8106e6099ef20ada31e51346"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameRPG/rpg_kit.blend",
-    "sha256": "262da29ca2174987ecc4e371d254be55b9cdcac34fff05135b0da95592464db4",
-    "scene_sha256": "120758b28181e96241ded252358cbd3e1d59ed2fd348bcde33d2dd23a27f6ec0"
+    "sha256": "98f674e70da1527b33178ebf13e72332bb0ef08aeefdaa265af4f9872d157eab",
+    "scene_sha256": "74594165f52b51a7773e2d9c5b7877b6b4b1ff3506551aeb5e5ccbf41e81ccba"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -592,6 +592,198 @@
           },
           "triangle_count": 120,
           "obj_sha256": "61df17fffa699594ea304a9d2773212f4af20456b70bf460d9e8ae08479d8f02",
+          "mtl_sha256": "cd564b30e59447aa31f459ab077b9bcbfc265cce17e1bbc86c87c0f73c1c0b6d",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "rpg_citadel_gatehouse",
+      "obj_path": "Assets/Models/RPG/Kit/rpg_citadel_gatehouse.obj",
+      "mtl_path": "Assets/Models/RPG/Kit/rpg_citadel_gatehouse.mtl",
+      "bounds": {
+        "min": [
+          -4.96,
+          0.0,
+          -1.66
+        ],
+        "max": [
+          4.96,
+          8.58,
+          2.19
+        ]
+      },
+      "triangle_count": 3984,
+      "obj_sha256": "52ea096cf4eb13ce2bf6b2fe7ea4aa741b2be85707cda0c92762cf736b2bb344",
+      "mtl_sha256": "69413bb32578cf616161ca70b58f3ac14b1aeeca70a7178bca679cdb2ac9699f",
+      "triangle_budget": 5200,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/RPG/Kit/rpg_citadel_gatehouse_lod1.obj",
+          "mtl_path": "Assets/Models/RPG/Kit/rpg_citadel_gatehouse_lod1.mtl",
+          "bounds": {
+            "min": [
+              -4.948462,
+              0.0,
+              -1.6475
+            ],
+            "max": [
+              4.948462,
+              8.58,
+              2.19
+            ]
+          },
+          "triangle_count": 1419,
+          "obj_sha256": "eaf157c0d5da23193fe9d038e7388ed539eb2aa5c1fc05cddf8b8cc271ee4297",
+          "mtl_sha256": "69413bb32578cf616161ca70b58f3ac14b1aeeca70a7178bca679cdb2ac9699f",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/RPG/Kit/rpg_citadel_gatehouse_collision.obj",
+          "mtl_path": "Assets/Models/RPG/Kit/rpg_citadel_gatehouse_collision.mtl",
+          "bounds": {
+            "min": [
+              -4.96,
+              0.0,
+              -1.66
+            ],
+            "max": [
+              4.96,
+              8.58,
+              2.19
+            ]
+          },
+          "triangle_count": 116,
+          "obj_sha256": "f84aa45c3eb7eb10c620777001b090f2f426466997ccc81c52b89ff6ec840393",
+          "mtl_sha256": "cd564b30e59447aa31f459ab077b9bcbfc265cce17e1bbc86c87c0f73c1c0b6d",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "rpg_sunspire_gazebo",
+      "obj_path": "Assets/Models/RPG/Kit/rpg_sunspire_gazebo.obj",
+      "mtl_path": "Assets/Models/RPG/Kit/rpg_sunspire_gazebo.mtl",
+      "bounds": {
+        "min": [
+          -2.73,
+          0.0,
+          -2.73
+        ],
+        "max": [
+          2.73,
+          5.91,
+          2.73
+        ]
+      },
+      "triangle_count": 3084,
+      "obj_sha256": "a81baaca23c820e3f9616bea387b60e8a7947a8a7915e0c0ebf4267d15b39355",
+      "mtl_sha256": "d598e27e0f02f7f8699493ca080161c12a7445f911b6d9d4c2cd0e340c4785f3",
+      "triangle_budget": 4000,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/RPG/Kit/rpg_sunspire_gazebo_lod1.obj",
+          "mtl_path": "Assets/Models/RPG/Kit/rpg_sunspire_gazebo_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.767884,
+              0.00534,
+              -2.767884
+            ],
+            "max": [
+              2.767884,
+              5.932687,
+              2.767884
+            ]
+          },
+          "triangle_count": 1080,
+          "obj_sha256": "798da965234a1f1dddbb4315de9693856563ff36a3d1069950af18a2b56bf431",
+          "mtl_sha256": "d598e27e0f02f7f8699493ca080161c12a7445f911b6d9d4c2cd0e340c4785f3",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/RPG/Kit/rpg_sunspire_gazebo_collision.obj",
+          "mtl_path": "Assets/Models/RPG/Kit/rpg_sunspire_gazebo_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.73,
+              0.0,
+              -2.73
+            ],
+            "max": [
+              2.73,
+              5.91,
+              2.73
+            ]
+          },
+          "triangle_count": 128,
+          "obj_sha256": "6191966d1fb018cb909c918e79c6bb2306d4c5d82300574cc0d997254fd270ec",
+          "mtl_sha256": "cd564b30e59447aa31f459ab077b9bcbfc265cce17e1bbc86c87c0f73c1c0b6d",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "rpg_blacksmith_forge_hearth",
+      "obj_path": "Assets/Models/RPG/Kit/rpg_blacksmith_forge_hearth.obj",
+      "mtl_path": "Assets/Models/RPG/Kit/rpg_blacksmith_forge_hearth.mtl",
+      "bounds": {
+        "min": [
+          -2.42,
+          0.0,
+          -1.185
+        ],
+        "max": [
+          2.651477,
+          3.785,
+          1.47
+        ]
+      },
+      "triangle_count": 2288,
+      "obj_sha256": "fc7474f1aebf4484f0985287797dd15a309d1f709c453484ed9fd2f345124823",
+      "mtl_sha256": "69413bb32578cf616161ca70b58f3ac14b1aeeca70a7178bca679cdb2ac9699f",
+      "triangle_budget": 3400,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/RPG/Kit/rpg_blacksmith_forge_hearth_lod1.obj",
+          "mtl_path": "Assets/Models/RPG/Kit/rpg_blacksmith_forge_hearth_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.412308,
+              0.0,
+              -1.176667
+            ],
+            "max": [
+              2.645364,
+              3.776667,
+              1.47
+            ]
+          },
+          "triangle_count": 818,
+          "obj_sha256": "6af132490b5e7c4fa20cf544eb3213ccba74df2cf9a0503f96f101880d3884c8",
+          "mtl_sha256": "69413bb32578cf616161ca70b58f3ac14b1aeeca70a7178bca679cdb2ac9699f",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/RPG/Kit/rpg_blacksmith_forge_hearth_collision.obj",
+          "mtl_path": "Assets/Models/RPG/Kit/rpg_blacksmith_forge_hearth_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.42,
+              0.0,
+              -1.185
+            ],
+            "max": [
+              2.651477,
+              3.785,
+              1.47
+            ]
+          },
+          "triangle_count": 144,
+          "obj_sha256": "2674004f2cb86e947b5b0aabca28118017d820310da607ddcc36a69623fbaa6a",
           "mtl_sha256": "cd564b30e59447aa31f459ab077b9bcbfc265cce17e1bbc86c87c0f73c1c0b6d",
           "kind": "hull",
           "triangle_cap": 200

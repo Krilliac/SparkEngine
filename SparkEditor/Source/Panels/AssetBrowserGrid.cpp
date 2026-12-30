@@ -10,9 +10,11 @@
 #include "Utils/LogMacros.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <imgui.h>
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Widgets.h"
+#include "SparkUI/WorkspaceLayout.h"
 namespace SparkEditor
 {
     using AssetBrowserDetail::PathFromUtf8;
@@ -20,26 +22,38 @@ namespace SparkEditor
     // Helper to get icon for file extension
     static const char* GetFileTypeIcon(const std::string& ext)
     {
-        if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb")
+        using AssetBrowserDetail::AssetKind;
+        switch (AssetBrowserDetail::ClassifyAssetKind(ext))
+        {
+        case AssetKind::Mesh:
             return ICON_FA_CUBE;
-        if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp" || ext == ".dds")
+        case AssetKind::Texture:
             return ICON_FA_IMAGE;
-        if (ext == ".wav" || ext == ".mp3" || ext == ".ogg")
+        case AssetKind::Audio:
             return ICON_FA_VOLUME_UP;
-        if (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".lua")
+        case AssetKind::Script:
             return ICON_FA_CODE;
-        if (ext == ".hlsl" || ext == ".glsl" || ext == ".shader")
-            return ICON_FA_PAINT_BRUSH;
-        if (ext == ".mat" || ext == ".material" || ext == ".spkmat")
+        case AssetKind::Material:
             return ICON_FA_CIRCLE;
-        if (ext == ".scene" || ext == ".map")
+        case AssetKind::Scene:
             return ICON_FA_MAP;
-        if (ext == ".prefab")
+        case AssetKind::Prefab:
             return ICON_FA_SHAPES;
+        case AssetKind::Other:
+            break;
+        }
+        if (ext == ".hlsl" || ext == ".glsl" || ext == ".shader")
+        {
+            return ICON_FA_PAINT_BRUSH;
+        }
         if (ext == ".ttf" || ext == ".otf")
+        {
             return ICON_FA_FONT;
+        }
         if (ext == ".json" || ext == ".xml" || ext == ".ini" || ext == ".cfg")
+        {
             return ICON_FA_COG;
+        }
         return ICON_FA_FILE;
     }
 
@@ -47,23 +61,33 @@ namespace SparkEditor
     // tooltip's "Type" row carry the same information, so colour is never the only cue.
     static ImU32 GetFileTypeColor(const std::string& ext)
     {
-        if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb")
+        using AssetBrowserDetail::AssetKind;
+        switch (AssetBrowserDetail::ClassifyAssetKind(ext))
+        {
+        case AssetKind::Mesh:
             return Spark::Ui::CategoryColor(0);
-        if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga")
+        case AssetKind::Texture:
             return Spark::Ui::CategoryColor(1);
-        if (ext == ".wav" || ext == ".mp3" || ext == ".ogg")
+        case AssetKind::Audio:
             return Spark::Ui::CategoryColor(2);
-        if (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".lua")
+        case AssetKind::Script:
             return Spark::Ui::CategoryColor(3);
+        default:
+            break;
+        }
         if (ext == ".hlsl" || ext == ".glsl" || ext == ".shader")
+        {
             return Spark::Ui::CategoryColor(4);
+        }
         return Spark::Ui::Col(Spark::Ui::Role::TextSecondary);
     }
 
     void AssetBrowserPanel::Render()
     {
         if (!IsVisible())
+        {
             return;
+        }
 
         if (BeginPanel())
         {
@@ -76,7 +100,9 @@ namespace SparkEditor
                 }
                 ImGui::EndDisabled();
                 if (!HasValidProjectRoot() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                {
                     ImGui::SetTooltip("Open a project before importing assets");
+                }
 
                 if (ImGui::BeginPopup("ImportAssetPath"))
                 {
@@ -140,20 +166,42 @@ namespace SparkEditor
                 breadcrumbs.push_back(rootPath);
                 std::reverse(breadcrumbs.begin(), breadcrumbs.end());
 
-                for (size_t i = 0; i < breadcrumbs.size(); ++i)
+                std::string relative = "Assets";
+                for (size_t i = 1; i < breadcrumbs.size(); ++i)
                 {
-                    if (i > 0)
+                    relative += "/" + PathToUtf8(breadcrumbs[i].filename());
+                }
+                const auto measure = [](std::string_view value)
+                { return ImGui::CalcTextSize(value.data(), value.data() + value.size()).x; };
+                const float breadcrumbWidth = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().FramePadding.x * 2;
+                const auto fittedPath = Spark::Ui::FitBreadcrumb(relative, breadcrumbWidth, measure);
+                // A very deep leaf can exceed the whole toolbar. Keep the ancestor menu
+                // accessible through a compact fallback when root and leaf cannot both fit.
+                const auto caption = fittedPath.empty() ? std::string("...") : fittedPath;
+                if (measure(caption) <= breadcrumbWidth)
+                {
+                    if (ImGui::SmallButton((caption + "###AssetBreadcrumb").c_str()) && HasValidProjectRoot())
                     {
-                        const float crumbGap = Spark::Ui::Px(2.0f);
-                        ImGui::SameLine(0.0f, crumbGap);
-                        Spark::Ui::TextRole(Spark::Ui::Role::TextDisabled, "%s", ICON_FA_CHEVRON_RIGHT);
-                        ImGui::SameLine(0.0f, crumbGap);
+                        ImGui::OpenPopup("AssetBreadcrumbFolders");
                     }
-                    std::string label = (i == 0) ? ICON_FA_HOME " Assets" : PathToUtf8(breadcrumbs[i].filename());
-                    if (ImGui::SmallButton(label.c_str()) && HasValidProjectRoot())
+                    if (ImGui::IsItemHovered())
                     {
-                        NavigateToFolder(PathToUtf8(breadcrumbs[i]));
+                        ImGui::SetTooltip("%s", relative.c_str());
                     }
+                }
+                if (ImGui::BeginPopup("AssetBreadcrumbFolders"))
+                {
+                    for (size_t i = 0; i < breadcrumbs.size(); ++i)
+                    {
+                        ImGui::PushID(static_cast<int>(i));
+                        const std::string label = i == 0 ? "Assets" : PathToUtf8(breadcrumbs[i].filename());
+                        if (ImGui::Selectable(label.c_str()))
+                        {
+                            NavigateToFolder(PathToUtf8(breadcrumbs[i]));
+                        }
+                        ImGui::PopID();
+                    }
+                    ImGui::EndPopup();
                 }
 
                 if (!m_lastOperationMessage.empty())
@@ -183,7 +231,8 @@ namespace SparkEditor
 
                 ImGui::TableSetColumnIndex(1);
                 Spark::Ui::ClearableSearchField("##AssetFilter", m_searchBuffer, sizeof(m_searchBuffer),
-                                                "Filter folders and files");
+                                                "Search assets, type:Mesh, ext:png, status:Stale");
+                Spark::Ui::DrawQuickChips(m_typeChips);
                 RenderAssetGrid();
 
                 ImGui::EndTable();
@@ -208,13 +257,23 @@ namespace SparkEditor
             return;
         }
 
-        const auto matchesFilter = [this](std::string_view name)
-        { return Spark::Ui::ContainsIgnoreCase(name, m_searchBuffer); };
+        AssetBrowserDetail::AssetFilterQuery query{m_searchBuffer};
+        for (std::size_t i = 0; i < m_typeChips.size(); ++i)
+        {
+            if (m_typeChips[i].active)
+            {
+                query.typeMask |= AssetBrowserDetail::AssetKindBit(static_cast<AssetBrowserDetail::AssetKind>(i + 1));
+            }
+        }
 
         // Asset grid
         float panelWidth = ImGui::GetContentRegionAvail().x;
         float cellWidth = m_thumbnailSize + ImGui::GetStyle().CellPadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
-        int columns = std::max(1, (int)(panelWidth / cellWidth));
+        int columns = 1;
+        if (std::isfinite(panelWidth) && std::isfinite(cellWidth) && panelWidth > 0.0f && cellWidth > 0.0f)
+        {
+            columns = static_cast<int>(std::clamp(std::floor(static_cast<double>(panelWidth) / cellWidth), 1.0, 64.0));
+        }
         std::string requestedFolder;
 
         if (ImGui::BeginTable("AssetGridTable", columns))
@@ -224,11 +283,15 @@ namespace SparkEditor
             {
                 const std::filesystem::path folderPath = PathFromUtf8(folder);
                 const std::string folderName = PathToUtf8(folderPath.filename());
-                if (!matchesFilter(folderName))
+                if (!AssetBrowserDetail::MatchesAssetFilter(folderName, AssetBrowserDetail::AssetHealth::Valid, query))
+                {
                     continue;
+                }
 
                 if (itemIndex % columns == 0)
+                {
                     ImGui::TableNextRow();
+                }
                 ImGui::TableSetColumnIndex(itemIndex % columns);
 
                 const ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -249,7 +312,9 @@ namespace SparkEditor
                 ImGui::SetCursorScreenPos(pos);
                 ImGui::InvisibleButton(("##folder_" + folder).c_str(), size);
                 if (ImGui::IsItemClicked())
+                {
                     requestedFolder = folder;
+                }
                 if (ImGui::IsItemHovered())
                 {
                     drawList->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y),
@@ -265,8 +330,13 @@ namespace SparkEditor
             for (const auto& asset : m_assets)
             {
                 const std::string assetFileName = PathToUtf8(PathFromUtf8(asset).filename());
-                if (!matchesFilter(assetFileName))
+                const auto foundHealth = m_assetHealth.find(asset);
+                const auto health =
+                    foundHealth == m_assetHealth.end() ? AssetBrowserDetail::AssetHealth::Missing : foundHealth->second;
+                if (!AssetBrowserDetail::MatchesAssetFilter(assetFileName, health, query))
+                {
                     continue;
+                }
 
                 if (itemIndex % columns == 0)
                 {
@@ -338,17 +408,24 @@ namespace SparkEditor
                     ImGui::BeginTooltip();
                     ImGui::Text("%s %s", fileIcon, filename.c_str());
                     Spark::Ui::KeyValue("Type", "%s", ext.empty() ? "Unknown" : ext.c_str());
+                    Spark::Ui::KeyValue("Health", "%s", AssetBrowserDetail::AssetHealthLabel(health).data());
                     try
                     {
                         if (std::filesystem::exists(assetPath))
                         {
                             auto fsize = std::filesystem::file_size(assetPath);
                             if (fsize > 1024 * 1024)
+                            {
                                 Spark::Ui::KeyValue("Size", "%.1f MB", fsize / (1024.0f * 1024.0f));
+                            }
                             else if (fsize > 1024)
+                            {
                                 Spark::Ui::KeyValue("Size", "%.1f KB", fsize / 1024.0f);
+                            }
                             else
+                            {
                                 Spark::Ui::KeyValue("Size", "%lld bytes", (long long)fsize);
+                            }
                         }
                     }
                     catch (...)
@@ -361,20 +438,33 @@ namespace SparkEditor
                 ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + size.y + Spark::Ui::Px(2.0f)));
                 Spark::Ui::TruncatedText(filename, size.x, Spark::Ui::Role::TextPrimary, nullptr,
                                          Spark::Ui::EllipsisPosition::Middle);
+                const auto healthStatus = health == AssetBrowserDetail::AssetHealth::Valid ? Spark::Ui::Status::Success
+                                          : health == AssetBrowserDetail::AssetHealth::MissingSidecar ||
+                                                  health == AssetBrowserDetail::AssetHealth::Stale
+                                              ? Spark::Ui::Status::Warning
+                                              : Spark::Ui::Status::Error;
+                Spark::Ui::TruncatedText(AssetBrowserDetail::AssetHealthLabel(health), size.x,
+                                         Spark::Ui::StatusTextRole(healthStatus));
 
                 itemIndex++;
             }
             ImGui::EndTable();
-            if (itemIndex == 0 && m_searchBuffer[0] != '\0' &&
-                Spark::Ui::EmptyState(ICON_FA_SEARCH, "No matching assets", "Try a filename or extension.",
-                                      "Clear filter"))
+            if (itemIndex == 0 && (m_searchBuffer[0] != '\0' || query.typeMask != 0) &&
+                Spark::Ui::EmptyState(ICON_FA_SEARCH, "No matching assets",
+                                      "Try another filename, type or health filter.", "Clear filter"))
             {
                 m_searchBuffer[0] = '\0';
+                for (auto& chip : m_typeChips)
+                {
+                    chip.active = false;
+                }
             }
         }
 
         if (!requestedFolder.empty())
+        {
             NavigateToFolder(requestedFolder);
+        }
 
         ImGui::EndChild();
     }

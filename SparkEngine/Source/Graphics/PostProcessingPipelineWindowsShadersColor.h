@@ -26,7 +26,7 @@ namespace Spark::Graphics::PostProcessShadersWin
         };
         float Luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
-            float2 texelSize = 1.0 / float2(params1.x, params1.y);
+            float2 texelSize = 1.0 / max(params1.xy, 1.0);
             float3 scene = sceneTexture.Sample(linearSampler, uv).rgb;
             float lum = Luminance(scene);
             // Soft threshold knee curve
@@ -71,7 +71,7 @@ namespace Spark::Graphics::PostProcessShadersWin
         float Luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             float3 scene = sceneTexture.Sample(linearSampler, uv).rgb;
-            float exposure = params0.x * exp2(params0.z);
+            float exposure = params0.x; // Already compensated by the CPU adaptation step.
             return float4(scene * exposure, 1);
         }
     )";
@@ -119,13 +119,15 @@ namespace Spark::Graphics::PostProcessShadersWin
         }
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             float3 scene = sceneTexture.Sample(linearSampler, uv).rgb;
-            scene *= params0.x;
+            scene = min(clamp(scene, 0.0, 65504.0) * max(params0.x, 0.0), 65504.0);
             float3 mapped;
             int op = (int)params0.z;
-            if (op == 0) { // ACES
+            if (op < 0) {
+                mapped = scene;
+            } else if (op == 0) { // ACES
                 mapped = ACESFilm(scene);
             } else if (op == 1) { // Filmic
-                float3 whiteScale = 1.0 / FilmicUncharted2(params0.y);
+                float3 whiteScale = 1.0 / max(FilmicUncharted2(params0.y), 1e-6);
                 mapped = FilmicUncharted2(scene) * whiteScale;
             } else if (op == 2) { // Neutral
                 mapped = scene / (scene + 1.0);
@@ -134,8 +136,7 @@ namespace Spark::Graphics::PostProcessShadersWin
                 mapped = AgXTonemap(scene);
             } else { // Reinhard
                 float lum = Luminance(scene);
-                float mappedLum = lum * (1.0 + lum / (params0.y * params0.y)) / (1.0 + lum);
-                mapped = scene * (mappedLum / max(lum, 0.001));
+                mapped = scene * ((1.0 + lum / max(params0.y * params0.y, 1e-6)) / (1.0 + lum));
             }
             // Apply contrast
             mapped = pow(abs(mapped), params0.w) * sign(mapped);
@@ -149,12 +150,13 @@ namespace Spark::Graphics::PostProcessShadersWin
     // Color Grading pixel shader (Lift/Gamma/Gain + temperature/tint + hue shift)
     inline constexpr const char* colorGradingPS = R"(
         Texture2D sceneTexture : register(t0);
+        Texture3D<float4> gradingLUT : register(t2);
         SamplerState linearSampler : register(s0);
         cbuffer PostProcessParams : register(b0) {
             float4 params0; // x=temperature, y=tint, z=hueShift(deg), w=saturation
             float4 params1; // x=gamma.r, y=gamma.g, z=brightness, w=contrast
             float4 params2; // xyz=lift, w=gamma.b
-            float4 params3; // xyz=gain, w=unused
+            float4 params3; // xyz=gain, w=LUT weight
         };
         float Luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
         float3 RotateHue(float3 c, float degrees) {
@@ -166,17 +168,16 @@ namespace Spark::Graphics::PostProcessShadersWin
         }
         float3 ApplyLiftGammaGain(float3 c, float3 lift, float3 gamma, float3 gain) {
             // Lift: shifts shadows (dark values)
-            c = c * gain + lift * (1.0 - c);
+            c = (c * (1.0 - lift) + lift) * gain;
             // Gamma: power curve on midtones (invert gamma so >1 brightens)
-            c = pow(max(c, 0.0001), 1.0 / max(gamma, 0.01));
+            c = pow(saturate(c), 1.0 / max(gamma, 0.01));
             return c;
         }
         float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
             float3 scene = sceneTexture.Sample(linearSampler, uv).rgb;
             // Temperature/tint: approximate by shifting R/B and G/M
-            scene.r += params0.x * 0.1;
-            scene.b -= params0.x * 0.1;
-            scene.g += params0.y * 0.05;
+            scene = clamp(scene, 0.0, 65504.0);
+            scene *= float3(1.0 + params0.x * 0.1, 1.0 - params0.y * 0.05, 1.0 - params0.x * 0.1);
             if (abs(params0.z) > 1e-4) {
                 scene = RotateHue(scene, params0.z);
             }
@@ -191,8 +192,16 @@ namespace Spark::Graphics::PostProcessShadersWin
             scene = (scene - midpoint) * params1.w + midpoint;
             // Saturation
             float lum = Luminance(scene);
-            scene = lerp(lum, scene, params0.w);
-            return float4(saturate(scene), 1);
+            scene = saturate(lerp(lum, scene, params0.w));
+            if (params3.w > 0.0) {
+                uint w, h, d;
+                gradingLUT.GetDimensions(w, h, d);
+                float3 size = max(float3(w, h, d), 1.0);
+                float3 uvw = (scene * (size - 1.0) + 0.5) / size;
+                float3 sampleColor = gradingLUT.SampleLevel(linearSampler, uvw, 0).rgb;
+                scene = lerp(scene, saturate(sampleColor), saturate(params3.w));
+            }
+            return float4(scene, 1);
         }
     )";
 

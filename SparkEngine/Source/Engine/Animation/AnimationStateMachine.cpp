@@ -46,6 +46,10 @@ namespace Spark::Animation
 
     void AnimationStateMachine::SetDefaultState(const std::string& stateName)
     {
+        if (!m_states.contains(stateName))
+        {
+            return;
+        }
         m_defaultState = stateName;
         if (m_currentState.empty())
         {
@@ -142,6 +146,8 @@ namespace Spark::Animation
             return;
         }
 
+        // Hard per-tick cap: fire at most one edge, including instant transitions.
+        // Do not recursively follow instant chains: cyclic graphs must yield to the next tick.
         // Evaluate transitions from the current state
         // Compute normalized time for exit-time checks
         float normalizedTime = 0.0f;
@@ -162,7 +168,7 @@ namespace Spark::Animation
             {
                 continue;
             }
-            if (!m_states.contains(t.toState))
+            if (t.toState == m_currentState || !m_states.contains(t.toState))
             {
                 continue;
             }

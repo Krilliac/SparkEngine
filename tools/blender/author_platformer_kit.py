@@ -249,6 +249,124 @@ def goal_arch(kit):
                      collision_cap=COLLISION_CAP)
 
 
+def platformer_clockwork_gear_bridge(kit):
+    """Toy brass causeway carried by meshing gear cheeks and suspended counterweights."""
+    for side in (-1, 1):
+        kit.box("Bridge landing", (1.3, 2.8, 0.4), (side * 3.75, 0, 0.2), "brick", bevel=0.09)
+        kit.box("Landing turf", (1.35, 2.85, 0.16), (side * 3.75, 0, 0.48), "grass", bevel=0.06)
+        kit.box("Clockwork pier", (0.45, 0.45, 1.4), (side * 3.75, 0, 1.1), "sky_metal", bevel=0.06)
+    kit.box("Bridge spine", (7.6, 1.65, 0.26), (0, 0, 1.45), "brick_glazed", bevel=0.06)
+    for i in range(15):
+        kit.box("Causeway brass tread", (0.46, 1.8, 0.09), (-3.5 + i * 0.5, 0, 1.63),
+                "gold_satin", bevel=0.025)
+    for y in (-1.0, 1.0):
+        for i, x in enumerate((-2.6, -0.87, 0.87, 2.6)):
+            radius, teeth = 0.9, 14
+            profile = []
+            for tooth in range(teeth * 4):
+                angle = math.tau * tooth / (teeth * 4) + (0.11 if i % 2 else 0)
+                r = radius if tooth % 4 in (1, 2) else radius * 0.84
+                profile.append((r * math.cos(angle), r * math.sin(angle)))
+            kit.extrude("Meshing gear", profile, 0.16, (x, y, 1.17), "gold", bevel=0.012)
+            kit.cylinder("Gear inset", 0.57, 0.18, (x, y, 1.17), "brick_glazed", segments=14,
+                         rotation=(HALF_PI, 0, 0))
+            kit.ring("Gear hub ring", 0.24, 0.13, 0.23, (x, y, 1.17), "sky_metal", segments=12,
+                     rotation=(HALF_PI, 0, 0))
+            kit.cylinder("Gear axle", 0.1, 0.3, (x, y, 1.17), "gold_mirror", segments=8,
+                         rotation=(HALF_PI, 0, 0))
+            for spoke in range(5):
+                a = math.tau * spoke / 5
+                kit.box("Gear spoke", (0.1, 0.21, 0.47),
+                        (x + 0.34 * math.sin(a), y, 1.17 + 0.34 * math.cos(a)), "gold_satin",
+                        bevel=0.02, rotation=(0, a, 0))
+        kit.box("Upper handrail", (8.1, 0.11, 0.11), (0, y, 2.35), "sky_metal", bevel=0.03)
+        for x in (-3.75, 0, 3.75):
+            kit.box("Rail post", (0.12, 0.12, 0.95), (x, y, 1.93), "sky_metal", bevel=0.025)
+            kit.sphere("Rail finial", 0.13, (x, y, 2.5), "gold", segments=8, ring_count=4)
+    for side in (-1, 1):
+        kit.box("Counterweight hanger", (0.065, 0.065, 1.2), (side * 3.0, 0, 0.95), "sky_metal")
+        kit.box("Hanging counterweight", (0.55, 0.85, 0.46), (side * 3.0, 0, 0.44),
+                "brick", bevel=0.08)
+        kit.box("Weight gilding", (0.58, 0.88, 0.08), (side * 3.0, 0, 0.44), "gold")
+    kit.export_asset("platformer_clockwork_gear_bridge", triangle_budget=11000, lod_ratio=LOD_RATIO,
+                     collision="box", collision_cap=COLLISION_CAP)
+
+
+def platformer_crystal_bell_tower(kit):
+    """Whimsical open belfry with four arches, a floating crystal chime and a swept pointed roof."""
+    for radius, depth, z, mat in ((1.6, 0.3, 0.15, "brick"), (1.4, 0.2, 0.4, "brick_glazed"),
+                                   (1.22, 0.18, 0.59, "gold_satin")):
+        kit.cylinder("Stepped tower footing", radius, depth, (0, 0, z), mat, segments=8,
+                     rotation=(0, 0, math.pi / 8))
+    for side in (-1, 1):
+        for depth in (-1, 1):
+            kit.box("Belfry pillar", (0.35, 0.35, 4.75), (side * 0.88, depth * 0.88, 3.05),
+                    "sky_metal", bevel=0.08, bevel_segments=2)
+            for z in (1.0, 2.7, 4.8):
+                kit.box("Pillar gold collar", (0.43, 0.43, 0.16), (side * 0.88, depth * 0.88, z),
+                        "gold", bevel=0.04)
+    for side in (-1, 1):
+        kit.arch("Front belfry arch", 0.71, 0.91, 0.2, (0, side * 0.88, 4.35), "brick_glazed",
+                 segments=12)
+        kit.arch("Side belfry arch", 0.71, 0.91, 0.2, (side * 0.88, 0, 4.35), "brick_glazed",
+                 segments=12, rotation=(0, 0, HALF_PI))
+    kit.cylinder("Roof cornice", 1.42, 0.24, (0, 0, 5.38), "gold_satin", segments=8,
+                 rotation=(0, 0, math.pi / 8))
+    kit.lathe("Swept bell roof", [(1.55, 5.5), (1.3, 5.65), (0.98, 6.0), (0.48, 6.8),
+                                    (0.18, 7.25), (0.04, 7.5)], (0, 0, 0), "grass", segments=8)
+    kit.torus("Roof trim", 1.35, 0.075, (0, 0, 5.59), "gold", major_segments=16, minor_segments=4)
+    kit.sphere("Roof finial", 0.16, (0, 0, 7.6), "gold_mirror", segments=8, ring_count=4)
+    kit.ring("Suspension halo", 0.58, 0.49, 0.09, (0, 0, 4.75), "gold", segments=16)
+    kit.cylinder("Crystal suspension", 0.035, 0.4, (0, 0, 4.55), "gold", segments=6)
+    kit.lathe("Floating crystal chime", [(0.035, 2.25), (0.5, 3.15), (0.45, 3.75), (0.035, 4.35)],
+              (0, 0, 0), "sky", segments=6)
+    kit.ring("Crystal girdle", 0.52, 0.43, 0.1, (0, 0, 3.15), "gold_mirror", segments=6)
+    for index in range(3):
+        a = math.tau * index / 3
+        kit.cylinder("Chime striker", 0.055, 1.2, (0.7 * math.cos(a), 0.7 * math.sin(a), 3.5),
+                     "gold_satin", segments=8)
+    kit.export_asset("platformer_crystal_bell_tower", triangle_budget=7000, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def platformer_spring_launcher_pad(kit):
+    """Mechanical jump plinth with a continuous helical spring and a bright chevron launch cap."""
+    kit.cylinder("Launcher foundation", 1.2, 0.2, (0, 0, 0.1), "brick", segments=12)
+    kit.ring("Foundation gold trim", 1.21, 1.08, 0.09, (0, 0, 0.19), "gold", segments=16)
+    for i in range(6):
+        a = math.tau * i / 6
+        kit.cylinder("Launcher footing bolt", 0.08, 0.08,
+                     (0.98 * math.cos(a), 0.98 * math.sin(a), 0.25), "sky_metal", segments=6)
+    # Tube rings follow one continuous helix, joined into a closed manifold spring mesh.
+    bm = bmesh.new()
+    rings = []
+    steps, tube_sides = 120, 6
+    for i in range(steps + 1):
+        t = i / steps
+        a = t * math.tau * 4
+        rings.append([bm.verts.new(((0.67 + 0.07 * math.cos(math.tau * j / tube_sides)) * math.cos(a),
+                                    (0.67 + 0.07 * math.cos(math.tau * j / tube_sides)) * math.sin(a),
+                                    0.32 + 0.94 * t + 0.07 * math.sin(math.tau * j / tube_sides)))
+                      for j in range(tube_sides)])
+    for lower, upper in zip(rings, rings[1:]):
+        for j in range(tube_sides):
+            n = (j + 1) % tube_sides
+            bm.faces.new((lower[j], lower[n], upper[n], upper[j]))
+    bm.faces.new(rings[0][::-1])
+    bm.faces.new(rings[-1])
+    flat(kit._add("Continuous launcher spring", bm, "sky_metal", (0, 0, 0), (0, 0, 0)))
+    kit.cylinder("Central piston", 0.19, 1.05, (0, 0, 0.8), "gold_satin", segments=12)
+    kit.cylinder("Launch cap", 1.05, 0.2, (0, 0, 1.4), "brick_glazed", segments=16)
+    kit.ring("Launch cap rim", 1.08, 0.94, 0.12, (0, 0, 1.43), "gold", segments=16)
+    for y in (-0.42, 0, 0.42):
+        # A shallow arrow outline is laid flat on the pad's upper face.
+        kit.extrude("Launch chevron", [(-0.5, -0.15), (0, 0.14), (0.5, -0.15),
+                    (0.5, 0.02), (0, 0.31), (-0.5, 0.02)], 0.035, (0, y, 1.515), "sky",
+                    rotation=(HALF_PI, 0, 0))
+    kit.export_asset("platformer_spring_launcher_pad", triangle_budget=5000, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -268,13 +386,19 @@ def main():
     gem(kit)
     checkpoint_beacon(kit)
     goal_arch(kit)
+    platformer_clockwork_gear_bridge(kit)
+    platformer_crystal_bell_tower(kit)
+    platformer_spring_launcher_pad(kit)
     check_lod_limits(kit)
     kit.save_blend()
     kit.write_provenance()
     layout = {"goal_flag": (-4.51, -1.12, 0, -8), "floating_platform": (1.28, 0.28, 0, 8),
               "spring_pad": (1.9, 0.35, 1, 0), "spike_hazard": (-1.13, 1.55, 0, 8),
               "coin": (1.5, 0.31, 2.03, 12), "gem": (0.63, 0.31, 2.39, 165),
-              "checkpoint_beacon": (3.78, 0.38, 0, 0), "goal_arch": (-1.77, -1.85, 0, -7)}
+              "checkpoint_beacon": (3.78, 0.38, 0, 0), "goal_arch": (-1.77, -1.85, 0, -7),
+              "platformer_clockwork_gear_bridge": (-1, -6, 0, 0),
+              "platformer_crystal_bell_tower": (7, -4, 0, -12),
+              "platformer_spring_launcher_pad": (-6, 2, 0, -8)}
     studio_preview(kit, layout, 22, 9, (0.35, 0.61, 0.8))
 
 
