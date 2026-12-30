@@ -11,31 +11,31 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 388240 |
-| **SparkEditor/Source** | 120853 |
-| **GameModules** | 182626 |
+| **SparkEngine/Source** | 389065 |
+| **SparkEditor/Source** | 121441 |
+| **GameModules** | 184271 |
 | **External services** | 13844 |
 | **Asset pipeline** | 6964 |
-| **Tests** | 342804 |
+| **Tests** | 350420 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1088722** |
+| **Total C++ (excl. ThirdParty)** | **~1099485** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1388 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2120 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1391 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2126 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 816 |
+| Test-bearing implementation files (.cpp/.mm) | 822 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
 
-Graphics contains 135276 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
+Graphics contains 135431 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
 
 ## SparkEngine/Source Breakdown
 
@@ -43,11 +43,11 @@ Graphics contains 135276 lines, or 34% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 135276 | 34.8% |
-| Engine (all subsystems) | 109474 | 28.1% |
+| Graphics | 135431 | 34.8% |
+| Engine (all subsystems) | 110071 | 28.2% |
 | Utils | 48389 | 12.4% |
 | Core | 39535 | 10.1% |
-| Physics | 12834 | 3.3% |
+| Physics | 12900 | 3.3% |
 | Audio | 7506 | 1.9% |
 | Input | 4227 | 1.0% |
 | SceneManager | 4045 | 1.0% |
@@ -59,13 +59,13 @@ Graphics contains 135276 lines, or 34% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines |
 |-----------|------:|
-| Networking | 18334 |
-| AI | 14617 |
+| Networking | 18599 |
+| AI | 14801 |
 | ECS | 10073 |
 | Scripting | 9023 |
 | Gameplay | 8719 |
-| Animation | 8429 |
-| SaveSystem | 4691 |
+| Animation | 8486 |
+| SaveSystem | 4759 |
 | Modding | 3050 |
 | Streaming | 2785 |
 | UI | 2719 |
@@ -74,7 +74,7 @@ Graphics contains 135276 lines, or 34% of `SparkEngine/Source`. This is a source
 | Persistence | 1814 |
 | Editor | 1737 |
 | Dialogue | 1580 |
-| Replay | 1331 |
+| Replay | 1354 |
 | 2D | 1015 |
 | Localization | 920 |
 | Coroutine | 848 |
@@ -104,14 +104,14 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | `*Panel.h` class inventory | 64 |
-| Total editor lines | 120853 |
+| Total editor lines | 121441 |
 
 ## Testing Metrics
 
 | Metric | Count |
 |--------|------:|
-| Test files | 816 |
-| TEST() definitions | 10728 |
+| Test files | 822 |
+| TEST() definitions | 11170 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics
@@ -157,13 +157,13 @@ inventory is implementation evidence, not support certification.
 
 | File | Lines |
 |------|------:|
-| `OpenGLDevice.cpp` | 3342 |
+| `OpenGLDevice.cpp` | 3389 |
 | `ModuleManager.cpp` | 2972 |
 | `CrashHandler.cpp` | 2919 |
-| `D3D11Device.cpp` | 2775 |
+| `D3D11Device.cpp` | 2815 |
 | `NetworkConnection.cpp` | 2627 |
-| `VulkanDevice.cpp` | 2444 |
-| `D3D12Device.cpp` | 2336 |
+| `VulkanDevice.cpp` | 2447 |
+| `D3D12Device.cpp` | 2349 |
 | `AngelScriptEngine.cpp` | 2199 |
 | `SaveSystem.cpp` | 2179 |
 | `EngineSdkDiagnostics.cpp` | 1968 |
@@ -188,9 +188,9 @@ inventory is implementation evidence, not support certification.
 | File | Lines |
 |------|------:|
 | `SceneViewPanel.cpp` | 3651 |
-| `EditorUI.cpp` | 3592 |
+| `EditorUI.cpp` | 3602 |
 | `ProjectManager.cpp` | 2498 |
-| `HierarchyPanel.cpp` | 1951 |
+| `HierarchyPanel.cpp` | 1952 |
 | `CollaborativeEditSession.cpp` | 1933 |
 | `BuildPipeline.cpp` | 1917 |
 | `GameViewPanel.cpp` | 1786 |

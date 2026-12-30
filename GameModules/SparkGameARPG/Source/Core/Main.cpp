@@ -1120,33 +1120,17 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
             stage(prop);
         }
         // The module sanctuary owns these landmarks independently of the eleven encounter props.
-        for (const auto& prop : ARPGLandmarks::Layout)
+        for (const auto& prop : ARPGLandmarks::Showcase)
         {
-            stage({prop.name,
-                   prop.path,
-                   {prop.x, prop.y, prop.z},
-                   prop.yaw,
-                   {prop.r, prop.g, prop.b, 1},
-                   prop.emissive,
-                   prop.scale});
+            if (ARPGLandmarks::IsValid(prop))
+            {
+                stage({prop.name, prop.path, {prop.x, prop.y, prop.z}, prop.yaw,
+                       {prop.r, prop.g, prop.b, 1}, prop.emissive, prop.scale});
+            }
         }
     }
 
-    // Three-quarter isometric dungeon sanctuary camera framing the hero (0, 0, 0), the aisle monster pack
-    // (z = -4.5), spike trap (z = -7.0), necrotic pillars (z = -9.0), boss arena (z = -10.5), loot pile,
-    // urns, ritual braziers, and glowing portal gate (z = -14.0).
-    // LH Euler RollPitchYaw(pitch, yaw, 0) applied to +Z yields (cos(p)*sin(y), -sin(p), cos(p)*cos(y)).
-    constexpr float kRadToDeg = 57.29577951308232f;
-    constexpr float camPos[3] = {13.0f, 18.0f, 14.0f};
-    constexpr float targetPos[3] = {0.0f, 2.0f, -8.0f};
-    const float dx = targetPos[0] - camPos[0];
-    const float dy = targetPos[1] - camPos[1];
-    const float dz = targetPos[2] - camPos[2];
-    const float horiz = std::hypot(dx, dz);
-    const float pitchDeg = std::atan2(-dy, horiz) * kRadToDeg;
-    const float yawDeg = std::atan2(dx, dz) * kRadToDeg;
-    const float camRot[3] = {pitchDeg, yawDeg, 0.0f};
-
+    // The immutable camera frames the sanctuary and belfry through the host's LH projection.
     if (m_mainCameraEntity && m_ownsMainCamera && m_sceneOwner.Owns(*m_mainCameraEntity))
     {
         if (Spark::NativeDiagnostics::WorldHasCamera(*world, *m_mainCameraEntity))
@@ -1156,8 +1140,12 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
         m_sceneOwner.Destroy(*m_mainCameraEntity);
     }
     const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
-    m_mainCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, MainCameraEntityName, camPos, camRot,
-                                                                         58.0f, 0.2f, 400.0f);
+    m_mainCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, MainCameraEntityName,
+                                                                         ARPGLandmarks::CameraPosition.data(),
+                                                                         ARPGLandmarks::CameraRotation.data(),
+                                                                         ARPGLandmarks::CameraFov,
+                                                                         ARPGLandmarks::CameraNear,
+                                                                         ARPGLandmarks::CameraFar);
     m_ownsMainCamera = *m_mainCameraEntity != UINT32_MAX && std::find(existingCameras.begin(), existingCameras.end(),
                                                                       *m_mainCameraEntity) == existingCameras.end();
     if (m_ownsMainCamera)

@@ -83,8 +83,10 @@ namespace Spark::Ui
         {
             const float effective = ClampScale(state.dpiScale, state.userScale);
             ImGuiStyle& style = ctx.Style;
-            style.FontScaleDpi = state.dpiScale;
-            style.FontScaleMain = effective / state.dpiScale;
+            // ImGui applies the two factors separately while sizing and rasterizing fonts. Keep each
+            // finite and bounded even when a host supplies an extreme (but positive) DPI factor.
+            style.FontScaleDpi = ClampScale(state.dpiScale, 1.0f);
+            style.FontScaleMain = effective / style.FontScaleDpi;
             ApplyStyle(state.tokens, effective, style);
             ctx.IO.ConfigDpiScaleFonts = false;
         }
@@ -160,7 +162,7 @@ namespace Spark::Ui
     {
         ImGuiContext* ctx = ImGui::GetCurrentContext();
         Detail::RuntimeState* state = FindState(ctx);
-        if (state == nullptr || (!state->hasPendingScale && !state->hasPendingTokens))
+        if (state == nullptr || ctx->WithinFrameScope || (!state->hasPendingScale && !state->hasPendingTokens))
         {
             return false;
         }

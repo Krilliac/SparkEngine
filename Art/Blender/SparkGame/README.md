@@ -11,6 +11,10 @@ The 60-degree camera frames the trophy and both wings. The optional orbit only
 moves a camera that belongs to the stage.
 The brass orrery occupies the west wing. Four surface samples sit beneath the east pavilion's ribbed light cove.
 
+The pendulum hangs inside the rear arch. Its brass bob sits above a graduated compass dial.
+`showcase_status` reports the attached world, tracked and live stage entities, resolved mesh files
+and camera ownership. The four inspector exhibits still have a separate count.
+
 ## Mesh inventory
 
 | Asset | Width × height × depth (m) | Triangles / budget | LOD1 | Collision / cap |
@@ -23,6 +27,7 @@ The brass orrery occupies the west wing. Four surface samples sit beneath the ea
 | `gallery_frame` | 4.79 × 4.653 × 0.93 | 1376 / 1700 | 494 | box, 12 / 12 |
 | `showcase_orrery_monument` | 4.934 × 5.78 × 4.207 | 4964 / 5200 | 1984 | hull, 114 / 128 |
 | `showcase_lighting_arch_pavilion` | 8.6 × 6.367 × 3.27 | 3916 / 4800 | 1644 | box, 12 / 12 |
+| `showcase_foucault_pendulum` | 4 × 5.6 × 4 | 3100 / 3600 | 1162 | hull, 144 / 160 |
 
 ## Authoring and validation
 

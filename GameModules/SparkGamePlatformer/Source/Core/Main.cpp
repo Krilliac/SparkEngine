@@ -396,6 +396,10 @@ void SparkGamePlatformerModule::OnImGui()
                         m_checkpointSystem->GetActivatedCount());
             ImGui::TextColored(stats.Remaining() == 0 ? okCol : accentCol, "Keys %d/%d  |  Level pickups left: %d",
                                stats.collectedKeys, stats.totalKeys, stats.Remaining());
+            if (m_levelFlow)
+            {
+                ImGui::TextDisabled("Live stage meshes: %zu", m_levelFlow->GetLiveKitPropCount());
+            }
         }
 
         ImGui::Separator();

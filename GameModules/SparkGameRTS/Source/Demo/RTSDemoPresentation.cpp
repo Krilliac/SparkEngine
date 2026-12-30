@@ -515,7 +515,7 @@ namespace RTS
         {
             return;
         }
-        if (!scene->IsSessionActive(m_session))
+        if (scene != m_sceneService || !scene->IsSessionActive(m_session))
         {
             RemoveKitProps();
             m_session = scene->OpenLiveWorldSession("SparkGameRTS");
@@ -523,6 +523,7 @@ namespace RTS
             {
                 return;
             }
+            m_sceneService = scene;
         }
 
         SyncCamera(*scene);
@@ -541,6 +542,7 @@ namespace RTS
                   &foundry);
         StageProp(*scene, KIT_LANDMARK, 2, "Assets/Models/RTS/Kit/rts_shield_dome_projector.obj", AtCell(34, 24, 214),
                   &shield, 0.25f);
+        StageProp(*scene, KIT_LANDMARK, 3, "Assets/Models/RTS/Kit/rts_crystal_extractor.obj", AtCell(30, 28, 172));
 
         for (const RTSFaction faction : {RTSFaction::Human, RTSFaction::Sentinel, RTSFaction::Swarm})
         {
@@ -640,14 +642,33 @@ namespace RTS
     {
         if (m_context && m_session != Spark::InvalidTemplateSceneSession)
         {
-            if (auto* scene = m_context->GetTemplateSceneService())
+            if (auto* scene = m_context->GetTemplateSceneService(); scene && scene == m_sceneService)
             {
                 scene->CloseSession(m_session);
             }
         }
         m_session = Spark::InvalidTemplateSceneSession;
+        m_sceneService = nullptr;
         m_camera = Spark::InvalidTemplateEntity;
         m_kitProps.clear();
+    }
+
+    std::size_t RTSDemoPresentation::GetLiveKitPropCount() const
+    {
+        auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
+        if (!scene || scene != m_sceneService || !scene->IsSessionActive(m_session))
+        {
+            return 0;
+        }
+        std::size_t count = 0;
+        for (const auto& entry : m_kitProps)
+        {
+            if (scene->HasMeshRenderer(m_session, entry.second.entity))
+            {
+                ++count;
+            }
+        }
+        return count;
     }
 
     void RTSDemoPresentation::RenderBattlefield()
@@ -655,7 +676,8 @@ namespace RTS
         // The generic host fallback may have no project root when launched without a scene file.
         // Render through this session so authored kit meshes resolve alongside procedural units.
         auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
-        if (scene && m_camera != Spark::InvalidTemplateEntity)
+        if (scene && scene == m_sceneService && scene->IsSessionActive(m_session) &&
+            m_camera != Spark::InvalidTemplateEntity)
         {
             scene->RenderSession(m_session, m_camera);
         }
@@ -668,7 +690,7 @@ namespace RTS
             return;
         }
         auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
-        if (scene && m_session != Spark::InvalidTemplateSceneSession)
+        if (scene && scene == m_sceneService && scene->IsSessionActive(m_session))
         {
             scene->ResizeViewport(m_session, width, height);
         }
@@ -745,6 +767,7 @@ namespace RTS
             if (m_showTacticalMap)
             {
                 ImGui::TextDisabled("LMB Select (Shift+LMB Add) | RMB Move (Shift+RMB Queue)");
+                ImGui::TextDisabled("Live stage meshes: %zu", GetLiveKitPropCount());
             }
             if (!m_lastOrderFeedback.empty())
             {

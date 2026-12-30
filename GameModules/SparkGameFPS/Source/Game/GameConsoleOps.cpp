@@ -25,6 +25,7 @@
 #include <Spark/SphereObject.h>
 #include "ModelObject.h"
 #include "FPSAssetPaths.h"
+#include "FPSTrainingKitPlacements.h"
 #include "Enemy.h"
 #include "Player.h"
 #include "Projectiles/ProjectilePool.h"
@@ -36,6 +37,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
 #include <string_view>
 #include <system_error>
 
@@ -939,59 +941,23 @@ void Game::CreateCombatArena()
     // x = +/-20), racks and ammo stand at the back of each base (behind Alpha's weapon displays), and the
     // dummies stagger behind the practice targets facing the shooting lane (+X).
     {
-        struct KitPlacement
-        {
-            const wchar_t* model;
-            const char* name;
-            XMFLOAT3 position;
-            float yaw;
-        };
-        const KitPlacement kitPlacements[] = {
-            {L"Models/FPS/Kit/spawn_pad.obj", "North_SpawnPad", {0.0f, 0.0f, -20.0f}, 0.0f},
-            {L"Models/FPS/Kit/spawn_pad.obj", "South_SpawnPad", {0.0f, 0.0f, 20.0f}, XM_PI},
-            {L"Models/FPS/Kit/spawn_pad.obj", "East_SpawnPad", {20.0f, 0.0f, 1.6f}, -XM_PIDIV2},
-            {L"Models/FPS/Kit/spawn_pad.obj", "West_SpawnPad", {-20.0f, 0.0f, 1.6f}, XM_PIDIV2},
-            {L"Models/FPS/Kit/cover_barrier.obj", "North_SpawnCover_1", {-4.0f, 0.0f, -16.0f}, 0.0f},
-            {L"Models/FPS/Kit/cover_barrier.obj", "North_SpawnCover_2", {4.0f, 0.0f, -16.0f}, 0.0f},
-            {L"Models/FPS/Kit/cover_barrier.obj", "South_SpawnCover_1", {-4.0f, 0.0f, 16.0f}, XM_PI},
-            {L"Models/FPS/Kit/cover_barrier.obj", "South_SpawnCover_2", {4.0f, 0.0f, 16.0f}, XM_PI},
-            {L"Models/FPS/Kit/weapon_rack.obj", "Alpha_WeaponRack_1", {-0.8f, 0.0f, -73.5f}, 0.0f},
-            {L"Models/FPS/Kit/weapon_rack.obj", "Alpha_WeaponRack_2", {0.8f, 0.0f, -73.5f}, 0.0f},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Alpha_AmmoCrate_1", {-2.4f, 0.0f, -73.6f}, 0.0f},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Alpha_AmmoCrate_2", {2.4f, 0.0f, -73.6f}, 0.0f},
-            {L"Models/FPS/Kit/weapon_rack.obj", "Bravo_WeaponRack_1", {-0.8f, 0.0f, 73.5f}, XM_PI},
-            {L"Models/FPS/Kit/weapon_rack.obj", "Bravo_WeaponRack_2", {0.8f, 0.0f, 73.5f}, XM_PI},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Bravo_AmmoCrate_1", {-2.4f, 0.0f, 73.6f}, XM_PI},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Bravo_AmmoCrate_2", {2.4f, 0.0f, 73.6f}, XM_PI},
-            {L"Models/FPS/Kit/target_dummy.obj", "Target_Dummy_1", {-58.0f, 0.0f, -7.5f}, XM_PIDIV2},
-            {L"Models/FPS/Kit/target_dummy.obj", "Target_Dummy_2", {-58.0f, 0.0f, -2.5f}, XM_PIDIV2},
-            {L"Models/FPS/Kit/target_dummy.obj", "Target_Dummy_3", {-58.0f, 0.0f, 2.5f}, XM_PIDIV2},
-            {L"Models/FPS/Kit/target_dummy.obj", "Target_Dummy_4", {-58.0f, 0.0f, 7.5f}, XM_PIDIV2},
-            // Foreground cover, middle-distance targets and a raised communications silhouette
-            // frame the normal authored spawn view without replacing its player camera.
-            {L"Models/FPS/Kit/radar_terminal.obj", "Arena_CommandTerminal", {6.0f, 0.0f, -12.0f}, XM_PI},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Arena_SupplyLeft", {-5.5f, 0.0f, -12.5f}, 0.25f},
-            {L"Models/FPS/Kit/ammo_crate.obj", "Arena_SupplyRight", {-4.74f, 0.0f, -12.48f}, -0.15f},
-            {L"Models/FPS/Kit/target_dummy.obj", "Arena_LaneTargetLeft", {-4.75f, 0.0f, -3.52f}, XM_PI},
-            {L"Models/FPS/Kit/target_dummy.obj", "Arena_LaneTargetRight", {5.2f, 0.0f, 1.5f}, XM_PI},
-            {L"Models/FPS/Kit/cover_barrier.obj", "Arena_ForwardCoverLeft", {-7.0f, 0.0f, -7.0f}, 0.35f},
-            {L"Models/FPS/Kit/cover_barrier.obj", "Arena_ForwardCoverRight", {7.0f, 0.0f, -2.0f}, -0.35f},
-            {L"Models/FPS/Kit/weapon_rack.obj", "Arena_EquipmentWall", {-8.5f, 0.0f, -10.0f}, 0.5f},
-            // Face the two service lanes toward the north spawn, leaving the central firing line clear.
-            {L"Models/FPS/Kit/fps_tactical_command_bunker.obj", "Arena_CommandBunker", {-12.5f, 0, 4.8f}, 2.7f},
-            {L"Models/FPS/Kit/fps_armory_supply_gantry.obj", "Arena_ArmoryGantry", {12.0f, 0, -4.0f}, 3.64f},
-        };
-        for (const auto& placement : kitPlacements)
-        {
-            PlaceModel(placement.model, placement.name, placement.position, device, context, m_gameObjects,
-                       {1.0f, 1.0f, 1.0f}, placement.yaw);
-        }
+        const size_t beforeKit = m_gameObjects.size();
+        SparkFPS::ForEachTrainingKitPlacement(
+            [&](const SparkFPS::KitPlacement& placement)
+            {
+                PlaceModel(placement.model, placement.name, placement.position, device, context, m_gameObjects,
+                           {1.0f, 1.0f, 1.0f}, placement.yaw);
+            });
         PlaceModel(L"Models/FPS/Kit/radar_terminal.obj", "Arena_RearCommsLandmark", {11.0f, 0.0f, 12.0f}, device,
                    context, m_gameObjects, {2.0f, 2.0f, 2.0f}, XM_PI);
+        // PlaceModel appends only after the renderer accepts the model. Include the scaled rear terminal.
+        const size_t requested = std::size(SparkFPS::TrainingKitPlacements) + 1;
+        const size_t placed = m_gameObjects.size() - beforeKit;
+        const std::string summary = "Combat arena created. Total objects: " + std::to_string(m_gameObjects.size()) +
+                                    ". Training kit models placed: " + std::to_string(placed) + "/" +
+                                    std::to_string(requested);
+        FPS_CONSOLE(summary, placed == requested ? "SUCCESS" : "WARNING");
     }
-
-    std::string totalMsg = "Combat arena created. Total objects: " + std::to_string(m_gameObjects.size());
-    FPS_CONSOLE(totalMsg, "SUCCESS");
 }
 
 void Game::CreateTestScene(const std::string& sceneType)

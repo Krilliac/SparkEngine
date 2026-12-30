@@ -20,8 +20,11 @@ All pieces are original procedural geometry authored with Blender 5.2.1 LTS unde
 | `arpg_ossuary_archway` | 6.640 x 7.210 x 2.385 | 3056 / 4200 | 1100 | hull, 116 |
 | `arpg_runic_ritual_dais` | 5.400 x 3.510 x 5.400 | 3288 / 4200 | 1170 | hull, 184 |
 | `arpg_chained_reliquary_throne` | 4.800 x 5.600 x 3.800 | 2156 / 3400 | 772 | hull, 66 |
+| `arpg_eclipse_belfry` | 5.600 x 9.150 x 4.800 | 3084 / 4000 | 1086 | hull, 92 |
 
-The ritual circle suspends a double-ended amethyst inside two inclined rings. Paired skull niches frame the pointed ossuary vault. Beyond the sanctuary, a chained throne rises above a chalice on the upper stair. `ARPGLandmarks::Layout` stages all three as sanctuary dressing. They are separate from the eleven encounter props. The ossuary LOD gets its own UV unwrap after decimation to keep the narrow ribs inside the unit tile.
+The ritual circle suspends a double-ended amethyst inside two inclined rings. Paired skull niches frame the pointed ossuary vault. Beyond the sanctuary, a chained throne rises above a chalice on the upper stair. `ARPGLandmarks::Layout` groups these three pieces separately from the eleven encounter props.
+
+`ARPGLandmarks::Showcase` adds the eclipse belfry beside the throne. The three-quarter view separates the open bell chamber and violet crown from the ossuary arch. The convex proxy fills the bell chamber. Both the ossuary and loot pile LODs get a fresh UV unwrap after decimation to keep the narrow ribs and coin rims inside the unit tile.
 
 Exports are in `Assets/Models/ARPG/Kit/`. Each prop has source, `_lod1` and `_collision` OBJ/MTL pairs with UVs and normals. Exports use metres, +Y up, front +Z and a ground-contact centre pivot. `arpg_kit.blend` retains every prop as an editable collection. `provenance.json` binds the author script, shared library, blend source, exports and license by SHA-256. `preview.png` shows every collection in a fixed Workbench diorama and is outside the provenance hash contract.
 

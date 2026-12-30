@@ -4,7 +4,7 @@
   "module": "SparkGamePlatformer",
   "author_script": {
     "path": "tools/blender/author_platformer_kit.py",
-    "sha256": "773bfaf29302a6d9056a4ea54f16330975dd42f2066170f77feb77dfa56f9542"
+    "sha256": "c07daf4c23ff77e89bd6ef78c648b7400f7b33c9bea6c0687ccca76b6d0e5d8c"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGamePlatformer/platformer_kit.blend",
-    "sha256": "3b5e65fe5ab3222c6873f8be0e3be46b0dcfff2560242e47e8e4d653e3b9c588",
-    "scene_sha256": "f87d97dd973ff3478e2c0900c6b2ac16880271474382562d12965aa71339c5a2"
+    "sha256": "dc0398cf38bf52cd16eef2cc65bc5ccddb6227623e5f2f3115112eb0ab30924e",
+    "scene_sha256": "38d8ea69d9185931d0e058fe19d40dd16c8fbf9c165cc748b71cfa684307a285"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -725,10 +725,74 @@
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "platformer_windmill_lift",
+      "obj_path": "Assets/Models/Platformer/Kit/platformer_windmill_lift.obj",
+      "mtl_path": "Assets/Models/Platformer/Kit/platformer_windmill_lift.mtl",
+      "bounds": {
+        "min": [
+          -2.525947,
+          0.0,
+          -1.25
+        ],
+        "max": [
+          2.525947,
+          5.155948,
+          1.2875
+        ]
+      },
+      "triangle_count": 2768,
+      "obj_sha256": "933f471f972736257de0bea7a712dc163915f9d9cd393d53af89ef884db26c3d",
+      "mtl_sha256": "9fe14b3641a9028f40cf43060ef24b59f977c79b5f0f4d0e30de27184923aa4f",
+      "triangle_budget": 4700,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Platformer/Kit/platformer_windmill_lift_lod1.obj",
+          "mtl_path": "Assets/Models/Platformer/Kit/platformer_windmill_lift_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.514413,
+              0.0,
+              -1.235079
+            ],
+            "max": [
+              2.514413,
+              5.11413,
+              1.2875
+            ]
+          },
+          "triangle_count": 996,
+          "obj_sha256": "146ff0b4161dd6f47082f26338f39c584e79ba9fb7b746e2dfbf0288ff5ec811",
+          "mtl_sha256": "9fe14b3641a9028f40cf43060ef24b59f977c79b5f0f4d0e30de27184923aa4f",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Platformer/Kit/platformer_windmill_lift_collision.obj",
+          "mtl_path": "Assets/Models/Platformer/Kit/platformer_windmill_lift_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.527478,
+              0.0,
+              -1.25
+            ],
+            "max": [
+              2.527357,
+              5.155948,
+              1.287691
+            ]
+          },
+          "triangle_count": 180,
+          "obj_sha256": "585a7eda6a7cdc80b21a5c8a050518bf0dd4aef638909a39f58e5f5eda5fffce",
+          "mtl_sha256": "41826a9152f1157c7f572b6fbecf92aef10980175381be8c315e4d1886791c58",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
     }
   ],
   "author_support": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
+    "sha256": "34877785a34c5de73d7e56c15202aded1d7b724dcf9afacc94152e855d8c0c37"
   }
 }

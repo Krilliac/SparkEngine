@@ -143,7 +143,8 @@ namespace SparkEditor
         std::string m_lastOperationMessage;
         bool m_lastOperationSucceeded = false;
         float m_thumbnailSize = 64.0f;
-        char m_searchBuffer[128] = "";
+        char m_searchBuffer[AssetBrowserDetail::kAssetSearchCapacity] = "";
+        char m_importPath[512] = "";
         GraphicsEngine* m_graphics = nullptr; ///< Non-owning; owned by EditorUI.
         std::function<void(const std::string&)> m_onMaterialOpened;
     };

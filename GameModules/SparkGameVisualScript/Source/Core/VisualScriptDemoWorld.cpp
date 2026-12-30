@@ -550,13 +550,41 @@ namespace Spark::VisualScriptDemo
              {1, 0.68f, 0.28f},
              0.22f},
             {"VSKit_StateInput", trace, {-4.9f, -0.035f, 8.2f}, 0, {3.4f, 0.069f, 0.16f}, {1, 0.63f, 0.2f}, 0.28f},
+            {"VSKit_RouterFeed", trace, {5.4f, -0.035f, 8.1f}, 0, {2.4f, 0.069f, 0.16f}, {0.16f, 0.92f, 0.57f},
+             0.2f},
+            {"VSKit_SignalRouter",
+             "Assets/Models/VisualScript/Kit/vs_rotary_signal_router.obj",
+             {4.2f, 0, 8.1f},
+             196,
+             {1, 1, 1},
+             {1, 1, 1}},
         };
         for (const auto& prop : stage)
         {
             place(prop);
         }
         EnsureStageCamera();
-        Spark::ModuleLog::Info(m_context, "[VisualScript] Placed {} blueprint-lab stage props", m_kitProps.size());
+        Spark::ModuleLog::Info(m_context, "[VisualScript] Placed {} blueprint-lab stage meshes", GetLiveKitPropCount());
+    }
+
+    std::size_t DemoWorld::GetLiveKitPropCount() const
+    {
+        if (m_sceneLifetime.expired() || (m_context && m_context->GetWorld() != &m_world))
+        {
+            return 0;
+        }
+        const auto owner = reinterpret_cast<uintptr_t>(this);
+        std::size_t count = 0;
+        for (const auto entity : m_kitProps)
+        {
+            const auto id = static_cast<uint32_t>(entity);
+            if (id != m_stageCamera && NativeDiagnostics::WorldIsOwnedByNonce(m_world, id, owner) &&
+                NativeDiagnostics::WorldHasMesh(m_world, id))
+            {
+                ++count;
+            }
+        }
+        return count;
     }
 
     void DemoWorld::EnsureStageCamera()

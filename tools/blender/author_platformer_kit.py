@@ -367,6 +367,44 @@ def platformer_spring_launcher_pad(kit):
                      collision="hull", collision_cap=COLLISION_CAP)
 
 
+def platformer_windmill_lift(kit):
+    """Toy Ferris lift with swept sails and four independently level turf steps."""
+    kit.box("Windmill foundation", (3.06, 2.5, 0.39), (0, 0, 0.195), "brick",
+            bevel=0.12, bevel_segments=2)
+    kit.box("Turf lip", (3.18, 2.44, 0.19), (0, 0, 0.42), "grass", bevel=0.084, bevel_segments=2)
+    kit.extrude("Clockwork tower", [(-1.17, 0.48), (1.17, 0.48), (0.55, 3.25), (0, 3.91), (-0.55, 3.25)],
+                1.12, (0, -0.54, 0), "brick", bevel=0.11)
+    for side in (-1, 1):
+        kit.box("Tower binding", (0.156, 1.21, 2.84), (side * 0.84, -0.54, 1.87), "gold",
+                bevel=0.052, rotation=(0, -side * 0.21, 0))
+    axis = (HALF_PI, 0, 0)
+    hub = (0, 0.27, 3.07)
+    flat(kit.cylinder("Main bearing", 0.42, 1.72, (0, -0.32, hub[2]), "sky_metal", 16, rotation=axis))
+    flat(kit.ring("Flywheel hoop", 1.95, 1.82, 0.19, (0, 0.13, hub[2]), "gold", 32, axis))
+    for i in range(4):
+        a = math.pi / 7 + HALF_PI * i
+        rotation = (0, a, 0)
+        kit.extrude(f"Sail {i}", [(-0.14, 0.21), (0.18, 0.26), (0.74, 1.39), (0.45, 2.04),
+                                  (-0.20, 2.09), (-0.36, 1.86)], 0.25, hub, "sky",
+                    bevel=0.055, rotation=rotation)
+        kit.extrude(f"Sail flash {i}", [(-0.11, 1.1), (0.48, 1.49), (0.41, 1.66), (-0.19, 1.38)],
+                    0.043, (0, 0.4, hub[2]), "gold", bevel=0.016, rotation=rotation)
+        x, z = 2.01 * math.sin(a), hub[2] + 2.01 * math.cos(a)
+        flat(kit.cylinder(f"Step axle {i}", 0.15, 0.66, (x, 0.57, z), "gold", 12, rotation=axis))
+        kit.box(f"Lift basket {i}", (1.38, 0.81, 0.39), (x, 0.84, z), "brick",
+                bevel=0.115, bevel_segments=2)
+        kit.box(f"Lift grass {i}", (1.43, 0.85, 0.17), (x, 0.84, z + 0.19), "grass",
+                bevel=0.068, bevel_segments=2)
+        for offset in (-0.44, 0, 0.44):
+            flat(kit.cylinder("Basket rivet", 0.081, 0.067, (x + offset, 1.254, z - 0.024),
+                              "gold", 8, rotation=axis))
+    flat(kit.cylinder("Sun boss", 0.56, 0.26, (0, 0.49, hub[2]), "gold", 20, rotation=axis))
+    flat(kit.cylinder("Enamel inset", 0.474, 0.05, (0, 0.625, hub[2]), "sky_metal", 20, rotation=axis))
+    kit.extrude("Medallion star", star_profile(0.416, 0.21), 0.11, (0, 0.688, hub[2]), "gold", bevel=0.023)
+    kit.export_asset("platformer_windmill_lift", triangle_budget=4700, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -389,6 +427,7 @@ def main():
     platformer_clockwork_gear_bridge(kit)
     platformer_crystal_bell_tower(kit)
     platformer_spring_launcher_pad(kit)
+    platformer_windmill_lift(kit)
     check_lod_limits(kit)
     kit.save_blend()
     kit.write_provenance()
@@ -396,9 +435,10 @@ def main():
               "spring_pad": (1.9, 0.35, 1, 0), "spike_hazard": (-1.13, 1.55, 0, 8),
               "coin": (1.5, 0.31, 2.03, 12), "gem": (0.63, 0.31, 2.39, 165),
               "checkpoint_beacon": (3.78, 0.38, 0, 0), "goal_arch": (-1.77, -1.85, 0, -7),
-              "platformer_clockwork_gear_bridge": (-1, -6, 0, 0),
+              "platformer_clockwork_gear_bridge": (-1, -10.9, 0, 0),
               "platformer_crystal_bell_tower": (7, -4, 0, -12),
-              "platformer_spring_launcher_pad": (-6, 2, 0, -8)}
+              "platformer_spring_launcher_pad": (-6, 2, 0, -8),
+              "platformer_windmill_lift": (-9.1, -4.2, 0, -4)}
     studio_preview(kit, layout, 22, 9, (0.35, 0.61, 0.8))
 
 

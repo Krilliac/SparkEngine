@@ -14,14 +14,23 @@
 
 #include "RHITypes.h"
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <cstdint>
 
 namespace Spark
 {
     namespace RHI
     {
+        /// Extents must be nonzero and fit the active device before creating or replacing views.
+        [[nodiscard]] inline constexpr bool IsValidTextureExtent(uint32_t width, uint32_t height,
+                                                                 uint32_t limit) noexcept
+        {
+            return width != 0 && height != 0 && width <= limit && height <= limit;
+        }
 
         /// @brief Returns the byte size per pixel for an uncompressed format.
+        /// Unknown and invalid formats have no upload footprint and return zero.
         /// Compressed formats (BC1-BC7) return the block size (8 or 16 bytes per 4x4 block).
         [[nodiscard]] inline constexpr uint32_t GetFormatSize(PixelFormat format)
         {
@@ -81,7 +90,7 @@ namespace Spark
                 return 16;
 
             default:
-                return 4;
+                return 0;
             }
         }
 
@@ -93,6 +102,8 @@ namespace Spark
             case RHIVertexFormat::Float1:
             case RHIVertexFormat::Int1:
             case RHIVertexFormat::UInt1:
+            case RHIVertexFormat::UNorm8x4:
+            case RHIVertexFormat::SNorm8x4:
                 return 4;
 
             case RHIVertexFormat::Float2:
@@ -108,13 +119,34 @@ namespace Spark
             case RHIVertexFormat::Float4:
             case RHIVertexFormat::Int4:
             case RHIVertexFormat::UInt4:
-            case RHIVertexFormat::UNorm8x4:
-            case RHIVertexFormat::SNorm8x4:
                 return 16;
 
             default:
-                return 12; // Default to Float3 size
+                return 0;
             }
+        }
+
+        /// Reject malformed pipeline inputs before deriving strides, indexing slot arrays or creating native state.
+        /// Backend attachment clamping and supported sample counts remain device-specific.
+        [[nodiscard]] inline bool IsValidPipelineInput(const RHIPipelineStateDesc& desc, uint32_t maxAttributes,
+                                                       uint32_t maxSlots, bool allowAppendOffset = false) noexcept
+        {
+            if (!std::has_single_bit(desc.sampleCount) || desc.sampleCount > 64 ||
+                desc.inputLayout.elements.size() > maxAttributes || !std::isfinite(desc.rasterizer.depthBiasClamp) ||
+                !std::isfinite(desc.rasterizer.slopeScaledDepthBias))
+            {
+                return false;
+            }
+            for (const auto& element : desc.inputLayout.elements)
+            {
+                const uint32_t size = GetVertexFormatSize(element.format);
+                const bool append = allowAppendOffset && element.byteOffset == UINT32_MAX;
+                if (!size || element.inputSlot >= maxSlots || (!append && element.byteOffset > UINT32_MAX - size))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /// @brief Returns true if the format uses block compression (BC1-BC7).
@@ -144,14 +176,28 @@ namespace Spark
             uint32_t height;
             uint32_t rows;
             uint64_t rowBytes;
+
+            /// Size of tightly packed planes. Zero denotes an empty or unrepresentable upload.
+            [[nodiscard]] constexpr uint64_t ByteSize(uint32_t planes = 1) const noexcept
+            {
+                const uint64_t totalRows = uint64_t{rows} * planes;
+                if (!totalRows || rowBytes > UINT64_MAX / totalRows)
+                {
+                    return 0;
+                }
+                return rowBytes * totalRows;
+            }
         };
 
         /// Tight source rows count blocks for BC textures. The copy footprint still uses texel dimensions.
         [[nodiscard]] inline constexpr TextureUploadLayout GetTextureUploadLayout(const RHITextureDesc& desc,
                                                                                   uint32_t mipLevel)
         {
-            if (mipLevel >= desc.mipLevels || mipLevel >= 32)
+            if (desc.width == 0 || desc.height == 0 || GetFormatSize(desc.format) == 0 ||
+                mipLevel >= desc.mipLevels || mipLevel >= 32)
+            {
                 return {};
+            }
 
             const uint32_t width = std::max(1u, desc.width >> mipLevel);
             const uint32_t height = std::max(1u, desc.height >> mipLevel);

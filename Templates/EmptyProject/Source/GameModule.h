@@ -9,9 +9,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <numbers>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -85,34 +88,124 @@ class EmptyProjectModule final : public Spark::IModule
         return stage;
     }
 
-    /// Index zero returns control to gameplay. Scene-owned decoration survives repeat tours.
-    void CycleShowcaseView()
+    [[nodiscard]] static bool IsValidPose(const Spark::TemplateTransform& pose)
     {
-        const auto& stage = GetShowcase();
-        m_showcaseView = (m_showcaseView + 1) % (stage.zones.size() + 1);
-        m_viewSeconds = 0.0f;
-        if (m_showcaseView != 1 || !m_scene)
+        return std::isfinite(pose.posX) && std::isfinite(pose.posY) && std::isfinite(pose.posZ) &&
+               std::isfinite(pose.rotX) && std::isfinite(pose.rotY) && std::isfinite(pose.rotZ) &&
+               std::isfinite(pose.scaleX) && std::isfinite(pose.scaleY) && std::isfinite(pose.scaleZ) &&
+               pose.scaleX > 0.0f && pose.scaleY > 0.0f && pose.scaleZ > 0.0f;
+    }
+
+    [[nodiscard]] static bool IsValidShowcaseLighting(const Showcase& stage)
+    {
+        // These are normalized key colors with up to two stops of gain.
+        const auto& key = stage.keyColor;
+        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy &&
+               stage.hour >= 0.0f && stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f &&
+               key.x >= 0.0f && key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
+               (key.x > 0.0f || key.y > 0.0f || key.z > 0.0f);
+    }
+
+    [[nodiscard]] static bool IsValidShowcaseZone(const ShowcaseZone& zone)
+    {
+        const auto& camera = zone.camera;
+        if (zone.name.empty() || !IsValidPose(camera) || std::abs(camera.rotX) > 90.0f ||
+            std::abs(camera.rotY) > 360.0f || std::abs(camera.rotZ) > 180.0f)
         {
-            return;
+            return false;
         }
-        if (!m_staged)
+        for (const auto& prop : zone.props)
         {
-            for (const auto& zone : stage.zones)
+            const auto& tint = prop.tint;
+            if (prop.name.empty() || prop.mesh.empty() || !IsValidPose(prop.pose) ||
+                !(tint.r >= 0 && tint.r <= 1 && tint.g >= 0 && tint.g <= 1 && tint.b >= 0 && tint.b <= 1 &&
+                  tint.a > 0 && tint.a <= 1))
             {
-                for (const auto& prop : zone.props)
+                return false;
+            }
+        }
+
+        // With fixed orientation and a straight dolly, checking both ends of the 60-degree
+        // viewing cone covers the entire move. Positive pitch looks down.
+        const double pitch = camera.rotX * std::numbers::pi / 180.0;
+        const double yaw = camera.rotY * std::numbers::pi / 180.0;
+        const double forwardX = std::sin(yaw) * std::cos(pitch);
+        const double forwardY = -std::sin(pitch);
+        const double forwardZ = std::cos(yaw) * std::cos(pitch);
+        for (const auto& eye : {camera, SampleShowcaseCamera(zone, kShowcaseMoveSeconds)})
+        {
+            for (const auto& prop : zone.props)
+            {
+                const double x = static_cast<double>(prop.pose.posX) - eye.posX;
+                const double y = static_cast<double>(prop.pose.posY) - eye.posY;
+                const double z = static_cast<double>(prop.pose.posZ) - eye.posZ;
+                const double depth = x * forwardX + y * forwardY + z * forwardZ;
+                if (depth <= 0.1 || depth * depth < 0.75 * (x * x + y * y + z * z))
                 {
-                    const auto id = m_scene->CreateMeshProp(m_session, prop.name, prop.mesh, prop.pose);
-                    if (id != Spark::InvalidTemplateEntity)
-                    {
-                        m_scene->SetEntityColorTint(m_session, id, prop.tint);
-                    }
+                    return false;
                 }
             }
-            m_staged = true;
         }
-        if (m_cueLoaded)
+        return true;
+    }
+
+    /// Index zero resumes gameplay. Commit a cut only after both new props are ready.
+    bool SelectShowcaseView(std::size_t index)
+    {
+        const auto& stage = GetShowcase();
+        if (index == m_showcaseView)
+        {
+            return true;
+        }
+        if (index > stage.zones.size() ||
+            (index != 0 && (!IsValidShowcaseLighting(stage) || !IsValidShowcaseZone(stage.zones[index - 1]))))
+        {
+            return false;
+        }
+
+        auto next = kNoShowcaseProps;
+        if (m_scene && index != 0)
+        {
+            if (!m_scene->IsSessionActive(m_session))
+            {
+                return false;
+            }
+            const auto& props = stage.zones[index - 1].props;
+            for (std::size_t i = 0; i < props.size(); ++i)
+            {
+                const auto& prop = props[i];
+                next[i] = m_scene->CreateMeshProp(m_session, prop.name, prop.mesh, prop.pose);
+                // Apply the key locally. Global weather and time belong to the host.
+                const auto& color = stage.keyColor;
+                const Spark::TemplateColorRgba tint{std::min(1.0f, prop.tint.r * color.x * stage.keyIntensity),
+                                                    std::min(1.0f, prop.tint.g * color.y * stage.keyIntensity),
+                                                    std::min(1.0f, prop.tint.b * color.z * stage.keyIntensity),
+                                                    prop.tint.a};
+                if (next[i] == Spark::InvalidTemplateEntity || !m_scene->SetEntityColorTint(m_session, next[i], tint))
+                {
+                    RemoveShowcaseProps(next);
+                    return false;
+                }
+            }
+        }
+        RemoveShowcaseProps(m_showcaseProps);
+        m_showcaseProps = next;
+        const bool entering = m_showcaseView == 0 && index != 0;
+        m_showcaseView = index;
+        m_viewSeconds = 0.0f;
+        if (entering && m_scene && m_cueLoaded)
         {
             m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
+        }
+        return true;
+    }
+
+    void CycleShowcaseView()
+    {
+        // A broken optional set must never trap the player in the tour.
+        if (!SelectShowcaseView((m_showcaseView + 1) % (GetShowcase().zones.size() + 1)))
+        {
+            SelectShowcaseView(0);
         }
     }
 
@@ -121,6 +214,17 @@ class EmptyProjectModule final : public Spark::IModule
         return m_showcaseView ? &GetShowcase().zones[m_showcaseView - 1] : nullptr;
     }
     [[nodiscard]] float GetShowcaseSeconds() const { return m_viewSeconds; }
+
+    /// Ease toward the featured prop over two seconds. Always sample the authored pose, never the last draw.
+    [[nodiscard]] std::optional<Spark::TemplateTransform> GetShowcaseCamera() const
+    {
+        const auto* view = GetShowcaseView();
+        if (!view)
+        {
+            return std::nullopt;
+        }
+        return SampleShowcaseCamera(*view, m_viewSeconds);
+    }
 
     Spark::ModuleInfo GetModuleInfo() const override
     {
@@ -136,9 +240,6 @@ class EmptyProjectModule final : public Spark::IModule
     {
         OnUnload();
         m_context = context;
-        m_updateCount = 0;
-        m_elapsedSeconds = 0.0f;
-        m_lastDeltaTime = 0.0f;
         m_paused = false;
         m_controlsLegendHeld = false;
         m_controlsLegendVisible = true;
@@ -203,7 +304,7 @@ class EmptyProjectModule final : public Spark::IModule
             m_scene->UnloadSoundCue(GetShowcase().cue);
         }
         m_cueLoaded = false;
-        m_staged = false;
+        m_showcaseProps = kNoShowcaseProps;
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
         m_badge = Spark::InvalidTemplateEntity;
@@ -211,6 +312,10 @@ class EmptyProjectModule final : public Spark::IModule
         m_scene = nullptr;
         m_controlsLegendHeld = false;
         m_context = nullptr;
+        m_updateCount = 0;
+        m_elapsedSeconds = 0.0f;
+        m_lastDeltaTime = 0.0f;
+        m_previewPaused = false;
         m_paused = false;
         m_controlsLegendVisible = true;
     }
@@ -222,8 +327,18 @@ class EmptyProjectModule final : public Spark::IModule
             return;
         }
         UpdateControlsLegendToggle();
-        if (m_paused)
+        // Pause the preview independently so the host can keep delivering input for single steps.
+        if (!m_paused && m_scene && m_scene->WasKeyPressed('P'))
         {
+            m_previewPaused = !m_previewPaused;
+        }
+        if (IsPaused())
+        {
+            constexpr int stepKey = 0x72; // F3
+            if (m_scene && m_scene->WasKeyPressed(stepKey))
+            {
+                StepPreview();
+            }
             return;
         }
 
@@ -234,28 +349,31 @@ class EmptyProjectModule final : public Spark::IModule
         {
             CycleShowcaseView();
         }
-        if (GetShowcaseView())
-        {
-            m_viewSeconds += deltaTime;
-            return;
-        }
+        AdvancePreview(deltaTime);
+    }
 
-        ++m_updateCount;
-        m_lastDeltaTime = deltaTime;
-        m_elapsedSeconds += deltaTime;
+    /// Frame-step the active preview or shot without resuming the host.
+    bool StepPreview()
+    {
+        if (!IsPaused())
+        {
+            return false;
+        }
+        AdvancePreview(1.0f / 60.0f);
+        return true;
     }
 
     void OnPause() override { m_paused = true; }
     void OnResume() override { m_paused = false; }
     void OnRender() override
     {
-        if (m_scene)
+        if (m_scene && m_scene->IsSessionActive(m_session))
         {
             // Borrow the existing lens for the draw only. Never replace the gameplay camera.
             Spark::TemplateTransform saved{};
-            const auto* view = GetShowcaseView();
-            const bool touring = view && m_scene->GetTransform(m_session, m_previewCameraEntity, saved) &&
-                                 m_scene->SetTransform(m_session, m_previewCameraEntity, view->camera);
+            const auto shot = GetShowcaseCamera();
+            const bool touring = shot && m_scene->GetTransform(m_session, m_previewCameraEntity, saved) &&
+                                 IsValidPose(saved) && m_scene->SetTransform(m_session, m_previewCameraEntity, *shot);
             if (m_badge != Spark::InvalidTemplateEntity)
             {
                 m_scene->SetEntityVisible(m_session, m_badge, touring);
@@ -303,7 +421,7 @@ class EmptyProjectModule final : public Spark::IModule
     {
         return m_lastDeltaTime > 1.0e-5f ? std::min(1000.0f, 1.0f / m_lastDeltaTime) : 0.0f;
     }
-    [[nodiscard]] bool IsPaused() const { return m_paused; }
+    [[nodiscard]] bool IsPaused() const { return m_paused || m_previewPaused; }
     [[nodiscard]] bool HasEngineContext() const { return m_context != nullptr; }
     [[nodiscard]] bool IsPreviewActive() const { return m_scene && m_scene->IsSessionActive(m_session); }
     [[nodiscard]] bool IsControlsLegendVisible() const { return m_controlsLegendVisible; }
@@ -325,11 +443,55 @@ class EmptyProjectModule final : public Spark::IModule
         std::snprintf(buf, sizeof(buf),
                       "EmptyProject | Scene: %s | Frames: %llu | FPS: %.0f | Cam: (%.1f, %.1f, %.1f) | %s",
                       IsPreviewActive() ? "RuntimePreview" : "Headless", static_cast<unsigned long long>(m_updateCount),
-                      GetEstimatedFps(), camera.posX, camera.posY, camera.posZ, m_paused ? "Paused" : "Active");
+                      GetEstimatedFps(), camera.posX, camera.posY, camera.posZ, IsPaused() ? "Paused" : "Active");
         return buf;
     }
 
   private:
+    using ShowcasePropIds = std::array<Spark::TemplateEntityId, 2>;
+    static constexpr ShowcasePropIds kNoShowcaseProps{Spark::InvalidTemplateEntity, Spark::InvalidTemplateEntity};
+
+    static constexpr float kShowcaseMoveSeconds = 2.0f;
+
+    static Spark::TemplateTransform SampleShowcaseCamera(const ShowcaseZone& view, float seconds)
+    {
+        auto shot = view.camera;
+        const auto& subject = view.props.back().pose;
+        const float t = std::min(1.0f, seconds / kShowcaseMoveSeconds);
+        const float weight = 0.08f * t * t * (3.0f - 2.0f * t);
+        shot.posX = std::lerp(shot.posX, subject.posX, weight);
+        shot.posY = std::lerp(shot.posY, subject.posY, weight);
+        shot.posZ = std::lerp(shot.posZ, subject.posZ, weight);
+        return shot;
+    }
+
+    void RemoveShowcaseProps(const ShowcasePropIds& ids) const
+    {
+        if (m_scene)
+        {
+            for (const auto id : ids)
+            {
+                if (id != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->DestroyOwnedEntity(m_session, id);
+                }
+            }
+        }
+    }
+
+    void AdvancePreview(float deltaTime)
+    {
+        if (GetShowcaseView())
+        {
+            m_viewSeconds += deltaTime;
+            return;
+        }
+
+        ++m_updateCount;
+        m_lastDeltaTime = deltaTime;
+        m_elapsedSeconds += deltaTime;
+    }
+
     bool LoadPreview()
     {
         // A cooked startup scene can still work when the authored scene has a
@@ -344,8 +506,9 @@ class EmptyProjectModule final : public Spark::IModule
             if (m_scene->LoadSceneFromCandidates(m_session, &path, 1))
             {
                 m_previewCameraEntity = m_scene->FindEntity(m_session, "Preview Camera");
-                if (m_scene->HasTransform(m_session, m_previewCameraEntity) &&
-                    m_scene->HasCamera(m_session, m_previewCameraEntity))
+                Spark::TemplateTransform camera{};
+                if (m_scene->HasCamera(m_session, m_previewCameraEntity) &&
+                    m_scene->GetTransform(m_session, m_previewCameraEntity, camera) && IsValidPose(camera))
                 {
                     return true;
                 }
@@ -419,7 +582,7 @@ class EmptyProjectModule final : public Spark::IModule
         const auto* theme = Runtime();
         const float scale = theme && theme->scale > 0 ? theme->scale : 1.0f;
         const auto text = Color(UiRole::Text, kFallbackSuccess);
-        const auto accent = Color(m_paused ? UiRole::Warning : UiRole::Accent, kFallbackWarning);
+        const auto accent = Color(IsPaused() ? UiRole::Warning : UiRole::Accent, kFallbackWarning);
         const auto surface = Color(UiRole::SurfaceOverlay, kFallbackTextOnAccent);
         auto card = [&](float y, const char* title, const char* body)
         {
@@ -431,15 +594,16 @@ class EmptyProjectModule final : public Spark::IModule
         };
         card(viewport->Pos.y + 18.0f * scale, "EMPTY PROJECT   |   PREVIEW", FormatHudSummary().c_str());
         card(viewport->Pos.y + viewport->Size.y - 76.0f * scale, "STARTER CONTROLS [F1]",
-             m_controlsLegendVisible ? "F1  Toggle controls     ESC  Host menu / pause     Source/  Edit GameModule.h"
-                                     : "Press F1 to show controls");
+             m_controlsLegendVisible
+                 ? "F1  Controls     F2  Showcase     P  Pause preview     F3  Step     ESC  Host menu"
+                 : "Press F1 to show controls");
     }
 #endif
 
     Spark::IEngineContext* m_context = nullptr;
     std::size_t m_showcaseView = 0;
     float m_viewSeconds = 0.0f;
-    bool m_staged = false;
+    ShowcasePropIds m_showcaseProps = kNoShowcaseProps;
     bool m_cueLoaded = false;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
@@ -450,6 +614,7 @@ class EmptyProjectModule final : public Spark::IModule
     Spark::TemplateEntityId m_previewCameraEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_previewHudEntity = Spark::InvalidTemplateEntity;
     bool m_paused = false;
+    bool m_previewPaused = false;
     bool m_controlsLegendHeld = false;
     bool m_controlsLegendVisible = true;
 };

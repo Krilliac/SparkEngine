@@ -727,19 +727,33 @@ namespace SparkEditor
     {
         ImGuiIO& io = ImGui::GetIO();
 
-        // Ctrl+N / Ctrl+S: Scene shortcuts
-        if (io.KeyCtrl && !io.WantTextInput)
+        // A focused material owns Ctrl+S, including when its current row is already clean.
+        if (io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !io.WantTextInput &&
+            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
         {
-            if (ImGui::IsKeyPressed(ImGuiKey_N))
+            if (ImGui::IsKeyPressed(ImGuiKey_N, false))
             {
                 NewScene();
             }
-            else if (ImGui::IsKeyPressed(ImGuiKey_O))
+            else if (ImGui::IsKeyPressed(ImGuiKey_O, false))
             {
                 ShowOpenSceneDialog();
             }
-            else if (ImGui::IsKeyPressed(ImGuiKey_S))
+            else if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false))
             {
+                const auto it = m_panels.find("MaterialEditor");
+                if (it != m_panels.end())
+                {
+                    auto* panel = dynamic_cast<MaterialEditorPanel*>(it->second.get());
+                    if (panel && panel->IsVisible() && panel->IsFocused())
+                    {
+                        if (panel->CanSaveSelection() && panel->SaveMaterial())
+                        {
+                            ShowNotification("Material saved", "info", 1.5f);
+                        }
+                        return;
+                    }
+                }
                 SaveScene();
             }
         }
@@ -3523,35 +3537,31 @@ namespace SparkEditor
             return;
         }
 
-        // Undo/redo shortcuts operate on the process-wide CommandHistory —
-        // the same history every edit surface (Inspector, Hierarchy, Gizmo)
-        // executes into and the one SwapWorld() clears on scene replacement.
-        // Skipped while a text field is capturing input so typing Ctrl+Z in
-        // an ImGui InputText doesn't also undo scene edits.
-        if (!io.WantTextInput)
+        // One owner for history shortcuts across all panels. Do not replay held keys or
+        // interrupt a rename, drag or confirmation dialog with a document mutation.
+        if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+        {
+            return;
+        }
+        if (io.KeyCtrl && !io.KeyAlt && !io.KeySuper && !io.WantTextInput && !ImGui::IsAnyItemActive())
         {
             auto& history = Spark::Editor::CommandHistory::GetInstance();
-
-            // Ctrl+Z: Undo
-            if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && !io.KeyShift)
+            const bool pressedZ = ImGui::IsKeyPressed(ImGuiKey_Z, false);
+            const bool pressedY = ImGui::IsKeyPressed(ImGuiKey_Y, false);
+            if (pressedZ && !io.KeyShift && history.CanUndo())
             {
-                if (history.CanUndo())
+                const auto description = history.GetUndoDescription();
+                if (history.Undo())
                 {
-                    history.Undo();
-                    // The just-undone command is now the top of the redo stack.
-                    ShowNotification("Undo: " + history.GetRedoDescription(), "info", 1.5f);
+                    ShowNotification("Undo: " + description, "info", 1.5f);
                 }
             }
-
-            // Ctrl+Y or Ctrl+Shift+Z: Redo
-            if ((io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y)) ||
-                (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))
+            else if (((pressedY && !io.KeyShift) || (pressedZ && io.KeyShift)) && history.CanRedo())
             {
-                if (history.CanRedo())
+                const auto description = history.GetRedoDescription();
+                if (history.Redo())
                 {
-                    history.Redo();
-                    // The just-redone command is now the top of the undo stack.
-                    ShowNotification("Redo: " + history.GetUndoDescription(), "info", 1.5f);
+                    ShowNotification("Redo: " + description, "info", 1.5f);
                 }
             }
         }

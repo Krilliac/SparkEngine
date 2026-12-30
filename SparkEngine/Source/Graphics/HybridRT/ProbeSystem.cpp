@@ -231,7 +231,12 @@ namespace Spark::Graphics
     {
         if (!m_initialized || !cmd || !m_updateCS || !IsFiniteRTVector(lightDir) || !std::isfinite(lightIntensity) ||
             lightIntensity < 0.0f || (lightDir.x == 0.0f && lightDir.y == 0.0f && lightDir.z == 0.0f) ||
-            primitiveCount > SDFSceneManager::kMaxPrimitives || (primitiveCount != 0 && !sdfPrimitives))
+            primitiveCount > SDFSceneManager::kMaxPrimitives)
+        {
+            return;
+        }
+        if (primitiveCount != 0 && (!sdfPrimitives || sdfPrimitives->GetStride() != sizeof(SDFPrimitive) ||
+                                    primitiveCount > sdfPrimitives->GetSize() / sizeof(SDFPrimitive)))
         {
             return;
         }
@@ -290,8 +295,9 @@ namespace Spark::Graphics
         }
 
         if (!gbufferNormals || !gbufferDepth || output == gbufferNormals || output == gbufferDepth ||
-            screenWidth == 0 || screenHeight == 0 || output->GetWidth() < screenWidth ||
-            output->GetHeight() < screenHeight)
+            screenWidth == 0 || screenHeight == 0 ||
+            screenWidth > std::min({output->GetWidth(), gbufferNormals->GetWidth(), gbufferDepth->GetWidth()}) ||
+            screenHeight > std::min({output->GetHeight(), gbufferNormals->GetHeight(), gbufferDepth->GetHeight()}))
         {
             return;
         }

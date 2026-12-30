@@ -110,13 +110,29 @@ namespace SparkLauncher
         /**
          * @brief @p text shortened in the middle ("C:/Users/.../Game.sparkproject") so that
          *        @p measure of the result is at most @p maxWidth. Cuts only at code point boundaries.
+         *        Invalid widths or insufficient room for the ellipsis produce an empty string.
          * @param measure Callable `float(std::string_view)` returning the drawn width of a string.
+         * Pure with a pure callback, no thread affinity. Allocates the result and code point offsets.
          */
         template <typename Measure> std::string MiddleEllipsis(std::string_view text, float maxWidth, Measure&& measure)
         {
-            if (measure(text) <= maxWidth)
+            if (!std::isfinite(maxWidth) || maxWidth <= 0.0f)
+            {
+                return {};
+            }
+            const float textWidth = measure(text);
+            if (!std::isfinite(textWidth) || textWidth < 0.0f)
+            {
+                return {};
+            }
+            if (textWidth <= maxWidth)
             {
                 return std::string(text);
+            }
+            const float ellipsisWidth = measure(kEllipsis);
+            if (!std::isfinite(ellipsisWidth) || ellipsisWidth < 0.0f || ellipsisWidth > maxWidth)
+            {
+                return {};
             }
             const std::vector<std::size_t> starts = CodepointStarts(text);
             const std::size_t count = starts.size();
@@ -124,7 +140,8 @@ namespace SparkLauncher
             {
                 const std::size_t head = (keep + 1) / 2;
                 const std::size_t tail = keep / 2;
-                std::string out(text.substr(0, head < count ? starts[head] : text.size()));
+                const std::size_t headBytes = head == 0 ? 0 : (head < count ? starts[head] : text.size());
+                std::string out(text.substr(0, headBytes));
                 out += kEllipsis;
                 out += text.substr(tail == 0 ? text.size() : starts[count - tail]);
                 return out;
@@ -135,7 +152,8 @@ namespace SparkLauncher
             while (low < high)
             {
                 const std::size_t mid = (low + high + 1) / 2;
-                if (measure(build(mid)) <= maxWidth)
+                const float candidateWidth = measure(build(mid));
+                if (std::isfinite(candidateWidth) && candidateWidth >= 0.0f && candidateWidth <= maxWidth)
                 {
                     low = mid;
                 }
@@ -155,11 +173,22 @@ namespace SparkLauncher
          * components as fit. When not even the last component fits beside the root, the root goes too
          * (".../Release"); a single name that is still too long is shortened in the middle. Both '/' and
          * a backslash separate components, and the separator in the path is kept.
+         * Invalid widths produce an empty string. Pure with a pure callback, no thread affinity.
+         * Allocates temporary candidates and the owning result; borrowed input is never retained.
          * @param measure Callable `float(std::string_view)` returning the drawn width of a string.
          */
         template <typename Measure> std::string EllipsizePath(std::string_view path, float maxWidth, Measure&& measure)
         {
-            if (measure(path) <= maxWidth)
+            if (!std::isfinite(maxWidth) || maxWidth <= 0.0f)
+            {
+                return {};
+            }
+            const float pathWidth = measure(path);
+            if (!std::isfinite(pathWidth) || pathWidth < 0.0f)
+            {
+                return {};
+            }
+            if (pathWidth <= maxWidth)
             {
                 return std::string(path);
             }
@@ -180,7 +209,8 @@ namespace SparkLauncher
                     std::string candidate(root);
                     candidate += kEllipsis;
                     candidate += path.substr(separators[k]);
-                    if (measure(candidate) <= maxWidth)
+                    const float candidateWidth = measure(candidate);
+                    if (std::isfinite(candidateWidth) && candidateWidth >= 0.0f && candidateWidth <= maxWidth)
                     {
                         return candidate;
                     }
@@ -190,7 +220,8 @@ namespace SparkLauncher
             {
                 std::string candidate(kEllipsis);
                 candidate += path.substr(separators.back());
-                if (measure(candidate) <= maxWidth)
+                const float candidateWidth = measure(candidate);
+                if (std::isfinite(candidateWidth) && candidateWidth >= 0.0f && candidateWidth <= maxWidth)
                 {
                     return candidate;
                 }

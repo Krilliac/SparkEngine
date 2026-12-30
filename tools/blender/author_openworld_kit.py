@@ -505,6 +505,81 @@ def ow_wayfarer_covered_shrine(kit):
                      collision="box", collision_cap=COLLISION_CAP)
 
 
+def ow_skytrail_kiteport(kit):
+    """High-pass launch stage with a swept, kestrel-shaped glider on its cradle."""
+    rng = random.Random(4111)
+    for course in range(4):
+        width = 5.1 - 0.28 * course
+        stone(kit, rng, "Mountain footing", (width, 3.94 - 0.24 * course, 0.6),
+              (0, 0, 0.3 + 0.6 * course), "stone_dressed" if course == 3 else "stone", yaw=0.025)
+    for step in range(8):
+        height = (step + 1) * 0.32
+        kit.box("Stair tread", (2.14, 0.43, height), (0, 4.25 - step * 0.35, height / 2),
+                "stone_dressed", bevel=BEVEL)
+    for side in (-1, 1):
+        for i in range(3):
+            moss(kit, rng, "Ledge moss", (0.68, 0.31, 0.085),
+                 (side * (1.86 - 0.12 * i), 1.84 - 0.11 * i, 0.6 * (i + 1)), yaw=0.18)
+        for y in (-1.56, 1.56):
+            kit.box("Stage knee", (0.28, 0.3, 1.92), (side * 2.69, y, 1.79), "pine",
+                    bevel=SMALL_BEVEL, rotation=(0, side * 0.97, 0))
+            kit.box("Mooring post", (0.27, 0.27, 1.18), (side * 3.51, y, 2.9), "pine", bevel=SMALL_BEVEL)
+            kit.box("Painted post cap", (0.36, 0.36, 0.17), (side * 3.51, y, 3.48), "clay", bevel=SMALL_BEVEL)
+        kit.box("Landing rail", (0.14, 3.24, 0.14), (side * 3.51, 0, 3.31), "pine", bevel=SMALL_BEVEL)
+    for i in range(10):
+        kit.box("Launch planking", (7.66, 0.39, 0.2), (0, (i - 4.5) * 0.4, 2.49),
+                "pine", bevel=SMALL_BEVEL)
+
+    def spar(name, start, end, radius, mat="pine"):
+        a, b = Vector(start), Vector(end)
+        flat(kit.cylinder(name, radius, (b - a).length, (a + b) / 2, mat, segments=8,
+                          rotation=(b - a).to_track_quat("Z", "Y").to_euler()))
+
+    # The sail plane tilts back. Use its local XZ coordinates for the
+    # spars and stays too, so both sides meet the same points on the wing.
+    pitch = 0.55
+    keel = 6.25
+
+    def wing(x, z):
+        return (x, -z * math.sin(pitch), keel + z * math.cos(pitch))
+
+    for side in (-1, 1):
+        root = (1.74 * side, -0.45, 2.55)
+        saddle = wing(side * 1.74, 0.72)
+        spar("Cradle mast", root, saddle, 0.19)
+        spar("Backstay", (side * 2.94, -1.74, 2.56), saddle, 0.105)
+        spar("Flying stay", (side * 3.51, 1.56, 3.41), wing(side * 4.61, 2.67), 0.038)
+        spar("Inner fork", (side * 1.74, -0.43, 3.58), wing(0, -0.58), 0.135)
+        for z in (2.78, 5.12):
+            y = root[1] + (saddle[1] - root[1]) * (z - root[2]) / (saddle[2] - root[2])
+            flat(kit.cylinder("Painted lashing", 0.24, 0.19, (side * 1.74, y, z), "clay", segments=8))
+        # Scalloped trailing edges and paired pale chevrons read even in silhouette.
+        outline = [(0, -0.61), (1.27, -0.87), (1.08, -0.47), (2.68, -0.48),
+                   (2.42, 0.07), (4.06, 0.22), (3.69, 0.72), (5.28, 1.4),
+                   (4.83, 1.61), (5.97, 3.59), (3.45, 2.78), (0, 1.03)]
+        kit.extrude("Kestrel wing", [(side*x, z) for x, z in outline], 0.12, wing(0, 0), "clay",
+                    rotation=(pitch, 0, 0))
+        for a, b in (((0, 1.03), (3.45, 2.78)), ((3.45, 2.78), (5.97, 3.59)),
+                     ((1.08, -0.47), (1.74, 1.91)), ((2.42, 0.07), (3.45, 2.78)),
+                     ((3.69, 0.72), (4.61, 3.15))):
+            spar("Sail rib", wing(side*a[0], a[1]), wing(side*b[0], b[1]), 0.086)
+        for x, z, size in ((0.57, 0.22, 0.63), (1.96, 0.84, 0.76), (3.22, 1.42, 0.73)):
+            chevron = [(x + size*dx, z + size*dz) for dx, dz in
+                       ((-0.43, -0.32), (0.05, 0.49), (0.46, 0.38), (0.1, 0.97))]
+            kit.extrude("Flight marking", [(side*u, v) for u, v in chevron], 0.15,
+                        wing(0, 0), "stone_dressed", rotation=(pitch, 0, 0))
+    spar("Cradle beam", wing(-1.86, 0.72), wing(1.86, 0.72), 0.14)
+    kit.extrude("Keel and tail", [(-0.32, 0.87), (0, 1.51), (0.32, 0.87), (0.14, -1.08),
+                                 (0.66, -2.29), (0, -1.9), (-0.66, -2.29), (-0.14, -1.08)],
+                0.37, wing(0, 0), "pine", bevel=SMALL_BEVEL, rotation=(pitch, 0, 0))
+    flat(kit.ring("Sun crest", 0.56, 0.37, 0.24, (0, 0.11, 6.65), "stone_dressed",
+                  segments=12, rotation=(math.pi / 2 + pitch, 0, 0)))
+    flat(kit.cylinder("Kestrel beak", 0.34, 0.9, (0, 0.39, 6.65), "clay", segments=6,
+                      radius_top=0.035, rotation=(-math.pi / 2, 0, 0)))
+    kit.export_asset("ow_skytrail_kiteport", triangle_budget=3600, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -519,10 +594,11 @@ def srgb_to_linear(channel):
 def render_preview(path):
     """Workbench preview of the kit side by side (after the .blend is saved; never written back to it)."""
     # The camera looks down -Y at the props' fronts, so +X is screen left: list them left to right.
-    offsets = {"watchtower": (6.3, 0), "ruined_arch": (0.5, -0.7), "bridge_segment": (-6.3, 1),
+    offsets = {"watchtower": (6.3, 0), "ruined_arch": (0.5, -0.7), "bridge_segment": (-6.3, 2.5),
                "sun_needle": (-3.0, -1), "pathfinder_tent": (3.2, 3.1), "campfire": (0.2, 4.3),
-               "high_pass": (-10, -22), "ow_stone_aqueduct_span": (-2, -13),
-               "ow_windcrest_signal_beacon": (11, -8), "ow_wayfarer_covered_shrine": (-10, -3)}
+               "high_pass": (-7, -24), "ow_stone_aqueduct_span": (0.4, -13),
+               "ow_windcrest_signal_beacon": (12, -8), "ow_wayfarer_covered_shrine": (-13.8, 1.8),
+               "ow_skytrail_kiteport": (-14.3, -11.2)}
     for name, (x, y) in offsets.items():
         for obj in bpy.data.collections[name].objects:
             obj.location.x += x
@@ -543,8 +619,8 @@ def render_preview(path):
     camera_data.lens = 35
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (3.5, 31.0, 14.0)
-    camera.rotation_euler = ((Vector((0, -8, 3.4)) - camera.location).to_track_quat("-Z", "Y").to_euler())
+    camera.location = (1, 33.0, 17.5)
+    camera.rotation_euler = ((Vector((-1.7, -8, 3.4)) - camera.location).to_track_quat("-Z", "Y").to_euler())
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -583,7 +659,8 @@ def main():
     provenance_path = kit.art_dir / "provenance.json"
     previous = json.loads(provenance_path.read_text(encoding="utf-8")) if provenance_path.is_file() else {}
     for build in (watchtower, bridge_segment, ruined_arch, sun_needle, pathfinder_tent, campfire, high_pass,
-                  ow_stone_aqueduct_span, ow_windcrest_signal_beacon, ow_wayfarer_covered_shrine):
+                  ow_stone_aqueduct_span, ow_windcrest_signal_beacon, ow_wayfarer_covered_shrine,
+                  ow_skytrail_kiteport):
         build(kit)
     check_lod_limits(kit)
     bpy.context.preferences.filepaths.file_preview_type = "NONE"

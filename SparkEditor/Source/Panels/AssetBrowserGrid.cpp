@@ -106,19 +106,22 @@ namespace SparkEditor
 
                 if (ImGui::BeginPopup("ImportAssetPath"))
                 {
-                    static char importPathBuf[512] = "";
                     Spark::Ui::SubHeader("Enter file path to import");
+                    if (ImGui::IsWindowAppearing())
+                    {
+                        ImGui::SetKeyboardFocusHere();
+                    }
                     ImGui::SetNextItemWidth(Spark::Ui::Em(28.0f));
-                    bool enterPressed = ImGui::InputText("##ImportPath", importPathBuf, sizeof(importPathBuf),
-                                                         ImGuiInputTextFlags_EnterReturnsTrue);
+                    const bool enterPressed = ImGui::InputText("##ImportPath", m_importPath, sizeof(m_importPath),
+                                                               ImGuiInputTextFlags_EnterReturnsTrue);
                     ImGui::SameLine();
                     if (Spark::Ui::PrimaryButton("Import") || enterPressed)
                     {
-                        if (importPathBuf[0] != '\0')
+                        if (m_importPath[0] != '\0')
                         {
-                            if (ImportAsset(std::string(importPathBuf)))
+                            if (ImportAsset(m_importPath))
                             {
-                                importPathBuf[0] = '\0';
+                                m_importPath[0] = '\0';
                                 ImGui::CloseCurrentPopup();
                             }
                         }
@@ -130,7 +133,7 @@ namespace SparkEditor
                     ImGui::SameLine();
                     if (Spark::Ui::SecondaryButton("Cancel"))
                     {
-                        importPathBuf[0] = '\0';
+                        m_importPath[0] = '\0';
                         ImGui::CloseCurrentPopup();
                     }
                     if (!m_lastOperationMessage.empty())
@@ -231,7 +234,7 @@ namespace SparkEditor
 
                 ImGui::TableSetColumnIndex(1);
                 Spark::Ui::ClearableSearchField("##AssetFilter", m_searchBuffer, sizeof(m_searchBuffer),
-                                                "Search assets, type:Mesh, ext:png, status:Stale");
+                                                "Search assets, type:Folder, ext:png, status:Stale");
                 Spark::Ui::DrawQuickChips(m_typeChips);
                 RenderAssetGrid();
 
@@ -266,9 +269,21 @@ namespace SparkEditor
             }
         }
 
-        // Asset grid
+        const AssetBrowserDetail::AssetFilter filter(query);
+        if (const char* error = filter.Error())
+        {
+            if (Spark::Ui::EmptyState(ICON_FA_SEARCH, "Check your search", error, "Clear search"))
+            {
+                m_searchBuffer[0] = '\0';
+            }
+            ImGui::EndChild();
+            return;
+        }
+
+        // The slider stores a logical size. Scale from that value on every frame, including after monitor changes.
+        const float thumbnail = Spark::Ui::Px(m_thumbnailSize);
         float panelWidth = ImGui::GetContentRegionAvail().x;
-        float cellWidth = m_thumbnailSize + ImGui::GetStyle().CellPadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+        float cellWidth = thumbnail + ImGui::GetStyle().CellPadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
         int columns = 1;
         if (std::isfinite(panelWidth) && std::isfinite(cellWidth) && panelWidth > 0.0f && cellWidth > 0.0f)
         {
@@ -283,7 +298,7 @@ namespace SparkEditor
             {
                 const std::filesystem::path folderPath = PathFromUtf8(folder);
                 const std::string folderName = PathToUtf8(folderPath.filename());
-                if (!AssetBrowserDetail::MatchesAssetFilter(folderName, AssetBrowserDetail::AssetHealth::Valid, query))
+                if (!filter.MatchesFolder(folderName))
                 {
                     continue;
                 }
@@ -295,7 +310,7 @@ namespace SparkEditor
                 ImGui::TableSetColumnIndex(itemIndex % columns);
 
                 const ImVec2 pos = ImGui::GetCursorScreenPos();
-                const ImVec2 size(m_thumbnailSize, m_thumbnailSize);
+                const ImVec2 size(thumbnail, thumbnail);
                 ImDrawList* drawList = ImGui::GetWindowDrawList();
                 const float radius = Spark::Ui::Px(5.0f);
                 drawList->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y),
@@ -310,12 +325,11 @@ namespace SparkEditor
                                   Spark::Ui::CategoryColor(5), icon);
 
                 ImGui::SetCursorScreenPos(pos);
-                ImGui::InvisibleButton(("##folder_" + folder).c_str(), size);
-                if (ImGui::IsItemClicked())
+                if (ImGui::InvisibleButton(("##folder_" + folder).c_str(), size, ImGuiButtonFlags_EnableNav))
                 {
                     requestedFolder = folder;
                 }
-                if (ImGui::IsItemHovered())
+                if (ImGui::IsItemHovered() || ImGui::IsItemFocused())
                 {
                     drawList->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y),
                                       Spark::Ui::Col(Spark::Ui::Role::AccentFill), radius);
@@ -333,7 +347,7 @@ namespace SparkEditor
                 const auto foundHealth = m_assetHealth.find(asset);
                 const auto health =
                     foundHealth == m_assetHealth.end() ? AssetBrowserDetail::AssetHealth::Missing : foundHealth->second;
-                if (!AssetBrowserDetail::MatchesAssetFilter(assetFileName, health, query))
+                if (!filter.Matches(assetFileName, health))
                 {
                     continue;
                 }
@@ -355,7 +369,7 @@ namespace SparkEditor
                 // Thumbnail
                 ImDrawList* drawList = ImGui::GetWindowDrawList();
                 ImVec2 pos = ImGui::GetCursorScreenPos();
-                ImVec2 size(m_thumbnailSize, m_thumbnailSize);
+                ImVec2 size(thumbnail, thumbnail);
 
                 bool isSelected = (asset == m_selectedAsset);
                 const ImU32 bgColor =
@@ -377,13 +391,17 @@ namespace SparkEditor
 
                 // Click handling
                 ImGui::SetCursorScreenPos(pos);
-                ImGui::InvisibleButton(asset.c_str(), size);
-                if (ImGui::IsItemClicked())
+                const bool activated = ImGui::InvisibleButton(asset.c_str(), size, ImGuiButtonFlags_EnableNav);
+                if (activated || ImGui::IsItemClicked())
                 {
                     SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "Asset selected: %s", filename.c_str());
                     m_selectedAsset = asset;
                 }
-                if (ext == ".spkmat" && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                const bool enter = activated && ImGui::IsItemFocused() &&
+                                   (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                                    ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+                if (ext == ".spkmat" &&
+                    (enter || (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))))
                 {
                     OpenAsset(asset);
                 }

@@ -18,9 +18,27 @@ namespace SparkEditor
 
         struct DispatchScope final
         {
-            DispatchScope() { ++g_dispatchDepth; }
-            ~DispatchScope() { --g_dispatchDepth; }
+            explicit DispatchScope(bool& dispatching) : active(dispatching)
+            {
+                active = true;
+                ++g_dispatchDepth;
+            }
+            ~DispatchScope()
+            {
+                --g_dispatchDepth;
+                active = false;
+            }
+            bool& active;
         };
+
+        // Allocate before calling user code. Moving a unique_ptr into the reserved slot cannot throw.
+        void PreparePush(std::vector<std::unique_ptr<EditorCommand>>& stack)
+        {
+            if (stack.size() == stack.capacity())
+            {
+                stack.reserve(stack.size() * 2 + 1);
+            }
+        }
     } // namespace
 
     UndoRedoManager& UndoRedoManager::GetInstance()
@@ -34,70 +52,67 @@ namespace SparkEditor
     void UndoRedoManager::ExecuteCommand(std::unique_ptr<EditorCommand> command)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
-        if (!command || command->IsNoOp())
+        if (!command || m_dispatching)
         {
             return;
         }
 
-        if (m_transactionActive)
-        {
-            if (!m_activeTransactionCommands.empty() && m_activeTransactionCommands.back()->MergeWith(command.get()))
-            {
-                DispatchScope dispatchScope;
-                command->Execute();
-                return;
-            }
-            {
-                DispatchScope dispatchScope;
-                command->Execute();
-            }
-            m_activeTransactionCommands.push_back(std::move(command));
-            return;
-        }
-
-        // Never coalesce across a transient checkpoint or a MarkSaved() boundary:
-        // an edit after Save must record a distinct undo step so Undo returns
-        // cleanly to the saved state.
+        auto& stack = m_transactionActive ? m_activeTransactionCommands : m_undoStack;
         const bool atTransientBarrier = m_transientSessionActive && m_undoStack.size() == m_transientUndoCheckpoint;
         const bool atSavedBarrier = m_savedStateReachable && m_undoStack.size() == m_savedUndoIndex;
+        const bool savedInRedo = m_savedStateReachable && m_savedUndoIndex > m_undoStack.size();
+        const bool allowMerge = m_transactionActive || (!atTransientBarrier && !atSavedBarrier);
+        try
+        {
+            DispatchScope scope(m_dispatching);
+            if (command->IsNoOp())
+            {
+                return;
+            }
+            SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "Executing command: '%s'", command->GetDescription().c_str());
+            PreparePush(stack);
+            command->Execute();
 
-        // Executing any new command truncates the redo tail. If the saved snapshot
-        // lived in that redo tail (m_savedUndoIndex > m_undoStack.size()), it is
-        // now permanently unreachable until the next MarkSaved().
-        if (m_savedStateReachable && m_savedUndoIndex > m_undoStack.size())
+            // Merge only a successful edit. A failed drag must not change what a later redo will replay.
+            bool merged = false;
+            if (allowMerge && !stack.empty())
+            {
+                try
+                {
+                    merged = stack.back()->MergeWith(command.get());
+                }
+                catch (...)
+                {
+                    // Coalescing is optional. The edit has already succeeded and must remain undoable.
+                    merged = false;
+                }
+            }
+            if (!merged)
+            {
+                stack.push_back(std::move(command));
+            }
+        }
+        catch (const Detail::IncompleteGroupReplay&)
+        {
+            InvalidateAfterFailedReplay();
+            throw;
+        }
+        if (m_transactionActive)
+        {
+            return;
+        }
+
+        // Only a successful branch invalidates a saved snapshot in the old redo tail.
+        if (savedInRedo)
         {
             m_savedStateReachable = false;
         }
-
-        // Try to merge with the last command (e.g., continuous transform drags)
-        if (!atTransientBarrier && !atSavedBarrier && !m_undoStack.empty() &&
-            m_undoStack.back()->MergeWith(command.get()))
-        {
-            DispatchScope dispatchScope;
-            command->Execute();
-            m_redoStack.clear();
-            ++m_editSequence;
-            NotifyStackChanged();
-            return;
-        }
-
-        SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "Executing command: '%s'", command->GetDescription().c_str());
-        // Execute the command
-        DispatchScope dispatchScope;
-        command->Execute();
-
-        // Push onto undo stack
-        m_undoStack.push_back(std::move(command));
         ++m_editSequence;
-
-        // Clear redo stack since we branched history
         m_redoStack.clear();
-
-        // Trim if over capacity
-        // Trimming from the front would invalidate the play-mode checkpoint.
         if (!m_transientSessionActive)
+        {
             TrimUndoStack();
-
+        }
         NotifyStackChanged();
     }
 
@@ -110,14 +125,21 @@ namespace SparkEditor
             return false;
         }
 
-        auto command = std::move(m_undoStack.back());
-        m_undoStack.pop_back();
-        SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "Undoing command: '%s' (stack depth: %zu)",
-                        command->GetDescription().c_str(), m_undoStack.size());
-        DispatchScope dispatchScope;
-        command->Undo();
-
-        m_redoStack.push_back(std::move(command));
+        try
+        {
+            DispatchScope scope(m_dispatching);
+            PreparePush(m_redoStack);
+            SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "Undoing command: '%s' (stack depth: %zu)",
+                            m_undoStack.back()->GetDescription().c_str(), m_undoStack.size());
+            m_undoStack.back()->Undo();
+            m_redoStack.push_back(std::move(m_undoStack.back()));
+            m_undoStack.pop_back();
+        }
+        catch (const Detail::IncompleteGroupReplay&)
+        {
+            InvalidateAfterFailedReplay();
+            throw;
+        }
         ++m_editSequence;
 
         NotifyStackChanged();
@@ -133,13 +155,23 @@ namespace SparkEditor
             return false;
         }
 
-        auto command = std::move(m_redoStack.back());
-        m_redoStack.pop_back();
-
-        DispatchScope dispatchScope;
-        command->Execute();
-
-        m_undoStack.push_back(std::move(command));
+        try
+        {
+            DispatchScope scope(m_dispatching);
+            PreparePush(m_undoStack);
+            m_redoStack.back()->Execute();
+            m_undoStack.push_back(std::move(m_redoStack.back()));
+            m_redoStack.pop_back();
+        }
+        catch (const Detail::IncompleteGroupReplay&)
+        {
+            InvalidateAfterFailedReplay();
+            throw;
+        }
+        if (!m_transientSessionActive)
+        {
+            TrimUndoStack();
+        }
         ++m_editSequence;
 
         NotifyStackChanged();
@@ -153,33 +185,39 @@ namespace SparkEditor
             return;
         }
 
-        while (m_undoStack.size() > targetIndex)
+        // Front eviction can keep the depth constant during Redo. Count the requested
+        // steps in the original timeline so navigation never overshoots the chosen row.
+        const auto current = m_undoStack.size();
+        for (auto index = current; index > targetIndex; --index)
         {
             if (!Undo())
+            {
                 break;
+            }
         }
-
-        while (m_undoStack.size() < targetIndex && CanRedo())
+        for (auto index = current; index < targetIndex; ++index)
         {
-            if (!Redo())
+            if (!CanRedo() || !Redo())
+            {
                 break;
+            }
         }
     }
 
     bool UndoRedoManager::CanUndo() const
     {
-        return !m_transactionActive && !m_undoStack.empty() &&
+        return !m_dispatching && !m_transactionActive && !m_undoStack.empty() &&
                (!m_transientSessionActive || m_undoStack.size() > m_transientUndoCheckpoint);
     }
 
     bool UndoRedoManager::CanRedo() const
     {
-        return !m_transactionActive && !m_redoStack.empty();
+        return !m_dispatching && !m_transactionActive && !m_redoStack.empty();
     }
 
     std::string UndoRedoManager::GetUndoDescription() const
     {
-        if (m_undoStack.empty())
+        if (!CanUndo())
         {
             return "";
         }
@@ -188,7 +226,7 @@ namespace SparkEditor
 
     std::string UndoRedoManager::GetRedoDescription() const
     {
-        if (m_redoStack.empty())
+        if (!CanRedo())
         {
             return "";
         }
@@ -212,6 +250,10 @@ namespace SparkEditor
 
     void UndoRedoManager::Clear()
     {
+        if (m_dispatching)
+        {
+            return;
+        }
         const bool wasDirty = HasUnsavedChanges();
         m_undoStack.clear();
         m_redoStack.clear();
@@ -231,7 +273,7 @@ namespace SparkEditor
 
     bool UndoRedoManager::BeginTransientSession()
     {
-        if (m_transientSessionActive || m_transactionActive)
+        if (m_dispatching || m_transientSessionActive || m_transactionActive)
         {
             return false;
         }
@@ -242,13 +284,19 @@ namespace SparkEditor
         m_transientSavedStateReachable = m_savedStateReachable;
         m_transientSavedUndoIndex = m_savedUndoIndex;
         m_transientSavedRedoStack = std::move(m_redoStack);
+        // The original redo tail is hidden. Its save point cannot be reached by a transient edit
+        // at the same depth. Rollback restores the saved metadata along with the original commands.
+        if (m_savedUndoIndex > m_transientUndoCheckpoint)
+        {
+            m_savedStateReachable = false;
+        }
         NotifyStackChanged();
         return true;
     }
 
     bool UndoRedoManager::RollbackTransientSession()
     {
-        if (!m_transientSessionActive)
+        if (m_dispatching || !m_transientSessionActive)
         {
             return false;
         }
@@ -258,8 +306,10 @@ namespace SparkEditor
         }
 
         if (m_undoStack.size() > m_transientUndoCheckpoint)
+        {
             m_undoStack.erase(m_undoStack.begin() + static_cast<std::ptrdiff_t>(m_transientUndoCheckpoint),
                               m_undoStack.end());
+        }
         m_redoStack = std::move(m_transientSavedRedoStack);
         m_editSequence = m_transientEditSequence;
         m_savedStateReachable = m_transientSavedStateReachable;
@@ -272,7 +322,7 @@ namespace SparkEditor
 
     bool UndoRedoManager::CommitTransientSession()
     {
-        if (!m_transientSessionActive)
+        if (m_dispatching || !m_transientSessionActive)
         {
             return false;
         }
@@ -281,10 +331,6 @@ namespace SparkEditor
             CancelTransaction();
         }
 
-        if (m_savedStateReachable && m_savedUndoIndex > m_undoStack.size())
-        {
-            m_savedStateReachable = false;
-        }
         m_transientSavedRedoStack.clear();
         m_transientSessionActive = false;
         TrimUndoStack();
@@ -294,41 +340,49 @@ namespace SparkEditor
 
     bool UndoRedoManager::BeginTransaction(const std::string& description)
     {
-        if (m_transactionActive)
+        if (m_dispatching || m_transactionActive)
         {
             return false;
         }
-        m_transactionActive = true;
         m_transactionDescription = description.empty() ? "Transaction" : description;
+        m_transactionActive = true;
         m_activeTransactionCommands.clear();
         return true;
     }
 
     bool UndoRedoManager::CommitTransaction()
     {
-        if (!m_transactionActive)
+        if (m_dispatching || !m_transactionActive)
         {
             return false;
         }
-        m_transactionActive = false;
-        std::string description = std::move(m_transactionDescription);
-        m_transactionDescription.clear();
-
-        if (m_activeTransactionCommands.empty())
+        // Allocate before moving any edits out of the transaction. A merged drag may
+        // have returned to its starting point, so omit those edits from the group.
+        std::unique_ptr<CompositeCommand> composite;
         {
-            return false;
-        }
-
-        auto composite = std::make_unique<CompositeCommand>(description);
-        for (auto& sub : m_activeTransactionCommands)
-        {
-            composite->AddCommand(std::move(sub));
-        }
-        m_activeTransactionCommands.clear();
-
-        if (composite->IsNoOp())
-        {
-            return false;
+            DispatchScope scope(m_dispatching);
+            std::erase_if(m_activeTransactionCommands,
+                          [](const auto& command)
+                          {
+                              try
+                              {
+                                  return command->IsNoOp();
+                              }
+                              catch (...)
+                              {
+                                  return false; // Keep the edit when its no-op check cannot decide.
+                              }
+                          });
+            if (m_activeTransactionCommands.empty())
+            {
+                m_transactionDescription.clear();
+                m_transactionActive = false;
+                return false;
+            }
+            PreparePush(m_undoStack);
+            composite = std::make_unique<CompositeCommand>(std::move(m_transactionDescription),
+                                                           std::move(m_activeTransactionCommands));
+            m_transactionActive = false;
         }
 
         if (m_savedStateReachable && m_savedUndoIndex > m_undoStack.size())
@@ -350,27 +404,36 @@ namespace SparkEditor
 
     bool UndoRedoManager::CancelTransaction()
     {
-        if (!m_transactionActive)
+        if (m_dispatching || !m_transactionActive)
         {
             return false;
         }
-        m_transactionActive = false;
-        m_transactionDescription.clear();
-
-        DispatchScope dispatchScope;
-        for (auto it = m_activeTransactionCommands.rbegin(); it != m_activeTransactionCommands.rend(); ++it)
+        try
         {
-            if (*it)
+            DispatchScope scope(m_dispatching);
+            while (!m_activeTransactionCommands.empty())
             {
-                (*it)->Undo();
+                // A retry after an exception must not undo already-reverted commands twice.
+                m_activeTransactionCommands.back()->Undo();
+                m_activeTransactionCommands.pop_back();
             }
         }
-        m_activeTransactionCommands.clear();
+        catch (const Detail::IncompleteGroupReplay&)
+        {
+            InvalidateAfterFailedReplay();
+            throw;
+        }
+        m_transactionActive = false;
+        m_transactionDescription.clear();
         return true;
     }
 
     void UndoRedoManager::MarkSaved()
     {
+        if (m_dispatching)
+        {
+            return;
+        }
         if (m_transactionActive && !m_activeTransactionCommands.empty())
         {
             m_savedStateReachable = false;
@@ -388,6 +451,10 @@ namespace SparkEditor
 
     void UndoRedoManager::SetMaxStackDepth(size_t depth)
     {
+        if (m_dispatching)
+        {
+            return;
+        }
         m_maxStackDepth = depth;
         if (!m_transientSessionActive)
         {
@@ -397,14 +464,28 @@ namespace SparkEditor
 
     void UndoRedoManager::SetOnStackChanged(std::function<void()> callback)
     {
-        m_onStackChanged = std::move(callback);
+        m_onStackChanged = callback ? std::make_shared<std::function<void()>>(std::move(callback)) : nullptr;
+    }
+
+    void UndoRedoManager::InvalidateAfterFailedReplay() noexcept
+    {
+        m_savedStateReachable = false;
+        ++m_editSequence;
+        try
+        {
+            NotifyStackChanged();
+        }
+        catch (...)
+        {
+            // Keep the replay failure visible to the caller even if an observer also fails.
+        }
     }
 
     void UndoRedoManager::NotifyStackChanged()
     {
-        if (m_onStackChanged)
+        if (const auto callback = m_onStackChanged)
         {
-            m_onStackChanged();
+            (*callback)();
         }
     }
 

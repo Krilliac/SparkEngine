@@ -17,7 +17,7 @@
  *      `IRHIBuffer*` without crashing on null.
  *
  * None of these stubs touch a GPU. `NullBuffer` owns a `std::vector<uint8_t>`
- * for CPU-side storage; every other class is interface-only.
+ * for CPU-side storage. NullShader retains a private copy of supplied bytecode.
  */
 
 #pragma once
@@ -53,7 +53,9 @@ namespace Spark
             ~NullReleaseHook()
             {
                 if (m_onRelease)
+                {
                     m_onRelease();
+                }
             }
 
             void SetReleaseCallback(std::function<void()> onRelease) { m_onRelease = std::move(onRelease); }
@@ -71,6 +73,12 @@ namespace Spark
             explicit NullBuffer(const RHIBufferDesc& desc)
                 : m_desc(desc), m_storage(static_cast<size_t>(desc.size), 0), m_debugName(desc.debugName)
             {
+                if (desc.initialData && !m_storage.empty())
+                {
+                    std::memcpy(m_storage.data(), desc.initialData, m_storage.size());
+                }
+                // Initial data is borrowed only during creation.
+                m_desc.initialData = nullptr;
             }
 
             const std::string& GetDebugName() const override { return m_debugName; }
@@ -87,10 +95,11 @@ namespace Spark
 
             bool Write(const void* data, size_t size, size_t offset)
             {
-                if ((!data && size != 0) || offset > m_storage.size() || size > m_storage.size() - offset)
+                if (!data || !IsBufferRangeValid(m_storage.size(), offset, size))
+                {
                     return false;
-                if (size != 0)
-                    std::memcpy(m_storage.data() + offset, data, size);
+                }
+                std::memmove(m_storage.data() + offset, data, size);
                 return true;
             }
 
@@ -134,7 +143,16 @@ namespace Spark
         class NullShader : public IRHIShader, public NullReleaseHook
         {
           public:
-            explicit NullShader(const RHIShaderDesc& desc) : m_desc(desc), m_debugName(desc.debugName) {}
+            explicit NullShader(const RHIShaderDesc& desc) : m_desc(desc), m_debugName(desc.debugName)
+            {
+                if (desc.bytecode && desc.bytecodeSize)
+                {
+                    m_bytecode.resize(desc.bytecodeSize);
+                    std::memcpy(m_bytecode.data(), desc.bytecode, m_bytecode.size());
+                }
+                m_desc.bytecode = m_bytecode.empty() ? nullptr : m_bytecode.data();
+                m_desc.bytecodeSize = m_bytecode.size();
+            }
 
             const std::string& GetDebugName() const override { return m_debugName; }
             void SetDebugName(const std::string& name) override { m_debugName = name; }
@@ -149,6 +167,7 @@ namespace Spark
           private:
             RHIShaderDesc m_desc;
             std::string m_debugName;
+            std::vector<uint8_t> m_bytecode;
         };
 
         /**

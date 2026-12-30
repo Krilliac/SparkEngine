@@ -4,7 +4,7 @@
   "module": "SparkGameOpenWorld",
   "author_script": {
     "path": "tools/blender/author_openworld_kit.py",
-    "sha256": "c4891e873e83eb08b52130a28feb5f3d8edbc8e44352c20aa440c6ab31d0a0bb"
+    "sha256": "5992572f5c4f2dfaba09480154daed444fb28e7a6227cfc47b33ecf1e7a07fb8"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameOpenWorld/openworld_kit.blend",
-    "sha256": "16fcdf01bf907ecaa15fcc74dbeacd22a0cebf4d6b2dc2dd00101295fd036352",
-    "scene_sha256": "259e9fea80c4310fc0bd23ffae237605a502c195182689cc72c4cc8339dbb8a3"
+    "sha256": "07d754afa48648ac5cb700749e5efebbce450822abde3a215c6a5dec6543061b",
+    "scene_sha256": "b932ebae4ef95b45b54dd455103214fba5edf007ac6c1c17a4901326be2febeb"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -658,6 +658,70 @@
           "obj_sha256": "2530b24bc08eb8ec355cc90670927d55037de5dbaef029a3b156f3dde342d7f6",
           "mtl_sha256": "5622453bf635da7313da5d7b3486e8ef1fec80654bef5f4d8ac6fa492dd523a1",
           "kind": "box",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "ow_skytrail_kiteport",
+      "obj_path": "Assets/Models/OpenWorld/Kit/ow_skytrail_kiteport.obj",
+      "mtl_path": "Assets/Models/OpenWorld/Kit/ow_skytrail_kiteport.mtl",
+      "bounds": {
+        "min": [
+          -5.99572,
+          0.0,
+          -2.02049
+        ],
+        "max": [
+          5.99572,
+          9.393584,
+          4.465
+        ]
+      },
+      "triangle_count": 2860,
+      "obj_sha256": "2c8653fdae0bda3cca55e62739793c181d37db0d1567c359c959d2fcbcc2ec06",
+      "mtl_sha256": "58de7c921ff40654064d0e5ef018e84197d15628067762b8f60b180693e51138",
+      "triangle_budget": 3600,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/OpenWorld/Kit/ow_skytrail_kiteport_lod1.obj",
+          "mtl_path": "Assets/Models/OpenWorld/Kit/ow_skytrail_kiteport_lod1.mtl",
+          "bounds": {
+            "min": [
+              -5.985339,
+              0.0125,
+              -2.008302
+            ],
+            "max": [
+              5.992054,
+              9.393264,
+              4.4525
+            ]
+          },
+          "triangle_count": 1028,
+          "obj_sha256": "b1f8fb6d1568a0ae1cbeeff8cda5cbd60794b7b6f642f21c1782337dbd1f1e5f",
+          "mtl_sha256": "58de7c921ff40654064d0e5ef018e84197d15628067762b8f60b180693e51138",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/OpenWorld/Kit/ow_skytrail_kiteport_collision.obj",
+          "mtl_path": "Assets/Models/OpenWorld/Kit/ow_skytrail_kiteport_collision.mtl",
+          "bounds": {
+            "min": [
+              -5.99572,
+              0.0,
+              -2.02049
+            ],
+            "max": [
+              5.99572,
+              9.393584,
+              4.465
+            ]
+          },
+          "triangle_count": 110,
+          "obj_sha256": "4ac0594859bdcaad5aa28d2a5f74435daddda6f3db0e0e33508345a91001b251",
+          "mtl_sha256": "5622453bf635da7313da5d7b3486e8ef1fec80654bef5f4d8ac6fa492dd523a1",
+          "kind": "hull",
           "triangle_cap": 200
         }
       }

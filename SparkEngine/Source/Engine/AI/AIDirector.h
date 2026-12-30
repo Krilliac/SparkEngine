@@ -45,6 +45,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <cmath>
 
 namespace Spark::AI
 {
@@ -112,6 +113,8 @@ namespace Spark::AI
  * Monitors player performance and adjusts game parameters to maintain
  * a target intensity curve. The director cycles through Build-Up → Peak →
  * Relax phases, creating a natural rhythm of tension and relief.
+ * Game-thread owned. Configuration and ticks do not allocate framework storage.
+ * Invalid numeric configuration is ignored and invalid frame times do not advance state.
  */
     class AIDirector
     {
@@ -136,13 +139,31 @@ namespace Spark::AI
         void SetDesiredIntensityRange(float minIntensity, float maxIntensity);
 
         /** @brief Set duration of the build-up phase in seconds. */
-        void SetBuildUpDuration(float seconds) { m_buildUpDuration = seconds; }
+        void SetBuildUpDuration(float seconds)
+        {
+            if (std::isfinite(seconds) && seconds >= 0.0f)
+            {
+                m_buildUpDuration = seconds;
+            }
+        }
 
         /** @brief Set duration of the peak phase in seconds. */
-        void SetPeakDuration(float seconds) { m_peakDuration = seconds; }
+        void SetPeakDuration(float seconds)
+        {
+            if (std::isfinite(seconds) && seconds >= 0.0f)
+            {
+                m_peakDuration = seconds;
+            }
+        }
 
         /** @brief Set duration of the relax phase in seconds. */
-        void SetRelaxDuration(float seconds) { m_relaxDuration = seconds; }
+        void SetRelaxDuration(float seconds)
+        {
+            if (std::isfinite(seconds) && seconds >= 0.0f)
+            {
+                m_relaxDuration = seconds;
+            }
+        }
 
         /** @brief Enable or disable the director. */
         void SetEnabled(bool enabled) { m_enabled = enabled; }

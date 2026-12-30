@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #ifndef ENTT_ENTITY_FWD
@@ -123,6 +124,8 @@ namespace Spark::VisualScriptDemo
 
         /// Script-less Blender kit props (Assets/Models/VisualScript/Kit) placed by the last successful Spawn().
         const std::vector<EntityID>& GetKitProps() const { return m_kitProps; }
+        /// Game-thread diagnostic. Counts live owned meshes, excludes script entities and cameras, allocates nothing.
+        std::size_t GetLiveKitPropCount() const;
 
         /// Script directory chosen by the last successful LoadScripts().
         const std::filesystem::path& GetScriptRoot() const { return m_scriptRoot; }

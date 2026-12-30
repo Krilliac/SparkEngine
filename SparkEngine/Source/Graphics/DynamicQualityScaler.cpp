@@ -4,10 +4,11 @@
  */
 
 #include "DynamicQualityScaler.h"
+#include "RenderDimensions.h"
 #include "../Utils/Validate.h"
 
 #include <algorithm>
-#include <numeric>
+#include <cmath>
 
 namespace Spark::Graphics
 {
@@ -16,24 +17,35 @@ namespace Spark::Graphics
     {
         m_thresholds = thresholds;
 
-        // Validate thresholds to prevent divide-by-zero or nonsensical behavior
-        if (m_thresholds.targetFPS <= 0.0f)
+        const DynamicQualityThresholds defaults;
+        if (!std::isfinite(m_thresholds.targetFPS) || m_thresholds.targetFPS <= 0.0f)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
-                           "DynamicQualityScaler: invalid targetFPS %.1f, defaulting to 60", m_thresholds.targetFPS);
-            m_thresholds.targetFPS = 60.0f;
+            m_thresholds.targetFPS = defaults.targetFPS;
         }
 
-        if (m_thresholds.minScale >= m_thresholds.maxScale)
+        // Clamp both endpoints before ordering them. One-sided clamping can
+        // invert the range when both supplied values exceed the same limit.
+        auto scaleLimit = [](float value, float fallback)
         {
-            SPARK_LOG_WARN(Spark::LogCategory::Graphics,
-                           "DynamicQualityScaler: minScale (%.2f) >= maxScale (%.2f), swapping", m_thresholds.minScale,
-                           m_thresholds.maxScale);
+            return std::isfinite(value) ? std::clamp(value, 0.1f, 2.0f) : fallback;
+        };
+        m_thresholds.minScale = scaleLimit(thresholds.minScale, defaults.minScale);
+        m_thresholds.maxScale = scaleLimit(thresholds.maxScale, defaults.maxScale);
+        if (m_thresholds.minScale > m_thresholds.maxScale)
+        {
             std::swap(m_thresholds.minScale, m_thresholds.maxScale);
         }
 
-        m_thresholds.minScale = std::max(m_thresholds.minScale, 0.1f);
-        m_thresholds.maxScale = std::min(m_thresholds.maxScale, 2.0f);
+        auto nonnegative = [](float value, float fallback)
+        {
+            return std::isfinite(value) && value >= 0.0f ? value : fallback;
+        };
+        m_thresholds.scaleStepDown = nonnegative(thresholds.scaleStepDown, defaults.scaleStepDown);
+        m_thresholds.scaleStepUp = nonnegative(thresholds.scaleStepUp, defaults.scaleStepUp);
+        m_thresholds.adjustCooldownSec = nonnegative(thresholds.adjustCooldownSec, defaults.adjustCooldownSec);
+        m_thresholds.headroomPercent = nonnegative(thresholds.headroomPercent, defaults.headroomPercent);
+        m_thresholds.dropThresholdPercent =
+            std::min(100.0f, nonnegative(thresholds.dropThresholdPercent, defaults.dropThresholdPercent));
 
         m_currentScale = m_thresholds.maxScale;
         Reset();
@@ -45,8 +57,10 @@ namespace Spark::Graphics
 
     void DynamicQualityScaler::RecordFrameTime(float deltaTimeSec)
     {
-        if (!m_initialized || deltaTimeSec <= 0.0f)
+        if (!m_initialized || !std::isfinite(deltaTimeSec) || deltaTimeSec <= 0.0f)
+        {
             return;
+        }
 
         // Clamp to reasonable range to avoid outliers (e.g., breakpoints, alt-tab)
         deltaTimeSec = std::clamp(deltaTimeSec, 0.0001f, 1.0f);
@@ -58,21 +72,25 @@ namespace Spark::Graphics
 
         // Need at least 8 samples before adjusting to avoid reacting to noise
         if (m_sampleCount < 8)
+        {
             return;
+        }
 
         // Respect cooldown between adjustments
         if (m_timeSinceLastAdjust < m_thresholds.adjustCooldownSec)
+        {
             return;
+        }
 
         float avgFPS = GetAverageFPS();
         float targetFPS = m_thresholds.targetFPS;
         float dropThreshold = targetFPS * (1.0f - m_thresholds.dropThresholdPercent / 100.0f);
-        float headroomThreshold = targetFPS * (1.0f + m_thresholds.headroomPercent / 100.0f);
+        const double headroomThreshold = static_cast<double>(targetFPS) * (1.0 + m_thresholds.headroomPercent / 100.0);
 
         if (avgFPS < dropThreshold)
         {
             // Below target: reduce resolution
-            float prevScale = m_currentScale;
+            [[maybe_unused]] const float prevScale = m_currentScale;
             m_currentScale -= m_thresholds.scaleStepDown;
             m_currentScale = std::max(m_currentScale, m_thresholds.minScale);
             m_timeSinceLastAdjust = 0.0f;
@@ -83,7 +101,7 @@ namespace Spark::Graphics
         else if (avgFPS > headroomThreshold)
         {
             // Above target with headroom: increase resolution
-            float prevScale = m_currentScale;
+            [[maybe_unused]] const float prevScale = m_currentScale;
             m_currentScale += m_thresholds.scaleStepUp;
             m_currentScale = std::min(m_currentScale, m_thresholds.maxScale);
             m_timeSinceLastAdjust = 0.0f;
@@ -102,15 +120,25 @@ namespace Spark::Graphics
     {
         // Map the continuous scale to the nearest UpscalingQuality preset
         if (m_currentScale >= 0.90f)
+        {
             return UpscalingQuality::Native;
+        }
         if (m_currentScale >= 0.72f)
+        {
             return UpscalingQuality::UltraQuality;
+        }
         if (m_currentScale >= 0.62f)
+        {
             return UpscalingQuality::Quality;
+        }
         if (m_currentScale >= 0.54f)
+        {
             return UpscalingQuality::Balanced;
+        }
         if (m_currentScale >= 0.42f)
+        {
             return UpscalingQuality::Performance;
+        }
 
         return UpscalingQuality::UltraPerformance;
     }
@@ -119,7 +147,9 @@ namespace Spark::Graphics
     {
         float avgFrameTime = GetAverageFrameTime();
         if (avgFrameTime <= 0.0f)
+        {
             return 0.0f;
+        }
 
         return 1.0f / avgFrameTime;
     }
@@ -127,7 +157,9 @@ namespace Spark::Graphics
     float DynamicQualityScaler::GetAverageFrameTime() const
     {
         if (m_sampleCount <= 0)
+        {
             return 0.0f;
+        }
 
         float sum = 0.0f;
         for (int i = 0; i < m_sampleCount; ++i)
@@ -164,8 +196,8 @@ namespace Spark::Graphics
     void DynamicQualityScaler::GetRenderDimensions(uint32_t nativeWidth, uint32_t nativeHeight, uint32_t& outWidth,
                                                    uint32_t& outHeight) const
     {
-        outWidth = std::max(1u, static_cast<uint32_t>(nativeWidth * m_currentScale));
-        outHeight = std::max(1u, static_cast<uint32_t>(nativeHeight * m_currentScale));
+        outWidth = ScaleRenderDimension(nativeWidth, m_currentScale);
+        outHeight = ScaleRenderDimension(nativeHeight, m_currentScale);
     }
 
 } // namespace Spark::Graphics

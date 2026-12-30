@@ -225,7 +225,7 @@ namespace Platformer
         SyncCamera(spawn.x, spawn.y, spawn.z);
 
         const std::vector<PlatformCollider>& colliders = m_level.GetActiveColliders();
-        m_kitEntities.reserve(colliders.size() + 17 + m_checkpoints.GetCheckpoints().size());
+        m_kitEntities.reserve(colliders.size() + 18 + m_checkpoints.GetCheckpoints().size());
         for (const PlatformCollider& collider : colliders)
         {
             const bool springPad = collider.type == PlatformType::Bouncy;
@@ -262,6 +262,8 @@ namespace Platformer
                  0.18f);
         landmark("Platformer_GearBridge", "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge.obj",
                  {spawn.x - 1.85f, spawn.y + 1.55f, spawn.z + 8, 0, 180, 0, 1, 1, 1}, {1, 0.71f, 0.35f, 1}, 0.04f);
+        landmark("Platformer_WindmillLift", "Assets/Models/Platformer/Kit/platformer_windmill_lift.obj",
+                 {spawn.x + 5, spawn.y, spawn.z + 13, 0, 168, 0, 1, 1, 1}, {1, 1, 1, 1}, 0.0f);
         for (int island = 0; island < 5; ++island)
         {
             const float step = static_cast<float>(island);
@@ -381,5 +383,23 @@ namespace Platformer
         m_cameraEntity = Spark::InvalidTemplateEntity;
         m_sceneSession = Spark::InvalidTemplateSceneSession;
         m_sceneService = nullptr;
+    }
+
+    std::size_t PlatformerLevelFlow::GetLiveKitPropCount() const
+    {
+        if (!m_sceneService || SceneService(m_level) != m_sceneService ||
+            !m_sceneService->IsSessionActive(m_sceneSession))
+        {
+            return 0;
+        }
+        std::size_t count = 0;
+        for (const auto entity : m_kitEntities)
+        {
+            if (m_sceneService->HasMeshRenderer(m_sceneSession, entity))
+            {
+                ++count;
+            }
+        }
+        return count;
     }
 } // namespace Platformer

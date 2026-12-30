@@ -655,6 +655,80 @@ def chained_reliquary_throne(kit):
                      collision_cap=COLLISION_CAP)
 
 
+def eclipse_belfry(kit):
+    """Open bell chamber and eclipse crown. The convex proxy fills the chamber."""
+    for width, depth, z in ((5.6, 4.8, 0), (5.12, 4.32, 0.22), (4.64, 3.84, 0.44)):
+        kit.box("Belfry foundation", (width, depth, 0.22), (0, 0, z + 0.11), "obsidian_slab", BEVEL)
+    kit.box("Belfry tower drum", (2.9, 2.55, 3.68), (0, -0.25, 2.5), "obsidian_slab", BEVEL)
+    for z in (1.05, 3.8, 4.25):
+        kit.box("Belfry string course", (3.16, 2.8, 0.14), (0, -0.25, z), "bone", SMALL_BEVEL)
+    # Pale stepped ribs flare into the foundation and frame the dark central drum.
+    rib = [(-0.43, 0), (0.43, 0), (0.31, 1.2), (0.18, 1.65), (0.18, 4.0),
+           (-0.18, 4.0), (-0.18, 1.65), (-0.31, 1.2)]
+    for x in (-1.68, 1.68):
+        for y in (-1.19, 0.69):
+            kit.extrude("Belfry ivory buttress", rib, 0.52, (x, y, 0.66), "bone", SMALL_BEVEL)
+            kit.box("Buttress iron shoe", (0.92, 0.62, 0.19), (x, y, 0.76), "obsidian_iron", SMALL_BEVEL)
+            spire(kit, "Buttress thorn", 0.25, 0.65, (x, y, 4.57), "obsidian_iron", yaw=math.pi / 4)
+    kit.extrude("Belfry sealed entry", [(-0.62, 0), (0.62, 0), (0.62, 1.48), (0, 2.12), (-0.62, 1.48)],
+                0.24, (0, 1.075, 0.66), "obsidian_iron", SMALL_BEVEL)
+    for side in (-1, 1):
+        kit.box("Entry violet stile", (0.065, 0.05, 1.4), (side * 0.49, 1.2, 1.45), "arcane")
+        kit.box("Entry rune slash", (0.28, 0.05, 0.07), (side * 0.28, 1.2, 1.62), "ember",
+                rotation=(0, side * 0.65, 0))
+        kit.extrude("Pointed ivory hood", [(side*x, z) for x, z in
+                                          ((0, 2.11), (0.65, 1.48), (0.65, 0), (0.84, 0),
+                                           (0.84, 1.57), (0, 2.42))],
+                    0.22, (0, 1.12, 0.66), "bone", bevel=SMALL_BEVEL)
+    flat(kit.ring("Oculus", 0.34, 0.23, 0.19, (0, 1.1, 3.36), "arcane", 12, rotation=(HALF_PI, 0, 0)))
+    kit.box("Oculus ember", (0.2, 0.12, 0.2), (0, 1.07, 3.36), "ember", rotation=(0, math.pi / 4, 0))
+    kit.box("Bell chamber sill", (3.64, 3.38, 0.4), (0, -0.25, 4.47), "obsidian_iron", BEVEL)
+    for x in (-1.32, 1.32):
+        for y in (-1.42, 0.92):
+            kit.box("Bell chamber pier", (0.31, 0.31, 2.12), (x, y, 5.7), "bone", SMALL_BEVEL)
+            kit.box("Pier violet binding", (0.35, 0.35, 0.1), (x, y, 5.21), "arcane")
+    for y in (-1.42, 0.92):
+        kit.arch("Bell chamber archivolt", 1.16, 1.34, 0.3, (0, y, 5.44), "bone", 10, leg_height=0.76)
+    kit.box("Bell suspension beam", (2.75, 0.22, 0.2), (0, -0.25, 6.54), "obsidian_iron", SMALL_BEVEL)
+    flat(kit.ring("Bell hanging eye", 0.19, 0.115, 0.11, (0, -0.25, 6.35), "obsidian_iron", 10,
+                  rotation=(HALF_PI, 0, 0)))
+    # Revolve a closed wall profile to leave the bell mouth open.
+    profile = [(0.74, 0), (0.79, 0.1), (0.62, 0.25), (0.42, 0.73), (0.29, 0.94),
+               (0.14, 1.03), (0.12, 0.91), (0.23, 0.83), (0.35, 0.63), (0.54, 0.18), (0.66, 0.1)]
+    bm = bmesh.new()
+    rings = [[bm.verts.new((radius * math.cos(i * math.tau / 16),
+                           radius * math.sin(i * math.tau / 16), z)) for i in range(16)]
+             for radius, z in profile]
+    for lower, upper in zip(rings, rings[1:] + rings[:1]):
+        for i in range(16):
+            following = (i + 1) % 16
+            bm.faces.new((lower[i], lower[following], upper[following], upper[i]))
+    flat(kit._add("Hollow funerary bell", bm, "bone", (0, -0.25, 5.2), (0, 0, 0)))
+    flat(kit.ring("Bell arcane lip", 0.796, 0.66, 0.08, (0, -0.25, 5.27), "arcane", 16))
+    flat(kit.cylinder("Bell cap", 0.19, 0.16, (0, -0.25, 6.16), "obsidian_iron", 8))
+    flat(kit.cylinder("Bell clapper stem", 0.055, 1.08, (0, -0.25, 5.61), "obsidian_iron", 8))
+    flat(ordered_sphere(kit, "Bell ember clapper", 0.16, (0, -0.25, 5.12), "ember", segments=8,
+                        ring_count=4))
+    kit.box("Belfry crown cornice", (3.7, 3.45, 0.22), (0, -0.25, 6.86), "bone", BEVEL)
+    for x in (-1.67, 1.67):
+        for y in (-1.77, 1.27):
+            spire(kit, "Corner pinnacle", 0.29, 1.22, (x, y, 6.95), "obsidian_iron", yaw=math.pi / 4)
+            kit.box("Pinnacle collar", (0.43, 0.43, 0.14), (x, y, 7.07), "arcane", SMALL_BEVEL)
+    flat(kit.cylinder("Belfry pyramidal hood", 2.43, 1.0, (0, -0.25, 7.42), "obsidian_iron", 4,
+                      radius_top=0.13, rotation=(0, 0, math.pi / 4)))
+    flat(kit.ring("Eclipse violet aureole", 0.9, 0.72, 0.15, (0, -0.25, 8.25), "arcane", 24,
+                  rotation=(HALF_PI, 0, 0)))
+    flat(kit.cylinder("Eclipsing dark moon", 0.61, 0.18, (0, -0.25, 8.25), "obsidian_iron", 24,
+                      rotation=(HALF_PI, 0, 0)))
+    for i in range(8):
+        angle = i * math.pi / 4
+        kit.box("Eclipse radial seal", (0.14, 0.21, 0.22),
+                (0.79 * math.sin(angle), -0.25, 8.25 + 0.79 * math.cos(angle)), "bone",
+                rotation=(0, angle, 0))
+    kit.export_asset("arpg_eclipse_belfry", triangle_budget=4000, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -672,9 +746,10 @@ def render_preview(path):
 
     # Workbench looks toward -Y. Positive X appears on the left of frame.
     layout = {
+        "arpg_eclipse_belfry": (-10.6, -7.7, 0, -10),
         "arpg_ossuary_archway": (0, -7, 0, 0), "arpg_chained_reliquary_throne": (6.1, -4, 0, 21),
-        "arpg_runic_ritual_dais": (-5.81, 0.86, 0, -18),
-        "portal_gate": (-5.74, -4.38, 0, -24), "crypt_pillar": (3.03, -2.3, 0, 16),
+        "arpg_runic_ritual_dais": (-7.7, 0.86, 0, -18),
+        "portal_gate": (-5.42, -4.38, 0, -24), "crypt_pillar": (3.03, -2.3, 0, 16),
         "rune_shrine": (6.42, 0.7, 0, 28), "boss_dais": (-0.76, -2.15, 0, -16),
         "spike_trap": (0, 1.1, 0, 0), "crypt_brazier": (2.08, 0.02, 0, 18),
         "enemy_proxy": (-1.24, -1.12, 0.44, -23), "hero_proxy": (1.95, 2.8, 0, 42),
@@ -698,11 +773,11 @@ def render_preview(path):
     bpy.context.scene.collection.objects.link(ground)
 
     camera_data = bpy.data.cameras.new("Preview camera")
-    camera_data.lens = 34
+    camera_data.lens = 36
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0, 17.35, 8.9)
-    camera.rotation_euler = (math.radians(71), 0.0, math.pi)
+    camera.location = (0, 22.5, 11)
+    camera.rotation_euler = (Vector((-1.5, -3.5, 3.0)) - camera.location).to_track_quat("-Z", "Y").to_euler()
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -737,9 +812,9 @@ def render_preview(path):
 class CryptKit(spark_kit.Kit):
     def _decimate(self, obj, ratio):
         super()._decimate(obj, ratio)
-        # Collapse extrapolates the narrow lancet ribs just beyond the UV tile.
-        # Repack that reduced mesh from its final faces, leaving legacy UVs intact.
-        if obj.name == "arpg_ossuary_archway_lod1":
+        # Collapse can extrapolate the lancet ribs and coin rims beyond the UV tile.
+        # Repack only the affected LODs from their final faces.
+        if obj.name in ("arpg_ossuary_archway_lod1", "loot_pile_lod1"):
             self._unwrap(obj)
 
 
@@ -749,7 +824,7 @@ def main():
     kit.blend_path = kit.art_dir / "arpg_kit.blend"
     for build in (spike_trap, destructible_urn, loot_pile, portal_gate, crypt_pillar,
                   rune_shrine, boss_dais, reliquary_chest, crypt_brazier, hero_proxy, enemy_proxy,
-                  ossuary_archway, runic_ritual_dais, chained_reliquary_throne):
+                  ossuary_archway, runic_ritual_dais, chained_reliquary_throne, eclipse_belfry):
         build(kit)
     check_lod_limits(kit)
     # Batch assets carry their explicit preview.png and need no desktop file thumbnail.

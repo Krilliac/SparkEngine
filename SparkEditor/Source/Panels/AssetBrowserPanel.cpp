@@ -143,6 +143,7 @@ namespace SparkEditor
         m_folders.clear();
         m_assetHealth.clear();
         m_searchBuffer[0] = '\0';
+        m_importPath[0] = '\0';
         for (auto& chip : m_typeChips)
         {
             chip.active = false;
@@ -255,6 +256,7 @@ namespace SparkEditor
         {
             if (!HasValidProjectRoot())
             {
+                m_selectedAsset.clear();
                 return;
             }
 
@@ -284,10 +286,15 @@ namespace SparkEditor
             { return PathToUtf8(PathFromUtf8(lhs).filename()) < PathToUtf8(PathFromUtf8(rhs).filename()); };
             std::sort(m_assets.begin(), m_assets.end(), byFilename);
             std::sort(m_folders.begin(), m_folders.end(), byFilename);
+            if (!m_assetHealth.contains(m_selectedAsset))
+            {
+                m_selectedAsset.clear();
+            }
         }
         catch (const std::exception& e)
         {
             SetOperationResult(false, std::string("Unable to read asset folder: ") + e.what());
+            m_selectedAsset.clear();
             SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Error refreshing assets: %s", e.what());
         }
     }

@@ -19,11 +19,31 @@
 
 #include "../RHIDevice.h"
 #include "../RHIDeviceBase.h"
+#include "../RHIFormatUtils.h"
 #include "../RHIResources.h"
 #include "../DeferredDeletionQueue.h"
 
 namespace Spark::RHI::Vulkan
 {
+    // Same preflight for the live pipeline and GPU-independent boundary tests.
+    [[nodiscard]] inline bool IsValidVertexInput(const RHIPipelineStateDesc& desc, uint32_t maxAttributes,
+                                                 uint32_t maxBindings, uint32_t maxOffset, uint32_t maxStride) noexcept
+    {
+        if (!IsValidPipelineInput(desc, maxAttributes, maxBindings))
+        {
+            return false;
+        }
+        for (const auto& element : desc.inputLayout.elements)
+        {
+            // The common check has already rejected unknown formats and offset + size overflow.
+            if (element.byteOffset > maxOffset || element.byteOffset + GetVertexFormatSize(element.format) > maxStride)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// Vulkan buffer usage flags are stable ABI values, also available to SDK-free builds.
     inline uint32_t TranslateVulkanBufferUsageBits(RHIBufferUsage usage, RHIBufferAccess access)
     {
@@ -591,6 +611,9 @@ namespace Spark
                 VkPhysicalDevice m_physicalDevice = VK_NULL_HANDLE;
                 float m_maxViewportWidth = 4096.0f;
                 float m_maxViewportHeight = 4096.0f;
+                uint32_t m_maxVertexBindings = 0;
+                uint32_t m_maxVertexStride = 0;
+                uint32_t m_maxAttributeOffset = 0;
                 VkDevice m_device = VK_NULL_HANDLE;
                 VkQueue m_graphicsQueue = VK_NULL_HANDLE;
                 VkQueue m_presentQueue = VK_NULL_HANDLE;

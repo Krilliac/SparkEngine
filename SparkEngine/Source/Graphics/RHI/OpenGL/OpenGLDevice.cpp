@@ -436,39 +436,51 @@ namespace Spark
             // GL SWAP CHAIN
             // ============================================================================
 
+            static std::unique_ptr<GLTexture> CreateHeadlessBackBuffer(const RHITextureDesc& desc)
+            {
+                GLuint colorTex = 0;
+                glCreateTextures(GL_TEXTURE_2D, 1, &colorTex);
+                if (!colorTex)
+                {
+                    return nullptr;
+                }
+                glTextureStorage2D(colorTex, 1, GL_RGBA8, static_cast<GLsizei>(desc.width),
+                                   static_cast<GLsizei>(desc.height));
+                GLuint fbo = 0;
+                glCreateFramebuffers(1, &fbo);
+                auto result = std::make_unique<GLTexture>(desc, colorTex, fbo);
+                if (!fbo)
+                {
+                    return nullptr;
+                }
+                glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, colorTex, 0);
+                const GLenum status = glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER);
+                if (status != GL_FRAMEBUFFER_COMPLETE)
+                {
+                    SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "Headless swap chain FBO incomplete: 0x%x", status);
+                    return nullptr;
+                }
+                return result;
+            }
+
             GLSwapChain::GLSwapChain(const RHISwapChainDesc& desc, [[maybe_unused]] void* deviceDC,
                                      [[maybe_unused]] void* deviceContext)
                 : m_desc(desc)
             {
                 if (desc.windowHandle == nullptr)
                 {
-                    // Headless mode (all platforms): an FBO stands in for the swap chain back buffer and
-                    // renders on the device's own context.
                     m_windowed = false;
-
-                    GLuint colorTex = 0;
-                    glCreateTextures(GL_TEXTURE_2D, 1, &colorTex);
-                    glTextureStorage2D(colorTex, 1, GL_RGBA8, desc.width, desc.height);
-
-                    GLuint fbo = 0;
-                    glCreateFramebuffers(1, &fbo);
-                    glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, colorTex, 0);
-
-                    GLenum status = glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER);
-                    if (status != GL_FRAMEBUFFER_COMPLETE)
-                    {
-                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "Headless swap chain FBO incomplete: 0x%x",
-                                        status);
-                    }
-
                     RHITextureDesc texDesc;
                     texDesc.width = desc.width;
                     texDesc.height = desc.height;
                     texDesc.format = desc.format;
                     texDesc.usage = RHITextureUsage::RenderTarget;
                     texDesc.debugName = "HeadlessBackBuffer";
-
-                    m_backBuffer = std::make_unique<GLTexture>(texDesc, colorTex, fbo);
+                    m_backBuffer = CreateHeadlessBackBuffer(texDesc);
+                    if (!m_backBuffer)
+                    {
+                        return;
+                    }
 
                     SPARK_LOG_INFO(Spark::LogCategory::Graphics, "OpenGL swap chain: headless FBO mode (%ux%u)",
                                    desc.width, desc.height);
@@ -576,47 +588,30 @@ namespace Spark
 
             bool GLSwapChain::Resize(uint32_t width, uint32_t height)
             {
+                if (!m_backBuffer || !IsValidTextureExtent(width, height, INT32_MAX))
+                {
+                    return false;
+                }
+                GLint limit = 0;
+                glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+                if (limit <= 0 || !IsValidTextureExtent(width, height, static_cast<uint32_t>(limit)))
+                {
+                    return false;
+                }
+
+                auto desc = m_backBuffer->GetDesc();
+                desc.width = width;
+                desc.height = height;
+                // Commit the new dimensions only once the replacement FBO is complete.
+                auto next = m_windowed ? std::make_unique<GLTexture>(desc, 0, 0) : CreateHeadlessBackBuffer(desc);
+                if (!next)
+                {
+                    return false;
+                }
+                m_backBuffer = std::move(next);
                 m_desc.width = width;
                 m_desc.height = height;
-
-                if (m_windowed)
-                {
-                    // Windowed: default framebuffer resizes automatically with the window.
-                    // Just update the stored dimensions in the back buffer wrapper.
-                    if (m_backBuffer)
-                    {
-                        RHITextureDesc texDesc;
-                        texDesc.width = width;
-                        texDesc.height = height;
-                        texDesc.format = m_desc.format;
-                        texDesc.usage = RHITextureUsage::RenderTarget;
-                        texDesc.debugName = "DefaultFramebuffer";
-                        m_backBuffer = std::make_unique<GLTexture>(texDesc, 0, 0);
-                    }
-                }
-                else
-                {
-                    // Headless: recreate the FBO at the new size
-                    GLuint colorTex = 0;
-                    glCreateTextures(GL_TEXTURE_2D, 1, &colorTex);
-                    glTextureStorage2D(colorTex, 1, GL_RGBA8, width, height);
-
-                    GLuint fbo = 0;
-                    glCreateFramebuffers(1, &fbo);
-                    glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, colorTex, 0);
-
-                    RHITextureDesc texDesc;
-                    texDesc.width = width;
-                    texDesc.height = height;
-                    texDesc.format = m_desc.format;
-                    texDesc.usage = RHITextureUsage::RenderTarget;
-                    texDesc.debugName = "HeadlessBackBuffer";
-
-                    // Old FBO/texture cleaned up by GLTexture destructor
-                    m_backBuffer = std::make_unique<GLTexture>(texDesc, colorTex, fbo);
-                }
-
-                glViewport(0, 0, width, height);
+                glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
                 return true;
             }
 
@@ -2095,6 +2090,10 @@ namespace Spark
                 glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
                 m_capabilities.maxTextureSize = maxTextureSize;
 
+                GLint maxAttributes = 0;
+                glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &maxAttributes);
+                m_capabilities.maxVertexAttributes = static_cast<uint32_t>(std::max(1, maxAttributes));
+
                 GLint maxColorAttachments;
                 glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &maxColorAttachments);
                 m_capabilities.maxRenderTargets = maxColorAttachments;
@@ -2159,11 +2158,20 @@ namespace Spark
 
             std::unique_ptr<IRHISwapChain> GLDevice::CreateSwapChain(const RHISwapChainDesc& desc)
             {
+                if (!IsValidTextureExtent(desc.width, desc.height, m_capabilities.maxTextureSize))
+                {
+                    return nullptr;
+                }
 #if defined(_WIN32)
-                return std::make_unique<GLSwapChain>(desc, m_wglDC, m_wglContext);
+                auto chain = std::make_unique<GLSwapChain>(desc, m_wglDC, m_wglContext);
 #else
-                return std::make_unique<GLSwapChain>(desc);
+                auto chain = std::make_unique<GLSwapChain>(desc);
 #endif
+                if (!chain->GetBackBuffer())
+                {
+                    return nullptr;
+                }
+                return chain;
             }
 
             std::unique_ptr<IRHIBuffer> GLDevice::CreateBuffer(const RHIBufferDesc& desc)
@@ -2504,6 +2512,10 @@ namespace Spark
                     return nullptr;
                 }
 
+                if (!IsValidPipelineInput(desc, m_capabilities.maxVertexAttributes, kMaxVertexBufferSlots))
+                {
+                    return nullptr;
+                }
                 auto* glVS = static_cast<GLShader*>(vertexShader);
                 auto* glPS = static_cast<GLShader*>(pixelShader);
 
@@ -2575,18 +2587,7 @@ namespace Spark
                         normalized = GL_TRUE;
                         break;
                     }
-                    const uint32_t elemSize =
-                        (type == GL_UNSIGNED_BYTE || type == GL_BYTE) ? 4u : 4u * static_cast<uint32_t>(numComponents);
-
-                    if (elem.inputSlot >= kMaxVertexBufferSlots)
-                    {
-                        SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
-                                        "OpenGL CreatePipelineState: input slot %u exceeds %u ('%s')", elem.inputSlot,
-                                        kMaxVertexBufferSlots, elem.semanticName.c_str());
-                        glDeleteVertexArrays(1, &vao);
-                        glDeleteProgram(program);
-                        return nullptr;
-                    }
+                    const uint32_t elemSize = GetVertexFormatSize(elem.format);
                     slotStrides[elem.inputSlot] = std::max(slotStrides[elem.inputSlot], elem.byteOffset + elemSize);
 
                     glEnableVertexArrayAttrib(vao, index);
@@ -2670,22 +2671,56 @@ namespace Spark
             void GLDevice::UpdateTexture(IRHITexture* texture, const void* data, uint32_t mipLevel, uint32_t arraySlice)
             {
                 if (!texture || !data)
+                {
                     return;
+                }
                 auto* glTex = static_cast<GLTexture*>(texture);
-                const PixelFormat pixelFormat = glTex->GetFormat();
-                const RHITextureType type = glTex->GetDesc().type;
-                if (mipLevel >= glTex->GetDesc().mipLevels || mipLevel >= 32)
+                const auto& desc = glTex->GetDesc();
+                const auto layout = GetTextureUploadLayout(desc, mipLevel);
+                if (!layout.rows || desc.sampleCount != 1 || layout.width > INT32_MAX || layout.height > INT32_MAX)
+                {
                     return;
+                }
+                const PixelFormat pixelFormat = desc.format;
+                const RHITextureType type = desc.type;
+                // GL cube arrays allocate six layers per cube. Match CreateTexture's storage dimensions.
+                uint64_t layers = 1;
+                switch (type)
+                {
+                case RHITextureType::Texture3D:
+                    layers = std::max(1u, desc.depth >> mipLevel);
+                    break;
+                case RHITextureType::Texture2DArray:
+                    layers = desc.arraySize;
+                    break;
+                case RHITextureType::TextureCube:
+                    layers = 6;
+                    break;
+                case RHITextureType::TextureCubeArray:
+                    layers = uint64_t{desc.arraySize} * 6;
+                    break;
+                default:
+                    break;
+                }
                 const bool fullVolume = type == RHITextureType::Texture3D && arraySlice == ALL_DEPTH_SLICES;
                 if (fullVolume)
+                {
                     arraySlice = 0;
-                const uint32_t mipDepth = std::max(1u, glTex->GetDepth() >> mipLevel);
-                const GLsizei planes = fullVolume ? static_cast<GLsizei>(mipDepth) : 1;
-                if (type == RHITextureType::Texture3D && arraySlice >= mipDepth)
+                }
+                if (arraySlice >= layers || layers > INT32_MAX)
+                {
                     return;
-
-                const uint32_t w = std::max(1u, glTex->GetWidth() >> mipLevel);
-                const uint32_t h = std::max(1u, glTex->GetHeight() >> mipLevel);
+                }
+                const GLsizei planes = fullVolume ? static_cast<GLsizei>(layers) : 1;
+                const bool compressed = IsCompressedFormat(pixelFormat);
+                const uint64_t size = layout.ByteSize(static_cast<uint32_t>(planes));
+                if (size == 0 || (compressed && size > INT32_MAX))
+                {
+                    return;
+                }
+                const auto w = static_cast<GLsizei>(layout.width);
+                const auto h = static_cast<GLsizei>(layout.height);
+                const auto mip = static_cast<GLint>(mipLevel);
                 // Array layers and cube faces are the z coordinate of a DSA 3D upload
                 const bool layered = type == RHITextureType::Texture3D || type == RHITextureType::Texture2DArray ||
                                      type == RHITextureType::TextureCube || type == RHITextureType::TextureCubeArray;
@@ -2693,20 +2728,28 @@ namespace Spark
 
                 // Rows of RHI uploads are tightly packed; GL's default 4-byte alignment skews
                 // odd-width R8/RG8 rows
+                GLint previousAlignment = 4;
+                glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
-                if (IsCompressedFormat(pixelFormat))
+                if (compressed)
                 {
-                    const GLsizei imageSize =
-                        static_cast<GLsizei>(((w + 3) / 4) * ((h + 3) / 4) * GetFormatSize(pixelFormat) * planes);
+                    const auto imageSize = static_cast<GLsizei>(size);
                     const GLenum internalFormat = ConvertInternalFormat(pixelFormat);
                     if (layered)
-                        glCompressedTextureSubImage3D(glTex->GetGLTexture(), mipLevel, 0, 0, layer, w, h, planes,
+                    {
+                        glCompressedTextureSubImage3D(glTex->GetGLTexture(), mip, 0, 0, layer, w, h, planes,
                                                       internalFormat, imageSize, data);
+                    }
+                    else if (type == RHITextureType::Texture1D)
+                    {
+                        glCompressedTextureSubImage1D(glTex->GetGLTexture(), mip, 0, w, internalFormat, imageSize,
+                                                      data);
+                    }
                     else
                     {
-                        glCompressedTextureSubImage2D(glTex->GetGLTexture(), mipLevel, 0, 0, w, h, internalFormat,
-                                                      imageSize, data);
+                        glCompressedTextureSubImage2D(glTex->GetGLTexture(), mip, 0, 0, w, h, internalFormat, imageSize,
+                                                      data);
                     }
                 }
                 else
@@ -2715,15 +2758,19 @@ namespace Spark
                     const GLenum formatType = ConvertFormatType(pixelFormat);
                     if (layered)
                     {
-                        glTextureSubImage3D(glTex->GetGLTexture(), mipLevel, 0, 0, layer, w, h, planes, format,
-                                            formatType, data);
+                        glTextureSubImage3D(glTex->GetGLTexture(), mip, 0, 0, layer, w, h, planes, format, formatType,
+                                            data);
+                    }
+                    else if (type == RHITextureType::Texture1D)
+                    {
+                        glTextureSubImage1D(glTex->GetGLTexture(), mip, 0, w, format, formatType, data);
                     }
                     else
                     {
-                        glTextureSubImage2D(glTex->GetGLTexture(), mipLevel, 0, 0, w, h, format, formatType, data);
+                        glTextureSubImage2D(glTex->GetGLTexture(), mip, 0, 0, w, h, format, formatType, data);
                     }
                 }
-                glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
             }
 
             void GLDevice::GenerateMips(IRHITexture* texture)

@@ -34,6 +34,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -70,9 +71,13 @@ namespace Spark::Net
         {
             auto it = properties.find(key);
             if (it == properties.end())
+            {
                 return defaultVal;
+            }
             if (auto* val = std::get_if<float>(&it->second))
+            {
                 return *val;
+            }
             return defaultVal;
         }
 
@@ -81,9 +86,13 @@ namespace Spark::Net
         {
             auto it = properties.find(key);
             if (it == properties.end())
+            {
                 return defaultVal;
+            }
             if (auto* val = std::get_if<int32_t>(&it->second))
+            {
                 return *val;
+            }
             return defaultVal;
         }
 
@@ -92,9 +101,13 @@ namespace Spark::Net
         {
             auto it = properties.find(key);
             if (it == properties.end())
+            {
                 return defaultVal;
+            }
             if (auto* val = std::get_if<bool>(&it->second))
+            {
                 return *val;
+            }
             return defaultVal;
         }
 
@@ -103,9 +116,13 @@ namespace Spark::Net
         {
             auto it = properties.find(key);
             if (it == properties.end())
+            {
                 return defaultVal;
+            }
             if (auto* val = std::get_if<std::string>(&it->second))
+            {
                 return *val;
+            }
             return defaultVal;
         }
     };
@@ -135,14 +152,27 @@ namespace Spark::Net
          * @brief Register a new datablock with the given name and properties.
          * @param name       Unique name (e.g. "weapon.rifle", "vehicle.tank")
          * @param properties Map of property name → value
-         * @return The assigned DatablockID, or INVALID_DATABLOCK if name already exists
+         * @return Assigned ID, or INVALID_DATABLOCK for duplicate names, invalid values or exhausted limits.
          */
         DatablockID Register(const std::string& name, const std::unordered_map<std::string, DatablockValue>& properties)
         {
-            if (m_nameToId.count(name) > 0)
+            // Values retain the legacy string clamp. Truncating identifiers could
+            // alias distinct datablocks or properties on the receiving side.
+            constexpr auto maxNameBytes = (std::numeric_limits<uint16_t>::max)();
+            if (name.size() > maxNameBytes || m_nameToId.contains(name) || m_datablocks.size() >= kMaxDatablocks ||
+                properties.size() > kMaxFieldsPerDatablock || m_nextId == INVALID_DATABLOCK ||
+                m_nextId == (std::numeric_limits<uint32_t>::max)())
+            {
                 return INVALID_DATABLOCK;
-            if (m_nextId == INVALID_DATABLOCK || m_nextId == (std::numeric_limits<uint32_t>::max)())
-                return INVALID_DATABLOCK;
+            }
+            for (const auto& [key, value] : properties)
+            {
+                const auto* scalar = std::get_if<float>(&value);
+                if (key.size() > maxNameBytes || (scalar && !std::isfinite(*scalar)))
+                {
+                    return INVALID_DATABLOCK;
+                }
+            }
 
             DatablockID id = m_nextId++;
             Datablock db;
@@ -161,7 +191,9 @@ namespace Spark::Net
         {
             auto it = m_nameToId.find(name);
             if (it == m_nameToId.end())
+            {
                 return nullptr;
+            }
             return FindByID(it->second);
         }
 
@@ -170,7 +202,9 @@ namespace Spark::Net
         {
             auto it = m_datablocks.find(id);
             if (it == m_datablocks.end())
+            {
                 return nullptr;
+            }
             return &it->second;
         }
 
@@ -230,7 +264,9 @@ namespace Spark::Net
                 for (const auto& [key, val] : db.properties)
                 {
                     if (written >= propCap)
+                    {
                         break;
+                    }
                     WriteString(buffer, key);
                     SerializeValue(buffer, val);
                     ++written;
@@ -250,14 +286,20 @@ namespace Spark::Net
 
             uint32_t count = 0;
             if (!ReadU32(buffer, pos, count))
+            {
                 return false;
+            }
 
             if (count > kMaxDatablocks)
+            {
                 return false;
+            }
 
             const size_t remaining = buffer.size() - pos;
             if (static_cast<size_t>(count) > remaining / kMinDatablockWireBytes)
+            {
                 return false;
+            }
 
             std::unordered_map<DatablockID, Datablock> nextDatablocks;
             std::unordered_map<std::string, DatablockID> nextNameToId;
@@ -271,16 +313,26 @@ namespace Spark::Net
                 std::string name;
                 uint16_t propCount = 0;
                 if (!ReadU32(buffer, pos, id) || !ReadString(buffer, pos, name) || !ReadU16(buffer, pos, propCount))
+                {
                     return false;
+                }
 
                 if (id == INVALID_DATABLOCK || id == (std::numeric_limits<uint32_t>::max)())
+                {
                     return false;
+                }
                 if (propCount > kMaxFieldsPerDatablock)
+                {
                     return false;
+                }
                 if (static_cast<size_t>(propCount) > (buffer.size() - pos) / kMinPropertyWireBytes)
+                {
                     return false;
+                }
                 if (nextDatablocks.contains(id) || nextNameToId.contains(name))
+                {
                     return false;
+                }
 
                 std::unordered_map<std::string, DatablockValue> props;
                 props.reserve(propCount);
@@ -288,9 +340,11 @@ namespace Spark::Net
                 {
                     std::string key;
                     DatablockValue val;
-                    if (!ReadString(buffer, pos, key) || !DeserializeValue(buffer, pos, val))
+                    if (!ReadString(buffer, pos, key) || !DeserializeValue(buffer, pos, val) ||
+                        !props.emplace(std::move(key), std::move(val)).second)
+                    {
                         return false;
-                    props[std::move(key)] = std::move(val);
+                    }
                 }
 
                 Datablock db;
@@ -302,11 +356,15 @@ namespace Spark::Net
                 nextNameToId.emplace(std::move(name), id);
 
                 if (id >= nextId)
+                {
                     nextId = id + 1;
+                }
             }
 
             if (pos != buffer.size())
+            {
                 return false;
+            }
 
             m_datablocks.swap(nextDatablocks);
             m_nameToId.swap(nextNameToId);
@@ -355,7 +413,9 @@ namespace Spark::Net
         static bool ReadU16(const std::vector<uint8_t>& buf, size_t& pos, uint16_t& out)
         {
             if (!HasBytes(buf, pos, 2))
+            {
                 return false;
+            }
             out = static_cast<uint16_t>(buf[pos]) | static_cast<uint16_t>(static_cast<uint16_t>(buf[pos + 1]) << 8);
             pos += 2;
             return true;
@@ -364,7 +424,9 @@ namespace Spark::Net
         static bool ReadU32(const std::vector<uint8_t>& buf, size_t& pos, uint32_t& out)
         {
             if (!HasBytes(buf, pos, 4))
+            {
                 return false;
+            }
             out = static_cast<uint32_t>(buf[pos]) | (static_cast<uint32_t>(buf[pos + 1]) << 8) |
                   (static_cast<uint32_t>(buf[pos + 2]) << 16) | (static_cast<uint32_t>(buf[pos + 3]) << 24);
             pos += 4;
@@ -375,9 +437,13 @@ namespace Spark::Net
         {
             uint16_t len = 0;
             if (!ReadU16(buf, pos, len))
+            {
                 return false;
+            }
             if (!HasBytes(buf, pos, len))
+            {
                 return false;
+            }
             out.assign(reinterpret_cast<const char*>(buf.data() + pos), len);
             pos += len;
             return true;
@@ -386,7 +452,9 @@ namespace Spark::Net
         static bool ReadFloat(const std::vector<uint8_t>& buf, size_t& pos, float& out)
         {
             if (!HasBytes(buf, pos, sizeof(float)))
+            {
                 return false;
+            }
             std::memcpy(&out, buf.data() + pos, sizeof(float));
             pos += sizeof(float);
             return true;
@@ -425,7 +493,9 @@ namespace Spark::Net
         static bool DeserializeValue(const std::vector<uint8_t>& buf, size_t& pos, DatablockValue& out)
         {
             if (!HasBytes(buf, pos, 1))
+            {
                 return false;
+            }
 
             const uint8_t tag = buf[pos++];
             switch (tag)
@@ -434,22 +504,28 @@ namespace Spark::Net
             {
                 uint32_t raw = 0;
                 if (!ReadU32(buf, pos, raw))
+                {
                     return false;
+                }
                 out = static_cast<int32_t>(raw);
                 return true;
             }
             case TAG_FLOAT:
             {
                 float val = 0.0f;
-                if (!ReadFloat(buf, pos, val))
+                if (!ReadFloat(buf, pos, val) || !std::isfinite(val))
+                {
                     return false;
+                }
                 out = val;
                 return true;
             }
             case TAG_BOOL:
             {
                 if (!HasBytes(buf, pos, 1))
+                {
                     return false;
+                }
                 out = (buf[pos++] != 0);
                 return true;
             }
@@ -457,7 +533,9 @@ namespace Spark::Net
             {
                 std::string str;
                 if (!ReadString(buf, pos, str))
+                {
                     return false;
+                }
                 out = std::move(str);
                 return true;
             }

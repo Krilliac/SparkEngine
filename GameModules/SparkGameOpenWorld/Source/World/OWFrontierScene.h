@@ -58,7 +58,8 @@ namespace OpenWorld
             const bool hostCamera = HasHostCamera();
             if (!hostCamera)
             {
-                m_camera = scene->CreateMainCamera(m_session, "OpenWorld_MainCamera", m_view, 60, 0.2f, 1200);
+                m_camera = scene->CreateMainCamera(m_session, "OpenWorld_MainCamera", m_view, OWLandmarks::CameraFov,
+                                                   OWLandmarks::CameraNear, OWLandmarks::CameraFar);
             }
             m_hero = Prop("OpenWorld_Explorer", "Assets/Models/character.obj", HeroPose(state), {1, 0.45f, 0.12f, 1});
             if ((!hostCamera && m_camera == Spark::InvalidTemplateEntity) || m_hero == Spark::InvalidTemplateEntity)
@@ -154,7 +155,9 @@ namespace OpenWorld
 
         static Pose CameraPose(const PlayerWorldState& state)
         {
-            return {state.posX, state.posY + 18, state.posZ - 34, 24, 0, 0, 1, 1, 1};
+            return {state.posX + OWLandmarks::CameraPosition[0], state.posY + OWLandmarks::CameraPosition[1],
+                    state.posZ + OWLandmarks::CameraPosition[2], OWLandmarks::CameraRotation[0],
+                    OWLandmarks::CameraRotation[1], OWLandmarks::CameraRotation[2], 1, 1, 1};
         }
 
         static Pose HeroPose(const PlayerWorldState& state)
@@ -221,7 +224,7 @@ namespace OpenWorld
                 float x, z, scale;
             };
             constexpr Placement pines[]{{-19, -6, 1.8f}, {-23, 2, 2.2f},  {-16, 9, 1.4f}, {19, -5, 1.3f},
-                                        {21, 1, 2},      {17, 7, 1.6f},   {-18, 24, 2},   {-11, 27, 1.4f},
+                                        {21, 1, 2},      {17, 7, 1.6f},   {-12, 24, 2},   {-15, 40, 1.4f},
                                         {-8, 33, 2.4f},  {9, 30, 1.8f},   {14, 33, 2.3f}, {24, 26, 1.6f},
                                         {-16, -12, 2},   {15, -13, 2.1f}, {-5, 41, 2.8f}, {5, 44, 3.4f}};
             int index = 0;
@@ -239,9 +242,13 @@ namespace OpenWorld
                      {x, s * 0.24f, z, 0, x * 6, 0, s, s * 0.7f, s}, {0.42f, 0.44f, 0.47f, 1});
             }
 
-            // Covered foreground shelter, open aqueduct arches and the distant signal spire.
-            for (const auto& prop : OWLandmarks::Layout)
+            // Leave the western kiteport wing clear of the watchtower and nearest pines.
+            for (const auto& prop : OWLandmarks::Showcase)
             {
+                if (!OWLandmarks::IsValid(prop))
+                {
+                    continue;
+                }
                 const Pose pose{prop.x, prop.y, prop.z, 0, prop.yaw, 0, prop.scale, prop.scale, prop.scale};
                 const auto id = Prop(prop.name, prop.path, pose, {prop.r, prop.g, prop.b, 1});
                 if (id != Spark::InvalidTemplateEntity)

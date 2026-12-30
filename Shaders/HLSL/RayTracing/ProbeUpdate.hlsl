@@ -93,7 +93,9 @@ float3 TraceProbeRay(float3 origin, float3 dir)
 
         t += max(d, 0.02);
         if (t > MaxTraceDistance)
+        {
             break;
+        }
     }
 
     // Sky contribution (simple gradient)
@@ -118,14 +120,52 @@ float3 FibonacciSphereDirection(int index, int total)
 // Main Kernel
 // ============================================================================
 
+// A bad sample must not poison future frames. Preserve finite history on overflow
+// and let a fresh finite estimate repair a channel with invalid history.
+float4 BlendProbeHistory(float4 current, float4 history)
+{
+    if (!all(isfinite(current)))
+    {
+        return all(isfinite(history)) ? history : float4(0, 0, 0, 0);
+    }
+    if (!all(isfinite(history)))
+    {
+        return current;
+    }
+    float4 blended = lerp(current, history, Hysteresis);
+    return all(isfinite(blended)) ? blended : current;
+}
+
 [numthreads(64, 1, 1)]
 void CSUpdateProbes(uint3 dtid : SV_DispatchThreadID)
 {
     uint probeIndex = dtid.x;
-    if (probeIndex >= (uint)ProbeCount)
+    uint capacity, stride;
+    g_Probes.GetDimensions(capacity, stride);
+    if (ProbeCount <= 0 || probeIndex >= (uint)ProbeCount || probeIndex >= capacity ||
+        PrimitiveCount < 0 || RaysPerProbe <= 0 || RaysPerProbe > 4096 ||
+        !isfinite(MaxTraceDistance) || MaxTraceDistance <= 0.0 ||
+        !all(isfinite(LightDir)) || !isfinite(LightIntensity) || LightIntensity < 0.0 ||
+        !isfinite(Hysteresis) || Hysteresis < 0.0 || Hysteresis > 1.0)
+    {
         return;
+    }
+    // The scene SRV is optional for sky-only probes.
+    if (PrimitiveCount > 0)
+    {
+        uint sceneCount, sceneStride;
+        g_SDFScene.GetDimensions(sceneCount, sceneStride);
+        if ((uint)PrimitiveCount > sceneCount)
+        {
+            return;
+        }
+    }
 
     ProbeData probe = g_Probes[probeIndex];
+    if (!all(isfinite(probe.position)))
+    {
+        return;
+    }
 
     // Accumulate new SH coefficients from traced rays
     float4 newSH_R = float4(0, 0, 0, 0);
@@ -145,9 +185,9 @@ void CSUpdateProbes(uint3 dtid : SV_DispatchThreadID)
     }
 
     // Temporal smoothing: blend with previous SH coefficients
-    probe.shCoeffs[0] = lerp(newSH_R, probe.shCoeffs[0], Hysteresis);
-    probe.shCoeffs[1] = lerp(newSH_G, probe.shCoeffs[1], Hysteresis);
-    probe.shCoeffs[2] = lerp(newSH_B, probe.shCoeffs[2], Hysteresis);
+    probe.shCoeffs[0] = BlendProbeHistory(newSH_R, probe.shCoeffs[0]);
+    probe.shCoeffs[1] = BlendProbeHistory(newSH_G, probe.shCoeffs[1]);
+    probe.shCoeffs[2] = BlendProbeHistory(newSH_B, probe.shCoeffs[2]);
 
     g_Probes[probeIndex] = probe;
 }

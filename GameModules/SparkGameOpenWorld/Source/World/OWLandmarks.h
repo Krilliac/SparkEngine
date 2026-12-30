@@ -45,6 +45,22 @@ namespace OWLandmarks
          54.000f, -165.000f, 1.550f, Zone::Background, 0.700f, 0.800f, 0.940f, 0.080f, 4.500f, 11.700f, 2.200f},
     }};
 
+    inline constexpr Landmark Vista{
+        "OpenWorld_VistaSkytrailKiteport", "Assets/Models/OpenWorld/Kit/ow_skytrail_kiteport.obj",
+        -27.0f, 0.0f, 32.0f, 155.0f, 1.35f, Zone::Midground,
+        1.0f, 0.94f, 0.83f, 0.0f, 6.3f, 9.7f, 4.7f};
+
+    // The runtime and framing tests use the same complete set, including the vista.
+    inline constexpr std::array Showcase{Layout[0], Layout[1], Layout[2], Vista};
+
+    // LH +Z forward, Euler degrees, positive pitch down. The field of view is vertical.
+    inline constexpr std::array<float, 3> CameraPosition{0.0f, 18.0f, -34.0f};
+    inline constexpr std::array<float, 3> CameraTarget{-2.115873f, 0.0f, 6.373256f};
+    inline constexpr std::array<float, 3> CameraRotation{24.0f, -3.0f, 0.0f};
+    inline constexpr float CameraFov = 60.0f;
+    inline constexpr float CameraNear = 0.2f;
+    inline constexpr float CameraFar = 1200.0f;
+
     /// Conservative world AABB for a ground-pivot mesh rotated only about Y.
     inline Bounds BoundsFor(const Landmark& prop) noexcept
     {
@@ -75,8 +91,7 @@ namespace OWLandmarks
             }
         }
         const Bounds bounds = BoundsFor(prop);
-        // Only meshes listed in this module's authored layout can be staged.
-        return std::ranges::any_of(Layout, [path](const Landmark& item) { return path == item.path; }) &&
+        return std::ranges::any_of(Showcase, [path](const Landmark& item) { return path == item.path; }) &&
                path.ends_with(".obj") && path.find("..") == std::string_view::npos &&
                path.find('\\') == std::string_view::npos &&
                (prop.zone == Zone::Foreground || prop.zone == Zone::Midground || prop.zone == Zone::Background) &&

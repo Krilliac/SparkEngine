@@ -11,6 +11,9 @@ The fallback uses a 65-degree field of view. Authored cameras keep their setting
 startup continues to skip the procedural arena.
 The bunker and armory gantry face the north spawn from opposite sides of the firing lane.
 
+The rotary target stand sits west of the centre lane. Its three double-sided gongs are scenery.
+The arena console reports how many training models the renderer accepted on each build.
+
 ## Mesh inventory
 
 | Asset | Width × height × depth (m) | Triangles / budget | LOD1 | Collision / cap |
@@ -23,6 +26,7 @@ The bunker and armory gantry face the north spawn from opposite sides of the fir
 | `radar_terminal` | 1.4 × 2.108 × 0.9 | 1048 / 1400 | 356 | hull, 114 / 200 |
 | `fps_tactical_command_bunker` | 7.2 × 5.59 × 5.7 | 5364 / 6500 | 1822 | hull, 138 / 200 |
 | `fps_armory_supply_gantry` | 7.2 × 5.13 × 3.63 | 2480 / 5200 | 842 | hull, 86 / 200 |
+| `fps_range_target_carousel` | 3.8 × 3.2 × 3.8 | 4288 / 4400 | 1542 | hull, 180 / 200 |
 
 ## Authoring and validation
 

@@ -214,6 +214,9 @@ namespace Spark
         std::string Console_GetStatus() const override;
 
       private:
+        // Caller holds m_mutex. A valid tick advances the clock even when throttled.
+        void RecordFrameLocked(const std::vector<ReplayEntityState>& entities, float timestamp);
+
         /// Find the frame index nearest to the given timestamp via binary search
         size_t FindFrameIndex(float timestamp) const;
 

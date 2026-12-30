@@ -30,6 +30,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -53,11 +54,17 @@ namespace Spark::AI
     // ============================================================================
 
     /**
- * @brief Base class for EQS generators that produce candidate positions
+ * @brief Base class for EQS generators that produce candidate positions.
+ * Const generation reads immutable configuration and may run on separate threads.
+ * Returned vectors are caller-owned and allocate candidate storage.
  */
     class EQSGenerator
     {
       public:
+        // Bound candidate work and temporary storage even when a requested
+        // iteration count fits in int. A grid counts its entire bounding square.
+        static constexpr int kMaxCandidates = 1 << 20;
+
         virtual ~EQSGenerator() = default;
         virtual std::vector<EQSItem> Generate() const = 0;
         virtual std::string GetName() const = 0;
@@ -77,22 +84,39 @@ namespace Spark::AI
         std::vector<EQSItem> Generate() const override
         {
             std::vector<EQSItem> items;
-            float radiusSq = m_radius * m_radius;
-
-            int steps = static_cast<int>(m_radius / std::max(m_spacing, 0.001f));
+            if (!std::isfinite(m_center.x) || !std::isfinite(m_center.y) || !std::isfinite(m_center.z) ||
+                !std::isfinite(m_radius) || m_radius < 0.0f || !std::isfinite(m_spacing) || m_spacing <= 0.0f)
+            {
+                return items;
+            }
+            const double radiusSq = static_cast<double>(m_radius) * m_radius;
+            const double stepCount = static_cast<double>(m_radius) / std::max(m_spacing, 0.001f);
+            // Check the entire square before narrowing to a signed loop index.
+            const double side = 2.0 * std::floor(stepCount) + 1.0;
+            if (side * side > kMaxCandidates)
+            {
+                return items;
+            }
+            const int steps = static_cast<int>(stepCount);
             for (int x = -steps; x <= steps; ++x)
             {
                 for (int z = -steps; z <= steps; ++z)
                 {
-                    float px = m_center.x + static_cast<float>(x) * m_spacing;
-                    float pz = m_center.z + static_cast<float>(z) * m_spacing;
-
-                    float dx = px - m_center.x;
-                    float dz = pz - m_center.z;
+                    const double px = m_center.x + static_cast<double>(x) * m_spacing;
+                    const double pz = m_center.z + static_cast<double>(z) * m_spacing;
+                    const double maxFloat = (std::numeric_limits<float>::max)();
+                    if (std::abs(px) > maxFloat || std::abs(pz) > maxFloat)
+                    {
+                        continue;
+                    }
+                    // Rounding to world coordinates can move a boundary sample outside the disk.
+                    const XMFLOAT3 position{static_cast<float>(px), m_center.y, static_cast<float>(pz)};
+                    const double dx = static_cast<double>(position.x) - m_center.x;
+                    const double dz = static_cast<double>(position.z) - m_center.z;
                     if (dx * dx + dz * dz <= radiusSq)
                     {
                         EQSItem item;
-                        item.position = {px, m_center.y, pz};
+                        item.position = position;
                         items.push_back(item);
                     }
                 }
@@ -123,23 +147,44 @@ namespace Spark::AI
         {
             std::vector<EQSItem> items;
             const float pi2 = 6.28318530718f;
+            if (!std::isfinite(m_center.x) || !std::isfinite(m_center.y) || !std::isfinite(m_center.z) ||
+                !std::isfinite(m_innerRadius) || !std::isfinite(m_outerRadius) || m_innerRadius < 0.0f ||
+                m_outerRadius < m_innerRadius || m_numPoints <= 0 || m_numPoints > kMaxCandidates)
+            {
+                return items;
+            }
+            const double width = static_cast<double>(m_outerRadius) - m_innerRadius;
+            if (width / 2.0 > static_cast<double>((std::numeric_limits<int>::max)()))
+            {
+                return items;
+            }
 
-            // Generate points at multiple radii within the ring
-            int numRings = std::max(1, static_cast<int>((m_outerRadius - m_innerRadius) / 2.0f));
+            // Generate points at multiple radii within the ring. If integer division
+            // gives no points per ring, avoid traversing an arbitrarily large empty loop.
+            const int numRings = std::max(1, static_cast<int>(width / 2.0));
+            if (numRings > m_numPoints)
+            {
+                return items;
+            }
             int pointsPerRing = m_numPoints / numRings;
 
             for (int r = 0; r < numRings; ++r)
             {
                 float t = numRings > 1 ? static_cast<float>(r) / static_cast<float>(numRings - 1) : 0.5f;
-                float radius = m_innerRadius + t * (m_outerRadius - m_innerRadius);
+                const double radius = m_innerRadius + static_cast<double>(t) * width;
 
                 for (int i = 0; i < pointsPerRing; ++i)
                 {
                     float angle = pi2 * static_cast<float>(i) / static_cast<float>(pointsPerRing);
                     EQSItem item;
-                    item.position = {m_center.x + radius * std::cos(angle), m_center.y,
-                                     m_center.z + radius * std::sin(angle)};
-                    items.push_back(item);
+                    const double px = m_center.x + radius * std::cos(angle);
+                    const double pz = m_center.z + radius * std::sin(angle);
+                    const double maxFloat = (std::numeric_limits<float>::max)();
+                    if (std::abs(px) <= maxFloat && std::abs(pz) <= maxFloat)
+                    {
+                        item.position = {static_cast<float>(px), m_center.y, static_cast<float>(pz)};
+                        items.push_back(item);
+                    }
                 }
             }
             return items;
@@ -170,10 +215,19 @@ namespace Spark::AI
         {
             std::vector<EQSItem> items;
 
-            // Normalize direction
-            float len = std::sqrt(m_direction.x * m_direction.x + m_direction.z * m_direction.z);
-            if (len < 0.001f)
+            if (!std::isfinite(m_origin.x) || !std::isfinite(m_origin.y) || !std::isfinite(m_origin.z) ||
+                !std::isfinite(m_direction.x) || !std::isfinite(m_direction.y) || !std::isfinite(m_direction.z) ||
+                !std::isfinite(m_distance) || m_distance < 0.0f || !std::isfinite(m_halfAngleRad) ||
+                m_halfAngleRad < 0.0f || m_numPoints <= 0 || m_numPoints > kMaxCandidates)
+            {
                 return items;
+            }
+            // Double intermediates avoid squaring overflow for finite directions.
+            const double len = std::hypot(static_cast<double>(m_direction.x), static_cast<double>(m_direction.z));
+            if (len < 0.001)
+            {
+                return items;
+            }
 
             float baseAngle = std::atan2(m_direction.z, m_direction.x);
 
@@ -182,16 +236,21 @@ namespace Spark::AI
 
             for (int d = 1; d <= numDist; ++d)
             {
-                float dist = m_distance * static_cast<float>(d) / static_cast<float>(numDist);
+                const float dist = m_distance * (static_cast<float>(d) / static_cast<float>(numDist));
                 for (int a = 0; a < numAngles; ++a)
                 {
                     float t = numAngles > 1 ? static_cast<float>(a) / static_cast<float>(numAngles - 1) : 0.5f;
                     float angle = baseAngle + m_halfAngleRad * (2.0f * t - 1.0f);
 
                     EQSItem item;
-                    item.position = {m_origin.x + dist * std::cos(angle), m_origin.y,
-                                     m_origin.z + dist * std::sin(angle)};
-                    items.push_back(item);
+                    const double px = m_origin.x + static_cast<double>(dist) * std::cos(angle);
+                    const double pz = m_origin.z + static_cast<double>(dist) * std::sin(angle);
+                    const double maxFloat = (std::numeric_limits<float>::max)();
+                    if (std::abs(px) <= maxFloat && std::abs(pz) <= maxFloat)
+                    {
+                        item.position = {static_cast<float>(px), m_origin.y, static_cast<float>(pz)};
+                        items.push_back(item);
+                    }
                 }
             }
             return items;
@@ -237,11 +296,11 @@ namespace Spark::AI
 
         bool Test(const EQSItem& item) const override
         {
-            float dx = item.position.x - m_reference.x;
-            float dy = item.position.y - m_reference.y;
-            float dz = item.position.z - m_reference.z;
-            float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-            return dist >= m_minDist && dist <= m_maxDist;
+            const double dx = static_cast<double>(item.position.x) - m_reference.x;
+            const double dy = static_cast<double>(item.position.y) - m_reference.y;
+            const double dz = static_cast<double>(item.position.z) - m_reference.z;
+            const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            return std::isfinite(dist) && dist >= m_minDist && dist <= m_maxDist;
         }
 
         std::string GetName() const override { return "Distance"; }
@@ -275,23 +334,23 @@ namespace Spark::AI
         {
             // Check if the item is behind cover: item should be farther from the threat
             // than the agent's current position, and off to the side of the threat-agent line
-            float threatToItemX = item.position.x - m_threatPos.x;
-            float threatToItemZ = item.position.z - m_threatPos.z;
-            float threatToAgentX = m_agentPos.x - m_threatPos.x;
-            float threatToAgentZ = m_agentPos.z - m_threatPos.z;
-
-            // Project item onto the threat-agent line to find perpendicular distance
-            float lineLen = std::sqrt(threatToAgentX * threatToAgentX + threatToAgentZ * threatToAgentZ);
+            const double threatToItemX = static_cast<double>(item.position.x) - m_threatPos.x;
+            const double threatToItemZ = static_cast<double>(item.position.z) - m_threatPos.z;
+            const double threatToAgentX = static_cast<double>(m_agentPos.x) - m_threatPos.x;
+            const double threatToAgentZ = static_cast<double>(m_agentPos.z) - m_threatPos.z;
+            const double lineLen = std::sqrt(threatToAgentX * threatToAgentX + threatToAgentZ * threatToAgentZ);
+            if (!std::isfinite(lineLen) || !std::isfinite(threatToItemX) || !std::isfinite(threatToItemZ) ||
+                !std::isfinite(m_coverRadius))
+            {
+                return false;
+            }
             if (lineLen < 0.001f)
+            {
                 return !m_wantCover;
+            }
 
-            float dot = (threatToItemX * threatToAgentX + threatToItemZ * threatToAgentZ) / lineLen;
-            float projX = m_threatPos.x + (threatToAgentX / lineLen) * dot;
-            float projZ = m_threatPos.z + (threatToAgentZ / lineLen) * dot;
-
-            float perpDistX = item.position.x - projX;
-            float perpDistZ = item.position.z - projZ;
-            float perpDist = std::sqrt(perpDistX * perpDistX + perpDistZ * perpDistZ);
+            const double cross = threatToItemX * threatToAgentZ - threatToItemZ * threatToAgentX;
+            const double perpDist = std::abs(cross) / lineLen;
 
             bool isCovered = perpDist >= m_coverRadius;
             return m_wantCover ? isCovered : !isCovered;
@@ -361,11 +420,16 @@ namespace Spark::AI
 
         float Score(const EQSItem& item) const override
         {
-            float dx = item.position.x - m_reference.x;
-            float dy = item.position.y - m_reference.y;
-            float dz = item.position.z - m_reference.z;
-            float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-            float normalized = (m_maxDistance > 0.0f) ? std::min(dist / m_maxDistance, 1.0f) : 0.0f;
+            const double dx = static_cast<double>(item.position.x) - m_reference.x;
+            const double dy = static_cast<double>(item.position.y) - m_reference.y;
+            const double dz = static_cast<double>(item.position.z) - m_reference.z;
+            const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (!std::isfinite(dist) || !std::isfinite(m_maxDistance))
+            {
+                return 0.0f;
+            }
+            const float normalized =
+                m_maxDistance > 0.0f ? static_cast<float>(std::min(dist / m_maxDistance, 1.0)) : 0.0f;
             return m_preferCloser ? (1.0f - normalized) : normalized;
         }
 
@@ -386,27 +450,32 @@ namespace Spark::AI
         DirectionScorer(XMFLOAT3 origin, XMFLOAT3 preferredDir) : m_origin(origin), m_preferredDir(preferredDir)
         {
             // Normalize preferred direction
-            float len = std::sqrt(m_preferredDir.x * m_preferredDir.x + m_preferredDir.y * m_preferredDir.y +
-                                  m_preferredDir.z * m_preferredDir.z);
-            if (len > 0.001f)
+            const double len = std::hypot(static_cast<double>(preferredDir.x), static_cast<double>(preferredDir.y),
+                                          static_cast<double>(preferredDir.z));
+            if (std::isfinite(len) && len > 0.001f)
             {
-                m_preferredDir.x /= len;
-                m_preferredDir.y /= len;
-                m_preferredDir.z /= len;
+                m_preferredDir = {static_cast<float>(preferredDir.x / len), static_cast<float>(preferredDir.y / len),
+                                  static_cast<float>(preferredDir.z / len)};
+            }
+            else
+            {
+                m_preferredDir = {0, 0, 0};
             }
         }
 
         float Score(const EQSItem& item) const override
         {
-            float dx = item.position.x - m_origin.x;
-            float dy = item.position.y - m_origin.y;
-            float dz = item.position.z - m_origin.z;
-            float len = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (len < 0.001f)
+            const double dx = static_cast<double>(item.position.x) - m_origin.x;
+            const double dy = static_cast<double>(item.position.y) - m_origin.y;
+            const double dz = static_cast<double>(item.position.z) - m_origin.z;
+            const double len = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (!std::isfinite(len) || len < 0.001f)
+            {
                 return 0.0f;
+            }
 
-            float dot = (dx * m_preferredDir.x + dy * m_preferredDir.y + dz * m_preferredDir.z) / len;
-            return (dot + 1.0f) * 0.5f; // Map [-1, 1] to [0, 1]
+            const double dot = (dx * m_preferredDir.x + dy * m_preferredDir.y + dz * m_preferredDir.z) / len;
+            return static_cast<float>((std::clamp(dot, -1.0, 1.0) + 1.0) * 0.5);
         }
 
         std::string GetName() const override { return "Direction"; }
@@ -428,7 +497,11 @@ namespace Spark::AI
             m_weight = weight;
         }
 
-        float Score(const EQSItem& item) const override { return std::clamp(m_scoreFn(item), 0.0f, 1.0f); }
+        float Score(const EQSItem& item) const override
+        {
+            const float score = m_scoreFn(item);
+            return std::isfinite(score) ? std::clamp(score, 0.0f, 1.0f) : score;
+        }
         std::string GetName() const override { return m_name; }
 
       private:
@@ -449,7 +522,8 @@ namespace Spark::AI
 
         bool HasValidItem() const
         {
-            return std::any_of(items.begin(), items.end(), [](const EQSItem& i) { return !i.filtered; });
+            return std::any_of(items.begin(), items.end(),
+                               [](const EQSItem& i) { return !i.filtered && std::isfinite(i.score); });
         }
 
         EQSItem GetBestItem() const
@@ -459,7 +533,7 @@ namespace Spark::AI
             best.score = -1.0f;
             for (const auto& item : items)
             {
-                if (!item.filtered && item.score > best.score)
+                if (!item.filtered && std::isfinite(item.score) && item.score > best.score)
                 {
                     best = item;
                 }
@@ -470,15 +544,19 @@ namespace Spark::AI
         std::vector<EQSItem> GetTopItems(int count) const
         {
             std::vector<EQSItem> valid;
+            if (count <= 0)
+            {
+                return valid;
+            }
             for (const auto& item : items)
             {
-                if (!item.filtered)
+                if (!item.filtered && std::isfinite(item.score))
                 {
                     valid.push_back(item);
                 }
             }
             std::sort(valid.begin(), valid.end(), [](const EQSItem& a, const EQSItem& b) { return a.score > b.score; });
-            if (static_cast<int>(valid.size()) > count)
+            if (valid.size() > static_cast<size_t>(count))
             {
                 valid.resize(static_cast<size_t>(count));
             }
@@ -515,6 +593,10 @@ namespace Spark::AI
             for (const auto& gen : m_generators)
             {
                 auto items = gen->Generate();
+                if (items.size() > EQSGenerator::kMaxCandidates - result.items.size())
+                {
+                    return {};
+                }
                 result.items.insert(result.items.end(), items.begin(), items.end());
             }
             result.totalGenerated = static_cast<int>(result.items.size());
@@ -523,7 +605,9 @@ namespace Spark::AI
             for (auto& item : result.items)
             {
                 if (item.filtered)
+                {
                     continue;
+                }
 
                 for (const auto& test : m_tests)
                 {
@@ -536,25 +620,47 @@ namespace Spark::AI
             }
 
             // 3. Score remaining items
-            float totalWeight = 0.0f;
+            double totalWeight = 0.0;
             for (const auto& scorer : m_scorers)
             {
-                totalWeight += scorer->GetWeight();
+                if (std::isfinite(scorer->GetWeight()))
+                {
+                    totalWeight += scorer->GetWeight();
+                }
             }
 
             for (auto& item : result.items)
             {
                 if (item.filtered)
-                    continue;
-
-                float weightedScore = 0.0f;
-                for (const auto& scorer : m_scorers)
                 {
-                    float rawScore = scorer->Score(item);
-                    weightedScore += rawScore * scorer->GetWeight();
+                    continue;
                 }
 
-                item.score = totalWeight > 0.0f ? weightedScore / totalWeight : 0.0f;
+                double weightedScore = 0.0;
+                for (const auto& scorer : m_scorers)
+                {
+                    const double weight = scorer->GetWeight();
+                    if (!std::isfinite(weight) || weight == 0.0)
+                    {
+                        continue;
+                    }
+                    const float rawScore = scorer->Score(item);
+                    if (!std::isfinite(rawScore))
+                    {
+                        item.filtered = true;
+                        break;
+                    }
+                    weightedScore += rawScore * weight;
+                }
+
+                const double score = !item.filtered && totalWeight > 0.0 ? weightedScore / totalWeight : 0.0;
+                if (std::abs(score) > (std::numeric_limits<float>::max)())
+                {
+                    item.filtered = true;
+                    item.score = 0.0f;
+                    continue;
+                }
+                item.score = static_cast<float>(score);
             }
 
             // Count filtered

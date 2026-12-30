@@ -4,7 +4,7 @@
   "module": "SparkGameRacing",
   "author_script": {
     "path": "tools/blender/author_racing_kit.py",
-    "sha256": "e0638182c42abdcb91bac01ac926f2a1fca0859764188ac2be435c7728295207"
+    "sha256": "cb75734e6a14a939c33b566d98fb9d4e0dffc93b088ec8ec547aeacf58cd53d3"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameRacing/racing_kit.blend",
-    "sha256": "88509f87140eb3407733e475a1b51c6de0d4689972e9ccd628bc6f34e3fc6f2a",
-    "scene_sha256": "35f80db225bd7a650236c0644d9b1cc6c0193c76455bb24cb02abd5e1722b587"
+    "sha256": "7c643545f7e136419547815d112f15c89dae7b2f3106a9a18e3c3e78d42a5403",
+    "scene_sha256": "539350a2b9ed15e219922a30ea95745d6c87dc9e3f1e6422525927f0f598985c"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -661,10 +661,74 @@
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "racing_split_time_tower",
+      "obj_path": "Assets/Models/Racing/Kit/racing_split_time_tower.obj",
+      "mtl_path": "Assets/Models/Racing/Kit/racing_split_time_tower.mtl",
+      "bounds": {
+        "min": [
+          -1.75,
+          0.0,
+          -1.25
+        ],
+        "max": [
+          1.75,
+          7.5,
+          1.25
+        ]
+      },
+      "triangle_count": 2000,
+      "obj_sha256": "8adef52c10db70d802b68bceca4a942bd04ba3ab81ab9bbfc556e6d73007dbba",
+      "mtl_sha256": "062e1ad95b62f893f05f8d4987d5ac5c6642f13ba582658a9bcf88d977a0c902",
+      "triangle_budget": 3000,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Racing/Kit/racing_split_time_tower_lod1.obj",
+          "mtl_path": "Assets/Models/Racing/Kit/racing_split_time_tower_lod1.mtl",
+          "bounds": {
+            "min": [
+              -1.719231,
+              0.0,
+              -1.228566
+            ],
+            "max": [
+              1.719231,
+              7.477917,
+              1.228566
+            ]
+          },
+          "triangle_count": 720,
+          "obj_sha256": "486a7c28a1c85dd87ab02dbc0cba1ccd3772af8c179f856f960cc1b6a4515fe4",
+          "mtl_sha256": "062e1ad95b62f893f05f8d4987d5ac5c6642f13ba582658a9bcf88d977a0c902",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Racing/Kit/racing_split_time_tower_collision.obj",
+          "mtl_path": "Assets/Models/Racing/Kit/racing_split_time_tower_collision.mtl",
+          "bounds": {
+            "min": [
+              -1.75,
+              0.0,
+              -1.25
+            ],
+            "max": [
+              1.75,
+              7.5,
+              1.25
+            ]
+          },
+          "triangle_count": 60,
+          "obj_sha256": "c5648c3204c1b86658493f40e7563378f19ab77a2e45dbfac402dd7049bbf3a8",
+          "mtl_sha256": "586b3a99ba15a88d3a7ce076bd431e1c0b005913bfdabb0e97f92dbdf80a9e8c",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
     }
   ],
   "author_support": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
+    "sha256": "34877785a34c5de73d7e56c15202aded1d7b724dcf9afacc94152e855d8c0c37"
   }
 }

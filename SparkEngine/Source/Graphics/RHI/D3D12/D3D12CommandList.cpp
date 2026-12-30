@@ -8,6 +8,7 @@
 #ifdef _WIN32
 
 #include "D3D12Device.h"
+#include "../RHIFormatUtils.h"
 #include "../D3D11/D3DValidation.h"
 #include "../../../Utils/LogMacros.h"
 #include "../../../Utils/Validate.h"
@@ -155,11 +156,12 @@ namespace Spark
 
             bool D3D12SwapChain::Resize(uint32_t width, uint32_t height)
             {
-                if (!m_swapChain)
+                if (!m_swapChain || !IsValidTextureExtent(width, height, D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION))
                 {
                     return false;
                 }
                 WaitForGPUIdle();
+                MarkDestructiveResize();
                 ReleaseBackBufferResources();
                 HRESULT hr = m_swapChain->ResizeBuffers(m_desc.bufferCount, width, height,
                                                         ResolveD3D12SwapChainBufferFormat(m_desc.format),
@@ -190,12 +192,14 @@ namespace Spark
                     HRESULT hr = m_swapChain->GetBuffer(i, IID_PPV_ARGS(&backBuffer));
                     if (FAILED(hr))
                     {
+                        ReleaseBackBufferResources();
                         return false;
                     }
 
                     auto rtvAlloc = m_rtvAllocator->Allocate(1);
                     if (!rtvAlloc.IsValid())
                     {
+                        ReleaseBackBufferResources();
                         return false;
                     }
                     D3D12_RENDER_TARGET_VIEW_DESC rtvDesc = {};

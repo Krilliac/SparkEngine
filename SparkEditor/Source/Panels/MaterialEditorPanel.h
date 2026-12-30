@@ -139,6 +139,8 @@ namespace SparkEditor
 
         bool isModified = false;
         bool isBuiltIn = false; ///< Engine default material (read-only)
+        bool pendingFirstSave = false; ///< Newly authored files must never replace another author's file.
+        std::string projectAssetsRoot{}; ///< Editor-only ownership, empty for standalone materials.
 
         /// @brief Find a parameter by name.
         ShaderParameter* FindParameter(const std::string& paramName)
@@ -146,7 +148,9 @@ namespace SparkEditor
             for (auto& p : parameters)
             {
                 if (p.name == paramName)
+                {
                     return &p;
+                }
             }
             return nullptr;
         }
@@ -157,7 +161,9 @@ namespace SparkEditor
             for (auto& s : textureSlots)
             {
                 if (s.name == slotName)
+                {
                     return &s;
+                }
             }
             return nullptr;
         }
@@ -195,27 +201,33 @@ namespace SparkEditor
         void Shutdown() override;
         bool HandleEvent(const std::string& eventType, void* eventData) override;
 
-        /// Project-relative texture slots resolve against this project's Assets directory.
+        /// Project-relative textures and new material files resolve against this project's Assets directory.
         void SetTextureRoot(const std::string& assets)
         {
             m_textureRoot = assets;
             m_textureHealth.clear();
+            m_materialError.clear();
         }
 
         /// @brief Open a material for editing by path.
         void OpenMaterial(const std::string& materialPath);
 
-        /// @brief Create a new material from a shader.
-        void CreateMaterial(const std::string& name, const std::string& shaderPath);
+        /// @brief Start a named draft, leaving the current selection intact on invalid input.
+        bool CreateMaterial(const std::string& name, const std::string& shaderPath);
 
         /// @brief Save the current material.
         bool SaveMaterial();
+
+        /// @brief Shared availability for the toolbar and focused save shortcut.
+        [[nodiscard]] bool CanSaveSelection() const;
 
         /// @brief Check if the material has unsaved changes.
         bool HasUnsavedChanges() const;
 
       private:
         void RenderMaterialList();
+        bool AddDraft(MaterialDefinition material);
+        void RemoveMaterial(int index);
         void RenderShaderSelector();
         void RenderParameterEditor();
         void RenderParameterGroup(const std::string& groupName, std::vector<ShaderParameter*>& params);
@@ -260,7 +272,10 @@ namespace SparkEditor
         void PopulateAvailableShaders();
 
         // UI state
-        std::string m_searchFilter;
+        char m_searchFilter[256] = "";
+        char m_draftName[128] = "NewMaterial";
+        int m_draftShader = 0;
+        std::string m_materialError;
         bool m_showPreview = true;
         bool m_showRenderState = false;
         float m_previewTime = 0.0f;

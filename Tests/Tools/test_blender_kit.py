@@ -1,4 +1,4 @@
-"""Unit tests for tools/blender/validate_kit.py using small fixture kits in a temp dir."""
+"""Unit tests for Blender kit export and validation using small fixtures in a temp dir."""
 import hashlib
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+from blender.author_visualscript_kit import canonicalize_vertex_order
 from blender.validate_kit import validate_kit
 
 MTL = "newmtl Kit_stone\nKd 0.4 0.4 0.4\n"
@@ -32,6 +33,19 @@ def box_obj(name, triangles=12):
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class VisualScriptExportTests(unittest.TestCase):
+    def test_touching_parts_keep_distinct_vertex_indices(self):
+        # Two parts share the same edge in space, like the router's selector blades.
+        lines = ["v 1 0 0", "v 0 0 0", "v 0 1 0", "v 0 0 0", "v 1 0 0", "v 1 0 1",
+                 *UVS, "vn 0 0 -1", "vn 0 -1 0", "vn 0 0 -1",
+                 "f 1/1/1 2/2/3 3/3/1", "f 4/2/2 5/1/2 6/4/2"]
+        result = canonicalize_vertex_order(lines)
+        self.assertEqual(result[:6], ["v 0 0 0", "v 0 0 0", "v 0 1 0", "v 1 0 0", "v 1 0 0", "v 1 0 1"])
+        self.assertEqual(result[6:-2], [*UVS, "vn 0 -1 0", "vn 0 0 -1"])
+        self.assertEqual(result[-2:], ["f 2/2/1 5/1/1 6/4/1", "f 4/1/2 1/2/2 3/3/2"])
+        self.assertEqual(canonicalize_vertex_order(result), result)
 
 
 class ValidateKitTests(unittest.TestCase):

@@ -44,6 +44,22 @@ namespace RPGLandmarks
          1.650f, Zone::Background, 0.730f, 0.830f, 0.950f, 0.000f, 5.500f, 8.800f, 2.300f},
     }};
 
+    inline constexpr Landmark Vista{
+        "RPG_VistaHarvestWindmill", "Assets/Models/RPG/Kit/rpg_harvest_windmill.obj",
+        -15.0f, 0.0f, 19.0f, 165.0f, 1.3f, Zone::Background,
+        1.0f, 0.94f, 0.82f, 0.0f, 3.35f, 9.55f, 3.1f};
+
+    // The runtime and framing tests use the same complete set, including the vista.
+    inline constexpr std::array Showcase{Layout[0], Layout[1], Layout[2], Vista};
+
+    // LH +Z forward, Euler degrees, positive pitch down. The field of view is vertical.
+    inline constexpr std::array<float, 3> CameraPosition{-6.0f, 10.0f, -23.0f};
+    inline constexpr std::array<float, 3> CameraTarget{2.0f, 4.0f, 10.0f};
+    inline constexpr std::array<float, 3> CameraRotation{10.020728f, 13.626995f, 0.0f};
+    inline constexpr float CameraFov = 55.0f;
+    inline constexpr float CameraNear = 0.2f;
+    inline constexpr float CameraFar = 500.0f;
+
     /// Conservative world AABB for a ground-pivot mesh rotated only about Y.
     inline Bounds BoundsFor(const Landmark& prop) noexcept
     {
@@ -74,8 +90,7 @@ namespace RPGLandmarks
             }
         }
         const Bounds bounds = BoundsFor(prop);
-        // Only meshes listed in this module's authored layout can be staged.
-        return std::ranges::any_of(Layout, [path](const Landmark& item) { return path == item.path; }) &&
+        return std::ranges::any_of(Showcase, [path](const Landmark& item) { return path == item.path; }) &&
                path.ends_with(".obj") && path.find("..") == std::string_view::npos &&
                path.find('\\') == std::string_view::npos &&
                (prop.zone == Zone::Foreground || prop.zone == Zone::Midground || prop.zone == Zone::Background) &&

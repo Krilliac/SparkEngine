@@ -1,6 +1,6 @@
 # SparkGameOpenWorld landmark kit
 
-Ten Blender 5.2.1 LTS props mark the river crossing and the route to the high pass. The clay roofs,
+Eleven Blender 5.2.1 LTS props mark the river crossing and the route to the high pass. The clay roofs,
 sun dials and cut chevrons share a palette of weathered stone #7D7A70, moss #4E6B3A, pine #2F4A2A
 and sunset clay #B8643C. The faceted surfaces use material colours without texture maps.
 
@@ -16,6 +16,7 @@ and sunset clay #B8643C. The faceted surfaces use material colours without textu
 | `ow_stone_aqueduct_span` | 15.720 x 8.835 x 2.800 | 3892 / 6500 | 1382 | box, 12 |
 | `ow_windcrest_signal_beacon` | 6.400 x 11.200 x 3.900 | 2284 / 5500 | 822 | hull, 158 |
 | `ow_wayfarer_covered_shrine` | 5.526 x 4.870 x 4.800 | 2048 / 5000 | 736 | box, 12 |
+| `ow_skytrail_kiteport` | 11.991 x 9.394 x 6.485 | 2860 / 3600 | 1028 | hull, 110 |
 
 ## Layout and conventions
 
@@ -23,7 +24,7 @@ The tower has a stepped hip roof, merlons and a forked pennant. Thirteen stone v
 bridge deck. The broken gateway and sun needle share paired chisel marks. The camp includes a reinforced
 canvas tent, bedroll, field kettle and fire. The distant ridgeline uses individually tilted rock faces.
 
-`OWWorldSetup` streams the tower, bridge and arch in each region. `OWFrontierScene` places all ten
+`OWWorldSetup` streams the tower, bridge and arch in each region. `OWFrontierScene` places all eleven
 models through its live SDK session. The meadow road rises onto the bridge and leads to a broken arch
 between two mountain ridges. The tower sits west of the crossing and the camp faces the east approach.
 
@@ -44,12 +45,16 @@ python tools/blender/validate_kit.py Art/Blender/SparkGameOpenWorld/provenance.j
 The Wave 11 architectural set adds a two-tier aqueduct with clay coping and moss ledges,
 an open-frame signal tower with a cantilevered fire basket, and a carved timber shrine with a
 compass milestone beneath a slate gable. Each hero uses at least four materials. The Workbench
-preview stages all ten collections together. Unchanged reruns retain the preview after comparing
+preview stages all eleven collections together. Unchanged reruns retain the preview after comparing
 the authored scene and script hashes, matching the byte-stable export contract.
 
 The new aqueduct and shrine use box collision proxies. They cover the arch openings and pavilion
 interior, so walkable routes require separate compound collision or gameplay volumes. The beacon
 convex hull also covers the space between its timber members.
 
+The Skytrail kiteport stands west of the crossing. A three-degree turn to the west brings the
+kestrel glider into the opening view beside the watchtower. The cradle, bracing and mooring
+lines follow the tilt of the wings. The convex proxy spans the full wingspan and stairway.
+
 A repeat Blender 5.2.1 LTS export produced identical SHA-256 hashes for the manifest and all
-60 OBJ and MTL files. The kit validator checked the complete manifest.
+66 OBJ and MTL files. The kit validator checked the complete manifest.

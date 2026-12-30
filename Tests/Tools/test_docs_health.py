@@ -118,6 +118,41 @@ class FooBar {
 
 
 class DocsGenerationHostileTests(unittest.TestCase):
+    def test_symbol_indexes_link_each_declaration_once_and_keep_all_locations(self) -> None:
+        kinds = ("function", "method", "class", "struct", "enum", "macro", "alias", "future-kind")
+        rows = [
+            docs_contract.Symbol(f"SparkEngine/Part{i}/A.h", i, kind, "SharedName", "Brief")
+            for i, kind in enumerate(kinds, 1)
+        ]
+        pages: dict[str, str] = {}
+        with (
+            mock.patch.object(docs_contract, "load_symbols", return_value=rows),
+            mock.patch.object(docs_contract, "scan_sources", return_value=([], rows, {})),
+            mock.patch.object(
+                docs_contract, "atomic_write_text", side_effect=lambda path, data: pages.update({path.name: data})
+            ),
+        ):
+            docs_contract.generate_indexes(Path("api"), Path("wiki"))
+
+        aggregate = pages["Symbol-Index.md"]
+        self.assertEqual(aggregate.count("| `SharedName` |"), len(rows))
+        targets = [
+            link["target"]
+            for filename, text in pages.items()
+            for link in links.extract_links(text, REPO_ROOT / "wiki" / "reference" / filename)
+        ]
+        for row in rows:
+            self.assertIn(row.path, aggregate)
+            self.assertEqual(targets.count(f"../../{row.path}#L{row.line}"), 1)
+            if row.kind != "future-kind":
+                self.assertIn(f"`{row.path}:L{row.line}`", aggregate)
+        for filename, _, _, kinds_on_page in docs_contract.INDEX_SPECS:
+            if kinds_on_page:
+                self.assertIn(f"]({filename})", aggregate)
+                for row in rows:
+                    if row.kind in kinds_on_page:
+                        self.assertIn(f"](../../{row.path}#L{row.line})", pages[filename])
+
     def test_symbol_tsv_round_trips_briefs_that_contain_quotes(self) -> None:
         # The writer never quotes fields, so a brief opening with '"' must come back verbatim
         # (csv's default quoting used to strip the quotes and fail the source projection check).

@@ -232,6 +232,30 @@
       "provenanceRule": "mmofps-blender-kit"
     },
     {
+      "path": "Assets/Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad.obj",
+      "sha256": "377ddb4958aa3e7b712ec0c71ee0370191dccf61332c5992d5e5a578bcb47f0e",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/tf_field_power_turbine.obj",
+      "sha256": "59bbb546d632b31db8d47c1a7f996d10f652ad9fa6c0673efad02cefd91c65ef",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/tf_phased_radar_array.obj",
+      "sha256": "49177cd09e25a929574d22e946278a6321e3b3bd461bcabbf55aee6654cd33aa",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/tf_twin_aa_turret_emplacement.obj",
+      "sha256": "5e35ae3bd37f7bb8125023d831a9b91476318942f8299f5ffcf7bbb49baf2274",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
       "path": "Assets/Models/MMOFPS/Kit/vehicle_pad.obj",
       "sha256": "a3f9bad6749a01bd17b33813fa35926a9e04f934f05fbbdcfd8bb07481e6436e",
       "kind": "logistics-kit static mesh (OBJ)",

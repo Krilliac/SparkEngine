@@ -923,8 +923,18 @@ namespace Spark
 
             std::unique_ptr<IRHISwapChain> D3D12Device::CreateSwapChain(const RHISwapChainDesc& desc)
             {
-                return std::make_unique<D3D12SwapChain>(m_device.Get(), m_directQueue.Get(), m_dxgiFactory.Get(),
-                                                        &m_rtvHeap, desc);
+                if (!m_device || !m_directQueue || !m_dxgiFactory ||
+                    !IsValidTextureExtent(desc.width, desc.height, m_capabilities.maxTextureSize))
+                {
+                    return nullptr;
+                }
+                auto chain = std::make_unique<D3D12SwapChain>(m_device.Get(), m_directQueue.Get(), m_dxgiFactory.Get(),
+                                                              &m_rtvHeap, desc);
+                if (!chain->GetBackBuffer())
+                {
+                    return nullptr;
+                }
+                return chain;
             }
 
             // ============================================================================
@@ -1512,8 +1522,11 @@ namespace Spark
                                                                                 IRHIShader* pixelShader)
             {
                 ComPtr<ID3D12RootSignature> rootSig = m_defaultRootSignature;
-                if (!rootSig)
+                if (!rootSig || !IsValidPipelineInput(desc, D3D12_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT,
+                                                       D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT, true))
+                {
                     return nullptr;
+                }
 
                 auto* vs = static_cast<D3D12Shader*>(vertexShader);
                 auto* ps = static_cast<D3D12Shader*>(pixelShader);

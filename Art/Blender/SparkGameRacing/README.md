@@ -10,6 +10,9 @@ and 5.5 metres above the target. Track changes clear the old set. Checkpoint tri
 physics remain separate from the exported collision proxies.
 A second timing bridge spans the straight. The prototype sits on the raised service apron with its axles along local X.
 
+A double-sided timing tower displays three fixed sector times beside the finish straight.
+The track debug panel counts road and scenery meshes still owned by the active track.
+
 ## Mesh inventory
 
 | Asset | Width × height × depth (m) | Triangles / budget | LOD1 | Collision / cap |
@@ -24,6 +27,7 @@ A second timing bridge spans the straight. The prototype sits on the raised serv
 | `racing_start_finish_timing_gantry` | 15.673 × 7.33 × 2.4 | 3828 / 9000 | 1318 | box, 12 / 200 |
 | `racing_pit_lane_service_bay` | 8.4 × 4.656 × 6 | 1380 / 6500 | 496 | box, 12 / 200 |
 | `racing_aero_prototype_car` | 2.32 × 1.4 × 5.025 | 3300 / 8500 | 1188 | hull, 176 / 200 |
+| `racing_split_time_tower` | 3.5 × 7.5 × 2.5 | 2000 / 3000 | 720 | hull, 60 / 200 |
 
 ## Authoring and validation
 

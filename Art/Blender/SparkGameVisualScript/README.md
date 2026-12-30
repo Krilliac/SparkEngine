@@ -11,6 +11,9 @@ mode skips stage creation. The eleven script bindings and their gameplay stay se
 scenery. The author script still canonicalizes vertex and normal indices after export.
 A gold trace leads to the state core. The execution arch spans the exit door between the output pylons.
 
+The right branch feeds an eight-way rotary router. Its pointer joins two green sockets.
+The HUD counts live stage meshes and excludes the camera and scripted entities.
+
 ## Mesh inventory
 
 | Asset | Width × height × depth (m) | Triangles / budget | LOD1 | Collision / cap |
@@ -23,6 +26,7 @@ A gold trace leads to the state core. The execution arch spans the exit door bet
 | `energy_node` | 1.064 × 1.512 × 1.064 | 580 / 850 | 208 | hull, 114 / 200 |
 | `vs_logic_gate_archway` | 6.15 × 5.08 × 1.8 | 1672 / 6500 | 588 | box, 12 / 200 |
 | `vs_state_machine_core_pedestal` | 3 × 4.29 × 2.6 | 1880 / 6500 | 664 | hull, 150 / 200 |
+| `vs_rotary_signal_router` | 3.5 × 3.5 × 2.2 | 3652 / 4800 | 1314 | hull, 148 / 200 |
 
 ## Authoring and validation
 

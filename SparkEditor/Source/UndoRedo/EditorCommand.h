@@ -11,7 +11,9 @@
 #pragma once
 
 #include <string>
+#include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <vector>
 #include <memory>
 #include <functional>
@@ -61,6 +63,8 @@ namespace SparkEditor
 
         /**
          * @brief Try to merge this command with a subsequent command
+         * @details Both commands have executed. Leave this command unchanged on failure
+         *          (including exceptions) so the history can retain the two separate edits.
          * @param other The command to merge with
          * @return true if merged successfully (other can be discarded)
          */
@@ -78,6 +82,56 @@ namespace SparkEditor
      */
     using PropertyValue = std::variant<bool, int, float, double, std::string, XMFLOAT3, XMFLOAT4>;
 
+    namespace Detail
+    {
+        /// UI-thread replay failure with no owned state or allocations. The group's cursor remains retryable.
+        class IncompleteGroupReplay final : public std::exception
+        {
+          public:
+            const char* what() const noexcept override { return "Command group recovery failed"; }
+        };
+
+        /// Both editor command interfaces use the same replay order. Keep the cursor at the last
+        /// successful step even if restoring the original state also encounters an exception.
+        /// UI-thread only. Borrows commands and cursor, with no allocation beyond child command work.
+        template <typename Command>
+        void ReplayGroup(const std::vector<std::unique_ptr<Command>>& commands, std::size_t& applied,
+                         std::size_t target)
+        {
+            const auto moveTo = [&](std::size_t count)
+            {
+                while (applied < count)
+                {
+                    commands[applied]->Execute();
+                    ++applied;
+                }
+                while (applied > count)
+                {
+                    commands[applied - 1]->Undo();
+                    --applied;
+                }
+            };
+            const auto previous = applied;
+            try
+            {
+                moveTo(target);
+            }
+            catch (...)
+            {
+                try
+                {
+                    moveTo(previous);
+                }
+                catch (...)
+                {
+                    throw IncompleteGroupReplay{};
+                }
+                // A nested failure still propagates even when we restored our completed siblings.
+                throw;
+            }
+        }
+    } // namespace Detail
+
     /**
      * @brief Composite command that groups multiple commands into a single undo step
      */
@@ -89,6 +143,12 @@ namespace SparkEditor
          * @param description Description of the grouped operation
          */
         explicit CompositeCommand(const std::string& description) : m_description(description) {}
+
+        /// Adopt a transaction whose edits were already applied by the manager.
+        CompositeCommand(std::string&& description, std::vector<std::unique_ptr<EditorCommand>>&& applied) noexcept
+            : m_description(std::move(description)), m_commands(std::move(applied)), m_applied(m_commands.size())
+        {
+        }
 
         /**
          * @brief Add a sub-command to this composite
@@ -102,22 +162,8 @@ namespace SparkEditor
             }
         }
 
-        void Execute() override
-        {
-            for (auto& cmd : m_commands)
-            {
-                cmd->Execute();
-            }
-        }
-
-        void Undo() override
-        {
-            // Undo in reverse order
-            for (auto it = m_commands.rbegin(); it != m_commands.rend(); ++it)
-            {
-                (*it)->Undo();
-            }
-        }
+        void Execute() override { Detail::ReplayGroup(m_commands, m_applied, m_commands.size()); }
+        void Undo() override { Detail::ReplayGroup(m_commands, m_applied, 0); }
 
         std::string GetDescription() const override { return m_description; }
 
@@ -132,6 +178,7 @@ namespace SparkEditor
       private:
         std::string m_description;
         std::vector<std::unique_ptr<EditorCommand>> m_commands;
+        std::size_t m_applied = 0;
     };
 
     /**

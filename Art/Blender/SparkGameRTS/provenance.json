@@ -4,7 +4,7 @@
   "module": "SparkGameRTS",
   "author_script": {
     "path": "tools/blender/author_rts_kit.py",
-    "sha256": "dc011d18e86eabe1126d893e5e0f17883c18c962f9f6783347beabdcd1d9615a"
+    "sha256": "098eb589207454ac5e169ca684bfdf9ecb6e4513f69da02f029d96c7d4412e85"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameRTS/rts_kit.blend",
-    "sha256": "3fd5f9844d002ad6de61eb1cd0dce021f603901c7b45f56fb6810f39ad82cdbb",
-    "scene_sha256": "9476ac848eeda502cc8eb125b821a15c28159e7d31c8fa7fbf557434beb51145"
+    "sha256": "0136f90be488c22346903a9cf71e4f7c03b963dc7b3757964881c0ed1bce6408",
+    "scene_sha256": "a0ff41379f06f15f0cb70e8755b3d3e2807470f4438ce23dcc7b3d6a8a1c9958"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -981,10 +981,74 @@
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "rts_crystal_extractor",
+      "obj_path": "Assets/Models/RTS/Kit/rts_crystal_extractor.obj",
+      "mtl_path": "Assets/Models/RTS/Kit/rts_crystal_extractor.mtl",
+      "bounds": {
+        "min": [
+          -2.5,
+          0.0,
+          -2.0
+        ],
+        "max": [
+          2.5,
+          5.0,
+          2.0
+        ]
+      },
+      "triangle_count": 2442,
+      "obj_sha256": "27e0eb1a380b83e330606d3303a6e251f00af1b44aedd7975b4318facafcb67f",
+      "mtl_sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+      "triangle_budget": 3500,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/RTS/Kit/rts_crystal_extractor_lod1.obj",
+          "mtl_path": "Assets/Models/RTS/Kit/rts_crystal_extractor_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.488462,
+              0.0,
+              -1.9875
+            ],
+            "max": [
+              2.488462,
+              4.9793,
+              1.9875
+            ]
+          },
+          "triangle_count": 878,
+          "obj_sha256": "fd32e206d64024800f0e5bec2cc2a460896255d4eb4a58996dcc2a5cff7a98dc",
+          "mtl_sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/RTS/Kit/rts_crystal_extractor_collision.obj",
+          "mtl_path": "Assets/Models/RTS/Kit/rts_crystal_extractor_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.5,
+              0.0,
+              -2.0
+            ],
+            "max": [
+              2.5,
+              5.0,
+              2.0
+            ]
+          },
+          "triangle_count": 84,
+          "obj_sha256": "8c03c4e77d962303d772c8de15ed5c8b80ea9f9cc8a0ccb5d94945f9e884113d",
+          "mtl_sha256": "ab162ee09f0ec7fbf3ebfe8cd1368d3769158b6d8d9baefd28a60844ddce1d89",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
     }
   ],
   "author_support": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
+    "sha256": "34877785a34c5de73d7e56c15202aded1d7b724dcf9afacc94152e855d8c0c37"
   }
 }

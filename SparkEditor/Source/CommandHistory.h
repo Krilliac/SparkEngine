@@ -130,11 +130,12 @@ namespace Spark::Editor
             }
             const uint64_t seqBefore = m_manager.GetEditSequence();
             auto wrapped = std::make_unique<CommandHistoryAdapterCommand>(std::move(command));
-            m_manager.ExecuteCommand(std::move(wrapped));
-            if (m_manager.GetEditSequence() != seqBefore || m_manager.IsTransactionActive())
-            {
-                NotifyChange();
-            }
+            ApplyChange(
+                [&]
+                {
+                    m_manager.ExecuteCommand(std::move(wrapped));
+                    return m_manager.GetEditSequence() != seqBefore || m_manager.IsTransactionActive();
+                });
         }
 
         /**
@@ -143,12 +144,7 @@ namespace Spark::Editor
      */
         bool Undo()
         {
-            const bool changed = m_manager.Undo();
-            if (changed)
-            {
-                NotifyChange();
-            }
-            return changed;
+            return ApplyChange([this] { return m_manager.Undo(); });
         }
 
         /**
@@ -157,12 +153,7 @@ namespace Spark::Editor
      */
         bool Redo()
         {
-            const bool changed = m_manager.Redo();
-            if (changed)
-            {
-                NotifyChange();
-            }
-            return changed;
+            return ApplyChange([this] { return m_manager.Redo(); });
         }
 
         bool CanUndo() const { return m_manager.CanUndo(); }
@@ -185,7 +176,9 @@ namespace Spark::Editor
         {
             const bool changed = m_manager.BeginTransientSession();
             if (changed)
+            {
                 NotifyChange();
+            }
             return changed;
         }
 
@@ -193,7 +186,9 @@ namespace Spark::Editor
         {
             const bool changed = m_manager.RollbackTransientSession();
             if (changed)
+            {
                 NotifyChange();
+            }
             return changed;
         }
 
@@ -201,7 +196,9 @@ namespace Spark::Editor
         {
             const bool changed = m_manager.CommitTransientSession();
             if (changed)
+            {
                 NotifyChange();
+            }
             return changed;
         }
 
@@ -218,17 +215,16 @@ namespace Spark::Editor
         {
             const bool committed = m_manager.CommitTransaction();
             if (committed)
+            {
                 NotifyChange();
+            }
             return committed;
         }
 
         /** @brief Roll back an active transaction without recording an undo entry or dirtying saved state. */
         bool CancelTransaction()
         {
-            const bool cancelled = m_manager.CancelTransaction();
-            if (cancelled)
-                NotifyChange();
-            return cancelled;
+            return ApplyChange([this] { return m_manager.CancelTransaction(); });
         }
 
         bool IsTransactionActive() const { return m_manager.IsTransactionActive(); }
@@ -326,6 +322,34 @@ namespace Spark::Editor
 
         CommandHistory() : m_manager(SparkEditor::UndoRedoManager::GetInstance()) {}
 
+        // A failed compensation changes the document too. Keep that failure visible to the caller
+        // even if a listener throws. The operation is borrowed for this synchronous UI-thread call.
+        template <typename Operation> bool ApplyChange(Operation&& operation)
+        {
+            bool changed;
+            try
+            {
+                changed = operation();
+            }
+            catch (const SparkEditor::Detail::IncompleteGroupReplay&)
+            {
+                try
+                {
+                    NotifyChange();
+                }
+                catch (...)
+                {
+                    // Preserve the replay exception.
+                }
+                throw;
+            }
+            if (changed)
+            {
+                NotifyChange();
+            }
+            return changed;
+        }
+
         void NotifyChange()
         {
             // A callback may unregister itself or another listener. Snapshot
@@ -384,12 +408,16 @@ namespace Spark::Editor
         void Execute() override
         {
             if (m_target)
+            {
                 *m_target = m_newValue;
+            }
         }
         void Undo() override
         {
             if (m_target)
+            {
                 *m_target = m_oldValue;
+            }
         }
         std::string GetDescription() const override { return m_description; }
         int GetTypeId() const override { return m_typeId; }
@@ -399,7 +427,9 @@ namespace Spark::Editor
         bool IsNoOp() const override
         {
             if (!m_target)
+            {
                 return true;
+            }
             if constexpr (requires(const T& lhs, const T& rhs) {
                               { lhs == rhs } -> std::convertible_to<bool>;
                           })
@@ -412,10 +442,14 @@ namespace Spark::Editor
         bool MergeWith(const ICommand& other) override
         {
             if (m_typeId == 0)
+            {
                 return false;
+            }
             auto* otherProp = dynamic_cast<const PropertyCommand<T>*>(&other);
             if (!otherProp || otherProp->m_target != m_target)
+            {
                 return false;
+            }
             m_newValue = otherProp->m_newValue;
             return true;
         }
@@ -451,26 +485,15 @@ namespace Spark::Editor
         bool IsEmpty() const { return m_commands.empty(); }
         bool IsNoOp() const override { return m_commands.empty(); }
 
-        void Execute() override
-        {
-            for (auto& cmd : m_commands)
-                cmd->Execute();
-        }
-
-        void Undo() override
-        {
-            // Undo in reverse order
-            for (auto it = m_commands.rbegin(); it != m_commands.rend(); ++it)
-            {
-                (*it)->Undo();
-            }
-        }
+        void Execute() override { SparkEditor::Detail::ReplayGroup(m_commands, m_applied, m_commands.size()); }
+        void Undo() override { SparkEditor::Detail::ReplayGroup(m_commands, m_applied, 0); }
 
         std::string GetDescription() const override { return m_description; }
 
       private:
         std::string m_description;
         std::vector<std::unique_ptr<ICommand>> m_commands;
+        std::size_t m_applied = 0;
     };
 
     /**
@@ -487,12 +510,16 @@ namespace Spark::Editor
         void Execute() override
         {
             if (m_do)
+            {
                 m_do();
+            }
         }
         void Undo() override
         {
             if (m_undo)
+            {
                 m_undo();
+            }
         }
         std::string GetDescription() const override { return m_description; }
         bool IsNoOp() const override { return !m_do && !m_undo; }

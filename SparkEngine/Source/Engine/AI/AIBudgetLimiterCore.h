@@ -18,6 +18,7 @@
 #include <unordered_map>
 #include <chrono>
 #include <optional>
+#include <cmath>
 
 namespace Spark::AI
 {
@@ -28,6 +29,8 @@ namespace Spark::AI
      * Prioritizes agents by distance to the player and spreads expensive
      * operations across frames. Ensures no agent is starved by enforcing
      * a maximum number of stale frames.
+     * Game-thread owned. BeginFrame allocates tracking and sorting storage.
+     * Invalid numeric configuration is ignored, preserving the previous value.
      */
     class AIBudgetLimiter
     {
@@ -47,7 +50,13 @@ namespace Spark::AI
          * @brief Set the per-frame AI time budget in milliseconds.
          * @param budgetMs  Maximum milliseconds to spend on AI per frame (default 4.0).
          */
-        void SetBudgetMs(float budgetMs) { m_budgetMs = budgetMs; }
+        void SetBudgetMs(float budgetMs)
+        {
+            if (std::isfinite(budgetMs) && budgetMs >= 0.0f)
+            {
+                m_budgetMs = budgetMs;
+            }
+        }
 
         /** @brief Get the current budget in milliseconds. */
         float GetBudgetMs() const { return m_budgetMs; }
@@ -72,7 +81,13 @@ namespace Spark::AI
          *
          * @param distance  Distance threshold in world units (default 100.0).
          */
-        void SetFarDistanceThreshold(float distance) { m_farDistanceThreshold = distance; }
+        void SetFarDistanceThreshold(float distance)
+        {
+            if (std::isfinite(distance) && distance > 0.0f)
+            {
+                m_farDistanceThreshold = distance;
+            }
+        }
 
         /**
          * @brief Set a priority bonus multiplied by frames-since-last-update.
@@ -82,7 +97,13 @@ namespace Spark::AI
          *
          * @param bonus  Priority bonus per stale frame (default 10.0).
          */
-        void SetStarvationBonus(float bonus) { m_starvationBonus = bonus; }
+        void SetStarvationBonus(float bonus)
+        {
+            if (std::isfinite(bonus) && bonus >= 0.0f)
+            {
+                m_starvationBonus = bonus;
+            }
+        }
 
         // =====================================================================
         // Frame Lifecycle

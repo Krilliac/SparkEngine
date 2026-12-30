@@ -701,20 +701,9 @@ namespace MMO
 
         if (!hasForeignMainCamera)
         {
-            constexpr float kEyeX = 0.0f;
-            constexpr float kEyeY = 15.0f;
-            constexpr float kEyeZ = -28.0f;
-            constexpr float kTargetX = 0.0f;
-            constexpr float kTargetY = 2.5f;
-            constexpr float kTargetZ = 4.0f;
-            float pitchDeg = 0.0f;
-            float yawDeg = 0.0f;
-            ComputeLookAtEulerDegrees(kEyeX, kEyeY, kEyeZ, kTargetX, kTargetY, kTargetZ, pitchDeg, yawDeg);
-
-            const float camPos[3]{kEyeX, kEyeY, kEyeZ};
-            const float camRot[3]{pitchDeg, yawDeg, 0.0f};
             m_showcaseCameraEntity = Spark::NativeDiagnostics::WorldCreateCameraEntity(
-                *world, "MMO_MainCamera", camPos, camRot, 60.0f, 0.2f, 800.0f, true);
+                *world, "MMO_MainCamera", MMOLandmarks::CameraPosition.data(), MMOLandmarks::CameraRotation.data(),
+                MMOLandmarks::CameraFov, MMOLandmarks::CameraNear, MMOLandmarks::CameraFar, true);
             Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, m_showcaseCameraEntity, m_showcaseNonce,
                                                             lifetimeToken);
             m_showcaseOwnsCamera = true;
@@ -843,10 +832,13 @@ namespace MMO
                   {0.49f, 0.51f, 0.55f, 1.0f});
 
         // Warm herald canopy opens onto the cool aether gate and mooring skyline.
-        for (const auto& prop : MMOLandmarks::Layout)
+        for (const auto& prop : MMOLandmarks::Showcase)
         {
-            spawnProp(prop.name, prop.path, {prop.x, prop.y, prop.z}, {0, prop.yaw, 0},
-                      {prop.scale, prop.scale, prop.scale}, {prop.r, prop.g, prop.b, 1}, prop.emissive);
+            if (MMOLandmarks::IsValid(prop))
+            {
+                spawnProp(prop.name, prop.path, {prop.x, prop.y, prop.z}, {0, prop.yaw, 0},
+                          {prop.scale, prop.scale, prop.scale}, {prop.r, prop.g, prop.b, 1}, prop.emissive);
+            }
         }
 
         // 10. NPC Vendors, Guild Guards, and Class-Colored Adventurer Characters (Assets/Models/character.obj).
@@ -954,12 +946,12 @@ namespace MMO
             float curScale[3]{1.0f, 1.0f, 1.0f};
             if (Spark::NativeDiagnostics::WorldGetTransform(*world, m_showcaseCameraEntity, curPos, curRot, curScale))
             {
-                float eyeX = 0.0f;
-                float eyeY = 15.0f;
-                float eyeZ = -28.0f;
-                float targetX = 0.0f;
-                float targetY = 2.5f;
-                float targetZ = 4.0f;
+                float eyeX = MMOLandmarks::CameraPosition[0];
+                float eyeY = MMOLandmarks::CameraPosition[1];
+                float eyeZ = MMOLandmarks::CameraPosition[2];
+                float targetX = MMOLandmarks::CameraTarget[0];
+                float targetY = MMOLandmarks::CameraTarget[1];
+                float targetZ = MMOLandmarks::CameraTarget[2];
 
                 if (inWorldView && hasLocalPlayer)
                 {
@@ -972,10 +964,10 @@ namespace MMO
                 }
                 else if (m_worldTime > 0.0f)
                 {
-                    const float phase = m_worldTime * 0.46f;
-                    eyeX = 2.0f * std::sin(phase);
-                    eyeY = 15.0f + 0.5f * std::sin(m_worldTime * 0.27f);
-                    eyeZ = -28.0f - 2.0f * (1.0f - std::cos(phase));
+                    const float phase = m_worldTime * 0.36f;
+                    eyeX = MMOLandmarks::CameraPosition[0] + 1.4f * std::sin(phase);
+                    eyeY = MMOLandmarks::CameraPosition[1] + 0.4f * std::sin(m_worldTime * 0.23f);
+                    eyeZ = MMOLandmarks::CameraPosition[2] - 4.0f * (1.0f - std::cos(phase));
                 }
 
                 float pitchDeg = 0.0f;

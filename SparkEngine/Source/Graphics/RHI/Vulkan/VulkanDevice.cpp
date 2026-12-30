@@ -1036,6 +1036,10 @@ namespace Spark
                 }
 
                 m_capabilities.maxTextureSize = properties.limits.maxImageDimension2D;
+                m_capabilities.maxVertexAttributes = properties.limits.maxVertexInputAttributes;
+                m_maxVertexBindings = properties.limits.maxVertexInputBindings;
+                m_maxVertexStride = properties.limits.maxVertexInputBindingStride;
+                m_maxAttributeOffset = properties.limits.maxVertexInputAttributeOffset;
                 m_capabilities.maxRenderTargets = properties.limits.maxColorAttachments;
                 m_capabilities.maxSamplers = properties.limits.maxPerStageDescriptorSamplers;
                 m_capabilities.maxAnisotropy = properties.limits.maxSamplerAnisotropy;
@@ -1365,7 +1369,8 @@ namespace Spark
 
             std::unique_ptr<IRHISwapChain> VulkanDevice::CreateSwapChain(const RHISwapChainDesc& desc)
             {
-                if (m_device == VK_NULL_HANDLE || m_instance == VK_NULL_HANDLE)
+                if (m_device == VK_NULL_HANDLE || m_instance == VK_NULL_HANDLE ||
+                    !IsValidTextureExtent(desc.width, desc.height, m_capabilities.maxTextureSize))
                 {
                     return nullptr;
                 }
@@ -1727,7 +1732,9 @@ namespace Spark
             {
                 auto* vkVS = static_cast<VulkanShader*>(vertexShader);
                 auto* vkPS = static_cast<VulkanShader*>(pixelShader);
-                if (m_device == VK_NULL_HANDLE || !vkVS || !vkPS)
+                if (m_device == VK_NULL_HANDLE || !vkVS || !vkPS ||
+                    !IsValidVertexInput(desc, m_capabilities.maxVertexAttributes, m_maxVertexBindings,
+                                        m_maxAttributeOffset, m_maxVertexStride))
                 {
                     return nullptr;
                 }
@@ -1748,7 +1755,6 @@ namespace Spark
                 std::vector<VkVertexInputBindingDescription> bindings;
                 std::vector<VkVertexInputAttributeDescription> attributes;
 
-                uint32_t currentOffset = 0;
                 for (size_t i = 0; i < desc.inputLayout.elements.size(); ++i)
                 {
                     const auto& elem = desc.inputLayout.elements[i];
@@ -2018,14 +2024,12 @@ namespace Spark
                 {
                     arraySlice = 0;
                 }
-                if (mipLevel >= vkTex->GetMipLevels() || mipLevel >= 32 ||
+                const auto layout = GetTextureUploadLayout(vkTex->GetDesc(), mipLevel);
+                if (!layout.rows || vkTex->GetDesc().sampleCount != 1 ||
                     arraySlice >= (is3D ? std::max(1u, vkTex->GetDepth() >> mipLevel) : vkTex->GetDesc().arraySize))
                 {
                     return;
                 }
-                uint32_t width = std::max(1u, vkTex->GetWidth() >> mipLevel);
-                uint32_t height = std::max(1u, vkTex->GetHeight() >> mipLevel);
-
                 // Calculate size based on format (simplified - only common formats are supported here)
                 uint32_t bytesPerPixel = 0;
                 VkFormat fmt = ConvertFormat(vkTex->GetFormat());
@@ -2068,12 +2072,11 @@ namespace Spark
                 }
 
                 const uint32_t planes = fullVolume ? std::max(1u, vkTex->GetDepth() >> mipLevel) : 1u;
-                const VkDeviceSize sliceSize = static_cast<VkDeviceSize>(width) * height * bytesPerPixel;
-                if (sliceSize > SIZE_MAX / planes)
+                const VkDeviceSize imageSize = layout.ByteSize(planes);
+                if (!imageSize || imageSize > SIZE_MAX || layout.rowBytes != uint64_t{layout.width} * bytesPerPixel)
                 {
                     return;
                 }
-                const VkDeviceSize imageSize = sliceSize * planes;
 
                 VkBuffer stagingBuffer = VK_NULL_HANDLE;
                 VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
@@ -2102,7 +2105,7 @@ namespace Spark
                             region.imageSubresource.baseArrayLayer = is3D ? 0u : arraySlice;
                             region.imageSubresource.layerCount = 1;
                             region.imageOffset.z = is3D ? static_cast<int32_t>(arraySlice) : 0;
-                            region.imageExtent = {width, height, planes};
+                            region.imageExtent = {layout.width, layout.height, planes};
                             m_deviceFns.CmdCopyBufferToImage(cmd, stagingBuffer, vkTex->GetVkImage(),
                                                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
                             VulkanCommandList::RecordTextureTransition(m_deviceFns, cmd, vkTex,

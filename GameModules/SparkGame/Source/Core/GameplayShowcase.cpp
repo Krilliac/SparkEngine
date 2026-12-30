@@ -94,11 +94,15 @@ void GameplayShowcase::Shutdown()
     auto* world = GetOwnedWorld();
     if (world)
     {
+        const auto owner = reinterpret_cast<uintptr_t>(this);
         for (const auto* tracked : {&m_spawnedEntities, &m_exhibitEntities, &m_stageEntities})
         {
             for (uint32_t entityId : *tracked)
             {
-                Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
+                if (Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, entityId, owner))
+                {
+                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
+                }
             }
         }
     }
@@ -389,7 +393,9 @@ void GameplayShowcase::AbortCoroutineSequence(const std::string& reason)
 bool GameplayShowcase::ReadCoroutineTargetHealth(float& health, float& maxHealth, bool& dead) const
 {
     auto* world = GetOwnedWorld();
+    const auto owner = reinterpret_cast<uintptr_t>(this);
     return world && m_coroutineTarget &&
+           Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, *m_coroutineTarget, owner) &&
            Spark::NativeDiagnostics::WorldGetHealth(*world, *m_coroutineTarget, health, maxHealth, dead);
 }
 
@@ -486,6 +492,7 @@ std::string GameplayShowcase::GetStatus() const
         }
     }
 
+    status += FormatStageOutcome(GetOutcome()) + "\n";
     return status;
 }
 
@@ -589,14 +596,21 @@ std::string GameplayShowcase::DoQuickLoad()
     std::sort(m_spawnedEntities.begin(), m_spawnedEntities.end());
     m_exhibitEntities = Spark::NativeDiagnostics::WorldFindEntitiesByTag(*world, "showcase.exhibit");
     m_stageEntities = Spark::NativeDiagnostics::WorldFindEntitiesByTag(*world, "showcase.stage");
-    // A saved camera keeps the stage tag. Runtime owner probes aren't serialized.
+    // Owner probes are runtime-only. Reattach every restored group before cleanup or telemetry can use it.
+    for (const auto* tracked : {&m_spawnedEntities, &m_exhibitEntities, &m_stageEntities})
+    {
+        for (const uint32_t id : *tracked)
+        {
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, id, reinterpret_cast<uintptr_t>(this), {});
+        }
+    }
+    // A saved camera keeps the stage tag and was rebound with the rest of the stage.
     m_stageCamera = UINT32_MAX;
     for (const auto id : m_stageEntities)
     {
         if (Spark::NativeDiagnostics::WorldHasCamera(*world, id))
         {
             m_stageCamera = id;
-            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, id, reinterpret_cast<uintptr_t>(this), {});
             break;
         }
     }
@@ -628,6 +642,7 @@ std::string GameplayShowcase::SpawnEntity(const std::string& name)
     Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position, rotation, scale);
     Spark::NativeDiagnostics::WorldSetHealth(*world, entity, 100, 100);
     Spark::NativeDiagnostics::WorldAddTag(*world, entity, "showcase");
+    Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, reinterpret_cast<uintptr_t>(this), {});
     Spark::NativeDiagnostics::WorldSetMesh(*world, entity, "Assets/Models/character.obj");
     const bool player = entityName == "Player";
     const bool target = entityName == "CoroutineTarget";
@@ -814,6 +829,12 @@ void GameplayShowcase::SpawnExhibit()
          {0.92f, 0.92f, 0.92f},
          {0.65f, 0.86f, 1},
          0.14f},
+        {"Showcase_FoucaultPendulum",
+         "Assets/Models/Showcase/Kit/showcase_foucault_pendulum.obj",
+         {3, 0, 7.5f},
+         180,
+         {1, 1, 1},
+         {1, 1, 1}},
         {"Showcase_RearSpan", arch, {3, 0, 6.5f}, 180, {1.61f, 1.58f, 1}, {0.24f, 0.46f, 0.69f}},
         {"Showcase_KeyLight", spot, {5.28f, 0, -1.5f}, 230, {1, 1, 1}, {1, 0.83f, 0.46f}},
         {"Showcase_RimLeft", spot, {-6.6f, 0, 2}, 119, {1.31f, 1.31f, 1.31f}, {0.48f, 0.89f, 1}},
@@ -821,11 +842,12 @@ void GameplayShowcase::SpawnExhibit()
         {"Showcase_FlightCase", crate, {6.97f, 0, -1.85f}, 162, {1.3f, 1.3f, 1.3f}, {0.48f, 0.62f, 0.82f}},
         {"Showcase_Dais", podium, {3, -0.01f, -1.95f}, 0, {3.45f, 0.15f, 3.45f}, {0.18f, 0.4f, 0.72f}},
     };
-    const auto place = [world](const ExhibitProp& prop, const char* tag, std::vector<uint32_t>& owned)
+    const auto place = [this, world](const ExhibitProp& prop, const char* tag, std::vector<uint32_t>& owned)
     {
         const uint32_t entity = Spark::NativeDiagnostics::WorldCreateEntity(*world, prop.name);
         owned.push_back(entity);
         Spark::NativeDiagnostics::WorldAddTag(*world, entity, tag);
+        Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, reinterpret_cast<uintptr_t>(this), {});
         const float rotation[3] = {0, prop.yaw, 0};
         Spark::NativeDiagnostics::WorldSetTransform(*world, entity, prop.position, rotation, prop.scale);
         Spark::NativeDiagnostics::WorldSetMesh(*world, entity, prop.meshPath, prop.emission);

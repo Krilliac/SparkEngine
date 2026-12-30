@@ -169,6 +169,21 @@
       "kind": "environment"
     },
     {
+      "prefix": "Production landmark fixture requires AngelScript support",
+      "owner": "game-modules",
+      "kind": "environment"
+    },
+    {
+      "prefix": "Production landmark fixture requires ImGui support",
+      "owner": "game-modules",
+      "kind": "environment"
+    },
+    {
+      "prefix": "Production module metadata requires the complete game-module catalog",
+      "owner": "game-modules",
+      "kind": "environment"
+    },
+    {
       "prefix": "Ray-tracing shaders not reachable from the test working directory",
       "owner": "rendering",
       "kind": "environment"

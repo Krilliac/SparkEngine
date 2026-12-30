@@ -255,6 +255,10 @@ namespace Spark
 
             bool MetalSwapChain::Resize(uint32_t width, uint32_t height)
             {
+                if (!IsValidTextureExtent(width, height, 16384))
+                {
+                    return false;
+                }
                 m_desc.width = width;
                 m_desc.height = height;
 
@@ -898,6 +902,10 @@ namespace Spark
 
             std::unique_ptr<IRHISwapChain> MetalDevice::CreateSwapChain(const RHISwapChainDesc& desc)
             {
+                if (!IsValidTextureExtent(desc.width, desc.height, m_capabilities.maxTextureSize))
+                {
+                    return nullptr;
+                }
                 return std::make_unique<MetalSwapChain>(m_device.Get(), m_commandQueue.Get(), desc);
             }
 
@@ -1061,7 +1069,9 @@ namespace Spark
             {
                 auto* metalVS = dynamic_cast<MetalShader*>(vertexShader);
                 auto* metalPS = dynamic_cast<MetalShader*>(pixelShader);
-                if (metalVS == nullptr || (pixelShader != nullptr && metalPS == nullptr))
+                constexpr uint32_t vertexSlots = 8;
+                if (metalVS == nullptr || (pixelShader != nullptr && metalPS == nullptr) ||
+                    !IsValidPipelineInput(desc, m_capabilities.maxVertexAttributes, vertexSlots))
                 {
                     return nullptr;
                 }
@@ -1121,8 +1131,8 @@ namespace Spark
                 if (!desc.inputLayout.elements.empty())
                 {
                     MTLVertexDescriptor* vertexDesc = [[MTLVertexDescriptor alloc] init];
-                    uint32_t strides[8] = {};
-                    bool instanceStep[8] = {};
+                    uint32_t strides[vertexSlots] = {};
+                    bool instanceStep[vertexSlots] = {};
 
                     for (size_t i = 0; i < desc.inputLayout.elements.size(); ++i)
                     {
@@ -1131,37 +1141,8 @@ namespace Spark
                         vertexDesc.attributes[i].offset = element.byteOffset;
                         vertexDesc.attributes[i].bufferIndex = element.inputSlot;
 
-                        uint32_t elementSize = 0;
-                        switch (element.format)
-                        {
-                        case RHIVertexFormat::Float1:
-                        case RHIVertexFormat::Int1:
-                        case RHIVertexFormat::UInt1:
-                            elementSize = 4;
-                            break;
-                        case RHIVertexFormat::Float2:
-                        case RHIVertexFormat::Int2:
-                        case RHIVertexFormat::UInt2:
-                            elementSize = 8;
-                            break;
-                        case RHIVertexFormat::Float3:
-                        case RHIVertexFormat::Int3:
-                        case RHIVertexFormat::UInt3:
-                            elementSize = 12;
-                            break;
-                        case RHIVertexFormat::Float4:
-                        case RHIVertexFormat::Int4:
-                        case RHIVertexFormat::UInt4:
-                            elementSize = 16;
-                            break;
-                        case RHIVertexFormat::UNorm8x4:
-                        case RHIVertexFormat::SNorm8x4:
-                            elementSize = 4;
-                            break;
-                        }
-
-                        const uint32_t slot = std::min<uint32_t>(element.inputSlot, 7u);
-                        const uint32_t end = element.byteOffset + elementSize;
+                        const uint32_t slot = element.inputSlot;
+                        const uint32_t end = element.byteOffset + GetVertexFormatSize(element.format);
                         if (end > strides[slot])
                         {
                             strides[slot] = end;
@@ -1169,7 +1150,7 @@ namespace Spark
                         instanceStep[slot] = instanceStep[slot] || element.perInstance;
                     }
 
-                    for (uint32_t slot = 0; slot < 8; ++slot)
+                    for (uint32_t slot = 0; slot < vertexSlots; ++slot)
                     {
                         if (strides[slot] == 0)
                         {
@@ -1295,18 +1276,21 @@ namespace Spark
                 {
                     arraySlice = 0;
                 }
-                if (arraySlice >= slices || !layout.rowBytes)
+                const uint32_t planes = fullVolume ? slices : 1;
+                const auto uploadBytes = layout.ByteSize(planes);
+                if (arraySlice >= slices || !uploadBytes || uploadBytes > std::numeric_limits<NSUInteger>::max() ||
+                    desc.sampleCount != 1)
                 {
                     return;
                 }
                 MTLRegion region = MTLRegionMake3D(0, 0, volume ? arraySlice : 0, layout.width, layout.height,
-                                                   fullVolume ? slices : 1);
+                                                   planes);
                 const NSUInteger bytesPerRow = static_cast<NSUInteger>(layout.rowBytes);
                 [nativeTexture replaceRegion:region
                                  mipmapLevel:mipLevel
                                        slice:(volume ? 0 : arraySlice)withBytes:data
                                  bytesPerRow:bytesPerRow
-                               bytesPerImage:bytesPerRow * layout.rows];
+                               bytesPerImage:static_cast<NSUInteger>(layout.ByteSize())];
             }
 
             IRHICommandList* MetalDevice::GetImmediateCommandList()

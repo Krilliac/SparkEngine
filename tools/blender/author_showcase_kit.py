@@ -244,6 +244,47 @@ def lighting_arch_pavilion(kit):
                 bevel=0.025, rotation=(0, a, 0))
 
 
+def foucault_pendulum(kit):
+    """Three open lancets suspend a brass bob above a compass rose and graduated dial."""
+    flat(kit.lathe("Pendulum plinth", [(1.94, 0), (2.0, 0.06), (2.0, 0.19), (1.9, 0.27),
+                                       (1.81, 0.27), (1.8, 0.35)], (0, 0, 0), "basalt", 32))
+    flat(kit.ring("Dial bezel", 1.84, 1.73, 0.09, (0, 0, 0.34), "brass", 32))
+    flat(kit.cylinder("Enamel dial", 1.49, 0.032, (0, 0, 0.35), "porcelain", 32))
+    for i in range(36):
+        a = i * math.tau / 36
+        r = 1.315 if i % 3 == 0 else 1.39
+        kit.box(f"Minute track {i}", (0.05, 0.28 if i % 3 == 0 else 0.13, 0.018),
+                (-r * math.sin(a), r * math.cos(a), 0.37), "graphite_metal", rotation=(0, 0, a))
+    for i in range(8):
+        kit.extrude(f"Compass point {i}", [(-0.14, 0.2), (0, 1.15 if i % 2 == 0 else 0.78), (0.14, 0.2)],
+                    0.018, (0, 0, 0.371), "brass" if i % 2 == 0 else "steel",
+                    rotation=(-math.pi / 2, 0, math.pi * i / 4))
+    for i in range(3):
+        turn = (0, 0, math.pi / 6 + i * math.tau / 3)
+        kit.extrude(f"Swept pier {i}", [(1.49, 0.33), (1.94, 0.25), (1.72, 3.2), (1.18, 4.53),
+                                        (0.19, 5.31), (0.16, 5.01), (0.93, 4.26), (1.43, 3.04)],
+                    0.27, (0, 0, 0), "graphite_metal", bevel=0.04, rotation=turn)
+        kit.extrude(f"Porcelain quill {i}", [(1.77, 0.38), (1.96, 0.3), (1.74, 3.29), (1.14, 4.61),
+                                            (1.54, 3.09)], 0.34, (0, 0, 0), "porcelain",
+                    bevel=0.022, rotation=turn)
+        kit.extrude(f"Pier shoe {i}", [(1.45, 0.32), (1.96, 0.25), (1.92, 0.62), (1.46, 0.83)],
+                    0.42, (0, 0, 0), "brass", bevel=0.03, rotation=turn)
+    flat(kit.lathe("Gimbal crown", [(0.1, 4.82), (0.38, 5.06), (0.38, 5.33), (0.24, 5.43),
+                                    (0.16, 5.6)], (0, 0, 0), "brass", 16))
+    kit.ring("Crown lamp", 0.39, 0.32, 0.09, (0, 0, 5.2), "amber", 16)
+    # All moving pieces share the same local axis, caught partway through a swing.
+    pivot = Vector((0, 0, 4.91))
+    swing = Matrix.Rotation(0.146, 3, 'Y')
+    axis = swing.to_euler()
+    kit.cylinder("Suspension wire", 0.031, 3.7, pivot + swing @ Vector((0, 0, -1.85)), "steel", 10,
+                 rotation=axis)
+    bob = pivot + swing @ Vector((0, 0, -3.91))
+    kit.sphere("Polished pendulum bob", 0.444, bob, "brass", 24, 14)
+    kit.ring("Equatorial inlay", 0.455, 0.41, 0.081, bob, "amber", 32, axis)
+    flat(kit.lathe("Tracing point", [(0.012, -0.6), (0.125, -0.436), (0.125, -0.39)],
+                   bob, "graphite_metal", 12, axis))
+
+
 PROPS = (
     # name, builder, triangle budget (art direction), LOD1 decimate ratio, collision kind, collision cap
     ("display_pedestal", display_pedestal, 900, 0.36, "box", 200),
@@ -254,6 +295,7 @@ PROPS = (
     ("gallery_frame", gallery_frame, 1700, 0.36, "box", 12),
     ("showcase_orrery_monument", orrery_monument, 5200, 0.4, "hull", 128),
     ("showcase_lighting_arch_pavilion", lighting_arch_pavilion, 4800, 0.42, "box", 12),
+    ("showcase_foucault_pendulum", foucault_pendulum, 3600, 0.38, "hull", 160),
 )
 
 
@@ -393,7 +435,8 @@ def main():
               "gallery_frame": (0.5, 0, 0, 0), "light_pylon": (3.24, 3.1, 0, 29),
               "info_signpost": (-2.26, 3.2, 0, -23), "supply_crate": (-1.47, 4.04, 0, -18),
               "showcase_orrery_monument": (6.31, 0.48, 0, 26),
-              "showcase_lighting_arch_pavilion": (-6.7, -0.8, 0, -12)}
+              "showcase_lighting_arch_pavilion": (-6.7, -0.8, 0, -12),
+              "showcase_foucault_pendulum": (11.38, 0.5, 0, 10)}
     studio_preview(kit, layout, 15, 6, (0.15, 0.19, 0.25))
 
 

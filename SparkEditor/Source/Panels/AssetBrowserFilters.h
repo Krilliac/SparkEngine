@@ -5,6 +5,8 @@
 #pragma once
 
 #include "SparkUI/TextFilter.h"
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -164,98 +166,201 @@ namespace SparkEditor::AssetBrowserDetail
         std::uint32_t typeMask = 0;
     };
 
-    /// Terms are ANDed. Supports type:Mesh, ext:png, status:Stale and '-' negation.
-    /// Quoted values support spaces. Invalid or unknown fields fail closed, including negated ones.
-    [[nodiscard]] inline bool MatchesAssetFilter(std::string_view filename, AssetHealth health,
-                                                 AssetFilterQuery query) noexcept
+    // At most 64 one-byte terms and 63 separators can fit in the browser's search box.
+    inline constexpr std::size_t kAssetSearchCapacity = 128;
+
+    /// Parse once per grid draw. Terms borrow the query text and never retain a filename.
+    /// Invalid expressions match nothing, including when a misspelled field or value is negated.
+    class AssetFilter
     {
-        const auto separator = filename.find_last_of("/\\");
-        const auto dot = filename.find_last_of('.');
-        const auto extension = dot != std::string_view::npos && (separator == std::string_view::npos || dot > separator)
-                                   ? filename.substr(dot + 1)
-                                   : std::string_view{};
-        const auto kind = ClassifyAssetKind(extension);
-        if (query.typeMask != 0 && (query.typeMask & AssetKindBit(kind)) == 0)
+      public:
+        explicit AssetFilter(AssetFilterQuery query) noexcept : m_typeMask(query.typeMask)
         {
-            return false;
+            while (true)
+            {
+                const auto start = query.text.find_first_not_of(kSpaces);
+                if (start == std::string_view::npos)
+                {
+                    return;
+                }
+                if (m_count == m_terms.size())
+                {
+                    m_error = "Too many search terms.";
+                    return;
+                }
+                query.text.remove_prefix(start);
+                m_error = ParseTerm(query.text, m_terms[m_count]);
+                if (m_error)
+                {
+                    return;
+                }
+                ++m_count;
+            }
         }
-        while (!query.text.empty())
+
+        [[nodiscard]] const char* Error() const noexcept { return m_error; }
+
+        [[nodiscard]] bool Matches(std::string_view filename, AssetHealth health) const noexcept
         {
-            const auto start = query.text.find_first_not_of(" \t\r\n");
-            if (start == std::string_view::npos)
+            const auto separator = filename.find_last_of("/\\");
+            const auto leaf = separator == std::string_view::npos ? filename : filename.substr(separator + 1);
+            const auto dot = leaf.find_last_of('.');
+            const auto extension =
+                dot == 0 || dot == std::string_view::npos ? std::string_view{} : leaf.substr(dot + 1);
+            const auto kind = ClassifyAssetKind(extension);
+            return (m_typeMask == 0 || (m_typeMask & AssetKindBit(kind)) != 0) &&
+                   MatchesTerms(filename, AssetKindLabel(kind), extension, AssetHealthLabel(health));
+        }
+
+        [[nodiscard]] bool MatchesFolder(std::string_view name) const noexcept
+        {
+            // Even a folder named "textures.png" has neither a file extension nor a sidecar status.
+            return m_typeMask == 0 && MatchesTerms(name, "Folder", {}, {});
+        }
+
+      private:
+        static constexpr std::string_view kSpaces = " \t\r\n";
+
+        enum class Field : std::uint8_t
+        {
+            Name,
+            Type,
+            Extension,
+            Status
+        };
+
+        struct Term
+        {
+            std::string_view value;
+            Field field = Field::Name;
+            bool negate = false;
+        };
+
+        static const char* ParseTerm(std::string_view& text, Term& term) noexcept
+        {
+            term.negate = text.front() == '-';
+            if (term.negate)
             {
-                break;
+                text.remove_prefix(1);
             }
-            query.text.remove_prefix(start);
-            const bool negate = query.text.front() == '-';
-            if (negate)
+            const auto split = text.find_first_of(":\" \t\r\n");
+            if (split != std::string_view::npos && text[split] == ':')
             {
-                query.text.remove_prefix(1);
+                const auto field = text.substr(0, split);
+                if (EqualAssetWord(field, "type"))
+                {
+                    term.field = Field::Type;
+                }
+                else if (EqualAssetWord(field, "ext"))
+                {
+                    term.field = Field::Extension;
+                }
+                else if (EqualAssetWord(field, "status"))
+                {
+                    term.field = Field::Status;
+                }
+                else if (!EqualAssetWord(field, "name"))
+                {
+                    return "Search by name, type, ext or status. Try type:Mesh.";
+                }
+                text.remove_prefix(split + 1);
             }
-            const auto colon = query.text.find(':');
-            const auto whitespace = query.text.find_first_of(" \t\r\n");
-            std::string_view field;
-            if (colon != std::string_view::npos && (whitespace == std::string_view::npos || colon < whitespace))
+
+            if (text.starts_with('"'))
             {
-                field = query.text.substr(0, colon);
-                query.text.remove_prefix(colon + 1);
-                if (field.empty())
+                text.remove_prefix(1);
+                const auto end = text.find('"');
+                if (end == std::string_view::npos)
+                {
+                    return "Close the quoted search phrase.";
+                }
+                term.value = text.substr(0, end);
+                text.remove_prefix(end + 1);
+                if (!text.empty() && kSpaces.find(text.front()) == std::string_view::npos)
+                {
+                    return "Separate search terms with a space.";
+                }
+            }
+            else
+            {
+                term.value = text.substr(0, text.find_first_of(kSpaces));
+                text.remove_prefix(term.value.size());
+                if (term.value.find('"') != std::string_view::npos)
+                {
+                    return "Put quotes around the entire value.";
+                }
+            }
+            if (term.value.empty() || term.value.find('\0') != std::string_view::npos)
+            {
+                return "Enter a value for each search term.";
+            }
+            if (term.field == Field::Extension)
+            {
+                if (term.value.starts_with('.'))
+                {
+                    term.value.remove_prefix(1);
+                }
+                if (term.value.empty() || term.value.find_first_of("./\\: \t\r\n") != std::string_view::npos)
+                {
+                    return "Use a file extension such as ext:png.";
+                }
+            }
+            if (term.field == Field::Type && !EqualAssetWord(term.value, "Folder"))
+            {
+                for (unsigned i = 0; i <= static_cast<unsigned>(AssetKind::Script); ++i)
+                {
+                    if (EqualAssetWord(term.value, AssetKindLabel(static_cast<AssetKind>(i))))
+                    {
+                        return nullptr;
+                    }
+                }
+                return "Unknown type. Use a type shown above, Folder or Other.";
+            }
+            if (term.field == Field::Status)
+            {
+                for (unsigned i = 0; i <= static_cast<unsigned>(AssetHealth::UnsafePath); ++i)
+                {
+                    if (EqualAssetWord(term.value, AssetHealthLabel(static_cast<AssetHealth>(i))))
+                    {
+                        return nullptr;
+                    }
+                }
+                return "Use Valid, Stale, Missing, \"Missing sidecar\", \"Zero byte\" or \"Unsafe path\".";
+            }
+            return nullptr;
+        }
+
+        bool MatchesTerms(std::string_view name, std::string_view type, std::string_view extension,
+                          std::string_view status) const noexcept
+        {
+            if (m_error)
+            {
+                return false;
+            }
+            for (std::size_t i = 0; i < m_count; ++i)
+            {
+                const auto& term = m_terms[i];
+                const bool matches = term.field == Field::Name ? Spark::Ui::ContainsIgnoreCase(name, term.value)
+                                     : term.field == Field::Type ? EqualAssetWord(type, term.value)
+                                     : term.field == Field::Extension ? EqualAssetWord(extension, term.value)
+                                                                      : EqualAssetWord(status, term.value);
+                if (matches == term.negate)
                 {
                     return false;
                 }
             }
-            if (query.text.empty())
-            {
-                return false;
-            }
-            const bool quoted = query.text.front() == '"';
-            if (quoted)
-            {
-                query.text.remove_prefix(1);
-            }
-            const auto end = query.text.find_first_of(quoted ? "\"" : " \t\r\n");
-            if (quoted && end == std::string_view::npos)
-            {
-                return false;
-            }
-            auto value = query.text.substr(0, end);
-            query.text.remove_prefix(end == std::string_view::npos ? query.text.size() : end + (quoted ? 1 : 0));
-            if (value.empty() ||
-                (quoted && !query.text.empty() && query.text.front() != ' ' && query.text.front() != '\t' &&
-                 query.text.front() != '\r' && query.text.front() != '\n'))
-            {
-                return false;
-            }
-            bool matches = false;
-            if (field.empty())
-            {
-                matches = Spark::Ui::ContainsIgnoreCase(filename, value);
-            }
-            else if (EqualAssetWord(field, "type"))
-            {
-                matches = EqualAssetWord(AssetKindLabel(kind), value);
-            }
-            else if (EqualAssetWord(field, "ext"))
-            {
-                if (value.front() == '.')
-                {
-                    value.remove_prefix(1);
-                }
-                matches = !value.empty() && EqualAssetWord(extension, value);
-            }
-            else if (EqualAssetWord(field, "status"))
-            {
-                matches = EqualAssetWord(AssetHealthLabel(health), value);
-            }
-            else
-            {
-                return false;
-            }
-            if (matches == negate)
-            {
-                return false;
-            }
+            return true;
         }
-        return true;
+
+        std::array<Term, kAssetSearchCapacity / 2> m_terms{};
+        std::size_t m_count = 0;
+        std::uint32_t m_typeMask;
+        const char* m_error = nullptr;
+    };
+
+    [[nodiscard]] inline bool MatchesAssetFilter(std::string_view filename, AssetHealth health,
+                                                 AssetFilterQuery query) noexcept
+    {
+        return AssetFilter(query).Matches(filename, health);
     }
 } // namespace SparkEditor::AssetBrowserDetail

@@ -70,6 +70,30 @@
       "provenanceRule": "racing-blender-kit"
     },
     {
+      "path": "Assets/Models/Racing/Kit/racing_aero_prototype_car.obj",
+      "sha256": "7f476a5a605ef2ae9fa98637a3d067fd5ac0918a77b5d267da158e977d4df0b9",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "racing-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Racing/Kit/racing_pit_lane_service_bay.obj",
+      "sha256": "628f55999f6ed97d3d9c4cdef5698490c7e1922e64bd8591d4e09f652b56b302",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "racing-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Racing/Kit/racing_split_time_tower.obj",
+      "sha256": "8adef52c10db70d802b68bceca4a942bd04ba3ab81ab9bbfc556e6d73007dbba",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "racing-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Racing/Kit/racing_start_finish_timing_gantry.obj",
+      "sha256": "a7c20fe9a8c2065bc874e7c00f4ef4ee687f613c0bd5d9ce692ed7a384a23b7d",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "racing-blender-kit"
+    },
+    {
       "path": "Assets/Models/Racing/Kit/start_gantry.obj",
       "sha256": "3d6609fb62a6219474bdcbd08fc338b0857010e4802b2214a7281ff30e1f754c",
       "kind": "start/finish gantry prop mesh (OBJ + MTL)",

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Spark::AI
 {
@@ -183,7 +184,10 @@ namespace Spark::AI
         {
             if (!agent.processedThisFrame)
             {
-                ++agent.framesSinceLastUpdate;
+                if (agent.framesSinceLastUpdate < (std::numeric_limits<uint32_t>::max)())
+                {
+                    ++agent.framesSinceLastUpdate;
+                }
                 ++m_currentFrameStats.agentsDeferred;
             }
         }
@@ -227,25 +231,32 @@ namespace Spark::AI
 
     void AIBudgetLimiter::ComputePriorities(const DirectX::XMFLOAT3& playerPosition)
     {
-        const float farThresholdSq = m_farDistanceThreshold * m_farDistanceThreshold;
+        const double farThresholdSq = static_cast<double>(m_farDistanceThreshold) * m_farDistanceThreshold;
 
         for (auto& agent : m_agents)
         {
             // Compute squared distance to player
-            const float dx = agent.position.x - playerPosition.x;
-            const float dy = agent.position.y - playerPosition.y;
-            const float dz = agent.position.z - playerPosition.z;
-            agent.distanceToPlayerSq = dx * dx + dy * dy + dz * dz;
+            const double dx = static_cast<double>(agent.position.x) - playerPosition.x;
+            const double dy = static_cast<double>(agent.position.y) - playerPosition.y;
+            const double dz = static_cast<double>(agent.position.z) - playerPosition.z;
+            const double distanceSq = dx * dx + dy * dy + dz * dz;
+            const double maxFloat = (std::numeric_limits<float>::max)();
+            agent.distanceToPlayerSq = std::isfinite(distanceSq)
+                                           ? static_cast<float>(std::min(distanceSq, maxFloat))
+                                           : (std::numeric_limits<float>::max)();
 
             // Distance-based priority: inverse distance weighting
             // Agents at the player's position get priority ~1.0, agents at
             // farDistanceThreshold get priority ~0.5, farther agents taper off
-            const float distancePriority = 1.0f / (1.0f + agent.distanceToPlayerSq / farThresholdSq);
+            const double distancePriority =
+                std::isfinite(distanceSq) ? 1.0 / (1.0 + distanceSq / farThresholdSq) : 0.0;
 
             // Starvation bonus: linearly increases with frames since last update
-            const float starvationPriority = m_starvationBonus * static_cast<float>(agent.framesSinceLastUpdate);
+            const double starvationPriority =
+                static_cast<double>(m_starvationBonus) * agent.framesSinceLastUpdate;
 
-            agent.priority = distancePriority + starvationPriority;
+            // Keep every sort key finite, including entities with invalid transforms.
+            agent.priority = static_cast<float>(std::min(distancePriority + starvationPriority, maxFloat));
         }
     }
 

@@ -418,20 +418,23 @@ namespace Spark
 
             bool VulkanSwapChain::Resize(uint32_t width, uint32_t height)
             {
-                if (width == 0 || height == 0 || m_transitionCmd == VK_NULL_HANDLE)
+                if (width == 0 || height == 0 || width > INT32_MAX || height > INT32_MAX ||
+                    m_transitionCmd == VK_NULL_HANDLE)
                 {
                     return false;
                 }
 
-                if (m_presentQueue != VK_NULL_HANDLE && m_deviceFns.QueueWaitIdle)
+                if (m_presentQueue != VK_NULL_HANDLE && m_deviceFns.QueueWaitIdle &&
+                    m_deviceFns.QueueWaitIdle(m_presentQueue) != VK_SUCCESS)
                 {
-                    m_deviceFns.QueueWaitIdle(m_presentQueue);
+                    return false;
                 }
 
                 // An acquired-but-unpresented image of the old chain is released when it is destroyed.
                 m_desc.width = width;
                 m_desc.height = height;
                 VkSwapchainKHR oldSwapChain = m_swapChain;
+                MarkDestructiveResize();
                 DestroyImageViews();
                 m_swapChain = VK_NULL_HANDLE;
                 const bool created = CreateSwapChain(oldSwapChain);

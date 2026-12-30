@@ -88,6 +88,15 @@ namespace SparkEditor
 
     void HierarchyPanel::Update(float /*deltaTime*/)
     {
+        // Menu, palette and shortcut undo all run outside the legacy tree. Reconcile
+        // its selection after any history change, regardless of which window has focus.
+        const auto sequence = Spark::Editor::CommandHistory::GetInstance().GetEditSequence();
+        if (!m_world && sequence != m_lastHistorySequence)
+        {
+            m_lastHistorySequence = sequence;
+            m_needsSelectionUpdate = true;
+            m_filterCacheDirty = true;
+        }
         if (m_needsSelectionUpdate)
         {
             UpdateSelection();
@@ -396,27 +405,17 @@ namespace SparkEditor
             return;
         }
 
-        // Keyboard shortcuts: Ctrl+Z / Ctrl+Y
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
+        // EditorUI handles history shortcuts once. Leave rename and popup input to their widgets.
+        if (m_renamingObject != INVALID_OBJECT_ID && !m_scene->FindObject(m_renamingObject))
         {
-            auto& history = Spark::Editor::CommandHistory::GetInstance();
-            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z))
-            {
-                if (ImGui::GetIO().KeyShift)
-                    history.Redo();
-                else
-                    history.Undo();
-                m_needsSelectionUpdate = true;
-                m_filterCacheDirty = true;
-            }
-            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y))
-            {
-                history.Redo();
-                m_needsSelectionUpdate = true;
-                m_filterCacheDirty = true;
-            }
+            m_renamingObject = INVALID_OBJECT_ID;
+        }
+        const auto& io = ImGui::GetIO();
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && m_renamingObject == INVALID_OBJECT_ID &&
+            !io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+        {
             // Delete key
-            if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !m_selectedObjects.empty())
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !m_selectedObjects.empty())
             {
                 auto toDelete = m_selectedObjects;
                 for (auto id : toDelete)
@@ -425,7 +424,7 @@ namespace SparkEditor
                 }
             }
             // F2 to rename
-            if (ImGui::IsKeyPressed(ImGuiKey_F2) && m_selectedObjects.size() == 1)
+            if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && m_selectedObjects.size() == 1)
             {
                 m_renamingObject = m_selectedObjects[0];
                 SceneObject* obj = m_scene->FindObject(m_renamingObject);
@@ -436,7 +435,7 @@ namespace SparkEditor
                 }
             }
             // Ctrl+D to duplicate
-            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D))
+            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false))
             {
                 auto toDuplicate = m_selectedObjects;
                 for (auto id : toDuplicate)
@@ -683,19 +682,21 @@ namespace SparkEditor
 
         // Keyboard parity with the legacy path: Delete removes, F2 renames and
         // Ctrl+D duplicates the selected entity. Every one of them is undoable.
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && m_renamingWorldEntity == entt::null)
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && m_renamingWorldEntity == entt::null &&
+            !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
         {
             const ::EntityID selected = m_selectionSink ? m_selectionSink->GetSelectedEntity() : entt::null;
             const bool hasSelection = selected != entt::null && registry.valid(selected);
-            if (hasSelection && ImGui::IsKeyPressed(ImGuiKey_Delete))
+            if (hasSelection && ImGui::IsKeyPressed(ImGuiKey_Delete, false))
             {
                 m_selectionSink->DeleteSelectedDocumentEntity();
             }
-            else if (hasSelection && ImGui::IsKeyPressed(ImGuiKey_F2))
+            else if (hasSelection && ImGui::IsKeyPressed(ImGuiKey_F2, false))
             {
                 BeginWorldEntityRename(selected);
             }
-            else if (hasSelection && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D))
+            else if (hasSelection && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false))
             {
                 SceneEditTools::DuplicateEntity(*m_world, selected);
             }

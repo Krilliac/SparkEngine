@@ -4,7 +4,7 @@
   "module": "SparkGameARPG",
   "author_script": {
     "path": "tools/blender/author_arpg_kit.py",
-    "sha256": "e74d1287fd236340c242e0a63d5f60442c7c14c928b4f3a699b808bd946cf089"
+    "sha256": "6c074bc32836a0b9d6e20a0c0babd4e65dbf8310b031619fca9a1f35f7946dd5"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameARPG/arpg_kit.blend",
-    "sha256": "f280f45c95b12830bdc8984e4f4fd5fcc053850bc53cc10ee4b42ba9cb94237a",
-    "scene_sha256": "93d570b1f56d4e7c44007f375847c97b0c1c0f90fe37285ee9377eb4fb480bb7"
+    "sha256": "d40803f1a4187e517f4052aea5df3161e3ffb83f62db18535d6f6b060f16baf5",
+    "scene_sha256": "d050606253a5b00397dd1e7c6c72740a5c3a45a251d8cde3d62e6fd0f8bc4f14"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -187,7 +187,7 @@
             ]
           },
           "triangle_count": 373,
-          "obj_sha256": "19eced81a34a314cd248c76562612f3a095e2e25ba640e53272bb9b0c7148ffd",
+          "obj_sha256": "9e15853bdf17c39ca2d1366768dbf5ed84f4c67c8dfdbba1ba476922636b0a7a",
           "mtl_sha256": "8ae8674cf5f9e1f2b0874988ccdc5fbf1782f1c342a54d8804257e130b5130d8",
           "decimate_ratio": 0.36
         },
@@ -912,6 +912,70 @@
           },
           "triangle_count": 66,
           "obj_sha256": "f50b96c15426436e7bbec6263be4d230f439a9d1602e285ef90a9230715821f8",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "arpg_eclipse_belfry",
+      "obj_path": "Assets/Models/ARPG/Kit/arpg_eclipse_belfry.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/arpg_eclipse_belfry.mtl",
+      "bounds": {
+        "min": [
+          -2.8,
+          0.0,
+          -2.4
+        ],
+        "max": [
+          2.8,
+          9.15,
+          2.4
+        ]
+      },
+      "triangle_count": 3084,
+      "obj_sha256": "e7d7faad1d53ad7fc89f1d147044dd255d49fcdc86a7aad2001e372893228758",
+      "mtl_sha256": "f11bbf8292a98749f4ace38b2601c223adb72a381440cfa6bd62b59a75e21219",
+      "triangle_budget": 4000,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/arpg_eclipse_belfry_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/arpg_eclipse_belfry_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.788461,
+              0.0125,
+              -2.3875
+            ],
+            "max": [
+              2.788461,
+              9.168638,
+              2.3875
+            ]
+          },
+          "triangle_count": 1086,
+          "obj_sha256": "71f657c51defe9138490294bc9bc08c1025b7f3c8a30b085abcc849d899ff34d",
+          "mtl_sha256": "f11bbf8292a98749f4ace38b2601c223adb72a381440cfa6bd62b59a75e21219",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/arpg_eclipse_belfry_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/arpg_eclipse_belfry_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.8,
+              0.0,
+              -2.4
+            ],
+            "max": [
+              2.8,
+              9.15,
+              2.4
+            ]
+          },
+          "triangle_count": 92,
+          "obj_sha256": "2f73aa9cb6d13a90282b004e06ba6c543a3948a2250ff34eb1539645c1b1dfd2",
           "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
           "kind": "hull",
           "triangle_cap": 200

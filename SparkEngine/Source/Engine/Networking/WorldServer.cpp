@@ -106,6 +106,10 @@ namespace Spark::Net
     void WorldServer::Tick(float deltaTime)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
+        if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
+            return;
+        }
         SPARK_GUARDED_UPDATE("World:Outbound", "Network", { ProcessOutboundBroadcasts(); });
         SPARK_GUARDED_UPDATE("World:Messages", "Network", { ProcessWorldMessages(deltaTime); });
         SPARK_GUARDED_UPDATE("World:Heartbeats", "Network", { ProcessAreaHeartbeats(); });
@@ -139,10 +143,14 @@ namespace Spark::Net
             std::lock_guard<std::mutex> lock(m_areaMutex);
             const auto found = m_areas.find(areaId);
             if (found == m_areas.end())
+            {
                 return false;
+            }
             AreaRegistration& area = found->second;
             if (online)
+            {
                 area.lastHeartbeat = std::chrono::steady_clock::now();
+            }
             changed = area.isOnline != online;
             area.isOnline = online;
             areaName = area.areaName;
@@ -152,7 +160,9 @@ namespace Spark::Net
             m_stats.activeAreas = activeAreas;
         }
         if (changed)
+        {
             Log("Area '" + areaName + (online ? "' is online." : "' is offline."));
+        }
         return true;
     }
 
@@ -167,6 +177,10 @@ namespace Spark::Net
             std::lock_guard<std::mutex> lock(m_areaMutex);
 
             id = AllocateAreaID();
+            if (id == INVALID_AREA)
+            {
+                return INVALID_AREA;
+            }
             AreaRegistration reg;
             reg.areaId = id;
             reg.areaName = config.areaName;
@@ -265,7 +279,7 @@ namespace Spark::Net
             }
 
             // Second pass: fall back to the nearest online area by center distance
-            float nearestDistSq = std::numeric_limits<float>::max();
+            double nearestDistSq = (std::numeric_limits<double>::max)();
 
             for (const auto& [id, reg] : m_areas)
             {
@@ -274,14 +288,13 @@ namespace Spark::Net
                     continue;
                 }
 
-                float centerX = reg.areaPosition.x + reg.areaSize.x * 0.5f;
-                float centerY = reg.areaPosition.y + reg.areaSize.y * 0.5f;
-                float centerZ = reg.areaPosition.z + reg.areaSize.z * 0.5f;
-
-                float dx = position.x - centerX;
-                float dy = position.y - centerY;
-                float dz = position.z - centerZ;
-                float distSq = dx * dx + dy * dy + dz * dz;
+                const double centerX = reg.areaPosition.x + reg.areaSize.x * 0.5;
+                const double centerY = reg.areaPosition.y + reg.areaSize.y * 0.5;
+                const double centerZ = reg.areaPosition.z + reg.areaSize.z * 0.5;
+                const double dx = position.x - centerX;
+                const double dy = position.y - centerY;
+                const double dz = position.z - centerZ;
+                const double distSq = dx * dx + dy * dy + dz * dz;
 
                 if (distSq < nearestDistSq)
                 {
@@ -328,6 +341,10 @@ namespace Spark::Net
     bool WorldServer::HandlePlayerConnectToArea(ClientID clientId, const std::string& playerName,
                                                 const XMFLOAT3& spawnPosition, AreaID targetArea)
     {
+        if (!std::isfinite(spawnPosition.x) || !std::isfinite(spawnPosition.y) || !std::isfinite(spawnPosition.z))
+        {
+            return false;
+        }
         uint32_t playerCount = 0;
         {
             std::scoped_lock lock(m_areaMutex, m_playerMutex);
@@ -390,6 +407,11 @@ namespace Spark::Net
 
     bool WorldServer::UpdatePlayerPosition(ClientID clientId, const XMFLOAT3& position, float interestRadius)
     {
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
+            !std::isfinite(interestRadius) || interestRadius < 0.0f)
+        {
+            return false;
+        }
         // Serialize scope publication with disconnect and Stop. The filter has
         // its own leaf lock, so there is no call back into the manager under m_playerMutex.
         std::lock_guard lock(m_playerMutex);
@@ -417,7 +439,9 @@ namespace Spark::Net
             std::scoped_lock lock(m_areaMutex, m_playerMutex);
             auto area = m_areas.find(targetArea);
             if (area == m_areas.end() || !area->second.isOnline)
+            {
                 return false;
+            }
             auto it = m_playerSessions.find(clientId);
             if (it == m_playerSessions.end())
             {
@@ -627,7 +651,9 @@ namespace Spark::Net
             std::lock_guard<std::mutex> lock(m_messageMutex);
             delivery = m_broadcastDelivery;
             if (!delivery)
+            {
                 return; // Explicit transport pumps consume via DrainOutboundBroadcasts().
+            }
             deliveries.swap(m_outboundBroadcastQueue);
         }
         while (!deliveries.empty())
@@ -791,7 +817,9 @@ namespace Spark::Net
         std::lock_guard<std::mutex> lock(m_playerMutex);
         for (auto& [clientId, session] : m_playerSessions)
         {
-            session.sessionDuration += deltaTime;
+            const double elapsed = static_cast<double>(session.sessionDuration) + deltaTime;
+            constexpr double maxDuration = (std::numeric_limits<float>::max)();
+            session.sessionDuration = static_cast<float>((std::min)(elapsed, maxDuration));
 
             // Complete pending transfers
             if (session.isTransferring && session.pendingArea != INVALID_AREA)
@@ -888,6 +916,15 @@ namespace Spark::Net
 
     AreaID WorldServer::AllocateAreaID()
     {
+        // Zero is reserved. After wrap, skip registrations that are still live.
+        if (m_areas.size() >= (std::numeric_limits<AreaID>::max)())
+        {
+            return INVALID_AREA;
+        }
+        while (m_nextAreaId == INVALID_AREA || m_areas.contains(m_nextAreaId))
+        {
+            ++m_nextAreaId;
+        }
         return m_nextAreaId++;
     }
 

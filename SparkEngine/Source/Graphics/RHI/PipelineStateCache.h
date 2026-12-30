@@ -65,10 +65,11 @@ namespace Spark::Graphics
         bool Initialize(RHI::IRHIDevice* device = nullptr);
 
         /// @brief Get or create a cached PSO description (thread-safe)
-        std::shared_ptr<PipelineStateDesc> GetOrCreate(const PipelineStateDesc& desc);
+        std::shared_ptr<const PipelineStateDesc> GetOrCreate(const PipelineStateDesc& desc);
 
         /// The caller supplies the shader and fixed-function state hashes in key.
-        /// The remaining attachment, sample and topology state comes from the native description.
+        /// Shader identity comes from shaderHash. Fixed-function hash collisions are resolved by
+        /// comparing the actual descriptors, including attachment, sample and topology state.
         std::shared_ptr<RHI::IRHIPipelineState> GetOrCreate(const PipelineStateDesc& key,
                                                             const RHI::RHIPipelineStateDesc& desc,
                                                             RHI::IRHIShader* vertexShader,
@@ -99,7 +100,7 @@ namespace Spark::Graphics
         mutable std::mutex m_mutex;
         struct Entry
         {
-            std::shared_ptr<PipelineStateDesc> metadata;
+            std::shared_ptr<const PipelineStateDesc> metadata;
             std::vector<std::shared_ptr<RHI::IRHIPipelineState>> pipelines;
         };
 

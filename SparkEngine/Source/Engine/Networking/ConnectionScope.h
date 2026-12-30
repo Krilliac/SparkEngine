@@ -180,21 +180,21 @@ namespace Spark::Net
             const ClientViewpoint& vp = vpIt->second;
             std::unordered_set<uint32_t>& prevScope = scopeIt->second;
             std::unordered_set<uint32_t> newScope;
-            float radiusSq = m_scopeRadius * m_scopeRadius;
+            const bool validRadius = std::isfinite(m_scopeRadius) && m_scopeRadius >= 0.0f;
 
             // Determine which entities are now in scope
             for (const auto& [entityId, entity] : m_entities)
             {
                 bool inScope = entity.alwaysRelevant;
 
-                if (!inScope)
+                if (!inScope && validRadius && std::isfinite(entity.priorityBias) && entity.priorityBias >= 0.0f)
                 {
-                    float dx = entity.x - vp.x;
-                    float dy = entity.y - vp.y;
-                    float dz = entity.z - vp.z;
-                    float distSq = dx * dx + dy * dy + dz * dz;
-                    float effectiveRadiusSq = radiusSq * entity.priorityBias * entity.priorityBias;
-                    inScope = (distSq <= effectiveRadiusSq);
+                    const double dx = static_cast<double>(entity.x) - vp.x;
+                    const double dy = static_cast<double>(entity.y) - vp.y;
+                    const double dz = static_cast<double>(entity.z) - vp.z;
+                    const double distSq = dx * dx + dy * dy + dz * dz;
+                    const double radius = static_cast<double>(m_scopeRadius) * entity.priorityBias;
+                    inScope = std::isfinite(distSq) && distSq <= radius * radius;
                 }
 
                 if (inScope)
@@ -233,7 +233,9 @@ namespace Spark::Net
         {
             auto it = m_clientScopes.find(clientId);
             if (it == m_clientScopes.end())
+            {
                 return false;
+            }
             return it->second.count(networkID) > 0;
         }
 
@@ -242,7 +244,9 @@ namespace Spark::Net
         {
             auto it = m_clientScopes.find(clientId);
             if (it == m_clientScopes.end())
+            {
                 return 0;
+            }
             return it->second.size();
         }
 

@@ -45,6 +45,23 @@ namespace ARPGLandmarks
          -20.000f, 0.850f, Zone::Foreground, 1.000f, 0.820f, 0.680f, 0.130f, 3.000f, 4.000f, 3.000f},
     }};
 
+    // Keep the plinth inside the crypt slab (X +/-16, Z -27 to 9).
+    inline constexpr Landmark Vista{
+        "Crypt_VistaEclipseBelfry", "Assets/Models/ARPG/Kit/arpg_eclipse_belfry.obj",
+        10.9f, 0.0f, -22.1f, 10.0f, 1.3f, Zone::Background,
+        0.84f, 0.88f, 1.0f, 0.055f, 3.0f, 9.3f, 2.6f};
+
+    // The runtime and framing tests use the same complete set, including the vista.
+    inline constexpr std::array Showcase{Layout[0], Layout[1], Layout[2], Vista};
+
+    // LH +Z forward, Euler degrees, positive pitch down. The field of view is vertical.
+    inline constexpr std::array<float, 3> CameraPosition{14.0f, 19.0f, 17.0f};
+    inline constexpr std::array<float, 3> CameraTarget{0.0f, 2.0f, -6.0f};
+    inline constexpr std::array<float, 3> CameraRotation{32.266846f, -148.671307f, 0.0f};
+    inline constexpr float CameraFov = 58.0f;
+    inline constexpr float CameraNear = 0.2f;
+    inline constexpr float CameraFar = 400.0f;
+
     /// Conservative world AABB for a ground-pivot mesh rotated only about Y.
     inline Bounds BoundsFor(const Landmark& prop) noexcept
     {
@@ -75,8 +92,7 @@ namespace ARPGLandmarks
             }
         }
         const Bounds bounds = BoundsFor(prop);
-        // Only meshes listed in this module's authored layout can be staged.
-        return std::ranges::any_of(Layout, [path](const Landmark& item) { return path == item.path; }) &&
+        return std::ranges::any_of(Showcase, [path](const Landmark& item) { return path == item.path; }) &&
                path.ends_with(".obj") && path.find("..") == std::string_view::npos &&
                path.find('\\') == std::string_view::npos &&
                (prop.zone == Zone::Foreground || prop.zone == Zone::Midground || prop.zone == Zone::Background) &&

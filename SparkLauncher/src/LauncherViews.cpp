@@ -118,6 +118,10 @@ namespace SparkLauncher
         /// lines of @p wrapWidth in the current font.
         std::string ClampToLines(std::string_view text, float wrapWidth, int maxLines)
         {
+            if (text.empty() || !std::isfinite(wrapWidth) || wrapWidth <= 0.f || maxLines <= 0)
+            {
+                return {};
+            }
             const float limit = ImGui::GetTextLineHeight() * static_cast<float>(maxLines) + 0.5f;
             const auto height = [wrapWidth](std::string_view candidate)
             { return ImGui::CalcTextSize(candidate.data(), candidate.data() + candidate.size(), false, wrapWidth).y; };
@@ -126,6 +130,10 @@ namespace SparkLauncher
                 return std::string(text);
             }
             const std::vector<std::size_t> starts = CodepointStarts(text);
+            if (starts.empty() || height(kEllipsis) > limit || TextWidth(kEllipsis) > wrapWidth)
+            {
+                return {};
+            }
             const auto build = [&](std::size_t keep)
             {
                 std::string out(text.substr(0, starts[keep]));
@@ -153,9 +161,12 @@ namespace SparkLauncher
         // and native controls alone, including Enter in a confirmation popup.
         bool GalleryKeyboard(GalleryNavigation& navigation, std::size_t count, bool searching)
         {
-            if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) ||
-                ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
-                (!searching && (ImGui::GetIO().WantTextInput || ImGui::IsAnyItemActive())))
+            const auto& io = ImGui::GetIO();
+            const GalleryKeyboardContext context{ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows),
+                                                 ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup), searching,
+                                                 io.WantTextInput, ImGui::IsAnyItemActive(),
+                                                 io.KeyCtrl || io.KeyAlt || io.KeyShift || io.KeySuper};
+            if (!CanNavigateGallery(context))
             {
                 return false;
             }
@@ -167,7 +178,17 @@ namespace SparkLauncher
             {
                 (void)navigation.Apply(GalleryCommand::Down, count);
             }
-            return ImGui::IsKeyPressed(ImGuiKey_Enter, false) && navigation.Apply(GalleryCommand::Activate, count);
+            // Home/End retain their caret-editing meaning while the search field owns focus.
+            if (!searching && ImGui::IsKeyPressed(ImGuiKey_Home))
+            {
+                (void)navigation.Apply(GalleryCommand::Home, count);
+            }
+            if (!searching && ImGui::IsKeyPressed(ImGuiKey_End))
+            {
+                (void)navigation.Apply(GalleryCommand::End, count);
+            }
+            return (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) &&
+                   navigation.Apply(GalleryCommand::Activate, count);
         }
 
         template <std::size_t N>
@@ -175,7 +196,9 @@ namespace SparkLauncher
         {
             const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
                                  !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
-            if (focused && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false))
+            const auto& io = ImGui::GetIO();
+            if (focused && io.KeyCtrl && !io.KeyAlt && !io.KeyShift && !io.KeySuper &&
+                ImGui::IsKeyPressed(ImGuiKey_F, false))
             {
                 (void)navigation.Apply(GalleryCommand::FocusSearch, 0);
             }
@@ -191,7 +214,8 @@ namespace SparkLauncher
             }
             ImGui::EndGroup();
             const bool searching = ImGui::IsItemActive() || ImGui::IsItemDeactivated();
-            if (focused && (searching || !ImGui::GetIO().WantTextInput) && ImGui::IsKeyPressed(ImGuiKey_Escape))
+            if (focused && (searching || (!io.WantTextInput && !ImGui::IsAnyItemActive())) &&
+                ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             {
                 text[0] = '\0';
                 (void)navigation.Apply(GalleryCommand::Cancel, 0);
@@ -227,7 +251,12 @@ namespace SparkLauncher
             const std::string search = Ui::FormatShortcut("F", true) + "   Search";
             const std::string full =
                 std::string("Up / Down   Select     Enter   ") + action + "     " + search + "     Esc   Clear";
-            if (fits(full))
+            const std::string extended = full + "     Home / End   First / Last";
+            if (fits(extended))
+            {
+                Ui::KeyHint(extended.c_str());
+            }
+            else if (fits(full))
             {
                 Ui::KeyHint(full.c_str());
             }
@@ -922,12 +951,14 @@ namespace SparkLauncher
                     visible.push_back(index);
                 }
             }
+            const int previousSelection = state.projectNavigation.selected;
             if (GalleryKeyboard(state.projectNavigation, visible.size(), searching))
             {
                 const auto& project = projects[visible[static_cast<std::size_t>(state.projectNavigation.selected)]];
                 requested.kind = project.valid ? RowAction::Kind::Launch : RowAction::Kind::Locate;
                 requested.project = project;
             }
+            const bool selectionMoved = state.projectNavigation.selected != previousSelection;
             DrawGalleryShortcuts("Open");
             std::size_t shown = 0;
             ImGui::BeginChild("##ProjectList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
@@ -943,7 +974,7 @@ namespace SparkLauncher
                 const bool selected = state.projectNavigation.selected == static_cast<int>(shown - 1);
                 RowAction action =
                     DrawProjectRow(project, state, now, selected, app.RecentProjectPreview(index).health);
-                if (selected && (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)))
+                if (selected && selectionMoved)
                 {
                     ImGui::SetScrollHereY();
                 }
@@ -1069,10 +1100,12 @@ namespace SparkLauncher
             auto& nav = state.templateNavigation;
             const auto selected = std::find(visible.begin(), visible.end(), app.SelectedTemplate());
             nav.selected = selected == visible.end() ? 0 : static_cast<int>(selected - visible.begin());
+            const int previousSelection = nav.selected;
             if (GalleryKeyboard(nav, visible.size(), searching))
             {
                 state.focusProjectName = true;
             }
+            const bool selectionMoved = nav.selected != previousSelection;
             if (nav.selected >= 0)
             {
                 app.SelectTemplate(visible[static_cast<std::size_t>(nav.selected)]);
@@ -1097,8 +1130,7 @@ namespace SparkLauncher
                 const int index = visible[position];
                 ImGui::PushID(index);
                 DrawTemplateCard(app, index, cardSize);
-                if (index == app.SelectedTemplate() &&
-                    (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)))
+                if (index == app.SelectedTemplate() && selectionMoved)
                 {
                     ImGui::SetScrollHereY();
                 }

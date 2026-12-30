@@ -47,6 +47,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -145,13 +146,16 @@ namespace Spark::Net
                 return false;
             }
 
-            // Spatial proximity check
-            float dx = entityPos.x - scope.position.x;
-            float dy = entityPos.y - scope.position.y;
-            float dz = entityPos.z - scope.position.z;
-            float distSq = dx * dx + dy * dy + dz * dz;
-
-            return distSq <= (scope.radius * scope.radius);
+            // Opposite finite extremes must not collapse into infinity <= infinity.
+            if (!std::isfinite(scope.radius) || scope.radius < 0.0f)
+            {
+                return false;
+            }
+            const double dx = static_cast<double>(entityPos.x) - scope.position.x;
+            const double dy = static_cast<double>(entityPos.y) - scope.position.y;
+            const double dz = static_cast<double>(entityPos.z) - scope.position.z;
+            const double distSq = dx * dx + dy * dy + dz * dz;
+            return std::isfinite(distSq) && distSq <= static_cast<double>(scope.radius) * scope.radius;
         }
 
         /**
@@ -193,9 +197,13 @@ namespace Spark::Net
 
             for (const auto& [id, scope] : m_scopes)
             {
+                const double radius = scope.radius;
+                const std::string displayRadius =
+                    radius >= 0.0 && radius <= (std::numeric_limits<int>::max)()
+                        ? std::to_string(static_cast<int>(radius))
+                        : std::to_string(radius);
                 result += "  [" + std::to_string(id) + "] area=" + std::to_string(scope.areaId) +
-                          " radius=" + std::to_string(static_cast<int>(scope.radius)) + " team=0x" +
-                          std::to_string(scope.teamMask) + "\n";
+                          " radius=" + displayRadius + " team=0x" + std::to_string(scope.teamMask) + "\n";
             }
             return result;
         }

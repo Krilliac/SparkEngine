@@ -4,7 +4,7 @@
   "module": "SparkGameMMO",
   "author_script": {
     "path": "tools/blender/author_mmo_kit.py",
-    "sha256": "f44a1fc9df1bfbf82a6a02ca34594fd3441f3720167d6ecf309aae0e354155c3"
+    "sha256": "5b8fd7339b37bb7f96af1975c5f263e8d5d86f8179a1e913f0f36cf27fee335b"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameMMO/mmo_kit.blend",
-    "sha256": "e2f3b1562e61a5568103d4413917c6f3eaee9397ef80f7daf67c80b33231daf8",
-    "scene_sha256": "7b9e9af57a49a9be394d33dff96cb8e787bcffdd3724e5f593a6b1f6193eb1a2"
+    "sha256": "10069964ecace9f757f988ae347acd8176f4775f63a8bf1c2175b44b670f7622",
+    "scene_sha256": "f20c5bcbe55c2ed94f85b5ca8fa97879d234d8e7357b1486fe552497e9dc61bc"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -528,6 +528,70 @@
           },
           "triangle_count": 116,
           "obj_sha256": "f883310f7df8cd92b8808306af62efd817ac4a1936dc529c3af0779bc04c2ac4",
+          "mtl_sha256": "f53e4e7ca2fc0feaaa04ce77dbf61b49ef595ee58015543ad94d88b60217241f",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "mmo_tidewatch_lighthouse",
+      "obj_path": "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse.obj",
+      "mtl_path": "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse.mtl",
+      "bounds": {
+        "min": [
+          -2.956415,
+          0.0,
+          -2.956415
+        ],
+        "max": [
+          2.956415,
+          11.799999,
+          2.956415
+        ]
+      },
+      "triangle_count": 2820,
+      "obj_sha256": "5e0ab8d84925acb3821916b1285b8683ba15b4e759b627d3e1cd10ef5e067fc7",
+      "mtl_sha256": "fe883ef728fc59ef46f6303aa0b8acb6132f0efcff221418e597241c5ce9f27f",
+      "triangle_budget": 3600,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse_lod1.obj",
+          "mtl_path": "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.951531,
+              0.00534,
+              -2.951531
+            ],
+            "max": [
+              2.951531,
+              11.80567,
+              2.951531
+            ]
+          },
+          "triangle_count": 972,
+          "obj_sha256": "2e2f6bf45c4e9010cd60e5b10869f2692f965eee29286267f6e9c5467d12c5ff",
+          "mtl_sha256": "fe883ef728fc59ef46f6303aa0b8acb6132f0efcff221418e597241c5ce9f27f",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse_collision.obj",
+          "mtl_path": "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.956415,
+              0.0,
+              -2.956415
+            ],
+            "max": [
+              2.956415,
+              11.799999,
+              2.956415
+            ]
+          },
+          "triangle_count": 156,
+          "obj_sha256": "4039ba1b6a0ee492e98b6782576b2fbd0356fb117316e99a679be729b0a2852b",
           "mtl_sha256": "f53e4e7ca2fc0feaaa04ce77dbf61b49ef595ee58015543ad94d88b60217241f",
           "kind": "hull",
           "triangle_cap": 200

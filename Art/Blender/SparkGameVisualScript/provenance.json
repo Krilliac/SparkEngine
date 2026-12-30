@@ -4,7 +4,7 @@
   "module": "SparkGameVisualScript",
   "author_script": {
     "path": "tools/blender/author_visualscript_kit.py",
-    "sha256": "5aebb9bbeb65f8bc8ddaba5d3117b9fac6f2c4b932a40fabd69fcb2ef26b2852"
+    "sha256": "f6bcfc63c8f2ebe37900f2fd38cae9ba2210ca86655e85a41c13f938777239a4"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
@@ -12,8 +12,8 @@
   },
   "blend": {
     "path": "Art/Blender/SparkGameVisualScript/visualscript_kit.blend",
-    "sha256": "7cf8b9fce49656eb4380044ef754117677a2a2afafd09b2d8ac358c50186ff97",
-    "scene_sha256": "42f159df6b5ac3d24f7740b15bb25c37e11f9da5c13f07828805a151bb338c40"
+    "sha256": "edfe55a04bbe0d2c37be905ec74ffd3bbffdefa3efd130b268ddbc9d9044d63e",
+    "scene_sha256": "e11310929aa70156c841cb35e093c5bf19b1497de6008f1b966cf6f77ead3c0f"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -533,10 +533,74 @@
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "vs_rotary_signal_router",
+      "obj_path": "Assets/Models/VisualScript/Kit/vs_rotary_signal_router.obj",
+      "mtl_path": "Assets/Models/VisualScript/Kit/vs_rotary_signal_router.mtl",
+      "bounds": {
+        "min": [
+          -1.75,
+          0.0,
+          -1.1
+        ],
+        "max": [
+          1.75,
+          3.5,
+          1.1
+        ]
+      },
+      "triangle_count": 3652,
+      "obj_sha256": "740480df6fd476137c5ab0c889e76fa6089f506679fe5e4646c17afe9d2a07d6",
+      "mtl_sha256": "fc5fefb14aa74f093558a0380f4e28ec9bc4210b59ba32f21dbf11b25b835fb9",
+      "triangle_budget": 4800,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/VisualScript/Kit/vs_rotary_signal_router_lod1.obj",
+          "mtl_path": "Assets/Models/VisualScript/Kit/vs_rotary_signal_router_lod1.mtl",
+          "bounds": {
+            "min": [
+              -1.759158,
+              0.0,
+              -1.109158
+            ],
+            "max": [
+              1.759158,
+              3.501626,
+              1.109158
+            ]
+          },
+          "triangle_count": 1314,
+          "obj_sha256": "8b038d49655351cddbdd0d3dbc099c113daf605d159aa838a3e4ed784d051a64",
+          "mtl_sha256": "fc5fefb14aa74f093558a0380f4e28ec9bc4210b59ba32f21dbf11b25b835fb9",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/VisualScript/Kit/vs_rotary_signal_router_collision.obj",
+          "mtl_path": "Assets/Models/VisualScript/Kit/vs_rotary_signal_router_collision.mtl",
+          "bounds": {
+            "min": [
+              -1.75,
+              0.0,
+              -1.1
+            ],
+            "max": [
+              1.75,
+              3.5,
+              1.1
+            ]
+          },
+          "triangle_count": 148,
+          "obj_sha256": "3a85df52a8b9d207f0232c4203945f234cead3960ca08ed3c67f12c3c2cdbd3c",
+          "mtl_sha256": "fe6aafdf7ca5ea45d79478112a7d209ad9e3ae004ef6ff6eb38bc3c30699e0c6",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
     }
   ],
   "author_support": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "2a17f91fb7252cdaeae3fcef323a8cd93600a9f520af41a65cf2c2c12d68bcbb"
+    "sha256": "34877785a34c5de73d7e56c15202aded1d7b724dcf9afacc94152e855d8c0c37"
   }
 }

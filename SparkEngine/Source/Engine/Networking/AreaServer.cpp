@@ -15,6 +15,7 @@
 #include "../../Utils/Validate.h"
 
 #include <cmath>
+#include <limits>
 #include <sstream>
 
 namespace Spark::Net
@@ -93,6 +94,10 @@ namespace Spark::Net
     void AreaServer::Tick(float deltaTime)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Network);
+        if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
+            return;
+        }
         SPARK_GUARDED_UPDATE("Area:CrossAreaMessages", "Network", { ProcessCrossAreaMessages(); });
         SPARK_GUARDED_UPDATE("Area:ClientMessages", "Network", { ProcessClientMessages(deltaTime); });
         SPARK_GUARDED_UPDATE("Area:Simulation", "Network", { UpdateSimulation(deltaTime); });
@@ -129,22 +134,14 @@ namespace Spark::Net
             return false;
         }
 
-        // Validate position is finite (no NaN or Inf)
-        if (!std::isfinite(entity.position.x) || !std::isfinite(entity.position.y) || !std::isfinite(entity.position.z))
+        const auto finiteVector = [](const XMFLOAT3& v)
+        { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+        if (!finiteVector(entity.position) || !finiteVector(entity.velocity) || !std::isfinite(entity.timestamp))
         {
             SPARK_LOG_ERROR("AreaServer",
-                            "Area '%s' rejected migrating entity %u: position contains non-finite values.",
+                            "Area '%s' rejected migrating entity %u: non-finite migration state.",
                             m_config.areaName.c_str(), entity.networkID);
             return false;
-        }
-
-        std::lock_guard<std::mutex> lock(m_migrationMutex);
-
-        // Check for duplicate entity
-        if (Spark::ContainerUtils::Contains(m_trackedEntities, entity.networkID))
-        {
-            SPARK_LOG_WARN("AreaServer", "Area '%s' already tracking entity %u, overwriting.",
-                           m_config.areaName.c_str(), entity.networkID);
         }
 
         // Deserialize the entity state from the serialized bytes
@@ -153,17 +150,23 @@ namespace Spark::Net
 
         XMFLOAT3 deserializedPos = buffer.ReadVector3();
         XMFLOAT3 deserializedVel = buffer.ReadVector3();
-        std::string entityType = buffer.ReadString();
+        (void)buffer.ReadString();
 
-        if (buffer.HasError())
+        if (buffer.HasError() || !finiteVector(deserializedPos) || !finiteVector(deserializedVel))
         {
             SPARK_LOG_ERROR("AreaServer",
-                            "Area '%s' failed to deserialize state for migrating entity %u: buffer read error.",
+                            "Area '%s' failed to deserialize state for migrating entity %u: invalid payload.",
                             m_config.areaName.c_str(), entity.networkID);
             return false;
         }
 
         // Track the accepted entity
+        std::lock_guard<std::mutex> lock(m_migrationMutex);
+        if (Spark::ContainerUtils::Contains(m_trackedEntities, entity.networkID))
+        {
+            SPARK_LOG_WARN("AreaServer", "Area '%s' already tracking entity %u, overwriting.",
+                           m_config.areaName.c_str(), entity.networkID);
+        }
         m_trackedEntities[entity.networkID] = entity;
 
         {
@@ -314,10 +317,14 @@ namespace Spark::Net
                 std::lock_guard<std::mutex> lock(m_crossAreaMutex);
                 auto found = m_crossAreaHandlers.find(static_cast<uint16_t>(msg.type));
                 if (found != m_crossAreaHandlers.end())
+                {
                     handler = found->second;
+                }
             }
             if (handler)
+            {
                 handler(m_config.areaId, msg);
+            }
             return;
         }
 
@@ -325,7 +332,9 @@ namespace Spark::Net
         {
             std::lock_guard<std::mutex> lock(m_crossAreaMutex);
             if (m_crossAreaMessageQueue.size() >= kMaxCrossAreaQueue)
+            {
                 return;
+            }
             m_crossAreaMessageQueue.push({targetAreaId, msg});
         }
 
@@ -339,7 +348,9 @@ namespace Spark::Net
         std::lock_guard<std::mutex> lock(m_clientMutex);
         auto found = m_connectedClients.find(msg.senderID);
         if (found == m_connectedClients.end())
+        {
             return false;
+        }
         found->second.lastHeartbeatTime = std::chrono::steady_clock::now();
         return true;
     }
@@ -349,7 +360,9 @@ namespace Spark::Net
         std::lock_guard lock(m_clientMutex);
         const auto it = m_connectedClients.find(id);
         if (it == m_connectedClients.end())
+        {
             return std::nullopt;
+        }
         return it->second.lastHeartbeatTime;
     }
 
@@ -380,7 +393,9 @@ namespace Spark::Net
             std::lock_guard<std::mutex> lock(m_crossAreaMutex);
             sender = m_crossAreaSender;
             if (!sender)
+            {
                 return; // The coordinator can consume this bounded queue through DrainCrossAreaMessages().
+            }
             deliveries.swap(m_crossAreaMessageQueue);
         }
         while (!deliveries.empty())
@@ -441,7 +456,9 @@ namespace Spark::Net
                 std::lock_guard<std::mutex> lock(m_statsMutex);
                 m_stats.averageTickMs = m_stats.averageTickMs * 0.95f + tickMs * 0.05f;
                 if (tickMs > m_stats.peakTickMs)
+                {
                     m_stats.peakTickMs = tickMs;
+                }
             }
 
             if (tickDuration < targetTickDuration)
@@ -554,9 +571,16 @@ namespace Spark::Net
             std::lock_guard<std::mutex> lock(m_migrationMutex);
             for (auto& [networkID, entity] : m_trackedEntities)
             {
-                entity.position.x += entity.velocity.x * deltaTime;
-                entity.position.y += entity.velocity.y * deltaTime;
-                entity.position.z += entity.velocity.z * deltaTime;
+                // Commit all coordinates together. A single overflowing axis
+                // must not trigger a spurious boundary migration.
+                const double x = entity.position.x + static_cast<double>(entity.velocity.x) * deltaTime;
+                const double y = entity.position.y + static_cast<double>(entity.velocity.y) * deltaTime;
+                const double z = entity.position.z + static_cast<double>(entity.velocity.z) * deltaTime;
+                constexpr double limit = (std::numeric_limits<float>::max)();
+                if (std::abs(x) <= limit && std::abs(y) <= limit && std::abs(z) <= limit)
+                {
+                    entity.position = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
+                }
             }
             {
                 std::lock_guard<std::mutex> slock(m_statsMutex);

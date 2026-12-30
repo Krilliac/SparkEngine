@@ -437,6 +437,85 @@ def mmo_skyship_mooring_pylon(kit):
                      collision="hull", collision_cap=COLLISION_CAP)
 
 
+def mmo_tidewatch_lighthouse(kit):
+    """Octagonal harbour beacon. Its convex proxy encloses the tower and gallery together."""
+    for radius, z, depth, mat in ((3.2, 0.14, 0.28, "plaster"), (2.94, 0.39, 0.22, "oak"),
+                                   (2.7, 0.59, 0.18, "brass")):
+        chamfer(kit.cylinder("Tidewatch stepped quay", radius, depth, (0, 0, z), mat, 8,
+                             rotation=(0, 0, math.pi / 8)))
+    flat(kit.cylinder("Tidewatch plaster shaft", 2.02, 6.82, (0, 0, 4.09), "plaster", 8,
+                      radius_top=1.48, rotation=(0, 0, math.pi / 8)))
+    for z, radius in ((0.89, 2.045), (3.1, 1.87), (5.4, 1.69), (7.4, 1.54)):
+        flat(kit.ring("Tidewatch brass belt", radius, radius - 0.13, 0.15, (0, 0, z), "brass", 8,
+                      rotation=(0, 0, math.pi / 8)))
+    # Radial knees continue the tower's silhouette out to the quay.
+    for i in range(8):
+        if i == 2:  # Leave the +Y entry clear of its otherwise radial foundation knee.
+            continue
+        angle = i * math.pi / 4
+        kit.extrude("Quay radial timber knee", [(1.62, 0), (2.63, 0), (2.63, 0.24), (1.62, 2.12)],
+                    0.26, (0, 0, 0.68), "oak", SMALL_BEVEL, rotation=(0, 0, angle))
+    kit.extrude("Tidewatch entry surround", [(-0.64, 0), (0.64, 0), (0.64, 1.58),
+                                           (0.4, 1.92), (-0.4, 1.92), (-0.64, 1.58)],
+                0.26, (0, 1.91, 0.68), "brass", SMALL_BEVEL)
+    kit.extrude("Tidewatch oak door", [(-0.48, 0), (0.48, 0), (0.48, 1.46),
+                                     (0.3, 1.71), (-0.3, 1.71), (-0.48, 1.46)],
+                0.07, (0, 2.065, 0.7), "oak", SMALL_BEVEL)
+    for x in (-0.24, 0, 0.24):
+        kit.box("Door plank seam", (0.024, 0.025, 1.4), (x, 2.11, 1.42), "brass")
+    flat(kit.ring("Door knocker", 0.09, 0.054, 0.035, (0.29, 2.135, 1.48), "brass", 10,
+                  rotation=FACE_FRONT))
+    # Dark oak reveals and narrow teal panes follow the tapered facade's slope.
+    slope = math.atan((2.02 - 1.48) * math.cos(math.pi / 8) / 6.82)
+    for z in (3.75, 5.75):
+        radius = (2.02 - (z - 0.68) * 0.54 / 6.82) * math.cos(math.pi / 8)
+        for i in range(4):
+            angle = i * HALF_PI
+            for name, width, depth, height, offset, mat in (
+                    ("Window oak reveal", 0.54, 0.08, 1.02, 0.025, "oak"),
+                    ("Window teal pane", 0.34, 0.055, 0.8, 0.08, "teal_glass")):
+                kit.box(name, (width, depth, height),
+                        (-(radius + offset) * math.sin(angle), (radius + offset) * math.cos(angle), z),
+                        mat, bevel=SMALL_BEVEL, rotation=(slope, 0, angle))
+    chamfer(kit.cylinder("Tidewatch gallery corbel", 1.53, 0.46, (0, 0, 7.51), "oak", 8,
+                         radius_top=2.58, rotation=(0, 0, math.pi / 8)))
+    chamfer(kit.cylinder("Tidewatch gallery deck", 2.65, 0.18, (0, 0, 7.83), "brass", 16))
+    for z in (8.12, 8.79):
+        flat(kit.ring("Gallery brass railing", 2.49, 2.39, 0.085, (0, 0, z), "brass", 16))
+    for i in range(16):
+        angle = i * math.pi / 8
+        kit.box("Gallery oak baluster", (0.08, 0.08, 0.95),
+                (2.44 * math.cos(angle), 2.44 * math.sin(angle), 8.36), "oak",
+                rotation=(0, 0, angle))
+    flat(kit.cylinder("Lantern lower drum", 1.34, 0.22, (0, 0, 8.03), "oak", 8,
+                      rotation=(0, 0, math.pi / 8)))
+    # An opaque faceted lens reads in OBJ/Workbench, surrounded by separate brass mullions.
+    flat(kit.cylinder("Tidewatch teal lantern", 1.15, 1.72, (0, 0, 9.0), "teal_glass", 8,
+                      rotation=(0, 0, math.pi / 8)))
+    for i in range(8):
+        angle = math.pi / 8 + i * math.pi / 4
+        kit.box("Lantern brass mullion", (0.11, 0.11, 1.86),
+                (1.15 * math.cos(angle), 1.15 * math.sin(angle), 9.01), "brass",
+                rotation=(0, 0, angle))
+    for z in (8.15, 9.87):
+        flat(kit.ring("Lantern brass rim", 1.36, 1.07, 0.12, (0, 0, z), "brass", 8,
+                      rotation=(0, 0, math.pi / 8)))
+    flat(kit.cylinder("Tidewatch teal hood", 1.83, 0.94, (0, 0, 10.4), "teal", 8,
+                      radius_top=0.43, rotation=(0, 0, math.pi / 8)))
+    flat(kit.ring("Beacon roof drip edge", 1.86, 1.68, 0.1, (0, 0, 9.97), "brass", 8,
+                  rotation=(0, 0, math.pi / 8)))
+    flat(kit.cylinder("Beacon finial socket", 0.43, 0.22, (0, 0, 10.98), "brass", 8))
+    flat(kit.cylinder("Beacon finial", 0.26, 0.71, (0, 0, 11.445), "brass", 8, radius_top=0.018))
+    # Cream cardinal lozenges break up the teal crown without adding another palette colour.
+    for i in range(4):
+        angle = i * HALF_PI
+        kit.box("Lantern compass lozenge", (0.25, 0.08, 0.25),
+                (-1.115 * math.sin(angle), 1.115 * math.cos(angle), 9.02), "plaster",
+                rotation=(0, math.pi / 4, angle))
+    kit.export_asset("mmo_tidewatch_lighthouse", triangle_budget=3600, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -459,7 +538,8 @@ def render_preview(kit, path):
         "plaza_lamp": (-4.56, 1.52, 0, -21),
         "mmo_grand_aether_portal": (0, -11, 0, 0),
         "mmo_guild_herald_pavilion": (10, -6, 0, -10),
-        "mmo_skyship_mooring_pylon": (-10, -8, 0, 12),
+        "mmo_skyship_mooring_pylon": (-11, -8, 0, 12),
+        "mmo_tidewatch_lighthouse": (17.8, -8, 0, 20),
     }
     for name, (x, y, z, yaw) in layout.items():
         pose = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(yaw), 4, "Z")
@@ -481,8 +561,8 @@ def render_preview(kit, path):
     camera_data.lens = 36
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0, 34, 13)
-    camera.rotation_euler = ((Vector((0, -5, 3.4)) - camera.location).to_track_quat("-Z", "Y").to_euler())
+    camera.location = (3, 32, 14.5)
+    camera.rotation_euler = ((Vector((3, -5, 3.5)) - camera.location).to_track_quat("-Z", "Y").to_euler())
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -521,7 +601,8 @@ def main():
     provenance_path = kit.art_dir / "provenance.json"
     previous = json.loads(provenance_path.read_text(encoding="utf-8")) if provenance_path.is_file() else {}
     for build in (quest_board, vendor_stall, portal_ring, guild_waystone, plaza_lamp,
-                  mmo_grand_aether_portal, mmo_guild_herald_pavilion, mmo_skyship_mooring_pylon):
+                  mmo_grand_aether_portal, mmo_guild_herald_pavilion, mmo_skyship_mooring_pylon,
+                  mmo_tidewatch_lighthouse):
         build(kit)
     check_lod_limits(kit)
     bpy.context.preferences.filepaths.file_preview_type = "NONE"

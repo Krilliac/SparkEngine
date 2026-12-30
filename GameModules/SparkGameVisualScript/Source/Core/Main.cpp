@@ -319,9 +319,9 @@ void SparkGameVisualScriptModule::OnImGui()
     }
 
     ImGui::TextColored(accentCol, "VISUAL SCRIPT RUNTIME  |  ZERO C++ GAMEPLAY LOGIC");
-    ImGui::Text("Active Graphs: %u / %u  |  Sound Cues: %zu / %zu  |  Kit Props: %zu", liveScripts,
+    ImGui::Text("Active Graphs: %u / %u  |  Sound Cues: %zu / %zu  |  Live stage meshes: %zu", liveScripts,
                 Spark::VisualScriptDemo::ExpectedEntityCount, m_loadedSoundCues.size(),
-                Spark::VisualScriptDemo::SoundCues.size(), m_demo->GetKitProps().size());
+                Spark::VisualScriptDemo::SoundCues.size(), m_demo->GetLiveKitPropCount());
 
     // Arena objective & vitals bars (read-only observation of script-driven ECS components)
     const ImVec2 barSz(px(230.0f), px(16.0f));

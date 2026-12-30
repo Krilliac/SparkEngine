@@ -172,15 +172,17 @@ namespace Spark::Animation
             const auto& a = m_samples[0];
             const auto& b = m_samples[1];
 
-            float dx = b.position.x - a.position.x;
-            float dy = b.position.y - a.position.y;
-            float lenSq = dx * dx + dy * dy;
+            // Float inputs can span more than float's range after subtraction.
+            const double dx = static_cast<double>(b.position.x) - a.position.x;
+            const double dy = static_cast<double>(b.position.y) - a.position.y;
+            const double lenSq = dx * dx + dy * dy;
 
             float t = 0.5f;
             if (lenSq > 0.0001f)
             {
-                t = ((paramX - a.position.x) * dx + (paramY - a.position.y) * dy) / lenSq;
-                t = std::clamp(t, 0.0f, 1.0f);
+                const double projection = ((static_cast<double>(paramX) - a.position.x) * dx +
+                                           (static_cast<double>(paramY) - a.position.y) * dy) / lenSq;
+                t = static_cast<float>(std::clamp(projection, 0.0, 1.0));
             }
 
             if (t > 0.001f)
@@ -220,14 +222,14 @@ namespace Spark::Animation
             // Find the farthest pair of samples to define the 1D line axis
             size_t endA = 0;
             size_t endB = 0;
-            float maxDistSq = -1.0f;
+            double maxDistSq = -1.0;
             for (size_t i = 0; i < m_samples.size(); ++i)
             {
                 for (size_t j = i + 1; j < m_samples.size(); ++j)
                 {
-                    float dx = m_samples[j].position.x - m_samples[i].position.x;
-                    float dy = m_samples[j].position.y - m_samples[i].position.y;
-                    float d2 = dx * dx + dy * dy;
+                    const double dx = static_cast<double>(m_samples[j].position.x) - m_samples[i].position.x;
+                    const double dy = static_cast<double>(m_samples[j].position.y) - m_samples[i].position.y;
+                    const double d2 = dx * dx + dy * dy;
                     if (d2 > maxDistSq)
                     {
                         maxDistSq = d2;
@@ -248,28 +250,30 @@ namespace Spark::Animation
             }
 
             const XMFLOAT2 origin = m_samples[endA].position;
-            const float axisX = m_samples[endB].position.x - origin.x;
-            const float axisY = m_samples[endB].position.y - origin.y;
-            const float invLen = 1.0f / std::sqrt(maxDistSq);
-            const float dirX = axisX * invLen;
-            const float dirY = axisY * invLen;
+            const double axisX = static_cast<double>(m_samples[endB].position.x) - origin.x;
+            const double axisY = static_cast<double>(m_samples[endB].position.y) - origin.y;
+            const double invLen = 1.0 / std::sqrt(maxDistSq);
+            const double dirX = axisX * invLen;
+            const double dirY = axisY * invLen;
 
             struct ProjSample
             {
                 size_t idx;
-                float proj;
+                double proj;
             };
             std::vector<ProjSample> sorted;
             sorted.reserve(m_samples.size());
             for (size_t i = 0; i < m_samples.size(); ++i)
             {
-                float p = (m_samples[i].position.x - origin.x) * dirX + (m_samples[i].position.y - origin.y) * dirY;
+                const double p = (static_cast<double>(m_samples[i].position.x) - origin.x) * dirX +
+                                 (static_cast<double>(m_samples[i].position.y) - origin.y) * dirY;
                 sorted.push_back({i, p});
             }
             std::sort(sorted.begin(), sorted.end(),
                       [](const ProjSample& lhs, const ProjSample& rhs) { return lhs.proj < rhs.proj; });
 
-            const float qProj = (paramX - origin.x) * dirX + (paramY - origin.y) * dirY;
+            const double qProj = (static_cast<double>(paramX) - origin.x) * dirX +
+                                 (static_cast<double>(paramY) - origin.y) * dirY;
             if (qProj <= sorted.front().proj)
             {
                 const auto& s = m_samples[sorted.front().idx];
@@ -287,8 +291,9 @@ namespace Spark::Animation
             {
                 if (qProj >= sorted[i].proj && qProj <= sorted[i + 1].proj)
                 {
-                    float span = sorted[i + 1].proj - sorted[i].proj;
-                    float t = (span > 1e-6f) ? std::clamp((qProj - sorted[i].proj) / span, 0.0f, 1.0f) : 0.0f;
+                    const double span = sorted[i + 1].proj - sorted[i].proj;
+                    const float t = (span > 1e-6) ?
+                        static_cast<float>(std::clamp((qProj - sorted[i].proj) / span, 0.0, 1.0)) : 0.0f;
                     const auto& sA = m_samples[sorted[i].idx];
                     const auto& sB = m_samples[sorted[i + 1].idx];
                     if ((1.0f - t) > 0.001f)
@@ -315,7 +320,9 @@ namespace Spark::Animation
         if (triIdx >= 0)
         {
             if (static_cast<size_t>(triIdx) >= m_triangles.size())
+            {
                 return result;
+            }
 
             const auto& tri = m_triangles[triIdx];
             float clampedWeights[3] = {std::max(0.0f, weights[0]), std::max(0.0f, weights[1]),
@@ -331,7 +338,9 @@ namespace Spark::Animation
             for (int i = 0; i < 3; ++i)
             {
                 if (tri.indices[i] >= m_samples.size())
+                {
                     continue;
+                }
                 if (clampedWeights[i] > 0.001f)
                 {
                     const auto& sample = m_samples[tri.indices[i]];
@@ -380,37 +389,42 @@ namespace Spark::Animation
             uint32_t bestA = 0;
             uint32_t bestB = 0;
             float bestT = 0.0f;
-            float bestDistSq = std::numeric_limits<float>::max();
+            double bestDistSq = (std::numeric_limits<double>::max)();
 
             for (const auto& [ek, count] : edgeCounts)
             {
                 if (count != 1)
+                {
                     continue;
+                }
                 if (ek.lo >= m_samples.size() || ek.hi >= m_samples.size())
+                {
                     continue;
+                }
 
                 const auto& pA = m_samples[ek.lo].position;
                 const auto& pB = m_samples[ek.hi].position;
-                float abx = pB.x - pA.x;
-                float aby = pB.y - pA.y;
-                float abLenSq = abx * abx + aby * aby;
-                float t = 0.0f;
+                const double abx = static_cast<double>(pB.x) - pA.x;
+                const double aby = static_cast<double>(pB.y) - pA.y;
+                const double abLenSq = abx * abx + aby * aby;
+                double t = 0.0;
                 if (abLenSq > 1e-8f)
                 {
-                    t = ((paramX - pA.x) * abx + (paramY - pA.y) * aby) / abLenSq;
-                    t = std::clamp(t, 0.0f, 1.0f);
+                    t = ((static_cast<double>(paramX) - pA.x) * abx +
+                         (static_cast<double>(paramY) - pA.y) * aby) / abLenSq;
+                    t = std::clamp(t, 0.0, 1.0);
                 }
-                float cx = pA.x + t * abx;
-                float cy = pA.y + t * aby;
-                float dx = paramX - cx;
-                float dy = paramY - cy;
-                float distSq = dx * dx + dy * dy;
+                const double cx = pA.x + t * abx;
+                const double cy = pA.y + t * aby;
+                const double dx = paramX - cx;
+                const double dy = paramY - cy;
+                const double distSq = dx * dx + dy * dy;
                 if (distSq < bestDistSq)
                 {
                     bestDistSq = distSq;
                     bestA = ek.lo;
                     bestB = ek.hi;
-                    bestT = t;
+                    bestT = static_cast<float>(t);
                     foundEdge = true;
                 }
             }
@@ -477,11 +491,11 @@ namespace Spark::Animation
             maxY = std::max(maxY, s.position.y);
         }
 
-        float dx = maxX - minX;
-        float dy = maxY - minY;
-        float dMax = std::max({dx, dy, 1.0f});
-        float midX = (minX + maxX) * 0.5f;
-        float midY = (minY + maxY) * 0.5f;
+        const double dx = static_cast<double>(maxX) - minX;
+        const double dy = static_cast<double>(maxY) - minY;
+        const double dMax = std::max({dx, dy, 1.0});
+        const double midX = (static_cast<double>(minX) + maxX) * 0.5;
+        const double midY = (static_cast<double>(minY) + maxY) * 0.5;
 
         // Detect 1D collinear / degenerate sample layouts before Bowyer-Watson
         // (Evaluate() handles empty m_triangles via exact 1D projection).
@@ -493,7 +507,9 @@ namespace Spark::Animation
             double ux = static_cast<double>(m_samples[i].position.x) - x0;
             double uy = static_cast<double>(m_samples[i].position.y) - y0;
             if (ux * ux + uy * uy <= 1e-12)
+            {
                 continue;
+            }
             for (size_t j = i + 1; j < n; ++j)
             {
                 double vx = static_cast<double>(m_samples[j].position.x) - x0;
@@ -541,7 +557,9 @@ namespace Spark::Animation
         auto MakeCCWTri = [&Orient2D](uint32_t a, uint32_t b, uint32_t c) -> Tri
         {
             if (Orient2D(a, b, c) < 0.0)
+            {
                 std::swap(b, c);
+            }
             return Tri{a, b, c};
         };
 
@@ -581,7 +599,9 @@ namespace Spark::Animation
                 }
             }
             if (duplicate)
+            {
                 continue;
+            }
 
             std::vector<Tri> badTriangles;
             std::vector<Tri> goodTriangles;
@@ -599,7 +619,9 @@ namespace Spark::Animation
             }
 
             if (badTriangles.empty())
+            {
                 continue;
+            }
 
             struct Edge
             {
@@ -617,7 +639,9 @@ namespace Spark::Animation
                     for (const auto& other : badTriangles)
                     {
                         if (&other == &tri)
+                        {
                             continue;
+                        }
 
                         uint32_t ov[3] = {other.a, other.b, other.c};
                         for (int j = 0; j < 3; ++j)
@@ -631,7 +655,9 @@ namespace Spark::Animation
                             }
                         }
                         if (shared)
+                        {
                             break;
+                        }
                     }
 
                     if (!shared)
@@ -646,7 +672,9 @@ namespace Spark::Animation
             for (const auto& edge : polygon)
             {
                 if (std::fabs(Orient2D(edge.a, edge.b, i)) <= 1e-12)
+                {
                     continue;
+                }
                 tris.push_back(MakeCCWTri(edge.a, edge.b, i));
             }
         }
@@ -686,7 +714,9 @@ namespace Spark::Animation
             const auto& tri = m_triangles[i];
             if (tri.indices[0] >= m_samples.size() || tri.indices[1] >= m_samples.size() ||
                 tri.indices[2] >= m_samples.size())
+            {
                 continue;
+            }
 
             const auto& a = m_samples[tri.indices[0]].position;
             const auto& b = m_samples[tri.indices[1]].position;
@@ -711,13 +741,13 @@ namespace Spark::Animation
     size_t BlendSpace2D::FindNearestSample(float px, float py) const
     {
         size_t nearest = 0;
-        float bestDist = std::numeric_limits<float>::max();
+        double bestDist = (std::numeric_limits<double>::max)();
 
         for (size_t i = 0; i < m_samples.size(); ++i)
         {
-            float dx = m_samples[i].position.x - px;
-            float dy = m_samples[i].position.y - py;
-            float dist = dx * dx + dy * dy;
+            const double dx = static_cast<double>(m_samples[i].position.x) - px;
+            const double dy = static_cast<double>(m_samples[i].position.y) - py;
+            const double dist = dx * dx + dy * dy;
             if (dist < bestDist)
             {
                 bestDist = dist;
@@ -731,33 +761,33 @@ namespace Spark::Animation
     bool BlendSpace2D::ComputeBarycentric(float px, float py, float ax, float ay, float bx, float by, float cx,
                                           float cy, float& u, float& v, float& w)
     {
-        float v0x = bx - ax;
-        float v0y = by - ay;
-        float v1x = cx - ax;
-        float v1y = cy - ay;
-        float v2x = px - ax;
-        float v2y = py - ay;
+        const double v0x = static_cast<double>(bx) - ax;
+        const double v0y = static_cast<double>(by) - ay;
+        const double v1x = static_cast<double>(cx) - ax;
+        const double v1y = static_cast<double>(cy) - ay;
+        const double v2x = static_cast<double>(px) - ax;
+        const double v2y = static_cast<double>(py) - ay;
 
-        float dot00 = v0x * v0x + v0y * v0y;
-        float dot01 = v0x * v1x + v0y * v1y;
-        float dot02 = v0x * v2x + v0y * v2y;
-        float dot11 = v1x * v1x + v1y * v1y;
-        float dot12 = v1x * v2x + v1y * v2y;
-
-        float denom = dot00 * dot11 - dot01 * dot01;
-        if (std::abs(denom) < 1e-6f)
+        const double determinant = v0x * v1y - v0y * v1x;
+        if (std::abs(determinant) < 1e-3)
         {
-            return false; // Degenerate triangle
+            return false; // Same area threshold as the previous squared determinant.
         }
 
-        float invDenom = 1.0f / denom;
-        v = (dot11 * dot02 - dot01 * dot12) * invDenom; // weight for B (v0 = B - A)
-        w = (dot00 * dot12 - dot01 * dot02) * invDenom; // weight for C (v1 = C - A)
-        u = 1.0f - v - w;                               // weight for A
-
-        // Allow small epsilon for edge cases
-        constexpr float kEpsilon = -0.001f;
-        return (u >= kEpsilon && v >= kEpsilon && w >= kEpsilon);
+        const double weightB = (v2x * v1y - v2y * v1x) / determinant;
+        const double weightC = (v0x * v2y - v0y * v2x) / determinant;
+        const double weightA = 1.0 - weightB - weightC;
+        // Check containment in double before narrowing potentially enormous outside weights.
+        constexpr double kEpsilon = -0.001f;
+        if (!std::isfinite(weightA) || !std::isfinite(weightB) || !std::isfinite(weightC) ||
+            weightA < kEpsilon || weightB < kEpsilon || weightC < kEpsilon)
+        {
+            return false;
+        }
+        v = static_cast<float>(weightB);
+        w = static_cast<float>(weightC);
+        u = static_cast<float>(weightA);
+        return true;
     }
 
     // =========================================================================

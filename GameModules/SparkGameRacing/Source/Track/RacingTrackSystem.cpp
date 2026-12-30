@@ -407,6 +407,8 @@ namespace Racing
                         {0, degrees + 90, 0}, {1, 1, 1}, {0.88f, 0.94f, 1, 1});
                 addMesh("Track_Prototype", "Assets/Models/Racing/Kit/racing_aero_prototype_car.obj",
                         offset(-11.5f, 16, 0.18f), {0, degrees + 154, 0}, {1, 1, 1}, {1, 0.41f, 0.15f, 1});
+                addMesh("Track_SplitTimeTower", "Assets/Models/Racing/Kit/racing_split_time_tower.obj", offset(14, 28),
+                        {0, degrees + 180, 0}, {1, 1, 1});
                 // Track-owned presentation, created only at track load and removed through RemoveTrackKit.
                 for (const float side : {-1.0f, 1.0f})
                 {
@@ -465,9 +467,9 @@ namespace Racing
         }
 
         Spark::ModuleLog::Info(m_context, "Racing track '{}': placed {} kit props from Assets/Models/Racing/Kit",
-                               m_currentTrack.name.c_str(), m_kitEntities.size());
+                               m_currentTrack.name.c_str(), GetLiveKitPropCount());
         Spark::ModuleLog::Info(m_context, "{}",
-                               "[Racing Track] Placed " + std::to_string(m_kitEntities.size()) +
+                               "[Racing Track] Placed " + std::to_string(GetLiveKitPropCount()) +
                                    " kit props from Assets/Models/Racing/Kit");
     }
 
@@ -485,6 +487,25 @@ namespace Racing
         m_kitWorld = nullptr;
         m_kitAlive.reset();
         m_kitEntities.clear();
+    }
+
+    std::size_t RacingTrackSystem::GetLiveKitPropCount() const
+    {
+        if (!m_context || m_context->GetWorld() != m_kitWorld || !m_kitWorld || !m_kitAlive || !*m_kitAlive)
+        {
+            return 0;
+        }
+        const auto owner = reinterpret_cast<uintptr_t>(this);
+        std::size_t count = 0;
+        for (const auto entity : m_kitEntities)
+        {
+            if (Spark::NativeDiagnostics::WorldIsOwnedByNonce(*m_kitWorld, entity, owner) &&
+                Spark::NativeDiagnostics::WorldHasMesh(*m_kitWorld, entity))
+            {
+                ++count;
+            }
+        }
+        return count;
     }
 
     std::string RacingTrackSystem::GetTrackListString() const
@@ -690,6 +711,7 @@ namespace Racing
         ImGui::Text("Checkpoints: %zu", m_currentTrack.checkpoints.size());
         ImGui::Text("Hazards: %zu", m_currentTrack.hazards.size());
         ImGui::Text("Laps: %u", m_currentTrack.totalLaps);
+        ImGui::Text("Live stage meshes: %zu", GetLiveKitPropCount());
 
         ImGui::Separator();
 

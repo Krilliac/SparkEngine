@@ -9,6 +9,7 @@
 
 #include "../../../Utils/LogMacros.h"
 #include <algorithm>
+#include <utility>
 
 namespace Spark::RHI::Vulkan
 {
@@ -106,8 +107,9 @@ namespace Spark::RHI::Vulkan
             if (m_deviceFns->CreateDescriptorSetLayout(m_device, &createInfo, nullptr, &layout) == VK_SUCCESS)
             {
                 m_retiredLayouts.push_back(layout);
+                return layout;
             }
-            return layout;
+            return VK_NULL_HANDLE;
         }
         uint64_t hash = HashLayoutCreateInfo(createInfo);
 
@@ -226,8 +228,11 @@ namespace Spark::RHI::Vulkan
         auto& pool = m_framePools[m_currentFrameIndex];
         if (pool.pool != VK_NULL_HANDLE)
         {
-            m_deviceFns->ResetDescriptorPool(m_device, pool.pool, 0);
-            pool.allocatedSets = 0;
+            pool.ready = m_deviceFns->ResetDescriptorPool(m_device, pool.pool, 0) == VK_SUCCESS;
+            if (pool.ready)
+            {
+                pool.allocatedSets = 0;
+            }
         }
     }
 
@@ -238,6 +243,10 @@ namespace Spark::RHI::Vulkan
             return VK_NULL_HANDLE;
         }
         auto& pool = m_framePools[m_currentFrameIndex];
+        if (!pool.ready)
+        {
+            return VK_NULL_HANDLE;
+        }
         if (pool.allocatedSets >= pool.maxSets)
         {
             SPARK_LOG_WARN(Spark::LogCategory::Graphics, "VulkanDescriptorCache: frame pool exhausted (%u/%u)",
@@ -256,24 +265,19 @@ namespace Spark::RHI::Vulkan
         if (result == VK_SUCCESS)
         {
             pool.allocatedSets++;
+            return set;
         }
-        return set;
+        return VK_NULL_HANDLE;
     }
 
     void VulkanDescriptorCache::QueueWrite(const VkWriteDescriptorSet& write)
     {
-        if (!m_initialized)
+        if (!m_initialized || write.dstSet == VK_NULL_HANDLE || write.descriptorCount == 0)
         {
             return;
         }
-        if (write.pNext)
-        {
-            // Extension payloads have distinct ownership rules. Consume them while the caller owns them.
-            FlushWrites();
-            m_deviceFns->UpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
-            return;
-        }
-        auto& pending = m_pendingWrites.emplace_back();
+        // Validate before retaining caller memory or passing extension-chain writes to the driver.
+        PendingWrite pending;
         pending.write = write;
         switch (write.descriptorType)
         {
@@ -281,7 +285,11 @@ namespace Spark::RHI::Vulkan
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
         case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
-            if (write.pBufferInfo && write.descriptorCount > 0)
+            if (!write.pBufferInfo)
+            {
+                return;
+            }
+            if (!write.pNext)
             {
                 pending.buffers.assign(write.pBufferInfo, write.pBufferInfo + write.descriptorCount);
             }
@@ -291,21 +299,41 @@ namespace Spark::RHI::Vulkan
         case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
         case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
         case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-            if (write.pImageInfo && write.descriptorCount > 0)
+            if (!write.pImageInfo)
+            {
+                return;
+            }
+            if (!write.pNext)
             {
                 pending.images.assign(write.pImageInfo, write.pImageInfo + write.descriptorCount);
             }
             break;
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
         case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
-            if (write.pTexelBufferView && write.descriptorCount > 0)
+            if (!write.pTexelBufferView)
+            {
+                return;
+            }
+            if (!write.pNext)
             {
                 pending.texelViews.assign(write.pTexelBufferView, write.pTexelBufferView + write.descriptorCount);
             }
             break;
         default:
+            if (!write.pNext)
+            {
+                return;
+            }
             break;
         }
+        if (write.pNext)
+        {
+            // Extension payloads have distinct ownership rules. Consume them while the caller owns them.
+            FlushWrites();
+            m_deviceFns->UpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+            return;
+        }
+        m_pendingWrites.push_back(std::move(pending));
         if (m_pendingWrites.size() >= WRITE_FLUSH_THRESHOLD)
         {
             FlushWrites();
@@ -414,10 +442,13 @@ namespace Spark::RHI::Vulkan
         poolInfo.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
         poolInfo.pPoolSizes = poolSizes.data();
 
-        VkResult result = m_deviceFns->CreateDescriptorPool(m_device, &poolInfo, nullptr, &pool.pool);
+        VkDescriptorPool newPool = VK_NULL_HANDLE;
+        VkResult result = m_deviceFns->CreateDescriptorPool(m_device, &poolInfo, nullptr, &newPool);
+        pool.pool = result == VK_SUCCESS ? newPool : VK_NULL_HANDLE;
         pool.maxSets = maxSets;
         pool.allocatedSets = 0;
-        return result == VK_SUCCESS;
+        pool.ready = result == VK_SUCCESS;
+        return pool.ready;
     }
 
 } // namespace Spark::RHI::Vulkan

@@ -14,6 +14,7 @@
 
 #include "Spark/IEngineContext.h"
 #include "Enums/RacingEnums.h"
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -210,6 +211,8 @@ namespace Racing
 
         /// Visual trackside & road kit entities staged in IEngineContext::GetWorld().
         size_t GetKitEntityCount() const { return m_kitEntities.size(); }
+        /// Game-thread diagnostic. Counts live owned meshes in the current world without allocating.
+        std::size_t GetLiveKitPropCount() const;
 
         /// Hand over the gate entries reported since the last call, in physics-step order, and clear the queue.
         std::vector<CheckpointCrossing> TakeCheckpointCrossings();

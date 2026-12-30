@@ -10,6 +10,7 @@
 #include <cfloat>
 #include <cmath>
 #include <iostream>
+#include <numeric>
 
 using namespace DirectX;
 
@@ -78,7 +79,7 @@ XMFLOAT3 BoundingBox::GetCenter() const
     {
         return XMFLOAT3(0.0f, 0.0f, 0.0f);
     }
-    return XMFLOAT3((Min.x + Max.x) * 0.5f, (Min.y + Max.y) * 0.5f, (Min.z + Max.z) * 0.5f);
+    return XMFLOAT3(std::midpoint(Min.x, Max.x), std::midpoint(Min.y, Max.y), std::midpoint(Min.z, Max.z));
 }
 
 XMFLOAT3 BoundingBox::GetExtents() const
@@ -87,7 +88,9 @@ XMFLOAT3 BoundingBox::GetExtents() const
     {
         return XMFLOAT3(0.0f, 0.0f, 0.0f);
     }
-    return XMFLOAT3((Max.x - Min.x) * 0.5f, (Max.y - Min.y) * 0.5f, (Max.z - Min.z) * 0.5f);
+    return XMFLOAT3(static_cast<float>((static_cast<double>(Max.x) - Min.x) * 0.5),
+                    static_cast<float>((static_cast<double>(Max.y) - Min.y) * 0.5),
+                    static_cast<float>((static_cast<double>(Max.z) - Min.z) * 0.5));
 }
 
 void BoundingBox::Transform(const XMMATRIX& transform)
@@ -171,7 +174,15 @@ XMFLOAT3 Ray::GetPoint(float t) const
     {
         return IsFiniteVec3(Origin) ? Origin : XMFLOAT3(0.0f, 0.0f, 0.0f);
     }
-    return XMFLOAT3(Origin.x + Direction.x * t, Origin.y + Direction.y * t, Origin.z + Direction.z * t);
+    // Evaluate before narrowing so finite cancellation survives large products.
+    const double x = static_cast<double>(Origin.x) + static_cast<double>(Direction.x) * t;
+    const double y = static_cast<double>(Origin.y) + static_cast<double>(Direction.y) * t;
+    const double z = static_cast<double>(Origin.z) + static_cast<double>(Direction.z) * t;
+    if (std::abs(x) > FLT_MAX || std::abs(y) > FLT_MAX || std::abs(z) > FLT_MAX)
+    {
+        return Origin;
+    }
+    return XMFLOAT3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
 }
 
 // Sphere-vs-Sphere
@@ -713,7 +724,8 @@ XMFLOAT3 CollisionSystem::Vector3Lerp(const XMFLOAT3& a, const XMFLOAT3& b, floa
     {
         return a;
     }
-    return XMFLOAT3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+    const XMFLOAT3 result(std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t), std::lerp(a.z, b.z, t));
+    return IsFiniteVec3(result) ? result : a;
 }
 
 // ============================================================================

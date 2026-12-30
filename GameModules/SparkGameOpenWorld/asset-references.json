@@ -172,6 +172,12 @@
       "provenanceRule": "openworld-blender-kit"
     },
     {
+      "path": "Assets/Models/OpenWorld/Kit/ow_skytrail_kiteport.obj",
+      "sha256": "2c8653fdae0bda3cca55e62739793c181d37db0d1567c359c959d2fcbcc2ec06",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "openworld-blender-kit"
+    },
+    {
       "path": "Assets/Models/OpenWorld/Kit/ow_stone_aqueduct_span.obj",
       "sha256": "6ff14ba3ff7669e7d885a04f8dbd5d2b4a7cfeecad790d0f6250d51b8b508549",
       "kind": "Blender landmark (OBJ + MTL)",

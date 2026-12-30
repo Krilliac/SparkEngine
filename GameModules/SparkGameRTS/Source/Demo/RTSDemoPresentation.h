@@ -11,6 +11,7 @@
 #include "Enums/RTSEnums.h"
 #include <Spark/ITemplateSceneService.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -49,6 +50,8 @@ namespace RTS
         void SyncKitProps();
         /** @brief Retire transient entities before a world snapshot or replacement. */
         void RemoveKitProps();
+        /// Game-thread diagnostic. Counts live session-owned meshes, excludes the camera, and allocates nothing.
+        std::size_t GetLiveKitPropCount() const;
 
         void SelectUnitType(RTSUnitType type);
         void SelectArmy();
@@ -83,6 +86,7 @@ namespace RTS
             bool present = false;
         };
         Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
+        Spark::ITemplateSceneService* m_sceneService = nullptr; // Borrowed from the context that opened m_session.
         Spark::TemplateEntityId m_camera = Spark::InvalidTemplateEntity;
         std::map<std::pair<uint8_t, uint32_t>, KitProp> m_kitProps;
         uint32_t m_waypointIndex{0};

@@ -12,6 +12,7 @@
 
 #include <Spark/ITemplateSceneService.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -73,6 +74,8 @@ namespace Platformer
          * @param fixedDeltaTime Fixed step in seconds; non-finite or non-positive values are ignored
          */
         void StepFixed(float fixedDeltaTime);
+        /// Game-thread diagnostic. Counts live session-owned meshes, excludes the camera, and allocates nothing.
+        std::size_t GetLiveKitPropCount() const;
 
       private:
         void PlaceLevelKit();

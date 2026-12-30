@@ -32,6 +32,7 @@
 #include <Spark/NativeNetwork.h>
 #endif
 
+#include <cstdint>
 #include <string>
 
 namespace Terrafront
@@ -212,8 +213,18 @@ namespace Terrafront
     void TFWorldSetup::SyncShowcaseOutpost()
     {
         if (!m_ctx)
+        {
             return;
+        }
+        const auto* previousWorld = m_outpostShowcase.OwningWorld();
+        const auto previousCamera = m_outpostShowcase.CameraEntity();
         m_outpostShowcase.Sync(m_ctx->engine, m_ctx->HasLocalPlayer(), m_fxClock);
+        // Only walk the ownership probes on a stage transition, never on a steady-state frame.
+        if (previousWorld != m_outpostShowcase.OwningWorld() || previousCamera != m_outpostShowcase.CameraEntity())
+        {
+            Spark::ModuleLog::Info("[TF] Outpost stage live={}/{} camera={}", m_outpostShowcase.OwnedEntityCount(),
+                                   m_outpostShowcase.EntityCount(), m_outpostShowcase.CameraEntity() != UINT32_MAX);
+        }
     }
 
     void TFWorldSetup::ClearShowcaseOutpost()

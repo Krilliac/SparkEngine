@@ -36,13 +36,29 @@ namespace MMOLandmarks
     };
 
     inline constexpr std::array<Landmark, 3> Layout{{
-        {"MMO_LandmarkPavilion", "Assets/Models/MMO/Kit/mmo_guild_herald_pavilion.obj", -14.000f, 0.000f, -10.000f,
-         170.000f, 0.900f, Zone::Foreground, 1.000f, 0.900f, 0.720f, 0.000f, 4.500f, 6.900f, 3.500f},
+        {"MMO_LandmarkPavilion", "Assets/Models/MMO/Kit/mmo_guild_herald_pavilion.obj", -12.800f, 0.000f, -10.000f,
+         170.000f, 0.740f, Zone::Foreground, 1.000f, 0.900f, 0.720f, 0.000f, 4.500f, 6.900f, 3.500f},
         {"MMO_LandmarkPortal", "Assets/Models/MMO/Kit/mmo_grand_aether_portal.obj", 35.000f, 0.000f, 32.000f, -151.000f,
          1.500f, Zone::Midground, 0.800f, 0.900f, 1.000f, 0.120f, 6.500f, 11.400f, 2.500f},
         {"MMO_LandmarkMooring", "Assets/Models/MMO/Kit/mmo_skyship_mooring_pylon.obj", -31.000f, 0.000f, 39.000f,
          155.000f, 1.550f, Zone::Background, 0.720f, 0.820f, 0.960f, 0.040f, 5.200f, 12.700f, 5.500f},
     }};
+
+    inline constexpr Landmark Vista{
+        "MMO_VistaTidewatchLighthouse", "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse.obj",
+        20.0f, 0.0f, 51.0f, -165.0f, 1.5f, Zone::Background,
+        0.9f, 0.95f, 1.0f, 0.08f, 3.4f, 12.0f, 3.4f};
+
+    // The runtime and framing tests use the same complete set, including the vista.
+    inline constexpr std::array Showcase{Layout[0], Layout[1], Layout[2], Vista};
+
+    // LH +Z forward, Euler degrees, positive pitch down. The field of view is vertical.
+    inline constexpr std::array<float, 3> CameraPosition{0.0f, 15.0f, -28.0f};
+    inline constexpr std::array<float, 3> CameraTarget{0.0f, 2.5f, 4.0f};
+    inline constexpr std::array<float, 3> CameraRotation{21.336859f, 0.0f, 0.0f};
+    inline constexpr float CameraFov = 60.0f;
+    inline constexpr float CameraNear = 0.2f;
+    inline constexpr float CameraFar = 800.0f;
 
     /// Conservative world AABB for a ground-pivot mesh rotated only about Y.
     inline Bounds BoundsFor(const Landmark& prop) noexcept
@@ -74,8 +90,7 @@ namespace MMOLandmarks
             }
         }
         const Bounds bounds = BoundsFor(prop);
-        // Only meshes listed in this module's authored layout can be staged.
-        return std::ranges::any_of(Layout, [path](const Landmark& item) { return path == item.path; }) &&
+        return std::ranges::any_of(Showcase, [path](const Landmark& item) { return path == item.path; }) &&
                path.ends_with(".obj") && path.find("..") == std::string_view::npos &&
                path.find('\\') == std::string_view::npos &&
                (prop.zone == Zone::Foreground || prop.zone == Zone::Midground || prop.zone == Zone::Background) &&

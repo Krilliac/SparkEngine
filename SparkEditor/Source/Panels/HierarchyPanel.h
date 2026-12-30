@@ -10,6 +10,7 @@
  */
 
 #pragma once
+#include <cstdint>
 
 #include "../Core/EditorPanel.h"
 #include "../SceneSystem/SceneFile.h"
@@ -424,6 +425,7 @@ namespace SparkEditor
         std::function<void(const std::string&, ObjectID)> m_objectOperationCallback; ///< Object operation callback
 
         // UI state
+        std::uint64_t m_lastHistorySequence = 0;
         bool m_needsSelectionUpdate = false; ///< Whether selection needs updating
         float m_itemHeight = 20.0f;          ///< Height of each item in pixels
 

@@ -413,6 +413,43 @@ def racing_aero_prototype_car(kit):
                      collision="hull", collision_cap=COLLISION_CAP)
 
 
+def split_time_tower(kit):
+    """Double-sided scoring pylon with three seven-segment sector times and a chequered crown."""
+    kit.box("Timing island", (3.5, 2.5, 0.28), (0, 0, 0.14), "asphalt", bevel=0.08)
+    kit.box("Plinth stripe", (2.92, 1.88, 0.21), (0, 0, 0.36), "kerb_red", bevel=0.036)
+    kit.extrude("Tapered spine", [(-1.33, 0.43), (1.33, 0.43), (0.76, 1.91), (0.76, 6.8),
+                                  (-0.76, 6.8), (-0.76, 1.91)], 1.35, (0, 0, 0), "kerb_white_steel", bevel=0.065)
+    for side in (-1, 1):
+        kit.box("Timing blade", (0.17, 1.25, 5.79), (side * 1.39, 0, 3.82), "kerb_red",
+                bevel=0.04, rotation=(0, side * 0.068, 0))
+        kit.box("Blade reflector", (0.083, 1.26, 5.08), (side * 1.32, 0, 3.82), "kerb_white",
+                bevel=0.018, rotation=(0, side * 0.068, 0))
+    # Seven strokes clockwise from the top, followed by the centre bar.
+    strokes = ((0, 0.4), (0.225, 0.2), (0.225, -0.2), (0, -0.4), (-0.225, -0.2), (-0.225, 0.2), (0, 0))
+    digits = ("abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg")
+    for row, value in enumerate(("241", "306", "228")):
+        z = 5.62 - row * 1.47
+        kit.box("Sector screen", (2.91, 1.51, 1.32), (0, 0, z), "asphalt", bevel=0.064)
+        kit.box("Screen hood", (3.15, 1.89, 0.098), (0, 0, z + 0.66), "kerb_white_steel", bevel=0.028)
+        colour = "sponsor_cyan" if row == 0 else "kerb_white"
+        for face in (-1, 1):
+            # The readout must read left to right from either side of the track.
+            for x, digit in zip((-0.81, -0.065, 0.81), value):
+                for letter in digits[int(digit)]:
+                    dx, dz = strokes[ord(letter) - ord("a")]
+                    size = (0.095, 0.048, 0.31) if dx else (0.389, 0.048, 0.09)
+                    kit.box("Timing segment", size, (-face * (x + dx), face * 0.77, z + dz), colour)
+            kit.box("Decimal point", (0.11, 0.05, 0.11), (-face * 0.377, face * 0.77, z - 0.39), colour)
+    kit.box("Crown casing", (3.25, 1.55, 0.78), (0, 0, 6.8), "asphalt", bevel=0.076)
+    for i in range(10):
+        kit.box("Finish check", (0.31, 1.578, 0.32), ((i - 4.5) * 0.31, 0, 6.64 + (i % 2) * 0.32),
+                "kerb_white")
+    kit.box("Marshal light", (3.12, 1.22, 0.17), (0, 0, 7.24), "sponsor_cyan", bevel=0.04)
+    kit.box("Aerodynamic cap", (3.44, 1.88, 0.19), (0, 0, 7.405), "kerb_red", bevel=0.053)
+    kit.export_asset("racing_split_time_tower", triangle_budget=3000, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -425,18 +462,20 @@ def main():
     kit = ActionKit(args.repo, "SparkGameRacing", __file__, PALETTE, short="Racing")
     kit.blend_path = kit.art_dir / "racing_kit.blend"
     for build in (barrier_segment, traffic_cone, checkpoint_arch, start_gantry, tyre_stack, race_car, grandstand,
-                  racing_start_finish_timing_gantry, racing_pit_lane_service_bay, racing_aero_prototype_car):
+                  racing_start_finish_timing_gantry, racing_pit_lane_service_bay, racing_aero_prototype_car,
+                  split_time_tower):
         build(kit)
     check_lod_limits(kit)
     kit.save_blend()
     kit.write_provenance()
-    layout = {"start_gantry": (0, -1.8, 0, 0), "checkpoint_arch": (-14.7, -6, 0, -18),
+    layout = {"start_gantry": (0, -1.8, 0, 0), "checkpoint_arch": (-18.2, -6, 0, -18),
               "barrier_segment": (-7.4, 4.5, 0, -15), "tyre_stack": (-4.7, 4.64, 0, -14),
               "traffic_cone": (-3.7, 5.45, 0, 0), "race_car": (1.75, 6.05, 0, -46),
               "grandstand": (18, -7, 0, -118),
               "racing_start_finish_timing_gantry": (0, -12, 0, 0),
               "racing_pit_lane_service_bay": (13, 4, 0, -18),
-              "racing_aero_prototype_car": (-5, 9, 0, -35)}
+              "racing_aero_prototype_car": (-5, 9, 0, -35),
+              "racing_split_time_tower": (-9.74, 0.6, 0, 13)}
     studio_preview(kit, layout, 21, 8, (0.16, 0.19, 0.22))
 
 

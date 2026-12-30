@@ -20,13 +20,15 @@ namespace Spark::Graphics
         return true;
     }
 
-    std::shared_ptr<PipelineStateDesc> PipelineStateCache::GetOrCreate(const PipelineStateDesc& desc)
+    std::shared_ptr<const PipelineStateDesc> PipelineStateCache::GetOrCreate(const PipelineStateDesc& desc)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
 
         auto& metadata = m_cache[desc].metadata;
         if (!metadata)
-            metadata = std::make_shared<PipelineStateDesc>(desc);
+        {
+            metadata = std::make_shared<const PipelineStateDesc>(desc);
+        }
         return metadata;
     }
 
@@ -37,25 +39,36 @@ namespace Spark::Graphics
     {
         std::lock_guard lock(m_mutex);
         if (!m_device || desc.numRenderTargets > std::size(desc.renderTargetFormats))
+        {
             return {};
+        }
 
         if (auto it = m_cache.find(key); it != m_cache.end())
         {
             for (const auto& pipeline : it->second.pipelines)
             {
                 const auto& cached = pipeline->GetDesc();
-                if (desc.numRenderTargets == cached.numRenderTargets && desc.topology == cached.topology &&
+                // The fixed-function hashes only select a bucket. Compare the actual state as well,
+                // excluding debug names and unused attachment formats from the identity.
+                if (pipeline->IsValid() && desc.numRenderTargets == cached.numRenderTargets &&
+                    desc.topology == cached.topology && desc.rasterizer == cached.rasterizer &&
+                    desc.depthStencil == cached.depthStencil && desc.blend == cached.blend &&
+                    desc.inputLayout.elements == cached.inputLayout.elements &&
                     desc.sampleCount == cached.sampleCount && desc.depthStencilFormat == cached.depthStencilFormat &&
                     std::equal(desc.renderTargetFormats, desc.renderTargetFormats + desc.numRenderTargets,
                                cached.renderTargetFormats))
+                {
                     return pipeline;
+                }
             }
         }
 
         std::shared_ptr<RHI::IRHIPipelineState> pipeline =
             m_device->CreatePipelineState(desc, vertexShader, pixelShader);
         if (!pipeline || !pipeline->IsValid())
+        {
             return {};
+        }
         m_cache[key].pipelines.push_back(pipeline);
         return pipeline;
     }
@@ -90,7 +103,9 @@ namespace Spark::Graphics
     {
         uint32_t count = 0;
         for (const auto& [key, entry] : m_cache)
+        {
             count += entry.pipelines.empty() ? 1u : static_cast<uint32_t>(entry.pipelines.size());
+        }
         return count;
     }
 

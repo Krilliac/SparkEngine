@@ -312,17 +312,29 @@ namespace Spark
 
             bool D3D11SwapChain::Resize(uint32_t width, uint32_t height)
             {
-                if (!m_swapChain)
+                if (!m_swapChain || !IsValidTextureExtent(width, height, D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION))
+                {
                     return false;
+                }
 
+                // A bound RTV retains the old DXGI buffer even after its wrapper is dropped.
+                ComPtr<ID3D11DeviceContext> context;
+                m_device->GetImmediateContext(&context);
+                if (context)
+                {
+                    context->OMSetRenderTargets(0, nullptr, nullptr);
+                }
+                MarkDestructiveResize();
                 m_backBuffer.reset();
-                m_desc.width = width;
-                m_desc.height = height;
-
                 HRESULT hr = m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
                 if (FAILED(hr))
+                {
+                    CreateBackBufferViews();
                     return false;
+                }
 
+                m_desc.width = width;
+                m_desc.height = height;
                 return CreateBackBufferViews();
             }
 
@@ -1404,8 +1416,10 @@ namespace Spark
 
             std::unique_ptr<IRHISwapChain> D3D11Device::CreateSwapChain(const RHISwapChainDesc& desc)
             {
-                if (!m_device)
+                if (!m_device || !IsValidTextureExtent(desc.width, desc.height, m_capabilities.maxTextureSize))
+                {
                     return nullptr;
+                }
 
                 auto swapChain = std::make_unique<D3D11SwapChain>(m_device.Get(), desc);
                 if (!swapChain->IsValid())
@@ -2176,6 +2190,11 @@ namespace Spark
                                                                                 IRHIShader* vertexShader,
                                                                                 IRHIShader* pixelShader)
             {
+                if (!m_device || !IsValidPipelineInput(desc, D3D11_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT,
+                                                       D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT, true))
+                {
+                    return nullptr;
+                }
                 auto* d3dVS = static_cast<D3D11Shader*>(vertexShader);
                 auto* d3dPS = static_cast<D3D11Shader*>(pixelShader);
 
@@ -2415,21 +2434,32 @@ namespace Spark
                 auto* d3dTex = static_cast<D3D11Texture*>(texture);
                 const auto& desc = d3dTex->GetDesc();
                 const auto layout = GetTextureUploadLayout(desc, mipLevel);
-                if (!layout.rows || !layout.rowBytes || layout.rowBytes > UINT32_MAX / layout.rows)
+                const auto planeBytes = layout.ByteSize();
+                if (!planeBytes || planeBytes > UINT32_MAX || desc.sampleCount != 1 ||
+                    (desc.usage & RHITextureUsage::DepthStencil))
+                {
                     return;
+                }
                 const bool volume = desc.type == RHITextureType::Texture3D;
+                if (!volume && (arraySlice >= desc.arraySize || arraySlice > (UINT32_MAX - mipLevel) / desc.mipLevels))
+                {
+                    return;
+                }
                 D3D11_BOX slice = {};
                 const bool onePlane = volume && arraySlice != ALL_DEPTH_SLICES;
                 if (onePlane)
                 {
                     if (arraySlice >= std::max(1u, desc.depth >> mipLevel))
+                    {
                         return;
+                    }
                     slice = {0, 0, arraySlice, layout.width, layout.height, arraySlice + 1};
                 }
                 const uint32_t subresource = D3D11CalcSubresource(mipLevel, volume ? 0 : arraySlice, desc.mipLevels);
                 const auto pitch = static_cast<UINT>(layout.rowBytes);
                 m_immediateContext->UpdateSubresource(d3dTex->GetD3D11Resource(), subresource,
-                                                      onePlane ? &slice : nullptr, data, pitch, pitch * layout.rows);
+                                                      onePlane ? &slice : nullptr, data, pitch,
+                                                      static_cast<UINT>(planeBytes));
             }
 
             IRHICommandList* D3D11Device::GetImmediateCommandList()
@@ -2757,14 +2787,24 @@ namespace Spark
                     return DXGI_FORMAT_R32_SINT;
                 case RHIVertexFormat::Int2:
                     return DXGI_FORMAT_R32G32_SINT;
+                case RHIVertexFormat::Int3:
+                    return DXGI_FORMAT_R32G32B32_SINT;
                 case RHIVertexFormat::Int4:
                     return DXGI_FORMAT_R32G32B32A32_SINT;
                 case RHIVertexFormat::UInt1:
                     return DXGI_FORMAT_R32_UINT;
+                case RHIVertexFormat::UInt2:
+                    return DXGI_FORMAT_R32G32_UINT;
+                case RHIVertexFormat::UInt3:
+                    return DXGI_FORMAT_R32G32B32_UINT;
+                case RHIVertexFormat::UInt4:
+                    return DXGI_FORMAT_R32G32B32A32_UINT;
                 case RHIVertexFormat::UNorm8x4:
                     return DXGI_FORMAT_R8G8B8A8_UNORM;
+                case RHIVertexFormat::SNorm8x4:
+                    return DXGI_FORMAT_R8G8B8A8_SNORM;
                 default:
-                    return DXGI_FORMAT_R32G32B32_FLOAT;
+                    return DXGI_FORMAT_UNKNOWN;
                 }
             }
 

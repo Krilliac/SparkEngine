@@ -473,6 +473,47 @@ def shield_dome_projector(kit):
                      collision="hull", collision_cap=COLLISION_CAP)
 
 
+def crystal_extractor(kit):
+    """An Azure mine headframe hoists an ore skip from a stepped octagonal shaft."""
+    stepped_base(kit, "Pit terrace", [(5.0, 4.0, 0.21), (4.61, 3.62, 0.21)])
+    flat(kit.ring("Shaft coping", 1.51, 1.16, 0.4, (0, 0, 0.62), "stone_dressed", 8))
+    flat(kit.ring("Pit safety rim", 1.49, 1.23, 0.08, (0, 0, 0.85), "azure_trim", 8))
+    axle = (0, HALF_PI, 0)
+    for side in (-1, 1):
+        x = side * 1.72
+        for end in (-1, 1):
+            y = end * 1.31
+            kit.box("Stone anchor", (0.88, 0.86, 0.53), (x, y, 0.66), "stone_dressed", bevel=0.05)
+            landmark_beam(kit, "Raking tower leg", (x, y, 0.72), (x, 0, 4.38), 0.28)
+            landmark_beam(kit, "Enamel facing", (x, y * 1.14, 0.98), (x, end * 0.29, 3.98),
+                          0.12, "azure_trim")
+        landmark_beam(kit, "Cross tie", (x, -0.81, 2.24), (x, 0.81, 2.24), 0.21)
+        kit.box("Pillow block", (0.69, 0.77, 0.64), (x, 0, 4.25), "stone_dressed", bevel=0.055)
+        kit.box("Bearing cap", (0.8, 0.92, 0.16), (x, 0, 4.6), "azure_trim", bevel=BEVEL)
+        flat(kit.ring("Flywheel", 0.74, 0.55, 0.19, (side * 2.19, 0, 4.26), "azure_trim", 16, axle))
+        for i in range(4):
+            kit.box("Flywheel spoke", (0.131, 1.31, 0.105), (side * 2.19, 0, 4.26), "iron",
+                    bevel=0.021, rotation=(math.pi * i / 4, 0, 0))
+        flat(kit.cylinder("Cable spool", 0.35, 0.54, (side * 0.79, 0, 4.26), "iron", 12, rotation=axle))
+        for j in (-1, 1):
+            flat(kit.cylinder("Spool flange", 0.46, 0.085, (side * 0.79 + j * 0.27, 0, 4.26),
+                              "azure_trim", 12, rotation=axle))
+        for y in (-0.31, 0.31):
+            landmark_beam(kit, "Lift chain", (side * 0.79, y, 4.26), (side * 0.79, y, 1.96), 0.071)
+    flat(kit.cylinder("Drive shaft", 0.175, 4.78, (0, 0, 4.26), "iron", 12, rotation=axle))
+    flat(kit.lathe("Ore skip", [(0.57, 1.17), (0.67, 1.27), (0.91, 2.01), (0.91, 2.11)],
+                   (0, 0, 0), "iron", 8))
+    for r, z in ((0.73, 1.33), (0.964, 2.06)):
+        flat(kit.ring("Skip band", r, r - 0.13, 0.12, (0, 0, z), "azure_trim", 8))
+    crystal(kit, "Keystone ore", 0.38, 1.69, (0, -0.18, 1.91), (0, -0.12, 0.3))
+    for i in range(6):
+        a = i * math.tau / 6
+        crystal(kit, "Rough ore", 0.24, 0.85 + (i % 3) * 0.19, (0.49 * math.cos(a), 0.49 * math.sin(a), 1.91),
+                (0, 0.31, a))
+    kit.export_asset("rts_crystal_extractor", triangle_budget=3500, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -491,20 +532,21 @@ def main():
     resource_node(kit)
     unit_marker(kit)
     for build in (refinery, defense_turret, harvester, unit_sentinel,
-                  orbital_uplink_citadel, heavy_war_factory, shield_dome_projector):
+                  orbital_uplink_citadel, heavy_war_factory, shield_dome_projector, crystal_extractor):
         build(kit)
     check_lod_limits(kit)
     kit.save_blend()
     kit.write_provenance()
-    layout = {"command_center": (11, -4, 0, 16), "barracks": (11, 5.6, 0, 20),
+    layout = {"command_center": (12.7, -4.5, 0, 16), "barracks": (11, 5.6, 0, 20),
               "resource_node": (0, 0, 0, 0), "rally_flag": (5.6, 4.8, 0, 0),
-              "unit_marker": (1.6, 6, 0, 0), "command_center_crimson": (-11, -4, 0, -16),
+              "unit_marker": (1.6, 6, 0, 0), "command_center_crimson": (-12.7, -4.5, 0, -16),
               "barracks_crimson": (-11, 5.6, 0, -20), "rally_flag_crimson": (-5.6, 4.8, 0, 0),
-              "refinery": (0, -6, 0, 0), "defense_turret": (3.6, 0.08, 0, 26),
+              "refinery": (3.15, -6, 0, 0), "defense_turret": (3.6, 0.08, 0, 26),
               "harvester": (-3.2, 1.8, 0, -25), "unit_sentinel": (1.6, 6, 0.05, 15),
               "rts_orbital_uplink_citadel": (0, 18, 0, 0),
               "rts_heavy_war_factory": (11.5, 18, 0, 0),
-              "rts_shield_dome_projector": (-11.5, 18, 0, 0)}
+              "rts_shield_dome_projector": (-11.5, 18, 0, 0),
+              "rts_crystal_extractor": (-2.61, -6.2, 0, -23)}
     studio_preview(kit, layout, 39, 4, (0.235, 0.285, 0.23))
 
 

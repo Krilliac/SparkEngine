@@ -48,7 +48,7 @@
       "directory": "GameModules/SparkGameFPS",
       "cmakeLists": true,
       "sourceDirectory": "GameModules/SparkGameFPS/Source",
-      "sourceFileCount": 84,
+      "sourceFileCount": 85,
       "moduleLocalContentState": "root-dependent",
       "releaseClassification": "shipping",
       "cmakeDeclarationParseError": false,
@@ -63,9 +63,9 @@
           "path": "Assets/Models",
           "buildDeclarationPresent": true,
           "exists": true,
-          "fileCount": 1005,
+          "fileCount": 1071,
           "integrityManifest": true,
-          "integrityCoveredFileCount": 1005
+          "integrityCoveredFileCount": 1071
         },
         {
           "path": "Assets/Scenes",

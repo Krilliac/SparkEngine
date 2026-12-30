@@ -62,6 +62,18 @@ namespace Spark
             virtual uint32_t GetWidth() const = 0;
             virtual uint32_t GetHeight() const = 0;
             virtual uint32_t GetCurrentBufferIndex() const = 0;
+
+            // On the render thread, compare immediately before and after a failed Resize.
+            // An unchanged extent does not guarantee that the old wrappers still exist.
+            [[nodiscard]] uint32_t GetDestructiveResizeCount() const noexcept { return m_destructiveResizes; }
+
+          protected:
+            // A backend that can return false after retiring views calls this once, just
+            // before releasing them. Pure validation failures must leave the count alone.
+            void MarkDestructiveResize() noexcept { ++m_destructiveResizes; }
+
+          private:
+            uint32_t m_destructiveResizes = 0;
         };
 
         /**

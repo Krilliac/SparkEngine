@@ -16,6 +16,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Spark
@@ -52,6 +53,10 @@ namespace Spark
         template <typename T> bool Freeze(T& value)
         {
             static_assert(std::is_trivially_copyable_v<T>, "Freeze<T> requires trivially copyable type");
+            if (m_error || m_tagMismatch)
+            {
+                return false;
+            }
             if (m_mode == Mode::Write)
             {
                 const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
@@ -80,6 +85,10 @@ namespace Spark
         template <typename T> bool FreezeLegacy(T& value, size_t savedSize)
         {
             static_assert(std::is_trivially_copyable_v<T>, "FreezeLegacy<T> requires trivially copyable type");
+            if (m_error || m_tagMismatch)
+            {
+                return false;
+            }
             if (m_mode == Mode::Write)
             {
                 const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
@@ -96,7 +105,9 @@ namespace Spark
                 const size_t readAmount = (std::min)(savedSize, sizeof(T));
                 std::memset(&value, 0, sizeof(T));
                 if (readAmount > 0)
+                {
                     std::memcpy(&value, m_data.data() + m_readPos, readAmount);
+                }
                 m_readPos += savedSize;
                 return true;
             }
@@ -120,7 +131,9 @@ namespace Spark
                 }
                 uint32_t len = static_cast<uint32_t>(tag.size());
                 if (!Freeze(len))
+                {
                     return false;
+                }
                 const auto* bytes = reinterpret_cast<const uint8_t*>(tag.data());
                 m_data.insert(m_data.end(), bytes, bytes + len);
                 return true;
@@ -129,7 +142,9 @@ namespace Spark
             {
                 uint32_t len = 0;
                 if (!Freeze(len))
+                {
                     return false;
+                }
                 if (len > kMaxTagLength || m_readPos > m_data.size() ||
                     static_cast<size_t>(len) > m_data.size() - m_readPos)
                 {
@@ -163,7 +178,9 @@ namespace Spark
                 }
                 uint32_t len = static_cast<uint32_t>(value.size());
                 if (!Freeze(len))
+                {
                     return false;
+                }
                 const auto* bytes = reinterpret_cast<const uint8_t*>(value.data());
                 m_data.insert(m_data.end(), bytes, bytes + len);
             }
@@ -171,7 +188,9 @@ namespace Spark
             {
                 uint32_t len = 0;
                 if (!Freeze(len))
+                {
                     return false;
+                }
                 if (len > kMaxStringLength || m_readPos > m_data.size() ||
                     static_cast<size_t>(len) > m_data.size() - m_readPos)
                 {
@@ -251,7 +270,9 @@ namespace Spark
         void RegisterSubsystem(IFreezable* subsystem)
         {
             if (subsystem)
+            {
                 m_subsystems.push_back(subsystem);
+            }
         }
 
         /**
@@ -259,24 +280,36 @@ namespace Spark
          *
          * Inserts a version header and tag markers between each subsystem
          * for deserialization validation.
+         * @return An empty buffer if any part of the snapshot cannot be written.
          */
         std::vector<uint8_t> FreezeAll()
         {
+            if (m_subsystems.size() > kMaxSubsystemCount)
+            {
+                return {};
+            }
             FreezeBuffer buffer(FreezeBuffer::Mode::Write);
 
             uint32_t version = m_saveVersion;
-            buffer.Freeze(version);
-
             uint32_t count = static_cast<uint32_t>(m_subsystems.size());
-            buffer.Freeze(count);
+            if (!buffer.Freeze(version) || !buffer.Freeze(count))
+            {
+                return {};
+            }
 
             for (auto* sub : m_subsystems)
             {
-                buffer.FreezeTag(sub->GetFreezeTag());
-                sub->Freeze(buffer);
+                const char* tag = sub->GetFreezeTag();
+                if (!tag || !buffer.FreezeTag(tag) || !sub->Freeze(buffer) || buffer.HasError())
+                {
+                    return {};
+                }
             }
 
-            buffer.FreezeTag("END");
+            if (!buffer.FreezeTag("END"))
+            {
+                return {};
+            }
             return buffer.GetData();
         }
 
@@ -285,32 +318,47 @@ namespace Spark
         /**
          * @brief Restore all registered subsystems from a binary buffer.
          *
+         * Subsystems restore in registration order. A callback failure stops
+         * the restore but cannot roll back an earlier subsystem's changes.
          * @return true if all subsystems thawed successfully with valid tags.
          */
         bool ThawAll(const std::vector<uint8_t>& data)
         {
-            FreezeBuffer buffer(FreezeBuffer::Mode::Read, data);
+            // Reject a missing or truncated footer before invoking stateful subsystem callbacks.
+            FreezeBuffer footer(FreezeBuffer::Mode::Write);
+            if (!footer.FreezeTag("END") || data.size() < footer.GetSize() ||
+                !std::equal(footer.GetData().rbegin(), footer.GetData().rend(), data.rbegin()))
+            {
+                return false;
+            }
+            // Keep the terminator out of the payload. A short last field must not
+            // consume the tag's length prefix and overwrite the destination.
+            const auto payloadEnd = data.end() - static_cast<std::vector<uint8_t>::difference_type>(footer.GetSize());
+            FreezeBuffer buffer(FreezeBuffer::Mode::Read, std::vector<uint8_t>(data.begin(), payloadEnd));
 
             uint32_t version = 0;
             if (!buffer.Freeze(version) || version != m_saveVersion)
+            {
                 return false;
+            }
 
             uint32_t count = 0;
-            if (!buffer.Freeze(count) || count > kMaxSubsystemCount)
+            if (!buffer.Freeze(count) || count > kMaxSubsystemCount || count != m_subsystems.size())
+            {
                 return false;
-
-            if (count != static_cast<uint32_t>(m_subsystems.size()))
-                return false;
+            }
 
             for (auto* sub : m_subsystems)
             {
-                if (!buffer.FreezeTag(sub->GetFreezeTag()))
+                const char* tag = sub->GetFreezeTag();
+                if (!tag || !buffer.FreezeTag(tag) || !sub->Freeze(buffer) || buffer.HasError() ||
+                    buffer.HasTagMismatch())
+                {
                     return false;
-                if (!sub->Freeze(buffer))
-                    return false;
+                }
             }
 
-            return buffer.FreezeTag("END") && !buffer.HasError();
+            return buffer.GetReadPosition() == buffer.GetSize();
         }
 
         uint32_t GetSaveVersion() const { return m_saveVersion; }

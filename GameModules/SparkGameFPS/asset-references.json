@@ -58,6 +58,24 @@
       "provenanceRule": "fps-blender-kit"
     },
     {
+      "path": "Assets/Models/FPS/Kit/fps_armory_supply_gantry.obj",
+      "sha256": "0b1e7fb62e6059a01a191f7a0d147b815569be2085cc48b9b146d428d9a2fe15",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "fps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/FPS/Kit/fps_range_target_carousel.obj",
+      "sha256": "77757d45b4d86723d7ee97b7f600b0369df4e6fcc01baac95af2f0dcc685441b",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "fps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/FPS/Kit/fps_tactical_command_bunker.obj",
+      "sha256": "ede9e2b1841fa26ba3e6120cbc6414b89fcfefb22454fc8c1fe921de1ac27bfa",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "fps-blender-kit"
+    },
+    {
       "path": "Assets/Models/FPS/Kit/radar_terminal.obj",
       "sha256": "06cd9b1764bfddf2ce06d927313122733eebc9fa41c41082ff6a58a5f8fb602b",
       "kind": "training-kit static mesh (OBJ)",

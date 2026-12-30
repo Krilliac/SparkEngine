@@ -383,6 +383,48 @@ def twin_aa_turret_emplacement(kit):
                      collision="hull", collision_cap=COLLISION_CAP)
 
 
+def field_power_turbine(kit):
+    """A deployable ducted turbine on a folding cradle with a field battery and cable reels."""
+    kit.box("Skid platform", (4.6, 3.0, 0.28), (0, 0, 0.14), "composite", bevel=0.07)
+    kit.box("Battery housing", (3.1, 1.91, 1.03), (0, 0, 0.78), "olive", bevel=0.12)
+    kit.box("Inverter panel", (2.69, 0.12, 0.73), (0, 0.95, 0.8), "night", bevel=0.04)
+    stencil_id(kit, "Inverter serial", -0.82, 1.015, 0.87, "orange", 2.4)
+    for i in range(7):
+        kit.box("Radiator slat", (0.084, 0.17, 0.51), (-0.24 + 0.215 * i, 1.02, 0.81),
+                "steel", bevel=0.018, rotation=(0, 0.24, 0))
+    axis = (HALF_PI, 0, 0)
+    for side in (-1, 1):
+        x = side * 1.89
+        for y in (-1.04, 1.04):
+            kit.box("Outrigger boot", (0.62, 0.61, 0.33), (x, y, 0.43), "night", bevel=0.052)
+            structural_member(kit, "Cradle strut", (x, y, 0.49), (x, 0, 3.5), 0.14)
+            structural_member(kit, "Hydraulic sleeve", (x, y, 0.5), (x, y * 0.65, 1.55), 0.204, "olive")
+        kit.cylinder("Cable drum", 0.36, 0.9, (x, 0, 0.78), "night", 12, rotation=axis)
+        for y in (-0.46, 0.46):
+            kit.cylinder("Reel flange", 0.41, 0.08, (x, y, 0.78), "orange", 12, rotation=axis)
+        kit.cylinder("Tilt pivot", 0.29, 0.67, (side * 1.952, 0, 3.6), "orange", 12,
+                     rotation=(0, HALF_PI, 0))
+    centre = (0, 0, 3.92)
+    kit.ring("Armoured nacelle", 2.04, 1.8, 0.86, centre, "olive", 36, axis)
+    kit.ring("Intake lip", 2.08, 1.87, 0.12, (0, 0.44, 3.92), "night", 36, axis)
+    kit.ring("Clearance stripe", 1.91, 1.79, 0.056, (0, 0.497, 3.92), "orange", 36, axis)
+    for i in range(9):
+        a = math.tau * i / 9
+        kit.extrude(f"Swept impeller blade {i}", [(-0.11, 0.37), (0.2, 0.37), (0.46, 0.98),
+                                                 (0.43, 1.61), (0.015, 1.71), (-0.17, 1.55), (0.02, 1.01)],
+                    0.16, centre, "steel", bevel=0.028, rotation=(0, a, 0))
+        if i % 3 == 0:
+            structural_member(kit, "Stator spar", (0, -0.36, 3.92),
+                              (1.89 * math.sin(a), -0.36, 3.92 + 1.89 * math.cos(a)), 0.105, "night")
+        kit.box("Nacelle latch", (0.205, 0.89, 0.12), (2.02 * math.sin(a), 0, 3.92 + 2.02 * math.cos(a)),
+                "composite", bevel=0.02, rotation=(0, a, 0))
+    kit.cylinder("Generator hub", 0.49, 0.94, centre, "night", 18, rotation=axis)
+    kit.lathe("Safety spinner", [(0.44, 0.43), (0.44, 0.53), (0.26, 0.79), (0.13, 0.85)],
+              centre, "orange", 18, rotation=(-HALF_PI, 0, 0))
+    kit.export_asset("tf_field_power_turbine", triangle_budget=4600, lod_ratio=0.36,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -396,7 +438,7 @@ def main():
     kit.blend_path = kit.art_dir / "mmofps_kit.blend"
     for build in (supply_drop_pod, deployable_barricade, comms_relay, vehicle_pad,
                   outpost_bunker, defense_turret, energy_barrier, field_rover,
-                  phased_radar_array, dropship_landing_beacon_pad, twin_aa_turret_emplacement):
+                  phased_radar_array, dropship_landing_beacon_pad, twin_aa_turret_emplacement, field_power_turbine):
         build(kit)
     check_lod_limits(kit)
     kit.save_blend()
@@ -407,7 +449,8 @@ def main():
               "energy_barrier": (-4.61, 4.12, 0, -22), "field_rover": (0.51, 2.51, 0.18, -29),
               "tf_phased_radar_array": (-6.5, -8, 0, -10),
               "tf_dropship_landing_beacon_pad": (5.2, -7.2, 0, 0),
-              "tf_twin_aa_turret_emplacement": (-8.7, 2.4, 0, 33)}
+              "tf_twin_aa_turret_emplacement": (-8.7, 2.4, 0, 33),
+              "tf_field_power_turbine": (12.25, 1, 0, 11)}
     studio_preview(kit, layout, 25, 12, (0.32, 0.3, 0.26))
 
 

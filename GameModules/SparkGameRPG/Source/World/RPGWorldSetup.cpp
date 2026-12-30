@@ -278,11 +278,10 @@ namespace RPG
         };
 
         // Main showcase camera framed so the 3D diorama sits clearly on the center/right beside the RPG HUD.
-        const float cameraPosition[3] = {-6.5f, 8.2f, -18.0f};
-        const float cameraRotation[3] = {9.78f, 15.98f, 0.0f};
         const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
         m_showcaseCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(
-            *world, "RPG_ShowcaseCamera", cameraPosition, cameraRotation, 55.0f, 0.2f, 500.0f);
+            *world, "RPG_ShowcaseCamera", RPGLandmarks::CameraPosition.data(), RPGLandmarks::CameraRotation.data(),
+            RPGLandmarks::CameraFov, RPGLandmarks::CameraNear, RPGLandmarks::CameraFar);
         // The SDK may reuse a host camera; only a newly created camera belongs to this showcase.
         if (m_showcaseCameraEntity != UINT32_MAX &&
             std::find(existingCameras.begin(), existingCameras.end(), m_showcaseCameraEntity) == existingCameras.end())
@@ -335,10 +334,13 @@ namespace RPG
         }
 
         // Warm forge, cool copper colonnade and blue stone skyline form three depth layers.
-        for (const auto& prop : RPGLandmarks::Layout)
+        for (const auto& prop : RPGLandmarks::Showcase)
         {
-            spawnMesh(prop.name, prop.path, {prop.x, prop.y, prop.z}, {0, prop.yaw, 0},
-                      {prop.scale, prop.scale, prop.scale}, {prop.r, prop.g, prop.b, 1}, prop.emissive);
+            if (RPGLandmarks::IsValid(prop))
+            {
+                spawnMesh(prop.name, prop.path, {prop.x, prop.y, prop.z}, {0, prop.yaw, 0},
+                          {prop.scale, prop.scale, prop.scale}, {prop.r, prop.g, prop.b, 1}, prop.emissive);
+            }
         }
 
         // Hero silhouette (royal blue tunic + gold crown/helm).

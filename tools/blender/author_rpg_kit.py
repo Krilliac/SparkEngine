@@ -536,6 +536,70 @@ def blacksmith_forge_hearth(kit):
                      collision_cap=COLLISION_CAP)
 
 
+def harvest_windmill(kit):
+    """Tapered slate mill with a timber gallery and four reefed, flame-tipped sails."""
+    flat(kit.lathe("Battered mill tower", [(2.06, 0), (2.06, 0.24), (1.86, 0.38), (1.68, 2.48),
+                                          (1.5, 2.78), (1.24, 5.94), (1.34, 6.08)],
+                   (0, 0, 0), "stone", segments=12, rotation=(0, 0, math.pi / 12)))
+    kit.box("Loading step", (1.78, 0.78, 0.2), (0, 2.0, 0.1), "stone", BEVEL)
+    kit.extrude("Mill door", [(-0.58, 0), (0.58, 0), (0.58, 1.33), (0.41, 1.74),
+                              (0, 1.91), (-0.41, 1.74), (-0.58, 1.33)],
+                0.25, (0, 1.77, 0.2), "timber", SMALL_BEVEL)
+    kit.arch("Dressed door arch", 0.56, 0.75, 0.38, (0, 1.77, 1.53), "thatch", segments=8, leg_height=1.33)
+    for z in (0.54, 1.42):
+        kit.box("Hinge strap", (1.06, 0.06, 0.11), (0, 1.91, z), "iron", 0.014)
+    flat(kit.torus("Door pull", 0.1, 0.022, (-0.32, 1.96, 1.0), "brass", 10, 4, (math.pi / 2, 0, 0)))
+
+    flat(kit.ring("Gallery deck", 2.43, 1.32, 0.22, (0, 0, 2.54), "timber", segments=12))
+    flat(kit.ring("Handrail", 2.4, 2.25, 0.13, (0, 0, 3.5), "thatch", segments=12))
+    for i in range(12):
+        angle = math.tau * i / 12
+        x, y = math.cos(angle), math.sin(angle)
+        kit.box("Bracket", (0.17, 0.16, 1.06), (1.96*x, 1.96*y, 2.06), "timber", SMALL_BEVEL,
+                rotation=(0, 0.8, angle))
+        kit.box("Baluster", (0.14, 0.14, 0.96), (2.31*x, 2.31*y, 3.06), "timber", SMALL_BEVEL,
+                rotation=(0, 0, angle))
+        kit.box("Upper stave", (0.16, 0.16, 3.55), (1.41*x, 1.41*y, 4.38), "timber", SMALL_BEVEL,
+                rotation=(0, -0.083, angle))
+        if i % 2 == 0:
+            bay = angle + math.pi / 12
+            kit.box("Amber casement", (0.42, 0.1, 0.77), (1.33*math.cos(bay), 1.33*math.sin(bay), 4.7),
+                    "flame", SMALL_BEVEL, rotation=(0, 0, bay - math.pi / 2))
+    flat(kit.lathe("Mill cap", [(1.35, 5.86), (1.51, 5.98), (1.49, 6.65), (1.69, 6.73)],
+                   (0, 0, 0), "timber", segments=12))
+    flat(kit.lathe("Layered thatch", [(1.95, 6.66), (1.9, 6.82), (1.38, 7.2), (1.48, 7.2),
+                                      (1.44, 7.33), (0.89, 7.72), (0.98, 7.72), (0.93, 7.85), (0.14, 8.36)],
+                   (0, 0, 0), "thatch", segments=12))
+    flat(kit.lathe("Roof spike", [(0.27, 8.23), (0.29, 8.37), (0.13, 8.51), (0.04, 8.89)],
+                   (0, 0, 0), "brass", segments=8))
+
+    # Keep the entire rotor in front of the handrail. The linen flares toward the tip,
+    # with exposed cross-battens at the root so the negative spaces survive at a distance.
+    hub = 6.21
+    axle = (math.pi / 2, 0, 0)
+    flat(kit.cylinder("Windshaft", 0.25, 1.66, (0, 2.02, hub), "iron", segments=10, rotation=axle))
+    for blade in range(4):
+        angle = math.radians(36 + 90 * blade)
+        axis = (0, angle, 0)
+        x, z = math.sin(angle), math.cos(angle)
+        kit.box("Sail spar", (0.17, 0.17, 3.97), (1.99*x, 2.66, hub + 1.99*z), "timber", SMALL_BEVEL,
+                rotation=axis)
+        kit.extrude("Linen sail", [(0, 1.35), (0.66, 1.35), (1.0, 3.92), (0, 3.92)],
+                    0.07, (0, 2.64, hub), "thatch", rotation=axis)
+        kit.extrude("Dyed sail hem", [(0, 3.42), (0.94, 3.42), (0.99, 3.8), (0, 3.8)],
+                    0.085, (0, 2.64, hub), "flame", rotation=axis)
+        for j in range(7):
+            radius = 0.91 + j * 0.5
+            width = 0.64 + 0.074 * j
+            offset = width / 2 - 0.12
+            kit.box("Sail batten", (width, 0.09, 0.07),
+                    (radius*x + offset*z, 2.71, hub + radius*z - offset*x), "endgrain", rotation=axis)
+    flat(kit.cylinder("Hub collar", 0.49, 0.28, (0, 2.74, hub), "iron", segments=12, rotation=axle))
+    flat(kit.cylinder("Hub sun", 0.34, 0.18, (0, 2.93, hub), "brass", segments=8, rotation=axle))
+    kit.export_asset("rpg_harvest_windmill", triangle_budget=4000, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -553,7 +617,8 @@ def render_preview(path):
 
     # Workbench looks toward -Y. Positive X appears on the left of frame.
     layout = {
-        "rpg_citadel_gatehouse": (0, -7, 0, 0), "rpg_sunspire_gazebo": (-6.65, -3.2, 0, -13),
+        "rpg_harvest_windmill": (9.45, -8.1, 0, 14),
+        "rpg_citadel_gatehouse": (0, -8, 0, 0), "rpg_sunspire_gazebo": (-7.1, -3.2, 0, -13),
         "rpg_blacksmith_forge_hearth": (5.84, 1.32, 0, 26),
         "village_cottage": (5.02, -3.15, 0, 17), "dungeon_arch": (1.12, -2.4, 0, -6),
         "wall_sconce": (2.34, -2.08, 1.2, -6), "village_well": (-4.75, 1.0, 0, -19),
@@ -581,8 +646,8 @@ def render_preview(path):
     camera_data.lens = 35
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0.3, 18.85, 7.8)
-    camera.rotation_euler = (math.radians(78), 0.0, math.pi)
+    camera.location = (1.8, 21.9, 8.9)
+    camera.rotation_euler = (math.radians(76.5), 0.0, math.pi)
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -620,7 +685,7 @@ def main():
     kit.blend_path = kit.art_dir / "rpg_kit.blend"
     for build in (village_well, quest_signpost, treasure_chest, wall_sconce, barrel,
                   dungeon_arch, hearth_brazier, oath_altar, village_cottage,
-                  citadel_gatehouse, sunspire_gazebo, blacksmith_forge_hearth):
+                  citadel_gatehouse, sunspire_gazebo, blacksmith_forge_hearth, harvest_windmill):
         build(kit)
     check_lod_limits(kit)
     # Batch assets carry their explicit preview.png and need no desktop file thumbnail.

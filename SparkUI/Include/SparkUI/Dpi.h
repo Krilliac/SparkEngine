@@ -40,7 +40,9 @@ namespace Spark::Ui
         }
         if (std::isfinite(horizontalDpi) && horizontalDpi > 0.0f)
         {
-            return horizontalDpi / 96.0f;
+            const float scale = horizontalDpi / 96.0f;
+            // Subnormal display data can underflow during division. Preserve the positive-scale contract.
+            return scale > 0.0f ? scale : 1.0f;
         }
         return 1.0f;
     }

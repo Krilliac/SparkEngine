@@ -94,6 +94,30 @@
       "provenanceRule": "rts-blender-kit"
     },
     {
+      "path": "Assets/Models/RTS/Kit/rts_crystal_extractor.obj",
+      "sha256": "27e0eb1a380b83e330606d3303a6e251f00af1b44aedd7975b4318facafcb67f",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rts-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RTS/Kit/rts_heavy_war_factory.obj",
+      "sha256": "38035e8f0e7b05be33c45d3bd38d34c3cd6e4b6d2b742abbb43899f80c34dee0",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rts-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RTS/Kit/rts_orbital_uplink_citadel.obj",
+      "sha256": "231ad072c2d1a6b7864ba51a429964986412a67b1df05ee518dae6b5607aa94b",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rts-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RTS/Kit/rts_shield_dome_projector.obj",
+      "sha256": "3247ca5b8e8f7aea6495661e3665cab21df2caa064c0c777d96e027600621867",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rts-blender-kit"
+    },
+    {
       "path": "Assets/Models/RTS/Kit/unit_marker.obj",
       "sha256": "b74f0b855834278e0ac280b5a5218187647e28ff003253a67ac018088a539cf1",
       "kind": "Blender kit prop (OBJ + MTL)",

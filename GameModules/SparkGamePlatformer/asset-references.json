@@ -70,6 +70,30 @@
       "provenanceRule": "platformer-blender-kit"
     },
     {
+      "path": "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge.obj",
+      "sha256": "bbdfff9d179d4e276987265d551cb5db017b275a51d2d196daabfeb0a5cf1cbd",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "platformer-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Platformer/Kit/platformer_crystal_bell_tower.obj",
+      "sha256": "cb6ae1057b9efebf65ee684e5f726ae51f60d50a1c4640691fbe298b46f5e7ee",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "platformer-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Platformer/Kit/platformer_spring_launcher_pad.obj",
+      "sha256": "e6f9a0591206cf0c08977a315d3b7343c1ddb69c66881e45f89fd2daa1c615c2",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "platformer-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Platformer/Kit/platformer_windmill_lift.obj",
+      "sha256": "933f471f972736257de0bea7a712dc163915f9d9cd393d53af89ef884db26c3d",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "platformer-blender-kit"
+    },
+    {
       "path": "Assets/Models/Platformer/Kit/spike_hazard.obj",
       "sha256": "172220308de5b712bd19bbfdd1efd57266358fe237087cf07558aabb8ef4f93f",
       "kind": "spike pit hazard tile mesh (OBJ + MTL)",

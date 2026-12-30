@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -30,7 +31,7 @@ namespace Spark::Ui
     /// @param measure Width of a UTF-8 string in the caller's units; must grow with the string.
     /// @return @p text unchanged when it fits; otherwise the longest shortening that fits, cut only at
     ///         UTF-8 code point boundaries (Middle keeps half the kept code points from each end);
-    ///         empty when not even the ellipsis fits.
+    ///         empty when not even the ellipsis fits or the width/measurement is invalid.
     /// @details ImGui-free and pure, so it is testable with any measure. Allocates the result string;
     ///          O(log n) measure calls.
     inline std::string FitTextToWidth(std::string_view text, float maxWidth,
@@ -38,10 +39,24 @@ namespace Spark::Ui
                                       EllipsisPosition where = EllipsisPosition::Middle,
                                       std::string_view ellipsis = "\xe2\x80\xa6")
     {
-        if (!measure || measure(text) <= maxWidth)
+        if (!measure || !std::isfinite(maxWidth) || maxWidth < 0.0f)
+        {
+            return {};
+        }
+        const float fullWidth = measure(text);
+        if (!std::isfinite(fullWidth) || fullWidth < 0.0f)
+        {
+            return {};
+        }
+        if (fullWidth <= maxWidth)
         {
             return std::string(text);
         }
+        const auto fitsText = [&](std::string_view candidate)
+        {
+            const float width = measure(candidate);
+            return std::isfinite(width) && width >= 0.0f && width <= maxWidth;
+        };
         std::vector<std::size_t> bounds;
         bounds.reserve(text.size() + 1);
         for (std::size_t i = 0; i < text.size(); ++i)
@@ -59,13 +74,15 @@ namespace Spark::Ui
             const std::size_t tail = kept - head;
             const std::size_t tailStart = bounds[codePoints - tail];
             std::string out;
-            out.reserve(bounds[head] + ellipsis.size() + (text.size() - tailStart));
-            out.append(text.substr(0, bounds[head]));
+            // A stray leading continuation byte is not part of any retained code point.
+            const auto headBytes = bounds[head] - bounds.front();
+            out.reserve(headBytes + ellipsis.size() + (text.size() - tailStart));
+            out.append(text.substr(bounds.front(), headBytes));
             out.append(ellipsis);
             out.append(text.substr(tailStart));
             return out;
         };
-        const auto fits = [&](std::size_t kept) { return measure(shorten(kept)) <= maxWidth; };
+        const auto fits = [&](std::size_t kept) { return fitsText(shorten(kept)); };
         if (!fits(0))
         {
             return {};

@@ -56,6 +56,7 @@ namespace Spark::RHI::Vulkan
         VkDescriptorPool pool = VK_NULL_HANDLE;
         uint32_t allocatedSets = 0;
         uint32_t maxSets = 0;
+        bool ready = false; ///< A failed reset blocks allocation until a later successful reset.
     };
 
     /**
@@ -92,7 +93,7 @@ namespace Spark::RHI::Vulkan
         // Per-frame descriptor pool management
         // ====================================================================
 
-        /// @brief Reset the current frame's descriptor pool. Call at frame start.
+        /// @brief Reset the current frame's descriptor pool. Caller waits for this frame's GPU work first.
         void BeginFrame(uint32_t frameIndex);
 
         /// @brief Allocate a descriptor set from the current frame's pool.
@@ -102,7 +103,8 @@ namespace Spark::RHI::Vulkan
         // Batched descriptor writes
         // ====================================================================
 
-        /// @brief Own descriptor arrays until FlushWrites. Extension-chain writes are consumed immediately.
+        /// @brief Own descriptor arrays until FlushWrites. Reject missing payloads and empty writes.
+        /// Extension-chain writes are consumed immediately on the recording thread.
         void QueueWrite(const VkWriteDescriptorSet& write);
 
         /// @brief Flush all queued writes in a single vkUpdateDescriptorSets call.

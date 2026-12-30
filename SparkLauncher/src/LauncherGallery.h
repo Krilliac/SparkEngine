@@ -158,10 +158,30 @@ namespace SparkLauncher
     {
         Up,
         Down,
+        Home,
+        End,
         Activate,
         Cancel,
         FocusSearch
     };
+
+    /// Borrowed frame facts copied by value. Any thread, trivial copy/move, no allocation or shared state.
+    struct GalleryKeyboardContext
+    {
+        bool focused = false;
+        bool popupOpen = false;
+        bool searching = false;
+        bool textInput = false;
+        bool itemActive = false;
+        bool modifierHeld = false;
+    };
+
+    /// UI-thread callers sample ImGui first. Pure, allocation-free policy retains no input references.
+    [[nodiscard]] inline bool CanNavigateGallery(GalleryKeyboardContext context) noexcept
+    {
+        return context.focused && !context.popupOpen && !context.modifierHeld &&
+               (context.searching || (!context.textInput && !context.itemActive));
+    }
 
     /**
      * @brief Owning value state for the visible gallery. UI thread when used by LauncherApp.
@@ -211,6 +231,12 @@ namespace SparkLauncher
                 {
                     ++selected;
                 }
+                break;
+            case GalleryCommand::Home:
+                selected = last < 0 ? -1 : 0;
+                break;
+            case GalleryCommand::End:
+                selected = last;
                 break;
             case GalleryCommand::Activate:
                 return selected >= 0 && selected <= last;

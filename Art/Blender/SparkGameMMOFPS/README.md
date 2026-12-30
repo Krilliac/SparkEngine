@@ -10,6 +10,9 @@ nonce and lifetime probe. `TFSanctuaryDecor` still places the logistics kit east
 These props add no vehicle simulation, collision bodies or spawn points.
 The twin autocannons cover the approach. An illuminated landing apron and a high radar dish mark the logistics yard.
 
+A ducted field turbine marks the eastern edge of the yard. On world or camera changes,
+the outpost log compares live owned entities with tracked IDs, including any outpost camera.
+
 ## Mesh inventory
 
 | Asset | Width × height × depth (m) | Triangles / budget | LOD1 | Collision / cap |
@@ -25,6 +28,7 @@ The twin autocannons cover the approach. An illuminated landing apron and a high
 | `tf_phased_radar_array` | 4.8 × 5.818 × 4.8 | 3024 / 6500 | 1024 | hull, 180 / 200 |
 | `tf_dropship_landing_beacon_pad` | 8.56 × 1.32 × 9.2 | 1776 / 4200 | 590 | hull, 126 / 200 |
 | `tf_twin_aa_turret_emplacement` | 4.8 × 3.843 × 5.845 | 1644 / 4700 | 558 | hull, 142 / 200 |
+| `tf_field_power_turbine` | 4.6 × 6 × 3 | 3524 / 4600 | 1264 | hull, 198 / 200 |
 
 ## Authoring and validation
 

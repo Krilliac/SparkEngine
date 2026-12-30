@@ -19,6 +19,13 @@ namespace Spark::Net
 
     void SubTickInputBuffer::RecordInput(const SubTickInputSample& sample)
     {
+        // Reject invalid sort keys and payloads before consuming a sequence number.
+        const auto& aim = sample.aimDirection;
+        if (!std::isfinite(sample.tickFraction) || !std::isfinite(sample.timestamp) || !std::isfinite(aim.x) ||
+            !std::isfinite(aim.y) || !std::isfinite(aim.z))
+        {
+            return;
+        }
         SubTickInputSample recorded = sample;
 
         // Assign sequence number if not already set
@@ -84,7 +91,7 @@ namespace Spark::Net
         uint32_t /*tickNumber*/, float tickDuration,
         std::function<void(const SubTickInputSample&, float exactTime)> handler) const
     {
-        if (!handler || m_samples.empty())
+        if (!handler || m_samples.empty() || !std::isfinite(tickDuration))
         {
             return;
         }

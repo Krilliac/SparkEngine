@@ -142,6 +142,19 @@ namespace Terrafront
 
         bool IsBuilt() const { return m_built; }
         size_t EntityCount() const { return m_entities.size(); }
+        // Game-thread snapshot, allocation-free. The lifetime flag guards the non-owning World pointer.
+        // Includes a camera only while its nonce probe still belongs to this showcase.
+        size_t OwnedEntityCount() const
+        {
+            if (!m_showcaseWorld || !m_showcaseWorldAlive || !*m_showcaseWorldAlive || m_showcaseNonce == 0)
+            {
+                return 0;
+            }
+            return static_cast<size_t>(std::count_if(m_entities.begin(), m_entities.end(), [this](uint32_t id)
+            {
+                return IsOwnedEntityValid(*m_showcaseWorld, id);
+            }));
+        }
         uint32_t CameraEntity() const { return m_cameraEntity; }
         ::World* OwningWorld() const { return m_showcaseWorld; }
 
@@ -307,6 +320,8 @@ namespace Terrafront
                       {271.5f, kPadY + 0.06f, 3813.5f}, -135, {1.18f, 1.18f, 1.18f}, {0.42f, 0.83f, 1, 1}, 0.16f);
             spawnProp("TF_Outpost_PhasedRadar", "Assets/Models/MMOFPS/Kit/tf_phased_radar_array.obj",
                       {254, kPadY + 0.05f, 3846}, -137, {2.5f, 2.5f, 2.5f}, {0.72f, 0.89f, 1, 1}, 0.11f);
+            spawnProp("TF_Outpost_FieldPowerTurbine", "Assets/Models/MMOFPS/Kit/tf_field_power_turbine.obj",
+                      {279.0f, kPadY + 0.05f, 3844.0f}, -125.0f, {1, 1, 1}, {1, 1, 1, 1});
             spawnProp("TF_Outpost_KitCommandBunker", "Assets/Models/MMOFPS/Kit/outpost_bunker.obj",
                       {236.0f, kPadY + 0.05f, 3842.0f}, -155.0f, {1.8f, 1.8f, 1.8f}, {0.86f, 0.94f, 0.72f, 1.0f});
             spawnProp("TF_Outpost_KitTurretWest", "Assets/Models/MMOFPS/Kit/defense_turret.obj",

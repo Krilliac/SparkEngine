@@ -263,6 +263,46 @@ def armory_supply_gantry(kit):
                      collision="hull", collision_cap=COLLISION_CAP)
 
 
+def range_target_carousel(kit):
+    """A three-position rotary drill with staggered steel gongs and a protected drive."""
+    kit.lathe("Carousel footing", [(1.86, 0), (1.9, 0.05), (1.9, 0.2), (1.79, 0.28),
+                                   (1.68, 0.28), (1.68, 0.34)], (0, 0, 0), "concrete", 24)
+    kit.ring("Guide track", 1.58, 1.28, 0.09, (0, 0, 0.37), "gunmetal", 32)
+    for i in range(24):
+        a = math.tau * i / 24
+        kit.box("Exclusion band", (0.26, 0.15, 0.026), (-1.75 * math.sin(a), 1.75 * math.cos(a), 0.29),
+                "hazard" if i % 2 == 0 else "gunmetal_paint", rotation=(0, 0, a + 0.29))
+    kit.lathe("Rotary gearbox", [(0.86, 0.34), (0.86, 0.55), (0.58, 0.64), (0.58, 0.84),
+                                  (0.43, 0.97), (0.43, 1.42), (0.3, 1.55)], (0, 0, 0), "gunmetal", 16)
+    kit.ring("Drive belt", 0.59, 0.51, 0.095, (0, 0, 0.73), "hazard", 16)
+    kit.cylinder("Warning mast", 0.084, 1.41, (0, 0, 2.2), "gunmetal", 10)
+    kit.cylinder("Rotating beacon", 0.16, 0.3, (0, 0, 3.02), "signal", 12)
+    kit.cylinder("Beacon visor", 0.19, 0.06, (0, 0, 3.17), "hazard", 12)
+    for i, height in enumerate((1.62, 2.43, 2.03)):
+        a = i * math.tau / 3
+        radial = Vector((-math.sin(a), math.cos(a), 0))
+        arm = (0, 0, a)
+        face = (HALF_PI, 0, a)
+        foot = radial * 1.41
+        centre = foot + Vector((0, 0, height))
+        kit.box("Spoke", (0.29, 1.21, 0.18), radial * 0.91 + Vector((0, 0, 0.59)), "gunmetal",
+                bevel=0.03, rotation=arm)
+        kit.box("Roller shoe", (0.52, 0.34, 0.38), foot + Vector((0, 0, 0.6)), "hazard",
+                bevel=0.04, rotation=arm)
+        structural_beam(kit, "Plate stem", foot + Vector((0, 0, 0.72)), centre, 0.13)
+        structural_beam(kit, "Recoil strut", radial * 0.36 + Vector((0, 0, 1.09)),
+                        centre - Vector((0, 0, 0.31)), 0.095, "gunmetal_paint")
+        kit.cylinder("Steel gong", 0.53, 0.14, centre, "gunmetal", 24, rotation=face)
+        # Both sides are marked so the range reads from either spawn.
+        for side in (-1, 1):
+            plane = centre + radial * (0.075 * side)
+            kit.ring("Score rim", 0.49, 0.397, 0.035, plane, "hazard", 24, face)
+            kit.ring("Inner score", 0.319, 0.26, 0.035, plane, "concrete", 16, face)
+            kit.cylinder("Bullseye", 0.19, 0.05, plane, "signal", 12, rotation=face)
+    kit.export_asset("fps_range_target_carousel", triangle_budget=4400, lod_ratio=0.36,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -275,7 +315,7 @@ def main():
     kit = ActionKit(args.repo, "SparkGameFPS", __file__, PALETTE, short="FPS")
     kit.blend_path = kit.art_dir / "fps_kit.blend"
     for build in (cover_barrier, ammo_crate, spawn_pad, target_dummy, weapon_rack, radar_terminal,
-                  tactical_command_bunker, armory_supply_gantry):
+                  tactical_command_bunker, armory_supply_gantry, range_target_carousel):
         build(kit)
     check_lod_limits(kit)
     kit.save_blend()
@@ -284,7 +324,8 @@ def main():
               "spawn_pad": (-0.94, 1.0, 0, 0), "target_dummy": (0.32, -0.35, 0, 0),
               "weapon_rack": (1.98, -0.62, 0, 19), "radar_terminal": (-2.1, -0.88, 0, -18),
               "fps_tactical_command_bunker": (-5.5, -6.2, 0, -12),
-              "fps_armory_supply_gantry": (4.0, -5.5, 0, 8)}
+              "fps_armory_supply_gantry": (4.0, -5.5, 0, 8),
+              "fps_range_target_carousel": (6.1, 1.25, 0, 0)}
     studio_preview(kit, layout, 24, 10, (0.24, 0.28, 0.32))
 
 

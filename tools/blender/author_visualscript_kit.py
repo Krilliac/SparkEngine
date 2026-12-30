@@ -28,13 +28,6 @@ import math
 from pathlib import Path
 import sys
 
-import bmesh
-import bpy
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import spark_kit  # noqa: E402
-from author_showcase_kit import ActionKit, studio_preview  # noqa: E402
-
 
 def hex_rgb(value):
     """#RRGGBB as the 0-1 triple written verbatim to the MTL Kd line."""
@@ -72,6 +65,8 @@ def flat(obj):
 
 def chamfer(obj, width=SMALL_BEVEL, min_angle=math.radians(50)):
     """Flat-shade and chamfer only the hard edges (face angle >= min_angle) of a built part."""
+    import bmesh
+
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     hard = [edge for edge in bm.edges if edge.is_manifold and edge.calc_face_angle(0.0) >= min_angle]
@@ -89,6 +84,8 @@ def lens(kit, name, radius, y, z, mat, x=0.0):
 
 def lever(kit):
     """1.2 m floor lever: navy base and housing, steel arm thrown forward, cyan grip, on/off lamps."""
+    import bmesh
+
     flat(kit.box("Base plate", (0.62, 0.46, 0.08), (0, 0, 0.04), "navy", bevel=BEVEL))
     flat(kit.box("Housing", (0.34, 0.26, 0.26), (0, -0.02, 0.21), "navy", bevel=BEVEL))
     # Two steel cheeks carry the pivot pin; the arm swings between them along Y.
@@ -306,6 +303,48 @@ def vs_state_machine_core_pedestal(kit):
                      collision="hull", collision_cap=COLLISION_CAP)
 
 
+def vs_rotary_signal_router(kit):
+    """Eight detents on a rotary patch panel. A raised selector connects the lit pair."""
+    kit.box("Connector plinth", (3.5, 2.2, 0.25), (0, 0, 0.125), "navy", bevel=0.096)
+    kit.box("Bus rail", (3.16, 1.89, 0.092), (0, 0, 0.274), "cyan", bevel=0.03)
+    kit.box("Switch base", (3.03, 1.74, 0.39), (0, 0, 0.485), "navy_steel", bevel=0.065)
+    axis = (HALF_PI, 0, 0)
+    height = 1.97
+    for side in (-1, 1):
+        x = side * 1.48
+        kit.extrude("Pivot stanchion", [(-0.71, 0.59), (0.71, 0.59), (0.34, 2.04),
+                                         (0, 2.3), (-0.34, 2.04)], 0.26, (x, 0, 0), "grey_steel",
+                    bevel=0.044, rotation=(0, 0, HALF_PI))
+        kit.cylinder("Dial trunnion", 0.186, 0.48, (x, 0, height), "cyan", 12, rotation=(0, HALF_PI, 0))
+    kit.cylinder("Router drum", 1.49, 0.67, (0, 0, height), "navy", 32, rotation=axis)
+    flat(kit.ring("Selector bezel", 1.53, 1.39, 0.21, (0, 0.31, height), "grey_steel", 32, axis))
+    flat(kit.ring("Circuit edge", 1.39, 1.329, 0.08, (0, 0.36, height), "cyan", 32, axis))
+    for i in range(8):
+        a = math.tau * i / 8
+        x, z = 1.095 * math.sin(a), height + 1.095 * math.cos(a)
+        active = i in (1, 5)
+        flat(kit.cylinder("Output socket", 0.228, 0.158, (x, 0.384, z), "navy_steel", 12, rotation=axis))
+        flat(kit.ring("Jack collar", 0.216, 0.148, 0.066, (x, 0.47, z), "grey_steel", 12, axis))
+        lens(kit, "Output status", 0.147, 0.49, z, "green" if active else "grey", x)
+        kit.box("Signal trace", (0.09, 0.06, 0.59), (0.55 * math.sin(a), 0.351, height + 0.55 * math.cos(a)),
+                "green" if active else "cyan", rotation=(0, a, 0))
+    # A hollow paddle tip leaves each active lamp visible through the selector.
+    for side in (-1, 1):
+        a = math.pi / 4 + (math.pi if side < 0 else 0)
+        kit.extrude("Selector blade", [(-0.24, 0), (0.24, 0), (0.095, 0.89), (-0.095, 0.89)],
+                    0.15, (0, 0.57, height), "green", bevel=0.027, rotation=(0, a, 0))
+        kit.ring("Contact window", 0.283, 0.19, 0.116,
+                 (1.095 * math.sin(a), 0.588, height + 1.095 * math.cos(a)), "green", 16, axis)
+    kit.cylinder("Selector spindle", 0.36, 0.43, (0, 0.57, height), "grey_steel", 16, rotation=axis)
+    kit.cylinder("Knob inset", 0.29, 0.1, (0, 0.8, height), "navy", 16, rotation=axis)
+    kit.box("Grip", (0.146, 0.24, 0.61), (0, 0.875, height), "cyan", bevel=0.051, rotation=(0, math.pi / 4, 0))
+    for i in range(8):
+        kit.box("Patch bay", (0.223, 0.084, 0.139), ((i - 3.5) * 0.32, 0.88, 0.47),
+                "green" if i in (1, 5) else "grey", bevel=0.019)
+    kit.export_asset("vs_rotary_signal_router", triangle_budget=4800, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
 def check_lod_limits(kit):
     for record in kit.records:
         lod = record["variants"]["lod1"]["triangle_count"]
@@ -313,55 +352,57 @@ def check_lod_limits(kit):
             raise RuntimeError(f"{record['name']}: LOD1 {lod} exceeds {LOD_LIMIT:.0%} of {record['triangle_count']}")
 
 
-def canonicalize_vertex_order(kit):
-    """Renumber each exported OBJ's positions and normals in sorted order and refresh its hashes.
+def canonicalize_vertex_order(lines):
+    """Sort OBJ positions and normals after Decimate reorders the lever knob's vertices."""
+    def sort_key(entry):
+        _, text = entry
+        return tuple(float(v) for v in text.split()[1:]), text
 
-    The Decimate collapse behind LOD1 leaves the same vertices in a run-dependent order on the lever's
-    symmetric knob, which spark_kit.canonicalize_obj (UVs and face order only) does not absorb. Equal
-    position or normal lines merge; every face corner keeps its own position, UV and normal values.
-    """
-    def exports(record):
-        yield record
-        yield from record["variants"].values()
+    emitted = {"v": [], "vn": []}
+    for line in lines:
+        tag = line.split(" ", 1)[0]
+        if tag in emitted:
+            emitted[tag].append(line)
+    remap = {}
+    for tag, tag_lines in emitted.items():
+        # The router blades touch. Equal coordinates can belong to separate closed
+        # parts, so map each original position index independently. Only normals
+        # can share an index without welding the parts together.
+        canonical = []
+        indices = [0] * len(tag_lines)
+        for old, text in sorted(enumerate(tag_lines), key=sort_key):
+            if tag == "v" or not canonical or text != canonical[-1]:
+                canonical.append(text)
+            indices[old] = len(canonical)
+        remap[tag] = (indices, canonical)
 
-    for export in (entry for record in kit.records for entry in exports(record)):
-        path = kit.repo / export["obj_path"]
-        lines = path.read_text(encoding="utf-8").splitlines()
-        emitted = {"v": [], "vn": []}
-        for line in lines:
-            tag = line.split(" ", 1)[0]
-            if tag in emitted:
-                emitted[tag].append(line)
-        remap = {}
-        for tag, tag_lines in emitted.items():
-            canonical = sorted(set(tag_lines), key=lambda text: ([float(v) for v in text.split()[1:]], text))
-            rank = {text: index + 1 for index, text in enumerate(canonical)}
-            remap[tag] = ([rank[text] for text in tag_lines], canonical)
-
-        output, faces, written = [], [], set()
-        for line in lines + [""]:
-            tag = line.split(" ", 1)[0]
-            if tag in remap:
-                if tag not in written:
-                    output.extend(remap[tag][1])
-                    written.add(tag)
-                continue
-            if tag == "f":
-                corners = []
-                for corner in line.split()[1:]:
-                    position, uv, normal = corner.split("/")
-                    corners.append(f"{remap['v'][0][int(position) - 1]}/{uv}/{remap['vn'][0][int(normal) - 1]}")
-                faces.append("f " + " ".join(corners))
-                continue
-            output.extend(sorted(faces))
-            faces.clear()
-            if line:
-                output.append(line)
-        path.write_text("\n".join(output) + "\n", encoding="utf-8", newline="\n")
-        export["obj_sha256"] = spark_kit.sha256(path)
+    output, faces, written = [], [], set()
+    for line in lines + [""]:
+        tag = line.split(" ", 1)[0]
+        if tag in remap:
+            if tag not in written:
+                output.extend(remap[tag][1])
+                written.add(tag)
+            continue
+        if tag == "f":
+            corners = []
+            for corner in line.split()[1:]:
+                position, uv, normal = corner.split("/")
+                corners.append(f"{remap['v'][0][int(position) - 1]}/{uv}/{remap['vn'][0][int(normal) - 1]}")
+            faces.append("f " + " ".join(corners))
+            continue
+        output.extend(sorted(faces))
+        faces.clear()
+        if line:
+            output.append(line)
+    return output
 
 
 def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import spark_kit
+    from author_showcase_kit import ActionKit, studio_preview
+
     args = spark_kit.parse_args()
     kit = ActionKit(args.repo, "SparkGameVisualScript", __file__, PALETTE, short="VisualScript")
     kit.blend_path = kit.art_dir / "visualscript_kit.blend"
@@ -373,16 +414,24 @@ def main():
     energy_node(kit)
     vs_logic_gate_archway(kit)
     vs_state_machine_core_pedestal(kit)
+    vs_rotary_signal_router(kit)
     check_lod_limits(kit)
-    canonicalize_vertex_order(kit)
+    for record in kit.records:
+        for export in (record, *record["variants"].values()):
+            path = kit.repo / export["obj_path"]
+            lines = canonicalize_vertex_order(path.read_text(encoding="utf-8").splitlines())
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            export["obj_sha256"] = spark_kit.sha256(path)
     kit.save_blend()
     kit.write_provenance()
     layout = {"signal_lamp": (-2.17, -0.43, 0, -18), "sliding_door": (-0.38, -0.95, 0, -5),
               "lever": (1.43, 1.12, 0, 13), "pressure_plate": (0.06, 1.1, 0, -8),
               "logic_gate": (2.05, -0.92, 0, 14), "energy_node": (-1.51, 1.25, 0, -22),
               "vs_logic_gate_archway": (0, -4, 0, -8),
-              "vs_state_machine_core_pedestal": (4.5, 1.3, 0, 15)}
+              "vs_state_machine_core_pedestal": (4.5, 1.3, 0, 15),
+              "vs_rotary_signal_router": (-4.92, 0.62, 0, -12)}
     studio_preview(kit, layout, 20, 8, (0.18, 0.235, 0.32))
 
 
-main()
+if __name__ == "__main__":
+    main()

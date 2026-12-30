@@ -11,6 +11,9 @@ Units use procedural bodies. Non-turret support buildings share the refinery.
 The SDK session removes scenery when the corresponding object disappears or the module unloads.
 A factory, uplink citadel and shield projector mark the industrial perimeter around the starting squad.
 
+The crystal extractor suspends an ore skip from a twin-drum hoist. It is scenery at grid cell
+(30, 28). The tactical map counts mesh renderers still owned by the current scene session.
+
 ## Mesh inventory
 
 | Asset | Width × height × depth (m) | Triangles / budget | LOD1 | Collision / cap |
@@ -30,6 +33,7 @@ A factory, uplink citadel and shield projector mark the industrial perimeter aro
 | `rts_orbital_uplink_citadel` | 8.4 × 9.53 × 8.4 | 1952 / 5700 | 690 | hull, 140 / 200 |
 | `rts_heavy_war_factory` | 9.6 × 6.87 × 9 | 2316 / 6500 | 832 | hull, 124 / 200 |
 | `rts_shield_dome_projector` | 7.5 × 4.66 × 7.5 | 1782 / 4300 | 640 | hull, 116 / 200 |
+| `rts_crystal_extractor` | 5 × 5 × 4 | 2442 / 3500 | 878 | hull, 84 / 200 |
 
 ## Authoring and validation
 

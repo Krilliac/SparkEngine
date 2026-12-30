@@ -32,7 +32,11 @@ namespace SparkEditor
      *
      * Supports executing commands, undoing them, redoing them, and
      * navigating the command history. Notifies listeners when the
-     * stack changes for UI updates.
+     * stack changes for UI updates. Confined to the UI thread. Commands must
+     * leave their document unchanged if they throw. Failed group compensation
+     * invalidates saved state and advances the edit sequence while retaining
+     * the history position for retry. Mutating the same manager
+     * from inside a command is unsupported and rejected.
      */
     class UndoRedoManager
     {
@@ -139,7 +143,7 @@ namespace SparkEditor
         /** Commit an active transaction; empty/no-op transactions record nothing and return false. */
         bool CommitTransaction();
 
-        /** Roll back an active transaction without polluting undo/redo or dirty state. */
+        /** Undo in reverse order. On failure the remaining commands stay active for a retry. */
         bool CancelTransaction();
 
         bool IsTransactionActive() const { return m_transactionActive; }
@@ -195,6 +199,7 @@ namespace SparkEditor
         static void WarnIfMutationBypassesDispatch(const char* operation);
 
       private:
+        bool m_dispatching = false;
         std::vector<std::unique_ptr<EditorCommand>> m_undoStack;
         std::vector<std::unique_ptr<EditorCommand>> m_redoStack;
 
@@ -223,9 +228,12 @@ namespace SparkEditor
         std::string m_transactionDescription;
         std::vector<std::unique_ptr<EditorCommand>> m_activeTransactionCommands;
 
-        std::function<void()> m_onStackChanged;
+        // A listener can remove itself during dispatch. Retain the same callable, including mutable captures.
+        std::shared_ptr<std::function<void()>> m_onStackChanged;
 
         void NotifyStackChanged();
+        /// UI-thread failure notification after dispatch unwinds. Owns no state beyond this manager.
+        void InvalidateAfterFailedReplay() noexcept;
         void TrimUndoStack();
     };
 

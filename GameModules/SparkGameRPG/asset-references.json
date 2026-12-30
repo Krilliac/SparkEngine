@@ -76,6 +76,12 @@
       "provenanceRule": "rpg-blender-kit"
     },
     {
+      "path": "Assets/Models/RPG/Kit/rpg_harvest_windmill.obj",
+      "sha256": "b1c2a902b44f2fdb8a56d9552b09a2d778dfd6d495b64e119595f8318a34e21d",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "rpg-blender-kit"
+    },
+    {
       "path": "Assets/Models/RPG/Kit/rpg_sunspire_gazebo.obj",
       "sha256": "a81baaca23c820e3f9616bea387b60e8a7947a8a7915e0c0ebf4267d15b39355",
       "kind": "Blender landmark (OBJ + MTL)",

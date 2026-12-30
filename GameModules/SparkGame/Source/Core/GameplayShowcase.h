@@ -42,6 +42,11 @@ struct ShowcaseOutcome
     uint32_t exhibitPlaced{0};       ///< Exhibit props placed by SpawnExhibit
     uint32_t exhibitResolved{0};     ///< Placed props whose mesh file exists relative to the working directory
     uint32_t spawnedCount{0};        ///< Tracked showcase entities (SpawnEntity and the coroutine target)
+    uint32_t stageTracked{0};        ///< Stage IDs retained for quickload and teardown, including the camera
+    uint32_t stageAlive{0};          ///< Tracked stage entities still carrying this showcase's owner probe
+    uint32_t stageResolved{0};       ///< Live stage entities whose mesh file exists
+    bool stageCameraOwned{false};   ///< The tracked camera remains valid and owned by this showcase
+    bool worldAttached{false};      ///< The host still exposes the world captured during initialization
 };
 
 /**
@@ -140,7 +145,8 @@ class GameplayShowcase
      * @brief Snapshot the showcase outcome
      *
      * Checks each exhibit prop's mesh file on disk, so it is meant for the console command and tests,
-     * not for per-frame use. Implemented in GameplayShowcaseOutcome.cpp.
+     * not for per-frame use. Stage counters distinguish retained IDs from live ownership. Game-thread
+     * only, with temporary filesystem/string allocations. Implemented in GameplayShowcaseOutcome.cpp.
      */
     ShowcaseOutcome GetOutcome() const;
 
@@ -152,6 +158,12 @@ class GameplayShowcase
      * stage become '_', and target_hp/hour read "n/a" when unavailable.
      */
     static std::string FormatOutcome(const ShowcaseOutcome& outcome);
+
+    /**
+     * @brief Format the ownership snapshot for showcase_status, keeping the legacy outcome line stable.
+     * Pure snapshot formatting, callable on any thread with immutable input. Returns an owned string.
+     */
+    static std::string FormatStageOutcome(const ShowcaseOutcome& outcome);
 
     /** @brief Scheduler name of the showcase lifecycle coroutine (stopped by name in Shutdown). */
     static constexpr const char* LifecycleCoroutineName = "SparkGame.ShowcaseLifecycle";

@@ -10,6 +10,12 @@
       "provenanceRule": "arpg-blender-kit"
     },
     {
+      "path": "Assets/Models/ARPG/Kit/arpg_eclipse_belfry.obj",
+      "sha256": "e7d7faad1d53ad7fc89f1d147044dd255d49fcdc86a7aad2001e372893228758",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
       "path": "Assets/Models/ARPG/Kit/arpg_ossuary_archway.obj",
       "sha256": "fd639578e9c098216f33bea6f95bf880117a35044463b7389a24640f54d18018",
       "kind": "Blender landmark (OBJ + MTL)",

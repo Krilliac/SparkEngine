@@ -12,17 +12,20 @@
  *
  * @see RenderTargetPool.h, RenderGraph.h
  *
- * @note **Intentional reusable graphics utility** — Render target handle abstraction (Unity-HDRP-inspired). Future render graph feature will instantiate one per frame to manage transient RT lifetimes.
+ * Owned by PostProcessingPipeline. Render-thread only. IDs belong to one system
+ * and are never recycled across resets of that system.
  *
  */
 
 #pragma once
 
+#include "RenderDimensions.h"
+
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
-#include <vector>
 
 namespace Spark::Graphics
 {
@@ -57,11 +60,11 @@ namespace Spark::Graphics
         /** @brief Get UV scale factor to map full-screen UVs to the usable portion */
         float GetUVScaleX() const
         {
-            return allocatedWidth > 0 ? static_cast<float>(currentWidth) / allocatedWidth : 1.0f;
+            return allocatedWidth > 0 ? static_cast<float>(currentWidth) / static_cast<float>(allocatedWidth) : 1.0f;
         }
         float GetUVScaleY() const
         {
-            return allocatedHeight > 0 ? static_cast<float>(currentHeight) / allocatedHeight : 1.0f;
+            return allocatedHeight > 0 ? static_cast<float>(currentHeight) / static_cast<float>(allocatedHeight) : 1.0f;
         }
     };
 
@@ -73,9 +76,9 @@ namespace Spark::Graphics
      * @brief Manages scale-based render texture allocation
      *
      * Usage:
-     * 1. SetReferenceSize(screenWidth, screenHeight) at startup and on resize
+     * 1. Initialize(screenWidth, screenHeight) at startup, then SetReferenceSize() on resize
      * 2. Allocate(scaleX, scaleY, format) to create handles
-     * 3. Before rendering, call ResolveHandles() to update current sizes
+     * 3. SetDynamicResolutionScale() updates the usable viewport immediately
      * 4. Use handle.currentWidth/Height for viewport, handle.GetUVScale*() for UVs
      */
     class RTHandleSystem
@@ -91,13 +94,16 @@ namespace Spark::Graphics
             m_maxHistoryWidth = referenceWidth;
             m_maxHistoryHeight = referenceHeight;
             m_handles.clear();
-            m_nextId = 1;
+            m_dynamicScale = 1.0f;
             m_initialized = true;
         }
 
         void Shutdown()
         {
             m_handles.clear();
+            m_referenceWidth = m_referenceHeight = 0;
+            m_maxHistoryWidth = m_maxHistoryHeight = 0;
+            m_dynamicScale = 1.0f;
             m_initialized = false;
         }
 
@@ -109,28 +115,20 @@ namespace Spark::Graphics
          */
         void SetReferenceSize(uint32_t width, uint32_t height)
         {
+            if (!m_initialized)
+            {
+                return;
+            }
             m_referenceWidth = width;
             m_referenceHeight = height;
 
-            bool needsRealloc = (width > m_maxHistoryWidth || height > m_maxHistoryHeight);
             m_maxHistoryWidth = std::max(m_maxHistoryWidth, width);
             m_maxHistoryHeight = std::max(m_maxHistoryHeight, height);
 
             // Update all handles
             for (auto& [id, handle] : m_handles)
             {
-                handle.currentWidth = static_cast<uint32_t>(width * handle.scaleX);
-                handle.currentHeight = static_cast<uint32_t>(height * handle.scaleY);
-                handle.currentWidth = std::max(handle.currentWidth, 1u);
-                handle.currentHeight = std::max(handle.currentHeight, 1u);
-
-                if (needsRealloc)
-                {
-                    uint32_t newAllocW = static_cast<uint32_t>(m_maxHistoryWidth * handle.scaleX);
-                    uint32_t newAllocH = static_cast<uint32_t>(m_maxHistoryHeight * handle.scaleY);
-                    handle.allocatedWidth = std::max(handle.allocatedWidth, std::max(newAllocW, 1u));
-                    handle.allocatedHeight = std::max(handle.allocatedHeight, std::max(newAllocH, 1u));
-                }
+                UpdateDimensions(handle);
             }
         }
 
@@ -143,15 +141,15 @@ namespace Spark::Graphics
          */
         void SetDynamicResolutionScale(float scale)
         {
-            scale = std::clamp(scale, 0.25f, 1.0f);
-            m_dynamicScale = scale;
+            if (!m_initialized || !std::isfinite(scale))
+            {
+                return;
+            }
+            m_dynamicScale = std::clamp(scale, 0.25f, 1.0f);
 
             for (auto& [id, handle] : m_handles)
             {
-                handle.currentWidth = static_cast<uint32_t>(m_referenceWidth * handle.scaleX * m_dynamicScale);
-                handle.currentHeight = static_cast<uint32_t>(m_referenceHeight * handle.scaleY * m_dynamicScale);
-                handle.currentWidth = std::max(handle.currentWidth, 1u);
-                handle.currentHeight = std::max(handle.currentHeight, 1u);
+                UpdateViewport(handle);
             }
         }
 
@@ -166,8 +164,11 @@ namespace Spark::Graphics
          */
         uint32_t Allocate(float scaleX, float scaleY, uint32_t format = 28, bool isDepth = false)
         {
-            if (!m_initialized)
+            if (!m_initialized || m_nextId == 0 || !std::isfinite(scaleX) || !std::isfinite(scaleY) ||
+                scaleX < 0.0f || scaleX > 1.0f || scaleY < 0.0f || scaleY > 1.0f)
+            {
                 return 0;
+            }
 
             RTHandle handle;
             handle.id = m_nextId++;
@@ -176,12 +177,7 @@ namespace Spark::Graphics
             handle.format = format;
             handle.isDepth = isDepth;
 
-            uint32_t allocW = static_cast<uint32_t>(m_maxHistoryWidth * scaleX);
-            uint32_t allocH = static_cast<uint32_t>(m_maxHistoryHeight * scaleY);
-            handle.allocatedWidth = std::max(allocW, 1u);
-            handle.allocatedHeight = std::max(allocH, 1u);
-            handle.currentWidth = std::max(static_cast<uint32_t>(m_referenceWidth * scaleX * m_dynamicScale), 1u);
-            handle.currentHeight = std::max(static_cast<uint32_t>(m_referenceHeight * scaleY * m_dynamicScale), 1u);
+            UpdateDimensions(handle);
 
             m_handles[handle.id] = handle;
             return handle.id;
@@ -218,6 +214,21 @@ namespace Spark::Graphics
         }
 
       private:
+        void UpdateViewport(RTHandle& handle) const
+        {
+            handle.currentWidth = std::min(handle.allocatedWidth,
+                                           ScaleRenderDimension(m_referenceWidth, handle.scaleX, m_dynamicScale));
+            handle.currentHeight = std::min(handle.allocatedHeight,
+                                            ScaleRenderDimension(m_referenceHeight, handle.scaleY, m_dynamicScale));
+        }
+
+        void UpdateDimensions(RTHandle& handle) const
+        {
+            handle.allocatedWidth = ScaleRenderDimension(m_maxHistoryWidth, handle.scaleX);
+            handle.allocatedHeight = ScaleRenderDimension(m_maxHistoryHeight, handle.scaleY);
+            UpdateViewport(handle);
+        }
+
         std::unordered_map<uint32_t, RTHandle> m_handles;
         uint32_t m_referenceWidth = 0;
         uint32_t m_referenceHeight = 0;

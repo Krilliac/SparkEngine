@@ -28,6 +28,12 @@
       "provenanceRule": "mmo-blender-kit"
     },
     {
+      "path": "Assets/Models/MMO/Kit/mmo_tidewatch_lighthouse.obj",
+      "sha256": "5e0ab8d84925acb3821916b1285b8683ba15b4e759b627d3e1cd10ef5e067fc7",
+      "kind": "Blender landmark (OBJ + MTL)",
+      "provenanceRule": "mmo-blender-kit"
+    },
+    {
       "path": "Assets/Models/MMO/Kit/plaza_lamp.obj",
       "sha256": "36336d9c179ed5cea782785519fd32bba6e525f1343a2948efbf8545de2ea912",
       "kind": "Blender kit prop (OBJ + MTL)",

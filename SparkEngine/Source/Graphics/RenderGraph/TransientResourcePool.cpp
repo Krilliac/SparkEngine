@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <format>
 #include <iterator>
 #include <limits>
@@ -25,8 +26,10 @@ namespace Spark::Graphics
         {
             bytes = 0;
             const uint32_t largestExtent = std::max({desc.width, desc.height, desc.depth});
+            const auto finite = [](float value) { return std::isfinite(value); };
             if (desc.width == 0 || desc.height == 0 || desc.depth == 0 || desc.arraySize == 0 ||
-                desc.sampleCount == 0 || desc.mipLevels == 0 ||
+                !std::has_single_bit(desc.sampleCount) || desc.sampleCount > 64 || desc.mipLevels == 0 ||
+                !finite(desc.clearDepth) || !std::ranges::all_of(desc.clearColor, finite) ||
                 desc.mipLevels > static_cast<uint32_t>(std::bit_width(largestExtent)))
             {
                 return false;
@@ -35,6 +38,10 @@ namespace Spark::Graphics
             for (uint32_t mip = 0; mip < desc.mipLevels; ++mip)
             {
                 const auto layout = RHI::GetTextureUploadLayout(desc, mip);
+                if (layout.rows == 0)
+                {
+                    return false;
+                }
                 uint64_t levelBytes = layout.rowBytes;
                 const uint32_t factors[] = {layout.rows, std::max(1u, desc.depth >> mip), desc.arraySize,
                                             desc.sampleCount};

@@ -12,6 +12,9 @@ The 60-degree camera looks down 15 degrees from behind the spawn. The rendered p
 can stretch to fit its axis-aligned gameplay collider.
 The gear bridge connects the bell tower to the first sky island. A spring launcher sits below the third island's gem.
 
+A windmill with four level turf baskets stands behind the first island. It is background scenery.
+The HUD counts live meshes in the level session, including platforms and scenery.
+
 ## Mesh inventory
 
 | Asset | Width × height × depth (m) | Triangles / budget | LOD1 | Collision / cap |
@@ -27,6 +30,7 @@ The gear bridge connects the bell tower to the first sky island. A spring launch
 | `platformer_clockwork_gear_bridge` | 8.85 × 2.63 × 2.85 | 10256 / 11000 | 3692 | box, 12 / 200 |
 | `platformer_crystal_bell_tower` | 3.1 × 7.76 × 3.1 | 2064 / 7000 | 740 | hull, 94 / 200 |
 | `platformer_spring_launcher_pad` | 2.42 × 1.532 × 2.42 | 2032 / 5000 | 730 | hull, 174 / 200 |
+| `platformer_windmill_lift` | 5.052 × 5.156 × 2.538 | 2768 / 4700 | 996 | hull, 180 / 200 |
 
 ## Authoring and validation
 

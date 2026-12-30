@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <locale>
 #include <sstream>
 #include <system_error>
 #include <unordered_set>
@@ -147,6 +148,18 @@ namespace Spark
 
         bool BuildMetadataBlock(const SaveMetadata& metadata, const char* operation, std::string& outBlock)
         {
+            // Bound the text before streaming it. The rendered block is checked
+            // again with its numeric fields and delimiters by the caller.
+            size_t remaining = SaveRepresentationLimits::maxMetadataBytes;
+            for (const auto* field : {&metadata.saveName, &metadata.sceneName, &metadata.playerClass,
+                                      &metadata.screenshotPath})
+            {
+                if (field->size() > remaining)
+                {
+                    return false;
+                }
+                remaining -= field->size();
+            }
             auto rejectNewline = [&](const std::string& value, const char* field)
             {
                 if (value.find_first_of("\n\r") == std::string::npos)
@@ -207,7 +220,14 @@ namespace Spark
                 return false;
             }
 
-            stream >> parsedMetadata.timestamp;
+            // Formatted unsigned extraction accepts "-1" and wraps it to UINT64_MAX.
+            // Preserve the writer's locale rules and require a field separator.
+            stream >> std::ws;
+            if (stream.peek() == '-' || !(stream >> parsedMetadata.timestamp) || stream.eof() ||
+                !std::isspace(static_cast<char>(stream.peek()), stream.getloc()))
+            {
+                return false;
+            }
             stream >> parsedMetadata.playTime;
             stream >> parsedMetadata.playerHealth;
             stream >> parsedMetadata.playerArmor;

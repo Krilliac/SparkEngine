@@ -1,6 +1,6 @@
 # SparkGameMMO TownSquare kit
 
-Eight props for the MMO hub, authored by `tools/blender/author_mmo_kit.py` on the shared
+Nine props for the MMO hub, authored by `tools/blender/author_mmo_kit.py` on the shared
 `tools/blender/spark_kit.py` library (see `Art/Blender/README.md`, "Per-module kits"). Art direction:
 a warm fantasy market town matching the existing MMO props. Carved oak, brass fittings and teal guild
 cloth; timber frames with pegged joints, brass corner caps and gently curved roofs. Every MTL diffuse is
@@ -17,6 +17,7 @@ one of four palette colours (oak `#6B3A1E`, brass `#9E6A2A`, guild teal `#1F5C55
 | `mmo_grand_aether_portal` | 12.100 x 10.050 x 4.260 | 3680 (6500) | 1292 | hull, 112 |
 | `mmo_guild_herald_pavilion` | 8.200 x 6.360 x 6.500 | 2808 (6500) | 1008 | box, 12 |
 | `mmo_skyship_mooring_pylon` | 7.360 x 11.500 x 7.700 | 2160 (6500) | 740 | hull, 116 |
+| `mmo_tidewatch_lighthouse` | 5.913 x 11.800 x 5.913 | 2820 (3600) | 972 | hull, 156 |
 
 The board carries a star seal and rolled guild charts. The stall adds carved canopy braces, hanging
 sign links, turned pantry jars and a seeded harvest arrangement. The portal has radial divisions,
@@ -44,7 +45,7 @@ python3 tools/blender/validate_kit.py Art/Blender/SparkGameMMO/provenance.json
 Reruns are byte-identical for the exports, `.blend` and `provenance.json`. Workbench output varies by a
 few pixels between runs, so the script re-renders `preview.png` only when the scene digest or the
 authoring script changed (or the PNG is missing); an unchanged rerun leaves it untouched too.
-Blender 5.2.1 LTS generated all twenty-four OBJ files on 2026-12-29. The independent kit validator passes
+Blender 5.2.1 LTS generated all twenty-seven OBJ files. The independent kit validator passes
 for triangle counts, UV and normal references, materials, bounds and provenance hashes.
 This source validation does not establish live D3D11 appearance.
 An independent trimesh/NumPy pass also found finite vertices and positive face areas in every source,
@@ -67,7 +68,12 @@ Known limits:
 The Wave 11 monumental set adds a ringed aether gateway with twelve rune keystones and paired
 conduit spires, a vaulted guild pavilion with four banner standards and a command lectern, and a
 buttressed mooring pylon with a brass boom, mooring ring and boarded gangway. The open gateway center
-keeps the approach silhouette clear. All eight editable collections appear in the preview.
+keeps the approach silhouette clear. All nine editable collections appear in the preview.
+
+The Tidewatch lighthouse frames the gap between the guild hall and the aether gateway. Its
+octagonal tower supports a brass gallery and a teal lantern. The first camera pose retains
+the plaza sightline, then a slower orbit pulls back to reveal more of the skyline. The lantern
+uses opaque glass-coloured geometry. The hull encloses both the tower and the gallery.
 
 The gateway and mooring pylon use capped convex collision hulls. Their openings and cantilevered
 spaces are filled by these proxies. The pavilion box also covers its interior. Traversal and ship

@@ -2,7 +2,7 @@
   "version": 2,
   "algorithm": "sha256",
   "root": "Assets",
-  "fileCount": 1661,
+  "fileCount": 1727,
   "entries": [
     {
       "path": "Audio/MMO/ambient_arena.wav",
@@ -2000,6 +2000,48 @@
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameARPG/arpg_kit.blend via tools/blender/author_arpg_kit.py; hash-bound by Art/Blender/SparkGameARPG/provenance.json [arpg-blender-kit]"
     },
     {
+      "path": "Models/ARPG/Kit/arpg_eclipse_belfry.mtl",
+      "sha256": "f11bbf8292a98749f4ace38b2601c223adb72a381440cfa6bd62b59a75e21219",
+      "size": 989,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameARPG/arpg_kit.blend via tools/blender/author_arpg_kit.py; hash-bound by Art/Blender/SparkGameARPG/provenance.json: Blender-authored arpg_eclipse_belfry [arpg-blender-kit]"
+    },
+    {
+      "path": "Models/ARPG/Kit/arpg_eclipse_belfry.obj",
+      "sha256": "e7d7faad1d53ad7fc89f1d147044dd255d49fcdc86a7aad2001e372893228758",
+      "size": 253100,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameARPG/arpg_kit.blend via tools/blender/author_arpg_kit.py; hash-bound by Art/Blender/SparkGameARPG/provenance.json: Blender-authored arpg_eclipse_belfry [arpg-blender-kit]"
+    },
+    {
+      "path": "Models/ARPG/Kit/arpg_eclipse_belfry_collision.mtl",
+      "sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+      "size": 241,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameARPG/arpg_kit.blend via tools/blender/author_arpg_kit.py; hash-bound by Art/Blender/SparkGameARPG/provenance.json [arpg-blender-kit]"
+    },
+    {
+      "path": "Models/ARPG/Kit/arpg_eclipse_belfry_collision.obj",
+      "sha256": "2f73aa9cb6d13a90282b004e06ba6c543a3948a2250ff34eb1539645c1b1dfd2",
+      "size": 7174,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameARPG/arpg_kit.blend via tools/blender/author_arpg_kit.py; hash-bound by Art/Blender/SparkGameARPG/provenance.json [arpg-blender-kit]"
+    },
+    {
+      "path": "Models/ARPG/Kit/arpg_eclipse_belfry_lod1.mtl",
+      "sha256": "f11bbf8292a98749f4ace38b2601c223adb72a381440cfa6bd62b59a75e21219",
+      "size": 989,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameARPG/arpg_kit.blend via tools/blender/author_arpg_kit.py; hash-bound by Art/Blender/SparkGameARPG/provenance.json [arpg-blender-kit]"
+    },
+    {
+      "path": "Models/ARPG/Kit/arpg_eclipse_belfry_lod1.obj",
+      "sha256": "71f657c51defe9138490294bc9bc08c1025b7f3c8a30b085abcc849d899ff34d",
+      "size": 110002,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameARPG/arpg_kit.blend via tools/blender/author_arpg_kit.py; hash-bound by Art/Blender/SparkGameARPG/provenance.json [arpg-blender-kit]"
+    },
+    {
       "path": "Models/ARPG/Kit/arpg_ossuary_archway.mtl",
       "sha256": "d049d9c6a13e924af6334393587ae303ac866be871b6c35b99802d55aa2d8b8c",
       "size": 984,
@@ -2372,8 +2414,8 @@
     },
     {
       "path": "Models/ARPG/Kit/loot_pile_lod1.obj",
-      "sha256": "19eced81a34a314cd248c76562612f3a095e2e25ba640e53272bb9b0c7148ffd",
-      "size": 42967,
+      "sha256": "9e15853bdf17c39ca2d1366768dbf5ed84f4c67c8dfdbba1ba476922636b0a7a",
+      "size": 42971,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameARPG/arpg_kit.blend via tools/blender/author_arpg_kit.py; hash-bound by Art/Blender/SparkGameARPG/provenance.json [arpg-blender-kit]"
     },
@@ -2682,6 +2724,48 @@
       "path": "Models/FPS/Kit/fps_armory_supply_gantry_lod1.obj",
       "sha256": "5b71fc866819513a8f5f7939bfeed0e591bec57032482e330a2273517e8192cc",
       "size": 86184,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameFPS/fps_kit.blend via tools/blender/author_fps_kit.py; hash-bound by Art/Blender/SparkGameFPS/provenance.json [fps-blender-kit]"
+    },
+    {
+      "path": "Models/FPS/Kit/fps_range_target_carousel.mtl",
+      "sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0",
+      "size": 984,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameFPS/fps_kit.blend via tools/blender/author_fps_kit.py; hash-bound by Art/Blender/SparkGameFPS/provenance.json: Blender-authored fps_range_target_carousel [fps-blender-kit]"
+    },
+    {
+      "path": "Models/FPS/Kit/fps_range_target_carousel.obj",
+      "sha256": "77757d45b4d86723d7ee97b7f600b0369df4e6fcc01baac95af2f0dcc685441b",
+      "size": 374764,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameFPS/fps_kit.blend via tools/blender/author_fps_kit.py; hash-bound by Art/Blender/SparkGameFPS/provenance.json: Blender-authored fps_range_target_carousel [fps-blender-kit]"
+    },
+    {
+      "path": "Models/FPS/Kit/fps_range_target_carousel_collision.mtl",
+      "sha256": "f3d58f9816a56386a0ef01225bb86bcbc73847e642e06e94816f178ec5ffe9ea",
+      "size": 240,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameFPS/fps_kit.blend via tools/blender/author_fps_kit.py; hash-bound by Art/Blender/SparkGameFPS/provenance.json [fps-blender-kit]"
+    },
+    {
+      "path": "Models/FPS/Kit/fps_range_target_carousel_collision.obj",
+      "sha256": "b994b100e8d2e519d14eb9687249c669b744f91a6125595fc1b696709bf399be",
+      "size": 14797,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameFPS/fps_kit.blend via tools/blender/author_fps_kit.py; hash-bound by Art/Blender/SparkGameFPS/provenance.json [fps-blender-kit]"
+    },
+    {
+      "path": "Models/FPS/Kit/fps_range_target_carousel_lod1.mtl",
+      "sha256": "067d749dc2b715fa3dd5b1a513efdc136ee64f1b9954d87dc599300a896a9fc0",
+      "size": 984,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameFPS/fps_kit.blend via tools/blender/author_fps_kit.py; hash-bound by Art/Blender/SparkGameFPS/provenance.json [fps-blender-kit]"
+    },
+    {
+      "path": "Models/FPS/Kit/fps_range_target_carousel_lod1.obj",
+      "sha256": "5b5fb908375bf5e9672c45dac782baf7506f2928db9f2dbb813126cda18aa4ee",
+      "size": 161662,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameFPS/fps_kit.blend via tools/blender/author_fps_kit.py; hash-bound by Art/Blender/SparkGameFPS/provenance.json [fps-blender-kit]"
     },
@@ -3067,6 +3151,48 @@
       "path": "Models/MMO/Kit/mmo_skyship_mooring_pylon_lod1.obj",
       "sha256": "aa7b4f8cd73ab1849d72e00e67c70d9c034fdb95294eba9c55832fea28ebec4b",
       "size": 71607,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMO/mmo_kit.blend via tools/blender/author_mmo_kit.py; hash-bound by Art/Blender/SparkGameMMO/provenance.json [mmo-blender-kit]"
+    },
+    {
+      "path": "Models/MMO/Kit/mmo_tidewatch_lighthouse.mtl",
+      "sha256": "fe883ef728fc59ef46f6303aa0b8acb6132f0efcff221418e597241c5ce9f27f",
+      "size": 971,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMO/mmo_kit.blend via tools/blender/author_mmo_kit.py; hash-bound by Art/Blender/SparkGameMMO/provenance.json: Blender-authored mmo_tidewatch_lighthouse [mmo-blender-kit]"
+    },
+    {
+      "path": "Models/MMO/Kit/mmo_tidewatch_lighthouse.obj",
+      "sha256": "5e0ab8d84925acb3821916b1285b8683ba15b4e759b627d3e1cd10ef5e067fc7",
+      "size": 235259,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMO/mmo_kit.blend via tools/blender/author_mmo_kit.py; hash-bound by Art/Blender/SparkGameMMO/provenance.json: Blender-authored mmo_tidewatch_lighthouse [mmo-blender-kit]"
+    },
+    {
+      "path": "Models/MMO/Kit/mmo_tidewatch_lighthouse_collision.mtl",
+      "sha256": "f53e4e7ca2fc0feaaa04ce77dbf61b49ef595ee58015543ad94d88b60217241f",
+      "size": 240,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMO/mmo_kit.blend via tools/blender/author_mmo_kit.py; hash-bound by Art/Blender/SparkGameMMO/provenance.json [mmo-blender-kit]"
+    },
+    {
+      "path": "Models/MMO/Kit/mmo_tidewatch_lighthouse_collision.obj",
+      "sha256": "4039ba1b6a0ee492e98b6782576b2fbd0356fb117316e99a679be729b0a2852b",
+      "size": 12576,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMO/mmo_kit.blend via tools/blender/author_mmo_kit.py; hash-bound by Art/Blender/SparkGameMMO/provenance.json [mmo-blender-kit]"
+    },
+    {
+      "path": "Models/MMO/Kit/mmo_tidewatch_lighthouse_lod1.mtl",
+      "sha256": "fe883ef728fc59ef46f6303aa0b8acb6132f0efcff221418e597241c5ce9f27f",
+      "size": 971,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMO/mmo_kit.blend via tools/blender/author_mmo_kit.py; hash-bound by Art/Blender/SparkGameMMO/provenance.json [mmo-blender-kit]"
+    },
+    {
+      "path": "Models/MMO/Kit/mmo_tidewatch_lighthouse_lod1.obj",
+      "sha256": "2e2f6bf45c4e9010cd60e5b10869f2692f965eee29286267f6e9c5467d12c5ff",
+      "size": 100512,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMO/mmo_kit.blend via tools/blender/author_mmo_kit.py; hash-bound by Art/Blender/SparkGameMMO/provenance.json [mmo-blender-kit]"
     },
@@ -3795,6 +3921,48 @@
       "path": "Models/MMOFPS/Kit/tf_dropship_landing_beacon_pad_lod1.obj",
       "sha256": "0f3645d341f559dd96549a0c67324bd79ff2c57c84973d09120f38e4a9a5a46f",
       "size": 62246,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMOFPS/mmofps_kit.blend via tools/blender/author_mmofps_kit.py; hash-bound by Art/Blender/SparkGameMMOFPS/provenance.json [mmofps-blender-kit]"
+    },
+    {
+      "path": "Models/MMOFPS/Kit/tf_field_power_turbine.mtl",
+      "sha256": "7cf9bbe306d98c34c6d6773e6ab37006ae4c829c2c53b45722af566879b9aeae",
+      "size": 989,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMOFPS/mmofps_kit.blend via tools/blender/author_mmofps_kit.py; hash-bound by Art/Blender/SparkGameMMOFPS/provenance.json: Blender-authored tf_field_power_turbine [mmofps-blender-kit]"
+    },
+    {
+      "path": "Models/MMOFPS/Kit/tf_field_power_turbine.obj",
+      "sha256": "59bbb546d632b31db8d47c1a7f996d10f652ad9fa6c0673efad02cefd91c65ef",
+      "size": 303256,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMOFPS/mmofps_kit.blend via tools/blender/author_mmofps_kit.py; hash-bound by Art/Blender/SparkGameMMOFPS/provenance.json: Blender-authored tf_field_power_turbine [mmofps-blender-kit]"
+    },
+    {
+      "path": "Models/MMOFPS/Kit/tf_field_power_turbine_collision.mtl",
+      "sha256": "a52571c8026963f9c20df33f98bcff8c05d199213c7bd4250e859cfe2334141a",
+      "size": 243,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMOFPS/mmofps_kit.blend via tools/blender/author_mmofps_kit.py; hash-bound by Art/Blender/SparkGameMMOFPS/provenance.json [mmofps-blender-kit]"
+    },
+    {
+      "path": "Models/MMOFPS/Kit/tf_field_power_turbine_collision.obj",
+      "sha256": "0378ae1943817f3412d39483fa81cdb1af83c43b2908e0c74c7d89bfab65d562",
+      "size": 15871,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMOFPS/mmofps_kit.blend via tools/blender/author_mmofps_kit.py; hash-bound by Art/Blender/SparkGameMMOFPS/provenance.json [mmofps-blender-kit]"
+    },
+    {
+      "path": "Models/MMOFPS/Kit/tf_field_power_turbine_lod1.mtl",
+      "sha256": "7cf9bbe306d98c34c6d6773e6ab37006ae4c829c2c53b45722af566879b9aeae",
+      "size": 989,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMOFPS/mmofps_kit.blend via tools/blender/author_mmofps_kit.py; hash-bound by Art/Blender/SparkGameMMOFPS/provenance.json [mmofps-blender-kit]"
+    },
+    {
+      "path": "Models/MMOFPS/Kit/tf_field_power_turbine_lod1.obj",
+      "sha256": "74c4a025bbeb5f5803cf0f5856f341f55a43b71d51290c862544589f2b2ef73a",
+      "size": 129556,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameMMOFPS/mmofps_kit.blend via tools/blender/author_mmofps_kit.py; hash-bound by Art/Blender/SparkGameMMOFPS/provenance.json [mmofps-blender-kit]"
     },
@@ -5857,6 +6025,48 @@
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameOpenWorld/openworld_kit.blend via tools/blender/author_openworld_kit.py; hash-bound by Art/Blender/SparkGameOpenWorld/provenance.json [openworld-blender-kit]"
     },
     {
+      "path": "Models/OpenWorld/Kit/ow_skytrail_kiteport.mtl",
+      "sha256": "58de7c921ff40654064d0e5ef018e84197d15628067762b8f60b180693e51138",
+      "size": 998,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameOpenWorld/openworld_kit.blend via tools/blender/author_openworld_kit.py; hash-bound by Art/Blender/SparkGameOpenWorld/provenance.json: Blender-authored ow_skytrail_kiteport [openworld-blender-kit]"
+    },
+    {
+      "path": "Models/OpenWorld/Kit/ow_skytrail_kiteport.obj",
+      "sha256": "2c8653fdae0bda3cca55e62739793c181d37db0d1567c359c959d2fcbcc2ec06",
+      "size": 249105,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameOpenWorld/openworld_kit.blend via tools/blender/author_openworld_kit.py; hash-bound by Art/Blender/SparkGameOpenWorld/provenance.json: Blender-authored ow_skytrail_kiteport [openworld-blender-kit]"
+    },
+    {
+      "path": "Models/OpenWorld/Kit/ow_skytrail_kiteport_collision.mtl",
+      "sha256": "5622453bf635da7313da5d7b3486e8ef1fec80654bef5f4d8ac6fa492dd523a1",
+      "size": 246,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameOpenWorld/openworld_kit.blend via tools/blender/author_openworld_kit.py; hash-bound by Art/Blender/SparkGameOpenWorld/provenance.json [openworld-blender-kit]"
+    },
+    {
+      "path": "Models/OpenWorld/Kit/ow_skytrail_kiteport_collision.obj",
+      "sha256": "4ac0594859bdcaad5aa28d2a5f74435daddda6f3db0e0e33508345a91001b251",
+      "size": 8596,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameOpenWorld/openworld_kit.blend via tools/blender/author_openworld_kit.py; hash-bound by Art/Blender/SparkGameOpenWorld/provenance.json [openworld-blender-kit]"
+    },
+    {
+      "path": "Models/OpenWorld/Kit/ow_skytrail_kiteport_lod1.mtl",
+      "sha256": "58de7c921ff40654064d0e5ef018e84197d15628067762b8f60b180693e51138",
+      "size": 998,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameOpenWorld/openworld_kit.blend via tools/blender/author_openworld_kit.py; hash-bound by Art/Blender/SparkGameOpenWorld/provenance.json [openworld-blender-kit]"
+    },
+    {
+      "path": "Models/OpenWorld/Kit/ow_skytrail_kiteport_lod1.obj",
+      "sha256": "b1f8fb6d1568a0ae1cbeeff8cda5cbd60794b7b6f642f21c1782337dbd1f1e5f",
+      "size": 112127,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameOpenWorld/openworld_kit.blend via tools/blender/author_openworld_kit.py; hash-bound by Art/Blender/SparkGameOpenWorld/provenance.json [openworld-blender-kit]"
+    },
+    {
       "path": "Models/OpenWorld/Kit/ow_stone_aqueduct_span.mtl",
       "sha256": "58de7c921ff40654064d0e5ef018e84197d15628067762b8f60b180693e51138",
       "size": 998,
@@ -6543,6 +6753,48 @@
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGamePlatformer/platformer_kit.blend via tools/blender/author_platformer_kit.py; hash-bound by Art/Blender/SparkGamePlatformer/provenance.json [platformer-blender-kit]"
     },
     {
+      "path": "Models/Platformer/Kit/platformer_windmill_lift.mtl",
+      "sha256": "9fe14b3641a9028f40cf43060ef24b59f977c79b5f0f4d0e30de27184923aa4f",
+      "size": 1004,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGamePlatformer/platformer_kit.blend via tools/blender/author_platformer_kit.py; hash-bound by Art/Blender/SparkGamePlatformer/provenance.json: Blender-authored platformer_windmill_lift [platformer-blender-kit]"
+    },
+    {
+      "path": "Models/Platformer/Kit/platformer_windmill_lift.obj",
+      "sha256": "933f471f972736257de0bea7a712dc163915f9d9cd393d53af89ef884db26c3d",
+      "size": 225753,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGamePlatformer/platformer_kit.blend via tools/blender/author_platformer_kit.py; hash-bound by Art/Blender/SparkGamePlatformer/provenance.json: Blender-authored platformer_windmill_lift [platformer-blender-kit]"
+    },
+    {
+      "path": "Models/Platformer/Kit/platformer_windmill_lift_collision.mtl",
+      "sha256": "41826a9152f1157c7f572b6fbecf92aef10980175381be8c315e4d1886791c58",
+      "size": 247,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGamePlatformer/platformer_kit.blend via tools/blender/author_platformer_kit.py; hash-bound by Art/Blender/SparkGamePlatformer/provenance.json [platformer-blender-kit]"
+    },
+    {
+      "path": "Models/Platformer/Kit/platformer_windmill_lift_collision.obj",
+      "sha256": "585a7eda6a7cdc80b21a5c8a050518bf0dd4aef638909a39f58e5f5eda5fffce",
+      "size": 15346,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGamePlatformer/platformer_kit.blend via tools/blender/author_platformer_kit.py; hash-bound by Art/Blender/SparkGamePlatformer/provenance.json [platformer-blender-kit]"
+    },
+    {
+      "path": "Models/Platformer/Kit/platformer_windmill_lift_lod1.mtl",
+      "sha256": "9fe14b3641a9028f40cf43060ef24b59f977c79b5f0f4d0e30de27184923aa4f",
+      "size": 1004,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGamePlatformer/platformer_kit.blend via tools/blender/author_platformer_kit.py; hash-bound by Art/Blender/SparkGamePlatformer/provenance.json [platformer-blender-kit]"
+    },
+    {
+      "path": "Models/Platformer/Kit/platformer_windmill_lift_lod1.obj",
+      "sha256": "146ff0b4161dd6f47082f26338f39c584e79ba9fb7b746e2dfbf0288ff5ec811",
+      "size": 99855,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGamePlatformer/platformer_kit.blend via tools/blender/author_platformer_kit.py; hash-bound by Art/Blender/SparkGamePlatformer/provenance.json [platformer-blender-kit]"
+    },
+    {
       "path": "Models/Platformer/Kit/spike_hazard.mtl",
       "sha256": "5a5a5b20d3eb7616d5a3d64821bffa1ae213093ac40d9c03f6290de1c06ff927",
       "size": 824,
@@ -6931,6 +7183,48 @@
       "path": "Models/RPG/Kit/rpg_citadel_gatehouse_lod1.obj",
       "sha256": "eaf157c0d5da23193fe9d038e7388ed539eb2aa5c1fc05cddf8b8cc271ee4297",
       "size": 145780,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRPG/rpg_kit.blend via tools/blender/author_rpg_kit.py; hash-bound by Art/Blender/SparkGameRPG/provenance.json [rpg-blender-kit]"
+    },
+    {
+      "path": "Models/RPG/Kit/rpg_harvest_windmill.mtl",
+      "sha256": "69413bb32578cf616161ca70b58f3ac14b1aeeca70a7178bca679cdb2ac9699f",
+      "size": 1332,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRPG/rpg_kit.blend via tools/blender/author_rpg_kit.py; hash-bound by Art/Blender/SparkGameRPG/provenance.json: Blender-authored rpg_harvest_windmill [rpg-blender-kit]"
+    },
+    {
+      "path": "Models/RPG/Kit/rpg_harvest_windmill.obj",
+      "sha256": "b1c2a902b44f2fdb8a56d9552b09a2d778dfd6d495b64e119595f8318a34e21d",
+      "size": 328169,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRPG/rpg_kit.blend via tools/blender/author_rpg_kit.py; hash-bound by Art/Blender/SparkGameRPG/provenance.json: Blender-authored rpg_harvest_windmill [rpg-blender-kit]"
+    },
+    {
+      "path": "Models/RPG/Kit/rpg_harvest_windmill_collision.mtl",
+      "sha256": "cd564b30e59447aa31f459ab077b9bcbfc265cce17e1bbc86c87c0f73c1c0b6d",
+      "size": 240,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRPG/rpg_kit.blend via tools/blender/author_rpg_kit.py; hash-bound by Art/Blender/SparkGameRPG/provenance.json [rpg-blender-kit]"
+    },
+    {
+      "path": "Models/RPG/Kit/rpg_harvest_windmill_collision.obj",
+      "sha256": "37298bbd521d0ee94ee20bc1e3dcb05535aa3537882f9a391a931ad693b79688",
+      "size": 13131,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRPG/rpg_kit.blend via tools/blender/author_rpg_kit.py; hash-bound by Art/Blender/SparkGameRPG/provenance.json [rpg-blender-kit]"
+    },
+    {
+      "path": "Models/RPG/Kit/rpg_harvest_windmill_lod1.mtl",
+      "sha256": "69413bb32578cf616161ca70b58f3ac14b1aeeca70a7178bca679cdb2ac9699f",
+      "size": 1332,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRPG/rpg_kit.blend via tools/blender/author_rpg_kit.py; hash-bound by Art/Blender/SparkGameRPG/provenance.json [rpg-blender-kit]"
+    },
+    {
+      "path": "Models/RPG/Kit/rpg_harvest_windmill_lod1.obj",
+      "sha256": "815577c77a4704600914e3dfd4f27ee6712e8a9a24de950a2f0fba766f2b6f11",
+      "size": 137060,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRPG/rpg_kit.blend via tools/blender/author_rpg_kit.py; hash-bound by Art/Blender/SparkGameRPG/provenance.json [rpg-blender-kit]"
     },
@@ -7565,6 +7859,48 @@
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRTS/rts_kit.blend via tools/blender/author_rts_kit.py; hash-bound by Art/Blender/SparkGameRTS/provenance.json [rts-blender-kit]"
     },
     {
+      "path": "Models/RTS/Kit/rts_crystal_extractor.mtl",
+      "sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+      "size": 983,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRTS/rts_kit.blend via tools/blender/author_rts_kit.py; hash-bound by Art/Blender/SparkGameRTS/provenance.json: Blender-authored rts_crystal_extractor [rts-blender-kit]"
+    },
+    {
+      "path": "Models/RTS/Kit/rts_crystal_extractor.obj",
+      "sha256": "27e0eb1a380b83e330606d3303a6e251f00af1b44aedd7975b4318facafcb67f",
+      "size": 199344,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRTS/rts_kit.blend via tools/blender/author_rts_kit.py; hash-bound by Art/Blender/SparkGameRTS/provenance.json: Blender-authored rts_crystal_extractor [rts-blender-kit]"
+    },
+    {
+      "path": "Models/RTS/Kit/rts_crystal_extractor_collision.mtl",
+      "sha256": "ab162ee09f0ec7fbf3ebfe8cd1368d3769158b6d8d9baefd28a60844ddce1d89",
+      "size": 240,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRTS/rts_kit.blend via tools/blender/author_rts_kit.py; hash-bound by Art/Blender/SparkGameRTS/provenance.json [rts-blender-kit]"
+    },
+    {
+      "path": "Models/RTS/Kit/rts_crystal_extractor_collision.obj",
+      "sha256": "8c03c4e77d962303d772c8de15ed5c8b80ea9f9cc8a0ccb5d94945f9e884113d",
+      "size": 6931,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRTS/rts_kit.blend via tools/blender/author_rts_kit.py; hash-bound by Art/Blender/SparkGameRTS/provenance.json [rts-blender-kit]"
+    },
+    {
+      "path": "Models/RTS/Kit/rts_crystal_extractor_lod1.mtl",
+      "sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
+      "size": 983,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRTS/rts_kit.blend via tools/blender/author_rts_kit.py; hash-bound by Art/Blender/SparkGameRTS/provenance.json [rts-blender-kit]"
+    },
+    {
+      "path": "Models/RTS/Kit/rts_crystal_extractor_lod1.obj",
+      "sha256": "fd32e206d64024800f0e5bec2cc2a460896255d4eb4a58996dcc2a5cff7a98dc",
+      "size": 87093,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRTS/rts_kit.blend via tools/blender/author_rts_kit.py; hash-bound by Art/Blender/SparkGameRTS/provenance.json [rts-blender-kit]"
+    },
+    {
       "path": "Models/RTS/Kit/rts_heavy_war_factory.mtl",
       "sha256": "686ea5ea216185da3570ed6b2cee8393543171446834535c98baf5932e2e2bfc",
       "size": 983,
@@ -8027,6 +8363,48 @@
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json [racing-blender-kit]"
     },
     {
+      "path": "Models/Racing/Kit/racing_split_time_tower.mtl",
+      "sha256": "062e1ad95b62f893f05f8d4987d5ac5c6642f13ba582658a9bcf88d977a0c902",
+      "size": 1011,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json: Blender-authored racing_split_time_tower [racing-blender-kit]"
+    },
+    {
+      "path": "Models/Racing/Kit/racing_split_time_tower.obj",
+      "sha256": "8adef52c10db70d802b68bceca4a942bd04ba3ab81ab9bbfc556e6d73007dbba",
+      "size": 180950,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json: Blender-authored racing_split_time_tower [racing-blender-kit]"
+    },
+    {
+      "path": "Models/Racing/Kit/racing_split_time_tower_collision.mtl",
+      "sha256": "586b3a99ba15a88d3a7ce076bd431e1c0b005913bfdabb0e97f92dbdf80a9e8c",
+      "size": 243,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json [racing-blender-kit]"
+    },
+    {
+      "path": "Models/Racing/Kit/racing_split_time_tower_collision.obj",
+      "sha256": "c5648c3204c1b86658493f40e7563378f19ab77a2e45dbfac402dd7049bbf3a8",
+      "size": 4815,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json [racing-blender-kit]"
+    },
+    {
+      "path": "Models/Racing/Kit/racing_split_time_tower_lod1.mtl",
+      "sha256": "062e1ad95b62f893f05f8d4987d5ac5c6642f13ba582658a9bcf88d977a0c902",
+      "size": 1011,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json [racing-blender-kit]"
+    },
+    {
+      "path": "Models/Racing/Kit/racing_split_time_tower_lod1.obj",
+      "sha256": "486a7c28a1c85dd87ab02dbc0cba1ccd3772af8c179f856f960cc1b6a4515fe4",
+      "size": 75856,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json [racing-blender-kit]"
+    },
+    {
       "path": "Models/Racing/Kit/racing_start_finish_timing_gantry.mtl",
       "sha256": "062e1ad95b62f893f05f8d4987d5ac5c6642f13ba582658a9bcf88d977a0c902",
       "size": 1011,
@@ -8373,6 +8751,48 @@
       "path": "Models/Showcase/Kit/light_pylon_lod1.obj",
       "sha256": "1a655a8c3a90f164df5f01a188877620e9ef0b3e50d10273c47ef8e2723018ae",
       "size": 35026,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGame/showcase_kit.blend via tools/blender/author_showcase_kit.py; hash-bound by Art/Blender/SparkGame/provenance.json [showcase-blender-kit]"
+    },
+    {
+      "path": "Models/Showcase/Kit/showcase_foucault_pendulum.mtl",
+      "sha256": "e05d4ffd86cf663a14c55c896ff1bc61f8fd06ee577f8a152a0721df24f3a16b",
+      "size": 1196,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGame/showcase_kit.blend via tools/blender/author_showcase_kit.py; hash-bound by Art/Blender/SparkGame/provenance.json: Blender-authored showcase_foucault_pendulum [showcase-blender-kit]"
+    },
+    {
+      "path": "Models/Showcase/Kit/showcase_foucault_pendulum.obj",
+      "sha256": "5cd508512e71b10f6281ea2351d7ee2ba8ad1c25e1e3fe5ff65851da1916f697",
+      "size": 271520,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGame/showcase_kit.blend via tools/blender/author_showcase_kit.py; hash-bound by Art/Blender/SparkGame/provenance.json: Blender-authored showcase_foucault_pendulum [showcase-blender-kit]"
+    },
+    {
+      "path": "Models/Showcase/Kit/showcase_foucault_pendulum_collision.mtl",
+      "sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
+      "size": 245,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGame/showcase_kit.blend via tools/blender/author_showcase_kit.py; hash-bound by Art/Blender/SparkGame/provenance.json [showcase-blender-kit]"
+    },
+    {
+      "path": "Models/Showcase/Kit/showcase_foucault_pendulum_collision.obj",
+      "sha256": "d4c5f3680f8d914b8bffabce099a607951a104fca76bc7fd7d4f4bf9b28f2c00",
+      "size": 12956,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGame/showcase_kit.blend via tools/blender/author_showcase_kit.py; hash-bound by Art/Blender/SparkGame/provenance.json [showcase-blender-kit]"
+    },
+    {
+      "path": "Models/Showcase/Kit/showcase_foucault_pendulum_lod1.mtl",
+      "sha256": "e05d4ffd86cf663a14c55c896ff1bc61f8fd06ee577f8a152a0721df24f3a16b",
+      "size": 1196,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGame/showcase_kit.blend via tools/blender/author_showcase_kit.py; hash-bound by Art/Blender/SparkGame/provenance.json [showcase-blender-kit]"
+    },
+    {
+      "path": "Models/Showcase/Kit/showcase_foucault_pendulum_lod1.obj",
+      "sha256": "4072147436aaef2ed620d9041c01c6b80b20bb0afe3c6c391b14dc3343073688",
+      "size": 116721,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGame/showcase_kit.blend via tools/blender/author_showcase_kit.py; hash-bound by Art/Blender/SparkGame/provenance.json [showcase-blender-kit]"
     },
@@ -8849,6 +9269,48 @@
       "path": "Models/VisualScript/Kit/vs_logic_gate_archway_lod1.obj",
       "sha256": "3df6c1630635e29c03ecf425a8c83a4f7ed859611981f1e1c470bb74bacd8b02",
       "size": 55686,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameVisualScript/visualscript_kit.blend via tools/blender/author_visualscript_kit.py; hash-bound by Art/Blender/SparkGameVisualScript/provenance.json [visualscript-blender-kit]"
+    },
+    {
+      "path": "Models/VisualScript/Kit/vs_rotary_signal_router.mtl",
+      "sha256": "fc5fefb14aa74f093558a0380f4e28ec9bc4210b59ba32f21dbf11b25b835fb9",
+      "size": 1213,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameVisualScript/visualscript_kit.blend via tools/blender/author_visualscript_kit.py; hash-bound by Art/Blender/SparkGameVisualScript/provenance.json: Blender-authored vs_rotary_signal_router [visualscript-blender-kit]"
+    },
+    {
+      "path": "Models/VisualScript/Kit/vs_rotary_signal_router.obj",
+      "sha256": "740480df6fd476137c5ab0c889e76fa6089f506679fe5e4646c17afe9d2a07d6",
+      "size": 293453,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameVisualScript/visualscript_kit.blend via tools/blender/author_visualscript_kit.py; hash-bound by Art/Blender/SparkGameVisualScript/provenance.json: Blender-authored vs_rotary_signal_router [visualscript-blender-kit]"
+    },
+    {
+      "path": "Models/VisualScript/Kit/vs_rotary_signal_router_collision.mtl",
+      "sha256": "fe6aafdf7ca5ea45d79478112a7d209ad9e3ae004ef6ff6eb38bc3c30699e0c6",
+      "size": 249,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameVisualScript/visualscript_kit.blend via tools/blender/author_visualscript_kit.py; hash-bound by Art/Blender/SparkGameVisualScript/provenance.json [visualscript-blender-kit]"
+    },
+    {
+      "path": "Models/VisualScript/Kit/vs_rotary_signal_router_collision.obj",
+      "sha256": "3a85df52a8b9d207f0232c4203945f234cead3960ca08ed3c67f12c3c2cdbd3c",
+      "size": 12019,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameVisualScript/visualscript_kit.blend via tools/blender/author_visualscript_kit.py; hash-bound by Art/Blender/SparkGameVisualScript/provenance.json [visualscript-blender-kit]"
+    },
+    {
+      "path": "Models/VisualScript/Kit/vs_rotary_signal_router_lod1.mtl",
+      "sha256": "fc5fefb14aa74f093558a0380f4e28ec9bc4210b59ba32f21dbf11b25b835fb9",
+      "size": 1213,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameVisualScript/visualscript_kit.blend via tools/blender/author_visualscript_kit.py; hash-bound by Art/Blender/SparkGameVisualScript/provenance.json [visualscript-blender-kit]"
+    },
+    {
+      "path": "Models/VisualScript/Kit/vs_rotary_signal_router_lod1.obj",
+      "sha256": "8b038d49655351cddbdd0d3dbc099c113daf605d159aa838a3e4ed784d051a64",
+      "size": 128407,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameVisualScript/visualscript_kit.blend via tools/blender/author_visualscript_kit.py; hash-bound by Art/Blender/SparkGameVisualScript/provenance.json [visualscript-blender-kit]"
     },

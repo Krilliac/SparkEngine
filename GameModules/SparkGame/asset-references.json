@@ -46,6 +46,24 @@
       "provenanceRule": "showcase-blender-kit"
     },
     {
+      "path": "Assets/Models/Showcase/Kit/showcase_foucault_pendulum.obj",
+      "sha256": "5cd508512e71b10f6281ea2351d7ee2ba8ad1c25e1e3fe5ff65851da1916f697",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "showcase-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Showcase/Kit/showcase_lighting_arch_pavilion.obj",
+      "sha256": "b4119826efbdcacfc5707b09a531d7eb7cc3bb612869b6292945583f7e14a0c5",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "showcase-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Showcase/Kit/showcase_orrery_monument.obj",
+      "sha256": "a1798143ae2c53f7b87bf4a438b70b155ec999b6ad6915cc0467e2671960fc43",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "showcase-blender-kit"
+    },
+    {
       "path": "Assets/Models/Showcase/Kit/solar_trophy.obj",
       "sha256": "cdedd2cb1a67526ef277216abe6074a367f72238b40807d28fdc755dbdfcad94",
       "kind": "static mesh (OBJ + MTL)",
