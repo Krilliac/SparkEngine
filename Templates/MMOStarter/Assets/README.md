@@ -19,3 +19,11 @@ material palette remains intact when the scene is saved and reloaded.
 ## Normalized sprite sheet
 
 `mmo_starter_runtime_sheet.png` contains nine normalized transparent assets on a fixed 3x3 grid. `runtime_sheet.json` is the machine-readable slicing contract. Every 418x418 cell has at least 38 pixels of safe padding; the repository validator checks PNG alpha, geometry, gutters, and locked hashes.
+
+## Lantern Post
+
+The small courier meshes, paired wings, seals, stamped shadows and lights use
+`Models/Lumenreach/Post`. Keep each OBJ and matching MTL together.
+`Textures/Lumenreach/post.png` contains the original shield, panel frames, lettering and
+gauge masks. The two Python generators and export instructions are in `../ArtSource`.
+The older model set, runtime sheet, shared materials and scene remain available.

@@ -306,7 +306,8 @@ class AutomationContractTests(unittest.TestCase):
             install = install.replace(
                 'install(FILES SparkEngineConfig.cmake DESTINATION lib/cmake/SparkEngine COMPONENT game-sdk)\n', "")
         (engine / "CMakeLists.txt").write_text(install, encoding="utf-8")
-        for parent, module in (("Templates", "EmptyProject"), ("GameModules", "SparkGameFPS")):
+        for parent, module in (("Templates", "EmptyProject"), ("Templates", "Cinematic"),
+                               ("GameModules", "SparkGameFPS")):
             source = repo / parent / module
             source.mkdir(parents=True)
             suffix = ".dll" if os.name == "nt" else ".dylib" if sys.platform == "darwin" else ".so"
@@ -358,6 +359,22 @@ class AutomationContractTests(unittest.TestCase):
         payload = json.loads(completed.stdout)
         self.assertEqual(len(payload["steps"]), 3)
         self.assertEqual(len(payload["artifacts"]), 2)
+
+    def test_installed_sdk_cinematic_is_an_independent_template_target(self):
+        arguments = self.make_installed_sdk_fixture()
+        completed = subprocess.run([str(AUTOMATION), *arguments, "--module", "Cinematic"],
+                                   capture_output=True, text=True, encoding="utf-8", check=False, timeout=20)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        payload = json.loads(completed.stdout)
+        self.assertTrue(payload["passed"])
+        self.assertEqual([step["name"] for step in payload["steps"]],
+                         ["install", "Cinematic-configure", "Cinematic-build"])
+        self.assertEqual(len(payload["artifacts"]), 2)
+        binary, sidecar = map(Path, payload["artifacts"])
+        self.assertEqual(binary.stem, "Cinematic")
+        self.assertEqual(sidecar, Path(str(binary) + ".sparkabi"))
+        self.assertEqual(binary.read_bytes(), b"fixture-module")
+        self.assertEqual(sidecar.read_bytes(), b"fixture-sidecar")
 
     def test_installed_sdk_rejects_runtime_only_options(self):
         arguments = self.make_installed_sdk_fixture()

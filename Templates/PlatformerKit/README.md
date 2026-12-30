@@ -8,6 +8,19 @@ The installed-SDK module exposes deterministic movement physics, jump/double-jum
 checkpoint, finish, and restart behavior through public accessors. Its shared runtime bridge loads the authored scene and
 adds a sheet-backed status HUD while keeping the same headless rules for tests.
 
+## Cloudrail
+
+Watch the three sockets on the winged ticket. Each medal lights a matching seal above the
+exit. A teal landing ring follows the ledge beneath Pip. Over the thorns it changes into
+a red warning. Jump twice to spread the courier wings. The checkpoint lantern gains a halo
+when active. The mail train, mill sails and depot all sit behind the running lane.
+
+The `Cloudrail Signal` light opts the stock level into this graphical set. Keep both named
+boot pivots and the original unrotated Player dimensions of 0.8 by 1.6 by 0.8 metres. Older
+scenes, headless sessions and incomplete kits use the original single body. Rename the signal
+back to `Cool Course Light` to use a custom character. The winged ticket uses the stock
+44-degree vertical field of view and 0.10 metre near plane.
+
 ## Configure and build
 
 ```powershell

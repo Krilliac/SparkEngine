@@ -1,0 +1,2 @@
+# Track Wavefront artwork under the repository object-file ignore rule.
+!Assets/**/*.obj

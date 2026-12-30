@@ -1,0 +1,10 @@
+{
+  "name": "Daybreak",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/Skyrail/daybreak.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 1.0
+}

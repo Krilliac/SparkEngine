@@ -33,9 +33,9 @@ namespace
     namespace fs = std::filesystem;
     const fs::path root = SPARK_TEST_SOURCE_DIR;
     const fs::path audio = root / "Assets/Audio";
-    constexpr std::array templates = {"Blank3D",    "EmptyProject",       "FPSStarter",
-                                      "MMOStarter", "MultiplayerArena",   "PlatformerKit",
-                                      "RPGStarter", "ThirdPersonStarter", "TopDownStarter"};
+    constexpr std::array templates = {
+        "Blank3D",          "Cinematic",     "EmptyProject", "FPSStarter",         "MMOStarter",
+        "MultiplayerArena", "PlatformerKit", "RPGStarter",   "ThirdPersonStarter", "TopDownStarter"};
 
     std::string Read(const fs::path& path)
     {
@@ -577,8 +577,9 @@ TEST(Wave10AssetsTemplates_PublicIncludesOnly)
 
 TEST(Wave10AssetsTemplates_AuthoredShowcases)
 {
-    constexpr std::array scenes = {"Default", "RuntimePreview", "Arena",     "Frontier", "Arena",
-                                   "Level01", "Village",        "Adventure", "Skirmish"};
+    constexpr std::array scenes = {"Default", "Default", "RuntimePreview", "Arena",     "Frontier",
+                                   "Arena",   "Level01", "Village",        "Adventure", "Skirmish"};
+    static_assert(templates.size() == scenes.size());
     for (size_t i = 0; i < templates.size(); ++i)
     {
         const auto project = root / "Templates" / templates[i];

@@ -8,6 +8,25 @@ claim a reward, and save or reload the run. Movement is normalized and village-b
 their actions while a following camera keeps the authored village composition visible. Dialogue, inventory, combat,
 quest, reward, and save state remain public and deterministic.
 
+## Applebell Fair
+
+Follow the gold compass at Pip's feet. A blue gem marks the next person or object. When you
+can act, a ring lights up and the journal shows the relevant key. The compass gives a direct
+bearing. Take the lanes around buildings. The merchant tosses a windfall from hand to hand.
+Small turquoise bells sway under the striped canvas.
+
+When Pip takes the star it arcs into the mantle. Watch the warden's hammer and the shrinking
+red ring during combat. The portrait bars show health and stamina. The journal tracks
+the three hits needed to defeat the warden. Return to Elder Thorn for the reward. A lit F9 indicator means
+there is a save on disk. An amber F9 means only the current session can restore the snapshot.
+
+The `Applebell Hearth` light opts the stock Ciderwake scene into the animated cast.
+Keep the original actor scales, upright pivots and 55-degree vertical lens. Rename the light
+to `Village Hearth Light` for a custom cast. Older scenes and headless sessions use the
+original meshes. Missing files or a lost attachment restore those meshes with the current
+quest state. F2 pauses the animated display and restores it on return. The save format,
+interaction distances and camera collision rules are unchanged.
+
 ## Configure and build
 
 ```powershell
@@ -24,10 +43,10 @@ Load `RPGStarter.dll` through `spark.modules.json`; the scene is `Scenes/Village
 - `Space` or left mouse button -- attack the warden while in range
 - `Escape` -- close dialogue
 - `F5` / `F9` -- save or load the single demo slot
-- `R` -- reset the quest after defeat or at any time
+- `R` -- respawn with quest progress after defeat, or start a new run while alive
 
 The elder, relic, combat, and reward interactions are proximity-gated. The warden retaliates while the hero remains in
-combat range; reaching zero health hides the hero until `R` starts a new run. The single demo slot is written to
+combat range; reaching zero health hides the hero until `R` respawns Pip. The single demo slot is written to
 `Saves/rpg_slot0.spark_save` under the project root, so it survives `R`/`NewGame()`, module unload, and application
 exit; `F9` restores it in a later session. Without a project root (the deterministic `OnLoad(nullptr)` seam) the slot
 stays in-process only and `SaveToSlot()` returns false. `SaveToSlot()` reports the real write result: when the slot file
@@ -43,7 +62,7 @@ HUD keeps showing the empty cell, and the failure is logged rather than reported
 4. Return to the elder and press `E` to complete the quest and claim 50 gold plus 100 experience.
 5. Use `F5`, move or restart, and then use `F9` to verify the bounded demo save slot.
 
-The center HUD card changes from elder to relic, warden, return-scroll, and completion art. The left card tints with
+In the original layout the center HUD card changes from elder to relic, warden, return-scroll, and completion art. The left card tints with
 health, and the right card changes when a save slot exists, so every major state transition has visible feedback.
 
 ## Village layout
@@ -77,6 +96,6 @@ Build the new copy against SDK 17. The source template can run the tour without 
 
 ## Runtime asset sheet
 
-`Assets/rpg_runtime_sheet.png` is consumed by the health/XP and save-slot HUD sprites. `Assets/runtime_sheet.json` gives
-nine stable, named 418x418 source rectangles with transparent gutters. The larger atlas remains concept and reference
+`Assets/rpg_runtime_sheet.png` supplies the journal icon and original HUD sprites. `Assets/runtime_sheet.json` gives
+nine stable, named 418x418 source rectangles with transparent gutters. See `Assets/README.md` for the Applebell source and re-export instructions. The larger atlas remains concept and reference
 art; additional sheet consumers should use the descriptor rather than guessing coordinates.

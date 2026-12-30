@@ -1,0 +1,70 @@
+{
+  "format": "RGBA8",
+  "width": 352,
+  "height": 192,
+  "origin": "top left",
+  "resize": "Center crop to fit, Lanczos",
+  "license": "LicenseRef-SparkOpenLicense-1.0",
+  "captures": [
+    {
+      "template": "FPSStarter",
+      "session": "19",
+      "captureSha256": "bbed4c7a42df38703b926819dfff5933eb25fb3bcd5b9175a19f6ab0b810deef",
+      "rgbaSha256": "fb01906076fb6be8e9233753e44b43af817851a6c080787d19c770e23d3e460d"
+    },
+    {
+      "template": "MMOStarter",
+      "session": "21",
+      "captureSha256": "56c73cb118bb7179ab1999226134ab1b1a0d15a2f1c4b892ae1c8c3b65a6af70",
+      "rgbaSha256": "6530a0903834e5636bc09316f123e5360f9b64f077c19549d7f4681774db492f"
+    },
+    {
+      "template": "MultiplayerArena",
+      "session": "15",
+      "captureSha256": "0823b112583ca70ee8401b4546396db0dcb476ac3f101c01584a29cff904eb24",
+      "rgbaSha256": "edc978115d61b0ae6d6394b3314e8ab6641e39eeee8cbf2ccf6ea2c884976a3f"
+    },
+    {
+      "template": "PlatformerKit",
+      "session": "20",
+      "captureSha256": "5a32b629cca189129c367b595c8f5d070165a67bbbab5168f57e1e223ca642e0",
+      "rgbaSha256": "e5298cbfa211b55e72f76c05424004e95695bbba0ebd4e2b18e18a3c4005e04e"
+    },
+    {
+      "template": "RPGStarter",
+      "session": "21",
+      "captureSha256": "68abec4d47196c33df8b97cfbac95bdd6bad62537e23f0b498d0afbbd7fc9106",
+      "rgbaSha256": "5aa56daa442b74d932360cde5e1d8966db7560fb1558de52eccd620c117aeb07"
+    },
+    {
+      "template": "ThirdPersonStarter",
+      "session": "19",
+      "captureSha256": "14902cf5af59850c89d2ade2dea544327b3d89a18f0f2fc5629824390cb55d39",
+      "rgbaSha256": "1723b32f6d433ac2ecc7aa57fee61a1ea67045d43b2cc37cbdc7e6deb1f179b0"
+    },
+    {
+      "template": "TopDownStarter",
+      "session": "20",
+      "captureSha256": "50abb49c59108a6f1a44d6ef64feec80f7a17c75738e7fdca92fe614bdc2dccc",
+      "rgbaSha256": "7cbf5d4ce838ce7b6d546a3a71e1b2d062a1fdce9712d18334159363dc2ed2d4"
+    },
+    {
+      "template": "Blank3D",
+      "session": "18",
+      "captureSha256": "ee8cf98e609de628587d02a60a0fdacdf02094352d21f62233db0398cacc9679",
+      "rgbaSha256": "33598263dca44a5c85b7b7740791fa41553eb55f600d15b5e6b1afe053475f0a"
+    },
+    {
+      "template": "EmptyProject",
+      "session": "18",
+      "captureSha256": "e1ad9df514b89965e4848882f508aea53c689ee856d178629246e4cae12b0c43",
+      "rgbaSha256": "4f68a9ed072d290875e72033d120686d8772ff3386b5c4aac04b4042c7a26fe8"
+    },
+    {
+      "template": "Cinematic",
+      "session": "22",
+      "captureSha256": "39618b6df322f2cebb27ee0001052514d4d4a7770c5f96d78084bcb50d489bb8",
+      "rgbaSha256": "c041bcd7defb8509dae3a5cb5b85c48a33fe2caea256d91a5c5704a2840e1385"
+    }
+  ]
+}

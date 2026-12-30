@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.25)
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+endif()
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+
+project(Cinematic LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(SparkEngine CONFIG REQUIRED COMPONENTS GameModules)
+
+set(GAME_SOURCES
+    Source/GameModule.cpp
+    Source/GameModule.h
+    Source/Skyrail.h
+)
+
+spark_add_game_module(Cinematic ${GAME_SOURCES})
+target_include_directories(Cinematic PRIVATE "Source")

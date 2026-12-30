@@ -1,0 +1,29 @@
+# Skyrail Express | solid faceted diffuse palette
+
+newmtl Sr_cloud
+Kd 0.8627451 0.9098039 1
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_fog
+Kd 0.6235294 0.6862745 0.8862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_pearl
+Kd 0.9294118 0.7803922 0.8431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_shadow
+Kd 0.6666667 0.5647059 0.7490196
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

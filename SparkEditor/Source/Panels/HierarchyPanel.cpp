@@ -9,6 +9,7 @@
  */
 
 #include "HierarchyPanel.h"
+#include "HierarchyControls.h"
 #include "SelectionManager.h"
 #include <algorithm>
 #include <cctype>
@@ -117,8 +118,15 @@ namespace SparkEditor
                 // Unit C2: World-backed mode — list/create/delete/select real
                 // ECS entities. The legacy SceneFile tree below stays dormant
                 // while a World is set.
-                RenderWorldToolbar();
-                RenderWorldHierarchy();
+                if (m_selectionSink && m_selectionSink->GetWorld() == m_world)
+                {
+                    RenderWorldToolbar();
+                    RenderWorldHierarchy();
+                }
+                else
+                {
+                    Spark::Ui::SecondaryText("Waiting for the active scene.");
+                }
             }
             else
             {
@@ -166,10 +174,17 @@ namespace SparkEditor
 
     void HierarchyPanel::SetWorld(::World* world)
     {
+        // Restoring a snapshot can also replace the registry at the same World address.
+        m_renamingWorldEntity = entt::null;
+        m_renameFocusPending = false;
+        m_requestedReveal = entt::null;
+        m_worldDragSource = entt::null;
         if (m_world != world)
         {
-            m_renamingWorldEntity = entt::null;
-            m_renameFocusPending = false;
+            m_pressedEye = entt::null;
+            m_lastWorldSelection = entt::null;
+            m_worldScope = Outliner::Scope::All;
+            SetSearchFilter("");
             m_renamingObject = INVALID_OBJECT_ID;
             m_draggedObject = INVALID_OBJECT_ID;
             m_isDragging = false;
@@ -296,6 +311,7 @@ namespace SparkEditor
 
     void HierarchyPanel::SetSearchFilter(const std::string& searchText)
     {
+        m_filterChanged = true;
         m_searchFilter = searchText;
         std::snprintf(m_searchBuffer, sizeof(m_searchBuffer), "%s", m_searchFilter.c_str());
         m_filterCacheDirty = true;
@@ -388,7 +404,7 @@ namespace SparkEditor
     void HierarchyPanel::RenderSearchBar()
     {
         if (Spark::Ui::ClearableSearchField("##HierarchySearch", m_searchBuffer, sizeof(m_searchBuffer),
-                                            m_world ? "Filter by name or type" : "Filter by name"))
+                                            "Filter by name"))
         {
             SetSearchFilter(m_searchBuffer);
         }
@@ -494,94 +510,43 @@ namespace SparkEditor
     // RenameWorldEntity — all of which execute on CommandHistory.
     // ============================================================================
 
-    namespace
-    {
-        /// Semantic icon + short component badge for an ECS World entity row.
-        struct WorldEntityVisual
-        {
-            const char* icon = ICON_FA_CUBE;
-            Spark::Ui::Role iconRole = Spark::Ui::Role::TextSecondary;
-            const char* badge = nullptr;
-        };
-
-        WorldEntityVisual ClassifyWorldEntity(::World& world, ::EntityID entity)
-        {
-            if (world.GetComponent<::Camera>(entity) != nullptr)
-            {
-                return {ICON_FA_CAMERA, Spark::Ui::Role::InfoText, "Camera"};
-            }
-            if (world.GetComponent<::LightComponent>(entity) != nullptr)
-            {
-                return {ICON_FA_SUN, Spark::Ui::Role::WarningText, "Light"};
-            }
-            if (world.GetComponent<::SpawnPointComponent>(entity) != nullptr)
-            {
-                return {ICON_FA_FLAG, Spark::Ui::Role::SuccessText, "Spawn"};
-            }
-            if (world.GetComponent<::AudioSourceComponent>(entity) != nullptr)
-            {
-                return {ICON_FA_VOLUME_UP, Spark::Ui::Role::InfoText, "Audio"};
-            }
-            if (world.GetComponent<::SpriteRenderer>(entity) != nullptr)
-            {
-                return {ICON_FA_IMAGE, Spark::Ui::Role::AccentText, "Sprite"};
-            }
-            if (world.GetComponent<::MeshRenderer>(entity) != nullptr)
-            {
-                return {ICON_FA_CUBE, Spark::Ui::Role::AccentText, "Mesh"};
-            }
-            return {ICON_FA_DOT_CIRCLE, Spark::Ui::Role::TextSecondary, "Entity"};
-        }
-
-        bool WorldEntityMatchesFilter(::World& world, ::EntityID entity, std::string_view query)
-        {
-            if (query.empty())
-            {
-                return true;
-            }
-            entt::registry& registry = world.GetRegistry();
-            if (!registry.valid(entity))
-            {
-                return false;
-            }
-            const ::NameComponent* nc = world.GetComponent<::NameComponent>(entity);
-            const std::string_view name = nc && !nc->name.empty() ? std::string_view(nc->name) : "Entity";
-            return Spark::Ui::ContainsIgnoreCase(name, query) ||
-                   Spark::Ui::ContainsIgnoreCase(ClassifyWorldEntity(world, entity).badge, query);
-        }
-    } // namespace
-
     void HierarchyPanel::RenderWorldToolbar()
     {
-        if (!m_world || !Spark::Ui::BeginPanelToolbar("##WorldHierarchyToolbar"))
+        if (!Spark::Ui::BeginPanelToolbar("##WorldHierarchyToolbar"))
+        {
             return;
+        }
 
-        if (Spark::Ui::IconButton("CreateEntity", ICON_FA_PLUS, "Create entity"))
+        const auto selected = m_selectionSink->GetSelectedEntity();
+        const auto previous = m_worldScope;
+        const bool matches = Outliner::Filter{m_worldScope, m_searchFilter}.Matches(*m_world, selected);
+        const auto action = Outliner::Toolbar(m_worldScope, selected != entt::null, matches);
+        if (previous != m_worldScope)
+        {
+            m_filterChanged = true;
+        }
+        if (action == Outliner::Action::Create)
         {
             ImGui::OpenPopup("CreateWorldEntityPopup");
         }
-        ImGui::SameLine();
-
-        ::EntityID selected = m_selectionSink ? m_selectionSink->GetSelectedEntity() : entt::null;
-        bool hasValidSelection = selected != entt::null && m_world->GetRegistry().valid(selected);
-
-        if (Spark::Ui::IconButton("Duplicate", ICON_FA_COPY, "Duplicate entity (Ctrl+D)", false, hasValidSelection))
+        else if (action == Outliner::Action::Reveal)
+        {
+            SetSearchFilter("");
+            m_worldScope = Outliner::Scope::All;
+            m_requestedReveal = selected;
+        }
+        else if (matches && action == Outliner::Action::Duplicate)
         {
             SceneEditTools::DuplicateEntity(*m_world, selected);
         }
-        ImGui::SameLine();
-        if (Spark::Ui::IconButton("Rename", ICON_FA_EDIT, "Rename entity (F2)", false, hasValidSelection))
+        else if (matches && action == Outliner::Action::Rename)
         {
             BeginWorldEntityRename(selected);
         }
-        ImGui::SameLine();
-        if (Spark::Ui::IconButton("Delete", ICON_FA_TRASH, "Delete entity (Del)", false, hasValidSelection))
+        else if (matches && action == Outliner::Action::DeleteEntity)
         {
-            if (m_selectionSink)
-                m_selectionSink->DeleteSelectedDocumentEntity();
+            m_selectionSink->DeleteSelectedDocumentEntity();
         }
-        Spark::Ui::ToolbarSeparator();
-        RenderSearchBar();
 
         if (ImGui::BeginPopup("CreateWorldEntityPopup"))
         {
@@ -637,16 +602,27 @@ namespace SparkEditor
         if (!m_world || entity == entt::null || !m_world->GetRegistry().valid(entity))
             return;
         m_renamingWorldEntity = entity;
+        // An explicit row action can target a contextual ancestor of a search hit.
+        if (!Outliner::Filter{m_worldScope, m_searchFilter}.Matches(*m_world, entity))
+        {
+            m_worldScope = Outliner::Scope::All;
+            SetSearchFilter("");
+        }
+        m_requestedReveal = entity;
         m_renameFocusPending = true;
         const ::NameComponent* nc = m_world->GetComponent<::NameComponent>(entity);
         const std::string current = (nc && !nc->name.empty()) ? nc->name : std::string("Entity");
         std::snprintf(m_renameBuffer, sizeof(m_renameBuffer), "%s", current.c_str());
+        m_initialWorldRename = m_renameBuffer;
     }
 
     void HierarchyPanel::RenameWorldEntity(::EntityID entity, const std::string& newName)
     {
-        if (!m_world)
+        // An unchanged display fallback or truncated edit buffer must never replace the actual name.
+        if (!m_world || newName == m_initialWorldRename)
+        {
             return;
+        }
 
         // Same undo surface as reparent/duplicate: a CommandHistory entry that
         // captures the entity id, never a component pointer.
@@ -661,122 +637,93 @@ namespace SparkEditor
 
     void HierarchyPanel::RenderWorldHierarchy()
     {
-        ImGui::BeginChild("##WorldHierarchyTree");
-
-        if (!m_world)
+        Spark::Ui::SearchFieldNavigation navigation;
+        if (Outliner::Search(m_searchBuffer, sizeof(m_searchBuffer), navigation))
         {
-            Spark::Ui::EmptyState(ICON_FA_SITEMAP, "No world loaded", "Open or create a scene to list its entities.");
-            ImGui::EndChild();
-            return;
+            SetSearchFilter(m_searchBuffer);
         }
 
-        entt::registry& registry = m_world->GetRegistry();
-
-        // An entity destroyed elsewhere while its rename box was open must not leave the panel stuck
-        // in rename mode: that state disables every keyboard shortcut below for the rest of the session.
-        if (m_renamingWorldEntity != entt::null && !registry.valid(m_renamingWorldEntity))
+        const Outliner::Filter filter{m_worldScope, m_searchFilter};
+        auto& registry = m_world->GetRegistry();
+        if (m_renamingWorldEntity != entt::null && !filter.Matches(*m_world, m_renamingWorldEntity))
         {
+            // Leaving an active rename via the filters commits it just like clicking another row.
+            if (registry.valid(m_renamingWorldEntity) && !m_renameFocusPending)
+            {
+                RenameWorldEntity(m_renamingWorldEntity, m_renameBuffer);
+            }
             m_renamingWorldEntity = entt::null;
             m_renameFocusPending = false;
         }
 
-        // Keyboard parity with the legacy path: Delete removes, F2 renames and
-        // Ctrl+D duplicates the selected entity. Every one of them is undoable.
+        // A selected entity outside the current results must not be edited by a stray Delete or F2.
+        auto selected = m_selectionSink->GetSelectedEntity();
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && m_renamingWorldEntity == entt::null &&
-            !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
-            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+            !navigation.active && !navigation.submitted && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && filter.Matches(*m_world, selected))
         {
-            const ::EntityID selected = m_selectionSink ? m_selectionSink->GetSelectedEntity() : entt::null;
-            const bool hasSelection = selected != entt::null && registry.valid(selected);
-            if (hasSelection && ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
             {
                 m_selectionSink->DeleteSelectedDocumentEntity();
             }
-            else if (hasSelection && ImGui::IsKeyPressed(ImGuiKey_F2, false))
+            else if (ImGui::IsKeyPressed(ImGuiKey_F2, false))
             {
                 BeginWorldEntityRename(selected);
             }
-            else if (hasSelection && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false))
+            else if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false))
             {
                 SceneEditTools::DuplicateEntity(*m_world, selected);
             }
         }
 
-        // UE5 World Outliner column header bar (Item Label | Type | Eye)
+        Outliner::View view(*m_world, filter);
+        Outliner::NavigateSearch(m_selectionSink, m_world, navigation, view);
+        selected = m_selectionSink->GetSelectedEntity();
+        if (m_requestedReveal != entt::null)
         {
-            const std::size_t totalEntities = m_world->GetEntityCount();
-            const ImVec2 hdrMin = ImGui::GetCursorScreenPos();
-            const float hdrW = ImGui::GetContentRegionAvail().x;
-            const float hdrH = Spark::Ui::Px(22.0f);
-            const ImVec2 hdrMax(hdrMin.x + hdrW, hdrMin.y + hdrH);
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddRectFilled(hdrMin, hdrMax, Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken));
-            dl->AddLine(ImVec2(hdrMin.x, hdrMax.y - 1.0f), ImVec2(hdrMax.x, hdrMax.y - 1.0f),
-                        Spark::Ui::Col(Spark::Ui::Role::BorderSubtle));
-
-            const Spark::Ui::ScopedFont monoSmall(Spark::Ui::FontRole::MonoSmall);
-            char leftLabel[64] = {};
-            std::snprintf(leftLabel, sizeof(leftLabel), ICON_FA_SITEMAP "  Item Label (%zu)", totalEntities);
-            const float textY = hdrMin.y + (hdrH - ImGui::GetFontSize()) * 0.5f;
-            dl->AddText(ImVec2(hdrMin.x + Spark::Ui::Px(8.0f), textY), Spark::Ui::Col(Spark::Ui::Role::TextSecondary),
-                        leftLabel);
-
-            const char* rightCols = "Type    " ICON_FA_EYE;
-            const ImVec2 rcSize = ImGui::CalcTextSize(rightCols);
-            if (hdrW > rcSize.x + Spark::Ui::Em(10.0f))
-            {
-                dl->AddText(ImVec2(hdrMax.x - rcSize.x - Spark::Ui::Px(8.0f), textY),
-                            Spark::Ui::Col(Spark::Ui::Role::TextSecondary), rightCols);
-            }
-            ImGui::Dummy(ImVec2(hdrW, hdrH));
+            view.Reveal(*m_world, m_requestedReveal);
+            m_requestedReveal = entt::null;
+        }
+        else if (selected != m_lastWorldSelection)
+        {
+            view.Reveal(*m_world, selected);
         }
 
-        // Compute visible paths once so each row can filter its own children in constant time.
-        std::unordered_set<::EntityID> matches;
-        if (!m_searchFilter.empty())
+        const bool outside = selected != entt::null && !filter.Matches(*m_world, selected);
+        Outliner::Header(view, m_worldScope, outside);
+        if (!ImGui::BeginChild("##WorldHierarchyTree"))
         {
-            for (auto&& [entity] : registry.storage<entt::entity>().each())
-            {
-                if (!WorldEntityMatchesFilter(*m_world, entity, m_searchFilter))
-                {
-                    continue;
-                }
-                auto current = entity;
-                while (registry.valid(current) && matches.insert(current).second)
-                {
-                    const auto* transform = m_world->GetComponent<::Transform>(current);
-                    if (!transform)
-                    {
-                        break;
-                    }
-                    current = transform->parent;
-                }
-            }
-        }
-
-        if (!m_searchFilter.empty() && matches.empty())
-        {
-            if (Spark::Ui::EmptyState(ICON_FA_SEARCH, "No matching entities", "Try a name or entity type.",
-                                      "Clear filter"))
-            {
-                SetSearchFilter("");
-            }
             ImGui::EndChild();
+            m_requestedReveal = view.focus;
+            m_worldDragSource = entt::null;
+            m_pressedEye = entt::null;
             return;
         }
-
-        // Non-const overload of entt::registry::storage<Type>() returns a
-        // reference (the const overload used by ReflectedSceneSerializer
-        // returns a pointer) — use '.' here, not '->'.
-        // Roots: entities with no Transform, or whose Transform has no (valid)
-        // parent. Children are rendered recursively by RenderWorldEntityNode.
-        for (auto&& [e] : registry.storage<entt::entity>().each())
+        ImGui::PushID(m_world);
+        if (m_filterChanged && view.focus == entt::null)
         {
-            const ::Transform* t = m_world->GetComponent<::Transform>(e);
-            const bool isRoot = !t || t->parent == entt::null || !registry.valid(t->parent);
-            if (isRoot && (m_searchFilter.empty() || matches.contains(e)))
+            ImGui::SetScrollY(0.f);
+        }
+        m_filterChanged = false;
+
+        if (view.filtered && view.hits.empty())
+        {
+            if (Spark::Ui::EmptyState(ICON_FA_SEARCH, "No matching entities", "Try a name, type or #ID.",
+                                      "Clear filters"))
             {
-                RenderWorldEntityNode(e, matches);
+                SetSearchFilter("");
+                m_worldScope = Outliner::Scope::All;
+                m_requestedReveal = selected;
+            }
+        }
+        else
+        {
+            for (const auto root : view.roots)
+            {
+                if (view.Contains(root))
+                {
+                    RenderWorldEntityNode(root, view);
+                }
             }
         }
 
@@ -790,25 +737,48 @@ namespace SparkEditor
         {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kWorldEntityPayload))
             {
-                uint32_t raw = 0;
-                std::memcpy(&raw, payload->Data, sizeof(raw));
-                ReparentWorldEntity(static_cast<::EntityID>(raw), entt::null);
+                const auto dragged =
+                    Outliner::ResolveDrop(*m_world, m_worldDragSource, payload->Data, payload->DataSize);
+                if (dragged != entt::null)
+                {
+                    ReparentWorldEntity(dragged, entt::null);
+                }
             }
             ImGui::EndDragDropTarget();
         }
 
+        ImGui::PopID();
         ImGui::EndChild();
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        {
+            m_pressedEye = entt::null;
+            m_worldDragSource = entt::null;
+        }
+        // Clicking a parent's disclosure arrow can remove a live rename box in the same frame.
+        if (m_renamingWorldEntity != entt::null && !m_renameFocusPending && !view.renameDrawn)
+        {
+            if (!ImGui::IsKeyPressed(ImGuiKey_Escape))
+            {
+                RenameWorldEntity(m_renamingWorldEntity, m_renameBuffer);
+            }
+            m_renamingWorldEntity = entt::null;
+        }
+        m_lastWorldSelection = m_selectionSink->GetSelectedEntity();
+        // Commit after the last row and drag target: RecordAppliedDocumentMutation rebuilds the registry.
+        if (view.toggle != entt::null)
+        {
+            Outliner::ToggleVisibility(m_selectionSink, m_world, view.toggle);
+        }
     }
 
-    void HierarchyPanel::RenderWorldEntityNode(::EntityID entity, const std::unordered_set<::EntityID>& matches)
+    void HierarchyPanel::RenderWorldEntityNode(::EntityID entity, Outliner::View& view)
     {
         entt::registry& registry = m_world->GetRegistry();
         if (!registry.valid(entity))
             return;
 
-        ::EntityID selected = m_selectionSink ? m_selectionSink->GetSelectedEntity() : entt::null;
-        const ::NameComponent* nc = m_world->GetComponent<::NameComponent>(entity);
-        const char* label = (nc && !nc->name.empty()) ? nc->name.c_str() : "Entity";
+        const auto selected = m_selectionSink->GetSelectedEntity();
+        const auto label = Outliner::Label(*m_world, entity);
 
         // Copy the children list before recursing: a drop handled mid-walk
         // mutates the live vectors (ReparentWorldEntity), which must not
@@ -819,8 +789,10 @@ namespace SparkEditor
         {
             for (::EntityID c : t->children)
             {
-                if (registry.valid(c) && (m_searchFilter.empty() || matches.contains(c)))
+                if (registry.valid(c) && Outliner::Parent(*m_world, c) == entity && view.Contains(c))
+                {
                     children.push_back(c);
+                }
             }
         }
         const bool hasChildren = !children.empty();
@@ -850,6 +822,11 @@ namespace SparkEditor
             const bool committed =
                 ImGui::InputText("##WorldRename", m_renameBuffer, sizeof(m_renameBuffer),
                                  ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+            view.renameDrawn = true;
+            if (view.focus == entity)
+            {
+                ImGui::SetScrollHereY(.5f);
+            }
             const bool cancelled = ImGui::IsKeyPressed(ImGuiKey_Escape);
             if (committed)
             {
@@ -877,7 +854,7 @@ namespace SparkEditor
                 ImGui::Indent();
                 for (::EntityID child : children)
                 {
-                    RenderWorldEntityNode(child, matches);
+                    RenderWorldEntityNode(child, view);
                 }
                 ImGui::Unindent();
             }
@@ -886,13 +863,12 @@ namespace SparkEditor
             return;
         }
 
-        const WorldEntityVisual visual = ClassifyWorldEntity(*m_world, entity);
-        ::MeshRenderer* meshComp = m_world->GetComponent<::MeshRenderer>(entity);
-        ::SpriteRenderer* spriteComp = m_world->GetComponent<::SpriteRenderer>(entity);
-        ::ActiveComponent* activeComp = m_world->GetComponent<::ActiveComponent>(entity);
-        const bool isEntityVisible = (meshComp ? meshComp->visible : true) &&
-                                     (spriteComp ? spriteComp->visible : true) &&
-                                     (activeComp ? activeComp->active : true);
+        const auto kind = Outliner::Kind(*m_world, entity);
+        const auto visual = Outliner::Style(kind);
+        const auto eye = Outliner::Visibility(*m_world, entity);
+        const bool isEntityVisible = eye.visible;
+        const auto textRole =
+            !isEntityVisible || view.Context(entity) ? Spark::Ui::Role::TextSecondary : Spark::Ui::Role::TextPrimary;
 
         // Subtle alternating Outliner row tint + active selection bar
         const ImVec2 rowStart = ImGui::GetCursorScreenPos();
@@ -911,27 +887,29 @@ namespace SparkEditor
 
         const float rightEdge = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
         const float eyeSlotW = Spark::Ui::Px(22.0f);
-        const bool drewEye =
-            (meshComp != nullptr || spriteComp != nullptr || activeComp != nullptr) && rowAvailW > Spark::Ui::Em(9.0f);
+        const bool drewEye = eye.available && rowAvailW > Spark::Ui::Em(9.0f);
 
         ImGui::PushStyleColor(ImGuiCol_Header, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Spark::Ui::ColV(Spark::Ui::Role::SurfaceHover));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
-        ImGui::PushStyleColor(ImGuiCol_Text, Spark::Ui::ColV(isEntityVisible ? Spark::Ui::Role::TextPrimary
-                                                                             : Spark::Ui::Role::TextDisabled));
-        if (hasChildren && !m_searchFilter.empty())
+        if (hasChildren)
         {
-            ImGui::SetNextItemOpen(true);
+            Outliner::OpenBranch(view, entity);
         }
-        const float nameWidth = rowAvailW - ImGui::GetTreeNodeToLabelSpacing() - ImGui::CalcTextSize("      ").x -
-                                (drewEye ? eyeSlotW : 0.0f) - Spark::Ui::Px(6.0f);
+        const float labelOffset = ImGui::GetTreeNodeToLabelSpacing() + ImGui::CalcTextSize(visual.icon).x +
+                                  ImGui::GetStyle().ItemInnerSpacing.x;
+        const float nameWidth = rowAvailW - labelOffset - (drewEye ? eyeSlotW : 0.f) - Spark::Ui::Px(6.f);
         const std::string shown = Spark::Ui::FitTextToWidth(label, nameWidth);
-        const bool nodeOpen =
-            ImGui::TreeNodeEx("##world_node", flags | ImGuiTreeNodeFlags_AllowOverlap, "      %s", shown.c_str());
-        ImGui::PopStyleColor(4);
+        // Draw the label as data. A user name containing "##" must not be parsed as an ImGui ID.
+        const bool nodeOpen = ImGui::TreeNodeEx("##world_node", flags | ImGuiTreeNodeFlags_AllowOverlap, " ");
+        ImGui::PopStyleColor(3);
+        if (view.focus == entity)
+        {
+            ImGui::SetScrollHereY(.5f);
+        }
         if (shown != label && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
         {
-            ImGui::SetTooltip("%s", label);
+            ImGui::SetTooltip("%s", label.c_str());
         }
 
         // Semantic colored entity icon, left focus bar, WCAG-AA Type pill, and clickable Eye visibility toggle
@@ -944,8 +922,9 @@ namespace SparkEditor
             const float arrowWidth = ImGui::GetTreeNodeToLabelSpacing();
             const ImVec2 iconPos(itemMin.x + arrowWidth,
                                  itemMin.y + (itemMax.y - itemMin.y - ImGui::GetFontSize()) * 0.5f);
-            dl->AddText(iconPos, Spark::Ui::Col(isEntityVisible ? visual.iconRole : Spark::Ui::Role::TextDisabled),
+            dl->AddText(iconPos, Spark::Ui::Col(isEntityVisible ? visual.ink : Spark::Ui::Role::TextSecondary),
                         visual.icon);
+            dl->AddText({itemMin.x + labelOffset, iconPos.y}, Spark::Ui::Col(textRole), shown.c_str());
 
             // Subtle bottom row hairline
             dl->AddLine(ImVec2(ImGui::GetWindowPos().x, itemMax.y),
@@ -959,15 +938,16 @@ namespace SparkEditor
                                   Spark::Ui::Col(Spark::Ui::Role::AccentFill));
             }
 
-            if (shown == label && visual.badge != nullptr)
+            const float textWidth = ImGui::CalcTextSize(shown.c_str()).x;
+            if (shown == label)
             {
                 const Spark::Ui::ScopedFont monoSmall(Spark::Ui::FontRole::MonoSmall);
-                const ImVec2 badgeSize = ImGui::CalcTextSize(visual.badge);
+                const ImVec2 badgeSize = ImGui::CalcTextSize(Outliner::Title(kind));
                 const ImVec2 pillPad = Spark::Ui::Px2(5.0f, 1.5f);
                 const float pillW = badgeSize.x + pillPad.x * 2.0f;
                 const float pillH = badgeSize.y + pillPad.y * 2.0f;
                 const float pillX = rightEdge - eyeSlotW - pillW - Spark::Ui::Px(6.0f);
-                if (pillX > itemMin.x + arrowWidth + ImGui::CalcTextSize(label).x + Spark::Ui::Em(2.4f))
+                if (pillX > itemMin.x + labelOffset + textWidth + Spark::Ui::Px(5))
                 {
                     const float pillY = itemMin.y + (itemMax.y - itemMin.y - pillH) * 0.5f;
                     const ImVec2 pillMin(pillX, pillY);
@@ -979,8 +959,8 @@ namespace SparkEditor
                     dl->AddRect(pillMin, pillMax, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.85f),
                                 Spark::Ui::Px(3.0f));
                     dl->AddText(ImVec2(pillMin.x + pillPad.x, pillMin.y + pillPad.y),
-                                Spark::Ui::Col(isEntityVisible ? visual.iconRole : Spark::Ui::Role::TextSecondary),
-                                visual.badge);
+                                Spark::Ui::Col(isEntityVisible ? visual.ink : Spark::Ui::Role::TextSecondary),
+                                Outliner::Title(kind));
                 }
             }
 
@@ -1000,56 +980,40 @@ namespace SparkEditor
                                                       : (isEntityVisible ? Spark::Ui::Role::TextSecondary
                                                                          : Spark::Ui::Role::TextDisabled)),
                             eyeGlyph);
-                if (eyeHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                if (eyeHovered)
                 {
-                    const std::string before =
-                        m_selectionSink ? m_selectionSink->CaptureDocumentSnapshot() : std::string{};
-                    if (isEntityVisible)
-                    {
-                        // Hiding: prefer renderer visibility first so logic/transform stays intact;
-                        // fall back to ActiveComponent when no renderer is attached.
-                        if (meshComp != nullptr)
-                            meshComp->visible = false;
-                        else if (spriteComp != nullptr)
-                            spriteComp->visible = false;
-                        else if (activeComp != nullptr)
-                            activeComp->active = false;
-                    }
-                    else
-                    {
-                        // Unhiding: restore ALL attached visibility/active flags so an entity that has
-                        // both MeshRenderer/SpriteRenderer and ActiveComponent never stays wedged hidden.
-                        if (meshComp != nullptr)
-                            meshComp->visible = true;
-                        if (spriteComp != nullptr)
-                            spriteComp->visible = true;
-                        if (activeComp != nullptr)
-                            activeComp->active = true;
-                    }
-                    if (m_selectionSink && !before.empty())
-                        m_selectionSink->RecordAppliedDocumentMutation(before, "Toggle Entity Visibility");
+                    ImGui::SetTooltip("%s", isEntityVisible ? "Hide entity" : "Show entity");
+                }
+                if (Outliner::EyeButton(m_pressedEye, entity, eyeHovered))
+                {
+                    view.toggle = entity;
                 }
             }
         }
 
-        const bool clickedInsideEyeSlot = drewEye && (ImGui::GetIO().MousePos.x >= rightEdge - eyeSlotW);
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen() && m_selectionSink &&
-            !clickedInsideEyeSlot)
+        const bool clickedInsideEyeSlot = drewEye && ImGui::GetIO().MousePos.x >= rightEdge - eyeSlotW;
+        const bool rowClicked =
+            ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen() && !clickedInsideEyeSlot;
+        const bool rowConfirmed =
+            ImGui::IsItemFocused() && !ImGui::GetIO().WantTextInput &&
+            (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+        if (rowClicked || rowConfirmed)
         {
-            m_selectionSink->SetSelectedEntity(entity);
+            Outliner::Select(m_selectionSink, m_world, selected, entity);
         }
 
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        if (rowClicked && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
         {
             BeginWorldEntityRename(entity);
         }
 
         // Drag source: carry the raw entity id.
-        if (ImGui::BeginDragDropSource())
+        if (m_pressedEye == entt::null && ImGui::BeginDragDropSource())
         {
+            m_worldDragSource = entity;
             const uint32_t raw = static_cast<uint32_t>(entity);
             ImGui::SetDragDropPayload(kWorldEntityPayload, &raw, sizeof(raw));
-            ImGui::Text("%s", label);
+            ImGui::TextUnformatted(label.c_str());
             ImGui::EndDragDropSource();
         }
 
@@ -1058,9 +1022,12 @@ namespace SparkEditor
         {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kWorldEntityPayload))
             {
-                uint32_t raw = 0;
-                std::memcpy(&raw, payload->Data, sizeof(raw));
-                ReparentWorldEntity(static_cast<::EntityID>(raw), entity);
+                const auto dragged =
+                    Outliner::ResolveDrop(*m_world, m_worldDragSource, payload->Data, payload->DataSize);
+                if (dragged != entt::null)
+                {
+                    ReparentWorldEntity(dragged, entity);
+                }
             }
             ImGui::EndDragDropTarget();
         }
@@ -1068,6 +1035,11 @@ namespace SparkEditor
         // Context menu: explicit Set-Parent escape hatches.
         if (ImGui::BeginPopupContextItem("##WorldEntityCtx"))
         {
+            if (eye.available &&
+                ImGui::MenuItem(isEntityVisible ? ICON_FA_EYE " Hide entity" : ICON_FA_EYE_SLASH " Show entity"))
+            {
+                view.toggle = entity;
+            }
             if (!hasParent)
                 ImGui::BeginDisabled();
             if (ImGui::MenuItem(ICON_FA_LEVEL_UP_ALT " Unparent"))
@@ -1101,7 +1073,7 @@ namespace SparkEditor
         {
             for (::EntityID child : children)
             {
-                RenderWorldEntityNode(child, matches);
+                RenderWorldEntityNode(child, view);
             }
             ImGui::TreePop();
         }

@@ -254,6 +254,7 @@ namespace SparkLauncher
         GalleryNavigation projectNavigation;
         GalleryNavigation templateNavigation;
         TemplateGridState templateGrid;
+        bool preferSceneMap = false; ///< View preference only. Never overrides a template validation result.
         bool focusProjectName = false;
         bool focusProjectLocation = false;
         std::string projectError;

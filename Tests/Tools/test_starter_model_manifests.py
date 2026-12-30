@@ -26,6 +26,46 @@ def load_generator():
 
 
 class StarterManifestTests(unittest.TestCase):
+    def test_skyrail_checks_authored_mesh_pairs_independently_of_generator(self):
+        spec = importlib.util.spec_from_file_location("starter_model_validator", SOURCE.with_name("validate_models.py"))
+        validator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(validator)
+        self.assertNotIn("Cinematic", validator.PACK_TEMPLATES.values())
+        generated = {"assets": [{"pack": pack} for pack in validator.PACK_TEMPLATES]}
+        with tempfile.TemporaryDirectory(prefix="spark-skyrail-manifest-") as tmp:
+            root = Path(tmp).resolve()
+            templates = root / "Templates"
+            for name in validator.PACK_TEMPLATES.values():
+                assets = templates / name / "Assets"
+                assets.mkdir(parents=True)
+                (assets / "manifest.json").write_text('{"assets":[]}', encoding="utf-8")
+
+            film = templates / "Cinematic"
+            mesh = film / "Assets/Models/Skyrail/kestrel.obj"
+            mesh.parent.mkdir(parents=True)
+            material = mesh.with_suffix(".mtl")
+            mesh.write_bytes(b"mtllib kestrel.mtl\n")
+            material.write_bytes(b"newmtl Wing\n")
+            entries = [{"path": path.relative_to(film / "Assets").as_posix(),
+                        "sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in (mesh, material)]
+            (film / "Assets/manifest.json").write_text(json.dumps({"assets": entries}), encoding="utf-8")
+            locked = {"Cinematic/Assets/" + row["path"]: row["sha256"] for row in entries}
+            (templates / "assets.lock.json").write_text(json.dumps({"assets": locked}), encoding="utf-8")
+            scene = film / "Scenes/Default.sparkscene"
+            scene.parent.mkdir()
+            component = {"type": "MeshRenderer", "fields": {"meshPath": "Assets/Models/Skyrail/kestrel.obj"}}
+            scene.write_text(json.dumps({"entities": [{"components": [component]}]}), encoding="utf-8")
+
+            self.assertEqual(validator.validate_template_surfaces(root, generated, None), (1, []))
+            material.write_bytes(b"newmtl Changed\n")
+            count, failures = validator.validate_template_surfaces(root, generated, None)
+            self.assertEqual(count, 1)
+            self.assertTrue(any("kestrel.mtl" in error and "stale manifest" in error for error in failures))
+            scene.write_text('{"entities":[]}', encoding="utf-8")
+            count, failures = validator.validate_template_surfaces(root, generated, None)
+            self.assertEqual(count, 0)
+            self.assertTrue(any("no packaged meshes" in error for error in failures))
+
     def test_sync_preserves_scene_metadata_while_refreshing_generated_pairs(self):
         generator = load_generator()
         ground = "__spark_primitive_ground__.obj"

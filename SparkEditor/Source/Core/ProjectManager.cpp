@@ -108,7 +108,10 @@ namespace SparkEditor
                                                                   "inventory",     "combat",   "quest-hud",
                                                                   "camera-follow", "reward",   "save-load"};
 
-        constexpr std::array<ProjectTemplateDescriptor, 8> kProjectTemplates = {{
+        constexpr std::array<std::string_view, 4> kCinematicFeatures = {"aircraft", "animated-gates", "beacon",
+                                                                        "tracking-camera"};
+
+        constexpr std::array<ProjectTemplateDescriptor, 9> kProjectTemplates = {{
             {ProjectTemplate::Blank3D, "blank-3d", "Blank 3D",
              "A ready-to-edit 3D composition study with a primitive gallery, two-light rig, camera HUD, and six-axis "
              "fly controls.",
@@ -137,13 +140,17 @@ namespace SparkEditor
              "A bounded MMO frontier slice with local session setup, faction choice, capture objective, pursuing bot "
              "combat, chat, respawn, and spawn protection.",
              "[MMO]", "MMOStarter", "Scenes/Frontier.sparkscene", "MMO", kMmoFeatures, false},
+            {ProjectTemplate::Cinematic, "cinematic", "Cinematic",
+             "Skyrail Express is a real-time cinematic with a moving aircraft, animated gates, a beacon, and a "
+             "tracking camera.",
+             "[CIN]", "Cinematic", "Scenes/Default.sparkscene", "Cinematic", kCinematicFeatures, false},
             {ProjectTemplate::Empty, "empty", "Empty",
              "A minimal editable project whose empty authoring scene stays blank while the module drives an explicit "
              "runtime preview scene.",
              "[ ]", "EmptyProject", "Scenes/Default.sparkscene", "General", kEmptyFeatures, true},
         }};
 
-        static_assert(kProjectTemplates.size() == 8);
+        static_assert(kProjectTemplates.size() == 9);
 
         fs::path GetProcessExecutablePath()
         {

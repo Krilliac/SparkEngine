@@ -14,6 +14,49 @@
 
 namespace SparkLauncher
 {
+    struct BuiltinTemplate
+    {
+        std::string_view directory;
+        std::string_view label;
+    };
+
+    inline constexpr std::array<BuiltinTemplate, 10> kBuiltinTemplates{{
+        {"Blank3D", "Blank 3D"},
+        {"Cinematic", "Skyrail Express"},
+        {"EmptyProject", "Empty Project"},
+        {"FPSStarter", "FPS Starter"},
+        {"MMOStarter", "MMO Starter"},
+        {"MultiplayerArena", "Multiplayer Arena"},
+        {"PlatformerKit", "Platformer Kit"},
+        {"RPGStarter", "RPG Starter"},
+        {"ThirdPersonStarter", "Third Person Starter"},
+        {"TopDownStarter", "Top Down Starter"},
+    }};
+
+    [[nodiscard]] constexpr std::size_t BuiltinTemplateIndex(std::string_view directory)
+    {
+        for (std::size_t i = 0; i < kBuiltinTemplates.size(); ++i)
+        {
+            if (directory == kBuiltinTemplates[i].directory)
+            {
+                return i;
+            }
+        }
+        return kBuiltinTemplates.size();
+    }
+
+    /// Human-readable labels for shipped default names. Preserve authored titles
+    /// and the directory key used for project creation, filtering and captures.
+    [[nodiscard]] inline std::string_view TemplateTitle(const TemplateEntry& entry)
+    {
+        const auto index = BuiltinTemplateIndex(entry.directoryName);
+        if (index < kBuiltinTemplates.size() && entry.displayName == entry.directoryName)
+        {
+            return kBuiltinTemplates[index].label;
+        }
+        return entry.displayName;
+    }
+
     /// Borrowed label backed by the entry or static storage. No allocation or thread affinity.
     [[nodiscard]] inline std::string_view TemplateCategory(const TemplateEntry& entry)
     {
@@ -25,7 +68,7 @@ namespace SparkLauncher
     /// Borrowed input, allocation-free ASCII case folding. Non-ASCII bytes retain their identity.
     [[nodiscard]] inline bool TemplateMatchesFilter(const TemplateEntry& entry, std::string_view query)
     {
-        return Spark::Ui::ContainsIgnoreCase(entry.displayName, query) ||
+        return Spark::Ui::ContainsIgnoreCase(TemplateTitle(entry), query) ||
                Spark::Ui::ContainsIgnoreCase(entry.description, query) ||
                Spark::Ui::ContainsIgnoreCase(TemplateCategory(entry), query) ||
                Spark::Ui::ContainsIgnoreCase(entry.directoryName, query) ||

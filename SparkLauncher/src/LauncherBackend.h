@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <cstdint>
+#include <string_view>
+
 namespace SparkLauncher
 {
     /// @brief Launcher window geometry in logical (100 %) pixels; the backend multiplies by the DPI scale.
@@ -32,6 +35,10 @@ namespace SparkLauncher
     void Backend_Shutdown();
     bool Backend_BeginFrame(); // returns false when user requested quit
     void Backend_EndFrame();
+
+    /// UI thread only. Borrowed ImGui texture ID, valid through EndFrame until Backend_Shutdown.
+    /// Zero selects the text or map fallback. Only packaged template keys can initiate a read.
+    [[nodiscard]] std::uintptr_t Backend_TemplateCapture(std::string_view directory);
 
     /**
      * @brief Tell the user that the launcher cannot start: a modal message box (MessageBoxW on

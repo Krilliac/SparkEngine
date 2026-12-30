@@ -36,8 +36,27 @@ With a real engine context the template starts a bounded local session as `Astra
    the gold circle. Hold `E` within five metres of the beacon for five seconds. The larger gate behind it is scenery.
 3. Secure the objective to stop the bot encounter and show the result state, or press `R` to replay with another faction.
 
-The three camera-relative HUD cards show faction, capture state, and contextual chat/respawn/combat status. The template
-keeps all rules local on purpose; `local-client-server` demonstrates lifecycle boundaries, not a production transport.
+## Lantern Post
+
+Three winged couriers patrol the entrance to Lumenreach. Press **T** to send a local
+faction message. The couriers rise, an envelope appears over Astra and the training card
+acknowledges delivery. The couriers are local scenery. They give way to moving characters
+and do not affect collision, chat history, player counts or the encounter.
+
+- The left shield follows **1** and **2**. Its bars show health and mana. The seal around
+  Astra glows more brightly during spawn protection.
+- The centre card guides you to the beacon. Each second of capture lights one of five
+  lamps. Releasing **E** preserves partial progress.
+- The right card shows the bot's health in thirds. A red seal marks a clear melee strike.
+  A blue bar tracks the wait for a defeated bot to return.
+- **F2** suspends the couriers and their effects during the showcase. **R** restarts the
+  local session and clears transient effects.
+
+The optional set uses the stock market scale, orientation and ground level. Translating
+the market on the ground plane moves its routes. Older scenes, headless sessions and
+projects missing the optional files keep the original encounter. With graphics available,
+the original three HUD sprites are the fallback. The new instrument projection assumes
+the bundled camera's 58-degree vertical field of view. Check framing if you edit the lens.
 
 ## Court layout
 

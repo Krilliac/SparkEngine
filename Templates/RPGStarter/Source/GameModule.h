@@ -1,6 +1,8 @@
 #pragma once
 
+#include "Applebell.h"
 #include "VillagePaths.h"
+#include <Spark/NativeGraphics.h>
 #include <Spark/ISaveService.h>
 #include <Spark/SparkSDK.h>
 
@@ -231,6 +233,10 @@ class RPGStarterModule final : public Spark::IModule
         const bool entering = m_showcaseView == 0 && index != 0;
         m_showcaseView = index;
         m_viewSeconds = 0.0f;
+        if (m_fair.Active())
+        {
+            SyncFair(0.f);
+        }
         if (entering && m_scene && m_cueLoaded)
         {
             m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
@@ -312,6 +318,16 @@ class RPGStarterModule final : public Spark::IModule
                 m_scene->CreateHudSprite(m_session, "RPG Quest Objective HUD", "Assets/rpg_runtime_sheet.png",
                                          Spark::MakeTemplateSheetCell(1, 0), {1.0f, 1.0f, 1.0f, 1.0f});
         }
+        if (context && !context->IsHeadless() && context->GetGraphics() && m_village.HasLandmarks())
+        {
+            m_fair.Bind(*m_scene, m_session, m_cameraEntity, m_questHudEntity);
+            if (m_fair.Active())
+            {
+                const Spark::NativeGraphics window(*context->GetGraphics());
+                m_fair.Resize(static_cast<float>(window.GetWindowWidth()),
+                              static_cast<float>(window.GetWindowHeight()));
+            }
+        }
         SyncRuntimeState();
         if (m_scene && context->GetGraphics())
         {
@@ -350,6 +366,8 @@ class RPGStarterModule final : public Spark::IModule
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
         m_badge = Spark::InvalidTemplateEntity;
+        // All Fair entities belong to this scene session, including the animated cast.
+        m_fair = {};
         CloseScene();
         m_scene = nullptr;
         m_controlsLegendHeld = false;
@@ -389,6 +407,10 @@ class RPGStarterModule final : public Spark::IModule
             return;
         }
 
+        if (m_fair.Active())
+        {
+            m_fair.Advance(deltaTime, m_state.dialogueOpen);
+        }
         UpdateRuntimeInput(deltaTime);
         UpdateWardenRetaliation(deltaTime);
         SyncRuntimeState(deltaTime);
@@ -421,8 +443,8 @@ class RPGStarterModule final : public Spark::IModule
             m_scene->RenderSession(m_session, m_cameraEntity);
             if (touring)
             {
-                m_scene->SetEntityVisible(m_session, m_heroEntity, m_state.health > 0.0f);
-                m_scene->SetEntityVisible(m_session, m_relicEntity, !HasItem("Lost Relic"));
+                m_scene->SetEntityVisible(m_session, m_heroEntity, !m_fair.Active() && m_state.health > 0.f);
+                m_scene->SetEntityVisible(m_session, m_relicEntity, !m_fair.Active() && !HasItem("Lost Relic"));
                 m_scene->SetTransform(m_session, m_cameraEntity, saved);
             }
         }
@@ -438,6 +460,11 @@ class RPGStarterModule final : public Spark::IModule
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);
+            if (m_fair.Active() && m_scene->IsSessionActive(m_session))
+            {
+                m_fair.Resize(static_cast<float>(width), static_cast<float>(height));
+                SyncFair(0.f);
+            }
         }
     }
 
@@ -448,7 +475,10 @@ class RPGStarterModule final : public Spark::IModule
         {
             return;
         }
-        RenderOverlay();
+        if (!m_fair.Active() || !GetShowcaseView())
+        {
+            RenderOverlay();
+        }
 #endif
     }
 
@@ -521,6 +551,10 @@ class RPGStarterModule final : public Spark::IModule
         {
             return false;
         }
+        if (m_fair.Active() && IsNear(m_relicPosition, kInteractionRadius))
+        {
+            m_fair.Collect();
+        }
         m_inventory.emplace_back("Lost Relic");
         m_state.questStage = RPGStarterQuestStage::DefeatWarden;
         return true;
@@ -532,6 +566,7 @@ class RPGStarterModule final : public Spark::IModule
         {
             return false;
         }
+        m_fair.Swing();
         m_stamina = std::max(0.0f, m_stamina - 10.0f);
         m_state.enemyHealth = std::max(0.0f, m_state.enemyHealth - 20.0f);
         if (m_state.enemyHealth == 0.0f)
@@ -551,6 +586,7 @@ class RPGStarterModule final : public Spark::IModule
         m_state.gold += 50;
         m_state.experience += 100;
         m_rewardClaimed = true;
+        m_fair.Reward();
         return true;
     }
 
@@ -560,6 +596,7 @@ class RPGStarterModule final : public Spark::IModule
         {
             return;
         }
+        m_fair.Hit();
         m_state.health = std::max(0.0f, m_state.health - amount);
         if (m_state.health == 0.0f)
         {
@@ -581,6 +618,7 @@ class RPGStarterModule final : public Spark::IModule
         m_state.dialogueOpen = false;
         m_heroYawDegrees = m_heroSpawnYawDegrees;
         m_enemyAttackCooldown = 0.0f;
+        m_fair.Reset(m_state.x, m_state.z);
         SyncRuntimeState();
         return true;
     }
@@ -646,6 +684,7 @@ class RPGStarterModule final : public Spark::IModule
         m_wardenYawDegrees = m_savedWardenYawDegrees;
         m_enemyAttackCooldown = m_savedEnemyAttackCooldown;
         m_stamina = kMaxStamina;
+        m_fair.Reset(m_state.x, m_state.z);
         SyncRuntimeState();
         return true;
     }
@@ -678,6 +717,11 @@ class RPGStarterModule final : public Spark::IModule
         m_heroYawDegrees = m_heroSpawnYawDegrees;
         m_wardenYawDegrees = m_wardenSpawnYawDegrees;
         m_enemyAttackCooldown = 0.0f;
+        m_fair.Reset(m_state.x, m_state.z);
+        if (m_fair.Active())
+        {
+            SyncRuntimeState();
+        }
     }
 
     [[nodiscard]] const RPGStarterState& GetState() const { return m_state; }
@@ -1361,6 +1405,7 @@ class RPGStarterModule final : public Spark::IModule
         m_elderEntity = invalid;
         m_relicEntity = invalid;
         m_wardenEntity = invalid;
+        m_merchantEntity = invalid;
         m_statusHudEntity = invalid;
         m_saveHudEntity = invalid;
         m_questHudEntity = invalid;
@@ -1438,6 +1483,7 @@ class RPGStarterModule final : public Spark::IModule
         m_elderEntity = m_scene->FindEntity(m_session, "Village Elder");
         m_relicEntity = m_scene->FindEntity(m_session, "Lost Relic");
         m_wardenEntity = m_scene->FindEntity(m_session, "Training Warden");
+        m_merchantEntity = m_scene->FindEntity(m_session, "Village Merchant");
 
         Spark::TemplateTransform camera{}, hero{}, elder{}, relic{}, warden{}, prop{};
         if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
@@ -1618,15 +1664,65 @@ class RPGStarterModule final : public Spark::IModule
             return;
         }
 
-        m_state.health = std::max(0.0f, m_state.health - kWardenDamage);
+        m_fair.Strike();
+        DamageHero(kWardenDamage);
         m_enemyAttackCooldown = kWardenAttackInterval;
-        if (m_state.health == 0.0f)
-        {
-            m_state.dialogueOpen = false;
-        }
     }
 
     [[nodiscard]] Ciderwake::Occupancy Occupancy() const { return {!HasItem("Lost Relic"), !m_state.enemyDefeated}; }
+
+    // Mirror the keyboard arbitration, including elder priority where two interaction discs overlap.
+    void SyncFair(float deltaTime)
+    {
+        using Goal = Ciderwake::Goal;
+        Goal goal = Goal::Elder;
+        const bool atElder = IsNear(m_elderPosition, kInteractionRadius);
+        bool ready = atElder;
+        switch (m_state.questStage)
+        {
+        case RPGStarterQuestStage::NotStarted:
+            break;
+        case RPGStarterQuestStage::FindRelic:
+            goal = Goal::Relic;
+            ready = !atElder && CanPickUpRelic() && IsNear(m_relicPosition, kInteractionRadius);
+            break;
+        case RPGStarterQuestStage::DefeatWarden:
+            goal = Goal::Warden;
+            ready = CanAttackWarden() && IsNear(m_wardenPosition, kCombatRadius);
+            break;
+        case RPGStarterQuestStage::ReturnToElder:
+        case RPGStarterQuestStage::Complete:
+            goal = m_rewardClaimed ? Goal::Fair : Goal::Return;
+            break;
+        }
+        const bool touring = GetShowcaseView() != nullptr;
+        const Ciderwake::FairState state{goal,
+                                         m_state.health / kMaxHealth,
+                                         m_stamina / kMaxStamina,
+                                         m_state.enemyHealth / kMaxEnemyHealth,
+                                         m_enemyAttackCooldown / kWardenAttackInterval,
+                                         m_state.dialogueOpen,
+                                         ready,
+                                         HasItem("Lost Relic"),
+                                         m_state.enemyDefeated,
+                                         m_hasDiskSave,
+                                         m_hasSave};
+        const bool graphical = m_context && m_context->GetGraphics() && !m_context->IsHeadless();
+        const bool installed = m_fair.Sync(state, deltaTime, touring || !graphical) && graphical;
+        const bool original = !installed || touring;
+        m_scene->SetEntityVisible(m_session, m_elderEntity, original);
+        m_scene->SetEntityVisible(m_session, m_merchantEntity, original);
+        m_scene->SetEntityVisible(m_session, m_heroEntity, !installed && m_state.health > 0.f);
+        m_scene->SetEntityVisible(m_session, m_relicEntity, !installed && !state.hasRelic);
+        m_scene->SetEntityVisible(m_session, m_wardenEntity, original && !m_state.enemyDefeated);
+        m_scene->SetEntityVisible(m_session, m_statusHudEntity, !installed);
+        m_scene->SetEntityVisible(m_session, m_saveHudEntity, !installed);
+        m_scene->SetEntityVisible(m_session, m_questHudEntity, !touring || !installed);
+        if (!installed)
+        {
+            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_questHudEntity, 0.f, .08f, .32f, .055f, .055f);
+        }
+    }
 
     void SyncRuntimeState(float deltaTime = 0.0f)
     {
@@ -1644,9 +1740,12 @@ class RPGStarterModule final : public Spark::IModule
             t.rotY = m_heroYawDegrees;
             m_scene->SetTransform(m_session, m_heroEntity, t);
         }
-        m_scene->SetEntityVisible(m_session, m_heroEntity, m_state.health > 0.0f);
-        m_scene->SetEntityVisible(m_session, m_relicEntity, !HasItem("Lost Relic"));
-        m_scene->SetEntityVisible(m_session, m_wardenEntity, !m_state.enemyDefeated);
+        if (!m_fair.Active())
+        {
+            m_scene->SetEntityVisible(m_session, m_heroEntity, m_state.health > 0.0f);
+            m_scene->SetEntityVisible(m_session, m_relicEntity, !HasItem("Lost Relic"));
+            m_scene->SetEntityVisible(m_session, m_wardenEntity, !m_state.enemyDefeated);
+        }
         if (m_scene->GetTransform(m_session, m_wardenEntity, t))
         {
             t.rotY = m_wardenYawDegrees;
@@ -1702,7 +1801,14 @@ class RPGStarterModule final : public Spark::IModule
             m_scene->SetSpriteColor(m_session, m_questHudEntity,
                                     m_rewardClaimed ? Spark::TemplateColorRgba{0.45f, 1.0f, 0.55f, 1.0f}
                                                     : Spark::TemplateColorRgba{1.0f, 1.0f, 1.0f, 1.0f});
-            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_questHudEntity, 0.0f, 0.08f, 0.32f, 0.055f, 0.055f);
+            if (!m_fair.Active())
+            {
+                m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_questHudEntity, 0.f, .08f, .32f, .055f, .055f);
+            }
+        }
+        if (m_fair.Active())
+        {
+            SyncFair(deltaTime);
         }
     }
 
@@ -1742,11 +1848,59 @@ class RPGStarterModule final : public Spark::IModule
 
         const Spark::Templates::Hud::OverlayPalette p = Spark::Templates::Hud::CurrentPalette();
         const float margin = p.Px(18.0f);
+        const float inset = m_fair.Active() ? m_fair.HudInset(vp->Size.y) : 0.f;
+
+        const auto controls = [&]
+        {
+            Spark::Templates::Hud::DrawControlsLegend(dl, p, vp, "RPG CONTROLS [F1]",
+                                                      {{"WASD", "Move Hero"},
+                                                       {"E", "Talk / Relic / Claim"},
+                                                       {"Space / LMB", "Attack Warden"},
+                                                       {"F5 / F9", "Save / Load Slot"},
+                                                       {"R", "Respawn / New Game"},
+                                                       {"F2", "Cycle Showcase"},
+                                                       {"F1", "Toggle Controls"}},
+                                                      m_controlsLegendVisible);
+        };
+        const auto dialogue = [&]
+        {
+            // Keep the spoken line on screen even when the optional telemetry cannot fit.
+            // The narrowest layout allows five wrapped lines between heading and key hint.
+            const float unit = std::min({p.Px(1.f), vp->Size.x / 320.f, (vp->Size.y - inset) / 160.f});
+            if (unit <= 0.f)
+            {
+                return;
+            }
+            const float dlgW = std::min(460.f * unit, vp->Size.x - 36.f * unit);
+            const float dlgH = (dlgW < 420.f * unit ? 134.f : 96.f) * unit;
+            const ImVec2 dlgMin(vp->Pos.x + (vp->Size.x - dlgW) * .5f, vp->Pos.y + vp->Size.y - 18.f * unit - dlgH);
+            const ImVec2 dlgMax(dlgMin.x + dlgW, dlgMin.y + dlgH);
+            Spark::Templates::Hud::DrawCard(dl, p, dlgMin, dlgMax, p.info);
+            const float x = dlgMin.x + 14.f * unit;
+            dl->AddText(HudFontBold(), 13.f * unit, ImVec2(x, dlgMin.y + 10.f * unit), p.info, "NPC DIALOGUE");
+            dl->AddText(HudFont(), 12.f * unit, ImVec2(x, dlgMin.y + 32.f * unit), p.text, GetElderDialogueLine(),
+                        nullptr, dlgW - 28.f * unit);
+            dl->AddText(HudFont(), 11.f * unit, ImVec2(x, dlgMax.y - 22.f * unit), p.muted, "[E / ESC] Close Dialogue");
+        };
+        // The graphical journal also carries the objective, action and both bars. On a compact
+        // viewport it remains readable without drawing the expanded telemetry over itself.
+        if (m_fair.Active() && (vp->Size.x < p.Px(640.f) || vp->Size.y < inset + p.Px(380.f)))
+        {
+            if (m_state.dialogueOpen)
+            {
+                dialogue();
+            }
+            else if (vp->Size.x >= p.Px(306.f) && vp->Size.y >= inset + p.Px(190.f))
+            {
+                controls();
+            }
+            return;
+        }
 
         // Top-left hero vitals & save card
         const float leftW = p.Px(275.0f);
         const float leftH = p.Px(134.0f);
-        const ImVec2 leftMin(vp->Pos.x + margin, vp->Pos.y + margin);
+        const ImVec2 leftMin(vp->Pos.x + margin, vp->Pos.y + margin + inset);
         const ImVec2 leftMax(leftMin.x + leftW, leftMin.y + leftH);
         const ImU32 heroCol = m_state.health <= 0.0f ? p.error : p.accent;
         Spark::Templates::Hud::DrawCard(dl, p, leftMin, leftMax, heroCol);
@@ -1773,7 +1927,7 @@ class RPGStarterModule final : public Spark::IModule
         if (m_state.health <= 0.0f)
         {
             dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(leftMin.x + p.Px(12.0f), leftMin.y + p.Px(100.0f)), p.error,
-                        "HERO DEFEATED â€” Press [R] to Respawn");
+                        "HERO DEFEATED - Press [R] to Respawn");
         }
         else
         {
@@ -1788,7 +1942,7 @@ class RPGStarterModule final : public Spark::IModule
         const float rightW = p.Px(320.0f);
         const std::size_t shownItems = std::min<std::size_t>(m_inventory.size(), 4u);
         const float rightH = p.Px(82.0f) + p.Px(16.0f) * static_cast<float>(std::max<std::size_t>(shownItems, 1u));
-        const ImVec2 rightMin(vp->Pos.x + vp->Size.x - margin - rightW, vp->Pos.y + margin);
+        const ImVec2 rightMin(vp->Pos.x + vp->Size.x - margin - rightW, vp->Pos.y + margin + inset);
         const ImVec2 rightMax(rightMin.x + rightW, rightMin.y + rightH);
         Spark::Templates::Hud::DrawCard(dl, p, rightMin, rightMax, m_rewardClaimed ? p.success : p.accent);
 
@@ -1815,31 +1969,14 @@ class RPGStarterModule final : public Spark::IModule
             }
         }
 
-        // Bottom-center NPC dialogue box when dialogueOpen
         if (m_state.dialogueOpen)
         {
-            const float dlgW = p.Px(460.0f);
-            const float dlgH = p.Px(76.0f);
-            const ImVec2 dlgMin(vp->Pos.x + (vp->Size.x - dlgW) * 0.5f, vp->Pos.y + vp->Size.y - margin - dlgH);
-            const ImVec2 dlgMax(dlgMin.x + dlgW, dlgMin.y + dlgH);
-            Spark::Templates::Hud::DrawCard(dl, p, dlgMin, dlgMax, p.info);
-            dl->AddText(HudFontBold(), p.Px(13.0f), ImVec2(dlgMin.x + p.Px(14.0f), dlgMin.y + p.Px(10.0f)), p.info,
-                        "NPC DIALOGUE");
-            dl->AddText(HudFont(), p.Px(12.0f), ImVec2(dlgMin.x + p.Px(14.0f), dlgMin.y + p.Px(32.0f)), p.text,
-                        GetElderDialogueLine());
-            dl->AddText(HudFont(), p.Px(11.0f), ImVec2(dlgMin.x + p.Px(14.0f), dlgMin.y + p.Px(54.0f)), p.muted,
-                        "[E / ESC] Close Dialogue");
+            dialogue();
         }
-
-        Spark::Templates::Hud::DrawControlsLegend(dl, p, vp, "RPG CONTROLS [F1]",
-                                                  {{"WASD", "Move Hero"},
-                                                   {"E", "Talk / Relic / Claim"},
-                                                   {"Space / LMB", "Attack Warden"},
-                                                   {"F5 / F9", "Save / Load Slot"},
-                                                   {"R", "Respawn / New Game"},
-                                                   {"F2", "Cycle Showcase"},
-                                                   {"F1", "Toggle Controls"}},
-                                                  m_controlsLegendVisible);
+        if (!m_fair.Active() || !m_state.dialogueOpen || vp->Size.x >= p.Px(1060.f))
+        {
+            controls();
+        }
     }
 #endif
 
@@ -1858,6 +1995,7 @@ class RPGStarterModule final : public Spark::IModule
     Spark::Vec3 m_heroSpawn{};
     Spark::Vec3 m_cameraOffset{};
     Ciderwake::Village m_village;
+    Ciderwake::Applebell m_fair;
     float m_cameraPitch = 0.0f;
     float m_boom = 1.0f;
     Spark::Vec3 m_elderPosition{};
@@ -1884,6 +2022,7 @@ class RPGStarterModule final : public Spark::IModule
     Spark::TemplateEntityId m_elderEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_relicEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_wardenEntity = Spark::InvalidTemplateEntity;
+    Spark::TemplateEntityId m_merchantEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_statusHudEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_saveHudEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_questHudEntity = Spark::InvalidTemplateEntity;

@@ -27,22 +27,21 @@ SDK ABI v17 publishes utility, JSON and area networking headers and extends
 the native input, graphics, physics, networking and diagnostics bridges. The
 99 context slots retain their order. Rebuild modules and sidecars with the host.
 
-SDK ABI v16 added scene controls for time, weather, audio and streaming, ten
-built-in state rules, and native physics and gameplay bridges. `SparkGame`,
-`SparkGameVisualScript`, `SparkGameOpenWorld`, `SparkGameRPG`, `SparkGameARPG`,
-and `SparkGameRacing` join `SparkGameRTS`, `SparkGamePlatformer`, `SparkGameFPS`
-and all nine starter templates as consumers of the public `GameModules`
-component. With a matching engine
-build and a fresh scratch directory, verify the minimal installation and
-standalone module builds from the repository root.
+The public `GameModules` component supports ten standalone [templates](../Templates/README.md),
+including `Cinematic`, and eleven game modules. The installed SDK verifier accepts
+these 21 targets by name. With a matching engine build and a fresh scratch
+directory, run the default pair (`EmptyProject` and `SparkGameFPS`) from the
+repository root.
 
 ```powershell
 SparkAutomation --verify-installed-game-sdk --engine-build-dir <engine-build> --repo-root . `
     --scratch-dir <scratch> --config Release --json-report <scratch>/report.json --junit-report <scratch>/report.xml
 ```
 
-Use `--module EmptyProject` for just the template. These checks verify the
-binaries and their sidecars. Running a scene requires a matching host.
+Append `--module Cinematic` to build just the Skyrail Express template, or
+repeat `--module` to select multiple targets. An explicit list replaces the
+default pair. These checks verify binaries and sidecars. Running a scene
+requires a matching host.
 
 ### Full development package
 

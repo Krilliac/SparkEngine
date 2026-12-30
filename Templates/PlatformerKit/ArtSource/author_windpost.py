@@ -161,19 +161,23 @@ def finish():
 # Pip, a wind-mail courier with a saddle satchel, flying scarf, pilot goggles and a ringed tail.
 # The hip is at y=-.345. The two boot pivots stay attached through the run cycle.
 begin('pip',(.8,1.6,.8))
-path=[(-.13,-.28,.12),(-.37,-.34,.15),(-.57,-.29,.13),(-.74,-.19,.11),(-.86,-.055,.09),(-.94,.074,.065),(-.96,.19,.04)]
-for i,(a,b) in enumerate(zip(path,path[1:])):
-    tube(a,b,.115 if i else .06,['brick','ginger','brick','ginger','brick','oat'][i],10,.115 if i<5 else .07)
-    egg(b,(.114,.114,.116) if i<5 else (.07,.07,.071),['brick','ginger','brick','ginger','brick','oat'][i],8,4)
-egg((0,-.30,0),(.216,.134,.207),'ink')
-egg((.01,-.12,0),(.256,.28,.235),'blue')
-stalk(0,-.26,0,.237,.077,'bark')
-box(.08,-.26,-.227,.1,.087,.056,'honey',.016)
-box(-.227,-.116,-.042,.24,.38,.38,'bark',.045)
-box(-.22,-.075,-.055,.235,.263,.39,'brass',.03)
-box(-.213,-.036,-.07,.22,.151,.398,'honey',.024)
-box(-.23,-.067,-.276,.053,.14,.024,'bark',.01)
-disk(-.23,-.105,-.295,.022,.01,'pale')
+def pip_tail():
+    path=[(-.13,-.28,.12),(-.37,-.34,.15),(-.57,-.29,.13),(-.74,-.19,.11),(-.86,-.055,.09),(-.94,.074,.065),(-.96,.19,.04)]
+    for i,(a,b) in enumerate(zip(path,path[1:])):
+        tube(a,b,.115 if i else .06,['brick','ginger','brick','ginger','brick','oat'][i],10,.115 if i<5 else .07)
+        egg(b,(.114,.114,.116) if i<5 else (.07,.07,.071),['brick','ginger','brick','ginger','brick','oat'][i],8,4)
+pip_tail()
+def pip_jacket():
+    egg((0,-.30,0),(.216,.134,.207),'ink')
+    egg((.01,-.12,0),(.256,.28,.235),'blue')
+    stalk(0,-.26,0,.237,.077,'bark')
+    box(.08,-.26,-.227,.1,.087,.056,'honey',.016)
+    box(-.227,-.116,-.042,.24,.38,.38,'bark',.045)
+    box(-.22,-.075,-.055,.235,.263,.39,'brass',.03)
+    box(-.213,-.036,-.07,.22,.151,.398,'honey',.024)
+    box(-.23,-.067,-.276,.053,.14,.024,'bark',.01)
+    disk(-.23,-.105,-.295,.022,.01,'pale')
+pip_jacket()
 for sign in (-1,1):
     elbow=(.14 if sign>0 else -.075,-.18,.29*sign)
     tube((0,-.018,.183*sign),elbow,.09,'glass',10,.079)
@@ -181,37 +185,43 @@ for sign in (-1,1):
     egg((elbow[0]+.105,-.24,.296*sign),(.108,.105,.092),'bark')
     egg((elbow[0]+.139,-.208,.326*sign),(.056,.057,.043),'brass',8,5)
 # Trailing scarf and turquoise neck roll
-panel([(-.1,.064),(-.42,.175),(-.62,.15),(-.78,.25),(-.73,.105),(-.84,.044),(-.55,-.003),(-.37,.045),(-.16,-.044)],-.07,.06,'glass')
-panel([(-.56,.106),(-.72,.183),(-.71,.133),(-.56,.069)],-.108,.018,'ice')
-egg((0,.043,0),(.31,.104,.3),'teal')
-egg((.023,.084,0),(.3,.078,.296),'glass')
-star(.12,.05,-.287,.065,'oat')
+def pip_scarf():
+    panel([(-.1,.064),(-.42,.175),(-.62,.15),(-.78,.25),(-.73,.105),(-.84,.044),(-.55,-.003),(-.37,.045),(-.16,-.044)],-.07,.06,'glass')
+    panel([(-.56,.106),(-.72,.183),(-.71,.133),(-.56,.069)],-.108,.018,'ice')
+pip_scarf()
+def pip_collar():
+    egg((0,.043,0),(.31,.104,.3),'teal')
+    egg((.023,.084,0),(.3,.078,.296),'glass')
+    star(.12,.05,-.287,.065,'oat')
+pip_collar()
 # Three-quarter face. Both eyes read from the side camera.
-egg((.02,.345,0),(.398,.337,.345),'ginger',18,10)
-for side in (-1,1):
-    ex=.023+side*.262
-    def ear(height,width,z,mat):
-        panel([(ex-side*width,.525),(ex+side*.026,height),(ex+side*width,.55)],z,.084,mat)
-    ear(.798,.146,-.024,'bark')
-    ear(.747,.113,-.075,'oat')
-    ear(.69,.075,-.094,'brick')
-    egg((.074+side*.228,.218,-.158),(.171,.149,.142),'cream')
-    egg((.099+side*.145,.323,-.283),(.128,.132,.065),'brick',12,7,-side*.24)
-    egg((.127+side*.139,.319,-.338),(.048,.074,.043),'ink',12,8)
-    egg((.143+side*.139,.348,-.372),(.015,.021,.011),'snow',8,4)
-    egg((.09+side*.151,.425,-.299),(.086,.033,.032),'cream',10,5,-side*.28)
-egg((.112,.208,-.296),(.198,.119,.085),'cream')
-egg((.17,.247,-.372),(.066,.045,.04),'ink')
-tube((.16,.18,-.377),(.218,.192,-.367),.009,'brick',6)
-egg((.013,.515,0),(.387,.094,.336),'bark')
-for side in (-1,1):
-    u=.078+.153*side
-    disk(u,.548,-.258,.139,.074,'bark')
-    ring(u,.548,-.31,.134,.1,.05,'honey')
-    disk(u,.548,-.324,.104,.026,'blue')
-    disk(u,.55,-.339,.085,.013,'teal')
-    tube((u-.044,.535,-.353),(u+.024,.601,-.353),.014,'ice',6)
-box(.077,.546,-.29,.118,.05,.048,'brass',.015)
+def pip_face():
+    egg((.02,.345,0),(.398,.337,.345),'ginger',18,10)
+    for side in (-1,1):
+        ex=.023+side*.262
+        def ear(height,width,z,mat):
+            panel([(ex-side*width,.525),(ex+side*.026,height),(ex+side*width,.55)],z,.084,mat)
+        ear(.798,.146,-.024,'bark')
+        ear(.747,.113,-.075,'oat')
+        ear(.69,.075,-.094,'brick')
+        egg((.074+side*.228,.218,-.158),(.171,.149,.142),'cream')
+        egg((.099+side*.145,.323,-.283),(.128,.132,.065),'brick',12,7,-side*.24)
+        egg((.127+side*.139,.319,-.338),(.048,.074,.043),'ink',12,8)
+        egg((.143+side*.139,.348,-.372),(.015,.021,.011),'snow',8,4)
+        egg((.09+side*.151,.425,-.299),(.086,.033,.032),'cream',10,5,-side*.28)
+    egg((.112,.208,-.296),(.198,.119,.085),'cream')
+    egg((.17,.247,-.372),(.066,.045,.04),'ink')
+    tube((.16,.18,-.377),(.218,.192,-.367),.009,'brick',6)
+    egg((.013,.515,0),(.387,.094,.336),'bark')
+    for side in (-1,1):
+        u=.078+.153*side
+        disk(u,.548,-.258,.139,.074,'bark')
+        ring(u,.548,-.31,.134,.1,.05,'honey')
+        disk(u,.548,-.324,.104,.026,'blue')
+        disk(u,.55,-.339,.085,.013,'teal')
+        tube((u-.044,.535,-.353),(u+.024,.601,-.353),.014,'ice',6)
+    box(.077,.546,-.29,.118,.05,.048,'brass',.015)
+pip_face()
 finish()
 begin('boot')
 tube((0,0,0),(0,-.26,0),.104,'navy',10,.087)
@@ -406,28 +416,32 @@ for i in range(14):
         tube((x1,y1,-1.335),(x2,y2,-1.335),.133,'stone',6)
 finish()
 begin('windmill')
-stalk(0,-9.75,0,2.15,10.32,'dusk',12,1.88)
-stalk(0,-4.831,0,1.935,.584,'stone',12)
-stalk(0,0,0,1.77,10,'rust',12,1.151)
-for i in range(4):
-    y=-1+i*1.406
-    stalk(0,y,0,1.61-i*.078,.182,'dusk',12)
-    for x in (-.62,.62):
-        box(x,y+.594,-1.39,.395,.543,.214,'back',.135)
-stalk(0,4.1,0,1.715,.41,'dusk')
-stalk(0,4.689,0,1.135,1,'pale',12)
-stalk(0,5.791,0,1.635,1.501,'rose',12,.14)
-stalk(0,6.75,0,.081,.7,'dusk')
-panel([(0,7.12),(1.245,6.984),(0,6.691)],0,.067,'oat')
-disk(0,4.114,-1.791,.642,.823,'rust')
-disk(0,4.114,-2.361,.388,.42,'oat')
-for i in range(4):
-    a=.44+i*pi/2
-    def p(s,t,z=-2.03):return (s*cos(a)-t*sin(a),4.114+s*sin(a)+t*cos(a),z)
-    tube(p(0,0),p(3.737,0),.085,'rust',6)
-    sail=[p(.798,0),p(3.712,0),p(3.579,.939),p(1.626,.795)]
-    panel([(q[0],q[1]) for q in sail],-2.01,.059,'pale')
-    for l in [1.8,2.42,3.054,3.61]:tube(p(l,0,-2.06),p(l,.91,-2.06),.047,'oat',6)
+def mill_tower():
+    stalk(0,-9.75,0,2.15,10.32,'dusk',12,1.88)
+    stalk(0,-4.831,0,1.935,.584,'stone',12)
+    stalk(0,0,0,1.77,10,'rust',12,1.151)
+    for i in range(4):
+        y=-1+i*1.406
+        stalk(0,y,0,1.61-i*.078,.182,'dusk',12)
+        for x in (-.62,.62):
+            box(x,y+.594,-1.39,.395,.543,.214,'back',.135)
+    stalk(0,4.1,0,1.715,.41,'dusk')
+    stalk(0,4.689,0,1.135,1,'pale',12)
+    stalk(0,5.791,0,1.635,1.501,'rose',12,.14)
+    stalk(0,6.75,0,.081,.7,'dusk')
+    panel([(0,7.12),(1.245,6.984),(0,6.691)],0,.067,'oat')
+    disk(0,4.114,-1.791,.642,.823,'rust')
+    disk(0,4.114,-2.361,.388,.42,'oat')
+mill_tower()
+def mill_sails():
+    for i in range(4):
+        a=.44+i*pi/2
+        def p(s,t,z=-2.03):return (s*cos(a)-t*sin(a),4.114+s*sin(a)+t*cos(a),z)
+        tube(p(0,0),p(3.737,0),.085,'rust',6)
+        sail=[p(.798,0),p(3.712,0),p(3.579,.939),p(1.626,.795)]
+        panel([(q[0],q[1]) for q in sail],-2.01,.059,'pale')
+        for l in [1.8,2.42,3.054,3.61]:tube(p(l,0,-2.06),p(l,.91,-2.06),.047,'oat',6)
+mill_sails()
 finish()
 begin('islet')
 stalk(0,-.842,0,.54,1.364,'dusk',10,1.816)
@@ -458,6 +472,244 @@ for i in (-1,1):
 stalk(0,-1.678,0,.197,.317,'brass',8,.254)
 stalk(0,-1.51,0,.299,.072,'honey',8)
 finish()
+
+# Cloudrail. Both directions are baked with outward winding. The authored
+# controller is planar, so turning must never rotate the face away from the lens.
+def handed(name, draw, pivot=(0,0,0)):
+    for direction, suffix in ((1,''),(-1,'_west')):
+        begin(name+suffix)
+        draw()
+        for vertex in verts:
+            vertex -= Vector(pivot)
+            vertex.x *= direction
+        finish()
+
+def pilot():
+    pip_face()
+    # Airmail cap with a winged enamel postmark.
+    egg((-.046,.655,.014),(.307,.153,.286),'blue',14,7,-.13)
+    egg((.057,.668,-.143),(.346,.047,.141),'teal',12,5,.035)
+    egg((.061,.675,-.165),(.354,.025,.145),'glass',14,4,.035)
+    disk(-.093,.719,-.249,.084,.029,'honey',12)
+    disk(-.093,.719,-.271,.064,.031,'blue',12)
+    star(-.093,.719,-.291,.052,'sun')
+    for j in range(3):
+        x=-.142+j*.021
+        y=.762-.034*j
+        panel([(x,y),(x-.156,.802-.039*j),(x-.118,.759-.039*j),(x-.008,y-.023)],-.233,.035,'oat')
+
+def mailcoat():
+    pip_jacket()
+    pip_collar()
+    box(-.247,-.063,-.30,.274,.183,.066,'red',.032)
+    box(-.247,-.059,-.343,.231,.142,.033,'snow',.008)
+    for s in (-1,1):
+        tube((-.247+.106*s,.004,-.364),(-.247,-.079,-.364),.012,'brass',5)
+    disk(-.247,-.077,-.379,.028,.021,'rose',9)
+    for i in range(3):
+        box(.105,-.059-.063*i,-.232,.044,.022,.029,'oat',.006)
+
+def scarf():
+    pip_scarf()
+    panel([(-.135,.063),(-.488,-.019),(-.88,.061),(-.69,-.126),(-.403,-.125),
+           (-.184,-.049)],.037,.045,'red')
+    for i in range(2):
+        x=-.62-i*.043
+        tube((x,-.119,.006),(x-.017,.012,.006),.012,'honey',6)
+
+def paw():
+    egg((0,0,0),(.113,.116,.107),'teal',10,6)
+    tube((0,0,0),(0,-.187,0),.096,'glass',10,.084)
+    stalk(0,-.142,0,.101,.05,'cream',10)
+    stalk(0,-.193,0,.109,.049,'honey',10)
+    egg((.013,-.263,0),(.104,.109,.099),'bark')
+    egg((.076,-.239,-.04),(.061,.063,.061),'brass',8,5)
+    disk(0,-.258,-.087,.044,.033,'copper',10)
+
+handed('pip_mask',pilot,(0,.07,0))
+handed('pip_coat',mailcoat)
+handed('pip_brush',pip_tail,(-.13,-.28,.12))
+handed('pip_ribbon',scarf,(-.105,.056,-.07))
+handed('pip_paw',paw)
+
+# Folding glider deployed on the second jump. Star flare tracks a collected seal.
+begin('wings')
+for sign in (-1,1):
+    for i in range(3):
+        x=sign*(.04+i*.006)
+        y=.103-i*.157
+        panel([(x+sign*u,y+v) for u,v in ((0,.035),(.473,.182),(.966-.067*i,.52-.061*i),
+                                           (.784-.067*i,.103),(.472,-.034),(0,-.063))],
+              .035*i,.071,('oat','ice','glass')[i])
+        tube((x,y+.052,.035*i),(x+sign*.483,y+.188,.035*i),.023,'honey',6)
+disk(0,.016,.027,.133,.11,'blue')
+star(0,.016,-.039,.113,'sun')
+finish()
+begin('burst')
+for i in range(8):
+    a=i*tau/8+.11
+    x,y=.652*cos(a),.47*sin(a)
+    star(x,y,-.009*i,.131 if i%2==0 else .1,'sun' if i%2 else 'ice')
+    tube((.55*x,.55*y,0),(.84*x,.84*y,0),.037,'oat',5,.008)
+finish()
+begin('stamp')
+disk(0,0,0,.182,.104,'bark')
+ring(0,0,-.063,.164,.122,.043,'honey')
+disk(0,0,-.089,.124,.047,'red')
+star(0,0,-.129,.117,'sun',5)
+finish()
+begin('rosette')
+ring(0,0,0,.52,.486,.04,'ice',24)
+for i in range(8):
+    a=i*tau/8
+    star(.515*cos(a),.515*sin(a),-.037,.103,'cream')
+finish()
+
+begin('millhouse')
+mill_tower()
+for s in [-1,1]:
+    for j in range(3):
+        x,y=.63*s,-.39+j*1.404
+        box(x,y,-1.519,.389,.522,.069,'blue',.067)
+        box(x,y,-1.561,.288,.403,.045,'oat',.039)
+        box(x,y,-1.597,.051,.416,.041,'copper')
+        box(x,y,-1.606,.304,.046,.031,'copper')
+for q in [-1,1]:
+    tube((q*1.55,3.96,-.6),(q*1.55,4.626,-.6),.061,'honey',7)
+box(0,3.941,-1.365,3.423,.134,.427,'bark',.051)
+box(0,4.361,-1.54,3.321,.068,.087,'cream')
+for j in range(9):
+    box(-1.58+.395*j,4.156,-1.54,.047,.424,.072,'cream')
+finish()
+begin('millwheel')
+mill_sails()
+for v in verts:
+    v.y-=4.114
+    v.z+=2.03
+for j in range(4):
+    a=.44+j*pi/2
+    def at(u,v):
+        return (u*cos(a)-v*sin(a),u*sin(a)+v*cos(a))
+    panel([at(u,v) for u,v in [(3.13,.033),(3.58,.049),(3.529,.895),(3.094,.819)]],-.111,.032,'rose')
+finish()
+
+# Viaduct mail train. Bodies and wheel flanges rest on the top chord at y=2.8265.
+begin('express')
+for cab in range(3):
+    x=-cab*3.26
+    box(x,.406,0,3.19,.204,.833,'navy',.065)
+    box(x,.535,0,3.044,.113,.92,'copper',.039)
+    box(x,.581,-.49,3.02,.095,.033,'oat')
+    for ox in (-1.136,-.734,.734,1.136):
+        disk(x+ox,.237,-.389,.236,.199,'ink',12)
+        disk(x+ox,.237,-.496,.172,.042,'copper',12)
+        disk(x+ox,.237,-.526,.092,.033,'oat',8)
+    if cab:
+        box(x,1.113,0,3.03,1.036,.794,'brick',.101)
+        box(x,1.111,-.403,2.95,.719,.054,'pale',.066)
+        for i in range(5):
+            xx=x-1.101+i*.55
+            box(xx,1.146,-.451,.427,.496,.076,'blue',.061)
+            box(xx,1.146,-.509,.343,.408,.049,'teal',.032)
+            box(xx,1.127,-.541,.354,.043,.017,'ice')
+        box(x,1.702,0,3.119,.259,1.052,'dusk',.1)
+        box(x,1.557,-.541,3.119,.067,.049,'brass')
+        for i in range(2):
+            box(x-1.012+i*1.907,1.863,0,.644,.071,.514,'stone')
+box(-.89,1.143,0,1.278,1.226,.88,'red',.067)
+for j in range(2):
+    box(-1.213+.548*j,1.287,-.451,.449,.643,.047,'pale',.053)
+    box(-1.213+.548*j,1.287,-.484,.329,.515,.042,'blue',.062)
+box(-.89,1.854,0,1.501,.264,1.109,'blue',.093)
+box(-.89,1.769,-.57,1.432,.083,.051,'honey')
+tube((-.365,.971,0),(1.249,.971,0),.431,'teal',12)
+for x in [-.18,.276,.80,1.184]:
+    tube((x-.042,.971,0),(x+.042,.971,0),.449,'honey',12)
+stalk(.861,1.652,0,.176,.627,'blue',10,.272)
+stalk(.861,1.931,0,.292,.158,'copper',12)
+stalk(.04,1.414,0,.154,.252,'brass',10,.072)
+disk(1.277,1.197,-.359,.217,.176,'brass',12)
+disk(1.277,1.197,-.46,.149,.045,'sun',12)
+panel([(1.34,.565),(1.799,.192),(1.16,.168)],0,.843,'brick')
+star(-.946,.768,-.477,.147,'sun')
+finish()
+begin('steam')
+for x,y,r in [(0,0,.236),(-.304,.123,.276),(.127,.148,.211),(-.115,.267,.214)]:
+    egg((x,y,0),(r,r*.81,r*.88),'pale',9,4)
+finish()
+
+# The wrong side of the fence is backdrop, with a depot on the west islet and
+# a short row of swaying bunting. Post flowers are below the playable edge.
+begin('depot')
+for i in range(2):
+    x=-1.182+i*.611
+    box(x,.449,0,.771,.891,.731,'clay',.064)
+    box(x,.417,-.383,.628,.744,.078,'cream',.023)
+    box(x,.367,-.449,.381,.649,.063,'bark',.072)
+    box(x,.421,-.492,.304,.427,.032,'teal',.045)
+    box(x,.421,-.517,.028,.439,.029,'brass')
+    box(x,.421,-.518,.31,.033,.029,'brass')
+    panel([(x-.413,.884),(x,.884+.413),(x+.413,.884)],0,.892,'berry')
+    tube((x-.469,.851,-.49),(x,1.332,-.49),.075,'rose',5)
+    tube((x+.469,.851,-.49),(x,1.332,-.49),.075,'red',5)
+    star(x,1.009,-.469,.093,'oat')
+box(-.877,.78,-.439,1.499,.146,.257,'red',.041)
+for i in range(5):
+    box(-1.413+i*.274,.754,-.578,.147,.148,.053,'cream',.04)
+stalk(-1.647,.87,-.143,.048,1.734,'brass')
+panel([(-1.65,1.726),(-2.49,1.649),(-2.17,1.483),(-2.449,1.321),(-1.65,1.24)],-.141,.056,'red')
+star(-1.974,1.484,-.182,.143,'oat')
+finish()
+
+begin('border')
+for x0 in [-5.24,-2.6,1.51,4.728,11.865,15.313,19.927,22.81]:
+    box(x0,-.182,-1.894,1.597,.354,.328,'bark',.088)
+    box(x0,-.142,-2.049,1.533,.242,.089,'copper',.063)
+    box(x0,-.019,-2.017,1.693,.078,.227,'oat',.033)
+    for i in range(7):
+        x=x0-.667+i*.221
+        h=.093+(i*17%5)*.033
+        for sign in [-1,1]:
+            panel([(x-.034,.003),(x+.174*sign,.146+.03*(i%2)),(x+.061,.023)],
+                  -1.881,.093,'moss' if sign<0 else 'jade')
+        stalk(x,h*.42,-1.961,.014,h*.9,'fir',5)
+        disk(x,h,-1.96,.078,.059,['red','oat','rose','sun'][i%4],7)
+        disk(x,h,-2.003,.033,.044,'cream',6)
+        if i%2==0:
+            panel([(x-.168,-.044),(x+.063,-.428),(x+.104,-.169)],-2.13,.053,'moss')
+for x in [-2.973,15.83,21.179]:
+    stalk(x,.933,1.893,.075,1.751,'bark',7)
+    stalk(x,1.109,1.893,.104,.232,'brass')
+    box(x,1.741,1.893,.624,.523,.134,'brick',.054)
+    box(x,1.741,1.821,.539,.452,.057,'pale',.032)
+    for s in [-1,1]:
+        tube((x+.25*s,1.92,1.771),(x,1.667,1.771),.043,'red',6)
+    box(x,2.041,1.893,.734,.122,.336,'teal',.035)
+    star(x,2.207,1.883,.159,'honey')
+# Hazard has no new collision. Low, forward chevrons echo the authored extents.
+for s in [-1,1]:
+    for j in range(3):
+        zig(9+s*(.18+.281*j),-.15,-1.875,.159,'honey')
+finish()
+
+# Small winged ticket in the camera plane. Left plate holds the status sprite.
+begin('ticket')
+box(0,0,0,3.59,1.003,.061,'navy',.207)
+box(0,0,-.044,3.515,.931,.047,'teal',.186)
+box(0,0,-.088,3.394,.83,.041,'ink',.159)
+for x in [-.437,.238,.913]:
+    disk(x,.05,-.135,.277,.041,'blue')
+    ring(x,.05,-.171,.273,.206,.032,'brass')
+for x in [-.09,.454]:
+    for j in range(2):
+        box(x,-.297-j*.018,-.145,.433,.036,.031,'denim')
+disk(-1.201,0,-.124,.51,.066,'brass',16)
+disk(-1.201,0,-.173,.429,.052,'navy',16)
+for j in range(3):
+    panel([(1.232,-.119-j*.084),(1.985-j*.088,.452-j*.152),
+           (1.684-j*.062,.04-j*.113),(1.269,-.226-j*.087)],-.176,.065,'oat' if j%2==0 else 'honey')
+finish()
+
 source.hide_render=True
 # Local proof uses the exported mesh/material bytes, loaded back through Blender.
 def digest(f):return hashlib.sha256(f.read_bytes()).hexdigest()
@@ -501,6 +753,8 @@ tints={
     'windway':(.8,1,.94),'thorns':(1,.63,.61),'sun_arch':(1,.94,.78),'beacon':(.81,.99,1),
     'dawn':(.92,.97,1),'viaduct':(.85,.89,.99),'windmill':(1,.89,.93),
     'balloon':(1,.93,.86),'islet':(.81,.97,.96)}
+for key in assets:
+    tints.setdefault(key, (1, 1, 1))
 (root/'tints.json').write_bytes((json.dumps(tints,indent=2)+'\n').encode())
 readback={}
 for key,record in assets.items():
@@ -546,7 +800,13 @@ def place(key,x,y,z,scale=None,yaw=0,roll=0):
     ob.rotation_euler=(Matrix.Rotation(-math.radians(yaw),3,'Z')@Matrix.Rotation(-math.radians(roll),3,'Y')).to_euler()
     return ob
 def show(x,y,stride=0):
-    place('pip',x,y,0)
+    place('pip_coat',x,y,0)
+    place('pip_mask',x,y+.07,0,roll=3 if stride else 0)
+    place('pip_brush',x-.13,y-.28,.12,roll=26 if stride else -9)
+    place('pip_ribbon',x-.105,y+.056,-.07,roll=15 if stride else -6)
+    for side in [-1,1]:
+        place('pip_paw',x,y-.02,.275*side,roll=side*(85 if stride else 16))
+    if stride:place('wings',x-.18,y+.12,.23)
     for sign in (-1,1):place('boot',x+sign*.101,y-.345,sign*.118,roll=sign*stride)
 def cam(loc,aim,fov):
     x,y,z=loc;u,v,w=aim
@@ -562,12 +822,22 @@ poses={
  19:('balloon',(23.4,6.953,8.251),(1.45,1.45,1.45)),20:('islet',(26.421,1.832,5.437),(1.569,1.569,1.569))}
 (root/'placements.json').write_bytes((json.dumps(poses,indent=2)+'\n').encode())
 for i,(key,pt,sc) in poses.items():
-    if i not in (15,16): place(key,*pt,scale=sc)
+    if i not in (14,15,16): place(key,*pt,scale=sc)
 place('promenade',0,0,0)
 place('windway',5,1.5,0);place('windway',12,3.5,0,(4,.5,3))
 place('beacon',12,4.5,0)
 place('sun_arch',18,2,0)
 place('thorns',9,.25,0)
+place('millhouse',12.95,2.1,9.5,(.89,.89,.89))
+place('millwheel',12.95,2.1+4.114*.89,9.5-2.03*.89,(.89,.89,.89),roll=14)
+place('depot',1.64,4.146,5.37)
+place('border',0,0,0)
+place('express',10.751,2.8265,12.334)
+for i in range(4):
+    s=.557+i*.352
+    place('steam',11.469-i*.69,5.17+i*.281,12.3,(s,s,s))
+place('rosette',12,5.06,.381)
+
 static=set(presentation.objects)
 def render(shot):
     for ob in list(presentation.objects):
@@ -587,6 +857,9 @@ def render(shot):
         place('windway',21,.6,3.8,(3.6,.9,2.5))
         place('sun_arch',21,2.108,3.8,(.282,2.115,1.4))
     show(x,y,29 if shot=='summit' else 0)
+    for i in range(3):
+        place('stamp',18+(i-1)*.393,2.69,.193)
+    if shot=='summit':place('burst',x,y-.69,-.22)
     for j,(a,b) in enumerate([(3,1),(6,2.5),(13,4.5)]):
         if a>x:place('sunseal',a,b,0,yaw=j*70)
     if shot=='portrait':cam((1.44,1.143,-3.994),(-.114,.93,0),29)

@@ -230,6 +230,120 @@
       "kind": "scene texture",
       "origin": "SparkEngine Lumenreach, generated court paving from surface_production.py",
       "sha256": "fd67442f35d70cc60705dce1672858952e2dcf0583c366e06835c7ea97c4f686"
+    },
+    {
+      "path": "Models/Lumenreach/Post/fen.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "76b65df1a967e6ee0db6b5f8c429f08b06ef050eecb5b9fa45abcabbefc2d876"
+    },
+    {
+      "path": "Models/Lumenreach/Post/fen.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "7cdee1b73a5dd69aa5d928a225e41c20f84d1542d0ade94ddd61b980653c2fd2"
+    },
+    {
+      "path": "Models/Lumenreach/Post/left.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "32149ebeff99e18ec91da0077a6c183e8b886b78bca5cdebe4593e2d1bce3d86"
+    },
+    {
+      "path": "Models/Lumenreach/Post/left.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "13eb21e9ae42d8b9ae896cf2833abf0f7904434ef03659283f10190836ed73f2"
+    },
+    {
+      "path": "Models/Lumenreach/Post/letter.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "a4b928a992295c17c7fa060d41fd2ef44b1a790e38c48137d6178787e0720428"
+    },
+    {
+      "path": "Models/Lumenreach/Post/letter.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "358fd982c5eac4c427281a65c455ee970ccdb39610595946928a125bee48cc77"
+    },
+    {
+      "path": "Models/Lumenreach/Post/oriole.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "ce9d9f83c9c02e49d1a716a16f735be623732c60b43931f8845bd54b7defcd00"
+    },
+    {
+      "path": "Models/Lumenreach/Post/oriole.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "ca7ac66163d687aec7b28715768e702dab34574485ac4ebf18fb47ef504fee93"
+    },
+    {
+      "path": "Models/Lumenreach/Post/right.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "32149ebeff99e18ec91da0077a6c183e8b886b78bca5cdebe4593e2d1bce3d86"
+    },
+    {
+      "path": "Models/Lumenreach/Post/right.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "6e8bc08931462232617b7bd2e51290cde4dd6e7b69673e102294816e0f2c4987"
+    },
+    {
+      "path": "Models/Lumenreach/Post/sigil.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "d8220625a9e4e70490323f6faa199ea6a24804f988e5ee177fa64c358d34d260"
+    },
+    {
+      "path": "Models/Lumenreach/Post/sigil.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "41c410cbb3037b45866bad0aebe0cc2024b6e6cafe505374b0326f5ae9a86bc5"
+    },
+    {
+      "path": "Models/Lumenreach/Post/stamp.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "332ece4c9e0dce98eb21e076386b007da7e8f1e3e3a29fcacd760eacef6ff5b9"
+    },
+    {
+      "path": "Models/Lumenreach/Post/stamp.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "e50f52fcfa2991c458f1e8070658356f9f599d49e575c0120385e732d09c22f7"
+    },
+    {
+      "path": "Models/Lumenreach/Post/thistle.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "f95e94f1205410dff3e1c62d9b766399d2113295da555e5fac654e3214839753"
+    },
+    {
+      "path": "Models/Lumenreach/Post/thistle.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "c451d1ca0320fc60863ff0aa440ccf605364cf860c5724b9c3f590047001127a"
+    },
+    {
+      "path": "Models/Lumenreach/Post/waylight.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "ce743cd4aa7a02c2831d62a6d088932a53fb85a5c88b82f2a7486ea1b776eab4"
+    },
+    {
+      "path": "Models/Lumenreach/Post/waylight.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/lantern_post.py",
+      "sha256": "b2af3e4f67989b50d23c9dc1382f5ffff5c63e7c5d6a962fa9760fe800919bbb"
+    },
+    {
+      "path": "Textures/Lumenreach/post.png",
+      "kind": "RGBA camera instrument atlas",
+      "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/post_atlas.py",
+      "sha256": "83f6e10f0cd164a2fa692c757fefde5ac0a49e3537f9dc6873388b892a90a7c5"
     }
   ],
   "enginePrimitives": [

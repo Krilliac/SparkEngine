@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*854 test-bearing `.cpp`/`.mm` files, 11428 source-level test definitions*
+*861 test-bearing `.cpp`/`.mm` files, 11481 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1784,7 +1784,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestTelemetryPhaseFF` | 7 |
 | `TestTelemetrySpool` | 11 |
 | `TestTemplateRuntimeReal` | 8 |
-| `TestTemplatesCompile` | 43 |
+| `TestTemplatesCompile` | 44 |
 | `TestTemporalEffects` | 11 |
 | `TestTerrainRenderer` | 5 |
 | `TestTextureCompressor` | 12 |
@@ -1852,7 +1852,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave13Lighting` | 21 |
 | `TestWave13PhysicsLifetime` | 4 |
 | `TestWave13Systems` | 23 |
-| `TestWave14Launcher` | 5 |
+| `TestWave14Launcher` | 6 |
 | `TestWave14Platformer` | 5 |
 | `TestWave14PortableOBJ` | 6 |
 | `TestWave14RtsBattlefield` | 3 |
@@ -1869,6 +1869,13 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave19Breakwater` | 4 |
 | `TestWave19Editor` | 7 |
 | `TestWave19Mistral` | 6 |
+| `TestWave20Launcher` | 10 |
+| `TestWave20Platformer` | 6 |
+| `TestWave20Switchyard` | 5 |
+| `TestWave21Ciderwake` | 6 |
+| `TestWave21Editor` | 11 |
+| `TestWave21Plaza` | 6 |
+| `TestWave22Cinematic` | 7 |
 | `TestWave2AnimAiSubsystems` | 17 |
 | `TestWave2EditorAndLauncher` | 21 |
 | `TestWave2GamesAndMMO` | 16 |

@@ -53,7 +53,8 @@ namespace SparkEditor
         Blank3D = 4,     ///< Single empty scene with default lighting
         MMO = 5,         ///< Bounded local MMO sample
         Platformer = 6,  ///< Side-scrolling platformer with jump mechanics, collectibles, checkpoints
-        RPG = 7          ///< RPG template with inventory, dialogue NPCs, quest system
+        RPG = 7,         ///< RPG template with inventory, dialogue NPCs, quest system
+        Cinematic = 8    ///< Skyrail Express with an animated aircraft and tracking camera
     };
 
     /** @brief Immutable metadata for one built-in project template. */

@@ -1,13 +1,16 @@
 /** @file LauncherTemplateGrid.h @brief Keyboard-accessible template viewport for the New Project page. */
 #pragma once
 
+#include "LauncherTemplateCaptures.h"
 #include "LauncherViews.h"
+#include "SparkUI/Widgets.h"
 #include "SparkUI/Runtime.h"
 
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 namespace SparkLauncher
@@ -29,7 +32,12 @@ namespace SparkLauncher
         const float width = std::floor(ImGui::GetContentRegionAvail().x);
         const float inset = std::ceil(Ui::Px(Ui::ActiveTokens().metrics.focusRing + 2.0f));
         const float cardWidth = Ui::Em(15.0f);
-        const float cardHeight = Ui::Em(7.0f);
+        // Give the screenshot room on an ordinary desktop. A short dock still
+        // leaves room to navigate to the project inputs without a clipped card.
+        const float pageHeight = ImGui::GetWindowHeight();
+        const float ems = pageHeight >= Ui::Em(37.f) ? 11.75f : pageHeight >= Ui::Em(26.f) ? 9.f : 7.f;
+        // Match ImGui's integer row advance at fractional desktop scales.
+        const float cardHeight = std::floor(Ui::Em(ems));
         const float pitch = cardHeight + style.ItemSpacing.y;
         // All arguments here are already scaled to physical pixels.
         const int fullColumns =
@@ -118,3 +126,44 @@ namespace SparkLauncher
         return true;
     }
 } // namespace SparkLauncher
+
+namespace SparkLauncher::Captures
+{
+    /// The only texture coordinates used by either renderer. The rounded clipping
+    /// follows the UI surface, with no crop or theme tint applied to the image.
+    inline bool Draw(std::uintptr_t texture, const ImVec2& slot)
+    {
+        const auto fit = Fit(slot.x, slot.y);
+        if (!texture || fit.width < 1.f || fit.height < 1.f)
+        {
+            return false;
+        }
+        const auto origin = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(slot);
+        if (ImGui::IsItemVisible())
+        {
+            namespace Ui = Spark::Ui;
+            const ImVec2 start(origin.x + fit.x, origin.y + fit.y);
+            const ImVec2 end(start.x + fit.width, start.y + fit.height);
+            auto* draw = ImGui::GetWindowDrawList();
+            const float radius = Ui::Px(Ui::ActiveTokens().metrics.rCard) * .6f;
+            draw->AddImageRounded(static_cast<ImTextureID>(texture), start, end, ImVec2(0.f, 0.f), ImVec2(1.f, 1.f),
+                                  ImGui::GetColorU32(IM_COL32_WHITE), radius);
+            draw->AddRect(start, end, Ui::Col(Ui::Role::BorderSubtle), radius);
+        }
+        return true;
+    }
+
+    inline constexpr const char* kShowMap = "Show scene map###PreviewMode";
+    inline constexpr const char* kShowCapture = "Show capture###PreviewMode";
+
+    /// Stable keyboard target when the displayed surface changes. The preference
+    /// survives switching through a template that has only one representation.
+    inline void DrawSwitch(const Presentation& mode, bool& preferMap)
+    {
+        if (mode.canSwitch && Spark::Ui::SecondaryButton(mode.showCapture ? kShowMap : kShowCapture))
+        {
+            preferMap = mode.showCapture;
+        }
+    }
+} // namespace SparkLauncher::Captures

@@ -472,10 +472,10 @@ TEST(Wave4PublicSdkB_NullContextKeepsGameplayAccessible)
     }
 }
 
-TEST(Wave4PublicSdkB_AllNineConsumePublicSdkOnly)
+TEST(Wave4PublicSdkB_AllTenConsumePublicSdkOnly)
 {
-    for (const char* name : {"Blank3D", "EmptyProject", "FPSStarter", "MMOStarter", "MultiplayerArena", "PlatformerKit",
-                             "RPGStarter", "ThirdPersonStarter", "TopDownStarter"})
+    for (const char* name : {"Blank3D", "Cinematic", "EmptyProject", "FPSStarter", "MMOStarter", "MultiplayerArena",
+                             "PlatformerKit", "RPGStarter", "ThirdPersonStarter", "TopDownStarter"})
     {
         for (const char* file : {"Source/GameModule.h", "CMakeLists.txt"})
         {

@@ -1,0 +1,22 @@
+# Windpost Reach | solid faceted diffuse palette
+
+newmtl Wp_brick
+Kd 0.6313725 0.2196078 0.2039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_ginger
+Kd 0.9843137 0.4117647 0.1803922
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Wp_oat
+Kd 1 0.8627451 0.5333333
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

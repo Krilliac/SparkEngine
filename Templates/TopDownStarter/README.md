@@ -35,8 +35,21 @@ Hold a movement key to face a direction and press **Shift** to dash up to two me
 2. Use the striped baffles for cover. The hunter navigates around them and the uncollected cell. It deals 12 damage at most once every 0.8 seconds while in contact range.
 3. Press `Space` within attack range until the drone is defeated, then use `R` to replay the encounter.
 
-The camera-relative HUD uses three cards: round state on the left, enemy health/visibility in the center, and energy
-upgrade state on the right. It switches to objective and restart art for victory or defeat.
+## Flight instruments
+
+The lower cards track Kite's hull and dash charge on the left, Razor's hull and next strike
+on the right. The middle prompt follows pickup range, clear lines of fire, and the result
+of the round. A mint bearing shows your facing. Follow the gold beacon to the cell,
+watch for the red lock around the hunter and use cover while your dash recharges.
+
+Press **F2** to inspect the original models. During the tour the trains park and the
+instruments and live effects hide. Returning to play resumes the encounter.
+
+The Relay presentation requires the `Switchyard 09` scene, a graphical session and the
+complete Relay files. The starter retains the scene actors and three original camera cards
+for headless sessions, earlier scenes or missing Relay files. Actor spawns and the baffles
+remain scene-authored. If changing the camera lens, check the HUD against the new near
+plane and field of view. Its projection assumes the shipped 58-degree vertical field of view.
 
 ## Playing on the roof
 

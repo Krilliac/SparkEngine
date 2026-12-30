@@ -1,6 +1,8 @@
 #pragma once
 
 #include "SwitchyardCourt.h"
+#include "SwitchyardRelay.h"
+#include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
 
 #include <algorithm>
@@ -206,6 +208,10 @@ class TopDownStarterModule final : public Spark::IModule
         const bool entering = m_showcaseView == 0 && index != 0;
         m_showcaseView = index;
         m_viewSeconds = 0.0f;
+        if (m_relay.Active())
+        {
+            SyncRuntimeState();
+        }
         if (entering && m_scene && m_cueLoaded)
         {
             m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
@@ -274,6 +280,13 @@ class TopDownStarterModule final : public Spark::IModule
         Restart();
         if (context && context->GetGraphics() != nullptr)
         {
+            if (m_court.Active() && !context->IsHeadless())
+            {
+                m_relay.Bind(*m_scene, m_session, m_playerEntity, m_enemyEntity, m_pickupEntity, m_cameraEntity);
+                const Spark::NativeGraphics window(*context->GetGraphics());
+                m_relay.Resize(static_cast<float>(window.GetWindowWidth()),
+                               static_cast<float>(window.GetWindowHeight()));
+            }
             m_hudEntity = m_scene->CreateHudSprite(m_session, "TopDown Status HUD", "Assets/top_down_runtime_sheet.png",
                                                    Spark::MakeTemplateSheetCell(0, 2), {1.0f, 1.0f, 1.0f, 1.0f});
             m_enemyHudEntity =
@@ -321,6 +334,7 @@ class TopDownStarterModule final : public Spark::IModule
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
         m_badge = Spark::InvalidTemplateEntity;
+        m_relay = {};
         CloseScene();
         m_scene = nullptr;
         m_controlsLegendHeld = false;
@@ -356,6 +370,7 @@ class TopDownStarterModule final : public Spark::IModule
             return;
         }
 
+        m_relay.Advance(deltaTime);
         m_enemyAttackCooldown = std::max(0.0f, m_enemyAttackCooldown - deltaTime);
         m_dashCooldown = std::max(0.0f, m_dashCooldown - deltaTime);
         m_playerHitFlashRemaining = std::max(0.0f, m_playerHitFlashRemaining - deltaTime);
@@ -448,6 +463,11 @@ class TopDownStarterModule final : public Spark::IModule
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);
+            if (m_relay.Active() && m_scene->IsSessionActive(m_session))
+            {
+                m_relay.Resize(static_cast<float>(width), static_cast<float>(height));
+                SyncRuntimeState();
+            }
         }
     }
 
@@ -552,6 +572,11 @@ class TopDownStarterModule final : public Spark::IModule
         {
             return false;
         }
+        // A slide can turn a corner. Show a straight trail only along a clear travelled chord.
+        if (m_relay.Active() && m_court.OpenShot(origin, Pilot(), m_state.pickupCollected))
+        {
+            m_relay.Dash(origin, Pilot());
+        }
         m_dashCooldown = kDashCooldownSeconds;
         UpdateCameraTracking();
         return true;
@@ -571,6 +596,10 @@ class TopDownStarterModule final : public Spark::IModule
         ++m_shotsHit;
         if (m_court.Active())
         {
+            if (m_relay.Active())
+            {
+                m_relay.Hit(Pilot(), Hunter());
+            }
             const auto aim = Hunter() - Pilot();
             m_playerYawDegrees = std::atan2(aim.x, aim.z) * kRadiansToDegrees;
         }
@@ -606,6 +635,7 @@ class TopDownStarterModule final : public Spark::IModule
         m_playerHitFlashRemaining = 0.0f;
         m_enemyHitFlashRemaining = 0.0f;
         m_pickupTime = 0.0f;
+        m_relay.Reset();
         UpdateCameraTracking();
         SyncRuntimeState();
     }
@@ -909,8 +939,9 @@ class TopDownStarterModule final : public Spark::IModule
 
     void SetActorsVisible(bool visible) const
     {
-        m_scene->SetEntityVisible(m_session, m_playerEntity, visible && !m_state.playerDefeated);
-        m_scene->SetEntityVisible(m_session, m_enemyEntity, visible && !m_state.enemyDefeated);
+        const bool original = visible && !m_relay.Active();
+        m_scene->SetEntityVisible(m_session, m_playerEntity, original && !m_state.playerDefeated);
+        m_scene->SetEntityVisible(m_session, m_enemyEntity, original && !m_state.enemyDefeated);
         m_scene->SetEntityVisible(m_session, m_pickupEntity, visible && !m_state.pickupCollected);
     }
 
@@ -948,7 +979,6 @@ class TopDownStarterModule final : public Spark::IModule
             t.rotZ = 0.0f;
             m_scene->SetTransform(m_session, m_cameraEntity, t);
         }
-        SetActorsVisible(true);
         const float charge = m_court.Active() && m_state.pickupCollected ? 0.15f : 0.05f;
         const float lock = m_court.Active() && CanHitEnemy() ? 0.27f : 0.08f;
         m_scene->SetEntityEmissive(m_session, m_playerEntity, m_playerHitFlashRemaining > 0.0f ? 0.85f : charge);
@@ -958,6 +988,37 @@ class TopDownStarterModule final : public Spark::IModule
             t.posY = m_pickupPosition.y + 0.15f * std::sin(m_pickupTime * 2.5f);
             t.rotY = std::fmod(m_pickupTime * 70.0f, 360.0f);
             m_scene->SetTransform(m_session, m_pickupEntity, t);
+        }
+
+        if (m_relay.Active())
+        {
+            const bool canCollect = !m_state.pickupCollected && !m_state.playerDefeated && !m_state.won &&
+                                    PlayerDistanceSquared(m_pickupPosition.x, m_pickupPosition.z) <= 2.25f;
+            const bool canHit = CanHitEnemy();
+            const bool covered = !canHit && PlayerDistanceSquared(m_state.enemyX, m_state.enemyZ) <= 6.25f;
+            const Switchyard::Readout status{m_state.playerHealth / 100.f,
+                                             m_state.enemyHealth / 75.f,
+                                             1.f - m_dashCooldown / kDashCooldownSeconds,
+                                             1.f - m_enemyAttackCooldown / kEnemyAttackInterval,
+                                             m_playerHitFlashRemaining / kHitFlashSeconds,
+                                             m_enemyHitFlashRemaining / kHitFlashSeconds,
+                                             m_state.pickupCollected,
+                                             canCollect,
+                                             canHit,
+                                             covered};
+            const bool installed = m_relay.Sync(status, GetShowcaseView() != nullptr);
+            for (const auto id : {m_hudEntity, m_enemyHudEntity, m_pickupHudEntity})
+            {
+                if (id != Spark::InvalidTemplateEntity)
+                {
+                    m_scene->SetEntityVisible(m_session, id, !installed);
+                }
+            }
+        }
+        SetActorsVisible(true);
+        if (m_relay.Active())
+        {
+            return;
         }
 
         if (m_hudEntity != Spark::InvalidTemplateEntity)
@@ -1135,7 +1196,15 @@ class TopDownStarterModule final : public Spark::IModule
         dl->AddText(HudFont(), p.Px(11.0f), ImVec2(rightMin.x + p.Px(12.0f), rightMin.y + p.Px(80.0f)), p.muted,
                     enemyBuf);
 
-        Spark::Templates::Hud::DrawControlsLegend(dl, p, vp, "TOP-DOWN CONTROLS [F1]",
+        // The bottom cards are camera-space sprites. Keep both F1 layouts above their upper edge.
+        ImGuiViewport guide;
+        guide.Pos = vp->Pos;
+        guide.Size = vp->Size;
+        if (m_relay.Active() && m_showcaseView == 0)
+        {
+            guide.Size.y -= Switchyard::Relay::Reserve(guide.Size.x, guide.Size.y);
+        }
+        Spark::Templates::Hud::DrawControlsLegend(dl, p, &guide, "TOP-DOWN CONTROLS [F1]",
                                                   {{"WASD", "Move Unit"},
                                                    {"Shift", "Dash"},
                                                    {"Space / F", "Attack / Pickup"},
@@ -1157,6 +1226,7 @@ class TopDownStarterModule final : public Spark::IModule
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     TopDownStarterState m_state;
     Switchyard::Court m_court;
+    Switchyard::Relay m_relay;
     Spark::Vec3 m_playerSpawnPosition{0.0f, 0.5f, 0.0f};
     Spark::Vec3 m_playerSpawnRotation{};
     Spark::Vec3 m_enemySpawnPosition{6.0f, 0.5f, 4.0f};

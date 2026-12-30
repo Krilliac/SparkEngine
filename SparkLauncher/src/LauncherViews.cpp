@@ -6,6 +6,7 @@
 #include "LauncherViews.h"
 
 #include "LauncherApp.h"
+#include "LauncherBackend.h"
 #include "LauncherGalleryInput.h"
 #include "LauncherPaths.h"
 #include "LauncherTemplateGrid.h"
@@ -56,6 +57,7 @@ namespace SparkLauncher
             constexpr const char* kRunning = "\xef\x9c\x8c";    ///< U+F70C (person-running)
             constexpr const char* kDragon = "\xef\x9b\x95";     ///< U+F6D5
             constexpr const char* kCompass = "\xef\x85\x8e";    ///< U+F14E
+            constexpr const char* kFilm = "\xef\x80\x88";       ///< U+F008
             constexpr const char* kBolt = "\xef\x83\xa7";       ///< U+F0E7
             constexpr const char* kTrashCan = "\xef\x8b\xad";   ///< U+F2ED
         } // namespace Icon
@@ -264,7 +266,7 @@ namespace SparkLauncher
             constexpr GenreGlyph kGenres[] = {
                 {"fps", Icon::kCrosshairs},     {"mmo", Icon::kGlobe},    {"multiplayer arena", Icon::kUsers},
                 {"platformer", Icon::kRunning}, {"rpg", Icon::kDragon},   {"adventure", Icon::kCompass},
-                {"action", Icon::kBolt},        {"general", Icon::kCube},
+                {"action", Icon::kBolt},        {"general", Icon::kCube}, {"cinematic", Icon::kFilm},
             };
             for (const GenreGlyph& entry : kGenres)
             {
@@ -940,10 +942,21 @@ namespace SparkLauncher
 
         // --- new project page -----------------------------------------------------------------------
 
+        void TemplateDescriptionTooltip(const TemplateEntry& entry)
+        {
+            if (!entry.description.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) &&
+                ImGui::BeginTooltip())
+            {
+                ImGui::PushTextWrapPos(Ui::Em(26.f));
+                ImGui::TextUnformatted(entry.description.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::EndTooltip();
+            }
+        }
+
         void DrawTemplateCard(LauncherApp& app, int index, ImVec2 size)
         {
             const TemplateEntry& tpl = app.Templates()[static_cast<std::size_t>(index)];
-            const bool selected = index == app.SelectedTemplate();
             const ImVec2 origin = ImGui::GetCursorScreenPos();
 
             // Keyboard target under the card: navigation reaches it and Enter/Space selects. The kit's
@@ -955,6 +968,7 @@ namespace SparkLauncher
             }
             ImGui::SetCursorScreenPos(origin);
 
+            const bool selected = index == app.SelectedTemplate();
             if (!Ui::BeginCard("##Card", size, selected))
             {
                 Ui::EndCard();
@@ -989,25 +1003,49 @@ namespace SparkLauncher
             {
                 Ui::ScopedFont strong(FontRole::Strong);
                 const std::string title =
-                    MiddleEllipsis(tpl.displayName, std::max(0.0f, ImGui::GetContentRegionAvail().x - checkWidth));
+                    MiddleEllipsis(TemplateTitle(tpl), std::max(0.0f, ImGui::GetContentRegionAvail().x - checkWidth));
                 ImGui::TextUnformatted(title.c_str());
             }
+            // The title, check and badges always live on the theme surface.
+            // Reserve the badge row before fitting a complete, uncropped frame.
+            float badgeHeight = 0.f;
             {
+                Ui::ScopedFont small(FontRole::Small);
+                badgeHeight = ImGui::GetTextLineHeight() + Ui::Px(kChipPaddingY) * 2.f;
+            }
+            const float gap = ImGui::GetStyle().ItemSpacing.y;
+            const float height = ImGui::GetContentRegionAvail().y - badgeHeight - gap;
+            const auto image = Backend_TemplateCapture(tpl.directoryName);
+            if (Captures::Draw(image, ImVec2(contentWidth, height)))
+            {
+                TemplateDescriptionTooltip(tpl);
+            }
+            else
+            {
+                // Missing and custom templates keep the text-only discovery path.
+                const float line = std::max(1.f, ImGui::GetTextLineHeight());
+                const int lines = static_cast<int>(std::clamp(height / line, 1.f, 4.f));
+                const auto description = ClampToLines(tpl.description, contentWidth, lines);
+                const float bottom = ImGui::GetCursorPosY() + height + gap;
                 Ui::ScopedRoleColor ink(ImGuiCol_Text, Role::TextSecondary);
-                const std::string description = ClampToLines(tpl.description, contentWidth, kCardDescriptionLines);
-                ImGui::PushTextWrapPos(0.0f);
+                ImGui::PushTextWrapPos(0.f);
                 ImGui::TextUnformatted(description.c_str());
                 ImGui::PopTextWrapPos();
+                TemplateDescriptionTooltip(tpl);
+                ImGui::SetCursorPosY(std::max(bottom, ImGui::GetCursorPosY()));
             }
             const std::string_view category = TemplateCategory(tpl);
             const float badgeRoom = contentWidth - ImGui::GetStyle().ItemSpacing.x - Ui::Px(24.0f);
             const std::string badge = Ui::FitTextToWidth(category, badgeRoom - TextWidth(kTemplateSdkBadge.data()));
-            Ui::Badge(badge.c_str(), Status::Neutral);
-            if (badge != category)
+            if (!badge.empty())
             {
-                HoverTooltip(category.data());
+                Ui::Badge(badge.c_str(), Status::Neutral);
+                if (badge != category)
+                {
+                    HoverTooltip(category.data());
+                }
+                ImGui::SameLine();
             }
-            ImGui::SameLine();
             Ui::Badge(kTemplateSdkBadge.data(), Status::Info);
             HoverTooltip(tpl.gameModule.empty() ? "Starter built with the public Spark SDK" : tpl.gameModule.c_str());
             ImGui::PopStyleVar();
@@ -1161,9 +1199,26 @@ namespace SparkLauncher
             const auto& entry = app.Templates()[static_cast<std::size_t>(app.SelectedTemplate())];
             const float room = ImGui::GetContentRegionAvail().x;
             const bool horizontal = room >= Ui::Em(35.0f);
-            if (room >= Ui::Em(7.0f))
+            const bool hasRoom = room >= Ui::Em(7.0f);
+            auto& preferMap = app.ViewState().preferSceneMap;
+            const auto image = hasRoom ? Backend_TemplateCapture(entry.directoryName) : 0;
+            const auto mode =
+                Captures::Choose(image != 0, preview.hasLayout, !preview.blockingError.empty(), preferMap);
+            Ui::SubHeader(mode.showCapture ? "Reference capture" : "Default scene layout");
+            if (hasRoom)
             {
-                DrawSceneMap(preview, ImVec2(horizontal ? Ui::Em(16.0f) : room, Ui::Em(7.5f)));
+                const float width = horizontal ? std::min(Ui::Em(19.f), room * .42f) : std::min(room, Ui::Em(22.f));
+                const ImVec2 slot(width, width * Captures::kHeight / Captures::kWidth);
+                if (mode.showCapture)
+                {
+                    Captures::Draw(image, slot);
+                    HoverTooltip("Reference image from the packaged template.");
+                }
+                else
+                {
+                    const ImVec2 fallback(horizontal ? Ui::Em(16.0f) : room, Ui::Em(7.5f));
+                    DrawSceneMap(preview, mode.canSwitch ? slot : fallback);
+                }
                 if (horizontal)
                 {
                     ImGui::SameLine();
@@ -1174,8 +1229,16 @@ namespace SparkLauncher
             ImGui::PushTextWrapPos(0.0f);
             {
                 Ui::ScopedFont strong(FontRole::Strong);
-                const auto title = MiddleEllipsis(entry.displayName, std::max(0.0f, ImGui::GetContentRegionAvail().x));
+                const auto title =
+                    MiddleEllipsis(TemplateTitle(entry), std::max(0.0f, ImGui::GetContentRegionAvail().x));
                 ImGui::TextUnformatted(title.c_str());
+            }
+            if (mode.showCapture && !entry.description.empty())
+            {
+                const auto description =
+                    ClampToLines(entry.description, ImGui::GetContentRegionAvail().x, kCardDescriptionLines);
+                Ui::SecondaryText("%s", description.c_str());
+                TemplateDescriptionTooltip(entry);
             }
             if (!preview.scene.empty())
             {
@@ -1185,7 +1248,19 @@ namespace SparkLauncher
             {
                 if (preview.entityCount == 0)
                 {
-                    Ui::SecondaryText("This scene opens empty. Add your first entity in the editor.");
+                    if (mode.showCapture)
+                    {
+                        Ui::SecondaryText("The editable scene opens empty. The capture shows a runtime preview.");
+                    }
+                    else
+                    {
+                        Ui::SecondaryText("This scene opens empty. Add your first entity in the editor.");
+                    }
+                }
+                else if (mode.showCapture)
+                {
+                    Ui::SecondaryText("Default scene    %zu entities    %zu root positions", preview.entityCount,
+                                      preview.roots.size());
                 }
                 else
                 {
@@ -1205,6 +1280,18 @@ namespace SparkLauncher
                 Ui::StatusText(Status::Warning, "%s", preview.warning.c_str());
             }
             ImGui::PopTextWrapPos();
+            if (mode.canSwitch)
+            {
+                const char* toggle = mode.showCapture ? Captures::kShowMap : Captures::kShowCapture;
+                const float required =
+                    ButtonWidth(toggle) + ImGui::GetStyle().ItemSpacing.x + ButtonWidth("Recheck template");
+                const bool inlineActions = ImGui::GetContentRegionAvail().x >= required;
+                Captures::DrawSwitch(mode, preferMap);
+                if (inlineActions)
+                {
+                    ImGui::SameLine();
+                }
+            }
             if (Ui::SecondaryButton("Recheck template"))
             {
                 app.RefreshTemplatePreview();
@@ -1298,7 +1385,6 @@ namespace SparkLauncher
             ImGui::PushTextWrapPos(0.0f);
             Ui::SecondaryText("Pick a template, name the project and choose where to create it.");
             ImGui::PopTextWrapPos();
-            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
 
             if (app.Templates().empty())
             {
@@ -1312,7 +1398,6 @@ namespace SparkLauncher
                 return;
             }
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
-            Ui::SubHeader("Default scene layout");
             DrawTemplatePreview(app);
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
             Ui::SubHeader("Project");

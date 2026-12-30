@@ -1,4 +1,4 @@
-# Build the nine standalone consumers against one minimal installation.
+# Build the ten standalone consumers against one minimal installation.
 # Uses the same SPARK_* build, source, test and generator inputs as RunInstalledSDKTemplate.cmake.
 cmake_minimum_required(VERSION 3.25)
 
@@ -27,8 +27,26 @@ function(_run_checked _stage)
     endif()
 endfunction()
 
-set(_templates Blank3D EmptyProject FPSStarter MMOStarter MultiplayerArena
+set(_templates Blank3D Cinematic EmptyProject FPSStarter MMOStarter MultiplayerArena
                PlatformerKit RPGStarter ThirdPersonStarter TopDownStarter)
+
+# Keep a missing SDK consumer visible even if its entire package was removed.
+# Also fail when a new package has not been added to the isolated build matrix.
+file(GLOB _candidates LIST_DIRECTORIES TRUE "${SPARK_SOURCE_ROOT}/Templates/*")
+set(_available "")
+foreach(_candidate IN LISTS _candidates)
+    if(IS_DIRECTORY "${_candidate}" AND EXISTS "${_candidate}/CMakeLists.txt")
+        get_filename_component(_name "${_candidate}" NAME)
+        list(APPEND _available "${_name}")
+    endif()
+endforeach()
+list(SORT _available)
+if(NOT _available STREQUAL _templates)
+    message(FATAL_ERROR
+        "Standalone template inventory differs from the SDK smoke matrix\n"
+        "available: ${_available}\n"
+        "expected: ${_templates}")
+endif()
 
 # Keep the caller's test root intact. Only this runner's staging tree may be cleared.
 file(MAKE_DIRECTORY "${SPARK_TEST_ROOT}")

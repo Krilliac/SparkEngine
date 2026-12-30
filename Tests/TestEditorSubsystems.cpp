@@ -1111,7 +1111,7 @@ TEST(ProjectManager_ExplicitDataDirectoriesKeepHistorySeparate)
 TEST(ProjectManager_TemplateName)
 {
     const auto descriptors = ProjectManager::GetProjectTemplateDescriptors();
-    EXPECT_EQ(descriptors.size(), static_cast<size_t>(8));
+    EXPECT_EQ(descriptors.size(), static_cast<size_t>(9));
     std::set<ProjectTemplate> types;
     std::set<std::string_view> stableIds;
     std::set<std::string_view> packages;
@@ -1143,6 +1143,7 @@ TEST(ProjectManager_TemplateName)
     EXPECT_FALSE(ProjectManager::GetProjectTemplateName(ProjectTemplate::MMO).empty());
     EXPECT_FALSE(ProjectManager::GetProjectTemplateName(ProjectTemplate::Platformer).empty());
     EXPECT_FALSE(ProjectManager::GetProjectTemplateName(ProjectTemplate::RPG).empty());
+    EXPECT_EQ(ProjectManager::GetProjectTemplateName(ProjectTemplate::Cinematic), std::string("Cinematic"));
 }
 
 TEST(ProjectManager_AllRegisteredTemplatesCreateMappedPhysicalPackages)
@@ -1159,7 +1160,7 @@ TEST(ProjectManager_AllRegisteredTemplatesCreateMappedPhysicalPackages)
     manager.SetEngineRoot(sourceRoot.string());
     size_t callbackCount = 0;
     manager.SetOnProjectOpened([&](const ProjectInfo&) { ++callbackCount; });
-    constexpr std::array<size_t, 8> expectedEntityCountsByType = {0, 27, 16, 25, 15, 19, 23, 14};
+    constexpr std::array<size_t, 9> expectedEntityCountsByType = {0, 27, 16, 25, 15, 19, 23, 14, 48};
 
     size_t templateIndex = 0;
     for (const auto& descriptor : ProjectManager::GetProjectTemplateDescriptors())
@@ -3855,7 +3856,7 @@ namespace
     struct ListedColourField
     {
         const char* name;
-        ThemeColor EditorThemeData::*member;
+        ThemeColor EditorThemeData::* member;
     };
 
     // Every ThemeColor member of EditorThemeData, listed independently of EditorTheme.cpp so a

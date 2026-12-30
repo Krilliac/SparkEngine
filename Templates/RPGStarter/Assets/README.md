@@ -1,9 +1,27 @@
 # RPGStarter asset provenance
 
-`rpg_atlas.png` is repository-original generated artwork with hero, elder, warden, relic,
-quest/inventory/dialogue/combat/reward/save visuals, and fantasy materials. The reflected village scene uses six
-authored OBJ/MTL sets for its cast and buildings plus the built-in ground primitive. No third-party content is bundled;
-`manifest.json` records every shipped asset and SHA-256.
+The original Ciderwake models, materials and terrain maps are local to this template. The source
+checkout contains their Blender scene in `Art/Blender/StarterTemplates/RPGStarter`. The cast
+retains its editor meshes, including the spear-bearing Gate Sentinel.
+
+## Applebell Fair
+
+`ArtSource/author_applebell.py` partitions five existing characters and props at named Blender
+objects, shifts them to their animation pivots and retains their triangles, UV seams and material
+colours. The script also builds wind chimes, a windfall apple, the quest pin, compass and floor
+seal, plus the enamel panels, pixel portrait and lettering. All this work is original SparkEngine
+art under the Spark Open License 1.0. The input and output digests in `ArtSource/provenance.json`
+use paths relative to the RPGStarter project. `Assets/manifest.json` records the shipped hashes.
+
+Use Python 3.11 or later with Pillow 12.3.0. Run from the RPGStarter project root with a fresh destination
+outside the project. The command writes the new models, materials and HUD sheet to that directory.
+
+~~~text
+python ArtSource/author_applebell.py <external-directory>
+~~~
+
+Compare `Models/Ciderwake/Fair` and `Textures/Ciderwake/applebell.png` in that directory
+against the same paths under `Assets`. The script reads only the existing OBJ and MTL sources.
 
 ## Normalized sprite sheet
 

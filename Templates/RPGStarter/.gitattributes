@@ -1,3 +1,5 @@
 # Match template digests and the generated header on every platform.
 Assets/Materials/*.json text eol=lf
 Source/VillageLandmarks.h text eol=lf
+ArtSource/*.py text eol=lf
+ArtSource/*.json text eol=lf

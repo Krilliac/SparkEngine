@@ -1,0 +1,9 @@
+newmtl brass
+Kd 0.772549 0.403922 0.188235
+illum 1
+newmtl night
+Kd 0.141176 0.098039 0.207843
+illum 1
+newmtl plum
+Kd 0.380392 0.192157 0.372549
+illum 1

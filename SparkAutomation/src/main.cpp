@@ -740,8 +740,9 @@ namespace
         return passed ? 0 : 1;
     }
 
-    constexpr std::array<std::string_view, 20> kSupportedInstalledSdkModules = {
+    constexpr std::array<std::string_view, 21> kSupportedInstalledSdkModules = {
         "Blank3D",
+        "Cinematic",
         "EmptyProject",
         "FPSStarter",
         "MMOStarter",

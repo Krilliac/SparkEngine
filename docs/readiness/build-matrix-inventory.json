@@ -589,7 +589,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2835,
+      "line": 2839,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -625,7 +625,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3853,
+      "line": 3857,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1369,7 +1369,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2835,
+      "line": 2839,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1517,7 +1517,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3853,
+      "line": 3857,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -2243,6 +2243,16 @@
       "kind": "shared_library",
       "file": "Templates/Blank3D/CMakeLists.txt",
       "line": 20,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "wrapper-call",
+      "resolved": true
+    },
+    {
+      "target": "Cinematic",
+      "kind": "shared_library",
+      "file": "Templates/Cinematic/CMakeLists.txt",
+      "line": 21,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "wrapper-call",
@@ -4773,17 +4783,17 @@
       "target": "glad",
       "kind": "static_library",
       "file": "CMakeLists.txt",
-      "line": 2541,
+      "line": 2545,
       "conditionFrames": [
         {
-          "id": "CMakeLists.txt:2529",
+          "id": "CMakeLists.txt:2533",
           "branch": 0,
           "branches": [
             "SPARK_OPENGL_AVAILABLE"
           ]
         },
         {
-          "id": "CMakeLists.txt:2540",
+          "id": "CMakeLists.txt:2544",
           "branch": 0,
           "branches": [
             "GLAD_FOUND"
@@ -5237,7 +5247,7 @@
       "target": "uninstall",
       "kind": "utility",
       "file": "CMakeLists.txt",
-      "line": 2898,
+      "line": 2902,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -5304,6 +5314,24 @@
         {
           "file": "Templates/Blank3D/CMakeLists.txt",
           "line": 20,
+          "kind": "shared_library",
+          "origin": "wrapper-call",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
+      "target": "Cinematic",
+      "kind": "shared_library",
+      "buildable": true,
+      "origins": [
+        "wrapper-call"
+      ],
+      "declarations": [
+        {
+          "file": "Templates/Cinematic/CMakeLists.txt",
+          "line": 21,
           "kind": "shared_library",
           "origin": "wrapper-call",
           "definitionScope": [],
@@ -8857,7 +8885,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2541,
+          "line": 2545,
           "kind": "static_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -9459,7 +9487,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2898,
+          "line": 2902,
           "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],

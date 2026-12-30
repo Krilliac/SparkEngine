@@ -12,25 +12,25 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 | Section | Lines |
 |---------|------:|
 | **SparkEngine/Source** | 390033 |
-| **SparkEditor/Source** | 123003 |
-| **GameModules** | 189789 |
+| **SparkEditor/Source** | 123827 |
+| **GameModules** | 193012 |
 | **External services** | 13844 |
-| **Asset pipeline** | 6964 |
-| **Tests** | 363036 |
+| **Asset pipeline** | 6965 |
+| **Tests** | 366106 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1120802** |
+| **Total C++ (excl. ThirdParty)** | **~1128368** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1417 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2157 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1426 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2165 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 852 |
+| Test-bearing implementation files (.cpp/.mm) | 859 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
@@ -104,14 +104,14 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | `*Panel.h` class inventory | 64 |
-| Total editor lines | 123003 |
+| Total editor lines | 123827 |
 
 ## Testing Metrics
 
 | Metric | Count |
 |--------|------:|
-| Test files | 852 |
-| TEST() definitions | 11428 |
+| Test files | 859 |
+| TEST() definitions | 11481 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics
@@ -189,14 +189,14 @@ inventory is implementation evidence, not support certification.
 |------|------:|
 | `EditorUI.cpp` | 3602 |
 | `SceneViewPanel.cpp` | 3058 |
-| `ProjectManager.cpp` | 2607 |
-| `HierarchyPanel.cpp` | 1952 |
+| `ProjectManager.cpp` | 2614 |
 | `CollaborativeEditSession.cpp` | 1933 |
+| `HierarchyPanel.cpp` | 1924 |
 | `BuildPipeline.cpp` | 1917 |
 | `GameViewPanel.cpp` | 1786 |
 | `PerformanceProfiler.cpp` | 1735 |
 | `ProjectSettingsPanel.cpp` | 1726 |
-| `InspectorPanel.cpp` | 1705 |
+| `VisualScriptPanel.cpp` | 1703 |
 
 ## Shader Inventory
 

@@ -19,6 +19,10 @@
           "reason": "Asset-tree README installed beside the package manifest"
         },
         {
+          "path": "Engine/TemplatePreviews/",
+          "reason": "SparkLauncher presents the built-in project catalog before a game module loads. These are UI thumbnails, independent of installed sample binaries."
+        },
+        {
           "path": "Engine/Branding/",
           "reason": "Engine startup branding; StartupSplash plays Engine/Branding/sparkengine_splash.wav before any project loads, and the package BOM requires the wordmark"
         }

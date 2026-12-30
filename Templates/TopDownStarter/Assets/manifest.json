@@ -254,6 +254,168 @@
       "kind": "court normal map",
       "origin": "SparkEngine Switchyard, Art/Blender/StarterTemplates/TopDownStarter/surface.py",
       "sha256": "f67294dd26b719c4b0f6ad6dbe50c88396b15e4bf7a6dfb76ea7a7027fc71157"
+    },
+    {
+      "path": "Models/Switchyard/Relay/bearing.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "ead90371a5c8042825025443a2aa982da03f08cf78661af0a8b384024c0e88d8"
+    },
+    {
+      "path": "Models/Switchyard/Relay/bearing.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "831cf2c2c218882fb90c24b000a6f2b233f8eaaf13c7c17715c74081d9b49c6c"
+    },
+    {
+      "path": "Models/Switchyard/Relay/combs.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "5bc55b9c2a8d8527ac951ea20f7497aece072ce0762573b3936627bce2c23c6a"
+    },
+    {
+      "path": "Models/Switchyard/Relay/combs.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "dca4ff5e4661e2377478a2174b5f55b9b979f3ce9e4fe7b7f4039683b5e61c55"
+    },
+    {
+      "path": "Models/Switchyard/Relay/dash.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "72a7855c3fa082c1951cc57681e5d78cc2403eda0075549c7fcd58d240cdcd66"
+    },
+    {
+      "path": "Models/Switchyard/Relay/dash.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "46ae0b59794eca8ea039079fdfcd7f82fbe7a60a39ebf6dbcc49ccf0dd83cc65"
+    },
+    {
+      "path": "Models/Switchyard/Relay/fix.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "e42af372437c67e5e77059359682b1cf05940b629929387ee28471d710217094"
+    },
+    {
+      "path": "Models/Switchyard/Relay/fix.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "1bc297f4546553531bb8511376955b614b0fa2e9ef3cf3fe30be9bd5b9a3071d"
+    },
+    {
+      "path": "Models/Switchyard/Relay/halo.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "d1a1ab0638c069527bc9a7b6fb0ab49a147a11983ea4d442265938ebcf1d5ef2"
+    },
+    {
+      "path": "Models/Switchyard/Relay/halo.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "e40dce296b13d062d0a2f7ff1052007980a1e299a2e516b2dd548a169efa6e0f"
+    },
+    {
+      "path": "Models/Switchyard/Relay/kite_shell.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "9b7dc930cf1900a0398152dc5fc67a866b6d9d7788677413da92ee25038b5af3"
+    },
+    {
+      "path": "Models/Switchyard/Relay/kite_shell.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "ee46ee7f6799de918a6bb900be0217bcbd37bebcb4fe835ffd8d80de0f98b445"
+    },
+    {
+      "path": "Models/Switchyard/Relay/pulse.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "5fc0f1d78623315c22e50f80a26c4320076c940cbe9a218fb41830031a704a4c"
+    },
+    {
+      "path": "Models/Switchyard/Relay/pulse.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "c2f59fb72d48c758b44c63ebb1de7520cc99035ca695e75ccfc001f6cff1ec9e"
+    },
+    {
+      "path": "Models/Switchyard/Relay/pursuit.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "3049445840c001bf090b92dddd876a05255a0397f2dfd8fb90bf482272ac968f"
+    },
+    {
+      "path": "Models/Switchyard/Relay/pursuit.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "06ed693b1a4e1e48a87d19522a2d4419b8444b43584d5ffda1e96815f344a026"
+    },
+    {
+      "path": "Models/Switchyard/Relay/razor_shell.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "9b1cd1419b4710c2db5faa4eb6d3e9896b4060e08fc49cc71278b6590d53df1b"
+    },
+    {
+      "path": "Models/Switchyard/Relay/razor_shell.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "9e679e583bd0c72f45c61003e567a5fe3b6d27a6a92501dc42559c0b333a8f39"
+    },
+    {
+      "path": "Models/Switchyard/Relay/rectifier.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "89e69fa49d59cc49ef0dc70af2cbdcc71a657f8ea3feb389b918b5a19dbcc166"
+    },
+    {
+      "path": "Models/Switchyard/Relay/rectifier.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "11d396843650a6f2a51ac30149ea7afed3eb81c3baa052ab7c3d4286b119ca7f"
+    },
+    {
+      "path": "Models/Switchyard/Relay/spool.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "d1a1ab0638c069527bc9a7b6fb0ab49a147a11983ea4d442265938ebcf1d5ef2"
+    },
+    {
+      "path": "Models/Switchyard/Relay/spool.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "fef7f6c24791488f0133c708a9552b93c126ca0f13938a8d22a2943d56707fd2"
+    },
+    {
+      "path": "Models/Switchyard/Relay/stream.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "72a7855c3fa082c1951cc57681e5d78cc2403eda0075549c7fcd58d240cdcd66"
+    },
+    {
+      "path": "Models/Switchyard/Relay/stream.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "baa3639f975dc48e9f3217f50b16c4c71a08d8aab591930d8db5f41140caf710"
+    },
+    {
+      "path": "Models/Switchyard/Relay/turbine.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "2d4312c5d013cdcb5db02f67343e091195cefd1ffb146e194b82ef5ccf413e4c"
+    },
+    {
+      "path": "Models/Switchyard/Relay/turbine.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/author_relay.py",
+      "sha256": "8c1d9db1616e09430cace0d4d87da431fc7139e9e88388bc0578907ca722885c"
+    },
+    {
+      "path": "Textures/Switchyard/relay.png",
+      "kind": "RGBA camera instrument atlas",
+      "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/relay_atlas.py",
+      "sha256": "ced2569b66e3ba28ba3de11895cfe748acba58ea014775dd1f35838fdd0644bd"
     }
   ],
   "enginePrimitives": [],

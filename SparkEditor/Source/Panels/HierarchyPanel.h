@@ -19,6 +19,7 @@
 // which is a type alias (entt::entity) and not forward-declarable. Mirrors
 // InspectorPanel.h, which includes this for the same reason.
 #include "Engine/ECS/Components.h"
+#include "HierarchyQuery.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -259,7 +260,7 @@ namespace SparkEditor
      * for World-backed mode.
      * @param entity Entity to render. Must be valid in m_world's registry.
      */
-        void RenderWorldEntityNode(::EntityID entity, const std::unordered_set<::EntityID>& matches);
+        void RenderWorldEntityNode(::EntityID entity, Outliner::View& view);
 
         /**
      * @brief Reparent an ECS entity under a new parent (or unparent) — undoable.
@@ -380,9 +381,7 @@ namespace SparkEditor
         // World-backed mode (Unit C2): when m_world is non-null, Render()
         // displays/mutates live ECS entities instead of the legacy SceneFile
         // tree above. Both paths coexist; the SceneFile path stays dormant
-        // while a World is set. Undo/redo for these ECS ops is deferred —
-        // out of scope for C2 (unlike the SceneFile path, which routes every
-        // mutation through CommandHistory).
+        // while a World is set. Scene edits use the document and SceneEditTools history.
         ::World* m_world = nullptr;          ///< Non-owning; owned by EditorUI.
         EditorUI* m_selectionSink = nullptr; ///< Non-owning; receives entity selection publishes.
 
@@ -398,6 +397,13 @@ namespace SparkEditor
         std::unordered_set<ObjectID> m_expandedObjects; ///< Expanded objects
 
         // Search and filtering
+        Outliner::Scope m_worldScope = Outliner::Scope::All;
+        ::EntityID m_requestedReveal = entt::null;
+        ::EntityID m_pressedEye = entt::null;
+        ::EntityID m_worldDragSource = entt::null;
+        ::EntityID m_lastWorldSelection = entt::null;
+        bool m_filterChanged = false;
+        std::string m_initialWorldRename;
         std::string m_searchFilter;        ///< Current search filter
         char m_searchBuffer[256] = {};     ///< Search input buffer
         bool m_showInactiveObjects = true; ///< Show inactive objects

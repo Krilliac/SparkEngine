@@ -239,7 +239,7 @@ TEST(ProjectMaterialization_EditorRegistryMatchesEveryPackageTemplateJson)
         }
         ++checked;
     }
-    EXPECT_EQ(checked, static_cast<size_t>(8));
+    EXPECT_EQ(checked, static_cast<size_t>(9));
 }
 
 TEST(ProjectMaterialization_EveryShippedPackageDocumentIsUniform)
@@ -267,7 +267,7 @@ TEST(ProjectMaterialization_EveryShippedPackageDocumentIsUniform)
                   ReadJsonString(ReadTextFile(entry.path() / "template.json"), "description"));
         ++checked;
     }
-    EXPECT_EQ(checked, static_cast<size_t>(9));
+    EXPECT_EQ(checked, static_cast<size_t>(10));
 }
 
 TEST(ProjectMaterialization_OpeningATemplatePackageNeverRewritesIt)

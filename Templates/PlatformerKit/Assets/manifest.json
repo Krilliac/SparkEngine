@@ -248,6 +248,258 @@
       "kind": "Wavefront material color library",
       "origin": "SparkEngine original Windpost Reach. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
       "sha256": "94bae2d627f6875b6086f03eef95ff5e989388a8967989eb54eead5e04c1bda2"
+    },
+    {
+      "path": "Models/Windpost/border.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "93b94955a52c6c09fb0d17f477fd3b425bc7f28ab59add1e0cd7e69659cc0f65"
+    },
+    {
+      "path": "Models/Windpost/border.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "a48d2178d5fbab7a6aa15427a3a6aeae661006e1977b995f8d78be61cc0cabad"
+    },
+    {
+      "path": "Models/Windpost/burst.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "4fa7b40c0bedef000399fe85401957aa41aca7e1c734cfcdb214f1066124d2fe"
+    },
+    {
+      "path": "Models/Windpost/burst.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "9c9268d0e3bf8b2bdf9d8fb1b56320695446aaef1c7f4b83d21b5fbdb93ab896"
+    },
+    {
+      "path": "Models/Windpost/depot.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "3739cd7444a86d26bda90401545c94427f9df94dc4288f87f06547d5107ee7f6"
+    },
+    {
+      "path": "Models/Windpost/depot.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "93bfedeba06b437d102e7c590a37eea4e8687df63d4be5e174fd2be508780585"
+    },
+    {
+      "path": "Models/Windpost/express.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "8a90a33ea9048712d791a2cc3f30e90bf6acfe776221051293a6c522263ef85e"
+    },
+    {
+      "path": "Models/Windpost/express.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "3b83d76340cb8173d8b4a02ff9c02632b85e398685eb222b4df1700cac08a589"
+    },
+    {
+      "path": "Models/Windpost/millhouse.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "390ca40db6353a138ac582bac0611ed29cb786cf4fb2e0d1b0f7f5734903e9d9"
+    },
+    {
+      "path": "Models/Windpost/millhouse.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "682c1a4451383892d99f99bd28629933faef644ad972c3e9a90ff6d5d1924afe"
+    },
+    {
+      "path": "Models/Windpost/millwheel.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "17aa4c74f776013b5140b5cfe2949962e7cc0715d40f0ed43903e489abb51aef"
+    },
+    {
+      "path": "Models/Windpost/millwheel.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "69751d645455646d67769a3ac77f20b96be839ae666420a56fd343ee94f25ccc"
+    },
+    {
+      "path": "Models/Windpost/pip_brush.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "942f60988bbaca6780736cafb8630e8d90f5a2a212043890c033abe79e640fa3"
+    },
+    {
+      "path": "Models/Windpost/pip_brush.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "8901c6e9a19769cb96ca69c1794e0f8915dd1d72d134190bb8ddb9146ffe71e6"
+    },
+    {
+      "path": "Models/Windpost/pip_brush_west.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "942f60988bbaca6780736cafb8630e8d90f5a2a212043890c033abe79e640fa3"
+    },
+    {
+      "path": "Models/Windpost/pip_brush_west.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "e3e69ab8b11b7cbdfd71815e0c6286b8ff205effd22523a1a81d2352befd4364"
+    },
+    {
+      "path": "Models/Windpost/pip_coat.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "bf3767d8801a43938e25a0f9c7b10e7cbe473fd3a8738c484924dbf5e20b55c2"
+    },
+    {
+      "path": "Models/Windpost/pip_coat.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "7313fef30bdbaf1beb1271d33776fa3fbcf82682e978750e1945007edc275901"
+    },
+    {
+      "path": "Models/Windpost/pip_coat_west.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "bf3767d8801a43938e25a0f9c7b10e7cbe473fd3a8738c484924dbf5e20b55c2"
+    },
+    {
+      "path": "Models/Windpost/pip_coat_west.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "58e97b5042ac8c1ec92f26844d31274d3e4156855ca977dd6654f4aacc69c199"
+    },
+    {
+      "path": "Models/Windpost/pip_mask.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "81f295dcb59f6a39d69f2b9501af4ff8a677ec873fcf040c06a1b65594e201e9"
+    },
+    {
+      "path": "Models/Windpost/pip_mask.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "1a1106ca3f7f0a01c5f432e32628c89ce4f2d58746cf9fd44732d5380f223468"
+    },
+    {
+      "path": "Models/Windpost/pip_mask_west.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "81f295dcb59f6a39d69f2b9501af4ff8a677ec873fcf040c06a1b65594e201e9"
+    },
+    {
+      "path": "Models/Windpost/pip_mask_west.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "4465fd5ca142f5114b6d70a9593faf90d47f40401393dbec908164fb23b81028"
+    },
+    {
+      "path": "Models/Windpost/pip_paw.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "18c77b4c004ca54bf03098ee69b9a174e5de2e6c91b60bae948f6687bf0c649e"
+    },
+    {
+      "path": "Models/Windpost/pip_paw.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "dcf3637ea52f4d956facdfd2ba305463407f8126b5c8aae7013113d7b4502992"
+    },
+    {
+      "path": "Models/Windpost/pip_paw_west.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "18c77b4c004ca54bf03098ee69b9a174e5de2e6c91b60bae948f6687bf0c649e"
+    },
+    {
+      "path": "Models/Windpost/pip_paw_west.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "c224ef69fb0910e53720ce3463e2a00c52cab7a883ecbb23fcc07ee8fc88f43e"
+    },
+    {
+      "path": "Models/Windpost/pip_ribbon.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "1d82be43a95a06248b9471d0fba822cae25e3a117110921c2d7c61d05a7ac585"
+    },
+    {
+      "path": "Models/Windpost/pip_ribbon.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "dd514b87aba29aadaa2b540d5703edb0a60a7aad044c0815aaf8ea5886f0f54e"
+    },
+    {
+      "path": "Models/Windpost/pip_ribbon_west.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "1d82be43a95a06248b9471d0fba822cae25e3a117110921c2d7c61d05a7ac585"
+    },
+    {
+      "path": "Models/Windpost/pip_ribbon_west.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "301e2bd9c4d5e08fc6dee1dc97dfae95b50f56d814c70ec59d088b6fc24b6abb"
+    },
+    {
+      "path": "Models/Windpost/rosette.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "a6bc88973758ededf1557edd13a55654ed5b1a7f9ab233ec9bc62b6ed75f9526"
+    },
+    {
+      "path": "Models/Windpost/rosette.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "7c865cb8e59a2571b1fddaca44eeccefbca36fca3ea4bb744e750fd5b69f1751"
+    },
+    {
+      "path": "Models/Windpost/stamp.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "178c12dac4c0a0f5237f999d7d96214dd38c699a5f6cfcc03425e45a36566f51"
+    },
+    {
+      "path": "Models/Windpost/stamp.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "4f83ea3dfef7678d8c198a8771bded6a30b64517ac9bf875ec4c1250a4f170ee"
+    },
+    {
+      "path": "Models/Windpost/steam.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "90fb74acc157a86fa3ea87e36a17bc72e4e52946fd524de91899d216b87b082a"
+    },
+    {
+      "path": "Models/Windpost/steam.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "02567679466794a4503b4306f3dcdcbe9f876aa24a9adfcb59e99872f9eb23e7"
+    },
+    {
+      "path": "Models/Windpost/ticket.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "57c3695fcd8763135873fc259b07dd1d18feaa7d6837ef8a616bb37b76866ac8"
+    },
+    {
+      "path": "Models/Windpost/ticket.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "c20a3f99e14090f10c2c3174a5223b72a72287d7b7de66d47ffcedaf5dbe6ce3"
+    },
+    {
+      "path": "Models/Windpost/wings.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "6933baad5a28abe57286d615421ee4d40bd3d1c3e372a3f1c4db6a2a342a8a36"
+    },
+    {
+      "path": "Models/Windpost/wings.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
+      "sha256": "ee289a1878fe63fecd1bc478a0a30eb7813a72a92b2a8e0ab72ec38129c65b0f"
     }
   ],
   "enginePrimitives": [],

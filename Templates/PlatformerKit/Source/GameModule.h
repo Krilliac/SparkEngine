@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Cloudrail.h"
+#include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
 
 #include <algorithm>
@@ -276,6 +278,19 @@ class PlatformerKitModule final : public Spark::IModule
             m_hudEntity =
                 m_scene->CreateHudSprite(m_session, "Platformer Status HUD", "Assets/platformer_runtime_sheet.png",
                                          Spark::MakeTemplateSheetCell(1, 2), {1.0f, 1.0f, 1.0f, 1.0f});
+            if (!context->IsHeadless() && m_bootEntities.front() != Spark::InvalidTemplateEntity)
+            {
+                m_cloudrail.Bind(*m_scene, m_session, m_playerEntity, m_cameraEntity, m_hudEntity);
+                if (m_cloudrail.Active())
+                {
+                    const Spark::NativeGraphics graphics(*context->GetGraphics());
+                    if (graphics.GetWindowWidth() && graphics.GetWindowHeight())
+                    {
+                        m_viewAspect = static_cast<float>(graphics.GetWindowWidth()) /
+                                       static_cast<float>(graphics.GetWindowHeight());
+                    }
+                }
+            }
         }
         SyncRuntimeState();
         if (m_scene && context->GetGraphics())
@@ -315,6 +330,7 @@ class PlatformerKitModule final : public Spark::IModule
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
         m_badge = Spark::InvalidTemplateEntity;
+        m_cloudrail = {};
         CloseScene();
         m_scene = nullptr;
         m_sprintInput = false;
@@ -381,10 +397,15 @@ class PlatformerKitModule final : public Spark::IModule
                     m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_badge, 0.13f, 0.08f, 0.32f, 0.055f, 0.055f);
                 }
             }
+            if (touring)
+            {
+                SetCourseHidden(true);
+            }
             m_scene->RenderSession(m_session, m_cameraEntity);
             if (touring)
             {
                 m_scene->SetTransform(m_session, m_cameraEntity, saved);
+                SetCourseHidden(false);
             }
         }
     }
@@ -400,6 +421,10 @@ class PlatformerKitModule final : public Spark::IModule
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);
+            if (m_cloudrail.Active())
+            {
+                SyncRuntimeState();
+            }
         }
     }
 
@@ -509,6 +534,7 @@ class PlatformerKitModule final : public Spark::IModule
         m_state.grounded = IsStandingOnSurface();
         m_coyoteRemaining = m_state.grounded ? kCoyoteSeconds : 0.0f;
         m_collected.fill(false);
+        m_cloudrail.Restart();
         m_moveInput = 0.0f;
         m_sprintInput = false;
         m_fixedAccumulator = 0.0f;
@@ -612,6 +638,7 @@ class PlatformerKitModule final : public Spark::IModule
 
     void ResetAuthoredDefaults()
     {
+        m_viewAspect = 16.0f / 9.0f;
         m_playerSpawn = {};
         m_playerDepth = 0.0f;
         m_playerHalfWidth = 0.4f;
@@ -910,6 +937,50 @@ class PlatformerKitModule final : public Spark::IModule
         m_controlsLegendHeld = legendDown;
     }
 
+    // Predict vertical contact at the current X only. Include the same edge
+    // allowance as SimulateStep, but keep the guide over the visible ledge.
+    Windpost::Support LandingBelow() const
+    {
+        Windpost::Support result{};
+        for (const auto& floor : m_surfaces)
+        {
+            const float top = floor.standY - m_playerHalfHeight;
+            if (floor.halfWidth <= 0.f || floor.standY > m_state.y + .001f || (result.valid && result.y >= top) ||
+                std::abs(floor.centerX - m_state.x) > floor.halfWidth + m_playerHalfWidth)
+            {
+                continue;
+            }
+            const float inset = std::max(0.f, floor.halfWidth - .39f);
+            result = {std::clamp(m_state.x, floor.centerX - inset, floor.centerX + inset), top, true, false};
+        }
+        const auto& trap = m_hazardTrigger;
+        const float spikeTip = trap.center.y + trap.halfExtents.y;
+        if (result.valid && spikeTip >= result.y &&
+            trap.center.y - trap.halfExtents.y <= m_state.y + m_playerHalfHeight &&
+            std::abs(trap.center.x - m_state.x) <= trap.halfExtents.x + m_playerHalfWidth)
+        {
+            result.y = spikeTip;
+            result.danger = true;
+        }
+        return result;
+    }
+
+    void SetCourseHidden(bool touring)
+    {
+        if (m_hudEntity != Spark::InvalidTemplateEntity)
+        {
+            m_scene->SetEntityVisible(m_session, m_hudEntity, !touring);
+        }
+        if (m_cloudrail.Active())
+        {
+            m_cloudrail.SetTour(touring);
+            for (const auto boot : m_bootEntities)
+            {
+                m_scene->SetEntityVisible(m_session, boot, !touring && m_state.lives > 0);
+            }
+        }
+    }
+
     void AnimateBoots()
     {
         if (m_bootEntities.front() == Spark::InvalidTemplateEntity)
@@ -931,6 +1002,10 @@ class PlatformerKitModule final : public Spark::IModule
                 boot.posY = m_state.y - 0.345f * unitY;
                 boot.posZ = m_playerDepth + side * 0.118f * unitX;
                 boot.rotZ = side * stride;
+                if (m_cloudrail.Active())
+                {
+                    boot.rotY = m_cloudrail.FacesWest() ? 180.f : 0.f;
+                }
                 boot.scaleX = boot.scaleZ = unitX;
                 boot.scaleY = unitY;
                 m_scene->SetTransform(m_session, id, boot);
@@ -955,14 +1030,15 @@ class PlatformerKitModule final : public Spark::IModule
             t.posZ = m_playerDepth;
             m_scene->SetTransform(m_session, m_playerEntity, t);
         }
-        m_scene->SetEntityVisible(m_session, m_playerEntity, m_state.lives > 0);
-        AnimateBoots();
         for (std::size_t index = 0; index < m_coinEntities.size(); ++index)
         {
             const auto coin = m_coinEntities[index];
             if (m_scene->GetTransform(m_session, coin, t))
             {
-                t.rotY = std::fmod(m_state.elapsedSeconds * 120.0f + static_cast<float>(index) * 70.0f, 360.0f);
+                // Keep a readable face on every medal, including the one underneath Platform A.
+                const float phase = static_cast<float>(index);
+                t.rotY = m_cloudrail.Active() ? 28.f * std::sin(m_state.elapsedSeconds * 3.f + phase * 1.7f)
+                                              : std::fmod(m_state.elapsedSeconds * 120.0f + phase * 70.0f, 360.0f);
                 m_scene->SetTransform(m_session, coin, t);
             }
             m_scene->SetEntityVisible(m_session, coin, !m_collected[index]);
@@ -991,6 +1067,36 @@ class PlatformerKitModule final : public Spark::IModule
             m_scene->SetTransform(m_session, m_cameraEntity, t);
         }
 
+        const bool equipped = m_cloudrail.Active();
+        m_cloudrail.Update({{m_state.x, m_state.y, m_playerDepth},
+                            m_checkpointTrigger.center,
+                            m_finishTrigger.center,
+                            m_state.elapsedSeconds,
+                            m_state.velocityX,
+                            m_state.velocityY,
+                            m_viewAspect,
+                            m_collected,
+                            m_state.jumpsUsed,
+                            m_state.lives,
+                            m_state.deaths,
+                            m_state.grounded,
+                            m_state.sprinting,
+                            m_state.checkpointActive,
+                            m_state.finished,
+                            LandingBelow()});
+        if (equipped && !m_cloudrail.Active())
+        {
+            for (auto boot : m_bootEntities)
+            {
+                if (m_scene->GetTransform(m_session, boot, t))
+                {
+                    t.rotY = 0;
+                    m_scene->SetTransform(m_session, boot, t);
+                }
+            }
+        }
+        m_scene->SetEntityVisible(m_session, m_playerEntity, !m_cloudrail.Active() && m_state.lives > 0);
+        AnimateBoots();
         if (m_hudEntity != Spark::InvalidTemplateEntity)
         {
             if (m_state.finished)
@@ -1023,7 +1129,10 @@ class PlatformerKitModule final : public Spark::IModule
                 m_scene->SetSpriteUvRect(m_session, m_hudEntity, Spark::MakeTemplateSheetCell(0, 1));
                 m_scene->SetSpriteColor(m_session, m_hudEntity, {1.0f, 0.85f, 0.25f, 0.95f});
             }
-            m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudEntity, -0.12f, 0.08f, 0.32f, 0.055f, 0.055f);
+            if (!m_cloudrail.Active())
+            {
+                m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudEntity, -0.12f, 0.08f, 0.32f, 0.055f, 0.055f);
+            }
         }
     }
 
@@ -1129,6 +1238,7 @@ class PlatformerKitModule final : public Spark::IModule
     float m_fixedAccumulator = 0.0f;
     float m_coyoteRemaining = kCoyoteSeconds;
     float m_jumpBuffer = 0.0f;
+    Windpost::Cloudrail m_cloudrail;
     float m_viewAspect = 16.0f / 9.0f;
     bool m_sprintInput = false;
     bool m_controlsLegendHeld = false;

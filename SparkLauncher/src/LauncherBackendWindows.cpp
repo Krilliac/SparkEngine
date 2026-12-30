@@ -14,6 +14,7 @@
 
 #include "LauncherBackend.h"
 #include "LauncherPaths.h"
+#include "LauncherTemplateCaptures.h"
 #include "LauncherViews.h"
 
 #include "SparkUI/Dpi.h"
@@ -29,6 +30,7 @@
 
 #include <d3d11.h>
 #include <dwmapi.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <cmath>
@@ -66,6 +68,35 @@ namespace SparkLauncher
         ID3D11RenderTargetView* g_mainRTV = nullptr;
         bool g_quit = false;
         bool g_systemAppearanceChanged = false; ///< Set by WndProc, applied by Backend_BeginFrame.
+
+        using CaptureView = Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>;
+        Captures::Cache<CaptureView> g_captures;
+
+        CaptureView UploadCapture(std::string_view rgba)
+        {
+            if (!g_d3dDevice || rgba.size() != Captures::kByteCount)
+            {
+                return {};
+            }
+            D3D11_TEXTURE2D_DESC desc{};
+            desc.Width = Captures::kWidth;
+            desc.Height = Captures::kHeight;
+            desc.MipLevels = 1;
+            desc.ArraySize = 1;
+            desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            desc.SampleDesc.Count = 1;
+            desc.Usage = D3D11_USAGE_IMMUTABLE;
+            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            const D3D11_SUBRESOURCE_DATA initial{rgba.data(), Captures::kPitch, 0};
+            Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+            CaptureView view;
+            if (FAILED(g_d3dDevice->CreateTexture2D(&desc, &initial, texture.GetAddressOf())) ||
+                FAILED(g_d3dDevice->CreateShaderResourceView(texture.Get(), nullptr, view.GetAddressOf())))
+            {
+                return {};
+            }
+            return view;
+        }
 
         LONG ScaleToDevice(int logical, float scale)
         {
@@ -445,8 +476,19 @@ namespace SparkLauncher
         g_swapChain->Present(1, 0);
     }
 
+    std::uintptr_t Backend_TemplateCapture(std::string_view directory)
+    {
+        if (!g_dx11BackendReady || !g_d3dDevice)
+        {
+            return 0;
+        }
+        const auto& view = g_captures.Get(directory, GetLauncherExecutablePath, UploadCapture);
+        return reinterpret_cast<std::uintptr_t>(view.Get());
+    }
+
     void Backend_Shutdown()
     {
+        g_captures.Reset([](CaptureView& view) { view.Reset(); });
         if (g_dx11BackendReady)
         {
             ImGui_ImplDX11_Shutdown();

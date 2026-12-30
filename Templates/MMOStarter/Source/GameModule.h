@@ -1,6 +1,8 @@
 #pragma once
 
 #include "LumenreachCourt.h"
+#include "LanternPost.h"
+#include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
@@ -238,6 +240,10 @@ class MMOStarterModule final : public Spark::IModule
                 m_scene->SetEntityVisible(m_session, m_playerEntity, m_state.playerAlive);
                 m_scene->SetEntityVisible(m_session, m_botEntity, m_state.botHealth > 0.0f);
             }
+            if (m_post.Active())
+            {
+                SyncCards();
+            }
         }
         if (entering && m_scene && m_cueLoaded)
         {
@@ -318,6 +324,17 @@ class MMOStarterModule final : public Spark::IModule
                 m_scene->CreateHudSprite(m_session, "MMO Status HUD", sheet, Spark::MakeTemplateSheetCell(0, 2), tint);
         }
 
+        if (context->GetGraphics() && !context->IsHeadless())
+        {
+            m_post.Bind(*m_scene, m_session, m_cameraEntity, m_playerEntity, m_botEntity, m_captureEntity);
+            if (m_post.Active())
+            {
+                const Spark::NativeGraphics window(*context->GetGraphics());
+                m_post.Resize(static_cast<float>(window.GetWindowWidth()),
+                              static_cast<float>(window.GetWindowHeight()));
+            }
+        }
+
         SyncRuntimeState();
         if (m_scene && context->GetGraphics())
         {
@@ -356,6 +373,8 @@ class MMOStarterModule final : public Spark::IModule
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
         m_badge = Spark::InvalidTemplateEntity;
+        // CloseSession removes the complete set, including hidden sprites and flight parts.
+        m_post = {};
         if (m_scene && m_session != Spark::InvalidTemplateSceneSession)
         {
             m_scene->CloseSession(m_session);
@@ -418,6 +437,8 @@ class MMOStarterModule final : public Spark::IModule
             m_playerMana = std::min(kMaxMana, m_playerMana + kManaRegenPerSecond * deltaTime);
         }
 
+        m_post.Advance(deltaTime, clockDeltaTime);
+        m_channelled = false;
         UpdateRuntimeInput(deltaTime);
         UpdateTrainingBot(deltaTime, clockDeltaTime);
         SyncRuntimeState(deltaTime);
@@ -457,6 +478,11 @@ class MMOStarterModule final : public Spark::IModule
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);
+            if (m_post.Active())
+            {
+                m_post.Resize(static_cast<float>(width), static_cast<float>(height));
+                SyncCards();
+            }
         }
     }
 
@@ -467,7 +493,10 @@ class MMOStarterModule final : public Spark::IModule
         {
             return;
         }
-        RenderOverlay();
+        if (!m_post.Active() || !GetShowcaseView())
+        {
+            RenderOverlay();
+        }
 #endif
     }
 
@@ -534,6 +563,7 @@ class MMOStarterModule final : public Spark::IModule
         {
             return false;
         }
+        m_post.Struck();
         m_playerMana = std::max(0.0f, m_playerMana - 8.0f);
         m_state.botHealth = std::max(0.0f, m_state.botHealth - 25.0f);
         if (m_state.botHealth == 0.0f)
@@ -570,6 +600,7 @@ class MMOStarterModule final : public Spark::IModule
         {
             m_chatLog.erase(m_chatLog.begin());
         }
+        m_post.Posted();
         m_chatLog.push_back(m_state.characterName.empty() ? message : m_state.characterName + ": " + message);
         return true;
     }
@@ -580,6 +611,8 @@ class MMOStarterModule final : public Spark::IModule
         m_playerMana = kMaxMana;
         m_chatScrollOffset = 0;
         m_chatLog.clear();
+        m_post.Reset();
+        m_channelled = false;
     }
 
     void ScrollChat(int delta)
@@ -778,7 +811,7 @@ class MMOStarterModule final : public Spark::IModule
     }
 
     [[nodiscard]] bool IsWithin(Spark::TemplateEntityId firstEntity, Spark::TemplateEntityId secondEntity,
-                                float rangeSquared) const
+                                float rangeSquared, bool checkCover = true) const
     {
         Spark::TemplateTransform first{};
         Spark::TemplateTransform second{};
@@ -791,8 +824,8 @@ class MMOStarterModule final : public Spark::IModule
         const float z = first.posZ - second.posZ;
         // The beacon itself is solid. Its capture ring remains reachable without
         // a clear line through the pedestal. Melee cannot pass through the scenery.
-        return x * x + z * z <= rangeSquared &&
-               (secondEntity == m_captureEntity || m_court.Clear({first.posX, first.posZ}, {second.posX, second.posZ}));
+        return x * x + z * z <= rangeSquared && (!checkCover || secondEntity == m_captureEntity ||
+                                                 m_court.Clear({first.posX, first.posZ}, {second.posX, second.posZ}));
     }
 
     void UpdateRuntimeInput(float deltaTime)
@@ -869,7 +902,7 @@ class MMOStarterModule final : public Spark::IModule
 
             if (m_scene->IsKeyDown('E') && IsWithin(m_playerEntity, m_captureEntity, CaptureRangeSquared))
             {
-                AdvanceCapture(deltaTime);
+                m_channelled = AdvanceCapture(deltaTime);
             }
         }
 
@@ -990,7 +1023,41 @@ class MMOStarterModule final : public Spark::IModule
             m_scene->SetTransform(m_session, m_cameraEntity, camera);
         }
 
-        if (!m_context->GetGraphics())
+        SyncCards();
+    }
+
+    void SyncCards()
+    {
+        const bool graphics = m_context->GetGraphics() != nullptr;
+        if (m_post.Active())
+        {
+            const bool playing = CanPlay();
+            const bool nearBot = playing && m_state.botHealth > 0.f &&
+                                 IsWithin(m_playerEntity, m_botEntity, BotAttackRangeSquared, false);
+            const Lumenreach::PostState state{m_state.playerHealth / 100.f,
+                                              m_playerMana / kMaxMana,
+                                              m_state.botHealth / 75.f,
+                                              m_state.captureProgress / 100.f,
+                                              1.f - m_state.botRespawnRemaining / BotRespawnSeconds,
+                                              m_state.faction == MMOStarterFaction::Ember,
+                                              playing,
+                                              m_state.playerAlive,
+                                              m_state.spawnProtectionRemaining > 0.f,
+                                              playing && IsWithin(m_playerEntity, m_captureEntity, CaptureRangeSquared),
+                                              m_channelled,
+                                              m_state.objectiveCaptured,
+                                              nearBot && IsWithin(m_playerEntity, m_botEntity, BotAttackRangeSquared),
+                                              nearBot};
+            if (m_post.Sync(m_court, state, !graphics || m_context->IsHeadless() || m_showcaseView != 0))
+            {
+                for (auto id : {m_factionHudEntity, m_objectiveHudEntity, m_statusHudEntity})
+                {
+                    m_scene->SetEntityVisible(m_session, id, false);
+                }
+                return;
+            }
+        }
+        if (!graphics)
         {
             return;
         }
@@ -1095,10 +1162,19 @@ class MMOStarterModule final : public Spark::IModule
         Spark::Templates::Hud::DrawProgressBar(dl, p, ImVec2(vitMin.x + p.Px(12.0f), vitMin.y + p.Px(78.0f)),
                                                vitW - p.Px(24.0f), p.Px(9.0f), m_playerMana / kMaxMana, p.info);
 
+        // Leave room for both one-row and compact camera instruments.
+        ImGuiViewport guide;
+        guide.Pos = vp->Pos;
+        guide.Size = vp->Size;
+        if (m_post.Active() && m_showcaseView == 0)
+        {
+            guide.Size.y -= Lumenreach::LanternPost::BottomInset(guide.Size.x, guide.Size.y);
+        }
+
         // Bottom-right scrollable Chat Log card
         const float chatW = p.Px(300.0f);
         const float chatH = p.Px(116.0f);
-        const ImVec2 chatMin(vp->Pos.x + vp->Size.x - margin - chatW, vp->Pos.y + vp->Size.y - margin - chatH);
+        const ImVec2 chatMin(vp->Pos.x + vp->Size.x - margin - chatW, guide.Pos.y + guide.Size.y - margin - chatH);
         const ImVec2 chatMax(chatMin.x + chatW, chatMin.y + chatH);
         Spark::Templates::Hud::DrawCard(dl, p, chatMin, chatMax, p.info);
         dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(chatMin.x + p.Px(12.0f), chatMin.y + p.Px(8.0f)), p.info,
@@ -1118,7 +1194,7 @@ class MMOStarterModule final : public Spark::IModule
             }
         }
 
-        Spark::Templates::Hud::DrawControlsLegend(dl, p, vp, "MMO CONTROLS [F1]",
+        Spark::Templates::Hud::DrawControlsLegend(dl, p, &guide, "MMO CONTROLS [F1]",
                                                   {{"WASD", "Move Character"},
                                                    {"Space", "Attack Bot"},
                                                    {"E", "Hold to Capture"},
@@ -1148,6 +1224,8 @@ class MMOStarterModule final : public Spark::IModule
     float m_playerMana = kMaxMana;
     int m_chatScrollOffset = 0;
     Lumenreach::Court m_court;
+    Lumenreach::LanternPost m_post;
+    bool m_channelled = false;
     float m_cameraPitch = 0.0f;
     float m_boom = 1.0f;
     Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;

@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "template": "Cinematic",
+  "title": "Skyrail Express",
+  "license": "Spark Open License 1.0",
+  "path_base": "Cinematic project root",
+  "tools": {
+    "Python": "3.12.10",
+    "Pillow": "12.3.0",
+    "numpy": "2.5.2",
+    "zlib": "1.3.1",
+    "Blender": "5.2.1 LTS"
+  },
+  "author_scripts": [
+    {
+      "path": "ArtSource/skyrail.py",
+      "sha256": "ef2fb5d4c1e4da02474c16389d81054d02497f5e65830b01079dcf78f209ad37",
+      "line_endings": "LF"
+    },
+    {
+      "path": "ArtSource/daybreak.py",
+      "sha256": "bca44a317b18fec9713f8a1f93c00455b056b2438b83650b11ad733a66441a54",
+      "line_endings": "LF"
+    }
+  ],
+  "inputs": [],
+  "outputs": [
+    {
+      "path": "Assets/Models/Skyrail/aerie.obj",
+      "sha256": "a7ca2be050363c455752a6220595e775bde24d866ff89be8f6169853165cf92f"
+    },
+    {
+      "path": "Assets/Models/Skyrail/aerie.mtl",
+      "sha256": "9a9869fa7d9cf82181012798e67cca4c4aa153e7ab81cf09220f79c98cc106d6"
+    },
+    {
+      "path": "Assets/Models/Skyrail/arch.obj",
+      "sha256": "8fc643f2252ab047a31eb073b10dfd5f3db118023a656ca6cec3ff49868c2c57"
+    },
+    {
+      "path": "Assets/Models/Skyrail/arch.mtl",
+      "sha256": "055c2105bac2b443b390ef632bf5cddc2ce4aa0e0efd70f74d74a6e9fc5b60e6"
+    },
+    {
+      "path": "Assets/Models/Skyrail/clouds.obj",
+      "sha256": "d6fdfd0140cd4af0315d2a66046ca5b650080bd4e232b06a5da2f0b1711b6031"
+    },
+    {
+      "path": "Assets/Models/Skyrail/clouds.mtl",
+      "sha256": "0f8202ad49f09a41a7be2cd4b87ca1a499ef50910aaa61cd330bffd84116687f"
+    },
+    {
+      "path": "Assets/Models/Skyrail/east.obj",
+      "sha256": "8e3b6d285188bab24203d256c8f36fcd20fa8bde324ba83494b56e7ef3c93c1e"
+    },
+    {
+      "path": "Assets/Models/Skyrail/east.mtl",
+      "sha256": "acab6aadef8873596c25fb94411fa6558510b8eb45564a1531d8598300822cfa"
+    },
+    {
+      "path": "Assets/Models/Skyrail/exhaust.obj",
+      "sha256": "2067863fad4fc7f83c5dfa95060b5ce36ad3b2b0eb5cd911087c6fd7269df6ce"
+    },
+    {
+      "path": "Assets/Models/Skyrail/exhaust.mtl",
+      "sha256": "ea5093484eff29606a04848185de190bb233973bcbe3dddef1511ce80e995815"
+    },
+    {
+      "path": "Assets/Models/Skyrail/fire.obj",
+      "sha256": "22de3b585a56d5c6af442c79d085dd8083571ceeb9fcd85ef749bb0b28817209"
+    },
+    {
+      "path": "Assets/Models/Skyrail/fire.mtl",
+      "sha256": "68651846f2502f0e6541a2da12b4853c2fb950ee9936279e7019b3ddc61ed80d"
+    },
+    {
+      "path": "Assets/Models/Skyrail/kestrel.obj",
+      "sha256": "5534acbd9adcea78bbb16dd60fa552200dadde2e9dc6812fca69f3243ec9e8d1"
+    },
+    {
+      "path": "Assets/Models/Skyrail/kestrel.mtl",
+      "sha256": "4c9e24a960e196630f4bc185226e0b3834eaf43a96e8f65dce60587118fe03ef"
+    },
+    {
+      "path": "Assets/Models/Skyrail/liner.obj",
+      "sha256": "264f7864bb37b7366eeff4c181f1605f42e544a174df18039c2b277e69568d62"
+    },
+    {
+      "path": "Assets/Models/Skyrail/liner.mtl",
+      "sha256": "e4ec1db5e00537b7dcd098a34cf41be3b3cc592c2c9dab0bb73b31043fdf4cce"
+    },
+    {
+      "path": "Assets/Models/Skyrail/lock.obj",
+      "sha256": "3f22b0b0c0290023476f26bebef3452da10703e91c0da374b6260a3ec046d350"
+    },
+    {
+      "path": "Assets/Models/Skyrail/lock.mtl",
+      "sha256": "bf0e42edfe1dc94c71044bbc3118c892d6a3ca6eb64514702e3447dcb8475a9e"
+    },
+    {
+      "path": "Assets/Models/Skyrail/port.obj",
+      "sha256": "4d27325e00d44d7e3af0a9ade3574f8a172c43a4893c5d4b7f43d854158da4fd"
+    },
+    {
+      "path": "Assets/Models/Skyrail/port.mtl",
+      "sha256": "d2a25bc21ed7dada0ee9adfad95dcd14f8579fb42ef60127538cb0b330a85699"
+    },
+    {
+      "path": "Assets/Models/Skyrail/rotor.obj",
+      "sha256": "3a22ed777618a3de0ca510bbc0c3aa66ffb7055fba1b614c634a9c6ee000702c"
+    },
+    {
+      "path": "Assets/Models/Skyrail/rotor.mtl",
+      "sha256": "5acd1b83e097d0e62f8c623f8626dddb24ce901e873cfe5b1009821b4afd0832"
+    },
+    {
+      "path": "Assets/Models/Skyrail/sky.obj",
+      "sha256": "f55644beba74a608f820c004153be5dc8dddd88f9cc9521f5ff27d0f00621346"
+    },
+    {
+      "path": "Assets/Models/Skyrail/sky.mtl",
+      "sha256": "ffdcf9520c2edd00c947b5f0083d17febf2be4ac86223b57f099b58c5aec5a30"
+    },
+    {
+      "path": "Assets/Models/Skyrail/span.obj",
+      "sha256": "f92d3353926d029578225239780b4751c999b0ce173578c05091a1da777ed6e2"
+    },
+    {
+      "path": "Assets/Models/Skyrail/span.mtl",
+      "sha256": "5555e044f390dca326b44deb3f50a13651228f1ae03eb0531f624a2f05ffb36c"
+    },
+    {
+      "path": "Assets/Models/Skyrail/starboard.obj",
+      "sha256": "a22b0ad27dced51b95dd0ffc1066e8125b7fc1d81c5be74e5f85e40e995f7cc1"
+    },
+    {
+      "path": "Assets/Models/Skyrail/starboard.mtl",
+      "sha256": "b6323a06da5663767219e10ef33ca2e92269e0b57ca777785a5b915376698fdd"
+    },
+    {
+      "path": "Assets/Models/Skyrail/terminus.obj",
+      "sha256": "fce9081710ece98f08ee5d82303224b84681a00e1b31538fe971a4cd5c8a5c46"
+    },
+    {
+      "path": "Assets/Models/Skyrail/terminus.mtl",
+      "sha256": "3e8f485d53f110e5ba20ca1e9ec9c388e7799b6ce830afea8c732998bb1741a4"
+    },
+    {
+      "path": "Assets/Models/Skyrail/tower.obj",
+      "sha256": "af926069649497279b06ecd8350a3034f86dcb037432d4028753887647c38696"
+    },
+    {
+      "path": "Assets/Models/Skyrail/tower.mtl",
+      "sha256": "baa35313946732d62926d558a9c9b3d3c53dd18cd83b900b20819a085457e6b8"
+    },
+    {
+      "path": "Assets/Models/Skyrail/west.obj",
+      "sha256": "e6d3ed9e8b51c151680bf594a007b49eb68ea6212cfdeefe45beb5af2537eb20"
+    },
+    {
+      "path": "Assets/Models/Skyrail/west.mtl",
+      "sha256": "acab6aadef8873596c25fb94411fa6558510b8eb45564a1531d8598300822cfa"
+    },
+    {
+      "path": "Assets/Textures/Skyrail/daybreak.png",
+      "sha256": "a9e84b9c389f51c10fecc0ced90a903875532e6d9e7b363a661fd76365a0120d"
+    },
+    {
+      "path": "Assets/Materials/skyrail.json",
+      "sha256": "e5177bf8daa8014f2a8991c00db8865afdc2999ed144ae193192ea1b7adff4ca"
+    },
+    {
+      "path": "Assets/cinematic_runtime_sheet.png",
+      "sha256": "5d41448f0537a73f48f0e3c31494f761f65264ba553caf5518bc1445b4fa3547"
+    },
+    {
+      "path": "Assets/runtime_sheet.json",
+      "sha256": "50175ce083437ecdd766d0dbf7e973991cfc02a3a8e395b03904b1d5c70d2db2"
+    },
+    {
+      "path": "Scenes/Default.sparkscene",
+      "sha256": "24ae371bfd6367d66b07548f0d477a034bac58e951df8d2c61799f7e0671d2eb"
+    },
+    {
+      "path": "Assets/manifest.json",
+      "sha256": "8af04a02df0666c75b42f22a592d6da9c0f4afc622d2e1360fd09476758e2749"
+    }
+  ]
+}

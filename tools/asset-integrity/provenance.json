@@ -855,6 +855,27 @@
       ]
     },
     {
+      "id": "launcher-template-captures",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "In-engine D3D11 gameplay captures of the repository-original Spark starter projects. The catalog identifies the source PNG and shipped thumbnail by SHA-256.",
+      "evidence": [
+        "SparkLauncher/resources/TemplatePreviews.json",
+        "LICENSE"
+      ],
+      "files": {
+        "Engine/TemplatePreviews/Blank3D.rgba": "33598263dca44a5c85b7b7740791fa41553eb55f600d15b5e6b1afe053475f0a",
+        "Engine/TemplatePreviews/Cinematic.rgba": "c041bcd7defb8509dae3a5cb5b85c48a33fe2caea256d91a5c5704a2840e1385",
+        "Engine/TemplatePreviews/EmptyProject.rgba": "4f68a9ed072d290875e72033d120686d8772ff3386b5c4aac04b4042c7a26fe8",
+        "Engine/TemplatePreviews/FPSStarter.rgba": "fb01906076fb6be8e9233753e44b43af817851a6c080787d19c770e23d3e460d",
+        "Engine/TemplatePreviews/MMOStarter.rgba": "6530a0903834e5636bc09316f123e5360f9b64f077c19549d7f4681774db492f",
+        "Engine/TemplatePreviews/MultiplayerArena.rgba": "edc978115d61b0ae6d6394b3314e8ab6641e39eeee8cbf2ccf6ea2c884976a3f",
+        "Engine/TemplatePreviews/PlatformerKit.rgba": "e5298cbfa211b55e72f76c05424004e95695bbba0ebd4e2b18e18a3c4005e04e",
+        "Engine/TemplatePreviews/RPGStarter.rgba": "5aa56daa442b74d932360cde5e1d8966db7560fb1558de52eccd620c117aeb07",
+        "Engine/TemplatePreviews/ThirdPersonStarter.rgba": "1723b32f6d433ac2ecc7aa57fee61a1ea67045d43b2cc37cbdc7e6deb1f179b0",
+        "Engine/TemplatePreviews/TopDownStarter.rgba": "7cbf5d4ce838ce7b6d546a3a71e1b2d062a1fdce9712d18334159363dc2ed2d4"
+      }
+    },
+    {
       "id": "engine-logomark",
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original four-point spark logomark (SVG outlines and multi-size ICO) emitted by Assets/Engine/Branding/generate_logomark.py from the geometry constants shared with Spark::Ui::DrawLogomark; generated, stdlib-only, bytes reproduce exactly and are hash-bound",

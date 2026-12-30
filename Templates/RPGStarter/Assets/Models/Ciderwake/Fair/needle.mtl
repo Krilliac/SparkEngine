@@ -1,0 +1,9 @@
+newmtl gold
+Kd 1.000000 0.639216 0.160784
+illum 1
+newmtl honey
+Kd 1.000000 0.886275 0.462745
+illum 1
+newmtl ink
+Kd 0.145098 0.098039 0.211765
+illum 1

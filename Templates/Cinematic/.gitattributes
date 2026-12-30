@@ -1,0 +1,6 @@
+# Preserve LF bytes for the manifest on every host.
+Assets/**/*.json text eol=lf
+Assets/**/*.obj text eol=lf
+Assets/**/*.mtl text eol=lf
+ArtSource/**/*.py text eol=lf
+Scenes/**/*.sparkscene text eol=lf

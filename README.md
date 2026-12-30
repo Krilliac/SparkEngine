@@ -118,8 +118,8 @@ or certified by `stable-v1`.
 
 ## Live Template Showcase
 
-These are direct 1904×1041 captures from the current SparkEngine runtime. Each
-project also has alternate wide and detail views under
+These 1904×1041 runtime captures cover the nine projects shown below.
+Their alternate wide and detail views are under
 [`docs/images/model-pipeline`](docs/images/model-pipeline/).
 
 | First Person | Third Person | Top Down |
@@ -208,12 +208,13 @@ Scene hierarchy, Inspector, Asset browser, Game viewport, Gizmos (translate/rota
 
 ### Game Module Templates
 
-Nine in-tree template projects load as `.dll`/`.so` modules at runtime. All nine templates are outside `stable-v1`. Separately, `GameModules/SparkGameFPS` is the blocked in-profile slice. Its installed public entrypoint consumer and source-boundary contract now pass, but the complete production DLL still uses private engine headers and links `SparkEngineLib`; clean-machine and exact-SHA hosted SDK-only proof remain open:
+Ten in-tree template projects load as `.dll`/`.so` modules at runtime. All ten templates are outside `stable-v1`. Separately, `GameModules/SparkGameFPS` is the blocked in-profile slice. Its installed public entrypoint consumer and source-boundary contract now pass, but the complete production DLL still uses private engine headers and links `SparkEngineLib`; clean-machine and exact-SHA hosted SDK-only proof remain open:
 
 | Template | Highlights |
 |---|---|
 | Empty Project | Clean authoring world plus an explicit runtime-origin preview |
 | Blank 3D | Camera controls, material studies, reusable primitive stage |
+| [Cinematic](Templates/Cinematic/) | Skyrail Express, a 12-second aircraft sequence with animated gates and a tracking camera |
 | FPS Starter | Weapons, damage, ammo, crosshair, target range |
 | Third Person Starter | Character movement, pickups, portal objectives |
 | Top Down Starter | Click-to-move combat, enemies, arena objectives |
@@ -226,7 +227,7 @@ Nine in-tree template projects load as `.dll`/`.so` modules at runtime. All nine
 
 ## Quality Assurance
 
-**Tests:** 11,428 test definitions across 852 files covering core utilities, ECS, physics, AI, animation, networking, gameplay, graphics, editor, and the other engine subsystems.
+**Tests:** 11,481 test definitions across 859 files covering core utilities, ECS, physics, AI, animation, networking, gameplay, graphics, editor, and the other engine subsystems.
 
 ```bash
 ctest --test-dir build -C Release --output-on-failure --no-tests=error
@@ -394,7 +395,7 @@ SparkEngine/
 ├── SparkEditor/Source/    64 *Panel.h classes, collaboration
 ├── SparkConsole/src/      Standalone debug console
 ├── GameModules/           11 in-tree module directories
-├── Tests/                 11,428 test definitions, 852 files
+├── Tests/                 11,481 test definitions, 859 files
 ├── wiki/                  206 Markdown pages excluding _Sidebar.md (inventory only)
 └── docs/                  API reference, guides
 ```

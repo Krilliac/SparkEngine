@@ -2363,6 +2363,10 @@ add_custom_target(SparkRuntimeContent
     COMMENT "Staging runtime assets into the engine output directory"
     VERBATIM)
 add_dependencies(SparkEngine SparkRuntimeContent)
+# The launcher uses the packaged starter captures even when built as a standalone target.
+if(TARGET SparkLauncher)
+    add_dependencies(SparkLauncher SparkRuntimeContent)
+endif()
 foreach(_module IN LISTS _SPARK_GAME_MODULE_NAMES)
     add_dependencies(${_module} SparkRuntimeContent)
 endforeach()

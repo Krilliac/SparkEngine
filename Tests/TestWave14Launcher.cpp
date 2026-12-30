@@ -39,6 +39,26 @@ namespace
         ]})";
 } // namespace
 
+TEST(Wave22Integration_CinematicMapMatchesTheEditableProject)
+{
+    using SparkEditor::ProjectManager;
+    using SparkEditor::ProjectTemplate;
+    const auto* descriptor = ProjectManager::FindProjectTemplateDescriptor("cinematic");
+    ASSERT_TRUE(descriptor != nullptr);
+    EXPECT_TRUE(descriptor->type == ProjectTemplate::Cinematic);
+    EXPECT_TRUE(ProjectManager::FindProjectTemplateDescriptor("Cinematic") == descriptor);
+    EXPECT_EQ(descriptor->defaultScene, std::string_view("Scenes/Default.sparkscene"));
+    const auto preview = InspectTemplateScene(fs::path(SPARK_TEST_SOURCE_DIR) / "Templates" / "Cinematic");
+    EXPECT_TRUE(preview.blockingError.empty());
+    ASSERT_TRUE(preview.hasLayout);
+    EXPECT_FALSE(preview.sideView);
+    EXPECT_EQ(preview.scene, std::string(descriptor->defaultScene));
+    EXPECT_EQ(preview.entityCount, 48u);
+    EXPECT_EQ(std::count_if(preview.roots.begin(), preview.roots.end(),
+                            [](const auto& point) { return point.marker == SceneMarker::Camera; }),
+              1);
+}
+
 TEST(Wave14Launcher_ShippedStartersExposeTheirAuthoredScene)
 {
     const auto root = fs::path(SPARK_TEST_SOURCE_DIR) / "Templates";

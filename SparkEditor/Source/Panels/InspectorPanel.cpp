@@ -9,6 +9,7 @@
  */
 
 #include "InspectorPanel.h"
+#include "HierarchyControls.h"
 #include "InspectorWorldAssetDrop.h"
 #include "SelectionManager.h"
 #include "../AssetPipeline/EditorAssetDrag.h"
@@ -102,6 +103,7 @@ namespace SparkEditor
         // EDT-210: which entity the World-backed path renders this frame. A
         // pending field edit is settled against it after the panel is drawn,
         // including frames where the panel is hidden or collapsed.
+        const auto previousEntity = m_worldRenderedEntity;
         m_worldRenderedEntity = entt::null;
         if (!IsVisible())
         {
@@ -119,9 +121,14 @@ namespace SparkEditor
             ::EntityID ecsSelected = m_editorUI ? m_editorUI->GetSelectedEntity() : entt::null;
             if (ecsWorld && ecsSelected != entt::null && ecsWorld->GetRegistry().valid(ecsSelected))
             {
+                // Never let a focused field, a popup or its text buffer edit a different entity.
+                if (previousEntity != ecsSelected)
+                {
+                    m_showWorldAddComponentMenu = false;
+                }
                 RenderWorldBackedInspector(ecsWorld, ecsSelected);
             }
-            else if (m_inspectedObjectID == INVALID_OBJECT_ID && m_inspectedObject.empty())
+            else if (ecsWorld || (m_inspectedObjectID == INVALID_OBJECT_ID && m_inspectedObject.empty()))
             {
                 Spark::Ui::EmptyState(ICON_FA_MOUSE_POINTER, "Select an object to inspect",
                                       "Pick an entity in the Hierarchy or the Scene view to edit its components.");
@@ -1428,48 +1435,11 @@ namespace SparkEditor
             }
         }
 
-        // Elevated Entity Identity Card
-        const ::NameComponent* nc = world->GetComponent<::NameComponent>(entity);
-        const char* label = (nc && !nc->name.empty()) ? nc->name.c_str() : "Entity";
-        {
-            const float cardHeight = Ui::Px(54.0f);
-            const float padX = Ui::Px(10.0f);
-            const float iconBox = Ui::Px(34.0f);
-            const ImVec2 cardMin = ImGui::GetCursorScreenPos();
-            const ImVec2 cardMax(cardMin.x + ImGui::GetContentRegionAvail().x, cardMin.y + cardHeight);
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            const float r = Ui::Px(5.0f);
-            dl->AddRectFilled(cardMin, cardMax, Ui::Col(Ui::Role::SurfaceRaised), r);
-            dl->AddRect(cardMin, cardMax, Ui::Col(Ui::Role::BorderSubtle), r);
-            dl->AddRectFilled(cardMin, ImVec2(cardMin.x + Ui::Px(3.0f), cardMax.y), Ui::Col(Ui::Role::AccentFill), r,
-                              ImDrawFlags_RoundCornersLeft);
-
-            const ImVec2 tileMin(cardMin.x + padX, cardMin.y + (cardHeight - iconBox) * 0.5f);
-            const ImVec2 tileMax(tileMin.x + iconBox, tileMin.y + iconBox);
-            dl->AddRectFilled(tileMin, tileMax, Ui::Col(Ui::Role::SurfaceSunken), Ui::Px(4.0f));
-            const ImVec2 gSize = ImGui::CalcTextSize(ICON_FA_CUBE);
-            dl->AddText(ImVec2(tileMin.x + (iconBox - gSize.x) * 0.5f, tileMin.y + (iconBox - gSize.y) * 0.5f),
-                        Ui::Col(Ui::Role::AccentText), ICON_FA_CUBE);
-
-            const float textX = tileMax.x + padX;
-            ImGui::SetCursorScreenPos(ImVec2(textX, cardMin.y + Ui::Px(7.0f)));
-            {
-                const Ui::ScopedFont heading(Ui::FontRole::H2);
-                Ui::TruncatedText(label, std::max(Ui::Em(4.0f), cardMax.x - textX - padX), Ui::Role::TextPrimary);
-            }
-            ImGui::SetCursorScreenPos(ImVec2(textX, cardMin.y + Ui::Px(30.0f)));
-            {
-                const Ui::ScopedFont mono(Ui::FontRole::MonoSmall);
-                Ui::TextRole(Ui::Role::TextSecondary, "Entity #%u", rawEntity);
-                ImGui::SameLine();
-                char count[48]{};
-                std::snprintf(count, sizeof(count), "%zu %s", attachedCount,
-                              attachedCount == 1 ? "component" : "components");
-                Ui::Badge(count, Ui::Status::Info);
-            }
-            ImGui::SetCursorScreenPos(ImVec2(cardMin.x, cardMax.y + Ui::Px(8.0f)));
-        }
-
+        ImGui::PushID(world);
+        ImGui::PushID(static_cast<int>(rawEntity));
+        const auto identityAction = Outliner::Identity(*world, entity, attachedCount);
+        ImGui::PopID();
+        ImGui::PopID();
         Ui::ClearableSearchField("##AttachedComponents", m_attachedFilter, sizeof(m_attachedFilter),
                                  "Filter attached components");
         bool anyVisible = false;
@@ -1492,6 +1462,9 @@ namespace SparkEditor
                 ImGui::PopID();
                 continue;
             }
+            // Keep one child window per component type. Only its controls belong to the current entity.
+            ImGui::PushID(world);
+            ImGui::PushID(static_cast<int>(rawEntity));
             const bool canRemove = (type != "NameComponent" && type != "Transform");
             const bool sectionOpen = Spark::Ui::SectionHeader(type.c_str(), ComponentIconForType(type), true);
             bool requestRemove = false;
@@ -1612,6 +1585,8 @@ namespace SparkEditor
                 }
             }
 
+            ImGui::PopID();
+            ImGui::PopID();
             ImGui::EndChild();
             if (requestRemove)
             {
@@ -1629,7 +1604,11 @@ namespace SparkEditor
 
         if (!anyVisible && m_attachedFilter[0] != '\0')
         {
-            Ui::SecondaryText("No attached components match this filter.");
+            Ui::SecondaryText("No matching components");
+            if (Ui::SecondaryButton("Clear filter###ResetAttached"))
+            {
+                m_attachedFilter[0] = '\0';
+            }
         }
         ImGui::Spacing();
         ImGui::Separator();
@@ -1645,6 +1624,11 @@ namespace SparkEditor
         if (m_showWorldAddComponentMenu)
         {
             RenderWorldAddComponentMenu(world, entity);
+        }
+        if (identityAction != Outliner::Action::NoAction)
+        {
+            FlushPendingWorldEdit();
+            Outliner::ApplyIdentity(m_editorUI, world, entity, identityAction);
         }
     }
 
