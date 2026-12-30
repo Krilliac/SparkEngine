@@ -1,0 +1,25 @@
+# Sunreach | SparkGameRacing | tools/art/author_sunreach.py
+newmtl fir
+Kd 0.11765 0.27843 0.29804
+d 1
+illum 1
+newmtl granite
+Kd 0.20392 0.24706 0.38039
+d 1
+illum 1
+newmtl loam
+Kd 0.39608 0.25882 0.19216
+d 1
+illum 1
+newmtl needles
+Kd 0.15686 0.38039 0.31373
+d 1
+illum 1
+newmtl pine
+Kd 0.08235 0.18431 0.25098
+d 1
+illum 1
+newmtl sage
+Kd 0.32549 0.44314 0.3451
+d 1
+illum 1

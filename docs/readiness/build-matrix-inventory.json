@@ -589,7 +589,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2820,
+      "line": 2835,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -625,7 +625,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3838,
+      "line": 3853,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1369,7 +1369,7 @@
       "description": "Build production-entry-point libFuzzer targets (Linux Clang only)",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 2820,
+      "line": 2835,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -1517,7 +1517,7 @@
       "description": "Fail configuration when the NSIS or WiX toolchain is missing",
       "default": "OFF",
       "file": "CMakeLists.txt",
-      "line": 3838,
+      "line": 3853,
       "conditionFrames": [],
       "definitionScope": []
     },
@@ -4463,6 +4463,16 @@
       "resolved": true
     },
     {
+      "target": "SparkRuntimeContent",
+      "kind": "utility",
+      "file": "CMakeLists.txt",
+      "line": 2361,
+      "conditionFrames": [],
+      "definitionScope": [],
+      "origin": "declaration",
+      "resolved": true
+    },
+    {
       "target": "SparkRuntimeShaders",
       "kind": "utility",
       "file": "CMakeLists.txt",
@@ -4763,17 +4773,17 @@
       "target": "glad",
       "kind": "static_library",
       "file": "CMakeLists.txt",
-      "line": 2526,
+      "line": 2541,
       "conditionFrames": [
         {
-          "id": "CMakeLists.txt:2514",
+          "id": "CMakeLists.txt:2529",
           "branch": 0,
           "branches": [
             "SPARK_OPENGL_AVAILABLE"
           ]
         },
         {
-          "id": "CMakeLists.txt:2525",
+          "id": "CMakeLists.txt:2540",
           "branch": 0,
           "branches": [
             "GLAD_FOUND"
@@ -5227,7 +5237,7 @@
       "target": "uninstall",
       "kind": "utility",
       "file": "CMakeLists.txt",
-      "line": 2883,
+      "line": 2898,
       "conditionFrames": [],
       "definitionScope": [],
       "origin": "declaration",
@@ -8430,6 +8440,24 @@
       ]
     },
     {
+      "target": "SparkRuntimeContent",
+      "kind": "utility",
+      "buildable": true,
+      "origins": [
+        "declaration"
+      ],
+      "declarations": [
+        {
+          "file": "CMakeLists.txt",
+          "line": 2361,
+          "kind": "utility",
+          "origin": "declaration",
+          "definitionScope": [],
+          "resolved": true
+        }
+      ]
+    },
+    {
       "target": "SparkRuntimeShaders",
       "kind": "utility",
       "buildable": true,
@@ -8829,7 +8857,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2526,
+          "line": 2541,
           "kind": "static_library",
           "origin": "declaration",
           "definitionScope": [],
@@ -9431,7 +9459,7 @@
       "declarations": [
         {
           "file": "CMakeLists.txt",
-          "line": 2883,
+          "line": 2898,
           "kind": "utility",
           "origin": "declaration",
           "definitionScope": [],

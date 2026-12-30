@@ -86,6 +86,13 @@ namespace Platformer
 
         ApplyGravity(fixedDeltaTime);
         ApplyMovement(fixedDeltaTime);
+        // The sweep can land on the last tick of a buffered press. Consume it here before the next
+        // tick decrements the buffer. Bounce caps never count as a grounded landing.
+        if (!m_wasGrounded && m_grounded && m_jumpBufferTimer > 0.0f && m_state != PlayerState::Dashing &&
+            m_state != PlayerState::GroundPounding)
+        {
+            HandleJump();
+        }
         // MoveAndCollide clears m_grounded at the end of the step when walking off a ledge (dy < 0);
         // arm coyote time here before the next tick overwrites m_wasGrounded with false.
         if (m_wasGrounded && !m_grounded && m_velocity.y <= 0.0f && m_coyoteTimer <= 0.0f &&
@@ -231,7 +238,7 @@ namespace Platformer
         }
         else if (m_jumpBufferTimer > 0.0f)
         {
-            m_jumpBufferTimer -= fixedDeltaTime;
+            m_jumpBufferTimer = std::max(0.0f, m_jumpBufferTimer - fixedDeltaTime);
         }
     }
 
@@ -319,9 +326,11 @@ namespace Platformer
             return;
         }
 
-        if (m_dashRequested && m_state != PlayerState::Dashing && m_dashCooldownTimer <= 0.0f && !m_hasDashed)
+        // Dash is edge-triggered. A blocked press must not fire seconds later on landing.
+        const bool requested = m_dashRequested;
+        m_dashRequested = false;
+        if (requested && m_state != PlayerState::Dashing && m_dashCooldownTimer <= 0.0f && !m_hasDashed)
         {
-            m_dashRequested = false;
             m_dashTimer = m_dashDuration;
             m_dashCooldownTimer = m_dashCooldown;
             m_hasDashed = true;
@@ -345,7 +354,7 @@ namespace Platformer
         // Dash cooldown
         if (m_dashCooldownTimer > 0.0f)
         {
-            m_dashCooldownTimer -= fixedDeltaTime;
+            m_dashCooldownTimer = std::max(0.0f, m_dashCooldownTimer - fixedDeltaTime);
         }
     }
 
@@ -506,6 +515,7 @@ namespace Platformer
         m_invincibilityTimer = m_invincibilityDuration;
 
         // Knockback: small upward bounce
+        m_jumpCutEligible = false;
         m_velocity.y = m_jumpForce * 0.5f;
         m_grounded = false;
         return true;
@@ -535,6 +545,11 @@ namespace Platformer
         m_invincibilityTimer = m_invincibilityDuration;
         m_hasDoubleJumped = false;
         m_hasDashed = false;
+        // Keep the held-key latches. Only a fresh press after respawning queues a new action.
+        m_jumpRequested = false;
+        m_jumpBufferTimer = 0.0f;
+        m_dashTimer = 0.0f;
+        m_dashCooldownTimer = 0.0f;
         m_jumpCutEligible = false;
         m_dashRequested = false;
         m_groundPoundRequested = false;
@@ -621,7 +636,7 @@ namespace Platformer
 
     void PlatformerPlayerController::SetMovementInput(float horizontalAxis, bool runHeld)
     {
-        m_moveInput = std::clamp(horizontalAxis, -1.0f, 1.0f);
+        m_moveInput = std::isfinite(horizontalAxis) ? std::clamp(horizontalAxis, -1.0f, 1.0f) : 0.0f;
         m_runHeld = runHeld;
         if (std::abs(m_moveInput) > 0.01f)
         {
@@ -650,7 +665,8 @@ namespace Platformer
 
     void PlatformerPlayerController::ApplyImpulse(float horizontal, float vertical)
     {
-        if (m_state == PlayerState::Dead)
+        if (m_state == PlayerState::Dead || !std::isfinite(m_velocity.x + horizontal) ||
+            !std::isfinite(m_velocity.y + vertical))
         {
             return;
         }
@@ -658,6 +674,7 @@ namespace Platformer
         m_velocity.y += vertical;
         if (vertical > 0.0f)
         {
+            m_jumpCutEligible = false;
             m_grounded = false;
         }
     }
@@ -677,9 +694,7 @@ namespace Platformer
             return;
         }
 
-        // In a full implementation, this would render the player model,
-        // ability VFX (dash trail, shield bubble, ghost transparency),
-        // and invincibility flash effect via the GraphicsEngine.
+        // PlatformerLevelFlow updates the articulated courier in the same scene session as the stage.
     }
 
     void PlatformerPlayerController::Shutdown()

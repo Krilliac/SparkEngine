@@ -29,6 +29,7 @@ namespace Platformer
 
     class PlatformerCheckpointSystem;
     class PlatformerLevelSystem;
+    struct PlatformCollider;
 
     /// @brief Player position as a simple 3D vector
     struct PlayerPosition
@@ -106,6 +107,9 @@ namespace Platformer
 
         /// @brief True while the player stands on a level platform
         bool IsGrounded() const { return m_grounded; }
+
+        /// Shared horizontal support test for swept contacts, ground probes and the landing cue.
+        static bool OverlapsFootprint(const PlatformCollider& collider, float x, float z);
 
         /// @brief Respawn at last activated checkpoint (also runs automatically after a fall or game over)
         void Respawn();

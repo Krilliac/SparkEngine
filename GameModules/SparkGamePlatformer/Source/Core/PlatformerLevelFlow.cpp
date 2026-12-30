@@ -27,10 +27,10 @@ namespace Platformer
         constexpr float PlatformMeshHeight = 1.0f;
         constexpr float SpringPadCapHeight = 0.58f;
         constexpr float GoalFlagBackInset = 0.6f; ///< Flag stands this far inside the goal platform's back edge
-        constexpr float MainCameraOffsetX = 8.0f;
-        constexpr float MainCameraOffsetY = 7.5f;
-        constexpr float MainCameraOffsetZ = -23.0f;
-        constexpr float MainCameraPitchDegrees = 15.0f;
+        constexpr float MainCameraOffsetX = 3.9f;
+        constexpr float MainCameraOffsetY = 4.65f;
+        constexpr float MainCameraOffsetZ = -14.8f;
+        constexpr float MainCameraPitchDegrees = 11.8f;
         constexpr float MainCameraFovDegrees = 60.0f;
         constexpr float MainCameraNearPlane = 0.1f;
         constexpr float MainCameraFarPlane = 500.0f;
@@ -59,6 +59,14 @@ namespace Platformer
                 centreX, collider.maxY - PlatformMeshHeight, centreZ, 0.0f, 0.0f, 0.0f, width / PlatformMeshFootprint,
                 1.0f,    depth / PlatformMeshFootprint};
         }
+
+        Spark::TemplateTransform DeckTransform(const PlatformCollider& collider)
+        {
+            auto deck = PlatformKitTransform(collider);
+            deck.scaleX = collider.maxX - collider.minX;
+            deck.scaleZ = collider.maxZ - collider.minZ;
+            return deck;
+        }
     } // namespace
 
     PlatformerLevelFlow::PlatformerLevelFlow(PlatformerLevelSystem& level, PlatformerPlayerController& player,
@@ -80,15 +88,28 @@ namespace Platformer
             return false;
         }
 
-        PlaceLevelKit();
-
         const SpawnPoint spawn = m_level.GetCurrentSpawnPoint();
         m_checkpoints.ResetLevel(index);
         m_checkpoints.SetActiveLevel(index);
         m_checkpoints.SetLevelSpawn(spawn.x, spawn.y, spawn.z);
         m_collectibles.ResetLevel(index);
         m_player.Respawn();
+        PlaceLevelKit();
         return true;
+    }
+
+    void PlatformerLevelFlow::DetachPresentation()
+    {
+        RemoveLevelKit();
+        m_collectibles.RemovePickupMeshes();
+        m_hazards.RemoveHazardMeshes();
+    }
+
+    void PlatformerLevelFlow::RebuildPresentation()
+    {
+        m_collectibles.PlacePickupMeshes();
+        m_hazards.PlaceHazardMeshes();
+        PlaceLevelKit();
     }
 
     LevelFrameResult PlatformerLevelFlow::StepFrame(float deltaTime)
@@ -106,47 +127,64 @@ namespace Platformer
         m_hazards.Update(deltaTime);
 
         const PlayerPosition position = m_player.GetPlayerPosition();
-        for (const CollectedPickup& pickup :
-             m_collectibles.CheckCollection(position.x, position.y, position.z, m_player.IsMagnetActive()))
+        // Death has a fixed restart delay. The last position cannot collect items or complete the level.
+        if (m_player.GetLives() > 0)
         {
-            ++result.pickups;
-            switch (pickup.type)
+            for (const CollectedPickup& pickup :
+                 m_collectibles.CheckCollection(position.x, position.y, position.z, m_player.IsMagnetActive()))
             {
-            case CollectibleType::AbilityOrb:
-                m_player.UnlockAbility(pickup.abilityType);
-                break;
-            case CollectibleType::HealthPickup:
-            case CollectibleType::ExtraLife:
-                m_player.GrantLives(std::max(1, pickup.value));
-                break;
-            default:
-                break;
+                ++result.pickups;
+                switch (pickup.type)
+                {
+                case CollectibleType::AbilityOrb:
+                    m_player.UnlockAbility(pickup.abilityType);
+                    break;
+                case CollectibleType::HealthPickup:
+                case CollectibleType::ExtraLife:
+                    m_player.GrantLives(std::max(1, pickup.value));
+                    break;
+                default:
+                    break;
+                }
             }
+
+            m_checkpoints.CheckActivation(position.x, position.y, position.z);
+
+            float knockbackX = 0.0f;
+            float knockbackY = 0.0f;
+            const int damage =
+                m_hazards.CheckHazardCollision(position.x, position.y, position.z, knockbackX, knockbackY);
+            if (damage > 0 && m_player.TakeDamage(damage))
+            {
+                result.hazardDamage = damage;
+                m_player.ApplyImpulse(knockbackX, knockbackY);
+            }
+
+            result.goalReached =
+                m_player.GetLives() > 0 && m_level.TryCompleteAtPosition(position.x, position.y, position.z, 0);
         }
-
-        m_checkpoints.CheckActivation(position.x, position.y, position.z);
-
-        float knockbackX = 0.0f;
-        float knockbackY = 0.0f;
-        const int damage = m_hazards.CheckHazardCollision(position.x, position.y, position.z, knockbackX, knockbackY);
-        if (damage > 0 && m_player.TakeDamage(damage))
-        {
-            result.hazardDamage = damage;
-            m_player.ApplyImpulse(knockbackX, knockbackY);
-        }
-
-        result.goalReached = m_level.TryCompleteAtPosition(position.x, position.y, position.z, 0);
 
         m_checkpoints.Update(deltaTime);
 
+        if (m_level.GetContext() && m_level.GetContext()->IsHeadless())
+        {
+            // The other two systems release their own live sessions during Update above.
+            if (m_sceneService)
+            {
+                RemoveLevelKit();
+            }
+            return result;
+        }
         auto* scene = SceneService(m_level);
-        if (scene && !m_level.GetContext()->IsHeadless() &&
-            (scene != m_sceneService || !scene->IsSessionActive(m_sceneSession)))
+        if (scene && (scene != m_sceneService || !scene->IsSessionActive(m_sceneSession) ||
+                      (m_courier.body != Spark::InvalidTemplateEntity &&
+                       !scene->HasMeshRenderer(m_sceneSession, m_courier.body))))
         {
             PlaceLevelKit();
         }
         if (scene && scene == m_sceneService && m_sceneSession != Spark::InvalidTemplateSceneSession)
         {
+            SyncCourier(deltaTime);
             SyncCamera(position.x, position.y, position.z);
         }
         return result;
@@ -161,7 +199,18 @@ namespace Platformer
         fixedDeltaTime = std::min(fixedDeltaTime, 0.25f);
 
         m_level.StepPlatforms(fixedDeltaTime);
-        SyncLevelKit();
+        // A host may switch modes between a frame and the next physics tick.
+        if (m_level.GetContext() && m_level.GetContext()->IsHeadless())
+        {
+            if (m_sceneService || m_hazards.m_sceneService || m_collectibles.m_sceneService)
+            {
+                DetachPresentation();
+            }
+        }
+        else
+        {
+            SyncLevelKit();
+        }
         m_player.FixedUpdate(fixedDeltaTime);
 
         const PlayerPosition position = m_player.GetPlayerPosition();
@@ -187,7 +236,10 @@ namespace Platformer
         }
         const Spark::TemplateTransform view{
             x + MainCameraOffsetX, y + MainCameraOffsetY, z + MainCameraOffsetZ, MainCameraPitchDegrees, 0, 0, 1, 1, 1};
+        // HasCamera checks component presence only. With a foreign main already ruled out,
+        // ignoring nonce zero finds our nonzero owner only while its camera remains main.
         if (m_sceneService->HasCamera(m_sceneSession, m_cameraEntity) &&
+            (!world || Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, 0)) &&
             m_sceneService->SetTransform(m_sceneSession, m_cameraEntity, view))
         {
             return;
@@ -220,12 +272,12 @@ namespace Platformer
         m_sceneService = service;
         m_sceneSession = session;
 
-        // Stage the main camera framing the active level's start and initial platforms.
         const SpawnPoint spawn = m_level.GetCurrentSpawnPoint();
-        SyncCamera(spawn.x, spawn.y, spawn.z);
+        const PlayerPosition feet = m_player.GetPlayerPosition();
+        SyncCamera(feet.x, feet.y, feet.z);
 
         const std::vector<PlatformCollider>& colliders = m_level.GetActiveColliders();
-        m_kitEntities.reserve(colliders.size() + 18 + m_checkpoints.GetCheckpoints().size());
+        m_kitEntities.reserve(2 * colliders.size() + 25 + m_checkpoints.GetCheckpoints().size());
         for (const PlatformCollider& collider : colliders)
         {
             const bool springPad = collider.type == PlatformType::Bouncy;
@@ -238,8 +290,23 @@ namespace Platformer
             if (entity != Spark::InvalidTemplateEntity)
             {
                 service->SetEntityColorTint(session, entity,
-                                            springPad ? Spark::TemplateColorRgba{1, 0.63f, 0.38f, 1}
-                                                      : Spark::TemplateColorRgba{0.77f, 1, 0.66f, 1});
+                                            springPad ? Spark::TemplateColorRgba{1, 0.62f, 0.34f, 1}
+                                                      : Spark::TemplateColorRgba{0.48f, 0.49f, 0.69f, 1});
+                service->SetEntityVisible(session, entity, collider.solid);
+            }
+        }
+        for (const PlatformCollider& collider : colliders)
+        {
+            // Parallel slots preserve indexing even for springs or a failed mesh creation.
+            const auto deck =
+                collider.type == PlatformType::Bouncy
+                    ? Spark::InvalidTemplateEntity
+                    : service->CreateMeshProp(session, "Platformer_Deck", "Assets/Models/Platformer/Quay/quay_deck.obj",
+                                              DeckTransform(collider));
+            m_kitEntities.push_back(deck);
+            if (deck != Spark::InvalidTemplateEntity)
+            {
+                service->SetEntityVisible(session, deck, collider.solid);
             }
         }
 
@@ -255,41 +322,37 @@ namespace Platformer
                 service->SetEntityColorTint(session, entity, tint);
                 service->SetEntityEmissive(session, entity, emissive);
             }
+            return entity;
         };
-        // A second, elevated route in the backdrop joins the bell tower to the first sky island.
+        // Keep non-playable landmarks behind the route and out of the foreground silhouette.
         landmark("Platformer_BellTower", "Assets/Models/Platformer/Kit/platformer_crystal_bell_tower.obj",
-                 {spawn.x - 7.45f, spawn.y + 1, spawn.z + 8, 0, 154, 0, 1.28f, 1.28f, 1.28f}, {0.55f, 0.82f, 1, 1},
-                 0.18f);
+                 {spawn.x - 8, spawn.y - 5.75f, spawn.z + 14, 0, 154, 0, 1.24f, 1.24f, 1.24f}, {0.72f, 0.66f, 0.76f, 1},
+                 0);
         landmark("Platformer_GearBridge", "Assets/Models/Platformer/Kit/platformer_clockwork_gear_bridge.obj",
-                 {spawn.x - 1.85f, spawn.y + 1.55f, spawn.z + 8, 0, 180, 0, 1, 1, 1}, {1, 0.71f, 0.35f, 1}, 0.04f);
+                 {spawn.x - 15, spawn.y - 5.75f, spawn.z + 14, 0, 180, 0, 1, 1, 1}, {0.62f, 0.45f, 0.51f, 1}, 0);
         landmark("Platformer_WindmillLift", "Assets/Models/Platformer/Kit/platformer_windmill_lift.obj",
-                 {spawn.x + 5, spawn.y, spawn.z + 13, 0, 168, 0, 1, 1, 1}, {1, 1, 1, 1}, 0.0f);
+                 {spawn.x + 31, spawn.y - 8, spawn.z + 18, 0, 168, 0, 1.66f, 1.66f, 1.66f}, {0.51f, 0.69f, 0.74f, 1},
+                 0);
         for (int island = 0; island < 5; ++island)
         {
             const float step = static_cast<float>(island);
-            const float x = spawn.x + 4.0f + step * 5.3f;
-            const float y = spawn.y + 2.0f + step * 1.6f;
-            const float z = spawn.z + 8.0f + static_cast<float>(island % 2) * 3.5f;
-            m_kitEntities.push_back(service->CreateMeshProp(session, "Platformer_SkyIsland",
-                                                            "Assets/Models/Platformer/Kit/floating_platform.obj",
-                                                            {x, y, z, 0, step * 12.0f, 0, 1.05f, 1.8f, 1.05f}));
-            m_kitEntities.push_back(
-                service->CreateMeshProp(session, "Platformer_SkyGem", "Assets/Models/Platformer/Kit/gem.obj",
-                                        {x, y + (island == 2 ? 4.1f : 2.3f), z, 0, step * 30.0f, 0, 1.8f, 1.8f, 1.8f}));
-            if (m_kitEntities.back() != Spark::InvalidTemplateEntity)
-            {
-                service->SetEntityColorTint(session, m_kitEntities.back(), {0.44f, 0.94f, 1, 1});
-            }
+            const float x = spawn.x + 40 + step * 10;
+            const float y = spawn.y + 5 + step * 1.2f;
+            const float z = spawn.z + 44 + static_cast<float>(island % 2) * 4.5f;
+            landmark("Platformer_SkyIsland", "Assets/Models/Platformer/Kit/floating_platform.obj",
+                     {x, y, z, 0, step * 12.0f, 0, 1.05f, 1.8f, 1.05f}, {0.48f, 0.49f, 0.69f, 1}, 0);
+            landmark("Platformer_SkyGem", "Assets/Models/Platformer/Kit/gem.obj",
+                     {x, y + (island == 2 ? 4.1f : 2.3f), z, 0, step * 30.0f, 0, 1.8f, 1.8f, 1.8f},
+                     {0.24f, 0.42f, 0.68f, 1}, 0);
             if (island == 2)
             {
                 landmark("Platformer_SpringLauncher", "Assets/Models/Platformer/Kit/platformer_spring_launcher_pad.obj",
-                         {x, y + 1.8f, z, 0, 196, 0, 1, 1, 1}, {1, 0.43f, 0.29f, 1}, 0.12f);
+                         {x, y + 1.8f, z, 0, 196, 0, 1, 1, 1}, {0.77f, 0.52f, 0.53f, 1}, 0);
             }
             else if (island == 1 || island == 3)
             {
-                m_kitEntities.push_back(service->CreateMeshProp(session, "Platformer_SkySpring",
-                                                                "Assets/Models/Platformer/Kit/spring_pad.obj",
-                                                                {x + 0.7f, y + 1.8f, z, 0, 0, 0, 1.2f, 1.2f, 1.2f}));
+                landmark("Platformer_SkySpring", "Assets/Models/Platformer/Kit/spring_pad.obj",
+                         {x + 0.7f, y + 1.8f, z, 0, 0, 0, 1.2f, 1.2f, 1.2f}, {1, 0.62f, 0.34f, 1}, 0);
             }
         }
         for (const CheckpointData& checkpoint : m_checkpoints.GetCheckpoints())
@@ -326,6 +389,103 @@ namespace Platformer
                 session, "Platformer_GoalArch", "Assets/Models/Platformer/Kit/goal_arch.obj",
                 {centre, goal.maxY, goal.maxZ - GoalFlagBackInset - 0.93f, 0, 180, 0, archScale, 1, archScale}));
         }
+
+        const auto part = [&](const char* name, const char* path)
+        { return landmark(name, path, {feet.x, feet.y, feet.z, 0, 0, 0, 1, 1, 1}, {1, 1, 1, 1}, 0); };
+        m_courier.body = part("Platformer_Courier", "Assets/Models/Platformer/Quay/rill.obj");
+        m_courier.nearBoot = part("Platformer_NearBoot", "Assets/Models/Platformer/Quay/boot.obj");
+        m_courier.farBoot = part("Platformer_FarBoot", "Assets/Models/Platformer/Quay/boot.obj");
+        m_courier.marker = part("Platformer_Landing", "Assets/Models/Platformer/Quay/plumb.obj");
+        m_courier.sky = part("Platformer_Sky", "Assets/Models/Platformer/Quay/trade_sky.obj");
+        m_courier.coast = part("Platformer_Coast", "Assets/Models/Platformer/Quay/quayside.obj");
+        m_courier.airship = part("Platformer_Airship", "Assets/Models/Platformer/Quay/postship.obj");
+        SyncCourier(0.0f);
+    }
+
+    void PlatformerLevelFlow::SyncCourier(float deltaTime)
+    {
+        // All ids belong to this level session. A missing prop never prevents the other poses updating.
+        const PlayerPosition feet = m_player.GetPlayerPosition();
+        const float x = feet.x;
+        const float y = feet.y;
+        const float z = feet.z;
+        const auto pose = [&](Spark::TemplateEntityId id, const Spark::TemplateTransform& transform)
+        {
+            if (id != Spark::InvalidTemplateEntity)
+            {
+                m_sceneService->SetTransform(m_sceneSession, id, transform);
+            }
+        };
+
+        const bool alive = m_player.GetLives() > 0;
+        const float direction = m_player.GetFacingDirection() < 0.0f ? -1.0f : 1.0f;
+        const float yaw = direction < 0 ? 180.0f : 0.0f;
+        // Advance by distance, not frame count. Each boot rotates about its hip in model space.
+        const float speed = std::abs(m_player.GetPlayerVelocity().x);
+        const bool walking = alive && m_player.IsGrounded() && speed > 0.05f;
+        if (walking)
+        {
+            m_courier.stride = std::fmod(m_courier.stride + deltaTime * speed * 2.6f, 6.2831853f);
+        }
+        else
+        {
+            m_courier.stride = 0.0f;
+        }
+        const float swing = m_player.IsGrounded() ? 25.0f * std::sin(m_courier.stride) : 33.0f;
+        constexpr float DeckLip = 0.018f;
+        const float hip = y + DeckLip + 0.44f;
+        pose(m_courier.body, {x, y + DeckLip, z, 0, yaw, 0, 1, 1, 1});
+        pose(m_courier.nearBoot, {x - 0.105f * direction, hip, z - 0.136f, 0, yaw, -swing, 1, 1, 1});
+        pose(m_courier.farBoot, {x + 0.105f * direction, hip, z + 0.136f, 0, yaw, swing, 1, 1, 1});
+        if (alive != m_courier.visible)
+        {
+            for (const auto id : {m_courier.body, m_courier.nearBoot, m_courier.farBoot})
+            {
+                if (id != Spark::InvalidTemplateEntity)
+                {
+                    m_sceneService->SetEntityVisible(m_sceneSession, id, alive);
+                }
+            }
+            m_courier.visible = alive;
+        }
+
+        // A contact target belongs only on the highest solid surface directly under the feet.
+        // Never paint it on the scenery, a collapsed platform or the floor of a gap.
+        const PlatformCollider* below = nullptr;
+        for (const auto& c : m_level.GetActiveColliders())
+        {
+            if (c.solid && c.maxY <= y + 0.001f && PlatformerPlayerController::OverlapsFootprint(c, x, z) &&
+                (!below || c.maxY > below->maxY))
+            {
+                below = &c;
+            }
+        }
+        if (m_courier.marker != Spark::InvalidTemplateEntity)
+        {
+            m_sceneService->SetEntityVisible(m_sceneSession, m_courier.marker, alive && below);
+            if (alive && below)
+            {
+                const float size = std::clamp(1.0f - (y - below->maxY) * 0.05f, 0.54f, 1.0f);
+                // plumb.obj has a 0.49 m radius. Keep the whole projected disc inside the deck
+                // when the feet still have support but their centre already overhangs an edge.
+                constexpr float Radius = 0.49f;
+                const float sx = std::min(size * 1.3f, (below->maxX - below->minX) / (2.0f * Radius));
+                const float sz = std::min(size * 1.04f, (below->maxZ - below->minZ) / (2.0f * Radius));
+                const auto inset = [](float value, float low, float high, float radius)
+                {
+                    return low + radius < high - radius ? std::clamp(value, low + radius, high - radius)
+                                                        : (low + high) * 0.5f;
+                };
+                const float cx = inset(x, below->minX, below->maxX, Radius * sx);
+                const float cz = inset(z, below->minZ, below->maxZ, Radius * sz);
+                pose(m_courier.marker, {cx, below->maxY + 0.021f, cz, 0, 0, 0, sx, 1, sz});
+            }
+        }
+
+        // Three independently moving depth planes. The far sky tracks vertical climbs to keep the horizon in view.
+        pose(m_courier.sky, {x * 0.86f, y * 0.84f, z + 66, 0, 0, 0, 1, 1, 1});
+        pose(m_courier.coast, {x * 0.61f, y * 0.58f, z + 25, 0, 0, 0, 1, 1, 1});
+        pose(m_courier.airship, {x * 0.82f + 7, y * 0.7f + 7.6f, z + 9, 0, 0, 0, 1.1f, 1.1f, 1.1f});
     }
 
     void PlatformerLevelFlow::SyncLevelKit()
@@ -338,25 +498,27 @@ namespace Platformer
 
         // Moving, falling and disappearing platforms change their colliders every step; the meshes follow them.
         const std::vector<PlatformCollider>& colliders = m_level.GetActiveColliders();
-        const size_t count = std::min(colliders.size(), m_kitEntities.size());
-        for (size_t index = 0; index < count; ++index)
+        if (m_kitEntities.size() < 2 * colliders.size())
         {
-            const Spark::TemplateEntityId entity = m_kitEntities[index];
-            if (entity == Spark::InvalidTemplateEntity)
+            return;
+        }
+        for (size_t index = 0; index < colliders.size(); ++index)
+        {
+            const auto& collider = colliders[index];
+            if (collider.type == PlatformType::Static || collider.type == PlatformType::Bouncy)
             {
                 continue;
             }
-            Spark::TemplateTransform transform{};
-            if (!m_sceneService->GetTransform(m_sceneSession, entity, transform))
+            const auto sync = [&](Spark::TemplateEntityId id, const Spark::TemplateTransform& transform)
             {
-                continue;
-            }
-            const Spark::TemplateTransform desired = PlatformKitTransform(colliders[index]);
-            transform.posX = desired.posX;
-            transform.posY = desired.posY;
-            transform.posZ = desired.posZ;
-            m_sceneService->SetTransform(m_sceneSession, entity, transform);
-            m_sceneService->SetEntityVisible(m_sceneSession, entity, colliders[index].solid);
+                if (id != Spark::InvalidTemplateEntity)
+                {
+                    m_sceneService->SetTransform(m_sceneSession, id, transform);
+                    m_sceneService->SetEntityVisible(m_sceneSession, id, collider.solid);
+                }
+            };
+            sync(m_kitEntities[index], PlatformKitTransform(collider));
+            sync(m_kitEntities[index + colliders.size()], DeckTransform(collider));
         }
     }
 
@@ -380,6 +542,7 @@ namespace Platformer
             m_sceneService->CloseSession(m_sceneSession);
         }
         m_kitEntities.clear();
+        m_courier = {};
         m_cameraEntity = Spark::InvalidTemplateEntity;
         m_sceneSession = Spark::InvalidTemplateSceneSession;
         m_sceneService = nullptr;

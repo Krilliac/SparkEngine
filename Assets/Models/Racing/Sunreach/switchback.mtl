@@ -1,0 +1,97 @@
+# Sunreach | SparkGameRacing | tools/art/author_sunreach.py
+newmtl ballast
+Kd 0.21176 0.25882 0.32157
+d 1
+illum 1
+newmtl basalt
+Kd 0.31765 0.28627 0.25882
+d 1
+illum 1
+newmtl boulder
+Kd 0.13725 0.22353 0.33725
+d 1
+illum 1
+newmtl fir
+Kd 0.11765 0.27843 0.29804
+d 1
+illum 1
+newmtl glass
+Kd 0.19216 0.37647 0.47843
+d 1
+illum 1
+newmtl granite
+Kd 0.20392 0.24706 0.38039
+d 1
+illum 1
+newmtl ivory
+Kd 0.93725 0.9098 0.83529
+d 1
+illum 1
+newmtl jade
+Kd 0 0.65098 0.6
+d 1
+illum 1
+newmtl lemon
+Kd 1 0.76078 0.1451
+d 1
+illum 1
+newmtl loam
+Kd 0.39608 0.25882 0.19216
+d 1
+illum 1
+newmtl moss
+Kd 0.31373 0.38431 0.25098
+d 1
+illum 1
+newmtl needles
+Kd 0.15686 0.38039 0.31373
+d 1
+illum 1
+newmtl orange
+Kd 0.93725 0.38824 0.2
+d 1
+illum 1
+newmtl pine
+Kd 0.08235 0.18431 0.25098
+d 1
+illum 1
+newmtl porcelain
+Kd 0.79216 0.77255 0.68627
+d 1
+illum 1
+newmtl rail
+Kd 0.82745 0.86275 0.87843
+d 1
+illum 1
+newmtl red
+Kd 0.78039 0.18039 0.19216
+d 1
+illum 1
+newmtl ridge
+Kd 0.27843 0.31373 0.4549
+d 1
+illum 1
+newmtl sage
+Kd 0.32549 0.44314 0.3451
+d 1
+illum 1
+newmtl sash
+Kd 0.07843 0.21176 0.31373
+d 1
+illum 1
+newmtl shadow
+Kd 0.10196 0.13333 0.19216
+d 1
+illum 1
+newmtl shell
+Kd 0.64314 0.72941 0.72941
+d 1
+illum 1
+newmtl surf
+Kd 0.14902 0.84314 0.78039
+d 1
+illum 1
+newmtl teal
+Kd 0.08235 0.47451 0.50196
+d 1
+illum 1

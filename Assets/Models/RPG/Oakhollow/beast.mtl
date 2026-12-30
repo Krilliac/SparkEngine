@@ -1,0 +1,15 @@
+newmtl Glen_cairn
+Kd 0.329412 0.380392 0.407843
+illum 2
+
+newmtl Glen_ink
+Kd 0.105882 0.094118 0.152941
+illum 2
+
+newmtl Glen_lead
+Kd 0.254902 0.231373 0.286275
+illum 2
+
+newmtl Glen_ridge
+Kd 0.313726 0.400000 0.501961
+illum 2

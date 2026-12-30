@@ -63,9 +63,9 @@
           "path": "Assets/Models",
           "buildDeclarationPresent": true,
           "exists": true,
-          "fileCount": 1104,
+          "fileCount": 1232,
           "integrityManifest": true,
-          "integrityCoveredFileCount": 1104
+          "integrityCoveredFileCount": 1232
         },
         {
           "path": "Assets/Scenes",
@@ -199,7 +199,7 @@
       "directory": "GameModules/SparkGameRPG",
       "cmakeLists": true,
       "sourceDirectory": "GameModules/SparkGameRPG/Source",
-      "sourceFileCount": 27,
+      "sourceFileCount": 28,
       "moduleLocalContentState": "unclassified",
       "releaseClassification": "unclassified",
       "cmakeDeclarationParseError": false,

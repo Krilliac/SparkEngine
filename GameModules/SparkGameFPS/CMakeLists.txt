@@ -131,17 +131,17 @@ file(GLOB_RECURSE SPARK_GAME_FPS_SOURCES
 # ---------------------------------------------------------------------
 spark_stage_game_module_content(SparkGameFPS DIRECTORIES Shaders Assets)
 
-# Copy the shared model and scene assets the FPS module loads
+# In-tree builds use SparkRuntimeContent. Standalone builds stage their own assets.
 set(ASSET_ROOT "${CMAKE_SOURCE_DIR}")
 if(SPARK_GAME_FPS_STANDALONE)
     set(ASSET_ROOT "${SPARK_ENGINE_DIR}")
 endif()
 
-if(EXISTS "${ASSET_ROOT}/Assets/Models")
+if(SPARK_GAME_FPS_STANDALONE AND EXISTS "${ASSET_ROOT}/Assets/Models")
     spark_stage_game_module_content(SparkGameFPS COPY_DIRECTORIES "${ASSET_ROOT}/Assets/Models" Assets/Models)
 endif()
 
-if(EXISTS "${ASSET_ROOT}/Assets/Scenes")
+if(SPARK_GAME_FPS_STANDALONE AND EXISTS "${ASSET_ROOT}/Assets/Scenes")
     spark_stage_game_module_content(SparkGameFPS COPY_DIRECTORIES "${ASSET_ROOT}/Assets/Scenes" Assets/Scenes)
 endif()
 

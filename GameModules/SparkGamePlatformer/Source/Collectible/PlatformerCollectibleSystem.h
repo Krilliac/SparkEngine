@@ -142,16 +142,17 @@ namespace Platformer
         std::string GetCollectionString() const;
 
       private:
+        friend class PlatformerLevelFlow;
         void BuildDemoCollectibles();
         void SpawnCollectibleLine(float startX, float y, float z, int count, float spacing, CollectibleType type);
-        void PlaceCoinMeshes();
-        void RemoveCoinMeshes();
+        void PlacePickupMeshes();
+        void RemovePickupMeshes();
 
         Spark::IEngineContext* m_context{nullptr};
         Spark::ITemplateSceneService* m_sceneService{nullptr};
         Spark::TemplateSceneSessionId m_sceneSession{Spark::InvalidTemplateSceneSession};
         std::vector<CollectibleInstance> m_collectibles;
-        std::vector<Spark::TemplateEntityId> m_coinEntities; ///< coin kit mesh per m_collectibles index
+        std::vector<Spark::TemplateEntityId> m_pickupEntities; ///< One slot per stable collectible id in build order
         uint32_t m_nextId{1};
 
         // Global counters

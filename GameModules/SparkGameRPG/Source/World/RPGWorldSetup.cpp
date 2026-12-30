@@ -5,6 +5,8 @@
 
 #include "RPGWorldSetup.h"
 #include "RPGLandmarks.h"
+#include "Oakhollow.h"
+#include "Gameplay/RPGDemoSession.h"
 #include "NPC/RPGNPCSystem.h"
 #include <Spark/NativeDiagnostics.h>
 #include <Spark/NativeTypes.h>
@@ -261,42 +263,46 @@ namespace RPG
         m_showcaseNonce = reinterpret_cast<uintptr_t>(m_showcaseWorldAlive.get());
         const auto lifetime = Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_showcaseWorldAlive);
 
+        m_showcaseLifetime = lifetime;
+        uint32_t visibleIn = 0;
         auto spawnMesh = [&](const char* name, const char* meshPath, const DirectX::XMFLOAT3& pos,
                              const DirectX::XMFLOAT3& rot, const DirectX::XMFLOAT3& scale,
-                             const DirectX::XMFLOAT4& tint, float emissive = 0.0f, bool visible = true) -> uint32_t
+                             const DirectX::XMFLOAT4& tint, float emissive = 0.0f, bool visible = true,
+                             const char* material = "", bool shadows = true) -> uint32_t
         {
             const uint32_t entity = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
             const float position[3] = {pos.x, pos.y, pos.z};
             const float rotation[3] = {rot.x, rot.y, rot.z};
             const float scaling[3] = {scale.x, scale.y, scale.z};
             Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position, rotation, scaling);
-            Spark::NativeDiagnostics::WorldSetMesh(*world, entity, meshPath, emissive, visible);
-            Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, tint.x, tint.y, tint.z, tint.w);
+            const float color[4] = {tint.x, tint.y, tint.z, tint.w};
+            Spark::NativeDiagnostics::WorldSetMeshProperties(*world, entity, meshPath, material, color, emissive,
+                                                             visible, shadows);
+            if (visibleIn != 0)
+            {
+                m_areaProps.push_back({entity, visibleIn});
+            }
             Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, m_showcaseNonce, lifetime);
             m_showcaseEntities.push_back(entity);
             return entity;
         };
 
-        // Main showcase camera framed so the 3D diorama sits clearly on the center/right beside the RPG HUD.
-        const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
-        m_showcaseCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(
-            *world, "RPG_ShowcaseCamera", RPGLandmarks::CameraPosition.data(), RPGLandmarks::CameraRotation.data(),
-            RPGLandmarks::CameraFov, RPGLandmarks::CameraNear, RPGLandmarks::CameraFar);
-        // The SDK may reuse a host camera; only a newly created camera belongs to this showcase.
-        if (m_showcaseCameraEntity != UINT32_MAX &&
-            std::find(existingCameras.begin(), existingCameras.end(), m_showcaseCameraEntity) == existingCameras.end())
+        // Preserve both pivots and the original 5 mm raised contact plane beneath the actors.
+        m_showcaseGroundEntity =
+            spawnMesh("RPG_Ground", "Assets/Models/RPG/Oakhollow/meadow.obj", {}, {}, {1, 1, 1}, AreaGroundTint(1),
+                      0.07f, true, "Assets/Materials/RPG/Oakhollow/meadow.json");
+        m_showcasePlazaEntity =
+            spawnMesh("RPG_CobblestonePlaza", "Assets/Models/RPG/Oakhollow/square.obj", {1.5f, -0.045f, 2.7f}, {},
+                      {1, 1, 1}, {0.83f, 0.8f, 0.74f, 1}, 0.06f, true, "Assets/Materials/RPG/Oakhollow/square.json");
+
+        // Area-specific scenery is allocated once. Travel changes visibility, preserving entity IDs.
+        for (const auto& place : Oakhollow::Places)
         {
-            m_ownsCamera = true;
-            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, m_showcaseCameraEntity, m_showcaseNonce, lifetime);
-            m_showcaseEntities.push_back(m_showcaseCameraEntity);
+            visibleIn = place.areas;
+            spawnMesh(place.name, place.mesh, {}, {}, {1, 1, 1}, {1, 1, 1, 1}, place.emissive, false, place.material,
+                      place.shadows);
         }
-
-        // Area-themed ground plane + cobblestone plaza slab.
-        m_showcaseGroundEntity = spawnMesh("RPG_Ground", "__spark_primitive_ground__.obj", {0.0f, 0.0f, 0.0f},
-                                           {0.0f, 0.0f, 0.0f}, {60.0f, 1.0f, 60.0f}, AreaGroundTint(1));
-        m_showcasePlazaEntity = spawnMesh("RPG_CobblestonePlaza", "__spark_primitive_Cube.obj", {1.5f, -0.045f, 2.7f},
-                                          {0.0f, 0.0f, 0.0f}, {14.0f, 0.10f, 14.0f}, {0.53f, 0.44f, 0.32f, 1.0f});
-
+        visibleIn = Oakhollow::Village;
         // Authored Blender OBJ landmarks arranged around {1.5f, 0.0f, 2.5f}.
         spawnMesh("RPG_VillageWell", "Assets/Models/RPG/Kit/village_well.obj", {2.4f, 0.0f, 2.85f},
                   {0.0f, -152.0f, 0.0f}, {1.32f, 1.32f, 1.32f}, {1.0f, 1.0f, 1.0f, 1.0f});
@@ -343,46 +349,101 @@ namespace RPG
             }
         }
 
-        // Hero silhouette (royal blue tunic + gold crown/helm).
-        m_showcaseHeroBodyEntity = spawnMesh("RPG_Hero_Body", "__spark_primitive_Cylinder.obj", {0.2f, 0.68f, -0.35f},
-                                             {0.0f, 28.0f, 0.0f}, {0.62f, 1.36f, 0.62f}, {0.24f, 0.56f, 0.92f, 1.0f});
-        m_showcaseHeroHeadEntity = spawnMesh("RPG_Hero_Head", "__spark_primitive_Sphere.obj", {0.2f, 1.58f, -0.35f},
-                                             {0.0f, 0.0f, 0.0f}, {0.48f, 0.48f, 0.48f}, {0.94f, 0.78f, 0.28f, 1.0f});
+        visibleIn = 0;
+        // The animated pieces share a ground pivot. Body and gear stay planted while heads breathe.
+        constexpr DirectX::XMFLOAT3 home{0.2f, 0.005f, -0.35f};
+        constexpr DirectX::XMFLOAT3 facing{0, -22, 0};
+        constexpr DirectX::XMFLOAT3 unit{1, 1, 1};
+        constexpr DirectX::XMFLOAT4 white{1, 1, 1, 1};
+        m_showcaseHeroBodyEntity =
+            spawnMesh("RPG_Hero_Body", "Assets/Models/RPG/Oakhollow/rowan.obj", home, facing, unit, white, 0.17f);
+        m_showcaseHeroHeadEntity =
+            spawnMesh("RPG_Hero_Head", "Assets/Models/RPG/Oakhollow/rowan_head.obj", home, facing, unit, white, 0.18f);
+        m_weaponEntity = spawnMesh("RPG_MainHand", Oakhollow::MainHand(10), home, facing, unit, white, 0.18f);
+        m_shieldEntity =
+            spawnMesh("RPG_OffHand", "Assets/Models/RPG/Oakhollow/shield.obj", home, facing, unit, white, 0.15f);
 
-        // Area NPC silhouettes (warm amber / emerald / copper tints).
-        constexpr std::array<DirectX::XMFLOAT3, 3> kNpcBasePos = {{
-            {-1.8f, 0.65f, 2.3f},
-            {3.3f, 0.65f, 0.9f},
-            {0.35f, 0.65f, 4.4f},
-        }};
-        constexpr std::array<DirectX::XMFLOAT4, 3> kNpcTints = {{
-            {0.88f, 0.62f, 0.22f, 1.0f},
-            {0.22f, 0.72f, 0.46f, 1.0f},
-            {0.78f, 0.48f, 0.26f, 1.0f},
-        }};
-        for (size_t i = 0; i < 3; ++i)
+        constexpr std::array<DirectX::XMFLOAT4, 4> coats{
+            {{1, 0.74f, 0.39f, 1}, {0.52f, 1, 0.83f, 1}, {0.63f, 0.81f, 1, 1}, {0.99f, 0.54f, 0.59f, 1}}};
+        for (size_t i = 0; i < coats.size(); ++i)
         {
-            const std::string bodyName = "RPG_NPC_" + std::to_string(i) + "_Body";
-            const std::string headName = "RPG_NPC_" + std::to_string(i) + "_Head";
-            m_showcaseNpcBodyEntities[i] = spawnMesh(bodyName.c_str(), "__spark_primitive_Cylinder.obj", kNpcBasePos[i],
-                                                     {0.0f, 0.0f, 0.0f}, {0.58f, 1.30f, 0.58f}, kNpcTints[i]);
+            const std::string name = "RPG_NPC_" + std::to_string(i);
+            const DirectX::XMFLOAT3 yaw{0, i % 2 == 0 ? -18.0f : 37.0f, 0};
+            m_showcaseNpcBodyEntities[i] =
+                spawnMesh((name + "_Body").c_str(), "Assets/Models/RPG/Oakhollow/traveller.obj", {}, yaw, unit,
+                          coats[i], 0.12f, false);
             m_showcaseNpcHeadEntities[i] =
-                spawnMesh(headName.c_str(), "__spark_primitive_Sphere.obj", {kNpcBasePos[i].x, 1.52f, kNpcBasePos[i].z},
-                          {0.0f, 0.0f, 0.0f}, {0.44f, 0.44f, 0.44f}, {0.93f, 0.80f, 0.64f, 1.0f});
+                spawnMesh((name + "_Head").c_str(), "Assets/Models/RPG/Oakhollow/traveller_head.obj", {}, yaw, unit,
+                          white, 0.13f, false);
         }
 
-        // Active combat enemy silhouette (crimson, visible only during active encounters).
+        constexpr DirectX::XMFLOAT3 enemy{1.85f, 0.005f, -0.15f};
+        constexpr DirectX::XMFLOAT3 threat{0, 44, 0};
+        const auto guard = Oakhollow::Appearance(0);
         m_showcaseEnemyBodyEntity =
-            spawnMesh("RPG_CombatEnemy_Body", "__spark_primitive_Cylinder.obj", {1.85f, 0.78f, -0.15f},
-                      {0.0f, -135.0f, 0.0f}, {0.78f, 1.56f, 0.78f}, {0.90f, 0.22f, 0.20f, 1.0f}, 0.15f, false);
+            spawnMesh("RPG_CombatEnemy_Body", guard.body, enemy, threat, unit, {0.90f, 0.52f, 0.54f, 1}, 0.15f, false);
         m_showcaseEnemyHeadEntity =
-            spawnMesh("RPG_CombatEnemy_Head", "__spark_primitive_Sphere.obj", {1.85f, 1.80f, -0.15f},
-                      {0.0f, 0.0f, 0.0f}, {0.58f, 0.58f, 0.58f}, {0.96f, 0.30f, 0.18f, 1.0f}, 0.30f, false);
+            spawnMesh("RPG_CombatEnemy_Head", guard.head, enemy, threat, unit, {1, 0.77f, 0.71f, 1}, 0.22f, false);
+        m_conditionEntity = spawnMesh("RPG_Condition", "Assets/Models/RPG/Oakhollow/condition.obj", enemy, {}, unit,
+                                      white, 0.21f, false);
+        m_healthEntity = spawnMesh("RPG_RemainingHP", "Assets/Models/RPG/Oakhollow/garnet.obj", {1.04f, 0.005f, -0.15f},
+                                   {}, unit, white, 0.44f, false);
 
         m_showcaseBuilt = true;
     }
 
+    void RPGWorldSetup::SyncShowcaseCamera()
+    {
+        // A host can add a main camera after the scene opens. Retire just our camera,
+        // keeping the party and scenery alive. Never adopt a host ID into the owner list.
+        auto& world = *m_showcaseWorld;
+        using Native = Spark::NativeDiagnostics;
+        const bool host = Native::WorldHasForeignMainCamera(world, m_showcaseNonce);
+        if (m_showcaseCameraEntity != UINT32_MAX)
+        {
+            // A zero exclusion nonce includes this scene's camera. With no foreign main,
+            // this also detects a camera demoted by the host between updates.
+            if (!host && Native::WorldHasCamera(world, m_showcaseCameraEntity) &&
+                Native::WorldHasForeignMainCamera(world, 0))
+            {
+                return;
+            }
+            (void)Native::WorldDestroyOwnedByNonce(world, m_showcaseCameraEntity, m_showcaseNonce);
+            std::erase(m_showcaseEntities, m_showcaseCameraEntity);
+            m_showcaseCameraEntity = UINT32_MAX;
+        }
+        if (host)
+        {
+            return;
+        }
+        const auto lifetime = m_showcaseLifetime.lock();
+        if (!lifetime)
+        {
+            return;
+        }
+        const auto id = Native::WorldCreateCameraEntity(
+            world, "RPG_ShowcaseCamera", RPGLandmarks::CameraPosition.data(), RPGLandmarks::CameraRotation.data(),
+            RPGLandmarks::CameraFov, RPGLandmarks::CameraNear, RPGLandmarks::CameraFar, true);
+        if (Native::WorldHasCamera(world, id))
+        {
+            Native::WorldAttachOwnerProbe(world, id, m_showcaseNonce, lifetime);
+            m_showcaseCameraEntity = id;
+            m_showcaseEntities.push_back(id);
+        }
+    }
+
     void RPGWorldSetup::SyncShowcaseScene(uint32_t activeAreaId, bool inCombat, const RPGNPCSystem* npcs)
+    {
+        SyncScene(activeAreaId, inCombat, npcs, nullptr);
+    }
+
+    void RPGWorldSetup::SyncShowcaseScene(const RPGDemoSession& session, const RPGNPCSystem& npcs)
+    {
+        SyncScene(session.GetCurrentAreaId(), session.IsInCombat(), &npcs, &session);
+    }
+
+    void RPGWorldSetup::SyncScene(uint32_t activeAreaId, bool inCombat, const RPGNPCSystem* npcs,
+                                  const RPGDemoSession* session)
     {
         if (m_context && m_context->IsHeadless())
         {
@@ -399,8 +460,6 @@ namespace RPG
         // A registry reset can reuse an ID before the next update. Check ownership
         // before writing any of the cached transforms or visibility flags.
         if (!m_showcaseBuilt || m_showcaseWorld != world || !m_showcaseWorldAlive || !*m_showcaseWorldAlive ||
-            !Spark::NativeDiagnostics::WorldHasCamera(*world, m_showcaseCameraEntity) ||
-            (!m_ownsCamera && !Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, m_showcaseNonce)) ||
             !std::all_of(m_showcaseEntities.begin(), m_showcaseEntities.end(), [&](uint32_t id)
                          { return Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, id, m_showcaseNonce); }))
         {
@@ -411,6 +470,7 @@ namespace RPG
             return;
         }
 
+        SyncShowcaseCamera();
         const DirectX::XMFLOAT4 groundTint = AreaGroundTint(activeAreaId);
         Spark::NativeDiagnostics::WorldSetMeshTint(*world, m_showcaseGroundEntity, groundTint.x, groundTint.y,
                                                    groundTint.z, groundTint.w);
@@ -421,59 +481,94 @@ namespace RPG
             const float position[3] = {x, y, z};
             Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position, nullptr, nullptr);
         };
-        const float heroBob = 0.03f * std::sin(m_worldTime * 2.4f);
-        moveEntity(m_showcaseHeroBodyEntity, 0.2f, 0.68f + heroBob, -0.35f);
-        moveEntity(m_showcaseHeroHeadEntity, 0.2f, 1.58f + heroBob, -0.35f);
-
-        constexpr std::array<DirectX::XMFLOAT3, 3> kNpcBasePos = {{
-            {-1.8f, 0.65f, 2.3f},
-            {3.3f, 0.65f, 0.9f},
-            {0.35f, 0.65f, 4.4f},
-        }};
-        const std::vector<const NPCData*> areaNpcs =
-            npcs ? npcs->GetNPCsInArea(activeAreaId) : std::vector<const NPCData*>{};
-        const size_t visibleNpcs =
-            npcs ? std::max<size_t>(1u, std::min<size_t>(areaNpcs.size(), 3u)) : static_cast<size_t>(2u);
-
-        for (size_t i = 0; i < 3; ++i)
+        const auto show = [world](uint32_t id, bool visible)
         {
-            const bool show = i < visibleNpcs;
-            float offsetX = 0.35f * std::sin(m_worldTime * 0.8f + static_cast<float>(i) * 2.1f);
-            float offsetZ = 0.25f * std::cos(m_worldTime * 0.7f + static_cast<float>(i) * 1.7f);
-            if (i < areaNpcs.size() && areaNpcs[i])
+            if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, id) != visible)
             {
-                offsetX += std::clamp(areaNpcs[i]->posX * 0.02f, -0.8f, 0.8f);
-                offsetZ += std::clamp(areaNpcs[i]->posZ * 0.02f, -0.8f, 0.8f);
+                Spark::NativeDiagnostics::WorldSetMeshVisible(*world, id, visible);
             }
-            const float bob = 0.03f * std::sin(m_worldTime * 2.0f + static_cast<float>(i) * 1.4f);
+        };
+        const uint32_t area = Oakhollow::AreaBit(activeAreaId);
+        if (m_visibleArea != area)
+        {
+            for (const auto& prop : m_areaProps)
+            {
+                show(prop.entity, (prop.areas & area) != 0);
+            }
+            // Interior stone and grass use the same atlas coordinates and walkable plane.
+            const bool paved = (area & (Oakhollow::Crypt | Oakhollow::Castle)) != 0;
+            const float plaza[4]{0.83f, 0.8f, 0.74f, 1};
+            Spark::NativeDiagnostics::WorldSetMeshProperties(
+                *world, m_showcasePlazaEntity, "Assets/Models/RPG/Oakhollow/square.obj",
+                paved ? "Assets/Materials/RPG/Oakhollow/ashlar.json" : "Assets/Materials/RPG/Oakhollow/square.json",
+                plaza, 0.06f, true, true);
+            m_visibleArea = area;
+        }
+        const float breath = std::sin(m_worldTime * 2.4f);
+        const float bodyHeight = 0.005f + 0.005f * breath;
+        moveEntity(m_showcaseHeroBodyEntity, 0.2f, bodyHeight, -0.35f);
+        moveEntity(m_weaponEntity, 0.2f, bodyHeight, -0.35f);
+        moveEntity(m_shieldEntity, 0.2f, bodyHeight, -0.35f);
+        moveEntity(m_showcaseHeroHeadEntity, 0.2f, bodyHeight + 0.018f * breath, -0.35f);
+        const uint32_t mainHand = session ? session->GetEquippedItemId(ItemSlot::MainHand) : 10u;
+        if (mainHand != m_mainHandId)
+        {
+            Spark::NativeDiagnostics::WorldSetMesh(*world, m_weaponEntity, Oakhollow::MainHand(mainHand), 0.18f,
+                                                   mainHand != 0);
+            m_mainHandId = mainHand;
+        }
+        show(m_shieldEntity, !session || session->GetEquippedItemId(ItemSlot::OffHand) != 0);
 
-            const uint32_t bodyEntity = m_showcaseNpcBodyEntities[i];
-            const uint32_t headEntity = m_showcaseNpcHeadEntities[i];
-            moveEntity(bodyEntity, kNpcBasePos[i].x + offsetX, kNpcBasePos[i].y + bob, kNpcBasePos[i].z + offsetZ);
-            moveEntity(headEntity, kNpcBasePos[i].x + offsetX, 1.52f + bob, kNpcBasePos[i].z + offsetZ);
-            if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, bodyEntity) != show)
+        // Stable by NPC ID across registry rehashes and reloads. Constrain the projection of wide-area
+        // routes to small pockets clear of the signpost, well, brazier pair and encounter circle.
+        constexpr std::array<DirectX::XMFLOAT3, 4> bases{
+            {{-2.66f, 0.005f, 1.13f}, {3.97f, 0.005f, 0.32f}, {0.30f, 0.005f, 3.91f}, {5.82f, 0.005f, -0.87f}}};
+        auto residents = npcs ? npcs->GetNPCsInArea(activeAreaId) : std::vector<const NPCData*>{};
+        std::sort(residents.begin(), residents.end(),
+                  [](const NPCData* a, const NPCData* b) { return a->npcId < b->npcId; });
+        const size_t count = npcs ? std::min(residents.size(), bases.size()) : 2u;
+        for (size_t i = 0; i < bases.size(); ++i)
+        {
+            show(m_showcaseNpcBodyEntities[i], i < count);
+            show(m_showcaseNpcHeadEntities[i], i < count);
+            if (i >= count)
             {
-                Spark::NativeDiagnostics::WorldSetMesh(*world, bodyEntity, "__spark_primitive_Cylinder.obj", 0.0f,
-                                                       show);
+                continue;
             }
-            if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, headEntity) != show)
-            {
-                Spark::NativeDiagnostics::WorldSetMesh(*world, headEntity, "__spark_primitive_Sphere.obj", 0.0f, show);
-            }
+            const auto* resident = npcs ? residents[i] : nullptr;
+            const float x = bases[i].x + (resident ? std::clamp(resident->posX * 0.004f, -0.23f, 0.23f) : 0.0f);
+            const float z = bases[i].z + (resident ? std::clamp(resident->posZ * 0.004f, -0.19f, 0.19f) : 0.0f);
+            const float bob = 0.017f * std::sin(m_worldTime * 2.0f + static_cast<float>(i) * 1.4f);
+            moveEntity(m_showcaseNpcBodyEntities[i], x, bases[i].y, z);
+            moveEntity(m_showcaseNpcHeadEntities[i], x, bases[i].y + bob, z);
         }
 
-        const float enemyBob = inCombat ? 0.05f * std::sin(m_worldTime * 3.8f) : 0.0f;
-        moveEntity(m_showcaseEnemyBodyEntity, 1.85f, 0.78f + enemyBob, -0.15f);
-        moveEntity(m_showcaseEnemyHeadEntity, 1.85f, 1.80f + enemyBob, -0.15f);
-        if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, m_showcaseEnemyBodyEntity) != inCombat)
+        const uint32_t enemyId = session ? session->GetActiveEnemyId() : 0u;
+        if (inCombat && enemyId != m_enemyId)
         {
-            Spark::NativeDiagnostics::WorldSetMesh(*world, m_showcaseEnemyBodyEntity, "__spark_primitive_Cylinder.obj",
-                                                   0.15f, inCombat);
+            const auto enemy = Oakhollow::Appearance(enemyId);
+            Spark::NativeDiagnostics::WorldSetMesh(*world, m_showcaseEnemyBodyEntity, enemy.body, 0.15f, true);
+            Spark::NativeDiagnostics::WorldSetMesh(*world, m_showcaseEnemyHeadEntity, enemy.head, 0.22f, true);
+            m_enemyId = enemyId;
         }
-        if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, m_showcaseEnemyHeadEntity) != inCombat)
+        show(m_showcaseEnemyBodyEntity, inCombat);
+        show(m_showcaseEnemyHeadEntity, inCombat);
+        // A scene-only preview lacks a combatant's HP. Never draw a fictitious full bar.
+        const float hp = session && inCombat ? Oakhollow::HealthFraction(session->GetActiveEnemyHealth(),
+                                                                         session->GetActiveEnemyMaxHealth())
+                                             : 0.0f;
+        show(m_conditionEntity, hp > 0.0f);
+        show(m_healthEntity, hp > 0.0f);
+        if (inCombat)
         {
-            Spark::NativeDiagnostics::WorldSetMesh(*world, m_showcaseEnemyHeadEntity, "__spark_primitive_Sphere.obj",
-                                                   0.30f, inCombat);
+            moveEntity(m_showcaseEnemyHeadEntity, 1.85f, 0.005f + 0.023f * std::sin(m_worldTime * 3.8f), -0.15f);
+        }
+        if (hp > 0.0f)
+        {
+            // The local garnet starts at x=0, so the left edge stays fixed as health falls.
+            const float scale[3]{hp, 1, 1};
+            constexpr float start[3]{1.04f, 0.005f, -0.15f};
+            Spark::NativeDiagnostics::WorldSetTransform(*world, m_healthEntity, start, nullptr, scale);
         }
     }
 
@@ -488,16 +583,24 @@ namespace RPG
         }
         m_showcaseWorldAlive.reset();
         m_showcaseNonce = 0;
-        m_ownsCamera = false;
+        m_showcaseLifetime.reset();
         m_showcaseWorld = nullptr;
         m_showcaseEntities.clear();
+        m_areaProps.clear();
+        m_visibleArea = 0;
+        m_mainHandId = UINT32_MAX;
+        m_enemyId = UINT32_MAX;
+        m_weaponEntity = UINT32_MAX;
+        m_shieldEntity = UINT32_MAX;
+        m_conditionEntity = UINT32_MAX;
+        m_healthEntity = UINT32_MAX;
         m_showcaseCameraEntity = UINT32_MAX;
         m_showcaseGroundEntity = UINT32_MAX;
         m_showcasePlazaEntity = UINT32_MAX;
         m_showcaseHeroBodyEntity = UINT32_MAX;
         m_showcaseHeroHeadEntity = UINT32_MAX;
-        m_showcaseNpcBodyEntities = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
-        m_showcaseNpcHeadEntities = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
+        m_showcaseNpcBodyEntities.fill(UINT32_MAX);
+        m_showcaseNpcHeadEntities.fill(UINT32_MAX);
         m_showcaseEnemyBodyEntity = UINT32_MAX;
         m_showcaseEnemyHeadEntity = UINT32_MAX;
         m_showcaseBuilt = false;

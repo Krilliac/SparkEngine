@@ -7,6 +7,7 @@
  */
 
 #include "PlatformerEngineSystems.h"
+#include "PlatformerLevelFlow.h"
 
 #include <Spark/EventSystem.h>
 #include <Spark/IDestructionService.h>
@@ -189,7 +190,20 @@ namespace Platformer
         const std::unordered_map<std::string, std::string> customState = {
             {std::string(PlatformerProgress::StateKey),
              PlatformerProgress::Serialize(PlatformerProgress::Capture(m_progressSystems))}};
-        if (!save->Save(slotName, *world, meta, customState))
+        // A world snapshot serializes mesh entities but cannot persist their live scene-session
+        // ownership. Exclude our generated props during the synchronous write, including autosaves.
+        // Rebuild from the current simulation even when writing the slot fails.
+        auto* presentation = m_progressSystems.presentation;
+        if (presentation)
+        {
+            presentation->DetachPresentation();
+        }
+        const bool saved = save->Save(slotName, *world, meta, customState);
+        if (presentation)
+        {
+            presentation->RebuildPresentation();
+        }
+        if (!saved)
         {
             Spark::ModuleLog::Error(m_context, "[Platformer] Failed to write save slot: {}", slotName);
             return false;
@@ -240,6 +254,11 @@ namespace Platformer
             Spark::ModuleLog::Error(m_context, "[Platformer] Failed to load slot '{}': {}", slotName,
                                     error.empty() ? std::string("unreadable save") : error);
             return false;
+        }
+        // The old entity ids were invalidated by world replacement. Never adopt by name or recycled id.
+        if (m_progressSystems.presentation)
+        {
+            m_progressSystems.presentation->RebuildPresentation();
         }
         return true;
     }

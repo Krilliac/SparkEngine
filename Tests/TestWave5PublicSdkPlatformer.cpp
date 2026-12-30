@@ -425,9 +425,11 @@ TEST(Wave5PublicSdkPlatformer_LevelFlowSwitchReplacesKitWithoutLeak)
     // Three landmarks, five islands and gems, three decorative springs, a goal flag and an arch.
     constexpr size_t sharedScenery = 3 + 5 + 5 + 3 + 2;
     constexpr size_t hostAndCamera = 2;
+    constexpr size_t courierAndBackdrop = 7; // body, two boots, landing marker, sky, coast, airship
     ASSERT_EQ(level.GetActiveColliders().size(), size_t{11});
     EXPECT_EQ(CountNamedEntities(host.world, "Platformer_CheckpointBeacon"), size_t{3});
-    EXPECT_EQ(level0Entities, hostAndCamera + size_t{11} + sharedScenery + size_t{3});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Deck"), size_t{10});
+    EXPECT_EQ(level0Entities, hostAndCamera + size_t{11} + sharedScenery + size_t{3} + courierAndBackdrop + size_t{10});
 
     // Unlock level 1 via 3-star completion of level 0
     level.CompleteLevel(10.0f, 0);
@@ -440,7 +442,9 @@ TEST(Wave5PublicSdkPlatformer_LevelFlowSwitchReplacesKitWithoutLeak)
     EXPECT_EQ(CountNamedEntities(host.world, "Platformer_CheckpointBeacon"), size_t{2});
     EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SkyIsland"), size_t{5});
     EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SkySpring"), size_t{2});
-    EXPECT_EQ(host.world.GetEntityCount(), hostAndCamera + size_t{9} + sharedScenery + size_t{2});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Deck"), size_t{9});
+    EXPECT_EQ(host.world.GetEntityCount(),
+              hostAndCamera + size_t{9} + sharedScenery + size_t{2} + courierAndBackdrop + size_t{9});
     EXPECT_EQ(CountNamedEntities(host.world, "Platformer_MainCamera"), size_t{1});
     EXPECT_EQ(CountNamedEntities(host.world, "Platformer_GoalFlag"), size_t{1});
 
@@ -678,9 +682,13 @@ TEST(Wave5PublicSdkPlatformer_EngineSystemsSaveAndLoadRoundTripViaISaveService)
         level.CompleteLevel(50.0f, 0);
 
         PlatformerEngineSystems engineSystems;
-        const PlatformerProgressSystems progress{&level, &collectibles, &checkpoints, &player};
+        const PlatformerProgressSystems progress{&level, &collectibles, &checkpoints, &player, &flow};
         ASSERT_TRUE(engineSystems.Initialize(&host.context, progress));
+        const auto beforeSave = host.world.GetEntityCount();
         ASSERT_TRUE(engineSystems.SaveProgress("w5_sdk15_slot"));
+        EXPECT_EQ(host.world.GetEntityCount(), beforeSave);
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Courier"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Star"), size_t{2});
 
         engineSystems.Shutdown();
         hazards.Shutdown();
@@ -708,7 +716,7 @@ TEST(Wave5PublicSdkPlatformer_EngineSystemsSaveAndLoadRoundTripViaISaveService)
         EXPECT_FALSE(level.LoadLevel(1)); // Locked before loading save
 
         PlatformerEngineSystems engineSystems;
-        const PlatformerProgressSystems progress{&level, &collectibles, &checkpoints, &player};
+        const PlatformerProgressSystems progress{&level, &collectibles, &checkpoints, &player, &flow};
         ASSERT_TRUE(engineSystems.Initialize(&host.context, progress));
         ASSERT_TRUE(engineSystems.LoadProgress("w5_sdk15_slot"));
 
@@ -718,6 +726,17 @@ TEST(Wave5PublicSdkPlatformer_EngineSystemsSaveAndLoadRoundTripViaISaveService)
         EXPECT_EQ(checkpoints.GetActivatedCount(), size_t{1});
         // 8 demo coins minus collected coins = remaining staged coin meshes in World
         EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Coin"), static_cast<size_t>(8 - savedCoins));
+        // Repeated loads must leave one live, movable generation of props, plus the host sentinel.
+        ASSERT_TRUE(engineSystems.LoadProgress("w5_sdk15_slot"));
+        flow.StepFrame(1.0f / 60.0f);
+        EXPECT_EQ(CountNamedEntities(host.world, "Host_Sentinel"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Courier"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_MainCamera"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Coin"), static_cast<size_t>(8 - savedCoins));
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Star"), size_t{2});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SpikeTile"), size_t{80});
+        ASSERT_EQ(collectibles.CheckCollection(48, 5, 0, false).size(), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Key"), size_t{0});
         EXPECT_TRUE(level.LoadLevel(1)); // Unlocked by restored stars
 
         engineSystems.Shutdown();
@@ -830,6 +849,441 @@ TEST(Wave5PublicSdkPlatformer_LiveWorldSessionRejectsRecycledEntityIdAfterInPlac
     {
         EXPECT_TRUE(host.world.GetRegistry().valid(unrelatedReplacement));
     }
+}
+
+TEST(Wave16Platformer_CourierAndLandingTrackTheLiveWorld)
+{
+    LivePlatformerHost host;
+    PlatformerLevelSystem level;
+    PlatformerCheckpointSystem checkpoints;
+    PlatformerPlayerController player;
+    PlatformerCollectibleSystem collectibles;
+    PlatformerHazardSystem hazards;
+    ASSERT_TRUE(level.Initialize(&host.context));
+    ASSERT_TRUE(checkpoints.Initialize(&host.context));
+    ASSERT_TRUE(player.Initialize(&host.context, &checkpoints, &level));
+    ASSERT_TRUE(collectibles.Initialize(&host.context));
+    ASSERT_TRUE(hazards.Initialize(&host.context));
+    player.SetExternalInputDriven(true);
+    constexpr float dt = 1.0f / 60.0f;
+    {
+        PlatformerLevelFlow flow(level, player, collectibles, hazards, checkpoints);
+        ASSERT_TRUE(flow.StartLevel(0));
+        EXPECT_EQ(CountMeshAssetProps(host.world, "Assets/Models/Platformer/Quay/rill.obj"), size_t{1});
+        EXPECT_EQ(CountMeshAssetProps(host.world, "Assets/Models/Platformer/Quay/boot.obj"), size_t{2});
+        const auto body = FindNamedEntity(host.world, "Platformer_Courier");
+        const auto marker = FindNamedEntity(host.world, "Platformer_Landing");
+        const auto nearBoot = FindNamedEntity(host.world, "Platformer_NearBoot");
+        const auto farBoot = FindNamedEntity(host.world, "Platformer_FarBoot");
+        ASSERT_TRUE(body != entt::null && marker != entt::null && nearBoot != entt::null && farBoot != entt::null);
+        ASSERT_TRUE(host.world.GetComponent<MeshRenderer>(marker) != nullptr);
+        EXPECT_TRUE(host.world.GetComponent<MeshRenderer>(marker)->visible);
+        EXPECT_NEAR(host.world.GetComponent<Transform>(marker)->position.y, 0.021f, 1e-4f);
+        EXPECT_NEAR(host.world.GetComponent<Transform>(body)->position.y, player.GetPlayerPosition().y + 0.018f, 1e-4f);
+
+        player.SetMovementInput(-1.0f);
+        flow.StepFixed(dt);
+        flow.StepFrame(dt);
+        EXPECT_NEAR(host.world.GetComponent<Transform>(body)->rotation.y, 180.0f, 1e-4f);
+        EXPECT_NEAR(host.world.GetComponent<Transform>(body)->position.x, player.GetPlayerPosition().x, 1e-4f);
+        const float left = host.world.GetComponent<Transform>(nearBoot)->rotation.z;
+        EXPECT_GT(std::abs(left), 10.0f);
+        EXPECT_NEAR(left, -host.world.GetComponent<Transform>(farBoot)->rotation.z, 1e-4f);
+
+        // Collision permits a narrow foot overhang. The landing cue must remain entirely on the deck.
+        player.SetMovementInput(0.0f);
+        for (const float side : {-1.0f, 1.0f})
+        {
+            checkpoints.SetLevelSpawn(5.2f * side, 0.0f, 2.2f * side);
+            player.Respawn();
+            flow.StepFixed(dt);
+            flow.StepFrame(dt);
+            ASSERT_TRUE(player.IsGrounded());
+            EXPECT_TRUE(host.world.GetComponent<MeshRenderer>(marker)->visible);
+            const auto* contact = host.world.GetComponent<Transform>(marker);
+            ASSERT_TRUE(contact != nullptr);
+            EXPECT_NEAR(contact->position.x * side + 0.49f * contact->scale.x, 5.0f, 1e-4f);
+            EXPECT_NEAR(contact->position.z * side + 0.49f * contact->scale.z, 2.0f, 1e-4f);
+        }
+        checkpoints.SetLevelSpawn(5.2f, 0.0f, 0.0f);
+        player.Respawn();
+        flow.StepFixed(dt);
+        flow.StepFrame(dt);
+        EXPECT_TRUE(player.IsGrounded());
+        EXPECT_TRUE(host.world.GetComponent<MeshRenderer>(marker)->visible);
+        checkpoints.SetLevelSpawn(5.41f, 0.0f, 0.0f);
+        player.Respawn();
+        flow.StepFixed(dt);
+        flow.StepFrame(dt);
+        EXPECT_FALSE(player.IsGrounded());
+        EXPECT_FALSE(host.world.GetComponent<MeshRenderer>(marker)->visible);
+
+        // Deliberately use the void between the first two colliders.
+        checkpoints.SetLevelSpawn(8.0f, 3.0f, 0.0f);
+        player.Respawn();
+        flow.StepFrame(dt);
+        EXPECT_FALSE(host.world.GetComponent<MeshRenderer>(marker)->visible);
+        auto* scene = host.context.GetTemplateSceneService();
+        ASSERT_TRUE(scene != nullptr);
+        const auto session = scene->OpenLiveWorldSession("CameraOwner");
+        ASSERT_NE(session, Spark::InvalidTemplateSceneSession);
+        const auto camera =
+            scene->CreateMainCamera(session, "HostCamera", {2, 3, -12, 0, 0, 0, 1, 1, 1}, 55, 0.1f, 200);
+        ASSERT_NE(camera, Spark::InvalidTemplateEntity);
+        checkpoints.SetLevelSpawn(12.0f, 3.0f, 0.0f);
+        player.Respawn();
+        flow.StepFrame(dt);
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_MainCamera"), size_t{0});
+        EXPECT_TRUE(scene->HasCamera(session, camera));
+        EXPECT_TRUE(host.world.GetComponent<MeshRenderer>(marker)->visible);
+        EXPECT_NEAR(host.world.GetComponent<Transform>(marker)->position.y, 2.021f, 1e-4f);
+        EXPECT_NEAR(host.world.GetComponent<Transform>(body)->position.x, 12.0f, 1e-4f);
+        ASSERT_TRUE(scene->DestroyOwnedEntity(session, camera));
+        scene->CloseSession(session);
+        flow.StepFrame(dt);
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_MainCamera"), size_t{1});
+
+        // In-place replacement preserves the World pointer but invalidates old session ownership.
+        host.world.GetRegistry().clear();
+        host.sentinel = host.world.CreateEntity("RestoredHost");
+        flow.StepFrame(dt);
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Courier"), size_t{1});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Coin"), size_t{8});
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SpikeTile"), size_t{80});
+        const auto restoredCount = host.world.GetEntityCount();
+        flow.StepFrame(dt);
+        EXPECT_EQ(host.world.GetEntityCount(), restoredCount);
+    }
+    hazards.Shutdown();
+    collectibles.Shutdown();
+    player.Shutdown();
+    checkpoints.Shutdown();
+    level.Shutdown();
+    EXPECT_EQ(host.world.GetEntityCount(), size_t{1});
+    EXPECT_TRUE(host.world.GetRegistry().valid(host.sentinel));
+}
+
+TEST(Wave16Platformer_DemotedCameraRecoversAndSameNameHostKeepsControl)
+{
+    LivePlatformerHost host;
+    PlatformerLevelSystem level;
+    PlatformerCheckpointSystem checkpoints;
+    PlatformerPlayerController player;
+    PlatformerCollectibleSystem collectibles;
+    PlatformerHazardSystem hazards;
+    ASSERT_TRUE(level.Initialize(&host.context));
+    ASSERT_TRUE(checkpoints.Initialize(&host.context));
+    ASSERT_TRUE(player.Initialize(&host.context, &checkpoints, &level));
+    ASSERT_TRUE(collectibles.Initialize(nullptr));
+    ASSERT_TRUE(hazards.Initialize(nullptr));
+    player.SetExternalInputDriven(true);
+    constexpr float dt = 1.0f / 60.0f;
+    EntityID observer = entt::null;
+    {
+        PlatformerLevelFlow flow(level, player, collectibles, hazards, checkpoints);
+        ASSERT_TRUE(flow.StartLevel(0));
+        const auto original = FindNamedEntity(host.world, "Platformer_MainCamera");
+        ASSERT_TRUE(original != entt::null);
+        auto* camera = host.world.GetComponent<Camera>(original);
+        ASSERT_TRUE(camera != nullptr && camera->isMainCamera);
+        camera->isMainCamera = false;
+
+        flow.StepFrame(dt);
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_MainCamera"), size_t{1});
+        const auto restored = FindNamedEntity(host.world, "Platformer_MainCamera");
+        ASSERT_TRUE(restored != entt::null);
+        const auto* main = host.world.GetComponent<Camera>(restored);
+        ASSERT_TRUE(main != nullptr && main->isMainCamera);
+        checkpoints.SetLevelSpawn(3.0f, 1.0f, 0.0f);
+        player.Respawn();
+        flow.StepFrame(dt);
+        ASSERT_TRUE(host.world.GetRegistry().valid(restored));
+        const auto* view = host.world.GetComponent<Transform>(restored);
+        ASSERT_TRUE(view != nullptr);
+        EXPECT_NEAR(view->position.x, player.GetPlayerPosition().x + 3.9f, 0.001f);
+
+        // An externally restored camera may share the label but carries no session ownership.
+        observer = host.world.CreateEntity("Platformer_MainCamera");
+        host.world.AddComponent<Transform>(observer, Transform{{91, 22, -31}, {}, {1, 1, 1}});
+        host.world.AddComponent<Camera>(observer, Camera{73.0f, 0.1f, 500.0f, true});
+        flow.StepFrame(dt);
+        EXPECT_EQ(CountNamedEntities(host.world, "Platformer_MainCamera"), size_t{1});
+        ASSERT_TRUE(host.world.GetRegistry().valid(observer));
+        EXPECT_FALSE(host.world.GetRegistry().valid(restored));
+        const auto* hostView = host.world.GetComponent<Transform>(observer);
+        ASSERT_TRUE(hostView != nullptr);
+        EXPECT_EQ(hostView->position.x, 91.0f);
+        const auto* hostCamera = host.world.GetComponent<Camera>(observer);
+        ASSERT_TRUE(hostCamera != nullptr && hostCamera->isMainCamera);
+        EXPECT_EQ(hostCamera->fov, 73.0f);
+    }
+    hazards.Shutdown();
+    collectibles.Shutdown();
+    player.Shutdown();
+    checkpoints.Shutdown();
+    level.Shutdown();
+    EXPECT_EQ(host.world.GetEntityCount(), size_t{2});
+    EXPECT_TRUE(host.world.GetRegistry().valid(observer));
+    EXPECT_TRUE(host.world.GetRegistry().valid(host.sentinel));
+}
+
+TEST(Wave16Platformer_DeckVisibilityTracksTheDisappearingCollider)
+{
+    LivePlatformerHost host;
+    PlatformerLevelSystem level;
+    PlatformerCheckpointSystem checkpoints;
+    PlatformerPlayerController player;
+    PlatformerCollectibleSystem collectibles;
+    PlatformerHazardSystem hazards;
+    ASSERT_TRUE(level.Initialize(&host.context));
+    ASSERT_TRUE(checkpoints.Initialize(&host.context));
+    ASSERT_TRUE(player.Initialize(nullptr, &checkpoints, &level));
+    ASSERT_TRUE(collectibles.Initialize(nullptr));
+    ASSERT_TRUE(hazards.Initialize(nullptr));
+    PlatformerLevelFlow flow(level, player, collectibles, hazards, checkpoints);
+    ASSERT_TRUE(flow.StartLevel(0));
+    level.CompleteLevel(10.0f, 0);
+    ASSERT_TRUE(flow.StartLevel(1));
+    EntityID deck = entt::null;
+    for (const auto entity : host.world.GetEntitiesWith<NameComponent, Transform>())
+    {
+        if (host.world.GetComponent<NameComponent>(entity)->name == "Platformer_Deck" &&
+            std::abs(host.world.GetComponent<Transform>(entity)->position.x - 35.0f) < 1e-4f)
+        {
+            deck = entity;
+        }
+    }
+    ASSERT_TRUE(deck != entt::null);
+    ASSERT_TRUE(host.world.GetComponent<MeshRenderer>(deck) != nullptr);
+    EXPECT_TRUE(host.world.GetComponent<MeshRenderer>(deck)->visible);
+    for (int i = 0; i < 9; ++i)
+    {
+        flow.StepFixed(0.25f);
+    }
+    EXPECT_FALSE(level.GetActiveColliders().at(3).solid);
+    EXPECT_FALSE(host.world.GetComponent<MeshRenderer>(deck)->visible);
+    for (int i = 0; i < 6; ++i)
+    {
+        flow.StepFixed(0.25f);
+    }
+    EXPECT_TRUE(level.GetActiveColliders().at(3).solid);
+    EXPECT_TRUE(host.world.GetComponent<MeshRenderer>(deck)->visible);
+}
+
+TEST(Wave16Platformer_PickupVisualsRemainBoundToProgress)
+{
+    LivePlatformerHost host;
+    PlatformerCollectibleSystem pickups;
+    ASSERT_TRUE(pickups.Initialize(&host.context));
+    const auto before = pickups.CaptureProgress();
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Opal"), size_t{2});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Star"), size_t{3});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Flight"), size_t{3});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Key"), size_t{1});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Heart"), size_t{1});
+    ASSERT_EQ(pickups.CheckCollection(48, 5, 0, false).size(), size_t{1});
+    ASSERT_EQ(pickups.CheckCollection(40, 1, 0, false).size(), size_t{1});
+    ASSERT_EQ(pickups.CheckCollection(55, 14, 0, false).size(), size_t{1});
+    ASSERT_EQ(pickups.CheckCollection(30, 8, 0, false).size(), size_t{1});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Key"), size_t{0});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Flight"), size_t{2});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Opal"), size_t{1});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Star"), size_t{2});
+    const auto after = pickups.CaptureProgress();
+    ASSERT_TRUE(pickups.RestoreProgress(before));
+    ASSERT_TRUE(pickups.RestoreProgress(before));
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Key"), size_t{1});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Flight"), size_t{3});
+    ASSERT_TRUE(pickups.RestoreProgress(after));
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Key"), size_t{0});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Flight"), size_t{2});
+    pickups.Shutdown();
+    EXPECT_EQ(host.world.GetEntityCount(), size_t{1});
+}
+
+TEST(Wave16Platformer_MovingHazardsMatchDamageAndExpire)
+{
+    LivePlatformerHost host;
+    PlatformerHazardSystem hazards;
+    ASSERT_TRUE(hazards.Initialize(&host.context));
+    const auto blade = FindNamedEntity(host.world, "Platformer_Blade");
+    const auto press = FindNamedEntity(host.world, "Platformer_Press");
+    const auto beam = FindNamedEntity(host.world, "Platformer_Beam");
+    ASSERT_TRUE(blade != entt::null && press != entt::null && beam != entt::null);
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Launcher"), size_t{1});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Updraft"), size_t{1});
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Lava"), size_t{1});
+    float dx = 0, dy = 0;
+    EXPECT_TRUE(host.world.GetComponent<MeshRenderer>(beam)->visible);
+    EXPECT_GT(hazards.CheckHazardCollision(60, 8, 0, dx, dy), 0);
+    hazards.Update(0.25f);
+    const auto* saw = host.world.GetComponent<Transform>(blade);
+    ASSERT_TRUE(saw != nullptr);
+    EXPECT_NEAR(saw->position.x, 56.0f, 1e-4f);
+    EXPECT_NEAR(saw->scale.x, 1.5f, 1e-4f);
+    EXPECT_GT(std::abs(saw->rotation.z), 0.1f);
+    EXPECT_GT(hazards.CheckHazardCollision(saw->position.x, saw->position.y, 0, dx, dy), 0);
+    EXPECT_NEAR(host.world.GetComponent<Transform>(press)->position.y, 13.0f, 1e-4f);
+    for (int i = 0; i < 9; ++i)
+    {
+        hazards.Update(0.25f);
+    }
+    EXPECT_FALSE(host.world.GetComponent<MeshRenderer>(beam)->visible);
+    EXPECT_EQ(hazards.CheckHazardCollision(60, 8, 0, dx, dy), 0);
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_Shot"), size_t{1});
+    const auto shot = FindNamedEntity(host.world, "Platformer_Shot");
+    ASSERT_TRUE(shot != entt::null);
+    const auto* projectile = host.world.GetComponent<Transform>(shot);
+    ASSERT_TRUE(projectile != nullptr);
+    EXPECT_NEAR(projectile->position.x, 47.0f, 1e-4f);
+    EXPECT_NEAR(projectile->scale.x, 0.3f, 1e-4f);
+    EXPECT_GT(hazards.CheckHazardCollision(47, 5, 0, dx, dy), 0);
+    for (int i = 0; i < 19; ++i)
+    {
+        hazards.Update(0.25f);
+    }
+    // At 7.25 seconds the first shot has expired. The second is the only active shot.
+    ASSERT_EQ(CountNamedEntities(host.world, "Platformer_Shot"), size_t{1});
+    EXPECT_NEAR(host.world.GetComponent<Transform>(FindNamedEntity(host.world, "Platformer_Shot"))->position.x, 65.0f,
+                1e-4f);
+    EXPECT_TRUE(host.world.GetComponent<MeshRenderer>(beam)->visible);
+    hazards.Shutdown();
+    EXPECT_EQ(host.world.GetEntityCount(), size_t{1});
+    EXPECT_TRUE(host.world.GetRegistry().valid(host.sentinel));
+}
+
+TEST(Wave16Platformer_HeadlessTransitionReleasesViewsAndPreservesSimulation)
+{
+    struct ToggleContext final : EngineContext
+    {
+        bool headless = false;
+        bool IsHeadless() const override { return headless; }
+    };
+    World world;
+    ToggleContext context;
+    context.SetWorld(&world);
+    const auto sentinel = world.CreateEntity("HeadlessHost");
+    PlatformerLevelSystem level;
+    PlatformerCheckpointSystem checkpoints;
+    PlatformerPlayerController player;
+    PlatformerCollectibleSystem collectibles;
+    PlatformerHazardSystem hazards;
+    ASSERT_TRUE(level.Initialize(&context));
+    ASSERT_TRUE(checkpoints.Initialize(&context));
+    ASSERT_TRUE(player.Initialize(&context, &checkpoints, &level));
+    ASSERT_TRUE(collectibles.Initialize(&context));
+    ASSERT_TRUE(hazards.Initialize(&context));
+    constexpr float dt = 1.0f / 60.0f;
+    {
+        PlatformerLevelFlow flow(level, player, collectibles, hazards, checkpoints);
+        ASSERT_TRUE(flow.StartLevel(0));
+        ASSERT_EQ(collectibles.CheckCollection(48, 5, 0, false).size(), size_t{1});
+        const auto visibleCount = world.GetEntityCount();
+        ASSERT_TRUE(visibleCount > 1);
+        const auto stageCount = flow.GetLiveKitPropCount();
+        ASSERT_TRUE(stageCount > 0);
+        for (bool fixedFirst : {false, true})
+        {
+            const float time = level.GetLevelTimer();
+            context.headless = true;
+            if (fixedFirst)
+            {
+                flow.StepFixed(dt);
+            }
+            else
+            {
+                flow.StepFrame(dt);
+            }
+            EXPECT_EQ(world.GetEntityCount(), size_t{1});
+            EXPECT_EQ(flow.GetLiveKitPropCount(), size_t{0});
+            EXPECT_TRUE(world.GetRegistry().valid(sentinel));
+            flow.StepFrame(dt);
+            EXPECT_GT(level.GetLevelTimer(), time);
+            EXPECT_EQ(world.GetEntityCount(), size_t{1});
+            context.headless = false;
+            flow.StepFrame(dt);
+            EXPECT_EQ(world.GetEntityCount(), visibleCount);
+            EXPECT_EQ(flow.GetLiveKitPropCount(), stageCount);
+            EXPECT_EQ(CountNamedEntities(world, "Platformer_MainCamera"), size_t{1});
+            EXPECT_EQ(CountNamedEntities(world, "Platformer_Courier"), size_t{1});
+            EXPECT_EQ(CountNamedEntities(world, "Platformer_SpikeTile"), size_t{80});
+            EXPECT_EQ(CountNamedEntities(world, "Platformer_Key"), size_t{0});
+        }
+    }
+    hazards.Shutdown();
+    collectibles.Shutdown();
+    player.Shutdown();
+    checkpoints.Shutdown();
+    level.Shutdown();
+    EXPECT_EQ(world.GetEntityCount(), size_t{1});
+    EXPECT_TRUE(world.GetRegistry().valid(sentinel));
+    context.SetWorld(nullptr);
+}
+
+TEST(Wave16Platformer_RuntimeSpikeTilesMatchDamageAndActivation)
+{
+    LivePlatformerHost host;
+    PlatformerHazardSystem hazards;
+    ASSERT_TRUE(hazards.Initialize(&host.context));
+    ASSERT_EQ(CountNamedEntities(host.world, "Platformer_SpikeTile"), size_t{80});
+    HazardInstance trap{};
+    trap.type = HazardType::Spikes;
+    trap.posX = 150.0f;
+    trap.posY = 7.0f;
+    trap.posZ = -2.0f;
+    trap.width = 2.0f;
+    trap.height = 1.28f;
+    trap.depth = 1.0f;
+    trap.damage = 2;
+    trap.active = true;
+    const auto activeId = hazards.AddHazard(trap);
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SpikeTile"), size_t{82});
+    trap.posX = 180.0f;
+    trap.active = false;
+    const auto inactiveId = hazards.AddHazard(trap);
+    EXPECT_NE(activeId, inactiveId);
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SpikeTile"), size_t{84});
+    float dx = 0.0f, dy = 0.0f;
+    EXPECT_EQ(hazards.CheckHazardCollision(150, 7, -2, dx, dy), 2);
+    EXPECT_EQ(hazards.CheckHazardCollision(180, 7, -2, dx, dy), 0);
+
+    // Subsequent syncs must neither create duplicate tiles nor reactivate hidden ones.
+    for (int step = 0; step < 3; ++step)
+    {
+        hazards.Update(1.0f / 60.0f);
+    }
+    EXPECT_EQ(CountNamedEntities(host.world, "Platformer_SpikeTile"), size_t{84});
+    int visible = 0;
+    int hidden = 0;
+    for (const auto id : host.world.GetEntitiesWith<NameComponent, Transform, MeshRenderer>())
+    {
+        const auto* pose = host.world.GetComponent<Transform>(id);
+        if (host.world.GetComponent<NameComponent>(id)->name != "Platformer_SpikeTile" || pose->position.x < 100)
+        {
+            continue;
+        }
+        const bool active = pose->position.x < 165;
+        const float centerX = active ? 150.0f : 180.0f;
+        EXPECT_NEAR(std::abs(pose->position.x - centerX), 0.5f, 1e-4f);
+        EXPECT_NEAR(pose->position.y, 6.36f, 1e-4f);
+        EXPECT_NEAR(pose->position.z, -2.0f, 1e-4f);
+        EXPECT_NEAR(pose->scale.y, 2.0f, 1e-4f);
+        const bool drawn = host.world.GetComponent<MeshRenderer>(id)->visible;
+        EXPECT_EQ(drawn, active);
+        if (drawn)
+        {
+            ++visible;
+        }
+        else
+        {
+            ++hidden;
+        }
+    }
+    EXPECT_EQ(visible, 2);
+    EXPECT_EQ(hidden, 2);
+    hazards.Shutdown();
+    EXPECT_EQ(host.world.GetEntityCount(), size_t{1});
+    EXPECT_TRUE(host.world.GetRegistry().valid(host.sentinel));
 }
 
 #endif // SPARK_TEST_HAS_IMGUI

@@ -1,0 +1,211 @@
+# Kestrel Quay | solid faceted diffuse palette
+
+newmtl Kq_cream
+Kd 1 0.9529412 0.8039216
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_hazefoam
+Kd 0.5607843 0.8901961 0.7921569
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_hill
+Kd 0.4078431 0.5333333 0.5803922
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_hillfog
+Kd 0.6745098 0.7058824 0.6588235
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_hillsun
+Kd 0.6509804 0.6039216 0.5254902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light0
+Kd 0.9529412 0.7647059 0.5607843
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light1
+Kd 0.8823529 0.7686275 0.6
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light10
+Kd 0.3686275 0.6901961 0.8
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light11
+Kd 0.3411765 0.654902 0.7960784
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light12
+Kd 0.3137255 0.6196078 0.7882353
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light13
+Kd 0.2862745 0.5882353 0.7803922
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light14
+Kd 0.2588235 0.5529412 0.772549
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light2
+Kd 0.8078431 0.772549 0.6352941
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light3
+Kd 0.7372549 0.7764706 0.6745098
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light4
+Kd 0.6666667 0.7803922 0.7098039
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light5
+Kd 0.5960784 0.7843137 0.7490196
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light6
+Kd 0.5215686 0.7882353 0.7843137
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light7
+Kd 0.4509804 0.7921569 0.8235294
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light8
+Kd 0.4235294 0.7568627 0.8156863
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_light9
+Kd 0.3960784 0.7254902 0.8078431
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_nearrock
+Kd 0.1333333 0.2705882 0.4
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_nearshade
+Kd 0.1137255 0.2078431 0.3019608
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_puff
+Kd 0.9882353 0.8823529 0.7137255
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_reef
+Kd 0.1960784 0.4039216 0.5215686
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_sand
+Kd 0.9882353 0.8588235 0.6431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_sea
+Kd 0.1333333 0.4117647 0.5058824
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_sea2
+Kd 0.1254902 0.545098 0.5764706
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_sea3
+Kd 0.2313725 0.6705882 0.6980392
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_skyhigh
+Kd 0.2588235 0.5529412 0.772549
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_whitecap
+Kd 0.9176471 0.9333333 0.8509804
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

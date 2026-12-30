@@ -1,0 +1,7 @@
+newmtl Glen_chalkblue
+Kd 0.862745 1.000000 1.000000
+illum 2
+
+newmtl Glen_gold
+Kd 0.968627 0.701961 0.282353
+illum 2

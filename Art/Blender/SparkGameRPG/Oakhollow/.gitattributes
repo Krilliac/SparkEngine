@@ -1,0 +1,5 @@
+# Provenance digests include the exact checked-in script bytes.
+*.py text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.blend binary

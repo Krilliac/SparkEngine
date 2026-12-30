@@ -190,7 +190,7 @@ bool SparkGameRPGModule::OnLoad(Spark::IEngineContext* context)
         return false;
     }
 
-    m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(), m_demoSession->IsInCombat(), m_npcSystem.get());
+    m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
 
     RegisterConsoleCommands();
 
@@ -311,7 +311,7 @@ void SparkGameRPGModule::OnUpdate(float deltaTime)
         m_questAutopilot->Step(*m_demoSession);
     }
     m_npcSystem->Update(clampedDelta);
-    m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(), m_demoSession->IsInCombat(), m_npcSystem.get());
+    m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
 }
 
 void SparkGameRPGModule::OnFixedUpdate(float fixedDeltaTime)
@@ -353,13 +353,7 @@ void SparkGameRPGModule::OnImGui()
     if (!m_initialized)
         return;
 
-    m_worldSetup->RenderDebugUI();
-    m_demoSession->RenderDebugUI();
-    m_characterSystem->RenderDebugUI();
-    m_combatSystem->RenderDebugUI();
-    m_gameplayBridge->RenderDebugUI();
-    m_inventorySystem->RenderDebugUI();
-    m_npcSystem->RenderDebugUI();
+    m_demoSession->RenderDebugUI(m_gameplayBridge.get());
 }
 
 void SparkGameRPGModule::RegisterConsoleCommands()
@@ -545,8 +539,7 @@ void SparkGameRPGModule::RegisterConsoleCommands()
                         const std::string result = m_engineSystems->SaveGame(slot, m_demoSession->SerializeState());
                         if (m_worldSetup && m_demoSession)
                         {
-                            m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(),
-                                                            m_demoSession->IsInCombat(), m_npcSystem.get());
+                            m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
                         }
                         return result;
                     });
@@ -571,15 +564,13 @@ void SparkGameRPGModule::RegisterConsoleCommands()
                         {
                             if (m_worldSetup && m_demoSession)
                             {
-                                m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(),
-                                                                m_demoSession->IsInCombat(), m_npcSystem.get());
+                                m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
                             }
                             return "RPG demo restore failed after validated world load: " + slot;
                         }
                         if (m_worldSetup && m_demoSession)
                         {
-                            m_worldSetup->SyncShowcaseScene(m_demoSession->GetCurrentAreaId(),
-                                                            m_demoSession->IsInCombat(), m_npcSystem.get());
+                            m_worldSetup->SyncShowcaseScene(*m_demoSession, *m_npcSystem);
                         }
                         return result;
                     });

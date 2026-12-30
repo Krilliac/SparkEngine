@@ -4,6 +4,7 @@
  */
 
 #include "RPGDemoSession.h"
+#include "RPGGameplayBridge.h"
 
 #include "Character/RPGCharacterSystem.h"
 #include "Combat/RPGCombatSystem.h"
@@ -41,6 +42,18 @@ namespace RPG
         float RpgPx(float logical)
         {
             return logical * RpgUiScale();
+        }
+
+        // Only share a row when the next control fits at the active font size.
+        void JoinIfFits(const char* label, bool button = true)
+        {
+            const auto& style = ImGui::GetStyle();
+            const float width = ImGui::CalcTextSize(label).x + (button ? 2.0f * style.FramePadding.x : 0.0f);
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right)
+            {
+                ImGui::SameLine();
+            }
         }
 
         const char* ClassLabel(CharacterClass cls)
@@ -93,7 +106,7 @@ namespace RPG
     } // namespace
 #endif
 
-    void RPGDemoSession::RenderDebugUI()
+    void RPGDemoSession::RenderDebugUI([[maybe_unused]] RPGGameplayBridge* bridge)
     {
 #ifdef SPARK_HAS_IMGUI
         using Spark::Ui::Sdk::UiRole;
@@ -103,11 +116,13 @@ namespace RPG
         {
             ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + RpgPx(16.0f), vp->WorkPos.y + RpgPx(16.0f)),
                                     ImGuiCond_FirstUseEver);
-            const ImVec2 initSz(RpgPx(510.0f), RpgPx(600.0f));
+            const float margin = RpgPx(32.0f);
+            const ImVec2 initSz(std::clamp(vp->WorkSize.x - margin, 1.0f, RpgPx(510.0f)),
+                                std::clamp(vp->WorkSize.y - margin, 1.0f, RpgPx(492.0f)));
             ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
         }
 
-        if (!ImGui::Begin("Oakhollow Adventure — RPG HUD"))
+        if (!ImGui::Begin("Oakhollow Adventure - RPG HUD"))
         {
             ImGui::End();
             return;
@@ -133,14 +148,20 @@ namespace RPG
         const ImVec4 manaCol =
             ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Info, Spark::Ui::Sdk::kFallbackSuccess));
 
+        ImGui::PushTextWrapPos(0.0f);
         // --- Character Header & Vitals ---
         ImGui::TextColored(accentCol, "%s  |  %s Lv%d", character->name.c_str(), ClassLabel(character->classId),
                            character->level);
-        ImGui::SameLine();
-        ImGui::Text("  Gold: %d g  |  Area: %s %s", m_playerInventory.currency, area->name.c_str(),
-                    area->isSafeZone ? "[SAFE]" : "[WILDERNESS]");
+        const std::string region = "Gold: " + std::to_string(m_playerInventory.currency) +
+                                   " g  |  Area: " + area->name + (area->isSafeZone ? " [SAFE]" : " [WILDERNESS]");
+        JoinIfFits(region.c_str(), false);
+        ImGui::TextUnformatted(region.c_str());
 
-        const ImVec2 barSz(RpgPx(220.0f), RpgPx(16.0f));
+        const float available = ImGui::GetContentRegionAvail().x;
+        const float half = (available - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+        const float labelWidth = ImGui::CalcTextSize("Pack 100.0 / 100 kg").x;
+        const bool paired = half >= labelWidth + ImGui::GetStyle().FramePadding.x * 2.0f;
+        const ImVec2 barSz(paired ? half : available, std::max(RpgPx(16.0f), ImGui::GetTextLineHeight()));
         const float hpFrac = character->maxHealth > 0.0f
                                  ? std::clamp(character->currentHealth / character->maxHealth, 0.0f, 1.0f)
                                  : 0.0f;
@@ -150,7 +171,10 @@ namespace RPG
         ImGui::ProgressBar(hpFrac, barSz, hpTxt);
         ImGui::PopStyleColor();
 
-        ImGui::SameLine();
+        if (paired)
+        {
+            ImGui::SameLine();
+        }
         const float mpFrac =
             character->maxMana > 0.0f ? std::clamp(character->currentMana / character->maxMana, 0.0f, 1.0f) : 0.0f;
         char mpTxt[48];
@@ -167,7 +191,10 @@ namespace RPG
         char xpTxt[48];
         std::snprintf(xpTxt, sizeof(xpTxt), "XP %u / %u", character->xp, character->xpToNextLevel);
         ImGui::ProgressBar(xpFrac, barSz, xpTxt);
-        ImGui::SameLine();
+        if (paired)
+        {
+            ImGui::SameLine();
+        }
         const float carryWeight = m_inventory->GetTotalWeight(m_playerInventory);
         const float wtFrac = m_playerInventory.maxWeight > 0.0f
                                  ? std::clamp(carryWeight / m_playerInventory.maxWeight, 0.0f, 1.0f)
@@ -190,9 +217,9 @@ namespace RPG
             const float enemyMax = std::max(1.0f, m_activeEnemyMaxHealth);
             const float enemyFrac = std::clamp(m_activeEnemyHealth / enemyMax, 0.0f, 1.0f);
             char enemyHp[64];
-            std::snprintf(enemyHp, sizeof(enemyHp), "%s — %.0f / %.0f HP", m_activeEnemyName.c_str(),
+            std::snprintf(enemyHp, sizeof(enemyHp), "%s - %.0f / %.0f HP", m_activeEnemyName.c_str(),
                           m_activeEnemyHealth, enemyMax);
-            const ImVec2 enemyBarSz(RpgPx(360.0f), RpgPx(18.0f));
+            const ImVec2 enemyBarSz(available, std::max(RpgPx(18.0f), ImGui::GetTextLineHeight()));
             ImGui::PushStyleColor(ImGuiCol_PlotHistogram, errCol);
             ImGui::ProgressBar(enemyFrac, enemyBarSz, enemyHp);
             ImGui::PopStyleColor();
@@ -223,18 +250,18 @@ namespace RPG
                 }
                 if (abilityReady)
                     Spark::Ui::Sdk::PopSuccessButton();
-                ImGui::SameLine();
+                JoinIfFits("Weapon Strike");
             }
             if (ImGui::Button("Weapon Strike"))
             {
                 WeaponStrike();
             }
-            ImGui::SameLine();
+            JoinIfFits("Drink Potion");
             if (ImGui::Button("Drink Potion"))
             {
                 UseItem(1);
             }
-            ImGui::SameLine();
+            JoinIfFits("Flee");
             if (ImGui::Button("Flee"))
             {
                 Flee();
@@ -242,7 +269,7 @@ namespace RPG
         }
         else
         {
-            ImGui::TextColored(accentCol, "WORLD TRAVEL & ENCOUNTERS (%s — Lv%d)", area->name.c_str(),
+            ImGui::TextColored(accentCol, "WORLD TRAVEL & ENCOUNTERS (%s - Lv%d)", area->name.c_str(),
                                area->suggestedLevel);
             ImGui::TextDisabled("%s", area->description.c_str());
 
@@ -252,11 +279,13 @@ namespace RPG
                 const auto* destination = m_world->GetArea(connectedAreaId);
                 if (!destination)
                     continue;
-                if (idx > 0 && (idx % 2) != 0)
-                    ImGui::SameLine();
                 const std::string btn =
                     "Travel -> " + destination->name +
                     (destination->isSafeZone ? " [Safe]" : " [Lv" + std::to_string(destination->suggestedLevel) + "]");
+                if ((idx % 2) != 0)
+                {
+                    JoinIfFits(btn.c_str());
+                }
                 if (ImGui::Button(btn.c_str()))
                 {
                     Travel(connectedAreaId);
@@ -288,8 +317,9 @@ namespace RPG
                         }
                         if (npc->questId != 0)
                         {
-                            ImGui::SameLine();
-                            if (ImGui::SmallButton(("Accept Quest #" + std::to_string(npc->questId)).c_str()))
+                            const auto accept = "Accept Quest #" + std::to_string(npc->questId);
+                            JoinIfFits(accept.c_str());
+                            if (ImGui::SmallButton(accept.c_str()))
                             {
                                 m_lastAction = AcceptQuest(npc->questId);
                             }
@@ -314,7 +344,7 @@ namespace RPG
                 const auto snapshots = Spark::NativeDiagnostics::QuestCaptureEntityState(m_playerCharacterId);
                 if (snapshots.empty())
                 {
-                    ImGui::TextDisabled("No quests recorded yet — speak with NPCs in Oakhollow.");
+                    ImGui::TextDisabled("No quests recorded yet - speak with NPCs in Oakhollow.");
                 }
                 for (const auto& q : snapshots)
                 {
@@ -335,7 +365,7 @@ namespace RPG
                             char objOverlay[96];
                             std::snprintf(objOverlay, sizeof(objOverlay), "%s (%u/%u)",
                                           def->objectives[i].description.c_str(), cur, req);
-                            const ImVec2 qBarSz(RpgPx(320.0f), RpgPx(14.0f));
+                            const ImVec2 qBarSz(available, std::max(RpgPx(14.0f), ImGui::GetTextLineHeight()));
                             ImGui::ProgressBar(done ? 1.0f : frac, qBarSz, objOverlay);
                         }
                     }
@@ -347,26 +377,34 @@ namespace RPG
             {
                 ImGui::Text("Slots %zu / %d  |  Gold %d", m_playerInventory.slots.size(), m_playerInventory.maxSlots,
                             m_playerInventory.currency);
-                for (const auto& stack : m_playerInventory.slots)
+                uint32_t pendingItem = 0;
+                for (size_t slot = 0; slot < m_playerInventory.slots.size(); ++slot)
                 {
+                    const auto& stack = m_playerInventory.slots[slot];
                     if (stack.IsEmpty())
                         continue;
                     const RPGItemDef* item = m_inventory->GetItem(stack.itemDefId);
                     if (!item)
                         continue;
-                    ImGui::PushID(static_cast<int>(stack.itemDefId));
+                    ImGui::PushID(static_cast<int>(slot));
                     ImGui::BulletText("%s x%d [%s, %.1f kg]", item->name.c_str(), stack.count,
                                       RPGInventorySystem::GetRarityName(item->rarity),
                                       item->weight * static_cast<float>(stack.count));
                     if (item->isConsumable)
                     {
-                        ImGui::SameLine();
+                        JoinIfFits("Use");
                         if (ImGui::SmallButton("Use"))
                         {
-                            UseItem(item->id);
+                            pendingItem = item->id;
                         }
                     }
                     ImGui::PopID();
+                }
+
+                // Using the last item in a stack erases a slot. Finish drawing every row first.
+                if (pendingItem != 0)
+                {
+                    UseItem(pendingItem);
                 }
 
                 ImGui::Separator();
@@ -425,7 +463,7 @@ namespace RPG
                 for (size_t i = 0; i < classes.size(); ++i)
                 {
                     if (i > 0 && (i % 3) != 0)
-                        ImGui::SameLine();
+                        JoinIfFits(ClassLabel(classes[i]));
                     if (ImGui::SmallButton(ClassLabel(classes[i])))
                     {
                         Reset(classes[i]);
@@ -434,9 +472,31 @@ namespace RPG
                 ImGui::EndTabItem();
             }
 
+            // These controls submit bare trees. Keep them in this window instead of ImGui's fallback Debug window.
+            if (ImGui::BeginTabItem("Diagnostics"))
+            {
+                m_world->RenderDebugUI();
+                m_characters->RenderDebugUI();
+                if (m_combat)
+                {
+                    m_combat->RenderDebugUI();
+                }
+                if (bridge)
+                {
+                    bridge->RenderDebugUI();
+                }
+                m_inventory->RenderDebugUI();
+                if (m_npcs)
+                {
+                    m_npcs->RenderDebugUI();
+                }
+                ImGui::EndTabItem();
+            }
+
             ImGui::EndTabBar();
         }
 
+        ImGui::PopTextWrapPos();
         ImGui::End();
 #endif
     }

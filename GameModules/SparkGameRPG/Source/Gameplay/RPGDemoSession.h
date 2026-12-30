@@ -15,6 +15,7 @@ namespace RPG
 {
     class RPGCharacterSystem;
     class RPGCombatSystem;
+    class RPGGameplayBridge;
     class RPGNPCSystem;
     class RPGWorldSetup;
 
@@ -31,7 +32,7 @@ namespace RPG
         bool Initialize(RPGCharacterSystem* characters, RPGCombatSystem* combat, RPGInventorySystem* inventory,
                         RPGNPCSystem* npcs, RPGWorldSetup* world);
         void Shutdown();
-        void RenderDebugUI();
+        void RenderDebugUI(RPGGameplayBridge* bridge = nullptr);
 
         std::string Reset(CharacterClass characterClass = CharacterClass::Warrior);
         std::string Travel(uint32_t areaId);
@@ -53,6 +54,8 @@ namespace RPG
         [[nodiscard]] uint32_t GetCurrentAreaId() const { return m_currentAreaId; }
         [[nodiscard]] bool IsInCombat() const { return m_activeEncounterId != 0; }
         [[nodiscard]] const RPGInventoryData& GetPlayerInventory() const { return m_playerInventory; }
+        [[nodiscard]] uint32_t GetActiveEnemyId() const { return m_activeEnemyId; }
+        [[nodiscard]] uint32_t GetEquippedItemId(ItemSlot slot) const;
         [[nodiscard]] const std::string& GetActiveEnemyName() const { return m_activeEnemyName; }
         [[nodiscard]] float GetActiveEnemyHealth() const { return m_activeEnemyHealth; }
         [[nodiscard]] float GetActiveEnemyMaxHealth() const { return m_activeEnemyMaxHealth; }

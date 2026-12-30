@@ -374,7 +374,9 @@ namespace Racing
         auto* scenes = m_context->GetTemplateSceneService();
         if (m_cameraWorld &&
             (world != m_cameraWorld || !Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, m_cameraEntity, owner) ||
-             !Spark::NativeDiagnostics::WorldHasCamera(*world, m_cameraEntity)))
+             !Spark::NativeDiagnostics::WorldHasCamera(*world, m_cameraEntity) ||
+             // Foreign mains yielded above. A zero exclusion now tests whether our camera is still main.
+             !Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, 0)))
         {
             DestroyWorldCameraEntity();
         }

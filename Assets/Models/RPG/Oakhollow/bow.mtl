@@ -1,0 +1,7 @@
+newmtl Glen_flax
+Kd 1.000000 0.858824 0.494118
+illum 2
+
+newmtl Glen_grain
+Kd 0.611765 0.325490 0.250980
+illum 2

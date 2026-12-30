@@ -1,0 +1,440 @@
+{
+  "schema_version": 1,
+  "module": "SparkGamePlatformer",
+  "title": "Kestrel Quay",
+  "blender_version": "5.2.1 LTS",
+  "author_script": {
+    "path": "Art/Blender/SparkGamePlatformer/Quay/author_platformer_quay.py",
+    "sha256": "9a61f7e3504a141cb7464c8b7f9e0eb46f6975b1dcc8771383a0c52328416f70"
+  },
+  "blend": {
+    "path": "Art/Blender/SparkGamePlatformer/Quay/Quay.blend",
+    "sha256": "7276a7994d9f6c4b55fed435443d8d7edff1ed73a4921d3d71ddbe003ff23f1e"
+  },
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0"
+  },
+  "notes": "Original procedural models in metres. Spark uses Y up and a side camera looking down +Z. Existing Kit models appear only as context in the editable stage study.",
+  "assets": [
+    {
+      "name": "beam",
+      "triangles": 48,
+      "vertices": 32,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -0.5,
+          -0.5,
+          -0.5
+        ],
+        [
+          0.5,
+          0.5,
+          0.5
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/beam.obj",
+      "obj_sha256": "75d97314942f5e81e6aaa514eec6329fd383ac62f187a7c0c55105e8d2fa5823",
+      "mtl_path": "Assets/Models/Platformer/Quay/beam.mtl",
+      "mtl_sha256": "50d1f2a18c87bc82c69723f48521a07235a8193082d26e3adfcb746ca79177cf"
+    },
+    {
+      "name": "blade",
+      "triangles": 936,
+      "vertices": 512,
+      "material_ranges": 7,
+      "bounds": [
+        [
+          -0.9968017,
+          -0.9968017,
+          -0.24
+        ],
+        [
+          0.9968017,
+          0.9968017,
+          0.058
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/blade.obj",
+      "obj_sha256": "dc85fea3ea1ca99d21ecdd87d7bc227a6642db1ffe798827f9a6329e5bde7a35",
+      "mtl_path": "Assets/Models/Platformer/Quay/blade.mtl",
+      "mtl_sha256": "208980a8a8bafebf0f5a508bc9626a8a90af70fcaf6f3afb6bf05457d625d7f6"
+    },
+    {
+      "name": "boot",
+      "triangles": 260,
+      "vertices": 146,
+      "material_ranges": 6,
+      "bounds": [
+        [
+          -0.1225,
+          -0.44,
+          -0.1131757
+        ],
+        [
+          0.2225,
+          -0.025,
+          0.1131757
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/boot.obj",
+      "obj_sha256": "dbf30776b09b35b4cde3f90fc5420d10446af5d62c310d98f4b2f66409b9bfa6",
+      "mtl_path": "Assets/Models/Platformer/Quay/boot.mtl",
+      "mtl_sha256": "5346a5afee18f1ab9f53f7112cb0b6681c95719444e3c3e083611f873977d888"
+    },
+    {
+      "name": "brass_key",
+      "triangles": 428,
+      "vertices": 224,
+      "material_ranges": 4,
+      "bounds": [
+        [
+          -0.368,
+          -0.202,
+          -0.072
+        ],
+        [
+          0.415,
+          0.202,
+          0.072
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/brass_key.obj",
+      "obj_sha256": "cb99c11bfdd46ce0994d7b57e0afebcf0d20a691453cc8a156acb7a5944e93c7",
+      "mtl_path": "Assets/Models/Platformer/Quay/brass_key.mtl",
+      "mtl_sha256": "fe15724539d81d1ae3ba3ce51ea403590d981d74f41d3a08b0f3e7eebd7cab0f"
+    },
+    {
+      "name": "flight",
+      "triangles": 516,
+      "vertices": 272,
+      "material_ranges": 4,
+      "bounds": [
+        [
+          -0.4,
+          -0.4,
+          -0.1285
+        ],
+        [
+          0.4,
+          0.4,
+          0.1285
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/flight.obj",
+      "obj_sha256": "fe4e2c3e5dde2dab11466a20bd2bca5a628d5f3e9cb4322855e0885c5a44d92e",
+      "mtl_path": "Assets/Models/Platformer/Quay/flight.mtl",
+      "mtl_sha256": "57f0e31f004fd7c0a8ddbc5a5fea2012b98d82729eb9dcffe100a70c07c2223e"
+    },
+    {
+      "name": "heart",
+      "triangles": 140,
+      "vertices": 84,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -0.43,
+          -0.367,
+          -0.097
+        ],
+        [
+          0.427,
+          0.323,
+          0.097
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/heart.obj",
+      "obj_sha256": "ced4101869586a9b8b2b7000c80ee1d1ec235c492c62356cd8399f8ea28f50e5",
+      "mtl_path": "Assets/Models/Platformer/Quay/heart.mtl",
+      "mtl_sha256": "b2d3ca1ac9565d6e0aac178cec5af54e3d85a91e983051a955753239655c39ae"
+    },
+    {
+      "name": "launcher",
+      "triangles": 264,
+      "vertices": 152,
+      "material_ranges": 6,
+      "bounds": [
+        [
+          -0.5,
+          -0.5,
+          -0.516
+        ],
+        [
+          0.51,
+          0.5,
+          0.51
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/launcher.obj",
+      "obj_sha256": "73da425bf801c6d8596a00d50d8743599402cf88026a62cf01e1db79a4c19a58",
+      "mtl_path": "Assets/Models/Platformer/Quay/launcher.mtl",
+      "mtl_sha256": "8bedebf5f36c49eb841962fafdc7869a89af669fb03dba1e57eae291f43d1738"
+    },
+    {
+      "name": "lava",
+      "triangles": 984,
+      "vertices": 656,
+      "material_ranges": 5,
+      "bounds": [
+        [
+          -0.5,
+          -0.5,
+          -0.5035
+        ],
+        [
+          0.5,
+          0.492,
+          0.5
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/lava.obj",
+      "obj_sha256": "0c7751c5986da046123bc633c6e46ee068518aeade6c3c55c536b6e11cd9d21e",
+      "mtl_path": "Assets/Models/Platformer/Quay/lava.mtl",
+      "mtl_sha256": "8b2a8c36f19138d8bc2e03205a539836e4e0928cabca276499721920d55e8cfa"
+    },
+    {
+      "name": "opal",
+      "triangles": 116,
+      "vertices": 68,
+      "material_ranges": 4,
+      "bounds": [
+        [
+          -0.343,
+          -0.428,
+          -0.2970467
+        ],
+        [
+          0.343,
+          0.338,
+          0.2970467
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/opal.obj",
+      "obj_sha256": "32be436c82355dbae63f7b4d0879dfd7d2ded12261337e002d99f39c9e8492c0",
+      "mtl_path": "Assets/Models/Platformer/Quay/opal.mtl",
+      "mtl_sha256": "8715d66035d910ca6572beb6c791cbe3ffe823b8e1284385cbc73c9a5b5c6bc8"
+    },
+    {
+      "name": "plumb",
+      "triangles": 228,
+      "vertices": 124,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -0.49,
+          -0.0005,
+          -0.4825558
+        ],
+        [
+          0.49,
+          0.011,
+          0.4825558
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/plumb.obj",
+      "obj_sha256": "6c690f80172cd1ca4b6e9ad5c1e287f0399ea18a61a5c9ffcc3ebae1519fdfbc",
+      "mtl_path": "Assets/Models/Platformer/Quay/plumb.mtl",
+      "mtl_sha256": "415b256e874ca3c7c9b87aef456f7cad63f369e9940dd4983ad9b7c92cc0c092"
+    },
+    {
+      "name": "postship",
+      "triangles": 2092,
+      "vertices": 1204,
+      "material_ranges": 9,
+      "bounds": [
+        [
+          -4.23,
+          -0.224,
+          -1.469775
+        ],
+        [
+          3.26,
+          3.944,
+          1.469775
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/postship.obj",
+      "obj_sha256": "90fe7c173c76511079d4c03d40c74841e79d908ab4958d6ca2e0713ad71b985f",
+      "mtl_path": "Assets/Models/Platformer/Quay/postship.mtl",
+      "mtl_sha256": "e6bbfb6462dea015f2e1332c64f81a15974ff76ff4eb31a1cb40ba75e6598622"
+    },
+    {
+      "name": "press",
+      "triangles": 592,
+      "vertices": 384,
+      "material_ranges": 9,
+      "bounds": [
+        [
+          -0.5,
+          -0.5,
+          -0.5025
+        ],
+        [
+          0.5,
+          0.497,
+          0.5
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/press.obj",
+      "obj_sha256": "563b9b2d8c866040935d8e698c6132e59613ad6575f1138febd850f7224a1ab3",
+      "mtl_path": "Assets/Models/Platformer/Quay/press.mtl",
+      "mtl_sha256": "9de4895e2604a203725045279618cb215d563cbc52da2fd078259c427c7de4d2"
+    },
+    {
+      "name": "quay_deck",
+      "triangles": 1140,
+      "vertices": 664,
+      "material_ranges": 13,
+      "bounds": [
+        [
+          -0.5005,
+          0.406,
+          -0.613
+        ],
+        [
+          0.5005,
+          1.017,
+          0.613
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/quay_deck.obj",
+      "obj_sha256": "e341bba9acce6f074b6c240e1fe30a121be3451beec0808d3198a38b4e71cfb9",
+      "mtl_path": "Assets/Models/Platformer/Quay/quay_deck.mtl",
+      "mtl_sha256": "5b39a07e6c851a62f411a77f775d0f3d72e2dca4346107c2e2c2012cf911f8bc"
+    },
+    {
+      "name": "quayside",
+      "triangles": 9584,
+      "vertices": 5490,
+      "material_ranges": 14,
+      "bounds": [
+        [
+          -72.4000015,
+          -85.0,
+          -8.0998964
+        ],
+        [
+          102.0999985,
+          11.9121504,
+          9.9866104
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/quayside.obj",
+      "obj_sha256": "7c735d0943f0c0baa6a80883642744abf8630f868f21738340cc4603def02fb0",
+      "mtl_path": "Assets/Models/Platformer/Quay/quayside.mtl",
+      "mtl_sha256": "ef5d898a85657aad46626d449750b9f54f4a28eb1ad80b731c9de136a2ef3d15"
+    },
+    {
+      "name": "rill",
+      "triangles": 3744,
+      "vertices": 1984,
+      "material_ranges": 17,
+      "bounds": [
+        [
+          -0.85,
+          0.3128046,
+          -0.423
+        ],
+        [
+          0.6552933,
+          1.7620672,
+          0.423
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/rill.obj",
+      "obj_sha256": "9354982fbef4bce7cfacc031ab50b68597a15f5b3bcca07a85e281e577c86ada",
+      "mtl_path": "Assets/Models/Platformer/Quay/rill.mtl",
+      "mtl_sha256": "8dab5190f5e5bb8168254893ad9e9221c9667c21212463140afee42b6dcc50e0"
+    },
+    {
+      "name": "shot",
+      "triangles": 236,
+      "vertices": 126,
+      "material_ranges": 4,
+      "bounds": [
+        [
+          -1.0,
+          -1.0,
+          -1.0082375
+        ],
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/shot.obj",
+      "obj_sha256": "e40bfbf882c86260f3a812f6f2832ce6e1e6f87d05f813feee637199e3d28ef5",
+      "mtl_path": "Assets/Models/Platformer/Quay/shot.mtl",
+      "mtl_sha256": "41cf3d2d882965e0f99624698f379235671c9e3f37ab360207fa466dccd1c2fa"
+    },
+    {
+      "name": "star",
+      "triangles": 508,
+      "vertices": 264,
+      "material_ranges": 4,
+      "bounds": [
+        [
+          -0.4,
+          -0.4,
+          -0.1236875
+        ],
+        [
+          0.4,
+          0.4,
+          0.1236875
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/star.obj",
+      "obj_sha256": "6771985955019c5b30d9c7af5da90e372b496c98636059d6dd7ecf5145e00a67",
+      "mtl_path": "Assets/Models/Platformer/Quay/star.mtl",
+      "mtl_sha256": "44b4bc65f0802ffe0452398c32e8ff62c590c4150d9a425ad5d6ca39bc20e01d"
+    },
+    {
+      "name": "trade_sky",
+      "triangles": 12524,
+      "vertices": 6920,
+      "material_ranges": 30,
+      "bounds": [
+        [
+          -192.0,
+          -179.6074982,
+          -8.54
+        ],
+        [
+          192.0,
+          153.0,
+          7.2049999
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/trade_sky.obj",
+      "obj_sha256": "5d3f41665ff2a65d6742519cd729559da3e85e1cb477ff0a4e8fe4d529c96b6f",
+      "mtl_path": "Assets/Models/Platformer/Quay/trade_sky.mtl",
+      "mtl_sha256": "3c33755f6381221eddcd75a76597c16a4082896925a1a3d32cfa7774bd11ef1a"
+    },
+    {
+      "name": "updraft",
+      "triangles": 256,
+      "vertices": 160,
+      "material_ranges": 2,
+      "bounds": [
+        [
+          -0.465,
+          -0.407,
+          0.4195
+        ],
+        [
+          0.465,
+          0.356,
+          0.4365
+        ]
+      ],
+      "obj_path": "Assets/Models/Platformer/Quay/updraft.obj",
+      "obj_sha256": "dfca34fc900f8093410767d06d2449858c828a781a903cbda6cabca7b0a66fc4",
+      "mtl_path": "Assets/Models/Platformer/Quay/updraft.mtl",
+      "mtl_sha256": "80c48b90653f4b3753ed89eb99f7b9dfb9c352e08038584a9dbb4bd8fd7d8778"
+    }
+  ]
+}

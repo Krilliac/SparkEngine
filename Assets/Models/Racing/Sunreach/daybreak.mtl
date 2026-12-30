@@ -1,0 +1,61 @@
+# Sunreach | SparkGameRacing | tools/art/author_sunreach.py
+newmtl sky00
+Kd 0.93725 0.52941 0.41961
+d 1
+illum 1
+newmtl sky01
+Kd 0.94118 0.60784 0.43922
+d 1
+illum 1
+newmtl sky02
+Kd 0.96471 0.67059 0.48627
+d 1
+illum 1
+newmtl sky03
+Kd 0.97647 0.70588 0.52549
+d 1
+illum 1
+newmtl sky04
+Kd 0.96078 0.66667 0.54902
+d 1
+illum 1
+newmtl sky05
+Kd 0.93333 0.63137 0.57255
+d 1
+illum 1
+newmtl sky06
+Kd 0.79216 0.60392 0.62353
+d 1
+illum 1
+newmtl sky07
+Kd 0.62745 0.56863 0.67451
+d 1
+illum 1
+newmtl sky08
+Kd 0.42353 0.52157 0.66275
+d 1
+illum 1
+newmtl sky09
+Kd 0.26275 0.47059 0.64314
+d 1
+illum 1
+newmtl sky10
+Kd 0.19608 0.41176 0.6
+d 1
+illum 1
+newmtl sky11
+Kd 0.1098 0.34118 0.5451
+d 1
+illum 1
+newmtl sky12
+Kd 0.08627 0.26667 0.47451
+d 1
+illum 1
+newmtl sky13
+Kd 0.0549 0.18039 0.38824
+d 1
+illum 1
+newmtl solar
+Kd 1 0.95294 0.73333
+d 1
+illum 1

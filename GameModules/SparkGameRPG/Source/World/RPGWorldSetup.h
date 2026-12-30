@@ -23,6 +23,7 @@
 namespace RPG
 {
     class RPGNPCSystem;
+    class RPGDemoSession;
 
     /// @brief An enemy type that can spawn in an area
     struct EncounterEntry
@@ -83,6 +84,9 @@ namespace RPG
         /// @brief Stage or update the live 3D showcase diorama in IEngineContext::GetWorld() (never called by Initialize).
         void SyncShowcaseScene(uint32_t activeAreaId, bool inCombat, const RPGNPCSystem* npcs = nullptr);
 
+        /// @brief Project actual equipment, current encounter and remaining HP into the same owned world.
+        void SyncShowcaseScene(const RPGDemoSession& session, const RPGNPCSystem& npcs);
+
         /// @brief Destroy all owned 3D showcase entities from IEngineContext::GetWorld().
         void ClearShowcaseScene();
 
@@ -93,21 +97,38 @@ namespace RPG
         void RegisterAreasWithStreaming();
         void ConfigureOriginRebasing();
         void BuildShowcaseScene();
+        void SyncShowcaseCamera();
+        void SyncScene(uint32_t areaId, bool inCombat, const RPGNPCSystem* npcs, const RPGDemoSession* session);
+
+        struct AreaProp
+        {
+            uint32_t entity;
+            uint32_t areas;
+        };
+        std::vector<AreaProp> m_areaProps;
+        uint32_t m_visibleArea{0};
+        uint32_t m_mainHandId{UINT32_MAX};
+        uint32_t m_enemyId{UINT32_MAX};
+        uint32_t m_weaponEntity{UINT32_MAX};
+        uint32_t m_shieldEntity{UINT32_MAX};
+        uint32_t m_conditionEntity{UINT32_MAX};
+        uint32_t m_healthEntity{UINT32_MAX};
 
         Spark::IEngineContext* m_context{nullptr};
         std::vector<RPGAreaInfo> m_areas;
         ::World* m_showcaseWorld{nullptr};
         std::shared_ptr<bool> m_showcaseWorldAlive;
         uint64_t m_showcaseNonce{0};
-        bool m_ownsCamera{false};
+        // Keep the token weak here so the final ECS probe still reports world destruction.
+        std::weak_ptr<void> m_showcaseLifetime;
         std::vector<uint32_t> m_showcaseEntities;
         uint32_t m_showcaseCameraEntity{UINT32_MAX};
         uint32_t m_showcaseGroundEntity{UINT32_MAX};
         uint32_t m_showcasePlazaEntity{UINT32_MAX};
         uint32_t m_showcaseHeroBodyEntity{UINT32_MAX};
         uint32_t m_showcaseHeroHeadEntity{UINT32_MAX};
-        std::array<uint32_t, 3> m_showcaseNpcBodyEntities{UINT32_MAX, UINT32_MAX, UINT32_MAX};
-        std::array<uint32_t, 3> m_showcaseNpcHeadEntities{UINT32_MAX, UINT32_MAX, UINT32_MAX};
+        std::array<uint32_t, 4> m_showcaseNpcBodyEntities{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+        std::array<uint32_t, 4> m_showcaseNpcHeadEntities{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
         uint32_t m_showcaseEnemyBodyEntity{UINT32_MAX};
         uint32_t m_showcaseEnemyHeadEntity{UINT32_MAX};
         bool m_showcaseBuilt{false};

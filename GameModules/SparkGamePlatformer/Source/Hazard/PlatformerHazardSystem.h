@@ -128,20 +128,25 @@ namespace Platformer
         void GetWindForce(float x, float y, float z, float& forceX, float& forceY) const;
 
       private:
+        friend class PlatformerLevelFlow;
         void BuildDemoHazards();
         void UpdateCrushers(float deltaTime);
         void UpdateSawblades(float deltaTime);
         void UpdateProjectiles(float deltaTime);
         void UpdateLasers(float deltaTime);
         bool PointInBox(float px, float py, float pz, const HazardInstance& hazard) const;
-        void PlaceSpikeTiles();
-        void RemoveSpikeTiles();
+        void PlaceHazardMeshes();
+        void PlaceSpikeTiles(const HazardInstance& hazard);
+        void SyncHazardMeshes();
+        void RemoveHazardMeshes();
 
         Spark::IEngineContext* m_context{nullptr};
         Spark::ITemplateSceneService* m_sceneService{nullptr};
         Spark::TemplateSceneSessionId m_sceneSession{Spark::InvalidTemplateSceneSession};
         std::vector<HazardInstance> m_hazards;
-        std::vector<Spark::TemplateEntityId> m_spikeTileEntities; ///< spike_hazard kit tiles owned by this system
+        std::vector<Spark::TemplateEntityId> m_spikeTileEntities;  ///< spike_hazard kit tiles owned by this system
+        std::vector<Spark::TemplateEntityId> m_hazardEntities;     ///< Empty slot for each separately tiled spike pit
+        std::vector<Spark::TemplateEntityId> m_projectileEntities; ///< Tracks live shots by current vector slot
         std::vector<ActiveProjectile> m_projectiles;
         uint32_t m_nextId{1};
         float m_globalTimer{0.0f};

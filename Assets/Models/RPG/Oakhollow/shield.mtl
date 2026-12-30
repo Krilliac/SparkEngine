@@ -1,0 +1,11 @@
+newmtl Glen_frost
+Kd 0.737255 0.898039 0.929412
+illum 2
+
+newmtl Glen_gold
+Kd 0.968627 0.701961 0.282353
+illum 2
+
+newmtl Glen_navy
+Kd 0.109804 0.192157 0.349020
+illum 2

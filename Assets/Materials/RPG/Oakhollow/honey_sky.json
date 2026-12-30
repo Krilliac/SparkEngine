@@ -1,0 +1,10 @@
+{
+  "name": "honey_sky",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/RPG/Oakhollow/honey_sky.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.86
+}

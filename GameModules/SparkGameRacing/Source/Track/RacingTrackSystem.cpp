@@ -287,20 +287,51 @@ namespace Racing
 
         using Point = std::array<float, 3>;
         auto addMesh = [&](const char* name, const char* path, Point position, Point rotation, Point scale,
-                           Spark::TemplateColorRgba tint = {1, 1, 1, 1}, float emissive = 0.0f)
+                           Spark::TemplateColorRgba tint = {1, 1, 1, 1}, float emissive = 0.0f, bool castShadows = true,
+                           const char* material = "")
         {
             const uint32_t entity = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
             Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, reinterpret_cast<uintptr_t>(this),
                                                             lifetime);
             Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position.data(), rotation.data(), scale.data());
-            Spark::NativeDiagnostics::WorldSetMesh(*world, entity, path, emissive);
-            Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, tint.r, tint.g, tint.b, tint.a);
+            const float rgba[] = {tint.r, tint.g, tint.b, tint.a};
+            Spark::NativeDiagnostics::WorldSetMeshProperties(*world, entity, path, material, rgba, emissive, true,
+                                                             castShadows);
             m_kitEntities.push_back(entity);
         };
 
         // Lush grass run-off terrain plane beneath the entire circuit layout.
         addMesh("Track_GrassTerrain", "__spark_primitive_ground__.obj", {0.0f, -0.14f, 0.0f}, {},
                 {900.0f, 1.0f, 900.0f}, {0.20f, 0.39f, 0.19f, 1.0f});
+
+        // Sunreach is drawn on top of the original road and kerbs. Only the skyline and distant
+        // forest follow the layout centre. The painted grid, hazards and landmarks are in world metres.
+        const bool mountain = m_currentTrack.layout == TrackLayout::PointToPoint;
+        const bool crossing = m_currentTrack.layout == TrackLayout::Figure8;
+        const Point centre = mountain ? Point{175, 0, 200} : Point{};
+        constexpr Point unit{1, 1, 1};
+        constexpr Spark::TemplateColorRgba white{1, 1, 1, 1};
+#if defined(_WIN32)
+        constexpr const char* panorama = "Assets/Textures/Racing/Sunreach/daybreak.png";
+#else
+        // The portable Basic path has no D3D texture override. Keep the OBJ's coloured sky bands and sun.
+        constexpr const char* panorama = "";
+#endif
+        addMesh("Track_SunreachSky", "Assets/Models/Racing/Sunreach/daybreak.obj", centre, {}, unit, white, 0.64f,
+                false, panorama);
+        addMesh("Track_SunreachRidge", "Assets/Models/Racing/Sunreach/ridge.obj", centre, {}, unit, white, 0.43f,
+                false);
+        addMesh("Track_SunreachForest", "Assets/Models/Racing/Sunreach/woodlands.obj", centre, {},
+                mountain ? Point{1.22f, 1, 1.22f} : unit, white, 0.14f, false);
+
+        const char* paint = mountain   ? "Assets/Models/Racing/Sunreach/pass.obj"
+                            : crossing ? "Assets/Models/Racing/Sunreach/crossover.obj"
+                                       : "Assets/Models/Racing/Sunreach/sunset.obj";
+        const char* landmarks = mountain   ? "Assets/Models/Racing/Sunreach/switchback.obj"
+                                : crossing ? "Assets/Models/Racing/Sunreach/festival.obj"
+                                           : "Assets/Models/Racing/Sunreach/summit.obj";
+        addMesh("Track_SunreachPaint", paint, {}, {}, unit, white, 0.04f, false);
+        addMesh("Track_SunreachLandmarks", landmarks, {}, {}, unit, white, 0.14f, false);
 
         // Continuous 3D asphalt road-ribbon segments and alternating red/white outer kerb strips.
         const uint32_t segmentCount = GetSegmentCount();
@@ -401,6 +432,9 @@ namespace Racing
                             cp.z + across * rightZ + run * along * forwardZ};
                 };
                 const float degrees = heading * 57.2957795f;
+                // The lettering faces local -Z, on the gantry's unpainted panel above its lamps.
+                addMesh("Track_SunreachWordmark", "Assets/Models/Racing/Sunreach/sunreach.obj", {cp.x, ground, cp.z},
+                        {0, degrees, 0}, unit, white, 0.28f, false);
                 addMesh("Track_TimingBridge", "Assets/Models/Racing/Kit/racing_start_finish_timing_gantry.obj",
                         offset(0, 24), {0, degrees + 180, 0}, {1.12f, 1, 1}, {0.46f, 0.84f, 1, 1}, 0.16f);
                 addMesh("Track_ServiceBay", "Assets/Models/Racing/Kit/racing_pit_lane_service_bay.obj", offset(-12, 16),

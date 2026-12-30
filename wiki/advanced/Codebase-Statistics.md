@@ -13,24 +13,24 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 |---------|------:|
 | **SparkEngine/Source** | 390033 |
 | **SparkEditor/Source** | 122565 |
-| **GameModules** | 186703 |
+| **GameModules** | 187486 |
 | **External services** | 13844 |
 | **Asset pipeline** | 6964 |
-| **Tests** | 358194 |
+| **Tests** | 359504 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1112436** |
+| **Total C++ (excl. ThirdParty)** | **~1114529** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1407 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2146 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1408 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2148 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 841 |
+| Test-bearing implementation files (.cpp/.mm) | 843 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
@@ -110,8 +110,8 @@ It does not measure registration, runtime use, support, or readiness.
 
 | Metric | Count |
 |--------|------:|
-| Test files | 841 |
-| TEST() definitions | 11342 |
+| Test files | 843 |
+| TEST() definitions | 11365 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics

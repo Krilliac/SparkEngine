@@ -1,0 +1,11 @@
+newmtl Glen_edge
+Kd 0.811765 0.717647 0.564706
+illum 2
+
+newmtl Glen_lead
+Kd 0.254902 0.231373 0.286275
+illum 2
+
+newmtl Glen_lemon
+Kd 1.000000 0.807843 0.258824
+illum 2

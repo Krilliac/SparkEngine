@@ -137,10 +137,14 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
         return false;
     }
 
+    m_levelFlow = std::make_unique<Platformer::PlatformerLevelFlow>(
+        *m_levelSystem, *m_playerController, *m_collectibleSystem, *m_hazardSystem, *m_checkpointSystem);
+
     // Wire engine subsystems (audio, events, save, destruction, replay, coroutines, localization)
     m_engineSystems = std::make_unique<Platformer::PlatformerEngineSystems>();
     const Platformer::PlatformerProgressSystems progressSystems{m_levelSystem.get(), m_collectibleSystem.get(),
-                                                                m_checkpointSystem.get(), m_playerController.get()};
+                                                                m_checkpointSystem.get(), m_playerController.get(),
+                                                                m_levelFlow.get()};
     if (!m_engineSystems->Initialize(context, progressSystems))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to initialize engine systems");
@@ -148,8 +152,6 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
         return false;
     }
 
-    m_levelFlow = std::make_unique<Platformer::PlatformerLevelFlow>(
-        *m_levelSystem, *m_playerController, *m_collectibleSystem, *m_hazardSystem, *m_checkpointSystem);
     if (!LoadPlayableLevel(0))
     {
         Spark::ModuleLog::Error(context, "[Platformer] Failed to start the first playable level");
@@ -183,7 +185,19 @@ bool SparkGamePlatformerModule::OnLoad(Spark::IEngineContext* context)
 
 bool SparkGamePlatformerModule::LoadPlayableLevel(uint32_t index)
 {
-    return m_levelFlow && m_levelFlow->StartLevel(index);
+    if (!m_levelFlow || !m_levelFlow->StartLevel(index))
+    {
+        return false;
+    }
+    if (m_routeRunner && index != Platformer::PlatformerRouteRunner::kRouteLevel)
+    {
+        // The runner only knows Green Hills. Hand input back after a successful switch.
+        m_routeRunner.reset();
+        m_playerController->SetExternalInputDriven(false);
+        m_playerController->SetMovementInput(0.0f);
+        m_playerController->SetJumpInput(false);
+    }
+    return true;
 }
 
 void SparkGamePlatformerModule::OnUnload()
@@ -216,12 +230,12 @@ void SparkGamePlatformerModule::OnUnload()
 
     // Shutdown in reverse initialization order; the flow and runner only reference the systems below.
     m_routeRunner.reset();
-    m_levelFlow.reset();
     if (m_engineSystems)
     {
         m_engineSystems->Shutdown();
         m_engineSystems.reset();
     }
+    m_levelFlow.reset();
     if (m_cameraSystem)
     {
         m_cameraSystem->Shutdown();
@@ -344,12 +358,18 @@ void SparkGamePlatformerModule::OnImGui()
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     if (vp)
     {
-        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + px(16.0f), vp->WorkPos.y + px(16.0f)), ImGuiCond_FirstUseEver);
-        const ImVec2 initSz(px(400.0f), px(390.0f));
-        ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
+        const float margin = px(12.0f);
+        const float width = std::max(1.0f, vp->WorkSize.x - 2.0f * margin);
+        const float height = std::max(1.0f, vp->WorkSize.y - 2.0f * margin);
+        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + margin, vp->WorkPos.y + margin));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(width, px(256.0f)), 0),
+                                            ImVec2(std::min(width, px(530.0f)), height));
     }
 
-    if (ImGui::Begin("Platformer Arcade & Movement HUD"))
+    constexpr ImGuiWindowFlags hudFlags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
+                                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                          ImGuiWindowFlags_HorizontalScrollbar;
+    if (ImGui::Begin("Platformer Arcade & Movement HUD", nullptr, hudFlags))
     {
         const ImVec4 accentCol =
             ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
@@ -375,127 +395,170 @@ void SparkGamePlatformerModule::OnImGui()
             ImGui::TextColored(okCol, " [AUTOPLAY]");
         }
 
-        // Lives & collectibles bar
         const int lives = m_playerController ? m_playerController->GetLives() : 0;
-        std::string lifePips;
-        for (int i = 0; i < Platformer::PlatformerPlayerController::MAX_LIVES; ++i)
-        {
-            if (i < lives)
-                lifePips += "[+]";
-            else if (i < Platformer::PlatformerPlayerController::DEFAULT_LIVES)
-                lifePips += "[ ]";
-        }
-        ImGui::TextColored(lives <= 1 ? errCol : okCol, "LIVES %d/%d  %s", lives,
-                           Platformer::PlatformerPlayerController::MAX_LIVES, lifePips.c_str());
-
-        if (m_collectibleSystem && m_checkpointSystem)
+        ImGui::TextColored(lives <= 1 ? errCol : okCol, "Lives %d", lives);
+        if (m_collectibleSystem)
         {
             const auto stats = m_collectibleSystem->GetCurrentLevelStats();
-            ImGui::Text("Coins %d/%d  |  Gems %d/%d  |  Stars %d/%d  |  Checkpoints %zu", stats.collectedCoins,
-                        stats.totalCoins, stats.collectedGems, stats.totalGems, stats.collectedStars, stats.totalStars,
-                        m_checkpointSystem->GetActivatedCount());
-            ImGui::TextColored(stats.Remaining() == 0 ? okCol : accentCol, "Keys %d/%d  |  Level pickups left: %d",
-                               stats.collectedKeys, stats.totalKeys, stats.Remaining());
-            if (m_levelFlow)
+            ImGui::SameLine();
+            ImGui::Text("Coins %d/%d   Stars %d/%d", stats.collectedCoins, stats.totalCoins, stats.collectedStars,
+                        stats.totalStars);
+        }
+        if (m_levelSystem && !m_levelSystem->IsLevelActive())
+        {
+            ImGui::TextColored(okCol, "Delivery complete");
+            ImGui::SameLine();
+            const auto& progress = m_levelSystem->GetProgress();
+            if (levelIdx + 1u < progress.size() && progress[levelIdx + 1u].unlocked)
             {
-                ImGui::TextDisabled("Live stage meshes: %zu", m_levelFlow->GetLiveKitPropCount());
+                if (ImGui::Button("Continue"))
+                {
+                    LoadPlayableLevel(levelIdx + 1u);
+                }
+            }
+            else if (ImGui::Button("Play again"))
+            {
+                LoadPlayableLevel(levelIdx + 1u == totalLevels ? 0u : levelIdx);
             }
         }
-
-        ImGui::Separator();
-
-        // Jump-feel & physics telemetry (coyote time, jump buffer, dash cooldown, velocity)
-        if (m_playerController)
+        else if (lives <= 0)
         {
-            const auto pos = m_playerController->GetPlayerPosition();
-            const auto vel = m_playerController->GetPlayerVelocity();
-            const bool grounded = m_playerController->IsGrounded();
-
-            ImGui::Text("State:");
-            ImGui::SameLine();
-            ImGui::TextColored(grounded ? okCol : warnCol, "%s", m_playerController->GetStateString().c_str());
-            ImGui::SameLine();
-            ImGui::Text("(%s%s)", grounded ? "GROUNDED" : "AIRBORNE",
-                        m_playerController->IsTouchingWall() ? " | WALL" : "");
-
-            ImGui::Text("Pos (%.1f, %.1f)  |  Vel (vx %.1f, vy %.1f m/s)  |  Facing %s", pos.x, pos.y, vel.x, vel.y,
-                        m_playerController->GetFacingDirection() >= 0.0f ? "Right ->" : "<- Left");
-
-            const ImVec2 feelBarSz(px(210.0f), px(15.0f));
-            const float coyoteMax = std::max(0.001f, m_playerController->GetCoyoteTimeWindow());
-            const float coyoteRem = std::max(0.0f, m_playerController->GetCoyoteTimer());
-            const float coyoteFrac = grounded ? 1.0f : std::clamp(coyoteRem / coyoteMax, 0.0f, 1.0f);
-            char coyoteTxt[48];
-            std::snprintf(coyoteTxt, sizeof(coyoteTxt), grounded ? "Coyote Ready (%.0f ms)" : "Coyote %.0f ms",
-                          (grounded ? coyoteMax : coyoteRem) * 1000.0f);
-            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, coyoteFrac > 0.0f ? okCol : warnCol);
-            ImGui::ProgressBar(coyoteFrac, feelBarSz, coyoteTxt);
-            ImGui::PopStyleColor();
-
-            const float bufMax = std::max(0.001f, m_playerController->GetJumpBufferWindow());
-            const float bufRem = std::max(0.0f, m_playerController->GetJumpBufferTimer());
-            char bufTxt[48];
-            std::snprintf(bufTxt, sizeof(bufTxt), "Jump Buffer %.0f ms", bufRem * 1000.0f);
-            ImGui::ProgressBar(std::clamp(bufRem / bufMax, 0.0f, 1.0f), feelBarSz, bufTxt);
-
-            const auto& ab = m_playerController->GetAbilities();
-            if (ab.dash)
-            {
-                const float cdMax = std::max(0.001f, m_playerController->GetDashCooldownDuration());
-                const float cdRem = std::max(0.0f, m_playerController->GetDashCooldownTimer());
-                const float readyFrac = 1.0f - std::clamp(cdRem / cdMax, 0.0f, 1.0f);
-                char dashTxt[48];
-                std::snprintf(dashTxt, sizeof(dashTxt), cdRem > 0.0f ? "Dash CD %.2fs" : "Dash READY [E]", cdRem);
-                ImGui::ProgressBar(readyFrac, feelBarSz, dashTxt);
-            }
-
-            // Ability badges
-            ImGui::TextDisabled("Unlocks:");
-            ImGui::SameLine();
-            ImGui::TextColored(ab.doubleJump ? okCol : warnCol, "[2xJump:%s]", ab.doubleJump ? "ON" : "--");
-            ImGui::SameLine();
-            ImGui::TextColored(ab.wallJump ? okCol : warnCol, "[Wall:%s]", ab.wallJump ? "ON" : "--");
-            ImGui::SameLine();
-            ImGui::TextColored(ab.dash ? okCol : warnCol, "[Dash:%s]", ab.dash ? "ON" : "--");
-            ImGui::SameLine();
-            ImGui::TextColored(ab.groundPound ? okCol : warnCol, "[Pound:%s]", ab.groundPound ? "ON" : "--");
-
-            if (m_playerController->IsInvincible() || m_playerController->HasShield() ||
-                m_playerController->GetSpeedBoostTimer() > 0.0f || m_playerController->IsMagnetActive() ||
-                m_playerController->GetGhostTimer() > 0.0f)
-            {
-                ImGui::Separator();
-                if (m_playerController->IsInvincible())
-                    ImGui::TextColored(warnCol, "Invincible %.1fs", m_playerController->GetInvincibilityTimer());
-                if (m_playerController->HasShield())
-                    ImGui::TextColored(okCol, "Shield %.1fs", m_playerController->GetShieldTimer());
-                if (m_playerController->GetSpeedBoostTimer() > 0.0f)
-                    ImGui::TextColored(okCol, "Speed Boost %.1fs", m_playerController->GetSpeedBoostTimer());
-                if (m_playerController->IsMagnetActive())
-                    ImGui::TextColored(accentCol, "Coin Magnet %.1fs", m_playerController->GetMagnetTimer());
-                if (m_playerController->GetGhostTimer() > 0.0f)
-                    ImGui::TextDisabled("Ghost %.1fs", m_playerController->GetGhostTimer());
-            }
+            ImGui::TextColored(warnCol, "Returning to checkpoint...");
+        }
+        else if (!m_routeRunner)
+        {
+            ImGui::TextDisabled("A/D move   Shift run   Space jump");
         }
 
-        ImGui::Separator();
-        if (ImGui::Button("Respawn"))
-            m_playerController->Respawn();
-        ImGui::SameLine();
-        if (ImGui::Button("Restart Stage"))
-            LoadPlayableLevel(levelIdx);
-        ImGui::SameLine();
-        if (levelIdx + 1u < totalLevels && ImGui::Button("Next Stage"))
-            LoadPlayableLevel(levelIdx + 1u);
-
-        if (ImGui::CollapsingHeader("Subsystem Diagnostics"))
+        if (ImGui::CollapsingHeader("Controls & telemetry"))
         {
-            m_playerController->RenderDebugUI();
-            m_levelSystem->RenderDebugUI();
-            m_collectibleSystem->RenderDebugUI();
-            m_hazardSystem->RenderDebugUI();
-            m_checkpointSystem->RenderDebugUI();
-            m_cameraSystem->RenderDebugUI();
+            ImGui::TextUnformatted("R respawn    E dash    Ctrl ground pound");
+            ImGui::TextDisabled("Collect arrow medals to unlock moves.");
+
+            if (m_collectibleSystem && m_checkpointSystem)
+            {
+                const auto stats = m_collectibleSystem->GetCurrentLevelStats();
+                ImGui::Text("Gems %d/%d   Checkpoints %zu", stats.collectedGems, stats.totalGems,
+                            m_checkpointSystem->GetActivatedCount());
+                ImGui::TextColored(stats.Remaining() == 0 ? okCol : accentCol, "Keys %d/%d  |  Level pickups left: %d",
+                                   stats.collectedKeys, stats.totalKeys, stats.Remaining());
+                if (m_levelFlow)
+                {
+                    ImGui::TextDisabled("Live stage meshes: %zu", m_levelFlow->GetLiveKitPropCount());
+                }
+            }
+
+            ImGui::Separator();
+
+            // Jump-feel & physics telemetry (coyote time, jump buffer, dash cooldown, velocity)
+            if (m_playerController)
+            {
+                const auto pos = m_playerController->GetPlayerPosition();
+                const auto vel = m_playerController->GetPlayerVelocity();
+                const bool grounded = m_playerController->IsGrounded();
+
+                ImGui::Text("State:");
+                ImGui::SameLine();
+                ImGui::TextColored(grounded ? okCol : warnCol, "%s", m_playerController->GetStateString().c_str());
+                ImGui::SameLine();
+                ImGui::Text("(%s%s)", grounded ? "GROUNDED" : "AIRBORNE",
+                            m_playerController->IsTouchingWall() ? " | WALL" : "");
+
+                ImGui::Text("Pos (%.1f, %.1f)  |  Vel (vx %.1f, vy %.1f m/s)  |  Facing %s", pos.x, pos.y, vel.x, vel.y,
+                            m_playerController->GetFacingDirection() >= 0.0f ? "Right ->" : "<- Left");
+
+                const ImVec2 feelBarSz(px(210.0f), px(15.0f));
+                const float coyoteMax = std::max(0.001f, m_playerController->GetCoyoteTimeWindow());
+                const float coyoteRem = std::max(0.0f, m_playerController->GetCoyoteTimer());
+                const float coyoteFrac = grounded ? 1.0f : std::clamp(coyoteRem / coyoteMax, 0.0f, 1.0f);
+                char coyoteTxt[48];
+                std::snprintf(coyoteTxt, sizeof(coyoteTxt), grounded ? "Coyote Ready (%.0f ms)" : "Coyote %.0f ms",
+                              (grounded ? coyoteMax : coyoteRem) * 1000.0f);
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram, coyoteFrac > 0.0f ? okCol : warnCol);
+                ImGui::ProgressBar(coyoteFrac, feelBarSz, coyoteTxt);
+                ImGui::PopStyleColor();
+
+                const float bufMax = std::max(0.001f, m_playerController->GetJumpBufferWindow());
+                const float bufRem = std::max(0.0f, m_playerController->GetJumpBufferTimer());
+                char bufTxt[48];
+                std::snprintf(bufTxt, sizeof(bufTxt), "Jump Buffer %.0f ms", bufRem * 1000.0f);
+                ImGui::ProgressBar(std::clamp(bufRem / bufMax, 0.0f, 1.0f), feelBarSz, bufTxt);
+
+                const auto& ab = m_playerController->GetAbilities();
+                if (ab.dash)
+                {
+                    const float cdMax = std::max(0.001f, m_playerController->GetDashCooldownDuration());
+                    const float cdRem = std::max(0.0f, m_playerController->GetDashCooldownTimer());
+                    const float readyFrac = 1.0f - std::clamp(cdRem / cdMax, 0.0f, 1.0f);
+                    char dashTxt[48];
+                    std::snprintf(dashTxt, sizeof(dashTxt), cdRem > 0.0f ? "Dash CD %.2fs" : "Dash READY [E]", cdRem);
+                    ImGui::ProgressBar(readyFrac, feelBarSz, dashTxt);
+                }
+
+                // Ability badges
+                ImGui::TextDisabled("Unlocks:");
+                ImGui::SameLine();
+                ImGui::TextColored(ab.doubleJump ? okCol : warnCol, "[2xJump:%s]", ab.doubleJump ? "ON" : "--");
+                ImGui::SameLine();
+                ImGui::TextColored(ab.wallJump ? okCol : warnCol, "[Wall:%s]", ab.wallJump ? "ON" : "--");
+                ImGui::SameLine();
+                ImGui::TextColored(ab.dash ? okCol : warnCol, "[Dash:%s]", ab.dash ? "ON" : "--");
+                ImGui::SameLine();
+                ImGui::TextColored(ab.groundPound ? okCol : warnCol, "[Pound:%s]", ab.groundPound ? "ON" : "--");
+
+                if (m_playerController->IsInvincible() || m_playerController->HasShield() ||
+                    m_playerController->GetSpeedBoostTimer() > 0.0f || m_playerController->IsMagnetActive() ||
+                    m_playerController->GetGhostTimer() > 0.0f)
+                {
+                    ImGui::Separator();
+                    if (m_playerController->IsInvincible())
+                    {
+                        ImGui::TextColored(warnCol, "Invincible %.1fs", m_playerController->GetInvincibilityTimer());
+                    }
+                    if (m_playerController->HasShield())
+                    {
+                        ImGui::TextColored(okCol, "Shield %.1fs", m_playerController->GetShieldTimer());
+                    }
+                    if (m_playerController->GetSpeedBoostTimer() > 0.0f)
+                    {
+                        ImGui::TextColored(okCol, "Speed Boost %.1fs", m_playerController->GetSpeedBoostTimer());
+                    }
+                    if (m_playerController->IsMagnetActive())
+                    {
+                        ImGui::TextColored(accentCol, "Coin Magnet %.1fs", m_playerController->GetMagnetTimer());
+                    }
+                    if (m_playerController->GetGhostTimer() > 0.0f)
+                    {
+                        ImGui::TextDisabled("Ghost %.1fs", m_playerController->GetGhostTimer());
+                    }
+                }
+            }
+
+            ImGui::Separator();
+            if (ImGui::Button("Respawn"))
+            {
+                m_playerController->Respawn();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Restart Stage"))
+            {
+                LoadPlayableLevel(levelIdx);
+            }
+            ImGui::SameLine();
+            if (levelIdx + 1u < totalLevels && ImGui::Button("Next Stage"))
+            {
+                LoadPlayableLevel(levelIdx + 1u);
+            }
+
+            if (ImGui::CollapsingHeader("Subsystem Diagnostics"))
+            {
+                m_playerController->RenderDebugUI();
+                m_levelSystem->RenderDebugUI();
+                m_collectibleSystem->RenderDebugUI();
+                m_hazardSystem->RenderDebugUI();
+                m_checkpointSystem->RenderDebugUI();
+                m_cameraSystem->RenderDebugUI();
+            }
         }
     }
     ImGui::End();

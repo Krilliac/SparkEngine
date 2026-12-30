@@ -1,0 +1,977 @@
+{
+  "schema_version": 1,
+  "module": "SparkGameRPG",
+  "title": "Oakhollow, the village of bells",
+  "blender_version": "5.2.1 LTS",
+  "material_tools": {
+    "Python": "3.12.10",
+    "NumPy": "2.5.2",
+    "Pillow": "12.3.0"
+  },
+  "author_script": {
+    "path": "Art/Blender/SparkGameRPG/Oakhollow/author.py",
+    "sha256": "5cabe840be49e5665f98a307bfb4f04804756fc1fef500a2944b90abe89ab71e"
+  },
+  "source_files": [
+    {
+      "path": "Art/Blender/SparkGameRPG/Oakhollow/companions.py",
+      "sha256": "17ceb254791e034d19f0f7a0698a2c6e6dd552944790679981ac589b0a2f1236"
+    },
+    {
+      "path": "Art/Blender/SparkGameRPG/Oakhollow/export_oakhollow.py",
+      "sha256": "8a413f8cb14543054784afa69fc59df7af5d8fe159b376204cface3963f83c52"
+    },
+    {
+      "path": "Art/Blender/SparkGameRPG/Oakhollow/frontier.py",
+      "sha256": "5ac3d6e77ca1b0272d32e9a6e99ab6b67d9686652138326c3ae43d2b3fcc20aa"
+    },
+    {
+      "path": "Art/Blender/SparkGameRPG/Oakhollow/projection.py",
+      "sha256": "3ab3ae4f7658257dcab49cd73fd6b9f27631b4cf46ff4b2ea47f4ec50927bec3"
+    },
+    {
+      "path": "Art/Blender/SparkGameRPG/Oakhollow/skies.py",
+      "sha256": "09e9b6875beb7c35ec1e827f4e2dabb69e63c709755588a1631aef06b5f35b50"
+    },
+    {
+      "path": "Art/Blender/SparkGameRPG/Oakhollow/surface.py",
+      "sha256": "aafaf1f0f9c155badf732249eae7a5d98d453c115ae3be4664834fb7bfbaca86"
+    },
+    {
+      "path": "Art/Blender/SparkGameRPG/Oakhollow/town.py",
+      "sha256": "5f9a474555f5d1df9a295df46589c316dc7f0289fffbcc4bf9eb30508e284f6e"
+    },
+    {
+      "path": "Art/Blender/SparkGameRPG/Oakhollow/workshop.py",
+      "sha256": "a4dfb5e267cb0bf73fd4fdeaa31bb39d8a5dfacf5656ca69345ee581cb8a0e7e"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/author_io.py",
+      "sha256": "2207664af19b9acf8bedd86b0a75cf77861fd5fa00cd0f0dfc434fb6e660ef80"
+    }
+  ],
+  "blend": {
+    "path": "Art/Blender/SparkGameRPG/Oakhollow/oakhollow.blend",
+    "sha256": "a9b92d0b6a892bf0292a2a6ff11adb24107cd929dece102c9a1193993aa97491"
+  },
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0"
+  },
+  "assets": [
+    {
+      "name": "abbey",
+      "triangles": 7052,
+      "vertices": 4142,
+      "material_ranges": 15,
+      "bounds": [
+        [
+          -22.138885,
+          -0.41,
+          18.414497
+        ],
+        [
+          35.738884,
+          26.74,
+          45.967773
+        ]
+      ],
+      "min_area_m2": 3.506849999999733e-05,
+      "minimum_normal_dot": 0.9999993136201804,
+      "minimum_uv_area": 3.506849999999733e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/abbey.obj",
+      "obj_sha256": "f3bf07cdbf99c09bf290dd0187ddd309c918e7b9f9c041c2ebe9876056a2c171",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/abbey.mtl",
+      "mtl_sha256": "9f24bb877e83da2a2cb0e8606c13ec4a90502d5b9e6c390267cc59db111787fb"
+    },
+    {
+      "name": "acorn_roost",
+      "triangles": 15250,
+      "vertices": 8549,
+      "material_ranges": 18,
+      "bounds": [
+        [
+          9.942629,
+          -0.31,
+          6.323969
+        ],
+        [
+          37.199303,
+          21.93692,
+          24.731382
+        ]
+      ],
+      "min_area_m2": 3.504961800000733e-05,
+      "minimum_normal_dot": 0.9999992689283091,
+      "minimum_uv_area": 3.504961800000733e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/acorn_roost.obj",
+      "obj_sha256": "61f3061d42da576bc800e18e3c76a53bce29ebc02e07ba9a815af08c357500b3",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/acorn_roost.mtl",
+      "mtl_sha256": "37cc2ce79586018f5fccfded7efa94f0bd17c05434f48359f342c64cb92d3b17"
+    },
+    {
+      "name": "beast",
+      "triangles": 712,
+      "vertices": 378,
+      "material_ranges": 4,
+      "bounds": [
+        [
+          -0.478617,
+          -0.007539,
+          -0.679
+        ],
+        [
+          0.478617,
+          1.378429,
+          1.298147
+        ]
+      ],
+      "min_area_m2": 0.00011954207349999991,
+      "minimum_normal_dot": 0.9999993665787443,
+      "minimum_uv_area": 0.00011954207349999991,
+      "obj_path": "Assets/Models/RPG/Oakhollow/beast.obj",
+      "obj_sha256": "da7655ffe4c8fd43615511bf71871035d7d76d92833b660ac7015901a6021199",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/beast.mtl",
+      "mtl_sha256": "9dbb888ffadd7cebe854e5700dd87f2689fc96b85d20e9a914a510db1e3a875f"
+    },
+    {
+      "name": "boar_head",
+      "triangles": 642,
+      "vertices": 339,
+      "material_ranges": 6,
+      "bounds": [
+        [
+          -0.425,
+          0.891499,
+          -1.164474
+        ],
+        [
+          0.425,
+          1.747,
+          -0.182302
+        ]
+      ],
+      "min_area_m2": 8.796792000000152e-06,
+      "minimum_normal_dot": 0.9999992680074873,
+      "minimum_uv_area": 8.796792000000152e-06,
+      "obj_path": "Assets/Models/RPG/Oakhollow/boar_head.obj",
+      "obj_sha256": "ae0c8cbdcaf6edcc16c651bb6d1e63946ca5d63c609d031a7141b495772f13f5",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/boar_head.mtl",
+      "mtl_sha256": "8b4cac44484327dbec18e9d14f7ddbe1f39737787f16386a4a9e3f0542028539"
+    },
+    {
+      "name": "bow",
+      "triangles": 78,
+      "vertices": 43,
+      "material_ranges": 2,
+      "bounds": [
+        [
+          -0.659765,
+          0.162629,
+          -0.300497
+        ],
+        [
+          -0.329316,
+          1.628152,
+          -0.172293
+        ]
+      ],
+      "min_area_m2": 7.20010816003783e-05,
+      "minimum_normal_dot": 0.9999993529740114,
+      "minimum_uv_area": 6.10757160000001e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/bow.obj",
+      "obj_sha256": "384db8a8869be200f6a3ed044f3a0ce4c425b81bb3684b3d844424087c31034b",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/bow.mtl",
+      "mtl_sha256": "a825d56e7d1794b35ee1d6cd1a68097a4ed8b1aaa333453e5b52610609f6b0f0"
+    },
+    {
+      "name": "clouds",
+      "triangles": 5468,
+      "vertices": 2952,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -169.038681,
+          18.051313,
+          28.380135
+        ],
+        [
+          183.763885,
+          61.115124,
+          155.8517
+        ]
+      ],
+      "min_area_m2": 0.0010124385386192122,
+      "minimum_normal_dot": 0.9999992673067298,
+      "minimum_uv_area": 0.0010125,
+      "obj_path": "Assets/Models/RPG/Oakhollow/clouds.obj",
+      "obj_sha256": "2b6bc7ad3359df5a41e9933e6d6af2b10f752b9e03193f400c68910f28fc278b",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/clouds.mtl",
+      "mtl_sha256": "44458806a5845710e4652e467f54b18c098bb1f69f3ab2fa9b66b84bdad103f0"
+    },
+    {
+      "name": "condition",
+      "triangles": 632,
+      "vertices": 324,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -1.065,
+          0.002,
+          -1.412
+        ],
+        [
+          1.065,
+          0.224,
+          1.003
+        ]
+      ],
+      "min_area_m2": 3.5072999999999954e-05,
+      "minimum_normal_dot": 0.9999992826329133,
+      "minimum_uv_area": 3.5072999999999954e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/condition.obj",
+      "obj_sha256": "6e1d205ceaf92a2a90c1dad14b6f801381c3fa25d7eaf62c9db94484f1a4f8f5",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/condition.mtl",
+      "mtl_sha256": "07e4a54dadc9a1974d00b120bc27169ed5ec82069fd2391868496ab6055edf89"
+    },
+    {
+      "name": "crawler",
+      "triangles": 404,
+      "vertices": 222,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -1.06339,
+          0.032329,
+          -0.799598
+        ],
+        [
+          1.06339,
+          1.231,
+          0.741913
+        ]
+      ],
+      "min_area_m2": 3.507299999999998e-05,
+      "minimum_normal_dot": 0.9999993374984885,
+      "minimum_uv_area": 3.507299999999998e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/crawler.obj",
+      "obj_sha256": "41641cde793daa6f59ed39f463a92f59082f49e0e137fa6ffe23fab8cb5dc9c0",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/crawler.mtl",
+      "mtl_sha256": "391a06a09c913cb8e3977c5d8b2ac7c0743e201c622b5479687ee2156cb23219"
+    },
+    {
+      "name": "crawler_head",
+      "triangles": 552,
+      "vertices": 294,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -0.346153,
+          0.269,
+          -0.845
+        ],
+        [
+          0.346153,
+          0.932741,
+          -0.187589
+        ]
+      ],
+      "min_area_m2": 1.5634779999999885e-05,
+      "minimum_normal_dot": 0.9999993259497431,
+      "minimum_uv_area": 1.5634779999999885e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/crawler_head.obj",
+      "obj_sha256": "d91151d5ee5d4981411f474a7b174666f876d82a34e8e573d1feec11b4cef668",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/crawler_head.mtl",
+      "mtl_sha256": "2716a6de29d294e9f9c52c2901add31e9dd2e3346927efc965c721fa27195d18"
+    },
+    {
+      "name": "crypt",
+      "triangles": 13720,
+      "vertices": 7638,
+      "material_ranges": 14,
+      "bounds": [
+        [
+          -49.23,
+          -15.5,
+          -29.0
+        ],
+        [
+          60.77,
+          31.5,
+          64.5
+        ]
+      ],
+      "min_area_m2": 3.506520599999167e-05,
+      "minimum_normal_dot": 0.9999992074055455,
+      "minimum_uv_area": 3.506520599999167e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/crypt.obj",
+      "obj_sha256": "cf7e2b0de3a5ee7eb9513e1448bf636cd24d485adc36062a148526237fe3b106",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/crypt.mtl",
+      "mtl_sha256": "2d5100383e43c748532b24a8cfe5113795719cb058aba6a36e016f6e6d395ed5"
+    },
+    {
+      "name": "garnet",
+      "triangles": 12,
+      "vertices": 8,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          0.0,
+          0.1035,
+          -1.333
+        ],
+        [
+          1.62,
+          0.1425,
+          -1.099
+        ]
+      ],
+      "min_area_m2": 0.0045629999999999985,
+      "minimum_normal_dot": 1.0,
+      "minimum_uv_area": 0.004563,
+      "obj_path": "Assets/Models/RPG/Oakhollow/garnet.obj",
+      "obj_sha256": "b18e1762da37afa6b2f8f956daa33cc4147fa3e967f66b6af21736125c471764",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/garnet.mtl",
+      "mtl_sha256": "68a0d3eeb4c790710287848dca08edb0a8d933da1d2403a801f7e28ae30462e7"
+    },
+    {
+      "name": "golem",
+      "triangles": 310,
+      "vertices": 171,
+      "material_ranges": 4,
+      "bounds": [
+        [
+          -0.977628,
+          -0.00848,
+          -0.528865
+        ],
+        [
+          0.968121,
+          2.360089,
+          0.410038
+        ]
+      ],
+      "min_area_m2": 3.507299999999985e-05,
+      "minimum_normal_dot": 0.9999993822268467,
+      "minimum_uv_area": 3.507299999999985e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/golem.obj",
+      "obj_sha256": "8070dc8719c575b0742507dff89c6467d1bf758faa0732a6b624d0363c52eccd",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/golem.mtl",
+      "mtl_sha256": "ecbf142ebfe466f508c42fb085261d3e660518607614d6c76f32bcb13dbd6ba8"
+    },
+    {
+      "name": "golem_head",
+      "triangles": 164,
+      "vertices": 92,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -0.434223,
+          1.505849,
+          -0.4075
+        ],
+        [
+          0.434223,
+          2.512,
+          0.385258
+        ]
+      ],
+      "min_area_m2": 3.507300000000003e-05,
+      "minimum_normal_dot": 0.9999995231767917,
+      "minimum_uv_area": 3.507300000000003e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/golem_head.obj",
+      "obj_sha256": "94e67cb0fb91580872035d0b04fdf825afbbe76006e629a217fd80b3e3338c38",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/golem_head.mtl",
+      "mtl_sha256": "42f754ac3f03f97fb0eafd2f2da20469d2059578b9b62e37f3115a044fa6a0ea"
+    },
+    {
+      "name": "guard",
+      "triangles": 596,
+      "vertices": 326,
+      "material_ranges": 8,
+      "bounds": [
+        [
+          -0.752,
+          0.0045,
+          -0.418081
+        ],
+        [
+          0.752,
+          2.6765,
+          0.270697
+        ]
+      ],
+      "min_area_m2": 3.507299999999951e-05,
+      "minimum_normal_dot": 0.9999993570600652,
+      "minimum_uv_area": 3.507299999999951e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/guard.obj",
+      "obj_sha256": "4f32fc34f2e53d0f1c0591ee6bcc994dfd7c75a2c462b2bff5bef845abfc7e2d",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/guard.mtl",
+      "mtl_sha256": "2143ede6c17041c85d73af848fdf9751d5586dde33f1c431bad8be58ffd7435a"
+    },
+    {
+      "name": "guard_head",
+      "triangles": 344,
+      "vertices": 182,
+      "material_ranges": 4,
+      "bounds": [
+        [
+          -0.538394,
+          1.354631,
+          -0.377569
+        ],
+        [
+          0.52865,
+          2.286397,
+          0.377569
+        ]
+      ],
+      "min_area_m2": 0.00010626625522399563,
+      "minimum_normal_dot": 0.9999994308930925,
+      "minimum_uv_area": 0.00010597853199999989,
+      "obj_path": "Assets/Models/RPG/Oakhollow/guard_head.obj",
+      "obj_sha256": "08f42b1ef73272c882769b327056da92fb06a743bd0161d7e11ba09e4419da20",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/guard_head.mtl",
+      "mtl_sha256": "08c748c23041fdbb0d27f7834b95ffc26749bd5181faf0a52a8e01734e99583f"
+    },
+    {
+      "name": "honey_sky",
+      "triangles": 192,
+      "vertices": 192,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          -245.0,
+          -96.0,
+          -245.0
+        ],
+        [
+          245.0,
+          223.0,
+          245.0
+        ]
+      ],
+      "min_area_m2": 2557.1588918064417,
+      "minimum_normal_dot": 0.999463942216829,
+      "minimum_uv_area": 0.00520799999999999,
+      "obj_path": "Assets/Models/RPG/Oakhollow/honey_sky.obj",
+      "obj_sha256": "6c884b2fe60d7d64ce44c55b3ac495638ae7c62ed371a377f8af300899255fe9",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/honey_sky.mtl",
+      "mtl_sha256": "952ae5443cc71d012b5b4ed774e4102f0da8700ece514974374d10023083727b"
+    },
+    {
+      "name": "lanes",
+      "triangles": 40820,
+      "vertices": 22426,
+      "material_ranges": 22,
+      "bounds": [
+        [
+          -40.265293,
+          -0.22357,
+          -10.941935
+        ],
+        [
+          39.765579,
+          10.843158,
+          18.677258
+        ]
+      ],
+      "min_area_m2": 3.506745549999399e-05,
+      "minimum_normal_dot": 0.9999992201563553,
+      "minimum_uv_area": 3.506745549999399e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/lanes.obj",
+      "obj_sha256": "a041421413990c20be6567c754180822778c3729ea5645743346fde5f2124181",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/lanes.mtl",
+      "mtl_sha256": "0eb948347d9939cffcbb059b1a15b3cf1abcecdd1144124024d6319ea19d3382"
+    },
+    {
+      "name": "meadow",
+      "triangles": 2,
+      "vertices": 4,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          -72.0,
+          0.0,
+          -72.0
+        ],
+        [
+          72.0,
+          0.0,
+          72.0
+        ]
+      ],
+      "min_area_m2": 10368.0,
+      "minimum_normal_dot": 1.0,
+      "minimum_uv_area": 0.5,
+      "obj_path": "Assets/Models/RPG/Oakhollow/meadow.obj",
+      "obj_sha256": "d2c3f6ce1916eb76791707e73a4b9bf3f9b9d945d662ab4b3afb590538a0d583",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/meadow.mtl",
+      "mtl_sha256": "952ae5443cc71d012b5b4ed774e4102f0da8700ece514974374d10023083727b"
+    },
+    {
+      "name": "mirefen",
+      "triangles": 34898,
+      "vertices": 19515,
+      "material_ranges": 16,
+      "bounds": [
+        [
+          -50.0,
+          -0.282071,
+          -11.762172
+        ],
+        [
+          54.0,
+          16.361929,
+          46.5
+        ]
+      ],
+      "min_area_m2": 3.5062956499993356e-05,
+      "minimum_normal_dot": 0.9999992437496874,
+      "minimum_uv_area": 3.5062956499993356e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/mirefen.obj",
+      "obj_sha256": "4ef0da0cb990f4d2e11adf1a4477e4515c0980d9f151c7f3a221019d6a47297b",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/mirefen.mtl",
+      "mtl_sha256": "c2247020e165f26caf5df821350c2cd6fafe81193b521cf0850a1b5868ec11b1"
+    },
+    {
+      "name": "rowan",
+      "triangles": 1046,
+      "vertices": 569,
+      "material_ranges": 12,
+      "bounds": [
+        [
+          -0.559264,
+          0.0025,
+          -0.348488
+        ],
+        [
+          0.559264,
+          1.4055,
+          0.409135
+        ]
+      ],
+      "min_area_m2": 3.507299999999985e-05,
+      "minimum_normal_dot": 0.9999993583046591,
+      "minimum_uv_area": 3.2e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/rowan.obj",
+      "obj_sha256": "bdc4df60416aa73129310e707514797855c8540eb5ecbd960704033f0d079208",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/rowan.mtl",
+      "mtl_sha256": "4dab2fa745ef426a92ac2d0d75ea6f40cbe7075f8acca997a521303212a51267"
+    },
+    {
+      "name": "rowan_head",
+      "triangles": 808,
+      "vertices": 424,
+      "material_ranges": 7,
+      "bounds": [
+        [
+          -0.316824,
+          1.338902,
+          -0.356
+        ],
+        [
+          0.316824,
+          2.32731,
+          0.531392
+        ]
+      ],
+      "min_area_m2": 3.418889999999975e-06,
+      "minimum_normal_dot": 0.9999993415142454,
+      "minimum_uv_area": 3.418889999999975e-06,
+      "obj_path": "Assets/Models/RPG/Oakhollow/rowan_head.obj",
+      "obj_sha256": "604a7605772e370c0ed003e6380ec154379f01358598d08ff40bf6e8297af2fc",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/rowan_head.mtl",
+      "mtl_sha256": "699b89250bea5bdb0cfe7fc00d00690e29852ac70579ea790521a5b9a08e452a"
+    },
+    {
+      "name": "serpent",
+      "triangles": 626,
+      "vertices": 315,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -0.839,
+          0.004943,
+          -0.67959
+        ],
+        [
+          0.839,
+          1.45709,
+          0.67959
+        ]
+      ],
+      "min_area_m2": 0.005836231778289607,
+      "minimum_normal_dot": 0.9999996603696404,
+      "minimum_uv_area": 0.005538180122999997,
+      "obj_path": "Assets/Models/RPG/Oakhollow/serpent.obj",
+      "obj_sha256": "967ca82ae5183c145d5c1b2cbd5c339c34725d0a266fdfba52f2edfa974039ca",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/serpent.mtl",
+      "mtl_sha256": "8cc7aaa76fc12bdf1628451b4fe9183c3d051474b0748f891fdfd61004319c2a"
+    },
+    {
+      "name": "serpent_head",
+      "triangles": 330,
+      "vertices": 177,
+      "material_ranges": 4,
+      "bounds": [
+        [
+          -0.407995,
+          0.946593,
+          -0.769
+        ],
+        [
+          0.601995,
+          1.925408,
+          -0.081756
+        ]
+      ],
+      "min_area_m2": 3.507299999999983e-05,
+      "minimum_normal_dot": 0.9999995694414968,
+      "minimum_uv_area": 3.507299999999983e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/serpent_head.obj",
+      "obj_sha256": "ceb1f0a1118195c18bee4a5c7ee62ae19884757a8b3f1ef5fa51d5a3913921b3",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/serpent_head.mtl",
+      "mtl_sha256": "4b80c358a9b750cac29e640ab841b7c48960e51d5bca2c51aef571ae0401b375"
+    },
+    {
+      "name": "shield",
+      "triangles": 68,
+      "vertices": 40,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          0.129535,
+          0.380943,
+          -0.495
+        ],
+        [
+          0.794465,
+          1.371057,
+          -0.2965
+        ]
+      ],
+      "min_area_m2": 0.00025083077165565144,
+      "minimum_normal_dot": 0.9999994193744683,
+      "minimum_uv_area": 0.00018062999999999996,
+      "obj_path": "Assets/Models/RPG/Oakhollow/shield.obj",
+      "obj_sha256": "607243fb21b9486eee882056a31a8b522bcae37449e3c6de63628ea93677d2cb",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/shield.mtl",
+      "mtl_sha256": "369bfa295168e74606a3f29c533cabcfd48b51ffcabc6cc6ccace1b789f6f40f"
+    },
+    {
+      "name": "square",
+      "triangles": 288,
+      "vertices": 169,
+      "material_ranges": 1,
+      "bounds": [
+        [
+          -39.0,
+          0.05,
+          -38.999999
+        ],
+        [
+          39.0,
+          0.05,
+          39.000001
+        ]
+      ],
+      "min_area_m2": 8.0,
+      "minimum_normal_dot": 1.0,
+      "minimum_uv_area": 0.00039200000000000004,
+      "obj_path": "Assets/Models/RPG/Oakhollow/square.obj",
+      "obj_sha256": "941edc1a8ce629b0ad272fdd613558f67b52fcecaa1d59fb6eef3600d6ddb2e4",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/square.mtl",
+      "mtl_sha256": "952ae5443cc71d012b5b4ed774e4102f0da8700ece514974374d10023083727b"
+    },
+    {
+      "name": "staff",
+      "triangles": 268,
+      "vertices": 138,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -0.868,
+          0.015746,
+          -0.338636
+        ],
+        [
+          -0.258,
+          2.263,
+          -0.136933
+        ]
+      ],
+      "min_area_m2": 3.507299999999958e-05,
+      "minimum_normal_dot": 0.9999993956150712,
+      "minimum_uv_area": 3.507299999999958e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/staff.obj",
+      "obj_sha256": "3994646d3f2e223c41cca3e6985b35d0364bc98ac35335cb11b6b92b81269aae",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/staff.mtl",
+      "mtl_sha256": "61ace3ad2919876a8641df0d07e04e4a197df9f0c0d9b7cb41336d3ddef77ff0"
+    },
+    {
+      "name": "sword",
+      "triangles": 88,
+      "vertices": 48,
+      "material_ranges": 2,
+      "bounds": [
+        [
+          -0.830474,
+          0.877979,
+          -0.361695
+        ],
+        [
+          -0.295714,
+          1.772021,
+          -0.204305
+        ]
+      ],
+      "min_area_m2": 7.014520951753551e-05,
+      "minimum_normal_dot": 0.9999995950911653,
+      "minimum_uv_area": 4.050000000000004e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/sword.obj",
+      "obj_sha256": "cb421230acb1f87f596c72e3023f62f5e9ba5145fb69f94495f9dfc6f1bb5f52",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/sword.mtl",
+      "mtl_sha256": "1accdd95ebf6c79ff12f43034fc5b37f9263180194b5afe18b1bb20263d5a0bb"
+    },
+    {
+      "name": "thornwall",
+      "triangles": 11024,
+      "vertices": 6292,
+      "material_ranges": 16,
+      "bounds": [
+        [
+          -28.790001,
+          -0.225025,
+          -2.536541
+        ],
+        [
+          37.630001,
+          19.10655,
+          27.759172
+        ]
+      ],
+      "min_area_m2": 3.506460349999505e-05,
+      "minimum_normal_dot": 0.9999992074061388,
+      "minimum_uv_area": 3.506460349999505e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/thornwall.obj",
+      "obj_sha256": "1a85a77181dbb95063cd94bcc6c8339dd01bd6bd5a195051aa1b7752f3339ec4",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/thornwall.mtl",
+      "mtl_sha256": "b223f82ca6bba04e461d43b4887803f92de7a9c57516d9ead55565915551ca19"
+    },
+    {
+      "name": "thornwood",
+      "triangles": 31074,
+      "vertices": 17173,
+      "material_ranges": 17,
+      "bounds": [
+        [
+          -32.792137,
+          -0.243489,
+          -13.333602
+        ],
+        [
+          42.769058,
+          27.806004,
+          42.213726
+        ]
+      ],
+      "min_area_m2": 3.5062956499993356e-05,
+      "minimum_normal_dot": 0.9999991681736676,
+      "minimum_uv_area": 3.5062956499993356e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/thornwood.obj",
+      "obj_sha256": "94ee1cf61591c1fedc9d00af06ce6cfd161ba02154745e5a5e423e6f21178b06",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/thornwood.mtl",
+      "mtl_sha256": "faf5a7dc082f54111907df333219013e3353681e0d5b93304588a10bcffd4d7f"
+    },
+    {
+      "name": "traveller",
+      "triangles": 1102,
+      "vertices": 601,
+      "material_ranges": 11,
+      "bounds": [
+        [
+          -0.559264,
+          0.0025,
+          -0.348488
+        ],
+        [
+          0.559264,
+          1.4055,
+          0.409135
+        ]
+      ],
+      "min_area_m2": 3.507299999999985e-05,
+      "minimum_normal_dot": 0.9999993583046591,
+      "minimum_uv_area": 3.2e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/traveller.obj",
+      "obj_sha256": "6a92ae84220dfb999f03ff612ed2dd24f63d15b8b96663961a3ca0ec799e5cc3",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/traveller.mtl",
+      "mtl_sha256": "46d49fef923ed4f75169fc9983577c43636074d055fc6a44aae7d1262fe39d10"
+    },
+    {
+      "name": "traveller_head",
+      "triangles": 556,
+      "vertices": 292,
+      "material_ranges": 6,
+      "bounds": [
+        [
+          -0.358358,
+          1.338902,
+          -0.358358
+        ],
+        [
+          0.358358,
+          2.193,
+          0.358358
+        ]
+      ],
+      "min_area_m2": 3.418889999999975e-06,
+      "minimum_normal_dot": 0.9999993415142454,
+      "minimum_uv_area": 3.418889999999975e-06,
+      "obj_path": "Assets/Models/RPG/Oakhollow/traveller_head.obj",
+      "obj_sha256": "6d82fd0ff458dbf78fa708c3fab4418e77eaf2bf35a83f6520ed941bd0a7a4cb",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/traveller_head.mtl",
+      "mtl_sha256": "3cc0e5933f49500e4f397092258338db28a44b7356d6318190ae0f384eb0e64a"
+    },
+    {
+      "name": "valley",
+      "triangles": 15616,
+      "vertices": 8676,
+      "material_ranges": 14,
+      "bounds": [
+        [
+          -181.596054,
+          -3.0,
+          -24.953909
+        ],
+        [
+          186.05275,
+          43.511387,
+          186.125946
+        ]
+      ],
+      "min_area_m2": 0.0003605288959999593,
+      "minimum_normal_dot": 0.9999991893226503,
+      "minimum_uv_area": 0.0003605288959999593,
+      "obj_path": "Assets/Models/RPG/Oakhollow/valley.obj",
+      "obj_sha256": "296e3567e586e54b1d592c245a1fa9163d074f03101a2d256c5e87691109b3e0",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/valley.mtl",
+      "mtl_sha256": "4015ce8da169e5e1fa229c7b40804f3797059fb658e90656f4b0104154bfccaf"
+    },
+    {
+      "name": "wolf_head",
+      "triangles": 566,
+      "vertices": 297,
+      "material_ranges": 5,
+      "bounds": [
+        [
+          -0.425,
+          0.891499,
+          -1.164474
+        ],
+        [
+          0.425,
+          1.8285,
+          -0.182302
+        ]
+      ],
+      "min_area_m2": 8.796792000000152e-06,
+      "minimum_normal_dot": 0.9999992680074873,
+      "minimum_uv_area": 8.796792000000152e-06,
+      "obj_path": "Assets/Models/RPG/Oakhollow/wolf_head.obj",
+      "obj_sha256": "af0b03cecbf7d9a874279f9e2516be2cb90ecee4db91c6a27863d68d46ca0d9b",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/wolf_head.mtl",
+      "mtl_sha256": "71fbe9df48d0a167b532de42f936afade0a143daf81df25551c009bec61b067a"
+    },
+    {
+      "name": "wraith",
+      "triangles": 132,
+      "vertices": 72,
+      "material_ranges": 2,
+      "bounds": [
+        [
+          -0.632,
+          0.194,
+          -0.416502
+        ],
+        [
+          0.632,
+          1.54,
+          0.389089
+        ]
+      ],
+      "min_area_m2": 3.5072999999999886e-05,
+      "minimum_normal_dot": 0.9999992566839742,
+      "minimum_uv_area": 3.5072999999999886e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/wraith.obj",
+      "obj_sha256": "4263475d05b8720fdd201769ed7764b0a25f88220aa663603d91df3ff570ce6b",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/wraith.mtl",
+      "mtl_sha256": "ecbc4dfac10e4c369f875d84a1e229ed21efd8871d33f160fe0bbfe49c90f073"
+    },
+    {
+      "name": "wraith_head",
+      "triangles": 356,
+      "vertices": 186,
+      "material_ranges": 3,
+      "bounds": [
+        [
+          -0.371494,
+          1.240571,
+          -0.462828
+        ],
+        [
+          0.371494,
+          2.213429,
+          0.32423
+        ]
+      ],
+      "min_area_m2": 3.507299999999978e-05,
+      "minimum_normal_dot": 0.9999993976139787,
+      "minimum_uv_area": 3.507299999999978e-05,
+      "obj_path": "Assets/Models/RPG/Oakhollow/wraith_head.obj",
+      "obj_sha256": "4df4c60e347bab154a8472b95d0431d50c238a0a78070692bf22868255d9db20",
+      "mtl_path": "Assets/Models/RPG/Oakhollow/wraith_head.mtl",
+      "mtl_sha256": "4ad33aab5df5d6ade602623c4762b0755033fb24a9deb4343d751ccd3caadd00"
+    }
+  ],
+  "surfaces": [
+    {
+      "path": "Assets/Materials/RPG/Oakhollow/ashlar.json",
+      "sha256": "dfa9325b02672be03e145dca986eaff7115782208a7c2923242e976b5f7d15a8"
+    },
+    {
+      "path": "Assets/Materials/RPG/Oakhollow/honey_sky.json",
+      "sha256": "5f4a2c5558ef4f028990f2520c2a03f85e5036d81a105aa0b3ee96152ed3920b"
+    },
+    {
+      "path": "Assets/Materials/RPG/Oakhollow/meadow.json",
+      "sha256": "a5010dec331550a70d0c90372a84b7bc6a4cb9c705d3316251a00a0a5f58804d"
+    },
+    {
+      "path": "Assets/Materials/RPG/Oakhollow/square.json",
+      "sha256": "b9dd37afa8b69c15a3307873dc015f4b70f7fb98e8ed962a79f0ecb55d2446ea"
+    },
+    {
+      "path": "Assets/Textures/RPG/Oakhollow/ashlar.png",
+      "sha256": "56386bdf6389bdb5d9a68e8295cc234aa54db6be738ed694395f28090e736e75"
+    },
+    {
+      "path": "Assets/Textures/RPG/Oakhollow/honey_sky.png",
+      "sha256": "8b40f538f5a1c8cf7738f29b690e695bb6fe97ec87d11de780d9c4e22ddb01ab"
+    },
+    {
+      "path": "Assets/Textures/RPG/Oakhollow/meadow.png",
+      "sha256": "ec2c6d7ff86ba010d68439870b62f4c2197970cd79b84af6b8914608abfee8f6"
+    },
+    {
+      "path": "Assets/Textures/RPG/Oakhollow/square.png",
+      "sha256": "f6c8547fa259519e5f74a515998aaf5a3a3099372e06c30c5cc7d0d325ab6650"
+    },
+    {
+      "path": "Assets/Textures/RPG/Oakhollow/square_n.png",
+      "sha256": "391b32dd11aa8f118da71753f428d939dee19ca11e242c9157f0592caa8b75ce"
+    }
+  ]
+}

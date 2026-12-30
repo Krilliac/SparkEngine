@@ -1,0 +1,11 @@
+newmtl Glen_gold
+Kd 0.968627 0.701961 0.282353
+illum 2
+
+newmtl Glen_grain
+Kd 0.611765 0.325490 0.250980
+illum 2
+
+newmtl Glen_magic
+Kd 0.627451 1.000000 0.862745
+illum 2

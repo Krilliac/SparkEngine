@@ -1,0 +1,53 @@
+# Sunreach | SparkGameRacing | tools/art/author_sunreach.py
+newmtl apron
+Kd 0.16078 0.20392 0.22353
+d 1
+illum 1
+newmtl broom
+Kd 0.46275 0.40392 0.15686
+d 1
+illum 1
+newmtl clover
+Kd 0.31765 0.43529 0.23137
+d 1
+illum 1
+newmtl fog
+Kd 0.43137 0.5098 0.4902
+d 1
+illum 1
+newmtl meadow
+Kd 0.25098 0.33725 0.19608
+d 1
+illum 1
+newmtl moss
+Kd 0.31373 0.38431 0.25098
+d 1
+illum 1
+newmtl oil
+Kd 0.05882 0.06667 0.09804
+d 1
+illum 1
+newmtl paint
+Kd 0.72157 0.72157 0.66667
+d 1
+illum 1
+newmtl red
+Kd 0.78039 0.18039 0.19216
+d 1
+illum 1
+newmtl skid
+Kd 0.1451 0.1451 0.15686
+d 1
+illum 1
+newmtl stripe
+Kd 0.02745 0.38431 0.39216
+d 1
+illum 1
+newmtl teal
+Kd 0.08235 0.47451 0.50196
+d 1
+illum 1
+newmtl timer
+Kd 0.87451 0.58824 0.12549
+d 1
+illum 1

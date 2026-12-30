@@ -2,7 +2,7 @@
   "version": 2,
   "algorithm": "sha256",
   "root": "Assets",
-  "fileCount": 1767,
+  "fileCount": 1905,
   "entries": [
     {
       "path": "Audio/MMO/ambient_arena.wav",
@@ -1914,6 +1914,34 @@
       "size": 196,
       "license": "CC0-1.0",
       "provenance": "Procedural placeholder output of tools/generate_default_assets.py, which declares its output public domain/CC0; bytes reproduce exactly and are hash-bound [default-placeholder-generator]"
+    },
+    {
+      "path": "Materials/RPG/Oakhollow/ashlar.json",
+      "sha256": "dfa9325b02672be03e145dca986eaff7115782208a7c2923242e976b5f7d15a8",
+      "size": 209,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
+    },
+    {
+      "path": "Materials/RPG/Oakhollow/honey_sky.json",
+      "sha256": "5f4a2c5558ef4f028990f2520c2a03f85e5036d81a105aa0b3ee96152ed3920b",
+      "size": 157,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
+    },
+    {
+      "path": "Materials/RPG/Oakhollow/meadow.json",
+      "sha256": "a5010dec331550a70d0c90372a84b7bc6a4cb9c705d3316251a00a0a5f58804d",
+      "size": 151,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
+    },
+    {
+      "path": "Materials/RPG/Oakhollow/square.json",
+      "sha256": "b9dd37afa8b69c15a3307873dc015f4b70f7fb98e8ed962a79f0ecb55d2446ea",
+      "size": 209,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
     },
     {
       "path": "Materials/Terrain_Dirt.json",
@@ -7082,6 +7110,272 @@
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGamePlatformer/platformer_kit.blend via tools/blender/author_platformer_kit.py; hash-bound by Art/Blender/SparkGamePlatformer/provenance.json [platformer-blender-kit]"
     },
     {
+      "path": "Models/Platformer/Quay/beam.mtl",
+      "sha256": "50d1f2a18c87bc82c69723f48521a07235a8193082d26e3adfcb746ca79177cf",
+      "size": 283,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored beam [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/beam.obj",
+      "sha256": "75d97314942f5e81e6aaa514eec6329fd383ac62f187a7c0c55105e8d2fa5823",
+      "size": 2359,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored beam [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/blade.mtl",
+      "sha256": "208980a8a8bafebf0f5a508bc9626a8a90af70fcaf6f3afb6bf05457d625d7f6",
+      "size": 622,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored blade [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/blade.obj",
+      "sha256": "dc85fea3ea1ca99d21ecdd87d7bc227a6642db1ffe798827f9a6329e5bde7a35",
+      "size": 61025,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored blade [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/boot.mtl",
+      "sha256": "5346a5afee18f1ab9f53f7112cb0b6681c95719444e3c3e083611f873977d888",
+      "size": 559,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored boot [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/boot.obj",
+      "sha256": "dbf30776b09b35b4cde3f90fc5420d10446af5d62c310d98f4b2f66409b9bfa6",
+      "size": 17027,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored boot [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/brass_key.mtl",
+      "sha256": "fe15724539d81d1ae3ba3ce51ea403590d981d74f41d3a08b0f3e7eebd7cab0f",
+      "size": 369,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored brass_key [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/brass_key.obj",
+      "sha256": "cb99c11bfdd46ce0994d7b57e0afebcf0d20a691453cc8a156acb7a5944e93c7",
+      "size": 25188,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored brass_key [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/flight.mtl",
+      "sha256": "57f0e31f004fd7c0a8ddbc5a5fea2012b98d82729eb9dcffe100a70c07c2223e",
+      "size": 369,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored flight [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/flight.obj",
+      "sha256": "fe4e2c3e5dde2dab11466a20bd2bca5a628d5f3e9cb4322855e0885c5a44d92e",
+      "size": 27215,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored flight [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/heart.mtl",
+      "sha256": "b2d3ca1ac9565d6e0aac178cec5af54e3d85a91e983051a955753239655c39ae",
+      "size": 288,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored heart [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/heart.obj",
+      "sha256": "ced4101869586a9b8b2b7000c80ee1d1ec235c492c62356cd8399f8ea28f50e5",
+      "size": 8574,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored heart [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/launcher.mtl",
+      "sha256": "8bedebf5f36c49eb841962fafdc7869a89af669fb03dba1e57eae291f43d1738",
+      "size": 526,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored launcher [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/launcher.obj",
+      "sha256": "73da425bf801c6d8596a00d50d8743599402cf88026a62cf01e1db79a4c19a58",
+      "size": 15574,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored launcher [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/lava.mtl",
+      "sha256": "8b2a8c36f19138d8bc2e03205a539836e4e0928cabca276499721920d55e8cfa",
+      "size": 471,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored lava [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/lava.obj",
+      "sha256": "0c7751c5986da046123bc633c6e46ee068518aeade6c3c55c536b6e11cd9d21e",
+      "size": 62226,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored lava [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/opal.mtl",
+      "sha256": "8715d66035d910ca6572beb6c791cbe3ffe823b8e1284385cbc73c9a5b5c6bc8",
+      "size": 367,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored opal [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/opal.obj",
+      "sha256": "32be436c82355dbae63f7b4d0879dfd7d2ded12261337e002d99f39c9e8492c0",
+      "size": 7721,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored opal [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/plumb.mtl",
+      "sha256": "415b256e874ca3c7c9b87aef456f7cad63f369e9940dd4983ad9b7c92cc0c092",
+      "size": 303,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored plumb [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/plumb.obj",
+      "sha256": "6c690f80172cd1ca4b6e9ad5c1e287f0399ea18a61a5c9ffcc3ebae1519fdfbc",
+      "size": 13714,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored plumb [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/postship.mtl",
+      "sha256": "e6bbfb6462dea015f2e1332c64f81a15974ff76ff4eb31a1cb40ba75e6598622",
+      "size": 809,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored postship [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/postship.obj",
+      "sha256": "90fe7c173c76511079d4c03d40c74841e79d908ab4958d6ca2e0713ad71b985f",
+      "size": 171245,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored postship [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/press.mtl",
+      "sha256": "9de4895e2604a203725045279618cb215d563cbc52da2fd078259c427c7de4d2",
+      "size": 799,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored press [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/press.obj",
+      "sha256": "563b9b2d8c866040935d8e698c6132e59613ad6575f1138febd850f7224a1ab3",
+      "size": 36710,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored press [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/quay_deck.mtl",
+      "sha256": "5b39a07e6c851a62f411a77f775d0f3d72e2dca4346107c2e2c2012cf911f8bc",
+      "size": 1130,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored quay_deck [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/quay_deck.obj",
+      "sha256": "e341bba9acce6f074b6c240e1fe30a121be3451beec0808d3198a38b4e71cfb9",
+      "size": 66014,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored quay_deck [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/quayside.mtl",
+      "sha256": "ef5d898a85657aad46626d449750b9f54f4a28eb1ad80b731c9de136a2ef3d15",
+      "size": 1238,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored quayside [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/quayside.obj",
+      "sha256": "7c735d0943f0c0baa6a80883642744abf8630f868f21738340cc4603def02fb0",
+      "size": 806096,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored quayside [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/rill.mtl",
+      "sha256": "8dab5190f5e5bb8168254893ad9e9221c9667c21212463140afee42b6dcc50e0",
+      "size": 1466,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored rill [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/rill.obj",
+      "sha256": "9354982fbef4bce7cfacc031ab50b68597a15f5b3bcca07a85e281e577c86ada",
+      "size": 332876,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored rill [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/shot.mtl",
+      "sha256": "41cf3d2d882965e0f99624698f379235671c9e3f37ab360207fa466dccd1c2fa",
+      "size": 361,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored shot [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/shot.obj",
+      "sha256": "e40bfbf882c86260f3a812f6f2832ce6e1e6f87d05f813feee637199e3d28ef5",
+      "size": 16006,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored shot [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/star.mtl",
+      "sha256": "44b4bc65f0802ffe0452398c32e8ff62c590c4150d9a425ad5d6ca39bc20e01d",
+      "size": 377,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored star [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/star.obj",
+      "sha256": "6771985955019c5b30d9c7af5da90e372b496c98636059d6dd7ecf5145e00a67",
+      "size": 28081,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored star [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/trade_sky.mtl",
+      "sha256": "3c33755f6381221eddcd75a76597c16a4082896925a1a3d32cfa7774bd11ef1a",
+      "size": 2627,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored trade_sky [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/trade_sky.obj",
+      "sha256": "5d3f41665ff2a65d6742519cd729559da3e85e1cb477ff0a4e8fe4d529c96b6f",
+      "size": 1163509,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored trade_sky [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/updraft.mtl",
+      "sha256": "80c48b90653f4b3753ed89eb99f7b9dfb9c352e08038584a9dbb4bd8fd7d8778",
+      "size": 217,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored updraft [platformer-quay]"
+    },
+    {
+      "path": "Models/Platformer/Quay/updraft.obj",
+      "sha256": "dfca34fc900f8093410767d06d2449858c828a781a903cbda6cabca7b0a66fc4",
+      "size": 13367,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Kestrel Quay art for SparkGamePlatformer, built in Blender 5.2.1 LTS and hash-bound by Art/Blender/SparkGamePlatformer/Quay/provenance.json: Blender-authored updraft [platformer-quay]"
+    },
+    {
       "path": "Models/Pyramid.mtl",
       "sha256": "23367a2e45e950698299c39f88b6213f78a27d1b241814b18ad1293f0b7d45c4",
       "size": 600,
@@ -7640,6 +7934,496 @@
       "size": 18970,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRPG/rpg_kit.blend via tools/blender/author_rpg_kit.py; hash-bound by Art/Blender/SparkGameRPG/provenance.json [rpg-blender-kit]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/abbey.mtl",
+      "sha256": "9f24bb877e83da2a2cb0e8606c13ec4a90502d5b9e6c390267cc59db111787fb",
+      "size": 851,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored abbey [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/abbey.obj",
+      "sha256": "f3bf07cdbf99c09bf290dd0187ddd309c918e7b9f9c041c2ebe9876056a2c171",
+      "size": 501836,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored abbey [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/acorn_roost.mtl",
+      "sha256": "37cc2ce79586018f5fccfded7efa94f0bd17c05434f48359f342c64cb92d3b17",
+      "size": 1021,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored acorn_roost [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/acorn_roost.obj",
+      "sha256": "61f3061d42da576bc800e18e3c76a53bce29ebc02e07ba9a815af08c357500b3",
+      "size": 1330263,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored acorn_roost [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/beast.mtl",
+      "sha256": "9dbb888ffadd7cebe854e5700dd87f2689fc96b85d20e9a914a510db1e3a875f",
+      "size": 224,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored beast [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/beast.obj",
+      "sha256": "da7655ffe4c8fd43615511bf71871035d7d76d92833b660ac7015901a6021199",
+      "size": 53988,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored beast [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/boar_head.mtl",
+      "sha256": "8b4cac44484327dbec18e9d14f7ddbe1f39737787f16386a4a9e3f0542028539",
+      "size": 338,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored boar_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/boar_head.obj",
+      "sha256": "ae0c8cbdcaf6edcc16c651bb6d1e63946ca5d63c609d031a7141b495772f13f5",
+      "size": 49099,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored boar_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/bow.mtl",
+      "sha256": "a825d56e7d1794b35ee1d6cd1a68097a4ed8b1aaa333453e5b52610609f6b0f0",
+      "size": 112,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored bow [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/bow.obj",
+      "sha256": "384db8a8869be200f6a3ed044f3a0ce4c425b81bb3684b3d844424087c31034b",
+      "size": 7332,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored bow [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/clouds.mtl",
+      "sha256": "44458806a5845710e4652e467f54b18c098bb1f69f3ab2fa9b66b84bdad103f0",
+      "size": 170,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored clouds [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/clouds.obj",
+      "sha256": "2b6bc7ad3359df5a41e9933e6d6af2b10f752b9e03193f400c68910f28fc278b",
+      "size": 453788,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored clouds [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/condition.mtl",
+      "sha256": "07e4a54dadc9a1974d00b120bc27169ed5ec82069fd2391868496ab6055edf89",
+      "size": 166,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored condition [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/condition.obj",
+      "sha256": "6e1d205ceaf92a2a90c1dad14b6f801381c3fa25d7eaf62c9db94484f1a4f8f5",
+      "size": 42630,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored condition [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/crawler.mtl",
+      "sha256": "391a06a09c913cb8e3977c5d8b2ac7c0743e201c622b5479687ee2156cb23219",
+      "size": 166,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored crawler [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/crawler.obj",
+      "sha256": "41641cde793daa6f59ed39f463a92f59082f49e0e137fa6ffe23fab8cb5dc9c0",
+      "size": 37406,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored crawler [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/crawler_head.mtl",
+      "sha256": "2716a6de29d294e9f9c52c2901add31e9dd2e3346927efc965c721fa27195d18",
+      "size": 168,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored crawler_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/crawler_head.obj",
+      "sha256": "d91151d5ee5d4981411f474a7b174666f876d82a34e8e573d1feec11b4cef668",
+      "size": 36288,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored crawler_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/crypt.mtl",
+      "sha256": "2d5100383e43c748532b24a8cfe5113795719cb058aba6a36e016f6e6d395ed5",
+      "size": 802,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored crypt [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/crypt.obj",
+      "sha256": "cf7e2b0de3a5ee7eb9513e1448bf636cd24d485adc36062a148526237fe3b106",
+      "size": 1009429,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored crypt [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/garnet.mtl",
+      "sha256": "68a0d3eeb4c790710287848dca08edb0a8d933da1d2403a801f7e28ae30462e7",
+      "size": 55,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored garnet [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/garnet.obj",
+      "sha256": "b18e1762da37afa6b2f8f956daa33cc4147fa3e967f66b6af21736125c471764",
+      "size": 698,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored garnet [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/golem.mtl",
+      "sha256": "ecbf142ebfe466f508c42fb085261d3e660518607614d6c76f32bcb13dbd6ba8",
+      "size": 226,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored golem [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/golem.obj",
+      "sha256": "8070dc8719c575b0742507dff89c6467d1bf758faa0732a6b624d0363c52eccd",
+      "size": 30381,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored golem [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/golem_head.mtl",
+      "sha256": "42f754ac3f03f97fb0eafd2f2da20469d2059578b9b62e37f3115a044fa6a0ea",
+      "size": 170,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored golem_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/golem_head.obj",
+      "sha256": "94e67cb0fb91580872035d0b04fdf825afbbe76006e629a217fd80b3e3338c38",
+      "size": 10231,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored golem_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/guard.mtl",
+      "sha256": "2143ede6c17041c85d73af848fdf9751d5586dde33f1c431bad8be58ffd7435a",
+      "size": 458,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored guard [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/guard.obj",
+      "sha256": "4f32fc34f2e53d0f1c0591ee6bcc994dfd7c75a2c462b2bff5bef845abfc7e2d",
+      "size": 40316,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored guard [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/guard_head.mtl",
+      "sha256": "08c748c23041fdbb0d27f7834b95ffc26749bd5181faf0a52a8e01734e99583f",
+      "size": 226,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored guard_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/guard_head.obj",
+      "sha256": "08f42b1ef73272c882769b327056da92fb06a743bd0161d7e11ba09e4419da20",
+      "size": 25299,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored guard_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/honey_sky.mtl",
+      "sha256": "952ae5443cc71d012b5b4ed774e4102f0da8700ece514974374d10023083727b",
+      "size": 56,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored honey_sky [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/honey_sky.obj",
+      "sha256": "6c884b2fe60d7d64ce44c55b3ac495638ae7c62ed371a377f8af300899255fe9",
+      "size": 18599,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored honey_sky [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/lanes.mtl",
+      "sha256": "0eb948347d9939cffcbb059b1a15b3cf1abcecdd1144124024d6319ea19d3382",
+      "size": 1248,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored lanes [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/lanes.obj",
+      "sha256": "a041421413990c20be6567c754180822778c3729ea5645743346fde5f2124181",
+      "size": 3474401,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored lanes [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/meadow.mtl",
+      "sha256": "952ae5443cc71d012b5b4ed774e4102f0da8700ece514974374d10023083727b",
+      "size": 56,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored meadow [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/meadow.obj",
+      "sha256": "d2c3f6ce1916eb76791707e73a4b9bf3f9b9d945d662ab4b3afb590538a0d583",
+      "size": 166,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored meadow [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/mirefen.mtl",
+      "sha256": "c2247020e165f26caf5df821350c2cd6fafe81193b521cf0850a1b5868ec11b1",
+      "size": 903,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored mirefen [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/mirefen.obj",
+      "sha256": "4ef0da0cb990f4d2e11adf1a4477e4515c0980d9f151c7f3a221019d6a47297b",
+      "size": 3155967,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored mirefen [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/rowan.mtl",
+      "sha256": "4dab2fa745ef426a92ac2d0d75ea6f40cbe7075f8acca997a521303212a51267",
+      "size": 677,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored rowan [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/rowan.obj",
+      "sha256": "bdc4df60416aa73129310e707514797855c8540eb5ecbd960704033f0d079208",
+      "size": 73619,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored rowan [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/rowan_head.mtl",
+      "sha256": "699b89250bea5bdb0cfe7fc00d00690e29852ac70579ea790521a5b9a08e452a",
+      "size": 397,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored rowan_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/rowan_head.obj",
+      "sha256": "604a7605772e370c0ed003e6380ec154379f01358598d08ff40bf6e8297af2fc",
+      "size": 59459,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored rowan_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/serpent.mtl",
+      "sha256": "8cc7aaa76fc12bdf1628451b4fe9183c3d051474b0748f891fdfd61004319c2a",
+      "size": 171,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored serpent [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/serpent.obj",
+      "sha256": "967ca82ae5183c145d5c1b2cbd5c339c34725d0a266fdfba52f2edfa974039ca",
+      "size": 37655,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored serpent [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/serpent_head.mtl",
+      "sha256": "4b80c358a9b750cac29e640ab841b7c48960e51d5bca2c51aef571ae0401b375",
+      "size": 226,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored serpent_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/serpent_head.obj",
+      "sha256": "ceb1f0a1118195c18bee4a5c7ee62ae19884757a8b3f1ef5fa51d5a3913921b3",
+      "size": 23183,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored serpent_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/shield.mtl",
+      "sha256": "369bfa295168e74606a3f29c533cabcfd48b51ffcabc6cc6ccace1b789f6f40f",
+      "size": 168,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored shield [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/shield.obj",
+      "sha256": "607243fb21b9486eee882056a31a8b522bcae37449e3c6de63628ea93677d2cb",
+      "size": 4760,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored shield [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/square.mtl",
+      "sha256": "952ae5443cc71d012b5b4ed774e4102f0da8700ece514974374d10023083727b",
+      "size": 56,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored square [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/square.obj",
+      "sha256": "941edc1a8ce629b0ad272fdd613558f67b52fcecaa1d59fb6eef3600d6ddb2e4",
+      "size": 13303,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored square [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/staff.mtl",
+      "sha256": "61ace3ad2919876a8641df0d07e04e4a197df9f0c0d9b7cb41336d3ddef77ff0",
+      "size": 169,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored staff [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/staff.obj",
+      "sha256": "3994646d3f2e223c41cca3e6985b35d0364bc98ac35335cb11b6b92b81269aae",
+      "size": 19454,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored staff [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/sword.mtl",
+      "sha256": "1accdd95ebf6c79ff12f43034fc5b37f9263180194b5afe18b1bb20263d5a0bb",
+      "size": 116,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored sword [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/sword.obj",
+      "sha256": "cb421230acb1f87f596c72e3023f62f5e9ba5145fb69f94495f9dfc6f1bb5f52",
+      "size": 5940,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored sword [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/thornwall.mtl",
+      "sha256": "b223f82ca6bba04e461d43b4887803f92de7a9c57516d9ead55565915551ca19",
+      "size": 913,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored thornwall [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/thornwall.obj",
+      "sha256": "1a85a77181dbb95063cd94bcc6c8339dd01bd6bd5a195051aa1b7752f3339ec4",
+      "size": 803983,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored thornwall [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/thornwood.mtl",
+      "sha256": "faf5a7dc082f54111907df333219013e3353681e0d5b93304588a10bcffd4d7f",
+      "size": 958,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored thornwood [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/thornwood.obj",
+      "sha256": "94ee1cf61591c1fedc9d00af06ce6cfd161ba02154745e5a5e423e6f21178b06",
+      "size": 2797602,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored thornwood [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/traveller.mtl",
+      "sha256": "46d49fef923ed4f75169fc9983577c43636074d055fc6a44aae7d1262fe39d10",
+      "size": 620,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored traveller [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/traveller.obj",
+      "sha256": "6a92ae84220dfb999f03ff612ed2dd24f63d15b8b96663961a3ca0ec799e5cc3",
+      "size": 77153,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored traveller [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/traveller_head.mtl",
+      "sha256": "3cc0e5933f49500e4f397092258338db28a44b7356d6318190ae0f384eb0e64a",
+      "size": 340,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored traveller_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/traveller_head.obj",
+      "sha256": "6d82fd0ff458dbf78fa708c3fab4418e77eaf2bf35a83f6520ed941bd0a7a4cb",
+      "size": 40865,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored traveller_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/valley.mtl",
+      "sha256": "4015ce8da169e5e1fa229c7b40804f3797059fb658e90656f4b0104154bfccaf",
+      "size": 783,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored valley [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/valley.obj",
+      "sha256": "296e3567e586e54b1d592c245a1fa9163d074f03101a2d256c5e87691109b3e0",
+      "size": 1487897,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored valley [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/wolf_head.mtl",
+      "sha256": "71fbe9df48d0a167b532de42f936afade0a143daf81df25551c009bec61b067a",
+      "size": 281,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored wolf_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/wolf_head.obj",
+      "sha256": "af0b03cecbf7d9a874279f9e2516be2cb90ecee4db91c6a27863d68d46ca0d9b",
+      "size": 40511,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored wolf_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/wraith.mtl",
+      "sha256": "ecbc4dfac10e4c369f875d84a1e229ed21efd8871d33f160fe0bbfe49c90f073",
+      "size": 112,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored wraith [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/wraith.obj",
+      "sha256": "4263475d05b8720fdd201769ed7764b0a25f88220aa663603d91df3ff570ce6b",
+      "size": 9669,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored wraith [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/wraith_head.mtl",
+      "sha256": "4ad33aab5df5d6ade602623c4762b0755033fb24a9deb4343d751ccd3caadd00",
+      "size": 167,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored wraith_head [rpg-oakhollow]"
+    },
+    {
+      "path": "Models/RPG/Oakhollow/wraith_head.obj",
+      "sha256": "4df4c60e347bab154a8472b95d0431d50c238a0a78070692bf22868255d9db20",
+      "size": 25001,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json.: Blender-authored wraith_head [rpg-oakhollow]"
     },
     {
       "path": "Models/RTS/Battlefield/saltwind_basin.mtl",
@@ -8788,6 +9572,146 @@
       "size": 32752,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json [racing-blender-kit]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/crossover.mtl",
+      "sha256": "161f9feedf7ad66608195dd4a3f9aa253ea2b0666168dc3c33ecbb3aae60052f",
+      "size": 726,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/crossover.obj",
+      "sha256": "b356bc66761c901848305d1631f40f119b844ed12d626939bb632f7967d77a31",
+      "size": 306899,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/daybreak.mtl",
+      "sha256": "821b7872c496438129856a174a7db48ca8e0f7a033a48531b8a2fd4370e7024d",
+      "size": 827,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/daybreak.obj",
+      "sha256": "872551bc4fba0f6534cc2e75e7dbebfd8523957576b5f387b223a9cb511d2557",
+      "size": 155569,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/festival.mtl",
+      "sha256": "b99604792e357203e9d13d889bc3b750ea1c1d7c18690419f336bffec427dd59",
+      "size": 1023,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/festival.obj",
+      "sha256": "6a8f87b5c0ce05e9b01abb23e5c9ae70186fe5f3732a4a007f0d80fb563dd482",
+      "size": 283467,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/pass.mtl",
+      "sha256": "23417048c61808851d944e8d053693bb3f0cf800f04b55cf7bae956182fa1b3b",
+      "size": 1089,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/pass.obj",
+      "sha256": "965794a4a5c56496fe67535bb39c8eaa4a5b0f4f73c7307bd09e34fe8fdfffab",
+      "size": 327136,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/ridge.mtl",
+      "sha256": "6584c98fada0a7fcfc947500160fc756aa88cb5d8eb79a601a87880d92480780",
+      "size": 887,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/ridge.obj",
+      "sha256": "caaae83e3c5ff2a37431d4e7087fcdf6a8a6629d550eb197154cfd624b00c9e1",
+      "size": 296964,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/summit.mtl",
+      "sha256": "b99604792e357203e9d13d889bc3b750ea1c1d7c18690419f336bffec427dd59",
+      "size": 1023,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/summit.obj",
+      "sha256": "c674504a5384545b12f00a1744389c471d844ecf5ce5a3adbc6d3f5a244f3847",
+      "size": 438979,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/sunreach.mtl",
+      "sha256": "2972409ed4728be514403428f5ed0a94c1d1fbdefffec76dfaae92b69b3eafb9",
+      "size": 261,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/sunreach.obj",
+      "sha256": "90b9ffda8653fadf8b2a2cdc85578a5b01a88353eb6b95be85e61f153bb4c2f5",
+      "size": 6528,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/sunset.mtl",
+      "sha256": "f69a793639be7f258cde7ed7615471eb83b9a91518e88ecc0c923757023df938",
+      "size": 1151,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/sunset.obj",
+      "sha256": "2efc42b2c2eb2771487dbe2d9b3280acf1b0bcf7727a6ab693b459c833196c01",
+      "size": 458573,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/switchback.mtl",
+      "sha256": "6bda663a8254d1cb3a5e6e5334373e5282ee6100ad477906c71bc6f72d6845a6",
+      "size": 1286,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/switchback.obj",
+      "sha256": "536cd6efdea6ada2d3177b93e4454727c9d2c619b4b9a222c821d2e5b2a3671e",
+      "size": 548208,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/woodlands.mtl",
+      "sha256": "110f2aaede781cabe7f2bba1cf363dde4a16775d5b270216463a9cec18597002",
+      "size": 370,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
+    },
+    {
+      "path": "Models/Racing/Sunreach/woodlands.obj",
+      "sha256": "c36679860844d6250f2efdab6a8bd64dbaa490d5c8912c53ff2538bd59a3c5fc",
+      "size": 502942,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
     },
     {
       "path": "Models/Racing/Vesper/vesper_body.mtl",
@@ -12274,6 +13198,48 @@
       "size": 108062,
       "license": "CC0-1.0",
       "provenance": "Repository-original procedural PBR textures and material JSON definitions emitted by tools/pbr/generate_showcase.py via tools/generate_default_assets.py (CC0-1.0); bytes reproduce deterministically and are hash-bound [wave11-pbr-showcase-generator]"
+    },
+    {
+      "path": "Textures/RPG/Oakhollow/ashlar.png",
+      "sha256": "56386bdf6389bdb5d9a68e8295cc234aa54db6be738ed694395f28090e736e75",
+      "size": 1722604,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
+    },
+    {
+      "path": "Textures/RPG/Oakhollow/honey_sky.png",
+      "sha256": "8b40f538f5a1c8cf7738f29b690e695bb6fe97ec87d11de780d9c4e22ddb01ab",
+      "size": 319,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
+    },
+    {
+      "path": "Textures/RPG/Oakhollow/meadow.png",
+      "sha256": "ec2c6d7ff86ba010d68439870b62f4c2197970cd79b84af6b8914608abfee8f6",
+      "size": 635802,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
+    },
+    {
+      "path": "Textures/RPG/Oakhollow/square.png",
+      "sha256": "f6c8547fa259519e5f74a515998aaf5a3a3099372e06c30c5cc7d0d325ab6650",
+      "size": 1586854,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
+    },
+    {
+      "path": "Textures/RPG/Oakhollow/square_n.png",
+      "sha256": "391b32dd11aa8f118da71753f428d939dee19ca11e242c9157f0592caa8b75ce",
+      "size": 1067398,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Oakhollow architecture, five adventure settings, character and encounter kits, surfaces and sky for SparkGameRPG, authored in Blender 5.2.1 LTS and Python. Sources and exports are recorded in Art/Blender/SparkGameRPG/Oakhollow/provenance.json. [rpg-oakhollow]"
+    },
+    {
+      "path": "Textures/Racing/Sunreach/daybreak.png",
+      "sha256": "d5533092d78a543798748845c433ae828e9e68a92d65d1f38930e66b96ca8e67",
+      "size": 62598,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Repository-original Sunreach landmarks, landscape, road paint, vector lettering and sky panorama generated by tools/art/author_sunreach.py using the three SparkGameRacing demonstration courses. No external models, fonts or images. [racing-sunreach]"
     },
     {
       "path": "Textures/Sky/sky_gradient.png",

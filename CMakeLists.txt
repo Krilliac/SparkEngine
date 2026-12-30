@@ -2343,16 +2343,31 @@ endif()
 # instead of trusting cwd. Localization holds the SparkGame showcase string tables
 # (Assets/Localization/SparkGame), which GameplayShowcase::SetupLocalization also loads
 # cwd-relative (MOD-300).
+# An asset-only change does not relink SparkEngine. Stage before the engine
+# and its modules, including incremental builds and newly added files.
+set(_spark_asset_copy copy_directory)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+    set(_spark_asset_copy copy_directory_if_different)
+endif()
+set(_spark_asset_commands "")
 foreach(ASSET_DIR Models Textures Audio Materials Scenes Scripts MMO MMOFPS Engine Localization)
     if(EXISTS "${CMAKE_SOURCE_DIR}/Assets/${ASSET_DIR}")
-        add_custom_command(TARGET SparkEngine POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
+        list(APPEND _spark_asset_commands
+            COMMAND "${CMAKE_COMMAND}" -E ${_spark_asset_copy}
                 "${CMAKE_SOURCE_DIR}/Assets/${ASSET_DIR}"
-                "$<TARGET_FILE_DIR:SparkEngine>/Assets/${ASSET_DIR}"
-            COMMENT "Copying ${ASSET_DIR} assets"
-        )
+                "$<TARGET_FILE_DIR:SparkEngine>/Assets/${ASSET_DIR}")
     endif()
 endforeach()
+add_custom_target(SparkRuntimeContent
+    ${_spark_asset_commands}
+    COMMENT "Staging runtime assets into the engine output directory"
+    VERBATIM)
+add_dependencies(SparkEngine SparkRuntimeContent)
+foreach(_module IN LISTS _SPARK_GAME_MODULE_NAMES)
+    add_dependencies(${_module} SparkRuntimeContent)
+endforeach()
+unset(_spark_asset_commands)
+unset(_spark_asset_copy)
 
 # Copy engine config files (settings.ini, controls.cfg)
 if(EXISTS "${CMAKE_SOURCE_DIR}/SparkEngine/Resources/Config")

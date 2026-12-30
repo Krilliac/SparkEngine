@@ -1,0 +1,99 @@
+# Kestrel Quay | solid faceted diffuse palette
+
+newmtl Kq_backpine
+Kd 0.2117647 0.4588235 0.454902
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_bronze
+Kd 0.5764706 0.3137255 0.1529412
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_cliffs
+Kd 0.172549 0.3568627 0.4588235
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_dune
+Kd 0.8352941 0.5254902 0.2941176
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_flame
+Kd 0.9254902 0.3137255 0.1372549
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_marina
+Kd 0.0588235 0.4039216 0.4627451
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_nearrock
+Kd 0.1333333 0.2705882 0.4
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_nearshade
+Kd 0.1137255 0.2078431 0.3019608
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_reef
+Kd 0.1960784 0.4039216 0.5215686
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_reefsun
+Kd 0.2431373 0.5490196 0.6
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_sail
+Kd 0.9647059 0.772549 0.5411765
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_sand
+Kd 0.9882353 0.8588235 0.6431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_wine
+Kd 0.572549 0.1882353 0.2156863
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Kq_yellow
+Kd 1 0.8313725 0.3294118
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

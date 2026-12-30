@@ -1,0 +1,11 @@
+{
+  "name": "ashlar",
+  "shader": "PBR",
+  "albedo": "Assets/Textures/RPG/Oakhollow/ashlar.png",
+  "tiling": [
+    1,
+    1
+  ],
+  "roughness": 0.86,
+  "normal": "Assets/Textures/RPG/Oakhollow/square_n.png"
+}

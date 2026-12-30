@@ -33,6 +33,11 @@ namespace RPG
         /// Base damage of the mana-free weapon strike used when the primary ability is unaffordable.
         constexpr float kWeaponStrikeBaseDamage = 12.0f;
 
+        float EnemyMaximumHealth(const EncounterEntry& enemy)
+        {
+            return 35.0f + static_cast<float>(enemy.maxLevel) * 10.0f;
+        }
+
         const char* GetClassName(CharacterClass characterClass)
         {
             switch (characterClass)
@@ -367,11 +372,18 @@ namespace RPG
         ++m_encounterOrdinal;
         m_activeEnemyId = enemy.enemyId;
         m_activeEnemyName = enemy.enemyName;
-        m_activeEnemyHealth = 35.0f + static_cast<float>(enemy.maxLevel) * 10.0f;
+        m_activeEnemyHealth = EnemyMaximumHealth(enemy);
         m_activeEnemyMaxHealth = m_activeEnemyHealth;
         m_activeEncounterId = m_combat->StartEncounter(m_playerCharacterId, m_activeEnemyId);
         m_lastAction = "Encountered " + m_activeEnemyName + " in " + destination->name;
         return m_lastAction;
+    }
+
+    uint32_t RPGDemoSession::GetEquippedItemId(ItemSlot slot) const
+    {
+        const auto* character = m_characters ? m_characters->GetCharacter(m_playerCharacterId) : nullptr;
+        const auto index = static_cast<size_t>(slot);
+        return character && index < character->equipment.size() ? character->equipment[index].itemId : 0;
     }
 
     const AbilityDef* RPGDemoSession::GetPrimaryAbility() const
@@ -868,7 +880,22 @@ namespace RPG
         m_activeEnemyId = snapshot.activeEnemyId;
         m_activeEnemyName = std::move(snapshot.activeEnemyName);
         m_activeEnemyHealth = snapshot.activeEnemyHealth;
-        m_activeEnemyMaxHealth = std::max(snapshot.activeEnemyHealth, 35.0f);
+        // Save versions 2 and 3 carry remaining HP only. Use the travel definition for the full
+        // value, preserving older records even if a mod has changed or retired that encounter.
+        m_activeEnemyMaxHealth = 0.0f;
+        if (m_activeEnemyId != 0)
+        {
+            m_activeEnemyMaxHealth = std::max(snapshot.activeEnemyHealth, 35.0f);
+            const auto& encounters = m_world->GetArea(m_currentAreaId)->encounters;
+            for (const auto& enemy : encounters)
+            {
+                if (enemy.enemyId == m_activeEnemyId)
+                {
+                    m_activeEnemyMaxHealth = std::max(snapshot.activeEnemyHealth, EnemyMaximumHealth(enemy));
+                    break;
+                }
+            }
+        }
         m_activeEncounterId = m_activeEnemyId == 0 ? 0 : m_combat->StartEncounter(m_playerCharacterId, m_activeEnemyId);
         // The NPC snapshot was validated during parsing, so this is the last step that can reject it.
         if ((m_activeEnemyId != 0 && m_activeEncounterId == 0) || !m_npcs->RestoreState(snapshot.npcs))

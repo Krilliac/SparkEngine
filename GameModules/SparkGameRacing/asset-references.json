@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
   "module": "SparkGameRacing",
-  "description": "RacingTrackSystem places the track kit and display cars. RacingVehicleSystem uses the Vesper body and canopy for the active roster. RacingEngineSystems references the music. Each source asset is bound to its SHA-256 and a rule in tools/asset-integrity/provenance.json.",
+  "description": "RacingTrackSystem places the track kit, Sunreach scenery and display cars. RacingVehicleSystem uses the Vesper body and canopy for the active roster. RacingEngineSystems references the music. Each source asset is bound to its SHA-256 and a rule in tools/asset-integrity/provenance.json.",
   "references": [
     {
       "path": "Assets/Audio/Racing/Music/countdown.wav",
@@ -112,6 +112,66 @@
       "provenanceRule": "racing-blender-kit"
     },
     {
+      "path": "Assets/Models/Racing/Sunreach/crossover.obj",
+      "sha256": "b356bc66761c901848305d1631f40f119b844ed12d626939bb632f7967d77a31",
+      "kind": "Crossover Arena grid and track edges (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
+      "path": "Assets/Models/Racing/Sunreach/daybreak.obj",
+      "sha256": "872551bc4fba0f6534cc2e75e7dbebfd8523957576b5f387b223a9cb511d2557",
+      "kind": "sky bands and sun disc (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
+      "path": "Assets/Models/Racing/Sunreach/festival.obj",
+      "sha256": "6a8f87b5c0ce05e9b01abb23e5c9ae70186fe5f3732a4a007f0d80fb563dd482",
+      "kind": "Crossover Arena landmark towers and trees (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
+      "path": "Assets/Models/Racing/Sunreach/pass.obj",
+      "sha256": "965794a4a5c56496fe67535bb39c8eaa4a5b0f4f73c7307bd09e34fe8fdfffab",
+      "kind": "Mountain Pass grid, road shoulders, dirt and gravel transitions (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
+      "path": "Assets/Models/Racing/Sunreach/ridge.obj",
+      "sha256": "caaae83e3c5ff2a37431d4e7087fcdf6a8a6629d550eb197154cfd624b00c9e1",
+      "kind": "alpine ridges and wind farm (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
+      "path": "Assets/Models/Racing/Sunreach/summit.obj",
+      "sha256": "c674504a5384545b12f00a1744389c471d844ecf5ce5a3adbc6d3f5a244f3847",
+      "kind": "Sunset Circuit timing pavilions, garages and trees (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
+      "path": "Assets/Models/Racing/Sunreach/sunreach.obj",
+      "sha256": "90b9ffda8653fadf8b2a2cdc85578a5b01a88353eb6b95be85e61f153bb4c2f5",
+      "kind": "original finish gantry lettering (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
+      "path": "Assets/Models/Racing/Sunreach/sunset.obj",
+      "sha256": "2efc42b2c2eb2771487dbe2d9b3280acf1b0bcf7727a6ab693b459c833196c01",
+      "kind": "Sunset Circuit grid, track edges and hazard markers (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
+      "path": "Assets/Models/Racing/Sunreach/switchback.obj",
+      "sha256": "536cd6efdea6ada2d3177b93e4454727c9d2c619b4b9a222c821d2e5b2a3671e",
+      "kind": "Mountain Pass paddock and alpine rock formations (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
+      "path": "Assets/Models/Racing/Sunreach/woodlands.obj",
+      "sha256": "c36679860844d6250f2efdab6a8bd64dbaa490d5c8912c53ff2538bd59a3c5fc",
+      "kind": "distant tree line (OBJ + MTL)",
+      "provenanceRule": "racing-sunreach"
+    },
+    {
       "path": "Assets/Models/Racing/Vesper/vesper_body.obj",
       "sha256": "642bd771d47132b197786be4090a26eba768c09f3172253b6d2d68311271a202",
       "kind": "playable racing body mesh (OBJ + MTL)",
@@ -122,6 +182,12 @@
       "sha256": "e45d397b88f6a24fbce842954a9f58111e925aacc78d79141faf46ac749491bf",
       "kind": "playable racing cabin mesh (OBJ + MTL)",
       "provenanceRule": "racing-vesper"
+    },
+    {
+      "path": "Assets/Textures/Racing/Sunreach/daybreak.png",
+      "sha256": "d5533092d78a543798748845c433ae828e9e68a92d65d1f38930e66b96ca8e67",
+      "kind": "procedural sunrise panorama (PNG)",
+      "provenanceRule": "racing-sunreach"
     }
   ]
 }

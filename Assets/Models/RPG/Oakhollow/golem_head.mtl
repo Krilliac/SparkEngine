@@ -1,0 +1,11 @@
+newmtl Glen_brass
+Kd 0.749020 0.454902 0.196078
+illum 2
+
+newmtl Glen_grain
+Kd 0.611765 0.325490 0.250980
+illum 2
+
+newmtl Glen_lemon
+Kd 1.000000 0.807843 0.258824
+illum 2

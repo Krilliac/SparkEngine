@@ -1,0 +1,11 @@
+newmtl Glen_ink
+Kd 0.105882 0.094118 0.152941
+illum 2
+
+newmtl Glen_plum
+Kd 0.349020 0.207843 0.364706
+illum 2
+
+newmtl Glen_silk
+Kd 0.921569 0.239216 0.298039
+illum 2

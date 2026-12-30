@@ -29,17 +29,17 @@ namespace Platformer
         constexpr float kGroundProbe = 0.05f;     ///< Max gap between feet and a top surface to count as grounded
         constexpr float kPenetrationSlop = 1e-3f; ///< Overlap ignored by the push-out step
 
-        bool OverlapsFootprint(const PlatformCollider& collider, float x, float z)
-        {
-            return x + kPlayerHalfWidth > collider.minX && x - kPlayerHalfWidth < collider.maxX &&
-                   z + kPlayerHalfWidth > collider.minZ && z - kPlayerHalfWidth < collider.maxZ;
-        }
-
         bool OverlapsHeight(const PlatformCollider& collider, float feetY)
         {
             return feetY < collider.maxY && feetY + kPlayerHeight > collider.minY;
         }
     } // namespace
+
+    bool PlatformerPlayerController::OverlapsFootprint(const PlatformCollider& collider, float x, float z)
+    {
+        return x + kPlayerHalfWidth > collider.minX && x - kPlayerHalfWidth < collider.maxX &&
+               z + kPlayerHalfWidth > collider.minZ && z - kPlayerHalfWidth < collider.maxZ;
+    }
 
     void PlatformerPlayerController::ApplyPlatformCarry(float fixedDeltaTime)
     {

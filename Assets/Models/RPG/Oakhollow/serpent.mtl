@@ -1,0 +1,11 @@
+newmtl Glen_lavender
+Kd 0.435294 0.388235 0.505882
+illum 2
+
+newmtl Glen_lead
+Kd 0.254902 0.231373 0.286275
+illum 2
+
+newmtl Glen_plum
+Kd 0.349020 0.207843 0.364706
+illum 2

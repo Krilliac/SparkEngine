@@ -34,6 +34,30 @@
       "provenanceRule": "module-music-composer"
     },
     {
+      "path": "Assets/Materials/RPG/Oakhollow/ashlar.json",
+      "sha256": "dfa9325b02672be03e145dca986eaff7115782208a7c2923242e976b5f7d15a8",
+      "kind": "material (JSON)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Materials/RPG/Oakhollow/honey_sky.json",
+      "sha256": "5f4a2c5558ef4f028990f2520c2a03f85e5036d81a105aa0b3ee96152ed3920b",
+      "kind": "material (JSON)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Materials/RPG/Oakhollow/meadow.json",
+      "sha256": "a5010dec331550a70d0c90372a84b7bc6a4cb9c705d3316251a00a0a5f58804d",
+      "kind": "material (JSON)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Materials/RPG/Oakhollow/square.json",
+      "sha256": "b9dd37afa8b69c15a3307873dc015f4b70f7fb98e8ed962a79f0ecb55d2446ea",
+      "kind": "material (JSON)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
       "path": "Assets/Models/RPG/Kit/barrel.obj",
       "sha256": "7818273d64a9465ee6cefc2c2d9c4d479345620c075561ae9d0f8b99488c42a9",
       "kind": "village and dungeon prop mesh (OBJ)",
@@ -110,6 +134,216 @@
       "sha256": "a7c358dc4b54f7a870238b987769dbd81176c89519593cfd5ea8a290e61ec7c6",
       "kind": "dungeon wall torch prop mesh (OBJ)",
       "provenanceRule": "rpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/abbey.obj",
+      "sha256": "f3bf07cdbf99c09bf290dd0187ddd309c918e7b9f9c041c2ebe9876056a2c171",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/acorn_roost.obj",
+      "sha256": "61f3061d42da576bc800e18e3c76a53bce29ebc02e07ba9a815af08c357500b3",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/beast.obj",
+      "sha256": "da7655ffe4c8fd43615511bf71871035d7d76d92833b660ac7015901a6021199",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/boar_head.obj",
+      "sha256": "ae0c8cbdcaf6edcc16c651bb6d1e63946ca5d63c609d031a7141b495772f13f5",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/bow.obj",
+      "sha256": "384db8a8869be200f6a3ed044f3a0ce4c425b81bb3684b3d844424087c31034b",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/clouds.obj",
+      "sha256": "2b6bc7ad3359df5a41e9933e6d6af2b10f752b9e03193f400c68910f28fc278b",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/condition.obj",
+      "sha256": "6e1d205ceaf92a2a90c1dad14b6f801381c3fa25d7eaf62c9db94484f1a4f8f5",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/crawler.obj",
+      "sha256": "41641cde793daa6f59ed39f463a92f59082f49e0e137fa6ffe23fab8cb5dc9c0",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/crawler_head.obj",
+      "sha256": "d91151d5ee5d4981411f474a7b174666f876d82a34e8e573d1feec11b4cef668",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/crypt.obj",
+      "sha256": "cf7e2b0de3a5ee7eb9513e1448bf636cd24d485adc36062a148526237fe3b106",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/garnet.obj",
+      "sha256": "b18e1762da37afa6b2f8f956daa33cc4147fa3e967f66b6af21736125c471764",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/golem.obj",
+      "sha256": "8070dc8719c575b0742507dff89c6467d1bf758faa0732a6b624d0363c52eccd",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/golem_head.obj",
+      "sha256": "94e67cb0fb91580872035d0b04fdf825afbbe76006e629a217fd80b3e3338c38",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/guard.obj",
+      "sha256": "4f32fc34f2e53d0f1c0591ee6bcc994dfd7c75a2c462b2bff5bef845abfc7e2d",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/guard_head.obj",
+      "sha256": "08f42b1ef73272c882769b327056da92fb06a743bd0161d7e11ba09e4419da20",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/honey_sky.obj",
+      "sha256": "6c884b2fe60d7d64ce44c55b3ac495638ae7c62ed371a377f8af300899255fe9",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/lanes.obj",
+      "sha256": "a041421413990c20be6567c754180822778c3729ea5645743346fde5f2124181",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/meadow.obj",
+      "sha256": "d2c3f6ce1916eb76791707e73a4b9bf3f9b9d945d662ab4b3afb590538a0d583",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/mirefen.obj",
+      "sha256": "4ef0da0cb990f4d2e11adf1a4477e4515c0980d9f151c7f3a221019d6a47297b",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/rowan.obj",
+      "sha256": "bdc4df60416aa73129310e707514797855c8540eb5ecbd960704033f0d079208",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/rowan_head.obj",
+      "sha256": "604a7605772e370c0ed003e6380ec154379f01358598d08ff40bf6e8297af2fc",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/serpent.obj",
+      "sha256": "967ca82ae5183c145d5c1b2cbd5c339c34725d0a266fdfba52f2edfa974039ca",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/serpent_head.obj",
+      "sha256": "ceb1f0a1118195c18bee4a5c7ee62ae19884757a8b3f1ef5fa51d5a3913921b3",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/shield.obj",
+      "sha256": "607243fb21b9486eee882056a31a8b522bcae37449e3c6de63628ea93677d2cb",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/square.obj",
+      "sha256": "941edc1a8ce629b0ad272fdd613558f67b52fcecaa1d59fb6eef3600d6ddb2e4",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/staff.obj",
+      "sha256": "3994646d3f2e223c41cca3e6985b35d0364bc98ac35335cb11b6b92b81269aae",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/sword.obj",
+      "sha256": "cb421230acb1f87f596c72e3023f62f5e9ba5145fb69f94495f9dfc6f1bb5f52",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/thornwall.obj",
+      "sha256": "1a85a77181dbb95063cd94bcc6c8339dd01bd6bd5a195051aa1b7752f3339ec4",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/thornwood.obj",
+      "sha256": "94ee1cf61591c1fedc9d00af06ce6cfd161ba02154745e5a5e423e6f21178b06",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/traveller.obj",
+      "sha256": "6a92ae84220dfb999f03ff612ed2dd24f63d15b8b96663961a3ca0ec799e5cc3",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/traveller_head.obj",
+      "sha256": "6d82fd0ff458dbf78fa708c3fab4418e77eaf2bf35a83f6520ed941bd0a7a4cb",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/valley.obj",
+      "sha256": "296e3567e586e54b1d592c245a1fa9163d074f03101a2d256c5e87691109b3e0",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/wolf_head.obj",
+      "sha256": "af0b03cecbf7d9a874279f9e2516be2cb90ecee4db91c6a27863d68d46ca0d9b",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/wraith.obj",
+      "sha256": "4263475d05b8720fdd201769ed7764b0a25f88220aa663603d91df3ff570ce6b",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
+    },
+    {
+      "path": "Assets/Models/RPG/Oakhollow/wraith_head.obj",
+      "sha256": "4df4c60e347bab154a8472b95d0431d50c238a0a78070692bf22868255d9db20",
+      "kind": "mesh (Wavefront OBJ)",
+      "provenanceRule": "rpg-oakhollow"
     }
   ]
 }

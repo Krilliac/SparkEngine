@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*843 test-bearing `.cpp`/`.mm` files, 11342 source-level test definitions*
+*845 test-bearing `.cpp`/`.mm` files, 11365 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1465,7 +1465,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestMOD320MMOPersistenceReal` | 22 |
 | `TestMOD330ARPGDungeonReal` | 7 |
 | `TestMOD330ARPGWorldActors` | 4 |
-| `TestMOD340PlatformerCompletionReal` | 12 |
+| `TestMOD340PlatformerCompletionReal` | 17 |
 | `TestMOD340PlatformerProgressReal` | 2 |
 | `TestMOD350RPGNPCNavigationReal` | 6 |
 | `TestMOD350RPGQuestSliceReal` | 10 |
@@ -1639,6 +1639,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestRingBuffer` | 14 |
 | `TestRingBufferReal` | 7 |
 | `TestRpgCiderwake` | 6 |
+| `TestRpgOakhollow` | 7 |
 | `TestRunnerSemanticsReal` | 17 |
 | `TestRuntimePackage` | 2 |
 | `TestRuntimePackageContentRoots` | 4 |
@@ -1858,6 +1859,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave15FpsHud` | 6 |
 | `TestWave15Project` | 5 |
 | `TestWave15SceneShading` | 2 |
+| `TestWave16Sunreach` | 4 |
 | `TestWave2AnimAiSubsystems` | 17 |
 | `TestWave2EditorAndLauncher` | 21 |
 | `TestWave2GamesAndMMO` | 16 |
@@ -1884,7 +1886,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave5CoreDaemonReplayEcs` | 20 |
 | `TestWave5DirectXRhiAndMesh` | 17 |
 | `TestWave5MmoAndWin32Hardening` | 15 |
-| `TestWave5PublicSdkPlatformer` | 13 |
+| `TestWave5PublicSdkPlatformer` | 20 |
 | `TestWave5PublicSdkRts` | 15 |
 | `TestWave5VulkanMetalRhi` | 25 |
 | `TestWave6Mmo3dShowcases` | 16 |
