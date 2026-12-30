@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LumenreachCourt.h"
 #include <Spark/SparkSDK.h>
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
@@ -87,35 +88,35 @@ class MMOStarterModule final : public Spark::IModule
                                         {1.0f, 0.957f, 0.843f},
                                         1.0f,
                                         {{{"Survey Outpost",
-                                           {-8.6315f, 3.7579f, -2.0014f, 27.0f, -30.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {-1.3815f, 3.7579f, -7.6514f, 27.0f, -30.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Survey Outpost Relay",
-                                              "Assets/Models/frontier_relay.obj",
-                                              {-12.6f, 0.0f, 3.4f, 0.0f, 0.0f, 0.0f, 1.6f, 3.0f, 1.6f},
-                                              {0.22f, 0.72f, 0.9f, 1.0f}},
+                                              "Assets/Models/Lumenreach/guild_waystone.obj",
+                                              {-5.35f, 0.0f, -2.25f, 0.0f, 156.0f, 0.0f, 0.98f, 1.14f, 0.98f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}},
                                              {"Survey Outpost Marker",
-                                              "Assets/Models/capture_beacon.obj",
-                                              {-10.9f, 0.06f, 3.4f, 0.0f, 0.0f, 0.0f, 1.5f, 0.4f, 1.5f},
-                                              {0.31f, 0.8f, 0.63f, 1.0f}}}}},
+                                              "Assets/Models/Lumenreach/azure_disc.obj",
+                                              {-3.65f, 0.1011f, -2.25f, 0.0f, 0.0f, 0.0f, 1.88f, 0.45f, 1.88f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}}}}},
                                           {"Drone Repair Yard",
-                                           {9.4815f, 3.9579f, -0.9014f, 27.0f, 30.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {2.2315f, 3.9579f, -7.6514f, 27.0f, 30.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Drone Repair Dock",
-                                              "Assets/Models/capture_beacon.obj",
-                                              {12.6f, 0.06f, 4.5f, 0.0f, 0.0f, 0.0f, 3.2f, 0.34f, 3.2f},
-                                              {0.18f, 0.27f, 0.4f, 1.0f}},
+                                              "Assets/Models/Lumenreach/ember_disc.obj",
+                                              {5.35f, 0.1348f, -2.25f, 0.0f, 0.0f, 0.0f, 3.45f, 0.6f, 3.45f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}},
                                              {"Drone Repair Unit",
-                                              "Assets/Models/training_bot.obj",
-                                              {12.6f, 0.4f, 4.5f, 0.0f, 0.0f, 0.0f, 1.55f, 1.55f, 1.55f},
-                                              {0.95f, 0.64f, 0.24f, 1.0f}}}}},
+                                              "Assets/Models/Lumenreach/outrider.obj",
+                                              {5.35f, 0.354f, -2.25f, 0.0f, 23.0f, 0.0f, 1.9f, 2.13f, 1.9f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}}}}},
                                           {"Transit Checkpoint",
-                                           {8.5815f, 3.7529f, 9.2986f, 27.0f, 30.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {2.7315f, 3.7529f, -14.4014f, 27.0f, 30.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Transit Checkpoint Relay",
-                                              "Assets/Models/frontier_relay.obj",
-                                              {12.6f, 0.0f, 14.7f, 0.0f, 0.0f, 0.0f, 1.3f, 3.8f, 1.3f},
-                                              {0.31f, 0.8f, 0.63f, 1.0f}},
+                                              "Assets/Models/Lumenreach/capture_beacon.obj",
+                                              {6.75f, 0.1095f, -9.0f, 0.0f, 23.0f, 0.0f, 2.24f, 0.6f, 2.24f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}},
                                              {"Transit Checkpoint Pad",
-                                              "Assets/Models/capture_beacon.obj",
-                                              {10.8f, 0.05f, 14.7f, 0.0f, 0.0f, 0.0f, 2.0f, 0.35f, 2.0f},
-                                              {0.22f, 0.72f, 0.9f, 1.0f}}}}}}}};
+                                              "Assets/Models/Lumenreach/ember_disc.obj",
+                                              {4.8f, 0.1011f, -9.0f, 0.0f, 0.0f, 0.0f, 1.91f, 0.45f, 1.91f},
+                                              {1.0f, 1.0f, 1.0f, 1.0f}}}}}}}};
         return stage;
     }
 
@@ -131,9 +132,9 @@ class MMOStarterModule final : public Spark::IModule
     {
         // These are normalized key colors with up to two stops of gain.
         const auto& key = stage.keyColor;
-        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy &&
-               stage.hour >= 0.0f && stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f &&
-               key.x >= 0.0f && key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
+        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy && stage.hour >= 0.0f &&
+               stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f && key.x >= 0.0f &&
+               key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
                (key.x > 0.0f || key.y > 0.0f || key.z > 0.0f);
     }
 
@@ -224,6 +225,20 @@ class MMOStarterModule final : public Spark::IModule
         const bool entering = m_showcaseView == 0 && index != 0;
         m_showcaseView = index;
         m_viewSeconds = 0.0f;
+        if (m_scene && m_scene->IsSessionActive(m_session))
+        {
+            if (entering)
+            {
+                // A tour can start with a moving actor directly in front of the borrowed lens.
+                m_scene->SetEntityVisible(m_session, m_playerEntity, false);
+                m_scene->SetEntityVisible(m_session, m_botEntity, false);
+            }
+            if (index == 0)
+            {
+                m_scene->SetEntityVisible(m_session, m_playerEntity, m_state.playerAlive);
+                m_scene->SetEntityVisible(m_session, m_botEntity, m_state.botHealth > 0.0f);
+            }
+        }
         if (entering && m_scene && m_cueLoaded)
         {
             m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
@@ -405,7 +420,7 @@ class MMOStarterModule final : public Spark::IModule
 
         UpdateRuntimeInput(deltaTime);
         UpdateTrainingBot(deltaTime, clockDeltaTime);
-        SyncRuntimeState();
+        SyncRuntimeState(deltaTime);
     }
 
     void OnRender() override
@@ -686,14 +701,26 @@ class MMOStarterModule final : public Spark::IModule
         {
             return false;
         }
+        m_court.Bind(*m_scene, m_session);
+        m_cameraPitch = camera.rotX;
         m_cameraOffset = {camera.posX - m_playerSpawn.posX, camera.posY - m_playerSpawn.posY,
                           camera.posZ - m_playerSpawn.posZ};
+        // Preserve the authored camera offset and remember safe positions for every reset.
+        for (auto* spawn : {&m_playerSpawn, &m_botSpawn})
+        {
+            Lumenreach::Point p{spawn->posX, spawn->posZ};
+            if (!m_court.Recover(p))
+            {
+                return false;
+            }
+            spawn->posX = p.x;
+            spawn->posZ = p.z;
+        }
         return true;
     }
 
     static constexpr float PlayerMoveSpeed = 6.0f;
     static constexpr float BotMoveSpeed = 2.5f;
-    static constexpr float ArenaLimit = 22.0f;
     static constexpr float BotAttackRangeSquared = 12.25f;
     static constexpr float BotMeleeRangeSquared = 4.0f;
     static constexpr float CaptureRangeSquared = 25.0f;
@@ -743,6 +770,7 @@ class MMOStarterModule final : public Spark::IModule
     void ResetPlayerTransform()
     {
         m_playerYawDegrees = m_playerSpawn.rotY;
+        m_boom = 1.0f;
         if (m_scene)
         {
             m_scene->SetTransform(m_session, m_playerEntity, m_playerSpawn);
@@ -761,7 +789,10 @@ class MMOStarterModule final : public Spark::IModule
         }
         const float x = first.posX - second.posX;
         const float z = first.posZ - second.posZ;
-        return x * x + z * z <= rangeSquared;
+        // The beacon itself is solid. Its capture ring remains reachable without
+        // a clear line through the pedestal. Melee cannot pass through the scenery.
+        return x * x + z * z <= rangeSquared &&
+               (secondEntity == m_captureEntity || m_court.Clear({first.posX, first.posZ}, {second.posX, second.posZ}));
     }
 
     void UpdateRuntimeInput(float deltaTime)
@@ -826,12 +857,12 @@ class MMOStarterModule final : public Spark::IModule
             Spark::TemplateTransform player{};
             if (m_scene->GetTransform(m_session, m_playerEntity, player))
             {
-                if (std::abs(x) > 0.0001f || std::abs(z) > 0.0001f)
-                {
-                    m_playerYawDegrees = std::atan2(x, z) * RadiansToDegrees;
-                }
-                player.posX = std::clamp(player.posX + x * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
-                player.posZ = std::clamp(player.posZ + z * PlayerMoveSpeed * deltaTime, -ArenaLimit, ArenaLimit);
+                const Lumenreach::Point from{player.posX, player.posZ};
+                const auto to = m_court.Walk(from, Lumenreach::Point{x, z} * (PlayerMoveSpeed * deltaTime));
+                m_playerYawDegrees = Lumenreach::Heading(to - from, m_playerYawDegrees);
+                player.posX = to.x;
+                player.posZ = to.z;
+                player.posY = m_playerSpawn.posY + m_court.Surface(to);
                 player.rotY = m_playerYawDegrees;
                 m_scene->SetTransform(m_session, m_playerEntity, player);
             }
@@ -899,26 +930,37 @@ class MMOStarterModule final : public Spark::IModule
             return;
         }
 
-        const float dx = player.posX - bot.posX;
-        const float dz = player.posZ - bot.posZ;
-        const float distanceSquared = dx * dx + dz * dz;
-        if (distanceSquared > BotMeleeRangeSquared)
+        Lumenreach::Point from{bot.posX, bot.posZ};
+        if (!m_court.Recover(from))
         {
-            const float distance = std::sqrt(distanceSquared);
-            const float step = std::min(distance, BotMoveSpeed * deltaTime);
-            bot.posX = std::clamp(bot.posX + dx / distance * step, -ArenaLimit, ArenaLimit);
-            bot.posZ = std::clamp(bot.posZ + dz / distance * step, -ArenaLimit, ArenaLimit);
-            bot.rotY = std::atan2(dx, dz) * RadiansToDegrees;
-            m_scene->SetTransform(m_session, m_botEntity, bot);
+            return;
         }
-        else if (m_botAttackCooldown == 0.0f && m_state.spawnProtectionRemaining == 0.0f)
+        const Lumenreach::Point to{player.posX, player.posZ};
+        const auto delta = to - from;
+        if (delta.LengthSquared() > BotMeleeRangeSquared || !m_court.Clear(from, to))
         {
-            DamagePlayer(BotDamage);
-            m_botAttackCooldown = BotAttackInterval;
+            const auto next = m_court.Pursue(from, to, BotMoveSpeed * deltaTime);
+            bot.posX = next.x;
+            bot.posZ = next.z;
+            bot.posY = m_botSpawn.posY + m_court.Surface(next);
+            bot.rotY = Lumenreach::Heading(next - from, bot.rotY);
         }
+        else
+        {
+            bot.posX = from.x;
+            bot.posZ = from.z;
+            bot.posY = m_botSpawn.posY + m_court.Surface(from);
+            bot.rotY = Lumenreach::Heading(delta, bot.rotY);
+            if (m_botAttackCooldown == 0.0f && m_state.spawnProtectionRemaining == 0.0f)
+            {
+                DamagePlayer(BotDamage);
+                m_botAttackCooldown = BotAttackInterval;
+            }
+        }
+        m_scene->SetTransform(m_session, m_botEntity, bot);
     }
 
-    void SyncRuntimeState()
+    void SyncRuntimeState(float deltaTime = 0.0f)
     {
         if (!m_scene || !m_scene->IsSessionActive(m_session))
         {
@@ -937,9 +979,14 @@ class MMOStarterModule final : public Spark::IModule
         if (m_scene->GetTransform(m_session, m_cameraEntity, camera) &&
             m_scene->GetTransform(m_session, m_playerEntity, player))
         {
-            camera.posX = player.posX + m_cameraOffset.x;
+            const float safe =
+                m_court.Boom({player.posX, player.posZ}, {m_cameraOffset.x, m_cameraOffset.z}, m_cameraOffset.y);
+            // Contract immediately for clearance and ease back to the authored framing.
+            m_boom = std::min(safe, m_boom + 1.8f * deltaTime);
+            camera.posX = player.posX + m_cameraOffset.x * m_boom;
             camera.posY = player.posY + m_cameraOffset.y;
-            camera.posZ = player.posZ + m_cameraOffset.z;
+            camera.posZ = player.posZ + m_cameraOffset.z * m_boom;
+            camera.rotX = Lumenreach::Court::Pitch(m_cameraPitch, m_boom);
             m_scene->SetTransform(m_session, m_cameraEntity, camera);
         }
 
@@ -1100,7 +1147,9 @@ class MMOStarterModule final : public Spark::IModule
     float m_botAttackCooldown = 0.0f;
     float m_playerMana = kMaxMana;
     int m_chatScrollOffset = 0;
-    static constexpr float RadiansToDegrees = 57.29577951308232f;
+    Lumenreach::Court m_court;
+    float m_cameraPitch = 0.0f;
+    float m_boom = 1.0f;
     Spark::TemplateEntityId m_cameraEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_playerEntity = Spark::InvalidTemplateEntity;
     Spark::TemplateEntityId m_botEntity = Spark::InvalidTemplateEntity;

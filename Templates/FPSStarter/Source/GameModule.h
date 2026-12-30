@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BreakwaterRange.h"
 #include <Spark/ModuleLog.h>
 #include <Spark/SparkSDK.h>
 
@@ -115,17 +116,17 @@ class FPSStarterModule final : public Spark::IModule
                                               {0.55f, 0.6f, 0.66f, 1.0f}},
                                              {"Armory Rifle Display",
                                               "Assets/Models/training_rifle.obj",
-                                              {-10.0f, 1.0f, -0.8f, 0.0f, 0.0f, 0.0f, 1.35f, 1.35f, 1.35f},
+                                              {-10.0f, 0.892719f, -0.8f, 0.0f, 0.0f, 0.0f, 1.35f, 1.35f, 1.35f},
                                               {0.95f, 0.64f, 0.24f, 1.0f}}}}},
                                           {"Maintenance Bay",
-                                           {8.1044f, 2.3346f, 3.7342f, 14.0f, 23.0f, 0.0f, 1.0f, 1.0f, 1.0f},
+                                           {11.8956f, 2.3346f, 3.7342f, 14.0f, -23.0f, 0.0f, 1.0f, 1.0f, 1.0f},
                                            {{{"Maintenance Tool Bench",
                                               "Assets/Models/cover_barrier.obj",
                                               {10.0f, 0.0f, 8.2f, 0.0f, 0.0f, 0.0f, 2.3f, 1.2f, 1.4f},
                                               {0.18f, 0.27f, 0.4f, 1.0f}},
                                              {"Maintenance Diagnostic Beacon",
                                               "__spark_primitive_Cylinder.obj",
-                                              {10.0f, 1.15f, 8.2f, 0.0f, 0.0f, 0.0f, 0.4f, 0.65f, 0.4f},
+                                              {10.0f, 1.14905f, 8.2f, 0.0f, 0.0f, 0.0f, 0.4f, 0.65f, 0.4f},
                                               {0.22f, 0.72f, 0.9f, 1.0f}}}}},
                                           {"Telemetry Station",
                                            {-8.5044f, 3.8346f, 10.6342f, 14.0f, -23.0f, 0.0f, 1.0f, 1.0f, 1.0f},
@@ -152,9 +153,9 @@ class FPSStarterModule final : public Spark::IModule
     {
         // These are normalized key colors with up to two stops of gain.
         const auto& key = stage.keyColor;
-        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy &&
-               stage.hour >= 0.0f && stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f &&
-               key.x >= 0.0f && key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
+        return !stage.sky.empty() && stage.weather <= Spark::WeatherPreset::Cloudy && stage.hour >= 0.0f &&
+               stage.hour < 24.0f && stage.keyIntensity > 0.0f && stage.keyIntensity <= 4.0f && key.x >= 0.0f &&
+               key.x <= 1.0f && key.y >= 0.0f && key.y <= 1.0f && key.z >= 0.0f && key.z <= 1.0f &&
                (key.x > 0.0f || key.y > 0.0f || key.z > 0.0f);
     }
 
@@ -322,6 +323,7 @@ class FPSStarterModule final : public Spark::IModule
             return false;
         }
 
+        m_range.Bind(*m_scene, m_session);
         m_hasSpawnState = true;
         m_yawDegrees = m_cameraSpawnYawDegrees;
         m_pitchDegrees = m_cameraSpawnPitchDegrees;
@@ -392,6 +394,7 @@ class FPSStarterModule final : public Spark::IModule
         m_controlsLegendHeld = false;
         Spark::ModuleLog::Bind(nullptr);
         m_context = nullptr;
+        m_range = {};
         m_playerSpawn = {};
         m_targetSpawn = {};
         m_yawDegrees = 0.0f;
@@ -625,6 +628,7 @@ class FPSStarterModule final : public Spark::IModule
         m_damageFlashRemaining = 0.0f;
         m_currentSpread = 0.0f;
         m_planarVelocity = {};
+        m_floorHeight = 0.0f;
         m_verticalOffset = 0.0f;
         m_verticalVelocity = 0.0f;
         m_coyoteRemaining = kCoyoteTimeSeconds;
@@ -946,9 +950,9 @@ class FPSStarterModule final : public Spark::IModule
         {
             m_verticalVelocity -= kGravity * deltaTime;
             m_verticalOffset += m_verticalVelocity * deltaTime;
-            if (m_verticalOffset <= 0.0f)
+            if (m_verticalOffset <= m_floorHeight && m_verticalVelocity <= 0.0f)
             {
-                m_verticalOffset = 0.0f;
+                m_verticalOffset = m_floorHeight;
                 m_verticalVelocity = 0.0f;
                 m_grounded = true;
                 m_coyoteRemaining = kCoyoteTimeSeconds;
@@ -1088,8 +1092,31 @@ class FPSStarterModule final : public Spark::IModule
                 m_planarVelocity =
                     ComputeAcceleratedPlanarVelocity(m_planarVelocity, forwardAxis, rightAxis, m_yawDegrees, speed,
                                                      accel, kGroundFriction, m_grounded, deltaTime);
-                player.posX = std::clamp(player.posX + m_planarVelocity.x * deltaTime, -24.0f, 24.0f);
-                player.posZ = std::clamp(player.posZ + m_planarVelocity.z * deltaTime, -24.0f, 24.0f);
+                Spark::TemplateTransform target{};
+                const bool live = !m_target.destroyed && m_scene->GetTransform(m_session, m_targetEntity, target);
+                Breakwater::Point velocity{m_planarVelocity.x, m_planarVelocity.z};
+                const auto next =
+                    m_range.Move({player.posX, player.posZ}, velocity, deltaTime, live ? &target : nullptr);
+                player.posX = next.x;
+                player.posZ = next.z;
+                m_planarVelocity.x = velocity.x;
+                m_planarVelocity.z = velocity.z;
+                // Step onto the 16 cm deck. Walking off it starts a real fall and preserves coyote time.
+                const float floor = m_range.Floor(next);
+                if (m_grounded && floor < m_floorHeight)
+                {
+                    m_grounded = false;
+                }
+                m_floorHeight = floor;
+                if (m_grounded || m_verticalOffset < floor)
+                {
+                    m_verticalOffset = floor;
+                    if (m_verticalVelocity <= 0.0f)
+                    {
+                        m_verticalVelocity = 0.0f;
+                        m_grounded = true;
+                    }
+                }
                 player.posY = m_playerSpawn.posY + m_verticalOffset;
                 player.rotY = m_yawDegrees;
                 m_scene->SetTransform(m_session, m_playerEntity, player);
@@ -1150,15 +1177,8 @@ class FPSStarterModule final : public Spark::IModule
         {
             return false;
         }
-        const float halfWidth = std::max(0.05f, std::abs(target.scaleX) * 0.5f);
-        const float halfDepth = std::max(0.05f, std::abs(target.scaleZ) * 0.5f);
-        const float height = std::max(0.05f, std::abs(target.scaleY));
-        // training_target.obj is authored with its pivot at the base, so its
-        // vertical hit bounds must grow upward from the grounded transform.
-        const DirectX::XMFLOAT3 boundsMin = {target.posX - halfWidth, target.posY, target.posZ - halfDepth};
-        const DirectX::XMFLOAT3 boundsMax = {target.posX + halfWidth, target.posY + height, target.posZ + halfDepth};
-        return RayIntersectsAabb({camera.posX, camera.posY, camera.posZ}, CameraForward(m_yawDegrees, m_pitchDegrees),
-                                 boundsMin, boundsMax);
+        const auto forward = CameraForward(m_yawDegrees, m_pitchDegrees);
+        return m_range.SeesTarget({camera.posX, camera.posY, camera.posZ}, {forward.x, forward.y, forward.z}, target);
     }
 
     void SyncRuntimeVisualState()
@@ -1204,6 +1224,7 @@ class FPSStarterModule final : public Spark::IModule
         m_player.alive = true;
         m_weapon.magazine = kMagazineCapacity;
         m_planarVelocity = {};
+        m_floorHeight = 0.0f;
         m_verticalOffset = 0.0f;
         m_verticalVelocity = 0.0f;
         m_grounded = true;
@@ -1342,6 +1363,8 @@ class FPSStarterModule final : public Spark::IModule
     float m_hitMarkerRemaining = 0.0f;
     float m_damageFlashRemaining = 0.0f;
     float m_currentSpread = 0.0f;
+    Breakwater::Range m_range;
+    float m_floorHeight = 0.0f;
     float m_verticalOffset = 0.0f;
     float m_verticalVelocity = 0.0f;
     float m_coyoteRemaining = kCoyoteTimeSeconds;

@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "Graphics/OBJStaticMeshLoader.h"
 #include <Spark/Version.h>
 
 #include <algorithm>
@@ -7,10 +8,82 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <stdexcept>
 #include <vector>
+
+namespace
+{
+    constexpr char VesperBody[] = "Assets/Models/Racing/Vesper/vesper_body.obj";
+    constexpr char VesperCabin[] = "Assets/Models/Racing/Vesper/vesper_cabin.obj";
+} // namespace
+
+// Keep the actual OBJ/MTL import and assembled wheel-contact check available without ImGui, a GPU or Jolt.
+TEST(Wave13Racing_VesperMeshMaterialsAndGroundContact)
+{
+    using Point = std::array<float, 3>;
+    const auto loadPart = [](const char* asset, size_t expectedMaterials, const Point& scale, const Point& pivot)
+    {
+        Spark::Graphics::Detail::OBJStaticMeshData mesh;
+        std::string error;
+        const auto path = std::filesystem::path(SPARK_TEST_SOURCE_DIR) / asset;
+        ASSERT_TRUE(Spark::Graphics::Detail::LoadOBJStaticMesh(path, mesh, error));
+        ASSERT_FALSE(mesh.vertices.empty());
+        ASSERT_EQ(mesh.submeshes.size(), expectedMaterials);
+        std::set<int> materials;
+        size_t next = 0;
+        for (const auto& range : mesh.submeshes)
+        {
+            EXPECT_TRUE(range.materialId >= 0);
+            EXPECT_EQ(range.indexStart, next);
+            EXPECT_TRUE(range.indexCount > 0 && range.indexCount % 3 == 0);
+            next += range.indexCount;
+            materials.insert(range.materialId);
+        }
+        EXPECT_EQ(next, mesh.indices.size());
+        EXPECT_EQ(materials.size(), expectedMaterials);
+
+        // Restore the two live entity transforms at heading zero, relative to the tire plane.
+        for (auto& vertex : mesh.vertices)
+        {
+            for (size_t axis = 0; axis < 3; ++axis)
+            {
+                vertex.position[axis] = vertex.position[axis] * scale[axis] + pivot[axis];
+            }
+        }
+        return mesh;
+    };
+    const auto body = loadPart(VesperBody, 8, {1.85f, 0.52f, 4.20f}, {0.0f, 0.42f, 0.0f});
+    const auto cabin = loadPart(VesperCabin, 3, {1.38f, 0.40f, 1.95f}, {0.0f, 0.84f, -0.25f});
+    const auto insideBody = [](const auto& vertex)
+    {
+        const auto& p = vertex.position;
+        return std::abs(p[0]) <= 0.971f && p[1] >= -0.0001f && p[1] <= 1.20f && std::abs(p[2]) <= 2.101f;
+    };
+    EXPECT_TRUE(std::ranges::all_of(body.vertices, insideBody));
+    EXPECT_TRUE(std::ranges::all_of(cabin.vertices, insideBody));
+    EXPECT_TRUE(std::ranges::any_of(cabin.vertices, [](const auto& v) { return v.position[1] > 1.10f; }));
+
+    // Both shoulders of the 0.16 m wide contact patch must touch the ground, at each of the four Jolt wheels.
+    for (const float x : {-0.85f, 0.85f})
+    {
+        for (const float z : {-1.35f, 1.35f})
+        {
+            for (const float edge : {-0.08f, 0.08f})
+            {
+                const auto touches = [=](const auto& vertex)
+                {
+                    const auto& p = vertex.position;
+                    return std::abs(p[0] - (x + edge)) < 0.0001f && std::abs(p[1]) < 0.0001f &&
+                           std::abs(p[2] - z) < 0.0001f;
+                };
+                EXPECT_TRUE(std::ranges::any_of(body.vertices, touches));
+            }
+        }
+    }
+}
 
 TEST(Wave6PublicSdkRacing_OnlyLocalAndPublicHeaders)
 {
@@ -302,6 +375,11 @@ TEST(Wave6PublicSdkRacing_HeadlessKeepsJoltVehiclesAndCheckpointContacts)
     ASSERT_TRUE(c.Start());
     ASSERT_EQ(c.cars.GetVehicleCount(), 6u);
     ASSERT_EQ(c.track.GetCheckpointGateCount(), 4u);
+    for (const auto& car : c.cars.GetVehicles())
+    {
+        EXPECT_TRUE(c.Named("Racing_VehicleBody_" + car.name).empty());
+        EXPECT_TRUE(c.Named("Racing_VehicleCabin_" + car.name).empty());
+    }
     ExpectSingleGateEntry(c, c.track);
 }
 
@@ -389,12 +467,18 @@ TEST(Wave6PublicSdkRacing_AllSixTeamColoursAndCanopies)
         const auto& body = c.Component<MeshRenderer>("Racing_VehicleBody_" + car.name);
         const auto& cabin = c.Component<MeshRenderer>("Racing_VehicleCabin_" + car.name);
         EXPECT_TRUE(body.visible && cabin.visible);
-        EXPECT_EQ(body.meshPath, "__spark_primitive_Cube.obj");
+        EXPECT_EQ(body.meshPath, VesperBody);
+        EXPECT_EQ(cabin.meshPath, VesperCabin);
+        EXPECT_TRUE(body.materialPath.empty() && cabin.materialPath.empty());
+        EXPECT_EQ(body.baseColorTint.w, 1.0f);
+        EXPECT_EQ(cabin.baseColorTint.w, 1.0f);
         const auto& colour = colours[i++];
         EXPECT_EQ(body.baseColorTint.x, colour[0]);
         EXPECT_EQ(body.baseColorTint.y, colour[1]);
         EXPECT_EQ(body.baseColorTint.z, colour[2]);
         EXPECT_NEAR(cabin.baseColorTint.x, colour[0] * 0.35f + 0.12f, 0.0001f);
+        EXPECT_NEAR(cabin.baseColorTint.y, colour[1] * 0.35f + 0.14f, 0.0001f);
+        EXPECT_NEAR(cabin.baseColorTint.z, colour[2] * 0.35f + 0.18f, 0.0001f);
     }
 }
 
@@ -412,10 +496,58 @@ TEST(Wave6PublicSdkRacing_VisualPairTracksJoltPoseAndVisibility)
     EXPECT_EQ(body.scale.z, 4.20f);
     EXPECT_NEAR(cabin.position.x, car.positionX - 0.25f * std::sin(car.heading), 0.0001f);
     EXPECT_EQ(cabin.scale.y, 0.40f);
+    EXPECT_EQ(body.scale.x, 1.85f);
+    EXPECT_EQ(body.scale.y, 0.52f);
+    EXPECT_EQ(cabin.scale.x, 1.38f);
+    EXPECT_EQ(cabin.scale.z, 1.95f);
+
+    const auto playerBody = c.Named("Racing_VehicleBody_Player");
+    const auto playerCabin = c.Named("Racing_VehicleCabin_Player");
+    const auto count = c.world.GetEntityCount();
+    auto& bodyMesh = c.Component<MeshRenderer>("Racing_VehicleBody_Player");
+    auto& cabinMesh = c.Component<MeshRenderer>("Racing_VehicleCabin_Player");
+    bodyMesh.emissive = 0.25f;
+    cabinMesh.emissive = 0.125f;
+    const auto bodyTint = bodyMesh.baseColorTint;
+    const auto cabinTint = cabinMesh.baseColorTint;
+    const auto checkPair = [&](bool visible)
+    {
+        EXPECT_EQ(c.world.GetEntityCount(), count);
+        EXPECT_TRUE(c.Named("Racing_VehicleBody_Player") == playerBody);
+        EXPECT_TRUE(c.Named("Racing_VehicleCabin_Player") == playerCabin);
+        const auto checkPart = [visible](const MeshRenderer& mesh, const char* path, float emissive, const auto& tint)
+        {
+            EXPECT_EQ(mesh.visible, visible);
+            EXPECT_EQ(mesh.meshPath, path);
+            EXPECT_TRUE(mesh.materialPath.empty());
+            EXPECT_EQ(mesh.emissive, emissive);
+            EXPECT_EQ(mesh.baseColorTint.x, tint.x);
+            EXPECT_EQ(mesh.baseColorTint.y, tint.y);
+            EXPECT_EQ(mesh.baseColorTint.z, tint.z);
+            EXPECT_EQ(mesh.baseColorTint.w, tint.w);
+        };
+        checkPart(c.Component<MeshRenderer>("Racing_VehicleBody_Player"), VesperBody, 0.25f, bodyTint);
+        checkPart(c.Component<MeshRenderer>("Racing_VehicleCabin_Player"), VesperCabin, 0.125f, cabinTint);
+    };
     car.isActive = false;
     c.cars.Update(Tick);
     EXPECT_FALSE(c.Component<MeshRenderer>("Racing_VehicleBody_Player").visible);
     EXPECT_FALSE(c.Component<MeshRenderer>("Racing_VehicleCabin_Player").visible);
+    checkPair(false);
+
+    ASSERT_TRUE(c.cars.SetVehiclePose(car.id, {8.0f, 1.0f, 12.0f, 1.25f}));
+    car.isActive = true;
+    c.cars.Update(Tick);
+    checkPair(true);
+    const auto& restoredBody = c.Component<Transform>("Racing_VehicleBody_Player");
+    const auto& restoredCabin = c.Component<Transform>("Racing_VehicleCabin_Player");
+    EXPECT_NEAR(restoredBody.position.x, car.positionX, 0.0001f);
+    EXPECT_NEAR(restoredBody.position.z, car.positionZ, 0.0001f);
+    EXPECT_NEAR(restoredBody.rotation.y, car.heading * 57.2957795f, 0.0001f);
+    EXPECT_NEAR(restoredCabin.position.x, car.positionX - 0.25f * std::sin(car.heading), 0.0001f);
+    EXPECT_NEAR(restoredCabin.position.y, car.positionY + 0.84f, 0.0001f);
+    EXPECT_NEAR(restoredCabin.position.z, car.positionZ - 0.25f * std::cos(car.heading), 0.0001f);
+    EXPECT_NEAR(restoredCabin.rotation.y, restoredBody.rotation.y, 0.0001f);
 }
 
 TEST(Wave6PublicSdkRacing_MainCameraFollowsTargetAndChangesMode)
@@ -508,24 +640,53 @@ TEST(Wave6PublicSdkRacing_SaveExceptionRestoresPresentationAndLeavesJoltIntact)
 TEST(Wave6PublicSdkRacing_RacingCameraLeavesExistingHostCameraUntouched)
 {
     World world;
-    EngineContext context;
+    struct VisibleHost final : EngineContext
+    {
+        bool IsHeadless() const override { return false; }
+    } context;
     context.SetWorld(&world);
     const auto resident = world.CreateEntity("Resident");
     world.AddComponent<Transform>(resident).position.x = -45.0f;
     world.AddComponent<Camera>(resident).isMainCamera = true;
+    world.GetComponent<Camera>(resident)->fov = 53.0f;
     Racing::RacingCameraSystem camera;
     ASSERT_TRUE(camera.Initialize(&context));
     camera.SetTarget(24.0f, 3.0f, 0.0f, 0.0f, 150.0f);
     camera.Update(Tick);
+    // A foreign main lens takes precedence even while Racing tracks the target.
+    ASSERT_EQ(world.GetEntityCount(), 1u);
+    ASSERT_TRUE(world.GetRegistry().valid(resident));
+    ASSERT_TRUE(world.GetComponent<Transform>(resident) && world.GetComponent<Camera>(resident));
+    EXPECT_TRUE(world.GetComponent<Camera>(resident)->isMainCamera);
+    EXPECT_EQ(world.GetComponent<Camera>(resident)->fov, 53.0f);
+    EXPECT_EQ(world.GetComponent<Transform>(resident)->position.x, -45.0f);
+    EXPECT_EQ(camera.GetState().targetX, 24.0f);
+
+    // When the host yields the main slot, Racing must publish its own pose and lens.
+    world.GetComponent<Camera>(resident)->isMainCamera = false;
+    camera.Update(Tick);
     const auto found = Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(world, "Racing_MainCamera");
     ASSERT_EQ(found.size(), 1u);
     const auto id = static_cast<EntityID>(found.front());
+    ASSERT_TRUE(id != resident);
     ASSERT_TRUE(world.GetComponent<Transform>(id) && world.GetComponent<Camera>(id));
+    EXPECT_TRUE(world.GetComponent<Camera>(id)->isMainCamera);
     EXPECT_EQ(world.GetComponent<Transform>(id)->position.x, camera.GetState().posX);
     EXPECT_EQ(world.GetComponent<Camera>(id)->fov, camera.GetCurrentFOV());
+
+    // Reclaiming the host lens must retire the owned camera before shutdown.
+    ASSERT_TRUE(world.GetRegistry().valid(resident));
+    ASSERT_TRUE(world.GetComponent<Camera>(resident) != nullptr);
+    EXPECT_FALSE(world.GetComponent<Camera>(resident)->isMainCamera);
+    world.GetComponent<Camera>(resident)->isMainCamera = true;
+    camera.Update(Tick);
+    EXPECT_FALSE(world.GetRegistry().valid(id));
+    EXPECT_EQ(world.GetEntityCount(), 1u);
     camera.Shutdown();
     EXPECT_EQ(world.GetEntityCount(), 1u);
     ASSERT_TRUE(world.GetRegistry().valid(resident));
+    ASSERT_TRUE(world.GetComponent<Transform>(resident) && world.GetComponent<Camera>(resident));
+    EXPECT_EQ(world.GetComponent<Camera>(resident)->fov, 53.0f);
     EXPECT_EQ(world.GetComponent<Transform>(resident)->position.x, -45.0f);
     EXPECT_TRUE(world.GetComponent<Camera>(resident)->isMainCamera);
 }

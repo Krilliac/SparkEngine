@@ -7,6 +7,7 @@
 #include "Utils/LogMacros.h"
 #include "../Core/EditorIcons.h"
 
+#include <algorithm>
 #include <imgui.h>
 #include <cstring>
 #include <string>
@@ -133,11 +134,22 @@ namespace SparkEditor
         Spark::Ui::SubHeader(ICON_FA_MOUNTAIN " Terrain Tools");
 
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
-        float btnWidth = (ImGui::GetContentRegionAvail().x - spacing * 3.0f) / 4.0f;
-        ImVec2 btnSize(btnWidth, Spark::Ui::Px(28.0f));
+        const float full = ImGui::GetContentRegionAvail().x;
+        const int columns = full >= Spark::Ui::Px(376.f) ? 4 : full >= Spark::Ui::Px(212.f) ? 2 : 1;
+        const ImVec2 btnSize(std::max(1.f, (full - spacing * (columns - 1)) / columns), ImGui::GetFrameHeight());
+        int column = 0;
+        const auto next = [&]()
+        {
+            if (column % columns != 0)
+            {
+                ImGui::SameLine();
+            }
+            ++column;
+        };
 
         auto ToolButton = [&](const char* label, TerrainTool tool)
         {
+            next();
             bool clicked = false;
             if (m_currentTool == tool)
             {
@@ -150,14 +162,8 @@ namespace SparkEditor
             }
             if (clicked)
             {
-                m_currentTool = tool;
-                m_showHeightmapTools = (static_cast<int>(tool) < 10);
-                m_showTexturePainting = (static_cast<int>(tool) >= 10 && static_cast<int>(tool) < 20);
-                m_showDetailPlacement = (static_cast<int>(tool) >= 10 && static_cast<int>(tool) < 20 &&
-                                         (tool == TerrainTool::PAINT_DETAIL || tool == TerrainTool::PAINT_TREES));
-                m_showGenerationTools = false;
+                SetCurrentTool(tool);
             }
-            ImGui::SameLine();
         };
 
         // Sculpt row
@@ -166,14 +172,14 @@ namespace SparkEditor
         ToolButton(ICON_FA_ANGLE_DOWN " Lower", TerrainTool::SCULPT_LOWER);
         ToolButton(ICON_FA_MAGIC " Smooth", TerrainTool::SCULPT_SMOOTH);
         ToolButton(ICON_FA_COMPRESS " Flatten", TerrainTool::SCULPT_FLATTEN);
-        ImGui::NewLine();
+        column = 0;
 
         // Paint row
         Spark::Ui::SecondaryText("Paint:");
         ToolButton(ICON_FA_PAINT_BRUSH " Texture", TerrainTool::PAINT_TEXTURE);
         ToolButton(ICON_FA_TREE " Trees", TerrainTool::PAINT_TREES);
         ToolButton(ICON_FA_LAYER_GROUP " Detail", TerrainTool::PAINT_DETAIL);
-        ImGui::NewLine();
+        column = 0;
 
         // Utility row
         Spark::Ui::SecondaryText("Utility:");
@@ -184,13 +190,17 @@ namespace SparkEditor
             m_showTexturePainting = false;
             m_showDetailPlacement = false;
         }
-        ImGui::SameLine();
+        column = 1;
+        next();
+        ImGui::BeginDisabled(m_undoStack.empty());
         if (ImGui::Button(ICON_FA_UNDO " Undo", btnSize))
             UndoOperation();
-        ImGui::SameLine();
+        ImGui::EndDisabled();
+        next();
+        ImGui::BeginDisabled(m_redoStack.empty());
         if (ImGui::Button(ICON_FA_REDO " Redo", btnSize))
             RedoOperation();
-        ImGui::NewLine();
+        ImGui::EndDisabled();
     }
 
     void TerrainEditor::RenderBrushSettings()
@@ -199,18 +209,29 @@ namespace SparkEditor
         {
             ImGui::Indent(Spark::Ui::Px(8.0f));
 
-            ImGui::DragFloat("Radius", &m_brushSettings.radius, 0.5f, 1.0f, 500.0f, "%.1f");
-            ImGui::DragFloat("Strength", &m_brushSettings.strength, 0.01f, 0.0f, 1.0f, "%.2f");
-            ImGui::DragFloat("Falloff", &m_brushSettings.falloff, 0.01f, 0.0f, 1.0f, "%.2f");
-
-            const char* falloffTypes[] = {"Linear", "Smooth", "Sphere", "Sharp", "Custom"};
+            ImGui::DragFloat("Radius", &m_brushSettings.radius, .5f, .01f, 500.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Strength", &m_brushSettings.strength, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Falloff", &m_brushSettings.falloff, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::TextWrapped("Falloff sets the fraction of the radius that fades toward the edge.");
+            const char* falloffTypes[] = {"Linear", "Smooth", "Sphere", "Sharp", "Smoother"};
             int falloffIdx = static_cast<int>(m_brushSettings.falloffType);
             if (ImGui::Combo("Falloff Type", &falloffIdx, falloffTypes, 5))
             {
                 m_brushSettings.falloffType = static_cast<TerrainBrush::FalloffType>(falloffIdx);
             }
 
-            ImGui::Checkbox("Show Preview", &m_brushSettings.showPreview);
+            ImGui::Checkbox("Show falloff preview", &m_brushSettings.showPreview);
+            if (m_brushSettings.showPreview)
+            {
+                float values[65];
+                for (int i = 0; i <= 64; ++i)
+                {
+                    values[i] = m_brushSettings.strength * m_brushSettings.EvaluateFalloff(i / 64.f);
+                }
+                ImGui::PlotLines("##BrushProfile", values, 65, 0, nullptr, 0.f, 1.f, Spark::Ui::Px2(0, 52));
+                ImGui::TextWrapped("Center %.0f%%   Half radius %.0f%%   Edge %.0f%%", 100.f * values[0],
+                                   100.f * values[32], 100.f * values[64]);
+            }
             ImGui::Checkbox("Pen Pressure", &m_brushSettings.enablePressure);
 
             ImGui::Unindent(Spark::Ui::Px(8.0f));
@@ -243,7 +264,7 @@ namespace SparkEditor
 
     void TerrainEditor::RenderTexturePaintingTools()
     {
-        if (Spark::Ui::SectionHeader("Texture Painting", ICON_FA_PAINT_BRUSH))
+        if (Spark::Ui::SectionHeader("Texture Painting", ICON_FA_PAINT_BRUSH, true))
         {
             ImGui::Indent(Spark::Ui::Px(8.0f));
             RenderTextureLayersPanel();

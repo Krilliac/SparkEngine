@@ -146,6 +146,8 @@ namespace SparkEditor
         ///          logged as an error. [editor thread]
         const std::string& GetLastOpenError() const noexcept { return m_lastOpenError; }
         bool SaveProject();
+        /// Called only after the document transition has been accepted. Template metadata is read-only.
+        [[nodiscard]] bool ShouldSaveProjectOnExit() const;
         /// @brief Resolve an existing scene only when it remains inside the open project root.
         bool ResolveProjectScenePath(const std::string& scenePath, std::string& resolvedPath) const;
         /// @brief Read and deserialize a contained scene from one verified file handle.
@@ -220,6 +222,7 @@ namespace SparkEditor
         /// is one LoadProjectFile rejected and recovered from its `.bak`, so the refresh never
         /// replaces the only good copy with the damaged document.
         bool SaveProjectFile(bool retainBackup = true);
+        bool IsTemplatePackageFile(const std::string& filePath) const;
 
         /// @brief Template package root for this session, resolved once and cached.
         /// Empty when no template root could be located.

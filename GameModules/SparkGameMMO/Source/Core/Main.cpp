@@ -776,7 +776,11 @@ void SparkGameMMOModule::OnImGui()
         return;
     }
 
-    m_loginUI->RenderUI();
+    // The login action can change state while drawing. Never start a second HUD in the same frame.
+    if (!m_loginUI || m_loginUI->RenderPreWorldFrame())
+    {
+        return;
+    }
 
 #ifdef SPARK_HAS_IMGUI
     using Spark::Ui::Sdk::UiRole;
@@ -808,11 +812,13 @@ void SparkGameMMOModule::OnImGui()
     if (vp)
     {
         ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + px(16.0f), vp->WorkPos.y + px(16.0f)), ImGuiCond_FirstUseEver);
-        const ImVec2 initSz(px(520.0f), px(570.0f));
-        ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
+        const ImVec2 available(std::max(1.0f, vp->WorkSize.x - px(32.0f)), std::max(1.0f, vp->WorkSize.y - px(32.0f)));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(), available);
+        ImGui::SetNextWindowSize(ImVec2(std::min(px(520.0f), available.x), std::min(px(570.0f), available.y)),
+                                 ImGuiCond_FirstUseEver);
     }
 
-    if (ImGui::Begin("Spark MMO — Shard, Party & World HUD"))
+    if (ImGui::Begin("Spark MMO — Shard, Party & World HUD", nullptr, ImGuiWindowFlags_HorizontalScrollbar))
     {
         const ImVec4 accentCol =
             ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Accent, Spark::Ui::Sdk::kFallbackWarning));
@@ -823,12 +829,21 @@ void SparkGameMMOModule::OnImGui()
         const ImVec4 errCol =
             ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Error, Spark::Ui::Sdk::kFallbackError));
 
+        const auto continueRow = [](float width)
+        {
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <= right)
+            {
+                ImGui::SameLine();
+            }
+        };
+        const auto nextButton = [&](const char* caption)
+        { continueRow(ImGui::CalcTextSize(caption).x + ImGui::GetStyle().FramePadding.x * 2.0f); };
+
         // --- Server Shard & Zone Header ---
         const MMO::MMOPlayer* localPlayer = m_playerSystem ? m_playerSystem->GetLocalPlayer() : nullptr;
         const MMO::MMOAreaInfo* area =
             (m_worldSetup && localPlayer) ? m_worldSetup->GetArea(localPlayer->currentAreaId) : nullptr;
-        const bool inWorldView = m_loginUI && m_loginUI->GetState() == MMO::LoginUIState::InGame;
-
         ImGui::TextColored(accentCol, "SHARD: %s", area ? area->name.c_str() : "Aethergate");
         ImGui::SameLine();
         if (area)
@@ -839,15 +854,6 @@ void SparkGameMMOModule::OnImGui()
         }
         ImGui::Text(" | Players %zu | DB %s", m_playerSystem ? m_playerSystem->GetPlayerCount() : 0u,
                     m_persistenceSystem ? "ONLINE" : "LOCAL");
-
-        if (!inWorldView && m_loginUI)
-        {
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Quick Enter Demo World"))
-            {
-                m_loginUI->SetState(MMO::LoginUIState::InGame);
-            }
-        }
 
         // --- Local Character Vitals & Zone Travel ---
         if (localPlayer && m_gameplaySession)
@@ -873,7 +879,7 @@ void SparkGameMMOModule::OnImGui()
             ImGui::PushStyleColor(ImGuiCol_PlotHistogram, hpFrac <= 0.25f ? errCol : okCol);
             ImGui::ProgressBar(hpFrac, hpBarSz, hpTxt);
             ImGui::PopStyleColor();
-            ImGui::SameLine();
+            nextButton("Drink Potion");
             if (ImGui::SmallButton("Drink Potion"))
             {
                 m_gameplaySession->UseItem(1);
@@ -892,7 +898,7 @@ void SparkGameMMOModule::OnImGui()
                 {
                     if (i > 0)
                     {
-                        ImGui::SameLine();
+                        nextButton(areas[i].name.c_str());
                     }
                     ImGui::PushID(static_cast<int>(areas[i].areaId));
                     if (ImGui::SmallButton(areas[i].name.c_str()))
@@ -924,7 +930,7 @@ void SparkGameMMOModule::OnImGui()
             ImGui::TextColored(accentCol, "COOPERATIVE PARTY");
             if (!activeParty)
             {
-                ImGui::SameLine();
+                nextButton("Form Vanguard Party");
                 if (ImGui::SmallButton("Form Vanguard Party"))
                 {
                     const uint32_t leaderId = m_gameplaySession ? m_gameplaySession->GetCharacterId() : 1u;
@@ -954,7 +960,7 @@ void SparkGameMMOModule::OnImGui()
                 ImGui::SameLine();
                 ImGui::Text("(%d / %d)  |  State: %s", activeParty->GetMemberCount(), MMO::Party::MAX_SIZE,
                             activeParty->state == MMO::PartyState::ReadyCheck ? "READY CHECK" : "ACTIVE");
-                ImGui::SameLine();
+                nextButton("Ready Check");
                 if (ImGui::SmallButton("Ready Check"))
                 {
                     m_partySystem->StartReadyCheck(activePartyId, activeParty->leaderId);
@@ -966,7 +972,7 @@ void SparkGameMMOModule::OnImGui()
                 {
                     ImGui::Text("%s[%s] %-16s Lv%d", m.isLeader ? "* " : "  ", roleLabel(m.role), m.name.c_str(),
                                 m.level);
-                    ImGui::SameLine();
+                    continueRow(memberBarSz.x);
                     char pHp[32];
                     std::snprintf(pHp, sizeof(pHp), "%.0f%%%s", m.healthPercent * 100.0f, m.isReady ? " [RDY]" : "");
                     ImGui::PushStyleColor(ImGuiCol_PlotHistogram, m.healthPercent <= 0.3f ? errCol : okCol);
@@ -1001,7 +1007,7 @@ void SparkGameMMOModule::OnImGui()
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram, errCol);
                 ImGui::ProgressBar(bossPct, bossBarSz, bossTxt);
                 ImGui::PopStyleColor();
-                ImGui::SameLine();
+                nextButton("Strike Boss");
                 if (ImGui::SmallButton("Strike Boss"))
                 {
                     m_gameplaySession->AttackWorldBoss(1);
@@ -1015,17 +1021,17 @@ void SparkGameMMOModule::OnImGui()
             {
                 m_gameplaySession->Gather(10, 2);
             }
-            ImGui::SameLine();
+            nextButton("Craft Potion");
             if (ImGui::SmallButton("Craft Potion"))
             {
                 m_gameplaySession->Craft(100);
             }
-            ImGui::SameLine();
+            nextButton("Enter Dungeon");
             if (ImGui::SmallButton("Enter Dungeon"))
             {
                 m_gameplaySession->EnterDungeon(1);
             }
-            ImGui::SameLine();
+            nextButton("Defeat Dungeon Boss");
             if (ImGui::SmallButton("Defeat Dungeon Boss"))
             {
                 m_gameplaySession->DefeatNextDungeonBoss();
@@ -1041,7 +1047,7 @@ void SparkGameMMOModule::OnImGui()
             const size_t start = history.size() > 4 ? (history.size() - 4) : 0;
             for (size_t i = start; i < history.size(); ++i)
             {
-                ImGui::Text("[%s] %s", history[i].senderName.c_str(), history[i].text.c_str());
+                ImGui::TextWrapped("[%s] %s", history[i].senderName.c_str(), history[i].text.c_str());
             }
         }
 

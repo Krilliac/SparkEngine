@@ -8,10 +8,13 @@
  */
 
 #include "DDGIProbeSystem.h"
+#include "ProbeMath.h"
 #include "Utils/LogMacros.h"
 
 #include <algorithm>
 #include <cmath>
+#include <new>
+#include <utility>
 
 namespace Spark::Graphics
 {
@@ -22,9 +25,44 @@ namespace Spark::Graphics
 
     bool DDGIProbeSystem::Initialize(const DDGISettings& settings)
     {
+        constexpr uint32_t maxProbes = (128u * 1024u * 1024u) / sizeof(DDGIProbe);
+        const auto axisValid = [](uint32_t count, float origin, float spacing)
+        {
+            if (!count || !(spacing > 0.0f) || !std::isfinite(origin) || !std::isfinite(spacing))
+            {
+                return false;
+            }
+            const double last = origin + static_cast<double>(spacing) * (count - 1);
+            return last <= std::numeric_limits<float>::max();
+        };
+        if (!axisValid(settings.countX, settings.originX, settings.spacingX) ||
+            !axisValid(settings.countY, settings.originY, settings.spacingY) ||
+            !axisValid(settings.countZ, settings.originZ, settings.spacingZ) ||
+            settings.countX > maxProbes / settings.countY / settings.countZ || settings.raysPerProbe <= 0 ||
+            !std::isfinite(settings.hysteresis) || settings.hysteresis < 0.0f || settings.hysteresis > 1.0f ||
+            !std::isfinite(settings.maxRayDistance) || settings.maxRayDistance <= 0.0f ||
+            !std::isfinite(settings.normalBias) || settings.normalBias < 0.0f ||
+            !std::isfinite(settings.relocationThreshold) || settings.relocationThreshold < 0.0f ||
+            !std::isfinite(settings.relocationMaxOffset) || settings.relocationMaxOffset < 0.0f)
+        {
+            return false;
+        }
+
+        const uint32_t totalProbes = settings.countX * settings.countY * settings.countZ;
+        std::vector<DDGIProbe> fresh;
+        try
+        {
+            fresh.resize(totalProbes);
+        }
+        catch (const std::bad_alloc&)
+        {
+            return false;
+        }
+        m_gpuProbeBuffer.reset();
+        m_gpuConstantBuffer.reset();
+        m_gpuOwner = nullptr;
         m_settings = settings;
-        uint32_t totalProbes = settings.countX * settings.countY * settings.countZ;
-        m_probes.resize(totalProbes);
+        m_probes.swap(fresh);
         m_initialized = true;
         SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                        "DDGIProbeSystem initialized: %ux%ux%u = %u probes (spacing=%.2f,%.2f,%.2f)", settings.countX,
@@ -36,17 +74,27 @@ namespace Spark::Graphics
     void DDGIProbeSystem::Shutdown()
     {
         SPARK_LOG_INFO(Spark::LogCategory::Graphics, "DDGIProbeSystem shutting down (%zu probes)", m_probes.size());
-        m_probes.clear();
+        m_gpuProbeBuffer.reset();
+        m_gpuConstantBuffer.reset();
+        m_gpuOwner = nullptr;
+        std::vector<DDGIProbe>().swap(m_probes);
         m_initialized = false;
     }
 
     void DDGIProbeSystem::GetProbePosition(uint32_t ix, uint32_t iy, uint32_t iz, float& outX, float& outY,
                                            float& outZ) const
     {
+        if (!m_initialized || ix >= m_settings.countX || iy >= m_settings.countY || iz >= m_settings.countZ)
+        {
+            outX = outY = outZ = 0.0f;
+            return;
+        }
         const DDGIProbe& probe = m_probes[ProbeIndex(ix, iy, iz)];
-        outX = m_settings.originX + ix * m_settings.spacingX + probe.offsetX;
-        outY = m_settings.originY + iy * m_settings.spacingY + probe.offsetY;
-        outZ = m_settings.originZ + iz * m_settings.spacingZ + probe.offsetZ;
+        const auto position = [](float origin, uint32_t index, float spacing, float offset)
+        { return ProbeMath::Narrow(origin + static_cast<double>(index) * spacing + offset); };
+        outX = position(m_settings.originX, ix, m_settings.spacingX, probe.offsetX);
+        outY = position(m_settings.originY, iy, m_settings.spacingY, probe.offsetY);
+        outZ = position(m_settings.originZ, iz, m_settings.spacingZ, probe.offsetZ);
     }
 
     void DDGIProbeSystem::UpdateProbe(uint32_t ix, uint32_t iy, uint32_t iz, const DDGIRayResult* rays, int rayCount)
@@ -59,15 +107,23 @@ namespace Spark::Graphics
         DDGIProbe& probe = m_probes[idx];
 
         // Accumulate new SH from ray results
-        std::array<float, DDGI_SH_COEFFICIENTS> newR{};
-        std::array<float, DDGI_SH_COEFFICIENTS> newG{};
-        std::array<float, DDGI_SH_COEFFICIENTS> newB{};
+        std::array<double, DDGI_SH_COEFFICIENTS> newR{}, newG{}, newB{};
 
         for (int r = 0; r < rayCount; ++r)
         {
             const DDGIRayResult& ray = rays[r];
+            // Reject corrupt batches before changing any channel. A genuine miss still contributes zero.
+            if (!std::isfinite(ray.hitDistance))
+            {
+                return;
+            }
             if (ray.hitDistance < 0.0f)
-                continue; // Miss: contributes sky radiance (assumed zero here)
+                continue;
+            if (!std::isfinite(ray.radianceR) || !std::isfinite(ray.radianceG) || !std::isfinite(ray.radianceB) ||
+                !std::isfinite(ray.hitNormalX) || !std::isfinite(ray.hitNormalY) || !std::isfinite(ray.hitNormalZ))
+            {
+                return;
+            }
 
             // Compute ray direction from spherical Fibonacci distribution
             float dirX, dirY, dirZ;
@@ -78,39 +134,31 @@ namespace Spark::Graphics
             EvaluateSHBasis(dirX, dirY, dirZ, basis);
 
             // Incoming radiance comes from front faces. QueryIrradiance applies the cosine convolution.
-            if (ray.hitNormalX * dirX + ray.hitNormalY * dirY + ray.hitNormalZ * dirZ >= 0.0f)
+            const double facing = static_cast<double>(ray.hitNormalX) * dirX +
+                                  static_cast<double>(ray.hitNormalY) * dirY +
+                                  static_cast<double>(ray.hitNormalZ) * dirZ;
+            if (facing >= 0.0)
             {
                 continue;
             }
 
             for (int c = 0; c < DDGI_SH_COEFFICIENTS; ++c)
             {
-                float bw = basis[c];
+                const double bw = basis[c];
                 newR[c] += ray.radianceR * bw;
                 newG[c] += ray.radianceG * bw;
                 newB[c] += ray.radianceB * bw;
             }
         }
 
-        // Uniform spherical samples have a solid angle of 4*pi / rayCount, including zero-radiance misses.
-        {
-            float invWeight = (4.0f * 3.14159265f) / static_cast<float>(rayCount);
-            for (int c = 0; c < DDGI_SH_COEFFICIENTS; ++c)
-            {
-                newR[c] *= invWeight;
-                newG[c] *= invWeight;
-                newB[c] *= invWeight;
-            }
-        }
-
-        // Hysteresis blend: lerp(new, old, hysteresis)
-        float h = m_settings.hysteresis;
-        float oneMinusH = 1.0f - h;
+        // Integrate over all directions, including misses, before blending with the previous sample.
+        const double h = m_settings.hysteresis;
+        const double scale = (1.0 - h) * (4.0 * 3.141592653589793 / rayCount);
         for (int c = 0; c < DDGI_SH_COEFFICIENTS; ++c)
         {
-            probe.r[c] = probe.r[c] * h + newR[c] * oneMinusH;
-            probe.g[c] = probe.g[c] * h + newG[c] * oneMinusH;
-            probe.b[c] = probe.b[c] * h + newB[c] * oneMinusH;
+            probe.r[c] = ProbeMath::Narrow(probe.r[c] * h + newR[c] * scale);
+            probe.g[c] = ProbeMath::Narrow(probe.g[c] * h + newG[c] * scale);
+            probe.b[c] = ProbeMath::Narrow(probe.b[c] * h + newB[c] * scale);
         }
     }
 
@@ -129,9 +177,10 @@ namespace Spark::Graphics
         {
             for (uint32_t iz = 0; iz < cz; ++iz)
             {
-                CopyProbeData(ProbeIndex(0, iy, iz), ProbeIndex(std::min(1u, cx - 1), iy, iz));
-                if (cx > 1)
+                // A one- or two-sample axis has no interior to copy. Preserve both endpoints.
+                if (cx > 2)
                 {
+                    CopyProbeData(ProbeIndex(0, iy, iz), ProbeIndex(1, iy, iz));
                     CopyProbeData(ProbeIndex(cx - 1, iy, iz), ProbeIndex(cx - 2, iy, iz));
                 }
             }
@@ -141,9 +190,9 @@ namespace Spark::Graphics
         {
             for (uint32_t iz = 0; iz < cz; ++iz)
             {
-                CopyProbeData(ProbeIndex(ix, 0, iz), ProbeIndex(ix, std::min(1u, cy - 1), iz));
-                if (cy > 1)
+                if (cy > 2)
                 {
+                    CopyProbeData(ProbeIndex(ix, 0, iz), ProbeIndex(ix, 1, iz));
                     CopyProbeData(ProbeIndex(ix, cy - 1, iz), ProbeIndex(ix, cy - 2, iz));
                 }
             }
@@ -153,9 +202,9 @@ namespace Spark::Graphics
         {
             for (uint32_t iy = 0; iy < cy; ++iy)
             {
-                CopyProbeData(ProbeIndex(ix, iy, 0), ProbeIndex(ix, iy, std::min(1u, cz - 1)));
-                if (cz > 1)
+                if (cz > 2)
                 {
+                    CopyProbeData(ProbeIndex(ix, iy, 0), ProbeIndex(ix, iy, 1));
                     CopyProbeData(ProbeIndex(ix, iy, cz - 1), ProbeIndex(ix, iy, cz - 2));
                 }
             }
@@ -165,8 +214,12 @@ namespace Spark::Graphics
     void DDGIProbeSystem::RelocateProbe(uint32_t ix, uint32_t iy, uint32_t iz, float closestHitDist, float hitNormalX,
                                         float hitNormalY, float hitNormalZ)
     {
-        if (!m_initialized)
+        if (!m_initialized || ix >= m_settings.countX || iy >= m_settings.countY || iz >= m_settings.countZ ||
+            !std::isfinite(closestHitDist) || closestHitDist < 0.0f || m_settings.relocationMaxOffset == 0.0f ||
+            !ProbeMath::Normalize(hitNormalX, hitNormalY, hitNormalZ))
+        {
             return;
+        }
 
         uint32_t idx = ProbeIndex(ix, iy, iz);
         DDGIProbe& probe = m_probes[idx];
@@ -174,24 +227,17 @@ namespace Spark::Graphics
         if (closestHitDist < m_settings.relocationThreshold)
         {
             // Push probe along the hit normal, clamped to max offset
-            float pushDist =
-                std::min(m_settings.relocationThreshold - closestHitDist + 0.1f, m_settings.relocationMaxOffset);
-
-            probe.offsetX += hitNormalX * pushDist;
-            probe.offsetY += hitNormalY * pushDist;
-            probe.offsetZ += hitNormalZ * pushDist;
-
-            // Clamp total offset magnitude
-            float offsetLen = std::sqrt(probe.offsetX * probe.offsetX + probe.offsetY * probe.offsetY +
-                                        probe.offsetZ * probe.offsetZ);
-
-            if (offsetLen > m_settings.relocationMaxOffset)
-            {
-                float scale = m_settings.relocationMaxOffset / offsetLen;
-                probe.offsetX *= scale;
-                probe.offsetY *= scale;
-                probe.offsetZ *= scale;
-            }
+            const double limit = m_settings.relocationMaxOffset;
+            const double push =
+                std::min(static_cast<double>(m_settings.relocationThreshold) - closestHitDist + 0.1, limit);
+            const double x = probe.offsetX + hitNormalX * push;
+            const double y = probe.offsetY + hitNormalY * push;
+            const double z = probe.offsetZ + hitNormalZ * push;
+            const double length = std::hypot(x, y, z);
+            const double scale = length > limit ? limit / length : 1.0;
+            probe.offsetX = ProbeMath::Narrow(x * scale);
+            probe.offsetY = ProbeMath::Narrow(y * scale);
+            probe.offsetZ = ProbeMath::Narrow(z * scale);
 
             probe.relocated = true;
             SPARK_LOG_DEBUG(Spark::LogCategory::Graphics, "DDGI probe (%u,%u,%u) relocated: offset=(%.3f,%.3f,%.3f)",
@@ -203,21 +249,20 @@ namespace Spark::Graphics
                                                     float normalY, float normalZ) const
     {
         DDGIIrradiance result{};
-        if (!m_initialized)
+        if (!m_initialized || !std::isfinite(worldX) || !std::isfinite(worldY) || !std::isfinite(worldZ) ||
+            !ProbeMath::Normalize(normalX, normalY, normalZ))
+        {
             return result;
+        }
 
-        // Convert world position to grid-local continuous coordinates (guard against zero spacing)
-        float gx = (worldX - m_settings.originX) / std::max(m_settings.spacingX, 0.001f);
-        float gy = (worldY - m_settings.originY) / std::max(m_settings.spacingY, 0.001f);
-        float gz = (worldZ - m_settings.originZ) / std::max(m_settings.spacingZ, 0.001f);
-
-        // Clamp to valid grid range
-        float maxX = static_cast<float>(m_settings.countX - 1);
-        float maxY = static_cast<float>(m_settings.countY - 1);
-        float maxZ = static_cast<float>(m_settings.countZ - 1);
-        gx = std::clamp(gx, 0.0f, maxX);
-        gy = std::clamp(gy, 0.0f, maxY);
-        gz = std::clamp(gz, 0.0f, maxZ);
+        const auto coordinate = [](float world, float origin, float spacing, uint32_t count)
+        {
+            const double position = (static_cast<double>(world) - origin) / spacing;
+            return static_cast<float>(std::clamp(position, 0.0, static_cast<double>(count - 1)));
+        };
+        const float gx = coordinate(worldX, m_settings.originX, m_settings.spacingX, m_settings.countX);
+        const float gy = coordinate(worldY, m_settings.originY, m_settings.spacingY, m_settings.countY);
+        const float gz = coordinate(worldZ, m_settings.originZ, m_settings.spacingZ, m_settings.countZ);
 
         // Integer base indices
         uint32_t ix0 = static_cast<uint32_t>(gx);
@@ -252,26 +297,27 @@ namespace Spark::Graphics
         static constexpr float A2 = 0.78539816f;
         static constexpr float convWeights[DDGI_SH_COEFFICIENTS] = {A0, A1, A1, A1, A2, A2, A2, A2, A2};
 
+        double red = 0.0, green = 0.0, blue = 0.0;
         for (int corner = 0; corner < 8; ++corner)
         {
             const DDGIProbe& probe = m_probes[indices[corner]];
             float w = weights[corner];
 
-            float ir = 0.0f, ig = 0.0f, ib = 0.0f;
+            double ir = 0.0, ig = 0.0, ib = 0.0;
             for (int c = 0; c < DDGI_SH_COEFFICIENTS; ++c)
             {
-                float bw = basis[c] * convWeights[c];
+                const double bw = static_cast<double>(basis[c]) * convWeights[c];
                 ir += probe.r[c] * bw;
                 ig += probe.g[c] * bw;
                 ib += probe.b[c] * bw;
             }
 
-            result.r += std::max(0.0f, ir) * w;
-            result.g += std::max(0.0f, ig) * w;
-            result.b += std::max(0.0f, ib) * w;
+            red += std::max(0.0, ir) * w;
+            green += std::max(0.0, ig) * w;
+            blue += std::max(0.0, ib) * w;
         }
 
-        return result;
+        return {ProbeMath::Narrow(red), ProbeMath::Narrow(green), ProbeMath::Narrow(blue)};
     }
 
     // =========================================================================
@@ -354,8 +400,8 @@ namespace Spark::Graphics
         probeDesc.initialData = nullptr;
         probeDesc.debugName = "DDGI_ProbeBuffer";
 
-        m_gpuProbeBuffer = device->CreateBuffer(probeDesc);
-        if (!m_gpuProbeBuffer)
+        auto probeBuffer = device->CreateBuffer(probeDesc);
+        if (!probeBuffer)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                             "DDGIProbeSystem::CreateGPUResources: failed to create probe buffer");
@@ -397,15 +443,17 @@ namespace Spark::Graphics
         cbDesc.initialData = &cbData;
         cbDesc.debugName = "DDGI_GridConfigCB";
 
-        m_gpuConstantBuffer = device->CreateBuffer(cbDesc);
-        if (!m_gpuConstantBuffer)
+        auto constantBuffer = device->CreateBuffer(cbDesc);
+        if (!constantBuffer)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                             "DDGIProbeSystem::CreateGPUResources: failed to create constant buffer");
-            m_gpuProbeBuffer.reset();
             return false;
         }
 
+        m_gpuProbeBuffer = std::move(probeBuffer);
+        m_gpuConstantBuffer = std::move(constantBuffer);
+        m_gpuOwner = device;
         SPARK_LOG_INFO(Spark::LogCategory::Graphics,
                        "DDGIProbeSystem: GPU resources created (%u probes, %u floats/probe, structured buffer + CB)",
                        probeCount, DDGI_FLOATS_PER_PROBE);
@@ -414,7 +462,7 @@ namespace Spark::Graphics
 
     void DDGIProbeSystem::UploadProbeDataToGPU(Spark::RHI::IRHIDevice* device)
     {
-        if (!device || !m_gpuProbeBuffer)
+        if (!device || device != m_gpuOwner || !m_gpuProbeBuffer)
         {
             return;
         }

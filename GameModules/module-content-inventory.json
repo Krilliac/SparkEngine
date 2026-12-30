@@ -63,9 +63,9 @@
           "path": "Assets/Models",
           "buildDeclarationPresent": true,
           "exists": true,
-          "fileCount": 1071,
+          "fileCount": 1075,
           "integrityManifest": true,
-          "integrityCoveredFileCount": 1071
+          "integrityCoveredFileCount": 1075
         },
         {
           "path": "Assets/Scenes",

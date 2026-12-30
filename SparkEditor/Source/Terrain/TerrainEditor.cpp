@@ -4,6 +4,7 @@
  */
 
 #include "TerrainEditor.h"
+#include "../Core/EditorDocument.h"
 #include "TerrainValidation.h"
 #include "Utils/LogMacros.h"
 #include "Utils/Validate.h"
@@ -21,10 +22,24 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <utility>
 
 using namespace DirectX;
 namespace SparkEditor
 {
+    // The tag is runtime-only. Replacing the registry invalidates it even when the new
+    // document reuses the same World address and versioned entity number.
+    struct TerrainRuntimeBinding
+    {
+        const ::World* runtime;
+        const ::World* document;
+        entt::entity entity;
+        std::string asset;
+    };
+    struct TerrainRuntimeClaim
+    {
+        std::weak_ptr<const TerrainRuntimeBinding> owner;
+    };
 
     namespace
     {
@@ -149,7 +164,10 @@ namespace SparkEditor
         return true;
     }
 
-    TerrainEditor::TerrainEditor() : EditorPanel("Terrain Editor", "terrain_editor") {}
+    TerrainEditor::TerrainEditor(EditorDocument* document)
+        : EditorPanel("Terrain Editor", "terrain_editor"), m_document(document)
+    {
+    }
 
     TerrainEditor::~TerrainEditor() = default;
 
@@ -225,9 +243,10 @@ namespace SparkEditor
     void TerrainEditor::Shutdown()
     {
         std::cout << "Shutting down Terrain Editor panel\n";
+        m_runtimeBinding.reset();
+        m_acquireBinding = false;
         m_currentTerrain.reset();
-        m_undoStack.clear();
-        m_redoStack.clear();
+        ClearPaintHistory();
         m_meshVertices.clear();
         m_meshNormals.clear();
         m_meshIndices.clear();
@@ -270,10 +289,11 @@ namespace SparkEditor
                                            0);
         m_currentTerrain->AddTextureLayer("Grass");
 
-        m_undoStack.clear();
-        m_redoStack.clear();
+        ClearPaintHistory();
+        m_selectedTextureLayer = 0;
         m_terrainFilePath.clear();
         RefreshPathBuffers();
+        m_acquireBinding = true;
         UpdateTerrainMesh();
         UpdateTerrainCollision();
         SetModified(true);
@@ -450,9 +470,10 @@ namespace SparkEditor
 
         m_currentTerrain = std::move(terrain);
         m_terrainFilePath = filePath;
-        m_undoStack.clear();
-        m_redoStack.clear();
+        ClearPaintHistory();
+        m_selectedTextureLayer = 0;
         RefreshPathBuffers();
+        m_acquireBinding = true;
         UpdateTerrainMesh();
         UpdateTerrainCollision();
         SetModified(false);
@@ -596,6 +617,11 @@ namespace SparkEditor
             return false;
         }
 
+        // Save As must not keep publishing to the asset we just left.
+        if (!m_terrainFilePath.empty() && filePath != m_terrainFilePath)
+        {
+            m_runtimeBinding.reset();
+        }
         m_terrainFilePath = filePath;
         RefreshPathBuffers();
         SetModified(false);
@@ -646,12 +672,33 @@ namespace SparkEditor
         SetModified(true);
     }
 
+    bool TerrainEditor::RemoveTextureLayer(int index)
+    {
+        auto* layer = m_currentTerrain ? m_currentTerrain->GetTextureLayer(index) : nullptr;
+        if (!layer || layer->isLocked || !IsValidTerrainData(*m_currentTerrain))
+        {
+            return false;
+        }
+
+        m_currentTerrain->RemoveTextureLayer(index);
+        ClearPaintHistory();
+        if (m_selectedTextureLayer > index ||
+            m_selectedTextureLayer >= static_cast<int>(m_currentTerrain->textureLayers.size()))
+        {
+            m_selectedTextureLayer = std::max(0, m_selectedTextureLayer - 1);
+        }
+        SetModified(true);
+        SyncToEngine();
+        return true;
+    }
     // --- Tool dispatch ---
 
     void TerrainEditor::ApplyToolAtPosition(const XMFLOAT3& worldPosition, float strength)
     {
         size_t sampleCount = 0;
-        if (!m_currentTerrain ||
+        if (!m_currentTerrain || !std::isfinite(m_brushSettings.falloff) || m_brushSettings.falloff < 0.f ||
+            m_brushSettings.falloff > 1.f || m_brushSettings.strength <= 0.f || m_brushSettings.strength > 1.f ||
+            strength <= 0.f ||
             !IsValidTerrainBrushStroke(m_brushSettings.radius, m_brushSettings.strength, strength, worldPosition.x,
                                        worldPosition.y, worldPosition.z) ||
             !std::isfinite(m_currentTerrain->size) || m_currentTerrain->size <= 0.0f ||
@@ -662,22 +709,86 @@ namespace SparkEditor
             return;
         }
 
-        int toolGroup = static_cast<int>(m_currentTool);
-        if (toolGroup < 10)
+        switch (m_currentTool)
         {
+        case TerrainTool::SCULPT_RAISE:
+        case TerrainTool::SCULPT_LOWER:
+        case TerrainTool::SCULPT_SMOOTH:
+        case TerrainTool::SCULPT_FLATTEN:
             ApplySculptingTool(worldPosition, strength);
-        }
-        else if (toolGroup < 20)
-        {
+            break;
+        case TerrainTool::PAINT_TEXTURE:
             ApplyTexturePaintingTool(worldPosition, strength);
-        }
-        else
-        {
+            break;
+        case TerrainTool::PAINT_DETAIL:
+        case TerrainTool::PAINT_TREES:
             ApplyDetailPlacementTool(worldPosition, strength);
+            break;
+        default:
+            break;
         }
     }
 
     // --- Undo/redo ---
+
+    void TerrainEditor::ClearPaintHistory()
+    {
+        m_currentOperation.reset();
+        m_undoStack.clear();
+        m_redoStack.clear();
+        m_paintMessage.clear();
+        m_stampOffset[0] = m_stampOffset[1] = 0.f;
+    }
+
+    // A rectangular snapshot of one channel is swapped in both directions. Undo and
+    // redo therefore never overwrite a different layer or allocate a second texture.
+    bool TerrainEditor::ExchangePaint(TerrainOperation& op)
+    {
+        if (!m_currentTerrain || op.type != TerrainOperation::TEXTURE_PAINTING ||
+            op.resolution != m_currentTerrain->splatmapResolution || op.channel < 0 || op.channel >= 4 ||
+            op.resolution <= 0 || op.resolution > Format::kMaxSplatmapResolution ||
+            m_currentTerrain->splatmaps.size() != static_cast<size_t>(op.resolution) * op.resolution * 4)
+        {
+            return false;
+        }
+        auto* layer = m_currentTerrain->GetTextureLayer(op.channel);
+        if (!layer || layer->lifetime.token != op.layer.lock())
+        {
+            m_paintMessage = "The painted layer has been removed or replaced.";
+            return false;
+        }
+        if (layer->isLocked || !layer->isVisible)
+        {
+            m_paintMessage = "Show and unlock the original layer to change paint history.";
+            return false;
+        }
+        const auto& r = op.affectedRegion;
+        const int left = static_cast<int>(r.x), top = static_cast<int>(r.y);
+        const int right = static_cast<int>(r.z), bottom = static_cast<int>(r.w);
+        if (left < 0 || top < 0 || right > op.resolution || bottom > op.resolution || right <= left || bottom <= top ||
+            op.undoData.size() != static_cast<size_t>(right - left) * (bottom - top) ||
+            op.changedMask.size() != (op.undoData.size() + 7) / 8)
+        {
+            return false;
+        }
+        size_t index = 0;
+        for (int y = top; y < bottom; ++y)
+        {
+            for (int x = left; x < right; ++x)
+            {
+                if ((op.changedMask[index / 8] & (1u << (index % 8))) != 0)
+                {
+                    std::swap(
+                        m_currentTerrain->splatmaps[(static_cast<size_t>(y) * op.resolution + x) * 4 + op.channel],
+                        op.undoData[index]);
+                }
+                ++index;
+            }
+        }
+        SetModified(true);
+        SyncToEngine();
+        return true;
+    }
 
     void TerrainEditor::BeginTerrainOperation(TerrainOperation::Type operationType, const std::string& description)
     {
@@ -688,37 +799,49 @@ namespace SparkEditor
 
     void TerrainEditor::EndTerrainOperation()
     {
-        if (!m_currentOperation)
+        if (!m_currentOperation || m_currentOperation->undoData.empty())
         {
+            m_currentOperation.reset();
             return;
         }
 
         m_undoStack.push_back(std::move(m_currentOperation));
         m_redoStack.clear();
 
-        // Trim undo stack to configured maximum
-        while (static_cast<int>(m_undoStack.size()) > m_maxUndoOperations)
+        // Also bound bytes. One maximum-resolution channel and its mask fit in this budget.
+        size_t bytes = 0;
+        for (const auto& entry : m_undoStack)
         {
+            bytes += entry->undoData.size() + entry->changedMask.size();
+        }
+        constexpr size_t budget = 72u * 1024u * 1024u;
+        while (static_cast<int>(m_undoStack.size()) > m_maxUndoOperations || bytes > budget)
+        {
+            bytes -= m_undoStack.front()->undoData.size() + m_undoStack.front()->changedMask.size();
             m_undoStack.erase(m_undoStack.begin());
         }
     }
 
     void TerrainEditor::UndoOperation()
     {
-        if (m_undoStack.empty())
+        if (m_undoStack.empty() || !m_currentTerrain || !IsValidTerrainData(*m_currentTerrain) ||
+            !ExchangePaint(*m_undoStack.back()))
         {
             return;
         }
+        m_paintMessage = "Undid " + m_undoStack.back()->description;
         m_redoStack.push_back(std::move(m_undoStack.back()));
         m_undoStack.pop_back();
     }
 
     void TerrainEditor::RedoOperation()
     {
-        if (m_redoStack.empty())
+        if (m_redoStack.empty() || !m_currentTerrain || !IsValidTerrainData(*m_currentTerrain) ||
+            !ExchangePaint(*m_redoStack.back()))
         {
             return;
         }
+        m_paintMessage = "Redid " + m_redoStack.back()->description;
         m_undoStack.push_back(std::move(m_redoStack.back()));
         m_redoStack.pop_back();
     }
@@ -770,22 +893,8 @@ namespace SparkEditor
         {
             for (int x = 0; x < w; ++x)
             {
-                float hL = hm.GetHeight(x - 1, y) * hm.scale;
-                float hR = hm.GetHeight(x + 1, y) * hm.scale;
-                float hD = hm.GetHeight(x, y - 1) * hm.scale;
-                float hU = hm.GetHeight(x, y + 1) * hm.scale;
-
-                XMFLOAT3 n = {(hL - hR) / (2.0f * cellSize), 1.0f, (hD - hU) / (2.0f * cellSize)};
-                float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-                if (len > 0.0f)
-                {
-                    n.x /= len;
-                    n.y /= len;
-                    n.z /= len;
-                }
-
-                size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
-                m_meshNormals[idx] = n;
+                const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                m_meshNormals[idx] = CalculateTerrainNormal(x, y);
             }
         }
 
@@ -841,45 +950,109 @@ namespace SparkEditor
 
     void TerrainEditor::SyncToEngine()
     {
-        if (!m_currentTerrain)
-        {
-            return;
-        }
-
-        // This writes the engine runtime's World, not the editor document: SparkEditor never registers
-        // the document World with EngineContext, so these edits are outside document undo/redo
-        // (classified "non-document" in SparkEditor/world-mutation-inventory.json).
+        // Binding is attempted exactly once per successful New or Load. A later stamp
+        // must never discover a target in a different document or a newly installed world.
+        const bool acquire = std::exchange(m_acquireBinding, false);
         auto* ctx = EngineContext::Get();
-        if (!ctx)
+        auto* world = ctx ? ctx->GetWorld() : nullptr;
+        const auto* documentWorld = m_document ? m_document->GetWorld() : nullptr;
+        if (!m_currentTerrain || !world || (m_document && (!documentWorld || documentWorld == world)))
         {
+            m_runtimeBinding.reset();
+            return;
+        }
+        if (!IsValidTerrainData(*m_currentTerrain))
+        {
+            if (acquire)
+            {
+                m_runtimeBinding.reset();
+            }
             return;
         }
 
-        auto* world = ctx->GetWorld();
-        if (!world)
-        {
-            return;
-        }
-
-        // Find or create a terrain entity in the ECS world
-        // Look for an existing entity with TerrainComponent
-        entt::entity terrainEntity = entt::null;
         auto& reg = world->GetRegistry();
-        auto terrainView = reg.view<TerrainComponent>();
-        for (auto entity : terrainView)
+        const auto owns = [&](const std::shared_ptr<const TerrainRuntimeBinding>& binding)
         {
-            terrainEntity = entity;
-            break; // Use the first terrain entity found
+            if (!binding || binding->runtime != world || binding->document != documentWorld ||
+                !reg.valid(binding->entity))
+            {
+                return false;
+            }
+            const auto* claim = reg.try_get<TerrainRuntimeClaim>(binding->entity);
+            const auto* component = reg.try_get<TerrainComponent>(binding->entity);
+            return claim && claim->owner.lock() == binding && component &&
+                   component->terrainAssetPath == binding->asset;
+        };
+
+        if (acquire)
+        {
+            const auto previous = std::move(m_runtimeBinding);
+            entt::entity target = entt::null, only = entt::null;
+            size_t count = 0;
+            const auto view = reg.view<TerrainComponent>();
+            for (auto candidate : view)
+            {
+                ++count;
+                only = candidate;
+                const auto& component = reg.get<TerrainComponent>(candidate);
+                if (!m_terrainFilePath.empty() && component.terrainAssetPath == m_terrainFilePath)
+                {
+                    if (target != entt::null)
+                    {
+                        return; // Two instances of the same asset are ambiguous.
+                    }
+                    target = candidate;
+                }
+            }
+
+            if (count == 0)
+            {
+                target = reg.create();
+                reg.emplace<TerrainComponent>(target).terrainAssetPath = m_terrainFilePath;
+            }
+            else if (m_terrainFilePath.empty() && owns(previous) && previous->asset.empty())
+            {
+                target = previous->entity;
+            }
+            else if (m_terrainFilePath.empty() && count == 1)
+            {
+                // The engine may reserve a bare, unpopulated slot for the preview.
+                const auto& slot = reg.get<TerrainComponent>(only);
+                const TerrainComponent defaults;
+                if (!reg.any_of<::Transform, ::NameComponent>(only) && slot.terrainAssetPath.empty() &&
+                    slot.heightmap.empty() && slot.textureLayerPaths.empty() && slot.splatmap.empty() &&
+                    slot.heightmapResolution == defaults.heightmapResolution &&
+                    slot.terrainSize == defaults.terrainSize && slot.heightScale == defaults.heightScale &&
+                    slot.minHeight == defaults.minHeight && slot.maxHeight == defaults.maxHeight &&
+                    slot.splatmapResolution == defaults.splatmapResolution && slot.lodLevels == defaults.lodLevels &&
+                    slot.lodBias == defaults.lodBias && slot.physicsMaterial.empty() && slot.generateCollider &&
+                    slot.castShadows && slot.receiveShadows && slot.visible && slot.dirty && slot.selectedLOD == 0)
+                {
+                    target = only;
+                }
+            }
+            if (target == entt::null)
+            {
+                return;
+            }
+            if (const auto* claim = reg.try_get<TerrainRuntimeClaim>(target))
+            {
+                if (auto current = claim->owner.lock(); current && current != previous)
+                {
+                    return;
+                }
+            }
+            m_runtimeBinding = std::make_shared<TerrainRuntimeBinding>(
+                TerrainRuntimeBinding{world, documentWorld, target, m_terrainFilePath});
+            reg.emplace_or_replace<TerrainRuntimeClaim>(target, TerrainRuntimeClaim{m_runtimeBinding});
         }
 
-        // If no terrain entity exists, create one
-        if (terrainEntity == entt::null)
+        if (!owns(m_runtimeBinding))
         {
-            terrainEntity = reg.create();
-            reg.emplace<TerrainComponent>(terrainEntity);
-            SPARK_LOG_INFO(Spark::LogCategory::Editor, "Created new terrain entity in ECS world");
+            m_runtimeBinding.reset();
+            return;
         }
-
+        const auto terrainEntity = m_runtimeBinding->entity;
         // Sync heightmap data from editor to engine component
         auto& tc = reg.get<TerrainComponent>(terrainEntity);
         auto& hm = m_currentTerrain->heightmap;

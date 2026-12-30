@@ -8,9 +8,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Spark::AI
 {
+
+    namespace
+    {
+        bool FiniteCoverVector(const XMFLOAT3& v)
+        {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+    } // namespace
 
     // ============================================================================
     // Initialization / Shutdown
@@ -67,7 +76,7 @@ namespace Spark::AI
                 continue;
             }
 
-            float horizontalLen = std::sqrt(nrm.x * nrm.x + nrm.z * nrm.z);
+            const double horizontalLen = std::hypot(static_cast<double>(nrm.x), static_cast<double>(nrm.z));
             if (horizontalLen < MIN_HORIZONTAL_COMPONENT)
             {
                 continue;
@@ -120,11 +129,17 @@ namespace Spark::AI
 
     uint32_t CoverSystem::RegisterCoverPoint(const CoverPoint& point)
     {
+        if (!FiniteCoverVector(point.position) || !FiniteCoverVector(point.normal) ||
+            (point.normal.x == 0.0f && point.normal.z == 0.0f) || !std::isfinite(point.width) || point.width <= 0.0f ||
+            m_nextID == 0)
+        {
+            return 0;
+        }
         uint32_t id = m_nextID++;
         CoverPoint stored = point;
         stored.id = id;
 
-        BucketKey key = ToBucket(stored.position);
+        BucketKey key = ToBucket(stored.position.x, stored.position.z);
         m_buckets[key].push_back(id);
         m_points.emplace(id, std::move(stored));
 
@@ -137,145 +152,119 @@ namespace Spark::AI
     // Queries
     // ============================================================================
 
-    const CoverPoint* CoverSystem::FindNearestCover(const XMFLOAT3& position, const XMFLOAT3& threatDir,
-                                                    float radius) const
+
+    template <class Visitor>
+    void CoverSystem::VisitCover(const XMFLOAT3& position, const XMFLOAT3& threatDir, float radius, Visitor visit) const
     {
-        float radiusSq = radius * radius;
-        float bestDistSq = radiusSq + 1.0f;
-        const CoverPoint* bestCover = nullptr;
-
-        BucketKey minBucket = ToBucket(XMFLOAT3{position.x - radius, 0.0f, position.z - radius});
-        BucketKey maxBucket = ToBucket(XMFLOAT3{position.x + radius, 0.0f, position.z + radius});
-
-        for (int32_t bx = minBucket.x; bx <= maxBucket.x; ++bx)
+        if (!FiniteCoverVector(position) || !FiniteCoverVector(threatDir) || !std::isfinite(radius) || radius < 0.f ||
+            m_points.empty())
         {
-            for (int32_t bz = minBucket.z; bz <= maxBucket.z; ++bz)
+            return;
+        }
+
+        const double radiusSq = static_cast<double>(radius) * radius;
+        const auto consider = [&](const CoverPoint& point)
+        {
+            if (point.occupied || !ProvidesCoverFrom(point, threatDir))
             {
-                auto bucketIt = m_buckets.find(BucketKey{bx, bz});
-                if (bucketIt == m_buckets.end())
+                return;
+            }
+            const double dx = static_cast<double>(position.x) - point.position.x;
+            const double dy = static_cast<double>(position.y) - point.position.y;
+            const double dz = static_cast<double>(position.z) - point.position.z;
+            const double distanceSq = dx * dx + dy * dy + dz * dz;
+            if (distanceSq <= radiusSq)
+            {
+                visit(point, distanceSq);
+            }
+        };
+
+        const double x = position.x, z = position.z;
+        const auto lo = ToBucket(x - radius, z - radius);
+        const auto hi = ToBucket(x + radius, z + radius);
+        // A sparse search should cost at most one scan of the registered points. Avoid
+        // multiplying two inclusive spans that can each contain 2^32 buckets.
+        const auto width = static_cast<uint64_t>(static_cast<int64_t>(hi.x) - lo.x + 1);
+        const auto depth = static_cast<uint64_t>(static_cast<int64_t>(hi.z) - lo.z + 1);
+        if (width > m_points.size() / depth)
+        {
+            for (const auto& entry : m_points)
+            {
+                consider(entry.second);
+            }
+            return;
+        }
+
+        for (int64_t bx = lo.x; bx <= hi.x; ++bx)
+        {
+            for (int64_t bz = lo.z; bz <= hi.z; ++bz)
+            {
+                const auto bucket = m_buckets.find({static_cast<int32_t>(bx), static_cast<int32_t>(bz)});
+                if (bucket == m_buckets.end())
                 {
                     continue;
                 }
-
-                for (uint32_t coverID : bucketIt->second)
+                for (const auto id : bucket->second)
                 {
-                    auto pointIt = m_points.find(coverID);
-                    if (pointIt == m_points.end())
+                    if (const auto entry = m_points.find(id); entry != m_points.end())
                     {
-                        continue;
+                        consider(entry->second);
                     }
-
-                    const CoverPoint& cp = pointIt->second;
-
-                    if (cp.occupied)
-                    {
-                        continue;
-                    }
-
-                    float distSq = DistanceSquared(position, cp.position);
-                    if (distSq > radiusSq || distSq >= bestDistSq)
-                    {
-                        continue;
-                    }
-
-                    if (!ProvidesCoverFrom(cp, threatDir))
-                    {
-                        continue;
-                    }
-
-                    bestDistSq = distSq;
-                    bestCover = &cp;
                 }
             }
         }
+    }
 
-        return bestCover;
+    const CoverPoint* CoverSystem::FindNearestCover(const XMFLOAT3& position, const XMFLOAT3& threatDir,
+                                                    float radius) const
+    {
+        const CoverPoint* best = nullptr;
+        double distance = 0;
+        VisitCover(position, threatDir, radius,
+                   [&](const CoverPoint& point, double d)
+                   {
+                       if (!best || d < distance || (d == distance && point.id < best->id))
+                       {
+                           best = &point;
+                           distance = d;
+                       }
+                   });
+        return best;
     }
 
     std::vector<const CoverPoint*> CoverSystem::FindCoverFromThreat(const XMFLOAT3& agentPos, const XMFLOAT3& threatPos,
                                                                     float radius, uint32_t maxResults) const
     {
-        if (maxResults == 0)
+        if (maxResults == 0 || !FiniteCoverVector(threatPos))
         {
             return {};
         }
-
-        // Compute threat direction from agent to threat
-        float threatDirX = threatPos.x - agentPos.x;
-        float threatDirZ = threatPos.z - agentPos.z;
-        float threatLen = std::sqrt(threatDirX * threatDirX + threatDirZ * threatDirZ);
-        XMFLOAT3 threatDir{0.0f, 0.0f, 1.0f};
-        if (threatLen > 0.001f)
+        const double dx = static_cast<double>(threatPos.x) - agentPos.x;
+        const double dz = static_cast<double>(threatPos.z) - agentPos.z;
+        const double length = std::hypot(dx, dz);
+        XMFLOAT3 threatDir{0.f, 0.f, 1.f};
+        if (length > .001)
         {
-            threatDir.x = threatDirX / threatLen;
-            threatDir.z = threatDirZ / threatLen;
+            threatDir = {static_cast<float>(dx / length), 0.f, static_cast<float>(dz / length)};
         }
-
-        float radiusSq = radius * radius;
 
         struct ScoredCover
         {
             const CoverPoint* point;
-            float distSq;
+            double distance;
         };
         std::vector<ScoredCover> candidates;
-
-        BucketKey minBucket = ToBucket(XMFLOAT3{agentPos.x - radius, 0.0f, agentPos.z - radius});
-        BucketKey maxBucket = ToBucket(XMFLOAT3{agentPos.x + radius, 0.0f, agentPos.z + radius});
-
-        for (int32_t bx = minBucket.x; bx <= maxBucket.x; ++bx)
-        {
-            for (int32_t bz = minBucket.z; bz <= maxBucket.z; ++bz)
-            {
-                auto bucketIt = m_buckets.find(BucketKey{bx, bz});
-                if (bucketIt == m_buckets.end())
-                {
-                    continue;
-                }
-
-                for (uint32_t coverID : bucketIt->second)
-                {
-                    auto pointIt = m_points.find(coverID);
-                    if (pointIt == m_points.end())
-                    {
-                        continue;
-                    }
-
-                    const CoverPoint& cp = pointIt->second;
-
-                    if (cp.occupied)
-                    {
-                        continue;
-                    }
-
-                    float distSq = DistanceSquared(agentPos, cp.position);
-                    if (distSq > radiusSq)
-                    {
-                        continue;
-                    }
-
-                    if (!ProvidesCoverFrom(cp, threatDir))
-                    {
-                        continue;
-                    }
-
-                    candidates.push_back(ScoredCover{&cp, distSq});
-                }
-            }
-        }
-
-        // Sort by distance (nearest first)
-        std::sort(candidates.begin(), candidates.end(),
-                  [](const ScoredCover& a, const ScoredCover& b) { return a.distSq < b.distSq; });
-
-        uint32_t resultCount = std::min(maxResults, static_cast<uint32_t>(candidates.size()));
+        VisitCover(agentPos, threatDir, radius,
+                   [&](const CoverPoint& point, double d) { candidates.push_back({&point, d}); });
+        std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b)
+                  { return a.distance != b.distance ? a.distance < b.distance : a.point->id < b.point->id; });
+        const size_t count = std::min<size_t>(maxResults, candidates.size());
         std::vector<const CoverPoint*> results;
-        results.reserve(resultCount);
-        for (uint32_t i = 0; i < resultCount; ++i)
+        results.reserve(count);
+        for (size_t i = 0; i < count; ++i)
         {
             results.push_back(candidates[i].point);
         }
-
         return results;
     }
 
@@ -307,28 +296,27 @@ namespace Spark::AI
     // Utilities
     // ============================================================================
 
-    float CoverSystem::DistanceSquared(const XMFLOAT3& a, const XMFLOAT3& b)
-    {
-        float dx = a.x - b.x;
-        float dy = a.y - b.y;
-        float dz = a.z - b.z;
-        return dx * dx + dy * dy + dz * dz;
-    }
-
     bool CoverSystem::ProvidesCoverFrom(const CoverPoint& cover, const XMFLOAT3& threatDir)
     {
         // The cover's normal points away from the wall. For the cover to protect
         // against a threat, the threat direction should be roughly opposite to the
         // cover normal (i.e., the wall is between the agent and the threat).
         // Negative dot product means the wall faces the threat.
-        float dot = cover.normal.x * threatDir.x + cover.normal.z * threatDir.z;
-        return dot < 0.0f;
+        const double dot =
+            static_cast<double>(cover.normal.x) * threatDir.x + static_cast<double>(cover.normal.z) * threatDir.z;
+        return dot < 0.0;
     }
 
-    CoverSystem::BucketKey CoverSystem::ToBucket(const XMFLOAT3& pos)
+    CoverSystem::BucketKey CoverSystem::ToBucket(double x, double z)
     {
-        return BucketKey{static_cast<int32_t>(std::floor(pos.x / BUCKET_SIZE)),
-                         static_cast<int32_t>(std::floor(pos.z / BUCKET_SIZE))};
+        // Outside the grid, keep separate world positions in the boundary bucket.
+        const auto index = [](double coordinate)
+        {
+            return static_cast<int32_t>(std::clamp(std::floor(coordinate / BUCKET_SIZE),
+                                                   static_cast<double>((std::numeric_limits<int32_t>::min)()),
+                                                   static_cast<double>((std::numeric_limits<int32_t>::max)())));
+        };
+        return {index(x), index(z)};
     }
 
 } // namespace Spark::AI

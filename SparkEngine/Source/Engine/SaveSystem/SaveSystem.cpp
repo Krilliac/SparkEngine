@@ -1075,8 +1075,15 @@ namespace Spark
                     {
                         const auto it = data.properties.find(field.fieldName);
                         if (it == data.properties.end())
+                        {
+                            // Pre-tint saves lack this property. Keep the freshly constructed renderer white.
+                            if (capturedName == "MeshRenderer" && field.fieldName == "baseColorTint")
+                            {
+                                continue;
+                            }
                             throw std::runtime_error("reflected component '" + capturedName +
                                                      "' is missing required field '" + field.fieldName + "'");
+                        }
                         if (!SaveRepresentationLimits::SupportsStringBytes(it->second.size()))
                             throw std::runtime_error("reflected field '" + capturedName + "." + field.fieldName +
                                                      "' exceeds the uint16 wire limit");

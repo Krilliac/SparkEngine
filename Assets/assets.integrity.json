@@ -2,7 +2,7 @@
   "version": 2,
   "algorithm": "sha256",
   "root": "Assets",
-  "fileCount": 1727,
+  "fileCount": 1731,
   "entries": [
     {
       "path": "Audio/MMO/ambient_arena.wav",
@@ -8571,6 +8571,34 @@
       "size": 32752,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json [racing-blender-kit]"
+    },
+    {
+      "path": "Models/Racing/Vesper/vesper_body.mtl",
+      "sha256": "83b02be252f638e290505c823a2d462776abf591a15eb821f03584faaa4301ab",
+      "size": 980,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Vesper 13 playable racing car and canopy generated in Blender 5.2.1 LTS, recorded in Art/Blender/SparkGameRacing/Vesper/provenance.json: Blender-authored vesper_body [racing-vesper]"
+    },
+    {
+      "path": "Models/Racing/Vesper/vesper_body.obj",
+      "sha256": "642bd771d47132b197786be4090a26eba768c09f3172253b6d2d68311271a202",
+      "size": 2127088,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Vesper 13 playable racing car and canopy generated in Blender 5.2.1 LTS, recorded in Art/Blender/SparkGameRacing/Vesper/provenance.json: Blender-authored vesper_body [racing-vesper]"
+    },
+    {
+      "path": "Models/Racing/Vesper/vesper_cabin.mtl",
+      "sha256": "a4f7ab1edefa40ac66a967d0079da398e7bf9470a3ac85fdc82e177ca9787636",
+      "size": 399,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Vesper 13 playable racing car and canopy generated in Blender 5.2.1 LTS, recorded in Art/Blender/SparkGameRacing/Vesper/provenance.json: Blender-authored vesper_cabin [racing-vesper]"
+    },
+    {
+      "path": "Models/Racing/Vesper/vesper_cabin.obj",
+      "sha256": "e45d397b88f6a24fbce842954a9f58111e925aacc78d79141faf46ac749491bf",
+      "size": 97862,
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Vesper 13 playable racing car and canopy generated in Blender 5.2.1 LTS, recorded in Art/Blender/SparkGameRacing/Vesper/provenance.json: Blender-authored vesper_cabin [racing-vesper]"
     },
     {
       "path": "Models/Ramp.mtl",

@@ -193,7 +193,9 @@ class SoftBody
     uint32_t GetJoltBodyID() const { return m_joltBodyID; }
 
   private:
-    PhysicsSystem* m_physicsSystem;
+    friend class PhysicsSystem;
+    void DetachFromPhysicsSystem();
+    PhysicsSystem* m_physicsSystem = nullptr;
     SoftBodyDesc m_desc;
     uint32_t m_joltBodyID = 0xFFFFFFFFu;
 };

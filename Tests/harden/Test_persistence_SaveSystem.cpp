@@ -2329,6 +2329,71 @@ TEST(SaveMigration_HandWrittenComponentSemanticFailuresRollbackWorldAndCustomSta
     std::filesystem::remove_all(dir);
 }
 
+TEST(Wave13MeshTint_GameplaySavesRestoreRgbaAndAcceptUntintedV3AndV4)
+{
+    const std::string dir = MakeTempSaveDir("mesh_tint");
+    auto& saves = SaveSystem::GetInstance();
+    ASSERT_TRUE(saves.Initialize(dir));
+    World source;
+    const auto id = source.CreateEntity("painted");
+    auto& mesh = source.AddComponent<MeshRenderer>(id);
+    mesh.meshPath = "Meshes/stripe.obj";
+    mesh.emissive = 0.5f;
+    mesh.baseColorTint = {0.125f, 0.25f, 0.75f, 0.375f};
+    SaveMetadata metadata;
+    metadata.saveName = "Mesh tint";
+    auto data = saves.SerializeWorld(source, metadata);
+    ASSERT_EQ(data.entities.size(), 1u);
+    ASSERT_EQ(data.entities.front().components.size(), 1u);
+    auto& component = data.entities.front().components.front();
+    ASSERT_EQ(component.typeName, std::string("MeshRenderer"));
+    ASSERT_TRUE(component.properties.contains("baseColorTint"));
+
+    World restored;
+    ASSERT_TRUE(saves.DeserializeWorld(data, restored));
+    const auto entity = FindNamedEntity(restored, "painted");
+    ASSERT_TRUE(entity != entt::null);
+    const auto* loaded = restored.GetComponent<MeshRenderer>(entity);
+    ASSERT_TRUE(loaded != nullptr);
+    EXPECT_EQ(loaded->baseColorTint.x, 0.125f);
+    EXPECT_EQ(loaded->baseColorTint.y, 0.25f);
+    EXPECT_EQ(loaded->baseColorTint.z, 0.75f);
+    EXPECT_EQ(loaded->baseColorTint.w, 0.375f);
+
+    component.properties.erase("baseColorTint");
+    for (const auto version : {kOldestSupportedSaveVersion, kCurrentSaveVersion})
+    {
+        data.metadata.version = version;
+        World historical;
+        ASSERT_TRUE(saves.DeserializeWorld(data, historical));
+        const auto historicalId = FindNamedEntity(historical, "painted");
+        ASSERT_TRUE(historicalId != entt::null);
+        const auto* old = historical.GetComponent<MeshRenderer>(historicalId);
+        ASSERT_TRUE(old != nullptr);
+        EXPECT_EQ(old->meshPath, std::string("Meshes/stripe.obj"));
+        EXPECT_EQ(old->emissive, 0.5f);
+        EXPECT_EQ(old->baseColorTint.x, 1.0f);
+        EXPECT_EQ(old->baseColorTint.y, 1.0f);
+        EXPECT_EQ(old->baseColorTint.z, 1.0f);
+        EXPECT_EQ(old->baseColorTint.w, 1.0f);
+    }
+
+    // Gameplay saves use canonical Vector4 values. Only scene inputs accept RGB.
+    for (const char* bad : {"", "1,0,0", "1,1,1,nan", "1,0,0,1junk"})
+    {
+        component.properties["baseColorTint"] = bad;
+        EXPECT_FALSE(saves.DeserializeWorld(data, restored));
+        ASSERT_TRUE(restored.GetComponent<MeshRenderer>(entity) != nullptr);
+        EXPECT_EQ(restored.GetComponent<MeshRenderer>(entity)->baseColorTint.w, 0.375f);
+    }
+    component.properties.erase("baseColorTint");
+    ASSERT_EQ(component.properties.erase("emissive"), 1u);
+    EXPECT_FALSE(saves.DeserializeWorld(data, restored));
+    ASSERT_TRUE(restored.GetComponent<MeshRenderer>(entity) != nullptr);
+    EXPECT_EQ(restored.GetComponent<MeshRenderer>(entity)->emissive, 0.5f);
+    std::filesystem::remove_all(dir);
+}
+
 TEST(SaveMigration_ReflectedSetFieldFailureRollsBackWorldAndCustomState)
 {
     const std::string dir = MakeTempSaveDir("strict_reflected");

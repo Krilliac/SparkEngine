@@ -6,16 +6,143 @@
  */
 
 #include "AnimationCompression.h"
+#include "PoseValidation.h"
 #include "../../Utils/Validate.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-
+#include <optional>
+#include <type_traits>
 
 namespace Spark::Animation
 {
 
+    namespace
+    {
+        template <typename Key> void PrepareKeys(std::vector<Key>& keys)
+        {
+            std::erase_if(keys,
+                          [](const Key& key)
+                          {
+                              if constexpr (std::is_same_v<Key, VectorKey>)
+                              {
+                                  return !std::isfinite(key.time) || !PoseValidation::IsFinite(key.value);
+                              }
+                              else
+                              {
+                                  return !std::isfinite(key.time);
+                              }
+                          });
+            if constexpr (std::is_same_v<Key, QuatKey>)
+            {
+                for (auto& key : keys)
+                {
+                    if (!PoseValidation::Normalize(key.value))
+                    {
+                        key.value = {0.f, 0.f, 0.f, 1.f};
+                    }
+                }
+            }
+            const auto earlier = [](const Key& a, const Key& b) { return a.time < b.time; };
+            if (!std::is_sorted(keys.begin(), keys.end(), earlier))
+            {
+                std::stable_sort(keys.begin(), keys.end(), earlier);
+            }
+        }
+
+        // Verify every original key in the proposed interval. A locally acceptable
+        // removal can exceed tolerance when the next endpoint is later discarded.
+        // Halving rejected intervals keeps stack depth logarithmic even on noisy clips.
+        template <typename Key, typename Error>
+        void ReduceSegments(std::vector<Key>& keys, float tolerance, Error error)
+        {
+            std::vector<Key> reduced;
+            reduced.reserve(keys.size());
+            reduced.push_back(keys.front());
+            const auto visit = [&](const auto& self, size_t first, size_t last) -> void
+            {
+                for (size_t i = first + 1; i < last; ++i)
+                {
+                    // Equal timestamps may represent a discontinuity. Keep both sides.
+                    if (keys[i].time == keys[i - 1].time || keys[i].time == keys[i + 1].time ||
+                        !(error(keys[first], keys[i], keys[last]) <= tolerance))
+                    {
+                        const size_t mid = first + (last - first) / 2;
+                        self(self, first, mid);
+                        self(self, mid, last);
+                        return;
+                    }
+                }
+                reduced.push_back(keys[last]);
+            };
+            visit(visit, 0, keys.size() - 1);
+            keys = std::move(reduced);
+        }
+
+        struct SampleSpan
+        {
+            size_t first;
+            size_t second;
+            float blend;
+        };
+
+        // Compressed clips are ordered at creation. Bound each search step as the tracks
+        // can also be built directly by callers. Sampling remains logarithmic.
+        template <typename Track> std::optional<SampleSpan> FindSpan(const Track& track, float time)
+        {
+            const auto& times = track.times;
+            if (!std::isfinite(time) || times.empty() || times.size() != track.values.size() ||
+                !std::isfinite(times.front()) || !std::isfinite(times.back()) || times.front() > times.back())
+            {
+                return std::nullopt;
+            }
+            size_t left = 0, right = times.size() - 1;
+            if (time <= times.front())
+            {
+                return SampleSpan{left, left, 0.f};
+            }
+            if (time >= times.back())
+            {
+                return SampleSpan{right, right, 0.f};
+            }
+            while (right - left > 1)
+            {
+                const size_t mid = left + (right - left) / 2;
+                if (!std::isfinite(times[mid]) || times[mid] < times[left] || times[mid] > times[right])
+                {
+                    return std::nullopt;
+                }
+                if (times[mid] <= time)
+                {
+                    left = mid;
+                }
+                else
+                {
+                    right = mid;
+                }
+            }
+            const double start = times[left];
+            return SampleSpan{left, right, static_cast<float>((time - start) / (times[right] - start))};
+        }
+
+        XMFLOAT3 SampleVector(const CompressedVectorTrack& track, float time, const XMFLOAT3& fallback)
+        {
+            const auto span = FindSpan(track, time);
+            if (!span || !PoseValidation::IsFinite(track.rangeMin) || !PoseValidation::IsFinite(track.rangeMax))
+            {
+                return fallback;
+            }
+            const auto a = AnimationCompressor::DecompressPosition(track, span->first);
+            if (span->first == span->second)
+            {
+                return a;
+            }
+            const auto b = AnimationCompressor::DecompressPosition(track, span->second);
+            const float t = span->blend;
+            return {std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t), std::lerp(a.z, b.z, t)};
+        }
+    } // namespace
     // =========================================================================
     // In-place keyframe reduction
     // =========================================================================
@@ -28,6 +155,9 @@ namespace Spark::Animation
 
         for (auto& channel : clip.channels)
         {
+            PrepareKeys(channel.positionKeys);
+            PrepareKeys(channel.scaleKeys);
+            PrepareKeys(channel.rotationKeys);
             ReduceKeyframes(channel.positionKeys, settings.positionTolerance);
             ReduceRotationKeyframes(channel.rotationKeys, settings.rotationTolerance);
             ReduceKeyframes(channel.scaleKeys, settings.scaleTolerance);
@@ -60,8 +190,11 @@ namespace Spark::Animation
 
         CompressedClip result;
         result.name = clip.name;
-        result.duration = clip.duration;
-        result.ticksPerSecond = clip.ticksPerSecond;
+        result.duration = std::isfinite(clip.duration) && clip.duration >= 0.f ? clip.duration : 0.f;
+        if (std::isfinite(clip.ticksPerSecond) && clip.ticksPerSecond > 0.f)
+        {
+            result.ticksPerSecond = clip.ticksPerSecond;
+        }
         result.loop = clip.loop;
         result.channels.reserve(reduced.channels.size());
 
@@ -175,7 +308,8 @@ namespace Spark::Animation
     {
         SPARK_WARN_IF(LogCategory::Animation, track.times.size() != track.values.size(),
                       "DecompressPosition: track times/values size mismatch");
-        if (keyIndex >= track.values.size())
+        if (keyIndex >= track.values.size() || !PoseValidation::IsFinite(track.rangeMin) ||
+            !PoseValidation::IsFinite(track.rangeMax))
         {
             return {0.0f, 0.0f, 0.0f};
         }
@@ -184,7 +318,12 @@ namespace Spark::Animation
 
     XMFLOAT3 AnimationCompressor::DecompressScale(const CompressedVectorTrack& track, size_t keyIndex)
     {
-        return DecompressPosition(track, keyIndex);
+        if (keyIndex >= track.values.size() || !PoseValidation::IsFinite(track.rangeMin) ||
+            !PoseValidation::IsFinite(track.rangeMax))
+        {
+            return {1.f, 1.f, 1.f};
+        }
+        return DequantizeVector(track.values[keyIndex], track.rangeMin, track.rangeMax);
     }
 
     XMFLOAT4 AnimationCompressor::DecompressRotation(const CompressedQuatTrack& track, size_t keyIndex)
@@ -202,64 +341,23 @@ namespace Spark::Animation
 
     XMFLOAT3 AnimationCompressor::SamplePosition(const CompressedVectorTrack& track, float time)
     {
-        if (track.times.empty())
-        {
-            return {0.0f, 0.0f, 0.0f};
-        }
-
-        // Clamp to track range
-        if (time <= track.times.front())
-        {
-            return DecompressPosition(track, 0);
-        }
-        if (time >= track.times.back())
-        {
-            return DecompressPosition(track, track.times.size() - 1);
-        }
-
-        // Binary search for surrounding keyframes
-        auto it = std::upper_bound(track.times.begin(), track.times.end(), time);
-        const size_t nextIdx = static_cast<size_t>(it - track.times.begin());
-        const size_t prevIdx = nextIdx - 1;
-
-        const float t0 = track.times[prevIdx];
-        const float t1 = track.times[nextIdx];
-        const float dt = t1 - t0;
-        const float t = (dt > 0.0f) ? (time - t0) / dt : 0.0f;
-
-        const XMFLOAT3 a = DecompressPosition(track, prevIdx);
-        const XMFLOAT3 b = DecompressPosition(track, nextIdx);
-
-        return {a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)};
+        return SampleVector(track, time, {0.f, 0.f, 0.f});
     }
 
     XMFLOAT4 AnimationCompressor::SampleRotation(const CompressedQuatTrack& track, float time)
     {
-        if (track.times.empty())
+        const auto span = FindSpan(track, time);
+        if (!span)
         {
-            return {0.0f, 0.0f, 0.0f, 1.0f};
+            return {0.f, 0.f, 0.f, 1.f};
         }
-
-        if (time <= track.times.front())
+        const auto qa = DecompressRotation(track, span->first);
+        if (span->first == span->second)
         {
-            return DecompressRotation(track, 0);
+            return qa;
         }
-        if (time >= track.times.back())
-        {
-            return DecompressRotation(track, track.times.size() - 1);
-        }
-
-        auto it = std::upper_bound(track.times.begin(), track.times.end(), time);
-        const size_t nextIdx = static_cast<size_t>(it - track.times.begin());
-        const size_t prevIdx = nextIdx - 1;
-
-        const float t0 = track.times[prevIdx];
-        const float t1 = track.times[nextIdx];
-        const float dt = t1 - t0;
-        const float t = (dt > 0.0f) ? (time - t0) / dt : 0.0f;
-
-        const XMFLOAT4 qa = DecompressRotation(track, prevIdx);
-        const XMFLOAT4 qb = DecompressRotation(track, nextIdx);
+        const auto qb = DecompressRotation(track, span->second);
+        const float t = span->blend;
 
         // SLERP
         float ax = qa.x, ay = qa.y, az = qa.z, aw = qa.w;
@@ -313,7 +411,7 @@ namespace Spark::Animation
 
     XMFLOAT3 AnimationCompressor::SampleScale(const CompressedVectorTrack& track, float time)
     {
-        return SamplePosition(track, time);
+        return SampleVector(track, time, {1.f, 1.f, 1.f});
     }
 
     // =========================================================================
@@ -372,7 +470,12 @@ namespace Spark::Animation
     QuantizedQuat AnimationCompressor::QuantizeQuaternion(const XMFLOAT4& q)
     {
         // Find the largest absolute component
-        float components[4] = {q.x, q.y, q.z, q.w};
+        auto unit = q;
+        if (!PoseValidation::Normalize(unit))
+        {
+            unit = {0.f, 0.f, 0.f, 1.f};
+        }
+        float components[4] = {unit.x, unit.y, unit.z, unit.w};
         int32_t largestIndex = 0;
         float largestAbs = std::abs(components[0]);
 
@@ -515,7 +618,13 @@ namespace Spark::Animation
             }
         }
 
-        return {result[0], result[1], result[2], result[3]};
+        // Arbitrary packed data can have three components whose squared lengths exceed one.
+        XMFLOAT4 decoded{result[0], result[1], result[2], result[3]};
+        if (sumSquares > 1.f && !PoseValidation::Normalize(decoded))
+        {
+            return {0.f, 0.f, 0.f, 1.f};
+        }
+        return decoded;
     }
 
     // =========================================================================
@@ -527,14 +636,13 @@ namespace Spark::Animation
     {
         auto quantizeAxis = [](float value, float minVal, float maxVal) -> uint16_t
         {
-            const float range = maxVal - minVal;
-            if (range <= 0.0f)
+            if (!std::isfinite(value) || !std::isfinite(minVal) || !std::isfinite(maxVal) || maxVal <= minVal)
             {
                 return 0;
             }
-            const float normalized = (value - minVal) / range;
-            const float clamped = std::max(0.0f, std::min(1.0f, normalized));
-            return static_cast<uint16_t>(clamped * VectorQuantMax + 0.5f);
+            const double range = static_cast<double>(maxVal) - minVal;
+            const double normalized = (static_cast<double>(value) - minVal) / range;
+            return static_cast<uint16_t>(std::clamp(normalized, 0.0, 1.0) * VectorQuantMax + 0.5);
         };
 
         QuantizedVector result;
@@ -549,13 +657,16 @@ namespace Spark::Animation
     {
         auto dequantizeAxis = [](uint16_t value, float minVal, float maxVal) -> float
         {
-            const float range = maxVal - minVal;
-            if (range <= 0.0f)
+            if (!std::isfinite(minVal) || !std::isfinite(maxVal))
+            {
+                return 0.f;
+            }
+            if (maxVal <= minVal)
             {
                 return minVal;
             }
-            const float normalized = static_cast<float>(value) / VectorQuantMax;
-            return minVal + normalized * range;
+            return static_cast<float>(std::lerp(static_cast<double>(minVal), static_cast<double>(maxVal),
+                                                static_cast<double>(value) / VectorQuantMax));
         };
 
         return {dequantizeAxis(qv.x, rangeMin.x, rangeMax.x), dequantizeAxis(qv.y, rangeMin.y, rangeMax.y),
@@ -568,34 +679,14 @@ namespace Spark::Animation
 
     void AnimationCompressor::ReduceKeyframes(std::vector<VectorKey>& keys, float tolerance)
     {
-        if (keys.size() <= 2)
+        if (keys.size() <= 2 || !std::isfinite(tolerance) || tolerance < 0.f)
         {
             return;
         }
 
         const size_t originalCount = keys.size();
 
-        std::vector<VectorKey> reduced;
-        reduced.reserve(keys.size());
-        reduced.push_back(keys.front());
-
-        size_t i = 1;
-        while (i < keys.size() - 1)
-        {
-            const VectorKey& prev = reduced.back();
-            const VectorKey& current = keys[i];
-            const VectorKey& next = keys[i + 1];
-
-            const float error = CalculateInterpolationError(prev, current, next);
-            if (error > tolerance)
-            {
-                reduced.push_back(current);
-            }
-            ++i;
-        }
-
-        reduced.push_back(keys.back());
-        keys = std::move(reduced);
+        ReduceSegments(keys, tolerance, CalculateInterpolationError);
 
         SPARK_LOG_DEBUG(LogCategory::Animation, "Keyframe reduction: %zu -> %zu keys (tolerance=%.4f)", originalCount,
                         keys.size(), tolerance);
@@ -603,34 +694,14 @@ namespace Spark::Animation
 
     void AnimationCompressor::ReduceRotationKeyframes(std::vector<QuatKey>& keys, float tolerance)
     {
-        if (keys.size() <= 2)
+        if (keys.size() <= 2 || !std::isfinite(tolerance) || tolerance < 0.f)
         {
             return;
         }
 
         const size_t originalCount = keys.size();
 
-        std::vector<QuatKey> reduced;
-        reduced.reserve(keys.size());
-        reduced.push_back(keys.front());
-
-        size_t i = 1;
-        while (i < keys.size() - 1)
-        {
-            const QuatKey& prev = reduced.back();
-            const QuatKey& current = keys[i];
-            const QuatKey& next = keys[i + 1];
-
-            const float error = CalculateRotationError(prev, current, next);
-            if (error > tolerance)
-            {
-                reduced.push_back(current);
-            }
-            ++i;
-        }
-
-        reduced.push_back(keys.back());
-        keys = std::move(reduced);
+        ReduceSegments(keys, tolerance, CalculateRotationError);
 
         SPARK_LOG_DEBUG(LogCategory::Animation, "Rotation keyframe reduction: %zu -> %zu keys (tolerance=%.4f)",
                         originalCount, keys.size(), tolerance);
@@ -639,43 +710,41 @@ namespace Spark::Animation
     float AnimationCompressor::CalculateInterpolationError(const VectorKey& prev, const VectorKey& removed,
                                                            const VectorKey& next)
     {
-        const float totalTime = next.time - prev.time;
-        if (totalTime <= 0.0f)
+        const double span = static_cast<double>(next.time) - prev.time;
+        if (span <= 0.0)
         {
-            return 0.0f;
+            return 0.f;
         }
-
-        const float t = (removed.time - prev.time) / totalTime;
-
-        // Linear interpolation between prev and next
-        const float interpX = prev.value.x + t * (next.value.x - prev.value.x);
-        const float interpY = prev.value.y + t * (next.value.y - prev.value.y);
-        const float interpZ = prev.value.z + t * (next.value.z - prev.value.z);
-
-        // Euclidean distance to actual value
-        const float dx = interpX - removed.value.x;
-        const float dy = interpY - removed.value.y;
-        const float dz = interpZ - removed.value.z;
-
-        return std::sqrt(dx * dx + dy * dy + dz * dz);
+        const double t = (static_cast<double>(removed.time) - prev.time) / span;
+        const auto delta = [t](double start, double end, double value) { return std::lerp(start, end, t) - value; };
+        const double error = std::hypot(delta(prev.value.x, next.value.x, removed.value.x),
+                                        delta(prev.value.y, next.value.y, removed.value.y),
+                                        delta(prev.value.z, next.value.z, removed.value.z));
+        return error > (std::numeric_limits<float>::max)() ? std::numeric_limits<float>::infinity()
+                                                           : static_cast<float>(error);
     }
 
     float AnimationCompressor::CalculateRotationError(const QuatKey& prev, const QuatKey& removed, const QuatKey& next)
     {
-        const float totalTime = next.time - prev.time;
-        if (totalTime <= 0.0f)
+        const double totalTime = static_cast<double>(next.time) - prev.time;
+        if (totalTime <= 0.0)
         {
             return 0.0f;
         }
-
-        const float t = (removed.time - prev.time) / totalTime;
+        const float t = static_cast<float>((static_cast<double>(removed.time) - prev.time) / totalTime);
 
         // SLERP between prev and next quaternions
         float ax = prev.value.x, ay = prev.value.y, az = prev.value.z, aw = prev.value.w;
         float bx = next.value.x, by = next.value.y, bz = next.value.z, bw = next.value.w;
 
-        // Ensure shortest path
+        // A half-turn has two equally short arcs. Packing either endpoint can change
+        // the sign of a near-zero dot product and choose the opposite interpolation.
+        // Retain an intermediate orientation to disambiguate that arc.
         float dot = ax * bx + ay * by + az * bz + aw * bw;
+        if (std::abs(dot) < .00025f)
+        {
+            return std::numeric_limits<float>::infinity();
+        }
         if (dot < 0.0f)
         {
             bx = -bx;
@@ -718,14 +787,16 @@ namespace Spark::Animation
             interpW *= invLen;
         }
 
-        // Angular distance between interpolated and actual quaternion
-        const float rx = removed.value.x, ry = removed.value.y;
-        const float rz = removed.value.z, rw = removed.value.w;
-
-        float errorDot = interpX * rx + interpY * ry + interpZ * rz + interpW * rw;
-        errorDot = std::max(-1.0f, std::min(1.0f, errorDot));
-
-        return 2.0f * std::acos(std::abs(errorDot));
+        // The quaternion chord keeps sub-milliradian errors measurable when a float
+        // dot product rounds to 1. q and -q represent the same rotation.
+        const auto& q = removed.value;
+        const double sign = (interpX * q.x + interpY * q.y + interpZ * q.z + interpW * q.w) < 0.f ? -1.0 : 1.0;
+        const double dx = interpX - sign * q.x;
+        const double dy = interpY - sign * q.y;
+        const double dz = interpZ - sign * q.z;
+        const double dw = interpW - sign * q.w;
+        const double chord = std::sqrt(dx * dx + dy * dy + dz * dz + dw * dw);
+        return static_cast<float>(4.0 * std::asin(std::min(1.0, 0.5 * chord)));
     }
 
 } // namespace Spark::Animation

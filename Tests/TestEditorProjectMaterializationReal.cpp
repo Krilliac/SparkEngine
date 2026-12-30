@@ -199,6 +199,7 @@ TEST(ProjectMaterialization_LeavesBuildOutputDistLogsAndSavesBehind)
                                       "materialization test"));
 
     const fs::path projectRoot = scratch / "Projects" / "CleanGame";
+    EXPECT_TRUE(manager.ShouldSaveProjectOnExit());
     EXPECT_FALSE(fs::exists(projectRoot / "dist"));
     EXPECT_FALSE(fs::exists(projectRoot / "build"));
     EXPECT_FALSE(fs::exists(projectRoot / "Saves"));
@@ -283,7 +284,9 @@ TEST(ProjectMaterialization_OpeningATemplatePackageNeverRewritesIt)
     SparkEditor::Testing::IsolatedProjectManager manager;
     manager.Initialize();
     manager.SetEngineRoot(engineRoot.string());
-    EXPECT_TRUE(manager.OpenProject(document.string()));
+    EXPECT_FALSE(manager.ShouldSaveProjectOnExit());
+    ASSERT_TRUE(manager.OpenProject(document.string()));
+    EXPECT_FALSE(manager.ShouldSaveProjectOnExit());
     EXPECT_EQ(ReadTextFile(document), before);
 
     // An explicit save must refuse rather than dirty the checked-in package.

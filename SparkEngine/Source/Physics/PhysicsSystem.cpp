@@ -459,7 +459,8 @@ void PhysicsSystem::Shutdown()
     const bool hasCallbacksOrPairs = static_cast<bool>(m_collisionCallback) || static_cast<bool>(m_triggerCallback) ||
                                      (m_eventBus != nullptr) || !m_activeTriggerPairs.empty() ||
                                      !m_bodyInstanceIds.empty();
-    if (!m_joltSystem && m_bodies.empty() && m_constraints.empty() && !m_hasFactoryLease && !hasCallbacksOrPairs)
+    if (!m_joltSystem && m_bodies.empty() && m_softBodies.empty() && m_constraints.empty() && !m_hasFactoryLease &&
+        !hasCallbacksOrPairs)
     {
         return;
     }
@@ -496,6 +497,7 @@ void PhysicsSystem::Shutdown()
         }
     }
     m_constraints.clear();
+    DetachSoftBodies();
 
     // Remove all bodies from Jolt
     if (m_joltSystem)

@@ -20,6 +20,7 @@
 #include "Core/Platform.h"
 #endif // SPARK_PLATFORM_WINDOWS
 #include <cstdint>
+#include <memory>
 #include <string>
 
 // Forward declarations for Jolt Physics
@@ -215,9 +216,18 @@ class PhysicsConstraint
     float GetBreakingThreshold() const;
 
     JPH::Constraint* GetJoltConstraint() const { return m_joltConstraint; }
-    void DetachFromJolt() { m_joltConstraint = nullptr; }
+    void DetachFromJolt()
+    {
+        m_joltConstraint = nullptr;
+        m_driverA.reset();
+        m_driverB.reset();
+    }
 
   private:
+    friend class PhysicsSystem;
+    // Only gear and rack couplings have drivers, which can only be hinges or sliders.
+    std::shared_ptr<PhysicsConstraint> m_driverA;
+    std::shared_ptr<PhysicsConstraint> m_driverB;
     ConstraintType m_type;
     JPH::Constraint* m_joltConstraint;
     float m_breakingThreshold = 0.0f; ///< Force threshold for auto-breaking (0 = unbreakable)

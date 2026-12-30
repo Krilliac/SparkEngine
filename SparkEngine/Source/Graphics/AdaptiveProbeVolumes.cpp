@@ -8,11 +8,14 @@
  */
 
 #include "AdaptiveProbeVolumes.h"
+#include "ProbeMath.h"
 #include "Utils/LogMacros.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <new>
+#include <utility>
 
 namespace Spark::Graphics
 {
@@ -48,6 +51,7 @@ namespace Spark::Graphics
         m_bricks.clear();
         m_gpuBrickBuffer.reset();
         m_gpuConstantBuffer.reset();
+        m_gpuOwner = nullptr;
         m_gpuBrickCount = 0;
         m_gpuBrickCapacity = 0;
         m_initialized = false;
@@ -87,7 +91,7 @@ namespace Spark::Graphics
         if (!m_initialized || parentLOD == BrickLOD::Fine || BrickLODSpacing(parentLOD) <= 0.0f ||
             gridX < INT32_MIN / 2 || gridX > (INT32_MAX - 1) / 2 || gridY < INT32_MIN / 2 ||
             gridY > (INT32_MAX - 1) / 2 || gridZ < INT32_MIN / 2 || gridZ > (INT32_MAX - 1) / 2 ||
-            m_bricks.size() > 65528)
+            m_bricks.size() >= 65536)
         {
             return false;
         }
@@ -98,39 +102,55 @@ namespace Spark::Graphics
         {
             return false;
         }
-        if (parentIt->second.subdivided)
+        // Preserve independently baked finer bricks. Preflight all octants before modifying the tree.
+        const BrickLOD childLOD = static_cast<BrickLOD>(static_cast<int>(parentLOD) - 1);
+        std::array<BrickID, 8> children{};
+        size_t missing = 0;
+        for (int i = 0; i < 8; ++i)
+        {
+            const BrickID id{gridX * 2 + (i & 1), gridY * 2 + ((i >> 1) & 1), gridZ * 2 + (i >> 2), childLOD};
+            if (!m_bricks.contains(id))
+            {
+                children[missing++] = id;
+            }
+            else if (!parentIt->second.subdivided)
+            {
+                return false;
+            }
+        }
+        if (!missing || m_bricks.size() + missing > 65536)
         {
             return false;
         }
-        parentIt->second.subdivided = true;
-        // Insertion can rehash the map. Keep a value copy for all child interpolation.
-        const APVBrick parent = parentIt->second;
-        BrickLOD childLOD = static_cast<BrickLOD>(static_cast<int>(parentLOD) - 1);
 
-        // Each parent brick maps to 8 child bricks (2x2x2)
-        for (int cz = 0; cz < 2; ++cz)
+        // References into an unordered_map survive insertion and rehash, unlike iterators.
+        auto& parent = parentIt->second;
+        const auto rollback = [&]
         {
-            for (int cy = 0; cy < 2; ++cy)
+            for (size_t i = 0; i < missing; ++i)
             {
-                for (int cx = 0; cx < 2; ++cx)
+                m_bricks.erase(children[i]);
+            }
+        };
+        try
+        {
+            for (size_t i = 0; i < missing; ++i)
+            {
+                const auto& id = children[i];
+                if (!CreateBrick(id.x, id.y, id.z, id.lod))
                 {
-                    int32_t childX = gridX * 2 + cx;
-                    int32_t childY = gridY * 2 + cy;
-                    int32_t childZ = gridZ * 2 + cz;
-
-                    CreateBrick(childX, childY, childZ, childLOD);
-
-                    // Initialize child probes from parent via trilinear interpolation
-                    BrickID childID{childX, childY, childZ, childLOD};
-                    auto childIt = m_bricks.find(childID);
-                    if (childIt != m_bricks.end())
-                    {
-                        InterpolateBrickFromParent(childIt->second, parent);
-                    }
+                    rollback();
+                    return false;
                 }
+                InterpolateBrickFromParent(m_bricks.at(id), parent);
             }
         }
-
+        catch (const std::bad_alloc&)
+        {
+            rollback();
+            return false;
+        }
+        parent.subdivided = true;
         return true;
     }
 
@@ -168,12 +188,18 @@ namespace Spark::Graphics
                 continue;
             }
 
+            // Every geometry pass replaces the previous displacement, including unobstructed probes.
+            probe.offsetX = probe.offsetY = probe.offsetZ = 0.0f;
             if (dist < m_settings.virtualOffsetDistance)
             {
                 float nx = geometryNormals[i * 3 + 0];
                 float ny = geometryNormals[i * 3 + 1];
                 float nz = geometryNormals[i * 3 + 2];
-
+                if (!ProbeMath::Normalize(nx, ny, nz))
+                {
+                    probe.valid = false;
+                    continue;
+                }
                 float pushDist = m_settings.virtualOffsetDistance - dist + 0.05f;
                 pushDist = std::min(pushDist, m_settings.virtualOffsetSearchRadius);
 
@@ -218,15 +244,48 @@ namespace Spark::Graphics
             }
         }
 
-        for (const BrickID& id : toUnload)
+        // A nearby child can outlive its parent's streaming radius. Keep each corresponding
+        // parent as both the fallback sample and the source for refilling missing octants.
+        // Prune fine to coarse so that a whole branch can still leave in one update.
+        const auto hasChildren = [this](const APVBrick& brick)
         {
-            m_bricks.erase(id);
+            if (!brick.subdivided || brick.id.lod == BrickLOD::Fine)
+            {
+                return false;
+            }
+            // Only SubdivideBrick sets this flag, after checking the doubled coordinates.
+            const BrickID& parent = brick.id;
+            const auto childLOD = static_cast<BrickLOD>(static_cast<int>(parent.lod) - 1);
+            for (int i = 0; i < 8; ++i)
+            {
+                if (m_bricks.contains(
+                        {parent.x * 2 + (i & 1), parent.y * 2 + ((i >> 1) & 1), parent.z * 2 + (i >> 2), childLOD}))
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const size_t before = m_bricks.size();
+        for (int level = 0; level < static_cast<int>(BrickLOD::Count); ++level)
+        {
+            for (const BrickID& id : toUnload)
+            {
+                if (id.lod == static_cast<BrickLOD>(level))
+                {
+                    auto it = m_bricks.find(id);
+                    if (it != m_bricks.end() && !hasChildren(it->second))
+                    {
+                        m_bricks.erase(it);
+                    }
+                }
+            }
         }
 
-        if (!toUnload.empty())
+        if (before != m_bricks.size())
         {
             SPARK_LOG_DEBUG(Spark::LogCategory::Graphics, "APV streaming: unloaded %zu bricks, %zu remaining",
-                            toUnload.size(), m_bricks.size());
+                            before - m_bricks.size(), m_bricks.size());
         }
     }
 
@@ -271,15 +330,10 @@ namespace Spark::Graphics
         {
             return result;
         }
-        const double normalLength =
-            std::hypot(static_cast<double>(normalX), static_cast<double>(normalY), static_cast<double>(normalZ));
-        if (normalLength <= 0.0)
+        if (!ProbeMath::Normalize(normalX, normalY, normalZ))
         {
             return result;
         }
-        normalX = static_cast<float>(normalX / normalLength);
-        normalY = static_cast<float>(normalY / normalLength);
-        normalZ = static_cast<float>(normalZ / normalLength);
 
         // Search from finest to coarsest LOD
         for (int lodIdx = 0; lodIdx < static_cast<int>(BrickLOD::Count); ++lodIdx)
@@ -302,7 +356,8 @@ namespace Spark::Graphics
 
             BrickID id{bx, by, bz, lod};
             auto it = m_bricks.find(id);
-            if (it == m_bricks.end() || it->second.subdivided)
+            // A streamed-out child leaves its loaded parent as the best available sample.
+            if (it == m_bricks.end())
             {
                 continue;
             }
@@ -353,7 +408,7 @@ namespace Spark::Graphics
             static constexpr float A2 = 0.78539816f;
             static constexpr float convWeights[APV_SH_COEFFICIENTS] = {A0, A1, A1, A1, A2, A2, A2, A2, A2};
 
-            float totalWeight = 0.0f;
+            double totalWeight = 0.0, red = 0.0, green = 0.0, blue = 0.0;
 
             for (int corner = 0; corner < 8; ++corner)
             {
@@ -365,29 +420,27 @@ namespace Spark::Graphics
                 float w = weights[corner];
                 totalWeight += w;
 
-                float ir = 0.0f, ig = 0.0f, ib = 0.0f;
+                double ir = 0.0, ig = 0.0, ib = 0.0;
                 for (int c = 0; c < APV_SH_COEFFICIENTS; ++c)
                 {
-                    float bw = basis[c] * convWeights[c];
+                    const double bw = static_cast<double>(basis[c]) * convWeights[c];
                     ir += probe.r[c] * bw;
                     ig += probe.g[c] * bw;
                     ib += probe.b[c] * bw;
                 }
 
-                result.r += std::max(0.0f, ir) * w;
-                result.g += std::max(0.0f, ig) * w;
-                result.b += std::max(0.0f, ib) * w;
+                red += std::max(0.0, ir) * w;
+                green += std::max(0.0, ig) * w;
+                blue += std::max(0.0, ib) * w;
             }
 
-            // Normalize if some probes were invalid
-            if (totalWeight > 0.0f)
+            // An invalid fine probe marks occluded geometry. Do not leak through to coarser probes.
+            if (totalWeight <= 0.0)
             {
-                result.r /= totalWeight;
-                result.g /= totalWeight;
-                result.b /= totalWeight;
+                return result;
             }
-
-            return result;
+            return {ProbeMath::Narrow(red / totalWeight), ProbeMath::Narrow(green / totalWeight),
+                    ProbeMath::Narrow(blue / totalWeight)};
         }
 
         return result;
@@ -426,20 +479,11 @@ namespace Spark::Graphics
                     int childIdx = LocalProbeIndex(px, py, pz);
                     APVProbeData& childProbe = child.probes[childIdx];
 
-                    // Child probe world position
-                    float worldX = child.originX + px * child.spacing;
-                    float worldY = child.originY + py * child.spacing;
-                    float worldZ = child.originZ + pz * child.spacing;
-
-                    // Map to parent local coordinates
-                    float lx = (worldX - parent.originX) / parent.spacing;
-                    float ly = (worldY - parent.originY) / parent.spacing;
-                    float lz = (worldZ - parent.originZ) / parent.spacing;
-
-                    float maxP = static_cast<float>(APV_PROBES_PER_BRICK_AXIS - 1);
-                    lx = std::clamp(lx, 0.0f, maxP);
-                    ly = std::clamp(ly, 0.0f, maxP);
-                    lz = std::clamp(lz, 0.0f, maxP);
+                    // Local octant coordinates avoid cancellation at large world origins.
+                    constexpr int edge = APV_PROBES_PER_BRICK_AXIS - 1;
+                    const float lx = 0.5f * ((child.id.x - parent.id.x * 2) * edge + px);
+                    const float ly = 0.5f * ((child.id.y - parent.id.y * 2) * edge + py);
+                    const float lz = 0.5f * ((child.id.z - parent.id.z * 2) * edge + pz);
 
                     int x0 = std::min(static_cast<int>(lx), APV_PROBES_PER_BRICK_AXIS - 1);
                     int y0 = std::min(static_cast<int>(ly), APV_PROBES_PER_BRICK_AXIS - 1);
@@ -487,20 +531,24 @@ namespace Spark::Graphics
                     {
                         continue;
                     }
-                    for (int corner = 0; corner < 8; ++corner)
+                    for (int c = 0; c < APV_SH_COEFFICIENTS; ++c)
                     {
-                        const APVProbeData& pp = parent.probes[pi[corner]];
-                        if (!pp.valid)
+                        double r = 0.0, g = 0.0, b = 0.0;
+                        for (int corner = 0; corner < 8; ++corner)
                         {
-                            continue;
+                            const auto& probe = parent.probes[pi[corner]];
+                            if (!probe.valid)
+                            {
+                                continue;
+                            }
+                            const double weight = w[corner];
+                            r += probe.r[c] * weight;
+                            g += probe.g[c] * weight;
+                            b += probe.b[c] * weight;
                         }
-                        const float weight = w[corner] / validWeight;
-                        for (int c = 0; c < APV_SH_COEFFICIENTS; ++c)
-                        {
-                            childProbe.r[c] += pp.r[c] * weight;
-                            childProbe.g[c] += pp.g[c] * weight;
-                            childProbe.b[c] += pp.b[c] * weight;
-                        }
+                        childProbe.r[c] = ProbeMath::Narrow(r / validWeight);
+                        childProbe.g[c] = ProbeMath::Narrow(g / validWeight);
+                        childProbe.b[c] = ProbeMath::Narrow(b / validWeight);
                     }
                 }
             }
@@ -511,6 +559,25 @@ namespace Spark::Graphics
     // GPU Resource Management
     // =========================================================================
 
+    namespace
+    {
+        struct alignas(16) APVConfigCB
+        {
+            float streamingDistance;
+            float subdivisionThreshold;
+            float virtualOffsetDistance;
+            uint32_t activeBrickCount;
+        };
+
+        APVConfigCB MakeAPVConfig(const APVSettings& settings, uint32_t count)
+        {
+            return {settings.streamingDistance, settings.subdivisionGeometryThreshold, settings.virtualOffsetDistance,
+                    count};
+        }
+
+        constexpr uint32_t kFloatsPerProbe = APV_SH_COEFFICIENTS * 3 + 4;
+        constexpr uint32_t kFloatsPerBrick = APV_PROBES_PER_BRICK * kFloatsPerProbe;
+    } // namespace
     bool AdaptiveProbeVolumes::CreateGPUResources(Spark::RHI::IRHIDevice* device)
     {
         if (!device)
@@ -530,40 +597,26 @@ namespace Spark::Graphics
         // Each brick has 64 probes, each with 27 SH floats + 3 offset floats + 1 validity float = 31 floats
         // Use a generous initial capacity for streaming
         static constexpr uint32_t kInitialBrickCapacity = 256;
-        static constexpr uint32_t kFloatsPerProbe = APV_SH_COEFFICIENTS * 3 + 4; // 27 SH + offsetXYZ + valid
-        static constexpr uint32_t kFloatsPerBrick = APV_PROBES_PER_BRICK * kFloatsPerProbe;
         uint64_t bufferSize = static_cast<uint64_t>(kInitialBrickCapacity) * kFloatsPerBrick * sizeof(float);
 
         Spark::RHI::RHIBufferDesc brickDesc;
         brickDesc.size = bufferSize;
-        brickDesc.stride = kFloatsPerBrick * sizeof(float);
+        // Address a brick as 64 contiguous probe elements. A whole brick exceeds D3D11's stride limit.
+        brickDesc.stride = kFloatsPerProbe * sizeof(float);
         brickDesc.usage = Spark::RHI::RHIBufferUsage::Structured;
         brickDesc.access = Spark::RHI::RHIBufferAccess::Dynamic;
         brickDesc.initialData = nullptr;
         brickDesc.debugName = "APV_BrickBuffer";
 
-        m_gpuBrickBuffer = device->CreateBuffer(brickDesc);
-        if (!m_gpuBrickBuffer)
+        auto brickBuffer = device->CreateBuffer(brickDesc);
+        if (!brickBuffer)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                             "AdaptiveProbeVolumes::CreateGPUResources: failed to create brick buffer");
             return false;
         }
 
-        // Create constant buffer for volume configuration
-        struct alignas(16) APVConfigCB
-        {
-            float streamingDistance;
-            float subdivisionThreshold;
-            float virtualOffsetDistance;
-            uint32_t activeBrickCount;
-        };
-
-        APVConfigCB cbData = {};
-        cbData.streamingDistance = m_settings.streamingDistance;
-        cbData.subdivisionThreshold = m_settings.subdivisionGeometryThreshold;
-        cbData.virtualOffsetDistance = m_settings.virtualOffsetDistance;
-        cbData.activeBrickCount = static_cast<uint32_t>(m_bricks.size());
+        const auto cbData = MakeAPVConfig(m_settings, 0);
 
         Spark::RHI::RHIBufferDesc cbDesc;
         cbDesc.size = sizeof(APVConfigCB);
@@ -573,15 +626,17 @@ namespace Spark::Graphics
         cbDesc.initialData = &cbData;
         cbDesc.debugName = "APV_ConfigCB";
 
-        m_gpuConstantBuffer = device->CreateBuffer(cbDesc);
-        if (!m_gpuConstantBuffer)
+        auto constantBuffer = device->CreateBuffer(cbDesc);
+        if (!constantBuffer)
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics,
                             "AdaptiveProbeVolumes::CreateGPUResources: failed to create constant buffer");
-            m_gpuBrickBuffer.reset();
             return false;
         }
 
+        m_gpuOwner = device;
+        m_gpuBrickBuffer = std::move(brickBuffer);
+        m_gpuConstantBuffer = std::move(constantBuffer);
         m_gpuBrickCount = 0;
         m_gpuBrickCapacity = kInitialBrickCapacity;
 
@@ -593,38 +648,34 @@ namespace Spark::Graphics
 
     void AdaptiveProbeVolumes::UploadBrickDataToGPU(Spark::RHI::IRHIDevice* device)
     {
-        if (!device || !m_gpuBrickBuffer)
+        if (!device || device != m_gpuOwner || !m_gpuBrickBuffer || !m_gpuConstantBuffer || !m_initialized)
         {
             return;
         }
 
-        if (!m_initialized || m_bricks.empty())
+        const auto brickCount = static_cast<uint32_t>(m_bricks.size());
+        const auto config = MakeAPVConfig(m_settings, brickCount);
+        if (brickCount == 0)
         {
+            device->UpdateBuffer(m_gpuConstantBuffer.get(), &config, sizeof(config));
             m_gpuBrickCount = 0;
             return;
         }
 
-        // Pack active brick probe data into a flat float array
-        static constexpr uint32_t kFloatsPerProbe = APV_SH_COEFFICIENTS * 3 + 4;
-        static constexpr uint32_t kFloatsPerBrick = APV_PROBES_PER_BRICK * kFloatsPerProbe;
-
-        uint32_t brickCount = static_cast<uint32_t>(m_bricks.size());
+        std::unique_ptr<Spark::RHI::IRHIBuffer> replacement;
         if (brickCount > m_gpuBrickCapacity)
         {
             Spark::RHI::RHIBufferDesc desc;
             desc.size = static_cast<uint64_t>(brickCount) * kFloatsPerBrick * sizeof(float);
-            desc.stride = kFloatsPerBrick * sizeof(float);
+            desc.stride = kFloatsPerProbe * sizeof(float);
             desc.usage = Spark::RHI::RHIBufferUsage::Structured;
             desc.access = Spark::RHI::RHIBufferAccess::Dynamic;
             desc.debugName = "APV_BrickData";
-            auto replacement = device->CreateBuffer(desc);
+            replacement = device->CreateBuffer(desc);
             if (!replacement)
             {
-                m_gpuBrickCount = 0;
                 return;
             }
-            m_gpuBrickBuffer = std::move(replacement);
-            m_gpuBrickCapacity = brickCount;
         }
         std::vector<float> packedData(static_cast<size_t>(brickCount) * kFloatsPerBrick);
 
@@ -659,7 +710,14 @@ namespace Spark::Graphics
             ++brickIdx;
         }
 
-        device->UpdateBuffer(m_gpuBrickBuffer.get(), packedData.data(), packedData.size() * sizeof(float));
+        auto* target = replacement ? replacement.get() : m_gpuBrickBuffer.get();
+        device->UpdateBuffer(target, packedData.data(), packedData.size() * sizeof(float));
+        if (replacement)
+        {
+            m_gpuBrickBuffer = std::move(replacement);
+            m_gpuBrickCapacity = brickCount;
+        }
+        device->UpdateBuffer(m_gpuConstantBuffer.get(), &config, sizeof(config));
         m_gpuBrickCount = brickCount;
 
         SPARK_LOG_TRACE(Spark::LogCategory::Graphics, "AdaptiveProbeVolumes: uploaded %u bricks to GPU", brickCount);

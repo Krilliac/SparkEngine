@@ -142,6 +142,44 @@ TEST(SceneManager_ReflectedGameplayRejectsHierarchy)
     fixture.ExpectRejectedWithRollback(document.dump());
 }
 
+TEST(Wave13MeshTint_PackagedGameplayRetainsDefaultSupportAndRejectsLoss)
+{
+    for (const char* tint : {"1,1,1", "1,1,1,1", "1,0.5,1", "1,1,1,0.5"})
+    {
+        ReflectedGameplayFixture fixture;
+        ASSERT_TRUE(fixture.original.find("\"baseColorTint\"") == std::string::npos);
+        auto document = nlohmann::json::parse(fixture.original);
+        bool found = false;
+        for (auto& entity : document["entities"])
+        {
+            for (auto& component : entity["components"])
+            {
+                if (component["type"] == "MeshRenderer")
+                {
+                    component["fields"]["baseColorTint"] = tint;
+                    found = true;
+                }
+            }
+        }
+        ASSERT_TRUE(found);
+        const auto text = document.dump();
+        // The reflected reader must accept the scene before the gameplay adapter can reject loss.
+        World world;
+        ASSERT_TRUE(Spark::DeserializeInto(world, text, Spark::SceneDeserializeMode::StrictRecovery));
+        if (std::string(tint) == "1,1,1" || std::string(tint) == "1,1,1,1")
+        {
+            fixture.Write(text);
+            SceneManager scene(nullptr, nullptr);
+            ASSERT_TRUE(scene.LoadScene(fixture.scene.wstring()));
+            EXPECT_EQ(scene.GetNodeCount(), 2);
+        }
+        else
+        {
+            fixture.ExpectRejectedWithRollback(text);
+        }
+    }
+}
+
 TEST(SceneManager_ReflectedGameplayRejectsMaterialLoss)
 {
     ReflectedGameplayFixture fixture;

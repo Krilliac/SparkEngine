@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*824 test-bearing `.cpp`/`.mm` files, 11170 source-level test definitions*
+*830 test-bearing `.cpp`/`.mm` files, 11275 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1362,6 +1362,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestFoliageSystem` | 10 |
 | `TestFontSystem` | 13 |
 | `TestFormationSystem` | 9 |
+| `TestFpsBreakwater` | 11 |
 | `TestFrameAllocator` | 8 |
 | `TestFreezeDetector` | 10 |
 | `TestFreezeSystem` | 5 |
@@ -1498,6 +1499,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestMeshShaderPipeline` | 9 |
 | `TestMetalRayTracing` | 16 |
 | `TestMetalRayTracingLive` | 10 |
+| `TestMmoLumenreach` | 12 |
 | `TestModSystem` | 9 |
 | `TestModuleABI` | 39 |
 | `TestModuleABIDiagnostics` | 6 |
@@ -1617,7 +1619,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestRTHandleSystem` | 15 |
 | `TestRandomEngine` | 11 |
 | `TestRecastIntegration` | 6 |
-| `TestReflectedScene` | 17 |
+| `TestReflectedScene` | 23 |
 | `TestReflectedSceneCompatibility` | 3 |
 | `TestReflectedSceneEmissiveHierarchy` | 6 |
 | `TestReflection` | 18 |
@@ -1662,7 +1664,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestSceneConfigDatabaseReal` | 9 |
 | `TestSceneGraph2D` | 14 |
 | `TestSceneManager` | 21 |
-| `TestSceneManagerReflectedReal` | 10 |
+| `TestSceneManagerReflectedReal` | 11 |
 | `TestSceneManagerUnicodeReal` | 1 |
 | `TestSceneRoundtrip` | 8 |
 | `TestSceneSaveConfinedReal` | 5 |
@@ -1776,7 +1778,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestTelemetry` | 16 |
 | `TestTelemetryPhaseFF` | 7 |
 | `TestTelemetrySpool` | 11 |
-| `TestTemplateRuntimeReal` | 7 |
+| `TestTemplateRuntimeReal` | 8 |
 | `TestTemplatesCompile` | 43 |
 | `TestTemporalEffects` | 11 |
 | `TestTerrainRenderer` | 5 |
@@ -1833,12 +1835,16 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave11PbrAudioAndTemplates` | 61 |
 | `TestWave11PhysicsAiAnimSaveNetcode` | 110 |
 | `TestWave11PostProcessLightingAndShaders` | 81 |
-| `TestWave12BlenderActionPolish` | 58 |
+| `TestWave12BlenderActionPolish` | 61 |
 | `TestWave12BlenderFantasyPolish` | 48 |
-| `TestWave12EditorAndUiPolish` | 81 |
+| `TestWave12EditorAndUiPolish` | 83 |
 | `TestWave12GraphicsAndRhiPolish` | 86 |
 | `TestWave12PhysicsAiAnimNetPolish` | 114 |
 | `TestWave12TemplatesAndMedia` | 55 |
+| `TestWave13EditorTools` | 19 |
+| `TestWave13Lighting` | 21 |
+| `TestWave13PhysicsLifetime` | 4 |
+| `TestWave13Systems` | 23 |
 | `TestWave2AnimAiSubsystems` | 17 |
 | `TestWave2EditorAndLauncher` | 21 |
 | `TestWave2GamesAndMMO` | 16 |
@@ -1871,7 +1877,7 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave6Mmo3dShowcases` | 16 |
 | `TestWave6PublicSdkArpg` | 17 |
 | `TestWave6PublicSdkOpenWorld` | 21 |
-| `TestWave6PublicSdkRacing` | 21 |
+| `TestWave6PublicSdkRacing` | 22 |
 | `TestWave6PublicSdkRpg` | 21 |
 | `TestWave6Sdk16VisualScriptAndSparkGame` | 48 |
 | `TestWave7EngineHardening` | 14 |
@@ -1924,7 +1930,7 @@ extents; this does not change plane order or clip-space calculations.
 | `Test_persistence_AsyncDatabasePool` | 4 |
 | `Test_persistence_ModSystem` | 6 |
 | `Test_persistence_ReplaySystem` | 3 |
-| `Test_persistence_SaveSystem` | 43 |
+| `Test_persistence_SaveSystem` | 44 |
 | `Test_scripting_hardening` | 8 |
 | `Test_tests_ecsystemordering_real` | 6 |
 | `Test_tests_enginecontext_real` | 2 |

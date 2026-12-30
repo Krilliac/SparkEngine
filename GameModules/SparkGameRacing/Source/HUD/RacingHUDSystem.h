@@ -13,6 +13,7 @@
 #include "Spark/IEngineContext.h"
 #include "Enums/RacingEnums.h"
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,8 @@ namespace Racing
         void Shutdown();
 
         void RenderDebugUI();
+        /// Render-thread callback, invoked synchronously only while diagnostics are expanded.
+        void RenderWithDiagnostics(const std::function<void()>& drawDiagnostics);
 
         /// Update HUD data from race systems
         void SetHUDData(const HUDData& data);

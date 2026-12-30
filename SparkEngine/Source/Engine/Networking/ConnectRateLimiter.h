@@ -71,11 +71,11 @@ namespace Spark::Net
       private:
         struct Bucket
         {
-            float tokens = 0.0f;
+            double tokens = 0.0;
             float lastRefill = 0.0f;
         };
 
-        [[nodiscard]] float Refilled(const Bucket& bucket, float now) const;
+        [[nodiscard]] double Refilled(const Bucket& bucket, float now) const;
 
         ConnectRateLimit m_limit;
         std::unordered_map<uint32_t, Bucket> m_buckets;

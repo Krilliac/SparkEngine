@@ -1,7 +1,7 @@
 # MMOStarter
 
 A bounded MMO frontier slice with character setup, faction choice, a capture objective, pursuing bot combat, chat,
-respawn, and spawn protection.
+respawn, and spawn protection. The session opens in Lumenreach, a lantern-lit market court at the Aether Gate.
 
 This installed-SDK sample models a bounded local session rather than claiming production MMO scale. Its deterministic
 state covers server/client startup, character validation, faction choice, capture progress, a pursuing training bot,
@@ -32,11 +32,26 @@ With a real engine context the template starts a bounded local session as `Astra
 ## Playable loop
 
 1. Move toward the bot and practice the edge-triggered melee attack. Its HUD indicator reacts to damage and respawn.
-2. Reach the relay at the far side of the frontier and hold `E` inside the capture radius.
+2. Approach the floating cyan crystal in the middle of the court. From spawn, walk forward along the west side of
+   the gold circle. Hold `E` within five metres of the beacon for five seconds. The larger gate behind it is scenery.
 3. Secure the objective to stop the bot encounter and show the result state, or press `R` to replay with another faction.
 
 The three camera-relative HUD cards show faction, capture state, and contextual chat/respawn/combat status. The template
 keeps all rules local on purpose; `local-client-server` demonstrates lifecycle boundaries, not a production transport.
+
+## Court layout
+
+The models face local negative Z. Astra turns with actual movement and the drone follows a clear route to melee
+range. The beacon, gate, vendors and lanterns have solid footprints. Crossing a transport disc raises the actors
+to the pad height. The chase camera pulls inward near the scenery, then eases back out in open space.
+
+`Source/LumenreachCourt.h` binds the static layout when it finds the **Lumenreach Guild Market** mesh at
+scene load. Older scenes with a single West Relay keep their open terrain. If an actor starts inside scenery,
+the controller places it on the nearest free navigation cell. The market uses conservative,
+axis-aligned bounds measured from its Blender assembly, including tree canopies. The drone uses a half-metre
+grid for detours. Update the bounds and the baked pavement shadows when changing the static meshes. The
+market supports translation on the ground plane at its authored scale and rotation. The sky and portal use
+separate meshes, with the aperture attached to the Frontier Relay itself.
 
 ## License and assets
 
@@ -45,11 +60,12 @@ See the SparkEngine root license and package provenance files.
 ## Showcase tour
 
 Press **F2** to visit Survey Outpost, Drone Repair Yard, and Transit Checkpoint in order.
-The fourth press resumes the regular camera and simulation. The six display props stay in the scene until unload.
+The fourth press resumes the regular camera and simulation. Each stop creates a pair of display props and removes the previous pair.
+Astra and the roaming drone are hidden during the tour. Gameplay resumes with their prior life states.
 Use `GetShowcase()` for the authored poses and atmosphere, and `GetShowcaseView()` and `GetShowcaseSeconds()`
 to inspect the active shot and its elapsed time.
 
-For the textured floor, badge, and entry cue, run
+Staging the optional badge and entry cue keeps the Royal Court floor and its capture markings. Run
 `python tools/pbr/stage_showcase.py MMOStarter <new-project-directory>` from the engine checkout.
 Build the new copy against SDK 17. The source template can run the tour without the shared media.
 

@@ -608,6 +608,13 @@ int main(int argc, char* argv[])
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "SparkEditor shutdown complete");
         console.LogSuccess("SparkEditor application shutdown complete");
         std::string smokeResultError;
+        // A clean event-loop exit alone cannot prove presentation on an occluded desktop.
+        const uint64_t requiredFrames = testFrameLimit > 0 ? static_cast<uint64_t>(testFrameLimit) : 1;
+        if (!smokeResultPath.empty() && result == 0 && (renderedFrames < requiredFrames || presentFailures != 0))
+        {
+            console.LogError("SparkEditor smoke failed to present the requested frames");
+            result = 4;
+        }
         if (!WriteSmokeResult(smokeResultPath, result == 0 ? "passed" : "run-failed", smokeProjectLoaded, result,
                               smokeResultError, renderedFrames, presentFailures, graphicsBackend) &&
             !smokeResultPath.empty())

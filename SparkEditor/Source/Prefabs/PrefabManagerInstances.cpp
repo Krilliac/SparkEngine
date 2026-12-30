@@ -239,16 +239,54 @@ namespace SparkEditor
             return false;
 
         auto& overrides = instanceIt->overrides;
-        const auto removed =
-            std::remove_if(overrides.begin(), overrides.end(), [&](const PrefabOverride& o)
-                           { return o.componentType == componentType && o.propertyName == propertyName; });
-        if (removed == overrides.end())
+        const auto it =
+            std::find_if(overrides.begin(), overrides.end(), [&](const PrefabOverride& item)
+                         { return item.componentType == componentType && item.propertyName == propertyName; });
+        if (it == overrides.end())
+        {
             return false;
-        overrides.erase(removed, overrides.end());
-
-        const PrefabAsset* prefab = GetPrefab(instanceIt->sourcePrefabName);
-        if (prefab)
-            ApplyTemplateTransform(*prefab, *instanceIt);
+        }
+        // Applying the entire template here would also reset unrelated scene edits.
+        if (m_scene && componentType == "Transform")
+        {
+            const auto* prefab = GetPrefab(instanceIt->sourcePrefabName);
+            const auto* transform = prefab ? prefab->GetComponent("Transform") : nullptr;
+            const auto id = static_cast<ObjectID>(entityId);
+            if (!transform || !HasValidParentChain(*m_scene, id))
+            {
+                return false;
+            }
+            const auto source = transform->properties.find(propertyName);
+            if (source == transform->properties.end() || !IsFinitePrefabProperty(source->second))
+            {
+                return false;
+            }
+            auto* object = m_scene->FindObject(id);
+            if (!object)
+            {
+                return false;
+            }
+            const auto* vector = std::get_if<XMFLOAT3>(&source->second);
+            const auto* quaternion = std::get_if<XMFLOAT4>(&source->second);
+            if (propertyName == "position" && vector)
+            {
+                object->transform.position = *vector;
+            }
+            else if (propertyName == "rotation" && quaternion &&
+                     (quaternion->x != 0.f || quaternion->y != 0.f || quaternion->z != 0.f || quaternion->w != 0.f))
+            {
+                object->transform.rotation = *quaternion;
+            }
+            else if (propertyName == "scale" && vector)
+            {
+                object->transform.scale = *vector;
+            }
+            else
+            {
+                return false;
+            }
+        }
+        overrides.erase(it);
         return true;
     }
 

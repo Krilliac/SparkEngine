@@ -30,6 +30,10 @@
 #include "../GameModules/SparkGameRTS/Source/Simulation/RTSSkirmishSimulation.h"
 #include "../GameModules/SparkGameRTS/Source/Unit/RTSUnitSystem.h"
 #include "../GameModules/SparkGameRacing/Source/Track/RacingTrackSystem.h"
+#include "../GameModules/SparkGameRacing/Source/HUD/RacingHUDSystem.h"
+#include "../GameModules/SparkGameMMO/Source/UI/MMOLoginUI.h"
+#include <Spark/UiTheme.h>
+#include <imgui_internal.h>
 #endif
 #ifdef SPARK_ANGELSCRIPT_SUPPORT
 #include "Engine/Scripting/AngelScriptEngine.h"
@@ -319,10 +323,9 @@ namespace Wave12Action
             const auto& a = mesh.vertices[mesh.indices[i]].position;
             const auto& b = mesh.vertices[mesh.indices[i + 1]].position;
             const auto& c = mesh.vertices[mesh.indices[i + 2]].position;
-            const std::array<double, 3> cross{
-                (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
-                (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
-                (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])};
+            const std::array<double, 3> cross{(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
+                                              (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
+                                              (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])};
             EXPECT_TRUE(cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2] > 1.0e-20);
         }
     }
@@ -421,8 +424,7 @@ namespace Wave12Action
         const auto directory = Root() / "GameModules" / kit.module / "Source";
         for (const auto& entry : fs::recursive_directory_iterator(directory))
         {
-            if (!entry.is_regular_file() ||
-                (entry.path().extension() != ".h" && entry.path().extension() != ".cpp"))
+            if (!entry.is_regular_file() || (entry.path().extension() != ".h" && entry.path().extension() != ".cpp"))
             {
                 continue;
             }
@@ -1210,3 +1212,152 @@ TEST(Wave12BlenderAction_ProductionModulesAdvertiseSdk17)
     SKIP_TEST("Production module metadata requires the complete game-module catalog");
 #endif
 }
+
+#ifdef SPARK_TEST_HAS_IMGUI
+namespace
+{
+    // Render without a host Begin(). An implicit ImGui window must remain unused.
+    struct HudFrames
+    {
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+
+        HudFrames()
+        {
+            ImGui::SetCurrentContext(context);
+            auto& io = ImGui::GetIO();
+            io.IniFilename = nullptr;
+            io.LogFilename = nullptr;
+            io.DisplaySize = ImVec2(640.0f, 420.0f);
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+            unsigned char* pixels = nullptr;
+            int width = 0;
+            int height = 0;
+            io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+        }
+
+        ~HudFrames()
+        {
+            ImGui::DestroyContext(context);
+            ImGui::SetCurrentContext(previous);
+        }
+        HudFrames(const HudFrames&) = delete;
+        HudFrames& operator=(const HudFrames&) = delete;
+
+        template <typename Draw> void Run(Draw draw)
+        {
+            ImGui::NewFrame();
+            draw();
+            ImGui::EndFrame();
+            const auto* fallback = ImGui::FindWindowByName("Debug##Default");
+            EXPECT_TRUE(fallback && !fallback->Active);
+        }
+    };
+} // namespace
+
+TEST(Wave13UI_MmoLocalDemoConsumesTheLoginFrame)
+{
+    Spark::Ui::Sdk::SparkUiRuntimeBlock runtime{};
+    runtime.size = sizeof(runtime);
+    runtime.scale = 2.0f;
+    HudFrames frames;
+    ImGui::GetIO().UserData = &runtime;
+    MMO::MMOLoginUI login;
+    bool consumed = false;
+    const auto draw = [&] { consumed = login.RenderPreWorldFrame(); };
+    frames.Run(draw);
+    frames.Run(draw);
+    ASSERT_TRUE(consumed);
+    auto* panel = ImGui::FindWindowByName("Spark MMO - Login");
+    ASSERT_TRUE(panel && panel->Active);
+    EXPECT_GT(panel->Size.x, 400.0f);
+    EXPECT_LE(panel->Size.x, ImGui::GetIO().DisplaySize.x);
+    EXPECT_LE(panel->Size.y, ImGui::GetIO().DisplaySize.y);
+    ImGui::ActivateItemByID(panel->GetID("Quick Enter Demo World"));
+    frames.Run(draw);
+    EXPECT_TRUE(consumed);
+    EXPECT_TRUE(login.GetState() == MMO::LoginUIState::InGame);
+    frames.Run(draw);
+    EXPECT_FALSE(consumed);
+    EXPECT_FALSE(panel->Active);
+    login.SetState(MMO::LoginUIState::EnteringWorld);
+    frames.Run(draw);
+    EXPECT_TRUE(consumed);
+    EXPECT_FALSE(panel->Active);
+    login.SetState(MMO::LoginUIState::Login);
+    frames.Run(draw);
+    EXPECT_TRUE(consumed);
+    EXPECT_TRUE(panel->Active);
+}
+
+TEST(Wave13UI_RacingDiagnosticsAreOptInAndDrawInsideTheCockpit)
+{
+    HudFrames frames;
+    ::World world;
+    Wave12Action::Context context(world);
+    Racing::RacingHUDSystem hud;
+    ASSERT_TRUE(hud.Initialize(&context));
+    int calls = 0;
+    ImGuiWindow* owner = nullptr;
+    const auto draw = [&]
+    {
+        hud.RenderWithDiagnostics(
+            [&]
+            {
+                ++calls;
+                owner = ImGui::GetCurrentWindow();
+                ImGui::TextUnformatted("Telemetry");
+            });
+    };
+    frames.Run(draw);
+    auto* panel = ImGui::FindWindowByName("Racing Cockpit Telemetry HUD");
+    ASSERT_TRUE(panel && panel->Active);
+    EXPECT_LE(panel->Size.y, ImGui::GetIO().DisplaySize.y);
+    EXPECT_EQ(calls, 0);
+    ImGui::GetIO().DisplaySize = ImVec2(1280.0f, 1100.0f);
+    ImGui::SetWindowSize(panel, ImVec2(460.0f, 950.0f));
+    panel->StateStorage.SetInt(panel->GetID("Subsystem Diagnostics"), 1);
+    frames.Run(draw);
+    EXPECT_EQ(calls, 1);
+    EXPECT_TRUE(owner == panel);
+    panel->StateStorage.SetInt(panel->GetID("Subsystem Diagnostics"), 0);
+    frames.Run(draw);
+    EXPECT_EQ(calls, 1);
+    hud.Shutdown();
+}
+
+TEST(Wave13UI_RtsCompactCommandDeckKeepsDiagnosticsInTheHud)
+{
+    HudFrames frames;
+    ::World world;
+    Wave12Action::Context context(world);
+    RTS::RTSUnitSystem units;
+    RTS::RTSBuildingSystem buildings;
+    RTS::RTSResourceSystem resources;
+    RTS::RTSCommandSystem commands;
+    RTS::RTSFogOfWarSystem fog;
+    RTS::RTSMatchSystem match;
+    RTS::RTSSkirmishSimulation simulation;
+    RTS::RTSDemoPresentation demo;
+    ASSERT_TRUE(simulation.Initialize(&context, {&units, &buildings, &resources, &commands, &fog, &match}));
+    ASSERT_TRUE(demo.Initialize(&context, &units, &buildings, &resources, &commands, &fog, &match, &simulation));
+    const auto draw = [&] { demo.RenderUI(); };
+    frames.Run(draw);
+    frames.Run(draw);
+    auto* panel = ImGui::FindWindowByName("RTS Tactical Command & Battlefield");
+    ASSERT_TRUE(panel && panel->Active);
+    const float closedHeight = panel->Size.y;
+    const ImGuiID diagnostics = panel->GetID("Subsystem Diagnostics");
+    ImGui::ActivateItemByID(diagnostics);
+    frames.Run(draw);
+    EXPECT_EQ(panel->StateStorage.GetInt(diagnostics), 1);
+    ImGui::ActivateItemByID(panel->GetID("Tactical map & orders"));
+    frames.Run(draw);
+    frames.Run(draw);
+    EXPECT_GT(panel->Size.y, closedHeight);
+    EXPECT_LE(panel->Size.y, ImGui::GetIO().DisplaySize.y);
+    EXPECT_LE(panel->Size.x, ImGui::GetIO().DisplaySize.x);
+    demo.Shutdown();
+    simulation.Shutdown();
+}
+#endif

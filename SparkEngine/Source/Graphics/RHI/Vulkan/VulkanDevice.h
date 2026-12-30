@@ -33,8 +33,22 @@ namespace Spark::RHI::Vulkan
         {
             return false;
         }
-        for (const auto& element : desc.inputLayout.elements)
+        const auto& elements = desc.inputLayout.elements;
+        for (size_t i = 0; i < elements.size(); ++i)
         {
+            const auto& element = elements[i];
+            // This backend sets VkVertexInputRate once per binding and enables no divisor extension.
+            if (element.instanceStepRate != (element.perInstance ? 1u : 0u))
+            {
+                return false;
+            }
+            for (size_t j = 0; j < i; ++j)
+            {
+                if (elements[j].inputSlot == element.inputSlot && elements[j].perInstance != element.perInstance)
+                {
+                    return false;
+                }
+            }
             // The common check has already rejected unknown formats and offset + size overflow.
             if (element.byteOffset > maxOffset || element.byteOffset + GetVertexFormatSize(element.format) > maxStride)
             {

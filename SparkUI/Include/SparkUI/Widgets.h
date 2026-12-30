@@ -141,6 +141,21 @@ namespace Spark::Ui
     bool SearchField(const char* id, ImGuiTextFilter& filter, const char* hint = "Search");
     /// Full-width filter with a keyboard-accessible clear action when a query is present.
     bool ClearableSearchField(const char* id, char* buf, std::size_t bufSize, const char* hint = "Search");
+
+    /// UI-thread events for a single frame. Only the text input can submit a search.
+    struct SearchFieldNavigation
+    {
+        ImGuiKey history = ImGuiKey_None;
+        bool active = false;
+        bool submitted = false;
+        bool cleared = false;
+    };
+
+    /// Opt in to Up/Down history while editing. Returns true for filter edits, including clearing.
+    /// The optional output is borrowed only for this call and overwritten each frame.
+    bool ClearableSearchField(const char* id, char* buf, std::size_t bufSize, const char* hint,
+                              SearchFieldNavigation* navigation);
+
     /// @brief Square icon button (at least Px(24)) with tooltip and optional selected state.
     /// @return True when clicked (never while disabled).
     bool IconButton(const char* id, const char* icon, const char* tooltip, bool selected = false, bool enabled = true);

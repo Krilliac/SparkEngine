@@ -442,9 +442,7 @@ namespace SparkEditor
                 ~DescriptorCloser() { ::close(descriptor); }
             } closer{descriptor};
 
-            struct stat information
-            {
-            };
+            struct stat information{};
             if (::fstat(descriptor, &information) != 0 || !S_ISREG(information.st_mode) || information.st_size < 0 ||
                 static_cast<uint64_t>(information.st_size) > kMaximumSceneDocumentBytes)
             {
@@ -1162,11 +1160,14 @@ namespace SparkEditor
                     std::string storedPath = PathToUtf8(relative);
                     std::replace(storedPath.begin(), storedPath.end(), '\\', '/');
                     if (std::none_of(m_currentProject.scenes.begin(), m_currentProject.scenes.end(),
-                                     [&](const std::string& scene) {
+                                     [&](const std::string& scene)
+                                     {
                                          return ProjectPathsEqual(PathToUtf8(staging / PathFromUtf8(scene)),
                                                                   PathToUtf8(candidate));
                                      }))
+                    {
                         m_currentProject.scenes.push_back(std::move(storedPath));
+                    }
                 }
             }
             else if (m_currentProject.description.empty())
@@ -1979,10 +1980,13 @@ namespace SparkEditor
         return m_resolvedTemplateRoot;
     }
 
-    bool ProjectManager::SaveProjectFile(bool retainBackup)
+    bool ProjectManager::ShouldSaveProjectOnExit() const
     {
-        std::string filePath = GetProjectFilePath();
+        return m_hasOpenProject && !IsTemplatePackageFile(GetProjectFilePath());
+    }
 
+    bool ProjectManager::IsTemplatePackageFile(const std::string& filePath) const
+    {
         // Template packages are read-only source. Opening one to look at it must
         // never rewrite its checked-in <Package>.sparkproject - that dirties the
         // package's lastModified field and makes shipped template metadata
@@ -2001,9 +2005,16 @@ namespace SparkEditor
             guardCandidate = (absoluteEc ? PathFromUtf8(filePath) : absolutePath).lexically_normal();
         }
 
-        if (const std::string& templateRoot = ResolvedTemplateRoot();
-            !templateRoot.empty() && IsPathInsideRoot(PathFromUtf8(templateRoot), guardCandidate))
+        const std::string& templateRoot = ResolvedTemplateRoot();
+        return !templateRoot.empty() && IsPathInsideRoot(PathFromUtf8(templateRoot), guardCandidate);
+    }
+
+    bool ProjectManager::SaveProjectFile(bool retainBackup)
+    {
+        const std::string filePath = GetProjectFilePath();
+        if (IsTemplatePackageFile(filePath))
         {
+            const std::string& templateRoot = ResolvedTemplateRoot();
             SPARK_LOG_WARN(Spark::LogCategory::Editor,
                            "Refusing to write '%s': it belongs to the read-only template package root '%s'. "
                            "Create a project from the template instead of editing the package in place.",

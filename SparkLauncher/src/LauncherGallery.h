@@ -174,12 +174,13 @@ namespace SparkLauncher
         bool textInput = false;
         bool itemActive = false;
         bool modifierHeld = false;
+        bool controlFocused = false;
     };
 
     /// UI-thread callers sample ImGui first. Pure, allocation-free policy retains no input references.
     [[nodiscard]] inline bool CanNavigateGallery(GalleryKeyboardContext context) noexcept
     {
-        return context.focused && !context.popupOpen && !context.modifierHeld &&
+        return context.focused && !context.popupOpen && !context.modifierHeld && !context.controlFocused &&
                (context.searching || (!context.textInput && !context.itemActive));
     }
 

@@ -8,6 +8,7 @@
  */
 
 #include "PhysicsSystem.h"
+#include "../Utils/ScopeGuard.h"
 #include "../Utils/Validate.h"
 
 #include <Jolt/Jolt.h>
@@ -22,15 +23,112 @@
 
 JPH_SUPPRESS_WARNINGS
 #include "JoltWarningRestore.h"
-
+#include <algorithm>
+#include <cmath>
+#include <limits>
 using namespace DirectX;
 
+namespace
+{
+    bool ValidSoftPosition(const XMFLOAT3& p)
+    {
+        const double x = p.x, y = p.y, z = p.z;
+        return x * x + y * y + z * z <= (std::numeric_limits<float>::max)() / 4.0;
+    }
+
+    bool ValidSoftBody(const SoftBodyDesc& desc)
+    {
+        if (desc.vertices.empty() || desc.vertices.size() > UINT32_MAX || desc.triangles.size() % 3 != 0 ||
+            desc.numIterations == 0 || !std::isfinite(desc.pressure) || !std::isfinite(desc.gravityFactor) ||
+            !std::isfinite(desc.friction) || desc.friction < 0.f || !std::isfinite(desc.restitution) ||
+            desc.restitution < 0.f || !std::isfinite(desc.linearDamping) || desc.linearDamping < 0.f)
+        {
+            return false;
+        }
+        for (const auto& vertex : desc.vertices)
+        {
+            if (!ValidSoftPosition(vertex.position) || !std::isfinite(vertex.invMass) || vertex.invMass < 0.f ||
+                (vertex.invMass > 0.f && vertex.invMass < (std::numeric_limits<float>::min)()))
+            {
+                return false;
+            }
+        }
+        const auto point = [&](uint32_t i)
+        {
+            const auto& p = desc.vertices[i].position;
+            return JPH::Vec3(p.x, p.y, p.z);
+        };
+        for (const auto& edge : desc.edges)
+        {
+            if (edge.vertex0 >= desc.vertices.size() || edge.vertex1 >= desc.vertices.size() ||
+                !std::isfinite(edge.compliance) || edge.compliance < 0.f)
+            {
+                return false;
+            }
+            const float lengthSq = (point(edge.vertex0) - point(edge.vertex1)).LengthSq();
+            if (!(lengthSq > 0.f) || !std::isfinite(lengthSq))
+            {
+                return false;
+            }
+        }
+        for (size_t i = 0; i < desc.triangles.size(); i += 3)
+        {
+            const auto a = desc.triangles[i], b = desc.triangles[i + 1], c = desc.triangles[i + 2];
+            if (a >= desc.vertices.size() || b >= desc.vertices.size() || c >= desc.vertices.size())
+            {
+                return false;
+            }
+            const float areaSq = (point(b) - point(a)).Cross(point(c) - point(a)).LengthSq();
+            if (!(areaSq > 0.f) || !std::isfinite(areaSq))
+            {
+                return false;
+            }
+        }
+        for (const auto& bind : desc.invBindMatrices)
+        {
+            for (const float value : bind.matrix)
+            {
+                if (!std::isfinite(value))
+                {
+                    return false;
+                }
+            }
+        }
+        for (const auto& skin : desc.skinnedConstraints)
+        {
+            if (skin.vertexIndex >= desc.vertices.size() || !std::isfinite(skin.maxDistance) ||
+                skin.maxDistance < 0.f || !std::isfinite(skin.backStopDistance) ||
+                !std::isfinite(skin.backStopRadius) || skin.backStopRadius < 0.f)
+            {
+                return false;
+            }
+            double sum = 0.0;
+            for (const auto& w : skin.weights)
+            {
+                if (w.weight == 0.f)
+                {
+                    break; // First zero terminates the weight list, matching Jolt and SkinnedVertexDesc.
+                }
+                if (!std::isfinite(w.weight) || w.weight < 0.f ||
+                    (w.weight > 0.f && w.boneIndex >= desc.invBindMatrices.size()))
+                {
+                    return false;
+                }
+                sum += w.weight;
+            }
+            if (sum < (std::numeric_limits<float>::min)() || sum > (std::numeric_limits<float>::max)())
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+} // namespace
 // ============================================================================
 // SOFT BODY IMPLEMENTATION
 // ============================================================================
 
-SoftBody::SoftBody(PhysicsSystem* physicsSystem, const SoftBodyDesc& desc)
-    : m_physicsSystem(physicsSystem), m_desc(desc)
+SoftBody::SoftBody(PhysicsSystem* physicsSystem, const SoftBodyDesc& desc) : m_desc(desc)
 {
     if (!physicsSystem || !physicsSystem->GetJoltSystem())
     {
@@ -42,22 +140,9 @@ SoftBody::SoftBody(PhysicsSystem* physicsSystem, const SoftBodyDesc& desc)
                    desc.vertices.size(), desc.edges.size(), desc.triangles.size());
 
     auto* joltSystem = physicsSystem->GetJoltSystem();
-    if (desc.triangles.size() % 3 != 0)
+    if (!ValidSoftBody(desc))
+    {
         return;
-    for (uint32_t vertex : desc.triangles)
-    {
-        if (vertex >= desc.vertices.size())
-            return;
-    }
-    for (const auto& sc : desc.skinnedConstraints)
-    {
-        if (sc.vertexIndex >= desc.vertices.size())
-            return;
-        for (const auto& weight : sc.weights)
-        {
-            if (weight.weight > 0.0f && weight.boneIndex >= desc.invBindMatrices.size())
-                return;
-        }
     }
 
     // Build shared settings (vertex positions, edges, faces)
@@ -75,12 +160,11 @@ SoftBody::SoftBody(PhysicsSystem* physicsSystem, const SoftBodyDesc& desc)
     // Add edge constraints
     for (const auto& edge : desc.edges)
     {
-        if (edge.vertex0 < desc.vertices.size() && edge.vertex1 < desc.vertices.size())
-        {
-            sharedSettings->mEdgeConstraints.push_back(
-                JPH::SoftBodySharedSettings::Edge(edge.vertex0, edge.vertex1, edge.compliance));
-        }
+        sharedSettings->mEdgeConstraints.push_back(
+            JPH::SoftBodySharedSettings::Edge(edge.vertex0, edge.vertex1, edge.compliance));
     }
+    // Jolt's Edge constructor defaults every rest length to one metre.
+    sharedSettings->CalculateEdgeLengths();
 
     // Add faces (triangles for collision)
     for (size_t i = 0; i + 2 < desc.triangles.size(); i += 3)
@@ -145,7 +229,12 @@ SoftBody::SoftBody(PhysicsSystem* physicsSystem, const SoftBodyDesc& desc)
 
     if (!bodyID.IsInvalid())
     {
+        // Invalid wrappers never retain a world. Roll back a live body if registration fails.
+        m_physicsSystem = physicsSystem;
         m_joltBodyID = bodyID.GetIndexAndSequenceNumber();
+        auto rollback = Spark::MakeScopeExit([this] { DetachFromPhysicsSystem(); });
+        physicsSystem->m_softBodies.push_back(this);
+        rollback.Dismiss();
         SPARK_LOG_INFO(Spark::LogCategory::Physics, "SoftBody created successfully (bodyID=%u)", m_joltBodyID);
     }
     else
@@ -156,15 +245,36 @@ SoftBody::SoftBody(PhysicsSystem* physicsSystem, const SoftBodyDesc& desc)
 
 SoftBody::~SoftBody()
 {
-    if (m_joltBodyID != JPH::BodyID::cInvalidBodyID && m_physicsSystem && m_physicsSystem->GetJoltSystem())
+    if (m_physicsSystem)
     {
-        auto& bodyInterface = m_physicsSystem->GetJoltSystem()->GetBodyInterface();
-        JPH::BodyID bodyID(m_joltBodyID);
-        if (bodyInterface.IsAdded(bodyID))
+        std::erase(m_physicsSystem->m_softBodies, this);
+        DetachFromPhysicsSystem();
+    }
+}
+
+void SoftBody::DetachFromPhysicsSystem()
+{
+    // Invalidate first. IDs are only unique within one lifetime of a Jolt world.
+    auto* owner = m_physicsSystem;
+    const JPH::BodyID id(m_joltBodyID);
+    m_physicsSystem = nullptr;
+    m_joltBodyID = JPH::BodyID::cInvalidBodyID;
+    auto* world = owner ? owner->GetJoltSystem() : nullptr;
+    if (!world || id.IsInvalid())
+    {
+        return;
+    }
+
+    auto* body = world->GetBodyLockInterface().TryGetBody(id);
+    if (body && body->IsSoftBody())
+    {
+        auto& bodies = world->GetBodyInterface();
+        if (bodies.IsAdded(id))
         {
-            bodyInterface.RemoveBody(bodyID);
-            bodyInterface.DestroyBody(bodyID);
+            bodies.RemoveBody(id);
         }
+        bodies.DestroyBody(id);
+        owner->PurgeBodyTracking(id.GetIndexAndSequenceNumber());
     }
 }
 
@@ -195,8 +305,8 @@ XMFLOAT3 SoftBody::GetVertexPosition(uint32_t index) const
     if (!mp || index >= mp->GetVertices().size())
         return {0, 0, 0};
 
-    JPH::Vec3 pos = mp->GetVertex(index).mPosition;
-    return XMFLOAT3(pos.GetX(), pos.GetY(), pos.GetZ());
+    const auto pos = lock.GetBody().GetCenterOfMassTransform() * mp->GetVertex(index).mPosition;
+    return {static_cast<float>(pos.GetX()), static_cast<float>(pos.GetY()), static_cast<float>(pos.GetZ())};
 }
 
 XMFLOAT3 SoftBody::GetVertexNormal(uint32_t index) const
@@ -231,8 +341,8 @@ XMFLOAT3 SoftBody::GetVertexNormal(uint32_t index) const
         return {0, 1, 0};
 
     // Normalize
-    float len = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
-    if (len > 1e-6f)
+    const float len = std::hypot(normal.x, normal.y, normal.z);
+    if (std::isfinite(len) && len > 1e-6f)
     {
         normal.x /= len;
         normal.y /= len;
@@ -270,11 +380,13 @@ void SoftBody::GetAllVertexPositions(std::vector<XMFLOAT3>& outPositions) const
     if (!mp)
         return;
 
+    const auto transform = lock.GetBody().GetCenterOfMassTransform();
     const auto& verts = mp->GetVertices();
     for (size_t i = 0; i < verts.size() && i < outPositions.size(); i++)
     {
-        JPH::Vec3 pos = verts[i].mPosition;
-        outPositions[i] = XMFLOAT3(pos.GetX(), pos.GetY(), pos.GetZ());
+        const auto pos = transform * verts[i].mPosition;
+        outPositions[i] = {static_cast<float>(pos.GetX()), static_cast<float>(pos.GetY()),
+                           static_cast<float>(pos.GetZ())};
     }
 }
 
@@ -299,7 +411,13 @@ void SoftBody::PinVertex(uint32_t index)
         static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
     if (mp && index < mp->GetVertices().size())
     {
-        mp->GetVertex(index).mInvMass = 0.0f;
+        auto& vertex = mp->GetVertex(index);
+        if (vertex.mInvMass != 0.f)
+        {
+            vertex.mInvMass = 0.f;
+            mp->CalculateMassAndInertia();
+        }
+        vertex.mVelocity = JPH::Vec3::sZero();
         SPARK_LOG_DEBUG(Spark::LogCategory::Physics, "SoftBody: pinned vertex %u", index);
     }
 }
@@ -325,15 +443,22 @@ void SoftBody::UnpinVertex(uint32_t index)
         static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
     if (mp && index < mp->GetVertices().size() && index < m_desc.vertices.size())
     {
-        mp->GetVertex(index).mInvMass = m_desc.vertices[index].invMass;
+        auto& vertex = mp->GetVertex(index);
+        if (vertex.mInvMass != m_desc.vertices[index].invMass)
+        {
+            vertex.mInvMass = m_desc.vertices[index].invMass;
+            mp->CalculateMassAndInertia();
+        }
         SPARK_LOG_DEBUG(Spark::LogCategory::Physics, "SoftBody: unpinned vertex %u", index);
     }
 }
 
 void SoftBody::SetPinnedVertexPosition(uint32_t index, const XMFLOAT3& position)
 {
-    if (!m_physicsSystem || !m_physicsSystem->GetJoltSystem())
+    if (!m_physicsSystem || !m_physicsSystem->GetJoltSystem() || !ValidSoftPosition(position))
+    {
         return;
+    }
 
     auto* joltSystem = m_physicsSystem->GetJoltSystem();
     JPH::BodyID bodyID(m_joltBodyID);
@@ -345,9 +470,13 @@ void SoftBody::SetPinnedVertexPosition(uint32_t index, const XMFLOAT3& position)
 
     JPH::SoftBodyMotionProperties* mp =
         static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
-    if (mp && index < mp->GetVertices().size())
+    if (mp && index < mp->GetVertices().size() && mp->GetVertex(index).mInvMass == 0.f)
     {
-        mp->GetVertex(index).mPosition = JPH::Vec3(position.x, position.y, position.z);
+        const auto world = JPH::RVec3(position.x, position.y, position.z);
+        auto& vertex = mp->GetVertex(index);
+        vertex.mPosition = JPH::Vec3(lock.GetBody().GetInverseCenterOfMassTransform() * world);
+        vertex.mPreviousPosition = vertex.mPosition;
+        vertex.mVelocity = JPH::Vec3::sZero();
     }
 }
 
@@ -375,7 +504,14 @@ void SoftBody::UpdateSkeletonMatrices(const float* matrices, uint32_t count)
     joltMatrices.reserve(count);
     for (uint32_t i = 0; i < count; i++)
     {
-        const float* m = matrices + i * 16;
+        const float* m = matrices + static_cast<size_t>(i) * 16;
+        for (size_t component = 0; component < 16; ++component)
+        {
+            if (!std::isfinite(m[component]))
+            {
+                return;
+            }
+        }
         joltMatrices.push_back(JPH::RMat44(JPH::Vec4(m[0], m[1], m[2], m[3]), JPH::Vec4(m[4], m[5], m[6], m[7]),
                                            JPH::Vec4(m[8], m[9], m[10], m[11]), JPH::Vec3(m[12], m[13], m[14])));
     }
@@ -403,13 +539,21 @@ void SoftBody::ApplyWindForce(const XMFLOAT3& windDirection, float windStrength)
     if (!mp)
         return;
 
-    JPH::Vec3 windForce(windDirection.x * windStrength, windDirection.y * windStrength, windDirection.z * windStrength);
-
+    const double wx = static_cast<double>(windDirection.x) * windStrength;
+    const double wy = static_cast<double>(windDirection.y) * windStrength;
+    const double wz = static_cast<double>(windDirection.z) * windStrength;
+    constexpr double limit = (std::numeric_limits<float>::max)();
     for (auto& vertex : mp->GetVertices())
     {
-        if (vertex.mInvMass > 0.0f) // Don't apply to pinned vertices
+        if (vertex.mInvMass > 0.0f)
         {
-            vertex.mVelocity += windForce * vertex.mInvMass;
+            const double x = vertex.mVelocity.GetX() + wx * vertex.mInvMass;
+            const double y = vertex.mVelocity.GetY() + wy * vertex.mInvMass;
+            const double z = vertex.mVelocity.GetZ() + wz * vertex.mInvMass;
+            if (std::abs(x) <= limit && std::abs(y) <= limit && std::abs(z) <= limit)
+            {
+                vertex.mVelocity = JPH::Vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+            }
         }
     }
 }

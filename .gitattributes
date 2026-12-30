@@ -14,6 +14,7 @@ Assets/* -text
 # Blender MMO provenance hashes bind the authoring script and license bytes.
 # Keep both LF-stable so Windows autocrlf cannot invalidate the evidence.
 tools/blender/author_mmo_props.py text eol=lf
+tools/blender/author_vesper.py text eol=lf
 LICENSE text eol=lf
 # Runtime-sheet descriptors are content-addressed in Templates/assets.lock.json.
 # Keep their on-disk bytes stable across Windows, Linux, and macOS checkouts.

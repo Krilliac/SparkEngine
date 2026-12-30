@@ -138,9 +138,9 @@
     {
       "file": "SparkEditor/Source/Terrain/TerrainEditor.cpp",
       "function": "TerrainEditor::SyncToEngine",
-      "sites": 3,
+      "sites": 4,
       "class": "non-document",
-      "reason": "Writes the engine runtime World from EngineContext::Get()->GetWorld(); SparkEditor never registers the document World there. Routing terrain into the document is separate work."
+      "reason": "Creates the runtime preview, attaches terrain and transform, and records a transient owner tag. The panel rejects the editor document World and checks the exact binding before publishing."
     }
   ]
 }

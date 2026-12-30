@@ -497,19 +497,23 @@ namespace Racing
         const DirectX::XMFLOAT4 canopyTint{livery.x * 0.35f + 0.12f, livery.y * 0.35f + 0.14f, livery.z * 0.35f + 0.18f,
                                            1.0f};
         // The module owns these presentation entities on the main thread. Allocation occurs only at roster creation.
-        auto createPart = [&](const std::string& name, const std::array<float, 3>& scale, const DirectX::XMFLOAT4& tint)
+        // The two OBJ meshes are normalized to the existing body and canopy pivots. Keep the
+        // material override empty so the renderer can multiply each MTL range by the team tint.
+        auto createPart = [&](const std::string& name, const std::array<float, 3>& scale, const DirectX::XMFLOAT4& tint,
+                              const char* meshPath)
         {
             const uint32_t id = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
             constexpr float zero[3]{};
             Spark::NativeDiagnostics::WorldSetTransform(*world, id, zero, zero, scale.data());
-            Spark::NativeDiagnostics::WorldSetMesh(*world, id, "__spark_primitive_Cube.obj", 0.0f, vehicle.isActive);
+            Spark::NativeDiagnostics::WorldSetMesh(*world, id, meshPath, 0.0f, vehicle.isActive);
             Spark::NativeDiagnostics::WorldSetMeshTint(*world, id, tint.x, tint.y, tint.z, tint.w);
             return id;
         };
 
-        m_vehicleVisuals[vehicle.id] = {
-            createPart("Racing_VehicleBody_" + vehicle.name, {1.85f, 0.52f, 4.20f}, livery),
-            createPart("Racing_VehicleCabin_" + vehicle.name, {1.38f, 0.40f, 1.95f}, canopyTint)};
+        m_vehicleVisuals[vehicle.id] = {createPart("Racing_VehicleBody_" + vehicle.name, {1.85f, 0.52f, 4.20f}, livery,
+                                                   "Assets/Models/Racing/Vesper/vesper_body.obj"),
+                                        createPart("Racing_VehicleCabin_" + vehicle.name, {1.38f, 0.40f, 1.95f},
+                                                   canopyTint, "Assets/Models/Racing/Vesper/vesper_cabin.obj")};
         SyncVehicleVisual(vehicle);
     }
 
@@ -547,8 +551,7 @@ namespace Racing
             Spark::NativeDiagnostics::WorldSetTransform(*world, id, position.data(), orientation, scale);
             if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, id) != vehicle.isActive)
             {
-                Spark::NativeDiagnostics::WorldSetMesh(*world, id, "__spark_primitive_Cube.obj", 0.0f,
-                                                       vehicle.isActive);
+                Spark::NativeDiagnostics::WorldSetMeshVisible(*world, id, vehicle.isActive);
             }
         };
         syncPart(it->second.bodyEntity, {vehicle.positionX, vehicle.positionY + 0.42f, vehicle.positionZ});

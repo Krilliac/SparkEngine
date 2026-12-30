@@ -166,6 +166,12 @@ namespace Spark::ReflectedSceneDetail
         return type == "NameComponent";
     }
 
+    bool HasIdentityTint(const MeshRenderer& mesh)
+    {
+        const auto& tint = mesh.baseColorTint;
+        return tint.x == 1.0f && tint.y == 1.0f && tint.z == 1.0f && tint.w == 1.0f;
+    }
+
     bool IsRoundTrippableField(const FieldInfo& field)
     {
         if (!field.serialized)
@@ -275,7 +281,7 @@ namespace Spark::ReflectedSceneDetail
                 }
                 for (const FieldInfo& field : typeInfo->fields)
                 {
-                    if (IsRoundTrippableField(field) && !fields.contains(field.fieldName))
+                    if (IsRoundTrippableField(field) && !fields.contains(field.fieldName) && !IsMeshTint(type, field))
                     {
                         return Reject(error, std::format("{} {} is missing field '{}.{}' required by this "
                                                          "build's schema",

@@ -13,10 +13,22 @@
 #include <cstring>
 #include <format>
 #include <limits>
-#include <unordered_set>
+#include <unordered_map>
 
 namespace Spark::Graphics
 {
+    namespace
+    {
+        float EnclosingRadius(double radius)
+        {
+            if (radius > std::numeric_limits<float>::max())
+            {
+                return std::numeric_limits<float>::infinity();
+            }
+            const float rounded = static_cast<float>(radius);
+            return rounded < radius ? std::nextafter(rounded, std::numeric_limits<float>::infinity()) : rounded;
+        }
+    } // namespace
 
     bool MeshShaderPipeline::CheckMeshShaderSupport()
     {
@@ -56,17 +68,19 @@ namespace Spark::Graphics
                                                   uint32_t indexCount, uint32_t maxVerticesPerMeshlet,
                                                   uint32_t maxTrianglesPerMeshlet) const
     {
+        if (!vertices || !indices || !vertexCount || indexCount < 3 || indexCount % 3 != 0 ||
+            maxVerticesPerMeshlet < 3 || maxTrianglesPerMeshlet == 0 ||
+            static_cast<uint64_t>(vertexCount) > std::numeric_limits<size_t>::max() / (3 * sizeof(float)))
+        {
+            return {};
+        }
+
+        // Each local index occupies one byte of the packed primitive. A larger budget still splits at 256.
+        maxVerticesPerMeshlet = std::min(maxVerticesPerMeshlet, 256u);
         MeshletMesh result;
         result.totalVertices = vertexCount;
-        result.totalTriangles = indexCount / 3;
-
-        if (!vertices || !indices || indexCount < 3)
-            return result;
-
-        // Greedy meshlet builder: scan triangles and pack into meshlets
-        // until we hit the vertex or triangle limit per meshlet
-        uint32_t triCount = indexCount / 3;
-        std::vector<bool> triUsed(triCount, false);
+        const uint32_t triCount = indexCount / 3;
+        result.totalTriangles = triCount;
 
         uint32_t globalUniqueVertexOffset = 0;
         uint32_t globalPrimitiveOffset = 0;
@@ -77,73 +91,51 @@ namespace Spark::Graphics
             meshlet.vertexOffset = globalUniqueVertexOffset;
             meshlet.triangleOffset = globalPrimitiveOffset;
 
-            // Track unique vertices in this meshlet
-            std::unordered_set<uint32_t> meshletVertices;
+            // Consume the source in order. Never rescan the entire remaining mesh on a full vertex set.
+            std::unordered_map<uint32_t, uint32_t> local;
             std::vector<uint32_t> meshletUniqueVerts;
             std::vector<uint32_t> meshletPrimitives;
-
-            for (uint32_t tri = startTri; tri < triCount; tri++)
+            while (startTri < triCount && meshletPrimitives.size() < maxTrianglesPerMeshlet)
             {
-                if (triUsed[tri])
-                    continue;
+                const auto* triangle = indices + startTri * 3;
+                const uint32_t a = triangle[0], b = triangle[1], c = triangle[2];
+                if (a >= vertexCount || b >= vertexCount || c >= vertexCount)
+                {
+                    return {};
+                }
 
-                uint32_t i0 = indices[tri * 3 + 0];
-                uint32_t i1 = indices[tri * 3 + 1];
-                uint32_t i2 = indices[tri * 3 + 2];
-
-                // Count new vertices this triangle would add
-                uint32_t newVerts = 0;
-                if (meshletVertices.find(i0) == meshletVertices.end())
-                    newVerts++;
-                if (meshletVertices.find(i1) == meshletVertices.end())
-                    newVerts++;
-                if (meshletVertices.find(i2) == meshletVertices.end())
-                    newVerts++;
-
-                // Check limits
-                if (meshletVertices.size() + newVerts > maxVerticesPerMeshlet)
-                    continue;
-                if (meshletPrimitives.size() >= maxTrianglesPerMeshlet)
+                size_t added = local.contains(a) ? 0u : 1u;
+                if (b != a && !local.contains(b))
+                {
+                    ++added;
+                }
+                if (c != a && c != b && !local.contains(c))
+                {
+                    ++added;
+                }
+                if (local.size() + added > maxVerticesPerMeshlet)
+                {
                     break;
+                }
 
-                // Add vertices
-                auto addVertex = [&](uint32_t idx)
+                uint32_t packed = 0;
+                for (uint32_t corner = 0; corner < 3; ++corner)
                 {
-                    if (meshletVertices.insert(idx).second)
+                    const uint32_t index = triangle[corner];
+                    const auto [entry, inserted] = local.try_emplace(index, static_cast<uint32_t>(local.size()));
+                    if (inserted)
                     {
-                        meshletUniqueVerts.push_back(idx);
+                        const auto* position = vertices + static_cast<size_t>(index) * 3;
+                        if (!std::isfinite(position[0]) || !std::isfinite(position[1]) || !std::isfinite(position[2]))
+                        {
+                            return {};
+                        }
+                        meshletUniqueVerts.push_back(index);
                     }
-                };
-
-                addVertex(i0);
-                addVertex(i1);
-                addVertex(i2);
-
-                // Map global indices to meshlet-local indices
-                auto localIndex = [&](uint32_t globalIdx) -> uint8_t
-                {
-                    for (uint32_t j = 0; j < meshletUniqueVerts.size(); j++)
-                    {
-                        if (meshletUniqueVerts[j] == globalIdx)
-                            return static_cast<uint8_t>(j);
-                    }
-                    return 0;
-                };
-
-                // Pack 3 local indices into a uint32
-                uint32_t packed = static_cast<uint32_t>(localIndex(i0)) | (static_cast<uint32_t>(localIndex(i1)) << 8) |
-                                  (static_cast<uint32_t>(localIndex(i2)) << 16);
+                    packed |= entry->second << (8 * corner);
+                }
                 meshletPrimitives.push_back(packed);
-
-                triUsed[tri] = true;
-            }
-
-            if (meshletUniqueVerts.empty())
-            {
-                // Find next unused triangle
-                while (startTri < triCount && triUsed[startTri])
-                    startTri++;
-                continue;
+                ++startTri;
             }
 
             meshlet.vertexCount = static_cast<uint32_t>(meshletUniqueVerts.size());
@@ -152,7 +144,10 @@ namespace Spark::Graphics
             // Compute bounding sphere
             ComputeBoundingSphere(meshlet.boundCenter, &meshlet.boundRadius, vertices, meshletUniqueVerts.data(),
                                   meshlet.vertexCount);
-
+            if (!std::isfinite(meshlet.boundRadius))
+            {
+                return {};
+            }
             // Compute normal cone for backface culling
             ComputeNormalCone(meshlet, vertices, indices);
 
@@ -165,10 +160,6 @@ namespace Spark::Graphics
 
             globalUniqueVertexOffset += meshlet.vertexCount;
             globalPrimitiveOffset += meshlet.triangleCount;
-
-            // Advance to next unused triangle
-            while (startTri < triCount && triUsed[startTri])
-                startTri++;
         }
 
         // Build a single LOD group containing all meshlets
@@ -183,28 +174,32 @@ namespace Spark::Graphics
             group.lodError = 0.0f;
             group.parentLodError = 0.0f;
 
-            // Group bounding sphere = union of all meshlet bounding spheres
-            float minBound[3] = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
-                                 std::numeric_limits<float>::max()};
-            float maxBound[3] = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
-                                 std::numeric_limits<float>::lowest()};
-
+            // Compute the enclosing radius about the stored (rounded) center.
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                double lo = result.meshlets.front().boundCenter[axis];
+                double hi = lo;
+                for (const auto& m : result.meshlets)
+                {
+                    const double value = m.boundCenter[axis];
+                    lo = std::min(lo, value);
+                    hi = std::max(hi, value);
+                }
+                group.boundCenter[axis] = static_cast<float>((lo + hi) * 0.5);
+            }
+            double radius = 0.0;
             for (const auto& m : result.meshlets)
             {
-                for (int i = 0; i < 3; i++)
-                {
-                    minBound[i] = std::min(minBound[i], m.boundCenter[i] - m.boundRadius);
-                    maxBound[i] = std::max(maxBound[i], m.boundCenter[i] + m.boundRadius);
-                }
+                const double x = static_cast<double>(m.boundCenter[0]) - group.boundCenter[0];
+                const double y = static_cast<double>(m.boundCenter[1]) - group.boundCenter[1];
+                const double z = static_cast<double>(m.boundCenter[2]) - group.boundCenter[2];
+                radius = std::max(radius, std::hypot(x, y, z) + m.boundRadius);
             }
-
-            for (int i = 0; i < 3; i++)
-                group.boundCenter[i] = (minBound[i] + maxBound[i]) * 0.5f;
-
-            float dx = maxBound[0] - minBound[0];
-            float dy = maxBound[1] - minBound[1];
-            float dz = maxBound[2] - minBound[2];
-            group.boundRadius = std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f;
+            group.boundRadius = EnclosingRadius(radius);
+            if (!std::isfinite(group.boundRadius))
+            {
+                return {};
+            }
 
             result.groups.push_back(group);
         }
@@ -267,30 +262,29 @@ namespace Spark::Graphics
         }
 
         // Compute centroid
-        float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+        double cx = 0.0, cy = 0.0, cz = 0.0;
         for (uint32_t i = 0; i < indexCount; i++)
         {
-            uint32_t idx = indices[i];
+            const size_t idx = indices[i];
             cx += vertices[idx * 3 + 0];
             cy += vertices[idx * 3 + 1];
             cz += vertices[idx * 3 + 2];
         }
-        float inv = 1.0f / static_cast<float>(indexCount);
-        outCenter[0] = cx * inv;
-        outCenter[1] = cy * inv;
-        outCenter[2] = cz * inv;
+        outCenter[0] = static_cast<float>(cx / indexCount);
+        outCenter[1] = static_cast<float>(cy / indexCount);
+        outCenter[2] = static_cast<float>(cz / indexCount);
 
         // Compute max distance from centroid
-        float maxDistSq = 0.0f;
+        double maxDistSq = 0.0;
         for (uint32_t i = 0; i < indexCount; i++)
         {
-            uint32_t idx = indices[i];
-            float dx = vertices[idx * 3 + 0] - outCenter[0];
-            float dy = vertices[idx * 3 + 1] - outCenter[1];
-            float dz = vertices[idx * 3 + 2] - outCenter[2];
+            const size_t idx = indices[i];
+            const double dx = static_cast<double>(vertices[idx * 3 + 0]) - outCenter[0];
+            const double dy = static_cast<double>(vertices[idx * 3 + 1]) - outCenter[1];
+            const double dz = static_cast<double>(vertices[idx * 3 + 2]) - outCenter[2];
             maxDistSq = std::max(maxDistSq, dx * dx + dy * dy + dz * dz);
         }
-        *outRadius = std::sqrt(maxDistSq);
+        *outRadius = EnclosingRadius(std::sqrt(maxDistSq));
     }
 
     std::string MeshShaderPipeline::Console_GetStatus() const

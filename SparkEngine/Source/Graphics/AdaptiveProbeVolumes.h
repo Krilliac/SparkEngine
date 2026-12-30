@@ -290,7 +290,8 @@ namespace Spark::Graphics
         bool m_initialized = false;
 
         // GPU resources
-        std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuBrickBuffer;    ///< Structured buffer for brick probe data
+        Spark::RHI::IRHIDevice* m_gpuOwner = nullptr;             ///< Borrowed device identity for upload validation.
+        std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuBrickBuffer; ///< Structured buffer for brick probe data
         std::unique_ptr<Spark::RHI::IRHIBuffer> m_gpuConstantBuffer; ///< Constant buffer for volume config
         uint32_t m_gpuBrickCapacity = 0;
         uint32_t m_gpuBrickCount = 0; ///< Number of bricks in GPU buffer

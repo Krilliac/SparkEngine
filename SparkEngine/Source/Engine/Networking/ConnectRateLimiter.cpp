@@ -18,7 +18,7 @@ namespace Spark::Net
         m_buckets.clear();
     }
 
-    float ConnectRateLimiter::Refilled(const Bucket& bucket, float now) const
+    double ConnectRateLimiter::Refilled(const Bucket& bucket, float now) const
     {
         // Server time restarts at zero with each server lifecycle; a bucket from before that
         // is treated as fully refilled rather than trusted.
@@ -26,11 +26,17 @@ namespace Spark::Net
         {
             return m_limit.burst;
         }
-        return std::min(m_limit.burst, bucket.tokens + (now - bucket.lastRefill) * m_limit.refillPerSecond);
+        // A float loses unit debits above 2^24, and small fractional credits between ticks.
+        const double elapsed = static_cast<double>(now) - bucket.lastRefill;
+        return std::min(static_cast<double>(m_limit.burst), bucket.tokens + elapsed * m_limit.refillPerSecond);
     }
 
     void ConnectRateLimiter::ForgetRefilledSources(float now)
     {
+        if (!std::isfinite(now) || now < 0.f)
+        {
+            return;
+        }
         for (auto it = m_buckets.begin(); it != m_buckets.end();)
         {
             it = Refilled(it->second, now) >= m_limit.burst ? m_buckets.erase(it) : std::next(it);
@@ -39,8 +45,11 @@ namespace Spark::Net
 
     bool ConnectRateLimiter::Allow(uint32_t sourceIPv4, float now)
     {
-        if (!std::isfinite(now) || !std::isfinite(m_limit.burst) || !std::isfinite(m_limit.refillPerSecond) ||
-            m_limit.burst < 1.0f || m_limit.refillPerSecond < 0.0f)
+        // The largest integral token balance where a one-token debit is exact in double.
+        constexpr double maxBurst = 9007199254740992.0;
+        if (!std::isfinite(now) || now < 0.f || !std::isfinite(m_limit.burst) ||
+            !std::isfinite(m_limit.refillPerSecond) || m_limit.burst < 1.0f || m_limit.burst > maxBurst ||
+            m_limit.refillPerSecond < 0.0f)
         {
             return false;
         }

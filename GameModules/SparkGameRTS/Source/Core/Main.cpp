@@ -349,12 +349,6 @@ void SparkGameRTSModule::OnImGui()
         return;
     }
 
-    m_unitSystem->RenderDebugUI();
-    m_buildingSystem->RenderDebugUI();
-    m_resourceSystem->RenderDebugUI();
-    m_commandSystem->RenderDebugUI();
-    m_fogOfWarSystem->RenderDebugUI();
-    m_matchSystem->RenderDebugUI();
     m_demoPresentation->RenderUI();
 }
 

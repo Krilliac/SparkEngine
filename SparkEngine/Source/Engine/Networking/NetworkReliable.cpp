@@ -192,7 +192,7 @@ namespace Spark::Net
             else if (!IsSequenceNewer(expected, msg.orderedSequence))
             {
                 // Never acknowledge a rejected gap. A retransmit can fill it later.
-                if (msg.orderedSequence - expected > kOrderedWindow)
+                if (!InOrderedWindow(msg.orderedSequence, expected, static_cast<uint32_t>(kOrderedWindow)))
                 {
                     return reject();
                 }

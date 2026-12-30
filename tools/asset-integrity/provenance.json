@@ -366,6 +366,23 @@
       ]
     },
     {
+      "id": "racing-vesper",
+      "license": "LicenseRef-SparkOpenLicense-1.0",
+      "provenance": "Original Vesper 13 playable racing car and canopy generated in Blender 5.2.1 LTS, recorded in Art/Blender/SparkGameRacing/Vesper/provenance.json",
+      "evidence": [
+        "Art/Blender/SparkGameRacing/Vesper/provenance.json",
+        "Art/Blender/SparkGameRacing/Vesper/Vesper13.blend",
+        "tools/blender/author_vesper.py",
+        "LICENSE"
+      ],
+      "records": [
+        {
+          "path": "Art/Blender/SparkGameRacing/Vesper/provenance.json",
+          "format": "blender-provenance"
+        }
+      ]
+    },
+    {
       "id": "racing-blender-kit",
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "Repository-original Blender 4.0.2 export (with _lod1 and _collision variants) from Art/Blender/SparkGameRacing/racing_kit.blend via tools/blender/author_racing_kit.py; hash-bound by Art/Blender/SparkGameRacing/provenance.json",

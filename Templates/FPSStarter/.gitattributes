@@ -1,0 +1,2 @@
+# Material hashes in Templates/assets.lock.json describe LF bytes on every OS.
+Assets/Materials/*.json text eol=lf

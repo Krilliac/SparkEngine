@@ -20,24 +20,32 @@ namespace SparkEditor
 
     float TerrainBrush::EvaluateFalloff(float distance) const
     {
-        if (!std::isfinite(distance))
+        if (!std::isfinite(distance) || !std::isfinite(falloff) || falloff < 0.f || falloff > 1.f || distance >= 1.f)
         {
-            return 0.0f;
+            return 0.f;
         }
-        float d = std::clamp(distance, 0.0f, 1.0f);
+        if (falloff == 0.f)
+        {
+            return 1.f;
+        }
+        const float d = std::clamp(1.f - (1.f - std::max(distance, 0.f)) / falloff, 0.f, 1.f);
         switch (falloffType)
         {
         case LINEAR:
             return 1.0f - d;
         case SMOOTH:
-            return 1.0f - (3.0f * d * d - 2.0f * d * d * d); // smoothstep
+            return (1.f - d) * (1.f - d) * (1.f + 2.f * d);
         case SPHERE:
             return std::sqrt(std::max(0.0f, 1.0f - d * d));
         case SHARP:
             return (1.0f - d) * (1.0f - d);
         case CUSTOM:
+        {
+            const float t = 1.f - d;
+            return std::clamp(t * t * t * (10.f + t * (6.f * t - 15.f)), 0.f, 1.f);
+        }
         default:
-            return 1.0f - d;
+            return 0.f;
         }
     }
 
@@ -258,8 +266,26 @@ namespace SparkEditor
 
     void TerrainData::RemoveTextureLayer(int index)
     {
-        if (index < 0 || index >= static_cast<int>(textureLayers.size()))
+        if (index < 0 || index >= static_cast<int>(textureLayers.size()) ||
+            (textureLayers[static_cast<size_t>(index)] && textureLayers[static_cast<size_t>(index)]->isLocked))
+        {
             return;
+        }
+
+        // A layer's paint is indexed by channel. Compact the matching channels with the list,
+        // preserving the remaining paint even when a locked layer changes ordinal.
+        if (index < 4)
+        {
+            const size_t end = std::min(size_t{4}, textureLayers.size());
+            for (size_t start = 0; start + 3 < splatmaps.size(); start += 4)
+            {
+                for (size_t channel = static_cast<size_t>(index); channel < end - 1; ++channel)
+                {
+                    splatmaps[start + channel] = splatmaps[start + channel + 1];
+                }
+                splatmaps[start + end - 1] = 0;
+            }
+        }
         textureLayers.erase(textureLayers.begin() + index);
     }
 

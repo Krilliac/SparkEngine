@@ -136,7 +136,8 @@ namespace SparkEditor
         // CommandHistory) — the panel would show a permanently empty stack if
         // it were pointed at any other UndoRedoManager instance.
         tryRegister("UndoHistory", [&] { return std::make_shared<UndoHistoryPanel>(&UndoRedoManager::GetInstance()); });
-        tryRegister("PrefabEditor", [&] { return std::make_shared<PrefabEditorPanel>(m_prefabManager.get()); });
+        tryRegister("PrefabEditor",
+                    [&] { return std::make_shared<PrefabEditorPanel>(m_prefabManager.get(), &m_document); });
     }
 
     void EditorUI::CreateToolAndContentPanels(
@@ -171,7 +172,7 @@ namespace SparkEditor
         tryRegister("PlayModeToolbar", [&] { return std::make_shared<PlayModeToolbarPanel>(); });
         tryRegister("MaterialEditor", [&] { return std::make_shared<MaterialEditorPanel>(); });
         tryRegister("BasicMaterialEditor", [&] { return std::make_shared<BasicMaterialEditorPanel>(); });
-        tryRegister("TerrainEditor", [&] { return std::make_shared<TerrainEditor>(); });
+        tryRegister("TerrainEditor", [&] { return std::make_shared<TerrainEditor>(&m_document); });
 
         tryRegister("DialogueEditor", [&] { return std::make_shared<DialogueEditorPanel>(); });
         tryRegister("AIEditor", [&] { return std::make_shared<AIEditorPanel>(); });

@@ -304,12 +304,15 @@ void SparkGameRacingModule::OnImGui()
     if (!m_initialized)
         return;
 
-    m_vehicleSystem->RenderDebugUI();
-    m_trackSystem->RenderDebugUI();
-    m_raceManager->RenderDebugUI();
-    m_aiDriver->RenderDebugUI();
-    m_cameraSystem->RenderDebugUI();
-    m_hudSystem->RenderDebugUI();
+    m_hudSystem->RenderWithDiagnostics(
+        [this]
+        {
+            m_vehicleSystem->RenderDebugUI();
+            m_trackSystem->RenderDebugUI();
+            m_raceManager->RenderDebugUI();
+            m_aiDriver->RenderDebugUI();
+            m_cameraSystem->RenderDebugUI();
+        });
 }
 
 void SparkGameRacingModule::RegisterConsoleCommands()

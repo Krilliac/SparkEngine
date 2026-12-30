@@ -25,6 +25,7 @@
 #include "../Utils/ContainerUtils.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -91,9 +92,13 @@ namespace Spark::Graphics
         bool operator!=(const ShaderVariantKey& other) const { return bits != other.bits; }
         bool operator<(const ShaderVariantKey& other) const { return bits < other.bits; }
 
-        bool HasKeyword(int index) const { return (bits & (1ULL << index)) != 0; }
+        bool HasKeyword(int index) const { return index >= 0 && index < 64 && (bits & (1ULL << index)) != 0; }
         void SetKeyword(int index, bool enabled)
         {
+            if (index < 0 || index >= 64)
+            {
+                return;
+            }
             if (enabled)
                 bits |= (1ULL << index);
             else
@@ -145,6 +150,8 @@ namespace Spark::Graphics
             m_keywords.clear();
             m_keywordIndices.clear();
             m_groups.clear();
+            m_groupMasks.clear();
+            m_compileMask = 0;
             m_globalKeywordState = 0;
             m_nextKeywordIndex = 0;
             m_initialized = true;
@@ -155,6 +162,10 @@ namespace Spark::Graphics
             m_keywords.clear();
             m_keywordIndices.clear();
             m_groups.clear();
+            m_groupMasks.clear();
+            m_compileMask = 0;
+            m_globalKeywordState = 0;
+            m_nextKeywordIndex = 0;
             m_initialized = false;
         }
 
@@ -166,13 +177,19 @@ namespace Spark::Graphics
          */
         int RegisterKeyword(const ShaderKeyword& keyword)
         {
-            if (m_nextKeywordIndex >= kMaxKeywords)
+            if (m_nextKeywordIndex >= kMaxKeywords || keyword.name.empty() || m_keywordIndices.contains(keyword.name))
+            {
                 return -1;
+            }
 
             int index = m_nextKeywordIndex++;
             m_keywords.push_back(keyword);
             m_keywordIndices[keyword.name] = index;
 
+            if (keyword.type != KeywordType::DynamicBranch)
+            {
+                m_compileMask |= (1ULL << index);
+            }
             if (keyword.defaultEnabled)
                 m_globalKeywordState |= (1ULL << index);
 
@@ -185,23 +202,36 @@ namespace Spark::Graphics
          */
         int RegisterKeywordGroup(const KeywordGroup& group)
         {
-            int firstIndex = m_nextKeywordIndex;
-            for (const auto& kwName : group.keywords)
+            // Preflight the entire range. A failed registration must not leave a partial group or shift by 64.
+            if (group.keywords.empty() ||
+                group.keywords.size() > static_cast<size_t>(kMaxKeywords - m_nextKeywordIndex) ||
+                group.defaultIndex < -1 || group.defaultIndex >= static_cast<int>(group.keywords.size()))
             {
-                ShaderKeyword kw;
-                kw.name = kwName;
-                kw.defineSymbol = kwName;
-                kw.type = group.type;
-                RegisterKeyword(kw);
+                return -1;
+            }
+            std::unordered_set<std::string> names;
+            for (const auto& name : group.keywords)
+            {
+                if (name.empty() || m_keywordIndices.contains(name) || !names.insert(name).second)
+                {
+                    return -1;
+                }
             }
 
-            // Enable default keyword in the group
-            if (group.defaultIndex >= 0 && group.defaultIndex < static_cast<int>(group.keywords.size()))
+            const int firstIndex = m_nextKeywordIndex;
+            uint64_t mask = 0;
+            for (const auto& name : group.keywords)
+            {
+                const int index = m_nextKeywordIndex;
+                RegisterKeyword({name, name, group.type});
+                mask |= (1ULL << index);
+            }
+            if (group.defaultIndex >= 0)
             {
                 m_globalKeywordState |= (1ULL << (firstIndex + group.defaultIndex));
             }
-
             m_groups.push_back(group);
+            m_groupMasks.push_back(mask);
             return firstIndex;
         }
 
@@ -215,10 +245,11 @@ namespace Spark::Graphics
                 return;
 
             int index = it->second;
+            const uint64_t bit = 1ULL << index;
             if (enabled)
-                m_globalKeywordState |= (1ULL << index);
+                m_globalKeywordState = (m_globalKeywordState & ~GroupMask(bit)) | bit;
             else
-                m_globalKeywordState &= ~(1ULL << index);
+                m_globalKeywordState &= ~bit;
         }
 
         bool IsGlobalKeywordEnabled(const std::string& name) const
@@ -230,7 +261,7 @@ namespace Spark::Graphics
         }
 
         /** @brief Get the current global keyword state as a variant key */
-        ShaderVariantKey GetGlobalVariantKey() const { return {m_globalKeywordState}; }
+        ShaderVariantKey GetGlobalVariantKey() const { return {m_globalKeywordState & m_compileMask}; }
 
         // ---- Variant Resolution ----
 
@@ -238,11 +269,20 @@ namespace Spark::Graphics
          * @brief Resolve a material's keyword overrides into a final variant key
          *
          * Material keywords are OR'd with global keywords. For keyword groups,
-         * material-level overrides take priority.
+         * material-level overrides take priority. Conflicting material flags use the first declared member.
          */
         ShaderVariantKey ResolveVariantKey(uint64_t materialKeywords) const
         {
-            return {m_globalKeywordState | materialKeywords};
+            uint64_t resolved = m_globalKeywordState | materialKeywords;
+            for (const uint64_t mask : m_groupMasks)
+            {
+                const uint64_t selected = materialKeywords & mask;
+                if (selected)
+                {
+                    resolved = (resolved & ~mask) | (1ULL << std::countr_zero(selected));
+                }
+            }
+            return {resolved & m_compileMask};
         }
 
         /**
@@ -253,7 +293,7 @@ namespace Spark::Graphics
             std::vector<std::string> defines;
             for (size_t i = 0; i < m_keywords.size(); ++i)
             {
-                if (key.HasKeyword(static_cast<int>(i)))
+                if (key.HasKeyword(static_cast<int>(i)) && m_keywords[i].type != KeywordType::DynamicBranch)
                 {
                     defines.push_back(m_keywords[i].defineSymbol);
                 }
@@ -264,13 +304,37 @@ namespace Spark::Graphics
         // ---- Variant Stripping ----
 
         /**
-         * @brief Get total number of possible variants for a set of keywords
+         * @brief Distinct compile-time choices, saturating at UINT64_MAX when 2^64 cannot be represented.
+         * Each mutually exclusive group also permits all members to be disabled.
          */
         uint64_t GetTotalVariantCount(const std::vector<int>& keywordIndices) const
         {
-            if (keywordIndices.empty())
-                return 1;
-            return 1ULL << keywordIndices.size();
+            ShaderVariantKey unique;
+            for (const int index : keywordIndices)
+            {
+                const auto* keyword = GetKeyword(index);
+                if (!keyword || keyword->type != KeywordType::DynamicBranch)
+                {
+                    unique.SetKeyword(index, true);
+                }
+            }
+            uint64_t count = 1;
+            for (const auto mask : m_groupMasks)
+            {
+                const auto choices = static_cast<uint64_t>(std::popcount(unique.bits & mask)) + 1;
+                if (count > UINT64_MAX / choices)
+                {
+                    return UINT64_MAX;
+                }
+                count *= choices;
+                unique.bits &= ~mask;
+            }
+            const int remaining = std::popcount(unique.bits);
+            if (remaining == kMaxKeywords || count > (UINT64_MAX >> remaining))
+            {
+                return UINT64_MAX;
+            }
+            return count << remaining;
         }
 
         /**
@@ -308,6 +372,17 @@ namespace Spark::Graphics
          */
         bool ShouldCompileVariant(ShaderVariantKey key, const std::unordered_set<std::string>& disabledFeatures) const
         {
+            if ((key.bits & ~m_compileMask) != 0)
+            {
+                return false;
+            }
+            for (const auto mask : m_groupMasks)
+            {
+                if (std::popcount(key.bits & mask) > 1)
+                {
+                    return false;
+                }
+            }
             for (size_t i = 0; i < m_keywords.size(); ++i)
             {
                 if (key.HasKeyword(static_cast<int>(i)))
@@ -324,29 +399,34 @@ namespace Spark::Graphics
         /**
          * @brief Collect variants that should be pre-warmed at load time
          *
-         * Returns variant keys for all MultiCompile combinations that match
-         * the current global state. ShaderFeature variants are only included
-         * if they appear in the usedKeywords set.
+         * Warm the baseline plus one legal change at a time. Only referenced ShaderFeature
+         * keywords participate, and DynamicBranch values never alter compiled keys.
          */
-        std::vector<ShaderVariantKey> GetWarmupVariants(
-            [[maybe_unused]] const std::unordered_set<std::string>& usedKeywords) const
+        std::vector<ShaderVariantKey> GetWarmupVariants(const std::unordered_set<std::string>& usedKeywords) const
         {
-            std::vector<ShaderVariantKey> variants;
-
-            // Start with the default variant
-            variants.push_back({m_globalKeywordState});
-
-            // Add variants for each MultiCompile keyword toggled
+            auto baseline = GetGlobalVariantKey();
             for (size_t i = 0; i < m_keywords.size(); ++i)
             {
-                if (m_keywords[i].type == KeywordType::MultiCompile)
+                const auto& keyword = m_keywords[i];
+                if (keyword.type == KeywordType::ShaderFeature && !usedKeywords.contains(keyword.name))
                 {
-                    ShaderVariantKey toggled = {m_globalKeywordState};
-                    toggled.SetKeyword(static_cast<int>(i), !toggled.HasKeyword(static_cast<int>(i)));
-                    variants.push_back(toggled);
+                    baseline.SetKeyword(static_cast<int>(i), false);
                 }
             }
 
+            std::vector<ShaderVariantKey> variants{baseline};
+            for (size_t i = 0; i < m_keywords.size(); ++i)
+            {
+                const auto& keyword = m_keywords[i];
+                if (keyword.type == KeywordType::DynamicBranch ||
+                    (keyword.type == KeywordType::ShaderFeature && !usedKeywords.contains(keyword.name)))
+                {
+                    continue;
+                }
+                const uint64_t bit = 1ULL << i;
+                const uint64_t cleared = baseline.bits & ~GroupMask(bit);
+                variants.push_back({(baseline.bits & bit) ? (baseline.bits & ~bit) : (cleared | bit)});
+            }
             return variants;
         }
 
@@ -386,6 +466,20 @@ namespace Spark::Graphics
         }
 
       private:
+        uint64_t GroupMask(uint64_t bit) const
+        {
+            for (const auto mask : m_groupMasks)
+            {
+                if (mask & bit)
+                {
+                    return mask;
+                }
+            }
+            return 0;
+        }
+
+        std::vector<uint64_t> m_groupMasks;
+        uint64_t m_compileMask = 0;
         std::vector<ShaderKeyword> m_keywords;
         std::unordered_map<std::string, int> m_keywordIndices;
         std::vector<KeywordGroup> m_groups;

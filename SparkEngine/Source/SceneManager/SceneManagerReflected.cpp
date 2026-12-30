@@ -2,6 +2,7 @@
 // transaction retains the previous graph/objects until this entire load succeeds.
 #include "SceneManager.h"
 #include "SceneManager/ReflectedSceneSerializer.h"
+#include "SceneManager/ReflectedSceneValidation.h"
 #include "Engine/ECS/Components.h"
 #include "Game/CubeObject.h"
 #include "Graphics/GraphicsEngine.h"
@@ -128,6 +129,10 @@ bool SceneManager::LoadReflected(const std::wstring& filepath)
         node.scale = transform->scale;
         if (mesh)
         {
+            if (!Spark::ReflectedSceneDetail::HasIdentityTint(*mesh))
+            {
+                return reject("the gameplay adapter cannot preserve a non-default mesh tint");
+            }
             if (!mesh->materialPath.empty() || !mesh->visible || !mesh->castShadows || !mesh->receiveShadows ||
                 mesh->emissive != 0.0f)
             {

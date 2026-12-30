@@ -35,9 +35,106 @@ JPH_SUPPRESS_WARNINGS
 #include "JoltWarningRestore.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numbers>
 
 using namespace DirectX;
 
+namespace
+{
+    bool ValidAnchor(const XMFLOAT3& p)
+    {
+        // Jolt computes lengths in float. Leave headroom for the difference of two anchors.
+        constexpr double maxSquared = (std::numeric_limits<float>::max)() / 4.0;
+        const double x = p.x, y = p.y, z = p.z;
+        return x * x + y * y + z * z <= maxSquared;
+    }
+
+    bool ConstraintAxis(const XMFLOAT3& axis, JPH::Vec3& unit)
+    {
+        const double x = axis.x, y = axis.y, z = axis.z;
+        const double length = std::sqrt(x * x + y * y + z * z);
+        if (!std::isfinite(length) || length == 0.0)
+        {
+            return false;
+        }
+        unit =
+            JPH::Vec3(static_cast<float>(x / length), static_cast<float>(y / length), static_cast<float>(z / length));
+        return true;
+    }
+
+    bool ConstraintFrame(const XMMATRIX& frame, XMFLOAT3& position)
+    {
+        XMFLOAT4X4 values;
+        XMStoreFloat4x4(&values, frame);
+        for (const auto& row : values.m)
+        {
+            for (float value : row)
+            {
+                if (!std::isfinite(value))
+                {
+                    return false;
+                }
+            }
+        }
+        XMVECTOR scale, rotation, translation;
+        if (!XMMatrixDecompose(&scale, &rotation, &translation, frame))
+        {
+            return false;
+        }
+        XMFLOAT3 factors;
+        XMStoreFloat3(&factors, scale);
+        XMStoreFloat3(&position, translation);
+        return ValidAnchor(position) && ValidAnchor(factors) && factors.x != 0.f && factors.y != 0.f &&
+               factors.z != 0.f;
+    }
+
+    // Jolt solves pinion angle - mRatio * rack distance == 0. Spark takes metres
+    // per radian. Keep the squared ratio in the solver's float range.
+    bool CouplingRatio(float ratio, float& nativeRatio)
+    {
+        if (!std::isfinite(ratio) || ratio == 0.f)
+        {
+            return false;
+        }
+        const double inverse = 1.0 / static_cast<double>(ratio);
+        if (inverse * inverse > (std::numeric_limits<float>::max)())
+        {
+            return false;
+        }
+        nativeRatio = static_cast<float>(inverse);
+        return nativeRatio != 0.f;
+    }
+
+    // Hinge angle and slider distance measure body 2 relative to body 1. Their
+    // constraint frames expose the driven axis as column X in each body's local space.
+    bool CouplingAxis(const JPH::TwoBodyConstraint& driver, const JPH::Body* driven, JPH::Vec3& axis)
+    {
+        if (!driven->IsDynamic())
+        {
+            return false;
+        }
+        if (driver.GetBody1() == driven)
+        {
+            axis = -driver.GetConstraintToBody1Matrix().GetAxisX();
+        }
+        else if (driver.GetBody2() == driven)
+        {
+            axis = driver.GetConstraintToBody2Matrix().GetAxisX();
+        }
+        else
+        {
+            return false;
+        }
+        return axis.IsNormalized(1.e-4f);
+    }
+
+    bool ValidConstraintAngle(float value)
+    {
+        return value >= 0.f && value <= std::numbers::pi_v<float>;
+    }
+} // namespace
 // ============================================================================
 // CONSTRAINT CREATION
 // ============================================================================
@@ -47,8 +144,10 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateHingeConstraint(std::sha
                                                                         const XMFLOAT3& pivotA, const XMFLOAT3& pivotB,
                                                                         const XMFLOAT3& axisA, const XMFLOAT3& axisB)
 {
-    if (!m_joltSystem || !bodyA || !bodyB)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB || !ValidAnchor(pivotA) || !ValidAnchor(pivotB))
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -60,8 +159,10 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateHingeConstraint(std::sha
     JPH::HingeConstraintSettings settings;
     settings.mPoint1 = JPH::RVec3(pivotA.x, pivotA.y, pivotA.z);
     settings.mPoint2 = JPH::RVec3(pivotB.x, pivotB.y, pivotB.z);
-    settings.mHingeAxis1 = JPH::Vec3(axisA.x, axisA.y, axisA.z).Normalized();
-    settings.mHingeAxis2 = JPH::Vec3(axisB.x, axisB.y, axisB.z).Normalized();
+    if (!ConstraintAxis(axisA, settings.mHingeAxis1) || !ConstraintAxis(axisB, settings.mHingeAxis2))
+    {
+        return nullptr;
+    }
     settings.mNormalAxis1 = settings.mHingeAxis1.GetNormalizedPerpendicular();
     settings.mNormalAxis2 = settings.mHingeAxis2.GetNormalizedPerpendicular();
     settings.mSpace = JPH::EConstraintSpace::WorldSpace;
@@ -84,8 +185,10 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateSliderConstraint(std::sh
                                                                          std::shared_ptr<PhysicsBody> bodyB,
                                                                          const XMMATRIX& frameA, const XMMATRIX& frameB)
 {
-    if (!m_joltSystem || !bodyA || !bodyB)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB)
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -95,15 +198,11 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateSliderConstraint(std::sh
         return nullptr;
 
     // Extract positions and slide axis from frame matrices
-    XMVECTOR scaleA, rotA, transA;
-    XMMatrixDecompose(&scaleA, &rotA, &transA, frameA);
-    XMFLOAT3 posA;
-    XMStoreFloat3(&posA, transA);
-
-    XMVECTOR scaleB, rotB, transB;
-    XMMatrixDecompose(&scaleB, &rotB, &transB, frameB);
-    XMFLOAT3 posB;
-    XMStoreFloat3(&posB, transB);
+    XMFLOAT3 posA, posB;
+    if (!ConstraintFrame(frameA, posA) || !ConstraintFrame(frameB, posB))
+    {
+        return nullptr;
+    }
 
     JPH::SliderConstraintSettings settings;
     settings.mPoint1 = JPH::RVec3(posA.x, posA.y, posA.z);
@@ -131,8 +230,10 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateFixedConstraint(
     [[maybe_unused]] const XMMATRIX&
         frameB) // Intentional: Jolt fixed constraint uses point1==point2; frameB reserved for future axis-aligned constraints
 {
-    if (!m_joltSystem || !bodyA || !bodyB)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB)
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -141,10 +242,11 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateFixedConstraint(
     if (!bodyInterface.IsAdded(idA) || !bodyInterface.IsAdded(idB))
         return nullptr;
 
-    XMVECTOR scaleA, rotA, transA;
-    XMMatrixDecompose(&scaleA, &rotA, &transA, frameA);
     XMFLOAT3 posA;
-    XMStoreFloat3(&posA, transA);
+    if (!ConstraintFrame(frameA, posA))
+    {
+        return nullptr;
+    }
 
     JPH::FixedConstraintSettings settings;
     settings.mPoint1 = JPH::RVec3(posA.x, posA.y, posA.z);
@@ -170,8 +272,10 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreatePoint2PointConstraint(st
                                                                               const XMFLOAT3& pivotA,
                                                                               const XMFLOAT3& pivotB)
 {
-    if (!m_joltSystem || !bodyA)
+    if (!m_joltSystem || !bodyA || bodyA == bodyB || !ValidAnchor(pivotA) || !ValidAnchor(pivotB))
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -218,8 +322,11 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateConeTwistConstraint(std:
                                                                             const XMMATRIX& frameB, float swingSpan1,
                                                                             float swingSpan2, float twistSpan)
 {
-    if (!m_joltSystem || !bodyA || !bodyB)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB || !ValidConstraintAngle(swingSpan1) ||
+        !ValidConstraintAngle(swingSpan2) || !ValidConstraintAngle(twistSpan))
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -228,15 +335,11 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateConeTwistConstraint(std:
     if (!bodyInterface.IsAdded(idA) || !bodyInterface.IsAdded(idB))
         return nullptr;
 
-    XMVECTOR scaleA, rotA, transA;
-    XMMatrixDecompose(&scaleA, &rotA, &transA, frameA);
-    XMFLOAT3 posA;
-    XMStoreFloat3(&posA, transA);
-
-    XMVECTOR scaleB, rotB, transB;
-    XMMatrixDecompose(&scaleB, &rotB, &transB, frameB);
-    XMFLOAT3 posB;
-    XMStoreFloat3(&posB, transB);
+    XMFLOAT3 posA, posB;
+    if (!ConstraintFrame(frameA, posA) || !ConstraintFrame(frameB, posB))
+    {
+        return nullptr;
+    }
 
     JPH::SwingTwistConstraintSettings settings;
     settings.mPosition1 = JPH::RVec3(posA.x, posA.y, posA.z);
@@ -271,8 +374,12 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateDistanceConstraint(std::
                                                                            const XMFLOAT3& pivotB, float minDistance,
                                                                            float maxDistance)
 {
-    if (!m_joltSystem || !bodyA || !bodyB)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB || !ValidAnchor(pivotA) || !ValidAnchor(pivotB) ||
+        !std::isfinite(minDistance) || !std::isfinite(maxDistance) ||
+        (minDistance >= 0.f && maxDistance >= 0.f && minDistance > maxDistance))
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -308,8 +415,11 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateConeConstraint(std::shar
                                                                        const XMFLOAT3& pivot, const XMFLOAT3& twistAxis,
                                                                        float halfConeAngle)
 {
-    if (!m_joltSystem || !bodyA || !bodyB)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB || !ValidAnchor(pivot) ||
+        !ValidConstraintAngle(halfConeAngle))
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -321,7 +431,10 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateConeConstraint(std::shar
     JPH::ConeConstraintSettings settings;
     settings.mPoint1 = JPH::RVec3(pivot.x, pivot.y, pivot.z);
     settings.mPoint2 = settings.mPoint1;
-    settings.mTwistAxis1 = JPH::Vec3(twistAxis.x, twistAxis.y, twistAxis.z).Normalized();
+    if (!ConstraintAxis(twistAxis, settings.mTwistAxis1))
+    {
+        return nullptr;
+    }
     settings.mTwistAxis2 = settings.mTwistAxis1;
     settings.mHalfConeAngle = halfConeAngle;
     settings.mSpace = JPH::EConstraintSpace::WorldSpace;
@@ -343,8 +456,10 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateSixDOFConstraint(std::sh
                                                                          std::shared_ptr<PhysicsBody> bodyB,
                                                                          const XMMATRIX& frameA, const XMMATRIX& frameB)
 {
-    if (!m_joltSystem || !bodyA || !bodyB)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB)
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -353,19 +468,11 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateSixDOFConstraint(std::sh
     if (!bodyInterface.IsAdded(idA) || !bodyInterface.IsAdded(idB))
         return nullptr;
 
-    XMVECTOR scaleA, rotA, transA;
-    XMMatrixDecompose(&scaleA, &rotA, &transA, frameA);
-    XMFLOAT3 posA;
-    XMStoreFloat3(&posA, transA);
-    XMFLOAT4 quatA;
-    XMStoreFloat4(&quatA, rotA);
-
-    XMVECTOR scaleB, rotB, transB;
-    XMMatrixDecompose(&scaleB, &rotB, &transB, frameB);
-    XMFLOAT3 posB;
-    XMStoreFloat3(&posB, transB);
-    XMFLOAT4 quatB;
-    XMStoreFloat4(&quatB, rotB);
+    XMFLOAT3 posA, posB;
+    if (!ConstraintFrame(frameA, posA) || !ConstraintFrame(frameB, posB))
+    {
+        return nullptr;
+    }
 
     JPH::SixDOFConstraintSettings settings;
     settings.mPosition1 = JPH::RVec3(posA.x, posA.y, posA.z);
@@ -393,8 +500,11 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreatePulleyConstraint(
     std::shared_ptr<PhysicsBody> bodyA, std::shared_ptr<PhysicsBody> bodyB, const XMFLOAT3& fixedPointA,
     const XMFLOAT3& fixedPointB, const XMFLOAT3& bodyPointA, const XMFLOAT3& bodyPointB, float ratio)
 {
-    if (!m_joltSystem || !bodyA || !bodyB)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB || !ValidAnchor(fixedPointA) || !ValidAnchor(fixedPointB) ||
+        !ValidAnchor(bodyPointA) || !ValidAnchor(bodyPointB) || !std::isfinite(ratio) || ratio <= 0.f)
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -430,8 +540,15 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateGearConstraint(std::shar
                                                                        std::shared_ptr<PhysicsConstraint> hingeB,
                                                                        float ratio)
 {
-    if (!m_joltSystem || !bodyA || !bodyB || !hingeA || !hingeB)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB || !hingeA || !hingeB || hingeA == hingeB ||
+        hingeA->GetType() != ConstraintType::Hinge || hingeB->GetType() != ConstraintType::Hinge ||
+        !std::isfinite(ratio) || ratio == 0.f || std::find(m_bodies.begin(), m_bodies.end(), bodyA) == m_bodies.end() ||
+        std::find(m_bodies.begin(), m_bodies.end(), bodyB) == m_bodies.end() ||
+        std::find(m_constraints.begin(), m_constraints.end(), hingeA) == m_constraints.end() ||
+        std::find(m_constraints.begin(), m_constraints.end(), hingeB) == m_constraints.end())
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -452,6 +569,13 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateGearConstraint(std::shar
         return nullptr;
     }
 
+    // Each driver must include the gear body it supplies, in either hinge endpoint.
+    if ((joltHingeA->GetBody1() != joltBodyA && joltHingeA->GetBody2() != joltBodyA) ||
+        (joltHingeB->GetBody1() != joltBodyB && joltHingeB->GetBody2() != joltBodyB))
+    {
+        return nullptr;
+    }
+
     JPH::GearConstraintSettings settings;
     settings.mRatio = ratio;
     settings.mSpace = JPH::EConstraintSpace::WorldSpace;
@@ -466,6 +590,8 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateGearConstraint(std::shar
     m_joltSystem->AddConstraint(joltConstraint);
 
     auto constraint = std::make_shared<PhysicsConstraint>(ConstraintType::Gear, joltConstraint);
+    constraint->m_driverA = hingeA;
+    constraint->m_driverB = hingeB;
     m_constraints.push_back(constraint);
     return constraint;
 }
@@ -474,8 +600,15 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateRackAndPinionConstraint(
     std::shared_ptr<PhysicsBody> bodyA, std::shared_ptr<PhysicsBody> bodyB, std::shared_ptr<PhysicsConstraint> slider,
     std::shared_ptr<PhysicsConstraint> hinge, float ratio)
 {
-    if (!m_joltSystem || !bodyA || !bodyB || !slider || !hinge)
+    if (!m_joltSystem || !bodyA || !bodyB || bodyA == bodyB || !slider || !hinge ||
+        slider->GetType() != ConstraintType::Slider || hinge->GetType() != ConstraintType::Hinge ||
+        std::find(m_bodies.begin(), m_bodies.end(), bodyA) == m_bodies.end() ||
+        std::find(m_bodies.begin(), m_bodies.end(), bodyB) == m_bodies.end() ||
+        std::find(m_constraints.begin(), m_constraints.end(), slider) == m_constraints.end() ||
+        std::find(m_constraints.begin(), m_constraints.end(), hinge) == m_constraints.end())
+    {
         return nullptr;
+    }
 
     auto& bodyInterface = m_joltSystem->GetBodyInterface();
     JPH::BodyID idA(bodyA->GetJoltBodyID());
@@ -487,11 +620,6 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateRackAndPinionConstraint(
     JPH::Body* joltBodyB = m_joltSystem->GetBodyLockInterface().TryGetBody(idB);
     if (!joltBodyA || !joltBodyB)
         return nullptr;
-
-    JPH::RackAndPinionConstraintSettings settings;
-    settings.mRatio = ratio;
-    settings.mSpace = JPH::EConstraintSpace::WorldSpace;
-
     auto* joltSlider = static_cast<JPH::SliderConstraint*>(slider->GetJoltConstraint());
     auto* joltHinge = static_cast<JPH::HingeConstraint*>(hinge->GetJoltConstraint());
     if (!joltSlider || !joltHinge)
@@ -500,16 +628,26 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreateRackAndPinionConstraint(
         return nullptr;
     }
 
-    JPH::Constraint* joltConstraint = settings.Create(*joltBodyA, *joltBodyB);
+    // Spark takes rack first. Jolt takes pinion first, for both bodies and constraints.
+    JPH::RackAndPinionConstraintSettings settings;
+    settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+    if (!CouplingRatio(ratio, settings.mRatio) || !CouplingAxis(*joltHinge, joltBodyB, settings.mHingeAxis) ||
+        !CouplingAxis(*joltSlider, joltBodyA, settings.mSliderAxis))
+    {
+        return nullptr;
+    }
+    JPH::Constraint* joltConstraint = settings.Create(*joltBodyB, *joltBodyA);
     if (!joltConstraint)
     {
         SPARK_LOG_ERROR(Spark::LogCategory::Physics, "RackAndPinionConstraint: Failed to create constraint");
         return nullptr;
     }
-    static_cast<JPH::RackAndPinionConstraint*>(joltConstraint)->SetConstraints(joltSlider, joltHinge);
+    static_cast<JPH::RackAndPinionConstraint*>(joltConstraint)->SetConstraints(joltHinge, joltSlider);
     m_joltSystem->AddConstraint(joltConstraint);
 
     auto constraint = std::make_shared<PhysicsConstraint>(ConstraintType::RackAndPinion, joltConstraint);
+    constraint->m_driverA = slider;
+    constraint->m_driverB = hinge;
     m_constraints.push_back(constraint);
     return constraint;
 }
@@ -529,16 +667,25 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreatePathConstraint(std::shar
         return nullptr;
 
     // Build Hermite spline path
-    auto* path = new JPH::PathConstraintPathHermite; // Jolt ref-counted; constraint settings takes ownership
-    for (size_t i = 0; i < pathPoints.size(); i++)
+    JPH::Ref<JPH::PathConstraintPathHermite> path = new JPH::PathConstraintPathHermite;
+    for (size_t i = 0; i < pathPoints.size(); ++i)
     {
         const auto& p = pathPoints[i];
         const auto& t = pathTangents[i];
-        path->AddPoint(JPH::Vec3(p.x, p.y, p.z), JPH::Vec3(t.x, t.y, t.z), JPH::Vec3(0, 1, 0));
+        const JPH::Vec3 tangent(t.x, t.y, t.z);
+        if (!ValidAnchor(p) || !ValidAnchor(t) || !(tangent.LengthSq() > 0.f))
+        {
+            return nullptr;
+        }
+        // A vertical tangent needs an independent reference to produce a nonzero binormal.
+        // Preserve tangent magnitude because Hermite interpolation uses it for curvature.
+        const auto reference =
+            std::abs(tangent.Normalized().GetY()) > .999f ? JPH::Vec3::sAxisX() : JPH::Vec3::sAxisY();
+        path->AddPoint(JPH::Vec3(p.x, p.y, p.z), tangent, reference);
     }
 
     JPH::PathConstraintSettings settings;
-    settings.mPath = path;
+    settings.mPath = path.GetPtr();
     settings.mPathPosition = JPH::Vec3::sZero();
     settings.mPathRotation = JPH::Quat::sIdentity();
 
@@ -565,18 +712,23 @@ std::shared_ptr<PhysicsConstraint> PhysicsSystem::CreatePathConstraint(std::shar
 
 void PhysicsSystem::RemoveConstraint(std::shared_ptr<PhysicsConstraint> constraint)
 {
-    if (!constraint)
+    if (!constraint || std::find(m_constraints.begin(), m_constraints.end(), constraint) == m_constraints.end())
+    {
         return;
-
-    if (m_joltSystem && constraint->GetJoltConstraint())
-    {
-        m_joltSystem->RemoveConstraint(constraint->GetJoltConstraint());
-        constraint->DetachFromJolt();
     }
-
-    auto it = std::find(m_constraints.begin(), m_constraints.end(), constraint);
-    if (it != m_constraints.end())
-    {
-        m_constraints.erase(it);
-    }
+    std::erase_if(m_constraints,
+                  [&](const auto& joint)
+                  {
+                      if (!joint ||
+                          (joint != constraint && joint->m_driverA != constraint && joint->m_driverB != constraint))
+                      {
+                          return false;
+                      }
+                      if (m_joltSystem && joint->GetJoltConstraint())
+                      {
+                          m_joltSystem->RemoveConstraint(joint->GetJoltConstraint());
+                      }
+                      joint->DetachFromJolt();
+                      return true;
+                  });
 }

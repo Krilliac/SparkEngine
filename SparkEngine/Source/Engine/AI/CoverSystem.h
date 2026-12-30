@@ -101,7 +101,7 @@ namespace Spark::AI
         /**
          * @brief Manually register a cover point.
          * @param point The cover point to add (id is assigned automatically).
-         * @return The assigned cover point ID.
+         * @return The assigned cover point ID, or zero for invalid geometry or exhausted IDs.
          */
         uint32_t RegisterCoverPoint(const CoverPoint& point);
 
@@ -145,8 +145,9 @@ namespace Spark::AI
         CoverSystem(const CoverSystem&) = delete;
         CoverSystem& operator=(const CoverSystem&) = delete;
 
-        /** @brief Compute squared distance between two positions. */
-        static float DistanceSquared(const XMFLOAT3& a, const XMFLOAT3& b);
+        /// Visit each qualifying point once, even for searches spanning the full coordinate range.
+        template <class Visitor>
+        void VisitCover(const XMFLOAT3& position, const XMFLOAT3& threatDir, float radius, Visitor visit) const;
 
         /**
          * @brief Check if a cover point's normal faces away from the threat.
@@ -180,7 +181,7 @@ namespace Spark::AI
             }
         };
 
-        static BucketKey ToBucket(const XMFLOAT3& pos);
+        static BucketKey ToBucket(double x, double z);
 
         /// Spatial index: bucket -> list of cover point IDs.
         std::unordered_map<BucketKey, std::vector<uint32_t>, BucketHash> m_buckets;

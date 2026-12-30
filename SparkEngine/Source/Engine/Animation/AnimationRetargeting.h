@@ -21,7 +21,11 @@
 #include "../../Core/Platform.h"
 #include "../../Utils/Validate.h"
 #include "Skeleton.h"
+#include "PoseValidation.h"
 
+#include <cctype>
+#include <cstring>
+#include <limits>
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -234,47 +238,56 @@ namespace Spark::Animation
             RetargetedPose result;
             result.localTransforms.resize(target.bones.size());
 
-            // Initialize all bones to target bind pose
+            // Preserve the target bind translation for missing or invalid source channels.
             for (size_t i = 0; i < target.bones.size(); ++i)
             {
-                result.localTransforms[i].position = {target.bones[i].localBindPose.m[3][0],
-                                                      target.bones[i].localBindPose.m[3][1],
-                                                      target.bones[i].localBindPose.m[3][2]};
-                result.localTransforms[i].rotation = {0.0f, 0.0f, 0.0f, 1.0f};
-                result.localTransforms[i].scale = {1.0f, 1.0f, 1.0f};
+                const auto& m = target.bones[i].localBindPose.m;
+                const XMFLOAT3 position{m[3][0], m[3][1], m[3][2]};
+                if (PoseValidation::IsFinite(position))
+                {
+                    result.localTransforms[i].position = position;
+                }
             }
 
-            // Apply source animation to mapped bones
-            for (const auto& [srcIdx, tgtIdx] : mapping.GetMapping())
+            const double ratio = static_cast<double>(EstimateSkeletonHeight(target)) / EstimateSkeletonHeight(source);
+            // Alias mappings are resolved in source order. A bad channel cannot consume a target slot.
+            std::vector<bool> written(target.bones.size(), false);
+            const size_t count = std::min(sourceTransforms.size(), source.bones.size());
+            for (size_t i = 0; i < count && i <= static_cast<size_t>((std::numeric_limits<int>::max)()); ++i)
             {
-                if (srcIdx < 0 || srcIdx >= static_cast<int>(sourceTransforms.size()))
-                    continue;
-                if (tgtIdx < 0 || tgtIdx >= static_cast<int>(target.bones.size()))
-                    continue;
-
-                const auto& srcTransform = sourceTransforms[static_cast<size_t>(srcIdx)];
-
-                // Copy rotation directly (rotations transfer between different proportioned skeletons)
-                result.localTransforms[static_cast<size_t>(tgtIdx)].rotation = srcTransform.rotation;
-
-                // For position: only transfer root bone position directly.
-                // For other bones, keep target bind pose position (different skeleton proportions).
-                if (source.bones[static_cast<size_t>(srcIdx)].parentIndex < 0)
+                const int mapped = mapping.GetTargetBone(static_cast<int>(i));
+                if (mapped < 0)
                 {
-                    // Root bone: transfer position with height scaling
-                    float srcHeight = EstimateSkeletonHeight(source);
-                    float tgtHeight = EstimateSkeletonHeight(target);
-                    float heightRatio = (srcHeight > 0.01f) ? tgtHeight / srcHeight : 1.0f;
-
-                    result.localTransforms[static_cast<size_t>(tgtIdx)].position = {
-                        srcTransform.position.x * heightRatio, srcTransform.position.y * heightRatio,
-                        srcTransform.position.z * heightRatio};
+                    continue;
                 }
-
-                // Transfer scale
-                result.localTransforms[static_cast<size_t>(tgtIdx)].scale = srcTransform.scale;
-
-                result.mappedBones++;
+                const size_t dest = static_cast<size_t>(mapped);
+                if (dest >= written.size() || written[dest])
+                {
+                    continue;
+                }
+                auto pose = sourceTransforms[i];
+                if (!PoseValidation::IsFinite(pose.scale) || !PoseValidation::Normalize(pose.rotation))
+                {
+                    continue;
+                }
+                if (source.bones[i].parentIndex < 0)
+                {
+                    const double x = pose.position.x * ratio, y = pose.position.y * ratio, z = pose.position.z * ratio;
+                    constexpr double limit = (std::numeric_limits<float>::max)();
+                    if (!PoseValidation::IsFinite(pose.position) || std::abs(x) > limit || std::abs(y) > limit ||
+                        std::abs(z) > limit)
+                    {
+                        continue;
+                    }
+                    pose.position = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
+                }
+                else
+                {
+                    pose.position = result.localTransforms[dest].position;
+                }
+                result.localTransforms[dest] = pose;
+                written[dest] = true;
+                ++result.mappedBones;
             }
 
             result.unmappedBones = static_cast<int>(target.bones.size()) - result.mappedBones;
@@ -297,8 +310,10 @@ namespace Spark::Animation
             {
                 // Use the offset matrix translation as approximate world position
                 float y = std::abs(bone.offsetMatrix.m[3][1]);
-                if (y > maxY)
+                if (std::isfinite(y) && y > maxY)
+                {
                     maxY = y;
+                }
             }
             return maxY > 0.01f ? maxY : 1.0f;
         }

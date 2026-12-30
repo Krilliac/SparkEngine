@@ -391,9 +391,18 @@ TEST(Wave5PublicSdkRts_PresentationStagesCameraGroundAndAllKitAssets)
             kit.insert(fs::path(path).filename().string());
         }
     }
-    const std::set<std::string> expected{
-        "command_center.obj", "command_center_crimson.obj", "barracks.obj",      "barracks_crimson.obj",
-        "rally_flag.obj",     "rally_flag_crimson.obj",     "resource_node.obj", "unit_marker.obj"};
+    const std::set<std::string> expected{"command_center.obj",
+                                         "command_center_crimson.obj",
+                                         "barracks.obj",
+                                         "barracks_crimson.obj",
+                                         "rally_flag.obj",
+                                         "rally_flag_crimson.obj",
+                                         "resource_node.obj",
+                                         "unit_marker.obj",
+                                         "rts_orbital_uplink_citadel.obj",
+                                         "rts_heavy_war_factory.obj",
+                                         "rts_shield_dome_projector.obj",
+                                         "rts_crystal_extractor.obj"};
     EXPECT_TRUE(kit == expected);
     const auto size = game.world.GetEntityCount();
     game.demo.ResizeViewport(1280, 720);

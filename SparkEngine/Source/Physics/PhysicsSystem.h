@@ -711,6 +711,9 @@ class PhysicsSystem
     std::vector<std::shared_ptr<PhysicsBody>> m_bodies;
     std::vector<std::shared_ptr<PhysicsConstraint>> m_constraints;
     std::vector<VehiclePhysics*> m_vehicles;
+    friend class SoftBody;
+    std::vector<SoftBody*> m_softBodies; ///< Non-owning. Created and destroyed on the world owner thread.
+    void DetachSoftBodies();
     std::unordered_map<std::string, std::shared_ptr<PhysicsBody>> m_namedBodies;
 
     /** @brief Maps Jolt BodyID raw values → PhysicsBody for fast collision lookups. */

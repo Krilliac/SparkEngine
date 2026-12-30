@@ -1,9 +1,20 @@
 # MMOStarter asset provenance
 
 `mmo_starter_atlas.png` is repository-original generated artwork with Azure and Ember characters, a capture beacon,
-bot/network markers, faction UI, respawn visuals, banners, and materials. The reflected frontier scene uses the authored
-`astra`, `training_bot`, `capture_beacon`, and `frontier_relay` OBJ/MTL sets plus the built-in ground primitive. No
-third-party content is bundled; `manifest.json` records every shipped asset and SHA-256.
+bot/network markers, faction UI, respawn visuals, banners, and materials. The original four OBJ and MTL pairs remain available. The active scene and tour use
+`Models/Lumenreach/` with local Wavefront material libraries. `manifest.json` records the origin and SHA-256 of each asset.
+
+## Lumenreach
+
+The characters, drone, capture pedestal and transport discs are original Blender assets. The guild market
+incorporates the SparkEngine MMO kit waystone, vendor stall, quest board, plaza lamp and herald pavilion.
+The Survey Outpost uses an unmodified copy of the kit waystone. The Aether Gate extends the kit portal with
+a starfield disc and crystal ornaments. `Materials/aurora.json` supplies one atlas for the sky, portal and rim
+swatches. The portal disc and its frame share a transform.
+
+`Materials/royal_court.json` maps generated colour and normal textures across the 52-metre ground plane.
+The paving contains static contact shading for the architecture. The authored RGB tints are neutral so the
+material palette remains intact when the scene is saved and reloaded.
 
 ## Normalized sprite sheet
 

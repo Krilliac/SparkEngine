@@ -129,6 +129,11 @@ namespace Spark
             {
                 if (!f.serialized)
                     continue;
+                // Preserve the exact v1 schema of untinted scenes, including recovery snapshots.
+                if (IsMeshTint(typeName, f) && HasIdentityTint(*static_cast<const MeshRenderer*>(comp)))
+                {
+                    continue;
+                }
                 switch (f.type)
                 {
                 case FieldType::Bool:
@@ -559,7 +564,7 @@ namespace Spark
                                             : (fields.contains(f.fieldName) ? &fields[f.fieldName] : nullptr);
                             if (!fieldValue)
                             {
-                                if (strictRecovery && IsRoundTrippableField(f))
+                                if (strictRecovery && IsRoundTrippableField(f) && !IsMeshTint(type, f))
                                 {
                                     return Reject(error,
                                                   std::format("{} is missing field '{}.{}'",
@@ -567,8 +572,8 @@ namespace Spark
                                 }
                                 continue;
                             }
-                            // The writer emits every round-trippable field of a
-                            // current document as a string. A present field of the
+                            // The writer encodes round-trippable fields of a
+                            // current document as strings. A present field of the
                             // wrong type, or one that does not parse, is damage:
                             // reject it (in every mode) so LoadWorld recovers the
                             // .bak image instead of installing a default that the
@@ -588,7 +593,14 @@ namespace Spark
                                 }
                                 continue;
                             }
-                            if (!SetFieldFromString(comp, f, JsonFieldValueToString(*fieldValue)) && rejectBadField)
+                            std::string value = JsonFieldValueToString(*fieldValue);
+                            // Authored template scenes use RGB. Only this field has implicit opaque alpha.
+                            // The normal Vector4 parser still checks delimiters, finiteness and trailing data.
+                            if (IsMeshTint(type, f) && std::count(value.begin(), value.end(), ',') == 2)
+                            {
+                                value += ",1";
+                            }
+                            if (!SetFieldFromString(comp, f, value) && rejectBadField)
                             {
                                 return Reject(error, std::format("{} field '{}.{}' value {} could not be applied",
                                                                  DescribeEntity(entityIndex - 1, ent), type,

@@ -6,6 +6,7 @@
  */
 
 #include "PrefabEditorPanel.h"
+#include "../Prefabs/PrefabSelectionDiff.h"
 #include "../Core/EditorIcons.h"
 #include "Utils/LogMacros.h"
 #include "../../../SparkEngine/Source/Utils/Validate.h"
@@ -19,8 +20,8 @@
 namespace SparkEditor
 {
 
-    PrefabEditorPanel::PrefabEditorPanel(PrefabManager* prefabManager)
-        : EditorPanel("Prefab Editor", "PrefabEditor"), m_prefabManager(prefabManager)
+    PrefabEditorPanel::PrefabEditorPanel(PrefabManager* prefabManager, EditorDocument* document)
+        : EditorPanel("Prefab Editor", "PrefabEditor"), m_prefabManager(prefabManager), m_document(document)
     {
     }
 
@@ -51,15 +52,17 @@ namespace SparkEditor
         ImGui::Separator();
 
         // Split view: prefab list on left, inspector on right
-        float availWidth = ImGui::GetContentRegionAvail().x;
-        float listWidth = availWidth * 0.35f;
-
-        ImGui::BeginChild("PrefabList", ImVec2(listWidth, 0), true);
+        const float width = ImGui::GetContentRegionAvail().x;
+        const bool stacked = width < Spark::Ui::Px(520.f);
+        const auto listSize =
+            stacked ? ImVec2(0.f, ImGui::GetTextLineHeightWithSpacing() * 5.f) : ImVec2(width * .35f, 0.f);
+        ImGui::BeginChild("PrefabList", listSize, true);
         RenderPrefabList();
         ImGui::EndChild();
-
-        ImGui::SameLine();
-
+        if (!stacked)
+        {
+            ImGui::SameLine();
+        }
         ImGui::BeginChild("PrefabInspector", ImVec2(0, 0), true);
         RenderPrefabInspector();
         ImGui::EndChild();
@@ -104,11 +107,21 @@ namespace SparkEditor
 
     void PrefabEditorPanel::RenderToolbar()
     {
+        const auto fitNext = [](const char* label)
+        {
+            const float required =
+                ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.f + ImGui::GetStyle().ItemSpacing.x;
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            if (ImGui::GetItemRectMax().x + required <= right)
+            {
+                ImGui::SameLine();
+            }
+        };
         if (ImGui::Button(ICON_FA_PLUS " New"))
         {
             m_showCreateDialog = true;
         }
-        ImGui::SameLine();
+        fitNext(ICON_FA_SAVE " Save");
 
         bool hasSelection =
             !m_selectedPrefab.empty() && m_prefabManager && m_prefabManager->GetPrefab(m_selectedPrefab);
@@ -123,7 +136,7 @@ namespace SparkEditor
                                 m_selectedPrefab.c_str());
             }
         }
-        ImGui::SameLine();
+        fitNext(ICON_FA_COPY " Duplicate");
 
         if (ImGui::Button(ICON_FA_COPY " Duplicate"))
         {
@@ -145,7 +158,7 @@ namespace SparkEditor
                 }
             }
         }
-        ImGui::SameLine();
+        fitNext(ICON_FA_CUBE " Instantiate");
 
         if (ImGui::Button(ICON_FA_CUBE " Instantiate"))
         {
@@ -154,7 +167,7 @@ namespace SparkEditor
                 m_prefabManager->InstantiatePrefab(m_selectedPrefab);
             }
         }
-        ImGui::SameLine();
+        fitNext(ICON_FA_TRASH " Delete");
 
         if (Spark::Ui::DangerButton(ICON_FA_TRASH " Delete"))
         {
@@ -169,7 +182,11 @@ namespace SparkEditor
         ImGui::EndDisabled();
 
         // Search filter
-        ImGui::SameLine();
+        if (ImGui::GetItemRectMax().x + Spark::Ui::Px(185.f) <=
+            ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
+        {
+            ImGui::SameLine();
+        }
         char filterBuf[128] = {};
         if (m_searchFilter.size() < sizeof(filterBuf))
         {
@@ -267,6 +284,7 @@ namespace SparkEditor
             Spark::Ui::KeyValue("Path:", "%s", prefab->GetFilePath().c_str());
         }
         ImGui::Spacing();
+        RenderSelectionOverrides(*prefab);
 
         // Component editors. Removal is deferred until after the loop so the
         // vector is not mutated while it is being iterated.
@@ -313,6 +331,57 @@ namespace SparkEditor
         }
     }
 
+    void PrefabEditorPanel::RenderSelectionOverrides(const PrefabAsset& prefab)
+    {
+        if (!m_document || !Spark::Ui::SectionHeader("Selection overrides", ICON_FA_SLIDERS, true))
+        {
+            return;
+        }
+
+        const auto diff = PrefabTools::Compare(*m_document, prefab);
+        if (!diff)
+        {
+            ImGui::TextWrapped("Select one scene entity and a prefab with a transform to compare local values.");
+            return;
+        }
+        ImGui::TextWrapped("Compare %s (#%u) with %s", diff->name.c_str(), static_cast<unsigned>(diff->entity),
+                           prefab.GetName().c_str());
+        if (diff->invalid)
+        {
+            ImGui::TextWrapped("Resolve invalid transform values before reverting.");
+            return;
+        }
+        if (diff->rows.empty())
+        {
+            ImGui::TextWrapped("No local transform overrides.");
+            return;
+        }
+
+        ImGui::TextWrapped("Revert changes only the selected entity. Press Ctrl+Z to undo.");
+        ImGui::PushID(static_cast<int>(diff->entity));
+        ImGui::PushID(prefab.GetName().c_str());
+        for (const auto& row : diff->rows)
+        {
+            const char* label = row.field == PrefabTools::Field::Position   ? "Position"
+                                : row.field == PrefabTools::Field::Rotation ? "Rotation (deg)"
+                                                                            : "Scale";
+            ImGui::Separator();
+            ImGui::TextUnformatted(label);
+            ImGui::TextWrapped("Selected   %.6g, %.6g, %.6g", row.selection.x, row.selection.y, row.selection.z);
+            ImGui::TextWrapped("Prefab     %.6g, %.6g, %.6g", row.source.x, row.source.y, row.source.z);
+            const auto action = std::string("Revert ") + label;
+            if (ImGui::Button(action.c_str()))
+            {
+                if (!PrefabTools::Revert(*m_document, prefab, *diff, row.field))
+                {
+                    ImGui::TextWrapped("The selection changed. Review the latest values.");
+                }
+                break;
+            }
+        }
+        ImGui::PopID();
+        ImGui::PopID();
+    }
     void PrefabEditorPanel::RenderComponentEditor(SerializedComponent& component)
     {
         bool isOpen = Spark::Ui::SectionHeader(component.typeName.c_str());
@@ -339,6 +408,13 @@ namespace SparkEditor
                 for (auto& [name, value] : component.properties)
                 {
                     RenderPropertyEditor(name, value);
+                    if (ImGui::IsItemEdited())
+                    {
+                        if (auto* prefab = m_prefabManager->GetPrefab(m_selectedPrefab))
+                        {
+                            prefab->SetModified(true);
+                        }
+                    }
                 }
                 Spark::Ui::EndPropertyGrid();
             }

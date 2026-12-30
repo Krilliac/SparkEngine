@@ -46,8 +46,10 @@ def stage(name: str, destination: Path) -> None:
     world = json.loads((source / relative).read_text(encoding="utf-8"))
     floor, = (c["fields"] for e in world["entities"] if e["name"] in {"Ground", "Preview Ground"}
               for c in e["components"] if c["type"] == "MeshRenderer")
-    floor["materialPath"] = material
-    floor["baseColorTint"] = "1.000000,1.000000,1.000000"
+    # Keep authored arena markings and capture zones when staging showcase media.
+    if not floor.get("materialPath"):
+        floor["materialPath"] = material
+        floor["baseColorTint"] = "1.000000,1.000000,1.000000"
 
     shutil.copytree(source, destination)
     for path in media:

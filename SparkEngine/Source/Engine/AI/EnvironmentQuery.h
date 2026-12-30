@@ -47,6 +47,12 @@ namespace Spark::AI
         float score = 0.0f;                     ///< Accumulated weighted score from all tests.
         bool filtered = false;                  ///< If true, excluded by a test
         uint32_t sourceEntityId = 0;            ///< Optional entity associated with this point
+
+        bool HasFinitePosition() const
+        {
+            return std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z);
+        }
+        bool IsValid() const { return !filtered && HasFinitePosition() && std::isfinite(score); }
     };
 
     // ============================================================================
@@ -231,11 +237,14 @@ namespace Spark::AI
 
             float baseAngle = std::atan2(m_direction.z, m_direction.x);
 
-            int numDist = std::max(2, m_numPoints / 4);
-            int numAngles = m_numPoints / numDist;
-
+            const int numDist = std::min(m_numPoints, std::max(2, m_numPoints / 4));
+            const int perRing = m_numPoints / numDist;
+            const int remainder = m_numPoints % numDist;
+            items.reserve(static_cast<size_t>(m_numPoints));
             for (int d = 1; d <= numDist; ++d)
             {
+                // Distribute leftover samples over the longer, outer arcs.
+                const int numAngles = perRing + (d > numDist - remainder ? 1 : 0);
                 const float dist = m_distance * (static_cast<float>(d) / static_cast<float>(numDist));
                 for (int a = 0; a < numAngles; ++a)
                 {
@@ -340,7 +349,7 @@ namespace Spark::AI
             const double threatToAgentZ = static_cast<double>(m_agentPos.z) - m_threatPos.z;
             const double lineLen = std::sqrt(threatToAgentX * threatToAgentX + threatToAgentZ * threatToAgentZ);
             if (!std::isfinite(lineLen) || !std::isfinite(threatToItemX) || !std::isfinite(threatToItemZ) ||
-                !std::isfinite(m_coverRadius))
+                !std::isfinite(m_coverRadius) || m_coverRadius < 0.f)
             {
                 return false;
             }
@@ -376,7 +385,7 @@ namespace Spark::AI
         {
         }
 
-        bool Test(const EQSItem& item) const override { return m_predicate(item); }
+        bool Test(const EQSItem& item) const override { return m_predicate && m_predicate(item); }
         std::string GetName() const override { return m_name; }
 
       private:
@@ -499,6 +508,10 @@ namespace Spark::AI
 
         float Score(const EQSItem& item) const override
         {
+            if (!m_scoreFn)
+            {
+                return std::numeric_limits<float>::quiet_NaN();
+            }
             const float score = m_scoreFn(item);
             return std::isfinite(score) ? std::clamp(score, 0.0f, 1.0f) : score;
         }
@@ -522,8 +535,7 @@ namespace Spark::AI
 
         bool HasValidItem() const
         {
-            return std::any_of(items.begin(), items.end(),
-                               [](const EQSItem& i) { return !i.filtered && std::isfinite(i.score); });
+            return std::any_of(items.begin(), items.end(), [](const EQSItem& i) { return i.IsValid(); });
         }
 
         EQSItem GetBestItem() const
@@ -533,7 +545,7 @@ namespace Spark::AI
             best.score = -1.0f;
             for (const auto& item : items)
             {
-                if (!item.filtered && std::isfinite(item.score) && item.score > best.score)
+                if (item.IsValid() && (best.filtered || item.score > best.score))
                 {
                     best = item;
                 }
@@ -550,12 +562,14 @@ namespace Spark::AI
             }
             for (const auto& item : items)
             {
-                if (!item.filtered && std::isfinite(item.score))
+                if (item.IsValid())
                 {
                     valid.push_back(item);
                 }
             }
-            std::sort(valid.begin(), valid.end(), [](const EQSItem& a, const EQSItem& b) { return a.score > b.score; });
+            // Equal scores retain generator order, matching GetBestItem.
+            std::stable_sort(valid.begin(), valid.end(),
+                             [](const EQSItem& a, const EQSItem& b) { return a.score > b.score; });
             if (valid.size() > static_cast<size_t>(count))
             {
                 valid.resize(static_cast<size_t>(count));
@@ -592,6 +606,10 @@ namespace Spark::AI
             // 1. Generate candidate positions
             for (const auto& gen : m_generators)
             {
+                if (!gen)
+                {
+                    return {};
+                }
                 auto items = gen->Generate();
                 if (items.size() > EQSGenerator::kMaxCandidates - result.items.size())
                 {
@@ -604,14 +622,15 @@ namespace Spark::AI
             // 2. Run tests — filter out invalid positions
             for (auto& item : result.items)
             {
-                if (item.filtered)
+                if (item.filtered || !item.HasFinitePosition())
                 {
+                    item.filtered = true;
                     continue;
                 }
 
                 for (const auto& test : m_tests)
                 {
-                    if (!test->Test(item))
+                    if (!test || !test->Test(item))
                     {
                         item.filtered = true;
                         break; // Early-out on first failed test
@@ -623,6 +642,10 @@ namespace Spark::AI
             double totalWeight = 0.0;
             for (const auto& scorer : m_scorers)
             {
+                if (!scorer)
+                {
+                    return {};
+                }
                 if (std::isfinite(scorer->GetWeight()))
                 {
                     totalWeight += scorer->GetWeight();

@@ -515,6 +515,16 @@ namespace Spark::Ui
 
     bool ClearableSearchField(const char* id, char* buf, std::size_t bufSize, const char* hint)
     {
+        return ClearableSearchField(id, buf, bufSize, hint, nullptr);
+    }
+
+    bool ClearableSearchField(const char* id, char* buf, std::size_t bufSize, const char* hint,
+                              SearchFieldNavigation* navigation)
+    {
+        if (navigation)
+        {
+            *navigation = {};
+        }
         if (buf == nullptr || bufSize == 0)
         {
             return false;
@@ -526,13 +536,40 @@ namespace Spark::Ui
         char hintText[160];
         JoinIconLabel(hintText, sizeof(hintText), Glyph::kMagnifyingGlass, hint);
         ImGui::SetNextItemWidth(showClear ? -(side + gap) : -FLT_MIN);
-        bool changed =
-            ImGui::InputTextWithHint("##search", hintText, buf, bufSize, ImGuiInputTextFlags_EscapeClearsAll);
+        ImGuiInputTextFlags flags = ImGuiInputTextFlags_EscapeClearsAll;
+        ImGuiInputTextCallback callback = nullptr;
+        if (navigation)
+        {
+            // CallbackHistory makes a single-line editor own both arrow keys during native navigation.
+            flags |= ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_EnterReturnsTrue;
+            callback = [](ImGuiInputTextCallbackData* data)
+            {
+                if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory)
+                {
+                    static_cast<SearchFieldNavigation*>(data->UserData)->history = data->EventKey;
+                }
+                return 0;
+            };
+        }
+        const bool result = ImGui::InputTextWithHint("##search", hintText, buf, bufSize, flags, callback, navigation);
+        bool changed = result;
+        if (navigation)
+        {
+            // Enter can deactivate the input in this frame. Sample the editor before drawing the clear button.
+            navigation->active = ImGui::IsItemActive();
+            navigation->submitted = result;
+            changed = ImGui::IsItemEdited();
+        }
         if (showClear)
         {
             ImGui::SameLine(0.0f, gap);
             if (IconButton("##clear", Glyph::kXmark, "Clear filter (Esc)"))
             {
+                if (navigation)
+                {
+                    *navigation = {};
+                    navigation->cleared = true;
+                }
                 buf[0] = '\0';
                 changed = true;
             }

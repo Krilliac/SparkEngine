@@ -26,6 +26,45 @@ namespace MMO
     {
         using namespace Spark::Ui::Sdk;
 
+        float LoginPx(float logical)
+        {
+            if (const auto* block = Runtime(); block && block->scale > 0.0f)
+            {
+                return logical * block->scale;
+            }
+            const auto& style = ImGui::GetStyle();
+            return logical * std::max(0.5f, style.FontScaleMain * style.FontScaleDpi);
+        }
+
+        void PrepareLoginWindow(float width)
+        {
+            const auto* viewport = ImGui::GetMainViewport();
+            const float margin = LoginPx(16.0f);
+            const ImVec2 limit(std::max(1.0f, viewport->WorkSize.x - margin * 2.0f),
+                               std::max(1.0f, viewport->WorkSize.y - margin * 2.0f));
+            const float constrained = std::min(limit.x, LoginPx(width));
+            ImGui::SetNextWindowSizeConstraints(ImVec2(constrained, 0.0f), ImVec2(constrained, limit.y));
+            ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        }
+
+        // Flow the next control onto its own row when it no longer fits, including at high DPI.
+        void ContinueLoginRow(const char* label)
+        {
+            const auto& style = ImGui::GetStyle();
+            const float required = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.0f + style.ItemSpacing.x;
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            if (ImGui::GetItemRectMax().x + required <= right)
+            {
+                ImGui::SameLine();
+            }
+        }
+
+        void LoginFieldWidth(const char* caption)
+        {
+            const float label = ImGui::CalcTextSize(caption).x + ImGui::GetStyle().ItemInnerSpacing.x;
+            ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - label));
+        }
+
         ImVec4 LoginText(UiRole role, ImU32 fallback)
         {
             return ImGui::ColorConvertU32ToFloat4(Color(role, fallback));
@@ -580,6 +619,16 @@ namespace MMO
         return deleted;
     }
 
+    bool MMOLoginUI::RenderPreWorldFrame()
+    {
+        if (m_state == LoginUIState::InGame)
+        {
+            return false;
+        }
+        RenderUI();
+        return true;
+    }
+
     void MMOLoginUI::RenderUI()
     {
 #ifdef SPARK_HAS_IMGUI
@@ -606,8 +655,7 @@ namespace MMO
     void MMOLoginUI::RenderLoginScreen()
     {
 #ifdef SPARK_HAS_IMGUI
-        ImGui::SetNextWindowSize(ImVec2(400, 320), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+        PrepareLoginWindow(400.0f);
 
         ImGui::Begin("Spark MMO - Login", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize);
@@ -627,15 +675,15 @@ namespace MMO
             ImGui::Spacing();
         }
 
-        ImGui::SetNextItemWidth(250);
+        LoginFieldWidth("Username");
         ImGui::InputText("Username", m_loginUsername, sizeof(m_loginUsername));
 
-        ImGui::SetNextItemWidth(250);
+        LoginFieldWidth("Password");
         ImGui::InputText("Password", m_loginPassword.data(), m_loginPassword.capacity(), ImGuiInputTextFlags_Password);
 
         if (m_isRegistering)
         {
-            ImGui::SetNextItemWidth(250);
+            LoginFieldWidth("Email (optional)");
             ImGui::InputText("Email (optional)", m_registerEmail, sizeof(m_registerEmail));
         }
 
@@ -654,15 +702,15 @@ namespace MMO
 
         if (m_isRegistering)
         {
-            if (ImGui::Button("Register", ImVec2(120, 30)))
+            if (ImGui::Button("Register"))
             {
                 // The view is borrowed only for this synchronous call. The
                 // scope guard clears the entire UI buffer on every exit path.
                 const auto clearPassword = m_loginPassword.ClearOnScopeExit();
                 SubmitRegister(m_loginUsername, m_loginPassword.View(), m_registerEmail);
             }
-            ImGui::SameLine();
-            if (ImGui::Button("Back to Login", ImVec2(120, 30)))
+            ContinueLoginRow("Back to Login");
+            if (ImGui::Button("Back to Login"))
             {
                 m_loginPassword.Clear();
                 m_isRegistering = false;
@@ -671,15 +719,15 @@ namespace MMO
         }
         else
         {
-            if (ImGui::Button("Login", ImVec2(120, 30)))
+            if (ImGui::Button("Login"))
             {
                 // AccountSystem accepts a non-owning view, so submitting does
                 // not manufacture a heap string containing the password.
                 const auto clearPassword = m_loginPassword.ClearOnScopeExit();
                 SubmitLogin(m_loginUsername, m_loginPassword.View());
             }
-            ImGui::SameLine();
-            if (ImGui::Button("Create Account", ImVec2(120, 30)))
+            ContinueLoginRow("Create Account");
+            if (ImGui::Button("Create Account"))
             {
                 m_loginPassword.Clear();
                 m_isRegistering = true;
@@ -688,6 +736,14 @@ namespace MMO
             }
         }
 
+        if (m_state == LoginUIState::Login && !m_isRegistering && m_pendingGateOperation == 0 && !IsClientNetworkRole())
+        {
+            ImGui::Separator();
+            if (ImGui::Button("Quick Enter Demo World"))
+            {
+                SetState(LoginUIState::InGame);
+            }
+        }
         ImGui::End();
 #endif
     }
@@ -700,8 +756,7 @@ namespace MMO
             return;
         }
 
-        ImGui::SetNextWindowSize(ImVec2(500, 450), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+        PrepareLoginWindow(500.0f);
 
         ImGui::Begin("Spark MMO - Character Select", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
@@ -730,7 +785,7 @@ namespace MMO
                 std::string label = ch.name + " - Lv" + std::to_string(ch.level) + " " +
                                     (raceDef ? raceDef->name : "?") + " " + (classDef ? classDef->name : "?");
 
-                if (ImGui::Selectable(label.c_str(), selected, 0, ImVec2(0, 40)))
+                if (ImGui::Selectable(label.c_str(), selected, 0, ImVec2(0.0f, ImGui::GetFrameHeight())))
                 {
                     m_selectedCharIndex = i;
                     m_confirmDelete = false;
@@ -738,9 +793,10 @@ namespace MMO
 
                 if (selected)
                 {
-                    ImGui::SameLine(ImGui::GetWindowWidth() - 160);
+                    ImGui::Indent();
                     ImGui::TextColored(LoginText(UiRole::Info, ImGui::GetColorU32(ImGuiCol_TextLink)), "@ %s",
                                        ch.areaName.c_str());
+                    ImGui::Unindent();
                 }
             }
         }
@@ -754,15 +810,15 @@ namespace MMO
 
         if (hasSelection)
         {
-            if (ImGui::Button("Enter World", ImVec2(130, 35)))
+            if (ImGui::Button("Enter World"))
             {
                 const auto& ch = characters[m_selectedCharIndex];
                 SubmitEnterWorld(ch.characterId, ch.name);
             }
-            ImGui::SameLine();
+            ContinueLoginRow("Create New");
         }
 
-        if (ImGui::Button("Create New", ImVec2(110, 35)))
+        if (ImGui::Button("Create New"))
         {
             m_state = LoginUIState::CharacterCreate;
             std::memset(m_createName, 0, sizeof(m_createName));
@@ -779,10 +835,10 @@ namespace MMO
 
         if (hasSelection)
         {
-            ImGui::SameLine();
+            ContinueLoginRow(m_confirmDelete ? "Confirm?" : "Delete");
             if (!m_confirmDelete)
             {
-                if (ImGui::Button("Delete", ImVec2(80, 35)))
+                if (ImGui::Button("Delete"))
                 {
                     m_confirmDelete = true;
                 }
@@ -791,23 +847,23 @@ namespace MMO
             {
                 ImGui::PushStyleColor(ImGuiCol_Button, Color(UiRole::Error, kFallbackError));
                 ImGui::PushStyleColor(ImGuiCol_Text, Color(UiRole::TextOnAccent, kFallbackTextOnAccent));
-                if (ImGui::Button("Confirm?", ImVec2(80, 35)))
+                if (ImGui::Button("Confirm?"))
                 {
                     const auto& ch = characters[m_selectedCharIndex];
                     SubmitDeleteCharacter(ch.characterId);
                     m_confirmDelete = false;
                 }
                 ImGui::PopStyleColor(2);
-                ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(60, 35)))
+                ContinueLoginRow("Cancel");
+                if (ImGui::Button("Cancel"))
                 {
                     m_confirmDelete = false;
                 }
             }
         }
 
-        ImGui::SameLine(ImGui::GetWindowWidth() - 100);
-        if (ImGui::Button("Logout", ImVec2(80, 35)))
+        ContinueLoginRow("Logout");
+        if (ImGui::Button("Logout"))
         {
             ReturnToLogin();
         }
@@ -824,8 +880,7 @@ namespace MMO
             return;
         }
 
-        ImGui::SetNextWindowSize(ImVec2(550, 550), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+        PrepareLoginWindow(550.0f);
 
         ImGui::Begin("Spark MMO - Character Creation", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
@@ -836,7 +891,7 @@ namespace MMO
 
         // === Name ===
         ImGui::Text("Character Name:");
-        ImGui::SetNextItemWidth(250);
+        LoginFieldWidth("");
         ImGui::InputText("##name", m_createName, sizeof(m_createName));
 
         ImGui::Spacing();
@@ -848,7 +903,7 @@ namespace MMO
         {
             if (i > 0)
             {
-                ImGui::SameLine();
+                ContinueLoginRow(races[i].name.c_str());
             }
             bool selected = (m_selectedRace == i);
             if (selected)
@@ -856,7 +911,7 @@ namespace MMO
                 ImGui::PushStyleColor(ImGuiCol_Button, Color(UiRole::Accent, kFallbackWarning));
                 ImGui::PushStyleColor(ImGuiCol_Text, Color(UiRole::TextOnAccent, kFallbackTextOnAccent));
             }
-            if (ImGui::Button(races[i].name.c_str(), ImVec2(80, 30)))
+            if (ImGui::Button(races[i].name.c_str()))
             {
                 m_selectedRace = i;
                 // Reset class if not valid for new race
@@ -900,7 +955,7 @@ namespace MMO
             }
             if (btnCount > 0)
             {
-                ImGui::SameLine();
+                ContinueLoginRow(classes[i].name.c_str());
             }
             bool selected = (m_selectedClass == i);
             if (selected)
@@ -908,7 +963,7 @@ namespace MMO
                 ImGui::PushStyleColor(ImGuiCol_Button, Color(UiRole::Accent, kFallbackWarning));
                 ImGui::PushStyleColor(ImGuiCol_Text, Color(UiRole::TextOnAccent, kFallbackTextOnAccent));
             }
-            if (ImGui::Button(classes[i].name.c_str(), ImVec2(80, 30)))
+            if (ImGui::Button(classes[i].name.c_str()))
             {
                 m_selectedClass = i;
             }
@@ -976,7 +1031,7 @@ namespace MMO
         }
 
         // === Buttons ===
-        if (ImGui::Button("Create Character", ImVec2(140, 35)))
+        if (ImGui::Button("Create Character"))
         {
             CharacterCreateRequest req;
             req.name = m_createName;
@@ -997,8 +1052,8 @@ namespace MMO
 
             SubmitCreateCharacter(req);
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Back", ImVec2(80, 35)))
+        ContinueLoginRow("Back");
+        if (ImGui::Button("Back"))
         {
             ReturnToCharacterSelect();
         }
@@ -1010,12 +1065,11 @@ namespace MMO
     void MMOLoginUI::RenderEnteringWorldScreen()
     {
 #ifdef SPARK_HAS_IMGUI
-        ImGui::SetNextWindowSize(ImVec2(300, 100), ImGuiCond_Always);
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        PrepareLoginWindow(300.0f);
 
         ImGui::Begin("##entering", nullptr,
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoScrollbar);
+                         ImGuiWindowFlags_AlwaysAutoResize);
 
         ImGui::Spacing();
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize("Entering World...").x) * 0.5f);
@@ -1023,7 +1077,7 @@ namespace MMO
         ImGui::Spacing();
 
         float progress = 1.0f - (m_enterWorldTimer / 2.0f);
-        ImGui::ProgressBar(progress, ImVec2(-1, 20));
+        ImGui::ProgressBar(progress, ImVec2(-1.0f, ImGui::GetFrameHeight()));
 
         ImGui::End();
 

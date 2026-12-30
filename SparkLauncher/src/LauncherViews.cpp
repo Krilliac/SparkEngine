@@ -6,6 +6,7 @@
 #include "LauncherViews.h"
 
 #include "LauncherApp.h"
+#include "LauncherGalleryInput.h"
 #include "LauncherPaths.h"
 
 #include "SparkUI/Brand.h"
@@ -155,72 +156,6 @@ namespace SparkLauncher
                 }
             }
             return build(low);
-        }
-
-        // The search input may own focus while navigating results. Leave name/path editing
-        // and native controls alone, including Enter in a confirmation popup.
-        bool GalleryKeyboard(GalleryNavigation& navigation, std::size_t count, bool searching)
-        {
-            const auto& io = ImGui::GetIO();
-            const GalleryKeyboardContext context{ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows),
-                                                 ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup), searching,
-                                                 io.WantTextInput, ImGui::IsAnyItemActive(),
-                                                 io.KeyCtrl || io.KeyAlt || io.KeyShift || io.KeySuper};
-            if (!CanNavigateGallery(context))
-            {
-                return false;
-            }
-            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
-            {
-                (void)navigation.Apply(GalleryCommand::Up, count);
-            }
-            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))
-            {
-                (void)navigation.Apply(GalleryCommand::Down, count);
-            }
-            // Home/End retain their caret-editing meaning while the search field owns focus.
-            if (!searching && ImGui::IsKeyPressed(ImGuiKey_Home))
-            {
-                (void)navigation.Apply(GalleryCommand::Home, count);
-            }
-            if (!searching && ImGui::IsKeyPressed(ImGuiKey_End))
-            {
-                (void)navigation.Apply(GalleryCommand::End, count);
-            }
-            return (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) &&
-                   navigation.Apply(GalleryCommand::Activate, count);
-        }
-
-        template <std::size_t N>
-        bool GallerySearch(const char* id, std::array<char, N>& text, GalleryNavigation& navigation, const char* hint)
-        {
-            const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
-                                 !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
-            const auto& io = ImGui::GetIO();
-            if (focused && io.KeyCtrl && !io.KeyAlt && !io.KeyShift && !io.KeySuper &&
-                ImGui::IsKeyPressed(ImGuiKey_F, false))
-            {
-                (void)navigation.Apply(GalleryCommand::FocusSearch, 0);
-            }
-            ImGui::BeginGroup();
-            if (navigation.focusSearch)
-            {
-                ImGui::SetKeyboardFocusHere();
-                navigation.focusSearch = false;
-            }
-            if (Ui::ClearableSearchField(id, text.data(), text.size(), hint))
-            {
-                navigation.selected = -1;
-            }
-            ImGui::EndGroup();
-            const bool searching = ImGui::IsItemActive() || ImGui::IsItemDeactivated();
-            if (focused && (searching || (!io.WantTextInput && !ImGui::IsAnyItemActive())) &&
-                ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-            {
-                text[0] = '\0';
-                (void)navigation.Apply(GalleryCommand::Cancel, 0);
-            }
-            return searching;
         }
 
         void DrawGalleryCategories(GalleryCategory& category, GalleryNavigation& navigation)
@@ -425,7 +360,7 @@ namespace SparkLauncher
             const ImVec2 max(min.x + width, min.y + height);
 
             ImGui::SetCursorScreenPos(min);
-            const bool pressed = ImGui::InvisibleButton(id, ImVec2(width, height));
+            const bool pressed = ImGui::InvisibleButton(id, ImVec2(width, height), ImGuiButtonFlags_EnableNav);
             const bool hovered = ImGui::IsItemHovered();
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -511,15 +446,15 @@ namespace SparkLauncher
             const std::string shown = EllipsizePath(engineDirectory, width - margin * 2.0f);
             const ImVec2 pathSize(std::max(1.0f, TextWidth(shown)), pathHeight);
             ImGui::SetCursorScreenPos(pathPos);
-            if (ImGui::InvisibleButton("##EngineDirectory", pathSize))
+            if (ImGui::InvisibleButton("##EngineDirectory", pathSize, ImGuiButtonFlags_EnableNav))
             {
                 ImGui::SetClipboardText(engineDirectory.c_str());
             }
             const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort);
             ImGui::GetWindowDrawList()->AddText(pathPos, Ui::Col(Role::TextSecondary), shown.c_str());
-            if (hovered)
+            if (hovered || (ImGui::GetIO().NavVisible && ImGui::IsItemFocused()))
             {
-                ImGui::SetTooltip("%s\nClick to copy the path.", engineDirectory.c_str());
+                ImGui::SetTooltip("%s\nClick or press Enter to copy the path.", engineDirectory.c_str());
             }
         }
 
@@ -670,9 +605,9 @@ namespace SparkLauncher
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap * 0.65f)));
         }
 
-        bool DrawProjectsToolbar(LauncherApp& app)
+        Ui::SearchFieldNavigation DrawProjectsToolbar(LauncherApp& app)
         {
-            bool searching = false;
+            Ui::SearchFieldNavigation search;
             LauncherViewState& state = app.ViewState();
             const float side = IconButtonSide();
             if (ImGui::BeginTable("##ProjectsToolbar", 2,
@@ -682,7 +617,7 @@ namespace SparkLauncher
                 ImGui::TableSetupColumn("refresh", ImGuiTableColumnFlags_WidthFixed, side);
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                searching =
+                search =
                     GallerySearch("##ProjectSearch", state.search, state.projectNavigation, "Search by name or path");
                 ImGui::TableNextColumn();
                 if (Ui::IconButton("##Refresh", Icon::kRotate, "Refresh: re-check which projects still exist"))
@@ -727,7 +662,7 @@ namespace SparkLauncher
                 HoverTooltip("Remove missing project entries from the recent list (files on disk are untouched)");
             }
             ImGui::Dummy(ImVec2(0.0f, Ui::Px(6.0f)));
-            return searching;
+            return search;
         }
 
         /// One two-line project row. Returns what the user asked for (or Kind::None).
@@ -935,7 +870,7 @@ namespace SparkLauncher
                 return;
             }
 
-            const bool searching = DrawProjectsToolbar(app);
+            const auto search = DrawProjectsToolbar(app);
             LauncherViewState& state = app.ViewState();
             const std::string_view filter(state.search.data());
             const std::time_t now = std::time(nullptr);
@@ -952,7 +887,7 @@ namespace SparkLauncher
                 }
             }
             const int previousSelection = state.projectNavigation.selected;
-            if (GalleryKeyboard(state.projectNavigation, visible.size(), searching))
+            if (GalleryKeyboard(state.projectNavigation, visible.size(), search))
             {
                 const auto& project = projects[visible[static_cast<std::size_t>(state.projectNavigation.selected)]];
                 requested.kind = project.valid ? RowAction::Kind::Launch : RowAction::Kind::Locate;
@@ -1015,7 +950,7 @@ namespace SparkLauncher
             // Keyboard target under the card: navigation reaches it and Enter/Space selects. The kit's
             // focus ring (Ui::InstallFocusRing) is drawn just outside it, apart from the selection border.
             ImGui::SetNextItemAllowOverlap();
-            if (ImGui::InvisibleButton("##Select", size))
+            if (ImGui::InvisibleButton("##Select", size, ImGuiButtonFlags_EnableNav))
             {
                 app.SelectTemplate(index);
             }
@@ -1079,8 +1014,8 @@ namespace SparkLauncher
         bool DrawTemplateGrid(LauncherApp& app)
         {
             LauncherViewState& state = app.ViewState();
-            const bool searching = GallerySearch("##TemplateSearch", state.templateSearch, state.templateNavigation,
-                                                 "Search templates, categories or SDK");
+            const auto search = GallerySearch("##TemplateSearch", state.templateSearch, state.templateNavigation,
+                                              "Search templates, categories or SDK");
             DrawGalleryCategories(state.templateCategory, state.templateNavigation);
             DrawGalleryShortcuts("Name project");
             std::vector<int> visible;
@@ -1101,7 +1036,7 @@ namespace SparkLauncher
             const auto selected = std::find(visible.begin(), visible.end(), app.SelectedTemplate());
             nav.selected = selected == visible.end() ? 0 : static_cast<int>(selected - visible.begin());
             const int previousSelection = nav.selected;
-            if (GalleryKeyboard(nav, visible.size(), searching))
+            if (GalleryKeyboard(nav, visible.size(), search))
             {
                 state.focusProjectName = true;
             }

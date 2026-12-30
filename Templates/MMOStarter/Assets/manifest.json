@@ -68,10 +68,172 @@
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
       "sha256": "1aade70e1f61cce1cf170695ea19d6ff9ab7caee548dfebcf7ca5815db0c8963"
+    },
+    {
+      "path": "Materials/aurora.json",
+      "kind": "scene material descriptor",
+      "origin": "SparkEngine Lumenreach, generated sky and portal atlas from surface_production.py",
+      "sha256": "a0d4e9f646656d15cd755e281002498e2dad7c67c9be72a39797b043db506488"
+    },
+    {
+      "path": "Materials/royal_court.json",
+      "kind": "scene material descriptor",
+      "origin": "SparkEngine Lumenreach, generated court paving from surface_production.py",
+      "sha256": "32b7dd35c9ca8060092bfd1802d9e56d026631d99db56c082efe49a199a95afb"
+    },
+    {
+      "path": "Models/Lumenreach/aether_gate.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials, derived from MMO kit mmo_grand_aether_portal",
+      "sha256": "fa71bc61f668c8db25fdf7b09a1ac7d88c7ae538751b879fa7c8b1020aaf0bf1"
+    },
+    {
+      "path": "Models/Lumenreach/aether_gate.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials, derived from MMO kit mmo_grand_aether_portal",
+      "sha256": "ec1953e030fc3cd2b358ab2b7f0db3a86ac84317f3983aab85108b7da9e4cd2b"
+    },
+    {
+      "path": "Models/Lumenreach/astra.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "dd62bc0e87b5f54094c107e509db37622c4d284a2921414eae5b6228088331bb"
+    },
+    {
+      "path": "Models/Lumenreach/astra.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "f7726638437d0f95ae3e10892509479a2e5483e37eb8c58f9af0b74e32aedca6"
+    },
+    {
+      "path": "Models/Lumenreach/azure_disc.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "5dec72f62c6c14e4e9856e9fe9ce56d3304286b4b906889cb46d07494b4a8f34"
+    },
+    {
+      "path": "Models/Lumenreach/azure_disc.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "ea01ec9a0273b55f2dab5182f96b79b226ccd2e78ad76efb71d513c205d4ec9b"
+    },
+    {
+      "path": "Models/Lumenreach/capture_beacon.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "d738e46776e3210a6066efa0268ccf7ae81a9e3fd6a69e843e74ea1d83d659d9"
+    },
+    {
+      "path": "Models/Lumenreach/capture_beacon.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "58c3008a1ac5e9ea7af0c0a8f3525b134262b718633a00435380e9c98a35542d"
+    },
+    {
+      "path": "Models/Lumenreach/ember_disc.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "4fb97d808903ff9d0935a58313a3bcf5e9e7e90c80c013d89f0900a87f81346b"
+    },
+    {
+      "path": "Models/Lumenreach/ember_disc.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "e0c0c5a9e9fbd6f477274d5c406b049bdb1d012c03ad991fee776f8688235ca8"
+    },
+    {
+      "path": "Models/Lumenreach/guild_market.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials, derived in part from MMO kit guild_waystone, vendor_stall, quest_board, plaza_lamp and mmo_guild_herald_pavilion",
+      "sha256": "64ab38d2528ba5cedd59d5744869a0d10e66696d9ce0b0737afb2090ad93db3a"
+    },
+    {
+      "path": "Models/Lumenreach/guild_market.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials, derived in part from MMO kit guild_waystone, vendor_stall, quest_board, plaza_lamp and mmo_guild_herald_pavilion",
+      "sha256": "eb2bd39a2d43fb8f7e4b5603f5e9000e9cc340dcb79fe591b90807e542e7149e"
+    },
+    {
+      "path": "Models/Lumenreach/guild_warden.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "1be78b9ca781deac44dc9179eef5f236f6838ade29ff35f1b7f8f5267a251336"
+    },
+    {
+      "path": "Models/Lumenreach/guild_warden.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "f087784848a0ab9d2b79b67004da1883071013caab5cefa53c71732afccf0cb8"
+    },
+    {
+      "path": "Models/Lumenreach/guild_waystone.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine MMO kit, byte-identical copy of Assets/Models/MMO/Kit/guild_waystone.mtl",
+      "sha256": "fe883ef728fc59ef46f6303aa0b8acb6132f0efcff221418e597241c5ce9f27f"
+    },
+    {
+      "path": "Models/Lumenreach/guild_waystone.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine MMO kit, byte-identical copy of Assets/Models/MMO/Kit/guild_waystone.obj",
+      "sha256": "c4a68ad9b585f69e6ff68e051f074a9ad8af7ac975fb976b4f9196b506e125d7"
+    },
+    {
+      "path": "Models/Lumenreach/northern_sky.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "cc5f1693c7d0368e389cf4560c1c66c653d9c2eea01d40d13468c36330faceb6"
+    },
+    {
+      "path": "Models/Lumenreach/northern_sky.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "bac732f3e76e2b0632cae845495f6cd1f17d8f126735934347120725f0574a4d"
+    },
+    {
+      "path": "Models/Lumenreach/outrider.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "1a1a7b0d5b665321ab41d9a61f8df6d25761ad2081666c9f76c0b682931865f3"
+    },
+    {
+      "path": "Models/Lumenreach/outrider.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "25d1a04dac6c788c3cebfbc8b52e33a2b342884322f3432f31b52682598617a2"
+    },
+    {
+      "path": "Models/Lumenreach/training_bot.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "39594be9f41f8206c042e954e7d55bf4260b97aeda795fa69832fbb90276d162"
+    },
+    {
+      "path": "Models/Lumenreach/training_bot.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine Lumenreach, Blender 5.2.1 LTS geometry and materials",
+      "sha256": "6930e6ce621deb46fa080cc9d14663b379510a615e4de1236f79d32428045ef3"
+    },
+    {
+      "path": "Textures/Lumenreach/aurora.png",
+      "kind": "scene texture",
+      "origin": "SparkEngine Lumenreach, generated sky and portal atlas from surface_production.py",
+      "sha256": "b115a5b624cd81b40ef79f45edb3f8261ff9bda1ba0c0f6e9b8cd3dd1dc73529"
+    },
+    {
+      "path": "Textures/Lumenreach/royal_court.png",
+      "kind": "scene texture",
+      "origin": "SparkEngine Lumenreach, generated court paving from surface_production.py",
+      "sha256": "a97930a333b88b88f28962e610da2416e73b1610f6812e99d8380a0b2635d758"
+    },
+    {
+      "path": "Textures/Lumenreach/royal_court_n.png",
+      "kind": "scene texture",
+      "origin": "SparkEngine Lumenreach, generated court paving from surface_production.py",
+      "sha256": "fd67442f35d70cc60705dce1672858952e2dcf0583c366e06835c7ea97c4f686"
     }
   ],
   "enginePrimitives": [
     "__spark_primitive_ground__.obj"
   ],
-  "notes": "The reflected scene uses repository-original authored OBJ/MTL models; the built-in ground primitive remains for the world floor, and the atlas provides complementary UI and sprite art."
+  "notes": "Lumenreach uses the local royal court material on the ground primitive. The gate and the sky share one atlas. Original model sets, the atlas and the HUD sheet remain available."
 }

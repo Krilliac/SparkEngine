@@ -370,17 +370,25 @@ namespace Racing
 
     void RacingHUDSystem::RenderDebugUI()
     {
+        RenderWithDiagnostics({});
+    }
+
+    void RacingHUDSystem::RenderWithDiagnostics(const std::function<void()>& drawDiagnostics)
+    {
 #ifdef SPARK_HAS_IMGUI
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (vp)
         {
             ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + RacingPx(16.0f), vp->WorkPos.y + RacingPx(16.0f)),
                                     ImGuiCond_FirstUseEver);
-            const ImVec2 initSz(RacingPx(260.0f), RacingPx(470.0f));
+            const ImVec2 available(std::max(1.0f, vp->WorkSize.x - RacingPx(32.0f)),
+                                   std::max(1.0f, vp->WorkSize.y - RacingPx(32.0f)));
+            ImGui::SetNextWindowSizeConstraints(ImVec2(), available);
+            const ImVec2 initSz(std::min(RacingPx(300.0f), available.x), std::min(RacingPx(540.0f), available.y));
             ImGui::SetNextWindowSize(initSz, ImGuiCond_FirstUseEver);
         }
 
-        if (!ImGui::Begin("Racing Cockpit Telemetry HUD"))
+        if (!ImGui::Begin("Racing Cockpit Telemetry HUD", nullptr, ImGuiWindowFlags_HorizontalScrollbar))
         {
             ImGui::End();
             return;
@@ -409,7 +417,15 @@ namespace Racing
             ImGui::Checkbox("Show Standings", &m_showStandings);
         }
 
+        if (drawDiagnostics && ImGui::CollapsingHeader("Subsystem Diagnostics"))
+        {
+            ImGui::PushID("RacingDiagnostics");
+            drawDiagnostics();
+            ImGui::PopID();
+        }
         ImGui::End();
+#else
+        (void)drawDiagnostics;
 #endif
     }
 

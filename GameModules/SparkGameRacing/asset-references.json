@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
   "module": "SparkGameRacing",
-  "description": "Every asset path SparkGameRacing source names (the Blender Circuit Racing kit under Models/Racing/Kit, placed on the active track by RacingTrackSystem::PlaceTrackKit, music tracks in RacingEngineSystems), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. The racing-blender-kit and module-music-composer rules and their Assets/assets.integrity.json entries are added by the asset-integrity integrator. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
+  "description": "RacingTrackSystem places the track kit and display cars. RacingVehicleSystem uses the Vesper body and canopy for the active roster. RacingEngineSystems references the music. Each source asset is bound to its SHA-256 and a rule in tools/asset-integrity/provenance.json.",
   "references": [
     {
       "path": "Assets/Audio/Racing/Music/countdown.wav",
@@ -110,6 +110,18 @@
       "sha256": "2788682bcb86cb4f9f52063c49bab38dd59e11834a66e100064f1567376b4153",
       "kind": "trackside tyre stack prop mesh (OBJ + MTL)",
       "provenanceRule": "racing-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Racing/Vesper/vesper_body.obj",
+      "sha256": "642bd771d47132b197786be4090a26eba768c09f3172253b6d2d68311271a202",
+      "kind": "playable racing body mesh (OBJ + MTL)",
+      "provenanceRule": "racing-vesper"
+    },
+    {
+      "path": "Assets/Models/Racing/Vesper/vesper_cabin.obj",
+      "sha256": "e45d397b88f6a24fbce842954a9f58111e925aacc78d79141faf46ac749491bf",
+      "kind": "playable racing cabin mesh (OBJ + MTL)",
+      "provenanceRule": "racing-vesper"
     }
   ]
 }

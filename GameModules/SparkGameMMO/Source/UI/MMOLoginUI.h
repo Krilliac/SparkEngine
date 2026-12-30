@@ -63,6 +63,8 @@ namespace MMO
         void Update(float deltaTime);
         void Shutdown();
         void RenderUI();
+        /// True if this frame belongs to a login screen, even if a button just entered the world.
+        [[nodiscard]] bool RenderPreWorldFrame();
 
         void SetEnterWorldCallback(EnterWorldCallback cb) { m_enterWorldCallback = std::move(cb); }
 

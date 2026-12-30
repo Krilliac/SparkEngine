@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "template": "MMOStarter",
+  "title": "Lumenreach",
+  "blender_version": "5.2.1 LTS",
+  "license": {
+    "path": "LICENSE",
+    "sha256": "4d6e814541f2b8fbaef70c44d16a627b24d437e6983b58d90f1c2e00e6d89a45",
+    "name": "Spark Open License 1.0"
+  },
+  "author_script": {
+    "path": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py",
+    "sha256": "fb430794236e7bdcc9c649a445115daad51fa02aa20244b32d3220f5eb8532ec"
+  },
+  "blend": {
+    "path": "Art/Blender/StarterTemplates/MMOStarter/lumenreach.blend",
+    "sha256": "01671cec9b63fc3fbd09ee21c173a9a4d3b2c35a3717a052becfb8d7951bbc97"
+  },
+  "source_files": [
+    {
+      "path": "Art/Blender/StarterTemplates/author_io.py",
+      "sha256": "2207664af19b9acf8bedd86b0a75cf77861fd5fa00cd0f0dfc434fb6e660ef80"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/MMOStarter/champions.py",
+      "sha256": "00b35b06d17ba776d3beaabc648d47c9f276a32e6b43608df9986c8c333cd6e6"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/MMOStarter/market_production.py",
+      "sha256": "92732dae41a7c12070fabab006c2f8a6ef2542b70824e05918c4fb17423346df"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/MMOStarter/shapes.py",
+      "sha256": "5fd702fb0c1db740fdba60c9c1b569359576a1f9155d0df761706284fa6356da"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/MMOStarter/surface_production.py",
+      "sha256": "5760fa11945794d903906a1d1d8b60b03cc64da2d655bb4af7682b9049fa60c5"
+    },
+    {
+      "path": "Art/Blender/StarterTemplates/reexport.py",
+      "sha256": "c28da51f901e04f9783f5e1a786130bbc79de6db2f386f23b36bf7c9fad41ec1"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "Templates/MMOStarter/Scenes/Frontier.sparkscene",
+      "sha256": "bec62bdccc06c3af06b4513f61651a388b2857a5322bbcaa5ad989db28c5dea3",
+      "line_endings": "LF"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/guild_waystone.mtl",
+      "sha256": "fe883ef728fc59ef46f6303aa0b8acb6132f0efcff221418e597241c5ce9f27f"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/guild_waystone.obj",
+      "sha256": "c4a68ad9b585f69e6ff68e051f074a9ad8af7ac975fb976b4f9196b506e125d7"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/mmo_grand_aether_portal.obj",
+      "sha256": "3655e5734ce9b01fa0f17a67484bddcb95d292b553e13174a6eca55f5601777c"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/mmo_guild_herald_pavilion.obj",
+      "sha256": "7a9e8434e6c83a719bfdbdf4e938ed1ddb9e8105d0df310936ae9fa0cf860884"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/plaza_lamp.obj",
+      "sha256": "36336d9c179ed5cea782785519fd32bba6e525f1343a2948efbf8545de2ea912"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/quest_board.obj",
+      "sha256": "9146716839359fb4c638d71fdc87ca3786407769dfd23301dd28d578453541a2"
+    },
+    {
+      "path": "Assets/Models/MMO/Kit/vendor_stall.obj",
+      "sha256": "8624ef089ede795c71f62784658e29b9c6a29809d7d546a032a33444605afa7d"
+    }
+  ],
+  "material_tools": {
+    "python": "3.12.10",
+    "numpy": "2.5.2",
+    "pillow": "12.3.0"
+  },
+  "export_convention": "Y up and +Z forward in Spark. Wavefront triangulation and adjacent material libraries.",
+  "assets": [
+    {
+      "path": "Templates/MMOStarter/Assets/Materials/aurora.json",
+      "sha256": "a0d4e9f646656d15cd755e281002498e2dad7c67c9be72a39797b043db506488",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/surface_production.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Materials/royal_court.json",
+      "sha256": "32b7dd35c9ca8060092bfd1802d9e56d026631d99db56c082efe49a199a95afb",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/surface_production.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/aether_gate.mtl",
+      "sha256": "fa71bc61f668c8db25fdf7b09a1ac7d88c7ae538751b879fa7c8b1020aaf0bf1",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/aether_gate.obj",
+      "sha256": "ec1953e030fc3cd2b358ab2b7f0db3a86ac84317f3983aab85108b7da9e4cd2b",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/astra.mtl",
+      "sha256": "dd62bc0e87b5f54094c107e509db37622c4d284a2921414eae5b6228088331bb",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/astra.obj",
+      "sha256": "f7726638437d0f95ae3e10892509479a2e5483e37eb8c58f9af0b74e32aedca6",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/azure_disc.mtl",
+      "sha256": "5dec72f62c6c14e4e9856e9fe9ce56d3304286b4b906889cb46d07494b4a8f34",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/azure_disc.obj",
+      "sha256": "ea01ec9a0273b55f2dab5182f96b79b226ccd2e78ad76efb71d513c205d4ec9b",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/capture_beacon.mtl",
+      "sha256": "d738e46776e3210a6066efa0268ccf7ae81a9e3fd6a69e843e74ea1d83d659d9",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/capture_beacon.obj",
+      "sha256": "58c3008a1ac5e9ea7af0c0a8f3525b134262b718633a00435380e9c98a35542d",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/ember_disc.mtl",
+      "sha256": "4fb97d808903ff9d0935a58313a3bcf5e9e7e90c80c013d89f0900a87f81346b",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/ember_disc.obj",
+      "sha256": "e0c0c5a9e9fbd6f477274d5c406b049bdb1d012c03ad991fee776f8688235ca8",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/guild_market.mtl",
+      "sha256": "64ab38d2528ba5cedd59d5744869a0d10e66696d9ce0b0737afb2090ad93db3a",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/guild_market.obj",
+      "sha256": "eb2bd39a2d43fb8f7e4b5603f5e9000e9cc340dcb79fe591b90807e542e7149e",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/guild_warden.mtl",
+      "sha256": "1be78b9ca781deac44dc9179eef5f236f6838ade29ff35f1b7f8f5267a251336",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/guild_warden.obj",
+      "sha256": "f087784848a0ab9d2b79b67004da1883071013caab5cefa53c71732afccf0cb8",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/guild_waystone.mtl",
+      "sha256": "fe883ef728fc59ef46f6303aa0b8acb6132f0efcff221418e597241c5ce9f27f",
+      "copy_from": "Assets/Models/MMO/Kit/guild_waystone.mtl"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/guild_waystone.obj",
+      "sha256": "c4a68ad9b585f69e6ff68e051f074a9ad8af7ac975fb976b4f9196b506e125d7",
+      "copy_from": "Assets/Models/MMO/Kit/guild_waystone.obj"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/northern_sky.mtl",
+      "sha256": "cc5f1693c7d0368e389cf4560c1c66c653d9c2eea01d40d13468c36330faceb6",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/northern_sky.obj",
+      "sha256": "bac732f3e76e2b0632cae845495f6cd1f17d8f126735934347120725f0574a4d",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/outrider.mtl",
+      "sha256": "1a1a7b0d5b665321ab41d9a61f8df6d25761ad2081666c9f76c0b682931865f3",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/outrider.obj",
+      "sha256": "25d1a04dac6c788c3cebfbc8b52e33a2b342884322f3432f31b52682598617a2",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/training_bot.mtl",
+      "sha256": "39594be9f41f8206c042e954e7d55bf4260b97aeda795fa69832fbb90276d162",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Models/Lumenreach/training_bot.obj",
+      "sha256": "6930e6ce621deb46fa080cc9d14663b379510a615e4de1236f79d32428045ef3",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/author_revision.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Textures/Lumenreach/aurora.png",
+      "sha256": "b115a5b624cd81b40ef79f45edb3f8261ff9bda1ba0c0f6e9b8cd3dd1dc73529",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/surface_production.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Textures/Lumenreach/royal_court.png",
+      "sha256": "a97930a333b88b88f28962e610da2416e73b1610f6812e99d8380a0b2635d758",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/surface_production.py"
+    },
+    {
+      "path": "Templates/MMOStarter/Assets/Textures/Lumenreach/royal_court_n.png",
+      "sha256": "fd67442f35d70cc60705dce1672858952e2dcf0583c366e06835c7ea97c4f686",
+      "generator": "Art/Blender/StarterTemplates/MMOStarter/surface_production.py"
+    }
+  ]
+}

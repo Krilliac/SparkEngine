@@ -711,8 +711,10 @@ namespace RTS
             ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + RtsPx(16.0f), vp->WorkPos.y + RtsPx(16.0f)),
                                     ImGuiCond_FirstUseEver);
             // Keep the squad visible under the status strip until the player opens the command deck.
-            const float width = std::min(RtsPx(820.0f), vp->WorkSize.x - RtsPx(32.0f));
-            const float height = m_showTacticalMap ? std::min(RtsPx(590.0f), vp->WorkSize.y - RtsPx(32.0f)) : 0.0f;
+            const float width = std::max(1.0f, std::min(RtsPx(820.0f), vp->WorkSize.x - RtsPx(32.0f)));
+            const float limit = std::max(1.0f, vp->WorkSize.y - RtsPx(32.0f));
+            const float height = m_showTacticalMap ? std::min(RtsPx(590.0f), limit) : 0.0f;
+            ImGui::SetNextWindowSizeConstraints(ImVec2(), ImVec2(width, limit));
             ImGui::SetNextWindowSize(ImVec2(width, height));
         }
 
@@ -731,6 +733,8 @@ namespace RTS
             const ImVec4 gasCol = okCol;
 
             // --- Tactical Top Resource & Match Bar ---
+            const float availableWidth = ImGui::GetContentRegionAvail().x;
+            const bool compact = availableWidth < RtsPx(740.0f);
             const auto* resources = m_resources->GetPlayerResources(PLAYER_FACTION);
             if (resources)
             {
@@ -738,11 +742,17 @@ namespace RTS
                 ImGui::TextColored(mineralCol, "MINERALS %d", resources->minerals);
                 ImGui::SameLine();
                 ImGui::TextColored(gasCol, "  |  VESPENE %d", resources->gas);
-                ImGui::SameLine();
+                if (availableWidth >= RtsPx(460.0f))
+                {
+                    ImGui::SameLine();
+                }
                 ImGui::TextColored(supplyBlocked ? errCol : okCol, "  |  SUPPLY %d / %d%s", resources->currentSupply,
                                    resources->maxSupply, supplyBlocked ? " [CAPPED]" : "");
             }
-            ImGui::SameLine();
+            if (resources && !compact)
+            {
+                ImGui::SameLine();
+            }
             const RTSMatchState matchState = m_match->GetMatchState();
             const ImVec4 stateCol = matchState == RTSMatchState::Victory
                                         ? okCol
@@ -762,7 +772,11 @@ namespace RTS
             {
                 m_showTacticalMap = !m_showTacticalMap;
             }
-            ImGui::SameLine();
+            if (!compact)
+            {
+                ImGui::SameLine();
+            }
+            ImGui::PushTextWrapPos();
             ImGui::TextDisabled("1 Workers | 2 Marines | 3 Tanks | M Waypoint | H Hold | S Stop | R Reset");
             if (m_showTacticalMap)
             {
@@ -773,9 +787,16 @@ namespace RTS
             {
                 ImGui::TextColored(warnCol, "Order > %s", m_lastOrderFeedback.c_str());
             }
+            ImGui::PopTextWrapPos();
             ImGui::Separator();
 
-            if (m_showTacticalMap && ImGui::BeginTable("##rts_command_layout", 2, ImGuiTableFlags_SizingStretchProp))
+            if (m_showTacticalMap && compact)
+            {
+                DrawBattlefield();
+                DrawCommandSidebar();
+            }
+            else if (m_showTacticalMap &&
+                     ImGui::BeginTable("##rts_command_layout", 2, ImGuiTableFlags_SizingStretchProp))
             {
                 ImGui::TableSetupColumn("Battlefield", ImGuiTableColumnFlags_WidthStretch, 1.25f);
                 ImGui::TableSetupColumn("CommandDeck", ImGuiTableColumnFlags_WidthStretch, 1.0f);
@@ -788,6 +809,16 @@ namespace RTS
                 DrawCommandSidebar();
 
                 ImGui::EndTable();
+            }
+
+            if (ImGui::CollapsingHeader("Subsystem Diagnostics"))
+            {
+                m_units->RenderDebugUI();
+                m_buildings->RenderDebugUI();
+                m_resources->RenderDebugUI();
+                m_commands->RenderDebugUI();
+                m_fog->RenderDebugUI();
+                m_match->RenderDebugUI();
             }
         }
         ImGui::End();
@@ -805,23 +836,32 @@ namespace RTS
         const ImVec4 warnCol =
             ImGui::ColorConvertU32ToFloat4(Spark::Ui::Sdk::Color(UiRole::Warning, Spark::Ui::Sdk::kFallbackWarning));
 
+        const auto continueRow = [](float width)
+        {
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <= right)
+            {
+                ImGui::SameLine();
+            }
+        };
+
         // --- Quick Control Groups ---
         ImGui::TextColored(accentCol, "CONTROL GROUPS");
         if (ImGui::SmallButton("[1] Workers"))
         {
             SelectUnitType(RTSUnitType::Worker);
         }
-        ImGui::SameLine();
+        continueRow(ImGui::CalcTextSize("[2] Marines").x + ImGui::GetStyle().FramePadding.x * 2.0f);
         if (ImGui::SmallButton("[2] Marines"))
         {
             SelectUnitType(RTSUnitType::Marine);
         }
-        ImGui::SameLine();
+        continueRow(ImGui::CalcTextSize("[3] Tanks").x + ImGui::GetStyle().FramePadding.x * 2.0f);
         if (ImGui::SmallButton("[3] Tanks"))
         {
             SelectUnitType(RTSUnitType::Tank);
         }
-        ImGui::SameLine();
+        continueRow(ImGui::CalcTextSize("All Army").x + ImGui::GetStyle().FramePadding.x * 2.0f);
         if (ImGui::SmallButton("All Army"))
         {
             SelectArmy();
@@ -901,7 +941,8 @@ namespace RTS
 
         // --- 3x3 Tactical Command Card ---
         ImGui::TextColored(accentCol, "COMMAND CARD");
-        const ImVec2 cmdBtnSz(RtsPx(96.0f), RtsPx(26.0f));
+        const float labelWidth = ImGui::CalcTextSize("Attack Center").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        const ImVec2 cmdBtnSz(std::max(RtsPx(96.0f), labelWidth), std::max(RtsPx(26.0f), ImGui::GetFrameHeight()));
         if (ImGui::Button("Advance [M]", cmdBtnSz))
         {
             static constexpr std::array<std::array<float, 2>, 4> waypoints = {
@@ -910,12 +951,12 @@ namespace RTS
             MoveSelection(wp[0], wp[1]);
             ++m_waypointIndex;
         }
-        ImGui::SameLine();
+        continueRow(cmdBtnSz.x);
         if (ImGui::Button("Attack Center", cmdBtnSz))
         {
             AttackMoveSelection(DEMO_MAP_SIZE * 0.68f, DEMO_MAP_SIZE * 0.68f);
         }
-        ImGui::SameLine();
+        continueRow(cmdBtnSz.x);
         if (ImGui::Button("Hold [H]", cmdBtnSz))
         {
             HoldSelection();
@@ -925,12 +966,12 @@ namespace RTS
         {
             StopSelection();
         }
-        ImGui::SameLine();
+        continueRow(cmdBtnSz.x);
         if (ImGui::Button("+ Worker", cmdBtnSz))
         {
             TrainUnit(RTSUnitType::Worker);
         }
-        ImGui::SameLine();
+        continueRow(cmdBtnSz.x);
         if (ImGui::Button("+ Marine", cmdBtnSz))
         {
             TrainMarine();
@@ -940,12 +981,12 @@ namespace RTS
         {
             TrainUnit(RTSUnitType::Tank);
         }
-        ImGui::SameLine();
+        continueRow(cmdBtnSz.x);
         if (ImGui::Button("Rally Base", cmdBtnSz))
         {
             MoveSelection(18.0f, 18.0f);
         }
-        ImGui::SameLine();
+        continueRow(cmdBtnSz.x);
         if (ImGui::Button("Restart [R]", cmdBtnSz))
         {
             Reset();
@@ -1002,7 +1043,7 @@ namespace RTS
     {
 #ifdef SPARK_HAS_IMGUI
         const ImVec2 available = ImGui::GetContentRegionAvail();
-        const float minExtent = RtsPx(280.0f);
+        const float minExtent = std::min(RtsPx(280.0f), std::max(1.0f, available.x));
         const float maxExtent = RtsPx(540.0f);
         const float extent = std::clamp(std::min(available.x, available.y), minExtent, maxExtent);
         const ImVec2 canvasSize(extent, extent);

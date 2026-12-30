@@ -464,9 +464,16 @@ TEST(Wave4PublicSdkA_AllTemplatesSupportConstructionWithoutServices)
         module->OnRender();
         module->OnImGui();
         EXPECT_FALSE(module->SupportsHotReload());
+    }
+    // The service-free update advances the clock. Unloading clears it for the next project.
+    EXPECT_EQ(blank.GetFrameCount(), uint64_t{1});
+    EXPECT_EQ(blank.GetElapsedSeconds(), 0.125f);
+    for (auto* module : modules)
+    {
         module->OnUnload();
     }
-    EXPECT_EQ(blank.GetFrameCount(), uint64_t{1});
+    EXPECT_EQ(blank.GetFrameCount(), uint64_t{0});
+    EXPECT_EQ(blank.GetElapsedSeconds(), 0.0f);
     EXPECT_FALSE(fps.IsTargetUnderCrosshair());
     EXPECT_FALSE(mmo.CanPlay());
     EXPECT_TRUE(arena.GetPlayers().empty());

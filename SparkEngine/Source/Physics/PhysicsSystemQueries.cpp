@@ -227,6 +227,23 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
     if (!body)
         return;
 
+    // ID sequences restart per world. Only an owned handle may touch this world's
+    // constraints, vehicles, ID maps or Jolt bodies, even if the raw ID matches.
+    const auto owned = std::find(m_bodies.begin(), m_bodies.end(), body);
+    if (owned == m_bodies.end())
+    {
+        if (!m_joltSystem && !m_warnedRemoveAfterTeardown)
+        {
+            m_warnedRemoveAfterTeardown = true;
+            SPARK_LOG_WARN(Spark::LogCategory::Physics,
+                           "RemoveBody('%s') called after the Jolt world was destroyed - no-op "
+                           "(caller should release physics bodies before PhysicsSystem::Shutdown; "
+                           "further occurrences suppressed)",
+                           body->GetName().c_str());
+        }
+        return;
+    }
+
     const JPH::BodyID removedBodyID(body->GetJoltBodyID());
     for (auto* vehicle : m_vehicles)
     {
@@ -238,42 +255,42 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
 
     if (m_joltSystem && !removedBodyID.IsInvalid())
     {
+        // Jolt's couplings retain their hinge/slider constraints, but those retain raw body
+        // pointers. Remove dependent couplings before destroying a third (support) body.
+        const auto touches = [removedBodyID](const std::shared_ptr<PhysicsConstraint>& joint)
+        {
+            auto* native = joint ? joint->GetJoltConstraint() : nullptr;
+            if (!native || native->GetType() != JPH::EConstraintType::TwoBodyConstraint)
+            {
+                return false;
+            }
+            auto* pair = static_cast<JPH::TwoBodyConstraint*>(native);
+            return pair->GetBody1()->GetID() == removedBodyID || pair->GetBody2()->GetID() == removedBodyID;
+        };
+        const auto detach = [this](const std::shared_ptr<PhysicsConstraint>& joint)
+        {
+            m_joltSystem->RemoveConstraint(joint->GetJoltConstraint());
+            joint->DetachFromJolt();
+        };
+        for (const auto& joint : m_constraints)
+        {
+            if (joint && joint->GetJoltConstraint() && (touches(joint->m_driverA) || touches(joint->m_driverB)))
+            {
+                detach(joint);
+            }
+        }
         std::erase_if(m_constraints,
-                      [this, removedBodyID](const std::shared_ptr<PhysicsConstraint>& constraint)
+                      [&](const auto& joint)
                       {
-                          if (!constraint || !constraint->GetJoltConstraint() ||
-                              constraint->GetJoltConstraint()->GetType() != JPH::EConstraintType::TwoBodyConstraint)
-                              return false;
-                          auto* twoBody = static_cast<JPH::TwoBodyConstraint*>(constraint->GetJoltConstraint());
-                          if (twoBody->GetBody1()->GetID() != removedBodyID &&
-                              twoBody->GetBody2()->GetID() != removedBodyID)
-                              return false;
-                          m_joltSystem->RemoveConstraint(constraint->GetJoltConstraint());
-                          constraint->DetachFromJolt();
-                          return true;
+                          if (touches(joint))
+                          {
+                              detach(joint);
+                          }
+                          return !joint || !joint->GetJoltConstraint();
                       });
     }
 
-    // Teardown guard (W10 exit AV): module destructors can release
-    // shared_ptr<PhysicsBody> handles through here AFTER Shutdown() destroyed
-    // the Jolt world (e.g. a module that failed OnLoad is only destroyed at
-    // UnloadAll, which runs after engine physics teardown). Every Jolt body was
-    // already removed and destroyed with the world, so this must be a safe
-    // no-op on the Jolt side — just purge any stale bookkeeping below and WARN
-    // once so the ordering bug stays visible instead of crashing at exit.
-    if (!m_joltSystem)
-    {
-        if (!m_warnedRemoveAfterTeardown)
-        {
-            m_warnedRemoveAfterTeardown = true;
-            SPARK_LOG_WARN(Spark::LogCategory::Physics,
-                           "RemoveBody('%s') called after the Jolt world was destroyed — no-op "
-                           "(caller should release physics bodies before PhysicsSystem::Shutdown; "
-                           "further occurrences suppressed)",
-                           body->GetName().c_str());
-        }
-    }
-    else
+    if (m_joltSystem)
     {
         // Remove from Jolt world
         auto& bodyInterface = m_joltSystem->GetBodyInterface();
@@ -295,14 +312,18 @@ void PhysicsSystem::RemoveBody(std::shared_ptr<PhysicsBody> body)
         m_namedBodies.erase(name);
     }
 
-    // Remove from bodies list
-    auto it = std::find(m_bodies.begin(), m_bodies.end(), body);
-    if (it != m_bodies.end())
-    {
-        m_bodies.erase(it);
-    }
+    m_bodies.erase(owned);
 
     body->DetachFromJolt();
+}
+
+void PhysicsSystem::DetachSoftBodies()
+{
+    for (auto* softBody : m_softBodies)
+    {
+        softBody->DetachFromPhysicsSystem();
+    }
+    m_softBodies.clear();
 }
 
 void PhysicsSystem::RemoveAllBodies()
@@ -330,6 +351,7 @@ void PhysicsSystem::RemoveAllBodies()
             constraint->DetachFromJolt();
     }
     m_constraints.clear();
+    DetachSoftBodies();
     if (m_joltSystem)
     {
         auto& bodyInterface = m_joltSystem->GetBodyInterface();

@@ -6,16 +6,16 @@
           "fields": {
             "position": "0.000000,0.000000,0.000000",
             "rotation": "0.000000,0.000000,0.000000",
-            "scale": "36.000000,0.100000,36.000000"
+            "scale": "52.000000,0.100000,52.000000"
           },
           "type": "Transform"
         },
         {
           "fields": {
-            "baseColorTint": "0.280000,0.360000,0.380000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
-            "materialPath": "",
+            "materialPath": "Assets/Materials/royal_court.json",
             "meshPath": "__spark_primitive_ground__.obj",
             "receiveShadows": "true",
             "visible": "true"
@@ -91,11 +91,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/astra.obj",
+            "meshPath": "Assets/Models/Lumenreach/astra.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -118,11 +118,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_bot.obj",
+            "meshPath": "Assets/Models/Lumenreach/training_bot.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -145,11 +145,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.891200,0.910400,0.792000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
-            "meshPath": "Assets/Models/capture_beacon.obj",
+            "meshPath": "Assets/Models/Lumenreach/capture_beacon.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -172,11 +172,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.891200,0.910400,0.792000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.000000",
-            "materialPath": "",
-            "meshPath": "Assets/Models/frontier_relay.obj",
+            "emissive": "0.110000",
+            "materialPath": "Assets/Materials/aurora.json",
+            "meshPath": "Assets/Models/Lumenreach/aether_gate.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -199,11 +199,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.020000",
             "materialPath": "",
-            "meshPath": "Assets/Models/astra.obj",
+            "meshPath": "Assets/Models/Lumenreach/guild_warden.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -218,7 +218,7 @@
       "components": [
         {
           "fields": {
-            "position": "-3.500000,0.000000,11.000000",
+            "position": "-3.500000,0.000000,10.150000",
             "rotation": "0.000000,-15.000000,0.000000",
             "scale": "2.000000,2.900000,2.000000"
           },
@@ -226,11 +226,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.020000",
             "materialPath": "",
-            "meshPath": "Assets/Models/astra.obj",
+            "meshPath": "Assets/Models/Lumenreach/guild_warden.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -253,11 +253,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.020000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_bot.obj",
+            "meshPath": "Assets/Models/Lumenreach/outrider.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -272,7 +272,7 @@
       "components": [
         {
           "fields": {
-            "position": "3.500000,0.000000,11.000000",
+            "position": "3.500000,0.000000,10.150000",
             "rotation": "0.000000,15.000000,0.000000",
             "scale": "2.000000,2.900000,2.000000"
           },
@@ -280,11 +280,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.940000,0.970000,1.000000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
             "emissive": "0.020000",
             "materialPath": "",
-            "meshPath": "Assets/Models/training_bot.obj",
+            "meshPath": "Assets/Models/Lumenreach/outrider.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -307,11 +307,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.744000,0.883200,0.960800",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.060000",
+            "emissive": "0.117000",
             "materialPath": "",
-            "meshPath": "Assets/Models/capture_beacon.obj",
+            "meshPath": "Assets/Models/Lumenreach/azure_disc.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -334,11 +334,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.783200,0.916800,0.899200",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.060000",
+            "emissive": "0.117000",
             "materialPath": "",
-            "meshPath": "Assets/Models/capture_beacon.obj",
+            "meshPath": "Assets/Models/Lumenreach/ember_disc.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -361,11 +361,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.700800,0.904800,0.932000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.050000",
+            "emissive": "0.103000",
             "materialPath": "",
-            "meshPath": "Assets/Models/frontier_relay.obj",
+            "meshPath": "Assets/Models/Lumenreach/guild_market.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -373,7 +373,7 @@
         }
       ],
       "id": 13,
-      "name": "West Relay",
+      "name": "Lumenreach Guild Market",
       "parent": -1
     },
     {
@@ -388,11 +388,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.740000,0.938400,0.870400",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.050000",
-            "materialPath": "",
-            "meshPath": "Assets/Models/frontier_relay.obj",
+            "emissive": "0.252000",
+            "materialPath": "Assets/Materials/aurora.json",
+            "meshPath": "Assets/Models/Lumenreach/northern_sky.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -415,11 +415,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.080000",
+            "emissive": "0.117000",
             "materialPath": "",
-            "meshPath": "Assets/Models/capture_beacon.obj",
+            "meshPath": "Assets/Models/Lumenreach/azure_disc.obj",
             "receiveShadows": "true",
             "visible": "true"
           },
@@ -442,11 +442,11 @@
         },
         {
           "fields": {
-            "baseColorTint": "0.880000,1.000000,0.960000",
+            "baseColorTint": "1.000000,1.000000,1.000000",
             "castShadows": "true",
-            "emissive": "0.080000",
+            "emissive": "0.117000",
             "materialPath": "",
-            "meshPath": "Assets/Models/capture_beacon.obj",
+            "meshPath": "Assets/Models/Lumenreach/ember_disc.obj",
             "receiveShadows": "true",
             "visible": "true"
           },

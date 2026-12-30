@@ -67,7 +67,8 @@ namespace Spark::Graphics
             const float knee = safe.threshold * safe.softKnee;
             // A very small knee acts as a hard threshold.
             const float inverseKnee = knee >= 1.0e-6f ? 0.25f / knee : 0.0f;
-            return {safe.threshold, inverseKnee > 0.0f ? knee : 0.0f, 2.0f * knee, inverseKnee};
+            const float effectiveKnee = inverseKnee > 0.0f ? knee : 0.0f;
+            return {safe.threshold, effectiveKnee, 2.0f * effectiveKnee, inverseKnee};
         }
     };
 
@@ -127,10 +128,11 @@ namespace Spark::Graphics
       private:
         bool CreateResources();
         bool CompileShaders();
+        void ReleaseTargets();
 
-        void PrefilterPass(ID3D11ShaderResourceView* input);
-        void DownsamplePass(int srcMip);
-        void UpsamplePass(int dstMip);
+        bool PrefilterPass(ID3D11ShaderResourceView* input);
+        bool DownsamplePass(int srcMip);
+        bool UpsamplePass(int dstMip);
 
         // GPU constant buffer for bloom parameters
         struct BloomCB
@@ -139,6 +141,7 @@ namespace Spark::Graphics
             XMFLOAT4 texelSize;       // x=1/width, y=1/height, z=scatter, w=intensity
             XMFLOAT4 params;          // x=clampMax, y=currentMip, z=anamorphicRatio, w=unused
         };
+        bool WriteConstants(const BloomCB& constants);
 
         BloomSettings m_settings;
 

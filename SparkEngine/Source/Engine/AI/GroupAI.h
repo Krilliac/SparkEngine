@@ -104,7 +104,7 @@ namespace Spark::AI
     {
         uint32_t entityID = 0;                        ///< Threat entity
         XMFLOAT3 lastKnownPosition{0.0f, 0.0f, 0.0f}; ///< Last observed position
-        float lastSeenTime = 0.0f;                    ///< Game time when last observed
+        float lastSeenTime = 0.0f;                    ///< Observation time relative to the current group clock epoch.
         float threatLevel = 0.0f;                     ///< Severity (0 = negligible, 1 = critical)
     };
 

@@ -116,9 +116,20 @@ TEST(Wave4ZeroUiTools_PlayerPrechecksOptionalShotgunBeforeLoadObj)
         ReadTextFile(RepoRoot() / "GameModules" / "SparkGameFPS" / "Source" / "Game" / "Player.cpp");
     ASSERT_FALSE(source.empty());
     EXPECT_NE(source.find("#include <filesystem>"), std::string::npos);
-    EXPECT_NE(source.find("Spark::FPSAssets::Resolve(L\"Models/shotgun.obj\")"), std::string::npos);
-    EXPECT_NE(source.find("std::filesystem::is_regular_file(shotgunPath"), std::string::npos);
-    EXPECT_NE(source.find("Spark::FPSAssets::Resolve(L\"Models/rifle.obj\")"), std::string::npos);
+    // SparkTests omits Player's D3D path. Check the first shotgun load and its own rifle fallback.
+    const auto model = source.find("shotgunPath = Spark::FPSAssets::Resolve(L\"Models/shotgun.obj\")");
+    const auto failed = source.find("HRESULT shotgunHr = E_FAIL;", model);
+    const auto probe = source.find("shotgunStatus = std::filesystem::status(shotgunPath, shotgunEc)", failed);
+    const auto load = source.find("m_shotgunModel->LoadObj(");
+    const auto fallback = source.find("m_shotgunModel->LoadObj(Spark::FPSAssets::Resolve(L\"Models/rifle.obj\")", load);
+    ASSERT_TRUE(model < failed && failed < probe && probe < load && load < fallback && fallback != std::string::npos);
+
+    const std::regex guard(R"(if\s*\(!shotgunEc\s*&&\s*std::filesystem::exists\(shotgunStatus\)\s*&&\s*)"
+                           R"(std::filesystem::is_regular_file\(shotgunStatus\)\)\s*\{\s*shotgunHr\s*=\s*$)");
+    EXPECT_TRUE(std::regex_search(source.substr(probe, load - probe), guard));
+    const std::regex onFailure(R"(^m_shotgunModel->LoadObj\(shotgunPath,\s*device\);\s*\}\s*)"
+                               R"(if\s*\(FAILED\(shotgunHr\)\)\s*\{\s*hr\s*=\s*$)");
+    EXPECT_TRUE(std::regex_match(source.substr(load, fallback - load), onFailure));
     EXPECT_FALSE(Spark::FPSAssets::Resolve(L"Models/rifle.obj").empty());
 }
 

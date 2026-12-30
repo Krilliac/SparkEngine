@@ -11,9 +11,11 @@
 
 #ifdef SPARK_TEST_HAS_IMGUI
 #include "SparkUI/Runtime.h"
+#include "../SparkLauncher/src/LauncherGalleryInput.h"
 #include "../SparkEditor/Source/Panels/AssetBrowserPathUtils.h"
 #include "../SparkEditor/Source/Panels/MaterialEditorMaterialParser.h"
 #include <imgui.h>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -51,8 +53,8 @@ namespace
 
     void SetValue(History& history, int& value, int next)
     {
-        history.ExecuteCommand(std::make_unique<Action>(
-            [&value, next] { value = next; }, [&value, previous = value] { value = previous; }, "Edit value"));
+        history.ExecuteCommand(std::make_unique<Action>([&value, next] { value = next; }, [&value, previous = value]
+                                                        { value = previous; }, "Edit value"));
     }
 
     // With rejection enabled the first edit cannot undo and the last cannot execute.
@@ -130,17 +132,16 @@ TEST(Wave12EditorUX_FailedUndoRetainsCommandAndSavePoint)
     History history;
     bool reject = true;
     int value = 0;
-    history.ExecuteCommand(std::make_unique<Action>(
-        [&] { value = 4; },
-        [&]
-        {
-            if (reject)
-            {
-                throw std::runtime_error("Undo refused");
-            }
-            value = 0;
-        },
-        "Move"));
+    history.ExecuteCommand(std::make_unique<Action>([&] { value = 4; },
+                                                    [&]
+                                                    {
+                                                        if (reject)
+                                                        {
+                                                            throw std::runtime_error("Undo refused");
+                                                        }
+                                                        value = 0;
+                                                    },
+                                                    "Move"));
     history.MarkSaved();
     const auto sequence = history.GetEditSequence();
     const auto* command = history.GetUndoStack().back().get();
@@ -257,17 +258,16 @@ TEST(Wave12EditorUX_RetryCancelSkipsAlreadyRevertedCommands)
     bool reject = true;
     int balance = 0;
     ASSERT_TRUE(history.BeginTransaction());
-    history.ExecuteCommand(std::make_unique<Action>(
-        [&] { ++balance; },
-        [&]
-        {
-            if (reject)
-            {
-                throw std::runtime_error("Retry");
-            }
-            --balance;
-        },
-        "First"));
+    history.ExecuteCommand(std::make_unique<Action>([&] { ++balance; },
+                                                    [&]
+                                                    {
+                                                        if (reject)
+                                                        {
+                                                            throw std::runtime_error("Retry");
+                                                        }
+                                                        --balance;
+                                                    },
+                                                    "First"));
     history.ExecuteCommand(std::make_unique<Action>([&] { balance += 10; }, [&] { balance -= 10; }, "Last"));
     EXPECT_THROW(history.CancelTransaction(), std::runtime_error);
     EXPECT_EQ(balance, 1);
@@ -301,17 +301,16 @@ TEST(Wave12EditorUX_CommittedUndoRestoresCompletedStepsBeforeRetry)
     int value = 0;
     bool reject = true;
     ASSERT_TRUE(history.BeginTransaction("Group"));
-    history.ExecuteCommand(std::make_unique<Action>(
-        [&] { ++value; },
-        [&]
-        {
-            if (reject)
-            {
-                throw std::runtime_error("First edit is still locked");
-            }
-            --value;
-        },
-        "First"));
+    history.ExecuteCommand(std::make_unique<Action>([&] { ++value; },
+                                                    [&]
+                                                    {
+                                                        if (reject)
+                                                        {
+                                                            throw std::runtime_error("First edit is still locked");
+                                                        }
+                                                        --value;
+                                                    },
+                                                    "First"));
     history.ExecuteCommand(std::make_unique<Action>([&] { value += 10; }, [&] { value -= 10; }, "Last"));
     ASSERT_TRUE(history.CommitTransaction());
     history.MarkSaved();
@@ -568,20 +567,19 @@ TEST(Wave12EditorUX_ReentrantUndoCannotClearOrReplaceCommand)
 {
     History history;
     int value = 0;
-    history.ExecuteCommand(std::make_unique<Action>(
-        [&] { value = 3; },
-        [&]
-        {
-            EXPECT_TRUE(History::IsDispatchingCommand());
-            EXPECT_FALSE(history.CanUndo());
-            EXPECT_FALSE(history.BeginTransaction());
-            history.Clear();
-            history.SetMaxStackDepth(0);
-            SetValue(history, value, 100);
-            EXPECT_EQ(value, 3);
-            value = 0;
-        },
-        "Outer"));
+    history.ExecuteCommand(std::make_unique<Action>([&] { value = 3; },
+                                                    [&]
+                                                    {
+                                                        EXPECT_TRUE(History::IsDispatchingCommand());
+                                                        EXPECT_FALSE(history.CanUndo());
+                                                        EXPECT_FALSE(history.BeginTransaction());
+                                                        history.Clear();
+                                                        history.SetMaxStackDepth(0);
+                                                        SetValue(history, value, 100);
+                                                        EXPECT_EQ(value, 3);
+                                                        value = 0;
+                                                    },
+                                                    "Outer"));
     ASSERT_TRUE(history.Undo());
     EXPECT_EQ(history.GetMaxStackDepth(), std::size_t{100});
     EXPECT_EQ(history.GetRedoDescription(), std::string("Outer"));
@@ -909,6 +907,22 @@ TEST(Wave12EditorUX_MaterialSearchPreservesNonAsciiBytes)
     EXPECT_FALSE(SparkEditor::MatchesMaterialSearch(material, "Blue \xc3\xa8"));
 }
 
+TEST(Wave13UI_GalleryYieldsArrowsAndEnterToFocusedControls)
+{
+    Gallery::GalleryKeyboardContext input;
+    input.focused = true;
+    EXPECT_TRUE(Gallery::CanNavigateGallery(input));
+    input.controlFocused = true;
+    EXPECT_FALSE(Gallery::CanNavigateGallery(input));
+    input.searching = true;
+    input.textInput = true;
+    EXPECT_FALSE(Gallery::CanNavigateGallery(input));
+    input.controlFocused = false;
+    EXPECT_TRUE(Gallery::CanNavigateGallery(input));
+    input.popupOpen = true;
+    EXPECT_FALSE(Gallery::CanNavigateGallery(input));
+}
+
 TEST(Wave12EditorUX_GalleryReservesModifiedKeys)
 {
     Gallery::GalleryKeyboardContext input;
@@ -1037,8 +1051,7 @@ TEST(Wave12EditorUX_TextFitRejectsUnavailableMeasurement)
 TEST(Wave12EditorUX_TextFitSkipsInvalidCandidateWidth)
 {
     const auto measure = [](std::string_view text) { return text.size() == 6 ? -1.f : ByteWidth(text); };
-    EXPECT_EQ(Ui::FitTextToWidth("abcdefg", 5.f, measure, Ui::EllipsisPosition::Leading, "..."),
-              std::string("...fg"));
+    EXPECT_EQ(Ui::FitTextToWidth("abcdefg", 5.f, measure, Ui::EllipsisPosition::Leading, "..."), std::string("...fg"));
 }
 
 TEST(Wave12EditorUX_LeadingEllipsisPreservesUtf8Leaf)
@@ -1052,7 +1065,8 @@ TEST(Wave12EditorUX_LeadingEllipsisPreservesUtf8Leaf)
 
 TEST(Wave12EditorUX_UnmeasurableLeadingBytesDoNotWidenEllipsis)
 {
-    constexpr std::string_view text = "\x80\x81" "abcd";
+    constexpr std::string_view text = "\x80\x81"
+                                      "abcd";
     EXPECT_EQ(Layout::MiddleEllipsis(text, 3.f, ByteWidth), std::string("..."));
     EXPECT_EQ(Ui::FitTextToWidth(text, 3.f, ByteWidth, Ui::EllipsisPosition::Middle, "..."), std::string("..."));
 }
@@ -1088,8 +1102,8 @@ namespace
             int width = 0;
             int height = 0;
             io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
-            Ui::Install(context, Ui::GenerateTokens(Ui::BuiltinSeed(Ui::PaletteId::Ember), Ui::Appearance::Dark),
-                        1.f, 1.f, false);
+            Ui::Install(context, Ui::GenerateTokens(Ui::BuiltinSeed(Ui::PaletteId::Ember), Ui::Appearance::Dark), 1.f,
+                        1.f, false);
         }
         TestUiContext(const TestUiContext&) = delete;
         TestUiContext& operator=(const TestUiContext&) = delete;
@@ -1128,6 +1142,94 @@ namespace
         std::filesystem::path File(const char* leaf) const { return root / "Materials" / leaf; }
     };
 } // namespace
+
+TEST(Wave13UI_GallerySearchRoutesRealKeyboardEventsOnce)
+{
+    TestUiContext context;
+    auto& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigMacOSXBehaviors = false;
+    Gallery::GalleryNavigation navigation;
+    std::array<char, 64> filter{};
+    int activations = 0;
+
+    const auto frame = [&]
+    {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowSize(ImVec2(540.f, 300.f));
+        ImGui::Begin("##GalleryKeyboard", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings);
+        const auto search = Gallery::GallerySearch("##TemplateSearch", filter, navigation, "Search templates");
+        // The template grid restores a visible selection after filtering, even on the clear frame.
+        if (navigation.selected < 0)
+        {
+            navigation.selected = 0;
+        }
+        if (Gallery::GalleryKeyboard(navigation, 4, search))
+        {
+            ++activations;
+        }
+        ImGui::Button("Next control");
+        ImGui::End();
+        ImGui::EndFrame();
+        return search;
+    };
+    const auto press = [&](ImGuiKey key)
+    {
+        io.AddKeyEvent(key, true);
+        const auto down = frame();
+        io.AddKeyEvent(key, false);
+        frame();
+        return down;
+    };
+    const auto focusSearch = [&]
+    {
+        io.AddKeyEvent(ImGuiMod_Ctrl, true);
+        frame();
+        press(ImGuiKey_F);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        frame();
+        return frame().active;
+    };
+
+    frame();
+    ASSERT_TRUE(focusSearch());
+    io.AddInputCharactersUTF8("dock");
+    frame();
+    ASSERT_EQ(std::string(filter.data()), std::string("dock"));
+    EXPECT_TRUE(press(ImGuiKey_DownArrow).history == ImGuiKey_DownArrow);
+    EXPECT_EQ(navigation.selected, 1);
+    ASSERT_TRUE(frame().active);
+    press(ImGuiKey_DownArrow);
+    EXPECT_EQ(navigation.selected, 2);
+    EXPECT_TRUE(press(ImGuiKey_UpArrow).history == ImGuiKey_UpArrow);
+    EXPECT_EQ(navigation.selected, 1);
+    press(ImGuiKey_Home);
+    EXPECT_EQ(navigation.selected, 1);
+    press(ImGuiKey_End);
+    EXPECT_EQ(navigation.selected, 1);
+    ASSERT_TRUE(frame().active);
+
+    // Tab reaches the real clear icon. Its Enter must not also open a project or request project-name focus.
+    press(ImGuiKey_Tab);
+    ASSERT_FALSE(frame().active);
+    const auto cleared = press(ImGuiKey_Enter);
+    EXPECT_TRUE(cleared.cleared);
+    EXPECT_FALSE(cleared.submitted);
+    EXPECT_EQ(filter.front(), '\0');
+    EXPECT_EQ(activations, 0);
+
+    ASSERT_TRUE(focusSearch());
+    io.AddInputCharactersUTF8("range");
+    frame();
+    press(ImGuiKey_DownArrow);
+    ASSERT_TRUE(frame().active);
+    const auto submit = press(ImGuiKey_Enter);
+    EXPECT_TRUE(submit.submitted);
+    EXPECT_FALSE(submit.cleared);
+    EXPECT_EQ(activations, 1);
+    EXPECT_EQ(navigation.selected, 1);
+    EXPECT_EQ(std::string(filter.data()), std::string("range"));
+}
 
 TEST(Wave12EditorUX_ActiveFrameDefersScaleAndTokensTogether)
 {

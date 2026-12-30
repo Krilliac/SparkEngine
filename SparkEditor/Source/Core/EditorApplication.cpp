@@ -409,9 +409,13 @@ namespace SparkEditor
         if (!m_ui)
             return true;
 
+        // Both exit paths already asked the document guard about unsaved edits.
+        // Skip only the automatic descriptor refresh for an original template.
         auto* pm = m_ui->GetProjectManager();
-        if (!pm || !pm->HasOpenProject())
+        if (!pm || !pm->ShouldSaveProjectOnExit())
+        {
             return true;
+        }
 
         auto& console = Spark::SimpleConsole::GetInstance();
         if (!pm->SaveProject())
