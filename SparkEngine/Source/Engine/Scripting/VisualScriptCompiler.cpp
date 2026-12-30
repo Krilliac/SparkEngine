@@ -6,6 +6,7 @@
 #include "VisualScriptCompiler.h"
 
 #include "VisualScriptEmitter.h"
+#include "VisualScriptGraphValidation.h"
 
 #include "../../Utils/LogMacros.h"
 
@@ -95,6 +96,21 @@ namespace Spark::Scripting
                            graph.className.c_str());
             result.errors.push_back("Empty graph — no nodes to compile");
             return result;
+        }
+
+        Detail::CompileValidation validation;
+        if (const auto error = Detail::ValidateGraphBody(graph.nodes, graph.connections, &validation))
+        {
+            result.errors.push_back(*error);
+            return result;
+        }
+        for (const auto& function : graph.functions)
+        {
+            if (const auto error = Detail::ValidateGraphBody(function.nodes, function.connections, &validation))
+            {
+                result.errors.push_back("Function '" + function.name + "': " + *error);
+                return result;
+            }
         }
 
         std::vector<const ScriptNode*> eventNodes;
@@ -268,6 +284,10 @@ namespace Spark::Scripting
                                     " bytes of source");
         }
 
+        if (validation.hasExecutionCycle && result.errors.empty())
+        {
+            result.errors.emplace_back("Execution cycle in graph");
+        }
         if (!result.errors.empty())
         {
             SPARK_LOG_WARN(Spark::LogCategory::Scripting, "Compile failed for '%s': %s", graph.className.c_str(),

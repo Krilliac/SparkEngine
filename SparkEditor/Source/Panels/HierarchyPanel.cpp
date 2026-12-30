@@ -288,6 +288,7 @@ namespace SparkEditor
     void HierarchyPanel::SetSearchFilter(const std::string& searchText)
     {
         m_searchFilter = searchText;
+        std::snprintf(m_searchBuffer, sizeof(m_searchBuffer), "%s", m_searchFilter.c_str());
         m_filterCacheDirty = true;
     }
 
@@ -377,7 +378,8 @@ namespace SparkEditor
 
     void HierarchyPanel::RenderSearchBar()
     {
-        if (Spark::Ui::SearchField("##HierarchySearch", m_searchBuffer, sizeof(m_searchBuffer), "Search objects"))
+        if (Spark::Ui::ClearableSearchField("##HierarchySearch", m_searchBuffer, sizeof(m_searchBuffer),
+                                            m_world ? "Filter by name or type" : "Filter by name"))
         {
             SetSearchFilter(m_searchBuffer);
         }
@@ -507,7 +509,7 @@ namespace SparkEditor
         {
             if (world.GetComponent<::Camera>(entity) != nullptr)
             {
-                return {ICON_FA_CAMERA, Spark::Ui::Role::InfoText, "Cam"};
+                return {ICON_FA_CAMERA, Spark::Ui::Role::InfoText, "Camera"};
             }
             if (world.GetComponent<::LightComponent>(entity) != nullptr)
             {
@@ -529,12 +531,12 @@ namespace SparkEditor
             {
                 return {ICON_FA_CUBE, Spark::Ui::Role::AccentText, "Mesh"};
             }
-            return {ICON_FA_DOT_CIRCLE, Spark::Ui::Role::TextSecondary, nullptr};
+            return {ICON_FA_DOT_CIRCLE, Spark::Ui::Role::TextSecondary, "Entity"};
         }
 
-        bool WorldEntityMatchesFilter(::World& world, ::EntityID entity, std::string_view lowerNeedle)
+        bool WorldEntityMatchesFilter(::World& world, ::EntityID entity, std::string_view query)
         {
-            if (lowerNeedle.empty())
+            if (query.empty())
             {
                 return true;
             }
@@ -544,10 +546,9 @@ namespace SparkEditor
                 return false;
             }
             const ::NameComponent* nc = world.GetComponent<::NameComponent>(entity);
-            std::string hay = (nc && !nc->name.empty()) ? nc->name : std::string("Entity");
-            std::transform(hay.begin(), hay.end(), hay.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            return hay.find(lowerNeedle) != std::string::npos;
+            const std::string_view name = nc && !nc->name.empty() ? std::string_view(nc->name) : "Entity";
+            return Spark::Ui::ContainsIgnoreCase(name, query) ||
+                   Spark::Ui::ContainsIgnoreCase(ClassifyWorldEntity(world, entity).badge, query);
         }
     } // namespace
 
@@ -729,27 +730,38 @@ namespace SparkEditor
             ImGui::Dummy(ImVec2(hdrW, hdrH));
         }
 
-        std::string lowerFilter = m_searchFilter;
-        std::transform(lowerFilter.begin(), lowerFilter.end(), lowerFilter.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
         // Compute visible paths once so each row can filter its own children in constant time.
         std::unordered_set<::EntityID> matches;
-        if (!lowerFilter.empty())
+        if (!m_searchFilter.empty())
         {
             for (auto&& [entity] : registry.storage<entt::entity>().each())
             {
-                if (!WorldEntityMatchesFilter(*m_world, entity, lowerFilter))
+                if (!WorldEntityMatchesFilter(*m_world, entity, m_searchFilter))
+                {
                     continue;
+                }
                 auto current = entity;
                 while (registry.valid(current) && matches.insert(current).second)
                 {
                     const auto* transform = m_world->GetComponent<::Transform>(current);
                     if (!transform)
+                    {
                         break;
+                    }
                     current = transform->parent;
                 }
             }
+        }
+
+        if (!m_searchFilter.empty() && matches.empty())
+        {
+            if (Spark::Ui::EmptyState(ICON_FA_SEARCH, "No matching entities", "Try a name or entity type.",
+                                      "Clear filter"))
+            {
+                SetSearchFilter("");
+            }
+            ImGui::EndChild();
+            return;
         }
 
         // Non-const overload of entt::registry::storage<Type>() returns a
@@ -761,7 +773,7 @@ namespace SparkEditor
         {
             const ::Transform* t = m_world->GetComponent<::Transform>(e);
             const bool isRoot = !t || t->parent == entt::null || !registry.valid(t->parent);
-            if (isRoot && (lowerFilter.empty() || matches.contains(e)))
+            if (isRoot && (m_searchFilter.empty() || matches.contains(e)))
             {
                 RenderWorldEntityNode(e, matches);
             }
@@ -896,21 +908,30 @@ namespace SparkEditor
             }
         }
 
+        const float rightEdge = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+        const float eyeSlotW = Spark::Ui::Px(22.0f);
+        const bool drewEye =
+            (meshComp != nullptr || spriteComp != nullptr || activeComp != nullptr) && rowAvailW > Spark::Ui::Em(9.0f);
+
         ImGui::PushStyleColor(ImGuiCol_Header, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Spark::Ui::ColV(Spark::Ui::Role::SurfaceHover));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, Spark::Ui::ColV(Spark::Ui::Role::SurfaceSelected));
         ImGui::PushStyleColor(ImGuiCol_Text, Spark::Ui::ColV(isEntityVisible ? Spark::Ui::Role::TextPrimary
                                                                              : Spark::Ui::Role::TextDisabled));
         if (hasChildren && !m_searchFilter.empty())
+        {
             ImGui::SetNextItemOpen(true);
+        }
+        const float nameWidth = rowAvailW - ImGui::GetTreeNodeToLabelSpacing() - ImGui::CalcTextSize("      ").x -
+                                (drewEye ? eyeSlotW : 0.0f) - Spark::Ui::Px(6.0f);
+        const std::string shown = Spark::Ui::FitTextToWidth(label, nameWidth);
         const bool nodeOpen =
-            ImGui::TreeNodeEx("##world_node", flags | ImGuiTreeNodeFlags_AllowOverlap, "      %s", label);
+            ImGui::TreeNodeEx("##world_node", flags | ImGuiTreeNodeFlags_AllowOverlap, "      %s", shown.c_str());
         ImGui::PopStyleColor(4);
-
-        const float rightEdge = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-        const float eyeSlotW = Spark::Ui::Px(22.0f);
-        const bool drewEye =
-            (meshComp != nullptr || spriteComp != nullptr || activeComp != nullptr) && rowAvailW > Spark::Ui::Em(9.0f);
+        if (shown != label && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        {
+            ImGui::SetTooltip("%s", label);
+        }
 
         // Semantic colored entity icon, left focus bar, WCAG-AA Type pill, and clickable Eye visibility toggle
         {
@@ -937,7 +958,7 @@ namespace SparkEditor
                                   Spark::Ui::Col(Spark::Ui::Role::AccentFill));
             }
 
-            if (visual.badge != nullptr)
+            if (shown == label && visual.badge != nullptr)
             {
                 const Spark::Ui::ScopedFont monoSmall(Spark::Ui::FontRole::MonoSmall);
                 const ImVec2 badgeSize = ImGui::CalcTextSize(visual.badge);
@@ -1156,6 +1177,10 @@ namespace SparkEditor
                 ImGui::PushStyleColor(ImGuiCol_Text, Spark::Ui::ColV(Spark::Ui::Role::TextDisabled));
             }
 
+            if (hasChildren && !m_searchFilter.empty())
+            {
+                ImGui::SetNextItemOpen(true);
+            }
             bool nodeOpen;
             if (m_showObjectIDs)
             {
@@ -1234,7 +1259,10 @@ namespace SparkEditor
             {
                 for (auto* child : children)
                 {
-                    RenderObjectNode(child, depth + 1);
+                    if (m_searchFilter.empty() || ObjectOrDescendantPassesFilter(child))
+                    {
+                        RenderObjectNode(child, depth + 1);
+                    }
                 }
                 ImGui::TreePop();
             }
@@ -1418,20 +1446,7 @@ namespace SparkEditor
 
     bool HierarchyPanel::PassesFilter(const SceneObject* object) const
     {
-        if (m_searchFilter.empty())
-            return true;
-        if (!object)
-            return false;
-
-        // Case-insensitive name search
-        std::string lowerName = object->name;
-        std::string lowerFilter = m_searchFilter;
-        std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        std::transform(lowerFilter.begin(), lowerFilter.end(), lowerFilter.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-        return lowerName.contains(lowerFilter);
+        return object && Spark::Ui::ContainsIgnoreCase(object->name, m_searchFilter);
     }
 
     bool HierarchyPanel::ObjectOrDescendantPassesFilter(const SceneObject* object) const

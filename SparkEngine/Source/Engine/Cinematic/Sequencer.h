@@ -289,9 +289,9 @@ namespace Spark::Cinematic
 
         std::string m_name;
         std::vector<std::unique_ptr<SequencerTrack>> m_tracks;
-        EventCallback m_eventCallback;
-        AudioCallback m_audioCallback;
-        AudioCallback m_audioDispatchCallback;
+        std::shared_ptr<EventCallback> m_eventCallback;
+        std::shared_ptr<AudioCallback> m_audioCallback;
+        std::shared_ptr<AudioCallback> m_audioDispatchCallback;
         ::World* m_world = nullptr;
 
         SequencePlayState m_playState = SequencePlayState::Stopped;
@@ -300,6 +300,7 @@ namespace Spark::Cinematic
         float m_playbackSpeed = 1.0f;
         bool m_looping = false;
         bool m_atStartOfPlayback = false;
+        bool m_updating = false;
 
         // Cached state from last Update() or SetTime()
         mutable CameraKeyframe m_cachedCamera{};
@@ -375,7 +376,10 @@ namespace Spark::Cinematic
         SequencerManager() = default;
         void QueueAudioCue(const AudioCue& cue);
 
-        std::unordered_map<std::string, std::unique_ptr<Sequence>> m_sequences;
+        // Manager owns sequences. Update retains a shared reference across callbacks
+        // which may remove or replace the current entry on the game thread.
+        std::unordered_map<std::string, std::shared_ptr<Sequence>> m_sequences;
+        bool m_updating = false;
         ::World* m_world = nullptr;                            ///< Non-owning ECS World for entity track evaluation
         Spark::Audio::IAudioBackend* m_audioBackend = nullptr; ///< Non-owning EngineRuntime service
         std::vector<AudioCue> m_pendingAudioCues;

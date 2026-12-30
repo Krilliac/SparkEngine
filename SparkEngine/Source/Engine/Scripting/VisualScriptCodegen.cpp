@@ -261,11 +261,19 @@ namespace Spark::Scripting::Detail
             return IsDigits(text);
         case PinKind::Float:
         {
-            std::string_view rest = text.starts_with('-') ? text.substr(1) : text;
-            if (rest.ends_with('f'))
+            std::string_view numeric = text;
+            if (numeric.ends_with('f'))
             {
-                rest.remove_suffix(1);
+                numeric.remove_suffix(1);
             }
+            float value = 0.0f;
+            const auto converted = std::from_chars(numeric.data(), numeric.data() + numeric.size(), value);
+            if (converted.ec != std::errc{} || converted.ptr != numeric.data() + numeric.size() ||
+                !std::isfinite(value))
+            {
+                return false;
+            }
+            const std::string_view rest = numeric.starts_with('-') ? numeric.substr(1) : numeric;
             const size_t exponent = rest.find_first_of("eE");
             std::string_view mantissa = rest.substr(0, exponent);
             if (exponent != std::string_view::npos)

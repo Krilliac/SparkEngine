@@ -1,58 +1,43 @@
-# SparkGameRacing Circuit Racing kit
+# SparkGameRacing · Circuit racing
 
-Five original trackside props for the racing module, authored by `tools/blender/author_racing_kit.py` on the
-shared `tools/blender/spark_kit.py` library (see `Art/Blender/README.md`, "Per-module kits"). Art direction:
-a sunlit circuit of asphalt, kerb stripes and a single sponsor accent for speed read. Long low extrusions,
-rounded safety profiles and a repeated stripe rhythm. Every MTL diffuse is one of four palette colours
-(asphalt `#2E2F31`, kerb red `#D63A2F`, kerb white `#F2F2EE`, sponsor cyan `#1FB5C9`); shades differ only by
-roughness and metalness (matte concrete, rubber, painted kerb, white-painted steel). No texture maps.
+The open-wheel racer combines a wedge keel, curved wheel fairings, splitters, lipped wheels
+and a rear wing. The grandstand uses stepped steel supports and alternating bench colours.
+The start gantry carries five pairs of signals above the grid.
 
-| Asset | Size (m, W x H x D) | Triangles (budget) | LOD1 | Collision | Materials |
-|-------|---------------------|--------------------|------|-----------|-----------|
-| `barrier_segment` | 4.0 x 0.9 x 0.6 | 584 (700) | 210 | box, 12 | 4 |
-| `traffic_cone` | 0.42 x 0.7 x 0.42 | 264 (300) | 94 | hull, 76 | 3 |
-| `checkpoint_arch` | 12.0 x 6.0 x 1.4 | 980 (1800) | 352 | hull, 178 | 4 |
-| `start_gantry` | 14.0 x 7.0 x 1.2 | 2076 (2600) | 746 | box, 12 | 5 |
-| `tyre_stack` | 0.64 x 1.2 x 0.66 | 940 (1200) | 336 | hull, 116 | 4 |
+`RacingTrackSystem::PlaceTrackKit` aligns the gantry, stands, tyre walls and pit apron with the
+finish segment. Three display cars sit off the driving line. The live grid uses the same chassis
+with per-vehicle colours and headings. `RacingCameraSystem` frames the chase from 13 metres behind
+and 5.5 metres above the target. Track changes clear the old set. Checkpoint triggers and vehicle
+physics remain separate from the exported collision proxies.
 
-Every LOD1 is 34-36% of its source (limit 40%), and every collision mesh is at most 200 triangles.
-Exports live in `Assets/Models/Racing/Kit/` (`<asset>`, `<asset>_lod1`, `<asset>_collision`, OBJ + MTL):
-metres, pivot at the ground-contact centre, +Y up, each prop's front facing +Z (the gantry's start lights
-and sponsor board, the barrier's sponsor band). `racing_kit.blend` keeps every prop as an editable
-collection, and `provenance.json` hash-binds the script, library, source, exports and license.
-`preview.png` is a Workbench render of the kit (fixed camera and lighting, 1600x900); it is not hash-bound.
+## Mesh inventory
 
-`RacingTrackSystem::PlaceTrackKit` (`GameModules/SparkGameRacing/Source/Track/RacingTrackSystem.cpp`)
-dresses the active track whenever `LoadDemoTrack` runs with a world (module start, the editor track
-selector, save restore). Each prop is posed against the centerline segment under it and set at that
-segment's height:
+| Asset | Width × height × depth (m) | Triangles / budget | LOD1 | Collision / cap |
+|---|---|---|---|---|
+| `barrier_segment` | 4 × 0.9 × 0.6 | 608 / 700 | 218 | box, 12 / 200 |
+| `traffic_cone` | 0.42 × 0.715 × 0.42 | 284 / 300 | 102 | hull, 68 / 200 |
+| `checkpoint_arch` | 12 × 5.998 × 1.41 | 1328 / 1800 | 478 | hull, 180 / 200 |
+| `start_gantry` | 14 × 7 × 1.2 | 2476 / 2600 | 890 | box, 12 / 200 |
+| `tyre_stack` | 0.64 × 1.198 × 0.657 | 1024 / 1200 | 368 | hull, 116 / 200 |
+| `race_car` | 2.159 × 1.204 × 4.105 | 2232 / 2600 | 802 | hull, 180 / 200 |
+| `grandstand` | 12 × 4.69 × 5.08 | 1212 / 1400 | 436 | box, 12 / 200 |
 
-- the finish checkpoint gets the start gantry across the track, facing oncoming cars, with a tyre stack
-  outboard of each tower;
-- every other checkpoint gets a checkpoint arch, facing oncoming cars, with a cone outboard of each foot;
-- a barrier hazard (the Crossover Arena crossing) gets a barrier segment running along the traffic;
-- an oil-slick hazard (Sunset Circuit) gets a warning cone on each side.
+## Authoring and validation
 
-`RacingTrackSystem::Shutdown` and every track change remove the placed entities.
+Blender 5.2.1 LTS saves each prop as an editable collection in `racing_kit.blend`.
+The `Assets/Models/Racing/Kit/` exports use metres, a ground pivot, Y up and +Z forward.
+Each asset has a source OBJ, an `_lod1.obj` and a `_collision.obj`, each with its own MTL.
+The proxies are for broad collision shapes and can fill openings such as arches.
+`preview.png` is a Blender Workbench composition, separate from the engine camera.
+
+The seven authors use `ActionKit` in `tools/blender/author_showcase_kit.py` for repeatable sphere
+topology, triangulated LOD collapse and preview framing. The manifests record the author,
+`spark_kit.py`, the additional author support file where applicable, the editable scene and exports.
+
+Run from the repository root with `BLENDER_USER_CONFIG`, `BLENDER_USER_SCRIPTS` and
+`BLENDER_USER_DATAFILES` set to writable scratch subdirectories.
 
 ```sh
-PYTHONHOME=/usr xvfb-run -a blender -b --factory-startup --python-exit-code 1 \
-  --python tools/blender/author_racing_kit.py -- --repo .
-python3 tools/blender/validate_kit.py Art/Blender/SparkGameRacing/provenance.json
+blender -b --factory-startup --python-exit-code 1 --python tools/blender/author_racing_kit.py -- --repo .
+python tools/blender/validate_kit.py Art/Blender/SparkGameRacing/provenance.json
 ```
-
-Reruns are byte-identical for the exports, `.blend` and `provenance.json`; the preview PNG is not.
-All fifteen OBJ files load through the engine's `LoadOBJStaticMesh` with every triangle wound consistently
-with its authored normal and every submesh assigned a material.
-
-Known limits:
-- The props are set dressing only. Checkpoints remain trigger circles, the barrier hazard stays data-only,
-  and no collider is attached.
-- The gates use the authored metre sizes, sized for the 12-14 m `TrackWaypoint::width`. The surface query
-  treats that width as a half-width, so a car running very wide can pass outside a gate's legs.
-- The checkpoint arch's convex hull closes the opening, so a physical collider for it needs two leg boxes
-  or a custom proxy. The gantry's collision is its bounding box for the same reason.
-- The red start-light lenses are only coloured. `MeshRenderer::emissive` applies to a whole mesh, so the
-  kit does not set it.
-- If a world save captures the placed props, a restore can leave a second copy until the next track change.
-- Nobody has reviewed the props in game yet.

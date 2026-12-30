@@ -1,19 +1,19 @@
 {
   "schema_version": 1,
-  "blender_version": "4.0.2",
+  "blender_version": "5.2.1 LTS",
   "module": "SparkGameARPG",
   "author_script": {
     "path": "tools/blender/author_arpg_kit.py",
-    "sha256": "1bcf8e2d2313936d80958d0b8eae9f9739653be7d7ce6aeed198086924ecda20"
+    "sha256": "6c7d4e65ebe0de097dfa675cc10013f917525614e8697ddb0d6d1672baf37ebe"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
-    "sha256": "f2635ad37db4874e568485beaef56654a67e25ee06294e3c7d4194d6cf8c856e"
+    "sha256": "cd4174401698ae530caabaaf6fd76aca26382e720d5055bd2e24a18b31b22189"
   },
   "blend": {
     "path": "Art/Blender/SparkGameARPG/arpg_kit.blend",
-    "sha256": "fe198b60f4ec57ad2ea3a1f8abf508a2af4421d2ed9aa631747708484405eccc",
-    "scene_sha256": "cd5b05bba8dcdb52a97b9f512c552725e67d2977e6ad2392609f8d5164acb8e5"
+    "sha256": "3149609326cf899c12581992e3d43a7019d4d8cd673e36c01374d60fb3838878",
+    "scene_sha256": "6f946cae38ce262ea128233b405988a75d3643a7f59d4ecafed2c483b1cae844"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -38,9 +38,9 @@
           1.0
         ]
       },
-      "triangle_count": 1196,
-      "obj_sha256": "e5a5dbb97b5883339bb3f95cd359dda48b6a62a0cc5f0552a6a317a3a47f101f",
-      "mtl_sha256": "0de3ec905f70b67351c316ef1ad1995f1feaaa29a66fdfa072ccb3162cabc1cb",
+      "triangle_count": 1276,
+      "obj_sha256": "f8f30828906ea6271de89eb0ebf4a8bb56fb2db1607b9118ebc6f6fdd2bdd3c3",
+      "mtl_sha256": "cf9b476cdfc504033f91988a62fa9e18720fbce58ec2c3e0ff08f0b40075293d",
       "triangle_budget": 1400,
       "variants": {
         "lod1": {
@@ -58,9 +58,9 @@
               0.9875
             ]
           },
-          "triangle_count": 426,
-          "obj_sha256": "944dd5768b4d91a32da4219cfb4ceec53015f4e0af5992c8a96071842a987c15",
-          "mtl_sha256": "0de3ec905f70b67351c316ef1ad1995f1feaaa29a66fdfa072ccb3162cabc1cb",
+          "triangle_count": 438,
+          "obj_sha256": "2ece6b18031b38d55cf833860b647d33ac46c0cc53fc6335c3a1a3838287cc2f",
+          "mtl_sha256": "cf9b476cdfc504033f91988a62fa9e18720fbce58ec2c3e0ff08f0b40075293d",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -79,8 +79,8 @@
             ]
           },
           "triangle_count": 104,
-          "obj_sha256": "41f6d9e7fb2dc206ba7df3555d545946d991c4fc0b24082bebd5c9415a16aeed",
-          "mtl_sha256": "bb0b0cf67090555e6b454f327087c897e51f9e99fe684a2190fdeefb429fd80d",
+          "obj_sha256": "919677012f1da882647dd5a56411750a198aeaadac51ad1ffbbe86f9aa6dce2c",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
           "kind": "hull",
           "triangle_cap": 200
         }
@@ -99,12 +99,12 @@
         "max": [
           0.32,
           0.9,
-          0.311436
+          0.313436
         ]
       },
-      "triangle_count": 676,
-      "obj_sha256": "21e82d9cdcbd26e02b0ea230cf91b25ca1d0377768d16624990f2e5d1c8a7925",
-      "mtl_sha256": "54ccaec076952e97ef7217fb251a992743c8247b8855b6ddf4cc0baf90212572",
+      "triangle_count": 816,
+      "obj_sha256": "31bac88c177069aa6e00efbf352319700bb81e192d91210e50133b7a818bd978",
+      "mtl_sha256": "128d2990a213653dd72e3d2f491f973c59eac196a5d01597e009d2d12cea4da5",
       "triangle_budget": 900,
       "variants": {
         "lod1": {
@@ -119,12 +119,12 @@
             "max": [
               0.318,
               0.901566,
-              0.308103
+              0.313436
             ]
           },
-          "triangle_count": 242,
-          "obj_sha256": "7111b6821a2d47195797635fac125dda51517840e9c7b69f68ef3c80d230283a",
-          "mtl_sha256": "54ccaec076952e97ef7217fb251a992743c8247b8855b6ddf4cc0baf90212572",
+          "triangle_count": 284,
+          "obj_sha256": "9b391c555c25ed0d2ab8c48f1667d082aa251141c6a11cd333d04392d4c8f6c0",
+          "mtl_sha256": "128d2990a213653dd72e3d2f491f973c59eac196a5d01597e009d2d12cea4da5",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -139,12 +139,12 @@
             "max": [
               0.32,
               0.9,
-              0.311436
+              0.314031
             ]
           },
-          "triangle_count": 188,
-          "obj_sha256": "c8655e591e3ba6f93afdf397999461f7538e705d7115757ac3a10e7a94af94a9",
-          "mtl_sha256": "bb0b0cf67090555e6b454f327087c897e51f9e99fe684a2190fdeefb429fd80d",
+          "triangle_count": 180,
+          "obj_sha256": "0b5b4d664bc2e4eed5a27c41b9055668612c3ff8c0815fcc40a77567423caf74",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
           "kind": "hull",
           "triangle_cap": 200
         }
@@ -157,7 +157,7 @@
       "bounds": {
         "min": [
           -0.597037,
-          -0.001647,
+          0.0,
           -0.593185
         ],
         "max": [
@@ -166,9 +166,9 @@
           0.597111
         ]
       },
-      "triangle_count": 994,
-      "obj_sha256": "e0db779d0146eccc64dae8b4c1be930c89a017dca542c71794eb2fc62708b4e3",
-      "mtl_sha256": "bc8923e37b56b3f48cf0a829a46a2c8fbc53f7f5f8190f5a438f846ed5d53b80",
+      "triangle_count": 1134,
+      "obj_sha256": "ce1c12beb8b4b1bab806dc4e006e9074128cc075a6187f93680b1f57f0a136a7",
+      "mtl_sha256": "8ae8674cf5f9e1f2b0874988ccdc5fbf1782f1c342a54d8804257e130b5130d8",
       "triangle_budget": 1600,
       "variants": {
         "lod1": {
@@ -176,19 +176,19 @@
           "mtl_path": "Assets/Models/ARPG/Kit/loot_pile_lod1.mtl",
           "bounds": {
             "min": [
-              -0.595906,
+              -0.596095,
               0.0,
-              -0.592586
+              -0.592287
             ],
             "max": [
-              0.597293,
+              0.598228,
               0.857412,
-              0.596454
+              0.59629
             ]
           },
-          "triangle_count": 338,
-          "obj_sha256": "a9b4509a9745ee6b24264aea35c6ff63c4086c5326acf5f069787a0d70fd3920",
-          "mtl_sha256": "bc8923e37b56b3f48cf0a829a46a2c8fbc53f7f5f8190f5a438f846ed5d53b80",
+          "triangle_count": 373,
+          "obj_sha256": "19eced81a34a314cd248c76562612f3a095e2e25ba640e53272bb9b0c7148ffd",
+          "mtl_sha256": "8ae8674cf5f9e1f2b0874988ccdc5fbf1782f1c342a54d8804257e130b5130d8",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -197,7 +197,7 @@
           "bounds": {
             "min": [
               -0.597037,
-              -0.001647,
+              0.0,
               -0.593185
             ],
             "max": [
@@ -206,9 +206,9 @@
               0.597111
             ]
           },
-          "triangle_count": 132,
-          "obj_sha256": "ac0ee54728442dcf62a50e184aac598819ce874474be34326d3bf8bbe88441a5",
-          "mtl_sha256": "bb0b0cf67090555e6b454f327087c897e51f9e99fe684a2190fdeefb429fd80d",
+          "triangle_count": 134,
+          "obj_sha256": "2dca38b4ecbfdad2169c02332c48a614057aa095691bae210c9edbdb634066b0",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
           "kind": "hull",
           "triangle_cap": 200
         }
@@ -230,9 +230,9 @@
           1.21
         ]
       },
-      "triangle_count": 1072,
-      "obj_sha256": "dfe93bd8b7f03cb75bd53da0182276da218ab5a73e423c6a8bb10f64ccc40d83",
-      "mtl_sha256": "8e96e6d0cadd604da759634d4d0afa13d5340ea6df94683d8666f6809b408af6",
+      "triangle_count": 1812,
+      "obj_sha256": "360165ee52a3ec75e4d7257a18f467585f2fb58e254cbeb73a70109e612ea762",
+      "mtl_sha256": "5efa9408ce46003f7da8907cff76c05bb619f50d4ee6d18677e1891ec54b493b",
       "triangle_budget": 2600,
       "variants": {
         "lod1": {
@@ -250,9 +250,9 @@
               1.207602
             ]
           },
-          "triangle_count": 384,
-          "obj_sha256": "02abb8cdd3178c22d7135297711238eac989bfba3509a7e2d3b42bae3a560265",
-          "mtl_sha256": "8e96e6d0cadd604da759634d4d0afa13d5340ea6df94683d8666f6809b408af6",
+          "triangle_count": 646,
+          "obj_sha256": "f00f12d90388b602b51f8e0a51ca9283d8a367d56f4fe7c9fc4a03a7435ac28e",
+          "mtl_sha256": "5efa9408ce46003f7da8907cff76c05bb619f50d4ee6d18677e1891ec54b493b",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -270,9 +270,457 @@
               1.21
             ]
           },
-          "triangle_count": 152,
-          "obj_sha256": "551133c8c1d801f10129faea47fbe773869942f6a35d9ab5c18b4aa153e715a8",
-          "mtl_sha256": "bb0b0cf67090555e6b454f327087c897e51f9e99fe684a2190fdeefb429fd80d",
+          "triangle_count": 182,
+          "obj_sha256": "275d36be1d67c5133a3a8b71b09796f147b63d99b64cd2b0012f57f141b583f2",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "crypt_pillar",
+      "obj_path": "Assets/Models/ARPG/Kit/crypt_pillar.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/crypt_pillar.mtl",
+      "bounds": {
+        "min": [
+          -0.525,
+          0.0,
+          -0.525
+        ],
+        "max": [
+          0.525,
+          2.985145,
+          0.525
+        ]
+      },
+      "triangle_count": 552,
+      "obj_sha256": "6d31c2a63324e42e31be151f9233779879adba70a9d88de1c8c4b944f7f46386",
+      "mtl_sha256": "5931aa628e492a9e31b64e2d53aec29172e4a8dbc6e3df9f2b98a74beab68112",
+      "triangle_budget": 2100,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/crypt_pillar_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/crypt_pillar_lod1.mtl",
+          "bounds": {
+            "min": [
+              -0.513462,
+              0.0125,
+              -0.5125
+            ],
+            "max": [
+              0.513462,
+              2.986012,
+              0.5125
+            ]
+          },
+          "triangle_count": 198,
+          "obj_sha256": "1564cfdc459eae0cdf4a531c3af1db714b2ebcce5c602eee494ab6b4889cdca0",
+          "mtl_sha256": "5931aa628e492a9e31b64e2d53aec29172e4a8dbc6e3df9f2b98a74beab68112",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/crypt_pillar_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/crypt_pillar_collision.mtl",
+          "bounds": {
+            "min": [
+              -0.525,
+              0.0,
+              -0.525
+            ],
+            "max": [
+              0.525,
+              2.985145,
+              0.525
+            ]
+          },
+          "triangle_count": 76,
+          "obj_sha256": "89ed53227d0b792e9c2be6c1464d45aac64fc146ecbf486b0dfa8b2bfb4ca04a",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "rune_shrine",
+      "obj_path": "Assets/Models/ARPG/Kit/rune_shrine.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/rune_shrine.mtl",
+      "bounds": {
+        "min": [
+          -0.825,
+          0.0,
+          -0.5
+        ],
+        "max": [
+          0.825,
+          2.37,
+          0.5
+        ]
+      },
+      "triangle_count": 656,
+      "obj_sha256": "871ff86ac5574b312ed98bae3b7cf029d6d2d7860ece7b1b9e0d63c5829ab477",
+      "mtl_sha256": "2c2eaa3960307db958112aa4ecf8d42762de59c5c2403623175588018a030158",
+      "triangle_budget": 2200,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/rune_shrine_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/rune_shrine_lod1.mtl",
+          "bounds": {
+            "min": [
+              -0.813462,
+              0.0125,
+              -0.4875
+            ],
+            "max": [
+              0.813462,
+              2.365036,
+              0.4875
+            ]
+          },
+          "triangle_count": 236,
+          "obj_sha256": "290b11598ccefe87e1c628a05cbb7a73d6ec5f038b60df44bcae9478c574f3c4",
+          "mtl_sha256": "2c2eaa3960307db958112aa4ecf8d42762de59c5c2403623175588018a030158",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/rune_shrine_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/rune_shrine_collision.mtl",
+          "bounds": {
+            "min": [
+              -0.825,
+              0.0,
+              -0.5
+            ],
+            "max": [
+              0.825,
+              2.37,
+              0.5
+            ]
+          },
+          "triangle_count": 108,
+          "obj_sha256": "bcb616362f5a3875992ce66415c80e3633a592b02721178a6e0636df7ab3d672",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "boss_dais",
+      "obj_path": "Assets/Models/ARPG/Kit/boss_dais.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/boss_dais.mtl",
+      "bounds": {
+        "min": [
+          -2.15,
+          0.0,
+          -2.15
+        ],
+        "max": [
+          2.15,
+          1.55,
+          2.15
+        ]
+      },
+      "triangle_count": 748,
+      "obj_sha256": "c9635f43f12e98b185c93758b653ed9bd420b151309e042168129829ec0fb074",
+      "mtl_sha256": "d049d9c6a13e924af6334393587ae303ac866be871b6c35b99802d55aa2d8b8c",
+      "triangle_budget": 2200,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/boss_dais_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/boss_dais_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.15,
+              0.0,
+              -2.15
+            ],
+            "max": [
+              2.15,
+              1.562331,
+              2.15
+            ]
+          },
+          "triangle_count": 254,
+          "obj_sha256": "1d33403a9a958268a9b62f7309661f06bee551d4e17b5ab795ef5640e8a51bc7",
+          "mtl_sha256": "d049d9c6a13e924af6334393587ae303ac866be871b6c35b99802d55aa2d8b8c",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/boss_dais_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/boss_dais_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.15,
+              0.0,
+              -2.15
+            ],
+            "max": [
+              2.15,
+              1.55,
+              2.15
+            ]
+          },
+          "triangle_count": 102,
+          "obj_sha256": "73f1f16672392c6af9b8d042484616307e203e3776b3cb8a961e527431b073c8",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "reliquary_chest",
+      "obj_path": "Assets/Models/ARPG/Kit/reliquary_chest.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/reliquary_chest.mtl",
+      "bounds": {
+        "min": [
+          -0.56,
+          0.0,
+          -0.35
+        ],
+        "max": [
+          0.56,
+          0.78,
+          0.4075
+        ]
+      },
+      "triangle_count": 640,
+      "obj_sha256": "f43f08b666940aa0505b420a1fd13e520525fa3805e7773653fef39eeb55ad78",
+      "mtl_sha256": "ca0895900e5e4b1871848839442f07b31a0c884a1e57dcb07b0f63a59ee4e2a1",
+      "triangle_budget": 1600,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/reliquary_chest_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/reliquary_chest_lod1.mtl",
+          "bounds": {
+            "min": [
+              -0.556602,
+              0.00625,
+              -0.336667
+            ],
+            "max": [
+              0.560018,
+              0.780849,
+              0.4075
+            ]
+          },
+          "triangle_count": 230,
+          "obj_sha256": "5bb137900fc5fd5b45700208faee9b4ce6d4c3324d7dad7106283ff360cce68a",
+          "mtl_sha256": "ca0895900e5e4b1871848839442f07b31a0c884a1e57dcb07b0f63a59ee4e2a1",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/reliquary_chest_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/reliquary_chest_collision.mtl",
+          "bounds": {
+            "min": [
+              -0.56,
+              0.0,
+              -0.35
+            ],
+            "max": [
+              0.56,
+              0.78,
+              0.4075
+            ]
+          },
+          "triangle_count": 12,
+          "obj_sha256": "1ee43ba433e1ab75704c0b20449d823f17cdc12488b83d697fb1699ab7238d3d",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "box",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "crypt_brazier",
+      "obj_path": "Assets/Models/ARPG/Kit/crypt_brazier.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/crypt_brazier.mtl",
+      "bounds": {
+        "min": [
+          -0.35122,
+          0.0,
+          -0.35
+        ],
+        "max": [
+          0.35122,
+          1.379937,
+          0.35
+        ]
+      },
+      "triangle_count": 524,
+      "obj_sha256": "a29ed37f59bb30eafe2cfb34ccdbad371273908e2e59dc184173892b9be78e4e",
+      "mtl_sha256": "bd7fe1250b6ef330486fb705135d119c26569c6ad0ad882a618b27ac3a140300",
+      "triangle_budget": 1400,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/crypt_brazier_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/crypt_brazier_lod1.mtl",
+          "bounds": {
+            "min": [
+              -0.346669,
+              0.0,
+              -0.34327
+            ],
+            "max": [
+              0.346669,
+              1.381041,
+              0.341545
+            ]
+          },
+          "triangle_count": 188,
+          "obj_sha256": "525c35132a105165ca31e5eca86cb5c754f0ba8e17a2860e10540e5f70b265d2",
+          "mtl_sha256": "bd7fe1250b6ef330486fb705135d119c26569c6ad0ad882a618b27ac3a140300",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/crypt_brazier_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/crypt_brazier_collision.mtl",
+          "bounds": {
+            "min": [
+              -0.35122,
+              0.0,
+              -0.35
+            ],
+            "max": [
+              0.35122,
+              1.379937,
+              0.35
+            ]
+          },
+          "triangle_count": 104,
+          "obj_sha256": "317bc626ccbe47a75971a1e2a7bbb5f25d8965288b937c0f3538a04bd5e226a7",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "hero_proxy",
+      "obj_path": "Assets/Models/ARPG/Kit/hero_proxy.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/hero_proxy.mtl",
+      "bounds": {
+        "min": [
+          -0.642,
+          0.0,
+          -0.32
+        ],
+        "max": [
+          0.798819,
+          1.8934,
+          0.32
+        ]
+      },
+      "triangle_count": 816,
+      "obj_sha256": "657bd76db710d999774c1d216bd72d44d8fa31b9e5704b2709e62a4c4899a72d",
+      "mtl_sha256": "a1f9084bd03808a7ac8ac343fc1b193f99cf8187db6cff8085c6c52131a355ea",
+      "triangle_budget": 2400,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/hero_proxy_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/hero_proxy_lod1.mtl",
+          "bounds": {
+            "min": [
+              -0.629713,
+              0.010417,
+              -0.32
+            ],
+            "max": [
+              0.801428,
+              1.890833,
+              0.32
+            ]
+          },
+          "triangle_count": 290,
+          "obj_sha256": "3d6e3cb76c3d5c4826d8e013c5537d1c71b72b0f1b1005d44a8b5d75481961b7",
+          "mtl_sha256": "a1f9084bd03808a7ac8ac343fc1b193f99cf8187db6cff8085c6c52131a355ea",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/hero_proxy_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/hero_proxy_collision.mtl",
+          "bounds": {
+            "min": [
+              -0.642,
+              0.0,
+              -0.32
+            ],
+            "max": [
+              0.798819,
+              1.8934,
+              0.32
+            ]
+          },
+          "triangle_count": 128,
+          "obj_sha256": "658954c354c6ca22ceedf0c48a70158464ef0074bcd4858dfd217cb534a4dc09",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "enemy_proxy",
+      "obj_path": "Assets/Models/ARPG/Kit/enemy_proxy.obj",
+      "mtl_path": "Assets/Models/ARPG/Kit/enemy_proxy.mtl",
+      "bounds": {
+        "min": [
+          -0.75756,
+          0.0,
+          -0.3776
+        ],
+        "max": [
+          0.75756,
+          2.413769,
+          0.3776
+        ]
+      },
+      "triangle_count": 788,
+      "obj_sha256": "654ea4e43160fe337730a27c8985b181bd068d23edcaabc25754b3f76a1ce1b8",
+      "mtl_sha256": "05807a513fe5dc5cf86b34ae83aa10da5ac1c299a0548c3a4f16929ca0c9299c",
+      "triangle_budget": 2400,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/ARPG/Kit/enemy_proxy_lod1.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/enemy_proxy_lod1.mtl",
+          "bounds": {
+            "min": [
+              -0.741629,
+              0.010417,
+              -0.3776
+            ],
+            "max": [
+              0.741629,
+              2.411975,
+              0.3776
+            ]
+          },
+          "triangle_count": 282,
+          "obj_sha256": "fad15c76813e84b1e6374a091eca7190cd9d962e8af130e76596a62ec0c5deda",
+          "mtl_sha256": "05807a513fe5dc5cf86b34ae83aa10da5ac1c299a0548c3a4f16929ca0c9299c",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/ARPG/Kit/enemy_proxy_collision.obj",
+          "mtl_path": "Assets/Models/ARPG/Kit/enemy_proxy_collision.mtl",
+          "bounds": {
+            "min": [
+              -0.75756,
+              0.0,
+              -0.3776
+            ],
+            "max": [
+              0.75756,
+              2.413769,
+              0.3776
+            ]
+          },
+          "triangle_count": 98,
+          "obj_sha256": "f89202fec0e54ab5b5b2a737651473e91ca01a80b26b475986b201a06d265f65",
+          "mtl_sha256": "c242959c5ac17bc0ed03b2478acd013b7fa74e234f6e623f754a42ef04868723",
           "kind": "hull",
           "triangle_cap": 200
         }

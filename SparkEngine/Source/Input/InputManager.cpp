@@ -340,13 +340,15 @@ void InputManager::LogInputEvent(int key, bool isPressed)
 
 void InputManager::NotifyStateChange()
 {
-    std::function<void()> callback;
+    std::shared_ptr<std::function<void()>> callback;
     {
         std::lock_guard<std::mutex> lock(m_inputMutex);
         callback = m_stateCallback;
     }
     if (callback)
-        callback();
+    {
+        (*callback)();
+    }
 }
 
 // ============================================================================
@@ -429,10 +431,23 @@ void InputManager::Console_SetInputLogging(bool enabled)
         "Input logging " + std::string(enabled ? "enabled" : "disabled") + " via console", "SUCCESS");
 }
 
+namespace
+{
+    bool IsValidBindingName(const std::string& name)
+    {
+        return !name.empty() &&
+               std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; });
+    }
+} // namespace
+
 bool InputManager::Console_BindKey(const std::string& action, const std::string& keyName)
 {
     std::unique_lock<std::mutex> lock(m_inputMutex);
 
+    if (!IsValidBindingName(action) || !IsValidBindingName(keyName))
+    {
+        return false;
+    }
     int virtualKey = KeyNameToVirtualKey(keyName);
     if (virtualKey == 0)
     {
@@ -662,6 +677,19 @@ InputManager::InputSettings InputManager::Console_GetSettings() const
 
 void InputManager::Console_ApplySettings(const InputSettings& settings)
 {
+    if (!std::isfinite(settings.mouseSensitivity) || settings.mouseSensitivity < 0.1f ||
+        settings.mouseSensitivity > 10.0f || !std::isfinite(settings.mouseDeadZone) || settings.mouseDeadZone < 0.0f ||
+        settings.mouseDeadZone > 10.0f)
+    {
+        return;
+    }
+    for (const auto& [name, key] : settings.keyBindings)
+    {
+        if (!IsValidBindingName(name) || key <= 0)
+        {
+            return;
+        }
+    }
     std::unique_lock<std::mutex> lock(m_inputMutex);
 
     m_mouseSensitivity = settings.mouseSensitivity;
@@ -702,7 +730,7 @@ void InputManager::Console_ResetToDefaults()
 void InputManager::Console_RegisterStateCallback(std::function<void()> callback)
 {
     std::lock_guard<std::mutex> lock(m_inputMutex);
-    m_stateCallback = std::move(callback);
+    m_stateCallback = callback ? std::make_shared<std::function<void()>>(std::move(callback)) : nullptr;
     Spark::SimpleConsole::GetInstance().Log("Input state callback registered", "INFO");
 }
 

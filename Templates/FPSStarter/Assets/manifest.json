@@ -25,49 +25,49 @@
       "path": "Models/arena_wall.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "327ea8766049890af833b6e3e72981a26100da707d95f288505b582c10415b6a"
+      "sha256": "1780c1a42059b138fc5496e11f9360b159aeb2353661f3c2992634a166cfafd4"
     },
     {
       "path": "Models/arena_wall.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "94daccfc6ebf03bc7b787f49cb6f48500dabb55af0d97d724facb25aea1819d8"
+      "sha256": "18bcf2f882580bc6531d6bbaa8bbccea9b0611f01d98918ea5ee0b43832e12b6"
     },
     {
       "path": "Models/cover_barrier.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "f956c1c85e495c16543a8d3a9c8ef56994f873bca1b92b5f43f29cfad5a387df"
+      "sha256": "6b676872e0c51c444b9583551f7fc8b5124ff1d637c9425866f96f28588ee8b2"
     },
     {
       "path": "Models/cover_barrier.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "80490117dd11d8438fe33146e2dd245be21833b56e9077eabfb70db427c59abd"
+      "sha256": "bc595b4d22a08d3971f479f36c9d3b47d68a52af0c4b95d87f4927deadb80fc5"
     },
     {
       "path": "Models/training_rifle.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "ea0096e564ac2f9eb52fe11b67f4394eae3d94ee7738c99fc003d2bbef8fcd05"
+      "sha256": "e4f60a967412762e3e7f261013fe822020bc524c16b49f06934033813a592228"
     },
     {
       "path": "Models/training_rifle.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "f9976c9e7df1ea6f1ddf06b2f75d9d1bf9e3985dfcfe66efcfdcbef613b8c3c9"
+      "sha256": "bc595b4d22a08d3971f479f36c9d3b47d68a52af0c4b95d87f4927deadb80fc5"
     },
     {
       "path": "Models/training_target.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "4bb35cf4fac415a3e6a61bfdcff43b4e778105f62ab898a06b13b90b18986b75"
+      "sha256": "8595cb81911208f82bcc9b095d7476d2778635f338bd440a848f134d70339f11"
     },
     {
       "path": "Models/training_target.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "1403032f5e0b97c6f5b1d486c5b2f311b1aae2d22cea054d247c1b801ff85b01"
+      "sha256": "5c98544acba0d4cf9423438147af4c9e447bc8e1c5d2142d38563a9358ba277c"
     }
   ],
   "enginePrimitives": [

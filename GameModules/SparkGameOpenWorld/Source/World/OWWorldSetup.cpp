@@ -23,7 +23,9 @@ namespace OpenWorld
     bool OWWorldSetup::Initialize(Spark::IEngineContext* context)
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
         m_context = context;
         m_worldTime = 0;
 

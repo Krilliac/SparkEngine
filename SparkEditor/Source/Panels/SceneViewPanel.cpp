@@ -108,7 +108,9 @@ namespace SparkEditor
             // Get available space for scene rendering
             ImVec2 viewportSize = ImGui::GetContentRegionAvail();
 
-            if (viewportSize.x > 0 && viewportSize.y > 0)
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            const Spark::Ui::OverlayRect viewport{origin.x, origin.y, viewportSize.x, viewportSize.y};
+            if (viewport.Valid() && viewportSize.x >= 1 && viewportSize.y >= 1)
             {
                 // Update render texture size if needed
                 if (m_renderTextureWidth != (int)viewportSize.x || m_renderTextureHeight != (int)viewportSize.y)
@@ -156,10 +158,11 @@ namespace SparkEditor
                             diagnostic = "Renderable candidates found, but no geometry was drawable";
                         // Status is glyph + text, never colour alone.
                         diagnostic.insert(0, std::string(Spark::Ui::StatusGlyph(Spark::Ui::Status::Warning)) + "  ");
+                        diagnostic = Spark::Ui::FitTextToWidth(diagnostic, viewportSize.x - Spark::Ui::Px(32.0f));
                         const ImVec2 textSize = ImGui::CalcTextSize(diagnostic.c_str());
                         const ImVec2 pad = Spark::Ui::Px2(10.0f, 5.0f);
                         const ImVec2 textPos{gridMin.x + (viewportSize.x - textSize.x) * 0.5f,
-                                             gridMin.y + Spark::Ui::Px(18.0f)};
+                                             gridMin.y + (viewportSize.y - textSize.y) * 0.5f};
                         drawList->AddRectFilled({textPos.x - pad.x, textPos.y - pad.y},
                                                 {textPos.x + textSize.x + pad.x, textPos.y + textSize.y + pad.y},
                                                 Spark::Ui::Col(Spark::Ui::Role::SurfaceOverlay, 0.90f),
@@ -252,16 +255,25 @@ namespace SparkEditor
                 }
 
 #ifdef _WIN32
-                // W9: selection bounding wireframe + diegetic entity badges + transform gizmo + UE5 HUD pills.
+                const ViewportHud hud =
+                    FormatViewportHud(m_gizmoMode, m_snapEnabled, m_snapSize, m_cameraSpeed, ImGui::GetIO().Framerate);
+                // Keep entity/transform clicks from passing through the orientation control.
+                const float corner = Spark::Ui::Px(84.0f);
+                const ImVec2 mouse = ImGui::GetMousePos();
+                const bool overTriad =
+                    viewportSize.x >= Spark::Ui::Px(180.0f) && viewportSize.y >= Spark::Ui::Px(140.0f) &&
+                    mouse.x >= imagePos.x + viewportSize.x - corner && mouse.y <= imagePos.y + corner;
                 if (m_showGizmos)
                 {
                     RenderSelectionBoundsOverlay(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y);
-                    RenderSceneEntityBadges(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y, viewportHovered);
-                    RenderTransformGizmo(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y, viewportHovered);
+                    RenderSceneEntityBadges(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y,
+                                            viewportHovered && !overTriad);
+                    RenderTransformGizmo(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y,
+                                         viewportHovered && !overTriad);
                 }
-                RenderViewportTopOverlayBar(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y);
+                RenderViewportTopOverlayBar(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y, hud);
                 RenderOrientationGizmo(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y, viewportHovered);
-                RenderViewportTelemetryOverlay(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y);
+                RenderViewportTelemetryOverlay(imagePos.x, imagePos.y, viewportSize.x, viewportSize.y, hud);
 #else
                 (void)imagePos;
 #endif
@@ -488,10 +500,12 @@ namespace SparkEditor
             m_showGizmos = !m_showGizmos;
         Spark::Ui::ToolbarSeparator();
 
-        // Grid snap toggle + size — applied to gizmo translation drags (W9).
+        // One snap toggle controls all tools. Only translation uses the editable grid size.
         {
-            if (Spark::Ui::IconButton("Snap", ICON_FA_MAGNET, "Grid Snap (gizmo translation)", m_snapEnabled))
+            if (Spark::Ui::IconButton("Snap", ICON_FA_MAGNET, "Snap translation, rotation and scale", m_snapEnabled))
+            {
                 m_snapEnabled = !m_snapEnabled;
+            }
             ImGui::SameLine();
 
             constexpr float kSnapSizes[] = {0.25f, 0.5f, 1.0f, 2.0f};
@@ -500,7 +514,9 @@ namespace SparkEditor
             for (int i = 0; i < 4; i++)
             {
                 if (m_snapSize == kSnapSizes[i])
+                {
                     snapIndex = i;
+                }
             }
             ImGui::SetNextItemWidth(Spark::Ui::Em(3.5f));
             if (ImGui::BeginCombo("##SnapSize", kSnapLabels[snapIndex]))
@@ -509,14 +525,20 @@ namespace SparkEditor
                 {
                     const bool selected = (i == snapIndex);
                     if (ImGui::Selectable(kSnapLabels[i], selected))
+                    {
                         m_snapSize = kSnapSizes[i];
+                    }
                     if (selected)
+                    {
                         ImGui::SetItemDefaultFocus();
+                    }
                 }
                 ImGui::EndCombo();
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Snap Size (m)");
+            {
+                ImGui::SetTooltip("Translation grid size (m)");
+            }
         }
         Spark::Ui::ToolbarSeparator();
 
@@ -1149,7 +1171,7 @@ namespace SparkEditor
                 XMFLOAT3 stored;
                 XMStoreFloat3(&stored, projected);
                 out = ImVec2(stored.x, stored.y);
-                return stored.z > 0.0f && stored.z < 1.0f;
+                return stored.z > 0.0f && stored.z < 1.0f && Spark::Ui::ValidDrawPoint(stored.x, stored.y);
             };
 
             if (!basis.Project(basis.worldPosition, basis.center))
@@ -1164,7 +1186,10 @@ namespace SparkEditor
             const XMFLOAT3 rightTip = {basis.worldPosition.x + cameraRight.x, basis.worldPosition.y + cameraRight.y,
                                        basis.worldPosition.z + cameraRight.z};
             ImVec2 rightScreen;
-            basis.Project(rightTip, rightScreen);
+            if (!basis.Project(rightTip, rightScreen))
+            {
+                return false;
+            }
             const float dx = rightScreen.x - basis.center.x;
             const float dy = rightScreen.y - basis.center.y;
             basis.pixelsPerMeter = std::sqrt(dx * dx + dy * dy);
@@ -1234,7 +1259,7 @@ namespace SparkEditor
             XMFLOAT3 sp;
             XMStoreFloat3(&sp, s);
             out = ImVec2(sp.x, sp.y);
-            return sp.z > 0.0f && sp.z < 1.0f;
+            return sp.z > 0.0f && sp.z < 1.0f && Spark::Ui::ValidDrawPoint(sp.x, sp.y);
         };
 
         ImVec2 center;
@@ -1262,7 +1287,12 @@ namespace SparkEditor
             const XMFLOAT3 tip = {worldPos.x + kAxisDirs[i].x, worldPos.y + kAxisDirs[i].y,
                                   worldPos.z + kAxisDirs[i].z};
             ImVec2 tipScreen;
-            project(tip, tipScreen);
+            if (!project(tip, tipScreen))
+            {
+                ends[i] = center;
+                screenDirs[i] = ImVec2(0.0f, 0.0f);
+                continue;
+            }
             const float dx = tipScreen.x - center.x;
             const float dy = tipScreen.y - center.y;
             const float len = std::sqrt(dx * dx + dy * dy);
@@ -1487,7 +1517,6 @@ namespace SparkEditor
         constexpr int kRingSegments = 48;
         const float kRingRadiusPixels = Spark::Ui::Px(76.0f);
         const float kHitPixels = Spark::Ui::Px(7.0f);
-        constexpr float kRotationSnapDegrees = 15.0f;
         const ImU32 kAxisColors[3] = {Spark::Ui::Col(Spark::Ui::Role::AxisX), Spark::Ui::Col(Spark::Ui::Role::AxisY),
                                       Spark::Ui::Col(Spark::Ui::Role::AxisZ)};
         const float ringRadius = kRingRadiusPixels / basis.pixelsPerMeter;
@@ -1656,7 +1685,6 @@ namespace SparkEditor
         const float kHitPixels = Spark::Ui::Px(8.0f);
         const float kPixelsPerDoubling = Spark::Ui::Px(120.0f); ///< Drag distance that doubles the axis scale.
         constexpr float kMinScale = 0.001f;
-        constexpr float kScaleSnap = 0.1f;
         const XMFLOAT3 kAxisDirs[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
         const ImU32 kAxisColors[3] = {Spark::Ui::Col(Spark::Ui::Role::AxisX), Spark::Ui::Col(Spark::Ui::Role::AxisY),
                                       Spark::Ui::Col(Spark::Ui::Role::AxisZ)};
@@ -1672,7 +1700,12 @@ namespace SparkEditor
             const XMFLOAT3 tip = {basis.worldPosition.x + kAxisDirs[i].x, basis.worldPosition.y + kAxisDirs[i].y,
                                   basis.worldPosition.z + kAxisDirs[i].z};
             ImVec2 tipScreen;
-            basis.Project(tip, tipScreen);
+            if (!basis.Project(tip, tipScreen))
+            {
+                ends[i] = basis.center;
+                screenDirs[i] = ImVec2(0.0f, 0.0f);
+                continue;
+            }
             const float dx = tipScreen.x - basis.center.x;
             const float dy = tipScreen.y - basis.center.y;
             const float len = std::sqrt(dx * dx + dy * dy);
@@ -1820,7 +1853,7 @@ namespace SparkEditor
                 const float ndcY = c.y / c.w;
                 screen.x = imgX + (ndcX * 0.5f + 0.5f) * imgW;
                 screen.y = imgY + (-ndcY * 0.5f + 0.5f) * imgH;
-                return std::isfinite(screen.x) && std::isfinite(screen.y);
+                return Spark::Ui::ValidDrawPoint(screen.x, screen.y);
             };
 
             return projectViewPoint(aView, outA) && projectViewPoint(bView, outB);
@@ -1829,7 +1862,8 @@ namespace SparkEditor
 
     void SceneViewPanel::RenderWorldGridOverlay(float imgX, float imgY, float imgW, float imgH)
     {
-        if (imgW <= 1.0f || imgH <= 1.0f)
+        if (imgW <= 1.0f || imgH <= 1.0f || !std::isfinite(m_cameraTarget.x) || !std::isfinite(m_cameraTarget.z) ||
+            std::abs(m_cameraTarget.x) > 2.0e9f || std::abs(m_cameraTarget.z) > 2.0e9f)
         {
             return;
         }
@@ -2043,7 +2077,7 @@ namespace SparkEditor
                                                         proj, view, XMMatrixIdentity());
             XMFLOAT3 sp{};
             XMStoreFloat3(&sp, projected);
-            if (sp.z <= 0.0f || sp.z >= 1.0f)
+            if (!(sp.z > 0.0f && sp.z < 1.0f) || !Spark::Ui::ValidDrawPoint(sp.x, sp.y))
             {
                 continue;
             }
@@ -2074,181 +2108,90 @@ namespace SparkEditor
         drawList->PopClipRect();
     }
 
-    void SceneViewPanel::RenderViewportTopOverlayBar(float imgX, float imgY, float imgW, float imgH)
+    void SceneViewPanel::RenderViewportTopOverlayBar(float imgX, float imgY, float imgW, float imgH,
+                                                     const ViewportHud& hud)
     {
-        if (imgW < Spark::Ui::Px(340.0f) || imgH < Spark::Ui::Px(120.0f))
+        namespace Ui = Spark::Ui;
+        const Ui::ScopedFont font(Ui::FontRole::Small);
+        const float margin = Ui::Px(10.0f);
+        const float height = ImGui::GetTextLineHeight() + Ui::Px(8.0f);
+        if (imgH < 2.0f * (margin + height))
         {
             return;
         }
-
-        const char* renderModeNames[] = {"Lit", "Wireframe", "Unlit", "Normals", "Depth"};
-        char modeChip[48] = {};
-        std::snprintf(modeChip, sizeof(modeChip), ICON_FA_EYE "  %s", renderModeNames[static_cast<int>(m_renderMode)]);
-
-        char msaaChip[32] = {};
-        std::snprintf(msaaChip, sizeof(msaaChip), "%dx MSAA", m_msaaSamples);
-
-        const Spark::Ui::ScopedFont smallFont(Spark::Ui::FontRole::Small);
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        const float margin = Spark::Ui::Px(10.0f);
-        const ImVec2 pad = Spark::Ui::Px2(8.0f, 3.5f);
-        const float gap = Spark::Ui::Px(5.0f);
-        float cursorX = imgX + margin;
-        const float topY = imgY + margin;
-
-        const auto drawPill = [&](const char* text, Spark::Ui::Role ink, bool highlighted)
-        {
-            const ImVec2 ts = ImGui::CalcTextSize(text);
-            const ImVec2 pMin(cursorX, topY);
-            const ImVec2 pMax(cursorX + ts.x + pad.x * 2.0f, topY + ts.y + pad.y * 2.0f);
-            drawList->AddRectFilled(
-                pMin, pMax,
-                Spark::Ui::Col(highlighted ? Spark::Ui::Role::SurfaceSelected : Spark::Ui::Role::SurfaceSunken, 0.84f),
-                Spark::Ui::Px(4.0f));
-            drawList->AddRect(pMin, pMax,
-                              Spark::Ui::Col(highlighted ? Spark::Ui::Role::AccentFill : Spark::Ui::Role::BorderSubtle,
-                                             highlighted ? 0.85f : 0.72f),
-                              Spark::Ui::Px(4.0f));
-            drawList->AddText(ImVec2(pMin.x + pad.x, pMin.y + pad.y), Spark::Ui::Col(ink), text);
-            cursorX = pMax.x + gap;
-        };
-
-        drawPill(ICON_FA_VIDEO "  Perspective", Spark::Ui::Role::TextPrimary, false);
-        drawPill(modeChip, Spark::Ui::Role::AccentText, m_renderMode != RenderMode::Shaded);
-        drawPill(msaaChip, Spark::Ui::Role::TextSecondary, false);
+        const float reserved = imgW >= Ui::Px(180.0f) && imgH >= Ui::Px(140.0f) ? Ui::Px(84.0f) : 0.0f;
+        Ui::OverlayRect row{imgX + margin, imgY + margin, imgW - reserved - margin * 2.0f, height};
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        Ui::DrawHudPill(dl, row, hud.tool, true);
+        Ui::DrawHudPill(dl, row, hud.snap);
+        constexpr const char* modes[] = {"Lit", "Wireframe", "Unlit", "Normals", "Depth"};
+        Ui::DrawHudPill(dl, row, modes[static_cast<std::size_t>(m_renderMode)], m_renderMode != RenderMode::Shaded);
+        Ui::DrawHudPill(dl, row, ICON_FA_VIDEO "  Perspective");
+        char msaa[32]{};
+        std::snprintf(msaa, sizeof(msaa), "%dx MSAA", m_msaaSamples);
+        Ui::DrawHudPill(dl, row, msaa);
     }
 
     void SceneViewPanel::RenderOrientationGizmo(float imgX, float imgY, float imgW, float imgH, bool viewportHovered)
     {
-        if (imgW < Spark::Ui::Px(180.0f) || imgH < Spark::Ui::Px(140.0f))
+        namespace Ui = Spark::Ui;
+        if (imgW < Ui::Px(180.0f) || imgH < Ui::Px(140.0f))
         {
             return;
         }
-
-        using namespace DirectX;
-        XMMATRIX view;
-        XMMATRIX proj;
-        ComputeCameraMatrices(view, proj);
-
-        const float gizmoRadius = Spark::Ui::Px(36.0f);
-        const float margin = Spark::Ui::Px(12.0f);
-        const ImVec2 center(imgX + imgW - margin - gizmoRadius, imgY + margin + gizmoRadius);
-        const float armLen = Spark::Ui::Px(25.0f);
-        const float capRadius = Spark::Ui::Px(7.8f);
-        const float negCapRadius = Spark::Ui::Px(4.6f);
-
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        drawList->AddCircleFilled(center, gizmoRadius, Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.78f), 32);
-        drawList->AddCircle(center, gizmoRadius, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.88f), 32,
-                            1.0f * Spark::Ui::Scale());
-
-        struct AxisNode
+        DirectX::XMMATRIX view, projection;
+        ComputeCameraMatrices(view, projection);
+        DirectX::XMFLOAT3X3 basis;
+        DirectX::XMStoreFloat3x3(&basis, view);
+        const Ui::ViewAxes axes{
+            {{basis._11, basis._12, basis._13}, {basis._21, basis._22, basis._23}, {basis._31, basis._32, basis._33}}};
+        const float diameter = Ui::Px(72.0f);
+        const float margin = Ui::Px(12.0f);
+        const Ui::OverlayRect bounds{imgX + imgW - margin - diameter, imgY + margin, diameter, diameter};
+        const auto clicked =
+            Ui::DrawAxisTriad(ImGui::GetWindowDrawList(), bounds, axes, viewportHovered && !m_gizmoDragging);
+        if (clicked)
         {
-            const char* label;
-            Spark::Ui::Role role;
-            float vx;
-            float vy;
-            float vz;
-            float snapYaw;
-            float snapPitch;
-            bool positive;
-        };
-
-        const XMFLOAT3 dirs[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
-        const char* labels[3] = {"X", "Y", "Z"};
-        const Spark::Ui::Role roles[3] = {Spark::Ui::Role::AxisX, Spark::Ui::Role::AxisY, Spark::Ui::Role::AxisZ};
-        const float posYaws[3] = {-1.5707963f, 0.0f, 0.0f};
-        const float posPitches[3] = {0.0f, 1.48f, 0.0f};
-        const float negYaws[3] = {1.5707963f, 0.0f, 3.1415926f};
-        const float negPitches[3] = {0.0f, -1.48f, 0.0f};
-
-        std::array<AxisNode, 6> nodes{};
-        for (int i = 0; i < 3; ++i)
-        {
-            XMFLOAT3 v{};
-            XMStoreFloat3(&v, XMVector3TransformNormal(XMLoadFloat3(&dirs[i]), view));
-            nodes[static_cast<std::size_t>(i * 2)] = {labels[i], roles[i],   v.x,           v.y,
-                                                      v.z,       posYaws[i], posPitches[i], true};
-            nodes[static_cast<std::size_t>(i * 2 + 1)] = {"",   roles[i],   -v.x,          -v.y,
-                                                          -v.z, negYaws[i], negPitches[i], false};
+            // Presets name the eye's side of the target. Avoid the singular vertical look-at.
+            constexpr float yaw[] = {-DirectX::XM_PIDIV2, 0.0f, DirectX::XM_PI};
+            constexpr float opposite[] = {DirectX::XM_PIDIV2, 0.0f, 0.0f};
+            const float pitch = clicked->axis == 1 ? 1.48f : 0.0f;
+            SetCameraPreset(clicked->positive ? yaw[clicked->axis] : opposite[clicked->axis],
+                            clicked->positive ? pitch : -pitch);
         }
-
-        // Back-to-front Painter's sort in LH view space (larger z is farther away).
-        std::sort(nodes.begin(), nodes.end(), [](const AxisNode& a, const AxisNode& b) { return a.vz > b.vz; });
-
-        const ImVec2 mouse = ImGui::GetIO().MousePos;
-        const Spark::Ui::ScopedFont monoSmall(Spark::Ui::FontRole::MonoSmall);
-        for (const AxisNode& node : nodes)
-        {
-            const ImVec2 tip(center.x + node.vx * armLen, center.y - node.vy * armLen);
-            const float r = node.positive ? capRadius : negCapRadius;
-            const float dx = mouse.x - tip.x;
-            const float dy = mouse.y - tip.y;
-            const bool capHovered = viewportHovered && !m_gizmoDragging && (dx * dx + dy * dy <= r * r);
-            const float depthAlpha = node.vz > 0.25f ? 0.58f : 0.98f;
-
-            if (node.positive)
-            {
-                drawList->AddLine(center, tip, Spark::Ui::Col(node.role, depthAlpha), 2.1f * Spark::Ui::Scale());
-                drawList->AddCircleFilled(tip, capHovered ? r + Spark::Ui::Px(1.5f) : r,
-                                          Spark::Ui::Col(node.role, depthAlpha), 18);
-                const ImVec2 textSize = ImGui::CalcTextSize(node.label);
-                drawList->AddText(ImVec2(tip.x - textSize.x * 0.5f, tip.y - textSize.y * 0.5f),
-                                  Spark::Ui::Col(Spark::Ui::Role::TextOnAccent), node.label);
-            }
-            else
-            {
-                drawList->AddCircleFilled(tip, r, Spark::Ui::Col(Spark::Ui::Role::SurfaceRaised, depthAlpha * 0.9f),
-                                          14);
-                drawList->AddCircle(tip, r, Spark::Ui::Col(node.role, depthAlpha * 0.85f), 14,
-                                    1.4f * Spark::Ui::Scale());
-            }
-
-            if (capHovered)
-            {
-                drawList->AddCircle(tip, r + Spark::Ui::Px(2.0f), Spark::Ui::Col(Spark::Ui::Role::TextPrimary), 18,
-                                    1.2f * Spark::Ui::Scale());
-                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                {
-                    SetCameraPreset(node.snapYaw, node.snapPitch);
-                }
-            }
-        }
-
-        drawList->AddCircleFilled(center, Spark::Ui::Px(2.5f), Spark::Ui::Col(Spark::Ui::Role::TextPrimary, 0.85f), 12);
     }
 
-    void SceneViewPanel::RenderViewportTelemetryOverlay(float imgX, float imgY, float imgW, float imgH)
+    void SceneViewPanel::RenderViewportTelemetryOverlay(float imgX, float imgY, float imgW, float imgH,
+                                                        const ViewportHud& hud)
     {
-        if (imgW < Spark::Ui::Px(240.0f) || imgH < Spark::Ui::Px(100.0f))
+        namespace Ui = Spark::Ui;
+        if (imgH < Ui::Px(100.0f))
         {
             return;
         }
+        const Ui::ScopedFont font(Ui::FontRole::MonoSmall);
+        const float height = ImGui::GetTextLineHeight() + Ui::Px(8.0f);
+        const float margin = Ui::Px(10.0f);
+        Ui::OverlayRect row{imgX + margin, imgY + imgH - margin - height, imgW - margin * 2.0f, height};
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        Ui::DrawHudPill(dl, row, hud.timing);
+        Ui::DrawHudPill(dl, row, hud.camera);
 
+        char stats[80]{};
+        std::snprintf(stats, sizeof(stats), "%u/%u drawn  |  %dx%d", m_lastRenderStats.drawn,
+                      m_lastRenderStats.candidates, m_renderTextureWidth, m_renderTextureHeight);
+        Ui::DrawHudPill(dl, row, stats);
         const float cosP = std::cos(m_cameraPitch);
         const float eyeX = m_cameraTarget.x - cosP * std::sin(m_cameraYaw) * m_cameraDistance;
-        const float eyeY = m_cameraTarget.y - (-std::sin(m_cameraPitch)) * m_cameraDistance;
+        const float eyeY = m_cameraTarget.y + std::sin(m_cameraPitch) * m_cameraDistance;
         const float eyeZ = m_cameraTarget.z - cosP * std::cos(m_cameraYaw) * m_cameraDistance;
-
-        char hud[192] = {};
-        std::snprintf(hud, sizeof(hud), "XYZ (%.1f, %.1f, %.1f)  |  Snap %.2g m  |  %u/%u drawn  |  %dx%d",
-                      static_cast<double>(eyeX), static_cast<double>(eyeY), static_cast<double>(eyeZ),
-                      static_cast<double>(m_snapEnabled ? m_snapSize : 1.0f), m_lastRenderStats.drawn,
-                      m_lastRenderStats.candidates, m_renderTextureWidth, m_renderTextureHeight);
-
-        const Spark::Ui::ScopedFont monoSmall(Spark::Ui::FontRole::MonoSmall);
-        const ImVec2 textSize = ImGui::CalcTextSize(hud);
-        const ImVec2 pad = Spark::Ui::Px2(9.0f, 4.0f);
-        const float margin = Spark::Ui::Px(10.0f);
-        const ImVec2 boxMin(imgX + margin, imgY + imgH - margin - textSize.y - pad.y * 2.0f);
-        const ImVec2 boxMax(boxMin.x + textSize.x + pad.x * 2.0f, boxMin.y + textSize.y + pad.y * 2.0f);
-
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        drawList->AddRectFilled(boxMin, boxMax, Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.84f),
-                                Spark::Ui::Px(4.0f));
-        drawList->AddRect(boxMin, boxMax, Spark::Ui::Col(Spark::Ui::Role::BorderSubtle, 0.82f), Spark::Ui::Px(4.0f));
-        drawList->AddText(ImVec2(boxMin.x + pad.x, boxMin.y + pad.y), Spark::Ui::Col(Spark::Ui::Role::TextSecondary),
-                          hud);
+        if (std::isfinite(eyeX) && std::isfinite(eyeY) && std::isfinite(eyeZ))
+        {
+            char eye[160]{};
+            std::snprintf(eye, sizeof(eye), "XYZ  %.1f  %.1f  %.1f", static_cast<double>(eyeX),
+                          static_cast<double>(eyeY), static_cast<double>(eyeZ));
+            Ui::DrawHudPill(dl, row, eye);
+        }
     }
 
     namespace

@@ -11,31 +11,31 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 
 | Section | Lines |
 |---------|------:|
-| **SparkEngine/Source** | 384296 |
-| **SparkEditor/Source** | 118318 |
-| **GameModules** | 179083 |
-| **External services** | 13829 |
+| **SparkEngine/Source** | 386800 |
+| **SparkEditor/Source** | 119012 |
+| **GameModules** | 180243 |
+| **External services** | 13843 |
 | **Asset pipeline** | 6964 |
-| **Tests** | 322337 |
-| **SparkConsole/src** | 2544 |
+| **Tests** | 329403 |
+| **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1057535** |
+| **Total C++ (excl. ThirdParty)** | **~1069185** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1357 |
-| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2102 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1360 |
+| Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2108 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |
 | AngelScript files (.as) | 1 |
-| Test-bearing implementation files (.cpp/.mm) | 798 |
+| Test-bearing implementation files (.cpp/.mm) | 804 |
 | Wiki pages (.md) | 206 |
 
 ### Largest Top-Level Source Section
 
-Graphics contains 133891 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
+Graphics contains 135072 lines, or 34% of `SparkEngine/Source`. This is a source-inventory measurement, not runtime coverage or support evidence.
 
 ## SparkEngine/Source Breakdown
 
@@ -43,17 +43,17 @@ Graphics contains 133891 lines, or 34% of `SparkEngine/Source`. This is a source
 
 | Subsystem | Lines | % of Source |
 |-----------|------:|:----------:|
-| Graphics | 133891 | 34.8% |
-| Engine (all subsystems) | 108534 | 28.2% |
+| Graphics | 135072 | 34.9% |
+| Engine (all subsystems) | 109155 | 28.2% |
 | Utils | 48389 | 12.5% |
 | Core | 39529 | 10.2% |
 | Physics | 12644 | 3.2% |
-| Audio | 7236 | 1.8% |
-| Input | 3986 | 1.0% |
+| Audio | 7506 | 1.9% |
+| Input | 4227 | 1.0% |
 | SceneManager | 4045 | 1.0% |
 | Enums | 1025 | 0.2% |
 | Game | 2212 | 0.5% |
-| Camera | 606 | 0.1% |
+| Camera | 754 | 0.1% |
 
 ### Engine Subsystems (SparkEngine/Source/Engine/)
 
@@ -62,25 +62,25 @@ Graphics contains 133891 lines, or 34% of `SparkEngine/Source`. This is a source
 | Networking | 18200 |
 | AI | 14496 |
 | ECS | 10073 |
-| Scripting | 8831 |
+| Scripting | 9023 |
 | Gameplay | 8719 |
 | Animation | 8380 |
 | SaveSystem | 4679 |
-| Modding | 3038 |
+| Modding | 3050 |
 | Streaming | 2785 |
 | UI | 2719 |
-| Cinematic | 1949 |
+| Cinematic | 2013 |
 | World | 1839 |
 | Persistence | 1814 |
 | Editor | 1737 |
-| Dialogue | 1511 |
+| Dialogue | 1580 |
 | Replay | 1328 |
 | 2D | 1015 |
 | Localization | 920 |
-| Coroutine | 838 |
+| Coroutine | 848 |
+| Tween | 657 |
 | Destruction | 648 |
 | Loading | 594 |
-| Tween | 579 |
 | Mobile | 452 |
 | Physics | 377 |
 | VR | 329 |
@@ -104,14 +104,14 @@ It does not measure registration, runtime use, support, or readiness.
 | Metric | Count |
 |--------|------:|
 | `*Panel.h` class inventory | 64 |
-| Total editor lines | 118318 |
+| Total editor lines | 119012 |
 
 ## Testing Metrics
 
 | Metric | Count |
 |--------|------:|
-| Test files | 798 |
-| TEST() definitions | 9729 |
+| Test files | 804 |
+| TEST() definitions | 9916 |
 | Configured sanitizer workflow lanes | ASan + UBSan + LSan + TSan + MSan |
 
 ## Build System Metrics
@@ -177,9 +177,9 @@ inventory is implementation evidence, not support certification.
 | `GraphicsEngine.h` | 1375 |
 | `OnlineServices.h` | 1338 |
 | `EngineSettings.h` | 1149 |
+| `DataTableSystem.h` | 1144 |
 | `NetworkManager.h` | 1123 |
 | `AngelScriptEngine.h` | 948 |
-| `DataTableSystem.h` | 948 |
 | `SaveSystem.h` | 936 |
 | `D3D12Types.h` | 898 |
 
@@ -187,16 +187,16 @@ inventory is implementation evidence, not support certification.
 
 | File | Lines |
 |------|------:|
-| `SceneViewPanel.cpp` | 3631 |
+| `SceneViewPanel.cpp` | 3574 |
 | `EditorUI.cpp` | 3556 |
 | `ProjectManager.cpp` | 2498 |
-| `HierarchyPanel.cpp` | 1936 |
+| `HierarchyPanel.cpp` | 1951 |
 | `CollaborativeEditSession.cpp` | 1933 |
 | `BuildPipeline.cpp` | 1917 |
 | `GameViewPanel.cpp` | 1786 |
+| `PerformanceProfiler.cpp` | 1735 |
 | `ProjectSettingsPanel.cpp` | 1726 |
-| `VisualScriptPanel.cpp` | 1703 |
-| `PerformanceProfiler.cpp` | 1691 |
+| `InspectorPanel.cpp` | 1705 |
 
 ## Shader Inventory
 

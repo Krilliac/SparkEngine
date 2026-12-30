@@ -6,6 +6,7 @@
 #include "UIDesignerSystem.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -14,6 +15,10 @@ namespace SparkEditor
 
     void UIDesignerSystem::Initialize()
     {
+        if (m_initialized)
+        {
+            return;
+        }
         RegisterBuiltinPresets();
         m_initialized = true;
     }
@@ -97,8 +102,16 @@ namespace SparkEditor
                                          uint32_t parentId)
     {
         auto* screen = GetScreen(screenId);
-        if (!screen)
+        if (!screen || type >= DesignerWidgetType::Count || !ValidateHierarchy(*screen))
+        {
             return 0;
+        }
+
+        if (parentId != 0 && std::none_of(screen->widgets.begin(), screen->widgets.end(),
+                                          [parentId](const DesignerWidget& w) { return w.widgetId == parentId; }))
+        {
+            return 0;
+        }
 
         DesignerWidget widget;
         widget.widgetId = m_nextWidgetId++;
@@ -153,8 +166,8 @@ namespace SparkEditor
         {
             if (w.widgetId == widgetId)
             {
-                w.posX = x;
-                w.posY = y;
+                w.posX = ClampDesignerBound(x);
+                w.posY = ClampDesignerBound(y);
                 return true;
             }
         }
@@ -170,12 +183,35 @@ namespace SparkEditor
         {
             if (widget.widgetId == widgetId)
             {
-                widget.width = w;
-                widget.height = h;
+                widget.width = ClampDesignerBound(w);
+                widget.height = ClampDesignerBound(h);
                 return true;
             }
         }
         return false;
+    }
+
+    bool UIDesignerSystem::SetWidgetParent(uint32_t screenId, uint32_t widgetId, uint32_t parentId)
+    {
+        auto* screen = GetScreen(screenId);
+        if (!screen || !ValidateHierarchy(*screen) || screen->widgets.front().widgetId == widgetId)
+        {
+            return false;
+        }
+        const auto widget = std::find_if(screen->widgets.begin(), screen->widgets.end(),
+                                         [widgetId](const DesignerWidget& w) { return w.widgetId == widgetId; });
+        if (widget == screen->widgets.end())
+        {
+            return false;
+        }
+        const auto previous = widget->parentId;
+        widget->parentId = parentId == 0 ? screen->widgets.front().widgetId : parentId;
+        if (!ValidateHierarchy(*screen))
+        {
+            widget->parentId = previous;
+            return false;
+        }
+        return true;
     }
 
     bool UIDesignerSystem::SetWidgetText(uint32_t screenId, uint32_t widgetId, const std::string& text)

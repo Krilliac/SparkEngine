@@ -145,26 +145,11 @@ namespace SparkEditor
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         SPARK_VALIDATE_RET(Spark::LogCategory::Editor, !path.empty(), false);
 
-        // Refuse what TryLoad would reject, so a save never replaces a loadable prefab with one
-        // that cannot be read back. Version 2 quotes every name, so only empty names remain.
-        if (m_name.empty())
+        std::string validationError;
+        if (!PrefabTextFormat::Validate(m_name, m_components, validationError))
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Refusing to save prefab to '%s': the prefab name is empty",
-                            path.c_str());
+            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Refusing to save prefab: %s", validationError.c_str());
             return false;
-        }
-        for (const auto& comp : m_components)
-        {
-            const bool emptyPropertyName = std::any_of(comp.properties.begin(), comp.properties.end(),
-                                                       [](const auto& property) { return property.first.empty(); });
-            if (comp.typeName.empty() || emptyPropertyName)
-            {
-                SPARK_LOG_ERROR(Spark::LogCategory::Editor,
-                                "Refusing to save prefab '%s': component type '%s' or one of its property names is "
-                                "empty",
-                                m_name.c_str(), comp.typeName.c_str());
-                return false;
-            }
         }
 
         const std::string text = PrefabTextFormat::Render(m_name, m_components);

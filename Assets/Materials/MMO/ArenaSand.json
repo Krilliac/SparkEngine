@@ -4,7 +4,7 @@
     "albedo": "Textures/Terrain/sand_diffuse.png",
     "normal": "Textures/Default/normal_flat.png",
     "metallic": 0.0,
-    "roughness": 0.95,
-    "ao": 0.9,
+    "roughness": 0.91,
+    "ao": 0.96,
     "tiling": [8.0, 8.0]
 }

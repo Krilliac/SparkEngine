@@ -182,6 +182,7 @@ namespace SparkEditor
         void SettlePendingWorldEdit();
         /// Record the pending field edit now, ahead of an immediate command.
         void FlushPendingWorldEdit();
+        void ResetLocalTransform(::World& world, ::EntityID entity);
         InspectorPendingWorldEdit::CommitFn WorldEditCommitter();
 
         /// Helper: check if the inspected object has a specific component type
@@ -225,8 +226,12 @@ namespace SparkEditor
         // selected entity, Render() takes the ECS branch instead of the
         // legacy SceneFile path above.
         EditorUI* m_editorUI = nullptr;
-        bool m_showWorldAddComponentMenu = false;      ///< Whether the World-backed Add-Component popup is open.
-        char m_worldComponentFilter[128] = "";         ///< Live search filter in World Add-Component popup.
+        bool m_showWorldAddComponentMenu = false; ///< Whether the World-backed Add-Component popup is open.
+        char m_worldComponentFilter[128] = "";    ///< Live search filter in World Add-Component popup.
+        char m_attachedFilter[128]{};
+        ::EntityID m_resetEntity = entt::null;
+        double m_resetUntil = 0.0;
+        bool m_resetRecorded = false;
         InspectorPendingWorldEdit m_pendingWorldEdit;  ///< Open field-edit gesture, if any (EDT-210).
         ::EntityID m_worldRenderedEntity = entt::null; ///< Entity the World path rendered this frame.
     };

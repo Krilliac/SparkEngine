@@ -5,85 +5,97 @@
   "references": [
     {
       "path": "Assets/Audio/RTS/Music/battle_music.wav",
-      "sha256": "33f704264b4ed14a8771ef185b21b77f93d9c2bc1fbf84ad44674ad79d24dd48",
+      "sha256": "c995c33eccbb7d66c80000e2577efca85e7605e40ffe1e23f0812c17a7aa04be",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/RTS/Music/defeat.wav",
-      "sha256": "d235ffac459c7167c58ee88972afa87fcb421baf61df3a36852a5cbe94c32bd5",
+      "sha256": "ebe57c25fe075c656cf86442e85a3327577633b65d8e4759097618ee3baa5edb",
       "kind": "music stinger (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/RTS/Music/faction_1_theme.wav",
-      "sha256": "eb55a1e0047a3b057c5e2505a48b44ffd6e613bcdda829ecf50d4e2353fcf332",
+      "sha256": "078df7ac626e1c4e91b92ed3fb0de1a0015c0dc6f719779e5d5d4a55e62f1da0",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/RTS/Music/faction_2_theme.wav",
-      "sha256": "d696b9ce18ea5ead5ec1f596b9df7f8052b7523eacfaa9525d5f83979425cb6c",
+      "sha256": "8fc22eba6164a3e0e1b645cfca0c5c4fefc1c27eb26a893a8b699408253fcc97",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/RTS/Music/faction_3_theme.wav",
-      "sha256": "103abb57c61715da4242ffc6ad2296418eef8ff3b802927eacc59b4b4a129c01",
+      "sha256": "c5da8f1397b9ef196bd8107302b9b0384f45ec22fe335a74621cda76e38d0cb7",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/RTS/Music/victory.wav",
-      "sha256": "d302acf73dedbc09c84d1df21c9b3776e3db3b8653616bdf7a03c403fcd69606",
+      "sha256": "e86fb96eabd3d5906a443519e573f6138b01c2a8d6c3a340c08cab541b6150bc",
       "kind": "music stinger (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Models/RTS/Kit/barracks.obj",
-      "sha256": "334564540dfd18d21c7dba1f52f3adaa936bfde44409a1f42d78ea4a3d0d5ed4",
+      "sha256": "035fdfe80cbd13121c650a315c9e1a07e6a8fc42b9000bffc31f8197dabbe9ef",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "rts-blender-kit"
     },
     {
       "path": "Assets/Models/RTS/Kit/barracks_crimson.obj",
-      "sha256": "aae6cc732e8ce6926f30e044262c062842387d54d452f79e5f9dcdabb3d6fc5c",
+      "sha256": "dc25f9ee5500139e6f8542b87fc165c886d2fdd8d7e6ce12d6d20d6a0073a8f0",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "rts-blender-kit"
     },
     {
       "path": "Assets/Models/RTS/Kit/command_center.obj",
-      "sha256": "a351e4b8a0003eb6e9f0784743aca4bdfb991d3b5a66e11080d4e55dbe288c92",
+      "sha256": "d5221753488df2313ff96512d536bceba690fc29834b22baa39f61a201ca903e",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "rts-blender-kit"
     },
     {
       "path": "Assets/Models/RTS/Kit/command_center_crimson.obj",
-      "sha256": "728da7ed6840c996f5e1ec085eb5490080280c3a3df107ed901c3ef3f8219896",
+      "sha256": "c556c4dac92992f71eb364d22c8236406940dabd60e00031c32ce293c15b05fb",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rts-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RTS/Kit/defense_turret.obj",
+      "sha256": "786168e954e092c060a1c1b58158004e336a08f14b327a4896759ac13dba086f",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "rts-blender-kit"
     },
     {
       "path": "Assets/Models/RTS/Kit/rally_flag.obj",
-      "sha256": "e9a25ca2756a5bfb6a90feb903e219e40540d7ad6a2155fcf68c2a285f803843",
+      "sha256": "c21466c5d1f775e7f64437deed6958744c0b2346cd9b7c750d52b6e5f565b537",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "rts-blender-kit"
     },
     {
       "path": "Assets/Models/RTS/Kit/rally_flag_crimson.obj",
-      "sha256": "6efea6371c9a4526e32bb2f1ad4f9b868882875f8d2d82594d0694092b618553",
+      "sha256": "38721d025a249e66eb4e2aa4c672fd3498c9605f19ec4ce9bab091a3d802590e",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rts-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RTS/Kit/refinery.obj",
+      "sha256": "d8f8c396cb2835c5df3740c5701260e15e71c73fdc541eb3ffa61e3c19f135c9",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "rts-blender-kit"
     },
     {
       "path": "Assets/Models/RTS/Kit/resource_node.obj",
-      "sha256": "9f1a3e047d4029bb5d767da818a3a44afa8d5a52a6c29bb8ea1e5437682c70af",
+      "sha256": "76e503788058c41b2a8f353f0e4bc98f9b1b1f378cee783c597b1496997928db",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "rts-blender-kit"
     },
     {
       "path": "Assets/Models/RTS/Kit/unit_marker.obj",
-      "sha256": "d7f0906691cdd8cadd9a777266420aa07b6adf3b3adad674dd3b73f71aa5e7e6",
+      "sha256": "b74f0b855834278e0ac280b5a5218187647e28ff003253a67ac018088a539cf1",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "rts-blender-kit"
     }

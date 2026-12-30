@@ -12,11 +12,32 @@
 #include <iostream>
 #include <sstream>
 #include <iomanip>
+#include <cmath>
 
 using namespace DirectX;
 
 namespace
 {
+    float UnitGain(float value)
+    {
+        return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
+    }
+
+    bool IsFiniteAudioVector(const XMFLOAT3& value)
+    {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    }
+
+    constexpr bool IsValidDopplerScale(float scale) noexcept
+    {
+        return scale >= 0.0f && scale <= 2.0f;
+    }
+
+    constexpr bool IsValidDistanceScale(float scale) noexcept
+    {
+        return scale >= 0.1f && scale <= 10.0f;
+    }
+
     /// XAudio2 reports a vanished output device with this HRESULT on every voice
     /// call. The SDK macro is Windows-only; the platform stubs do not define it.
     /// The value must stay XAUDIO2_E_DEVICE_INVALIDATED (0x88960004): 0x88960001 is
@@ -236,7 +257,9 @@ void AudioEngine::RetireVoices(const SoundEffect* sound)
     for (auto& source : m_audioSources)
     {
         if (!source || (sound && source->Sound != sound))
+        {
             continue;
+        }
 
         StopSound(source.get());
         // StopSound returns the slot to the pool. DestroyVoice also waits for the
@@ -269,7 +292,9 @@ HRESULT AudioEngine::LoadSound(const std::string& name, const std::wstring& file
 
     auto& slot = m_soundEffects[name];
     if (slot)
+    {
         RetireVoices(slot.get());
+    }
     slot = std::move(sound);
     Spark::SimpleConsole::GetInstance().Log("Sound '" + name + "' loaded successfully", "SUCCESS");
     return S_OK;
@@ -346,13 +371,13 @@ AudioSource* AudioEngine::PlaySound(const std::string& name, float volume, float
         src->HasVoiceFormat = false;
     }
 
-    if (volume < 0.0f || volume > 1.0f)
+    if (!std::isfinite(volume) || volume < 0.0f || volume > 1.0f)
     {
         SPARK_LOG_EVERY_SECONDS(Spark::LogLevel::Warn, Spark::LogCategory::Audio, 5,
                                 "PlaySound '%s': volume %.2f clamped to [0,1]", name.c_str(), volume);
-        volume = std::clamp(volume, 0.0f, 1.0f);
+        volume = UnitGain(volume);
     }
-    if (pitch <= 0.0f)
+    if (!std::isfinite(pitch) || pitch <= 0.0f)
     {
         SPARK_LOG_EVERY_SECONDS(Spark::LogLevel::Warn, Spark::LogCategory::Audio, 5,
                                 "PlaySound '%s': pitch %.2f invalid, reset to 1.0", name.c_str(), pitch);
@@ -441,29 +466,41 @@ void AudioEngine::StopSound(AudioSource* source)
 void AudioEngine::StopAllSounds()
 {
     for (auto& s : m_audioSources)
+    {
         if (s->IsPlaying)
+        {
             StopSound(s.get());
+        }
+    }
 }
 
 void AudioEngine::PauseAllSounds()
 {
     for (auto& s : m_audioSources)
+    {
         if (s->IsPlaying && s->Voice)
+        {
             s->Voice->Stop();
+        }
+    }
 }
 
 void AudioEngine::ResumeAllSounds()
 {
     for (auto& s : m_audioSources)
+    {
         if (s->IsPlaying && s->Voice)
+        {
             s->Voice->Start();
+        }
+    }
 }
 
 void AudioEngine::SetMasterVolume(float volume)
 {
     {
         std::lock_guard<std::mutex> lock(m_metricsMutex);
-        m_masterVolume = std::clamp(volume, 0.0f, 1.0f);
+        m_masterVolume = UnitGain(volume);
         m_settings.masterVolume = m_masterVolume;
 
         if (m_masterVoice)
@@ -479,7 +516,7 @@ void AudioEngine::SetSFXVolume(float volume)
 {
     {
         std::lock_guard<std::mutex> lock(m_metricsMutex);
-        m_sfxVolume = std::clamp(volume, 0.0f, 1.0f);
+        m_sfxVolume = UnitGain(volume);
         m_settings.sfxVolume = m_sfxVolume;
     }
     // Storing the field alone left already-playing sources at their old gain.
@@ -491,7 +528,7 @@ void AudioEngine::SetMusicVolume(float volume)
 {
     {
         std::lock_guard<std::mutex> lock(m_metricsMutex);
-        m_musicVolume = std::clamp(volume, 0.0f, 1.0f);
+        m_musicVolume = UnitGain(volume);
         m_settings.musicVolume = m_musicVolume;
     }
     RefreshSourceGains(AudioCategory::Music);
@@ -502,8 +539,12 @@ size_t AudioEngine::GetActiveSourceCount() const
 {
     size_t count = 0;
     for (auto& s : m_audioSources)
+    {
         if (s->IsPlaying)
+        {
             ++count;
+        }
+    }
     return count;
 }
 
@@ -555,6 +596,10 @@ void AudioEngine::Console_SetMusicVolume(float volume)
 
 void AudioEngine::Console_SetListenerPosition(float x, float y, float z)
 {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+    {
+        return;
+    }
     std::unique_lock<std::mutex> lock(m_metricsMutex);
     m_listenerPosition = XMFLOAT3(x, y, z);
     m_settings.listenerPosition = m_listenerPosition;
@@ -569,6 +614,10 @@ void AudioEngine::Console_SetListenerPosition(float x, float y, float z)
 void AudioEngine::Console_SetListenerOrientation(float forwardX, float forwardY, float forwardZ, float upX, float upY,
                                                  float upZ)
 {
+    if (!IsFiniteAudioVector({forwardX, forwardY, forwardZ}) || !IsFiniteAudioVector({upX, upY, upZ}))
+    {
+        return;
+    }
     std::unique_lock<std::mutex> lock(m_metricsMutex);
     m_listenerForward = XMFLOAT3(forwardX, forwardY, forwardZ);
     m_listenerUp = XMFLOAT3(upX, upY, upZ);
@@ -586,7 +635,7 @@ void AudioEngine::Console_SetListenerOrientation(float forwardX, float forwardY,
 void AudioEngine::Console_SetDopplerScale(float scale)
 {
     std::unique_lock<std::mutex> lock(m_metricsMutex);
-    if (scale >= 0.0f && scale <= 2.0f)
+    if (IsValidDopplerScale(scale))
     {
         m_dopplerScale = scale;
         m_settings.dopplerScale = scale;
@@ -604,7 +653,7 @@ void AudioEngine::Console_SetDopplerScale(float scale)
 void AudioEngine::Console_SetDistanceScale(float scale)
 {
     std::unique_lock<std::mutex> lock(m_metricsMutex);
-    if (scale >= 0.1f && scale <= 10.0f)
+    if (IsValidDistanceScale(scale))
     {
         m_distanceScale = scale;
         m_settings.distanceScale = scale;
@@ -795,19 +844,29 @@ AudioEngine::AudioSettings AudioEngine::Console_GetSettings() const
 void AudioEngine::Console_ApplySettings(const AudioSettings& settings)
 {
     std::unique_lock<std::mutex> lock(m_metricsMutex);
-    m_settings = settings;
+    if (!IsFiniteAudioVector(settings.listenerPosition) || !IsFiniteAudioVector(settings.listenerVelocity) ||
+        !IsFiniteAudioVector(settings.listenerForward) || !IsFiniteAudioVector(settings.listenerUp) ||
+        !IsValidDopplerScale(settings.dopplerScale) || !IsValidDistanceScale(settings.distanceScale))
+    {
+        return;
+    }
+    // Invalid scales reject the snapshot. Volumes follow the individual setters' clamping rules.
+    AudioSettings normalizedSettings = settings;
+    normalizedSettings.masterVolume = UnitGain(settings.masterVolume);
+    normalizedSettings.sfxVolume = UnitGain(settings.sfxVolume);
+    normalizedSettings.musicVolume = UnitGain(settings.musicVolume);
+    m_settings = normalizedSettings;
 
-    // Apply settings to actual audio engine
-    m_masterVolume = settings.masterVolume;
-    m_sfxVolume = settings.sfxVolume;
-    m_musicVolume = settings.musicVolume;
-    m_dopplerScale = settings.dopplerScale;
-    m_distanceScale = settings.distanceScale;
-    m_3DEnabled = settings.enable3D;
-    m_listenerPosition = settings.listenerPosition;
-    m_listenerVelocity = settings.listenerVelocity;
-    m_listenerForward = settings.listenerForward;
-    m_listenerUp = settings.listenerUp;
+    m_masterVolume = m_settings.masterVolume;
+    m_sfxVolume = m_settings.sfxVolume;
+    m_musicVolume = m_settings.musicVolume;
+    m_dopplerScale = m_settings.dopplerScale;
+    m_distanceScale = m_settings.distanceScale;
+    m_3DEnabled = m_settings.enable3D;
+    m_listenerPosition = m_settings.listenerPosition;
+    m_listenerVelocity = m_settings.listenerVelocity;
+    m_listenerForward = m_settings.listenerForward;
+    m_listenerUp = m_settings.listenerUp;
 
     if (m_masterVoice)
     {
@@ -906,7 +965,9 @@ AudioSource* AudioEngine::GetAvailableSource()
 {
     std::lock_guard<std::mutex> lock(m_sourceMutex);
     if (m_availableSources.empty())
+    {
         return nullptr;
+    }
     AudioSource* src = m_availableSources.back();
     m_availableSources.pop_back();
     // Every acquisition gets a fresh generation so a handle stored by a previous
@@ -949,12 +1010,16 @@ void AudioEngine::UpdateSources()
                 XAUDIO2_VOICE_STATE state;
                 s->Voice->GetState(&state);
                 if (state.BuffersQueued == 0)
+                {
                     toStop.push_back(s.get());
+                }
             }
         }
     }
     for (auto* s : toStop)
+    {
         StopSound(s);
+    }
 }
 
 void AudioEngine::Update3DAudio()
@@ -971,13 +1036,25 @@ void AudioEngine::Update3DAudio()
 void AudioEngine::Apply3DAudioToSource(AudioSource* source)
 {
     if (!source || !source->Voice || !source->Is3D || !m_masterVoice)
+    {
         return;
+    }
+    if (!IsFiniteAudioVector(source->Position) || !IsFiniteAudioVector(m_listenerPosition))
+    {
+        source->Voice->SetVolume(0.0f);
+        return;
+    }
 
     // Calculate relative position from listener to source
     float dx = source->Position.x - m_listenerPosition.x;
     float dy = source->Position.y - m_listenerPosition.y;
     float dz = source->Position.z - m_listenerPosition.z;
-    float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+    const float distance = std::hypot(dx, dy, dz);
+    if (!std::isfinite(distance))
+    {
+        source->Voice->SetVolume(0.0f);
+        return;
+    }
 
     // Apply the source's authored attenuation range (AudioSourceComponent's
     // minDistance/maxDistance land here) instead of a fixed global rolloff.
@@ -991,7 +1068,7 @@ void AudioEngine::Apply3DAudioToSource(AudioSource* source)
     {
         finalVolume *= m_mixer->CalculateOcclusion(m_listenerPosition, source->Position).volumeScale;
     }
-    source->Voice->SetVolume(finalVolume);
+    source->Voice->SetVolume(std::isfinite(finalVolume) ? std::max(0.0f, finalVolume) : 0.0f);
 
     // Stereo panning based on 3D relative position to listener.
     // Left-handed DirectX convention (matching HRTFProcessor): right = normalize(up x forward).
@@ -1021,7 +1098,8 @@ void AudioEngine::Apply3DAudioToSource(AudioSource* source)
         }
 
         // Dot product with listener right axis: +1 = full right, 0 = center, -1 = full left
-        float pan = std::clamp(dirX * rightX + dirY * rightY + dirZ * rightZ, -1.0f, 1.0f);
+        const float projectedPan = dirX * rightX + dirY * rightY + dirZ * rightZ;
+        const float pan = std::isfinite(projectedPan) ? std::clamp(projectedPan, -1.0f, 1.0f) : 0.0f;
 
         // Convert pan to left/right channel volumes using equal-power panning
         // pan: -1 = full left, 0 = center, +1 = full right
@@ -1058,9 +1136,13 @@ void AudioEngine::Apply3DAudioToSource(AudioSource* source)
             {
                 float gain = 1.0f;
                 if (d == 0)
+                {
                     gain = leftGain;
+                }
                 else if (d == 1)
+                {
                     gain = rightGain;
+                }
                 outputMatrix[s * dstChannels + d] = gain;
             }
         }
@@ -1095,7 +1177,8 @@ void AudioEngine::Apply3DAudioToSource(AudioSource* source)
         float denominator = speedOfSound + sourceApproachSpeed * m_dopplerScale;
 
         // Clamp to prevent extreme pitch shifts or division issues
-        if (denominator > 0.01f)
+        if (std::isfinite(numerator) && std::isfinite(denominator) && std::isfinite(source->Pitch) &&
+            denominator > 0.01f)
         {
             float dopplerRatio = std::clamp(numerator / denominator, 0.5f, 2.0f);
             source->Voice->SetFrequencyRatio(source->Pitch * dopplerRatio);
@@ -1127,7 +1210,7 @@ float AudioEngine::GetCategoryVolume(AudioCategory category) const
 
 void AudioEngine::ApplySourceGain(AudioSource& source)
 {
-    source.Volume = std::clamp(source.RequestedVolume, 0.0f, 1.0f) * GetCategoryVolume(source.Category);
+    source.Volume = UnitGain(source.RequestedVolume) * GetCategoryVolume(source.Category);
     if (!source.Voice)
     {
         return;
@@ -1156,6 +1239,11 @@ void AudioEngine::RefreshSourceGains(AudioCategory category)
 void AudioEngine::SetListenerFromCamera(const XMFLOAT3& position, const XMFLOAT3& forward, const XMFLOAT3& up,
                                         float deltaTime)
 {
+    if (!IsFiniteAudioVector(position) || !IsFiniteAudioVector(forward) || !IsFiniteAudioVector(up) ||
+        !std::isfinite(deltaTime) || deltaTime < 0.0f)
+    {
+        return;
+    }
     std::lock_guard<std::mutex> lock(m_metricsMutex);
 
     if (deltaTime > 1e-6f)
@@ -1180,18 +1268,20 @@ void AudioEngine::SetListenerFromCamera(const XMFLOAT3& position, const XMFLOAT3
 
     m_listenerPosition = position;
 
-    const float forwardLength = sqrtf(forward.x * forward.x + forward.y * forward.y + forward.z * forward.z);
+    const double forwardLength =
+        std::hypot(static_cast<double>(forward.x), static_cast<double>(forward.y), static_cast<double>(forward.z));
     if (forwardLength > 1e-6f)
     {
-        const float invLength = 1.0f / forwardLength;
-        m_listenerForward = XMFLOAT3(forward.x * invLength, forward.y * invLength, forward.z * invLength);
+        m_listenerForward =
+            XMFLOAT3(static_cast<float>(forward.x / forwardLength), static_cast<float>(forward.y / forwardLength),
+                     static_cast<float>(forward.z / forwardLength));
     }
 
-    const float upLength = sqrtf(up.x * up.x + up.y * up.y + up.z * up.z);
+    const double upLength = std::hypot(static_cast<double>(up.x), static_cast<double>(up.y), static_cast<double>(up.z));
     if (upLength > 1e-6f)
     {
-        const float invLength = 1.0f / upLength;
-        m_listenerUp = XMFLOAT3(up.x * invLength, up.y * invLength, up.z * invLength);
+        m_listenerUp = XMFLOAT3(static_cast<float>(up.x / upLength), static_cast<float>(up.y / upLength),
+                                static_cast<float>(up.z / upLength));
     }
 
     m_settings.listenerPosition = m_listenerPosition;
@@ -1203,6 +1293,10 @@ void AudioEngine::SetListenerFromCamera(const XMFLOAT3& position, const XMFLOAT3
 
 void AudioEngine::SetListenerVelocity(const XMFLOAT3& velocity)
 {
+    if (!IsFiniteAudioVector(velocity))
+    {
+        return;
+    }
     std::lock_guard<std::mutex> lock(m_metricsMutex);
     m_listenerVelocity = velocity;
     m_settings.listenerVelocity = velocity;
@@ -1477,7 +1571,9 @@ void AudioEngine::NotifyStateChange()
         callback = m_stateCallback;
     }
     if (callback)
+    {
         callback();
+    }
 }
 
 AudioEngine::AudioMetrics AudioEngine::GetMetricsThreadSafe() const

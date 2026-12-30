@@ -7,6 +7,7 @@
 
 #include "PrefabManager.h"
 #include "PrefabComponentFields.h"
+#include "PrefabTextFormat.h"
 #include <iterator>
 #include "Utils/SaveFileDurability.h"
 #include "Utils/ContainerUtils.h"
@@ -77,6 +78,10 @@ namespace SparkEditor
     PrefabAsset* PrefabManager::CreatePrefabFromEntity(uint64_t entityId, const std::string& prefabName)
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
+        if (prefabName.empty() || (m_scene && !HasValidParentChain(*m_scene, static_cast<ObjectID>(entityId))))
+        {
+            return nullptr;
+        }
         PrefabAsset prefab(prefabName);
 
         // Query the scene for the entity's transform and components
@@ -133,6 +138,11 @@ namespace SparkEditor
             prefab.AddComponent(transform);
         }
 
+        std::string validationError;
+        if (!PrefabTextFormat::Validate(prefabName, prefab.GetComponents(), validationError))
+        {
+            return nullptr;
+        }
         m_prefabs[prefabName] = std::move(prefab);
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Created prefab from entity %" PRIu64 ": '%s'", entityId,
                        prefabName.c_str());
@@ -142,6 +152,10 @@ namespace SparkEditor
 
     PrefabAsset* PrefabManager::CreateEmptyPrefab(const std::string& name)
     {
+        if (name.empty())
+        {
+            return nullptr;
+        }
         PrefabAsset prefab(name);
 
         // Add a default Transform component
@@ -166,10 +180,20 @@ namespace SparkEditor
             return 0;
         }
 
+        std::string validationError;
+        if (!PrefabTextFormat::Validate(it->second.GetName(), it->second.GetComponents(), validationError))
+        {
+            return 0;
+        }
+
         // Create a scene object from the prefab data
         if (m_scene)
         {
-            ObjectID newId = m_scene->GetNextObjectID();
+            const ObjectID newId = m_scene->GetNextObjectID();
+            if (newId == INVALID_OBJECT_ID)
+            {
+                return 0;
+            }
             SceneObject obj;
             obj.id = newId;
             obj.name = prefabName;
@@ -288,6 +312,9 @@ namespace SparkEditor
 
             SPARK_LOG_INFO(Spark::LogCategory::Editor, "Instantiated prefab '%s' as entity %llu", prefabName.c_str(),
                            (unsigned long long)newId);
+            // The scene allocates the lowest unused ID. A deleted object's stale overrides
+            // must never migrate to a new instance that reuses the same ID.
+            UnregisterInstance(newId);
             RegisterInstance(newId, prefabName);
             return newId;
         }

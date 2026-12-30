@@ -314,8 +314,10 @@ void SparkGameARPGModule::OnUpdate(float deltaTime)
     const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
 
     ::World* world = m_context ? m_context->GetWorld() : nullptr;
-    if (world != m_ownedWorld || !m_mainCameraEntity ||
-        (world && !Spark::NativeDiagnostics::WorldIsEntityValid(*world, *m_mainCameraEntity)))
+    if (world != m_sceneOwner.WorldIfAlive() || !m_cryptFloorEntity || !m_sceneOwner.Owns(*m_cryptFloorEntity) ||
+        !m_mainCameraEntity || !world || m_context->IsHeadless() ||
+        !Spark::NativeDiagnostics::WorldHasCamera(*world, *m_mainCameraEntity) ||
+        (m_ownsMainCamera && !m_sceneOwner.Owns(*m_mainCameraEntity)))
     {
         EnsureDungeonShowcase();
     }
@@ -378,7 +380,9 @@ void SparkGameARPGModule::OnResume()
 void SparkGameARPGModule::OnImGui()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
 #ifdef SPARK_HAS_IMGUI
     using Spark::Ui::Sdk::UiRole;
@@ -496,9 +500,13 @@ void SparkGameARPGModule::OnImGui()
                         m_demoEncounter->GetFloorGoal(), encState.totalKills);
             const auto slots = ARPG::ARPGDemoEncounter::MaxCarriedLoot - encState.collectedLoot.size();
             if (slots == 0)
+            {
                 ImGui::TextColored(warnCol, "Pack full - new drops will be left behind");
+            }
             else
+            {
                 ImGui::TextColored(okCol, "Free loot slots: %zu", slots);
+            }
 
             if (encState.runComplete)
             {
@@ -515,7 +523,9 @@ void SparkGameARPGModule::OnImGui()
                     for (const auto af : target->affixes)
                     {
                         if (!affixes.empty())
+                        {
                             affixes += "  *  ";
+                        }
                         affixes += affixLabel(af);
                     }
                     ImGui::TextDisabled("%s", affixes.c_str());
@@ -580,16 +590,24 @@ void SparkGameARPGModule::OnImGui()
                     ImGui::TextColored(okCol, "Attribute Points (%d):", hero->freeAttributePoints);
                     ImGui::SameLine();
                     if (ImGui::SmallButton("+STR"))
+                    {
                         m_demoEncounter->AllocateHeroAttribute("strength");
+                    }
                     ImGui::SameLine();
                     if (ImGui::SmallButton("+DEX"))
+                    {
                         m_demoEncounter->AllocateHeroAttribute("dexterity");
+                    }
                     ImGui::SameLine();
                     if (ImGui::SmallButton("+INT"))
+                    {
                         m_demoEncounter->AllocateHeroAttribute("intelligence");
+                    }
                     ImGui::SameLine();
                     if (ImGui::SmallButton("+VIT"))
+                    {
                         m_demoEncounter->AllocateHeroAttribute("vitality");
+                    }
                 }
 
                 ImGui::Separator();
@@ -600,14 +618,18 @@ void SparkGameARPGModule::OnImGui()
                 if (ImGui::Button("[Space] Basic Strike", atkBtnSz))
                 {
                     if (m_demoEncounter->BasicAttack() && m_engineSystems)
+                    {
                         m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::BasicAttack);
+                    }
                 }
                 ImGui::SameLine();
                 if (ImGui::Button("[R] New Crypt Run", atkBtnSz))
                 {
                     m_demoEncounter->Restart();
                     if (m_engineSystems)
+                    {
                         m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::Idle);
+                    }
                 }
 
                 const auto cooldowns = m_skillSystem->GetCooldowns(hero->heroId);
@@ -615,12 +637,16 @@ void SparkGameARPGModule::OnImGui()
                 for (const ARPG::SkillData* sk : availableSkills)
                 {
                     if (!sk || sk->type == ARPG::ARPGSkillType::Passive)
+                    {
                         continue;
+                    }
                     float remCd = 0.0f;
                     for (const auto& cd : cooldowns)
                     {
                         if (cd.skillId == sk->skillId)
+                        {
                             remCd = cd.remainingCooldown;
+                        }
                     }
                     const float cdTotal = std::max(0.001f, sk->cooldown);
                     const float readyFrac =
@@ -646,14 +672,20 @@ void SparkGameARPGModule::OnImGui()
                     ImGui::PopStyleColor();
                     ImGui::SameLine();
                     if (canCast)
+                    {
                         Spark::Ui::Sdk::PushSuccessButton();
+                    }
                     if (ImGui::SmallButton("Cast"))
                     {
                         if (m_demoEncounter->UseSkillById(sk->skillId) && m_engineSystems)
+                        {
                             m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::Cast);
+                        }
                     }
                     if (canCast)
+                    {
                         Spark::Ui::Sdk::PopSuccessButton();
+                    }
                     ImGui::PopID();
                 }
 
@@ -671,12 +703,16 @@ void SparkGameARPGModule::OnImGui()
                     for (size_t i = 0; i < kClasses.size(); ++i)
                     {
                         if (i > 0 && (i % 3) != 0)
+                        {
                             ImGui::SameLine();
+                        }
                         if (ImGui::SmallButton(kClasses[i].second))
                         {
                             m_demoEncounter->SwitchHeroClass(kClasses[i].first);
                             if (m_engineSystems)
+                            {
                                 m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::Idle);
+                            }
                         }
                     }
                 }
@@ -737,7 +773,9 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                     [this](const std::vector<std::string>&) -> std::string
                     {
                         if (!m_heroSystem)
+                        {
                             return "ARPG module not initialized";
+                        }
 
                         std::string status = "=== Spark ARPG Status ===\n";
                         status += "Hero classes: " + std::to_string(m_heroSystem->GetClassCount()) + "\n";
@@ -778,7 +816,9 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                     [this](const std::vector<std::string>&) -> std::string
                     {
                         if (m_demoEncounter->BasicAttack())
+                        {
                             m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::BasicAttack);
+                        }
                         return m_demoEncounter->GetStatusString();
                     });
 
@@ -786,7 +826,9 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                     [this](const std::vector<std::string>&) -> std::string
                     {
                         if (m_demoEncounter->UsePrimarySkill())
+                        {
                             m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::Cast);
+                        }
                         return m_demoEncounter->GetStatusString();
                     });
 
@@ -803,11 +845,15 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                     {
                         auto* saveService = Spark::NativeDiagnostics::ResolveSaveService(m_context);
                         if (!saveService)
+                        {
                             return "Save system not available";
+                        }
 
                         auto* world = m_context->GetWorld();
                         if (!world)
+                        {
                             return "World not available";
+                        }
 
                         std::string slot = args.empty() ? "arpg_quicksave" : args[0];
                         Spark::SaveMetadata meta;
@@ -816,12 +862,16 @@ void SparkGameARPGModule::RegisterConsoleCommands()
 
                         const std::string demoState = m_demoEncounter->SerializeState();
                         if (demoState.empty())
+                        {
                             return "Failed to snapshot ARPG demo state";
+                        }
                         const std::unordered_map<std::string, std::string> customState = {
                             {"SparkGameARPG.demo.v1", demoState}};
 
                         if (saveService->Save(slot, *world, meta, customState))
+                        {
                             return "ARPG state saved to slot: " + slot;
+                        }
                         return "Failed to save to slot: " + slot;
                     });
 
@@ -830,15 +880,21 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                     {
                         auto* saveService = Spark::NativeDiagnostics::ResolveSaveService(m_context);
                         if (!saveService)
+                        {
                             return "Save system not available";
+                        }
 
                         auto* world = m_context->GetWorld();
                         if (!world)
+                        {
                             return "World not available";
+                        }
 
                         std::string slot = args.empty() ? "arpg_quicksave" : args[0];
                         if (!saveService->SaveExists(slot))
+                        {
                             return "No save found in slot: " + slot;
+                        }
 
                         std::unordered_map<std::string, std::string> customState;
                         const auto validateDemoState =
@@ -849,15 +905,21 @@ void SparkGameARPGModule::RegisterConsoleCommands()
                         };
                         if (saveService->Load(slot, *world, customState, validateDemoState))
                         {
+                            // Serialized presentation copies have no live ownership probes.
+                            // Only this confirmed load permits cleanup of the reserved names,
+                            // before restoring gameplay or staging a replacement generation.
+                            RetireLoadedPresentation(*world);
                             const auto state = customState.find("SparkGameARPG.demo.v1");
                             const bool restored = m_demoEncounter->RestoreState(state->second);
                             // The load replaced every World entity: re-place the kit, actors, floor and camera
                             // from the gameplay state (even a failed restore falls back to a fresh run).
                             m_dungeonSystem->RebuildCryptKitAfterWorldLoad();
                             m_actorPresentation->RebuildAfterWorldLoad();
-                            RebuildDungeonShowcaseAfterWorldLoad();
+                            EnsureDungeonShowcase();
                             if (!restored)
+                            {
                                 return "ARPG demo restore failed after validated world load: " + slot;
+                            }
                             return "ARPG state loaded from slot: " + slot;
                         }
                         return "Failed to validate or load ARPG state from slot: " + slot;
@@ -899,7 +961,9 @@ void SparkGameARPGModule::UpdateDemoInput()
 {
     InputManager* rawInput = m_context ? m_context->GetInput() : nullptr;
     if (!rawInput || !m_demoEncounter)
+    {
         return;
+    }
 
     const Spark::NativeInput input(*rawInput);
 
@@ -907,7 +971,9 @@ void SparkGameARPGModule::UpdateDemoInput()
     if (attackDown && !m_attackHeld)
     {
         if (m_demoEncounter->BasicAttack())
+        {
             m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::BasicAttack);
+        }
     }
     m_attackHeld = attackDown;
 
@@ -915,7 +981,9 @@ void SparkGameARPGModule::UpdateDemoInput()
     if (skillDown && !m_skillHeld)
     {
         if (m_demoEncounter->UsePrimarySkill())
+        {
             m_engineSystems->PlayHeroAction(ARPG::ARPGHeroAction::Cast);
+        }
     }
     m_skillHeld = skillDown;
 
@@ -930,20 +998,17 @@ void SparkGameARPGModule::UpdateDemoInput()
 
 void SparkGameARPGModule::EnsureDungeonShowcase()
 {
-    ::World* world = m_context ? m_context->GetWorld() : nullptr;
-    if (!world || (m_context && m_context->IsHeadless()))
+    ::World* world = m_context && !m_context->IsHeadless() ? m_context->GetWorld() : nullptr;
+    if (!world || world != m_sceneOwner.WorldIfAlive())
     {
-        return;
-    }
-    if (world != m_ownedWorld)
-    {
-        m_mainCameraEntity.reset();
-        m_cryptFloorEntity.reset();
-        m_ownsMainCamera = false;
-        m_ownedWorld = world;
+        DestroyDungeonShowcase();
+        if (!world)
+        {
+            return;
+        }
     }
 
-    if (!m_cryptFloorEntity || !Spark::NativeDiagnostics::WorldIsEntityValid(*world, *m_cryptFloorEntity))
+    if (!m_cryptFloorEntity || !m_sceneOwner.Owns(*m_cryptFloorEntity))
     {
         const uint32_t floorEntity = Spark::NativeDiagnostics::WorldCreateEntity(*world, CryptFloorEntityName);
         const float floorPos[3] = {0.0f, -0.035f, -7.0f};
@@ -952,7 +1017,103 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
         Spark::NativeDiagnostics::WorldSetTransform(*world, floorEntity, floorPos, floorRot, floorScale);
         Spark::NativeDiagnostics::WorldSetMesh(*world, floorEntity, CryptFloorMeshPath, 0.0f, true);
         Spark::NativeDiagnostics::WorldSetMeshTint(*world, floorEntity, 0.18f, 0.20f, 0.26f, 1.0f);
+        m_sceneOwner.Track(*world, floorEntity);
         m_cryptFloorEntity = floorEntity;
+    }
+
+    if (m_sanctuaryEntities.empty())
+    {
+        // Game-thread set dressing belongs to this module generation and allocates only when staged.
+        struct SanctuaryProp
+        {
+            const char* name;
+            const char* meshPath;
+            float position[3];
+            float yawDegrees;
+            float tint[4];
+            float emissive;
+            float scale = 1.0f;
+        };
+        static constexpr SanctuaryProp sanctuary[] = {
+            {"Crypt_Dais", "Assets/Models/ARPG/Kit/boss_dais.obj", {0, 0, -11.35f}, 0, {0.88f, 0.75f, 1, 1}, 0.12f},
+            {"Crypt_RuneShrine",
+             "Assets/Models/ARPG/Kit/rune_shrine.obj",
+             {-5.6f, 0, -7.4f},
+             48,
+             {0.54f, 0.8f, 1, 1},
+             0.36f,
+             1.42f},
+            {"Crypt_Votive",
+             "Assets/Models/ARPG/Kit/rune_shrine.obj",
+             {5.9f, 0, -8.7f},
+             -58,
+             {0.91f, 0.62f, 1, 1},
+             0.23f},
+            {"Crypt_ChoirWest",
+             "Assets/Models/ARPG/Kit/crypt_pillar.obj",
+             {-5.1f, 0, -14.2f},
+             16,
+             {0.48f, 0.57f, 0.76f, 1},
+             0,
+             1.82f},
+            {"Crypt_ChoirEast",
+             "Assets/Models/ARPG/Kit/crypt_pillar.obj",
+             {5.1f, 0, -14.2f},
+             -16,
+             {0.48f, 0.57f, 0.76f, 1},
+             0,
+             1.82f},
+            {"Crypt_NaveWest",
+             "Assets/Models/ModuleKits/ARPG/necrotic_combat_pillar.obj",
+             {-6.6f, 0, -2},
+             25,
+             {0.56f, 0.48f, 0.73f, 1},
+             0,
+             1.35f},
+            {"Crypt_NaveEast",
+             "Assets/Models/ModuleKits/ARPG/necrotic_combat_pillar.obj",
+             {6.6f, 0, -2},
+             -25,
+             {0.56f, 0.48f, 0.73f, 1},
+             0,
+             1.35f},
+            {"Crypt_EmbersWest",
+             "Assets/Models/ARPG/Kit/crypt_brazier.obj",
+             {-3.5f, 0, 0.4f},
+             0,
+             {1, 0.55f, 0.23f, 1},
+             0.76f},
+            {"Crypt_EmbersEast",
+             "Assets/Models/ARPG/Kit/crypt_brazier.obj",
+             {3.5f, 0, 0.4f},
+             0,
+             {1, 0.55f, 0.23f, 1},
+             0.76f},
+            {"Crypt_SealedCache",
+             "Assets/Models/ARPG/Kit/reliquary_chest.obj",
+             {-5.65f, 0, -11.7f},
+             55,
+             {0.63f, 0.82f, 0.94f, 1},
+             0.15f},
+            {"Crypt_Sentinel",
+             "Assets/Models/ARPG/Kit/enemy_proxy.obj",
+             {4.8f, 0, -6.2f},
+             -20,
+             {0.64f, 0.4f, 0.78f, 1},
+             0.08f},
+        };
+        for (const auto& prop : sanctuary)
+        {
+            const uint32_t id = Spark::NativeDiagnostics::WorldCreateEntity(*world, prop.name);
+            const float rotation[3] = {0, prop.yawDegrees, 0};
+            const float scale[3] = {prop.scale, prop.scale, prop.scale};
+            Spark::NativeDiagnostics::WorldSetTransform(*world, id, prop.position, rotation, scale);
+            Spark::NativeDiagnostics::WorldSetMesh(*world, id, prop.meshPath, prop.emissive, true);
+            Spark::NativeDiagnostics::WorldSetMeshTint(*world, id, prop.tint[0], prop.tint[1], prop.tint[2],
+                                                       prop.tint[3]);
+            m_sceneOwner.Track(*world, id);
+            m_sanctuaryEntities.push_back(id);
+        }
     }
 
     // Three-quarter isometric dungeon sanctuary camera framing the hero (0, 0, 0), the aisle monster pack
@@ -970,60 +1131,66 @@ void SparkGameARPGModule::EnsureDungeonShowcase()
     const float yawDeg = std::atan2(dx, dz) * kRadToDeg;
     const float camRot[3] = {pitchDeg, yawDeg, 0.0f};
 
+    if (m_mainCameraEntity && m_ownsMainCamera && m_sceneOwner.Owns(*m_mainCameraEntity))
+    {
+        if (Spark::NativeDiagnostics::WorldHasCamera(*world, *m_mainCameraEntity))
+        {
+            return;
+        }
+        m_sceneOwner.Destroy(*m_mainCameraEntity);
+    }
     const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
     m_mainCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(*world, MainCameraEntityName, camPos, camRot,
                                                                          52.0f, 0.2f, 400.0f);
-    m_ownsMainCamera =
-        std::find(existingCameras.begin(), existingCameras.end(), *m_mainCameraEntity) == existingCameras.end();
+    m_ownsMainCamera = *m_mainCameraEntity != UINT32_MAX && std::find(existingCameras.begin(), existingCameras.end(),
+                                                                      *m_mainCameraEntity) == existingCameras.end();
+    if (m_ownsMainCamera)
+    {
+        m_sceneOwner.Track(*world, *m_mainCameraEntity);
+    }
 }
 
-void SparkGameARPGModule::RebuildDungeonShowcaseAfterWorldLoad()
+void SparkGameARPGModule::RetireLoadedPresentation(::World& world)
 {
     const bool ownedCamera = m_ownsMainCamera;
-    m_mainCameraEntity.reset();
-    m_cryptFloorEntity.reset();
-    m_ownsMainCamera = false;
-
-    ::World* world = m_context ? m_context->GetWorld() : nullptr;
-    if (world && world == m_ownedWorld && !m_context->IsHeadless())
+    DestroyDungeonShowcase();
+    const auto removeCopies = [&world](const char* name, bool prefix)
     {
-        for (const uint32_t entityId :
-             Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, CryptFloorEntityName))
+        for (const uint32_t id : Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(world, name))
         {
-            if (Spark::NativeDiagnostics::WorldGetEntityName(*world, entityId) == CryptFloorEntityName)
+            if (prefix || Spark::NativeDiagnostics::WorldGetEntityName(world, id) == name)
             {
-                Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
+                Spark::NativeDiagnostics::WorldDestroyEntity(world, id);
             }
         }
-        for (const uint32_t entityId :
-             Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, MainCameraEntityName))
-        {
-            if (ownedCamera && Spark::NativeDiagnostics::WorldGetEntityName(*world, entityId) == MainCameraEntityName)
-            {
-                Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
-            }
-        }
+    };
+    removeCopies(ARPG::ARPGDungeonSystem::CRYPT_PROP_PREFIX, true);
+    removeCopies(ARPG::ARPGActorPresentation::HeroEntityName, false);
+    removeCopies(ARPG::ARPGActorPresentation::MonsterEntityPrefix, true);
+    removeCopies(CryptFloorEntityName, false);
+    if (ownedCamera)
+    {
+        removeCopies(MainCameraEntityName, false);
     }
-    EnsureDungeonShowcase();
 }
 
 void SparkGameARPGModule::DestroyDungeonShowcase()
 {
-    ::World* world = m_context ? m_context->GetWorld() : nullptr;
-    if (world && world == m_ownedWorld)
+    for (const uint32_t id : m_sanctuaryEntities)
     {
-        if (m_ownsMainCamera && m_mainCameraEntity &&
-            Spark::NativeDiagnostics::WorldIsEntityValid(*world, *m_mainCameraEntity))
-        {
-            Spark::NativeDiagnostics::WorldDestroyEntity(*world, *m_mainCameraEntity);
-        }
-        if (m_cryptFloorEntity && Spark::NativeDiagnostics::WorldIsEntityValid(*world, *m_cryptFloorEntity))
-        {
-            Spark::NativeDiagnostics::WorldDestroyEntity(*world, *m_cryptFloorEntity);
-        }
+        m_sceneOwner.Destroy(id);
+    }
+    m_sanctuaryEntities.clear();
+    if (m_ownsMainCamera && m_mainCameraEntity)
+    {
+        m_sceneOwner.Destroy(*m_mainCameraEntity);
+    }
+    if (m_cryptFloorEntity)
+    {
+        m_sceneOwner.Destroy(*m_cryptFloorEntity);
     }
     m_mainCameraEntity.reset();
     m_cryptFloorEntity.reset();
     m_ownsMainCamera = false;
-    m_ownedWorld = nullptr;
+    m_sceneOwner.Reset();
 }

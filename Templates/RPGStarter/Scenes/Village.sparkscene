@@ -12,6 +12,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.800000,0.900000,0.740000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -58,8 +59,8 @@
       "components": [
         {
           "fields": {
-            "position": "0.000000,3.200000,-7.500000",
-            "rotation": "16.000000,0.000000,0.000000",
+            "position": "0.000000,5.000000,-9.000000",
+            "rotation": "23.000000,0.000000,0.000000",
             "scale": "1.000000,1.000000,1.000000"
           },
           "type": "Transform"
@@ -67,7 +68,7 @@
         {
           "fields": {
             "farPlane": "1000.000000",
-            "fov": "60.000000",
+            "fov": "55.000000",
             "isMainCamera": "true",
             "nearPlane": "0.100000"
           },
@@ -90,6 +91,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.940000,0.970000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -116,6 +118,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.940000,0.970000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -142,6 +145,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.880000,1.000000,0.960000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -168,6 +172,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "1.000000,0.870000,0.830000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -186,7 +191,7 @@
       "components": [
         {
           "fields": {
-            "position": "-6.200000,0.000000,3.800000",
+            "position": "-7.200000,0.000000,4.500000",
             "rotation": "0.000000,18.000000,0.000000",
             "scale": "4.600000,4.600000,4.600000"
           },
@@ -194,6 +199,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.760000,0.840000,0.910000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -212,7 +218,7 @@
       "components": [
         {
           "fields": {
-            "position": "6.200000,0.000000,2.300000",
+            "position": "7.200000,0.000000,4.000000",
             "rotation": "0.000000,-22.000000,0.000000",
             "scale": "4.400000,4.400000,4.400000"
           },
@@ -220,6 +226,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.760000,0.840000,0.910000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -238,7 +245,7 @@
       "components": [
         {
           "fields": {
-            "position": "-1.400000,0.000000,8.200000",
+            "position": "-1.400000,0.000000,10.000000",
             "rotation": "0.000000,5.000000,0.000000",
             "scale": "3.800000,3.800000,3.800000"
           },
@@ -246,6 +253,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.760000,0.840000,0.910000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -264,7 +272,7 @@
       "components": [
         {
           "fields": {
-            "position": "-4.000000,0.000000,7.200000",
+            "position": "-4.000000,0.000000,8.400000",
             "rotation": "0.000000,155.000000,0.000000",
             "scale": "1.250000,1.250000,1.250000"
           },
@@ -272,6 +280,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.940000,0.970000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",
@@ -290,7 +299,7 @@
       "components": [
         {
           "fields": {
-            "position": "4.400000,0.000000,7.000000",
+            "position": "5.500000,0.000000,8.200000",
             "rotation": "0.000000,210.000000,0.000000",
             "scale": "1.300000,1.300000,1.300000"
           },
@@ -298,6 +307,7 @@
         },
         {
           "fields": {
+            "baseColorTint": "0.940000,0.970000,1.000000",
             "castShadows": "true",
             "emissive": "0.000000",
             "materialPath": "",

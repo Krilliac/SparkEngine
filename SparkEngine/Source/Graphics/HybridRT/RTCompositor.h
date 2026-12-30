@@ -56,6 +56,9 @@ namespace Spark::Graphics
         bool Initialize(RHI::IRHIDevice* device, uint32_t width, uint32_t height);
         void Shutdown();
         void Resize(uint32_t width, uint32_t height);
+        /// Render-thread query. Borrows state without allocating or changing resource ownership.
+        bool HasRenderExtent() const { return m_width != 0 && m_height != 0; }
+        bool IsReady() const { return m_initialized && m_historyBuffer && HasRenderExtent(); }
 
         /// @brief Composite all RT + SS results into the final lighting buffer
         /// @param ssrSettings Current SSR config — used to set fallback weight

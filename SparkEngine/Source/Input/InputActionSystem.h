@@ -37,8 +37,10 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -138,6 +140,7 @@ namespace Spark::Input
         /** @brief Initialize the input action system */
         void Initialize()
         {
+            ++m_revision;
             m_actions.clear();
             m_contexts.clear();
             m_contextStack.clear();
@@ -148,6 +151,7 @@ namespace Spark::Input
         /** @brief Shut down and clear all actions and contexts */
         void Shutdown()
         {
+            ++m_revision;
             m_actions.clear();
             m_contexts.clear();
             m_contextStack.clear();
@@ -163,9 +167,9 @@ namespace Spark::Input
         void SetKeyStateProviders(KeyStateProvider isDown, KeyPressedProvider wasPressed,
                                   KeyReleasedProvider wasReleased)
         {
-            m_isKeyDown = std::move(isDown);
-            m_wasKeyPressed = std::move(wasPressed);
-            m_wasKeyReleased = std::move(wasReleased);
+            m_isKeyDown = isDown ? std::make_shared<KeyStateProvider>(std::move(isDown)) : nullptr;
+            m_wasKeyPressed = wasPressed ? std::make_shared<KeyPressedProvider>(std::move(wasPressed)) : nullptr;
+            m_wasKeyReleased = wasReleased ? std::make_shared<KeyReleasedProvider>(std::move(wasReleased)) : nullptr;
         }
 
         /**
@@ -182,16 +186,21 @@ namespace Spark::Input
                 return false;
             }
 
-            ActionState state;
+            RegisteredAction state;
             state.name = name;
             state.type = type;
+            state.revision = ++m_revision;
             m_actions[name] = std::move(state);
             SPARK_LOG_INFO(Spark::LogCategory::Input, "InputAction: Registered action '%s'", name.c_str());
             return true;
         }
 
         /** @brief Unregister an action */
-        void UnregisterAction(const std::string& name) { m_actions.erase(name); }
+        void UnregisterAction(const std::string& name)
+        {
+            ++m_revision;
+            m_actions.erase(name);
+        }
 
         /**
          * @brief Bind a key to an action
@@ -212,6 +221,7 @@ namespace Spark::Input
             binding.keyCode = keyCode;
             binding.trigger = trigger;
             binding.modifierKey = modifierKey;
+            it->second.revision = ++m_revision;
             it->second.bindings.push_back(binding);
             SPARK_LOG_INFO(Spark::LogCategory::Input, "InputAction: Bound key %d to '%s'", keyCode, actionName.c_str());
             return true;
@@ -232,6 +242,7 @@ namespace Spark::Input
             if (it == m_actions.end() || it->second.type != ActionType::Axis2D)
                 return false;
 
+            it->second.revision = ++m_revision;
             it->second.composite = {upKey, downKey, leftKey, rightKey};
             it->second.hasComposite = true;
             return true;
@@ -246,6 +257,7 @@ namespace Spark::Input
             auto it = m_actions.find(actionName);
             if (it != m_actions.end())
             {
+                it->second.revision = ++m_revision;
                 it->second.bindings.clear();
                 it->second.hasComposite = false;
                 it->second.composite = {};
@@ -264,6 +276,7 @@ namespace Spark::Input
             if (it == m_actions.end() || it->second.bindings.empty())
                 return false;
 
+            it->second.revision = ++m_revision;
             it->second.bindings[0].keyCode = newKeyCode;
             return true;
         }
@@ -334,8 +347,38 @@ namespace Spark::Input
          */
         void Update()
         {
-            if (!m_initialized)
+            if (!m_initialized || m_updating)
+            {
                 return;
+            }
+            m_updating = true;
+            // Main-thread guard restores dispatch state even when a provider throws.
+            struct UpdateGuard
+            {
+                bool& updating;
+                ~UpdateGuard() { updating = false; }
+            } guard{m_updating};
+            const auto isKeyDown = m_isKeyDown;
+            const auto wasKeyPressed = m_wasKeyPressed;
+            const auto wasKeyReleased = m_wasKeyReleased;
+            // Providers can rebind or replace actions. Reuse the stable copy on
+            // ordinary frames and publish only to the matching registration.
+            if (m_snapshotRevision != m_revision)
+            {
+                m_dispatch = m_actions;
+                m_snapshotRevision = m_revision;
+            }
+            const auto publish = [this](const RegisteredAction& state)
+            {
+                auto it = m_actions.find(state.name);
+                if (it != m_actions.end() && it->second.revision == state.revision)
+                {
+                    it->second.triggered = state.triggered;
+                    it->second.active = state.active;
+                    it->second.axis1D = state.axis1D;
+                    it->second.axis2D = state.axis2D;
+                }
+            };
 
             // Build set of active actions from context stack (reusing scratch hash set to avoid per-frame allocations)
             const bool allContextsActive = m_contextStack.empty();
@@ -357,8 +400,14 @@ namespace Spark::Input
             }
 
             // Evaluate each active action
-            for (auto& [name, state] : m_actions)
+            for (auto& [name, state] : m_dispatch)
             {
+                const auto current = m_actions.find(name);
+                if (current == m_actions.end() || current->second.revision != state.revision)
+                {
+                    continue;
+                }
+                state.active = false;
                 bool isActive = allContextsActive || (m_activeActionsScratch.count(name) > 0);
 
                 // Reset per-frame state
@@ -369,6 +418,7 @@ namespace Spark::Input
                 if (!isActive)
                 {
                     state.active = false;
+                    publish(state);
                     continue;
                 }
 
@@ -376,21 +426,27 @@ namespace Spark::Input
                 for (const auto& binding : state.bindings)
                 {
                     // Check modifier
-                    if (binding.modifierKey != 0 && m_isKeyDown && !m_isKeyDown(binding.modifierKey))
+                    if (binding.modifierKey != 0 && isKeyDown && !(*isKeyDown)(binding.modifierKey))
+                    {
                         continue;
+                    }
 
                     switch (binding.trigger)
                     {
                     case InputTrigger::Pressed:
-                        if (m_wasKeyPressed && m_wasKeyPressed(binding.keyCode))
+                        if (wasKeyPressed && (*wasKeyPressed)(binding.keyCode))
+                        {
                             state.triggered = true;
+                        }
                         break;
                     case InputTrigger::Released:
-                        if (m_wasKeyReleased && m_wasKeyReleased(binding.keyCode))
+                        if (wasKeyReleased && (*wasKeyReleased)(binding.keyCode))
+                        {
                             state.triggered = true;
+                        }
                         break;
                     case InputTrigger::Held:
-                        if (m_isKeyDown && m_isKeyDown(binding.keyCode))
+                        if (isKeyDown && (*isKeyDown)(binding.keyCode))
                         {
                             state.triggered = true;
                             state.active = true;
@@ -399,7 +455,7 @@ namespace Spark::Input
                     }
 
                     // 1D axis from held state
-                    if (state.type == ActionType::Axis1D && m_isKeyDown && m_isKeyDown(binding.keyCode))
+                    if (state.type == ActionType::Axis1D && isKeyDown && (*isKeyDown)(binding.keyCode))
                     {
                         state.axis1D += binding.scale;
                     }
@@ -411,16 +467,24 @@ namespace Spark::Input
                 }
 
                 // Evaluate composite 2D binding
-                if (state.hasComposite && m_isKeyDown)
+                if (state.hasComposite && isKeyDown)
                 {
-                    if (m_isKeyDown(state.composite.positiveY))
+                    if ((*isKeyDown)(state.composite.positiveY))
+                    {
                         state.axis2D.y += 1.0f;
-                    if (m_isKeyDown(state.composite.negativeY))
+                    }
+                    if ((*isKeyDown)(state.composite.negativeY))
+                    {
                         state.axis2D.y -= 1.0f;
-                    if (m_isKeyDown(state.composite.positiveX))
+                    }
+                    if ((*isKeyDown)(state.composite.positiveX))
+                    {
                         state.axis2D.x += 1.0f;
-                    if (m_isKeyDown(state.composite.negativeX))
+                    }
+                    if ((*isKeyDown)(state.composite.negativeX))
+                    {
                         state.axis2D.x -= 1.0f;
+                    }
 
                     // Normalize diagonal movement
                     float len = std::sqrt(state.axis2D.x * state.axis2D.x + state.axis2D.y * state.axis2D.y);
@@ -440,15 +504,20 @@ namespace Spark::Input
                     bool anyHeld = false;
                     for (const auto& binding : state.bindings)
                     {
-                        if (!m_isKeyDown || !m_isKeyDown(binding.keyCode))
+                        if (!isKeyDown || !(*isKeyDown)(binding.keyCode))
+                        {
                             continue;
-                        if (binding.modifierKey != 0 && !m_isKeyDown(binding.modifierKey))
+                        }
+                        if (binding.modifierKey != 0 && !(*isKeyDown)(binding.modifierKey))
+                        {
                             continue;
+                        }
                         anyHeld = true;
                         break;
                     }
                     state.active = anyHeld;
                 }
+                publish(state);
             }
         }
 
@@ -521,14 +590,22 @@ namespace Spark::Input
         InputActionSystem() = default;
 
         bool m_initialized = false;
-        std::unordered_map<std::string, ActionState> m_actions;
+        bool m_updating = false;
+        struct RegisteredAction : ActionState
+        {
+            uint64_t revision = 0;
+        };
+        uint64_t m_revision = 0;
+        uint64_t m_snapshotRevision = 0;
+        std::unordered_map<std::string, RegisteredAction> m_actions;
+        std::unordered_map<std::string, RegisteredAction> m_dispatch;
         std::unordered_map<std::string, InputContext> m_contexts;
         std::vector<std::string> m_contextStack;
         std::unordered_set<std::string> m_activeActionsScratch;
 
-        KeyStateProvider m_isKeyDown;
-        KeyPressedProvider m_wasKeyPressed;
-        KeyReleasedProvider m_wasKeyReleased;
+        std::shared_ptr<KeyStateProvider> m_isKeyDown;
+        std::shared_ptr<KeyPressedProvider> m_wasKeyPressed;
+        std::shared_ptr<KeyReleasedProvider> m_wasKeyReleased;
     };
 
 } // namespace Spark::Input

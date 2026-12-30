@@ -12,6 +12,7 @@
 #include <Spark/ModuleLog.h>
 #include <Spark/NativeDiagnostics.h>
 
+#include <cmath>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -102,21 +103,16 @@ namespace ARPG
             return (static_cast<float>(index) - static_cast<float>(count - 1) * 0.5f) * spacing;
         }
 
-        bool IsLive(::World& world, uint32_t entityId)
-        {
-            return Spark::NativeDiagnostics::WorldIsEntityValid(world, entityId);
-        }
-
         /// Returns the actor entity, creating it with its mesh and tint when it is missing or was destroyed.
-        uint32_t EnsureActor(::World& world, std::optional<uint32_t>& cachedEntity, std::string_view name,
-                             const float tint[4], float emissive)
+        uint32_t EnsureActor(::World& world, SceneOwner& owner, std::optional<uint32_t>& cachedEntity,
+                             std::string_view name, const float tint[4], float emissive)
         {
-            if (cachedEntity && IsLive(world, *cachedEntity))
+            constexpr auto mesh = ARPGActorPresentation::ActorMeshPath;
+            if (cachedEntity && owner.Owns(*cachedEntity))
             {
                 if (Spark::NativeDiagnostics::WorldGetMeshPath(world, *cachedEntity).empty())
                 {
-                    Spark::NativeDiagnostics::WorldSetMesh(world, *cachedEntity, ARPGActorPresentation::ActorMeshPath,
-                                                           emissive, true);
+                    Spark::NativeDiagnostics::WorldSetMesh(world, *cachedEntity, mesh, emissive, true);
                     Spark::NativeDiagnostics::WorldSetMeshTint(world, *cachedEntity, tint[0], tint[1], tint[2],
                                                                tint[3]);
                 }
@@ -124,9 +120,9 @@ namespace ARPG
             }
 
             const uint32_t entityId = Spark::NativeDiagnostics::WorldCreateEntity(world, name);
-            Spark::NativeDiagnostics::WorldSetMesh(world, entityId, ARPGActorPresentation::ActorMeshPath, emissive,
-                                                   true);
+            Spark::NativeDiagnostics::WorldSetMesh(world, entityId, mesh, emissive, true);
             Spark::NativeDiagnostics::WorldSetMeshTint(world, entityId, tint[0], tint[1], tint[2], tint[3]);
+            owner.Track(world, entityId);
             cachedEntity = entityId;
             return entityId;
         }
@@ -185,16 +181,14 @@ namespace ARPG
 
     void ARPGActorPresentation::SyncActors()
     {
-        if (!m_context || m_context->IsHeadless())
+        ::World* world = m_context && !m_context->IsHeadless() ? m_context->GetWorld() : nullptr;
+        if (!world || world != m_sceneOwner.WorldIfAlive())
         {
-            return;
-        }
-        ::World* world = m_context->GetWorld();
-        if (world != m_ownedWorld)
-        {
-            m_heroEntity.reset();
-            m_monsterEntities.clear();
-            m_ownedWorld = world;
+            DestroyActors();
+            if (!world)
+            {
+                return;
+            }
         }
         SyncHero();
         SyncMonsters();
@@ -210,15 +204,15 @@ namespace ARPG
         }
         if (!hero)
         {
-            if (m_heroEntity && IsLive(*world, *m_heroEntity))
+            if (m_heroEntity)
             {
-                Spark::NativeDiagnostics::WorldDestroyEntity(*world, *m_heroEntity);
+                m_sceneOwner.Destroy(*m_heroEntity);
             }
             m_heroEntity.reset();
             return;
         }
 
-        const uint32_t entityId = EnsureActor(*world, m_heroEntity, HeroEntityName, HERO_TINT, 0.12f);
+        const uint32_t entityId = EnsureActor(*world, m_sceneOwner, m_heroEntity, HeroEntityName, HERO_TINT, 0.12f);
         const float heroPos[3] = {0.0f, 0.0f, 0.0f};
         ApplyPose(*world, entityId, heroPos, HERO_YAW_DEGREES, 1.0f);
         ApplyHealth(*world, entityId, hero->health, hero->maxHealth);
@@ -240,10 +234,7 @@ namespace ARPG
                 ++it;
                 continue;
             }
-            if (IsLive(*world, it->second))
-            {
-                Spark::NativeDiagnostics::WorldDestroyEntity(*world, it->second);
-            }
+            m_sceneOwner.Destroy(it->second);
             it = m_monsterEntities.erase(it);
         }
 
@@ -266,20 +257,25 @@ namespace ARPG
             }
             // The entity name is only built when the actor is (re)created, keeping steady-state syncs allocation-free.
             std::string name;
-            if (!cached || !IsLive(*world, *cached))
+            if (!cached || !m_sceneOwner.Owns(*cached))
             {
                 name = MonsterEntityPrefix + monster.name;
             }
             float tint[4]{};
             float emissive = 0.0f;
             TintForRank(monster.rank, tint, emissive);
-            const uint32_t entityId = EnsureActor(*world, cached, name, tint, emissive);
+            const uint32_t entityId = EnsureActor(*world, m_sceneOwner, cached, name, tint, emissive);
             m_monsterEntities[monster.monsterId] = *cached;
 
             float position[3]{0.0f, 0.0f, 0.0f};
             if (HoldsArena(monster.rank))
             {
                 position[0] = RowOffset(arenaIndex++, arenaCount, ARENA_SPACING);
+                // The altar is behind the boss. Only the central tier is raised.
+                if (std::abs(position[0]) < 1.4f)
+                {
+                    position[1] = 0.44f;
+                }
                 position[2] = ARENA_Z;
             }
             else
@@ -294,50 +290,28 @@ namespace ARPG
 
     void ARPGActorPresentation::RebuildAfterWorldLoad()
     {
-        // The cached identifiers belong to the replaced World; never destroy through them.
-        m_heroEntity.reset();
-        m_monsterEntities.clear();
-
-        ::World* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world && world == m_ownedWorld && !m_context->IsHeadless())
+        if (auto* world = m_context && !m_context->IsHeadless() ? m_context->GetWorld() : nullptr)
         {
-            for (const uint32_t entityId :
-                 Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, HeroEntityName))
-            {
-                if (Spark::NativeDiagnostics::WorldGetEntityName(*world, entityId) == HeroEntityName)
-                {
-                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
-                }
-            }
-            for (const uint32_t entityId :
-                 Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, MonsterEntityPrefix))
-            {
-                Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
-            }
+            m_sceneOwner.RetireRestoredCopies(*world, HeroEntityName, false);
+            m_sceneOwner.RetireRestoredCopies(*world, MonsterEntityPrefix, true);
         }
+        DestroyActors();
         SyncActors();
     }
 
     void ARPGActorPresentation::DestroyActors()
     {
-        ::World* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world && world == m_ownedWorld)
+        if (m_heroEntity)
         {
-            if (m_heroEntity && IsLive(*world, *m_heroEntity))
-            {
-                Spark::NativeDiagnostics::WorldDestroyEntity(*world, *m_heroEntity);
-            }
-            for (const auto& [monsterId, entityId] : m_monsterEntities)
-            {
-                if (IsLive(*world, entityId))
-                {
-                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
-                }
-            }
+            m_sceneOwner.Destroy(*m_heroEntity);
+        }
+        for (const auto& [monsterId, entityId] : m_monsterEntities)
+        {
+            m_sceneOwner.Destroy(entityId);
         }
         m_heroEntity.reset();
         m_monsterEntities.clear();
-        m_ownedWorld = nullptr;
+        m_sceneOwner.Reset();
     }
 
     std::optional<uint32_t> ARPGActorPresentation::GetHeroEntity() const

@@ -13,11 +13,11 @@
   "coverage_claim": false,
   "inputs": {
     "corpus_manifest": "0437180db591195362fb0796cfb485988c9679fd792eb071db14f6e59786528a",
-    "inventory": "e08f407696e38e62db3cfa408b6ba5a413423a1ef26ee0e140e0512de627e243"
+    "inventory": "8ff99cd0f968284596788232ce494d02eabcbdb88f67817fb3a2d2b34fb9b5ba"
   },
   "inventory": {
     "blocked_count": 63,
-    "candidate_count": 318,
+    "candidate_count": 319,
     "deferred_candidate_count": 0,
     "excluded_files": [],
     "excluded_subtrees": [
@@ -67,7 +67,7 @@
       "SparkSDK/Include",
       "GameModules"
     ],
-    "scanned_file_count": 2324,
+    "scanned_file_count": 2338,
     "unclassified_candidate_count": 0
   },
   "passed": false,

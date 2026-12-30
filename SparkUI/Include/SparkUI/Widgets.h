@@ -15,6 +15,8 @@
 
 #include "SparkUI/Enums.h"
 #include "SparkUI/Tokens.h"
+#include "SparkUI/TextFilter.h"
+#include "SparkUI/Viewport.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -87,25 +89,6 @@ namespace Spark::Ui
 
     // --- text fitting ------------------------------------------------------------------------
 
-    /// @brief Which part of a too-long text FitTextToWidth replaces with the ellipsis.
-    enum class EllipsisPosition : std::uint8_t
-    {
-        Leading, ///< Keep the end (".../proj/Scenes"): the tail of a path names the leaf.
-        Middle   ///< Keep both ends ("C:/Users/.../Scenes"): drive and leaf stay visible.
-    };
-
-    /// @brief Shorten @p text with @p ellipsis so that @p measure of the result is at most @p maxWidth.
-    /// @param measure Width of a UTF-8 string in the caller's units; must grow with the string.
-    /// @return @p text unchanged when it fits; otherwise the longest shortening that fits, cut only at
-    ///         UTF-8 code point boundaries (Middle keeps half the kept code points from each end);
-    ///         empty when not even the ellipsis fits.
-    /// @details ImGui-free and pure, so it is testable with any measure. Allocates the result string;
-    ///          O(log n) measure calls.
-    std::string FitTextToWidth(std::string_view text, float maxWidth,
-                               const std::function<float(std::string_view)>& measure,
-                               EllipsisPosition where = EllipsisPosition::Middle,
-                               std::string_view ellipsis = "\xe2\x80\xa6");
-
     /// @brief FitTextToWidth measured with the current ImGui font. The ellipsis is U+2026 when the
     ///        font has it and "..." otherwise.
     std::string FitTextToWidth(std::string_view text, float maxWidth,
@@ -155,6 +138,8 @@ namespace Spark::Ui
     /// @brief Search box bound to an ImGuiTextFilter.
     /// @return True when the filter changed.
     bool SearchField(const char* id, ImGuiTextFilter& filter, const char* hint = "Search");
+    /// Full-width filter with a keyboard-accessible clear action when a query is present.
+    bool ClearableSearchField(const char* id, char* buf, std::size_t bufSize, const char* hint = "Search");
     /// @brief Square icon button (at least Px(24)) with tooltip and optional selected state.
     /// @return True when clicked (never while disabled).
     bool IconButton(const char* id, const char* icon, const char* tooltip, bool selected = false, bool enabled = true);
@@ -189,6 +174,11 @@ namespace Spark::Ui
     void StatusChip(Status s, const char* label, const char* tooltip = nullptr);
     /// @brief Small label badge.
     void Badge(const char* label, Status s = Status::Neutral);
+    /// Draw without submitting a hit target. Advance the available row only if the label fits.
+    bool DrawHudPill(ImDrawList* drawList, OverlayRect& row, std::string_view label, bool highlighted = false);
+    /// Draw the six view-space axis tips. Return the single frontmost clicked tip, if any.
+    std::optional<AxisTip> DrawAxisTriad(ImDrawList* drawList, OverlayRect bounds, const ViewAxes& axes,
+                                         bool interactive);
     /// @brief Full-width message banner with glyph and status word.
     /// @return True when it was dismissed this frame.
     bool Banner(Status s, const char* message, bool dismissible = false);

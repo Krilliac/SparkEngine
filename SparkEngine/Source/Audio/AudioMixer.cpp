@@ -51,6 +51,26 @@ namespace Spark::Audio
 
     void AudioMixer::CreateBus(const std::string& name, const std::string& parentBus)
     {
+        if (name.empty())
+        {
+            return;
+        }
+        // A parent may be registered later. Follow every existing ancestor
+        // before committing, including references back to this pending bus.
+        std::string ancestor = parentBus;
+        for (size_t step = 0; !ancestor.empty(); ++step)
+        {
+            if (ancestor == name || step > m_buses.size())
+            {
+                return;
+            }
+            const auto parent = m_buses.find(ancestor);
+            if (parent == m_buses.end())
+            {
+                break;
+            }
+            ancestor = parent->second.bus.parentBus;
+        }
         SPARK_VALIDATE_NOT_EMPTY(Spark::LogCategory::Audio, name);
         SPARK_LOG_DEBUG(Spark::LogCategory::Audio, "AudioMixer::CreateBus '%s' parent='%s'", name.c_str(),
                         parentBus.c_str());
@@ -67,7 +87,7 @@ namespace Spark::Audio
         {
             SPARK_LOG_DEBUG(Spark::LogCategory::Audio, "AudioMixer::SetBusVolume '%s' vol=%.2f", busName.c_str(),
                             volume);
-            it->second.bus.volume = std::clamp(volume, 0.0f, 1.0f);
+            it->second.bus.volume = std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 0.0f;
         }
         else
         {
@@ -171,8 +191,12 @@ namespace Spark::Audio
 
         // Walk up the parent chain
         std::string parent = it->second.bus.parentBus;
-        while (!parent.empty())
+        for (size_t step = 0; !parent.empty(); ++step)
         {
+            if (step >= m_buses.size())
+            {
+                return 0.0f;
+            }
             auto parentIt = m_buses.find(parent);
             if (parentIt == m_buses.end())
             {

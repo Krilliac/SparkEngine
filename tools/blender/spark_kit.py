@@ -28,7 +28,8 @@ import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
 
-BLENDER_VERSION = "4.0.2"
+BLENDER_VERSION = "5.2.1 LTS"
+SUPPORTED_BLENDER_VERSIONS = ("4.0.2", "5.2.0 LTS", "5.2.1 LTS", "5.3.0")
 LICENSE_NAME = "Spark Open License 1.0"
 EXPORT_AXES = {"forward_axis": "Z", "up_axis": "Y"}
 COLLISION_COLOR = ((1.0, 1.0, 1.0), 1.0, 0.0)
@@ -48,8 +49,10 @@ def sha256(path):
 
 def reset_scene():
     """Empty the factory scene so every run starts from identical data-blocks."""
-    if bpy.app.version_string != BLENDER_VERSION:
-        raise RuntimeError(f"Kit authoring is pinned to Blender {BLENDER_VERSION}")
+    if bpy.app.version_string not in SUPPORTED_BLENDER_VERSIONS:
+        raise RuntimeError(
+            f"Kit authoring requires Blender in {SUPPORTED_BLENDER_VERSIONS} (got {bpy.app.version_string!r})"
+        )
     bpy.context.preferences.filepaths.save_version = 0
     for collection in (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.cameras,
                        bpy.data.lights, bpy.data.collections, bpy.data.images):
@@ -239,6 +242,58 @@ class Kit:
             bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, profile=0.5,
                             affect="EDGES", clamp_overlap=True)
         return self._add(name, bm, mat, location, rotation)
+
+    def lathe(self, name, profile, location, mat, segments=20, rotation=(0, 0, 0)):
+        """Surface of revolution around local Z from (radius, z) profile points (capped ends when radius > 0)."""
+        bm = bmesh.new()
+        rings = []
+        for r, z in profile:
+            ring_verts = [
+                bm.verts.new((r * math.cos(2 * math.pi * i / segments),
+                              r * math.sin(2 * math.pi * i / segments), z))
+                for i in range(segments)
+            ]
+            rings.append(ring_verts)
+        if rings and profile[0][0] > 1e-6:
+            bm.faces.new(rings[0][::-1])
+        for lower, upper in zip(rings, rings[1:]):
+            for i in range(segments):
+                ni = (i + 1) % segments
+                bm.faces.new((lower[i], lower[ni], upper[ni], upper[i]))
+        if rings and profile[-1][0] > 1e-6:
+            bm.faces.new(rings[-1])
+        return self._add(name, bm, mat, location, rotation, smooth_quads=True)
+
+    def torus(self, name, major_radius, minor_radius, location, mat, major_segments=20, minor_segments=8,
+              rotation=(0, 0, 0)):
+        """Closed torus lying in the local XY plane centred on location."""
+        bm = bmesh.new()
+        rings = []
+        for i in range(major_segments):
+            theta = 2 * math.pi * i / major_segments
+            ct, st = math.cos(theta), math.sin(theta)
+            ring_verts = []
+            for j in range(minor_segments):
+                phi = 2 * math.pi * j / minor_segments
+                r = major_radius + minor_radius * math.cos(phi)
+                z = minor_radius * math.sin(phi)
+                ring_verts.append(bm.verts.new((r * ct, r * st, z)))
+            rings.append(ring_verts)
+        for i in range(major_segments):
+            ni = (i + 1) % major_segments
+            for j in range(minor_segments):
+                nj = (j + 1) % minor_segments
+                bm.faces.new((rings[i][j], rings[ni][j], rings[ni][nj], rings[i][nj]))
+        return self._add(name, bm, mat, location, rotation, smooth_quads=True)
+
+    def sphere(self, name, radius, location, mat, segments=16, ring_count=10, scale=(1.0, 1.0, 1.0),
+               rotation=(0, 0, 0)):
+        """UV sphere (optionally non-uniformly scaled into a dome/ellipsoid) centred on location."""
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=ring_count, radius=radius)
+        if scale != (1.0, 1.0, 1.0):
+            bmesh.ops.scale(bm, vec=Vector(scale), verts=bm.verts)
+        return self._add(name, bm, mat, location, rotation, smooth_quads=True)
 
     # ---- export ---------------------------------------------------------------------
 

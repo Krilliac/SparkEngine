@@ -15,6 +15,8 @@
 
 #pragma once
 
+#include "Core/ARPGSceneOwner.h"
+
 #include "Spark/IEngineContext.h"
 #include "Enums/ARPGEnums.h"
 
@@ -87,8 +89,8 @@ namespace ARPG
         /**
          * @brief Re-place the crypt kit after SaveSystem replaced the World's entities.
          *
-         * The load assigns fresh entity identifiers, so the cached ones are dropped without being destroyed,
-         * every restored entity named CRYPT_PROP_PREFIX* is removed and the current kit is placed again.
+         * Retire unowned serialized copies in the same World and this generation's probes.
+         * Runtime ownership markers preserve entities belonging to another live generation.
          */
         void RebuildCryptKitAfterWorldLoad();
 
@@ -97,7 +99,7 @@ namespace ARPG
         void PlaceCryptKit();
         void RemoveCryptKit();
 
-        ::World* m_ownedWorld{nullptr}; ///< Borrowed. Dereference only while context exposes this World.
+        ARPG::SceneOwner m_sceneOwner;
         Spark::IEngineContext* m_context{nullptr};
         std::vector<uint32_t> m_kitEntities; ///< Crypt kit props (MeshRenderer entities) owned by this system
         std::vector<DungeonTierConfig> m_tierConfigs;

@@ -80,23 +80,9 @@ namespace Spark::Graphics::Neural
     {
         std::lock_guard lock(m_mutex);
 
-        if (!m_initialized || desc.layers.empty())
+        if (!m_initialized || !desc.IsValid() || m_nextNetworkId == NetworkHandle::INVALID)
         {
             return NetworkHandle{};
-        }
-
-        if (desc.layers.size() > kMaxNetworkLayers)
-        {
-            return NetworkHandle{};
-        }
-
-        for (const auto& layer : desc.layers)
-        {
-            if (layer.inputSize > kMaxNeuronsPerLayer || layer.outputSize == 0 ||
-                layer.outputSize > kMaxNeuronsPerLayer)
-            {
-                return NetworkHandle{};
-            }
         }
 
         uint32_t id = m_nextNetworkId++;
@@ -163,7 +149,8 @@ namespace Spark::Graphics::Neural
 
         const auto& network = it->second;
         uint32_t expectedParams = network.desc.GetTotalParameters();
-        if (weights.size() != expectedParams)
+        if (weights.size() != expectedParams ||
+            !std::all_of(weights.begin(), weights.end(), [](float value) { return std::isfinite(value); }))
         {
             return false;
         }
@@ -205,6 +192,25 @@ namespace Spark::Graphics::Neural
 
         auto& network = it->second;
 
+        if (!network.weightSRV || !m_alignedWeights.contains(handle.id))
+        {
+            return;
+        }
+        // Validate the views, which can cover only a subrange of their backing buffers.
+        auto* inputSRVTyped = static_cast<ID3D11ShaderResourceView*>(inputSRV);
+        auto* outputUAVTyped = static_cast<ID3D11UnorderedAccessView*>(outputUAV);
+        D3D11_SHADER_RESOURCE_VIEW_DESC inputDesc{};
+        D3D11_UNORDERED_ACCESS_VIEW_DESC outputDesc{};
+        inputSRVTyped->GetDesc(&inputDesc);
+        outputUAVTyped->GetDesc(&outputDesc);
+        if (inputDesc.ViewDimension != D3D11_SRV_DIMENSION_BUFFER ||
+            outputDesc.ViewDimension != D3D11_UAV_DIMENSION_BUFFER ||
+            uint64_t{batchSize} * network.constantData.inputSize > inputDesc.Buffer.NumElements ||
+            uint64_t{batchSize} * network.constantData.outputSize > outputDesc.Buffer.NumElements)
+        {
+            return;
+        }
+
         // Update constant buffer with batch size
         network.constantData.batchSize = batchSize;
 
@@ -224,11 +230,9 @@ namespace Spark::Graphics::Neural
         m_context->CSSetConstantBuffers(0, 1, cbs);
 
         auto* weightSRV = network.weightSRV.Get();
-        auto* inputSRVTyped = static_cast<ID3D11ShaderResourceView*>(inputSRV);
         ID3D11ShaderResourceView* srvs[] = {weightSRV, inputSRVTyped};
         m_context->CSSetShaderResources(0, 2, srvs);
 
-        auto* outputUAVTyped = static_cast<ID3D11UnorderedAccessView*>(outputUAV);
         ID3D11UnorderedAccessView* uavs[] = {outputUAVTyped};
         uint32_t initialCounts[] = {0};
         m_context->CSSetUnorderedAccessViews(0, 1, uavs, initialCounts);
@@ -369,14 +373,16 @@ float ApplyActivation(float x, uint activationType)
 void CSNeuralForward(uint3 dtid : SV_DispatchThreadID)
 {
     uint sampleIdx = dtid.x;
-    if (sampleIdx >= g_BatchSize) return;
+    if (sampleIdx >= g_BatchSize) { return; }
 
     float activationsA[MAX_NEURONS];
     float activationsB[MAX_NEURONS];
 
     uint inputOff = sampleIdx * g_InputSize;
     for (uint i = 0; i < g_InputSize; ++i)
+    {
         activationsA[i] = g_Input[inputOff + i];
+    }
 
     for (uint layer = 0; layer < g_LayerCount; ++layer)
     {
@@ -391,18 +397,22 @@ void CSNeuralForward(uint3 dtid : SV_DispatchThreadID)
             float sum = 0.0f;
             uint rowOff = wOff + j * inSz;
             for (uint i = 0; i < inSz; ++i)
+            {
                 sum += g_Weights[rowOff + i] * (readA ? activationsA[i] : activationsB[i]);
+            }
             sum += g_Weights[wOff + outSz * inSz + j];
 
-            if (readA) activationsB[j] = ApplyActivation(sum, act);
-            else       activationsA[j] = ApplyActivation(sum, act);
+            if (readA) { activationsB[j] = ApplyActivation(sum, act); }
+            else { activationsA[j] = ApplyActivation(sum, act); }
         }
     }
 
     uint outputOff = sampleIdx * g_OutputSize;
     bool finalInB = (g_LayerCount % 2 != 0);
     for (uint i = 0; i < g_OutputSize; ++i)
+    {
         g_Output[outputOff + i] = finalInB ? activationsB[i] : activationsA[i];
+    }
 }
 )";
 

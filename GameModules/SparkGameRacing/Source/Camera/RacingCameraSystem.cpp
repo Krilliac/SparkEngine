@@ -122,6 +122,11 @@ namespace Racing
 
     void RacingCameraSystem::SetTarget(float x, float y, float z, float heading, float speed)
     {
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(heading) ||
+            !std::isfinite(speed))
+        {
+            return;
+        }
         m_state.targetX = x;
         m_state.targetY = y;
         m_state.targetZ = z;
@@ -338,7 +343,9 @@ namespace Racing
     void RacingCameraSystem::SyncWorldCameraEntity()
     {
         auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world)
+        if (!world || m_context->IsHeadless() || !std::isfinite(m_state.fov) || !std::isfinite(m_state.posX) ||
+            !std::isfinite(m_state.posY) || !std::isfinite(m_state.posZ) || !std::isfinite(m_state.lookX) ||
+            !std::isfinite(m_state.lookY) || !std::isfinite(m_state.lookZ))
         {
             return;
         }
@@ -357,10 +364,12 @@ namespace Racing
         const float position[3]{m_state.posX, m_state.posY, m_state.posZ};
         const float rotation[3]{pitchDeg, yawDeg, 0.0f};
         const float fov = std::clamp(m_state.fov, 10.0f, 170.0f);
-        // v16 only sets projection parameters on creation. Retire our own camera when the lens changes.
+        // Projection parameters are set at creation. Retire only our own camera when the lens changes.
         if (m_cameraWorld && (world != m_cameraWorld || fov != m_cameraFov ||
                               !Spark::NativeDiagnostics::WorldIsEntityValid(*world, m_cameraEntity)))
+        {
             DestroyWorldCameraEntity();
+        }
 
         if (!m_cameraWorld)
         {
@@ -372,10 +381,14 @@ namespace Racing
                 // Ensure returned a host camera. Create a session-owned Racing camera without editing the host's.
                 auto* scenes = m_context->GetTemplateSceneService();
                 if (!scenes)
+                {
                     return;
+                }
                 m_cameraSession = scenes->OpenLiveWorldSession("SparkGameRacing");
                 if (m_cameraSession == Spark::InvalidTemplateSceneSession)
+                {
                     return;
+                }
                 const Spark::TemplateTransform pose{position[0], position[1], position[2], pitchDeg, yawDeg,
                                                     0,           1,           1,           1};
                 m_cameraEntity =
@@ -399,7 +412,9 @@ namespace Racing
         if (m_cameraSession != Spark::InvalidTemplateSceneSession)
         {
             if (auto* scenes = m_context ? m_context->GetTemplateSceneService() : nullptr)
+            {
                 scenes->CloseSession(m_cameraSession);
+            }
             m_cameraSession = Spark::InvalidTemplateSceneSession;
         }
         else if (world && world == m_cameraWorld && m_cameraEntity != UINT32_MAX &&
@@ -420,11 +435,11 @@ namespace Racing
         switch (mode)
         {
         case CameraMode::Chase:
-            cfg.distance = 8.0f;
-            cfg.height = 3.0f;
-            cfg.lookAhead = 5.0f;
+            cfg.distance = 13.0f;
+            cfg.height = 5.5f;
+            cfg.lookAhead = 7.0f;
             cfg.smoothSpeed = 5.0f;
-            cfg.fov = 75.0f;
+            cfg.fov = 62.0f;
             cfg.shakeIntensity = 0.3f;
             break;
         case CameraMode::Cockpit:

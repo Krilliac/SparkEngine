@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 // SIMD headers — guarded per platform
 #if defined(__SSE2__) || defined(_MSC_VER)
@@ -87,8 +88,9 @@ namespace Spark::Graphics::Neural
 #if defined(__SSE2__) || defined(_MSC_VER)
 
     static void EvaluateLayer_SSE2(const float* __restrict input, float* __restrict output,
-                                   const float* __restrict weights, const float* __restrict biases, uint32_t inputSize,
-                                   uint32_t paddedInputSize, uint32_t outputSize, ActivationType activation)
+                                   const float* __restrict weights, const float* __restrict biases,
+                                   uint32_t /*inputSize*/, uint32_t paddedInputSize, uint32_t outputSize,
+                                   ActivationType activation)
     {
         for (uint32_t j = 0; j < outputSize; ++j)
         {
@@ -218,7 +220,12 @@ namespace Spark::Graphics::Neural
     AlignedWeightLayout CpuNeuralInference::PrepareWeights(const NetworkDesc& desc, const float* weights)
     {
         AlignedWeightLayout layout;
-        if (!weights || desc.layers.size() > kMaxNetworkLayers)
+        if (!weights || !desc.IsValid())
+        {
+            return {};
+        }
+        if (!std::all_of(weights, weights + desc.GetTotalParameters(),
+                         [](float value) { return std::isfinite(value); }))
         {
             return {};
         }
@@ -291,7 +298,10 @@ namespace Spark::Graphics::Neural
         {
             const auto& info = layout.layers[l];
             if (info.inputSize > info.paddedInputSize || info.paddedInputSize > kMaxNeuronsPerLayer ||
-                info.outputSize > kMaxNeuronsPerLayer || info.weightOffset > layout.data.size() ||
+                info.paddedInputSize % 8 != 0 || info.outputSize == 0 || info.outputSize > kMaxNeuronsPerLayer ||
+                static_cast<uint32_t>(info.activation) > static_cast<uint32_t>(ActivationType::None) ||
+                (l != 0 && info.inputSize != layout.layers[l - 1].outputSize) ||
+                info.weightOffset > layout.data.size() ||
                 info.paddedInputSize * info.outputSize > layout.data.size() - info.weightOffset ||
                 info.biasOffset > layout.data.size() || info.outputSize > layout.data.size() - info.biasOffset)
             {
@@ -359,6 +369,12 @@ namespace Spark::Graphics::Neural
         uint32_t inputSize = layout.GetInputSize();
         uint32_t outputSize = layout.GetOutputSize();
 
+        if (inputSize > kMaxNeuronsPerLayer || outputSize > kMaxNeuronsPerLayer ||
+            static_cast<uint64_t>(batchSize) * inputSize > std::numeric_limits<size_t>::max() / sizeof(float) ||
+            static_cast<uint64_t>(batchSize) * outputSize > std::numeric_limits<size_t>::max() / sizeof(float))
+        {
+            return;
+        }
         auto evalRange = [&](int begin, int end)
         {
             for (int s = begin; s < end; ++s)

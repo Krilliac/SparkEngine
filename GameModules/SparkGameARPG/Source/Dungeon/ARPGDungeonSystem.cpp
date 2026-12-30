@@ -30,6 +30,7 @@ namespace ARPG
 
     bool ARPGDungeonSystem::Initialize(Spark::IEngineContext* context)
     {
+        RemoveCryptKit();
         m_context = context;
         RegisterTierConfigs();
         PlaceCryptKit();
@@ -45,6 +46,7 @@ namespace ARPG
         RemoveCryptKit();
         m_floors.clear();
         m_currentFloorIndex = -1;
+        m_context = nullptr;
     }
 
     // =========================================================================
@@ -59,17 +61,13 @@ namespace ARPG
             return;
         }
 
-        m_ownedWorld = world;
-
         // Meters, pivot at the ground-contact centre, front facing +Z (source Art/Blender/SparkGameARPG/arpg_kit.blend).
         // The hero starts at the origin looking down -Z: urns (the art for the "arpg_urn" fracture pattern registered
         // by ARPGEngineSystems) flank the approach, a spike trap guards the aisle, the boss hoard waits beside the far
         // wall and the portal gate that descends to the next floor closes the room, facing back toward the hero. They
         // are set dressing only: no collider, trigger or destructible component is attached. The OBJ/MTL base colours
         // render without a material.
-        // The ModuleKits ARPG landmarks (Tools/model_pipeline/generate_starter_models.py, same conventions) frame the
-        // boss arena: necrotic pillars flank it, ritual braziers light the portal gate and the arcane chest sits
-        // beside the hoard. ARPGActorPresentation stands the boss between the pillars at z = -10.5.
+        // The eleven encounter props remain independent of the module showcase.
         struct KitProp
         {
             const char* name;
@@ -78,6 +76,7 @@ namespace ARPG
             float yawDegrees;
             float tint[4];
             float emissive;
+            float scale = 1.0f;
         };
         static constexpr KitProp kit[] = {
             {"Crypt_Urn_West",
@@ -147,71 +146,53 @@ namespace ARPG
              {0.62f, 0.46f, 0.96f, 1.0f},
              0.35f},
         };
-        for (const KitProp& prop : kit)
+        const auto place = [&](const KitProp& prop)
         {
             const uint32_t entityId = Spark::NativeDiagnostics::WorldCreateEntity(*world, prop.name);
             const float rot[3] = {0.0f, prop.yawDegrees, 0.0f};
-            const float scale[3] = {1.0f, 1.0f, 1.0f};
+            const float scale[3] = {prop.scale, prop.scale, prop.scale};
             Spark::NativeDiagnostics::WorldSetTransform(*world, entityId, prop.position, rot, scale);
             Spark::NativeDiagnostics::WorldSetMesh(*world, entityId, prop.meshPath, prop.emissive, true);
             Spark::NativeDiagnostics::WorldSetMeshTint(*world, entityId, prop.tint[0], prop.tint[1], prop.tint[2],
                                                        prop.tint[3]);
-            m_kitEntities.push_back(entityId);
+            m_sceneOwner.Track(*world, entityId);
+            return entityId;
+        };
+        for (const auto& prop : kit)
+        {
+            m_kitEntities.push_back(place(prop));
         }
-        Spark::ModuleLog::Info(m_context, "ARPG crypt: placed {} kit props (ARPG Kit and ModuleKits/ARPG)",
-                               m_kitEntities.size());
-        Spark::ModuleLog::Info(m_context, "{}",
-                               "[ARPG] Crypt: placed " + std::to_string(m_kitEntities.size()) +
-                                   " kit props (ARPG Kit and ModuleKits/ARPG)");
+        Spark::ModuleLog::Info(m_context, "ARPG crypt: placed {} encounter props", m_kitEntities.size());
     }
 
     void ARPGDungeonSystem::RemoveCryptKit()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world && world == m_ownedWorld)
+        for (const uint32_t id : m_kitEntities)
         {
-            for (uint32_t entityId : m_kitEntities)
-            {
-                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, entityId))
-                {
-                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
-                }
-            }
+            m_sceneOwner.Destroy(id);
         }
         m_kitEntities.clear();
-        m_ownedWorld = nullptr;
+        m_sceneOwner.Reset();
     }
 
     void ARPGDungeonSystem::RebuildCryptKitAfterWorldLoad()
     {
-        // SaveSystem gave the restored entities fresh identifiers, so the cached ones may name unrelated entities:
-        // drop them unused, remove every restored kit prop (it may come from an older kit layout) and place anew.
-        m_kitEntities.clear();
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world || (m_context && m_context->IsHeadless()))
+        if (auto* world = m_context && !m_context->IsHeadless() ? m_context->GetWorld() : nullptr)
         {
-            return;
+            m_sceneOwner.RetireRestoredCopies(*world, CRYPT_PROP_PREFIX, true);
         }
-
-        if (world != m_ownedWorld)
-        {
-            m_ownedWorld = nullptr;
-            PlaceCryptKit();
-            return;
-        }
-        const std::vector<uint32_t> restoredProps =
-            Spark::NativeDiagnostics::WorldFindEntitiesByNamePrefix(*world, CRYPT_PROP_PREFIX);
-        for (const uint32_t entityId : restoredProps)
-        {
-            Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
-        }
+        RemoveCryptKit();
         PlaceCryptKit();
     }
 
-    // Intentional: deltaTime reserved for future dungeon event timers
     void ARPGDungeonSystem::Update([[maybe_unused]] float deltaTime)
     {
-        // Future: dungeon event timers, trap triggers, ambient spawning
+        auto* world = m_context && !m_context->IsHeadless() ? m_context->GetWorld() : nullptr;
+        if (world != m_sceneOwner.WorldIfAlive() || (!world && !m_kitEntities.empty()))
+        {
+            RemoveCryptKit();
+            PlaceCryptKit();
+        }
     }
 
     void ARPGDungeonSystem::RegisterTierConfigs()

@@ -1,42 +1,43 @@
-# SparkGameMMOFPS (TERRAFRONT) frontline-logistics kit
+# SparkGameMMOFPS · TERRAFRONT outpost
 
-Four original props for the TERRAFRONT sanctuary, authored by `tools/blender/author_mmofps_kit.py` on the
-shared `tools/blender/spark_kit.py` library (see `Art/Blender/README.md`, "Per-module kits"). Art direction:
-near-future frontline logistics. Olive composites, orange safety accents and night-ops blue; angular
-armour plates, recessed panel lines, stencilled IDs and a 0.5 m modular grid. Every MTL diffuse is one of
-four palette colours (olive `#4B5320`, composite grey `#5E6468`, safety orange `#D9822B`, night blue
-`#1D2733`); shades differ only by roughness and metalness. No texture maps.
+The forward command bunker has a sloped shell, projecting window, entry doors and roof hatch.
+A six-wheel field rover carries the same olive armour and orange markers as the supply pod.
+Twin-barrel emplacements protect an energy gate and a run of perimeter panels.
 
-| Asset | Size (m, W x H x D) | Triangles (budget) | LOD1 | Collision |
-|-------|---------------------|--------------------|------|-----------|
-| `supply_drop_pod` | 1.4 x 2.4 x 1.4 | 1036 (2200) | 352 | hull, 180 |
-| `deployable_barricade` | 2.4 x 1.2 x 0.87 | 748 (1200) | 254 | hull, 84 |
-| `comms_relay` | 1.79 x 3.5 x 1.57 | 880 (1800) | 298 | hull, 94 |
-| `vehicle_pad` | 6.0 x 0.175 x 6.0 | 276 (900) | 84 | box, 12 |
+`TFOutpostShowcase` stages the logistics yard, a rover on the vehicle pad and a second beside the
+depot. Its overview pans across the Sanctuary plateau. Additional meshes use the existing owner
+nonce and lifetime probe. `TFSanctuaryDecor` still places the logistics kit east of the plaza.
+These props add no vehicle simulation, collision bodies or spawn points.
 
-Exports live in `Assets/Models/MMOFPS/Kit/` (`<asset>`, `<asset>_lod1`, `<asset>_collision`, OBJ + MTL):
-metres, pivot at the ground-contact centre, +Y up, each prop's front (hatch, dish, drive-on arrow) facing
-+Z. `mmofps_kit.blend` keeps every prop as an editable collection, and `provenance.json` hash-binds the
-script, library, source, exports and license. `preview.png` is a Workbench render of the kit; it is not
-hash-bound.
+## Mesh inventory
 
-`TFSanctuaryDecor.cpp` (`GameModules/SparkGameMMOFPS/Source/World/`) places the kit as an east logistics
-yard past the sanctuary's east barrier (400/3776): the vehicle pad at 430/3776 with a barricade either side
-of its approach, the comms relay and a supply drop pod behind it. Each row uses yaw -90 (-110 for the pod)
-so the fronts face west toward the plaza, and leaves the material empty so the ECS draw path uses the MTL
-`Kd` colours.
+| Asset | Width × height × depth (m) | Triangles / budget | LOD1 | Collision / cap |
+|---|---|---|---|---|
+| `supply_drop_pod` | 1.4 × 2.44 × 1.4 | 1216 / 2200 | 408 | hull, 180 / 200 |
+| `deployable_barricade` | 2.4 × 1.2 × 0.87 | 836 / 1200 | 280 | hull, 92 / 200 |
+| `comms_relay` | 1.785 × 3.505 × 1.565 | 1196 / 1800 | 402 | hull, 108 / 200 |
+| `vehicle_pad` | 6 × 0.2 × 6 | 388 / 900 | 118 | box, 12 / 200 |
+| `outpost_bunker` | 6 × 4.533 × 4 | 1076 / 1800 | 364 | hull, 76 / 200 |
+| `defense_turret` | 2 × 1.827 × 2.667 | 908 / 1600 | 308 | hull, 114 / 200 |
+| `energy_barrier` | 3.55 × 1.92 × 0.75 | 344 / 1000 | 116 | box, 12 / 200 |
+| `field_rover` | 2.411 × 2.001 × 4.341 | 1272 / 2200 | 432 | hull, 164 / 200 |
+
+## Authoring and validation
+
+Blender 5.2.1 LTS saves each prop as an editable collection in `mmofps_kit.blend`.
+The `Assets/Models/MMOFPS/Kit/` exports use metres, a ground pivot, Y up and +Z forward.
+Each asset has a source OBJ, an `_lod1.obj` and a `_collision.obj`, each with its own MTL.
+The proxies are for broad collision shapes and can fill openings such as arches.
+`preview.png` is a Blender Workbench composition, separate from the engine camera.
+
+The seven authors use `ActionKit` in `tools/blender/author_showcase_kit.py` for repeatable sphere
+topology, triangulated LOD collapse and preview framing. The manifests record the author,
+`spark_kit.py`, the additional author support file where applicable, the editable scene and exports.
+
+Run from the repository root with `BLENDER_USER_CONFIG`, `BLENDER_USER_SCRIPTS` and
+`BLENDER_USER_DATAFILES` set to writable scratch subdirectories.
 
 ```sh
-PYTHONHOME=/usr xvfb-run -a blender -b --factory-startup --python-exit-code 1 \
-  --python tools/blender/author_mmofps_kit.py -- --repo .
-python3 tools/blender/validate_kit.py Art/Blender/SparkGameMMOFPS/provenance.json
+blender -b --factory-startup --python-exit-code 1 --python tools/blender/author_mmofps_kit.py -- --repo .
+python tools/blender/validate_kit.py Art/Blender/SparkGameMMOFPS/provenance.json
 ```
-
-Reruns are byte-identical for all outputs, `preview.png` included: the script turns off every
-`use_stamp_*` field, because Blender otherwise writes the render date and time into the PNG metadata.
-
-Known limits:
-- The decor rows are visual only: nothing loads the `_collision` or `_lod1` meshes yet, and the vehicle pad
-  is not tied to the vehicle spawn system.
-- Roughness and metalness are only in the MTL `Ns`/`illum` values, which the world renderer does not read.
-- Nobody has reviewed the props in game yet.

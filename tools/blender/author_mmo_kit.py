@@ -1,4 +1,4 @@
-"""Author the SparkGameMMO "Fantasy MMO Hub" town-square kit with Blender 4.0.2; Spark Open License 1.0.
+"""Author the SparkGameMMO "Fantasy MMO Hub" town-square kit with Blender 5.2.1 LTS; Spark Open License 1.0.
 
 Art direction (owner-approved): a warm market town matching the existing MMO props. Carved oak, brass
 fittings and teal guild banners; timber frames with pegged joints, brass corner caps and gently curved
@@ -18,6 +18,7 @@ Run (the Workbench preview needs an OpenGL context; on a display-less Linux host
 import json
 import math
 from pathlib import Path
+import random
 import sys
 
 import bmesh
@@ -53,6 +54,23 @@ LOD_LIMIT = 0.40
 COLLISION_CAP = 200
 HALF_PI = math.pi / 2
 FACE_FRONT = (HALF_PI, 0, 0)  # turn a local-Z primitive (disc, ring, peg) to face Blender +Y
+
+
+def ordered_sphere(kit, *args, **kwargs):
+    """Sort the pole fans produced in arbitrary order by Blender's UV sphere weld."""
+    obj = kit.sphere(*args, **kwargs)
+    # Decimate breaks equal-cost ties by edge order. Rebuild with explicit
+    # indices so both that order and the emitted normal stream are stable.
+    mesh = obj.data
+    vertices = [tuple(v.co) for v in mesh.vertices]
+    edges = sorted(tuple(sorted(e.vertices)) for e in mesh.edges)
+    faces = sorted(tuple(f.vertices) for f in mesh.polygons)
+    mesh.clear_geometry()
+    mesh.from_pydata(vertices, edges, faces)
+    for polygon in mesh.polygons:
+        polygon.use_smooth = len(polygon.vertices) == 4
+    mesh.update()
+    return obj
 
 
 def flat(obj):
@@ -126,6 +144,17 @@ def quest_board(kit):
     curved_roof(kit, "Roof shell", 2.0, 0.66, 0.08, 0.06, 2.06, "oak")
     kit.box("Roof ridge cap", (2.0, 0.08, 0.04), (0, 0, 2.18), "brass", bevel=0.01)
     kit.box("Roof valance", (1.86, 0.03, 0.12), (0, 0.3, 2.02), "teal", bevel=0.01)
+    # The guild's star seal and rolled charts read at the square's opening camera distance.
+    kit.torus("Guild seal border", 0.12, 0.018, (0, 0.084, 1.81), "brass",
+              major_segments=14, minor_segments=4, rotation=FACE_FRONT)
+    kit.extrude("Guild seal star", [(-0.07, 0), (-0.025, 0.025), (0, 0.085), (0.025, 0.025),
+                                  (0.07, 0), (0.025, -0.025), (0, -0.085), (-0.025, -0.025)],
+                0.025, (0, 0.09, 1.81), "plaster")
+    for side in (-1, 1):
+        kit.cylinder("Rolled guild chart", 0.035, 0.34, (side * 0.60, 0.12, 0.76), "plaster", segments=8)
+        kit.box("Brass chart tie", (0.08, 0.07, 0.025), (side * 0.60, 0.12, 0.78), "brass")
+        kit.extrude("Carved roof bracket", [(-0.10, 0), (0.10, 0), (0.10, 0.18)],
+                    0.12, (side * 0.80, 0, 1.84), "oak_polished")
     kit.export_asset("quest_board", triangle_budget=1400, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -137,15 +166,15 @@ def vendor_stall(kit):
     kit.box("Counter top", (2.8, 0.72, 0.08), (0, 0.52, 1.0), "oak_polished", bevel=BEVEL)
     for index, x in enumerate((-1.36, 1.36)):
         for row, y in enumerate((0.84, 0.2)):
-            kit.box(f"Counter corner cap {index}{row}", (0.12, 0.12, 0.1), (x, y, 1.0), "brass", bevel=SMALL_BEVEL)
-    kit.box("Counter kick rail", (2.64, 0.06, 0.12), (0, 0.8, 0.2), "oak", bevel=SMALL_BEVEL)
+            kit.box(f"Counter corner cap {index}{row}", (0.12, 0.12, 0.1), (x, y, 1.0), "brass", bevel=0.0)
+    kit.box("Counter kick rail", (2.64, 0.06, 0.12), (0, 0.8, 0.2), "oak", bevel=0.0)
     for side, x in (("L", -0.44), ("R", 0.44)):
-        kit.box(f"Counter panel stile {side}", (0.08, 0.04, 0.62), (x, 0.8, 0.58), "oak", bevel=SMALL_BEVEL)
+        kit.box(f"Counter panel stile {side}", (0.08, 0.04, 0.62), (x, 0.8, 0.58), "oak", bevel=0.0)
 
     for side, x in (("L", -1.36), ("R", 1.36)):
         for row, y in (("front", 0.86), ("back", -0.82)):
             kit.box(f"Post {side} {row}", (0.14, 0.14, 2.2), (x, y, 1.22), "oak", bevel=BEVEL)
-            kit.box(f"Post foot cap {side} {row}", (0.18, 0.18, 0.1), (x, y, 0.17), "brass", bevel=SMALL_BEVEL)
+            kit.box(f"Post foot cap {side} {row}", (0.18, 0.18, 0.1), (x, y, 0.17), "brass", bevel=0.0)
         kit.box(f"Side beam {side}", (0.14, 1.82, 0.16), (x, 0.02, 2.24), "oak", bevel=BEVEL)
     for row, y in (("front", 0.86), ("back", -0.82)):
         kit.box(f"Beam {row}", (2.94, 0.14, 0.16), (0, y, 2.24), "oak", bevel=BEVEL)
@@ -154,15 +183,15 @@ def vendor_stall(kit):
         peg(kit, f"Peg counter {side}", x, 0.93, 0.96)
 
     curved_roof(kit, "Awning", 3.0, 2.0, 0.22, 0.05, 2.33, "teal", segments=8, y=0.02)
-    kit.box("Awning ridge rod", (3.0, 0.06, 0.06), (0, 0.02, 2.57), "brass", bevel=0.01)
+    kit.box("Awning ridge rod", (3.0, 0.06, 0.06), (0, 0.02, 2.57), "brass", bevel=0.0)
     for index in range(7):  # alternating guild-teal and cream valance tabs along the front edge
         x = -1.29 + index * 0.43
         mat = "teal" if index % 2 == 0 else "plaster"
-        kit.box(f"Valance tab {index + 1}", (0.4, 0.03, 0.2), (x, 1.0, 2.26), mat, bevel=0.01)
+        kit.box(f"Valance tab {index + 1}", (0.4, 0.03, 0.2), (x, 1.0, 2.26), mat, bevel=0.0)
 
-    kit.box("Back shelf", (2.6, 0.34, 0.06), (0, -0.66, 1.3), "oak_polished", bevel=SMALL_BEVEL)
+    kit.box("Back shelf", (2.6, 0.34, 0.06), (0, -0.66, 1.3), "oak_polished", bevel=0.0)
     kit.box("Crate left", (0.44, 0.4, 0.4), (-1.0, 0.44, 1.24), "oak", bevel=BEVEL)
-    kit.box("Crate left band", (0.46, 0.42, 0.05), (-1.0, 0.44, 1.24), "brass", bevel=0.01)
+    kit.box("Crate left band", (0.46, 0.42, 0.05), (-1.0, 0.44, 1.24), "brass", bevel=0.0)
     flat(kit.cylinder("Cloth bolt", 0.1, 0.6, (0.1, 0.4, 1.14), "teal", segments=8, rotation=(0, HALF_PI, 0)))
     flat(kit.cylinder("Cloth bolt 2", 0.1, 0.6, (0.1, 0.62, 1.14), "plaster", segments=8,
                       rotation=(0, HALF_PI, 0)))
@@ -171,11 +200,27 @@ def vendor_stall(kit):
                              radius_top=0.08), width=0.015)
     for index, x in enumerate((-0.9, -0.3, 0.3, 0.9)):
         chamfer(kit.cylinder(f"Shelf jar {index + 1}", 0.08, 0.2, (x, -0.66, 1.43), "brass", segments=8))
-    kit.box("Guild sign", (0.9, 0.05, 0.26), (0, 0.95, 1.98), "oak_polished", bevel=SMALL_BEVEL)
+    kit.box("Guild sign", (0.9, 0.05, 0.26), (0, 0.95, 1.98), "oak_polished", bevel=0.0)
     chamfer(kit.cylinder("Guild sign emblem", 0.1, 0.03, (0, 0.985, 1.98), "teal", segments=12,
                          rotation=FACE_FRONT), width=0.01)
     chamfer(kit.cylinder("Lantern", 0.09, 0.22, (1.2, 0.95, 1.94), "brass", segments=8, radius_top=0.06),
             width=0.015)
+    rng = random.Random(1002)
+    for side in (-1, 1):
+        for row, y in enumerate((-0.58, 0.60)):
+            kit.extrude(f"Carved canopy brace {side} {row}", [(0, 0), (0.28, 0.25), (0.28, 0.34), (0, 0.12)],
+                        0.09, (side * 1.06, y, 1.78), "oak_polished", rotation=(0, 0, 0 if side < 0 else math.pi))
+    for index, x in enumerate((-0.88, -0.30, 0.30, 0.88)):
+        kit.lathe(f"Turned pantry jar {index}", [(0.065, 0), (0.09, 0.045), (0.10, 0.12),
+                                               (0.055, 0.19), (0.045, 0.22)],
+                  (x, -0.64, 1.34), "plaster" if index % 2 else "teal", segments=10)
+        kit.cylinder(f"Jar stopper {index}", 0.05, 0.03, (x, -0.64, 1.575), "oak", segments=8)
+    for index in range(5):
+        ordered_sphere(kit, f"Market harvest {index}", 0.065, (-0.80 + index * 0.10, 0.72, 1.10 + rng.uniform(0, 0.025)),
+                   "plaster", segments=8, ring_count=4)
+    for side in (-1, 1):
+        kit.torus("Sign hanging link", 0.045, 0.012, (side * 0.32, 0.96, 2.16), "brass",
+                  major_segments=8, minor_segments=4, rotation=FACE_FRONT)
     kit.export_asset("vendor_stall", triangle_budget=2600, lod_ratio=LOD_RATIO, collision="box",
                      collision_cap=COLLISION_CAP)
 
@@ -206,7 +251,54 @@ def portal_ring(kit):
         kit.extrude(f"Cradle {side}", [(sign * x, z) for x, z in cradle], 0.42, (0, 0, 0), "oak", bevel=BEVEL)
         kit.box(f"Cradle cap {side}", (0.44, 0.46, 0.06), (sign * 1.15, 0, 0.93), "brass", bevel=SMALL_BEVEL)
         peg(kit, f"Peg cradle {side}", sign * 1.15, 0.21, 0.6, radius=0.03)
+    kit.torus("Portal inner bead molding", 1.24, 0.025, (0, 0.15, ring_z), "brass",
+              major_segments=16, minor_segments=4, rotation=FACE_FRONT)
+    for index in range(12):
+        angle = math.tau * index / 12
+        radius = 1.45
+        kit.box(f"Engraved radial division {index}", (0.025, 0.035, 0.14),
+                (radius * math.cos(angle), 0.174, ring_z + radius * math.sin(angle)), "plaster",
+                rotation=(0, -angle + HALF_PI, 0))
+    # Successive inset broken arcs suggest a suspended astrolabe without obscuring the opening.
+    for index in range(3):
+        kit.arch(f"Portal orbit arc {index}", 0.65 + index * 0.16, 0.68 + index * 0.16, 0.025,
+                 (0, 0.04, ring_z), "teal", segments=8, rotation=(0, index * math.pi / 3, 0))
     kit.export_asset("portal_ring", triangle_budget=2400, lod_ratio=LOD_RATIO, collision="hull",
+                     collision_cap=COLLISION_CAP)
+
+
+def guild_waystone(kit):
+    """A brass celestial wayfinder on a carved four-sided Shardhaven milestone."""
+    kit.box("Waystone lowest step", (1.5, 1.5, 0.12), (0, 0, 0.06), "plaster", bevel=BEVEL)
+    kit.box("Waystone upper step", (1.18, 1.18, 0.14), (0, 0, 0.19), "oak", bevel=BEVEL)
+    kit.lathe("Turned compass pedestal", [(0.43, 0.26), (0.43, 0.34), (0.31, 0.43), (0.24, 1.34),
+                                          (0.37, 1.43), (0.37, 1.52)], (0, 0, 0), "plaster", segments=8)
+    for side in (-1, 1):
+        kit.extrude("Inlaid guild chevron", [(-0.13, 0.10), (0, 0), (0.13, 0.10), (0.13, 0.17),
+                                           (0, 0.07), (-0.13, 0.17)],
+                    0.03, (0, side * 0.30, 0.74), "teal")
+    ordered_sphere(kit, "Wayfinder celestial core", 0.26, (0, 0, 1.96), "teal_glass", segments=16, ring_count=8)
+    for index, rotation in enumerate(((HALF_PI, 0, 0), (HALF_PI, 0, math.pi / 3), (0, math.pi / 4, 0))):
+        kit.torus(f"Wayfinder orbital arm {index}", 0.43, 0.032, (0, 0, 1.96), "brass",
+                  major_segments=24, minor_segments=4, rotation=rotation)
+    kit.cylinder("Wayfinder support pin", 0.065, 0.30, (0, 0, 1.66), "brass", segments=10)
+    kit.export_asset("guild_waystone", triangle_budget=2400, lod_ratio=LOD_RATIO, collision="hull",
+                     collision_cap=COLLISION_CAP)
+
+
+def plaza_lamp(kit):
+    """A turned oak lamp with four brass ribs and a cream lantern chamber."""
+    kit.lathe("Lamp turned pedestal", [(0.25, 0), (0.25, 0.12), (0.17, 0.20), (0.10, 0.35),
+                                       (0.075, 2.20), (0.14, 2.29), (0.14, 2.36)],
+              (0, 0, 0), "oak", segments=12)
+    kit.lathe("Lantern crown", [(0.26, 2.83), (0.28, 2.87), (0.07, 3.05)], (0, 0, 0), "brass", segments=8)
+    kit.box("Lantern luminous panes", (0.33, 0.33, 0.43), (0, 0, 2.61), "plaster", bevel=SMALL_BEVEL)
+    for x in (-0.19, 0.19):
+        for y in (-0.19, 0.19):
+            kit.box("Lantern corner rib", (0.035, 0.035, 0.50), (x, y, 2.60), "brass")
+    kit.cylinder("Lantern floor", 0.27, 0.07, (0, 0, 2.34), "brass", segments=8)
+    ordered_sphere(kit, "Lamp finial", 0.07, (0, 0, 3.10), "teal_glass", segments=8, ring_count=4)
+    kit.export_asset("plaza_lamp", triangle_budget=1400, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
 
@@ -222,12 +314,19 @@ def srgb_to_linear(channel):
 
 
 def render_preview(kit, path):
-    """Workbench preview of the kit side by side (after the .blend is saved; never written back to it)."""
-    # The camera looks down -Y at the props' fronts, so +X is screen left: list them right to left.
-    offsets = {"quest_board": 3.4, "vendor_stall": 0.0, "portal_ring": -3.9}
-    for name, offset in offsets.items():
+    """Arrange a small diorama after saving the independent editable collections."""
+    from mathutils import Matrix
+
+    # Workbench looks toward -Y. Positive X appears on the left of frame.
+    layout = {
+        "quest_board": (4.36, -0.65, 0, 22), "vendor_stall": (1.44, -1.1, 0, 8),
+        "portal_ring": (-2.7, -1.35, 0, -18), "guild_waystone": (2.85, 1.7, 0, 10),
+        "plaza_lamp": (-4.56, 1.52, 0, -21),
+    }
+    for name, (x, y, z, yaw) in layout.items():
+        pose = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(yaw), 4, "Z")
         for obj in bpy.data.collections[name].objects:
-            obj.location.x += offset
+            obj.matrix_world = pose @ obj.matrix_world
     # Show the MTL colours as authored sRGB in the viewport shading.
     for mat in bpy.data.materials:
         mat.diffuse_color = (*(srgb_to_linear(c) for c in mat.diffuse_color[:3]), 1.0)
@@ -236,16 +335,16 @@ def render_preview(kit, path):
     ground_mesh.from_pydata([(-40, -30, 0), (40, -30, 0), (40, 30, 0), (-40, 30, 0)], [], [(0, 1, 2, 3)])
     ground = bpy.data.objects.new("Preview ground", ground_mesh)
     ground_mat = bpy.data.materials.new("Preview_ground")
-    ground_mat.diffuse_color = (0.42, 0.42, 0.42, 1.0)
+    ground_mat.diffuse_color = (0.34, 0.37, 0.42, 1.0)
     ground_mesh.materials.append(ground_mat)
     bpy.context.scene.collection.objects.link(ground)
 
     camera_data = bpy.data.cameras.new("Preview camera")
-    camera_data.lens = 35
+    camera_data.lens = 36
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (-0.2, 11.2, 3.6)
-    camera.rotation_euler = (math.radians(79), 0.0, math.radians(180))
+    camera.location = (0, 12.15, 5.3)
+    camera.rotation_euler = (math.radians(73), 0.0, math.pi)
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -260,6 +359,7 @@ def render_preview(kit, path):
     scene.display.render_aa = "8"
     scene.display_settings.display_device = "sRGB"
     scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 1.28
     shading = scene.display.shading
     shading.light = "STUDIO"
     shading.studiolight_rotate_z = 0.0
@@ -268,7 +368,7 @@ def render_preview(kit, path):
     shading.shadow_intensity = 0.35
     shading.show_cavity = False  # screen-space cavity adds per-pixel noise and doubles the PNG size
     shading.background_type = "VIEWPORT"
-    shading.background_color = (0.62, 0.64, 0.66)
+    shading.background_color = (0.26, 0.32, 0.38)
     scene.display.light_direction = (0.45, 0.35, 0.82)
     scene.render.filepath = str(path)
     bpy.ops.render.render(write_still=True)
@@ -282,11 +382,17 @@ def main():
     kit.blend_path = kit.art_dir / "mmo_kit.blend"
     provenance_path = kit.art_dir / "provenance.json"
     previous = json.loads(provenance_path.read_text(encoding="utf-8")) if provenance_path.is_file() else {}
-    for build in (quest_board, vendor_stall, portal_ring):
+    for build in (quest_board, vendor_stall, portal_ring, guild_waystone, plaza_lamp):
         build(kit)
     check_lod_limits(kit)
+    bpy.context.preferences.filepaths.file_preview_type = "NONE"
     kit.save_blend()
-    current = json.loads(kit.write_provenance().read_text(encoding="utf-8"))
+    manifest = kit.write_provenance()
+    # Windows resolve() can select Tools/ from this checkout's mixed-case tools tree.
+    # Preserve the actual Git paths for case-sensitive validation on Linux.
+    if sys.platform == "win32":
+        manifest.write_bytes(manifest.read_bytes().replace(b'"Tools/blender/', b'"tools/blender/'))
+    current = json.loads(manifest.read_text(encoding="utf-8"))
     # Workbench output under a software GL context differs by a few pixels from run to run, so an unchanged
     # kit (same scene digest and same authoring script) keeps its preview and a rerun stays byte-identical.
     preview = kit.art_dir / "preview.png"

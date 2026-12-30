@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Spark::Audio
 {
@@ -15,9 +16,9 @@ namespace Spark::Audio
     {
         constexpr float kPi = 3.14159265358979323846f;
 
-        HRTFVec3 Sub(HRTFVec3 a, HRTFVec3 b)
+        bool IsFinite(HRTFVec3 v)
         {
-            return {a.x - b.x, a.y - b.y, a.z - b.z};
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
         }
 
         float Dot(HRTFVec3 a, HRTFVec3 b)
@@ -32,22 +33,32 @@ namespace Spark::Audio
 
         float Length(HRTFVec3 v)
         {
-            return std::sqrt(Dot(v, v));
+            return static_cast<float>(
+                std::hypot(static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z)));
         }
 
         HRTFVec3 Normalize(HRTFVec3 v)
         {
-            const float l = Length(v);
-            if (l < 1e-6f)
+            const double l = std::hypot(static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z));
+            if (!std::isfinite(l) || l < 1e-6)
+            {
                 return {0.0f, 0.0f, 0.0f};
-            return {v.x / l, v.y / l, v.z / l};
+            }
+            return {static_cast<float>(v.x / l), static_cast<float>(v.y / l), static_cast<float>(v.z / l)};
         }
     } // namespace
 
     bool HRTFProcessor::Initialize(uint32_t sampleRate, float headRadius)
     {
-        m_sampleRate = std::max<uint32_t>(1u, sampleRate);
-        m_headRadius = std::max(0.03f, headRadius);
+        // Bound delay storage and conversions, including signed negative rates
+        // passed through this unsigned API. Failure leaves no live DSP state.
+        if (sampleRate == 0 || sampleRate > 768000u || !std::isfinite(headRadius) || headRadius <= 0.0f)
+        {
+            Shutdown();
+            return false;
+        }
+        m_sampleRate = sampleRate;
+        m_headRadius = std::clamp(headRadius, 0.03f, 0.3f);
         // Max possible delay corresponds to the Woodworth path difference at 90°.
         // path = r * (sinθ + θ) <= r * (1 + π/2); samples = path / c * sampleRate
         const float maxPath = m_headRadius * (1.0f + kPi * 0.5f);
@@ -72,24 +83,53 @@ namespace Spark::Audio
 
     void HRTFProcessor::SetListener(HRTFVec3 position, HRTFVec3 forward, HRTFVec3 up)
     {
+        if (!IsFinite(position) || !IsFinite(forward) || !IsFinite(up))
+        {
+            return;
+        }
         m_listenerPos = position;
         m_listenerForward = Normalize(forward);
-        m_listenerUp = Normalize(up);
+        if (Length(m_listenerForward) < 1e-6f)
+        {
+            m_listenerForward = {0.0f, 0.0f, 1.0f};
+        }
+        HRTFVec3 right = Normalize(Cross(Normalize(up), m_listenerForward));
+        if (Length(right) < 1e-6f)
+        {
+            const HRTFVec3 fallbackUp =
+                std::abs(m_listenerForward.y) < 0.99f ? HRTFVec3{0.0f, 1.0f, 0.0f} : HRTFVec3{1.0f, 0.0f, 0.0f};
+            right = Normalize(Cross(fallbackUp, m_listenerForward));
+        }
+        m_listenerUp = Normalize(Cross(m_listenerForward, right));
         if (m_initialized)
+        {
             UpdateGeometry();
+        }
     }
 
     void HRTFProcessor::SetSource(HRTFVec3 position)
     {
+        if (!IsFinite(position))
+        {
+            return;
+        }
         m_sourcePos = position;
         if (m_initialized)
+        {
             UpdateGeometry();
+        }
     }
 
     void HRTFProcessor::UpdateGeometry()
     {
-        HRTFVec3 rel = Sub(m_sourcePos, m_listenerPos);
-        const float dist = Length(rel);
+        m_gainChanged = false;
+        // Subtract in double so opposite finite float extrema remain valid.
+        const double dx = static_cast<double>(m_sourcePos.x) - m_listenerPos.x;
+        const double dy = static_cast<double>(m_sourcePos.y) - m_listenerPos.y;
+        const double dz = static_cast<double>(m_sourcePos.z) - m_listenerPos.z;
+        const double distance = std::hypot(dx, dy, dz);
+        const float dist =
+            static_cast<float>(std::min(distance, static_cast<double>((std::numeric_limits<float>::max)())));
         m_state.distance = dist;
 
         if (dist < 1e-5f)
@@ -98,6 +138,8 @@ namespace Spark::Audio
             m_targetItdSamples = 0;
             m_targetFarCutoff = 22000.0f;
             m_farEarIsLeft = false;
+            m_lpAlpha = 1.0f;
+            m_lpState = 0.0f;
             m_state.azimuth = 0.0f;
             m_state.elevation = 0.0f;
             m_state.itdSamples = 0;
@@ -106,7 +148,8 @@ namespace Spark::Audio
             return;
         }
 
-        const HRTFVec3 dir = Normalize(rel);
+        const HRTFVec3 dir{static_cast<float>(dx / distance), static_cast<float>(dy / distance),
+                           static_cast<float>(dz / distance)};
         // Left-handed (DirectXMath) convention: right = up × forward
         const HRTFVec3 right = Normalize(Cross(m_listenerUp, m_listenerForward));
         const float rightComp = Dot(dir, right);
@@ -154,9 +197,8 @@ namespace Spark::Audio
         m_targetFarCutoff = std::max(500.0f, cutoff);
 
         // One-pole alpha = 1 - exp(-2π fc / fs); clamp to sane range
-        const float rc = 1.0f / (2.0f * kPi * m_targetFarCutoff);
-        const float dt = 1.0f / static_cast<float>(m_sampleRate);
-        m_lpAlpha = std::clamp(dt / (rc + dt), 0.0f, 1.0f);
+        m_lpAlpha =
+            std::clamp(-std::expm1(-2.0f * kPi * m_targetFarCutoff / static_cast<float>(m_sampleRate)), 0.0f, 1.0f);
 
         m_targetItdSamples = itdSamples;
         m_state.azimuth = azimuth;
@@ -170,7 +212,9 @@ namespace Spark::Audio
     void HRTFProcessor::PushDelay(float sample)
     {
         if (m_delayLine.empty())
+        {
             return;
+        }
         m_delayLine[m_delayWrite] = sample;
         m_delayWrite = (m_delayWrite + 1) % m_delayLine.size();
     }
@@ -178,7 +222,9 @@ namespace Spark::Audio
     float HRTFProcessor::TapDelay(int32_t offsetSamples) const
     {
         if (m_delayLine.empty())
+        {
             return 0.0f;
+        }
         const int32_t size = static_cast<int32_t>(m_delayLine.size());
         int32_t idx = static_cast<int32_t>(m_delayWrite) - 1 - offsetSamples;
         idx = ((idx % size) + size) % size;
@@ -188,7 +234,13 @@ namespace Spark::Audio
     void HRTFProcessor::Process(const float* monoIn, float* stereoOut, size_t frameCount)
     {
         if (!m_initialized || !monoIn || !stereoOut || frameCount == 0)
+        {
             return;
+        }
+        if (m_gainChanged)
+        {
+            UpdateGeometry();
+        }
 
         const float gainStep = 1.0f / static_cast<float>(frameCount);
         const float leftDelta = (m_targetLeftGain - m_currentLeftGain) * gainStep;
@@ -198,7 +250,7 @@ namespace Spark::Audio
 
         for (size_t i = 0; i < frameCount; ++i)
         {
-            const float in = monoIn[i];
+            const float in = std::isfinite(monoIn[i]) ? std::clamp(monoIn[i], -1.0f, 1.0f) : 0.0f;
             PushDelay(in);
             const float nearSample = TapDelay(0);
             const float farSample = TapDelay(itd);
@@ -229,6 +281,10 @@ namespace Spark::Audio
 
     std::vector<float> HRTFProcessor::Process(const std::vector<float>& monoIn)
     {
+        if (monoIn.size() > std::vector<float>().max_size() / 2)
+        {
+            return {};
+        }
         std::vector<float> stereo(monoIn.size() * 2, 0.0f);
         Process(monoIn.data(), stereo.data(), monoIn.size());
         return stereo;

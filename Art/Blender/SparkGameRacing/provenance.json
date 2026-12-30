@@ -1,19 +1,19 @@
 {
   "schema_version": 1,
-  "blender_version": "4.0.2",
+  "blender_version": "5.2.1 LTS",
   "module": "SparkGameRacing",
   "author_script": {
     "path": "tools/blender/author_racing_kit.py",
-    "sha256": "fbee8fabf8ad358eafb07534580c06833188f8ab3c16b6ec82ecfc708be48a48"
+    "sha256": "0ea2558532dc548dc9b651b77e26911656853b829423da00b79042b5b80166c0"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
-    "sha256": "f2635ad37db4874e568485beaef56654a67e25ee06294e3c7d4194d6cf8c856e"
+    "sha256": "cd4174401698ae530caabaaf6fd76aca26382e720d5055bd2e24a18b31b22189"
   },
   "blend": {
     "path": "Art/Blender/SparkGameRacing/racing_kit.blend",
-    "sha256": "a0b71e190d18537274c50355ce4998d6f920fa0d6122fd4205ff609b59cee367",
-    "scene_sha256": "820edae8f566346f44cb3c17292207d0d2c7225f3130a5299fe7e60d32a31275"
+    "sha256": "6e285350e27b39a14cb68969784c60293a63e1d79e7ed7147d1aaa247e3c7330",
+    "scene_sha256": "3e94d1b7a16e9ca81b4d9fde0cc2c68d7f86bd129cad008714153835d0ff8129"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -38,9 +38,9 @@
           0.3
         ]
       },
-      "triangle_count": 584,
-      "obj_sha256": "868f573aee3336556ead87dcb2fe788ad687856fdbf4c7b7756c7f3b26859870",
-      "mtl_sha256": "42448e4bc62d6e0681e80a167b4a97754ddc4e4ec515b4b1033a936460a9c59d",
+      "triangle_count": 608,
+      "obj_sha256": "fc6ca0e123401912cf213081547d4b17f0ca8608e5eddf8e317c2069a97b367d",
+      "mtl_sha256": "15cfaa31255dec6f9a5d92b16e15d2cabb752c7d4124c0807f3cea8ec57898ef",
       "triangle_budget": 700,
       "variants": {
         "lod1": {
@@ -48,19 +48,19 @@
           "mtl_path": "Assets/Models/Racing/Kit/barrier_segment_lod1.mtl",
           "bounds": {
             "min": [
-              -2.000736,
+              -1.998839,
               0.008333,
               -0.291667
             ],
             "max": [
-              2.000736,
-              0.902294,
-              0.291667
+              1.998839,
+              0.90271,
+              0.294469
             ]
           },
-          "triangle_count": 210,
-          "obj_sha256": "551c31f0d81dfed743820d1a75a9e7c92e58616e57c38089e82bf74d0a5f9287",
-          "mtl_sha256": "42448e4bc62d6e0681e80a167b4a97754ddc4e4ec515b4b1033a936460a9c59d",
+          "triangle_count": 218,
+          "obj_sha256": "b360a51d53a35d89cdb6288f6be96fc7069e7207cb0dfc84d3e09d4899e5468a",
+          "mtl_sha256": "15cfaa31255dec6f9a5d92b16e15d2cabb752c7d4124c0807f3cea8ec57898ef",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -79,8 +79,8 @@
             ]
           },
           "triangle_count": 12,
-          "obj_sha256": "54809d75561d9bdeeb826a07369daa69a8dec14d993acee91deb84b58ccfc713",
-          "mtl_sha256": "47db6530677a46611089df178c88984903bfa170e5c6129b1509384935713fec",
+          "obj_sha256": "e99ecda40ab9c3119fd6871639ef914695e6953fbcecc046841b753bfa5925f2",
+          "mtl_sha256": "586b3a99ba15a88d3a7ce076bd431e1c0b005913bfdabb0e97f92dbdf80a9e8c",
           "kind": "box",
           "triangle_cap": 200
         }
@@ -98,13 +98,13 @@
         ],
         "max": [
           0.21,
-          0.7,
+          0.715,
           0.21
         ]
       },
-      "triangle_count": 264,
-      "obj_sha256": "8d0c1f262e412d2839a8e4058d2959a73da95bcddfc96c692ed85c12ba193d2e",
-      "mtl_sha256": "84be3bc2f396476bac403ff21c82dab55f254a55860bd78d7a14a6de5b3fb8ee",
+      "triangle_count": 284,
+      "obj_sha256": "548912c64f4499416344f15c7d308ab991149e9c764f7206a00fa5bb470bef96",
+      "mtl_sha256": "3e0bfa7ce6803f59c7b11a71766a11e94b9bccb309ad81f9e0023a5422d8afe1",
       "triangle_budget": 300,
       "variants": {
         "lod1": {
@@ -118,13 +118,13 @@
             ],
             "max": [
               0.208193,
-              0.698056,
+              0.715,
               0.208013
             ]
           },
-          "triangle_count": 94,
-          "obj_sha256": "fc10d277e26841e40ae42bd85a477f40c34ec43ed9e1e3a51340caf8e6da464b",
-          "mtl_sha256": "84be3bc2f396476bac403ff21c82dab55f254a55860bd78d7a14a6de5b3fb8ee",
+          "triangle_count": 102,
+          "obj_sha256": "e143066a487d43e7be531b0c607eb8daf0b01cc5dc0e7000dbc1609fc49167cf",
+          "mtl_sha256": "3e0bfa7ce6803f59c7b11a71766a11e94b9bccb309ad81f9e0023a5422d8afe1",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -138,13 +138,13 @@
             ],
             "max": [
               0.21,
-              0.7,
+              0.715,
               0.21
             ]
           },
-          "triangle_count": 76,
-          "obj_sha256": "588ccc5824e418ed11e400d5d65d792b353e736ce7a808f78711986c9753dc0e",
-          "mtl_sha256": "47db6530677a46611089df178c88984903bfa170e5c6129b1509384935713fec",
+          "triangle_count": 68,
+          "obj_sha256": "1a2c6c7b2e0eec3848cae98e5fdf6e5a1e929660f0aeacf74cef502bef95cc44",
+          "mtl_sha256": "586b3a99ba15a88d3a7ce076bd431e1c0b005913bfdabb0e97f92dbdf80a9e8c",
           "kind": "hull",
           "triangle_cap": 200
         }
@@ -162,13 +162,13 @@
         ],
         "max": [
           6.0,
-          5.99843,
-          0.7
+          5.998424,
+          0.71
         ]
       },
-      "triangle_count": 980,
-      "obj_sha256": "7c3f615af02a2811a288a22c79cd9a4be1e1c8238492f8c1535260112473b00c",
-      "mtl_sha256": "42448e4bc62d6e0681e80a167b4a97754ddc4e4ec515b4b1033a936460a9c59d",
+      "triangle_count": 1328,
+      "obj_sha256": "074a4e23c1203d7d75b5f5fc790fbfddf1ec2490a0e63349aeab2737c5a89538",
+      "mtl_sha256": "062e1ad95b62f893f05f8d4987d5ac5c6642f13ba582658a9bcf88d977a0c902",
       "triangle_budget": 1800,
       "variants": {
         "lod1": {
@@ -177,18 +177,18 @@
           "bounds": {
             "min": [
               -5.988461,
-              0.011596,
+              0.0,
               -0.6875
             ],
             "max": [
               5.988461,
-              5.987537,
-              0.6875
+              5.986522,
+              0.709749
             ]
           },
-          "triangle_count": 352,
-          "obj_sha256": "96511f113f76134e24c63f3f64d527604c4fc0b5edfa3588e094ca32f560cab8",
-          "mtl_sha256": "42448e4bc62d6e0681e80a167b4a97754ddc4e4ec515b4b1033a936460a9c59d",
+          "triangle_count": 478,
+          "obj_sha256": "7316f91523e9fbfbcc37cb4f79d9bfa3691c183d8b15d0899715f7db31da81d0",
+          "mtl_sha256": "062e1ad95b62f893f05f8d4987d5ac5c6642f13ba582658a9bcf88d977a0c902",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -202,13 +202,13 @@
             ],
             "max": [
               6.0,
-              5.999326,
-              0.7
+              5.999377,
+              0.709988
             ]
           },
-          "triangle_count": 178,
-          "obj_sha256": "1c52386cdb74393ca54aa2ce8d37cd1bdd82d6d3470705ae03f706e2daa98e8c",
-          "mtl_sha256": "47db6530677a46611089df178c88984903bfa170e5c6129b1509384935713fec",
+          "triangle_count": 180,
+          "obj_sha256": "f7d0c2dfb45b0a1e06b4765740b5b8953632cc9a422e6e54a4c3f68888567e95",
+          "mtl_sha256": "586b3a99ba15a88d3a7ce076bd431e1c0b005913bfdabb0e97f92dbdf80a9e8c",
           "kind": "hull",
           "triangle_cap": 200
         }
@@ -230,9 +230,9 @@
           0.6
         ]
       },
-      "triangle_count": 2076,
-      "obj_sha256": "1fbb5fb5ba928ceb7ab0d4d520c218c4730ec0277780d37430c72bb8516693f4",
-      "mtl_sha256": "5a3739550090f281845f1bc6d1391321d7c61e33dfc085789a42332d3235f465",
+      "triangle_count": 2476,
+      "obj_sha256": "3d6609fb62a6219474bdcbd08fc338b0857010e4802b2214a7281ff30e1f754c",
+      "mtl_sha256": "062e1ad95b62f893f05f8d4987d5ac5c6642f13ba582658a9bcf88d977a0c902",
       "triangle_budget": 2600,
       "variants": {
         "lod1": {
@@ -242,17 +242,17 @@
             "min": [
               -6.988461,
               0.0125,
-              -0.591962
+              -0.5875
             ],
             "max": [
               6.988461,
               6.9875,
-              0.591962
+              0.5875
             ]
           },
-          "triangle_count": 746,
-          "obj_sha256": "c926f639916a919b7d3af0eacc23033c56dacbf6e796c15e19650fcbcaf23070",
-          "mtl_sha256": "5a3739550090f281845f1bc6d1391321d7c61e33dfc085789a42332d3235f465",
+          "triangle_count": 890,
+          "obj_sha256": "3037dd4ac168aa4cb005767fbf0d4a2d7026a6eaf1508d88a1f1bf3b58add085",
+          "mtl_sha256": "062e1ad95b62f893f05f8d4987d5ac5c6642f13ba582658a9bcf88d977a0c902",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -271,8 +271,8 @@
             ]
           },
           "triangle_count": 12,
-          "obj_sha256": "51e51f76a7a5b0dfd78a25684dba1b11ae7f3005b9e5fe825dbf2c3ada1f6905",
-          "mtl_sha256": "47db6530677a46611089df178c88984903bfa170e5c6129b1509384935713fec",
+          "obj_sha256": "28836e7d8f267c74587c55c276121bb92c60f0f592e0e4c12cff0c2c9155ef15",
+          "mtl_sha256": "586b3a99ba15a88d3a7ce076bd431e1c0b005913bfdabb0e97f92dbdf80a9e8c",
           "kind": "box",
           "triangle_cap": 200
         }
@@ -290,13 +290,13 @@
         ],
         "max": [
           0.32,
-          1.2,
+          1.198,
           0.345
         ]
       },
-      "triangle_count": 940,
-      "obj_sha256": "3298860c7a58b061a8777ce2511d8f2797e651d3c6b9e2ef4a8038e8f5256caf",
-      "mtl_sha256": "07268204d7d3b291cbf57e81988c1f69b5cdab470dc02306a88e42e356ef987d",
+      "triangle_count": 1024,
+      "obj_sha256": "2788682bcb86cb4f9f52063c49bab38dd59e11834a66e100064f1567376b4153",
+      "mtl_sha256": "0b5cd1bbff6c2ddccf2a7060bc0ec958426887f872ad6638495ce7894776e714",
       "triangle_budget": 1200,
       "variants": {
         "lod1": {
@@ -310,13 +310,13 @@
             ],
             "max": [
               0.320374,
-              1.199232,
+              1.197147,
               0.331364
             ]
           },
-          "triangle_count": 336,
-          "obj_sha256": "577f290c6077da32b11454e679a3f3310ea16a1c8b535d6528f987ad8673657e",
-          "mtl_sha256": "07268204d7d3b291cbf57e81988c1f69b5cdab470dc02306a88e42e356ef987d",
+          "triangle_count": 368,
+          "obj_sha256": "8e2cd4a93b75ec7549877126dd9a7fb7bc1b4a39439abbc659b7a59b478a6d8f",
+          "mtl_sha256": "0b5cd1bbff6c2ddccf2a7060bc0ec958426887f872ad6638495ce7894776e714",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -330,17 +330,149 @@
             ],
             "max": [
               0.32,
-              1.2,
+              1.198,
               0.345
             ]
           },
           "triangle_count": 116,
-          "obj_sha256": "a482d8d4c8617a35fe839b1c78d319418035b7995f77a1a4e47b51214bb0a9ec",
-          "mtl_sha256": "47db6530677a46611089df178c88984903bfa170e5c6129b1509384935713fec",
+          "obj_sha256": "14bc5517fc7390773674a2854d9f4e89959cc2a89fb9fe01917aebc1f22f762d",
+          "mtl_sha256": "586b3a99ba15a88d3a7ce076bd431e1c0b005913bfdabb0e97f92dbdf80a9e8c",
           "kind": "hull",
           "triangle_cap": 200
         }
       }
+    },
+    {
+      "name": "race_car",
+      "obj_path": "Assets/Models/Racing/Kit/race_car.obj",
+      "mtl_path": "Assets/Models/Racing/Kit/race_car.mtl",
+      "bounds": {
+        "min": [
+          -1.0795,
+          0.0,
+          -2.030123
+        ],
+        "max": [
+          1.0795,
+          1.204,
+          2.074847
+        ]
+      },
+      "triangle_count": 2232,
+      "obj_sha256": "3a47bc3a90cbb8b67cade3864467504f392b64bb2aac2bbfb8e24b00afee209b",
+      "mtl_sha256": "feb66000d0b6a9958c391bf965e55ff671c3cb666adbb2285226c7f29df35d90",
+      "triangle_budget": 2600,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Racing/Kit/race_car_lod1.obj",
+          "mtl_path": "Assets/Models/Racing/Kit/race_car_lod1.mtl",
+          "bounds": {
+            "min": [
+              -1.0795,
+              -0.000717,
+              -2.023103
+            ],
+            "max": [
+              1.0795,
+              1.202906,
+              2.070833
+            ]
+          },
+          "triangle_count": 802,
+          "obj_sha256": "c02dff22300379e946a56642585c57c04808e71e7d2d87089c492e7f845b5280",
+          "mtl_sha256": "feb66000d0b6a9958c391bf965e55ff671c3cb666adbb2285226c7f29df35d90",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Racing/Kit/race_car_collision.obj",
+          "mtl_path": "Assets/Models/Racing/Kit/race_car_collision.mtl",
+          "bounds": {
+            "min": [
+              -1.0795,
+              0.0,
+              -2.030123
+            ],
+            "max": [
+              1.0795,
+              1.204,
+              2.07496
+            ]
+          },
+          "triangle_count": 180,
+          "obj_sha256": "ae0caf6145cf029ce2f7807836ec75992b6174ddc9286f433b2accaa52fbb3de",
+          "mtl_sha256": "586b3a99ba15a88d3a7ce076bd431e1c0b005913bfdabb0e97f92dbdf80a9e8c",
+          "kind": "hull",
+          "triangle_cap": 200
+        }
+      }
+    },
+    {
+      "name": "grandstand",
+      "obj_path": "Assets/Models/Racing/Kit/grandstand.obj",
+      "mtl_path": "Assets/Models/Racing/Kit/grandstand.mtl",
+      "bounds": {
+        "min": [
+          -6.0,
+          0.0,
+          -2.575
+        ],
+        "max": [
+          6.0,
+          4.69,
+          2.505359
+        ]
+      },
+      "triangle_count": 1212,
+      "obj_sha256": "6449eff86b89b2e9d478d94a44c62ddcd165c08bffaf94072252de82fa9077cc",
+      "mtl_sha256": "1d6d464c31f2d4fa63b035423ef25c91267ae786697f0ba00f5702f9f9115ad7",
+      "triangle_budget": 1400,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Racing/Kit/grandstand_lod1.obj",
+          "mtl_path": "Assets/Models/Racing/Kit/grandstand_lod1.mtl",
+          "bounds": {
+            "min": [
+              -5.984615,
+              0.0,
+              -2.5625
+            ],
+            "max": [
+              5.984615,
+              4.673334,
+              2.505359
+            ]
+          },
+          "triangle_count": 436,
+          "obj_sha256": "61bc595297d4083eef3b4a2bef8b765938711870de12e4bfb673a526b394d297",
+          "mtl_sha256": "1d6d464c31f2d4fa63b035423ef25c91267ae786697f0ba00f5702f9f9115ad7",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Racing/Kit/grandstand_collision.obj",
+          "mtl_path": "Assets/Models/Racing/Kit/grandstand_collision.mtl",
+          "bounds": {
+            "min": [
+              -6.0,
+              0.0,
+              -2.575
+            ],
+            "max": [
+              6.0,
+              4.69,
+              2.505359
+            ]
+          },
+          "triangle_count": 12,
+          "obj_sha256": "05466abe36363368ca5efe2511c7874cb369693c9b4b34a5a1f9e2efa4701c37",
+          "mtl_sha256": "586b3a99ba15a88d3a7ce076bd431e1c0b005913bfdabb0e97f92dbdf80a9e8c",
+          "kind": "box",
+          "triangle_cap": 200
+        }
+      }
     }
-  ]
+  ],
+  "author_support": {
+    "path": "tools/blender/author_showcase_kit.py",
+    "sha256": "dcb06bf5d3a049202c8cff9fa9ae584fd0cf5bd39c5d303110627b3d02f97b08"
+  }
 }

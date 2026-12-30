@@ -1,7 +1,7 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib solar_pit_tool_cabinet_collision.mtl
-g race_cabinet_collision_Cube.172
+g race_cabinet_collision_Cube.258
 v 0.550000 0.000000 -0.300000
 v 0.550000 1.020000 -0.300000
 v 0.550000 0.000000 0.300000

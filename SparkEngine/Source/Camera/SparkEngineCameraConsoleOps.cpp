@@ -8,6 +8,7 @@
 
 #include "SparkEngineCamera.h"
 #include "SparkEngineCameraInternal.h"
+#include "CameraMath.h"
 #include <cmath>
 #include <string>
 
@@ -37,7 +38,9 @@ void SparkEngineCamera::Console_SetFOV(float fovDegrees)
         }
     }
     if (changed)
+    {
         NotifyStateChange();
+    }
 }
 
 void SparkEngineCamera::Console_SetMouseSensitivity(float sensitivity)
@@ -59,7 +62,9 @@ void SparkEngineCamera::Console_SetMouseSensitivity(float sensitivity)
         }
     }
     if (changed)
+    {
         NotifyStateChange();
+    }
 }
 
 void SparkEngineCamera::Console_SetInvertY(bool invert)
@@ -91,7 +96,9 @@ void SparkEngineCamera::Console_SetMoveSpeed(float speed)
         }
     }
     if (changed)
+    {
         NotifyStateChange();
+    }
 }
 
 void SparkEngineCamera::Console_SetRotationSpeed(float speed)
@@ -112,13 +119,20 @@ void SparkEngineCamera::Console_SetRotationSpeed(float speed)
         }
     }
     if (changed)
+    {
         NotifyStateChange();
+    }
 }
 
 void SparkEngineCamera::Console_SetPosition(float x, float y, float z)
 {
+    if (!Spark::CameraMath::ValidPosition(x, y, z))
+    {
+        return;
+    }
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
+        m_isTransitioning = false;
         m_position = XMFLOAT3(x, y, z);
         UpdateViewMatrix();
     }
@@ -130,6 +144,10 @@ void SparkEngineCamera::Console_SetPosition(float x, float y, float z)
 
 void SparkEngineCamera::Console_SetRotation(float pitch, float yaw, float roll)
 {
+    if (!std::isfinite(pitch) || !std::isfinite(yaw) || !std::isfinite(roll))
+    {
+        return;
+    }
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
         m_pitch = XMConvertToRadians(pitch);
@@ -137,7 +155,7 @@ void SparkEngineCamera::Console_SetRotation(float pitch, float yaw, float roll)
         m_roll = XMConvertToRadians(roll);
 
         // Clamp pitch to valid range
-        m_pitch = std::clamp(m_pitch, -XM_PIDIV2 + 0.01f, XM_PIDIV2 - 0.01f);
+        m_pitch = std::clamp(m_pitch, -Spark::CameraMath::MaxPitch, Spark::CameraMath::MaxPitch);
 
         UpdateViewMatrix();
     }
@@ -170,13 +188,16 @@ void SparkEngineCamera::Console_SetClippingPlanes(float nearPlane, float farPlan
         }
     }
     if (changed)
+    {
         NotifyStateChange();
+    }
 }
 
 void SparkEngineCamera::Console_ResetToDefaults()
 {
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
+        m_isTransitioning = false;
         m_position = XMFLOAT3(0, 0, 0);
         m_pitch = m_yaw = m_roll = 0.0f;
         m_moveSpeed = 10.0f;
@@ -212,26 +233,26 @@ void SparkEngineCamera::Console_RegisterStateCallback(std::function<void()> call
 
 void SparkEngineCamera::Console_LookAt(float targetX, float targetY, float targetZ)
 {
+    if (!Spark::CameraMath::ValidPosition(targetX, targetY, targetZ))
+    {
+        return;
+    }
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
 
-        // Calculate direction from camera to target
-        XMFLOAT3 target(targetX, targetY, targetZ);
-        XMVECTOR rawDelta = XMVectorSubtract(XMLoadFloat3(&target), XMLoadFloat3(&m_position));
-        if (XMVectorGetX(XMVector3LengthSq(rawDelta)) > 1e-12f)
+        const double dx = static_cast<double>(targetX) - m_position.x;
+        const double dy = static_cast<double>(targetY) - m_position.y;
+        const double dz = static_cast<double>(targetZ) - m_position.z;
+        const double horizontal = std::hypot(dx, dz);
+        if (std::hypot(horizontal, dy) <= 1e-6)
         {
-            XMVECTOR direction = XMVector3Normalize(rawDelta);
-
-            // Calculate yaw and pitch from direction vector (clamp asin input against fast-rsqrt overshoot)
-            XMFLOAT3 dir;
-            XMStoreFloat3(&dir, direction);
-
-            m_yaw = atan2f(dir.x, dir.z);
-            m_pitch = asinf(std::clamp(-dir.y, -1.0f, 1.0f));
-
-            // Clamp pitch
-            m_pitch = std::clamp(m_pitch, -XM_PIDIV2 + 0.01f, XM_PIDIV2 - 0.01f);
+            return;
         }
+        if (horizontal > 0.0)
+        {
+            m_yaw = static_cast<float>(std::atan2(dx, dz));
+        }
+        m_pitch = static_cast<float>(std::atan2(-dy, horizontal));
 
         UpdateViewMatrix();
     }
@@ -244,10 +265,19 @@ void SparkEngineCamera::Console_LookAt(float targetX, float targetY, float targe
 
 void SparkEngineCamera::Console_SmoothMoveTo(float targetX, float targetY, float targetZ, float duration)
 {
+    if (!Spark::CameraMath::ValidPosition(targetX, targetY, targetZ) || !std::isfinite(duration))
+    {
+        return;
+    }
+    if (duration <= 0.0f)
+    {
+        Console_SetPosition(targetX, targetY, targetZ);
+        return;
+    }
     std::lock_guard<std::mutex> lock(m_stateMutex);
     m_transitionStart = m_position;
     m_transitionEnd = XMFLOAT3(targetX, targetY, targetZ);
-    m_transitionDuration = (std::max)(duration, 0.001f);
+    m_transitionDuration = duration;
     m_transitionElapsed = 0.0f;
     m_isTransitioning = true;
     LOG_TO_CONSOLE_IMMEDIATE(std::wstring(L"Camera smooth movement to (") + std::to_wstring(targetX) + L", " +

@@ -69,13 +69,20 @@ class EmptyProjectModule final : public Spark::IModule
         m_controlsLegendHeld = false;
         m_context = nullptr;
         m_paused = false;
+        m_controlsLegendVisible = true;
     }
 
     void OnUpdate(float deltaTime) override
     {
-        UpdateControlsLegendToggle();
-        if (m_paused || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
             return;
+        UpdateControlsLegendToggle();
+        if (m_paused)
+            return;
+
+        // Bound simulation work after stalls; invalid frame times above advance nothing.
+        deltaTime = std::min(deltaTime, 0.25f);
+
         ++m_updateCount;
         m_lastDeltaTime = deltaTime;
         m_elapsedSeconds += deltaTime;
@@ -90,6 +97,11 @@ class EmptyProjectModule final : public Spark::IModule
     }
     void OnResize(int width, int height) override
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
         if (m_scene)
             m_scene->ResizeViewport(m_session, width, height);
         PlacePreviewHud();

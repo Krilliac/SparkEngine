@@ -4,14 +4,14 @@
   "coordinateSystem": "left-handed, Y-up, +Z-forward",
   "unit": "meter",
   "format": "triangulated OBJ/MTL",
-  "blenderVersion": "5.2.0 LTS",
+  "blenderVersion": "5.2.1 LTS",
   "assets": [
     {
       "pack": "core_primitives",
       "name": "Cube",
       "path": "Assets/Models/Cube.obj",
-      "sha256": "11c03feaa3fe66b43f00d5e83c929075f93c28cc2333cfcf1130c47ddb10c2fb",
-      "mtlSha256": "4caef0d77565e65395e937bf64c4d063f9d2a9c3c8283f2e7773a6759ab9720f",
+      "sha256": "522e9b43ac605de948bf47babc285eb951264f8361df200d327c9342e264a753",
+      "mtlSha256": "165966af95929b3fbcae0d1abaf1fa76fcb9c68ff9a7747a727b88f095cb3a07",
       "bounds": {
         "min": [
           -0.5,
@@ -29,8 +29,8 @@
       "pack": "core_primitives",
       "name": "Plane",
       "path": "Assets/Models/Plane.obj",
-      "sha256": "1a6d7c681177a228880762f3058140fb0d9ce817adcb572281b4ff3d7b359eea",
-      "mtlSha256": "0b6e2c02a50532d179fac309522045c44a91f7668e208030c7a2fc7335159f11",
+      "sha256": "d1444248e2d392924eb3e7e4a7fb8b506a405108e1e5ee08ca39e04bc990247a",
+      "mtlSha256": "e3a849509770edc8535fc29726f737f0b4f28254c2cc4f8259952ad25bae9f13",
       "bounds": {
         "min": [
           -0.5,
@@ -48,8 +48,8 @@
       "pack": "core_primitives",
       "name": "Pyramid",
       "path": "Assets/Models/Pyramid.obj",
-      "sha256": "3ebfaea9e8c52c3d3116437cf5426f4fb237dc2e7eddedebd470a46611bd9c3c",
-      "mtlSha256": "8ceff3ea076b8f49fe9c0eb6f6838143b5d09a4104498863b03b91b3c785917e",
+      "sha256": "b34889c5692dd4441e21e2ee8bc05259282ada2c7c8288e9f081dad9fa5e4b83",
+      "mtlSha256": "23367a2e45e950698299c39f88b6213f78a27d1b241814b18ad1293f0b7d45c4",
       "bounds": {
         "min": [
           -0.487904,
@@ -67,8 +67,8 @@
       "pack": "core_primitives",
       "name": "Ramp",
       "path": "Assets/Models/Ramp.obj",
-      "sha256": "b3e7da5363ac17d832577224eacc6804e61b7f2922b8121f56a44ff860a7e306",
-      "mtlSha256": "fc3821abe7a48205f27ba37e2220ba69f84283f2a43587fe44f0bdb907ee98d6",
+      "sha256": "eeb545642289bb03f10535584e9712b196f07369b5fca37a03711276b3ccba9e",
+      "mtlSha256": "99e06b069bd52b1057e401a98252c69573d3ec5d2ad31fac02cad737c9c6e8c6",
       "bounds": {
         "min": [
           -0.5,
@@ -86,8 +86,8 @@
       "pack": "core_primitives",
       "name": "Sphere",
       "path": "Assets/Models/Sphere.obj",
-      "sha256": "66737ef1050fdde36bf5d500b6bd97f5a0aa623adbc1f125641a3a73fab0c7c8",
-      "mtlSha256": "c8573cb1fcf57739757f4efff43dc4f7ba14f5fcc410443c0a80f431feeff8d5",
+      "sha256": "15158aa4b4f46b0bcdacdb7203bab4a57e14685d778fad63d278e60c6871dd4f",
+      "mtlSha256": "3c118a67d4f256035bad387fbb8453f59ef9545b67bce324a4af0da2c35b14fb",
       "bounds": {
         "min": [
           -0.5,
@@ -124,8 +124,8 @@
       "pack": "fps_starter",
       "name": "training_target",
       "path": "Templates/FPSStarter/Assets/Models/training_target.obj",
-      "sha256": "4bb35cf4fac415a3e6a61bfdcff43b4e778105f62ab898a06b13b90b18986b75",
-      "mtlSha256": "1403032f5e0b97c6f5b1d486c5b2f311b1aae2d22cea054d247c1b801ff85b01",
+      "sha256": "8595cb81911208f82bcc9b095d7476d2778635f338bd440a848f134d70339f11",
+      "mtlSha256": "5c98544acba0d4cf9423438147af4c9e447bc8e1c5d2142d38563a9358ba277c",
       "bounds": {
         "min": [
           -0.34,
@@ -143,8 +143,8 @@
       "pack": "fps_starter",
       "name": "cover_barrier",
       "path": "Templates/FPSStarter/Assets/Models/cover_barrier.obj",
-      "sha256": "f956c1c85e495c16543a8d3a9c8ef56994f873bca1b92b5f43f29cfad5a387df",
-      "mtlSha256": "80490117dd11d8438fe33146e2dd245be21833b56e9077eabfb70db427c59abd",
+      "sha256": "6b676872e0c51c444b9583551f7fc8b5124ff1d637c9425866f96f28588ee8b2",
+      "mtlSha256": "bc595b4d22a08d3971f479f36c9d3b47d68a52af0c4b95d87f4927deadb80fc5",
       "bounds": {
         "min": [
           -0.48,
@@ -162,8 +162,8 @@
       "pack": "fps_starter",
       "name": "arena_wall",
       "path": "Templates/FPSStarter/Assets/Models/arena_wall.obj",
-      "sha256": "327ea8766049890af833b6e3e72981a26100da707d95f288505b582c10415b6a",
-      "mtlSha256": "94daccfc6ebf03bc7b787f49cb6f48500dabb55af0d97d724facb25aea1819d8",
+      "sha256": "1780c1a42059b138fc5496e11f9360b159aeb2353661f3c2992634a166cfafd4",
+      "mtlSha256": "18bcf2f882580bc6531d6bbaa8bbccea9b0611f01d98918ea5ee0b43832e12b6",
       "bounds": {
         "min": [
           -0.5,
@@ -181,18 +181,18 @@
       "pack": "fps_starter",
       "name": "training_rifle",
       "path": "Templates/FPSStarter/Assets/Models/training_rifle.obj",
-      "sha256": "ea0096e564ac2f9eb52fe11b67f4394eae3d94ee7738c99fc003d2bbef8fcd05",
-      "mtlSha256": "f9976c9e7df1ea6f1ddf06b2f75d9d1bf9e3985dfcfe66efcfdcbef613b8c3c9",
+      "sha256": "e4f60a967412762e3e7f261013fe822020bc524c16b49f06934033813a592228",
+      "mtlSha256": "bc595b4d22a08d3971f479f36c9d3b47d68a52af0c4b95d87f4927deadb80fc5",
       "bounds": {
         "min": [
           -0.76,
-          0.159675,
-          -0.12
+          0.0,
+          -0.1275
         ],
         "max": [
-          0.487211,
-          0.715,
-          0.085
+          0.505,
+          0.555325,
+          0.095
         ]
       }
     },
@@ -200,13 +200,13 @@
       "pack": "mmo_starter",
       "name": "astra",
       "path": "Templates/MMOStarter/Assets/Models/astra.obj",
-      "sha256": "f074db7cb2ac3f2820a027b5017f69be535206a64df513e931845a25774a97bf",
-      "mtlSha256": "6a8cd9d4b9bf3147288b98bae481f45a241f9d68b5b152c86971412f2c60bcf7",
+      "sha256": "59d73d68b66a49890040232958a77b0f2ac73267ee9d0c141e47d5f7e60e6170",
+      "mtlSha256": "cc39cd8f37606d68b3ea2c2774990d76147df2aeb3fd3369d4f1428731b5c6b3",
       "bounds": {
         "min": [
           -0.4,
           0.0,
-          -0.1575
+          -0.175
         ],
         "max": [
           0.4,
@@ -219,17 +219,17 @@
       "pack": "mmo_starter",
       "name": "training_bot",
       "path": "Templates/MMOStarter/Assets/Models/training_bot.obj",
-      "sha256": "bd511160f60bfff12dad5b79c8028d7ed1eac89c9aca00d727cb5bb28fd68ce8",
-      "mtlSha256": "ac6514c62b81eaf61af129c3f82e85a709b51ddd3eace3faf04508b40b7ad538",
+      "sha256": "801e0e69fa55bf177c73bda861bc84d013fecde7b416c83ecab744c59f260c67",
+      "mtlSha256": "1aade70e1f61cce1cf170695ea19d6ff9ab7caee548dfebcf7ca5815db0c8963",
       "bounds": {
         "min": [
           -0.48,
-          0.125,
+          0.0,
           -0.325
         ],
         "max": [
           0.48,
-          0.98,
+          0.855,
           0.325
         ]
       }
@@ -238,8 +238,8 @@
       "pack": "mmo_starter",
       "name": "capture_beacon",
       "path": "Templates/MMOStarter/Assets/Models/capture_beacon.obj",
-      "sha256": "1f4a25501fc48c45d6f6c550cb505198bd9027b97906d3adb7dea5b4e0d48d97",
-      "mtlSha256": "160f0239118f52cb33f813d0fbef9f1672eff77a785d63ac90acc98a1b068e13",
+      "sha256": "b68e83726553d2b3a48da8a8ab6e8d66e70db1387abfff498666911a8721fcff",
+      "mtlSha256": "39814cccea35798063d1d671386a07ec53896eb72f6b00cb8b6068c278d01c1a",
       "bounds": {
         "min": [
           -0.47,
@@ -257,8 +257,8 @@
       "pack": "mmo_starter",
       "name": "frontier_relay",
       "path": "Templates/MMOStarter/Assets/Models/frontier_relay.obj",
-      "sha256": "000e5d077792b72c41cfca43ce08f87f61bbb45a5f63665a0ba818b93f2e97ca",
-      "mtlSha256": "2ac0c426b1c774f524264b4c3b874e8593e68ff8db3adc90cf8dc63f3c07897f",
+      "sha256": "4acd754e794dde80b85e389ac30c11f74001f0ea5ad86d61ef7bcd804846852c",
+      "mtlSha256": "1cc3d4322497da819933596bc9383ee6c661eebd2864f8d65e78a0e2587dc472",
       "bounds": {
         "min": [
           -0.36,
@@ -276,18 +276,18 @@
       "pack": "multiplayer_arena",
       "name": "cyan_duelist",
       "path": "Templates/MultiplayerArena/Assets/Models/cyan_duelist.obj",
-      "sha256": "4a1ec3b43ded62d40694419e739b9b68868c242a280e7fe28ded67b36c2606c5",
-      "mtlSha256": "891433f9c1a523124e0e22efb7781d12f25a87945dee6edf395eac0afa6ea4fa",
+      "sha256": "07c132c0a03155b88b1011739967736bb42355738e23d34809cd43c073204fd0",
+      "mtlSha256": "d742719a1322069d3aad9073022359e2fd3aba59caa7149d51d5f45e6eefb1fa",
       "bounds": {
         "min": [
           -0.735,
           0.0,
-          -0.1625
+          -0.175
         ],
         "max": [
           0.45,
           1.06,
-          0.15
+          0.2475
         ]
       }
     },
@@ -295,18 +295,18 @@
       "pack": "multiplayer_arena",
       "name": "magenta_duelist",
       "path": "Templates/MultiplayerArena/Assets/Models/magenta_duelist.obj",
-      "sha256": "33307c820ebea7e0ffa1aff61e2588a9d72c6ef391af74ea7ad65c4fcd1c4328",
-      "mtlSha256": "3e4dbe8720bad3cdf29127862439070cabfab9a9051e1f0370ac162dbb82ef1c",
+      "sha256": "803c8ee4eddb0115f501c4250d467fcfebaeeaa1d099600c67902253578300d4",
+      "mtlSha256": "c7ce56841332554dd65b7d13de47fc5a3d53a8a67ff55287bbcf45c53b07a984",
       "bounds": {
         "min": [
           -0.735,
           0.0,
-          -0.1625
+          -0.175
         ],
         "max": [
           0.45,
           1.06,
-          0.15
+          0.2475
         ]
       }
     },
@@ -314,8 +314,8 @@
       "pack": "multiplayer_arena",
       "name": "shield_pickup",
       "path": "Templates/MultiplayerArena/Assets/Models/shield_pickup.obj",
-      "sha256": "d3b66bfbeb80c9a7dd005549311baf751913651610106e989c39fa84e0ba3246",
-      "mtlSha256": "302a4964e24a410c0638715d71801e88c844e6c61a04eedd14de6c2ba79a4b25",
+      "sha256": "5aa0c1c5cc254eda4d9ae36bb90dd4d0fbdeb495be4ab2749d36cf9c40bc3657",
+      "mtlSha256": "4b9dfece0eda6065dde16c7a385ea569dea73beadc899aba08abb1386bc5ad86",
       "bounds": {
         "min": [
           -0.395,
@@ -333,8 +333,8 @@
       "pack": "multiplayer_arena",
       "name": "arena_divider",
       "path": "Templates/MultiplayerArena/Assets/Models/arena_divider.obj",
-      "sha256": "c0d80d066e0877a6834336452a42f0eef7918587256f3dea2e6683e2bbc216e0",
-      "mtlSha256": "4b25af78dcbb0ef7c5a36505cd7d45c91b64388ba4f0b6e67df1176febe6a671",
+      "sha256": "a24bf6a3cfe41dd6a71a8d2c01f618578c08e8877c3b2092a0e75b0c1d1d604d",
+      "mtlSha256": "2796ac7cf5b80563c8364fb8ae49450157196d91edb121d1798ccee1ce76e638",
       "bounds": {
         "min": [
           -0.53,
@@ -352,18 +352,18 @@
       "pack": "platformer_kit",
       "name": "runner",
       "path": "Templates/PlatformerKit/Assets/Models/runner.obj",
-      "sha256": "e34751037a25951805bf478827d702e88a1fbb93880524d86b6bdb8de5e78577",
-      "mtlSha256": "2fddb66afe5807fed620dbb6bee4c13b7cfc72e173cb774afef094d206ca7a15",
+      "sha256": "fabf8c879eb8cc60fe06da8f541f4f0fb2d43dfb4f47ad37cadb13ad8aa46011",
+      "mtlSha256": "5e20c5ee1aa18b7026ba01032bd1f764cd7adee0dd583988ddcdde11895d8658",
       "bounds": {
         "min": [
           -0.373707,
           0.0,
-          -0.145
+          -0.175
         ],
         "max": [
           0.373707,
           1.04,
-          0.129
+          0.135
         ]
       }
     },
@@ -371,8 +371,8 @@
       "pack": "platformer_kit",
       "name": "platform_straight",
       "path": "Templates/PlatformerKit/Assets/Models/platform_straight.obj",
-      "sha256": "5bd1f80b1c22c2df6c671323f997e7b01a0b5c1eeb5a8f80e7e285d3e6215d4f",
-      "mtlSha256": "c05340c005e54b776b0e020a90661b0b527266d92eb3db1106a5c7bb9934aee6",
+      "sha256": "12c55400a165e26284456b4f565c4152f30882bcf745c87d38a03fb43e709eb4",
+      "mtlSha256": "ef8a67e8e7ced69e0bfc188c7d05e288fb419e3a0f689a5ca0ab4af68417127c",
       "bounds": {
         "min": [
           -0.5,
@@ -390,17 +390,17 @@
       "pack": "platformer_kit",
       "name": "coin",
       "path": "Templates/PlatformerKit/Assets/Models/coin.obj",
-      "sha256": "757c925ef9b492626a43cb15b9627eab140c761c566f1a729e6f43928bbb6546",
-      "mtlSha256": "d3d785dce66b8ef0550150eef723f891f5aebc1328f43141c0d82a36bf6da2e4",
+      "sha256": "be0e47b7dbbbba4db41f19cff5a3af175d76bee5c7b2b76d27359fb0965f434b",
+      "mtlSha256": "872502e2bc7d89ffa7e2682a2fff865239b4268b0ef320d4eaa9c6634dc37a44",
       "bounds": {
         "min": [
           -0.41,
-          0.09,
+          0.0,
           -0.0825
         ],
         "max": [
           0.41,
-          0.91,
+          0.82,
           0.07
         ]
       }
@@ -409,13 +409,13 @@
       "pack": "platformer_kit",
       "name": "spike_hazard",
       "path": "Templates/PlatformerKit/Assets/Models/spike_hazard.obj",
-      "sha256": "4c81ef96a50f21339c36a78c5375e14898eeb7cff9c9dae87d0629cb39d9689a",
-      "mtlSha256": "a8fc38e8f551dee88c8fd063ebdd217ef5cf58f1eaaa7dae4d2e38b18b22109f",
+      "sha256": "cf7ef4d83d901061e1d54bdc305da5d7ab7151a5d882bfce37f362833472034f",
+      "mtlSha256": "fbb609b880cc41b777f9a9e8fa6c74a998e7a035516ab5eb4f610e2a623bb83a",
       "bounds": {
         "min": [
           -0.475,
           0.0,
-          -0.36
+          -0.3775
         ],
         "max": [
           0.475,
@@ -428,8 +428,8 @@
       "pack": "platformer_kit",
       "name": "checkpoint",
       "path": "Templates/PlatformerKit/Assets/Models/checkpoint.obj",
-      "sha256": "092ac95085dea2274c2a8a9dafd69e14ae61f2418ab2c8f8a406ef30a61c02d7",
-      "mtlSha256": "e83894709c80e28b1bb85687d91bc39f8da928bc3770d551315cb3c1f1bfa1c6",
+      "sha256": "e930c23e969c3edb2a033ff89eaf58247d970d1c81b4abe0c5ff94df2c6cc8e6",
+      "mtlSha256": "960320b3c1a504c0812e2bdfc11cca6416a5765008daf81e8951694357c323bc",
       "bounds": {
         "min": [
           -0.345,
@@ -447,8 +447,8 @@
       "pack": "platformer_kit",
       "name": "finish_gate",
       "path": "Templates/PlatformerKit/Assets/Models/finish_gate.obj",
-      "sha256": "fb8cd4da4c3754eebfa24f1c723494ee1c2e1a01e6481e3a3471cd1ad2505da7",
-      "mtlSha256": "1673bf492034f12ba3201305abd4eec9fa7a38dcd2a17ff3ce81b5b10975e99b",
+      "sha256": "fe7c0b1d116cd26ff640a6a765885f52c78628cbb37a20de13e8852a6e26b9e6",
+      "mtlSha256": "fededa2eab034909973d290c3bee3575f9070c5eaad9248ef2f733e75e7632a8",
       "bounds": {
         "min": [
           -0.45,
@@ -466,13 +466,13 @@
       "pack": "rpg_starter",
       "name": "hero",
       "path": "Templates/RPGStarter/Assets/Models/hero.obj",
-      "sha256": "d207e47f34013c3254c3dcfa7a0dfc125796a12cc779dd6829af4a400fc9ac04",
-      "mtlSha256": "ce4b35cca36d5768b594277b39b98d42b57ccb3a503bca29d0230741cc7ba1b4",
+      "sha256": "327fc51d547b7447eafd96a631463f0c9da16c686a543a46074cadc88b799bab",
+      "mtlSha256": "00b3d6c22cf0b1209e8cac9223935f86c6403083a4a7532a186df92f5dfa4d6d",
       "bounds": {
         "min": [
           -0.417458,
           0.0,
-          -0.145
+          -0.175
         ],
         "max": [
           0.373707,
@@ -485,8 +485,8 @@
       "pack": "rpg_starter",
       "name": "village_elder",
       "path": "Templates/RPGStarter/Assets/Models/village_elder.obj",
-      "sha256": "a1284df41e88e9008732b218a81534c88feb85e7e42170a2242bf3ed7f269e1f",
-      "mtlSha256": "57e7887b6ff132c5c57b2948b65bdef7594a487f4a502d81509cdb976df9d099",
+      "sha256": "11321d66a0e51c5d11e94f62f190bda5a94a40f081f6d0d383926922c7f5d071",
+      "mtlSha256": "6f1a863c38afc479166ebcc82e1d595487d4dcaf0004e24f4ee4e782d63d34d7",
       "bounds": {
         "min": [
           -0.43,
@@ -504,18 +504,18 @@
       "pack": "rpg_starter",
       "name": "training_warden",
       "path": "Templates/RPGStarter/Assets/Models/training_warden.obj",
-      "sha256": "6fcef8f4dc8f96c11a2f99d6e426ceaee6d91cda988e2713a520caa075ff0897",
-      "mtlSha256": "8f42b2e513c229978c4f38a88aae75bcdbe2e6a0d75f677230eeadcfc51d4ae5",
+      "sha256": "adc853a3f15b657255e8ee764a092fcdc7d4289a2047e2587e4bb5df8e3905e5",
+      "mtlSha256": "d192366a30e6a816087f9d97acc1e649b5296a3bba73a4554fbdc79846766f15",
       "bounds": {
         "min": [
           -0.443707,
           0.0,
-          -0.16
+          -0.175
         ],
         "max": [
           0.688207,
           1.0275,
-          0.129
+          0.135
         ]
       }
     },
@@ -523,8 +523,8 @@
       "pack": "rpg_starter",
       "name": "lost_relic",
       "path": "Templates/RPGStarter/Assets/Models/lost_relic.obj",
-      "sha256": "127c6d17fa87ab10cf4d4233b131e3099594072330178973532b7f55d6e5e6a1",
-      "mtlSha256": "eba3618e75ad1a216e831edf9fa74444ecac56dc4ae76102122d41d4067b0001",
+      "sha256": "57d2041eaae7669f0396d7efdef0be48c97cab864dd3b91cd20835b1d3fb273a",
+      "mtlSha256": "d9ec2c966160f9e889939bddd8397b28e0d32aed0966e24208f15c2daa7727ea",
       "bounds": {
         "min": [
           -0.38,
@@ -542,8 +542,8 @@
       "pack": "rpg_starter",
       "name": "village_house_a",
       "path": "Templates/RPGStarter/Assets/Models/village_house_a.obj",
-      "sha256": "6ad792cad2fba10e405b738e75054789c7da911afa840dde4106cdbdb7d7e6f6",
-      "mtlSha256": "6cf63b0ccc017843fc643312700d3055404fb1ee8ad36c749666e022da650028",
+      "sha256": "7c5108778c7c86f9561dfc5a21d90ec7bebdb87e4d0e5fdd100b742b9bce3f18",
+      "mtlSha256": "9c9442f7806c59ec7b705e2601271d345ac5874b89ebbeb970305d65fa3ef9cf",
       "bounds": {
         "min": [
           -0.487904,
@@ -561,8 +561,8 @@
       "pack": "rpg_starter",
       "name": "village_house_b",
       "path": "Templates/RPGStarter/Assets/Models/village_house_b.obj",
-      "sha256": "7728ea5095f5fea54b8d6762a9ac30918f1f659f203bdd5033fc12b94b409291",
-      "mtlSha256": "2b3132e4bc7efde82535780dd8f850994a697d16e52c374e1b01be716ff78c4b",
+      "sha256": "c89aa1b530ee8661f318b2672bc0c86b8ec17bd7e38db8edc878acd440c0ed6c",
+      "mtlSha256": "a661c56a10d243e35914c708be0d8b1c6eed366202ba3d642b8f72210b76bcf5",
       "bounds": {
         "min": [
           -0.487904,
@@ -580,18 +580,18 @@
       "pack": "third_person_starter",
       "name": "adventurer",
       "path": "Templates/ThirdPersonStarter/Assets/Models/adventurer.obj",
-      "sha256": "1363c8d8a83c05fb089d00aea07dc3f7c802c246edc08607aac49e1aae2d94e4",
-      "mtlSha256": "de254b26fcb6489444b0c8a4b3aacac9ca38b6d8b8f4e563c2b27585d9c4706c",
+      "sha256": "6f80ead7041fcd83af931be7c877d8200b7ddd47a02a281c967c96b6594b1855",
+      "mtlSha256": "f657f05e1d2b72214c99228ccabe1c3eab2b6392db2b3ceffe8397950e73337d",
       "bounds": {
         "min": [
           -0.373707,
           0.0,
-          -0.15
+          -0.175
         ],
         "max": [
           0.373707,
           1.0275,
-          0.285
+          0.2875
         ]
       }
     },
@@ -599,8 +599,8 @@
       "pack": "third_person_starter",
       "name": "wayfinder_crystal",
       "path": "Templates/ThirdPersonStarter/Assets/Models/wayfinder_crystal.obj",
-      "sha256": "da582e93a9286026c6a75326ae132e23f8f5fd0f5404b4644b6459691c6868d8",
-      "mtlSha256": "eba3618e75ad1a216e831edf9fa74444ecac56dc4ae76102122d41d4067b0001",
+      "sha256": "2a6aa56dc09df6b42eefa6370eedcaa4d3d65a2e515ef1079c91148cdd258c00",
+      "mtlSha256": "d9ec2c966160f9e889939bddd8397b28e0d32aed0966e24208f15c2daa7727ea",
       "bounds": {
         "min": [
           -0.3,
@@ -618,8 +618,8 @@
       "pack": "third_person_starter",
       "name": "goal_portal",
       "path": "Templates/ThirdPersonStarter/Assets/Models/goal_portal.obj",
-      "sha256": "b7e377cd1d4b308e1d767a78c0141c83adfdf10560f42c1e9840740309e2b201",
-      "mtlSha256": "1bf8bfeef19ecb96391a52206ad448c3d0c8f16e28f313b65a4343c1240695e4",
+      "sha256": "67493fe17cba65b54d581694c508cc0253f50dfaec32b1e28c3e9d62761b5581",
+      "mtlSha256": "7dba4bf31c4d96f0ed74367fda28d1384d1ecc05480d8b6ee18599fec65972f5",
       "bounds": {
         "min": [
           -0.58,
@@ -637,13 +637,13 @@
       "pack": "top_down_starter",
       "name": "tactician",
       "path": "Templates/TopDownStarter/Assets/Models/tactician.obj",
-      "sha256": "f48ed20d4e02518f6345b60854c3ba84596cbbe38b49d5038a21b6cd72f62e5c",
-      "mtlSha256": "421441c71f14ed9c71fcb51da1fd519380c77c9fd4e264c585f60c2dbd48a49c",
+      "sha256": "bcb15dc80bbde89e0cf4c5753c7de84ee96d0c134d8087e12fab860ac3ad2a28",
+      "mtlSha256": "9c8d61f2ff2a652b209e08d407b3151c8369fd88bbe782c9e4d5b373d95eac65",
       "bounds": {
         "min": [
           -0.411201,
           0.0,
-          -0.145
+          -0.175
         ],
         "max": [
           0.4,
@@ -656,17 +656,17 @@
       "pack": "top_down_starter",
       "name": "hunter_drone",
       "path": "Templates/TopDownStarter/Assets/Models/hunter_drone.obj",
-      "sha256": "17669a2fe30c743bff99796ac12ecb7c8070ad28d66d493686092037e7808df3",
-      "mtlSha256": "148d5994d292dd4c28d2a24f6d76c85721f2c3e213432a33e4f2e4a3e477fe1e",
+      "sha256": "19648e5fc2eabc9345175b4f12dd430c147007b8314a79665c02a874128a7e5f",
+      "mtlSha256": "9ed96adf22a8d66071c01dc5ca4db23866eed18626741d820955d2be4cdf6e60",
       "bounds": {
         "min": [
           -0.49,
-          0.105,
+          0.0,
           -0.355
         ],
         "max": [
           0.49,
-          0.895,
+          0.79,
           0.355
         ]
       }
@@ -675,8 +675,8 @@
       "pack": "top_down_starter",
       "name": "energy_cell",
       "path": "Templates/TopDownStarter/Assets/Models/energy_cell.obj",
-      "sha256": "576a6fa200e492a0d3aa230c211179eeb752643936629d478a1ce8d2664bcf51",
-      "mtlSha256": "736ec764249b49ea9ef7d39c8fc2681fcdc144cd97fa0d24e7c63055367470a8",
+      "sha256": "a599b00c12cc00525b1d7a007188574665cda4853a4330edd12886006a1eb872",
+      "mtlSha256": "e279a33a5b79f9c55677372b275f619881de8567687c762b5539a9c7fb7f6b01",
       "bounds": {
         "min": [
           -0.28,
@@ -685,7 +685,7 @@
         ],
         "max": [
           0.28,
-          0.58,
+          0.6475,
           0.28
         ]
       }
@@ -694,8 +694,8 @@
       "pack": "top_down_starter",
       "name": "skirmish_wall",
       "path": "Templates/TopDownStarter/Assets/Models/skirmish_wall.obj",
-      "sha256": "27d29c99380bc6917163644847ad0c8677a7b0e1fe348236e40058446aed289f",
-      "mtlSha256": "9fdf4027ce100147b72d37d5c46756f95bd0bf78570350a2c4c71f3bbf1f0cf4",
+      "sha256": "66736da956984dff06f8106b382d773937621297909ace6e8c2b7f306d179224",
+      "mtlSha256": "149ba685b417ec11d6ad5b161ff17e4a285608ce4e9ab7969816ad2f14806dd7",
       "bounds": {
         "min": [
           -0.53,
@@ -713,16 +713,16 @@
       "pack": "module_arpg",
       "name": "arcane_loot_chest",
       "path": "Assets/Models/ModuleKits/ARPG/arcane_loot_chest.obj",
-      "sha256": "3a0b23f225210967dfae1747aad981c36a467ac7b71fa5f37f0141fb579cd921",
-      "mtlSha256": "383958dabe42fd4c34e0a034e3d741cdfd74fedf04ff7b73aac68a4524323d1f",
+      "sha256": "8a768953b2b2e90ecd91f701ffa49beb7aa4a8b6a8a30e164472eb11f9f0c1e5",
+      "mtlSha256": "45291fb3fe4ab1685ccfc804441b3b39ff59be478512b2b36323b02e1e491ee0",
       "bounds": {
         "min": [
-          -0.55,
+          -0.564,
           0.0,
           -0.5
         ],
         "max": [
-          0.55,
+          0.564,
           0.8,
           0.36
         ]
@@ -732,8 +732,8 @@
       "pack": "module_arpg",
       "name": "arcane_loot_chest_lod1",
       "path": "Assets/Models/ModuleKits/ARPG/arcane_loot_chest_lod1.obj",
-      "sha256": "123503d5ad8c3318045e05b849bf27953d27353d7392078970798aec2ecf8773",
-      "mtlSha256": "609d7355252cfc3c59ac366f5b720bbe382f44921e620e0d59f81de355a1597f",
+      "sha256": "4b68731a7273e4889df02a0c14d871594d33f04cc311e390385abbdb893fd6fd",
+      "mtlSha256": "7226ae2b6e71a93a1e07889725884bf1dd0db6ced0a21affa8fbbba019d0092a",
       "bounds": {
         "min": [
           -0.55,
@@ -751,8 +751,8 @@
       "pack": "module_arpg",
       "name": "arcane_loot_chest_collision",
       "path": "Assets/Models/ModuleKits/ARPG/arcane_loot_chest_collision.obj",
-      "sha256": "210e89448863c3db2823a128d73475b857cee516e6afa15da057a3783709527a",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "10804548e3d1f3fb150c48b3c5e7c773f6bf1d1a9a003342ef39e47da7679a42",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.55,
@@ -770,8 +770,8 @@
       "pack": "module_arpg",
       "name": "necrotic_combat_pillar",
       "path": "Assets/Models/ModuleKits/ARPG/necrotic_combat_pillar.obj",
-      "sha256": "a7ba610410421823246f5ca30cf3125989d93d6f07c332d2293c77347b07e7ed",
-      "mtlSha256": "14307891bcca0612f133d4dd2d8b86b40721e78074a2c3a62b3003be0e029993",
+      "sha256": "ec7873b0bb62495e4f740769c2e4c91d681ac03c34ff1c9f22286d2d7ce96a71",
+      "mtlSha256": "ce35b9e88774cedc40c789fcc4e932ffb037870bc8c2c3b740653f1f3f998893",
       "bounds": {
         "min": [
           -0.5,
@@ -789,8 +789,8 @@
       "pack": "module_arpg",
       "name": "necrotic_combat_pillar_lod1",
       "path": "Assets/Models/ModuleKits/ARPG/necrotic_combat_pillar_lod1.obj",
-      "sha256": "535873c00375558ceaf243b9c27e5000163fef985df0bd89ef3a3a5a3cb24981",
-      "mtlSha256": "aab349cf5fcf87560bd805a1a895d2d90cf649a524cb072031b9f0f2b3a5a596",
+      "sha256": "ef8b81377012c6e880bd061269fd883eeee59fd4c41eb3344b991823e4c1f91c",
+      "mtlSha256": "9e0cf19de026d7fa4ccb86a515ba284b8d1d290b354975e8912df095acdd554e",
       "bounds": {
         "min": [
           -0.446637,
@@ -808,8 +808,8 @@
       "pack": "module_arpg",
       "name": "necrotic_combat_pillar_collision",
       "path": "Assets/Models/ModuleKits/ARPG/necrotic_combat_pillar_collision.obj",
-      "sha256": "c4a92a3e92ed988bf0e9bbf3b9239f365f0176b36b8ac1435b422777f3d19be4",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "27cd15efb5421defc27e70e0fba9825fb03dc76e0f586080b494ba9f070d1b96",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.5,
@@ -827,8 +827,8 @@
       "pack": "module_arpg",
       "name": "summoner_ritual_brazier",
       "path": "Assets/Models/ModuleKits/ARPG/summoner_ritual_brazier.obj",
-      "sha256": "6c88e6bdd758c3794bf42e0ac181d2b90c12677a3dcff0cb96ac1adec128f7fa",
-      "mtlSha256": "cba4f28a4067462e3e56f7c4547af093adac1187e8dc6f4b8b87d37ff039412f",
+      "sha256": "64afe9fe802107993151cdc08e8790b43fe6b019ebe1417ae23661a5a3405f59",
+      "mtlSha256": "e8fbf82add2c26c7602299816ff17c80c9c14f33014ec2bd039c81c64c1960a2",
       "bounds": {
         "min": [
           -0.485,
@@ -846,8 +846,8 @@
       "pack": "module_arpg",
       "name": "summoner_ritual_brazier_lod1",
       "path": "Assets/Models/ModuleKits/ARPG/summoner_ritual_brazier_lod1.obj",
-      "sha256": "921352b8a68cfff9c5ad98331e663216e86d124a9dcd0ffbebd283ee633dc9b0",
-      "mtlSha256": "421a5ba6a6896913c3287a2a762a9b94bcd00f6398148d2287088cd8f5e7a676",
+      "sha256": "9c08819c80f8365b7f5719b0acc67538e0dbc78db7cd9a02c63079eb7dfa8a36",
+      "mtlSha256": "f2015b93a53609259c191ede4063b2d40e72df0afe3bf6fe5ce426264aa56368",
       "bounds": {
         "min": [
           -0.437486,
@@ -865,8 +865,8 @@
       "pack": "module_arpg",
       "name": "summoner_ritual_brazier_collision",
       "path": "Assets/Models/ModuleKits/ARPG/summoner_ritual_brazier_collision.obj",
-      "sha256": "fdecd44b43762bd2a8c72b8724fad31287d98ecf66cc810d32880fbacde0d228",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "15dc1b500a7c78b6f753820def31347a9460abe6e72a7c5ba0f3906e87077a84",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.48,
@@ -884,8 +884,8 @@
       "pack": "module_racing",
       "name": "neon_start_light_gantry",
       "path": "Assets/Models/ModuleKits/Racing/neon_start_light_gantry.obj",
-      "sha256": "ca80cbe678d67dccf162a757dbf83f9bf8702cb18626546ec14f47c9065fc7c5",
-      "mtlSha256": "79c40896084964ebb9eab6e907ef91905b5f1be38f88b9909526a9e7f135a7fb",
+      "sha256": "97c43f3664cf768b4a51f5b582dfd4dd876777827e2c1f0d5049598946fa3c42",
+      "mtlSha256": "e81c942148baaa808cff4ee42f297f564aa6f1b269799ca5985128a01724c3a4",
       "bounds": {
         "min": [
           -1.66,
@@ -903,8 +903,8 @@
       "pack": "module_racing",
       "name": "neon_start_light_gantry_lod1",
       "path": "Assets/Models/ModuleKits/Racing/neon_start_light_gantry_lod1.obj",
-      "sha256": "098094b1133d70719362aedc598d40094e33e6e4cb4ec4a11cf2e323b9d4b075",
-      "mtlSha256": "599b591dda4f457a1e39b0e8c7a18c36ae924905ba6789c576fffe396f0962fc",
+      "sha256": "4ab4b6c5d01bebff093f0b0cfc1cadd75e113d7b735b700e38f096c03b4c27aa",
+      "mtlSha256": "cc78acecc5bc071aa38dc3dbe75b3bda9cba30957abce646db89d918b1f57003",
       "bounds": {
         "min": [
           -1.5,
@@ -922,8 +922,8 @@
       "pack": "module_racing",
       "name": "neon_start_light_gantry_collision",
       "path": "Assets/Models/ModuleKits/Racing/neon_start_light_gantry_collision.obj",
-      "sha256": "e9b24d23d6b8778deeb39e9c5675c6456132629dba3f4145d90181afee04e53a",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "88093ecc9185f1cc80a6365c91ebad00dab30dc65119870deebddad7fc7d7468",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -1.66,
@@ -941,11 +941,11 @@
       "pack": "module_racing",
       "name": "solar_pit_tool_cabinet",
       "path": "Assets/Models/ModuleKits/Racing/solar_pit_tool_cabinet.obj",
-      "sha256": "7eb282e3508194d6ab5b43175359b657e2d2552af7fcc0d1721dbd90fec70ee7",
-      "mtlSha256": "703cd5138a35875dbbddb57972a1c2b287bdf4c9595547167bbd17e4d5baf4b7",
+      "sha256": "393d12b21788627892490500a3950aa5604333c01c40156b1daba12fa151c082",
+      "mtlSha256": "8b05275d46a35d08dcdd1563db4ccca4260cc7d39329c5cca0dd198bef114a5f",
       "bounds": {
         "min": [
-          -0.55,
+          -0.61,
           0.0,
           -0.335
         ],
@@ -960,8 +960,8 @@
       "pack": "module_racing",
       "name": "solar_pit_tool_cabinet_lod1",
       "path": "Assets/Models/ModuleKits/Racing/solar_pit_tool_cabinet_lod1.obj",
-      "sha256": "2fc4b383c586efd0098334cc202280859292eabd4fb57819b3118c5148241de1",
-      "mtlSha256": "7138f4aaffc0bb35468821e43c46ce2ab4c42f66d52dc3a21eec174c6aee673c",
+      "sha256": "d0a5a37a6ef343654cb0cd0913ec286ad9e8fe7199c62a106a3e4c9b8e9e134a",
+      "mtlSha256": "0e7752a5a85141b9cfea4305b17c8198fb56ce70192ca3bee1dc77cc02179dbd",
       "bounds": {
         "min": [
           -0.52,
@@ -979,8 +979,8 @@
       "pack": "module_racing",
       "name": "solar_pit_tool_cabinet_collision",
       "path": "Assets/Models/ModuleKits/Racing/solar_pit_tool_cabinet_collision.obj",
-      "sha256": "fa4a0c90d449345986baa3b1241c9a9a8ad17e02eb58285e36fa53231472bbed",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "8f5aa28625bb0edb30e99bb1dd0e38dfe4ce617606453ef31601382bb8b58c23",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.55,
@@ -998,8 +998,8 @@
       "pack": "module_racing",
       "name": "circuit_hologram_checkpoint",
       "path": "Assets/Models/ModuleKits/Racing/circuit_hologram_checkpoint.obj",
-      "sha256": "a2ebf0f34b6bdb1fb22d491e41555ce9edd5598e7cc3a33abf14179fc8baa155",
-      "mtlSha256": "fc608411751b5798d410eaa47d1ba61a5ccb2fd67ad96071f489c9a956b50609",
+      "sha256": "60e9b32a6e2572c46ee8d0365dd603a36c4483bba935e1cbd17bf8e97392b30e",
+      "mtlSha256": "4618f46bd47af88be1355b35d71b50d59eb0fcdd9b8598cc559361a4fa52e91b",
       "bounds": {
         "min": [
           -0.645,
@@ -1017,8 +1017,8 @@
       "pack": "module_racing",
       "name": "circuit_hologram_checkpoint_lod1",
       "path": "Assets/Models/ModuleKits/Racing/circuit_hologram_checkpoint_lod1.obj",
-      "sha256": "6bb6e36890197f14490c7da5016ab6adb1f795937da3531c8ea48a155d21b6d0",
-      "mtlSha256": "acb31451fd79b640d8e7764850e2c0b907d9cb717a715a995ce16c24a37c5924",
+      "sha256": "5210c1dacd7efe51b12ec0d3ff1c74bec4d8a0296df11588568a2aca6b9ae4a5",
+      "mtlSha256": "1e25f06099ca25d364b184ba91e4cfaa40c9d0a2a767d143c1f31137fdac2f0c",
       "bounds": {
         "min": [
           -0.615,
@@ -1036,8 +1036,8 @@
       "pack": "module_racing",
       "name": "circuit_hologram_checkpoint_collision",
       "path": "Assets/Models/ModuleKits/Racing/circuit_hologram_checkpoint_collision.obj",
-      "sha256": "6b0819953af67c5d71ac35b07f2350e0a1f1040f565f6dcd39fd120359597e35",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "fd577bf9cba39cc877773f9a951c24c51656df313c92846e0ec279c0d89e27e1",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.570634,
@@ -1055,8 +1055,8 @@
       "pack": "module_rts",
       "name": "command_resource_silo",
       "path": "Assets/Models/ModuleKits/RTS/command_resource_silo.obj",
-      "sha256": "8850067be651de1123afede998b90860f45a64695294d0c17aa25fac1f5fc4f8",
-      "mtlSha256": "d8a85d683dc12fdbd55f494a1f22e60d5f3d924a2e856214a59ad85b088dcaa1",
+      "sha256": "d2ffe672a519b89227cef4eee3e290ec97d542253a6235254976738b0e28d7d1",
+      "mtlSha256": "1aade70e1f61cce1cf170695ea19d6ff9ab7caee548dfebcf7ca5815db0c8963",
       "bounds": {
         "min": [
           -0.72,
@@ -1074,8 +1074,8 @@
       "pack": "module_rts",
       "name": "command_resource_silo_lod1",
       "path": "Assets/Models/ModuleKits/RTS/command_resource_silo_lod1.obj",
-      "sha256": "ba31df5852544e3c7a0ad3f0e8799bb41ea4c36f514307e4ed87c6d6b61b561a",
-      "mtlSha256": "5c2d33db2f1f3428bd4da8cf4a2ddb7feff8ebb79ff37c2b9ee4a240f64a05cb",
+      "sha256": "248d28ce951262f128f64b454bcc755158d9b271e566e6c39496cef15810bcfe",
+      "mtlSha256": "4a2f06ee084920a24dc609b1afdc4e42c95c188ac5eb3b971da41f6d96ca7226",
       "bounds": {
         "min": [
           -0.627697,
@@ -1093,8 +1093,8 @@
       "pack": "module_rts",
       "name": "command_resource_silo_collision",
       "path": "Assets/Models/ModuleKits/RTS/command_resource_silo_collision.obj",
-      "sha256": "680edd8516604dd85c37aafa3407edb8b2a4bcad1247728ead133b260a2a4757",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "3d50b4ab021b8cd02bd3931ff4089b10f75d5eda4f2794dd1ef3631932702915",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.684761,
@@ -1112,8 +1112,8 @@
       "pack": "module_rts",
       "name": "assembly_barracks_module",
       "path": "Assets/Models/ModuleKits/RTS/assembly_barracks_module.obj",
-      "sha256": "b005724e2923abafcfbefedc2d5491b434b9219a5ee516b2002de61fa4d3cc70",
-      "mtlSha256": "3357ab96aea45864afc47965ed5b2d7b38bc8cd141ece5aae8c6e3ca1e15247e",
+      "sha256": "fca123abc1e6787ecb5256d33a995db2705753c3a8dd3640f287c4b3cc259acd",
+      "mtlSha256": "3aaf4b7e6bed7a60dff5ba4f51b9c24c82fa6b616daf4c47bea95f5adfc875c8",
       "bounds": {
         "min": [
           -0.89,
@@ -1131,8 +1131,8 @@
       "pack": "module_rts",
       "name": "assembly_barracks_module_lod1",
       "path": "Assets/Models/ModuleKits/RTS/assembly_barracks_module_lod1.obj",
-      "sha256": "16c87453773802852f25d182fac2eb05be402d99344c337258685fbc3e1c965b",
-      "mtlSha256": "9fdf4027ce100147b72d37d5c46756f95bd0bf78570350a2c4c71f3bbf1f0cf4",
+      "sha256": "2763041d06cde85b5931b14dd0cf96cc34ee33fd81755389a435aaa98fef53df",
+      "mtlSha256": "149ba685b417ec11d6ad5b161ff17e4a285608ce4e9ab7969816ad2f14806dd7",
       "bounds": {
         "min": [
           -0.89,
@@ -1150,8 +1150,8 @@
       "pack": "module_rts",
       "name": "assembly_barracks_module_collision",
       "path": "Assets/Models/ModuleKits/RTS/assembly_barracks_module_collision.obj",
-      "sha256": "fe1796b5bebac38858445afca75f9dd485fd7b821ea6f6b320826b29da0d51d0",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "fc2d669d52a9264a17d23cb0dc4c28c29d230111cf43982d62f1a807625e9bb4",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.9,
@@ -1169,8 +1169,8 @@
       "pack": "module_rts",
       "name": "power_generator_array",
       "path": "Assets/Models/ModuleKits/RTS/power_generator_array.obj",
-      "sha256": "c4215d0c8a2d68d3d819f064c0a1af9e1c2fe8d462f52106963488478079cf9f",
-      "mtlSha256": "2ac0c426b1c774f524264b4c3b874e8593e68ff8db3adc90cf8dc63f3c07897f",
+      "sha256": "81afe3618fb1da71964f607a4588d5cb543f4984ad999ef95c2e9e9d614f4db2",
+      "mtlSha256": "bd39883ee229732ad199db61d4fd89b85f56668818e9cddbd3158ac037d65ed9",
       "bounds": {
         "min": [
           -0.74,
@@ -1188,8 +1188,8 @@
       "pack": "module_rts",
       "name": "power_generator_array_lod1",
       "path": "Assets/Models/ModuleKits/RTS/power_generator_array_lod1.obj",
-      "sha256": "52f6b77135e67383a27ab575ba0a43142eeb3060f1e11982781a70dbc0128ccd",
-      "mtlSha256": "867cf87be6940849e54fa2979a1d089eb2d4b5ed11f894a180513de3a9d925e7",
+      "sha256": "64755b898a466f6f300f509923d0f2c843e167b9d07ea42c9cd36e5021830ec6",
+      "mtlSha256": "1b1ec94399bc9f7fe90c767e94a507b609e4172169b29fc7efe57d53101b6002",
       "bounds": {
         "min": [
           -0.684761,
@@ -1207,8 +1207,8 @@
       "pack": "module_rts",
       "name": "power_generator_array_collision",
       "path": "Assets/Models/ModuleKits/RTS/power_generator_array_collision.obj",
-      "sha256": "d4dd20e1d601cadf7b61d3619f091637e3511afa69b988fd11fca25ddcfdc4c6",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "9d372a56e143d2907a16d2020bb0e6cbd6b153bfa94af2fd01bd8f6109aa35d2",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.722803,
@@ -1226,8 +1226,8 @@
       "pack": "module_openworld",
       "name": "ancient_waystone_marker",
       "path": "Assets/Models/ModuleKits/OpenWorld/ancient_waystone_marker.obj",
-      "sha256": "19cbe0b4da6a3484175172ea078a3d9dc7714dcfa9f5cf0dadbac628ffb1b6ee",
-      "mtlSha256": "056ed24614bbbbc9cc00fce1e7872b335cdce44b6ea17100c722a765c78e8eea",
+      "sha256": "690650bb16d646c413567edb7dd0463d2cf664e72be0dbb0bd1c3c2591667dc9",
+      "mtlSha256": "ceed53d997c61b7335f0c3be8b41cdf47f9fe19a69e353409b80994652f151cf",
       "bounds": {
         "min": [
           -0.608676,
@@ -1245,8 +1245,8 @@
       "pack": "module_openworld",
       "name": "ancient_waystone_marker_lod1",
       "path": "Assets/Models/ModuleKits/OpenWorld/ancient_waystone_marker_lod1.obj",
-      "sha256": "13446dbabf280043290501114d8109757e19005cf995c2306f99b9924ed8bc1c",
-      "mtlSha256": "14a28841b9d09db4ad4a4877943973c8674bfdb0ee537d8ab72db155ec4ff194",
+      "sha256": "8c5481fb7fd79b5ab9d7bd8f886f99fadf0e96b24ddb1ef82947bd30d9180165",
+      "mtlSha256": "3583d91ae6ba191ff033f2311c7f1f78317992fb403225f3fe39614225b01bc9",
       "bounds": {
         "min": [
           -0.596637,
@@ -1264,8 +1264,8 @@
       "pack": "module_openworld",
       "name": "ancient_waystone_marker_collision",
       "path": "Assets/Models/ModuleKits/OpenWorld/ancient_waystone_marker_collision.obj",
-      "sha256": "1e10a40698a8763e5a438775d2c265b3dc1c5d1bd99c0620f5419feea3af217f",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "161441abc8b7999a0ed4ee8543ddb99e542a67f3cc45704275e8024ef73ecc3b",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.64,
@@ -1283,17 +1283,17 @@
       "pack": "module_openworld",
       "name": "traveler_camp_firepit",
       "path": "Assets/Models/ModuleKits/OpenWorld/traveler_camp_firepit.obj",
-      "sha256": "f34123cbe659d806653d2beba9ae691ed8590007964864cecb52f74b2b55df55",
-      "mtlSha256": "5de709c5424b69be8a4947b6a07fddc222cd945559cfb8817a6f08d46ba374ea",
+      "sha256": "f55204372be96be01aa5856df748ab6a19d088bedc5ced16b7b23cf9354e550d",
+      "mtlSha256": "3db12766825bd699e4b90dd217db3777dc5f9263183b94c6d84f91a8a3b824f6",
       "bounds": {
         "min": [
           -0.757806,
-          0.00197,
+          0.0,
           -0.7134
         ],
         "max": [
           0.757806,
-          1.37,
+          1.36803,
           0.7134
         ]
       }
@@ -1302,8 +1302,8 @@
       "pack": "module_openworld",
       "name": "traveler_camp_firepit_lod1",
       "path": "Assets/Models/ModuleKits/OpenWorld/traveler_camp_firepit_lod1.obj",
-      "sha256": "672de2be43008b1dc8aaf41ed435ba20491ccca7ec0c022bd234ef3be79a3de2",
-      "mtlSha256": "d4f30f3f0bb743d91256f8de1810a232b1be7756894250aee8c34fa4c5cd285a",
+      "sha256": "c2e4608c6b47e5d21218c06e2a9311577353bb666a317055106fa78ca070ce90",
+      "mtlSha256": "ede21e2e15b55ab76ca1b6bd84519832d5ea172a9fc38e2daa3993928ad0b0eb",
       "bounds": {
         "min": [
           -0.66,
@@ -1321,8 +1321,8 @@
       "pack": "module_openworld",
       "name": "traveler_camp_firepit_collision",
       "path": "Assets/Models/ModuleKits/OpenWorld/traveler_camp_firepit_collision.obj",
-      "sha256": "c8f97c8d2fc4c6ecd2c8a65e6021238fefcde692d31e70b19be8752f56e3f18d",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "f5db73d796358260504fb3236f7a2690cfdf935154a3f55c2a400aa2ffb90826",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -0.684761,
@@ -1340,17 +1340,17 @@
       "pack": "module_openworld",
       "name": "ranger_wayfinding_cairn",
       "path": "Assets/Models/ModuleKits/OpenWorld/ranger_wayfinding_cairn.obj",
-      "sha256": "d67b17161e46caca3cf40afa3677eb54fdba010ea05f3415a8932dd7c9f25063",
-      "mtlSha256": "f3bfd394959abe4697a12aeb8525578d7d0f9e6b86a97372583b0569679df3a6",
+      "sha256": "b48de434b6a6574814b52fe01deb8875a2ae2b0a0fe3a5ebcaf4ba4544e4c068",
+      "mtlSha256": "54c6ddaf30fd51b90d643bd997e24a23fd63db738fb9eaa8622fadd3b950ef33",
       "bounds": {
         "min": [
           -1.35,
-          0.0024,
+          0.0,
           -0.456
         ],
         "max": [
           0.593459,
-          1.555,
+          1.5526,
           0.456
         ]
       }
@@ -1359,8 +1359,8 @@
       "pack": "module_openworld",
       "name": "ranger_wayfinding_cairn_lod1",
       "path": "Assets/Models/ModuleKits/OpenWorld/ranger_wayfinding_cairn_lod1.obj",
-      "sha256": "329d852e3a95996e0bcbfe650901fec2bd665bdbe2f8a379429aa541f9f700a5",
-      "mtlSha256": "e3576606d191ae1f0ff5ac2283b2b2b3506668a2b3bdff637fe13a3275b23b82",
+      "sha256": "a2a529a221f155a0a8324a1413f926c607b1a709fa40e10779cab7221ab1820c",
+      "mtlSha256": "adcf283e45ffdf6c01a6e4166597143da883cadbcd8fcd86059fe90a9f0358b4",
       "bounds": {
         "min": [
           -1.11,
@@ -1378,8 +1378,8 @@
       "pack": "module_openworld",
       "name": "ranger_wayfinding_cairn_collision",
       "path": "Assets/Models/ModuleKits/OpenWorld/ranger_wayfinding_cairn_collision.obj",
-      "sha256": "4ce2c4bae5e392dab24964d0a5f70fc223815c2135e6a43065895c9b5179bc53",
-      "mtlSha256": "57c46bc8a1ffbc348cc2e6e66998a19c8bbdc143d80ca9d8e1af1ac203c9144e",
+      "sha256": "800aa86e83b698d78e0b7ff9d3172a04f4bf6d14b6da699f5701b1d200833b6b",
+      "mtlSha256": "c642527630d415039b3c3e0173180cd3c9cbeac9b796842affd7b3d439952ce4",
       "bounds": {
         "min": [
           -1.17,

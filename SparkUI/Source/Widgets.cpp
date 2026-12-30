@@ -25,7 +25,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include <imgui_internal.h>
 
@@ -154,23 +153,6 @@ namespace Spark::Ui
             drawList->AddRect(min, max, ImGui::GetColorU32(colour), Px(ActiveTokens().metrics.rFrame) + offset, 0,
                               thickness);
             drawList->PopClipRect();
-        }
-
-        /// Byte offset of every UTF-8 code point start in @p text, then text.size(). Continuation
-        /// bytes (10xxxxxx) are never boundaries, so a cut between two entries stays valid UTF-8.
-        std::vector<std::size_t> CodePointBoundaries(std::string_view text)
-        {
-            std::vector<std::size_t> bounds;
-            bounds.reserve(text.size() + 1);
-            for (std::size_t i = 0; i < text.size(); ++i)
-            {
-                if ((static_cast<unsigned char>(text[i]) & 0xC0u) != 0x80u)
-                {
-                    bounds.push_back(i);
-                }
-            }
-            bounds.push_back(text.size());
-            return bounds;
         }
 
         float CurrentFontWidth(std::string_view text)
@@ -314,52 +296,6 @@ namespace Spark::Ui
     }
 
     // --- text fitting ------------------------------------------------------------------------
-
-    std::string FitTextToWidth(std::string_view text, float maxWidth,
-                               const std::function<float(std::string_view)>& measure, EllipsisPosition where,
-                               std::string_view ellipsis)
-    {
-        if (!measure || measure(text) <= maxWidth)
-        {
-            return std::string(text);
-        }
-        const std::vector<std::size_t> bounds = CodePointBoundaries(text);
-        const std::size_t codePoints = bounds.size() - 1;
-        const auto shorten = [&](std::size_t kept)
-        {
-            const std::size_t head = where == EllipsisPosition::Middle ? kept / 2 : 0;
-            const std::size_t tail = kept - head;
-            const std::size_t tailStart = bounds[codePoints - tail];
-            std::string out;
-            out.reserve(bounds[head] + ellipsis.size() + (text.size() - tailStart));
-            out.append(text.substr(0, bounds[head]));
-            out.append(ellipsis);
-            out.append(text.substr(tailStart));
-            return out;
-        };
-        const auto fits = [&](std::size_t kept) { return measure(shorten(kept)) <= maxWidth; };
-        if (!fits(0))
-        {
-            return {};
-        }
-        // Largest number of kept code points that fits. Only measured candidates are returned, so
-        // the result fits even where a proportional font makes width not strictly monotonic.
-        std::size_t low = 0;
-        std::size_t high = codePoints > 0 ? codePoints - 1 : 0;
-        while (low < high)
-        {
-            const std::size_t mid = low + (high - low + 1) / 2;
-            if (fits(mid))
-            {
-                low = mid;
-            }
-            else
-            {
-                high = mid - 1;
-            }
-        }
-        return shorten(low);
-    }
 
     std::string FitTextToWidth(std::string_view text, float maxWidth, EllipsisPosition where)
     {
@@ -577,6 +513,34 @@ namespace Spark::Ui
         return false;
     }
 
+    bool ClearableSearchField(const char* id, char* buf, std::size_t bufSize, const char* hint)
+    {
+        if (buf == nullptr || bufSize == 0)
+        {
+            return false;
+        }
+        ImGui::PushID(id);
+        const float side = std::max(Px(24.0f), ImGui::GetFrameHeight());
+        const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+        const bool showClear = buf[0] != '\0' && ImGui::GetContentRegionAvail().x > side + gap + Em(2.0f);
+        char hintText[160];
+        JoinIconLabel(hintText, sizeof(hintText), Glyph::kMagnifyingGlass, hint);
+        ImGui::SetNextItemWidth(showClear ? -(side + gap) : -FLT_MIN);
+        bool changed =
+            ImGui::InputTextWithHint("##search", hintText, buf, bufSize, ImGuiInputTextFlags_EscapeClearsAll);
+        if (showClear)
+        {
+            ImGui::SameLine(0.0f, gap);
+            if (IconButton("##clear", Glyph::kXmark, "Clear filter (Esc)"))
+            {
+                buf[0] = '\0';
+                changed = true;
+            }
+        }
+        ImGui::PopID();
+        return changed;
+    }
+
     bool IconButton(const char* id, const char* icon, const char* tooltip, bool selected, bool enabled)
     {
         const float side = std::max(Px(24.0f), ImGui::GetFrameHeight());
@@ -752,6 +716,99 @@ namespace Spark::Ui
     {
         ScopedFont smallFont(FontRole::Small);
         Pill(label != nullptr ? label : "", StatusFillRole(s), StatusTextRole(s), Role::BorderSubtle, Px(3.0f));
+    }
+
+    bool DrawHudPill(ImDrawList* drawList, OverlayRect& row, std::string_view label, bool highlighted)
+    {
+        if (!drawList || !row.Valid() || label.empty())
+        {
+            return false;
+        }
+        const char* end = label.data() + label.size();
+        const ImVec2 size = ImGui::CalcTextSize(label.data(), end);
+        const ImVec2 pad = Px2(8.0f, 4.0f);
+        const auto pill = FitHudPill(row, size.x, size.y, pad.x, pad.y);
+        if (!pill)
+        {
+            return false;
+        }
+        const ImVec2 min(row.x, row.y);
+        const ImVec2 max(row.x + pill->width, row.y + pill->height);
+        const float rounding = pill->height * 0.5f;
+        drawList->AddRectFilled(min, max, Col(highlighted ? Role::SurfaceSelected : Role::SurfaceOverlay), rounding);
+        drawList->AddRect(min, max, Col(highlighted ? Role::AccentFill : Role::BorderSubtle), rounding);
+        drawList->AddText(ImVec2(row.x + pad.x, row.y + pad.y), Col(Role::TextPrimary), label.data(), end);
+        const float advance = std::min(row.width, pill->width + Px(5.0f));
+        row.x += advance;
+        row.width -= advance;
+        return true;
+    }
+
+    std::optional<AxisTip> DrawAxisTriad(ImDrawList* drawList, OverlayRect bounds, const ViewAxes& axes,
+                                         bool interactive)
+    {
+        if (!drawList || !bounds.Valid())
+        {
+            return std::nullopt;
+        }
+        const ScopedFont font(FontRole::MonoSmall);
+        const float cap = std::max(Px(8.0f), Em(0.65f));
+        const auto tips = ProjectAxisTriad(axes, bounds, cap + Px(3.0f));
+        if (!tips)
+        {
+            return std::nullopt;
+        }
+        const ImVec2 center(bounds.x + bounds.width * 0.5f, bounds.y + bounds.height * 0.5f);
+        const float radius = std::min(bounds.width, bounds.height) * 0.5f;
+        drawList->AddCircleFilled(center, radius, Col(Role::SurfaceOverlay));
+        drawList->AddCircle(center, radius, Col(Role::BorderSubtle));
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        const auto capRadius = [cap](const AxisTip& tip) { return tip.positive ? cap : cap * 0.56f; };
+        const AxisTip* hovered = nullptr;
+        // Hit-test front to back, draw back to front. A head-on pair must not issue two commands.
+        if (interactive)
+        {
+            for (auto it = tips->rbegin(); it != tips->rend(); ++it)
+            {
+                if (std::hypot(mouse.x - it->x, mouse.y - it->y) <= capRadius(*it))
+                {
+                    hovered = &*it;
+                    break;
+                }
+            }
+        }
+        constexpr Role roles[] = {Role::AxisX, Role::AxisY, Role::AxisZ};
+        constexpr const char* labels[] = {"X", "Y", "Z"};
+        for (const AxisTip& tip : *tips)
+        {
+            const ImVec2 p(tip.x, tip.y);
+            const ImU32 ink = Col(roles[tip.axis], tip.depth > 0.25f ? 0.65f : 1.0f);
+            drawList->AddLine(center, p, ink, tip.positive ? Px(2.0f) : Px(1.0f));
+        }
+        for (const AxisTip& tip : *tips)
+        {
+            const ImVec2 p(tip.x, tip.y);
+            const float r = capRadius(tip);
+            drawList->AddCircleFilled(p, r, Col(Role::SurfaceRaised));
+            drawList->AddCircle(p, r, Col(roles[tip.axis]), 0, Px(1.5f));
+            if (tip.positive)
+            {
+                const char* label = labels[tip.axis];
+                const ImVec2 size = ImGui::CalcTextSize(label);
+                drawList->AddText(ImVec2(p.x - size.x * 0.5f, p.y - size.y * 0.5f), Col(Role::TextPrimary), label);
+            }
+            if (&tip == hovered)
+            {
+                drawList->AddCircle(p, r + Px(2.0f), Col(Role::BorderFocus));
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                ImGui::SetTooltip("View from %s%s", tip.positive ? "+" : "-", labels[tip.axis]);
+            }
+        }
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        {
+            return *hovered;
+        }
+        return std::nullopt;
     }
 
     bool Banner(Status s, const char* message, bool dismissible)

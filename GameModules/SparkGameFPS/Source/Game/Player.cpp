@@ -78,7 +78,9 @@ HRESULT Player::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, S
     const auto shotgunPath = Spark::FPSAssets::Resolve(L"Models/shotgun.obj");
     std::error_code shotgunEc;
     HRESULT shotgunHr = E_FAIL;
-    if (std::filesystem::is_regular_file(shotgunPath, shotgunEc) && !shotgunEc)
+    // CrateProject may omit this optional mesh. Query once and reject directories as well.
+    const auto shotgunStatus = std::filesystem::status(shotgunPath, shotgunEc);
+    if (!shotgunEc && std::filesystem::exists(shotgunStatus) && std::filesystem::is_regular_file(shotgunStatus))
     {
         shotgunHr = m_shotgunModel->LoadObj(shotgunPath, device);
     }
@@ -695,13 +697,21 @@ void Player::UpdateMovement(float dt)
     float wishForward = 0.0f;
     float wishRight = 0.0f;
     if (NativeControls().IsKeyDown('W'))
+    {
         wishForward += 1.0f;
+    }
     if (NativeControls().IsKeyDown('S'))
+    {
         wishForward -= 1.0f;
+    }
     if (NativeControls().IsKeyDown('D'))
+    {
         wishRight += 1.0f;
+    }
     if (NativeControls().IsKeyDown('A'))
+    {
         wishRight -= 1.0f;
+    }
 
     // Normalize diagonal wish vector so strafe+forward never moves 1.414x faster
     const float wishLength = std::sqrt(wishForward * wishForward + wishRight * wishRight);
@@ -753,9 +763,13 @@ void Player::UpdateMovement(float dt)
     {
         m_planarMoveVelocity = {0.0f, 0.0f, 0.0f};
         if (wishForward != 0.0f)
+        {
             m_camera->MoveForward(wishForward * speed * dt);
+        }
         if (wishRight != 0.0f)
+        {
             m_camera->MoveRight(wishRight * speed * dt);
+        }
         SetPosition(m_camera->GetPosition());
         return;
     }
@@ -1237,7 +1251,9 @@ void Player::EquipPrimary()
     m_activeLoadoutSlot = 0;
     ChangeWeapon(m_loadout.primary.weapon);
     if (m_weaponSwitchCallback)
+    {
         m_weaponSwitchCallback(m_currentWeapon.Type, m_activeLoadoutSlot);
+    }
 }
 
 void Player::EquipSecondary()
@@ -1245,7 +1261,9 @@ void Player::EquipSecondary()
     m_activeLoadoutSlot = 1;
     ChangeWeapon(m_loadout.secondary.weapon);
     if (m_weaponSwitchCallback)
+    {
         m_weaponSwitchCallback(m_currentWeapon.Type, m_activeLoadoutSlot);
+    }
 }
 
 void Player::EquipSidearm()
@@ -1253,7 +1271,9 @@ void Player::EquipSidearm()
     m_activeLoadoutSlot = 2;
     ChangeWeapon(m_loadout.sidearm.weapon);
     if (m_weaponSwitchCallback)
+    {
         m_weaponSwitchCallback(m_currentWeapon.Type, m_activeLoadoutSlot);
+    }
 }
 
 void Player::EquipTool()
@@ -1263,7 +1283,9 @@ void Player::EquipTool()
         m_activeLoadoutSlot = 3;
         ChangeWeapon(m_loadout.tool.weapon);
         if (m_weaponSwitchCallback)
+        {
             m_weaponSwitchCallback(m_currentWeapon.Type, m_activeLoadoutSlot);
+        }
     }
 }
 

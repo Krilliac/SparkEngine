@@ -106,6 +106,10 @@ namespace Spark::Graphics
          */
         void Update(const XMFLOAT4X4& viewMatrix, const XMFLOAT4X4& projMatrix, float nearZ, float farZ);
 
+        /// Supply the current viewport when it can be suspended during a resize.
+        void Update(const XMFLOAT4X4& viewMatrix, const XMFLOAT4X4& projMatrix, float nearZ, float farZ,
+                    uint32_t viewportWidth, uint32_t viewportHeight);
+
         /**
          * @brief Add a light to be considered during the next Update.
          * @param light Light data describing position, radius, color, etc.
@@ -120,6 +124,9 @@ namespace Spark::Graphics
 
         /// @brief Number of lights currently in the active list.
         uint32_t GetActiveLightCount() const;
+
+        /// Borrowed until the next change to the active light list.
+        const std::vector<LightData>& GetActiveLights() const { return m_lights; }
 
         /// @brief Get the current grid configuration.
         const ClusterConfig& GetConfig() const;

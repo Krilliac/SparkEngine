@@ -1,19 +1,19 @@
 {
   "schema_version": 1,
-  "blender_version": "4.0.2",
+  "blender_version": "5.2.1 LTS",
   "module": "SparkGame",
   "author_script": {
     "path": "tools/blender/author_showcase_kit.py",
-    "sha256": "3209ce14e4eb3f3b9a028c4f3bfa369d5e178ef9ca87175c4b4d6091217f1f4c"
+    "sha256": "dcb06bf5d3a049202c8cff9fa9ae584fd0cf5bd39c5d303110627b3d02f97b08"
   },
   "library": {
     "path": "tools/blender/spark_kit.py",
-    "sha256": "f2635ad37db4874e568485beaef56654a67e25ee06294e3c7d4194d6cf8c856e"
+    "sha256": "cd4174401698ae530caabaaf6fd76aca26382e720d5055bd2e24a18b31b22189"
   },
   "blend": {
     "path": "Art/Blender/SparkGame/showcase_kit.blend",
-    "sha256": "44e68c92f8947e85c3f90a98b02c765905ce8333e58aee4e751a7d7b937df97f",
-    "scene_sha256": "91a7b3fe6ad238a12bdfcbeace046665d734d0ca4250939032a8165130826fb6"
+    "sha256": "4ee4110f14ca2e855913c402c323b2d0c08af596061bad58070bff4c0d437fb0",
+    "scene_sha256": "1d794c0c638130a598ebd01f6cf198d6cf133dc67254bca0489484cfa96f3fc9"
   },
   "license": {
     "name": "Spark Open License 1.0",
@@ -28,19 +28,19 @@
       "mtl_path": "Assets/Models/Showcase/Kit/display_pedestal.mtl",
       "bounds": {
         "min": [
-          -0.43,
+          -0.54,
           0.0,
-          -0.43
+          -0.54
         ],
         "max": [
-          0.43,
+          0.54,
           1.1,
-          0.43
+          0.54
         ]
       },
-      "triangle_count": 572,
-      "obj_sha256": "6ba3a6374df480ffd8a050a6e3ee305feb8462896527472c5f251ae5e3c3a6a3",
-      "mtl_sha256": "e87014685647756edb898387b7626b179be4aa2217ef57ad2d3c06a2ebe824e9",
+      "triangle_count": 688,
+      "obj_sha256": "8dfe45bf798f1f460b777b3b47a5bdb54cba49a1f127ab783e1645d42121a191",
+      "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
       "triangle_budget": 900,
       "variants": {
         "lod1": {
@@ -48,19 +48,19 @@
           "mtl_path": "Assets/Models/Showcase/Kit/display_pedestal_lod1.mtl",
           "bounds": {
             "min": [
-              -0.433158,
-              0.0,
-              -0.433158
+              -0.54,
+              0.007492,
+              -0.539276
             ],
             "max": [
-              0.433158,
-              1.095455,
-              0.433158
+              0.552686,
+              1.094667,
+              0.555575
             ]
           },
-          "triangle_count": 204,
-          "obj_sha256": "8953cd9ae997e7a65caf494cafc58c4074c8f58c1264515688e498e9c4960896",
-          "mtl_sha256": "e87014685647756edb898387b7626b179be4aa2217ef57ad2d3c06a2ebe824e9",
+          "triangle_count": 246,
+          "obj_sha256": "c11f3a913ae8cca9bff5dc41793f3ef0d8c0e57082c85a9cfa53117e24cfa465",
+          "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -68,19 +68,19 @@
           "mtl_path": "Assets/Models/Showcase/Kit/display_pedestal_collision.mtl",
           "bounds": {
             "min": [
-              -0.43,
+              -0.54,
               0.0,
-              -0.43
+              -0.54
             ],
             "max": [
-              0.43,
+              0.54,
               1.1,
-              0.43
+              0.54
             ]
           },
           "triangle_count": 12,
-          "obj_sha256": "2020c565e40f2ef979777943d5e1244a0eb677a7c7b06ddbd6361b3b1231c150",
-          "mtl_sha256": "c43cf022204e5d04233d4463b8c3ea11193b8f822aa682fb2603fc6cefe62ad9",
+          "obj_sha256": "a839bf9b0ff278fe50d3ddf8377aee7673a14535a520964da37eaeb5404f40fe",
+          "mtl_sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
           "kind": "box",
           "triangle_cap": 200
         }
@@ -102,9 +102,9 @@
           0.2
         ]
       },
-      "triangle_count": 616,
-      "obj_sha256": "2ba5226d954dd1d748b815a965eb2e519804e60f01d7553c1baaba862fefe309",
-      "mtl_sha256": "e87014685647756edb898387b7626b179be4aa2217ef57ad2d3c06a2ebe824e9",
+      "triangle_count": 656,
+      "obj_sha256": "3affb8310c1f2259e55088c76726884308b66ead48520eb8da8b7b3df531907f",
+      "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
       "triangle_budget": 700,
       "variants": {
         "lod1": {
@@ -122,9 +122,9 @@
               0.203158
             ]
           },
-          "triangle_count": 220,
-          "obj_sha256": "948577d47ce6f643afcd878ccb0f40d52e712ea4dbd435834cf29564c1bdb1cc",
-          "mtl_sha256": "e87014685647756edb898387b7626b179be4aa2217ef57ad2d3c06a2ebe824e9",
+          "triangle_count": 236,
+          "obj_sha256": "2f413b758389c8b938f009f9380168af2b85e914fadb69247ec3d18e082d0d7b",
+          "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -143,8 +143,8 @@
             ]
           },
           "triangle_count": 56,
-          "obj_sha256": "2ae46679fcfb6b3904b06c0dab813174e40c23bbe31876e144d5369bfc53125b",
-          "mtl_sha256": "c43cf022204e5d04233d4463b8c3ea11193b8f822aa682fb2603fc6cefe62ad9",
+          "obj_sha256": "73d46eb6307f90fda1f7a36fff757f4a6083f1cc23cab97f9ed4616462665424",
+          "mtl_sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
           "kind": "hull",
           "triangle_cap": 64
         }
@@ -162,13 +162,13 @@
         ],
         "max": [
           0.4,
-          0.8,
+          0.888,
           0.4
         ]
       },
-      "triangle_count": 440,
-      "obj_sha256": "ca676c239d2f81246f84b0c0821cce731a657c374069331ddd23c627bc3f79ea",
-      "mtl_sha256": "fac1020627a308a8faf23601ebf08bea6267e0864ce2f139b86f2b75291f1e8b",
+      "triangle_count": 592,
+      "obj_sha256": "b9f6a78375b601242561b007e1324135f1755eda328bf0da4bea755b61ac28fc",
+      "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
       "triangle_budget": 600,
       "variants": {
         "lod1": {
@@ -176,19 +176,19 @@
           "mtl_path": "Assets/Models/Showcase/Kit/supply_crate_lod1.mtl",
           "bounds": {
             "min": [
-              -0.403158,
+              -0.399384,
               0.0,
               -0.403158
             ],
             "max": [
-              0.403158,
-              0.8,
+              0.399384,
+              0.888,
               0.403158
             ]
           },
-          "triangle_count": 158,
-          "obj_sha256": "a0342441fd9ef75261341fc02a387bbd759cf9c08408a0065ce7a04f2028e47f",
-          "mtl_sha256": "fac1020627a308a8faf23601ebf08bea6267e0864ce2f139b86f2b75291f1e8b",
+          "triangle_count": 212,
+          "obj_sha256": "3e4b56111afc168481f4457ebee450a410346298ef1a271884a0dbe27e956077",
+          "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -202,13 +202,13 @@
             ],
             "max": [
               0.4,
-              0.8,
+              0.888,
               0.4
             ]
           },
           "triangle_count": 12,
-          "obj_sha256": "33550dc60a4c10751a2f9b5ad9ad1dcf7b97ca8152d70305649f4154e5af817b",
-          "mtl_sha256": "c43cf022204e5d04233d4463b8c3ea11193b8f822aa682fb2603fc6cefe62ad9",
+          "obj_sha256": "26117c06537fac92f4fef4c6b028c46d23a35d0e620b382058492dc5013b2d84",
+          "mtl_sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
           "kind": "box",
           "triangle_cap": 200
         }
@@ -220,19 +220,19 @@
       "mtl_path": "Assets/Models/Showcase/Kit/light_pylon.mtl",
       "bounds": {
         "min": [
-          -0.314119,
+          -0.430974,
           0.0,
-          -0.314119
+          -0.395608
         ],
         "max": [
-          0.314119,
-          3.0,
-          0.314119
+          0.430974,
+          2.90542,
+          0.661172
         ]
       },
-      "triangle_count": 604,
-      "obj_sha256": "13a599e13e7cfcecd07bb46cea88f897186aeb63faefe37a26a60124868cd94d",
-      "mtl_sha256": "e87014685647756edb898387b7626b179be4aa2217ef57ad2d3c06a2ebe824e9",
+      "triangle_count": 948,
+      "obj_sha256": "97bbb1c9d5e4bb6065d23781beed430631e1b10ff3901521369466f7de5070d8",
+      "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
       "triangle_budget": 1200,
       "variants": {
         "lod1": {
@@ -240,19 +240,19 @@
           "mtl_path": "Assets/Models/Showcase/Kit/light_pylon_lod1.mtl",
           "bounds": {
             "min": [
-              -0.314119,
-              0.006,
-              -0.314119
+              -0.43,
+              0.009924,
+              -0.395976
             ],
             "max": [
-              0.314119,
-              2.986098,
-              0.314119
+              0.427513,
+              2.90542,
+              0.659684
             ]
           },
-          "triangle_count": 216,
-          "obj_sha256": "bfd04f972ccf94c30efd4f36a27bf7769fcb7fe59f8bcb1a1838ee80c9755916",
-          "mtl_sha256": "e87014685647756edb898387b7626b179be4aa2217ef57ad2d3c06a2ebe824e9",
+          "triangle_count": 340,
+          "obj_sha256": "1a655a8c3a90f164df5f01a188877620e9ef0b3e50d10273c47ef8e2723018ae",
+          "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
           "decimate_ratio": 0.36
         },
         "collision": {
@@ -260,21 +260,149 @@
           "mtl_path": "Assets/Models/Showcase/Kit/light_pylon_collision.mtl",
           "bounds": {
             "min": [
-              -0.314251,
-              0.0,
-              -0.314987
+              -0.43,
+              -4.9e-05,
+              -0.395505
             ],
             "max": [
-              0.314251,
-              3.0,
-              0.314987
+              0.429831,
+              2.90542,
+              0.658683
             ]
           },
           "triangle_count": 56,
-          "obj_sha256": "09eaa7704560dec1912bb136f2ea15c016933b8423f1de0f999df747986cbcba",
-          "mtl_sha256": "c43cf022204e5d04233d4463b8c3ea11193b8f822aa682fb2603fc6cefe62ad9",
+          "obj_sha256": "4062334d5a0a1100078071bad6c5371510cb536339f812945895bfd3cdac7641",
+          "mtl_sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
           "kind": "hull",
           "triangle_cap": 64
+        }
+      }
+    },
+    {
+      "name": "solar_trophy",
+      "obj_path": "Assets/Models/Showcase/Kit/solar_trophy.obj",
+      "mtl_path": "Assets/Models/Showcase/Kit/solar_trophy.mtl",
+      "bounds": {
+        "min": [
+          -1.298234,
+          0.0,
+          -0.611738
+        ],
+        "max": [
+          1.298234,
+          2.420779,
+          0.611738
+        ]
+      },
+      "triangle_count": 1720,
+      "obj_sha256": "cdedd2cb1a67526ef277216abe6074a367f72238b40807d28fdc755dbdfcad94",
+      "mtl_sha256": "a54f919e00d1484316b7c48abeca4c3c392bdd0128d5902e186ffe271c9b9a31",
+      "triangle_budget": 2200,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Showcase/Kit/solar_trophy_lod1.obj",
+          "mtl_path": "Assets/Models/Showcase/Kit/solar_trophy_lod1.mtl",
+          "bounds": {
+            "min": [
+              -1.297185,
+              -0.000381,
+              -0.613092
+            ],
+            "max": [
+              1.298536,
+              2.424412,
+              0.609645
+            ]
+          },
+          "triangle_count": 618,
+          "obj_sha256": "d7c5e7f2a75c536be77f32c1fa8c90e7f419022db09641c9cc679d46d6e186b3",
+          "mtl_sha256": "a54f919e00d1484316b7c48abeca4c3c392bdd0128d5902e186ffe271c9b9a31",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Showcase/Kit/solar_trophy_collision.obj",
+          "mtl_path": "Assets/Models/Showcase/Kit/solar_trophy_collision.mtl",
+          "bounds": {
+            "min": [
+              -1.298234,
+              -0.000248,
+              -0.613115
+            ],
+            "max": [
+              1.298234,
+              2.420779,
+              0.610015
+            ]
+          },
+          "triangle_count": 86,
+          "obj_sha256": "fdbe43ece3266721ce9124b6f3939fb470cb3a7a2495673a37a838c9f39ea086",
+          "mtl_sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
+          "kind": "hull",
+          "triangle_cap": 96
+        }
+      }
+    },
+    {
+      "name": "gallery_frame",
+      "obj_path": "Assets/Models/Showcase/Kit/gallery_frame.obj",
+      "mtl_path": "Assets/Models/Showcase/Kit/gallery_frame.mtl",
+      "bounds": {
+        "min": [
+          -2.395,
+          0.0,
+          -0.465
+        ],
+        "max": [
+          2.395,
+          4.653,
+          0.465
+        ]
+      },
+      "triangle_count": 1376,
+      "obj_sha256": "7393722b3f5000d28f4110476739e68a2490f337a78819434eaf9db2310b034f",
+      "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
+      "triangle_budget": 1700,
+      "variants": {
+        "lod1": {
+          "obj_path": "Assets/Models/Showcase/Kit/gallery_frame_lod1.obj",
+          "mtl_path": "Assets/Models/Showcase/Kit/gallery_frame_lod1.mtl",
+          "bounds": {
+            "min": [
+              -2.372692,
+              0.0,
+              -0.44946
+            ],
+            "max": [
+              2.372692,
+              4.643834,
+              0.44946
+            ]
+          },
+          "triangle_count": 494,
+          "obj_sha256": "fc8a24a15cbc820f7dd9666cf81a481be8355431a41416050585bb003d56bb72",
+          "mtl_sha256": "6db62c0817dc6f1c0cb8a3d805bf726e04f5282bce6c6f7f7bdf4cb96f0d8c44",
+          "decimate_ratio": 0.36
+        },
+        "collision": {
+          "obj_path": "Assets/Models/Showcase/Kit/gallery_frame_collision.obj",
+          "mtl_path": "Assets/Models/Showcase/Kit/gallery_frame_collision.mtl",
+          "bounds": {
+            "min": [
+              -2.395,
+              0.0,
+              -0.465
+            ],
+            "max": [
+              2.395,
+              4.653,
+              0.465
+            ]
+          },
+          "triangle_count": 12,
+          "obj_sha256": "afbd56d01b4969dd49c67439dbd14e73e1f01a14b067019abb4b16ed7e05e660",
+          "mtl_sha256": "496871fa998beda2b362d26b47a9b955b1dbf54417f34726f9952e32b83a649c",
+          "kind": "box",
+          "triangle_cap": 12
         }
       }
     }

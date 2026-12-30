@@ -176,8 +176,10 @@ namespace Spark
         {
             // Never resume the same coroutine recursively. Starts from either kind
             // of callback are visible to cancellation, but run next frame.
-            if (m_updating)
+            if (m_updating || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+            {
                 return;
+            }
             m_updating = true;
             const size_t builders = m_coroutines.size();
             const size_t native = m_nativeCoroutines.size();

@@ -1997,7 +1997,8 @@
       "description": "Binary world/tile streaming file reader.",
       "trust_boundary": "untrusted-file",
       "source_files": [
-        "SparkEditor/Source/LevelStreaming/LevelStreamingSystem.cpp"
+        "SparkEditor/Source/LevelStreaming/LevelStreamingSystem.cpp",
+        "SparkEditor/Source/LevelStreaming/StreamingTileIO.h"
       ],
       "formats": [
         "world",

@@ -69,7 +69,12 @@ namespace OpenWorld
     {
       public:
         OWWorldSetup() = default;
-        ~OWWorldSetup() = default;
+        // Game-thread owner of streaming registrations. The borrowed context must outlive this object.
+        ~OWWorldSetup() { Shutdown(); }
+        OWWorldSetup(const OWWorldSetup&) = delete;
+        OWWorldSetup& operator=(const OWWorldSetup&) = delete;
+        OWWorldSetup(OWWorldSetup&&) = delete;
+        OWWorldSetup& operator=(OWWorldSetup&&) = delete;
 
         bool Initialize(Spark::IEngineContext* context);
         void Update(float deltaTime);

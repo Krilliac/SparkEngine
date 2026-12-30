@@ -17,31 +17,43 @@
     },
     {
       "path": "Assets/Models/Plane.obj",
-      "sha256": "1a6d7c681177a228880762f3058140fb0d9ce817adcb572281b4ff3d7b359eea",
+      "sha256": "d1444248e2d392924eb3e7e4a7fb8b506a405108e1e5ee08ca39e04bc990247a",
       "kind": "starter primitive mesh (OBJ + MTL)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/Showcase/Kit/display_pedestal.obj",
-      "sha256": "6ba3a6374df480ffd8a050a6e3ee305feb8462896527472c5f251ae5e3c3a6a3",
+      "sha256": "8dfe45bf798f1f460b777b3b47a5bdb54cba49a1f127ab783e1645d42121a191",
+      "kind": "static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Showcase/Kit/gallery_frame.obj",
+      "sha256": "7393722b3f5000d28f4110476739e68a2490f337a78819434eaf9db2310b034f",
       "kind": "static mesh (OBJ + MTL)",
       "provenanceRule": "showcase-blender-kit"
     },
     {
       "path": "Assets/Models/Showcase/Kit/info_signpost.obj",
-      "sha256": "2ba5226d954dd1d748b815a965eb2e519804e60f01d7553c1baaba862fefe309",
+      "sha256": "3affb8310c1f2259e55088c76726884308b66ead48520eb8da8b7b3df531907f",
       "kind": "static mesh (OBJ + MTL)",
       "provenanceRule": "showcase-blender-kit"
     },
     {
       "path": "Assets/Models/Showcase/Kit/light_pylon.obj",
-      "sha256": "13a599e13e7cfcecd07bb46cea88f897186aeb63faefe37a26a60124868cd94d",
+      "sha256": "97bbb1c9d5e4bb6065d23781beed430631e1b10ff3901521369466f7de5070d8",
+      "kind": "static mesh (OBJ + MTL)",
+      "provenanceRule": "showcase-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Showcase/Kit/solar_trophy.obj",
+      "sha256": "cdedd2cb1a67526ef277216abe6074a367f72238b40807d28fdc755dbdfcad94",
       "kind": "static mesh (OBJ + MTL)",
       "provenanceRule": "showcase-blender-kit"
     },
     {
       "path": "Assets/Models/Showcase/Kit/supply_crate.obj",
-      "sha256": "ca676c239d2f81246f84b0c0821cce731a657c374069331ddd23c627bc3f79ea",
+      "sha256": "b9f6a78375b601242561b007e1324135f1755eda328bf0da4bea755b61ac28fc",
       "kind": "static mesh (OBJ + MTL)",
       "provenanceRule": "showcase-blender-kit"
     },

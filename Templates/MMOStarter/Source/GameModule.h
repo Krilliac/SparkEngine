@@ -108,6 +108,14 @@ class MMOStarterModule final : public Spark::IModule
         m_context = nullptr;
         m_state.serverRunning = false;
         m_state.clientConnected = false;
+        ResetSession();
+        ResetInputEdges();
+        m_playerSpawn = {};
+        m_botSpawn = {};
+        m_cameraOffset = {};
+        m_playerYawDegrees = 0.0f;
+        m_botAttackCooldown = 0.0f;
+        m_controlsLegendVisible = true;
     }
 
     bool SupportsHotReload() const override { return false; }
@@ -119,9 +127,13 @@ class MMOStarterModule final : public Spark::IModule
             return;
         }
 
+        // Deadlines use a bounded wall clock; movement and physics use at most 250 ms.
+        const float clockDeltaTime = std::min(deltaTime, 10.0f);
+        deltaTime = std::min(deltaTime, 0.25f);
+
         if (!m_state.playerAlive)
         {
-            m_state.respawnRemaining = std::max(0.0f, m_state.respawnRemaining - deltaTime);
+            m_state.respawnRemaining = std::max(0.0f, m_state.respawnRemaining - clockDeltaTime);
             if (m_state.respawnRemaining == 0.0f)
             {
                 m_state.playerHealth = 100.0f;
@@ -133,12 +145,12 @@ class MMOStarterModule final : public Spark::IModule
         }
         else
         {
-            m_state.spawnProtectionRemaining = std::max(0.0f, m_state.spawnProtectionRemaining - deltaTime);
+            m_state.spawnProtectionRemaining = std::max(0.0f, m_state.spawnProtectionRemaining - clockDeltaTime);
             m_playerMana = std::min(kMaxMana, m_playerMana + kManaRegenPerSecond * deltaTime);
         }
 
         UpdateRuntimeInput(deltaTime);
-        UpdateTrainingBot(deltaTime);
+        UpdateTrainingBot(deltaTime, clockDeltaTime);
         SyncRuntimeState();
     }
 
@@ -151,6 +163,11 @@ class MMOStarterModule final : public Spark::IModule
     }
     void OnResize(int width, int height) override
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);
@@ -517,7 +534,8 @@ class MMOStarterModule final : public Spark::IModule
         m_chatHeld = chatDown;
     }
 
-    void UpdateTrainingBot(float deltaTime)
+    // Game-thread mutation of owned bot state; both time values are finite and bounded by OnUpdate.
+    void UpdateTrainingBot(float deltaTime, float clockDeltaTime)
     {
         m_botAttackCooldown = std::max(0.0f, m_botAttackCooldown - deltaTime);
         if (m_state.botHealth <= 0.0f)
@@ -526,7 +544,7 @@ class MMOStarterModule final : public Spark::IModule
             {
                 return;
             }
-            m_state.botRespawnRemaining = std::max(0.0f, m_state.botRespawnRemaining - deltaTime);
+            m_state.botRespawnRemaining = std::max(0.0f, m_state.botRespawnRemaining - clockDeltaTime);
             if (m_state.botRespawnRemaining > 0.0f)
             {
                 return;

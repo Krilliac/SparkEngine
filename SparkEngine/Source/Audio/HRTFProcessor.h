@@ -38,8 +38,11 @@
 #pragma once
 
 #include <array>
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 namespace Spark::Audio
@@ -87,9 +90,9 @@ namespace Spark::Audio
 
         /**
          * @brief Allocate the delay lines and filter state for a sample rate.
-         * @param sampleRate   Samples per second (e.g. 48000)
-         * @param headRadius   Head radius in metres (default ~8.75 cm)
-         * @return True on success
+         * @param sampleRate   Samples per second in [1, 768000] (e.g. 48000).
+         * @param headRadius   Positive finite metres, clamped to [0.03, 0.3].
+         * @return True on success. Invalid inputs shut down the processor.
          */
         bool Initialize(uint32_t sampleRate, float headRadius = 0.0875f);
 
@@ -102,8 +105,15 @@ namespace Spark::Audio
         /// @brief Set the world-space source position
         void SetSource(HRTFVec3 position);
 
-        /// @brief Per-source gain multiplier applied after ITD/ILD
-        void SetMasterGain(float gain) { m_masterGain = gain; }
+        /// @brief Nonnegative gain on the next block. Non-finite gains mute.
+        void SetMasterGain(float gain)
+        {
+            // Keep numeric headroom for the maximum near-field gain (4x),
+            // interpolation and filter multiplication. Ordinary boosts remain valid.
+            constexpr float maxGain = (std::numeric_limits<float>::max)() / 8.0f;
+            m_gainChanged = true;
+            m_masterGain = std::isfinite(gain) ? std::clamp(gain, 0.0f, maxGain) : 0.0f;
+        }
 
         /**
          * @brief Render a block of mono samples to interleaved stereo.
@@ -162,6 +172,7 @@ namespace Spark::Audio
 
         HRTFState m_state{};
         bool m_initialized = false;
+        bool m_gainChanged = false;
     };
 
 } // namespace Spark::Audio

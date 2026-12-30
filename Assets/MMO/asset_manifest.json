@@ -1,7 +1,7 @@
 {
   "name": "SparkGameMMO Assets",
   "version": "1.0.0",
-  "description": "Blender-authored models with legacy procedural textures and audio for SparkGameMMO",
+  "description": "Blender-authored models with tileable surfaces and synthesized audio for SparkGameMMO",
   "license": "Mixed: models use Spark Open License 1.0; legacy textures/audio retain CC0",
   "model_generator": "tools/blender/author_mmo_props.py",
   "model_provenance": "Art/Blender/MMO/provenance.json",
@@ -103,7 +103,11 @@
         "Textures/MMO/stone_diffuse.png",
         "Textures/MMO/dungeon_stone_diffuse.png",
         "Textures/MMO/foliage_diffuse.png",
-        "Textures/MMO/fabric_diffuse.png"
+        "Textures/MMO/fabric_diffuse.png",
+        "Textures/MMO/npc_guard_diffuse.png",
+        "Textures/MMO/stone_normal.png",
+        "Textures/MMO/cobblestone_normal.png",
+        "Textures/MMO/dungeon_stone_normal.png"
       ],
       "ui": [
         "Textures/MMO/UI/panel_bg.png",

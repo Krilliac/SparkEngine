@@ -12,6 +12,7 @@
 #include "../RHI/RHIResources.h"
 #include "../../Utils/LogMacros.h"
 #include <vector>
+#include <algorithm>
 
 namespace Spark::Graphics
 {
@@ -23,9 +24,11 @@ namespace Spark::Graphics
 
     bool RTCompositor::Initialize(RHI::IRHIDevice* device, uint32_t width, uint32_t height)
     {
-        if (!device)
+        if (!device || width == 0 || height == 0)
+        {
             return false;
-
+        }
+        Shutdown();
         m_device = device;
         m_width = width;
         m_height = height;
@@ -66,15 +69,13 @@ namespace Spark::Graphics
         else
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Graphics, "RTCompositor initialization failed");
+            Shutdown();
         }
         return m_initialized;
     }
 
     void RTCompositor::Shutdown()
     {
-        if (!m_device)
-            return;
-
         m_compositeCS.reset();
         m_constantBuffer.reset();
         m_historyBuffer.reset();
@@ -82,12 +83,18 @@ namespace Spark::Graphics
         m_historyValid = false;
         m_device = nullptr;
         m_initialized = false;
+        m_width = 0;
+        m_height = 0;
+        m_constants.screenWidth = 0.0f;
+        m_constants.screenHeight = 0.0f;
     }
 
     void RTCompositor::Resize(uint32_t width, uint32_t height)
     {
         if (width == m_width && height == m_height)
+        {
             return;
+        }
         SPARK_LOG_DEBUG(Spark::LogCategory::Graphics, "Resizing RTCompositor to %ux%u", width, height);
 
         m_width = width;
@@ -97,8 +104,15 @@ namespace Spark::Graphics
 
         m_historyValid = false;
 
-        // Recreate history buffer at new size
-        if (m_historyBuffer && m_device)
+        m_historyBuffer.reset();
+        m_neutralAO.reset();
+        if (!HasRenderExtent())
+        {
+            return;
+        }
+
+        // Recreate history buffer at new size, including restoration after a minimized viewport.
+        if (m_initialized && m_device)
         {
             RHI::RHITextureDesc histDesc;
             histDesc.width = width;
@@ -116,8 +130,11 @@ namespace Spark::Graphics
                                  RHI::IRHITexture* gbufferAlbedo, RHI::IRHITexture* output,
                                  const SSRSettings& ssrSettings, float frameIndex)
     {
-        if (!m_initialized || !cmd || !output)
+        if (!m_initialized || !cmd || !output || !HasRenderExtent() || !std::isfinite(frameIndex) ||
+            !std::isfinite(ssrSettings.temporalBlend))
+        {
             return false;
+        }
 
         if (!lightingBuffer || output->GetWidth() != m_width || output->GetHeight() != m_height ||
             lightingBuffer->GetFormat() != output->GetFormat() || lightingBuffer->GetWidth() != m_width ||
@@ -126,7 +143,8 @@ namespace Spark::Graphics
         {
             return false;
         }
-        if (!m_historyBuffer || m_historyBuffer->GetFormat() != output->GetFormat())
+        if (!m_historyBuffer || m_historyBuffer->GetFormat() != output->GetFormat() ||
+            m_historyBuffer->GetWidth() != m_width || m_historyBuffer->GetHeight() != m_height)
         {
             auto desc = output->GetDesc();
             desc.usage = RHI::RHITextureUsage::ShaderResource | RHI::RHITextureUsage::UnorderedAccess;
@@ -181,7 +199,8 @@ namespace Spark::Graphics
 
         // Coordinate SSR fallback weight with existing screen-space settings:
         // If SSR is enabled and high quality, use more SS; if disabled, rely fully on RT
-        m_constants.ssrFallbackWeight = ssrSettings.enabled ? ssrSettings.temporalBlend * 0.5f : 0.0f;
+        m_constants.ssrFallbackWeight =
+            ssrSettings.enabled ? std::clamp(ssrSettings.temporalBlend, 0.0f, 1.0f) * 0.5f : 0.0f;
         m_constants.frameIndex = frameIndex;
 
         // Update constant buffer
@@ -205,8 +224,8 @@ namespace Spark::Graphics
         cmd->SetShaderResource(RHI::RHIShaderStage::Compute, 8, m_historyBuffer.get());
 
         // Dispatch composite
-        uint32_t dispatchX = (m_width + 7) / 8;
-        uint32_t dispatchY = (m_height + 7) / 8;
+        uint32_t dispatchX = m_width / 8 + (m_width % 8 != 0);
+        uint32_t dispatchY = m_height / 8 + (m_height % 8 != 0);
         cmd->Dispatch(dispatchX, dispatchY, 1);
 
         bindings.Unbind();
@@ -223,14 +242,14 @@ namespace Spark::Graphics
 
     void RTCompositor::SetStrengths(float reflections, float gi, float shadows)
     {
-        m_constants.reflectionStrength = reflections;
-        m_constants.giStrength = gi;
-        m_constants.shadowStrength = shadows;
+        m_constants.reflectionStrength = std::isfinite(reflections) ? std::max(0.0f, reflections) : 0.0f;
+        m_constants.giStrength = std::isfinite(gi) ? std::max(0.0f, gi) : 0.0f;
+        m_constants.shadowStrength = std::isfinite(shadows) ? std::max(0.0f, shadows) : 0.0f;
     }
 
     void RTCompositor::SetTemporalBlend(float blend)
     {
-        m_constants.temporalBlend = blend;
+        m_constants.temporalBlend = std::isfinite(blend) ? std::clamp(blend, 0.0f, 1.0f) : 0.0f;
     }
 
 } // namespace Spark::Graphics

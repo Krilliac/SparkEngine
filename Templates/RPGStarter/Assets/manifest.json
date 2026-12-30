@@ -22,78 +22,6 @@
       "sha256": "cff07b4f7d1ace3adce0e4b13f59bf208815fb5325764f968498f9d556a3ac4f"
     },
     {
-      "path": "Models/hero.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "d207e47f34013c3254c3dcfa7a0dfc125796a12cc779dd6829af4a400fc9ac04"
-    },
-    {
-      "path": "Models/hero.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "ce4b35cca36d5768b594277b39b98d42b57ccb3a503bca29d0230741cc7ba1b4"
-    },
-    {
-      "path": "Models/lost_relic.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "127c6d17fa87ab10cf4d4233b131e3099594072330178973532b7f55d6e5e6a1"
-    },
-    {
-      "path": "Models/lost_relic.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "eba3618e75ad1a216e831edf9fa74444ecac56dc4ae76102122d41d4067b0001"
-    },
-    {
-      "path": "Models/training_warden.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "6fcef8f4dc8f96c11a2f99d6e426ceaee6d91cda988e2713a520caa075ff0897"
-    },
-    {
-      "path": "Models/training_warden.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "8f42b2e513c229978c4f38a88aae75bcdbe2e6a0d75f677230eeadcfc51d4ae5"
-    },
-    {
-      "path": "Models/village_elder.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "a1284df41e88e9008732b218a81534c88feb85e7e42170a2242bf3ed7f269e1f"
-    },
-    {
-      "path": "Models/village_elder.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "57e7887b6ff132c5c57b2948b65bdef7594a487f4a502d81509cdb976df9d099"
-    },
-    {
-      "path": "Models/village_house_a.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "6ad792cad2fba10e405b738e75054789c7da911afa840dde4106cdbdb7d7e6f6"
-    },
-    {
-      "path": "Models/village_house_a.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "6cf63b0ccc017843fc643312700d3055404fb1ee8ad36c749666e022da650028"
-    },
-    {
-      "path": "Models/village_house_b.obj",
-      "kind": "triangulated Wavefront OBJ model",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "7728ea5095f5fea54b8d6762a9ac30918f1f659f203bdd5033fc12b94b409291"
-    },
-    {
-      "path": "Models/village_house_b.mtl",
-      "kind": "Wavefront material color library",
-      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "2b3132e4bc7efde82535780dd8f850994a697d16e52c374e1b01be716ff78c4b"
-    },
-    {
       "path": "Models/village_ground.obj",
       "kind": "triangulated Wavefront OBJ village ground, road, and quest plaza",
       "origin": "SparkEngine repository-authored showcase environment",
@@ -104,6 +32,78 @@
       "kind": "Wavefront material color library for the village environment",
       "origin": "SparkEngine repository-authored showcase environment",
       "sha256": "fe4d485ef46413da78b6543793b6ae07db3610cdfed3c410d813b4c1836d0c4e"
+    },
+    {
+      "path": "Models/hero.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "327fc51d547b7447eafd96a631463f0c9da16c686a543a46074cadc88b799bab"
+    },
+    {
+      "path": "Models/hero.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "00b3d6c22cf0b1209e8cac9223935f86c6403083a4a7532a186df92f5dfa4d6d"
+    },
+    {
+      "path": "Models/lost_relic.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "57d2041eaae7669f0396d7efdef0be48c97cab864dd3b91cd20835b1d3fb273a"
+    },
+    {
+      "path": "Models/lost_relic.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "d9ec2c966160f9e889939bddd8397b28e0d32aed0966e24208f15c2daa7727ea"
+    },
+    {
+      "path": "Models/training_warden.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "adc853a3f15b657255e8ee764a092fcdc7d4289a2047e2587e4bb5df8e3905e5"
+    },
+    {
+      "path": "Models/training_warden.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "d192366a30e6a816087f9d97acc1e649b5296a3bba73a4554fbdc79846766f15"
+    },
+    {
+      "path": "Models/village_elder.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "11321d66a0e51c5d11e94f62f190bda5a94a40f081f6d0d383926922c7f5d071"
+    },
+    {
+      "path": "Models/village_elder.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "6f1a863c38afc479166ebcc82e1d595487d4dcaf0004e24f4ee4e782d63d34d7"
+    },
+    {
+      "path": "Models/village_house_a.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "7c5108778c7c86f9561dfc5a21d90ec7bebdb87e4d0e5fdd100b742b9bce3f18"
+    },
+    {
+      "path": "Models/village_house_a.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "9c9442f7806c59ec7b705e2601271d345ac5874b89ebbeb970305d65fa3ef9cf"
+    },
+    {
+      "path": "Models/village_house_b.obj",
+      "kind": "triangulated Wavefront OBJ model",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "c89aa1b530ee8661f318b2672bc0c86b8ec17bd7e38db8edc878acd440c0ed6c"
+    },
+    {
+      "path": "Models/village_house_b.mtl",
+      "kind": "Wavefront material color library",
+      "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
+      "sha256": "a661c56a10d243e35914c708be0d8b1c6eed366202ba3d642b8f72210b76bcf5"
     }
   ],
   "enginePrimitives": [],

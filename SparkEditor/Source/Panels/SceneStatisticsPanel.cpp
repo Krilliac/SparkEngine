@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <imgui.h>
 #include <string>
+#include <vector>
+#include <cstdio>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -192,6 +194,11 @@ namespace SparkEditor
 
             if (ImGui::TreeNode("Component Breakdown"))
             {
+                char summary[64]{};
+                std::snprintf(summary, sizeof(summary), "%zu component types", m_componentCounts.size());
+                Spark::Ui::Badge(summary, Spark::Ui::Status::Info);
+                Spark::Ui::ClearableSearchField("##ComponentQuery", m_componentQuery, sizeof(m_componentQuery),
+                                                "Filter by component type");
                 ImGui::BeginChild("ComponentTable", Spark::Ui::Px2(0, 200), true);
 
                 if (Spark::Ui::BeginDataTable("ComponentCounts", 2))
@@ -201,13 +208,29 @@ namespace SparkEditor
                     ImGui::TableSetupColumn("Count", ImGuiTableColumnFlags_WidthFixed, Spark::Ui::Em(5.0f));
                     ImGui::TableHeadersRow();
 
+                    std::vector<std::pair<std::string_view, int>> rows;
                     for (const auto& [type, count] : m_componentCounts)
+                    {
+                        if (Spark::Ui::ContainsIgnoreCase(type, m_componentQuery))
+                        {
+                            rows.emplace_back(type, count);
+                        }
+                    }
+                    std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b)
+                              { return a.second != b.second ? a.second > b.second : a.first < b.first; });
+                    for (const auto& [type, count] : rows)
                     {
                         ImGui::TableNextRow();
                         ImGui::TableNextColumn();
-                        ImGui::TextUnformatted(type.c_str());
+                        Spark::Ui::TruncatedText(type);
                         ImGui::TableNextColumn();
                         Spark::Ui::TableNumber("%d", count);
+                    }
+                    if (rows.empty())
+                    {
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        Spark::Ui::SecondaryText("No matching types");
                     }
                     ImGui::EndTable();
                 }

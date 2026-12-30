@@ -31,14 +31,36 @@ namespace Spark::Graphics
                                   RHI::IRHITexture* ssReflections, RHI::IRHITexture* ssao,
                                   RHI::IRHITexture* lightingOutput, const SSRSettings& ssrSettings)
     {
-        if (!m_initialized || !cmd || m_quality == RHI::RayTracingQuality::Off)
+        if (!m_initialized || !cmd || m_quality == RHI::RayTracingQuality::Off || m_width == 0 || m_height == 0 ||
+            !IsFiniteRTVector(cameraPos) || !IsFiniteRTVector(lightDir) ||
+            (lightDir.x == 0.0f && lightDir.y == 0.0f && lightDir.z == 0.0f))
+        {
             return;
+        }
+        DirectX::XMFLOAT4X4 storedView;
+        DirectX::XMFLOAT4X4 storedProj;
+        DirectX::XMStoreFloat4x4(&storedView, view);
+        DirectX::XMStoreFloat4x4(&storedProj, proj);
+        if (!IsFiniteRTMatrix(storedView) || !IsFiniteRTMatrix(storedProj))
+        {
+            return;
+        }
+
+        DirectX::XMFLOAT4X4 inverseViewProj;
+        DirectX::XMStoreFloat4x4(&inverseViewProj,
+                                 DirectX::XMMatrixInverse(nullptr, DirectX::XMMatrixMultiply(view, proj)));
+        if (!IsFiniteRTMatrix(inverseViewProj))
+        {
+            return;
+        }
 
         // Use override if set, otherwise use detected backend
         auto backend = (m_overrideBackend != RHI::RayTracingBackend::Disabled) ? m_overrideBackend : m_activeBackend;
 
         if (backend == RHI::RayTracingBackend::Disabled)
+        {
             return;
+        }
 
         cmd->BeginEvent("HybridRT");
 
@@ -62,7 +84,7 @@ namespace Spark::Graphics
         switch (backend)
         {
         case RHI::RayTracingBackend::Software_SDFGI:
-            traced = ExecuteSDFGI(cmd, params, gbufferNormals, gbufferDepth, gbufferAlbedo);
+            traced = ExecuteSDFGI(cmd, params, inverseViewProj, gbufferNormals, gbufferDepth, gbufferAlbedo);
             break;
 
         case RHI::RayTracingBackend::HardwareDXR:
@@ -74,13 +96,21 @@ namespace Spark::Graphics
             {
                 DirectX::XMMATRIX viewProj = DirectX::XMMatrixMultiply(view, proj);
                 if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::Reflections))
+                {
                     dxr.TraceReflections(viewProj, cameraPos);
+                }
                 if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::Shadows))
+                {
                     dxr.TraceShadows(lightDir);
+                }
                 if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::AmbientOcclusion))
+                {
                     dxr.TraceAmbientOcclusion(viewProj, cameraPos);
+                }
                 if (RHI::HasEffect(m_enabledEffects, RHI::RTEffect::GlobalIllumination))
+                {
                     dxr.TraceGlobalIllumination(viewProj, cameraPos);
+                }
             }
         }
 #endif
@@ -88,7 +118,7 @@ namespace Spark::Graphics
 
         case RHI::RayTracingBackend::HardwareVKRT:
             // Vulkan RT: fall back to SDFGI until the backend matures.
-            traced = ExecuteSDFGI(cmd, params, gbufferNormals, gbufferDepth, gbufferAlbedo);
+            traced = ExecuteSDFGI(cmd, params, inverseViewProj, gbufferNormals, gbufferDepth, gbufferAlbedo);
             break;
 
         case RHI::RayTracingBackend::HardwareMetalRT:
@@ -116,11 +146,7 @@ namespace Spark::Graphics
                     m_metalRTTLASDirty = false;
                 }
                 Spark::RHI::Metal::FrameParams mrtp{};
-                DirectX::XMMATRIX viewProj = DirectX::XMMatrixMultiply(view, proj);
-                DirectX::XMMATRIX invVP = DirectX::XMMatrixInverse(nullptr, viewProj);
-                DirectX::XMFLOAT4X4 invVPStore;
-                DirectX::XMStoreFloat4x4(&invVPStore, invVP);
-                std::memcpy(mrtp.invViewProj, &invVPStore, sizeof(mrtp.invViewProj));
+                std::memcpy(mrtp.invViewProj, &inverseViewProj, sizeof(mrtp.invViewProj));
                 mrtp.cameraPos[0] = cameraPos.x;
                 mrtp.cameraPos[1] = cameraPos.y;
                 mrtp.cameraPos[2] = cameraPos.z;
@@ -144,7 +170,7 @@ namespace Spark::Graphics
             // Any passes Metal RT didn't execute (or all of them if Metal
             // RT isn't available) still need data — run SDFGI as a blanket
             // fallback so the compositor has something to blend.
-            traced = ExecuteSDFGI(cmd, params, gbufferNormals, gbufferDepth, gbufferAlbedo);
+            traced = ExecuteSDFGI(cmd, params, inverseViewProj, gbufferNormals, gbufferDepth, gbufferAlbedo);
             break;
 
         default:
@@ -195,11 +221,13 @@ namespace Spark::Graphics
     }
 
     bool HybridRTManager::ExecuteSDFGI(RHI::IRHICommandList* cmd, const RTFrameParams& params,
-                                       RHI::IRHITexture* gbufferNormals, RHI::IRHITexture* gbufferDepth,
-                                       RHI::IRHITexture* gbufferAlbedo)
+                                       const DirectX::XMFLOAT4X4& inverseViewProj, RHI::IRHITexture* gbufferNormals,
+                                       RHI::IRHITexture* gbufferDepth, RHI::IRHITexture* gbufferAlbedo)
     {
         if (!m_sdfScene)
+        {
             return false;
+        }
 
         // Flush pending primitives to GPU
         FlushScene();
@@ -209,11 +237,8 @@ namespace Spark::Graphics
         uint32_t rtH = std::max(1u, params.height);
 
         // Build trace constants
-        DirectX::XMMATRIX viewProj = DirectX::XMMatrixMultiply(params.view, params.proj);
-        DirectX::XMMATRIX invViewProj = DirectX::XMMatrixInverse(nullptr, viewProj);
-
         SDFTraceConstants constants;
-        DirectX::XMStoreFloat4x4(&constants.invViewProj, invViewProj);
+        constants.invViewProj = inverseViewProj;
         constants.cameraPos = params.cameraPos;
         constants.maxDistance = qualityParams.maxDistance;
         constants.lightDir = params.lightDir;

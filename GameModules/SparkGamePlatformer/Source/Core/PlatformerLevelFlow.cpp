@@ -26,11 +26,11 @@ namespace Platformer
         constexpr float PlatformMeshHeight = 1.0f;
         constexpr float SpringPadCapHeight = 0.58f;
         constexpr float GoalFlagBackInset = 0.6f; ///< Flag stands this far inside the goal platform's back edge
-        constexpr float MainCameraOffsetX = 6.0f;
-        constexpr float MainCameraOffsetY = 5.0f;
-        constexpr float MainCameraOffsetZ = -16.0f;
-        constexpr float MainCameraPitchDegrees = 12.0f;
-        constexpr float MainCameraFovDegrees = 60.0f;
+        constexpr float MainCameraOffsetX = 8.0f;
+        constexpr float MainCameraOffsetY = 7.5f;
+        constexpr float MainCameraOffsetZ = -23.0f;
+        constexpr float MainCameraPitchDegrees = 15.0f;
+        constexpr float MainCameraFovDegrees = 54.0f;
         constexpr float MainCameraNearPlane = 0.1f;
         constexpr float MainCameraFarPlane = 500.0f;
 
@@ -75,7 +75,9 @@ namespace Platformer
     bool PlatformerLevelFlow::StartLevel(uint32_t index)
     {
         if (!m_level.LoadLevel(index))
+        {
             return false;
+        }
 
         PlaceLevelKit();
 
@@ -92,7 +94,10 @@ namespace Platformer
     {
         LevelFrameResult result{};
         if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return result;
+        }
+        deltaTime = std::min(deltaTime, 0.25f);
 
         m_level.Update(deltaTime);
         m_player.Update(deltaTime);
@@ -151,7 +156,10 @@ namespace Platformer
     void PlatformerLevelFlow::StepFixed(float fixedDeltaTime)
     {
         if (!std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f)
+        {
             return;
+        }
+        fixedDeltaTime = std::min(fixedDeltaTime, 0.25f);
 
         m_level.StepPlatforms(fixedDeltaTime);
         SyncLevelKit();
@@ -168,7 +176,7 @@ namespace Platformer
     {
         RemoveLevelKit();
         Spark::ITemplateSceneService* service = SceneService(m_level);
-        if (!service)
+        if (!service || !m_level.GetContext() || m_level.GetContext()->IsHeadless())
         {
             return; // No scene service (headless tests): the level plays without meshes.
         }
@@ -197,7 +205,7 @@ namespace Platformer
                                                    MainCameraFovDegrees, MainCameraNearPlane, MainCameraFarPlane);
 
         const std::vector<PlatformCollider>& colliders = m_level.GetActiveColliders();
-        m_kitEntities.reserve(colliders.size() + 1);
+        m_kitEntities.reserve(colliders.size() + 14 + m_checkpoints.GetCheckpoints().size());
         for (const PlatformCollider& collider : colliders)
         {
             const bool springPad = collider.type == PlatformType::Bouncy;
@@ -207,6 +215,47 @@ namespace Platformer
                                                   : "Assets/Models/Platformer/Kit/floating_platform.obj",
                                         PlatformKitTransform(collider));
             m_kitEntities.push_back(entity);
+            if (entity != Spark::InvalidTemplateEntity)
+            {
+                service->SetEntityColorTint(session, entity,
+                                            springPad ? Spark::TemplateColorRgba{1, 0.63f, 0.38f, 1}
+                                                      : Spark::TemplateColorRgba{0.77f, 1, 0.66f, 1});
+            }
+        }
+
+        // Main-thread presentation owned by this scene session. Keep scenery after collider meshes because
+        // SyncLevelKit addresses the first colliders.size() entries directly. These props have no gameplay collision.
+        for (int island = 0; island < 5; ++island)
+        {
+            const float step = static_cast<float>(island);
+            const float x = spawn.x + 4.0f + step * 5.3f;
+            const float y = spawn.y + 2.0f + step * 1.6f;
+            const float z = spawn.z + 8.0f + static_cast<float>(island % 2) * 3.5f;
+            m_kitEntities.push_back(service->CreateMeshProp(session, "Platformer_SkyIsland",
+                                                            "Assets/Models/Platformer/Kit/floating_platform.obj",
+                                                            {x, y, z, 0, step * 12.0f, 0, 1.05f, 1.8f, 1.05f}));
+            m_kitEntities.push_back(service->CreateMeshProp(session, "Platformer_SkyGem",
+                                                            "Assets/Models/Platformer/Kit/gem.obj",
+                                                            {x, y + 2.3f, z, 0, step * 30.0f, 0, 1.8f, 1.8f, 1.8f}));
+            if (m_kitEntities.back() != Spark::InvalidTemplateEntity)
+            {
+                service->SetEntityColorTint(session, m_kitEntities.back(), {0.44f, 0.94f, 1, 1});
+            }
+            if (island == 1 || island == 3)
+            {
+                m_kitEntities.push_back(service->CreateMeshProp(session, "Platformer_SkySpring",
+                                                                "Assets/Models/Platformer/Kit/spring_pad.obj",
+                                                                {x + 0.7f, y + 1.8f, z, 0, 0, 0, 1.2f, 1.2f, 1.2f}));
+            }
+        }
+        for (const CheckpointData& checkpoint : m_checkpoints.GetCheckpoints())
+        {
+            if (checkpoint.levelIndex == m_level.GetCurrentLevelIndex())
+            {
+                m_kitEntities.push_back(service->CreateMeshProp(
+                    session, "Platformer_CheckpointBeacon", "Assets/Models/Platformer/Kit/checkpoint_beacon.obj",
+                    {checkpoint.posX, checkpoint.posY, checkpoint.posZ + 1.0f, 0, 0, 0, 1, 1, 1}));
+            }
         }
 
         // Every level's last platform is its goal platform, centred on the goal point
@@ -215,7 +264,9 @@ namespace Platformer
         if (!colliders.empty())
         {
             const PlatformCollider& goal = colliders.back();
-            const Spark::TemplateTransform goalTransform{(goal.minX + goal.maxX) * 0.5f,
+            const float centre = (goal.minX + goal.maxX) * 0.5f;
+            const float archScale = (std::min)(1.0f, (goal.maxX - goal.minX) / 4.5f);
+            const Spark::TemplateTransform goalTransform{centre - 1.23f * archScale,
                                                          goal.maxY,
                                                          goal.maxZ - GoalFlagBackInset,
                                                          0.0f,
@@ -227,6 +278,9 @@ namespace Platformer
             const Spark::TemplateEntityId entity = service->CreateMeshProp(
                 session, "Platformer_GoalFlag", "Assets/Models/Platformer/Kit/goal_flag.obj", goalTransform);
             m_kitEntities.push_back(entity);
+            m_kitEntities.push_back(service->CreateMeshProp(
+                session, "Platformer_GoalArch", "Assets/Models/Platformer/Kit/goal_arch.obj",
+                {centre, goal.maxY, goal.maxZ - GoalFlagBackInset - 0.93f, 0, 180, 0, archScale, 1, archScale}));
         }
     }
 

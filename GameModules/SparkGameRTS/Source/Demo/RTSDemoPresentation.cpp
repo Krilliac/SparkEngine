@@ -44,6 +44,7 @@ namespace RTS
             KIT_SELECTION_MARKER = 3,
             KIT_UNIT_BODY = 4,
             KIT_GROUND = 5,
+            KIT_BASE_DECK = 6,
         };
 
         Spark::TemplateTransform AtCell(float x, float y, float yaw = 0.0f)
@@ -440,7 +441,8 @@ namespace RTS
         for (const auto id : m_commands->GetSelection())
         {
             const auto* unit = m_units->GetUnit(id);
-            if (unit && unit->health > 0.0f && unit->state != RTSUnitState::Dead)
+            if (unit && unit->health > 0.0f && unit->state != RTSUnitState::Dead && std::isfinite(unit->posX) &&
+                std::isfinite(unit->posY))
             {
                 x += unit->posX;
                 z += unit->posY;
@@ -449,8 +451,8 @@ namespace RTS
                           AtCell(unit->posX, unit->posY));
             }
         }
-        const float focusX = (count > 0 ? x / count : 23.5f) * METERS_PER_CELL;
-        const float focusZ = (count > 0 ? z / count : 18.5f) * METERS_PER_CELL;
+        const float focusX = (count > 0 && std::isfinite(x) ? x / count : 23.5f) * METERS_PER_CELL;
+        const float focusZ = (count > 0 && std::isfinite(z) ? z / count : 18.5f) * METERS_PER_CELL;
         const Spark::TemplateTransform view{focusX - 18.0f, 46.0f, focusZ - 42.0f, 45.2f, 23.2f, 0, 1, 1, 1};
         if (!scene.HasCamera(m_session, m_camera) || !scene.SetTransform(m_session, m_camera, view))
         {
@@ -487,7 +489,7 @@ namespace RTS
     void RTSDemoPresentation::SyncKitProps()
     {
         auto* scene = m_context ? m_context->GetTemplateSceneService() : nullptr;
-        if (!scene || !m_units || !m_buildings || !m_resources || !m_commands)
+        if (!scene || m_context->IsHeadless() || !m_units || !m_buildings || !m_resources || !m_commands)
         {
             return;
         }
@@ -521,10 +523,18 @@ namespace RTS
                 const auto pose = AtCell(building->posX, building->posY, yaw);
                 if (building->type == RTSBuildingType::CommandCenter)
                 {
+                    const auto structureTint = FactionTint(faction);
                     StageProp(*scene, KIT_STRUCTURE, id,
                               player ? "Assets/Models/RTS/Kit/command_center.obj"
                                      : "Assets/Models/RTS/Kit/command_center_crimson.obj",
-                              pose);
+                              pose, &structureTint);
+                    auto deck = AtCell(building->posX, building->posY);
+                    deck.posY = -0.015f;
+                    deck.scaleX = 25.0f;
+                    deck.scaleY = 0.02f;
+                    deck.scaleZ = 21.0f;
+                    constexpr Spark::TemplateColorRgba deckTint{0.30f, 0.34f, 0.38f, 1.0f};
+                    StageProp(*scene, KIT_BASE_DECK, id, "__spark_primitive_Cube.obj", deck, &deckTint);
                 }
                 else if (building->type == RTSBuildingType::Barracks)
                 {
@@ -536,6 +546,15 @@ namespace RTS
                               player ? "Assets/Models/RTS/Kit/rally_flag.obj"
                                      : "Assets/Models/RTS/Kit/rally_flag_crimson.obj",
                               AtCell(building->posX + 2.0f, building->posY + 2.0f, yaw));
+                }
+                else
+                {
+                    // Additional structures appear only when placed by the simulation.
+                    const auto structureTint = FactionTint(faction);
+                    StageProp(*scene, KIT_STRUCTURE, id,
+                              building->type == RTSBuildingType::Turret ? "Assets/Models/RTS/Kit/defense_turret.obj"
+                                                                        : "Assets/Models/RTS/Kit/refinery.obj",
+                              pose, &structureTint);
                 }
             }
 
@@ -562,8 +581,9 @@ namespace RTS
         {
             if (node.remaining > 0)
             {
+                constexpr Spark::TemplateColorRgba oreTint{0.42f, 0.92f, 1.0f, 1.0f};
                 StageProp(*scene, KIT_RESOURCE_NODE, id, "Assets/Models/RTS/Kit/resource_node.obj",
-                          AtCell(node.posX, node.posY));
+                          AtCell(node.posX, node.posY), &oreTint);
             }
         }
 

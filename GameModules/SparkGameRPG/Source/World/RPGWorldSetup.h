@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -96,6 +97,9 @@ namespace RPG
         Spark::IEngineContext* m_context{nullptr};
         std::vector<RPGAreaInfo> m_areas;
         ::World* m_showcaseWorld{nullptr};
+        std::shared_ptr<bool> m_showcaseWorldAlive;
+        uint64_t m_showcaseNonce{0};
+        bool m_ownsCamera{false};
         std::vector<uint32_t> m_showcaseEntities;
         uint32_t m_showcaseCameraEntity{UINT32_MAX};
         uint32_t m_showcaseGroundEntity{UINT32_MAX};

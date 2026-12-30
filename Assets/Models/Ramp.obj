@@ -1,4 +1,4 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib Ramp.mtl
 g Ramp_Ramp_mesh
@@ -18,9 +18,11 @@ g Ramp_M_orange
 usemtl M_orange
 f 2//1 3//1 1//1
 f 4//2 5//2 3//2
-f 5//3 2//3 1//3
 f 1//4 3//4 5//4
 f 2//5 6//5 4//5
 f 2//1 4//1 3//1
 f 4//2 6//2 5//2
+g Ramp_M_gunmetal
+usemtl M_gunmetal
+f 5//3 2//3 1//3
 f 5//3 6//3 2//3

@@ -25,73 +25,73 @@
       "path": "Models/checkpoint.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "092ac95085dea2274c2a8a9dafd69e14ae61f2418ab2c8f8a406ef30a61c02d7"
+      "sha256": "e930c23e969c3edb2a033ff89eaf58247d970d1c81b4abe0c5ff94df2c6cc8e6"
     },
     {
       "path": "Models/checkpoint.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "e83894709c80e28b1bb85687d91bc39f8da928bc3770d551315cb3c1f1bfa1c6"
+      "sha256": "960320b3c1a504c0812e2bdfc11cca6416a5765008daf81e8951694357c323bc"
     },
     {
       "path": "Models/coin.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "757c925ef9b492626a43cb15b9627eab140c761c566f1a729e6f43928bbb6546"
+      "sha256": "be0e47b7dbbbba4db41f19cff5a3af175d76bee5c7b2b76d27359fb0965f434b"
     },
     {
       "path": "Models/coin.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "d3d785dce66b8ef0550150eef723f891f5aebc1328f43141c0d82a36bf6da2e4"
+      "sha256": "872502e2bc7d89ffa7e2682a2fff865239b4268b0ef320d4eaa9c6634dc37a44"
     },
     {
       "path": "Models/finish_gate.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "fb8cd4da4c3754eebfa24f1c723494ee1c2e1a01e6481e3a3471cd1ad2505da7"
+      "sha256": "fe7c0b1d116cd26ff640a6a765885f52c78628cbb37a20de13e8852a6e26b9e6"
     },
     {
       "path": "Models/finish_gate.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "1673bf492034f12ba3201305abd4eec9fa7a38dcd2a17ff3ce81b5b10975e99b"
+      "sha256": "fededa2eab034909973d290c3bee3575f9070c5eaad9248ef2f733e75e7632a8"
     },
     {
       "path": "Models/platform_straight.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "5bd1f80b1c22c2df6c671323f997e7b01a0b5c1eeb5a8f80e7e285d3e6215d4f"
+      "sha256": "12c55400a165e26284456b4f565c4152f30882bcf745c87d38a03fb43e709eb4"
     },
     {
       "path": "Models/platform_straight.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "c05340c005e54b776b0e020a90661b0b527266d92eb3db1106a5c7bb9934aee6"
+      "sha256": "ef8a67e8e7ced69e0bfc188c7d05e288fb419e3a0f689a5ca0ab4af68417127c"
     },
     {
       "path": "Models/runner.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "e34751037a25951805bf478827d702e88a1fbb93880524d86b6bdb8de5e78577"
+      "sha256": "fabf8c879eb8cc60fe06da8f541f4f0fb2d43dfb4f47ad37cadb13ad8aa46011"
     },
     {
       "path": "Models/runner.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "2fddb66afe5807fed620dbb6bee4c13b7cfc72e173cb774afef094d206ca7a15"
+      "sha256": "5e20c5ee1aa18b7026ba01032bd1f764cd7adee0dd583988ddcdde11895d8658"
     },
     {
       "path": "Models/spike_hazard.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "4c81ef96a50f21339c36a78c5375e14898eeb7cff9c9dae87d0629cb39d9689a"
+      "sha256": "cf7ef4d83d901061e1d54bdc305da5d7ab7151a5d882bfce37f362833472034f"
     },
     {
       "path": "Models/spike_hazard.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "a8fc38e8f551dee88c8fd063ebdd217ef5cf58f1eaaa7dae4d2e38b18b22109f"
+      "sha256": "fbb609b880cc41b777f9a9e8fa6c74a998e7a035516ab5eb4f610e2a623bb83a"
     }
   ],
   "enginePrimitives": [

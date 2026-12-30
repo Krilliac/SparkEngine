@@ -5,61 +5,79 @@
   "references": [
     {
       "path": "Assets/Audio/Platformer/Music/boss_theme.wav",
-      "sha256": "a9900471e8d68262e22ca2dd2a1844bd60dc116565aa28e6906bcd8585031492",
+      "sha256": "574d692a382171d8b517730165ec843075244eeaed613ee741095cc2568d0b4c",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Platformer/Music/game_over.wav",
-      "sha256": "db0a9ba1c5fbf027914e657b27f60bb3374ac45228891d6b93d3823b9f8566a3",
+      "sha256": "3dd755df216f4fc3a2a71b6fc0bd952730e09abab4d3f37ea26da13916a9e24e",
       "kind": "music stinger (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Platformer/Music/victory_jingle.wav",
-      "sha256": "18c841f60feb4c65dc816691b5fa0d2a2a91fddd3ef51fe7b1794959bf2d7127",
+      "sha256": "19e15d1282fcd58101a5c72692944fd9fc09badecc268517958d27eac23c86be",
       "kind": "music stinger (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Platformer/Music/world_1_theme.wav",
-      "sha256": "606b0b90442b58af9a4a910887d2b383d0e545fdfdf0f505ad04509a3260bf04",
+      "sha256": "ae5afba4a7b3a41c18b057f90d203be0e4d09087be8f59eaf19531d020b6dec4",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Platformer/Music/world_2_theme.wav",
-      "sha256": "b467102729977188688ca7ec60cbead55c55d97e46fe3fe0eda98fb690908f76",
+      "sha256": "795eb0db1a663f0fd24b4a5751741fa323542c804d7346ec34aea37f827d3291",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
+      "path": "Assets/Models/Platformer/Kit/checkpoint_beacon.obj",
+      "sha256": "b6d607455a1263b0665918a384ca3c45f80bb07f2e9b63e2c6c1ad42032b8084",
+      "kind": "coin collectible prop mesh (OBJ + MTL)",
+      "provenanceRule": "platformer-blender-kit"
+    },
+    {
       "path": "Assets/Models/Platformer/Kit/coin.obj",
-      "sha256": "f7a5f18d42e68f727eccf37f77b57bbec1d0d65516830bf4907dcb0f1af1fd5b",
+      "sha256": "e2cbe44d3756b16d2f5ef55f07132ca5dcd7d6d56fd752750d53af21298d7ff3",
       "kind": "coin collectible prop mesh (OBJ + MTL)",
       "provenanceRule": "platformer-blender-kit"
     },
     {
       "path": "Assets/Models/Platformer/Kit/floating_platform.obj",
-      "sha256": "e0e160888fc1c669f9b12803a17b2aa32602cacf85b16ff9b218de33befeaa07",
+      "sha256": "54bde2c201c547d09109700a4fcd0d980d0c87ac8a91137be3f9ac11c661b4b8",
       "kind": "level platform prop mesh (OBJ + MTL)",
       "provenanceRule": "platformer-blender-kit"
     },
     {
+      "path": "Assets/Models/Platformer/Kit/gem.obj",
+      "sha256": "6e6d1a7479840b1a2826e6ec32dd5002426f0237f3676c1e2e2ce3a6eddb284f",
+      "kind": "coin collectible prop mesh (OBJ + MTL)",
+      "provenanceRule": "platformer-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Platformer/Kit/goal_arch.obj",
+      "sha256": "b900ddd451f14b8ee5ab1946b4909e56fa37eef4eb9afab0dcde1395c917267a",
+      "kind": "coin collectible prop mesh (OBJ + MTL)",
+      "provenanceRule": "platformer-blender-kit"
+    },
+    {
       "path": "Assets/Models/Platformer/Kit/goal_flag.obj",
-      "sha256": "dce87c34bf4efdc09a81203fa8e331621c7a5b0a8c632dfc6ef36fc686238192",
+      "sha256": "f84d8df6c0d1b2ec89d53a7af95e3f886a1473fb6e184b7a827d3db0fdcd4d09",
       "kind": "level goal prop mesh (OBJ + MTL)",
       "provenanceRule": "platformer-blender-kit"
     },
     {
       "path": "Assets/Models/Platformer/Kit/spike_hazard.obj",
-      "sha256": "e5a018a249dfb819373c26d745c9a67a84a4feb9e16da02f59ddf35fa0bd882c",
+      "sha256": "172220308de5b712bd19bbfdd1efd57266358fe237087cf07558aabb8ef4f93f",
       "kind": "spike pit hazard tile mesh (OBJ + MTL)",
       "provenanceRule": "platformer-blender-kit"
     },
     {
       "path": "Assets/Models/Platformer/Kit/spring_pad.obj",
-      "sha256": "8a025fd8ae3a9fb09f23a0bbc5260db203adaee57e1cd4bcff0a29e182ae514b",
+      "sha256": "4a4239e9dddee0087bfd68dbdd3c0a78f95b13b0b3a80a0392cde9fa823c31df",
       "kind": "bouncy platform prop mesh (OBJ + MTL)",
       "provenanceRule": "platformer-blender-kit"
     }

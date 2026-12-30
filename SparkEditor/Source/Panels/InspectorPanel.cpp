@@ -28,6 +28,7 @@
 #include <iostream>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #include <optional>
 #include <utility>
 
@@ -49,6 +50,7 @@ namespace SparkEditor
     void InspectorPanel::ResetForWorldChange()
     {
         m_pendingWorldEdit.Discard();
+        m_resetEntity = entt::null;
         m_worldRenderedEntity = entt::null;
         m_showWorldAddComponentMenu = false;
         m_showAddComponentMenu = false;
@@ -1368,6 +1370,41 @@ namespace SparkEditor
         }
     } // namespace
 
+    void InspectorPanel::ResetLocalTransform(::World& world, ::EntityID entity)
+    {
+        FlushPendingWorldEdit();
+        m_resetRecorded = false;
+        const std::string before = m_editorUI ? m_editorUI->CaptureDocumentSnapshot() : std::string{};
+        if (before.empty() || !world.GetRegistry().valid(entity))
+        {
+            return;
+        }
+        auto* transform = world.GetComponent<::Transform>(entity);
+        if (!transform)
+        {
+            return;
+        }
+        // Reset local fields only. Replacing the component would sever parent and child links.
+        const auto position = transform->position;
+        const auto rotation = transform->rotation;
+        const auto scale = transform->scale;
+        const ::Transform defaults{};
+        transform->position = defaults.position;
+        transform->rotation = defaults.rotation;
+        transform->scale = defaults.scale;
+        m_resetRecorded = m_editorUI->RecordAppliedDocumentMutation(before, "Reset local transform");
+        // Recording can replace the registry. Never retain a component pointer across it.
+        if (!m_resetRecorded && world.GetRegistry().valid(entity))
+        {
+            if (auto* current = world.GetComponent<::Transform>(entity))
+            {
+                current->position = position;
+                current->rotation = rotation;
+                current->scale = scale;
+            }
+        }
+    }
+
     void InspectorPanel::RenderWorldBackedInspector(::World* world, ::EntityID entity)
     {
         namespace Ui = Spark::Ui;
@@ -1381,11 +1418,14 @@ namespace SparkEditor
         auto& factory = Spark::ComponentFactory::Get();
         auto& typeRegistry = Spark::TypeRegistry::Get();
 
+        const auto names = factory.GetRegisteredNames();
         std::size_t attachedCount = 0;
-        for (const std::string& type : factory.GetRegisteredNames())
+        for (const std::string& type : names)
         {
             if (factory.HasComponent(type, world, rawEntity))
+            {
                 ++attachedCount;
+            }
         }
 
         // Elevated Entity Identity Card
@@ -1420,18 +1460,38 @@ namespace SparkEditor
             ImGui::SetCursorScreenPos(ImVec2(textX, cardMin.y + Ui::Px(30.0f)));
             {
                 const Ui::ScopedFont mono(Ui::FontRole::MonoSmall);
-                Ui::TextRole(Ui::Role::TextSecondary, "Entity #%u  |  %zu %s", rawEntity, attachedCount,
-                             attachedCount == 1 ? "component" : "components");
+                Ui::TextRole(Ui::Role::TextSecondary, "Entity #%u", rawEntity);
+                ImGui::SameLine();
+                char count[48]{};
+                std::snprintf(count, sizeof(count), "%zu %s", attachedCount,
+                              attachedCount == 1 ? "component" : "components");
+                Ui::Badge(count, Ui::Status::Info);
             }
             ImGui::SetCursorScreenPos(ImVec2(cardMin.x, cardMax.y + Ui::Px(8.0f)));
         }
 
-        for (const std::string& type : factory.GetRegisteredNames())
+        Ui::ClearableSearchField("##AttachedComponents", m_attachedFilter, sizeof(m_attachedFilter),
+                                 "Filter attached components");
+        bool anyVisible = false;
+        for (const std::string& type : names)
         {
-            if (!factory.HasComponent(type, world, rawEntity))
+            if (!Ui::ContainsIgnoreCase(type, m_attachedFilter) || !factory.HasComponent(type, world, rawEntity))
+            {
                 continue;
-
+            }
+            anyVisible = true;
             ImGui::PushID(type.c_str());
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, Ui::Px(Ui::ActiveTokens().metrics.rCard));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Ui::Px2(6.0f, 5.0f));
+            const bool visible = ImGui::BeginChild("##ComponentCard", ImVec2(0, 0),
+                                                   ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders);
+            ImGui::PopStyleVar(2);
+            if (!visible)
+            {
+                ImGui::EndChild();
+                ImGui::PopID();
+                continue;
+            }
             const bool canRemove = (type != "NameComponent" && type != "Transform");
             const bool sectionOpen = Spark::Ui::SectionHeader(type.c_str(), ComponentIconForType(type), true);
             bool requestRemove = false;
@@ -1502,6 +1562,30 @@ namespace SparkEditor
                         }
                     }
 
+                    if (type == "Transform")
+                    {
+                        if (Ui::SecondaryButton("Reset local transform"))
+                        {
+                            ResetLocalTransform(*world, entity);
+                            // Commit restores the registry synchronously and clears per-entity feedback.
+                            m_resetEntity = entity;
+                            m_resetUntil = ImGui::GetTime() + 3.0;
+                        }
+                        if (m_resetEntity == entity && ImGui::GetTime() < m_resetUntil)
+                        {
+                            if (m_resetRecorded)
+                            {
+                                Ui::StatusText(Ui::Status::Success, "Transform reset");
+                                ImGui::SameLine();
+                                Ui::KeyHint("Ctrl+Z");
+                            }
+                            else
+                            {
+                                Ui::StatusText(Ui::Status::Info, "No changes recorded");
+                            }
+                        }
+                    }
+
                     if (canRemove)
                     {
                         ImGui::Dummy(Spark::Ui::Px2(0.0f, 3.0f));
@@ -1528,18 +1612,25 @@ namespace SparkEditor
                 }
             }
 
+            ImGui::EndChild();
             if (requestRemove)
             {
                 FlushPendingWorldEdit();
                 const std::string removeBefore = m_editorUI ? m_editorUI->CaptureDocumentSnapshot() : std::string{};
                 if (factory.RemoveComponent(type, world, rawEntity) && m_editorUI)
+                {
                     m_editorUI->RecordAppliedDocumentMutation(removeBefore, "Remove " + type);
+                }
                 ImGui::PopID();
                 continue;
             }
             ImGui::PopID();
         }
 
+        if (!anyVisible && m_attachedFilter[0] != '\0')
+        {
+            Ui::SecondaryText("No attached components match this filter.");
+        }
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
@@ -1567,13 +1658,9 @@ namespace SparkEditor
         ImGui::SetNextWindowSize(Spark::Ui::Px2(280.0f, 320.0f), ImGuiCond_Appearing);
         if (ImGui::BeginPopup("WorldAddComponentMenu"))
         {
-            Spark::Ui::SearchField("##WorldCompFilter", m_worldComponentFilter, sizeof(m_worldComponentFilter),
-                                   "Filter components...");
+            Spark::Ui::ClearableSearchField("##WorldCompFilter", m_worldComponentFilter, sizeof(m_worldComponentFilter),
+                                            "Filter components...");
             ImGui::Separator();
-
-            std::string needle(m_worldComponentFilter);
-            std::transform(needle.begin(), needle.end(), needle.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
             auto& factory = Spark::ComponentFactory::Get();
             const uint32_t rawEntity = static_cast<uint32_t>(entity);
@@ -1585,13 +1672,9 @@ namespace SparkEditor
             {
                 for (const std::string& type : names)
                 {
-                    if (!needle.empty())
+                    if (!Spark::Ui::ContainsIgnoreCase(type, m_worldComponentFilter))
                     {
-                        std::string hay = type;
-                        std::transform(hay.begin(), hay.end(), hay.begin(),
-                                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                        if (hay.find(needle) == std::string::npos)
-                            continue;
+                        continue;
                     }
                     bool has = factory.HasComponent(type, world, rawEntity);
                     const std::string itemLabel = std::string(ComponentIconForType(type)) + "  " + type;

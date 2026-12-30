@@ -1,4 +1,4 @@
-"""Author the SparkGameOpenWorld "Open World Landmarks" kit with Blender 4.0.2; Spark Open License 1.0.
+"""Author the SparkGameOpenWorld "Open World Landmarks" kit with Blender 5.2.1 LTS; Spark Open License 1.0.
 
 Art direction (owner-approved): a weathered frontier of moss-stained stone and pine timber you can navigate
 by from a distance. Irregular stacked stone, broken silhouettes, tall vertical landmarks. Every MTL diffuse
@@ -50,6 +50,23 @@ SMALL_BEVEL = 0.02    # slender members, caps and moss mats
 LOD_RATIO = 0.36      # LOD1 must stay at or under 40% of its source
 LOD_LIMIT = 0.40
 COLLISION_CAP = 200
+
+
+def ordered_sphere(kit, *args, **kwargs):
+    """Sort the pole fans produced in arbitrary order by Blender's UV sphere weld."""
+    obj = kit.sphere(*args, **kwargs)
+    # Decimate breaks equal-cost ties by edge order. Rebuild with explicit
+    # indices so both that order and the emitted normal stream are stable.
+    mesh = obj.data
+    vertices = [tuple(v.co) for v in mesh.vertices]
+    edges = sorted(tuple(sorted(e.vertices)) for e in mesh.edges)
+    faces = sorted(tuple(f.vertices) for f in mesh.polygons)
+    mesh.clear_geometry()
+    mesh.from_pydata(vertices, edges, faces)
+    for polygon in mesh.polygons:
+        polygon.use_smooth = len(polygon.vertices) == 4
+    mesh.update()
+    return obj
 
 
 def flat(obj):
@@ -126,16 +143,34 @@ def watchtower(kit):
         kit.box(f"Parapet {side}", board, (x, y, 4.7), "pine", bevel=SMALL_BEVEL)
         kit.box(f"Top rail {side}", rail, (x, y, 5.05), "pine", bevel=SMALL_BEVEL)
 
-    # Sunset-clay pyramid roof (4-sided frustum turned 45 degrees) and a pine finial topping out at 8.0 m.
-    chamfer(kit.cylinder("Roof", 2.62, 1.3, (0, 0, 7.05), "clay", segments=4, radius_top=0.2,
-                         rotation=(0, 0, math.pi / 4)), width=BEVEL)
-    chamfer(kit.cylinder("Finial", 0.07, 0.4, (0, 0, 7.8), "pine", segments=6))
+    # Deep-set fanlight, planked door and a collar of projecting stone merlons.
+    kit.arch("Fanlight", 0.41, 0.58, 0.25, (0, 1.57, 1.17), "stone_dressed", segments=9, leg_height=1.17)
+    for x in (-0.3, -0.1, 0.1, 0.3):
+        kit.box("Door boards", (0.18, 0.055, 1.42), (x, 1.575, 0.72), "pine")
+    for z in (0.34, 1.04):
+        kit.box("Hinge", (0.74, 0.06, 0.075), (0, 1.62, z), "clay")
+    for side in range(4):
+        a = side * math.pi / 2
+        c, s = math.cos(a), math.sin(a)
+        for x in (-1.06, -0.36, 0.36, 1.06):
+            kit.box("Merlon", (0.38, 0.22, 0.42), (c*x - s*1.54, s*x + c*1.54, 5.09),
+                    "stone_dressed", rotation=(0, 0, a))
+        kit.box("Eave fascia", (3.48, 0.14, 0.21), (-s*1.65, c*1.65, 6.33), "pine", rotation=(0, 0, a))
+        kit.box("Arrow loop", (0.16, 0.19, 0.75), (-s*1.37, c*1.37, 3.21), "pine", rotation=(0, 0, a))
+    # Overlapping tiled hips leave a shadow line at each change in pitch.
+    roof = [(2.64, 6.36), (2.64, 6.46), (1.74, 6.81), (1.92, 6.83), (1.02, 7.19),
+            (1.17, 7.21), (0.21, 7.69)]
+    flat(kit.lathe("Tiled hips", roof, (0, 0, 0), "clay", segments=4, rotation=(0, 0, math.pi / 4)))
+    flat(kit.lathe("Finial", [(0.14, 7.6), (0.14, 7.76), (0.05, 7.82), (0.02, 8)], (0, 0, 0),
+                   "pine", segments=8))
+    kit.extrude("Swallowtail", [(0, 0), (1.24, -0.15), (0.9, 0.16), (1.4, 0.43), (0, 0.65)],
+                0.045, (1.51, 1.5, 5.45), "clay", rotation=(0, 0, -0.52))
     kit.export_asset("watchtower", triangle_budget=2800, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
 
 def bridge_segment(kit):
-    """6.0 x 2.4 m bridge segment: stacked-stone abutments, pine trestle, stringers, planks and clay-capped rails."""
+    """6.0 x 2.4 m bridge segment with an open segmental stone arch and pine decking."""
     rng = random.Random(4102)
     for side, sx in (("L", -1), ("R", 1)):
         kit.box(f"Abutment base {side}", (1.0, 2.4, 0.5), (sx * 2.5, 0, 0.25), "stone", bevel=BEVEL)
@@ -145,24 +180,30 @@ def bridge_segment(kit):
         moss(kit, rng, f"Abutment moss {side}", (0.8, 0.6, 0.1), (sx * 2.45, -0.6 * sx, 0.05), yaw=0.2)
     moss(kit, rng, "Coping moss", (0.36, 0.7, 0.05), (-2.62, 0.55, 0.52), yaw=0.05)
 
-    # Mid-span pine trestle on a stone footing.
-    kit.box("Trestle footing", (0.5, 2.0, 0.2), (0, 0, 0.1), "stone", bevel=BEVEL)
-    for side, y in (("L", -0.8), ("R", 0.8)):
-        kit.box(f"Trestle post {side}", (0.18, 0.18, 0.78), (0, y, 0.59), "pine", bevel=BEVEL)
-    kit.box("Trestle cross brace", (0.1, 1.8, 0.12), (0, 0, 0.59), "pine", bevel=SMALL_BEVEL,
-            rotation=(math.atan2(0.6, 1.6), 0, 0))
+    # The lower edge of each voussoir follows a shallow ellipse. Leave daylight
+    # between the blocks and project the key past both faces of the span.
+    for i in range(13):
+        a, b = (i + 0.025) * math.pi / 13, (i + 0.975) * math.pi / 13
+        profile = [(2.03 * math.cos(t), 0.08 + 0.78 * math.sin(t)) for t in (a, b)]
+        profile += [(2.25 * math.cos(t), 1.18) for t in (b, a)]
+        kit.extrude(f"Span {i}", profile, 2.38 if i == 6 else rng.uniform(2.08, 2.22),
+                    (0, 0, 0), "clay" if i == 6 else "stone_dressed" if i % 2 else "stone")
 
     for side, y in (("L", -0.8), ("R", 0.8)):
         kit.box(f"Stringer {side}", (5.9, 0.2, 0.26), (0, y, 1.11), "pine", bevel=BEVEL)
     for index in range(12):  # 12 x 0.5 m planks span exactly 6.0 m
         x = -2.75 + 0.5 * index
         kit.box(f"Plank {index + 1:02d}", (0.46, 2.2, 0.08), (x, rng.uniform(-0.03, 0.03), 1.28 + rng.uniform(-0.01, 0.01)),
-                "pine", bevel=SMALL_BEVEL, rotation=(0, 0, rng.uniform(-0.02, 0.02)))
+                "pine", bevel=0.012, rotation=(0, 0, rng.uniform(-0.02, 0.02)))
 
     for side, y in (("L", -1.1), ("R", 1.1)):
         for index, x in enumerate((-2.6, 0.0, 2.6)):
             kit.box(f"Rail post {side}{index + 1}", (0.14, 0.14, 1.0), (x, y, 1.82), "pine", bevel=BEVEL)
-            kit.box(f"Post cap {side}{index + 1}", (0.2, 0.2, 0.08), (x, y, 2.36), "clay", bevel=SMALL_BEVEL)
+            flat(kit.lathe("Coped post", [(0.13, 0), (0.13, 0.05), (0.055, 0.08)], (x, y, 2.32), "clay",
+                           segments=4, rotation=(0, 0, math.pi / 4)))
+        for index in range(8):
+            kit.box("Lattice", (0.08, 0.07, 0.74), (-2.275 + index * 0.65, y, 1.75),
+                    "pine", rotation=(0, (-1)**index * 0.92, 0))
         kit.box(f"Top rail {side}", (5.34, 0.1, 0.1), (0, y, 2.22), "pine", bevel=SMALL_BEVEL)
         kit.box(f"Mid rail {side}", (5.34, 0.08, 0.08), (0, y, 1.8), "pine", bevel=SMALL_BEVEL)
     kit.export_asset("bridge_segment", triangle_budget=2000, lod_ratio=LOD_RATIO, collision="box",
@@ -219,8 +260,120 @@ def ruined_arch(kit):
                                               ((2.2, 0.9, (0.5, 0.42, 0.36), 0.9)))):
         kit.box(f"Fallen block {index + 1}", size, (x, y, size[2] / 2), "stone", bevel=BEVEL, rotation=(0, 0, yaw))
     moss(kit, rng, "Fallen moss", (0.4, 0.3, 0.05), (-0.55, 1.05, 0.42), yaw=0.5)
+    for side in (-1, 1):
+        for i in (0, 1, 2):
+            kit.extrude("Chisel cut", [(-0.19, 0), (0, 0.22), (0.19, 0), (0.19, -0.13),
+                                       (0, 0.08), (-0.19, -0.13)], 0.08,
+                        (side * 1.5, 0.49, 0.74 + 0.64 * i), "clay")
+    flat(kit.ring("Sun seal", 0.25, 0.16, 0.08, (0, 0.525, 3.99), "pine", segments=12,
+                  rotation=(math.pi / 2, 0, 0)))
     kit.export_asset("ruined_arch", triangle_budget=1800, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
+
+
+def sun_needle(kit):
+    """An old solstice instrument. The negative space in the fork frames a suspended sun."""
+    rng = random.Random(4104)
+    for i, (radius, z, h) in enumerate(((1.18, 0, 0.22), (1, 0.22, 0.23), (0.81, 0.45, 0.32))):
+        flat(kit.lathe("Octagonal stair", [(radius, 0), (radius, h-0.055), (radius-0.06, h)],
+                       (0, 0, z), "stone" if i % 2 else "stone_dressed", segments=8))
+    for side in (-1, 1):
+        kit.extrude("Split spire", [(0.04*side, 0.7), (0.7*side, 0.7), (0.56*side, 3.1),
+                                    (0.98*side, 4.14), (0.78*side, 5.14), (0.67*side, 4.04),
+                                    (0.04*side, 3.22)], 0.72, (0, 0, 0), "stone", bevel=0.045)
+        for face in (-1, 1):
+            for step in range(5):
+                kit.box("Solar script", (0.35, 0.05, 0.082), (side*0.204, face*0.37, 1.16+step*0.37),
+                        "clay" if step % 2 else "pine", rotation=(0, side*0.73, 0))
+    flat(kit.torus("Armillary", 0.65, 0.08, (0, 0, 4.08), "clay", 16, 6, (math.pi / 2, 0, 0)))
+    flat(kit.ring("Inner dial", 0.46, 0.41, 0.14, (0, 0, 4.08), "pine", segments=16,
+                  rotation=(math.pi / 2, 0, 0)))
+    flat(ordered_sphere(kit, "Amber sun", 0.3, (0, 0, 4.08), "clay", segments=10, ring_count=6))
+    for i in range(4):
+        a = i * math.pi / 2
+        kit.box("Gnomon", (0.46, 0.07, 0.07), (0.42*math.cos(a), 0, 4.08 + 0.42*math.sin(a)),
+                "stone_dressed", rotation=(0, -a, 0))
+        moss(kit, rng, "Lichen", (0.58, 0.32, 0.08), (0.73*math.cos(a), 0.73*math.sin(a), 0.45))
+    kit.export_asset("sun_needle", triangle_budget=1600, lod_ratio=LOD_RATIO, collision_cap=COLLISION_CAP)
+
+
+def pathfinder_tent(kit):
+    """Split canvas flaps, two-colour fly, pegged ridge and a bedroll under the lee."""
+    rng = random.Random(4105)
+    for side in (-1, 1):
+        profile = [(side*x, z) for x, z in ((0, 2.24), (0.7, 1.32), (1.68, 0.1),
+                                            (1.57, 0.07), (0.66, 1.2), (0, 2.06))]
+        kit.extrude("Waxed canvas", profile, 3.4, (0, 0, 0), "clay")
+        for y in (-1.42, -0.05, 1.42):
+            kit.extrude("Fly reinforcement", profile, 0.14, (0, y, 0.026), "pine")
+        kit.extrude("Tie-back flap", [(side*x, z) for x, z in ((0, 2.13), (1.58, 0.06), (0.87, 0.04),
+                                                               (0.69, 0.62), (0.31, 1.6))],
+                    0.07, (0, 1.6, 0), "moss", bevel=0.014)
+        for y in (-1.54, 1.54):
+            kit.cylinder("Peg", 0.056, 0.34, (side*1.66, y, 0.17), "pine", segments=7)
+            kit.cylinder("Stay", 0.036, 2.66, (side*0.83, y, 1.19), "stone_dressed", segments=6,
+                         rotation=(0, -side*0.68, 0))
+        kit.cylinder("Ridge support", 0.055, 2.17, (0, side*1.35, 1.085), "pine", segments=8)
+    kit.extrude("Rear canvas", [(-1.6, 0.05), (1.6, 0.05), (0, 2.16)], 0.06, (0, -1.52, 0), "moss")
+    kit.cylinder("Ridge pole", 0.084, 3.87, (0, 0, 2.18), "pine", segments=8, rotation=(math.pi / 2, 0, 0))
+    kit.box("Woven groundsheet", (3.16, 3.22, 0.08), (0, 0, 0.04), "pine", bevel=SMALL_BEVEL)
+    kit.cylinder("Bedroll", 0.22, 1.34, (0.53, 0.62, 0.3), "stone_dressed", segments=10,
+                 rotation=(math.pi / 2, 0, 0))
+    for y in (0.22, 1.02):
+        kit.ring("Bedroll strap", 0.24, 0.2, 0.08, (0.53, y, 0.3), "pine", segments=10,
+                 rotation=(math.pi / 2, 0, 0))
+    for i in range(4):
+        stone(kit, rng, "Ballast", (0.36, 0.44, 0.24), (-1.66, i*0.62 - 1, 0.12), yaw=0.35)
+    kit.export_asset("pathfinder_tent", triangle_budget=1400, lod_ratio=LOD_RATIO, collision="box",
+                     collision_cap=COLLISION_CAP)
+
+
+def campfire(kit):
+    """Wind-blown shards of flame inside a stone hearth with a hanging field kettle."""
+    rng = random.Random(4106)
+    for i in range(11):
+        a = 2 * math.pi * i / 11
+        h = rng.uniform(0.22, 0.32)
+        kit.box("Fire stone", (0.28, 0.39, h), (0.77*math.cos(a), 0.77*math.sin(a), h/2),
+                "stone" if i % 3 else "stone_dressed", bevel=0.055, rotation=(0, 0, a + rng.uniform(-0.1, 0.1)))
+    for i in range(4):
+        a = i * math.pi / 2
+        kit.cylinder("Coal log", 0.11, 1.04, (0.21*math.cos(a), 0.21*math.sin(a), 0.12 + 0.18*(i % 2)),
+                     "pine", segments=7, rotation=(math.pi / 2, 0, a))
+    for i in range(7):
+        a = 2 * math.pi * i / 7
+        h = rng.uniform(0.37, 0.68)
+        kit.extrude("Flame", [(-0.15, 0), (-0.19, 0.24), (-0.08, 0.17), (0, h), (0.17, h*0.36), (0.12, 0)],
+                    0.14, (0.22*math.cos(a), 0.22*math.sin(a), 0.24), "clay", rotation=(0, -0.22, a))
+    for side in (-1, 1):
+        kit.cylinder("Spit post", 0.054, 1.61, (side*1.02, 0, 0.805), "pine", segments=7)
+    kit.cylinder("Crossbar", 0.046, 2.38, (0, 0, 1.48), "pine", segments=8, rotation=(0, math.pi / 2, 0))
+    flat(kit.lathe("Field kettle", [(0.18, 0.89), (0.32, 1.02), (0.29, 1.2), (0.24, 1.24), (0.31, 1.28)],
+                   (0, 0, 0), "pine", segments=12))
+    kit.arch("Bail", 0.26, 0.3, 0.035, (0, 0, 1.24), "stone_dressed", segments=10)
+    kit.export_asset("campfire", triangle_budget=1400, lod_ratio=LOD_RATIO, collision_cap=COLLISION_CAP)
+
+
+def high_pass(kit):
+    """Asymmetric folded skyline assembled from contiguous buttresses and fractured talus."""
+    rng = random.Random(4107)
+    for i, h in enumerate((2.8, 4.5, 4.0, 6.6, 8.4, 7.8, 5.3, 4.8, 3.4)):
+        x, y = (i-4)*1.57, rng.uniform(-0.8, 0.8)
+        angle = rng.uniform(-0.55, 0.55)
+        # Shear each peak along its own local fault, keeping the base on the ground.
+        drift = rng.uniform(-0.26, 0.26)
+        for z, radius, height, mat in ((0, 2.42, h, "stone"), (0, 1.93, h*rng.uniform(0.28, 0.55), "moss"),
+                                       (h*0.72, 1.03, h*0.31, "stone_dressed")):
+            peak = flat(kit.lathe("Escarpment", [(radius, 0), (radius*0.76, height*0.48),
+                                                  (radius*0.09, height)], (x, y + (1.6 if mat == "moss" else 0), z),
+                                  mat, segments=5, rotation=(0, 0, angle)))
+            for vertex in peak.data.vertices:
+                vertex.co.x += drift * (vertex.co.z + z)
+                if 0 < vertex.co.z < 0.9 * height:
+                    vertex.co.z *= rng.uniform(0.68, 1.42)
+                    vertex.co.y *= rng.uniform(0.68, 1.3)
+            peak.data.update()
+    kit.export_asset("high_pass", triangle_budget=900, lod_ratio=LOD_RATIO, collision_cap=COLLISION_CAP)
 
 
 def check_lod_limits(kit):
@@ -237,10 +390,13 @@ def srgb_to_linear(channel):
 def render_preview(path):
     """Workbench preview of the kit side by side (after the .blend is saved; never written back to it)."""
     # The camera looks down -Y at the props' fronts, so +X is screen left: list them left to right.
-    offsets = {"watchtower": 6.2, "ruined_arch": 0.6, "bridge_segment": -5.6}
-    for name, offset in offsets.items():
+    offsets = {"watchtower": (6.3, 0), "ruined_arch": (0.5, -0.7), "bridge_segment": (-6.3, 1),
+               "sun_needle": (-3.0, -1), "pathfinder_tent": (3.2, 3.1), "campfire": (0.2, 4.3),
+               "high_pass": (-4, -11)}
+    for name, (x, y) in offsets.items():
         for obj in bpy.data.collections[name].objects:
-            obj.location.x += offset
+            obj.location.x += x
+            obj.location.y += y
     # Show the MTL colours as authored sRGB in the viewport shading.
     for mat in bpy.data.materials:
         mat.diffuse_color = (*(srgb_to_linear(c) for c in mat.diffuse_color[:3]), 1.0)
@@ -257,8 +413,8 @@ def render_preview(path):
     camera_data.lens = 35
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0.0, 19.0, 5.2)
-    camera.rotation_euler = (math.radians(83), 0.0, math.radians(180))
+    camera.location = (4.1, 21.0, 8.1)
+    camera.rotation_euler = (math.radians(77), 0.0, math.radians(170))
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -273,6 +429,7 @@ def render_preview(path):
     scene.display.render_aa = "8"
     scene.display_settings.display_device = "sRGB"
     scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 1.1
     shading = scene.display.shading
     shading.light = "STUDIO"
     shading.studiolight_rotate_z = 0.0
@@ -293,11 +450,16 @@ def main():
     args = spark_kit.parse_args()
     kit = spark_kit.Kit(args.repo, "SparkGameOpenWorld", __file__, PALETTE, short="OpenWorld")
     kit.blend_path = kit.art_dir / "openworld_kit.blend"
-    for build in (watchtower, bridge_segment, ruined_arch):
+    for build in (watchtower, bridge_segment, ruined_arch, sun_needle, pathfinder_tent, campfire, high_pass):
         build(kit)
     check_lod_limits(kit)
+    bpy.context.preferences.filepaths.file_preview_type = "NONE"
     kit.save_blend()
-    kit.write_provenance()
+    manifest = kit.write_provenance()
+    # Windows resolve() can select Tools/ from this checkout's mixed-case tools tree.
+    # Preserve the actual Git paths for case-sensitive validation on Linux.
+    if sys.platform == "win32":
+        manifest.write_bytes(manifest.read_bytes().replace(b'"Tools/blender/', b'"tools/blender/'))
     render_preview(kit.art_dir / "preview.png")
 
 

@@ -272,7 +272,7 @@ namespace Racing
     {
         RemoveTrackKit();
         auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (!world || m_currentTrack.waypoints.empty())
+        if (!world || m_context->IsHeadless() || m_currentTrack.waypoints.empty())
         {
             return;
         }
@@ -372,6 +372,45 @@ namespace Racing
                       kFaceTraffic);
                 place("Track_TyreStack_Right", "Assets/Models/Racing/Kit/tyre_stack.obj", cp.x, cp.z, 8.2f,
                       kFaceTraffic);
+                const TrackProjection projection = ProjectOntoTrack(cp.x, cp.z);
+                const TrackWaypoint& start = m_currentTrack.waypoints[projection.segment];
+                const TrackWaypoint& next = GetWaypoint(projection.segment + 1);
+                const float heading = std::atan2(next.x - start.x, next.z - start.z);
+                const float rightX = std::cos(heading);
+                const float rightZ = -std::sin(heading);
+                const float forwardX = std::sin(heading);
+                const float forwardZ = std::cos(heading);
+                const float ground = start.y + (next.y - start.y) * projection.t;
+                // Track-owned presentation, created only at track load and removed through RemoveTrackKit.
+                for (const float side : {-1.0f, 1.0f})
+                {
+                    addMesh("Track_Grandstand", "Assets/Models/Racing/Kit/grandstand.obj",
+                            {cp.x + side * 18.0f * rightX + 5.0f * forwardX, ground,
+                             cp.z + side * 18.0f * rightZ + 5.0f * forwardZ},
+                            {0.0f, heading * 57.2957795f + side * 90.0f, 0.0f}, {1.0f, 1.0f, 1.0f});
+                    for (int row = 0; row < 5; ++row)
+                    {
+                        const float along = static_cast<float>(row) * 1.2f - 2.4f;
+                        addMesh("Track_ApexTyreWall", "Assets/Models/Racing/Kit/tyre_stack.obj",
+                                {cp.x + side * 9.0f * rightX + along * forwardX, ground,
+                                 cp.z + side * 9.0f * rightZ + along * forwardZ},
+                                {0.0f, heading * 57.2957795f, 0.0f}, {1, 1, 1});
+                    }
+                }
+                addMesh("Track_PitApron", "__spark_primitive_Cube.obj",
+                        {cp.x + 11.8f * rightX + 15.4f * forwardX, ground - 0.065f,
+                         cp.z + 11.8f * rightZ + 15.4f * forwardZ},
+                        {0, heading * 57.2957795f, 0}, {5.6f, 0.12f, 20}, {0.29f, 0.33f, 0.38f, 1});
+                constexpr std::array<Spark::TemplateColorRgba, 3> pitLiveries{
+                    {{0.94f, 0.23f, 0.18f, 1}, {0.15f, 0.72f, 0.98f, 1}, {0.98f, 0.76f, 0.15f, 1}}};
+                for (size_t car = 0; car < pitLiveries.size(); ++car)
+                {
+                    const float along = 10.0f + static_cast<float>(car) * 5.4f;
+                    addMesh(
+                        "Track_PitDisplayCar", "Assets/Models/Racing/Kit/race_car.obj",
+                        {cp.x + 11.8f * rightX + along * forwardX, ground, cp.z + 11.8f * rightZ + along * forwardZ},
+                        {0.0f, heading * 57.2957795f, 0.0f}, {1, 1, 1}, pitLiveries[car]);
+                }
             }
             else
             {

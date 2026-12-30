@@ -1,4 +1,4 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib traveler_camp_firepit_lod1.mtl
 g ow_firepit_lod1_ring_Torus.027
@@ -900,7 +900,7 @@ f 98/44/93 106/53/99 107/54/100
 f 98/44/93 107/54/100 99/45/94
 f 99/45/94 100/46/95 92/28/89
 f 99/45/94 92/28/89 91/27/88
-g ow_firepit_lod1_logs_Cube.202
+g ow_firepit_lod1_logs_Cube.288
 v 0.289914 0.160000 -0.403051
 v 0.275772 0.180000 -0.417193
 v 0.304056 0.180000 -0.417193

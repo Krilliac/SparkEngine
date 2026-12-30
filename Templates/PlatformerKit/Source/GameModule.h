@@ -79,6 +79,9 @@ class PlatformerKitModule final : public Spark::IModule
         m_sprintInput = false;
         m_controlsLegendHeld = false;
         m_context = nullptr;
+        ResetAuthoredDefaults();
+        RestartLevel();
+        m_controlsLegendVisible = true;
     }
 
     bool SupportsHotReload() const override { return false; }
@@ -89,6 +92,9 @@ class PlatformerKitModule final : public Spark::IModule
         {
             return;
         }
+
+        // Bound simulation work after stalls; invalid frame times above advance nothing.
+        deltaTime = std::min(deltaTime, 0.25f);
 
         UpdateRuntimeInput();
         if (m_state.finished || m_state.lives == 0)
@@ -117,6 +123,11 @@ class PlatformerKitModule final : public Spark::IModule
 
     void OnResize(int width, int height) override
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);

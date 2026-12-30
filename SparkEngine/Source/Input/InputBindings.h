@@ -28,6 +28,7 @@
 #include <unordered_map>
 #include <vector>
 #include <functional>
+#include <memory>
 #include <cstdint>
 #include <utility>
 
@@ -212,7 +213,9 @@ namespace Spark
         std::unordered_map<std::string, InputBinding> m_bindings;
         std::vector<InputPreset> m_presets;
         AccessibilityFlags m_accessibilityFlags = AccessibilityFlags::None;
-        std::vector<std::function<void(const std::string&, const InputBinding&)>> m_bindingChangedCallbacks;
+        // Main-thread callable ownership remains stable across reentrant registration.
+        std::vector<std::shared_ptr<std::function<void(const std::string&, const InputBinding&)>>>
+            m_bindingChangedCallbacks;
     };
 
 } // namespace Spark

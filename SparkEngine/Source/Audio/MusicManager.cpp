@@ -161,8 +161,11 @@ namespace Spark::Audio
 
     void AudioBusMixer::SetBusSettings(AudioBus bus, const MixerBusSettings& settings)
     {
-        if (!std::isfinite(settings.volume) || !SetBusParent(bus, settings.parent))
+        if (!std::isfinite(settings.volume) || !std::isfinite(settings.lowPassCutoff) ||
+            !std::isfinite(settings.highPassCutoff) || !SetBusParent(bus, settings.parent))
+        {
             return;
+        }
         m_buses[static_cast<int>(bus)] = settings;
         SetBusVolume(bus, settings.volume);
     }
@@ -176,7 +179,10 @@ namespace Spark::Audio
     void AudioBusMixer::FadeBus(AudioBus bus, float targetVolume, float duration)
     {
         if (!IsValidBus(bus) || !std::isfinite(targetVolume) || !std::isfinite(duration))
+        {
             return;
+        }
+        targetVolume = std::clamp(targetVolume, 0.0f, 2.0f);
         // Remove existing fade for this bus
         m_activeFades.erase(std::remove_if(m_activeFades.begin(), m_activeFades.end(),
                                            [bus](const FadeState& f) { return f.bus == bus; }),
@@ -200,10 +206,13 @@ namespace Spark::Audio
     void AudioBusMixer::Update(float deltaTime)
     {
         if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
             return;
+        }
         for (auto it = m_activeFades.begin(); it != m_activeFades.end();)
         {
-            it->elapsed += deltaTime;
+            it->elapsed = static_cast<float>(
+                std::min(static_cast<double>(it->elapsed) + deltaTime, static_cast<double>(it->duration)));
             float t = (std::min)(it->elapsed / it->duration, 1.0f);
             // Smooth interpolation
             t = t * t * (3.0f - 2.0f * t); // Smoothstep
@@ -370,9 +379,13 @@ namespace Spark::Audio
         SPARK_TRACE_ENTER(Spark::LogCategory::Audio);
         SPARK_VALIDATE_NOT_EMPTY(Spark::LogCategory::Audio, trackName);
         if (!Spark::ContainerUtils::Contains(m_tracks, trackName))
+        {
             return;
-        if (trackName == m_currentTrack)
+        }
+        if (m_isPlaying && !m_isCrossfading && trackName == m_currentTrack)
+        {
             return;
+        }
 
         duration = std::isfinite(duration) ? std::max(0.0f, duration) : 0.0f;
         if (!m_isPlaying)
@@ -380,12 +393,24 @@ namespace Spark::Audio
             Play(trackName, duration);
             return;
         }
-        if (m_backend.play)
-            m_backend.play(m_tracks.at(trackName), duration);
+        // Finish bookkeeping before calling user code. Copies keep the callback
+        // and track alive if the backend replaces itself or unregisters a track.
+        const MusicTrack track = m_tracks.at(trackName);
+        const auto play = m_backend.play;
         m_nextTrack = trackName;
         m_crossfadeDuration = duration;
         m_crossfadeProgress = 0.0f;
         m_isCrossfading = true;
+        if (duration <= 0.0f)
+        {
+            m_currentTrack = m_nextTrack;
+            m_nextTrack.clear();
+            m_isCrossfading = false;
+        }
+        if (play)
+        {
+            play(track, duration);
+        }
     }
 
     void MusicManager::RegisterPlaylist(const Playlist& playlist)
@@ -558,11 +583,15 @@ namespace Spark::Audio
 
     void MusicManager::UpdateCrossfade(float deltaTime)
     {
-        if (!m_isCrossfading)
+        if (!m_isCrossfading || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
             return;
+        }
 
-        m_crossfadeProgress += deltaTime;
-        float t = (m_crossfadeDuration > 0.0f) ? (std::min)(m_crossfadeProgress / m_crossfadeDuration, 1.0f) : 1.0f;
+        m_crossfadeProgress = static_cast<float>(
+            std::min(static_cast<double>(m_crossfadeProgress) + deltaTime, static_cast<double>(m_crossfadeDuration)));
+        const float t =
+            m_crossfadeDuration > 0.0f ? std::clamp(m_crossfadeProgress / m_crossfadeDuration, 0.0f, 1.0f) : 1.0f;
 
         if (t >= 1.0f)
         {

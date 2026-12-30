@@ -38,6 +38,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -71,6 +72,11 @@ namespace Spark::Graphics::Neural
         float minResolution = 1.0f;                     ///< Finest grid resolution (world units)
         float maxResolution = 1024.0f;                  ///< Coarsest grid resolution
         float temporalBlend = 0.9f;                     ///< EMA blend with previous frame
+        // Finite ordered world bounds clamp hash lookups. Defaults preserve world coordinates.
+        std::array<float, 3> worldMin = {-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(),
+                                         -std::numeric_limits<float>::max()};
+        std::array<float, 3> worldMax = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
+                                         std::numeric_limits<float>::max()};
     };
 
     /** @brief Per-level hash grid statistics. */

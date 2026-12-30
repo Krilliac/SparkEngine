@@ -8,7 +8,7 @@ assets use the repository root Spark Open License 1.0.
 
 ## Reproduce and verify
 
-Use Blender 4.0.2 and a Git checkout retaining baseline commit
+Use Blender 5.2.1 LTS and a Git checkout retaining baseline commit
 `ff951c19a5e12be6ec3724696af6fe030070e8c4`. A shallow clone must fetch that
 object first. Keep the supplied `provenance.json`: it records the original
 baseline; without it the authoring script uses HEAD as the baseline. Run the
@@ -49,3 +49,32 @@ OBJ and MTL files for all sixteen props (32 files). Reviewed comparison sheets:
 [page 1](preview-1.jpg), [page 2](preview-2.jpg). Some original placeholders
 render poorly or disappear because of invalid authored normals; the comparison
 retains those source bytes instead of silently repairing the baseline.
+
+## Wave 10 regeneration, 2026-12-29
+
+Blender 5.2.1 LTS regenerated all sixteen editable collections and OBJ/MTL exports. Craft details
+include chest carrying rings and rivets, a blacksmith hammer, hearth mortar and tools, gable braces,
+apothecary reagents, market canopy joints, a gate crest, memorial wreath, lichen facets, visible pine
+branches, canvas seams, banner embroidery, acanthus capitals, torch grip windings, cauldron fittings
+and carved lotus petals on the fountain. The original `fit_parts` step still preserves every exact
+runtime bounding box, including the six independently pinned `SPECIAL_BOUNDS` entries.
+
+| Asset | Triangles | Asset | Triangles |
+|---|---|---|---|
+| chest | 2952 | anvil | 784 |
+| forge | 1136 | guild_hall | 2500 |
+| alchemy_shop | 2688 | market_stall | 2216 |
+| gate | 1864 | gravestone | 788 |
+| rock_large | 260 | tree_pine | 676 |
+| tent | 496 | banner | 1080 |
+| pillar | 1060 | torch | 1680 |
+| cauldron | 1964 | fountain | 2164 |
+
+All models remain below 5,000 triangles. `validate_mmo_props.py` passes with exit code 0 for the
+regenerated bundle, including finite geometry, UVs, normal winding, material references, unchanged
+source bounds and provenance hashes. The old rendered comparison sheets and CPU import assertion
+counts above are historical evidence for the previous exports. They have not been rerun for Wave 10.
+
+The author script recalculates normals through BMesh for compatibility with current Blender. The
+manifest writes POSIX paths and UTF-8 with LF newlines. File previews are disabled while saving
+`props.blend`, preventing Blender from writing a thumbnail under the user profile.

@@ -8,6 +8,7 @@
  */
 
 #include "SparkEngineCamera.h"
+#include "CameraMath.h"
 #include "../Core/Platform.h"
 #include "Utils/Assert.h"
 #include "../Utils/Validate.h"
@@ -21,11 +22,13 @@ void SparkEngineCamera::Initialize(float aspectRatio)
 {
     SPARK_TRACE_ENTER(Spark::LogCategory::Graphics);
     SPARK_LOG_INFO(Spark::LogCategory::Graphics, "SparkEngineCamera::Initialize called. aspectRatio=%f", aspectRatio);
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, aspectRatio > 0.0f, "Aspect ratio must be positive");
 
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
-        m_aspectRatio = aspectRatio;
+        if (Spark::CameraMath::ValidAspect(aspectRatio))
+        {
+            m_aspectRatio = aspectRatio;
+        }
         UpdateProjectionMatrix();
         UpdateViewMatrix();
     }
@@ -36,7 +39,16 @@ void SparkEngineCamera::Initialize(float aspectRatio)
 
 void SparkEngineCamera::UpdateViewMatrix()
 {
-    // **FIXED: Remove per-frame logging completely**
+    // Public camera setters also rebuild the view through this path.
+    if (!Spark::CameraMath::ValidPosition(m_position.x, m_position.y, m_position.z))
+    {
+        m_position = XMFLOAT3(0, 0, 0);
+    }
+    constexpr float limit = Spark::CameraMath::MaxPitch;
+    m_pitch = std::isfinite(m_pitch) ? std::clamp(m_pitch, -limit, limit) : 0.0f;
+    m_yaw = std::isfinite(m_yaw) ? std::fmod(m_yaw, XM_2PI) : 0.0f;
+    m_roll = std::isfinite(m_roll) ? std::fmod(m_roll, XM_2PI) : 0.0f;
+
     // Build rotation matrix
     XMMATRIX rot = XMMatrixRotationRollPitchYaw(m_pitch, m_yaw, m_roll);
 
@@ -52,20 +64,27 @@ void SparkEngineCamera::UpdateViewMatrix()
 
     // Compute view matrix
     XMVECTOR pos = XMLoadFloat3(&m_position);
-    m_viewMatrix = XMMatrixLookAtLH(pos, pos + fb, ub);
+    // Adding a unit direction to a large world position can round back to the eye.
+#ifdef SPARK_PLATFORM_WINDOWS
+    m_viewMatrix = XMMatrixLookToLH(pos, fb, ub);
+#else
+    const float scale = (std::max)({1.0f, std::abs(m_position.x), std::abs(m_position.y), std::abs(m_position.z)});
+    m_viewMatrix = XMMatrixLookAtLH(pos, pos + XMVectorScale(fb, scale * 0.001f + 1.0f), ub);
+#endif
 }
 
 void SparkEngineCamera::UpdateProjectionMatrix()
 {
-    // **NEW: Separate projection matrix update method**
+    Spark::CameraMath::SanitizeProjection(m_defaultFov, m_aspectRatio, m_nearPlane, m_farPlane);
     m_projectionMatrix = XMMatrixPerspectiveFovLH(m_defaultFov, m_aspectRatio, m_nearPlane, m_farPlane);
 }
 
 void SparkEngineCamera::Update(float deltaTime)
 {
-    // **FIXED: Remove per-frame logging completely**
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, deltaTime >= 0.0f && std::isfinite(deltaTime),
-                      "Camera Update deltaTime must be non-negative and finite");
+    if (!std::isfinite(deltaTime) || deltaTime < 0.0f)
+    {
+        return;
+    }
 
     // Process smooth transition if active. m_isTransitioning is written under
     // m_stateMutex, so read it under the lock too (an unlocked pre-check would be a
@@ -75,21 +94,15 @@ void SparkEngineCamera::Update(float deltaTime)
         std::lock_guard<std::mutex> lock(m_stateMutex);
         if (m_isTransitioning)
         {
-            m_transitionElapsed += deltaTime;
-            float t = (m_transitionDuration > 1e-6f)
-                          ? std::clamp(m_transitionElapsed / m_transitionDuration, 0.0f, 1.0f)
-                          : 1.0f;
+            m_transitionElapsed = (std::min)(m_transitionElapsed + deltaTime, m_transitionDuration);
+            const float t = Spark::CameraMath::TransitionWeight(m_transitionElapsed, m_transitionDuration);
+            m_position = XMFLOAT3(std::lerp(m_transitionStart.x, m_transitionEnd.x, t),
+                                  std::lerp(m_transitionStart.y, m_transitionEnd.y, t),
+                                  std::lerp(m_transitionStart.z, m_transitionEnd.z, t));
 
-            // SmoothStep for natural-looking acceleration and deceleration
-            float smoothT = t * t * (3.0f - 2.0f * t);
-
-            // Lerp position
-            XMVECTOR start = XMLoadFloat3(&m_transitionStart);
-            XMVECTOR end = XMLoadFloat3(&m_transitionEnd);
-            XMStoreFloat3(&m_position, XMVectorLerp(start, end, smoothT));
-
-            if (t >= 1.0f)
+            if (m_transitionElapsed >= m_transitionDuration)
             {
+                m_position = m_transitionEnd;
                 m_isTransitioning = false;
             }
             didTransition = true;
@@ -106,57 +119,88 @@ void SparkEngineCamera::Update(float deltaTime)
 
 void SparkEngineCamera::MoveForward(float amount)
 {
-    // **FIXED: Remove per-frame logging completely**
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, std::isfinite(amount), "Move amount must be finite");
+    if (!std::isfinite(amount))
+    {
+        return;
+    }
 
     std::lock_guard<std::mutex> lock(m_stateMutex);
     XMVECTOR p = XMLoadFloat3(&m_position);
     XMVECTOR f = XMLoadFloat3(&m_forward);
     p = XMVectorAdd(p, XMVectorScale(f, amount * m_moveSpeed));
-    XMStoreFloat3(&m_position, p);
+    XMFLOAT3 next;
+    XMStoreFloat3(&next, p);
+    if (!Spark::CameraMath::ValidPosition(next.x, next.y, next.z))
+    {
+        return;
+    }
+    m_position = next;
     UpdateViewMatrix();
 }
 
 void SparkEngineCamera::MoveRight(float amount)
 {
-    // **FIXED: Remove per-frame logging completely**
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, std::isfinite(amount), "Move amount must be finite");
+    if (!std::isfinite(amount))
+    {
+        return;
+    }
 
     std::lock_guard<std::mutex> lock(m_stateMutex);
     XMVECTOR p = XMLoadFloat3(&m_position);
     XMVECTOR r = XMLoadFloat3(&m_right);
     p = XMVectorAdd(p, XMVectorScale(r, amount * m_moveSpeed));
-    XMStoreFloat3(&m_position, p);
+    XMFLOAT3 next;
+    XMStoreFloat3(&next, p);
+    if (!Spark::CameraMath::ValidPosition(next.x, next.y, next.z))
+    {
+        return;
+    }
+    m_position = next;
     UpdateViewMatrix();
 }
 
 void SparkEngineCamera::MoveUp(float amount)
 {
-    // **FIXED: Remove per-frame logging completely**
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, std::isfinite(amount), "Move amount must be finite");
+    if (!std::isfinite(amount))
+    {
+        return;
+    }
 
     std::lock_guard<std::mutex> lock(m_stateMutex);
     XMVECTOR p = XMLoadFloat3(&m_position);
     XMVECTOR u = XMLoadFloat3(&m_up);
     p = XMVectorAdd(p, XMVectorScale(u, amount * m_moveSpeed));
-    XMStoreFloat3(&m_position, p);
+    XMFLOAT3 next;
+    XMStoreFloat3(&next, p);
+    if (!Spark::CameraMath::ValidPosition(next.x, next.y, next.z))
+    {
+        return;
+    }
+    m_position = next;
     UpdateViewMatrix();
 }
 
 void SparkEngineCamera::Pitch(float angle)
 {
     // **ENHANCED: Apply mouse sensitivity and Y-inversion from console**
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, std::isfinite(angle), "Angle must be finite");
+    if (!std::isfinite(angle))
+    {
+        return;
+    }
 
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
         float adjustedAngle = angle * m_rotationSpeed * m_mouseSensitivity;
+        if (!std::isfinite(adjustedAngle))
+        {
+            return;
+        }
         if (m_invertY)
         {
             adjustedAngle = -adjustedAngle;
         }
 
-        m_pitch = std::clamp(m_pitch + adjustedAngle, -XM_PIDIV2 + 0.01f, XM_PIDIV2 - 0.01f);
+        m_pitch = std::clamp(m_pitch + adjustedAngle, -Spark::CameraMath::MaxPitch, Spark::CameraMath::MaxPitch);
         UpdateViewMatrix();
     }
     NotifyStateChange();
@@ -165,17 +209,26 @@ void SparkEngineCamera::Pitch(float angle)
 void SparkEngineCamera::Yaw(float angle)
 {
     // **ENHANCED: Apply mouse sensitivity from console**
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, std::isfinite(angle), "Angle must be finite");
+    if (!std::isfinite(angle))
+    {
+        return;
+    }
 
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
         float adjustedAngle = angle * m_rotationSpeed * m_mouseSensitivity;
+        if (!std::isfinite(adjustedAngle))
+        {
+            return;
+        }
 
         // Wrap into [0, 2*PI). std::fmod handles deltas larger than 2*PI in a single
         // call (a single subtraction would leave the angle out of range).
         m_yaw = std::fmod(m_yaw + adjustedAngle, XM_2PI);
         if (m_yaw < 0.0f)
+        {
             m_yaw += XM_2PI;
+        }
         UpdateViewMatrix();
     }
     NotifyStateChange();
@@ -184,14 +237,24 @@ void SparkEngineCamera::Yaw(float angle)
 void SparkEngineCamera::Roll(float angle)
 {
     LOG_TO_CONSOLE(std::wstring(L"SparkEngineCamera::Roll called. angle=") + std::to_wstring(angle), L"OPERATION");
-    SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, std::isfinite(angle), "Roll angle must be finite");
+    if (!std::isfinite(angle))
+    {
+        return;
+    }
 
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
         // Wrap into [0, 2*PI); std::fmod handles multi-revolution deltas.
-        m_roll = std::fmod(m_roll + angle * m_rotationSpeed, XM_2PI);
+        const float delta = angle * m_rotationSpeed;
+        if (!std::isfinite(delta))
+        {
+            return;
+        }
+        m_roll = std::fmod(m_roll + delta, XM_2PI);
         if (m_roll < 0.0f)
+        {
             m_roll += XM_2PI;
+        }
         UpdateViewMatrix();
     }
     NotifyStateChange();
@@ -204,9 +267,8 @@ void SparkEngineCamera::SetZoom(bool enabled)
 
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
-        // Pick FOV
-        float fov = enabled ? m_zoomedFov : m_defaultFov;
-        SPARK_REQUIRE_MSG(Spark::LogCategory::Graphics, fov > 0.0f && fov < XM_PI, "Invalid FOV");
+        float& fov = enabled ? m_zoomedFov : m_defaultFov;
+        Spark::CameraMath::SanitizeProjection(fov, m_aspectRatio, m_nearPlane, m_farPlane);
 
         m_projectionMatrix = XMMatrixPerspectiveFovLH(fov, m_aspectRatio, m_nearPlane, m_farPlane);
     }

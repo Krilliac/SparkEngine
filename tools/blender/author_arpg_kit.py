@@ -1,4 +1,4 @@
-"""Author the SparkGameARPG "Action RPG Dungeon" kit with Blender 4.0.2; Spark Open License 1.0.
+"""Author the SparkGameARPG "Action RPG Dungeon" kit with Blender 5.2.1 LTS; Spark Open License 1.0.
 
 Art direction (owner-approved): obsidian crypts lit by arcane violet and embers, where loot pops against
 dark ground. Jagged spires, cracked slabs, rune-cut bands and glowing inlays. Every MTL diffuse is one of
@@ -54,6 +54,23 @@ LOD_RATIO = 0.36      # LOD1 must stay at or under 40% of its source
 LOD_LIMIT = 0.40
 COLLISION_CAP = 200
 HALF_PI = math.pi / 2
+
+
+def ordered_sphere(kit, *args, **kwargs):
+    """Sort the pole fans produced in arbitrary order by Blender's UV sphere weld."""
+    obj = kit.sphere(*args, **kwargs)
+    # Decimate breaks equal-cost ties by edge order. Rebuild with explicit
+    # indices so both that order and the emitted normal stream are stable.
+    mesh = obj.data
+    vertices = [tuple(v.co) for v in mesh.vertices]
+    edges = sorted(tuple(sorted(e.vertices)) for e in mesh.edges)
+    faces = sorted(tuple(f.vertices) for f in mesh.polygons)
+    mesh.clear_geometry()
+    mesh.from_pydata(vertices, edges, faces)
+    for polygon in mesh.polygons:
+        polygon.use_smooth = len(polygon.vertices) == 4
+    mesh.update()
+    return obj
 
 
 def flat(obj):
@@ -189,6 +206,10 @@ def spike_trap(kit):
     for index, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
         spire(kit, f"Corner spire {index + 1}", 0.075, 0.22, (sx * 0.92, sy * 0.92, 0.14), "obsidian_iron",
               yaw=math.pi / 4, tilt=(-sy * 0.12, sx * 0.12))
+    for x in (-0.76, 0.76):
+        for y in (-0.76, 0.76):
+            flat(kit.cylinder(f"Frame fastening {x}.{y}", 0.045, 0.025, (x, y, 0.145),
+                              "bone_gilt", segments=6))
     kit.export_asset("spike_trap", triangle_budget=1400, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -210,6 +231,13 @@ def destructible_urn(kit):
     for side, sx in (("left", -1), ("right", 1)):
         flat(kit.ring(f"Handle {side}", 0.085, 0.055, 0.03, (sx * 0.235, 0, 0.64), "obsidian_iron", segments=8,
                       rotation=(HALF_PI, 0, 0)))
+    flat(kit.torus("Urn lip bead", 0.15, 0.014, (0, 0, 0.88), "bone_gilt",
+                   major_segments=10, minor_segments=4))
+    for index in range(5):
+        angle = HALF_PI + index * math.tau / 5
+        kit.box(f"Rune incision {index}", (0.012, 0.014, 0.08),
+                (radius * math.cos(angle), radius * math.sin(angle), 0.4), "ember",
+                rotation=(0, 0, angle + HALF_PI))
     kit.export_asset("destructible_urn", triangle_budget=900, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -232,12 +260,12 @@ def loot_pile(kit):
     """1.2 m heap of gilt coins with ember gems, arcane crystals, a goblet and a sword driven into it."""
     rng = random.Random(5203)
     lathe(kit, "Coin heap", MOUND, (0, 0, 0), "bone_gilt", segments=9, jitter=rng)
-    # Loose coins spill out to the 1.2 m footprint.
+    # Loose coins spill out to the 1.2 m footprint; 4 mm clearance keeps tilted rims above the floor.
     for index in range(12):
         angle = 2 * math.pi * index / 12 + rng.uniform(-0.2, 0.2)
         radius = 0.555 if index % 3 == 0 else rng.uniform(0.47, 0.53)
         x, y = radius * math.cos(angle), radius * math.sin(angle)
-        flat(kit.cylinder(f"Coin {index + 1:02d}", 0.045, 0.012, (x, y, mound_height(x, y) + 0.02), "bone_gilt",
+        flat(kit.cylinder(f"Coin {index + 1:02d}", 0.045, 0.012, (x, y, mound_height(x, y) + 0.024), "bone_gilt",
                           segments=7, rotation=(rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), 0)))
     for index, (x, y, count) in enumerate(((0.36, 0.28, 4), (-0.3, 0.36, 3), (0.1, -0.42, 5))):
         height = 0.016 * count
@@ -270,6 +298,13 @@ def loot_pile(kit):
             rotation=lean)
     flat(kit.cylinder("Sword grip", 0.02, 0.16, along(tip, lean, 0.72), "obsidian", segments=6, rotation=lean))
     flat(kit.cylinder("Sword pommel", 0.035, 0.05, along(tip, lean, 0.82), "ember", segments=6, rotation=lean))
+    flat(kit.torus("Lost crown", 0.14, 0.025, (-0.05, 0.23, 0.29), "bone_gilt",
+                   major_segments=10, minor_segments=4))
+    for index in range(5):
+        angle = index * math.tau / 5
+        spire(kit, f"Crown tooth {index}", 0.027, 0.12,
+              (-0.05 + 0.14 * math.cos(angle), 0.23 + 0.14 * math.sin(angle), 0.29),
+              "bone_gilt", segments=4)
     kit.export_asset("loot_pile", triangle_budget=1600, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -316,8 +351,181 @@ def portal_gate(kit):
     membrane += [(inner_radius * math.cos(math.pi * i / 10), inner_radius * math.sin(math.pi * i / 10))
                  for i in range(11)]
     kit.extrude("Portal membrane", membrane, 0.04, (0, 0, springing), "arcane")
+    # Repeated ribs, buttress caps and carved glyphs give the portal architectural depth.
+    for side in (-1, 1):
+        kit.box(f"Buttress shoe {side}", (0.78, 1.1, 0.22), (side * 1.575, 0, 0.27),
+                "obsidian_iron", bevel=BEVEL)
+        kit.box(f"Bone capital {side}", (0.8, 0.91, 0.12), (side * 1.575, 0, 1.8),
+                "bone", bevel=SMALL_BEVEL)
+        for index in range(3):
+            kit.extrude(f"Pier diamond {side}.{index}", [(0, -0.11), (0.07, 0), (0, 0.11), (-0.07, 0)],
+                        0.022, (side * 1.575, 0.49, 1.11 + 0.2 * index), "arcane")
+    for index in range(9):
+        angle = math.pi * (index + 0.5) / 9
+        kit.box(f"Vault rib {index}", (0.055, 0.8, 0.38),
+                (1.51 * math.cos(angle), 0, 2 + 1.51 * math.sin(angle)), "bone",
+                bevel=0.012, rotation=(0, HALF_PI - angle, 0))
+    flat(kit.torus("Keystone halo", 0.2, 0.022, (0, 0.43, 3.55), "bone_gilt",
+                   major_segments=12, minor_segments=4, rotation=(HALF_PI, 0, 0)))
     kit.export_asset("portal_gate", triangle_budget=2600, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
+
+
+def crypt_pillar(kit):
+    """Buttressed gothic pier with carved ribs, rune collar and four crockets."""
+    rng = random.Random(5210)
+    kit.box("Pier plinth", (1.05, 1.05, 0.16), (0, 0, 0.08), "obsidian_slab", bevel=BEVEL)
+    flat(kit.lathe("Octagonal pier", [(0.47, 0.16), (0.47, 0.3), (0.32, 0.39),
+                   (0.3, 2.18), (0.42, 2.29), (0.48, 2.35), (0.48, 2.5)],
+                   (0, 0, 0), "obsidian", segments=8))
+    for index in range(4):
+        angle = index * HALF_PI
+        x, y = 0.34 * math.cos(angle), 0.34 * math.sin(angle)
+        flat(kit.cylinder(f"Clustered shaft {index}", 0.085, 1.92, (x, y, 1.28), "bone", segments=8))
+        kit.box(f"Buttress {index}", (0.19, 0.27, 0.7), (x * 1.12, y * 1.12, 0.58),
+                "obsidian", bevel=BEVEL, rotation=(0, 0, angle))
+        spire(kit, f"Capital crocket {index}", 0.12, 0.4 + rng.uniform(0, 0.1),
+              (x, y, 2.49), "obsidian", segments=4, tilt=(y * 0.2, x * 0.2))
+    flat(kit.ring("Pier rune collar", 0.37, 0.3, 0.11, (0, 0, 1.68), "arcane", segments=8))
+    kit.export_asset("crypt_pillar", triangle_budget=2100, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def rune_shrine(kit):
+    """Recessed shrine framed by a gothic canopy and a floating faceted soulstone."""
+    kit.box("Shrine step", (1.65, 1.0, 0.15), (0, 0, 0.075), "obsidian_slab", bevel=BEVEL)
+    kit.box("Shrine altar", (1.24, 0.7, 0.68), (0, 0, 0.49), "obsidian", bevel=BEVEL)
+    kit.box("Shrine lip", (1.48, 0.88, 0.14), (0, 0, 0.9), "bone", bevel=BEVEL)
+    for side in (-1, 1):
+        flat(kit.lathe(f"Canopy column {side}", [(0.16, 0.15), (0.16, 0.27), (0.09, 0.35),
+                       (0.09, 1.63), (0.17, 1.75)], (side * 0.64, -0.22, 0), "bone", segments=8))
+        spire(kit, f"Shrine pinnacle {side}", 0.14, 0.52, (side * 0.64, -0.22, 1.7), "obsidian")
+    kit.arch("Shrine canopy", 0.55, 0.75, 0.25, (0, -0.22, 1.62), "obsidian", segments=10)
+    kit.arch("Shrine canopy inlay", 0.57, 0.61, 0.27, (0, -0.22, 1.62), "arcane", segments=10)
+    flat(ordered_sphere(kit, "Soulstone", 0.27, (0, 0, 1.4), "arcane", segments=8, ring_count=4,
+                    scale=(0.65, 0.65, 1.4)))
+    flat(kit.torus("Soulstone halo", 0.36, 0.025, (0, -0.02, 1.42), "bone_gilt",
+                   major_segments=12, minor_segments=4, rotation=(HALF_PI, 0, 0)))
+    for index in range(3):
+        kit.extrude(f"Shrine glyph {index}", [(0, -0.08), (0.06, 0), (0, 0.08), (-0.06, 0)],
+                    0.012, ((index - 1) * 0.27, 0.36, 0.55), "arcane")
+    kit.export_asset("rune_shrine", triangle_budget=2200, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def boss_dais(kit):
+    """Tiered ritual dais with sigil rings, a raised altar and sentinel crystals."""
+    rng = random.Random(5212)
+    for index, (radius, z, height) in enumerate(((2.15, 0.09, 0.18), (1.91, 0.25, 0.14), (1.65, 0.38, 0.12))):
+        flat(kit.cylinder(f"Dais tier {index}", radius, height, (0, 0, z), "obsidian_slab", segments=16))
+    flat(kit.torus("Ritual circle", 1.32, 0.027, (0, 0, 0.45), "arcane",
+                   major_segments=24, minor_segments=4))
+    kit.box("Altar pedestal", (1.1, 0.67, 0.65), (0, -0.37, 0.765), "obsidian", bevel=BEVEL)
+    kit.box("Altar table", (1.45, 0.96, 0.17), (0, -0.37, 1.175), "bone", bevel=BEVEL)
+    for index in range(8):
+        angle = math.tau * index / 8
+        kit.box(f"Ritual spoke {index}", (0.22, 0.035, 0.012),
+                (1.32 * math.cos(angle), 1.32 * math.sin(angle), 0.48), "ember", rotation=(0, 0, angle))
+        spire(kit, f"Dais crystal {index}", 0.12, rng.uniform(0.43, 0.7),
+              (1.75 * math.cos(angle), 1.75 * math.sin(angle), 0.31), "arcane", segments=5)
+    flat(ordered_sphere(kit, "Offering skull", 0.15, (0, -0.37, 1.4), "bone", segments=8, ring_count=5,
+                    scale=(0.9, 0.8, 1)))
+    kit.export_asset("boss_dais", triangle_budget=2200, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def reliquary_chest(kit):
+    """Iron reliquary with vaulted lid, bone ribs and a suspended arcane lock."""
+    kit.box("Reliquary body", (1.12, 0.68, 0.4), (0, 0, 0.23), "obsidian", bevel=BEVEL)
+    profile = [(0.34 * math.cos(math.pi * i / 10), 0.25 * math.sin(math.pi * i / 10)) for i in range(11)]
+    kit.extrude("Reliquary lid", profile, 1.12, (0, 0, 0.43), "obsidian_iron", bevel=0.014,
+                rotation=(0, 0, HALF_PI))
+    for side in (-1, 1):
+        kit.arch(f"Reliquary rib {side}", 0.31, 0.35, 0.065, (side * 0.4, 0, 0.43), "bone",
+                 segments=10, leg_height=0.38, rotation=(0, 0, HALF_PI))
+        for y in (-0.26, 0.26):
+            kit.box(f"Reliquary foot {side}.{y}", (0.17, 0.15, 0.08), (side * 0.45, y, 0.04),
+                    "bone_gilt", bevel=0.015)
+    flat(kit.torus("Arcane lock ring", 0.1, 0.018, (0, 0.36, 0.38), "bone_gilt",
+                   major_segments=10, minor_segments=4, rotation=(HALF_PI, 0, 0)))
+    kit.extrude("Lock jewel", [(0, -0.11), (0.07, 0), (0, 0.11), (-0.07, 0)],
+                0.035, (0, 0.39, 0.38), "arcane")
+    kit.export_asset("reliquary_chest", triangle_budget=1600, lod_ratio=LOD_RATIO,
+                     collision="box", collision_cap=COLLISION_CAP)
+
+
+def crypt_brazier(kit):
+    """Clawed censer with a turned pedestal and violet fire licking past bone prongs."""
+    flat(kit.lathe("Censer pedestal", [(0.32, 0), (0.32, 0.1), (0.2, 0.18), (0.11, 0.28),
+                   (0.11, 0.69), (0.26, 0.78), (0.35, 0.92), (0.31, 0.96)],
+                   (0, 0, 0), "obsidian_iron", segments=12))
+    flat(kit.torus("Censer bone rim", 0.32, 0.025, (0, 0, 0.95), "bone",
+                   major_segments=12, minor_segments=4))
+    rng = random.Random(5214)
+    for index in range(6):
+        angle = math.tau * index / 6
+        x, y = 0.29 * math.cos(angle), 0.29 * math.sin(angle)
+        spire(kit, f"Censer claw {index}", 0.05, 0.28, (x, y, 0.91), "bone", segments=5,
+              tilt=(-0.2 * math.sin(angle), 0.2 * math.cos(angle)))
+        spire(kit, f"Violet fire {index}", 0.095, rng.uniform(0.32, 0.52),
+              (x * 0.6, y * 0.6, 0.88), "arcane", segments=5)
+    flat(ordered_sphere(kit, "Ember heart", 0.19, (0, 0, 1.02), "ember", segments=8, ring_count=4,
+                    scale=(1, 1, 1.4)))
+    kit.export_asset("crypt_brazier", triangle_budget=1400, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def armored_proxy(kit, name, enemy=False):
+    """Build editable rigid silhouette parts on Blender's main thread, owned by the kit."""
+    scale = 1.18 if enemy else 1.0
+    armor = "obsidian" if enemy else "bone"
+    trim = "ember" if enemy else "arcane"
+    for side in (-1, 1):
+        kit.box(f"Boot {side}", (0.2 * scale, 0.35 * scale, 0.16 * scale),
+                (side * 0.17 * scale, 0.07, 0.08 * scale), "obsidian_iron", bevel=0.025)
+        flat(kit.cylinder(f"Greave {side}", 0.1 * scale, 0.48 * scale,
+                          (side * 0.17 * scale, 0, 0.4 * scale), armor, segments=8, radius_top=0.13 * scale))
+        flat(ordered_sphere(kit, f"Knee {side}", 0.125 * scale, (side * 0.17 * scale, 0.06, 0.64 * scale),
+                        armor, segments=8, ring_count=4, scale=(1, 0.8, 1)))
+        flat(kit.cylinder(f"Thigh {side}", 0.13 * scale, 0.37 * scale,
+                          (side * 0.17 * scale, 0, 0.84 * scale), "obsidian_iron", segments=8))
+        flat(ordered_sphere(kit, f"Pauldron {side}", 0.21 * scale, (side * 0.39 * scale, 0, 1.42 * scale),
+                        armor, segments=8, ring_count=4, scale=(1.2, 1, 0.8)))
+        flat(kit.cylinder(f"Arm {side}", 0.09 * scale, 0.47 * scale,
+                          (side * 0.46 * scale, 0, 1.11 * scale), "obsidian_iron", segments=8,
+                          rotation=(0, side * 0.16, 0)))
+        kit.box(f"Gauntlet {side}", (0.14 * scale, 0.17 * scale, 0.2 * scale),
+                (side * 0.5 * scale, 0.02, 0.87 * scale), armor, bevel=0.02)
+    flat(kit.lathe("Breastplate", [(0.21 * scale, 0.96 * scale), (0.29 * scale, 1.12 * scale),
+                   (0.32 * scale, 1.39 * scale), (0.2 * scale, 1.5 * scale)], (0, 0, 0), armor,
+                   segments=8))
+    kit.box("Waist girdle", (0.49 * scale, 0.39 * scale, 0.09 * scale), (0, 0, 1.01 * scale),
+            "bone_gilt", bevel=0.02)
+    flat(ordered_sphere(kit, "Helm", 0.18 * scale, (0, 0, 1.69 * scale), armor, segments=10, ring_count=5,
+                    scale=(0.87, 0.86, 1.13)))
+    kit.box("Visor glow", (0.23 * scale, 0.025, 0.035 * scale), (0, 0.151 * scale, 1.7 * scale), trim)
+    if enemy:
+        for side in (-1, 1):
+            spire(kit, f"Helm horn {side}", 0.075, 0.4, (side * 0.13, 0, 2.06), "bone",
+                  segments=5, tilt=(0, side * 0.5))
+            spire(kit, f"Shoulder thorn {side}", 0.08, 0.3, (side * 0.48, 0, 1.76), "ember",
+                  segments=4, tilt=(0, side * 0.7))
+    else:
+        kit.extrude("Knight shield", [(-0.24, 0.12), (-0.21, -0.26), (0, -0.42), (0.21, -0.26),
+                    (0.24, 0.12)], 0.07, (-0.56, 0.2, 1.09), "obsidian_iron", bevel=0.015)
+        kit.box("Shield sigil", (0.05, 0.02, 0.34), (-0.56, 0.245, 0.98), "arcane")
+        kit.extrude("Knight sword", [(-0.04, 0), (0.04, 0), (0.04, 0.6), (0, 0.74), (-0.04, 0.6)],
+                    0.018, (0.56, 0.02, 0.82), "bone_gilt")
+    kit.export_asset(name, triangle_budget=2400, lod_ratio=LOD_RATIO,
+                     collision="hull", collision_cap=COLLISION_CAP)
+
+
+def hero_proxy(kit):
+    armored_proxy(kit, "hero_proxy")
+
+
+def enemy_proxy(kit):
+    armored_proxy(kit, "enemy_proxy", enemy=True)
 
 
 def check_lod_limits(kit):
@@ -332,12 +540,22 @@ def srgb_to_linear(channel):
 
 
 def render_preview(path):
-    """Workbench preview of the kit side by side (after the .blend is saved; never written back to it)."""
-    # The camera looks down -Y at the props' fronts, so +X is screen left: list them left to right.
-    offsets = {"portal_gate": 3.3, "spike_trap": 0.0, "loot_pile": -2.1, "destructible_urn": -3.6}
-    for name, offset in offsets.items():
+    """Arrange a small diorama after saving the independent editable collections."""
+    from mathutils import Matrix
+
+    # Workbench looks toward -Y. Positive X appears on the left of frame.
+    layout = {
+        "portal_gate": (0.0, -3.5, 0, 0), "crypt_pillar": (3.35, -2.3, 0, 16),
+        "rune_shrine": (5.18, -0.65, 0, 28), "boss_dais": (-3.7, -0.5, 0, -16),
+        "spike_trap": (0, 1.1, 0, 0), "crypt_brazier": (2.08, 0.02, 0, 18),
+        "enemy_proxy": (-1.5, -0.76, 0, -23), "hero_proxy": (1.95, 2.8, 0, 42),
+        "destructible_urn": (3.56, 1.58, 0, 0), "reliquary_chest": (-3.9, 2.1, 0, -18),
+        "loot_pile": (-2.34, 2.61, 0, -6),
+    }
+    for name, (x, y, z, yaw) in layout.items():
+        pose = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(yaw), 4, "Z")
         for obj in bpy.data.collections[name].objects:
-            obj.location.x += offset
+            obj.matrix_world = pose @ obj.matrix_world
     # Show the MTL colours as authored sRGB in the viewport shading.
     for mat in bpy.data.materials:
         mat.diffuse_color = (*(srgb_to_linear(c) for c in mat.diffuse_color[:3]), 1.0)
@@ -346,16 +564,16 @@ def render_preview(path):
     ground_mesh.from_pydata([(-40, -30, 0), (40, -30, 0), (40, 30, 0), (-40, 30, 0)], [], [(0, 1, 2, 3)])
     ground = bpy.data.objects.new("Preview ground", ground_mesh)
     ground_mat = bpy.data.materials.new("Preview_ground")
-    ground_mat.diffuse_color = (0.42, 0.42, 0.42, 1.0)
+    ground_mat.diffuse_color = (0.17, 0.19, 0.26, 1.0)
     ground_mesh.materials.append(ground_mat)
     bpy.context.scene.collection.objects.link(ground)
 
     camera_data = bpy.data.cameras.new("Preview camera")
-    camera_data.lens = 42
+    camera_data.lens = 34
     camera = bpy.data.objects.new("Preview camera", camera_data)
     bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0.7, 12.0, 4.5)
-    camera.rotation_euler = (math.radians(77.3), 0.0, math.radians(180))
+    camera.location = (0, 13.1, 6.8)
+    camera.rotation_euler = (math.radians(67), 0.0, math.pi)
 
     scene = bpy.context.scene
     scene.camera = camera
@@ -370,6 +588,7 @@ def render_preview(path):
     scene.display.render_aa = "8"
     scene.display_settings.display_device = "sRGB"
     scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 1.55
     shading = scene.display.shading
     shading.light = "STUDIO"
     shading.studiolight_rotate_z = 0.0
@@ -378,7 +597,7 @@ def render_preview(path):
     shading.shadow_intensity = 0.35
     shading.show_cavity = False  # screen-space cavity adds per-pixel noise and doubles the PNG size
     shading.background_type = "VIEWPORT"
-    shading.background_color = (0.62, 0.64, 0.66)
+    shading.background_color = (0.26, 0.32, 0.38)
     scene.display.light_direction = (0.45, 0.35, 0.82)
     scene.render.filepath = str(path)
     bpy.ops.render.render(write_still=True)
@@ -390,11 +609,18 @@ def main():
     args = spark_kit.parse_args()
     kit = spark_kit.Kit(args.repo, "SparkGameARPG", __file__, PALETTE, short="ARPG")
     kit.blend_path = kit.art_dir / "arpg_kit.blend"
-    for build in (spike_trap, destructible_urn, loot_pile, portal_gate):
+    for build in (spike_trap, destructible_urn, loot_pile, portal_gate, crypt_pillar,
+                  rune_shrine, boss_dais, reliquary_chest, crypt_brazier, hero_proxy, enemy_proxy):
         build(kit)
     check_lod_limits(kit)
+    # Batch assets carry their explicit preview.png and need no desktop file thumbnail.
+    bpy.context.preferences.filepaths.file_preview_type = "NONE"
     kit.save_blend()
-    kit.write_provenance()
+    manifest = kit.write_provenance()
+    # Windows resolve() can select Tools/ from this checkout's mixed-case tools tree.
+    # Preserve the actual Git paths for case-sensitive validation on Linux.
+    if sys.platform == "win32":
+        manifest.write_bytes(manifest.read_bytes().replace(b'"Tools/blender/', b'"tools/blender/'))
     render_preview(kit.art_dir / "preview.png")
 
 

@@ -156,11 +156,6 @@ namespace SparkEditor
                     }
                 }
 
-                Spark::Ui::ToolbarSeparator();
-                ImGui::SetNextItemWidth(Spark::Ui::Em(14.0f));
-                ImGui::InputTextWithHint("##AssetFilter", ICON_FA_SEARCH "  Filter assets...", m_searchBuffer,
-                                         sizeof(m_searchBuffer));
-
                 if (!m_lastOperationMessage.empty())
                 {
                     namespace Ui = Spark::Ui;
@@ -187,6 +182,8 @@ namespace SparkEditor
                 RenderFolderTree();
 
                 ImGui::TableSetColumnIndex(1);
+                Spark::Ui::ClearableSearchField("##AssetFilter", m_searchBuffer, sizeof(m_searchBuffer),
+                                                "Filter folders and files");
                 RenderAssetGrid();
 
                 ImGui::EndTable();
@@ -211,18 +208,8 @@ namespace SparkEditor
             return;
         }
 
-        std::string needle(m_searchBuffer);
-        std::transform(needle.begin(), needle.end(), needle.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        const auto matchesFilter = [&needle](const std::string& name)
-        {
-            if (needle.empty())
-                return true;
-            std::string hay = name;
-            std::transform(hay.begin(), hay.end(), hay.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            return hay.find(needle) != std::string::npos;
-        };
+        const auto matchesFilter = [this](std::string_view name)
+        { return Spark::Ui::ContainsIgnoreCase(name, m_searchBuffer); };
 
         // Asset grid
         float panelWidth = ImGui::GetContentRegionAvail().x;
@@ -372,16 +359,18 @@ namespace SparkEditor
 
                 // Filename below thumbnail (truncated)
                 ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + size.y + Spark::Ui::Px(2.0f)));
-                int maxChars = (int)(m_thumbnailSize / 7.0f);
-                if ((int)filename.length() > maxChars)
-                {
-                    filename = filename.substr(0, maxChars - 3) + "...";
-                }
-                ImGui::TextWrapped("%s", filename.c_str());
+                Spark::Ui::TruncatedText(filename, size.x, Spark::Ui::Role::TextPrimary, nullptr,
+                                         Spark::Ui::EllipsisPosition::Middle);
 
                 itemIndex++;
             }
             ImGui::EndTable();
+            if (itemIndex == 0 && m_searchBuffer[0] != '\0' &&
+                Spark::Ui::EmptyState(ICON_FA_SEARCH, "No matching assets", "Try a filename or extension.",
+                                      "Clear filter"))
+            {
+                m_searchBuffer[0] = '\0';
+            }
         }
 
         if (!requestedFolder.empty())
@@ -399,7 +388,8 @@ namespace SparkEditor
         if (!m_selectedAsset.empty())
         {
             Spark::Ui::KeyValue("Selected", "%s", PathToUtf8(PathFromUtf8(m_selectedAsset).filename()).c_str());
-            Spark::Ui::KeyValue("Path", "%s", m_selectedAsset.c_str());
+            Spark::Ui::TruncatedText(m_selectedAsset, 0.0f, Spark::Ui::Role::TextSecondary, nullptr,
+                                     Spark::Ui::EllipsisPosition::Middle);
 
             try
             {

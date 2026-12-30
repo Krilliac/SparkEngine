@@ -4,6 +4,8 @@
  */
 
 #include "VisualScriptGraphIO.h"
+#include "VisualScriptGraphValidation.h"
+#include "VisualScriptEmitter.h"
 
 #include "../../Utils/JsonUtils.h"
 
@@ -394,6 +396,10 @@ namespace Spark::Scripting
                 }
                 connections.push_back(conn);
             }
+            if (const auto error = Detail::ValidateGraphBody(nodes, connections))
+            {
+                Fail(where, *error);
+            }
         }
 
         std::vector<VariableDecl> ReadParameters(const Json& object, const std::string& where)
@@ -454,6 +460,10 @@ namespace Spark::Scripting
                 if (variables[i].HasKey("default"))
                 {
                     var.defaultValue = ReadString(variables[i]["default"], at + ".default", kMaxNameBytes);
+                    if (var.type == PinKind::Float && !Detail::IsVariableDefaultLiteral(var.type, var.defaultValue))
+                    {
+                        Fail(at + ".default", "expected a finite float literal");
+                    }
                 }
                 if (!variableNames.insert(var.name).second)
                 {

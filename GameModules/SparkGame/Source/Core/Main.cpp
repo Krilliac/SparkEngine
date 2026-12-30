@@ -10,6 +10,7 @@
 
 #include "SparkGame.h"
 #include "GameplayShowcase.h"
+#include "ShowcaseFrame.h"
 
 #include <Spark/IConsole.h>
 #include <Spark/NativeDiagnostics.h>
@@ -21,11 +22,6 @@
 #include <cmath>
 #include <string_view>
 #include <utility>
-
-namespace
-{
-    constexpr float kMaxFrameDeltaSeconds = 0.25f;
-} // namespace
 
 // =============================================================================
 // Module exports
@@ -42,7 +38,9 @@ SparkGameDefaultModule::SparkGameDefaultModule() = default;
 SparkGameDefaultModule::~SparkGameDefaultModule()
 {
     if (m_initialized)
+    {
         OnUnload();
+    }
 }
 
 Spark::ModuleInfo SparkGameDefaultModule::GetModuleInfo() const
@@ -118,7 +116,9 @@ bool SparkGameDefaultModule::OnLoad(Spark::IEngineContext* context)
 void SparkGameDefaultModule::OnUnload()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     Spark::ModuleLog::Info(m_context, "[Default] Unloading Spark Engine Showcase module...");
 
@@ -153,8 +153,7 @@ void SparkGameDefaultModule::OnUpdate(float deltaTime)
         return;
     }
 
-    const float clampedDelta =
-        (!std::isfinite(deltaTime) || deltaTime <= 0.0f) ? 0.0f : (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+    const float clampedDelta = ShowcaseFrame::Seconds(deltaTime);
 
     if (m_showcase)
     {
@@ -182,7 +181,7 @@ void SparkGameDefaultModule::OnRender()
 
 void SparkGameDefaultModule::OnResize(int width, int height)
 {
-    if (!m_initialized || width <= 0 || height <= 0)
+    if (!m_initialized || !ShowcaseFrame::Drawable(width, height))
     {
         return;
     }
@@ -201,7 +200,9 @@ void SparkGameDefaultModule::OnResume()
 void SparkGameDefaultModule::OnImGui()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     if (m_showcase)
     {
@@ -236,7 +237,9 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>&) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             return m_showcase->GetStatus();
         },
         "Show gameplay showcase status");
@@ -258,7 +261,9 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>&) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             return m_showcase->CycleWeather();
         },
         "Cycle to the next weather type");
@@ -268,7 +273,9 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>&) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             return m_showcase->DoQuickSave();
         },
         "QuickSave the current world state");
@@ -278,7 +285,9 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>&) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             return m_showcase->DoQuickLoad();
         },
         "QuickLoad the last saved world state");
@@ -288,7 +297,9 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>& args) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             std::string name = args.empty() ? "" : args[0];
             return m_showcase->SpawnEntity(name);
         },
@@ -315,9 +326,13 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>& args) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             if (args.empty())
+            {
                 return "Usage: showcase_damage <entity-id> [amount]";
+            }
             try
             {
                 const auto id = static_cast<uint32_t>(std::stoul(args[0]));
@@ -336,9 +351,13 @@ void SparkGameDefaultModule::RegisterConsoleCommands()
         [this](const std::vector<std::string>& args) -> std::string
         {
             if (!m_showcase)
+            {
                 return "Showcase not initialized";
+            }
             if (args.empty())
+            {
                 return "Usage: showcase_heal <entity-id> [amount]";
+            }
             try
             {
                 const auto id = static_cast<uint32_t>(std::stoul(args[0]));

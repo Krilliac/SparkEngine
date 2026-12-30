@@ -17,11 +17,11 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <sstream>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace Spark::Graphics
@@ -130,6 +130,10 @@ namespace Spark::Graphics
     class ShaderGraphCompiler
     {
       public:
+        // Long edit histories can produce deep chains. Bound both storage and the longest dependency path.
+        static constexpr std::size_t MaxNodes = 32768;
+        static constexpr std::size_t MaxDepth = 16384;
+
         /**
          * @brief Compile a shader graph to HLSL.
          * @param graph  Input graph with nodes and connections.
@@ -141,24 +145,13 @@ namespace Spark::Graphics
         /// Generate a unique variable name for a node's output
         static std::string VarName(uint32_t nodeID, uint32_t socketIndex);
 
-        /// Topological sort of nodes reachable from the output node
-        static std::vector<uint32_t> TopologicalSort(const ShaderGraphInput& graph, uint32_t outputNodeID);
+        using NodeMap = std::unordered_map<uint32_t, const ShaderNode*>;
+        using InputMap = std::unordered_map<uint64_t, const ShaderConnection*>;
 
-        /// Emit HLSL code for a single node
-        static void EmitNode(const ShaderNode& node, std::ostringstream& code, int& textureSlot,
-                             const std::unordered_map<uint32_t, const ShaderNode*>& nodeMap,
-                             const std::unordered_map<uint64_t, const ShaderConnection*>& inputConnections);
-
-        /// Get the HLSL expression for a node input (either connected variable or default value)
-        static std::string ResolveInput(const ShaderNode& node, uint32_t inputIndex, const ShaderGraphInput& graph);
-
-        /// Compile-thread only. Returns an owning expression with scalar/vector coercion to the requested arity.
-        static std::string ResolveInputTyped(const ShaderNode& node, uint32_t inputIndex, const ShaderGraphInput& graph,
-                                             int targetArity);
-
-        /// Find the node connected to a specific input socket
-        static const ShaderConnection* FindConnectionToInput(const ShaderGraphInput& graph, uint32_t nodeID,
-                                                             uint32_t socketIndex);
+        static void EmitNode(const ShaderNode& node, std::ostringstream& code, int& textureSlot, const NodeMap& nodes,
+                             const InputMap& links);
+        static std::string ResolveInputTyped(const ShaderNode& node, uint32_t pin, int arity, const NodeMap& nodes,
+                                             const InputMap& links);
     };
 
 } // namespace Spark::Graphics

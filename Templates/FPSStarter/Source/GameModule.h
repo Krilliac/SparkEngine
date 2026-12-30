@@ -149,6 +149,19 @@ class FPSStarterModule final : public Spark::IModule
         m_controlsLegendHeld = false;
         Spark::ModuleLog::Bind(nullptr);
         m_context = nullptr;
+        m_playerSpawn = {};
+        m_targetSpawn = {};
+        m_yawDegrees = 0.0f;
+        m_pitchDegrees = 0.0f;
+        m_reloadHeld = false;
+        m_resetHeld = false;
+        m_captureToggleHeld = false;
+        m_jumpHeld = false;
+        m_leftMouseHeld = false;
+        m_mouseWasCaptured = false;
+        m_suppressFireUntilMouseReleased = false;
+        ResetRound();
+        m_controlsLegendVisible = true;
     }
 
     // The transactional loader initializes a replacement image before unloading
@@ -163,6 +176,10 @@ class FPSStarterModule final : public Spark::IModule
             return;
         }
 
+        // Deadlines use a bounded wall clock; movement and physics use at most 250 ms.
+        const float clockDeltaTime = std::min(deltaTime, 10.0f);
+        deltaTime = std::min(deltaTime, 0.25f);
+
         m_fireCooldown = std::max(0.0f, m_fireCooldown - deltaTime);
         m_hitMarkerRemaining = std::max(0.0f, m_hitMarkerRemaining - deltaTime);
         m_damageFlashRemaining = std::max(0.0f, m_damageFlashRemaining - deltaTime);
@@ -170,7 +187,7 @@ class FPSStarterModule final : public Spark::IModule
 
         if (m_reloadRemaining > 0.0f)
         {
-            m_reloadRemaining = std::max(0.0f, m_reloadRemaining - deltaTime);
+            m_reloadRemaining = std::max(0.0f, m_reloadRemaining - clockDeltaTime);
             if (m_reloadRemaining == 0.0f)
             {
                 FinishReload();
@@ -179,7 +196,7 @@ class FPSStarterModule final : public Spark::IModule
 
         if (!m_player.alive)
         {
-            m_respawnRemaining = std::max(0.0f, m_respawnRemaining - deltaTime);
+            m_respawnRemaining = std::max(0.0f, m_respawnRemaining - clockDeltaTime);
             if (m_respawnRemaining == 0.0f)
             {
                 Respawn();
@@ -206,6 +223,11 @@ class FPSStarterModule final : public Spark::IModule
     // [game thread]
     void OnResize(int width, int height) override
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);

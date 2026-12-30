@@ -479,7 +479,7 @@ namespace Racing
             m_vehicleVisuals.clear();
         }
         DestroyVehicleVisual(vehicle.id);
-        if (!world)
+        if (!world || m_context->IsHeadless())
         {
             return;
         }
@@ -496,7 +496,7 @@ namespace Racing
         const DirectX::XMFLOAT4 livery = kLiveries[vehicle.isPlayer ? 0u : 1u + gridIndex % (kLiveries.size() - 1)];
         const DirectX::XMFLOAT4 canopyTint{livery.x * 0.35f + 0.12f, livery.y * 0.35f + 0.14f, livery.z * 0.35f + 0.18f,
                                            1.0f};
-
+        // The module owns these presentation entities on the main thread. Allocation occurs only at roster creation.
         auto createPart = [&](const std::string& name, const std::array<float, 3>& scale, const DirectX::XMFLOAT4& tint)
         {
             const uint32_t id = Spark::NativeDiagnostics::WorldCreateEntity(*world, name);
@@ -540,12 +540,16 @@ namespace Racing
         {
             float oldPosition[3], rotation[3], scale[3];
             if (!Spark::NativeDiagnostics::WorldGetTransform(*world, id, oldPosition, rotation, scale))
+            {
                 return;
+            }
             const float orientation[3]{0.0f, yawDeg, 0.0f};
             Spark::NativeDiagnostics::WorldSetTransform(*world, id, position.data(), orientation, scale);
             if (Spark::NativeDiagnostics::WorldIsMeshVisible(*world, id) != vehicle.isActive)
+            {
                 Spark::NativeDiagnostics::WorldSetMesh(*world, id, "__spark_primitive_Cube.obj", 0.0f,
                                                        vehicle.isActive);
+            }
         };
         syncPart(it->second.bodyEntity, {vehicle.positionX, vehicle.positionY + 0.42f, vehicle.positionZ});
         syncPart(it->second.cabinEntity,

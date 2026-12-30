@@ -66,6 +66,10 @@ namespace Spark::Graphics
         ProbeSystem() = default;
         ~ProbeSystem();
 
+        /// Pure validation of a borrowed config. No allocation, safe on any thread.
+        static bool IsValidConfig(const ProbeGridConfig& config);
+        static constexpr uint32_t kMaxProbes = 1u << 20;
+
         bool Initialize(RHI::IRHIDevice* device, const ProbeGridConfig& config);
         void Shutdown();
 

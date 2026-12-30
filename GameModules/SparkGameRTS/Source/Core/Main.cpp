@@ -291,15 +291,15 @@ void SparkGameRTSModule::OnUpdate(float deltaTime)
     }
 
     constexpr float kMaxFrameDeltaSeconds = 0.25f;
-    const float clampedDelta = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
+    deltaTime = (std::min)(deltaTime, kMaxFrameDeltaSeconds);
 
     m_demoPresentation->UpdateInput();
     // Frame time only decides how many whole fixed ticks run; the simulated outcome never depends on it.
-    m_simulation->Advance(clampedDelta);
+    m_simulation->Advance(deltaTime);
     m_demoPresentation->SyncKitProps();
     if (m_engineSystems)
     {
-        m_engineSystems->Update(clampedDelta, m_demoPresentation.get());
+        m_engineSystems->Update(deltaTime, m_demoPresentation.get());
     }
 }
 

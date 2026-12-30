@@ -7,6 +7,7 @@
  */
 
 #include "TerrainEditor.h"
+#include "TerrainValidation.h"
 #include "Utils/LogMacros.h"
 #include "Utils/MathUtils.h"
 
@@ -26,12 +27,20 @@ namespace SparkEditor
                                                float persistence)
     {
         if (!m_currentTerrain)
+        {
             return;
+        }
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Generating noise heightmap: octaves=%d, freq=%.2f, amp=%.2f",
                        octaves, frequency, amplitude);
 
         auto& hm = m_currentTerrain->heightmap;
-        hm.heights.resize(static_cast<size_t>(hm.width) * static_cast<size_t>(hm.height));
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(hm.width, hm.height, count) || !std::isfinite(frequency) ||
+            !std::isfinite(amplitude) || !std::isfinite(lacunarity) || !std::isfinite(persistence))
+        {
+            return;
+        }
+        hm.heights.resize(count);
 
         for (int y = 0; y < hm.height; ++y)
         {
@@ -58,9 +67,17 @@ namespace SparkEditor
     void TerrainEditor::SmoothTerrain(int iterations, float strength)
     {
         if (!m_currentTerrain)
+        {
             return;
+        }
 
         auto& hm = m_currentTerrain->heightmap;
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(hm.width, hm.height, count) || count != hm.heights.size() ||
+            !std::isfinite(strength))
+        {
+            return;
+        }
         for (int iter = 0; iter < iterations; ++iter)
         {
             // Work on a copy so reads don't see partially-smoothed data
@@ -73,8 +90,12 @@ namespace SparkEditor
                                  hm.GetHeight(x, y + 1)) *
                                 0.25f;
                     float current = hm.GetHeight(x, y);
-                    smoothed[static_cast<size_t>(y) * static_cast<size_t>(hm.width) + static_cast<size_t>(x)] =
-                        current + (avg - current) * strength;
+                    const float result = current + (avg - current) * strength;
+                    if (std::isfinite(result))
+                    {
+                        smoothed[static_cast<size_t>(y) * static_cast<size_t>(hm.width) + static_cast<size_t>(x)] =
+                            result;
+                    }
                 }
             }
             hm.heights = std::move(smoothed);
@@ -88,10 +109,18 @@ namespace SparkEditor
     void TerrainEditor::ApplyErosion(int iterations, float strength, float evaporationRate, float depositionRate)
     {
         if (!m_currentTerrain)
+        {
             return;
+        }
 
         // Simple thermal erosion: pick random points and erode toward lowest neighbor
         auto& hm = m_currentTerrain->heightmap;
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(hm.width, hm.height, count) || count != hm.heights.size() ||
+            !std::isfinite(strength))
+        {
+            return;
+        }
         for (int i = 0; i < iterations; ++i)
         {
             int x = std::rand() % hm.width;
@@ -110,11 +139,23 @@ namespace SparkEditor
     {
         if (!m_currentTerrain || layerIndex < 0 ||
             layerIndex >= static_cast<int>(m_currentTerrain->textureLayers.size()))
+        {
             return;
+        }
+
+        const auto& hm = m_currentTerrain->heightmap;
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(hm.width, hm.height, count) || hm.heights.size() != count || hm.width < 2 ||
+            hm.height < 2 || !std::isfinite(m_currentTerrain->size) || m_currentTerrain->size <= 0.0f)
+        {
+            return;
+        }
 
         auto* layer = m_currentTerrain->textureLayers[static_cast<size_t>(layerIndex)].get();
-        if (!layer->useAutoPlacement)
+        if (!layer || !layer->useAutoPlacement || !std::isfinite(layer->placementStrength))
+        {
             return;
+        }
 
         // Walk every splatmap texel, sample the heightmap height and slope,
         // and paint weight where the layer's placement rules are satisfied.
@@ -136,7 +177,7 @@ namespace SparkEditor
 
                 if (inRange && layerIndex < 4)
                 {
-                    auto w = static_cast<uint8_t>(layer->placementStrength * 255.0f);
+                    auto w = static_cast<uint8_t>(std::clamp(layer->placementStrength, 0.0f, 1.0f) * 255.0f);
                     m_currentTerrain->SetSplatmapWeight(x, y, layerIndex, w);
                 }
             }
@@ -149,14 +190,24 @@ namespace SparkEditor
     void TerrainEditor::ApplySculptingTool(const XMFLOAT3& worldPosition, float strength)
     {
         if (!m_currentTerrain)
+        {
             return;
+        }
 
         int hx = 0, hy = 0;
         if (!WorldToHeightmapCoords(worldPosition, hx, hy))
+        {
             return;
+        }
 
-        float brushRadius =
-            m_brushSettings.radius / m_currentTerrain->size * static_cast<float>(m_currentTerrain->heightmap.width);
+        const auto& heightmap = m_currentTerrain->heightmap;
+        const float brushRadius = static_cast<float>(
+            std::min(static_cast<double>(m_brushSettings.radius) / m_currentTerrain->size * heightmap.width,
+                     static_cast<double>(std::max(heightmap.width, heightmap.height))));
+        if (!std::isfinite(brushRadius) || brushRadius <= 0.0f || brushRadius >= 1073741824.0f)
+        {
+            return;
+        }
         float delta = m_brushSettings.strength * strength;
 
         switch (m_currentTool)
@@ -174,9 +225,11 @@ namespace SparkEditor
             {
                 for (int dx = -r; dx <= r; ++dx)
                 {
-                    float dist = std::sqrt(static_cast<float>(dx * dx + dy * dy)) / brushRadius;
+                    float dist = std::hypot(static_cast<float>(dx), static_cast<float>(dy)) / brushRadius;
                     if (dist > 1.0f)
+                    {
                         continue;
+                    }
 
                     int px = hx + dx, py = hy + dy;
                     float avg = (m_currentTerrain->heightmap.GetHeight(px - 1, py) +
@@ -200,9 +253,11 @@ namespace SparkEditor
             {
                 for (int dx = -r; dx <= r; ++dx)
                 {
-                    float dist = std::sqrt(static_cast<float>(dx * dx + dy * dy)) / brushRadius;
+                    float dist = std::hypot(static_cast<float>(dx), static_cast<float>(dy)) / brushRadius;
                     if (dist > 1.0f)
+                    {
                         continue;
+                    }
                     float falloff = m_brushSettings.EvaluateFalloff(dist);
                     float current = m_currentTerrain->heightmap.GetHeight(hx + dx, hy + dy);
                     float newH = current + (targetHeight - current) * falloff * strength;
@@ -222,23 +277,34 @@ namespace SparkEditor
     void TerrainEditor::ApplyTexturePaintingTool(const XMFLOAT3& worldPosition, float strength)
     {
         if (!m_currentTerrain || m_selectedTextureLayer < 0 || m_selectedTextureLayer >= 4)
+        {
             return;
+        }
 
         int sx = 0, sy = 0;
         if (!WorldToSplatmapCoords(worldPosition, sx, sy))
+        {
             return;
+        }
 
-        float brushRadius =
-            m_brushSettings.radius / m_currentTerrain->size * static_cast<float>(m_currentTerrain->splatmapResolution);
+        const float brushRadius = static_cast<float>(std::min(
+            static_cast<double>(m_brushSettings.radius) / m_currentTerrain->size * m_currentTerrain->splatmapResolution,
+            static_cast<double>(m_currentTerrain->splatmapResolution)));
+        if (!std::isfinite(brushRadius) || brushRadius <= 0.0f || brushRadius >= 1073741824.0f)
+        {
+            return;
+        }
         int r = static_cast<int>(brushRadius);
 
         for (int dy = -r; dy <= r; ++dy)
         {
             for (int dx = -r; dx <= r; ++dx)
             {
-                float dist = std::sqrt(static_cast<float>(dx * dx + dy * dy)) / brushRadius;
+                float dist = std::hypot(static_cast<float>(dx), static_cast<float>(dy)) / brushRadius;
                 if (dist > 1.0f)
+                {
                     continue;
+                }
                 float falloff = m_brushSettings.EvaluateFalloff(dist);
                 PaintTextureWeight(sx + dx, sy + dy, 1.0f, m_selectedTextureLayer, strength * falloff);
             }
@@ -250,7 +316,9 @@ namespace SparkEditor
     {
         if (!m_currentTerrain || m_selectedDetailMesh < 0 ||
             m_selectedDetailMesh >= static_cast<int>(m_currentTerrain->detailMeshes.size()))
+        {
             return;
+        }
 
         XMFLOAT4 region = {worldPosition.x - m_brushSettings.radius, worldPosition.z - m_brushSettings.radius,
                            worldPosition.x + m_brushSettings.radius, worldPosition.z + m_brushSettings.radius};
@@ -262,7 +330,9 @@ namespace SparkEditor
                                             TerrainBrush::FalloffType falloffType)
     {
         if (!m_currentTerrain)
+        {
             return;
+        }
 
         auto& hm = m_currentTerrain->heightmap;
         int r = static_cast<int>(radius);
@@ -274,11 +344,15 @@ namespace SparkEditor
                 int px = centerX + dx;
                 int py = centerY + dy;
                 if (px < 0 || px >= hm.width || py < 0 || py >= hm.height)
+                {
                     continue;
+                }
 
-                float dist = std::sqrt(static_cast<float>(dx * dx + dy * dy)) / radius;
+                float dist = std::hypot(static_cast<float>(dx), static_cast<float>(dy)) / radius;
                 if (dist > 1.0f)
+                {
                     continue;
+                }
 
                 TerrainBrush tempBrush;
                 tempBrush.falloffType = falloffType;
@@ -292,15 +366,19 @@ namespace SparkEditor
 
     void TerrainEditor::PaintTextureWeight(int centerX, int centerY, float /*radius*/, int layerIndex, float strength)
     {
-        if (!m_currentTerrain || layerIndex < 0 || layerIndex >= 4)
+        if (!m_currentTerrain || layerIndex < 0 || layerIndex >= 4 || !std::isfinite(strength))
+        {
             return;
+        }
 
         int res = m_currentTerrain->splatmapResolution;
         if (centerX < 0 || centerX >= res || centerY < 0 || centerY >= res)
+        {
             return;
+        }
 
         uint8_t current = m_currentTerrain->GetSplatmapWeight(centerX, centerY, layerIndex);
-        auto newVal = static_cast<uint8_t>(std::min(255.0f, static_cast<float>(current) + strength * 255.0f));
+        auto newVal = static_cast<uint8_t>(std::clamp(static_cast<double>(current) + strength * 255.0, 0.0, 255.0));
         m_currentTerrain->SetSplatmapWeight(centerX, centerY, layerIndex, newVal);
     }
 
@@ -309,25 +387,33 @@ namespace SparkEditor
     XMFLOAT3 TerrainEditor::CalculateTerrainNormal(int x, int y) const
     {
         if (!m_currentTerrain)
-            return {0.0f, 1.0f, 0.0f};
-
-        auto& hm = m_currentTerrain->heightmap;
-        float hL = hm.GetHeight(x - 1, y);
-        float hR = hm.GetHeight(x + 1, y);
-        float hD = hm.GetHeight(x, y - 1);
-        float hU = hm.GetHeight(x, y + 1);
-
-        float cellSize = m_currentTerrain->size / static_cast<float>(hm.width);
-        XMFLOAT3 normal = {(hL - hR) / (2.0f * cellSize), 1.0f, (hD - hU) / (2.0f * cellSize)};
-
-        float len = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
-        if (len > 0.0f)
         {
-            normal.x /= len;
-            normal.y /= len;
-            normal.z /= len;
+            return {0.0f, 1.0f, 0.0f};
         }
-        return normal;
+
+        const auto& hm = m_currentTerrain->heightmap;
+        size_t count = 0;
+        if (!CheckedHeightmapSampleCount(hm.width, hm.height, count) || hm.heights.size() != count || hm.width < 2 ||
+            hm.height < 2 || !std::isfinite(m_currentTerrain->size) || m_currentTerrain->size <= 0.0f || x < 0 ||
+            x >= hm.width || y < 0 || y >= hm.height)
+        {
+            return {0.0f, 1.0f, 0.0f};
+        }
+        const double hL = hm.GetHeight(x - 1, y);
+        const double hR = hm.GetHeight(x + 1, y);
+        const double hD = hm.GetHeight(x, y - 1);
+        const double hU = hm.GetHeight(x, y + 1);
+        if (!std::isfinite(hL) || !std::isfinite(hR) || !std::isfinite(hD) || !std::isfinite(hU))
+        {
+            return {0.0f, 1.0f, 0.0f};
+        }
+
+        const double cellSize = static_cast<double>(m_currentTerrain->size) / hm.width;
+        const double normalX = (hL - hR) / (2.0 * cellSize);
+        const double normalZ = (hD - hU) / (2.0 * cellSize);
+        const double length = std::hypot(normalX, 1.0, normalZ);
+        return {static_cast<float>(normalX / length), static_cast<float>(1.0 / length),
+                static_cast<float>(normalZ / length)};
     }
 
     float TerrainEditor::CalculateTerrainSlope(int x, int y) const
@@ -340,35 +426,25 @@ namespace SparkEditor
     bool TerrainEditor::WorldToHeightmapCoords(const XMFLOAT3& worldPosition, int& outX, int& outY) const
     {
         if (!m_currentTerrain)
+        {
             return false;
-
-        float relX = worldPosition.x - m_currentTerrain->position.x;
-        float relZ = worldPosition.z - m_currentTerrain->position.z;
-        float halfSize = m_currentTerrain->size * 0.5f;
-
-        outX = static_cast<int>((relX + halfSize) / m_currentTerrain->size *
-                                static_cast<float>(m_currentTerrain->heightmap.width - 1));
-        outY = static_cast<int>((relZ + halfSize) / m_currentTerrain->size *
-                                static_cast<float>(m_currentTerrain->heightmap.height - 1));
-
-        return outX >= 0 && outX < m_currentTerrain->heightmap.width && outY >= 0 &&
-               outY < m_currentTerrain->heightmap.height;
+        }
+        return TryTerrainCoordinate(worldPosition.x, m_currentTerrain->position.x, m_currentTerrain->size,
+                                    m_currentTerrain->heightmap.width, outX) &&
+               TryTerrainCoordinate(worldPosition.z, m_currentTerrain->position.z, m_currentTerrain->size,
+                                    m_currentTerrain->heightmap.height, outY);
     }
 
     bool TerrainEditor::WorldToSplatmapCoords(const XMFLOAT3& worldPosition, int& outX, int& outY) const
     {
         if (!m_currentTerrain)
+        {
             return false;
-
-        float relX = worldPosition.x - m_currentTerrain->position.x;
-        float relZ = worldPosition.z - m_currentTerrain->position.z;
-        float halfSize = m_currentTerrain->size * 0.5f;
-
-        int res = m_currentTerrain->splatmapResolution;
-        outX = static_cast<int>((relX + halfSize) / m_currentTerrain->size * static_cast<float>(res - 1));
-        outY = static_cast<int>((relZ + halfSize) / m_currentTerrain->size * static_cast<float>(res - 1));
-
-        return outX >= 0 && outX < res && outY >= 0 && outY < res;
+        }
+        return TryTerrainCoordinate(worldPosition.x, m_currentTerrain->position.x, m_currentTerrain->size,
+                                    m_currentTerrain->splatmapResolution, outX) &&
+               TryTerrainCoordinate(worldPosition.z, m_currentTerrain->position.z, m_currentTerrain->size,
+                                    m_currentTerrain->splatmapResolution, outY);
     }
 
     float TerrainEditor::GeneratePerlinNoise(float x, float y, float frequency) const
@@ -376,6 +452,13 @@ namespace SparkEditor
         float fx = x * frequency;
         float fy = y * frequency;
 
+        // Leave room for the neighboring cell before narrowing to int.
+        if (!std::isfinite(fx) || !std::isfinite(fy) ||
+            std::abs(static_cast<double>(fx)) >= (std::numeric_limits<int>::max)() ||
+            std::abs(static_cast<double>(fy)) >= (std::numeric_limits<int>::max)())
+        {
+            return 0.0f;
+        }
         int ix = static_cast<int>(std::floor(fx));
         int iy = static_cast<int>(std::floor(fy));
         float tx = fx - std::floor(fx);
@@ -386,7 +469,7 @@ namespace SparkEditor
 
         auto hash = [](int xi, int yi) -> float
         {
-            int n = xi * 73856093 ^ yi * 19349663;
+            uint32_t n = static_cast<uint32_t>(xi) * 73856093u ^ static_cast<uint32_t>(yi) * 19349663u;
             n = (n << 13) ^ n;
             return 1.0f - static_cast<float>((n * (n * n * 15731 + 789221) + 1376312589) & 0x7fffffff) / 1073741824.0f;
         };
@@ -404,11 +487,15 @@ namespace SparkEditor
     void TerrainEditor::ApplyHydraulicErosion(int x, int y, float strength)
     {
         if (!m_currentTerrain)
+        {
             return;
+        }
 
         auto& hm = m_currentTerrain->heightmap;
         if (x <= 0 || x >= hm.width - 1 || y <= 0 || y >= hm.height - 1)
+        {
             return;
+        }
 
         float center = hm.GetHeight(x, y);
 
@@ -419,7 +506,9 @@ namespace SparkEditor
             for (int dx = -1; dx <= 1; ++dx)
             {
                 if (dx == 0 && dy == 0)
+                {
                     continue;
+                }
                 float h = hm.GetHeight(x + dx, y + dy);
                 if (h < minH)
                 {

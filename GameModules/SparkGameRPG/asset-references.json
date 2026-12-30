@@ -5,61 +5,85 @@
   "references": [
     {
       "path": "Assets/Audio/RPG/Music/rpg_boss.wav",
-      "sha256": "a9fa0b9478fe9378b585360c43fcbe9551faf47db69dca2843ad3250fec5fb0d",
+      "sha256": "c5c1a1c65cf902ae1a40a69356b639dcca2ce7e8fbbcc7eec958a25b029a88f3",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/RPG/Music/rpg_dungeon.wav",
-      "sha256": "4394267ac3ef463ab3d0236f40866dfebd4b5d3aad06466d812ace0539863f04",
+      "sha256": "cdb9a0780acc9b00664cbe111069103bc8e072991f9ad810594af8bc8dab9be4",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/RPG/Music/rpg_forest.wav",
-      "sha256": "b904a8b4bd8499ed928835e37b99d27df560815d6d194413ac39c8116f0e64d9",
+      "sha256": "486ab2c98015de693595b523dd1cfbeae2df092eb402fae5e2f4cf087ce9bfd7",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/RPG/Music/rpg_victory.wav",
-      "sha256": "4124febe99eb7cad11ab606a46ab3bf88ec6f08078c88f05ebb227366aeae17a",
+      "sha256": "f7191d14d41f42429684e9894cbfe11fffd8b5f494aae3d6ea357d7244dea35c",
       "kind": "music stinger (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/RPG/Music/rpg_village.wav",
-      "sha256": "96fb78264a83a0995ca78bbe301690a0343a0972724c241a36e4ff26cea88d90",
+      "sha256": "5a23d844f788aff4ea400896daf8a8989831d5c613dc558cc7fa545e6ad24cfb",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Models/RPG/Kit/barrel.obj",
-      "sha256": "23f43652831b889d53016c17ad927e87bbdd95785491dd0e9a52777df9773cd6",
+      "sha256": "7818273d64a9465ee6cefc2c2d9c4d479345620c075561ae9d0f8b99488c42a9",
       "kind": "village and dungeon prop mesh (OBJ)",
       "provenanceRule": "rpg-blender-kit"
     },
     {
+      "path": "Assets/Models/RPG/Kit/dungeon_arch.obj",
+      "sha256": "0d51f87a0bc0645278fe05f929f52365929486ebad576cabdeff6a9582a7941e",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/hearth_brazier.obj",
+      "sha256": "e9078191a887a2421456de34ce1d83e21bcb7c14f02204525c667b35ce74be3b",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/RPG/Kit/oath_altar.obj",
+      "sha256": "e0abf386010cc4b1a967e6817b0031b79544deaf0bb2d013e6ea3597578584d4",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rpg-blender-kit"
+    },
+    {
       "path": "Assets/Models/RPG/Kit/quest_signpost.obj",
-      "sha256": "3d41ef0c1873d1843f29405f889ebffab513befd60dc1e12feb62d805bef009c",
+      "sha256": "ad4f7491749a30abcb5d2e8077a176cd309afe1ce93b609feffbb6cd8b824023",
       "kind": "village and trail prop mesh (OBJ)",
       "provenanceRule": "rpg-blender-kit"
     },
     {
       "path": "Assets/Models/RPG/Kit/treasure_chest.obj",
-      "sha256": "5a1afcfdb54151952981f49d017a366178c55328854de39ac62d116b737fd320",
+      "sha256": "2aed3d581738f5f577303b3111062f7f110e74477bd1f500ec022ebdad6c5d9d",
       "kind": "dungeon loot prop mesh (OBJ)",
       "provenanceRule": "rpg-blender-kit"
     },
     {
+      "path": "Assets/Models/RPG/Kit/village_cottage.obj",
+      "sha256": "407ae8548ca7160070a1b05e8ea2578ea295f630d0f03e54c29eac06b8bcb66a",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "rpg-blender-kit"
+    },
+    {
       "path": "Assets/Models/RPG/Kit/village_well.obj",
-      "sha256": "b8dc4316701976360fa02d66bfbe08611fcacc184d75589cf80480ad466400c0",
+      "sha256": "dfba1274c1b1ae0aa7586b7b4703cc99bb1b7ae5dd0bb06af87a5e06f9a003c8",
       "kind": "village landmark prop mesh (OBJ)",
       "provenanceRule": "rpg-blender-kit"
     },
     {
       "path": "Assets/Models/RPG/Kit/wall_sconce.obj",
-      "sha256": "8b2cc7aad306a971b6a201882054fe111ec5858c2c8a35f704326bbf382d7d43",
+      "sha256": "a7c358dc4b54f7a870238b987769dbd81176c89519593cfd5ea8a290e61ec7c6",
       "kind": "dungeon wall torch prop mesh (OBJ)",
       "provenanceRule": "rpg-blender-kit"
     }

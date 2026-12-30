@@ -75,6 +75,8 @@ namespace SparkLauncher
     void LauncherApp::LoadTemplates()
     {
         m_templates.clear();
+        m_selectedTemplate = 0;
+        m_viewState.templateNavigation.selected = -1;
         const fs::path templatesDir = FindLauncherTemplatesDirectory(GetLauncherExecutablePath(), fs::current_path());
         if (templatesDir.empty())
         {
@@ -145,6 +147,7 @@ namespace SparkLauncher
 
     void LauncherApp::RefreshRecentProjects()
     {
+        m_viewState.projectNavigation.selected = -1;
         m_recentProjects = ReadLauncherRecentProjects(m_recentProjectsFile);
     }
 
@@ -168,6 +171,7 @@ namespace SparkLauncher
     void LauncherApp::RememberCurrentProject(RecentHistory::List projects)
     {
         RecentHistory::RecordOpen(projects, *m_projectManager);
+        m_viewState.projectNavigation.selected = -1;
         m_recentProjects = std::move(projects);
         PersistRecentProjects();
     }
@@ -253,6 +257,7 @@ namespace SparkLauncher
         auto projects = RecentHistory::Snapshot(m_recentProjectsFile, m_recentProjects);
         m_projectManager->RemoveRecentProject(path);
         RecentHistory::Erase(projects, path);
+        m_viewState.projectNavigation.selected = -1;
         m_recentProjects = std::move(projects);
         PersistRecentProjects();
     }
@@ -327,7 +332,8 @@ namespace SparkLauncher
 
     void LauncherApp::CreateNewProject()
     {
-        if (m_templates.empty())
+        if (m_templates.empty() || m_selectedTemplate < 0 ||
+            static_cast<std::size_t>(m_selectedTemplate) >= m_templates.size())
         {
             return;
         }

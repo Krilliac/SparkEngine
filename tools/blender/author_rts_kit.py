@@ -1,4 +1,4 @@
-"""Author the SparkGameRTS "Real-Time Strategy" kit with Blender 4.0.2; Spark Open License 1.0.
+"""Author the SparkGameRTS "Real-Time Strategy" kit with Blender 5.2.1 LTS; Spark Open License 1.0.
 
 Art direction (owner-approved): readable from a high camera, neutral stone and iron with bold faction
 colours. Stepped bases, big roof planes, faction-colour banners and trims. Every MTL diffuse is one of
@@ -32,6 +32,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spark_kit  # noqa: E402
+from author_showcase_kit import ActionKit, studio_preview  # noqa: E402
 
 
 def hex_rgb(value):
@@ -167,6 +168,23 @@ def command_center(kit, suffix, faction):
     kit.box("Front stair", (2.6, 0.5, 0.2), (0, 4.75, 0.55), "stone", bevel=BEVEL)
     for side, sx in (("left", -1), ("right", 1)):
         banner(kit, f"Banner {side}", 1.0, 2.2, eave - 0.3, sx * 2.15, front + 0.05, faction)
+    flat(kit.lathe("Command cupola", [(0.65, 0), (0.75, 0.15), (0.5, 0.5), (0.2, 0.7)],
+                   (0, 0, 6.8), f"{faction}_trim", segments=12))
+    for x in (-2.7, 2.7):
+        kit.box("Gatehouse bastion", (0.7, 0.8, 1.8), (x, 3.6, 1.75), "iron", bevel=BEVEL)
+    # Observatory beacon with a clear centre silhouette above the four smaller roofs.
+    flat(kit.lathe("Signal spire", [(0.53, 7.16), (0.4, 7.97), (0.74, 8.31), (0.58, 8.6)],
+                   (0, 0, 0), "stone_dressed", 8))
+    kit.torus("Armillary meridian", 0.93, 0.105, (0, 0, 9.33), "iron", 16, 5, (HALF_PI, 0, 0))
+    kit.torus("Armillary equator", 1.07, 0.089, (0, 0, 9.33), f"{faction}_trim", 16, 5, (0.23, 0.35, 0))
+    flat(kit.lathe("Beacon", [(0.04, -0.89), (0.47, 0), (0.03, 1.27)],
+                   (0, 0, 9.33), f"{faction}_trim", 6))
+    for x in (-3.65, 3.65):
+        for y in (-3.65, 3.65):
+            flat(kit.ring("Tower corbel", 1.128, 0.912, 0.266, (x, y, 5.38), "iron", 8))
+            kit.box("Archer slit", (0.195, 0.14, 1.06), (x, y + 0.905, 4.22), "iron", bevel=0.03)
+            kit.box("Pennon", (0.14, 1.12, 0.386), (x, y + 0.441, 7.97), f"{faction}_cloth")
+            kit.cylinder("Pennon staff", 0.048, 0.88, (x, y, 7.83), "iron", segments=6)
     kit.export_asset(f"command_center{suffix}", triangle_budget=3000, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -197,6 +215,15 @@ def barracks(kit, suffix, faction):
     kit.box("Front stair", (2.4, 0.4, 0.3), (0, 2.8, 0.15), "stone", bevel=BEVEL)
     for side, sx in (("left", -1), ("right", 1)):
         banner(kit, f"Banner {side}", 0.6, 1.8, eave - 0.2, sx * 3.2, 2.55, faction)
+    for x in (-1.7, 1.7):
+        for side in (-1, 1):
+            kit.box("Drill hall roof rib", (0.165, 3.405, 0.155), (x, side * 1.36, eave + 1.27),
+                    "iron", bevel=BEVEL, rotation=(-side * math.atan2(2, 2.8), 0, 0))
+        kit.box("Chimney lintel", (0.73, 0.73, 0.213), (x * 2.4 / 1.7, -1, eave + 2.352),
+                "iron", bevel=BEVEL)
+    for i in range(-2, 3):
+        kit.box("Portcullis", (0.064, 0.08, 1.44), (i * 0.32, 2.314, 1.367), f"{faction}_trim")
+    kit.arch("Gate moulding", 1.29, 1.44, 0.22, (0, 2.33, 1.8), "iron", 10, leg_height=1.15)
     kit.export_asset(f"barracks{suffix}", triangle_budget=2400, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -218,6 +245,7 @@ def resource_node(kit):
     for index, (x, y) in enumerate(((1.1, 0.6), (-1.15, -0.55), (0.3, 1.2))):
         chamfer(kit.box(f"Shard {index + 1}", (0.3, 0.22, 0.26), (x, y, 0.13), "stone_dressed",
                         rotation=(0, 0, rng.uniform(0, math.pi))))
+    flat(kit.torus("Ore seam", 0.95, 0.08, (0, 0, 0.26), "iron", major_segments=16, minor_segments=4))
     kit.export_asset("resource_node", triangle_budget=1600, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -232,6 +260,7 @@ def rally_flag(kit, suffix, faction):
     # Swallowtail flag flies toward +X from the pole top; its faces point along +Y (the prop's front).
     flag = [(0.04, 0.0), (1.05, 0.0), (0.78, -0.33), (1.05, -0.66), (0.04, -0.66)]
     kit.extrude("Flag", flag, 0.03, (0, 0, top + pole - 0.08), f"{faction}_cloth", bevel=0.01)
+    kit.box("Flag crest", (0.2, 0.06, 0.22), (0.27, 0.02, 2.3), "iron", bevel=0.015)
     kit.export_asset(f"rally_flag{suffix}", triangle_budget=400, lod_ratio=LOD_RATIO, collision="box",
                      collision_cap=COLLISION_CAP)
 
@@ -249,7 +278,85 @@ def unit_marker(kit):
         stud = angle + math.pi / 4
         kit.box(f"Stud {index + 1}", (0.05, 0.05, 0.05), (0.465 * math.cos(stud), 0.465 * math.sin(stud), 0.025),
                 "iron", rotation=(0, 0, stud))
+        kit.box(f"Selection pip {index + 1}", (0.06, 0.06, 0.02),
+                (0.54 * math.cos(stud), 0.54 * math.sin(stud), 0.01), "azure_cloth")
     kit.export_asset("unit_marker", triangle_budget=300, lod_ratio=LOD_RATIO, collision="box",
+                     collision_cap=COLLISION_CAP)
+
+
+def refinery(kit):
+    """Industrial ore processor with twin reactor stacks and a distinct circular refinery vessel."""
+    kit.box("Refinery foundation", (4.0, 3.2, 0.22), (0, 0, 0.11), "stone", bevel=BEVEL)
+    kit.lathe("Ore vessel", [(0.9, 0), (1.0, 0.2), (1.0, 1.3), (0.6, 1.8), (0.32, 2.0)],
+              (0.45, 0, 0.22), "iron", segments=16)
+    kit.torus("Reactor belt", 1.01, 0.07, (0.45, 0, 1.2), "azure_trim", major_segments=16, minor_segments=4)
+    for y in (-0.9, 0.9):
+        kit.lathe("Power stack", [(0.3, 0), (0.35, 0.25), (0.23, 2.5), (0.32, 2.65)],
+                  (-1.25, y, 0.22), "stone_dressed", segments=10)
+        kit.ring("Power stack crown", 0.36, 0.26, 0.12, (-1.25, y, 2.94), "azure_trim", segments=10)
+    kit.box("Refinery intake", (1.2, 0.65, 0.7), (0.45, 1.3, 0.57), "azure_trim", bevel=BEVEL)
+    kit.export_asset("refinery", triangle_budget=1800, lod_ratio=LOD_RATIO, collision="hull",
+                     collision_cap=COLLISION_CAP)
+
+
+def defense_turret(kit):
+    """Compact defensive watch spire with a clearly visible long cannon silhouette."""
+    kit.lathe("Defence plinth", [(0.8, 0), (0.85, 0.2), (0.65, 0.35), (0.5, 0.6)],
+              (0, 0, 0), "stone", segments=12)
+    kit.box("Armoured tower", (0.85, 0.85, 1.2), (0, 0, 1.15), "stone_dressed", bevel=BEVEL)
+    kit.cylinder("Gun turntable", 0.62, 0.25, (0, 0, 1.87), "azure_trim", segments=12)
+    kit.box("Gun housing", (0.75, 0.8, 0.5), (0, 0.1, 2.2), "iron", bevel=BEVEL)
+    kit.cylinder("Long cannon", 0.1, 1.3, (0, 1.0, 2.25), "iron", segments=8,
+                 rotation=(HALF_PI, 0, 0))
+    kit.sphere("Range finder", 0.18, (0, 0.1, 2.55), "azure_trim", segments=8, ring_count=4)
+    flat(kit.ring("Crenellation", 0.775, 0.562, 0.175, (0, 0, 1.816), "iron", 10))
+    for side in (-1, 1):
+        kit.extrude("Mantlet", [(-0.44, 0), (0.483, 0), (0.247, 0.536), (-0.37, 0.62)],
+                    0.163, (side * 0.404, 0, 1.933), "stone",
+                    bevel=BEVEL, rotation=(0, 0, HALF_PI))
+    kit.ring("Muzzle brake", 0.174, 0.102, 0.29, (0, 1.62, 2.25), "iron", 8, rotation=(HALF_PI, 0, 0))
+    kit.export_asset("defense_turret", triangle_budget=1300, lod_ratio=LOD_RATIO, collision="hull",
+                     collision_cap=COLLISION_CAP)
+
+
+def harvester(kit):
+    """Tracked ore hauler, with broad wheels, cargo hopper and a forward excavation blade."""
+    kit.box("Hauler chassis", (1.5, 2.3, 0.55), (0, 0, 0.65), "iron", bevel=BEVEL)
+    for x in (-0.82, 0.82):
+        kit.box("Track housing", (0.4, 2.4, 0.4), (x, 0, 0.35), "stone", bevel=BEVEL)
+        for y in (-0.8, 0, 0.8):
+            kit.cylinder("Road wheel", 0.35, 0.44, (x, y, 0.35), "azure_trim", segments=8,
+                         rotation=(0, HALF_PI, 0))
+    kit.box("Cargo hopper", (1.35, 1.25, 0.65), (0, -0.4, 1.2), "azure_trim", bevel=BEVEL)
+    kit.box("Cab", (0.85, 0.7, 0.7), (0, 0.65, 1.18), "stone_dressed", bevel=BEVEL)
+    kit.box("Digging blade", (1.7, 0.25, 0.4), (0, 1.3, 0.38), "iron", bevel=BEVEL)
+    for x in (-0.82, 0.82):
+        kit.box("Track skirt", (0.52, 2.47, 0.14), (x, 0, 0.694), "stone_dressed", bevel=BEVEL)
+    for x in (-0.4, 0, 0.4):
+        crystal(kit, "Hopper ore", 0.216, 0.47 + x * 0.36, (x, -0.45, 1.45), (0, x, 0))
+    kit.box("Windscreen", (0.704, 0.095, 0.268), (0, 1.004, 1.277), "iron", bevel=0.024)
+    kit.export_asset("harvester", triangle_budget=1500, lod_ratio=LOD_RATIO, collision="hull",
+                     collision_cap=COLLISION_CAP)
+
+
+def unit_sentinel(kit):
+    """Armoured infantry body with a split stance, shield shoulders and a forward rifle."""
+    for x in (-0.2, 0.2):
+        kit.box("Boot", (0.3, 0.5, 0.18), (x, 0.06, 0.09), "iron", bevel=0.02)
+        kit.box("Leg", (0.23, 0.25, 0.6), (x, 0, 0.45), "stone_dressed", bevel=0.02)
+        kit.sphere("Shoulder", 0.2, (x * 1.7, 0, 1.35), "azure_trim", segments=8, ring_count=4)
+    kit.box("Chest", (0.6, 0.36, 0.6), (0, 0, 1.05), "azure_trim", bevel=0.03)
+    kit.sphere("Helmet", 0.22, (0, 0, 1.65), "iron", segments=10, ring_count=5, scale=(1, 0.9, 1.1))
+    kit.box("Visor", (0.28, 0.06, 0.09), (0, 0.19, 1.67), "crystal", bevel=0.015)
+    kit.box("Rifle", (0.12, 0.7, 0.13), (0.35, 0.4, 1.15), "iron", bevel=0.015)
+    for side in (-1, 1):
+        kit.box("Gauntlet", (0.187, 0.231, 0.43), (side * 0.37, 0.091, 1.12), "iron",
+                bevel=BEVEL, rotation=(0.42, 0, 0))
+    kit.extrude("Kite shield", [(-0.29, 0.35), (0.29, 0.35), (0.26, -0.12), (0, -0.39), (-0.26, -0.12)],
+                0.113, (-0.399, 0.28, 1.04), "stone", bevel=BEVEL)
+    kit.box("Shield stripe", (0.11, 0.02, 0.559), (-0.399, 0.341, 1.07), "azure_trim")
+    kit.cylinder("Helmet collar", 0.164, 0.19, (0, 0, 1.41), "iron", 8)
+    kit.export_asset("unit_sentinel", triangle_budget=1400, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
 
@@ -260,74 +367,9 @@ def check_lod_limits(kit):
             raise RuntimeError(f"{record['name']}: LOD1 {lod} exceeds {LOD_LIMIT:.0%} of {record['triangle_count']}")
 
 
-def srgb_to_linear(channel):
-    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
-
-
-def render_preview(path):
-    """Workbench preview of the kit (after the .blend is saved; never written back to it).
-
-    Front row: the Azure (faction 1) props and the neutral resource node; back row: the Crimson variants.
-    The camera looks down -Y at the props' fronts from an RTS-like height, so +X is screen left.
-    """
-    layout = {"command_center": (9.5, 0.0), "barracks": (-0.5, 0.0), "resource_node": (-7.0, 0.0),
-              "rally_flag": (-10.5, 0.0), "unit_marker": (-12.8, 0.8),
-              "command_center_crimson": (9.5, -16.0), "barracks_crimson": (-0.5, -16.0),
-              "rally_flag_crimson": (-10.5, -16.0)}
-    for name, (dx, dy) in layout.items():
-        for obj in bpy.data.collections[name].objects:
-            obj.location.x += dx
-            obj.location.y += dy
-    for mat in bpy.data.materials:
-        mat.diffuse_color = (*(srgb_to_linear(c) for c in mat.diffuse_color[:3]), 1.0)
-
-    ground_mesh = bpy.data.meshes.new("Preview ground")
-    ground_mesh.from_pydata([(-80, -60, 0), (80, -60, 0), (80, 40, 0), (-80, 40, 0)], [], [(0, 1, 2, 3)])
-    ground = bpy.data.objects.new("Preview ground", ground_mesh)
-    ground_mat = bpy.data.materials.new("Preview_ground")
-    ground_mat.diffuse_color = (0.2, 0.2, 0.2, 1.0)
-    ground_mesh.materials.append(ground_mat)
-    bpy.context.scene.collection.objects.link(ground)
-
-    camera_data = bpy.data.cameras.new("Preview camera")
-    camera_data.lens = 38
-    camera = bpy.data.objects.new("Preview camera", camera_data)
-    bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0.8, 29.0, 27.0)
-    camera.rotation_euler = (math.radians(54.5), 0.0, math.radians(180))
-
-    scene = bpy.context.scene
-    scene.camera = camera
-    scene.render.engine = "BLENDER_WORKBENCH"
-    scene.render.resolution_x, scene.render.resolution_y = 1600, 900
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
-    scene.render.image_settings.color_mode = "RGB"
-    scene.render.image_settings.compression = 100
-    scene.render.use_stamp = False
-    scene.render.dither_intensity = 0.0  # dither noise inflates the PNG
-    scene.display.render_aa = "8"
-    scene.display_settings.display_device = "sRGB"
-    scene.view_settings.view_transform = "Standard"
-    shading = scene.display.shading
-    shading.light = "STUDIO"
-    shading.studiolight_rotate_z = 0.0
-    shading.color_type = "MATERIAL"
-    shading.show_shadows = True
-    shading.shadow_intensity = 0.35
-    shading.show_cavity = False  # screen-space cavity adds per-pixel noise to the PNG
-    shading.background_type = "VIEWPORT"
-    shading.background_color = (0.62, 0.64, 0.66)
-    scene.display.light_direction = (0.45, 0.35, 0.82)
-    scene.render.filepath = str(path)
-    bpy.ops.render.render(write_still=True)
-    if not path.is_file():
-        raise RuntimeError(f"Workbench preview was not written to {path}")
-
-
 def main():
     args = spark_kit.parse_args()
-    kit = spark_kit.Kit(args.repo, "SparkGameRTS", __file__, PALETTE, short="RTS")
+    kit = ActionKit(args.repo, "SparkGameRTS", __file__, PALETTE, short="RTS")
     kit.blend_path = kit.art_dir / "rts_kit.blend"
     for suffix, faction in FACTIONS:
         command_center(kit, suffix, faction)
@@ -335,10 +377,18 @@ def main():
         rally_flag(kit, suffix, faction)
     resource_node(kit)
     unit_marker(kit)
+    for build in (refinery, defense_turret, harvester, unit_sentinel):
+        build(kit)
     check_lod_limits(kit)
     kit.save_blend()
     kit.write_provenance()
-    render_preview(kit.art_dir / "preview.png")
+    layout = {"command_center": (11, -4, 0, 16), "barracks": (11, 5.6, 0, 20),
+              "resource_node": (0, 0, 0, 0), "rally_flag": (5.6, 4.8, 0, 0),
+              "unit_marker": (1.6, 6, 0, 0), "command_center_crimson": (-11, -4, 0, -16),
+              "barracks_crimson": (-11, 5.6, 0, -20), "rally_flag_crimson": (-5.6, 4.8, 0, 0),
+              "refinery": (0, -6, 0, 0), "defense_turret": (3.6, 0.08, 0, 26),
+              "harvester": (-3.2, 1.8, 0, -25), "unit_sentinel": (1.6, 6, 0.05, 15)}
+    studio_preview(kit, layout, 39, 4, (0.235, 0.285, 0.23))
 
 
 main()

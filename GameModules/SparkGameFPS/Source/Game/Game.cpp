@@ -166,8 +166,12 @@ HRESULT Game::Initialize(GraphicsEngine* graphics, InputManager* input)
             }
         }
     }
-    // Preserve the verified visible fallback when older scenes have no camera.
-    m_camera->SetPosition(authoredCamera ? authoredCamera->position : XMFLOAT3{0.0f, 2.0f, -20.0f});
+    // Frame both staggered cover lanes when older scenes have no camera.
+    m_camera->SetPosition(authoredCamera ? authoredCamera->position : XMFLOAT3{0.0f, 2.0f, -21.5f});
+    if (!authoredCamera)
+    {
+        m_camera->Console_SetFOV(65.0f);
+    }
     if (authoredCamera)
     {
         const auto fovProperty = authoredCamera->properties.find("fov");

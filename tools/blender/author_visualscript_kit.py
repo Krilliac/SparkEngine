@@ -1,4 +1,4 @@
-"""Author the SparkGameVisualScript "Blueprint lab" kit with Blender 4.0.2; Spark Open License 1.0.
+"""Author the SparkGameVisualScript "Blueprint lab" kit with Blender 5.2.1 LTS; Spark Open License 1.0.
 
 Art direction (owner-approved): a blueprint lab where every interactive piece shows its state in
 colour and shape. Clear mechanical affordances: handles, rails, plates and lamps with an on/off
@@ -33,6 +33,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spark_kit  # noqa: E402
+from author_showcase_kit import ActionKit, studio_preview  # noqa: E402
 
 
 def hex_rgb(value):
@@ -124,6 +125,9 @@ def lever(kit):
     # State lamps on the housing front: green "on" lit, grey "off" dark.
     lens(kit, "Lamp on", 0.045, 0.12, 0.24, "green", x=0.08)
     lens(kit, "Lamp off", 0.045, 0.12, 0.24, "grey", x=-0.08)
+    # Wing tip makes the throw direction legible at the stage camera distance.
+    kit.extrude("Grip pointer", [(-0.145, 0), (0, 0.085), (0.145, 0), (0, 0.035)],
+                0.088, (0, 0.266, 1.018), "cyan")
     kit.export_asset("lever", triangle_budget=600, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -132,7 +136,7 @@ def sliding_door(kit):
     """2 x 3 m sliding door: blued steel frame, navy panel on a top rail, cyan handle band, green lamp."""
     for side, x in (("left", -0.9), ("right", 0.9)):
         flat(kit.box(f"Jamb {side}", (0.2, 0.3, 2.75), (x, 0, 1.375), "navy_steel", bevel=BEVEL))
-    flat(kit.box("Header", (2.0, 0.3, 0.25), (0, 0, 2.875), "navy_steel", bevel=BEVEL))
+    flat(kit.box("Header", (2.0, 0.345, 0.25), (0, 0, 2.875), "navy_steel", bevel=BEVEL))
     flat(kit.box("Top rail", (1.96, 0.08, 0.08), (0, 0.19, 2.66), "grey_steel", bevel=SMALL_BEVEL))
     flat(kit.box("Floor guide", (1.6, 0.1, 0.04), (0, 0.2, 0.02), "grey_steel", bevel=SMALL_BEVEL))
     # Panel hangs in front of the frame from two rollers on the rail.
@@ -148,6 +152,14 @@ def sliding_door(kit):
         flat(kit.box(f"Handle standoff {index + 1}", (0.05, 0.06, 0.05), (0.6, 0.245, z), "grey_steel",
                      bevel=0.015))
     lens(kit, "Unlocked lamp", 0.07, 0.17, 2.875, "green")
+    for side in (-1, 1):
+        # Paired traces join the output on the panel, like sockets on a script graph.
+        path = [(0.54, 0.36), (0.64, 0.36), (0.64, 0.53), (0.125, 1.11),
+                (0.125, 1.7), (0.051, 1.7), (0.051, 1.074), (0.54, 0.487)]
+        kit.extrude(f"Bus trace {side}", [(side * x, z) for x, z in path], 0.025,
+                    (0, 0.243, 0), "grey_steel")
+    flat(kit.ring("Output jack", 0.237, 0.163, 0.058, (0, 0.278, 1.897), "green", 12,
+                  rotation=(HALF_PI, 0, 0)))
     kit.export_asset("sliding_door", triangle_budget=900, lod_ratio=LOD_RATIO, collision="box",
                      collision_cap=COLLISION_CAP)
 
@@ -164,6 +176,8 @@ def pressure_plate(kit):
         # Chamfer only the cap rims (the 60-degree hexagon side edges stay sharp) to hold the 400-tri budget.
         chamfer(kit.cylinder(f"Armed LED {index + 1}", 0.028, 0.03, (x, y, 0.09), "green", segments=6),
                 width=0.008, min_angle=math.radians(75))
+    flat(kit.ring("Pressure sensor", 0.422, 0.36, 0.028, (0, 0, 0.145), "navy_steel", 8,
+                  rotation=(0, 0, math.pi / 8)))
     kit.export_asset("pressure_plate", triangle_budget=400, lod_ratio=LOD_RATIO, collision="box",
                      collision_cap=COLLISION_CAP)
 
@@ -181,7 +195,53 @@ def signal_lamp(kit):
     for label, z, mat in (("on", 2.22, "green"), ("off", 1.98, "grey")):
         lens(kit, f"Lens {label}", 0.09, 0.14, z, mat)
         flat(kit.box(f"Visor {label}", (0.24, 0.1, 0.03), (0, 0.17, z + 0.11), "grey_steel", bevel=0.012))
+    # Two forks around the optical head break up the post silhouette.
+    for side in (-1, 1):
+        kit.extrude(f"Light guide {side}", [(side * x, z) for x, z in
+                    [(0.023, 1.41), (0.089, 1.41), (0.249, 1.827), (0.249, 2.27),
+                     (0.184, 2.194), (0.184, 1.864)]], 0.128, (0, 0, 0), "cyan")
+    flat(kit.torus("Node port", 0.102, 0.021, (0, 0.114, 1.05), "green", 12, 5,
+                   rotation=(HALF_PI, 0, 0)))
     kit.export_asset("signal_lamp", triangle_budget=700, lod_ratio=LOD_RATIO, collision="hull",
+                     collision_cap=COLLISION_CAP)
+
+
+def logic_gate(kit):
+    """A two-input logic pylon, with raised traces and a floating output lens."""
+    flat(kit.lathe("Terminal base", [(0.67, 0), (0.712, 0.073), (0.712, 0.181),
+                                    (0.501, 0.296), (0.441, 0.44)], (0, 0, 0), "navy_steel", 8))
+    flat(kit.ring("Powered rim", 0.68, 0.57, 0.088, (0, 0, 0.213), "cyan", 8))
+    for side in (-1, 1):
+        spar = [(0.062, 0.349), (0.351, 0.322), (0.762, 1.1), (0.762, 2.375),
+                (0.521, 2.695), (0.481, 1.173)]
+        kit.extrude(f"Logic fork {side}", [(side * x, z) for x, z in spar], 0.368, (0, 0, 0),
+                    "navy", bevel=BEVEL)
+        kit.extrude(f"Input bus {side}", [(side * x, z) for x, z in
+                    [(0.183, 0.423), (0.29, 0.422), (0.659, 1.107), (0.659, 2.25),
+                     (0.582, 2.35), (0.582, 1.146)]], 0.046, (0, 0.183, 0), "cyan")
+        lens(kit, f"Input {side}", 0.127, 0.22, 1.173, "green", x=0.61 * side)
+    flat(kit.torus("Gate bezel", 0.541, 0.081, (0, 0, 2.324), "grey_steel", 20, 6, (HALF_PI, 0, 0)))
+    flat(kit.sphere("AND output", 0.361, (0, 0, 2.324), "green", 12, 7, scale=(1, 0.72, 1)))
+    kit.extrude("Advance", [(0.105, -0.199), (-0.156, 0), (0.105, 0.199)],
+                0.071, (0, 0.256, 2.324), "navy")
+    kit.export_asset("logic_gate", triangle_budget=1550, lod_ratio=LOD_RATIO, collision="hull",
+                     collision_cap=COLLISION_CAP)
+
+
+def energy_node(kit):
+    """An octagonal induction socket and a suspended double-ended crystal."""
+    flat(kit.lathe("Relay socket", [(0.49, 0), (0.532, 0.041), (0.532, 0.152),
+                                    (0.36, 0.26), (0.36, 0.337)], (0, 0, 0), "navy_steel", 8))
+    flat(kit.cylinder("Contact", 0.276, 0.063, (0, 0, 0.341), "green", segments=8))
+    flat(kit.lathe("Pulse crystal", [(0.022, 0.503), (0.311, 0.912),
+                                     (0.311, 1.036), (0.025, 1.512)], (0, 0, 0), "cyan", 6))
+    flat(kit.torus("Field coil", 0.472, 0.043, (0, 0, 0.95), "green", 16, 5, (0.18, 0.33, 0)))
+    for i in range(4):
+        angle = i * HALF_PI
+        kit.extrude(f"Inductor {i}", [(0.275, 0.079), (0.438, 0.079), (0.512, 0.348),
+                    (0.362, 0.628), (0.302, 0.62), (0.358, 0.35)], 0.122, (0, 0, 0),
+                    "grey_steel", bevel=0.016, rotation=(0, 0, angle))
+    kit.export_asset("energy_node", triangle_budget=850, lod_ratio=LOD_RATIO, collision="hull",
                      collision_cap=COLLISION_CAP)
 
 
@@ -240,81 +300,24 @@ def canonicalize_vertex_order(kit):
         export["obj_sha256"] = spark_kit.sha256(path)
 
 
-def srgb_to_linear(channel):
-    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
-
-
-def render_preview(path):
-    """Workbench preview of the kit (after the .blend is saved; never written back to it).
-
-    The camera looks down -Y at the props' fronts, so +X is screen left.
-    """
-    layout = {"signal_lamp": (-2.8, 0.0), "sliding_door": (-0.4, -0.4), "lever": (1.8, 0.6),
-              "pressure_plate": (3.4, 0.6)}
-    for name, (dx, dy) in layout.items():
-        for obj in bpy.data.collections[name].objects:
-            obj.location.x += dx
-            obj.location.y += dy
-    for mat in bpy.data.materials:
-        mat.diffuse_color = (*(srgb_to_linear(c) for c in mat.diffuse_color[:3]), 1.0)
-
-    ground_mesh = bpy.data.meshes.new("Preview ground")
-    ground_mesh.from_pydata([(-40, -30, 0), (40, -30, 0), (40, 30, 0), (-40, 30, 0)], [], [(0, 1, 2, 3)])
-    ground = bpy.data.objects.new("Preview ground", ground_mesh)
-    ground_mat = bpy.data.materials.new("Preview_ground")
-    ground_mat.diffuse_color = (0.34, 0.34, 0.34, 1.0)
-    ground_mesh.materials.append(ground_mat)
-    bpy.context.scene.collection.objects.link(ground)
-
-    camera_data = bpy.data.cameras.new("Preview camera")
-    camera_data.lens = 40
-    camera = bpy.data.objects.new("Preview camera", camera_data)
-    bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0.35, 10.5, 3.2)
-    camera.rotation_euler = (math.radians(81), 0.0, math.radians(180))
-
-    scene = bpy.context.scene
-    scene.camera = camera
-    scene.render.engine = "BLENDER_WORKBENCH"
-    scene.render.resolution_x, scene.render.resolution_y = 1600, 900
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
-    scene.render.image_settings.color_mode = "RGB"
-    scene.render.image_settings.compression = 100
-    scene.render.use_stamp = False
-    scene.render.dither_intensity = 0.0  # dither noise inflates the PNG
-    scene.display.render_aa = "8"
-    scene.display_settings.display_device = "sRGB"
-    scene.view_settings.view_transform = "Standard"
-    shading = scene.display.shading
-    shading.light = "STUDIO"
-    shading.studiolight_rotate_z = 0.0
-    shading.color_type = "MATERIAL"
-    shading.show_shadows = True
-    shading.shadow_intensity = 0.35
-    shading.show_cavity = False  # screen-space cavity adds per-pixel noise to the PNG
-    shading.background_type = "VIEWPORT"
-    shading.background_color = (0.62, 0.64, 0.66)
-    scene.display.light_direction = (0.45, 0.35, 0.82)
-    scene.render.filepath = str(path)
-    bpy.ops.render.render(write_still=True)
-    if not path.is_file():
-        raise RuntimeError(f"Workbench preview was not written to {path}")
-
-
 def main():
     args = spark_kit.parse_args()
-    kit = spark_kit.Kit(args.repo, "SparkGameVisualScript", __file__, PALETTE, short="VisualScript")
+    kit = ActionKit(args.repo, "SparkGameVisualScript", __file__, PALETTE, short="VisualScript")
     kit.blend_path = kit.art_dir / "visualscript_kit.blend"
     lever(kit)
     sliding_door(kit)
     pressure_plate(kit)
     signal_lamp(kit)
+    logic_gate(kit)
+    energy_node(kit)
     check_lod_limits(kit)
     canonicalize_vertex_order(kit)
     kit.save_blend()
     kit.write_provenance()
-    render_preview(kit.art_dir / "preview.png")
+    layout = {"signal_lamp": (-2.17, -0.43, 0, -18), "sliding_door": (-0.38, -0.95, 0, -5),
+              "lever": (1.43, 1.12, 0, 13), "pressure_plate": (0.06, 1.1, 0, -8),
+              "logic_gate": (2.05, -0.92, 0, 14), "energy_node": (-1.51, 1.25, 0, -22)}
+    studio_preview(kit, layout, 20, 8, (0.18, 0.235, 0.32))
 
 
 main()

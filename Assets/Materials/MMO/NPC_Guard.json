@@ -4,6 +4,6 @@
     "albedo": "Textures/MMO/npc_guard_diffuse.png",
     "normal": "Textures/Default/normal_flat.png",
     "metallic": 0.3,
-    "roughness": 0.6,
-    "ao": 0.8
+    "roughness": 0.48,
+    "ao": 0.93
 }

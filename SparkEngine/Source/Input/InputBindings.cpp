@@ -9,6 +9,7 @@
 
 #include <sstream>
 #include <algorithm>
+#include <cmath>
 
 namespace Spark
 {
@@ -27,10 +28,23 @@ namespace Spark
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Input);
         SPARK_VALIDATE_NOT_EMPTY(Spark::LogCategory::Input, action);
-        m_bindings[action] = binding;
-        for (const auto& callback : m_bindingChangedCallbacks)
+        if (action.empty() || !std::isfinite(binding.gamepadAxis))
         {
-            SPARK_GUARDED_UPDATE("Input:BindingChanged", "Input", { callback(action, binding); });
+            return;
+        }
+        // Own callback arguments and callable snapshots across reentrant mutation.
+        const std::string actionCopy = action;
+        const InputBinding bindingCopy = binding;
+        m_bindings[actionCopy] = bindingCopy;
+        const auto callbacks = m_bindingChangedCallbacks;
+        for (const auto& callback : callbacks)
+        {
+            SPARK_GUARDED_UPDATE("Input:BindingChanged", "Input", {
+                if (callback)
+                {
+                    (*callback)(actionCopy, bindingCopy);
+                }
+            });
         }
     }
 
@@ -93,11 +107,18 @@ namespace Spark
             if (preset.name == presetName)
             {
                 m_bindings = preset.bindings;
-                for (const auto& [action, binding] : m_bindings)
+                const auto bindings = m_bindings;
+                const auto callbacks = m_bindingChangedCallbacks;
+                for (const auto& [actionCopy, bindingCopy] : bindings)
                 {
-                    for (const auto& callback : m_bindingChangedCallbacks)
+                    for (const auto& callback : callbacks)
                     {
-                        SPARK_GUARDED_UPDATE("Input:BindingChanged", "Input", { callback(action, binding); });
+                        SPARK_GUARDED_UPDATE("Input:BindingChanged", "Input", {
+                            if (callback)
+                            {
+                                (*callback)(actionCopy, bindingCopy);
+                            }
+                        });
                     }
                 }
                 return true;
@@ -155,7 +176,10 @@ namespace Spark
     void InputBindingManager::OnBindingChanged(std::function<void(const std::string&, const InputBinding&)> callback)
     {
         SPARK_WARN_IF(Spark::LogCategory::Input, !callback, "OnBindingChanged called with null callback");
-        m_bindingChangedCallbacks.push_back(std::move(callback));
+        if (callback)
+        {
+            m_bindingChangedCallbacks.push_back(std::make_shared<decltype(callback)>(std::move(callback)));
+        }
     }
 
     std::string InputBindingManager::Console_ListBindings() const

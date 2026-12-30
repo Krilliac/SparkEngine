@@ -92,6 +92,8 @@ namespace Spark::Graphics
         /// Noise data from ScreenSpaceEffects SSAOKernel for trace jitter
         std::vector<Spark::Graphics::SamplePoint> m_noiseData;
 
+        // Render-thread owned staging storage. Capacity is bounded by kMaxPrimitives.
+        std::vector<SDFPrimitive> m_validPrimitives;
         uint32_t m_primitiveCount = 0;
         uint32_t m_width = 0;
         uint32_t m_height = 0;

@@ -4,6 +4,7 @@
  */
 
 #include "PrefabManager.h"
+#include "PrefabValidation.h"
 #include "Utils/LogMacros.h"
 
 #include <algorithm>
@@ -13,8 +14,38 @@
 namespace SparkEditor
 {
 
+    bool PrefabManager::HasValidParentChain(const SceneFile& scene, ObjectID entityId)
+    {
+        return HasValidPrefabParentChain(
+            entityId, scene.objects.size(),
+            [&](uint64_t id) -> std::optional<uint64_t>
+            {
+                std::optional<uint64_t> parent;
+                for (const auto& object : scene.objects)
+                {
+                    if (object.id == id)
+                    {
+                        if (parent)
+                        {
+                            return std::nullopt;
+                        }
+                        parent = object.transform.parentID;
+                    }
+                }
+                return parent;
+            },
+            INVALID_OBJECT_ID);
+    }
+
     void PrefabManager::RegisterInstance(uint64_t entityId, const std::string& prefabName)
     {
+        if (entityId == 0 || !GetPrefab(prefabName) ||
+            (m_scene && !HasValidParentChain(*m_scene, static_cast<ObjectID>(entityId))) ||
+            std::any_of(m_instances.begin(), m_instances.end(),
+                        [entityId](const auto& entry) { return entry.entityId == entityId; }))
+        {
+            return;
+        }
         PrefabInstance instance;
         instance.entityId = entityId;
         instance.sourcePrefabName = prefabName;
@@ -43,8 +74,10 @@ namespace SparkEditor
 
     bool PrefabManager::ApplyTemplateTransform(const PrefabAsset& prefab, const PrefabInstance& instance)
     {
-        if (!m_scene)
+        if (!m_scene || !HasValidParentChain(*m_scene, static_cast<ObjectID>(instance.entityId)))
+        {
             return false;
+        }
 
         auto objIt = std::find_if(m_scene->objects.begin(), m_scene->objects.end(),
                                   [&](const SceneObject& obj) { return obj.id == instance.entityId; });
@@ -91,7 +124,8 @@ namespace SparkEditor
             const auto templateIt = transform->properties.find(propertyName);
             if (templateIt == transform->properties.end())
                 return false;
-            if (const auto* typed = std::get_if<T>(&templateIt->second))
+            if (const auto* typed = std::get_if<T>(&templateIt->second);
+                typed && IsFinitePrefabProperty(templateIt->second))
             {
                 destination = *typed;
                 return true;
@@ -143,6 +177,10 @@ namespace SparkEditor
     bool PrefabManager::SetInstanceOverride(uint64_t entityId, const std::string& componentType,
                                             const std::string& propertyName, const PrefabPropertyValue& value)
     {
+        if (componentType.empty() || propertyName.empty() || !IsFinitePrefabProperty(value))
+        {
+            return false;
+        }
         auto instanceIt = std::find_if(m_instances.begin(), m_instances.end(),
                                        [entityId](const PrefabInstance& inst) { return inst.entityId == entityId; });
         if (instanceIt == m_instances.end())

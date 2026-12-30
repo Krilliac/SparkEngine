@@ -15,6 +15,8 @@
 
 #pragma once
 
+#include "Core/ARPGSceneOwner.h"
+
 #include <Spark/SparkSDK.h>
 #include <cstdint>
 #include <memory>
@@ -78,10 +80,10 @@ class SparkGameARPGModule : public Spark::IModule
     void UnregisterConsoleCommands();
     void UpdateDemoInput();
     void EnsureDungeonShowcase();
-    void RebuildDungeonShowcaseAfterWorldLoad();
+    void RetireLoadedPresentation(::World& world);
     void DestroyDungeonShowcase();
 
-    ::World* m_ownedWorld{nullptr}; ///< Borrowed. Dereference only while context exposes this World.
+    ARPG::SceneOwner m_sceneOwner;
     Spark::IEngineContext* m_context{nullptr};
     bool m_initialized{false};
     bool m_paused{false};
@@ -98,7 +100,8 @@ class SparkGameARPGModule : public Spark::IModule
     std::unique_ptr<ARPG::ARPGEngineSystems> m_engineSystems;
     std::unique_ptr<ARPG::ARPGDemoEncounter> m_demoEncounter;
     std::unique_ptr<ARPG::ARPGActorPresentation> m_actorPresentation; ///< Hero/monster actors in the World
-    std::unique_ptr<ARPG::ARPGHud> m_hud; ///< Runtime UI HUD; null when the engine exposes no UISystem
+    std::unique_ptr<ARPG::ARPGHud> m_hud;      ///< Runtime UI HUD; null when the engine exposes no UISystem
+    std::vector<uint32_t> m_sanctuaryEntities; ///< Non-headless module set dressing owned by m_sceneOwner
     std::optional<uint32_t> m_cryptFloorEntity;
     std::optional<uint32_t> m_mainCameraEntity;
     bool m_ownsMainCamera{false};

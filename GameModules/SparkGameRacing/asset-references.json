@@ -5,73 +5,85 @@
   "references": [
     {
       "path": "Assets/Audio/Racing/Music/countdown.wav",
-      "sha256": "c785f237c41d9e0d0ef2026b0aa1af1d664cdd8eccee6a8a2cfe945653f97fe5",
+      "sha256": "a7b4492828f45bedf14463d829828d0ac75823d7dea127f5e21b63b4ca709250",
       "kind": "music stinger (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Racing/Music/defeat.wav",
-      "sha256": "0bcf4ad192abb02a1302619cec790ce9e79ecec203daadd2b7bd61c9076d1de8",
+      "sha256": "718dbaa319a862609066312610b15419095f12c4129c24dd843b2b4e60b908a3",
       "kind": "music stinger (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Racing/Music/final_lap.wav",
-      "sha256": "d49a2cf098b887469422b5842474d77bc97446b9bfa6ac8c8d189d3ff02c9483",
+      "sha256": "6dda32692f4ba0663f97a30b4649cbdb22f61e9f69fedbc45bb30240b57ad88e",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Racing/Music/race_track_01.wav",
-      "sha256": "bee2006b451485f539174c33b72b411ceb1aba817ce992aeaada1eda02253187",
+      "sha256": "5c67ff9c21abbcc533dd733f59eab742915dee26fa0ca0439a6f482bd02c2ad7",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Racing/Music/race_track_02.wav",
-      "sha256": "d99d00b74b44fd367e0613adc325a60688850ac41b36595065beb6671b231131",
+      "sha256": "6cb62e93967bdb717165d0fabbf01495d7a90e55269cd317ab8ebe07e1659f04",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Racing/Music/racing_menu.wav",
-      "sha256": "dc086221aa1aa307da52a38f900256dcad2ed6212772a896dfa33cffcab1b502",
+      "sha256": "521c6b953b1ec94cef4dc018b5f63944cc0a49d4eb65184b275f67dd8502a603",
       "kind": "music loop (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Audio/Racing/Music/victory.wav",
-      "sha256": "03d61e9f62aa1e826083c86215ea3b1ef3429dadfc7ea2c298e392f8ac2cc888",
+      "sha256": "21bd325e23bfe92da5fd3df5f38dbd85a42b643198aecd2deeb9f0a2d16e818f",
       "kind": "music stinger (WAV)",
       "provenanceRule": "module-music-composer"
     },
     {
       "path": "Assets/Models/Racing/Kit/barrier_segment.obj",
-      "sha256": "868f573aee3336556ead87dcb2fe788ad687856fdbf4c7b7756c7f3b26859870",
+      "sha256": "fc6ca0e123401912cf213081547d4b17f0ca8608e5eddf8e317c2069a97b367d",
       "kind": "trackside barrier prop mesh (OBJ + MTL)",
       "provenanceRule": "racing-blender-kit"
     },
     {
       "path": "Assets/Models/Racing/Kit/checkpoint_arch.obj",
-      "sha256": "7c3f615af02a2811a288a22c79cd9a4be1e1c8238492f8c1535260112473b00c",
+      "sha256": "074a4e23c1203d7d75b5f5fc790fbfddf1ec2490a0e63349aeab2737c5a89538",
       "kind": "checkpoint gate prop mesh (OBJ + MTL)",
       "provenanceRule": "racing-blender-kit"
     },
     {
+      "path": "Assets/Models/Racing/Kit/grandstand.obj",
+      "sha256": "6449eff86b89b2e9d478d94a44c62ddcd165c08bffaf94072252de82fa9077cc",
+      "kind": "trackside barrier prop mesh (OBJ + MTL)",
+      "provenanceRule": "racing-blender-kit"
+    },
+    {
+      "path": "Assets/Models/Racing/Kit/race_car.obj",
+      "sha256": "3a47bc3a90cbb8b67cade3864467504f392b64bb2aac2bbfb8e24b00afee209b",
+      "kind": "trackside barrier prop mesh (OBJ + MTL)",
+      "provenanceRule": "racing-blender-kit"
+    },
+    {
       "path": "Assets/Models/Racing/Kit/start_gantry.obj",
-      "sha256": "1fbb5fb5ba928ceb7ab0d4d520c218c4730ec0277780d37430c72bb8516693f4",
+      "sha256": "3d6609fb62a6219474bdcbd08fc338b0857010e4802b2214a7281ff30e1f754c",
       "kind": "start/finish gantry prop mesh (OBJ + MTL)",
       "provenanceRule": "racing-blender-kit"
     },
     {
       "path": "Assets/Models/Racing/Kit/traffic_cone.obj",
-      "sha256": "8d0c1f262e412d2839a8e4058d2959a73da95bcddfc96c692ed85c12ba193d2e",
+      "sha256": "548912c64f4499416344f15c7d308ab991149e9c764f7206a00fa5bb470bef96",
       "kind": "trackside cone prop mesh (OBJ + MTL)",
       "provenanceRule": "racing-blender-kit"
     },
     {
       "path": "Assets/Models/Racing/Kit/tyre_stack.obj",
-      "sha256": "3298860c7a58b061a8777ce2511d8f2797e651d3c6b9e2ef4a8038e8f5256caf",
+      "sha256": "2788682bcb86cb4f9f52063c49bab38dd59e11834a66e100064f1567376b4153",
       "kind": "trackside tyre stack prop mesh (OBJ + MTL)",
       "provenanceRule": "racing-blender-kit"
     }

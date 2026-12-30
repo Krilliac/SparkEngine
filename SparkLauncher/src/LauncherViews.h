@@ -15,6 +15,7 @@
 #pragma once
 
 #include "SparkUI/Tokens.h"
+#include "LauncherGallery.h"
 
 #include <algorithm>
 #include <array>
@@ -180,7 +181,11 @@ namespace SparkLauncher
     /// @brief Transient page state that only the views read and write (search text, filter, pending confirm).
     struct LauncherViewState
     {
-        std::array<char, 256> search{};  ///< Projects page filter (UTF-8), matched against name and path.
+        std::array<char, 256> search{}; ///< Projects page filter (UTF-8), matched against name and path.
+        std::array<char, 256> templateSearch{};
+        GalleryNavigation projectNavigation;
+        GalleryNavigation templateNavigation;
+        bool focusProjectName = false;
         bool hideMissing = false;        ///< Hide missing project entries when ticked.
         std::string pendingRemovalPath;  ///< Recent-project path awaiting the remove confirmation.
         std::string pendingRemovalName;  ///< Display name shown in the remove confirmation.

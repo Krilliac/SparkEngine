@@ -7,6 +7,8 @@
 
 #include "NeuralWeights.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -43,7 +45,9 @@ namespace Spark::Graphics::Neural
             {
                 static_assert(std::is_trivially_copyable_v<T>);
                 if (Remaining() < sizeof(T))
+                {
                     return false;
+                }
                 std::memcpy(&value, m_bytes.data() + m_offset, sizeof(T));
                 m_offset += sizeof(T);
                 return true;
@@ -53,18 +57,24 @@ namespace Spark::Graphics::Neural
             {
                 const size_t bytes = static_cast<size_t>(count) * sizeof(float);
                 if (Remaining() < bytes)
+                {
                     return false;
+                }
                 values.resize(count);
                 if (bytes != 0)
+                {
                     std::memcpy(values.data(), m_bytes.data() + m_offset, bytes);
+                }
                 m_offset += bytes;
-                return true;
+                return std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); });
             }
 
             bool PeekUint32(size_t relativeOffset, uint32_t& value) const
             {
                 if (relativeOffset > Remaining() || Remaining() - relativeOffset < sizeof(value))
+                {
                     return false;
+                }
                 std::memcpy(&value, m_bytes.data() + m_offset + relativeOffset, sizeof(value));
                 return true;
             }
@@ -79,23 +89,34 @@ namespace Spark::Graphics::Neural
         bool ValidateDescription(const std::vector<LayerDesc>& layers, uint32_t& totalParameters)
         {
             if (layers.empty() || layers.size() > kMaxNetworkLayers)
+            {
                 return false;
+            }
 
             uint64_t total = 0;
             uint32_t priorOutput = 0;
             for (size_t index = 0; index < layers.size(); ++index)
             {
                 const LayerDesc& layer = layers[index];
-                if (layer.inputSize > kMaxNeuronsPerLayer || layer.outputSize > kMaxNeuronsPerLayer)
+                if (layer.inputSize > kMaxNeuronsPerLayer || layer.outputSize == 0 ||
+                    layer.outputSize > kMaxNeuronsPerLayer)
+                {
                     return false;
+                }
                 if (static_cast<uint32_t>(layer.activation) > static_cast<uint32_t>(ActivationType::None))
+                {
                     return false;
+                }
                 if (index != 0 && layer.inputSize != priorOutput)
+                {
                     return false;
+                }
 
                 total += static_cast<uint64_t>(layer.inputSize) * layer.outputSize + layer.outputSize;
                 if (total > kNNWMaxParameters || total > std::numeric_limits<uint32_t>::max())
+                {
                     return false;
+                }
                 priorOutput = layer.outputSize;
             }
             totalParameters = static_cast<uint32_t>(total);
@@ -106,7 +127,9 @@ namespace Spark::Graphics::Neural
         {
             TrainedNetwork result;
             if (bytes.size() < kNNWV1HeaderBytes || bytes.size() > kNNWMaxFileBytes)
+            {
                 return result;
+            }
 
             ByteReader reader(bytes);
             uint32_t magic = 0;
@@ -120,11 +143,17 @@ namespace Spark::Graphics::Neural
                 return {};
             }
             if (magic != kNNWMagic || version == 0 || version > kNNWVersion)
+            {
                 return {};
+            }
             if (version >= 2 && !reader.Read(flags))
+            {
                 return {};
+            }
             if ((flags & ~kNNWKnownFlags) != 0 || layerCount == 0 || layerCount > kMaxNetworkLayers)
+            {
                 return {};
+            }
 
             result.desc.layers.reserve(layerCount);
             for (uint32_t index = 0; index < layerCount; ++index)
@@ -133,7 +162,9 @@ namespace Spark::Graphics::Neural
                 uint32_t outputSize = 0;
                 uint32_t activation = 0;
                 if (!reader.Read(inputSize) || !reader.Read(outputSize) || !reader.Read(activation))
+                {
                     return {};
+                }
                 if (inputSize > kMaxNeuronsPerLayer || outputSize > kMaxNeuronsPerLayer ||
                     activation > static_cast<uint32_t>(ActivationType::None))
                 {
@@ -156,28 +187,42 @@ namespace Spark::Graphics::Neural
             {
                 uint32_t rawKind = 0;
                 if (!reader.PeekUint32(weightsBytes, rawKind))
+                {
                     return {};
+                }
                 if (rawKind == static_cast<uint32_t>(OptimizerKind::Adam))
+                {
                     optimizerKind = OptimizerKind::Adam;
+                }
                 else if (rawKind == static_cast<uint32_t>(OptimizerKind::SGDMomentum))
+                {
                     optimizerKind = OptimizerKind::SGDMomentum;
+                }
                 else
+                {
                     return {};
+                }
 
                 const size_t momentCount = optimizerKind == OptimizerKind::Adam ? 2u : 1u;
                 expectedRemaining += kNNWOptimizerHeaderBytes + weightsBytes * momentCount;
             }
             if (reader.Remaining() != expectedRemaining || !reader.ReadFloats(result.weights, validatedParameters))
+            {
                 return {};
+            }
 
             if (optimizerKind != OptimizerKind::None)
             {
                 uint32_t rawKind = 0;
                 if (!reader.Read(rawKind) || !reader.Read(result.optimizer.stepCount))
+                {
                     return {};
+                }
                 result.optimizer.kind = static_cast<OptimizerKind>(rawKind);
                 if (!reader.ReadFloats(result.optimizer.firstMoment, validatedParameters))
+                {
                     return {};
+                }
                 if (optimizerKind == OptimizerKind::Adam &&
                     !reader.ReadFloats(result.optimizer.secondMoment, validatedParameters))
                 {
@@ -213,7 +258,9 @@ namespace Spark::Graphics::Neural
     {
         uint32_t totalParams = 0;
         if (!ValidateDescription(network.desc.layers, totalParams) || network.weights.size() != totalParams)
+        {
             return false;
+        }
 
         bool saveOptState = false;
         switch (network.optimizer.kind)
@@ -223,18 +270,30 @@ namespace Spark::Graphics::Neural
         case OptimizerKind::Adam:
             if (network.optimizer.firstMoment.size() != totalParams ||
                 network.optimizer.secondMoment.size() != totalParams)
+            {
                 return false;
+            }
             saveOptState = true;
             break;
         case OptimizerKind::SGDMomentum:
             if (network.optimizer.firstMoment.size() != totalParams)
+            {
                 return false;
+            }
             saveOptState = true;
             break;
         default:
             return false;
         }
 
+        const auto finite = [](const std::vector<float>& values)
+        { return std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); }); };
+        if (!finite(network.weights) || (saveOptState && (!finite(network.optimizer.firstMoment) ||
+                                                          (network.optimizer.kind == OptimizerKind::Adam &&
+                                                           !finite(network.optimizer.secondMoment)))))
+        {
+            return false;
+        }
         FILE* file = std::fopen(path.c_str(), "wb");
         if (!file)
         {
@@ -298,7 +357,9 @@ namespace Spark::Graphics::Neural
     {
         FILE* file = std::fopen(path.c_str(), "rb");
         if (!file)
+        {
             return {};
+        }
 
         if (std::fseek(file, 0, SEEK_END) != 0)
         {

@@ -5,49 +5,61 @@
   "references": [
     {
       "path": "Assets/Models/Cube.obj",
-      "sha256": "11c03feaa3fe66b43f00d5e83c929075f93c28cc2333cfcf1130c47ddb10c2fb",
+      "sha256": "522e9b43ac605de948bf47babc285eb951264f8361df200d327c9342e264a753",
       "kind": "static mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/Plane.obj",
-      "sha256": "1a6d7c681177a228880762f3058140fb0d9ce817adcb572281b4ff3d7b359eea",
+      "sha256": "d1444248e2d392924eb3e7e4a7fb8b506a405108e1e5ee08ca39e04bc990247a",
       "kind": "starter primitive mesh (OBJ + MTL)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/Pyramid.obj",
-      "sha256": "3ebfaea9e8c52c3d3116437cf5426f4fb237dc2e7eddedebd470a46611bd9c3c",
+      "sha256": "b34889c5692dd4441e21e2ee8bc05259282ada2c7c8288e9f081dad9fa5e4b83",
       "kind": "static mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/Sphere.obj",
-      "sha256": "66737ef1050fdde36bf5d500b6bd97f5a0aa623adbc1f125641a3a73fab0c7c8",
+      "sha256": "15158aa4b4f46b0bcdacdb7203bab4a57e14685d778fad63d278e60c6871dd4f",
       "kind": "static mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
+      "path": "Assets/Models/VisualScript/Kit/energy_node.obj",
+      "sha256": "c2cdbb83b81e0d0a6092e41b17a6b77fb22115966422894fb035919052ca9eca",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "visualscript-blender-kit"
+    },
+    {
       "path": "Assets/Models/VisualScript/Kit/lever.obj",
-      "sha256": "beedb0eb92525fcec83e3f624c8bd0507d34453e8f9bac91adfcc40f1cc02a76",
+      "sha256": "ca081f2ea28abdc7a042d5d228517fd4cc07dd41c8662e8890bbb8ffb065da0c",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "visualscript-blender-kit"
+    },
+    {
+      "path": "Assets/Models/VisualScript/Kit/logic_gate.obj",
+      "sha256": "ac318223309c5c806fd8cb7dc1f0f79547d63cb766649f271aac87f961381dfe",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "visualscript-blender-kit"
     },
     {
       "path": "Assets/Models/VisualScript/Kit/pressure_plate.obj",
-      "sha256": "394b1ff98a7153b3981510cb1071add496b1514fc385d02fca92f31d6f5d57dd",
+      "sha256": "52d26b9f30373ba51b8362080ffa5db4f451e11134dae289621c278f7b8074b3",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "visualscript-blender-kit"
     },
     {
       "path": "Assets/Models/VisualScript/Kit/signal_lamp.obj",
-      "sha256": "3bc17ba90c27efc5869a1dca1a02b89e5d7303d8d91298f610d3e3e4310827c6",
+      "sha256": "62cbd3ab842ae439e168f97782092697469100229115774ef436b8362443a7e6",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "visualscript-blender-kit"
     },
     {
       "path": "Assets/Models/VisualScript/Kit/sliding_door.obj",
-      "sha256": "b78f2823e56885ceeaabe7febcb2e8438ab78869711575880e5949580497905e",
+      "sha256": "70e1d60d5653b7b1ae99e353b5868c22f9ccd7e7cdb15453c229aea31f5b10a8",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "visualscript-blender-kit"
     },

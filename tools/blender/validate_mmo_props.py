@@ -154,7 +154,8 @@ def validate_exports(root):
 def validate_provenance(root, models):
     manifest = json.loads((root / "Art/Blender/MMO/provenance.json").read_text(encoding="utf-8"))
     require(manifest.get("schema_version") == 1, "Unknown provenance schema")
-    require(manifest.get("blender_version") == "4.0.2", "Unexpected Blender authoring version")
+    require(manifest.get("blender_version") in {"4.0.2", "5.2.0 LTS", "5.2.1 LTS", "5.3.0"},
+            "Unexpected Blender authoring version")
     require(manifest.get("source_commit") == "ff951c19a5e12be6ec3724696af6fe030070e8c4",
             "Original asset commit changed")
 

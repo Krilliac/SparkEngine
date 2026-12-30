@@ -191,25 +191,49 @@
     },
     {
       "path": "Assets/Models/MMOFPS/Kit/comms_relay.obj",
-      "sha256": "0cf677e573e3542bffc160151019431a0bcc3150dd6d64bfadf0aa9fd2262064",
+      "sha256": "311baf23f93993e902a84832614e65b7640144466624cd21c8dd77b6e478434e",
+      "kind": "logistics-kit static mesh (OBJ)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/defense_turret.obj",
+      "sha256": "8c8340ec0a563adad9f502502e079cc950291413c2ba82331bfc78d0dba9c1ba",
       "kind": "logistics-kit static mesh (OBJ)",
       "provenanceRule": "mmofps-blender-kit"
     },
     {
       "path": "Assets/Models/MMOFPS/Kit/deployable_barricade.obj",
-      "sha256": "1c12a7514c1e98dc31913829f9123e3bd4fe337ba5ff60e88e807723463fe58c",
+      "sha256": "b04ab134745214da1eb80ad1e77ecf24f4d44cfdf111f37126ff8251c6dbb4c5",
+      "kind": "logistics-kit static mesh (OBJ)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/energy_barrier.obj",
+      "sha256": "683daa9714da9121c2b4468e1e2f0429bc777bae8a46e0f67d0863b7fbf10cbd",
+      "kind": "logistics-kit static mesh (OBJ)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/field_rover.obj",
+      "sha256": "971dcc79f6c2e2a3cadb330c53649d83527f89ee772816bfacaf61fc90eccf4a",
+      "kind": "logistics-kit static mesh (OBJ)",
+      "provenanceRule": "mmofps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/MMOFPS/Kit/outpost_bunker.obj",
+      "sha256": "5b300733fb661b425ce23cd775d5042724064c1fc8ffb01d46d7b2f3a63b6cd9",
       "kind": "logistics-kit static mesh (OBJ)",
       "provenanceRule": "mmofps-blender-kit"
     },
     {
       "path": "Assets/Models/MMOFPS/Kit/supply_drop_pod.obj",
-      "sha256": "c2f29676190b33ac85fd8ab9dcf41a5e606a7c02938e156443e37b12e572d8c4",
+      "sha256": "7c80501b645fa3f5fcc1160d3d109699d40bd7f9b640f4854a8cdb4159e58551",
       "kind": "logistics-kit static mesh (OBJ)",
       "provenanceRule": "mmofps-blender-kit"
     },
     {
       "path": "Assets/Models/MMOFPS/Kit/vehicle_pad.obj",
-      "sha256": "96544a14220edfdc76ddf189c6774eca5aad3d08b674e1b7719c9a6ed9300da6",
+      "sha256": "a3f9bad6749a01bd17b33813fa35926a9e04f934f05fbbdcfd8bb07481e6436e",
       "kind": "logistics-kit static mesh (OBJ)",
       "provenanceRule": "mmofps-blender-kit"
     },

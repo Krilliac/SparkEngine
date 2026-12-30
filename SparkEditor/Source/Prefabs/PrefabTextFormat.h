@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "PrefabAsset.h"
+#include "PrefabValidation.h"
 
 #include <cstdint>
 #include <string>
@@ -31,6 +31,7 @@ namespace SparkEditor::PrefabTextFormat
 
     /**
      * @brief Parse a prefab of any version from kOldestSupportedPrefabVersion to kPrefabFormatVersion
+     * @param out Receives the complete parsed document on success, unchanged on failure
      * @param reason On failure, an actionable reason naming the line, component and property
      */
     ParseResult Parse(const std::string& text, ParsedPrefab& out, std::string& reason);

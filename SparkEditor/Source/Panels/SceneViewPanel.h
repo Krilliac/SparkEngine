@@ -8,6 +8,7 @@
 #pragma once
 
 #include "../Core/EditorPanel.h"
+#include "ViewportHud.h"
 #include "../Communication/CollaborativeEditSession.h"
 #include "Engine/ECS/Components.h"
 #ifdef _WIN32
@@ -38,12 +39,7 @@ namespace SparkEditor
       public:
         /// @brief Viewport transform tool. The toolbar buttons, the W/E/R hotkeys and
         /// the command palette all drive this one value through SetGizmoMode().
-        enum class GizmoMode
-        {
-            Move,
-            Rotate,
-            Scale
-        };
+        using GizmoMode = ViewportTool;
 
         /**
      * @brief Constructor
@@ -169,9 +165,9 @@ namespace SparkEditor
         void RenderWorldGridOverlay(float imgX, float imgY, float imgW, float imgH);
         void RenderSelectionBoundsOverlay(float imgX, float imgY, float imgW, float imgH);
         void RenderSceneEntityBadges(float imgX, float imgY, float imgW, float imgH, bool viewportHovered);
-        void RenderViewportTopOverlayBar(float imgX, float imgY, float imgW, float imgH);
+        void RenderViewportTopOverlayBar(float imgX, float imgY, float imgW, float imgH, const ViewportHud& hud);
         void RenderOrientationGizmo(float imgX, float imgY, float imgW, float imgH, bool viewportHovered);
-        void RenderViewportTelemetryOverlay(float imgX, float imgY, float imgW, float imgH);
+        void RenderViewportTelemetryOverlay(float imgX, float imgY, float imgW, float imgH, const ViewportHud& hud);
         bool EnsureStudioPipelineResources();
         void RenderStudioViewportPass();
 #endif

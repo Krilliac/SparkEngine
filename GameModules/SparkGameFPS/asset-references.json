@@ -5,13 +5,13 @@
   "references": [
     {
       "path": "Assets/Audio/ambient_wind.wav",
-      "sha256": "5bfc870dc202942f781447c5ab999cb29c08ce2018058e12a14582f7652e22b7",
+      "sha256": "c2b996d8aac577783502fb4a9a9f6e5f679a4df82fdb412621a851c6665175ca",
       "kind": "ambient loop (WAV)",
       "provenanceRule": "default-placeholder-generator"
     },
     {
       "path": "Assets/Audio/music_combat.wav",
-      "sha256": "1dd1c46b7408a1a4baaf6e40c855036cde02e8ae8d187f4e8bf232ca9081c2e3",
+      "sha256": "cffce6fbba4aecdd2d51f805b59e3362647946c7dbc02a25e8781e85cc08e2bb",
       "kind": "music loop (WAV)",
       "provenanceRule": "default-placeholder-generator"
     },
@@ -47,31 +47,37 @@
     },
     {
       "path": "Assets/Models/FPS/Kit/ammo_crate.obj",
-      "sha256": "e18cb025090367bdb72068503a7eec0c70a289c43dd67c280cc34283a8292fb5",
+      "sha256": "e4afa6dbc7669f56ec0d24f142d300d6dacb666426511560616d1eab5a587540",
       "kind": "training-kit static mesh (OBJ)",
       "provenanceRule": "fps-blender-kit"
     },
     {
       "path": "Assets/Models/FPS/Kit/cover_barrier.obj",
-      "sha256": "1f912859b77c566cfefed15c17f9f785d8b358bc81f7f5e386205476477ab2eb",
+      "sha256": "f45af158b021b3667c01bfd0cf19e867792a0bd5149bbf7e9950d05d8d299b4d",
+      "kind": "training-kit static mesh (OBJ)",
+      "provenanceRule": "fps-blender-kit"
+    },
+    {
+      "path": "Assets/Models/FPS/Kit/radar_terminal.obj",
+      "sha256": "06cd9b1764bfddf2ce06d927313122733eebc9fa41c41082ff6a58a5f8fb602b",
       "kind": "training-kit static mesh (OBJ)",
       "provenanceRule": "fps-blender-kit"
     },
     {
       "path": "Assets/Models/FPS/Kit/spawn_pad.obj",
-      "sha256": "70446b036848ff0a8d3c58404df395c2cd10f1ae92559218434b428e32b59a67",
+      "sha256": "b205b49a8339837f06ab6ff2771a6ad4b9933f3511e642c7e9bae3af836fe8ac",
       "kind": "training-kit static mesh (OBJ)",
       "provenanceRule": "fps-blender-kit"
     },
     {
       "path": "Assets/Models/FPS/Kit/target_dummy.obj",
-      "sha256": "f3f7b08a76e63a4f9e2204671832344b876cdc5b4328738cad0025db5eba78c0",
+      "sha256": "c076ec514ca96b0cb61e13d9446b5093aaf358b5b7a1c558d3b9c55cf938f973",
       "kind": "training-kit static mesh (OBJ)",
       "provenanceRule": "fps-blender-kit"
     },
     {
       "path": "Assets/Models/FPS/Kit/weapon_rack.obj",
-      "sha256": "3bb3bdd2e79fa8c6e858f60b7498cc0b5df8edd427137260b55ec8d0513da359",
+      "sha256": "2ee1c171a484c3f982f0f4e4e9c3e5bee36a06d97580d9b56c4b62babf8f40b7",
       "kind": "training-kit static mesh (OBJ)",
       "provenanceRule": "fps-blender-kit"
     },

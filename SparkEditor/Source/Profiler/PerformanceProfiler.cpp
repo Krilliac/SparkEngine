@@ -6,6 +6,7 @@
  */
 
 #include "../Profiler/PerformanceProfiler.h"
+#include "ProfilerSampleMath.h"
 #include "../Core/EditorIcons.h"
 #include "SparkUI/Runtime.h"
 #include "SparkUI/Widgets.h"
@@ -40,23 +41,29 @@ namespace SparkEditor
 
     void PerformanceCounter::AddSample(float value)
     {
+        if (!std::isfinite(value))
+        {
+            return;
+        }
         currentValue = value;
         if (value < minValue)
-            minValue = value;
-        if (value > maxValue)
-            maxValue = value;
-
-        history.push_back(value);
-        if (static_cast<int>(history.size()) > historySize)
         {
-            history.erase(history.begin());
+            minValue = value;
+        }
+        if (value > maxValue)
+        {
+            maxValue = value;
         }
 
+        AppendProfilerSample(history, historySize, value);
+
         // Recalculate average
-        float sum = 0.0f;
+        double sum = 0.0;
         for (float v : history)
+        {
             sum += v;
-        averageValue = history.empty() ? 0.0f : sum / static_cast<float>(history.size());
+        }
+        averageValue = history.empty() ? 0.0f : static_cast<float>(sum / static_cast<double>(history.size()));
 
         lastUpdate = std::chrono::steady_clock::now();
     }
@@ -73,13 +80,16 @@ namespace SparkEditor
     float PerformanceCounter::GetSmoothedValue(float smoothingFactor) const
     {
         if (history.size() < 2)
+        {
             return currentValue;
-        float smoothed = history[0];
+        }
+        smoothingFactor = std::isfinite(smoothingFactor) ? std::clamp(smoothingFactor, 0.0f, 1.0f) : 0.1f;
+        double smoothed = history[0];
         for (size_t i = 1; i < history.size(); ++i)
         {
-            smoothed = smoothingFactor * history[i] + (1.0f - smoothingFactor) * smoothed;
+            smoothed = smoothingFactor * static_cast<double>(history[i]) + (1.0 - smoothingFactor) * smoothed;
         }
-        return smoothed;
+        return static_cast<float>(smoothed);
     }
 
     // ============================================================================
@@ -451,6 +461,7 @@ namespace SparkEditor
         counter.name = name;
         counter.type = type;
         counter.unit = unit;
+        counter.historySize = m_config.maxCounterHistory;
         m_performanceCounters.push_back(counter);
         return m_nextCounterID++;
     }
@@ -577,17 +588,17 @@ namespace SparkEditor
             while (std::getline(file, line))
             {
                 // Detect frame boundaries
-                if (line.contains("\"frameNumber\"") || line.contains("Frame:"))
+                if (line.find("\"frameNumber\"") != std::string::npos || line.find("Frame:") != std::string::npos)
                 {
                     if (frame)
                     {
-                        m_frameHistory.push_back(std::move(frame));
+                        AppendProfilerSample(m_frameHistory, m_config.maxFrameHistory, std::move(frame));
                     }
                     frame = std::make_unique<FrameProfileData>();
                 }
                 if (!frame)
                 {
-                    frame = std::make_unique<FrameProfileData>();
+                    continue;
                 }
 
                 // Parse key-value pairs from JSON or text format
@@ -597,13 +608,17 @@ namespace SparkEditor
                     if (pos == std::string::npos)
                         return -1.0f;
                     pos += key.length();
-                    while (pos < line.size() && !std::isdigit(line[pos]) && line[pos] != '-')
-                        pos++;
+                    while (pos < line.size() && !std::isdigit(static_cast<unsigned char>(line[pos])) &&
+                           line[pos] != '-')
+                    {
+                        ++pos;
+                    }
                     if (pos >= line.size())
                         return -1.0f;
                     try
                     {
-                        return std::stof(line.substr(pos));
+                        const float value = std::stof(line.substr(pos));
+                        return std::isfinite(value) ? value : -1.0f;
                     }
                     catch (...)
                     {
@@ -620,15 +635,21 @@ namespace SparkEditor
                     frame->cpuTime = val;
                 if ((val = extractFloat("gpuTime")) >= 0)
                     frame->gpuTime = val;
-                if ((val = extractFloat("drawCalls")) >= 0)
+                if ((val = extractFloat("drawCalls")) >= 0 &&
+                    static_cast<double>(val) <= (std::numeric_limits<int>::max)())
+                {
                     frame->drawCalls = static_cast<int>(val);
-                if ((val = extractFloat("triangles")) >= 0)
+                }
+                if ((val = extractFloat("triangles")) >= 0 &&
+                    static_cast<double>(val) <= (std::numeric_limits<int>::max)())
+                {
                     frame->triangles = static_cast<int>(val);
+                }
             }
 
             if (frame)
             {
-                m_frameHistory.push_back(std::move(frame));
+                AppendProfilerSample(m_frameHistory, m_config.maxFrameHistory, std::move(frame));
             }
 
             file.close();
@@ -644,6 +665,10 @@ namespace SparkEditor
     void PerformanceProfiler::ClearProfilingData()
     {
         m_frameHistory.clear();
+        m_hasFrameSample = false;
+        m_avgFrameTime = m_avgFps = m_minFrameTime = m_maxFrameTime = 0.0f;
+        m_p50FrameTime = m_p95FrameTime = m_p99FrameTime = 0.0f;
+        m_nextCounterID = 1;
         m_currentFrame.reset();
         m_activeCPUSamples.clear();
         m_cpuSampleMap.clear();
@@ -658,6 +683,15 @@ namespace SparkEditor
     void PerformanceProfiler::SetConfiguration(const ProfilerConfig& config)
     {
         m_config = config;
+        m_config.maxFrameHistory = std::max(1, config.maxFrameHistory);
+        m_config.maxCounterHistory = std::max(1, config.maxCounterHistory);
+        m_config.analysisWindowSize = std::max(1, config.analysisWindowSize);
+        m_config.targetFrameRate =
+            std::isfinite(config.targetFrameRate) && config.targetFrameRate > 0.0f ? config.targetFrameRate : 60.0f;
+        for (auto& counter : m_performanceCounters)
+        {
+            counter.historySize = m_config.maxCounterHistory;
+        }
     }
 
     uint32_t PerformanceProfiler::TakeSnapshot(const std::string& name)
@@ -1191,27 +1225,27 @@ namespace SparkEditor
         // The real frame clock. Previously frameTime came only from CalculateStatistics averaging a history
         // seeded from frameTime itself, so it was structurally 0 and every derived readout, suggestion and
         // export was fabricated.
-        m_currentFrame->frameTime = deltaTime * 1000.0f;
-        m_currentFrame->fps = m_currentFrame->frameTime > 0.0f ? 1000.0f / m_currentFrame->frameTime : 0.0f;
-        m_currentFrame->targetFrameTime = m_config.targetFrameRate > 0.0f ? 1000.0f / m_config.targetFrameRate : 16.67f;
-        m_currentFrame->isPerformanceTarget = m_currentFrame->frameTime <= m_currentFrame->targetFrameTime;
+        m_currentFrame->frameTime = FrameMilliseconds(deltaTime);
+        m_currentFrame->fps = FramesPerSecond(m_currentFrame->frameTime);
+        const float targetFrameTime = FramesPerSecond(m_config.targetFrameRate);
+        m_currentFrame->targetFrameTime = targetFrameTime > 0.0f ? targetFrameTime : 16.67f;
+        m_currentFrame->isPerformanceTarget =
+            m_currentFrame->frameTime > 0.0f && m_currentFrame->frameTime <= m_currentFrame->targetFrameTime;
         if (m_currentFrame->frameTime > 0.0f)
+        {
             m_hasFrameSample = true;
+        }
 
         ProcessGPUQueries();
         UpdateMemoryTracking();
 
         // History is appended before the aggregates are computed, so this frame is part of its own window.
-        if (static_cast<int>(m_frameHistory.size()) >= m_config.maxFrameHistory)
-        {
-            m_frameHistory.erase(m_frameHistory.begin());
-        }
         auto historyFrame = std::make_unique<FrameProfileData>();
         historyFrame->frameNumber = m_currentFrame->frameNumber;
         historyFrame->timestamp = m_currentFrame->timestamp;
         historyFrame->frameTime = m_currentFrame->frameTime;
         historyFrame->fps = m_currentFrame->fps;
-        m_frameHistory.push_back(std::move(historyFrame));
+        AppendProfilerSample(m_frameHistory, m_config.maxFrameHistory, std::move(historyFrame));
 
         CalculateStatistics();
         AnalyzePerformance();
@@ -1233,7 +1267,7 @@ namespace SparkEditor
         if (!m_currentFrame)
             return;
 
-        float targetFrameTime = 1000.0f / m_config.targetFrameRate;
+        const float targetFrameTime = m_currentFrame->targetFrameTime;
 
         // Check frame time budget
         if (m_currentFrame->frameTime > targetFrameTime * 1.5f)
@@ -1241,9 +1275,8 @@ namespace SparkEditor
             OptimizationSuggestion suggestion;
             suggestion.priority = OptimizationSuggestion::CRITICAL;
             suggestion.title = "Frame time significantly exceeds budget";
-            suggestion.description =
-                "Current frame time (" + std::to_string(static_cast<int>(m_currentFrame->frameTime)) +
-                "ms) is over 150% of target (" + std::to_string(static_cast<int>(targetFrameTime)) + "ms).";
+            suggestion.description = "Current frame time (" + std::to_string(m_currentFrame->frameTime) +
+                                     "ms) is over 150% of target (" + std::to_string(targetFrameTime) + "ms).";
             suggestion.category = "Performance";
             suggestion.estimatedGain =
                 ((m_currentFrame->frameTime - targetFrameTime) / m_currentFrame->frameTime) * 100.0f;
@@ -1257,8 +1290,7 @@ namespace SparkEditor
             suggestion.priority = OptimizationSuggestion::HIGH;
             suggestion.title = "Frame time exceeds budget";
             suggestion.description = "Current frame time exceeds target by " +
-                                     std::to_string(static_cast<int>(m_currentFrame->frameTime - targetFrameTime)) +
-                                     "ms.";
+                                     std::to_string(m_currentFrame->frameTime - targetFrameTime) + "ms.";
             suggestion.category = "Performance";
             suggestion.estimatedGain =
                 ((m_currentFrame->frameTime - targetFrameTime) / m_currentFrame->frameTime) * 100.0f;
@@ -1620,7 +1652,7 @@ namespace SparkEditor
             return; // a non-positive configured window would divide by zero below
         int startIdx = static_cast<int>(m_frameHistory.size()) - windowSize;
 
-        float sumFrameTime = 0.0f;
+        double sumFrameTime = 0.0;
         float minFrameTime = FLT_MAX, maxFrameTime = 0.0f;
         std::vector<float> frameTimes;
         frameTimes.reserve(static_cast<size_t>(windowSize));
@@ -1628,11 +1660,19 @@ namespace SparkEditor
         for (int i = startIdx; i < static_cast<int>(m_frameHistory.size()); ++i)
         {
             const auto& frame = m_frameHistory[i];
+            if (!frame || !std::isfinite(frame->frameTime) || frame->frameTime <= 0.0f)
+            {
+                continue;
+            }
             sumFrameTime += frame->frameTime;
             if (frame->frameTime < minFrameTime)
+            {
                 minFrameTime = frame->frameTime;
+            }
             if (frame->frameTime > maxFrameTime)
+            {
                 maxFrameTime = frame->frameTime;
+            }
             frameTimes.push_back(frame->frameTime);
         }
 
@@ -1641,18 +1681,22 @@ namespace SparkEditor
         const auto percentile = [&frameTimes, sampleCount](float fraction)
         {
             if (sampleCount == 0)
+            {
                 return 0.0f;
+            }
             size_t index = static_cast<size_t>(static_cast<float>(sampleCount) * fraction);
             if (index >= sampleCount)
+            {
                 index = sampleCount - 1;
+            }
             return frameTimes[index];
         };
 
         // Aggregates are display values only. Writing them back into m_currentFrame is what closed the
         // frame-time feedback loop that made every reading 0.
-        m_avgFrameTime = sumFrameTime / static_cast<float>(windowSize);
-        m_avgFps = (m_avgFrameTime > 0.0f) ? 1000.0f / m_avgFrameTime : 0.0f;
-        m_minFrameTime = (minFrameTime == FLT_MAX) ? 0.0f : minFrameTime;
+        m_avgFrameTime = sampleCount == 0 ? 0.0f : static_cast<float>(sumFrameTime / static_cast<double>(sampleCount));
+        m_avgFps = FramesPerSecond(m_avgFrameTime);
+        m_minFrameTime = sampleCount == 0 ? 0.0f : minFrameTime;
         m_maxFrameTime = maxFrameTime;
         m_p50FrameTime = percentile(0.50f);
         m_p95FrameTime = percentile(0.95f);

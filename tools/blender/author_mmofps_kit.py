@@ -22,6 +22,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spark_kit  # noqa: E402
+from author_showcase_kit import ActionKit, studio_preview  # noqa: E402
 
 
 def hex_rgb(value):
@@ -91,6 +92,10 @@ def supply_drop_pod(kit):
     stencil_id(kit, "Hatch ID", 0.0, 0.648, 1.28, "orange")
     for side, x in (("L", -0.3), ("R", 0.3)):
         kit.box(f"Hatch hinge {side}", (0.05, 0.05, 0.18), (x, 0.63, 1.0), "steel", bevel=0.015)
+    kit.lathe("Retro thruster crown", [(0.24, 0), (0.32, 0.06), (0.24, 0.14), (0.18, 0.18)],
+              (0, 0, 2.26), "orange", segments=12)
+    for x in (-0.48, 0.48):
+        kit.box("Cargo armour rib", (0.1, 0.12, 1.25), (x, 0.5, 1.0), "composite", bevel=0.03)
     kit.export_asset("supply_drop_pod", triangle_budget=2200, lod_ratio=0.34, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -115,6 +120,8 @@ def deployable_barricade(kit):
     stencil_id(kit, "Plate ID", 0.0, 0.18, 0.42, "orange", scale=0.8)
     for side, x in (("L", -1.12), ("R", 1.12)):
         kit.box(f"Reflector {side}", (0.1, 0.03, 0.06), (x, 0.19, 0.16), "orange", bevel=0.01)
+    for x in (-0.8, 0.8):
+        kit.box("Forward armour shoulder", (0.48, 0.25, 0.2), (x, 0.02, 1.08), "night", bevel=0.03)
     kit.export_asset("deployable_barricade", triangle_budget=1200, lod_ratio=0.34, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -146,6 +153,10 @@ def comms_relay(kit):
                  rotation=(-HALF_PI + 0.25, 0, 0))
     kit.cylinder("Dish feed", 0.02, 0.2, (0, 0.28, 2.33), "steel", segments=6, rotation=(-HALF_PI + 0.25, 0, 0))
     kit.box("Beacon", (0.08, 0.08, 0.1), (0, 0, 3.45), "orange", bevel=0.015)
+    kit.lathe("Parabolic antenna", [(0.08, 0), (0.2, 0.04), (0.48, 0.18), (0.52, 0.24),
+                                    (0.47, 0.22), (0.18, 0.1), (0.08, 0.07)],
+              (0, 0.12, 2.72), "composite", segments=16, rotation=(-0.8, 0, 0))
+    kit.torus("Antenna collar", 0.13, 0.025, (0, 0, 1.35), "orange", major_segments=12, minor_segments=4)
     kit.export_asset("comms_relay", triangle_budget=1800, lod_ratio=0.34, collision="hull",
                      collision_cap=COLLISION_CAP)
 
@@ -168,7 +179,96 @@ def vehicle_pad(kit):
     kit.extrude("Drive arrow", [(x, -y) for x, y in arrow], 0.02, (0, 0.6, 0.165), "orange",
                 rotation=(HALF_PI, 0, 0))
     kit.box("Bay ID plate", (0.8, 0.3, 0.02), (0, -1.9, 0.165), "night")
+    for x in (-2.8, 2.8):
+        for y in (-2.8, 2.8):
+            kit.cylinder("Apron guidance light", 0.09, 0.08, (x, y, 0.16), "orange", segments=8)
     kit.export_asset("vehicle_pad", triangle_budget=900, lod_ratio=0.34, collision="box",
+                     collision_cap=COLLISION_CAP)
+
+
+def outpost_bunker(kit):
+    """Low armoured bunker with a broad visor, buttresses and elevated command roof."""
+    kit.box("Bunker raft", (6.0, 4.0, 0.25), (0, 0, 0.125), "composite", bevel=0.04)
+    kit.extrude("Bunker hull", [(-2.7, 0.25), (2.7, 0.25), (2.35, 2.0),
+                                (1.8, 2.35), (-1.8, 2.35), (-2.35, 2.0)],
+                3.3, (0, 0, 0), "olive", bevel=0.035)
+    kit.box("Observation visor", (3.8, 0.08, 0.4), (0, 1.68, 1.6), "night", bevel=0.025)
+    kit.box("Visor safety crest", (4.2, 0.18, 0.12), (0, 1.75, 1.92), "orange", bevel=0.02)
+    for x in (-2.3, 2.3):
+        kit.box("Roof shoulder", (0.55, 3.65, 0.35), (x, 0, 2.2), "composite", bevel=0.04)
+    kit.box("Command roof", (2.8, 2.3, 0.25), (0, -0.15, 2.45), "night", bevel=0.04)
+    for side in (-1, 1):
+        for y in (-1.39, 0, 1.39):
+            kit.extrude("Raked buttress", [(x * side, z) for x, z in
+                        ((2.22, 0.225), (2.97, 0.225), (2.75, 1.41), (2.47, 2.21), (2.029, 2.21))],
+                        0.479, (0, y, 0), "steel", bevel=0.031)
+        kit.box("Entry bulkhead", (0.48, 0.294, 1.784), (side * 2.147, 1.674, 1.116),
+                "composite", bevel=BEVEL)
+        kit.box("Landing stripe", (0.113, 0.042, 1.196), (side * 2.147, 1.834, 1.034), "orange")
+        kit.box("Blast door", (0.863, 0.163, 1.048), (side * 0.45, 1.672, 0.779), "night", bevel=0.028)
+        for i in range(3):
+            kit.box("Cooling grille", (0.74, 0.072, 0.085), (side * 1.343, 1.676, 0.645 + i * 0.163), "steel")
+    kit.ring("Roof access", 0.69, 0.553, 0.118, (0, -0.08, 2.575), "steel", 12)
+    for x in (-0.82, 0.82):
+        kit.cylinder("Command aerial", 0.034, 1.48 + x * 0.6, (x, -0.89, 3.301 + x * 0.3), "orange", 6)
+    kit.export_asset("outpost_bunker", triangle_budget=1800, lod_ratio=0.34, collision="hull",
+                     collision_cap=COLLISION_CAP)
+
+
+def defense_turret(kit):
+    """Twin-barrel emplacement with a machined turntable and swept armour cheeks."""
+    kit.lathe("Turret foundation", [(0.95, 0), (1.0, 0.15), (0.8, 0.32), (0.64, 0.4)],
+              (0, 0, 0), "composite", segments=16)
+    kit.cylinder("Turntable", 0.56, 0.32, (0, 0, 0.54), "night", segments=16)
+    kit.box("Turret armour", (1.3, 1.0, 0.6), (0, 0, 0.94), "olive", bevel=0.04)
+    for x in (-0.35, 0.35):
+        kit.cylinder("Cannon", 0.09, 1.2, (x, 0.95, 1.03), "steel", segments=10,
+                     rotation=(HALF_PI, 0, 0))
+        kit.box("Recoil jacket", (0.26, 0.5, 0.28), (x, 0.42, 1.03), "orange", bevel=0.025)
+    kit.sphere("Target sensor", 0.16, (0, 0.35, 1.3), "orange", segments=10, ring_count=5)
+    for side in (-1, 1):
+        kit.extrude("Modular cheek", [(-0.621, 0), (0.427, 0), (0.708, 0.31), (0.441, 0.762), (-0.483, 0.64)],
+                    0.284, (side * 0.674, 0, 0.645), "composite", bevel=0.027, rotation=(0, 0, HALF_PI))
+        kit.ring("Bore", 0.154, 0.098, 0.337, (side * 0.35, 1.498, 1.03), "night", 10, (HALF_PI, 0, 0))
+        kit.cylinder("Stub antenna", 0.037, 0.673, (side * 0.5, -0.34, 1.49), "steel", segments=6)
+    kit.ring("Bearing seam", 0.639, 0.511, 0.083, (0, 0, 0.514), "orange", 16)
+    kit.export_asset("defense_turret", triangle_budget=1600, lod_ratio=0.34, collision="hull",
+                     collision_cap=COLLISION_CAP)
+
+
+def energy_barrier(kit):
+    """Hard-light perimeter segment with tall emitter pylons and alternating safety ribs."""
+    for x in (-1.45, 1.45):
+        kit.box("Emitter foot", (0.65, 0.75, 0.16), (x, 0, 0.08), "composite", bevel=0.03)
+        kit.box("Emitter pylon", (0.3, 0.35, 1.8), (x, 0, 1.02), "night", bevel=0.03)
+        kit.box("Emitter strip", (0.12, 0.38, 1.25), (x, 0, 1.1), "orange", bevel=0.015)
+    kit.box("Energy membrane", (2.6, 0.04, 1.2), (0, 0, 1.05), "composite", bevel=0.015)
+    for z in (0.5, 1.05, 1.6):
+        kit.box("Energy rail", (2.65, 0.08, 0.035), (0, 0, z), "orange")
+    kit.export_asset("energy_barrier", triangle_budget=1000, lod_ratio=0.34, collision="box",
+                     collision_cap=COLLISION_CAP)
+
+
+def field_rover(kit):
+    """Six-wheel resupply rover. The cargo bed takes one standard drop pod."""
+    kit.extrude("Armoured belly", [(-2.16, 0.744), (-1.89, 0.386), (1.797, 0.386), (2.224, 0.862),
+                (1.91, 1.05), (-2.14, 1.05)], 1.738, (0, 0, 0), "olive", bevel=0.059, rotation=(0, 0, HALF_PI))
+    kit.extrude("Sloped cab", [(0.141, 0.942), (1.981, 0.942), (1.262, 1.882), (0.24, 1.882)],
+                1.723, (0, 0, 0), "composite", bevel=0.062, rotation=(0, 0, HALF_PI))
+    kit.box("Windshield", (1.408, 0.095, 0.743), (0, 1.593, 1.486), "night", bevel=0.024,
+            rotation=(0.65, 0, 0))
+    kit.box("Safety rack", (1.839, 1.142, 0.129), (0, 0.714, 1.936), "olive", bevel=0.032)
+    for side in (-1, 1):
+        kit.box("Running board", (0.364, 3.886, 0.127), (side * 0.956, 0, 1.03), "steel", bevel=BEVEL)
+        kit.box("Lamp", (0.39, 0.149, 0.139), (side * 0.586, 2.073, 0.934), "orange", bevel=BEVEL)
+        kit.box("Truck bed rail", (0.163, 1.977, 0.423), (side * 0.815, -0.97, 1.208), "olive", bevel=BEVEL)
+        kit.box("Side glass", (0.068, 0.834, 0.427), (side * 0.858, 0.799, 1.551), "night", bevel=0.019)
+        for axle in (-1.491, -0.405, 1.326):
+            kit.lathe("Rover tyre", [(0.373, -0.204), (0.491, -0.157), (0.491, 0.157), (0.373, 0.204)],
+                      (side * 0.957, axle, 0.491), "night", 12, (0, HALF_PI, 0))
+            kit.cylinder("Wheel hub", 0.268, 0.091, (side * 1.16, axle, 0.491), "steel", 8,
+                         rotation=(0, HALF_PI, 0))
+    kit.export_asset("field_rover", triangle_budget=2200, lod_ratio=0.34, collision="hull",
                      collision_cap=COLLISION_CAP)
 
 
@@ -179,76 +279,21 @@ def check_lod_limits(kit):
             raise RuntimeError(f"{record['name']}: LOD1 {lod} exceeds {LOD_LIMIT:.0%} of {record['triangle_count']}")
 
 
-def srgb_to_linear(channel):
-    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
-
-
-def render_preview(kit, path):
-    """Workbench preview of the kit side by side (after the .blend is saved; never written back to it)."""
-    # The camera looks down -Y at the props' fronts, so +X is screen left: list them right to left.
-    offsets = {"supply_drop_pod": 6.0, "deployable_barricade": 3.6, "comms_relay": 1.0, "vehicle_pad": -3.6}
-    for name, offset in offsets.items():
-        for obj in bpy.data.collections[name].objects:
-            obj.location.x += offset
-    # Show the MTL colours as authored sRGB in the viewport shading.
-    for mat in bpy.data.materials:
-        mat.diffuse_color = (*(srgb_to_linear(c) for c in mat.diffuse_color[:3]), 1.0)
-
-    kit.box("Preview ground", (120.0, 90.0, 0.02), (0, 0, -0.01), "composite")
-    ground = kit._parts.pop()
-    ground_mat = bpy.data.materials.new("Preview_ground")
-    ground_mat.diffuse_color = (0.42, 0.42, 0.42, 1.0)
-    ground.data.materials[0] = ground_mat
-
-    camera_data = bpy.data.cameras.new("Preview camera")
-    camera_data.lens = 35
-    camera = bpy.data.objects.new("Preview camera", camera_data)
-    bpy.context.scene.collection.objects.link(camera)
-    camera.location = (0.0, 15.5, 7.0)
-    camera.rotation_euler = (math.radians(69), 0.0, math.radians(180))
-
-    scene = bpy.context.scene
-    scene.camera = camera
-    scene.render.engine = "BLENDER_WORKBENCH"
-    scene.render.resolution_x, scene.render.resolution_y = 1600, 900
-    scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
-    scene.render.image_settings.color_mode = "RGB"
-    scene.render.image_settings.compression = 100
-    scene.render.use_stamp = False
-    # use_stamp only stops burn-in; each enabled field is still written as PNG metadata, and the
-    # Date and RenderTime fields change every run, so turn them all off for a byte-stable preview.
-    for prop in scene.render.bl_rna.properties:
-        if prop.identifier.startswith("use_stamp_") and not prop.is_readonly:
-            setattr(scene.render, prop.identifier, False)
-    scene.render.dither_intensity = 0.0  # dither noise would triple the PNG size
-    scene.display.render_aa = "8"
-    scene.display_settings.display_device = "sRGB"
-    scene.view_settings.view_transform = "Standard"
-    shading = scene.display.shading
-    shading.light = "STUDIO"
-    shading.studiolight_rotate_z = 0.0
-    shading.color_type = "MATERIAL"
-    shading.show_shadows = True
-    shading.shadow_intensity = 0.35
-    shading.show_cavity = False  # screen-space cavity adds per-pixel noise and doubles the PNG size
-    shading.background_type = "VIEWPORT"
-    shading.background_color = (0.62, 0.64, 0.66)
-    scene.display.light_direction = (0.45, 0.35, 0.82)
-    scene.render.filepath = str(path)
-    bpy.ops.render.render(write_still=True)
-
-
 def main():
     args = spark_kit.parse_args()
-    kit = spark_kit.Kit(args.repo, "SparkGameMMOFPS", __file__, PALETTE, short="MMOFPS")
+    kit = ActionKit(args.repo, "SparkGameMMOFPS", __file__, PALETTE, short="MMOFPS")
     kit.blend_path = kit.art_dir / "mmofps_kit.blend"
-    for build in (supply_drop_pod, deployable_barricade, comms_relay, vehicle_pad):
+    for build in (supply_drop_pod, deployable_barricade, comms_relay, vehicle_pad,
+                  outpost_bunker, defense_turret, energy_barrier, field_rover):
         build(kit)
     check_lod_limits(kit)
     kit.save_blend()
     kit.write_provenance()
-    render_preview(kit, kit.art_dir / "preview.png")
+    layout = {"supply_drop_pod": (4.82, -0.5, 0, 15), "deployable_barricade": (4.21, 2.6, 0, 20),
+              "comms_relay": (1.82, -2.04, 0, -12), "vehicle_pad": (0.35, 2.6, 0, 0),
+              "outpost_bunker": (-2.58, -2.48, 0, -10), "defense_turret": (-3.43, 1.43, 0, -31),
+              "energy_barrier": (-4.61, 4.12, 0, -22), "field_rover": (0.51, 2.51, 0.18, -29)}
+    studio_preview(kit, layout, 25, 12, (0.32, 0.3, 0.26))
 
 
 main()

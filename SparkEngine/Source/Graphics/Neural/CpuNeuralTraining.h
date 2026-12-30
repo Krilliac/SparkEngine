@@ -206,6 +206,7 @@ namespace Spark::Graphics::Neural
 
         // Cached per-layer offsets into the flat weight buffer (computed in Initialize).
         std::vector<uint32_t> m_layerWeightOffsets;
+        std::vector<LayerDesc> m_layers; ///< Validated architecture owned by this thread-confined trainer.
     };
 
     // =========================================================================

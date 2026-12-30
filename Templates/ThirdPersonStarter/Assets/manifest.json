@@ -25,37 +25,37 @@
       "path": "Models/adventurer.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "1363c8d8a83c05fb089d00aea07dc3f7c802c246edc08607aac49e1aae2d94e4"
+      "sha256": "6f80ead7041fcd83af931be7c877d8200b7ddd47a02a281c967c96b6594b1855"
     },
     {
       "path": "Models/adventurer.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "de254b26fcb6489444b0c8a4b3aacac9ca38b6d8b8f4e563c2b27585d9c4706c"
+      "sha256": "f657f05e1d2b72214c99228ccabe1c3eab2b6392db2b3ceffe8397950e73337d"
     },
     {
       "path": "Models/goal_portal.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "b7e377cd1d4b308e1d767a78c0141c83adfdf10560f42c1e9840740309e2b201"
+      "sha256": "67493fe17cba65b54d581694c508cc0253f50dfaec32b1e28c3e9d62761b5581"
     },
     {
       "path": "Models/goal_portal.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "1bf8bfeef19ecb96391a52206ad448c3d0c8f16e28f313b65a4343c1240695e4"
+      "sha256": "7dba4bf31c4d96f0ed74367fda28d1384d1ecc05480d8b6ee18599fec65972f5"
     },
     {
       "path": "Models/wayfinder_crystal.obj",
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "da582e93a9286026c6a75326ae132e23f8f5fd0f5404b4644b6459691c6868d8"
+      "sha256": "2a6aa56dc09df6b42eefa6370eedcaa4d3d65a2e515ef1079c91148cdd258c00"
     },
     {
       "path": "Models/wayfinder_crystal.mtl",
       "kind": "Wavefront material color library",
       "origin": "SparkEngine deterministic Blender 5.2.0 LTS model pipeline",
-      "sha256": "eba3618e75ad1a216e831edf9fa74444ecac56dc4ae76102122d41d4067b0001"
+      "sha256": "d9ec2c966160f9e889939bddd8397b28e0d32aed0966e24208f15c2daa7727ea"
     }
   ],
   "enginePrimitives": [

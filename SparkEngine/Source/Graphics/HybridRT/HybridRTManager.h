@@ -188,7 +188,8 @@ namespace Spark::Graphics
 
       private:
         RHI::RayTracingBackend DetectBestBackend() const;
-        bool ExecuteSDFGI(RHI::IRHICommandList* cmd, const RTFrameParams& params, RHI::IRHITexture* gbufferNormals,
+        bool ExecuteSDFGI(RHI::IRHICommandList* cmd, const RTFrameParams& params,
+                          const DirectX::XMFLOAT4X4& inverseViewProj, RHI::IRHITexture* gbufferNormals,
                           RHI::IRHITexture* gbufferDepth, RHI::IRHITexture* gbufferAlbedo);
 
         RHI::IRHIDevice* m_device = nullptr;

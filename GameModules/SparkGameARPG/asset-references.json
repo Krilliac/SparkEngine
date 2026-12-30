@@ -1,61 +1,97 @@
 {
   "manifestVersion": 1,
   "module": "SparkGameARPG",
-  "description": "Every asset path SparkGameARPG source names (the Blender Action RPG Dungeon kit under Models/ARPG/Kit and the ModuleKits ARPG landmarks under Models/ModuleKits/ARPG, placed in the crypt entry room by ARPGDungeonSystem::PlaceCryptKit, and the humanoid mesh ARPGActorPresentation gives the hero and monsters), with its sha256 and the tools/asset-integrity/provenance.json rule that licenses it. tools/check-module-asset-refs.py requires this record to match the source references, the files on disk and Assets/assets.integrity.json.",
+  "description": "Crypt props, sanctuary landmarks, knight and sentinel actor meshes, floor and music used by SparkGameARPG. Each entry records the asset hash and provenance rule.",
   "references": [
     {
+      "path": "Assets/Models/ARPG/Kit/boss_dais.obj",
+      "sha256": "c9635f43f12e98b185c93758b653ed9bd420b151309e042168129829ec0fb074",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/ARPG/Kit/crypt_brazier.obj",
+      "sha256": "a29ed37f59bb30eafe2cfb34ccdbad371273908e2e59dc184173892b9be78e4e",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/ARPG/Kit/crypt_pillar.obj",
+      "sha256": "6d31c2a63324e42e31be151f9233779879adba70a9d88de1c8c4b944f7f46386",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
       "path": "Assets/Models/ARPG/Kit/destructible_urn.obj",
-      "sha256": "21e82d9cdcbd26e02b0ea230cf91b25ca1d0377768d16624990f2e5d1c8a7925",
+      "sha256": "31bac88c177069aa6e00efbf352319700bb81e192d91210e50133b7a818bd978",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/ARPG/Kit/enemy_proxy.obj",
+      "sha256": "654ea4e43160fe337730a27c8985b181bd068d23edcaabc25754b3f76a1ce1b8",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/ARPG/Kit/hero_proxy.obj",
+      "sha256": "657bd76db710d999774c1d216bd72d44d8fa31b9e5704b2709e62a4c4899a72d",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "arpg-blender-kit"
     },
     {
       "path": "Assets/Models/ARPG/Kit/loot_pile.obj",
-      "sha256": "e0db779d0146eccc64dae8b4c1be930c89a017dca542c71794eb2fc62708b4e3",
+      "sha256": "ce1c12beb8b4b1bab806dc4e006e9074128cc075a6187f93680b1f57f0a136a7",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "arpg-blender-kit"
     },
     {
       "path": "Assets/Models/ARPG/Kit/portal_gate.obj",
-      "sha256": "dfe93bd8b7f03cb75bd53da0182276da218ab5a73e423c6a8bb10f64ccc40d83",
+      "sha256": "360165ee52a3ec75e4d7257a18f467585f2fb58e254cbeb73a70109e612ea762",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/ARPG/Kit/reliquary_chest.obj",
+      "sha256": "f43f08b666940aa0505b420a1fd13e520525fa3805e7773653fef39eeb55ad78",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "arpg-blender-kit"
+    },
+    {
+      "path": "Assets/Models/ARPG/Kit/rune_shrine.obj",
+      "sha256": "871ff86ac5574b312ed98bae3b7cf029d6d2d7860ece7b1b9e0d63c5829ab477",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "arpg-blender-kit"
     },
     {
       "path": "Assets/Models/ARPG/Kit/spike_trap.obj",
-      "sha256": "e5a5dbb97b5883339bb3f95cd359dda48b6a62a0cc5f0552a6a317a3a47f101f",
+      "sha256": "f8f30828906ea6271de89eb0ebf4a8bb56fb2db1607b9118ebc6f6fdd2bdd3c3",
       "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "arpg-blender-kit"
     },
     {
       "path": "Assets/Models/ModuleKits/ARPG/arcane_loot_chest.obj",
-      "sha256": "3a0b23f225210967dfae1747aad981c36a467ac7b71fa5f37f0141fb579cd921",
+      "sha256": "8a768953b2b2e90ecd91f701ffa49beb7aa4a8b6a8a30e164472eb11f9f0c1e5",
       "kind": "module kit landmark prop (OBJ + MTL)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/ModuleKits/ARPG/necrotic_combat_pillar.obj",
-      "sha256": "a7ba610410421823246f5ca30cf3125989d93d6f07c332d2293c77347b07e7ed",
+      "sha256": "ec7873b0bb62495e4f740769c2e4c91d681ac03c34ff1c9f22286d2d7ce96a71",
       "kind": "module kit landmark prop (OBJ + MTL)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/ModuleKits/ARPG/summoner_ritual_brazier.obj",
-      "sha256": "6c88e6bdd758c3794bf42e0ac181d2b90c12677a3dcff0cb96ac1adec128f7fa",
+      "sha256": "64afe9fe802107993151cdc08e8790b43fe6b019ebe1417ae23661a5a3405f59",
       "kind": "module kit landmark prop (OBJ + MTL)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/Plane.obj",
-      "sha256": "1a6d7c681177a228880762f3058140fb0d9ce817adcb572281b4ff3d7b359eea",
-      "kind": "starter primitive mesh (OBJ + MTL)",
+      "sha256": "d1444248e2d392924eb3e7e4a7fb8b506a405108e1e5ee08ca39e04bc990247a",
+      "kind": "frontier mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
-    },
-    {
-      "path": "Assets/Models/character.obj",
-      "sha256": "74f1446c12fea14821e29b6b5d972cb577dd9757bef24cc7c5c89b1fa364bc18",
-      "kind": "static mesh (OBJ)",
-      "provenanceRule": "repository-authored"
     }
   ]
 }

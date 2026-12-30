@@ -95,17 +95,27 @@ namespace Spark
         std::string generic = virtualPath;
         std::replace(generic.begin(), generic.end(), '\\', '/');
 
-        const fs::path candidate = fs::path(generic).lexically_normal();
-        if (candidate.is_absolute() || candidate.has_root_name() || candidate.has_root_directory())
-            return false;
-
-        for (const auto& component : candidate)
+        try
         {
-            const std::string text = component.string();
-            if (text == "..")
+            const fs::path candidate = fs::path(generic).lexically_normal();
+            if (candidate.is_absolute() || candidate.has_root_name() || candidate.has_root_directory())
+            {
                 return false;
-            if (IsReservedDeviceName(text))
-                return false;
+            }
+
+            for (const auto& component : candidate)
+            {
+                const auto text = FileUtils::TryPathToNarrow(component);
+                if (!text || *text == ".." || IsReservedDeviceName(*text))
+                {
+                    return false;
+                }
+            }
+        }
+        catch (const std::system_error&)
+        {
+            // A malformed provider name may not convert on the active code page.
+            return false;
         }
         return true;
     }
@@ -568,9 +578,9 @@ namespace Spark
             sorted.push_back(&mp);
         }
 
-        // Descending priority — highest priority first
-        std::sort(sorted.begin(), sorted.end(),
-                  [](const MountPoint* a, const MountPoint* b) { return a->priority > b->priority; });
+        // Preserve registration order for equal priorities across platforms.
+        std::stable_sort(sorted.begin(), sorted.end(),
+                         [](const MountPoint* a, const MountPoint* b) { return a->priority > b->priority; });
 
         return sorted;
     }
@@ -654,7 +664,9 @@ namespace Spark
             auto files = mp->provider->ListFiles(directory, extension);
             for (auto& file : files)
             {
-                if (seen.insert(file).second)
+                // Archive and custom providers can return names that cannot be
+                // resolved by the VFS. Apply the same policy as ReadFile.
+                if (IsVirtualPathSafe(file) && seen.insert(file).second)
                 {
                     results.push_back(std::move(file));
                 }

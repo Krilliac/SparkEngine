@@ -15,6 +15,7 @@
 #include <Spark/EventBus.h>
 #include <Spark/SparkSDK.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -101,6 +102,9 @@ namespace MMO
         Spark::IEngineContext* m_context = nullptr;
 
         // TownSquare kit props (MeshRenderer entities) owned by this module
+        ::World* m_kitWorld = nullptr;
+        std::shared_ptr<bool> m_kitWorldAlive;
+        uint64_t m_kitNonce = 0;
         std::vector<uint32_t> m_kitEntities;
 
         // RAII event handles — automatically unsubscribe on destruction

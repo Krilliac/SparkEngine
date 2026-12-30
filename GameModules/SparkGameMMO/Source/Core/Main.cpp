@@ -49,7 +49,9 @@ namespace
     bool ParseUint(const std::string& text, uint32_t& value)
     {
         if (text.empty())
+        {
             return false;
+        }
         const char* begin = text.data();
         const char* end = begin + text.size();
         const auto [ptr, error] = std::from_chars(begin, end, value);
@@ -59,7 +61,9 @@ namespace
     bool ParsePositiveInt(const std::string& text, int& value)
     {
         if (text.empty())
+        {
             return false;
+        }
         const char* begin = text.data();
         const char* end = begin + text.size();
         const auto [ptr, error] = std::from_chars(begin, end, value);
@@ -119,7 +123,9 @@ Spark::ModuleInfo SparkGameMMOModule::GetModuleInfo() const
 bool SparkGameMMOModule::OnLoad(Spark::IEngineContext* context)
 {
     if (!context)
+    {
         return false;
+    }
 
     // A reused module instance must not retain handlers or partially initialized
     // systems from an earlier failed/hot-reload attempt.
@@ -279,14 +285,20 @@ bool SparkGameMMOModule::OnLoad(Spark::IEngineContext* context)
             [this, owners = std::unordered_map<uint32_t, uint32_t>{}](uint32_t senderId) mutable
             {
                 if (!m_playerSystem || !m_characterSystem || !m_accountSystem || !m_sessionGate)
+                {
                     return false;
+                }
                 const auto* player = m_playerSystem->GetPlayer(senderId);
                 if (!player || player->characterId == 0)
+                {
                     return false;
+                }
                 uint32_t accountId = 0;
                 const auto cached = owners.find(player->characterId);
                 if (cached != owners.end() && m_characterSystem->OwnsCharacter(cached->second, player->characterId))
+                {
                     accountId = cached->second;
+                }
                 if (accountId == 0)
                 {
                     const size_t accountCount = m_accountSystem->GetAccountCount();
@@ -300,9 +312,13 @@ bool SparkGameMMOModule::OnLoad(Spark::IEngineContext* context)
                         }
                     }
                     if (accountId == 0)
+                    {
                         return false;
+                    }
                     if (owners.size() >= MMO::MMOSessionGate::MaxSessions)
+                    {
                         owners.clear();
+                    }
                     owners[player->characterId] = accountId;
                 }
                 const auto account = m_accountSystem->GetAccount(accountId);
@@ -465,8 +481,13 @@ void SparkGameMMOModule::RegisterStateValidationRules()
 
 void SparkGameMMOModule::SyncShowcaseWorld()
 {
-    if (!m_worldSetup || !m_context || m_context->IsHeadless() || !m_context->GetWorld())
+    if (!m_worldSetup)
     {
+        return;
+    }
+    if (!m_context || m_context->IsHeadless() || !m_context->GetWorld())
+    {
+        m_worldSetup->ClearShowcaseHub();
         return;
     }
 
@@ -481,7 +502,9 @@ void SparkGameMMOModule::SyncShowcaseWorld()
 void SparkGameMMOModule::OnUnload()
 {
     if (!m_context && !m_initialized && !m_consoleCommandsRegistered && !m_stateRulesRegistered)
+    {
         return;
+    }
 
     Spark::ModuleLog::Info(m_context, "Unloading SparkGameMMO module");
     Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] Unloading Spark MMO module...");
@@ -492,7 +515,9 @@ void SparkGameMMOModule::OnUnload()
         {
             const auto save = m_gameplaySession->BuildSaveData();
             if (save.accountId != 0 && save.characterId != 0)
+            {
                 m_persistenceSystem->SaveCharacterSync(save);
+            }
         }
         if (m_guildSystem)
         {
@@ -520,7 +545,9 @@ void SparkGameMMOModule::ShutdownSystems()
 {
 #ifdef ENABLE_NETWORKING
     if (m_chatSystem)
+    {
         m_chatSystem->SetSenderAdmissionPolicy({});
+    }
     if (m_sessionGate)
     {
         if (m_playerSystem)
@@ -745,7 +772,9 @@ void SparkGameMMOModule::OnResume()
 void SparkGameMMOModule::OnImGui()
 {
     if (!m_initialized)
+    {
         return;
+    }
 
     m_loginUI->RenderUI();
 
@@ -846,7 +875,9 @@ void SparkGameMMOModule::OnImGui()
             ImGui::PopStyleColor();
             ImGui::SameLine();
             if (ImGui::SmallButton("Drink Potion"))
+            {
                 m_gameplaySession->UseItem(1);
+            }
 
             if (!m_gameplaySession->GetLastEvent().empty())
             {
@@ -860,10 +891,14 @@ void SparkGameMMOModule::OnImGui()
                 for (size_t i = 0; i < areas.size(); ++i)
                 {
                     if (i > 0)
+                    {
                         ImGui::SameLine();
+                    }
                     ImGui::PushID(static_cast<int>(areas[i].areaId));
                     if (ImGui::SmallButton(areas[i].name.c_str()))
+                    {
                         m_gameplaySession->Travel(areas[i].areaId);
+                    }
                     ImGui::PopID();
                 }
             }
@@ -954,33 +989,47 @@ void SparkGameMMOModule::OnImGui()
                 const float bossPct = (bossInst && bossInst->IsAlive()) ? bossInst->GetHealthPct() : 1.0f;
                 char bossTxt[80];
                 if (bossInst && bossInst->IsAlive())
+                {
                     std::snprintf(bossTxt, sizeof(bossTxt), "%s — %.0f%% HP", bossDef->name.c_str(), bossPct * 100.0f);
+                }
                 else
+                {
                     std::snprintf(bossTxt, sizeof(bossTxt), "%s (Dormant — click Strike to engage)",
                                   bossDef->name.c_str());
+                }
                 const ImVec2 bossBarSz(px(330.0f), px(16.0f));
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram, errCol);
                 ImGui::ProgressBar(bossPct, bossBarSz, bossTxt);
                 ImGui::PopStyleColor();
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Strike Boss"))
+                {
                     m_gameplaySession->AttackWorldBoss(1);
+                }
             }
 
             const auto& dState = m_gameplaySession->GetDungeonState();
             ImGui::Text("Dungeons Cleared: %d  |  Bosses Slain: %d  |  Achievements: %d pts", dState.dungeonsCompleted,
                         dState.bossesKilled, m_gameplaySession->GetAchievementState().totalPoints);
             if (ImGui::SmallButton("Gather Herbs"))
+            {
                 m_gameplaySession->Gather(10, 2);
+            }
             ImGui::SameLine();
             if (ImGui::SmallButton("Craft Potion"))
+            {
                 m_gameplaySession->Craft(100);
+            }
             ImGui::SameLine();
             if (ImGui::SmallButton("Enter Dungeon"))
+            {
                 m_gameplaySession->EnterDungeon(1);
+            }
             ImGui::SameLine();
             if (ImGui::SmallButton("Defeat Dungeon Boss"))
+            {
                 m_gameplaySession->DefeatNextDungeonBoss();
+            }
         }
 
         // --- Compact Chat Log ---
@@ -1012,7 +1061,9 @@ void SparkGameMMOModule::OnImGui()
             m_worldBossSystem->RenderDebugUI();
             m_gameplaySession->RenderDebugUI();
             if (m_persistenceSystem)
+            {
                 m_persistenceSystem->RenderDebugUI();
+            }
             m_accountSystem->RenderDebugUI();
             m_characterSystem->RenderDebugUI();
         }
@@ -1024,7 +1075,9 @@ void SparkGameMMOModule::OnImGui()
 void SparkGameMMOModule::RegisterConsoleCommands()
 {
     if (m_consoleCommandsRegistered)
+    {
         return;
+    }
 
     const auto regCmd = [this](std::string_view name, Spark::NativeConsoleCommandFn fn, bool sensitive = false)
     { Spark::NativeDiagnostics::ConsoleRegisterCommand(m_context, name, fn, this, "", "MMO", "", sensitive, this); };
@@ -1034,7 +1087,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
            {
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                if (!self->m_worldSetup)
+               {
                    return "MMO module not initialized";
+               }
 
                std::string status = "=== Spark MMO Status ===\n";
                status += "Areas: " + std::to_string(self->m_worldSetup->GetAreaCount()) + "\n";
@@ -1047,7 +1102,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
                status += "DB: " + std::string(self->m_persistenceSystem ? "Connected" : "Offline") + "\n";
                status += self->m_worldSetup->GetWorldStatusString() + "\n";
                if (self->m_gameplaySession)
+               {
                    status += self->m_gameplaySession->GetStatusString();
+               }
                return status;
            });
 
@@ -1056,7 +1113,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
            {
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                if (self->m_loginUI)
+               {
                    self->m_loginUI->SetState(MMO::LoginUIState::InGame);
+               }
                return self->m_gameplaySession ? self->m_gameplaySession->GetStatusString()
                                               : "MMO gameplay session is unavailable";
            });
@@ -1066,7 +1125,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
            {
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                if (self->m_loginUI)
+               {
                    self->m_loginUI->SetState(MMO::LoginUIState::InGame);
+               }
                return self->m_gameplaySession ? self->m_gameplaySession->ResetDemo()
                                               : "MMO gameplay session is unavailable";
            });
@@ -1077,7 +1138,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                uint32_t areaId = 0;
                if (args.empty() || !ParseUint(args[0], areaId))
+               {
                    return "Usage: mmo_travel <area-id>";
+               }
                return self->m_gameplaySession->Travel(areaId);
            });
 
@@ -1101,7 +1164,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                uint32_t recipeId = 0;
                if (args.empty() || !ParseUint(args[0], recipeId))
+               {
                    return "Usage: mmo_craft <recipe-id>";
+               }
                return self->m_gameplaySession->Craft(recipeId);
            });
 
@@ -1111,7 +1176,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                uint32_t itemId = 0;
                if (args.empty() || !ParseUint(args[0], itemId))
+               {
                    return "Usage: mmo_use <item-id>";
+               }
                return self->m_gameplaySession->UseItem(itemId);
            });
 
@@ -1121,7 +1188,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                uint32_t bossId = 0;
                if (args.empty() || !ParseUint(args[0], bossId))
+               {
                    return "Usage: mmo_boss_attack <boss-id>";
+               }
                return self->m_gameplaySession->AttackWorldBoss(bossId);
            });
 
@@ -1131,7 +1200,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                uint32_t dungeonId = 0;
                if (args.empty() || !ParseUint(args[0], dungeonId))
+               {
                    return "Usage: mmo_dungeon_enter <dungeon-id>";
+               }
                return self->m_gameplaySession->EnterDungeon(dungeonId);
            });
 
@@ -1148,7 +1219,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                float amount = 0.0f;
                if (args.empty() || !ParsePositiveFloat(args[0], amount))
+               {
                    return "Usage: mmo_damage <positive-amount>";
+               }
                return self->m_gameplaySession->TakeDamage(amount);
            });
 
@@ -1173,13 +1246,17 @@ void SparkGameMMOModule::RegisterConsoleCommands()
            {
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                if (args.size() < 2)
+               {
                    return "Usage: mmo_chat <channel> <message>";
+               }
 
                std::string message;
                for (size_t i = 1; i < args.size(); ++i)
                {
                    if (i > 1)
+                   {
                        message += " ";
+                   }
                    message += args[i];
                }
                self->m_chatSystem->SendMessage(args[0], message);
@@ -1212,7 +1289,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
            {
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                if (args.size() < 2)
+               {
                    return "Usage: mmo_guild_create <name> <tag>";
+               }
                uint32_t id = self->m_guildSystem->CreateGuild(args[0], args[1], 1, "Player");
                return id ? "Guild created (ID " + std::to_string(id) + ")" : "Failed";
            });
@@ -1244,7 +1323,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                uint32_t id = 0;
                if (args.empty() || !ParseUint(args[0], id))
+               {
                    return "Usage: mmo_boss_spawn <boss_id>";
+               }
                return self->m_worldBossSystem->SpawnBoss(id) ? "Boss spawned!" : "Spawn failed";
            });
 
@@ -1261,7 +1342,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
            {
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                if (!self->m_persistenceSystem)
+               {
                    return "Persistence system not available";
+               }
                return self->m_persistenceSystem->GetStatusString();
            });
 
@@ -1379,7 +1462,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
                auto* self = static_cast<SparkGameMMOModule*>(userData);
                uint32_t acctId = 0;
                if (args.empty() || !ParseUint(args[0], acctId))
+               {
                    return "Usage: mmo_characters <account_id>";
+               }
                return self->m_characterSystem->GetCharacterListString(acctId);
            });
 
@@ -1407,7 +1492,9 @@ void SparkGameMMOModule::RegisterConsoleCommands()
 void SparkGameMMOModule::UnregisterConsoleCommands()
 {
     if (!m_consoleCommandsRegistered)
+    {
         return;
+    }
 
     constexpr const char* commandNames[]{
         "mmo_status",         "mmo_play",       "mmo_restart",        "mmo_travel",        "mmo_gather",
@@ -1420,6 +1507,8 @@ void SparkGameMMOModule::UnregisterConsoleCommands()
         "mmo_characters",     "mmo_help",
     };
     for (const char* commandName : commandNames)
+    {
         Spark::NativeDiagnostics::ConsoleUnregisterCommand(m_context, commandName, this);
+    }
     m_consoleCommandsRegistered = false;
 }

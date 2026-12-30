@@ -139,6 +139,14 @@ class MultiplayerArenaModule final : public Spark::IModule
         ResetRuntimeHandles();
         m_controlsLegendHeld = false;
         m_context = nullptr;
+        m_match = {};
+        m_players.clear();
+        m_cyanSpawn = {};
+        m_magentaSpawn = {};
+        m_cyanAmmo = kMaxAmmo;
+        m_magentaAmmo = kMaxAmmo;
+        ResetInputEdges();
+        m_controlsLegendVisible = true;
     }
 
     bool SupportsHotReload() const override { return false; }
@@ -150,13 +158,17 @@ class MultiplayerArenaModule final : public Spark::IModule
             return;
         }
 
+        // Deadlines use a bounded wall clock; movement and physics use at most 250 ms.
+        const float clockDeltaTime = std::min(deltaTime, m_match.matchDuration);
+        deltaTime = std::min(deltaTime, 0.25f);
+
         switch (m_match.phase)
         {
         case MatchPhase::Lobby:
             UpdateLobby();
             break;
         case MatchPhase::Countdown:
-            m_match.countdownTimer = std::max(0.0f, m_match.countdownTimer - deltaTime);
+            m_match.countdownTimer = std::max(0.0f, m_match.countdownTimer - clockDeltaTime);
             if (m_match.countdownTimer == 0.0f)
             {
                 m_match.phase = MatchPhase::InProgress;
@@ -164,7 +176,7 @@ class MultiplayerArenaModule final : public Spark::IModule
             break;
         case MatchPhase::InProgress:
         case MatchPhase::Overtime:
-            UpdateMatch(deltaTime);
+            UpdateMatch(clockDeltaTime);
             break;
         case MatchPhase::PostMatch:
             break;
@@ -183,6 +195,11 @@ class MultiplayerArenaModule final : public Spark::IModule
     }
     void OnResize(int width, int height) override
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);

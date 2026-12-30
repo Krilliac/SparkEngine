@@ -13,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -37,6 +38,13 @@ namespace Spark::Server
         std::string_view commit = "unknown";    ///< Full lowercase commit hash, or "unknown" without git metadata.
         std::string_view treeState = "unknown"; ///< "clean", "dirty" (tracked files differ from commit), or "unknown".
     };
+
+    // Validate the only floating-point tick input before computing a frame
+    // budget. Histogram counts and published microseconds are integral.
+    [[nodiscard]] inline bool IsValidTickRate(float hz) noexcept
+    {
+        return std::isfinite(hz) && hz >= 1.0f && hz <= 1000.0f;
+    }
 
     /** @brief Percentile summary of recorded tick work durations, in microseconds. */
     struct TickLatencySummary

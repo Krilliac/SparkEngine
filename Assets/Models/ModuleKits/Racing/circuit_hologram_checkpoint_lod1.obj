@@ -1,4 +1,4 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib circuit_hologram_checkpoint_lod1.mtl
 g race_checkpoint_lod1_base_Cone.033
@@ -940,7 +940,7 @@ f 98/20/91 91/10/85 90/8/84
 f 98/20/91 99/21/92 91/10/85
 f 99/21/92 100/22/93 92/12/86
 f 99/21/92 92/12/86 91/10/85
-g race_checkpoint_lod1_core_Sphere.021
+g race_checkpoint_lod1_core_Sphere.039
 v 0.000000 1.170000 0.000000
 v 0.000000 1.152583 0.065000
 v 0.000000 1.040000 0.130000

@@ -16,11 +16,9 @@
 #endif
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <iterator>
 #include <optional>
-#include <string_view>
 #include <utility>
 
 namespace MMO
@@ -250,11 +248,12 @@ namespace MMO
             return;
         }
 
-        if (deltaTime <= 0.0f)
+        if (!std::isfinite(deltaTime) || deltaTime <= 0.0f)
         {
             return;
         }
 
+        deltaTime = (std::min)(deltaTime, 0.25f);
         m_worldTime += deltaTime;
 
         // Only step the fallback streaming instance when the host has not registered
@@ -612,30 +611,10 @@ namespace MMO
     {
         constexpr float kRadToDeg = 57.29577951308232f;
 
-        uint64_t NextMmoShowcaseNonce()
-        {
-            static std::atomic<uint64_t> s_nextNonce{0};
-            return ++s_nextNonce;
-        }
-
         bool IsOwnedMmoShowcaseEntity(const ::World& world, uint32_t rawId, uint64_t nonce)
         {
             return rawId != UINT32_MAX && nonce != 0 &&
                    Spark::NativeDiagnostics::WorldIsOwnedByNonce(world, rawId, nonce);
-        }
-
-        std::string MmoModelAsset(std::string_view folder, std::string_view stem)
-        {
-            std::string path("Assets/");
-            path += "Models/";
-            if (!folder.empty())
-            {
-                path.append(folder);
-                path.push_back('/');
-            }
-            path.append(stem);
-            path += ".obj";
-            return path;
         }
 
         DirectX::XMFLOAT4 AreaMeadowTint(uint32_t areaId)
@@ -693,8 +672,8 @@ namespace MMO
 
         ClearShowcaseHub();
         m_showcaseWorld = world;
-        m_showcaseNonce = NextMmoShowcaseNonce();
         m_showcaseWorldAlive = std::make_shared<bool>(true);
+        m_showcaseNonce = reinterpret_cast<uintptr_t>(m_showcaseWorldAlive.get());
         const Spark::NativeWorldLifetimeToken lifetimeToken =
             Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_showcaseWorldAlive);
 
@@ -742,57 +721,76 @@ namespace MMO
         }
 
         // 2. Ground stone plaza & surrounding meadow courtyard (Assets/Models/Plane.obj).
-        const std::string planeMesh = MmoModelAsset("", "Plane");
+        const std::string planeMesh = "Assets/Models/Plane.obj";
         m_showcaseMeadowEntity = spawnProp("MMO_CourtyardMeadow", planeMesh, {0.0f, -0.06f, 4.0f}, {0.0f, 0.0f, 0.0f},
                                            {200.0f, 1.0f, 200.0f}, AreaMeadowTint(1));
-        m_showcasePlazaEntity = spawnProp("MMO_TownSquarePlaza", planeMesh, {0.0f, -0.02f, 4.0f}, {0.0f, 0.0f, 0.0f},
+        m_showcasePlazaEntity = spawnProp("MMO_TownSquarePlaza", planeMesh, {0.0f, -0.035f, 4.0f}, {0.0f, 0.0f, 0.0f},
                                           {44.0f, 1.0f, 44.0f}, AreaPlazaTint(1));
 
         // 3. Central Town Fountain (local Y in [-1, 1] -> pos.y = scale.y places base on plaza).
-        spawnProp("MMO_CentralFountain", MmoModelAsset("MMO", "fountain"), {0.0f, 1.4f, 2.0f}, {0.0f, 0.0f, 0.0f},
-                  {1.8f, 1.4f, 1.8f}, {0.58f, 0.76f, 0.92f, 1.0f}, 0.12f);
+        spawnProp("MMO_CentralFountain", "Assets/Models/MMO/fountain.obj", {0.0f, 1.85f, 2.0f}, {0.0f, 0.0f, 0.0f},
+                  {2.05f, 1.85f, 2.05f}, {0.58f, 0.76f, 0.92f, 1.0f}, 0.12f);
 
         // 4. Grand Guild Hall flanked by faction banners and stone pillars.
-        spawnProp("MMO_GrandGuildHall", MmoModelAsset("MMO", "guild_hall"), {0.0f, 4.25f, 24.0f}, {0.0f, 180.0f, 0.0f},
-                  {13.0f, 8.5f, 9.0f}, {0.82f, 0.72f, 0.54f, 1.0f});
-        const std::string bannerMesh = MmoModelAsset("MMO", "banner");
+        spawnProp("MMO_GrandGuildHall", "Assets/Models/MMO/guild_hall.obj", {0.0f, 5.35f, 24.0f}, {0.0f, 180.0f, 0.0f},
+                  {15.0f, 10.7f, 9.0f}, {0.82f, 0.72f, 0.54f, 1.0f});
+        const std::string bannerMesh = "Assets/Models/MMO/banner.obj";
         spawnProp("MMO_GuildBanner_Valor", bannerMesh, {-5.2f, 1.9f, 18.8f}, {0.0f, 180.0f, 0.0f}, {1.2f, 3.8f, 1.2f},
                   {0.86f, 0.24f, 0.26f, 1.0f});
         spawnProp("MMO_GuildBanner_Aether", bannerMesh, {5.2f, 1.9f, 18.8f}, {0.0f, 180.0f, 0.0f}, {1.2f, 3.8f, 1.2f},
                   {0.24f, 0.54f, 0.92f, 1.0f});
-        const std::string pillarMesh = MmoModelAsset("MMO", "pillar");
+        const std::string pillarMesh = "Assets/Models/MMO/pillar.obj";
         spawnProp("MMO_PlazaPillar_NW", pillarMesh, {-7.6f, 2.25f, 19.0f}, {0.0f, 0.0f, 0.0f}, {1.4f, 1.5f, 1.4f},
                   {0.74f, 0.73f, 0.70f, 1.0f});
         spawnProp("MMO_PlazaPillar_NE", pillarMesh, {7.6f, 2.25f, 19.0f}, {0.0f, 0.0f, 0.0f}, {1.4f, 1.5f, 1.4f},
                   {0.74f, 0.73f, 0.70f, 1.0f});
-        spawnProp("MMO_PlazaPillar_SW", pillarMesh, {-11.5f, 2.25f, -6.0f}, {0.0f, 0.0f, 0.0f}, {1.3f, 1.4f, 1.3f},
+        spawnProp("MMO_PlazaPillar_SW", pillarMesh, {-11.5f, 2.10f, -6.0f}, {0.0f, 0.0f, 0.0f}, {1.3f, 1.4f, 1.3f},
                   {0.70f, 0.70f, 0.68f, 1.0f});
-        spawnProp("MMO_PlazaPillar_SE", pillarMesh, {11.5f, 2.25f, -6.0f}, {0.0f, 0.0f, 0.0f}, {1.3f, 1.4f, 1.3f},
+        spawnProp("MMO_PlazaPillar_SE", pillarMesh, {11.5f, 2.10f, -6.0f}, {0.0f, 0.0f, 0.0f}, {1.3f, 1.4f, 1.3f},
                   {0.70f, 0.70f, 0.68f, 1.0f});
+
+        // Amber pools mark the processional route. The pair of cool dials leads
+        // the eye past the fountain toward the guild guards and portal district.
+        constexpr auto lamp = "Assets/Models/MMO/Kit/plaza_lamp.obj";
+        constexpr auto dial = "Assets/Models/MMO/Kit/guild_waystone.obj";
+        for (const int side : {-1, 1})
+        {
+            spawnProp(side < 0 ? "MMO_ProcessionalLamp_West" : "MMO_ProcessionalLamp_East", lamp,
+                      {6.1f * side, 0, -9.8f}, {0, 24.0f * side, 0}, {1.27f, 1.27f, 1.27f}, {1, 0.83f, 0.57f, 1},
+                      0.32f);
+            spawnProp(side < 0 ? "MMO_ArcadeLamp_West" : "MMO_ArcadeLamp_East", lamp, {7.4f * side, 0, 4.3f},
+                      {0, 18.0f * side, 0}, {1, 1, 1}, {1, 0.76f, 0.49f, 1}, 0.24f);
+            spawnProp(side < 0 ? "MMO_GuildDial_West" : "MMO_GuildDial_East", dial, {4.9f * side, 0, 11.8f},
+                      {0, -side * 158.0f, 0}, {1.32f, 1.32f, 1.32f}, {0.58f, 0.94f, 0.96f, 1}, 0.15f);
+            spawnProp(side < 0 ? "MMO_CopperWalk_West" : "MMO_CopperWalk_East", planeMesh, {3.7f * side, -0.018f, 1},
+                      {0, 0, 0}, {0.28f, 1, 30}, {0.76f, 0.54f, 0.29f, 1});
+        }
+        spawnProp("MMO_GuildCarpet", planeMesh, {0, -0.02f, 12.6f}, {0, 0, 0}, {4.8f, 1, 13.8f},
+                  {0.14f, 0.4f, 0.39f, 1});
 
         // 5. Arcane Portal Gate (Kit portal_ring + stone gate archway).
         m_showcasePortalRingEntity =
             spawnProp("MMO_ArcanePortalRing", "Assets/Models/MMO/Kit/portal_ring.obj", {13.5f, 0.0f, 13.5f},
                       {0.0f, -135.0f, 0.0f}, {1.25f, 1.25f, 1.25f}, {0.46f, 0.74f, 1.0f, 1.0f}, 0.55f);
-        spawnProp("MMO_ArcanePortalGate", MmoModelAsset("MMO", "gate"), {14.6f, 3.0f, 14.6f}, {0.0f, -135.0f, 0.0f},
+        spawnProp("MMO_ArcanePortalGate", "Assets/Models/MMO/gate.obj", {14.6f, 3.0f, 14.6f}, {0.0f, -135.0f, 0.0f},
                   {6.0f, 6.0f, 1.8f}, {0.54f, 0.68f, 0.94f, 1.0f}, 0.20f);
 
         // 6. Blacksmith Forge & Anvil (east craft quarter).
-        spawnProp("MMO_BlacksmithForge", MmoModelAsset("MMO", "forge"), {14.5f, 2.1f, 1.5f}, {0.0f, -90.0f, 0.0f},
+        spawnProp("MMO_BlacksmithForge", "Assets/Models/MMO/forge.obj", {14.5f, 2.1f, 1.5f}, {0.0f, -90.0f, 0.0f},
                   {4.8f, 4.2f, 4.5f}, {0.92f, 0.48f, 0.22f, 1.0f}, 0.28f);
-        spawnProp("MMO_BlacksmithAnvil", MmoModelAsset("MMO", "anvil"), {11.2f, 0.55f, 1.5f}, {0.0f, -75.0f, 0.0f},
+        spawnProp("MMO_BlacksmithAnvil", "Assets/Models/MMO/anvil.obj", {11.2f, 0.55f, 1.5f}, {0.0f, -75.0f, 0.0f},
                   {1.3f, 1.1f, 0.9f}, {0.50f, 0.46f, 0.45f, 1.0f});
 
         // 7. Alchemy Shop & Cauldron (west craft quarter).
-        spawnProp("MMO_AlchemyShop", MmoModelAsset("MMO", "alchemy_shop"), {-14.5f, 2.2f, 2.0f}, {0.0f, 90.0f, 0.0f},
+        spawnProp("MMO_AlchemyShop", "Assets/Models/MMO/alchemy_shop.obj", {-14.5f, 2.2f, 2.0f}, {0.0f, 90.0f, 0.0f},
                   {4.8f, 4.4f, 4.5f}, {0.62f, 0.48f, 0.76f, 1.0f});
-        spawnProp("MMO_AlchemyCauldron", MmoModelAsset("MMO", "cauldron"), {-11.0f, 0.52f, 2.4f}, {0.0f, 20.0f, 0.0f},
+        spawnProp("MMO_AlchemyCauldron", "Assets/Models/MMO/cauldron.obj", {-11.0f, 0.52f, 2.4f}, {0.0f, 20.0f, 0.0f},
                   {1.3f, 1.3f, 1.3f}, {0.28f, 0.84f, 0.58f, 1.0f}, 0.35f);
 
         // 8. Market Stalls, Vendor Stall, and Quest Board.
         spawnProp("MMO_VendorStall", "Assets/Models/MMO/Kit/vendor_stall.obj", {-9.5f, 0.0f, 9.5f},
                   {0.0f, 140.0f, 0.0f}, {1.1f, 1.1f, 1.1f}, {0.92f, 0.78f, 0.44f, 1.0f});
-        const std::string marketStallMesh = MmoModelAsset("MMO", "market_stall");
+        const std::string marketStallMesh = "Assets/Models/MMO/market_stall.obj";
         spawnProp("MMO_MarketStall_Arms", marketStallMesh, {9.5f, 1.4f, 8.8f}, {0.0f, -140.0f, 0.0f},
                   {3.2f, 2.8f, 2.4f}, {0.84f, 0.56f, 0.34f, 1.0f});
         spawnProp("MMO_MarketStall_Provisions", marketStallMesh, {-8.8f, 1.4f, -5.2f}, {0.0f, 40.0f, 0.0f},
@@ -800,8 +798,17 @@ namespace MMO
         spawnProp("MMO_QuestBoard", "Assets/Models/MMO/Kit/quest_board.obj", {4.8f, 0.0f, 6.2f}, {0.0f, 155.0f, 0.0f},
                   {1.1f, 1.1f, 1.1f}, {0.88f, 0.78f, 0.58f, 1.0f});
 
+        // Two wagons have unloaded at dawn, leaving a staggered row of cargo and
+        // a second canopy across from the provisions market.
+        spawnProp("MMO_SilkMerchant", "Assets/Models/MMO/Kit/vendor_stall.obj", {8.5f, 0, -5.5f}, {0, -120, 0},
+                  {1.3f, 1.3f, 1.3f}, {0.49f, 0.91f, 0.86f, 1});
+        spawnProp("MMO_SilkDelivery", "Assets/Models/MMO/chest.obj", {6.4f, 0.47f, -5.9f}, {0, -37, 0},
+                  {1.45f, 0.94f, 0.91f}, {0.92f, 0.66f, 0.35f, 1});
+        spawnProp("MMO_SpiceDelivery", "Assets/Models/MMO/chest.obj", {-7.1f, 0.42f, -7.3f}, {0, 15, 0},
+                  {1.25f, 0.84f, 0.88f}, {0.8f, 0.46f, 0.31f, 1});
+
         // 9. Plaza Torches, Perimeter Pine Trees, and Boulders.
-        const std::string torchMesh = MmoModelAsset("MMO", "torch");
+        const std::string torchMesh = "Assets/Models/MMO/torch.obj";
         spawnProp("MMO_PlazaTorch_SW", torchMesh, {-4.6f, 1.2f, -2.5f}, {0.0f, 0.0f, 0.0f}, {2.2f, 2.4f, 2.2f},
                   {1.0f, 0.72f, 0.28f, 1.0f}, 0.65f);
         spawnProp("MMO_PlazaTorch_SE", torchMesh, {4.6f, 1.2f, -2.5f}, {0.0f, 0.0f, 0.0f}, {2.2f, 2.4f, 2.2f},
@@ -811,7 +818,7 @@ namespace MMO
         spawnProp("MMO_PlazaTorch_NE", torchMesh, {4.2f, 1.2f, 15.2f}, {0.0f, 0.0f, 0.0f}, {2.2f, 2.4f, 2.2f},
                   {1.0f, 0.72f, 0.28f, 1.0f}, 0.65f);
 
-        const std::string pineMesh = MmoModelAsset("MMO", "tree_pine");
+        const std::string pineMesh = "Assets/Models/MMO/tree_pine.obj";
         spawnProp("MMO_Pine_NW", pineMesh, {-21.0f, -0.02f, 19.0f}, {0.0f, 15.0f, 0.0f}, {1.9f, 2.1f, 1.9f},
                   {0.20f, 0.52f, 0.26f, 1.0f});
         spawnProp("MMO_Pine_NE", pineMesh, {21.5f, -0.02f, 20.0f}, {0.0f, -30.0f, 0.0f}, {2.0f, 2.3f, 2.0f},
@@ -821,14 +828,21 @@ namespace MMO
         spawnProp("MMO_Pine_SE", pineMesh, {22.0f, -0.02f, -7.5f}, {0.0f, -65.0f, 0.0f}, {1.8f, 2.0f, 1.8f},
                   {0.19f, 0.48f, 0.24f, 1.0f});
 
-        const std::string rockMesh = MmoModelAsset("MMO", "rock_large");
+        for (int side : {-1, 1})
+        {
+            spawnProp(side < 0 ? "MMO_CypressWest" : "MMO_CypressEast", pineMesh, {10.2f * side, -0.025f, 24.0f},
+                      {0, 26.0f * side, 0}, {2.2f, 3.4f, 2.2f}, {0.34f, 0.64f, 0.54f, 1});
+            spawnProp(side < 0 ? "MMO_CopseWest" : "MMO_CopseEast", pineMesh, {14.0f * side, -0.025f, 26.0f},
+                      {0, -17.0f * side, 0}, {2.7f, 2.5f, 2.7f}, {0.45f, 0.69f, 0.48f, 1});
+        }
+        const std::string rockMesh = "Assets/Models/MMO/rock_large.obj";
         spawnProp("MMO_Rock_West", rockMesh, {-19.0f, 0.9f, 15.5f}, {0.0f, 25.0f, 0.0f}, {2.8f, 1.8f, 2.4f},
                   {0.52f, 0.54f, 0.58f, 1.0f});
         spawnProp("MMO_Rock_East", rockMesh, {19.5f, 0.85f, -5.5f}, {0.0f, -40.0f, 0.0f}, {2.6f, 1.7f, 2.2f},
                   {0.49f, 0.51f, 0.55f, 1.0f});
 
         // 10. NPC Vendors, Guild Guards, and Class-Colored Adventurer Characters (Assets/Models/character.obj).
-        const std::string charMesh = MmoModelAsset("", "character");
+        const std::string charMesh = "Assets/Models/character.obj";
         m_showcaseLocalHeroEntity = spawnProp("MMO_Hero_LocalChampion", charMesh, {0.0f, 0.02f, -3.5f},
                                               {0.0f, 0.0f, 0.0f}, {1.15f, 1.15f, 1.15f}, {0.24f, 0.58f, 0.96f, 1.0f});
         spawnProp("MMO_NPC_MasterBlacksmith", charMesh, {10.2f, 0.02f, 2.3f}, {0.0f, -100.0f, 0.0f},
@@ -854,13 +868,10 @@ namespace MMO
     void MMOWorldSetup::SyncShowcaseHub(uint32_t activeAreaId, bool inWorldView, float localPlayerX, float localPlayerY,
                                         float localPlayerZ, bool hasLocalPlayer)
     {
-        if (!m_context || m_context->IsHeadless())
-        {
-            return;
-        }
-        ::World* world = m_context->GetWorld();
+        ::World* world = m_context && !m_context->IsHeadless() ? m_context->GetWorld() : nullptr;
         if (!world)
         {
+            ClearShowcaseHub();
             return;
         }
 
@@ -873,7 +884,7 @@ namespace MMO
         const bool anchorValid =
             worldAlive && IsOwnedMmoShowcaseEntity(*world, m_showcaseMeadowEntity, m_showcaseNonce);
         const bool cameraValid =
-            !m_showcaseOwnsCamera ||
+            (!m_showcaseOwnsCamera && Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, m_showcaseNonce)) ||
             (worldAlive && IsOwnedMmoShowcaseEntity(*world, m_showcaseCameraEntity, m_showcaseNonce) &&
              Spark::NativeDiagnostics::WorldHasCamera(*world, m_showcaseCameraEntity));
 
@@ -953,7 +964,7 @@ namespace MMO
                 }
                 else if (m_worldTime > 0.0f)
                 {
-                    const float phase = m_worldTime * 0.18f;
+                    const float phase = m_worldTime * 0.46f;
                     eyeX = 4.5f * std::sin(phase);
                     eyeY = 15.0f + 0.5f * std::sin(m_worldTime * 0.27f);
                     eyeZ = -28.0f + 2.0f * (1.0f - std::cos(phase));

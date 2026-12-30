@@ -112,6 +112,17 @@ class RPGStarterModule final : public Spark::IModule
         m_scene = nullptr;
         m_controlsLegendHeld = false;
         m_context = nullptr;
+        ResetAuthoredDefaults();
+        NewGame();
+        m_savedState = {};
+        m_savedInventory.clear();
+        m_savedHeroYawDegrees = 0.0f;
+        m_savedWardenYawDegrees = 0.0f;
+        m_savedEnemyAttackCooldown = 0.0f;
+        m_savedRewardClaimed = false;
+        m_hasSave = false;
+        m_hasDiskSave = false;
+        m_controlsLegendVisible = true;
     }
 
     bool SupportsHotReload() const override { return false; }
@@ -122,6 +133,10 @@ class RPGStarterModule final : public Spark::IModule
         {
             return;
         }
+
+        // Bound simulation work after stalls; invalid frame times above advance nothing.
+        deltaTime = std::min(deltaTime, 0.25f);
+
         UpdateRuntimeInput(deltaTime);
         UpdateWardenRetaliation(deltaTime);
         SyncRuntimeState();
@@ -137,6 +152,11 @@ class RPGStarterModule final : public Spark::IModule
 
     void OnResize(int width, int height) override
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);

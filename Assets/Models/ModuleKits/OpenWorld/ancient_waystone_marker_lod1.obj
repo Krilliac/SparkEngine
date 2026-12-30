@@ -1,4 +1,4 @@
-# Blender 5.2.0 LTS
+# Blender 5.2.1 LTS
 # www.blender.org
 mtllib ancient_waystone_marker_lod1.mtl
 g ow_waystone_lod1_base_Cylinder.096
@@ -849,7 +849,7 @@ f 132/14/178 134/57/178 133/16/178
 f 132/144/177 133/146/177 128/252/177
 f 133/146/177 127/210/177 128/252/177
 f 133/16/179 134/57/179 127/59/179
-g ow_waystone_lod1_rune_Cube.198
+g ow_waystone_lod1_rune_Cube.284
 v 0.085500 0.690000 -0.318000
 v 0.085500 0.694500 -0.322500
 v 0.090000 0.694500 -0.318000

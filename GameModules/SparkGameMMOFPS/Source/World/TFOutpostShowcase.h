@@ -20,7 +20,9 @@
 #include <Spark/NativeTypes.h>
 
 #include "World/TFSanctuaryZone.h"
+#include "TFOutpostCamera.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -34,8 +36,6 @@ namespace Terrafront
 {
     namespace OutpostShowcaseDetail
     {
-        constexpr float kRadToDeg = 57.29577951308232f;
-
         inline uint64_t NextShowcaseNonce()
         {
             static std::atomic<uint64_t> s_nextNonce{0};
@@ -67,24 +67,19 @@ namespace Terrafront
         static void ComputeLookAtEulerDegrees(const DirectX::XMFLOAT3& eye, const DirectX::XMFLOAT3& target,
                                               float& outPitchDeg, float& outYawDeg)
         {
-            const float dx = target.x - eye.x;
-            const float dy = target.y - eye.y;
-            const float dz = target.z - eye.z;
-            const float horiz = std::hypot(dx, dz);
-            outYawDeg = (horiz > 1.0e-6f) ? (std::atan2(dx, dz) * OutpostShowcaseDetail::kRadToDeg) : 0.0f;
-            outPitchDeg = std::atan2(-dy, horiz) * OutpostShowcaseDetail::kRadToDeg;
+            const auto angles = OutpostShowcaseDetail::LookAt(eye.x, eye.y, eye.z, target.x, target.y, target.z);
+            outPitchDeg = angles.pitch;
+            outYawDeg = angles.yaw;
         }
 
         static void ComputeOverviewPose(double timeSec, DirectX::XMFLOAT3& outEye, DirectX::XMFLOAT3& outTarget)
         {
-            const float t = std::isfinite(timeSec) ? static_cast<float>(timeSec) : 0.0f;
-            const float panX = (t > 0.0f) ? (4.0f * std::sin(t * 0.16f)) : 0.0f;
-            const float panY = (t > 0.0f) ? (0.6f * std::sin(t * 0.24f)) : 0.0f;
-            const float panZ = (t > 0.0f) ? (2.0f * (1.0f - std::cos(t * 0.16f))) : 0.0f;
-            outEye = {236.0f + panX, 43.0f + panY, 3766.0f + panZ};
-            outTarget = {264.0f, kTFSanctuaryPadY + 4.0f, 3846.0f};
+            const auto view = OutpostShowcaseDetail::Overview(timeSec, kTFSanctuaryPadY);
+            outEye = {view.eyeX, view.eyeY, view.eyeZ};
+            outTarget = {view.targetX, view.targetY, view.targetZ};
         }
 
+        // Game-thread only. Camera handoffs leave the staged props in place.
         void Sync(Spark::IEngineContext* engine, bool hasLocalPlayer, double timeSec = 0.0)
         {
             if (!hasLocalPlayer || !engine || engine->IsHeadless())
@@ -104,11 +99,7 @@ namespace Terrafront
 
             const bool worldAlive = (m_showcaseWorld == world) && m_showcaseWorldAlive && *m_showcaseWorldAlive;
             const bool anchorValid = worldAlive && IsOwnedEntityValid(*world, m_holoTreeEntity);
-            const bool cameraValid =
-                !m_ownsCamera || (worldAlive && IsOwnedEntityValid(*world, m_cameraEntity) &&
-                                  Spark::NativeDiagnostics::WorldHasCamera(*world, m_cameraEntity));
-
-            if (!m_built || !worldAlive || !anchorValid || !cameraValid)
+            if (!m_built || !anchorValid)
             {
                 Build(world);
             }
@@ -117,24 +108,12 @@ namespace Terrafront
                 return;
             }
 
-            if (m_ownsCamera && IsOwnedEntityValid(*world, m_cameraEntity))
-            {
-                DirectX::XMFLOAT3 eye{};
-                DirectX::XMFLOAT3 target{};
-                ComputeOverviewPose(timeSec, eye, target);
-                float pitchDeg = 0.0f;
-                float yawDeg = 0.0f;
-                ComputeLookAtEulerDegrees(eye, target, pitchDeg, yawDeg);
-
-                const float pos[3] = {eye.x, eye.y, eye.z};
-                const float rotDeg[3] = {pitchDeg, yawDeg, 0.0f};
-                const float scale[3] = {1.0f, 1.0f, 1.0f};
-                Spark::NativeDiagnostics::WorldSetTransform(*world, m_cameraEntity, pos, rotDeg, scale);
-            }
+            SyncCamera(*world, timeSec);
 
             if (IsOwnedEntityValid(*world, m_holoTreeEntity))
             {
-                const float pulse = 0.65f + 0.20f * std::sin(static_cast<float>(timeSec) * 2.0f);
+                const float phase = OutpostShowcaseDetail::Phase(timeSec);
+                const float pulse = 0.65f + 0.20f * std::sin(phase * 2.0f);
                 Spark::NativeDiagnostics::WorldSetMeshEmissive(*world, m_holoTreeEntity, pulse);
             }
         }
@@ -151,11 +130,11 @@ namespace Terrafront
             }
             m_showcaseWorld = nullptr;
             m_showcaseWorldAlive.reset();
+            m_showcaseLifetimeToken.reset();
             m_showcaseNonce = 0;
             m_entities.clear();
             m_cameraEntity = UINT32_MAX;
             m_holoTreeEntity = UINT32_MAX;
-            m_ownsCamera = false;
             m_built = false;
         }
 
@@ -174,6 +153,47 @@ namespace Terrafront
             return Spark::NativeDiagnostics::WorldIsOwnedByNonce(world, rawId, m_showcaseNonce);
         }
 
+        void SyncCamera(::World& world, double timeSec)
+        {
+            const bool hasHostCamera = Spark::NativeDiagnostics::WorldHasForeignMainCamera(world, m_showcaseNonce);
+            if (m_cameraEntity != UINT32_MAX && (hasHostCamera || !IsOwnedEntityValid(world, m_cameraEntity) ||
+                                                 !Spark::NativeDiagnostics::WorldHasCamera(world, m_cameraEntity)))
+            {
+                Spark::NativeDiagnostics::WorldDestroyOwnedByNonce(world, m_cameraEntity, m_showcaseNonce);
+                std::erase(m_entities, m_cameraEntity);
+                m_cameraEntity = UINT32_MAX;
+            }
+            if (hasHostCamera)
+            {
+                return;
+            }
+
+            DirectX::XMFLOAT3 eye{}, target{};
+            ComputeOverviewPose(timeSec, eye, target);
+            float pitchDeg = 0.0f;
+            float yawDeg = 0.0f;
+            ComputeLookAtEulerDegrees(eye, target, pitchDeg, yawDeg);
+            const float pos[3] = {eye.x, eye.y, eye.z};
+            const float rotDeg[3] = {pitchDeg, yawDeg, 0.0f};
+            if (m_cameraEntity != UINT32_MAX)
+            {
+                const float scale[3] = {1.0f, 1.0f, 1.0f};
+                Spark::NativeDiagnostics::WorldSetTransform(world, m_cameraEntity, pos, rotDeg, scale);
+                return;
+            }
+
+            if (const auto token = m_showcaseLifetimeToken.lock())
+            {
+                m_cameraEntity = Spark::NativeDiagnostics::WorldCreateCameraEntity(
+                    world, "TF_MainCamera", pos, rotDeg, OutpostShowcaseDetail::OverviewFov, 0.3f, 6000.0f, true);
+                if (m_cameraEntity != UINT32_MAX)
+                {
+                    Spark::NativeDiagnostics::WorldAttachOwnerProbe(world, m_cameraEntity, m_showcaseNonce, token);
+                    m_entities.push_back(m_cameraEntity);
+                }
+            }
+        }
+
         void Build(::World* world)
         {
             if (!world)
@@ -188,6 +208,7 @@ namespace Terrafront
             m_showcaseWorldAlive = std::make_shared<bool>(true);
             const Spark::NativeWorldLifetimeToken token =
                 Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_showcaseWorldAlive);
+            m_showcaseLifetimeToken = token;
 
             auto spawnProp = [&](const char* name, const std::string& meshPath, const DirectX::XMFLOAT3& pos,
                                  float yawDeg, const DirectX::XMFLOAT3& scale, const DirectX::XMFLOAT4& tint,
@@ -206,39 +227,16 @@ namespace Terrafront
                 return rawId;
             };
 
-            // 1. Main Camera framing the Tactical Outpost Wing & Sanctuary Haven Plaza Spire
-            //    (created only if the host/editor World does not already own a primary Camera).
-            const bool hasForeignMainCamera =
-                Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, m_showcaseNonce);
-
-            if (!hasForeignMainCamera)
-            {
-                DirectX::XMFLOAT3 eye{};
-                DirectX::XMFLOAT3 target{};
-                ComputeOverviewPose(0.0, eye, target);
-                float pitchDeg = 0.0f;
-                float yawDeg = 0.0f;
-                ComputeLookAtEulerDegrees(eye, target, pitchDeg, yawDeg);
-
-                const float posArr[3] = {eye.x, eye.y, eye.z};
-                const float rotArr[3] = {pitchDeg, yawDeg, 0.0f};
-                m_cameraEntity = Spark::NativeDiagnostics::WorldCreateCameraEntity(*world, "TF_MainCamera", posArr,
-                                                                                   rotArr, 60.0f, 0.3f, 6000.0f, true);
-                Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, m_cameraEntity, m_showcaseNonce, token);
-                m_ownsCamera = true;
-                m_entities.push_back(m_cameraEntity);
-            }
-
             constexpr float kPadY = kTFSanctuaryPadY; // 24.0 m flat Sanctuary Haven plateau
 
-            // 2. Tactical Outpost Staging Apron & Command Courtyard Deck (Assets/Models/Plane.obj).
+            // Tactical Outpost Staging Apron & Command Courtyard Deck (Assets/Models/Plane.obj).
             const std::string planeMesh = OutpostShowcaseDetail::TfShowcaseModelAsset("", "Plane");
             spawnProp("TF_Outpost_StagingApron", planeMesh, {246.0f, kPadY + 0.02f, 3840.0f}, 0.0f,
                       {72.0f, 1.0f, 80.0f}, {0.31f, 0.35f, 0.41f, 1.0f});
             spawnProp("TF_Outpost_CommandDeck", planeMesh, {262.0f, kPadY + 0.05f, 3826.0f}, 0.0f, {28.0f, 1.0f, 28.0f},
                       {0.42f, 0.47f, 0.54f, 1.0f});
 
-            // 3. Sanctuary Haven Command Landmarks (plaza core spire, holo trees, spawn pad, uplink terminal).
+            // Sanctuary Haven Command Landmarks (plaza core spire, holo trees, spawn pad, uplink terminal).
             spawnProp("TF_Outpost_SanctuarySpire", "Assets/Models/MMOFPS/buildings/sanc_plaza_core.obj",
                       {280.0f, kPadY, 3868.0f}, 0.0f, {0.85f, 0.85f, 0.85f}, {0.72f, 0.86f, 1.0f, 1.0f}, 0.30f);
             m_holoTreeEntity =
@@ -251,7 +249,7 @@ namespace Terrafront
             spawnProp("TF_Outpost_CommandTerminal", "Assets/Models/MMOFPS/buildings/sanc_terminal.obj",
                       {261.0f, kPadY, 3818.0f}, 150.0f, {1.0f, 1.0f, 1.0f}, {0.70f, 0.86f, 1.0f, 1.0f}, 0.50f);
 
-            // 4. Combined-Arms Tactical Outpost Architecture (warpgate, cap tower, outpost tower, comms relay,
+            // Combined-Arms Tactical Outpost Architecture (warpgate, cap tower, outpost tower, comms relay,
             //    barracks, landing pad).
             spawnProp("TF_Outpost_WarpgateArch", "Assets/Models/MMOFPS/buildings/warpgate_auc.obj",
                       {246.0f, kPadY + 0.52f, 3882.0f}, 16.0f, {0.82f, 0.82f, 0.82f}, {0.66f, 0.78f, 0.98f, 1.0f},
@@ -271,9 +269,13 @@ namespace Terrafront
                       OutpostShowcaseDetail::TfShowcaseModelAsset("buildings", "landing_pad"), {244.0f, kPadY, 3854.0f},
                       14.0f, {1.0f, 1.0f, 1.0f}, {0.60f, 0.65f, 0.72f, 1.0f});
 
-            // 5. Frontline Logistics Kit (vehicle pad, deployable barricades, field comms relay, supply drop pod).
+            // Frontline Logistics Kit (vehicle pad, deployable barricades, field comms relay, supply drop pod).
             spawnProp("TF_Outpost_KitVehiclePad", "Assets/Models/MMOFPS/Kit/vehicle_pad.obj",
                       {253.0f, kPadY + 0.06f, 3833.0f}, -18.0f, {1.0f, 1.0f, 1.0f}, {0.86f, 0.88f, 0.92f, 1.0f});
+            spawnProp("TF_Outpost_RoverOnPad", "Assets/Models/MMOFPS/Kit/field_rover.obj",
+                      {253.0f, kPadY + 0.24f, 3833.0f}, -151.0f, {1, 1, 1}, {0.92f, 0.73f, 0.42f, 1});
+            spawnProp("TF_Outpost_DepotRover", "Assets/Models/MMOFPS/Kit/field_rover.obj",
+                      {267.2f, kPadY + 0.05f, 3820.5f}, 115.0f, {1.25f, 1.25f, 1.25f}, {0.46f, 0.74f, 1, 1});
             spawnProp("TF_Outpost_KitBarricade_A", "Assets/Models/MMOFPS/Kit/deployable_barricade.obj",
                       {246.5f, kPadY + 0.05f, 3820.5f}, -145.0f, {1.05f, 1.05f, 1.05f}, {0.92f, 0.76f, 0.36f, 1.0f});
             spawnProp("TF_Outpost_KitBarricade_B", "Assets/Models/MMOFPS/Kit/deployable_barricade.obj",
@@ -284,7 +286,7 @@ namespace Terrafront
                       {238.5f, kPadY + 0.05f, 3837.5f}, 25.0f, {1.05f, 1.05f, 1.05f}, {0.94f, 0.60f, 0.26f, 1.0f},
                       0.20f);
 
-            // 6. Faction Garrison Squad & Colossus Exo-Frame (distinct faction/class tints).
+            // Faction Garrison Squad & Colossus Exo-Frame (distinct faction/class tints).
             spawnProp("TF_Outpost_ColossusExo", OutpostShowcaseDetail::TfShowcaseModelAsset("characters", "colossus"),
                       {250.5f, kPadY + 0.06f, 3835.5f}, -155.0f, {1.08f, 1.08f, 1.08f}, {0.42f, 0.64f, 0.98f, 1.0f});
             spawnProp("TF_Outpost_Soldier_MRA", "Assets/Models/MMOFPS/characters/soldier.obj",
@@ -296,16 +298,39 @@ namespace Terrafront
             spawnProp("TF_Outpost_Bulwark_AUC", "Assets/Models/MMOFPS/characters/char_bulwark.obj",
                       {252.2f, kPadY + 0.06f, 3821.4f}, -152.0f, {1.08f, 1.08f, 1.08f}, {0.94f, 0.78f, 0.36f, 1.0f});
 
+            // Layer the fortified approach, command roof and supply depot across the overview sightline.
+            spawnProp("TF_Outpost_KitCommandBunker", "Assets/Models/MMOFPS/Kit/outpost_bunker.obj",
+                      {236.0f, kPadY + 0.05f, 3842.0f}, -155.0f, {1.8f, 1.8f, 1.8f}, {0.86f, 0.94f, 0.72f, 1.0f});
+            spawnProp("TF_Outpost_KitTurretWest", "Assets/Models/MMOFPS/Kit/defense_turret.obj",
+                      {225.0f, kPadY + 0.05f, 3818.0f}, -155.0f, {1.6f, 1.6f, 1.6f}, {0.64f, 0.84f, 1.0f, 1.0f});
+            spawnProp("TF_Outpost_KitTurretEast", "Assets/Models/MMOFPS/Kit/defense_turret.obj",
+                      {278.0f, kPadY + 0.05f, 3831.0f}, -145.0f, {1.6f, 1.6f, 1.6f}, {1.0f, 0.72f, 0.40f, 1.0f});
+            for (int index = 0; index < 5; ++index)
+            {
+                spawnProp("TF_Outpost_PerimeterWall", "Assets/Models/MMOFPS/Kit/deployable_barricade.obj",
+                          {229.0f + index * 4.4f, kPadY + 0.05f, OutpostShowcaseDetail::PerimeterZ}, 180.0f,
+                          {1.7f, 1.4f, 1.7f}, {0.78f, 0.86f, 0.66f, 1.0f});
+            }
+            spawnProp("TF_Outpost_EnergyGate", "Assets/Models/MMOFPS/Kit/energy_barrier.obj",
+                      {254.0f, kPadY + 0.05f, OutpostShowcaseDetail::PerimeterZ}, 180.0f, {1.6f, 1.6f, 1.6f},
+                      {0.42f, 0.82f, 1.0f, 1.0f}, 0.35f);
+            for (int index = 0; index < 3; ++index)
+            {
+                spawnProp("TF_Outpost_SupplyDepotPod", "Assets/Models/MMOFPS/Kit/supply_drop_pod.obj",
+                          {269.0f + index * 2.2f, kPadY + 0.05f, 3824.0f + index * 0.8f}, -150.0f,
+                          {1.25f, 1.25f, 1.25f}, {1.0f, 0.70f, 0.40f, 1.0f});
+            }
             m_built = true;
         }
 
         ::World* m_showcaseWorld{nullptr};
         std::shared_ptr<bool> m_showcaseWorldAlive;
+        // Weak access shares the probes' token without keeping a destroyed World apparently alive.
+        std::weak_ptr<void> m_showcaseLifetimeToken;
         uint64_t m_showcaseNonce{0};
         std::vector<uint32_t> m_entities;
         uint32_t m_cameraEntity{UINT32_MAX};
         uint32_t m_holoTreeEntity{UINT32_MAX};
-        bool m_ownsCamera{false};
         bool m_built{false};
     };
 } // namespace Terrafront

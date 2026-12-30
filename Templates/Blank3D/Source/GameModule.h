@@ -102,6 +102,10 @@ class Blank3DModule final : public Spark::IModule
         m_hudEntity = Spark::InvalidTemplateEntity;
         m_controlsLegendHeld = false;
         m_context = nullptr;
+        m_resetHeld = false;
+        m_cameraSpawn = {};
+        m_camera = {};
+        m_controlsLegendVisible = true;
     }
 
     bool SupportsHotReload() const override { return false; }
@@ -112,6 +116,10 @@ class Blank3DModule final : public Spark::IModule
         {
             return;
         }
+
+        // Bound simulation work after stalls; invalid frame times above advance nothing.
+        deltaTime = std::min(deltaTime, 0.25f);
+
         ++m_frameCount;
         m_lastDeltaTime = deltaTime;
         m_elapsedSeconds += deltaTime;
@@ -128,6 +136,11 @@ class Blank3DModule final : public Spark::IModule
     }
     void OnResize(int width, int height) override
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);
@@ -173,7 +186,7 @@ class Blank3DModule final : public Spark::IModule
         }
     }
 
-    void ResetCamera() { m_camera = {}; }
+    void ResetCamera() { m_camera = m_cameraSpawn; }
 
     [[nodiscard]] const Blank3DCameraState& GetCameraState() const { return m_camera; }
     [[nodiscard]] float GetElapsedSeconds() const { return m_elapsedSeconds; }
@@ -220,7 +233,15 @@ class Blank3DModule final : public Spark::IModule
     bool BindScene()
     {
         m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
-        return m_scene->HasTransform(m_session, m_cameraEntity) && m_scene->HasCamera(m_session, m_cameraEntity);
+        Spark::TemplateTransform camera{};
+        if (!m_scene->HasCamera(m_session, m_cameraEntity) || !m_scene->GetTransform(m_session, m_cameraEntity, camera))
+        {
+            return false;
+        }
+        // Keep the authored composition as the fly camera's reset pose.
+        m_cameraSpawn = {camera.posX, camera.posY, camera.posZ, camera.rotY, camera.rotX, 5.0f};
+        ResetCamera();
+        return true;
     }
 
     /** Yaw-relative fly integration shared by the public Move() and the live input path. */
@@ -370,6 +391,7 @@ class Blank3DModule final : public Spark::IModule
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     Blank3DCameraState m_camera;
+    Blank3DCameraState m_cameraSpawn; // Value-owned reset pose, accessed on the game thread.
     uint64_t m_frameCount = 0;
     float m_lastDeltaTime = 0.0f;
     float m_elapsedSeconds = 0.0f;

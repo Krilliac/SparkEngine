@@ -549,6 +549,12 @@ namespace Spark::Server
             SetError("SparkServer is already running");
             return false;
         }
+        // Embedders can supply options directly without going through the CLI.
+        if (!IsValidTickRate(m_options.server.tickRate))
+        {
+            SetError("Server tick rate must be finite and between 1 and 1000 Hz");
+            return false;
+        }
 
         // SparkServer does not run the gameplay lifecycle that installs the
         // engine's log sinks, and Logger::Log drops every record while the

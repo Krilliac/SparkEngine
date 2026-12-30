@@ -51,6 +51,9 @@ namespace SparkEditor
         TerrainData* GetCurrentTerrain() const { return m_currentTerrain.get(); }
         void ApplyToolAtPosition(const XMFLOAT3& worldPosition, float strength = 1.0f);
 
+        /// Allocation-free editor-thread query. Returns unit up for invalid geometry or sample coordinates.
+        XMFLOAT3 CalculateTerrainNormal(int x, int y) const;
+
         // --- Undo/redo ---
         void BeginTerrainOperation(TerrainOperation::Type operationType, const std::string& description);
         void EndTerrainOperation();
@@ -106,7 +109,6 @@ namespace SparkEditor
         void ModifyTerrainHeight(int centerX, int centerY, float radius, float heightDelta,
                                  TerrainBrush::FalloffType falloffType);
         void PaintTextureWeight(int centerX, int centerY, float radius, int layerIndex, float strength);
-        XMFLOAT3 CalculateTerrainNormal(int x, int y) const;
         float CalculateTerrainSlope(int x, int y) const;
         bool WorldToHeightmapCoords(const XMFLOAT3& worldPosition, int& outX, int& outY) const;
         bool WorldToSplatmapCoords(const XMFLOAT3& worldPosition, int& outX, int& outY) const;

@@ -11,12 +11,16 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <limits>
 
 namespace Spark::Graphics::Neural
 {
 
     namespace
     {
+        // Keep even a dimensionally valid block layout within a 32-bit byte range.
+        constexpr uint64_t kMaxWeightCount = UINT32_MAX / sizeof(float);
+
         bool ValidOptions(uint32_t width, uint32_t height, const NTCOptions& options)
         {
             constexpr uint32_t kMaxHiddenSize = kMaxNeuronsPerLayer;
@@ -25,7 +29,9 @@ namespace Spark::Graphics::Neural
                    (size == 4 || size == 8 || size == 16 || size == 32) && options.hiddenLayers >= 1 &&
                    options.hiddenLayers <= 4 && options.neuronsPerLayer >= 1 &&
                    options.neuronsPerLayer <= kMaxHiddenSize &&
-                   options.positionalFrequencies <= (kMaxNeuronsPerLayer - 2) / 4;
+                   options.positionalFrequencies <= (kMaxNeuronsPerLayer - 2) / 4 &&
+                   std::isfinite(options.learningRate) && options.learningRate >= 0.0f &&
+                   static_cast<uint64_t>(width) * height <= std::numeric_limits<size_t>::max() / 4;
         }
     } // namespace
 
@@ -41,6 +47,11 @@ namespace Spark::Graphics::Neural
         }
 
         desc = BuildBlockNetwork(options);
+        const uint64_t weightCount = static_cast<uint64_t>(hdr.totalBlocks) * desc.GetTotalParameters();
+        if (weightCount > kMaxWeightCount)
+        {
+            return false;
+        }
         return hdr.channels == 4 && hdr.inputSize == desc.GetInputSize() && hdr.outputSize == desc.GetOutputSize() &&
                hdr.weightsPerBlock == desc.GetTotalParameters();
     }
@@ -224,11 +235,12 @@ namespace Spark::Graphics::Neural
         {
             for (uint32_t c = 0; c < 4; ++c)
             {
-                float val = std::clamp(outputBatch[i * outputSize + c], 0.0f, 1.0f);
-                if (!std::isfinite(val))
+                const float raw = outputBatch[i * outputSize + c];
+                if (!std::isfinite(raw))
                 {
                     return {};
                 }
+                const float val = std::clamp(raw, 0.0f, 1.0f);
                 result[i * 4 + c] = static_cast<uint8_t>(val * 255.0f + 0.5f);
             }
         }
@@ -269,6 +281,10 @@ namespace Spark::Graphics::Neural
         hdr.totalBlocks = blocksX * blocksY;
         hdr.qualityLevel = options.qualityLevel;
 
+        if (static_cast<uint64_t>(hdr.totalBlocks) * hdr.weightsPerBlock > kMaxWeightCount)
+        {
+            return {};
+        }
         result.blockWeights.resize(hdr.totalBlocks);
 
         // Train each block
@@ -309,7 +325,12 @@ namespace Spark::Graphics::Neural
         NetworkDesc desc;
         if (!ValidateHeader(hdr, desc) || compressed.blockWeights.size() != hdr.totalBlocks ||
             std::any_of(compressed.blockWeights.begin(), compressed.blockWeights.end(),
-                        [&](const auto& block) { return block.size() != hdr.weightsPerBlock; }))
+                        [&](const auto& block)
+                        {
+                            return block.size() != hdr.weightsPerBlock ||
+                                   !std::all_of(block.begin(), block.end(),
+                                                [](float value) { return std::isfinite(value); });
+                        }))
         {
             return {};
         }
@@ -355,7 +376,12 @@ namespace Spark::Graphics::Neural
         NetworkDesc desc;
         if (!ValidateHeader(tex.header, desc) || tex.blockWeights.size() != tex.header.totalBlocks ||
             std::any_of(tex.blockWeights.begin(), tex.blockWeights.end(),
-                        [&](const auto& block) { return block.size() != tex.header.weightsPerBlock; }))
+                        [&](const auto& block)
+                        {
+                            return block.size() != tex.header.weightsPerBlock ||
+                                   !std::all_of(block.begin(), block.end(),
+                                                [](float value) { return std::isfinite(value); });
+                        }))
         {
             return false;
         }
@@ -389,7 +415,7 @@ namespace Spark::Graphics::Neural
         }
         // Header validation bounds both factors before multiplying or allocating.
         const uint64_t totalWeightBytes = static_cast<uint64_t>(hdr.totalBlocks) * desc.GetWeightDataSize();
-        if (sizeof(NTEXHeader) + totalWeightBytes > static_cast<uint64_t>(fileSize))
+        if (totalWeightBytes != static_cast<uint64_t>(fileSize) - sizeof(NTEXHeader))
         {
             return {};
         }
@@ -397,7 +423,8 @@ namespace Spark::Graphics::Neural
         for (auto& weights : result.blockWeights)
         {
             weights.resize(hdr.weightsPerBlock);
-            if (!file.read(reinterpret_cast<char*>(weights.data()), desc.GetWeightDataSize()))
+            if (!file.read(reinterpret_cast<char*>(weights.data()), desc.GetWeightDataSize()) ||
+                !std::all_of(weights.begin(), weights.end(), [](float value) { return std::isfinite(value); }))
             {
                 return {};
             }

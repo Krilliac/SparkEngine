@@ -30,13 +30,17 @@ namespace OpenWorld
     OWEngineSystems::~OWEngineSystems()
     {
         if (m_initialized)
+        {
             Shutdown();
+        }
     }
 
     bool OWEngineSystems::Initialize(Spark::IEngineContext* context)
     {
         if (!context || m_initialized)
+        {
             return false;
+        }
 
         m_context = context;
 
@@ -49,7 +53,9 @@ namespace OpenWorld
 
         m_initialized = true;
         if (m_player)
-            m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless());
+        {
+            m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless(), m_context);
+        }
         Spark::ModuleLog::Info(m_context, "Open world engine systems integration initialized (6 subsystems)");
         Spark::ModuleLog::Info(m_context, "[OpenWorld] Engine systems wired (6 subsystems)");
         return true;
@@ -66,13 +72,17 @@ namespace OpenWorld
         m_wildlife = &wildlife;
         m_events = &events;
         if (m_initialized)
-            m_frontier.Open(m_context->GetTemplateSceneService(), player, m_context->IsHeadless());
+        {
+            m_frontier.Open(m_context->GetTemplateSceneService(), player, m_context->IsHeadless(), m_context);
+        }
     }
 
     void OWEngineSystems::Update(float deltaTime)
     {
         if (!m_initialized || !m_player || !std::isfinite(deltaTime) || deltaTime <= 0)
+        {
             return;
+        }
 
         if (m_context->IsHeadless())
         {
@@ -80,9 +90,13 @@ namespace OpenWorld
             return;
         }
         if (m_frontier.IsOpen())
+        {
             m_frontier.Update(*m_player, deltaTime);
+        }
         else if (m_context->GetWorld())
-            m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless());
+        {
+            m_frontier.Open(m_context->GetTemplateSceneService(), *m_player, m_context->IsHeadless(), m_context);
+        }
     }
 
     namespace
@@ -93,14 +107,20 @@ namespace OpenWorld
         void RetireTrees(Spark::IEngineContext* context, const std::vector<std::string_view>& names)
         {
             if (names.empty())
+            {
                 return;
+            }
             auto* ai = context->GetAI();
             if (!ai)
+            {
                 return;
+            }
             if constexpr (requires { Bridge::UnregisterBehaviorTree(ai, names.front()); })
             {
                 for (auto name : names)
+                {
                     Bridge::UnregisterBehaviorTree(ai, name);
+                }
             }
             else
             {
@@ -112,7 +132,9 @@ namespace OpenWorld
     void OWEngineSystems::Shutdown()
     {
         if (!m_initialized)
+        {
             return;
+        }
 
         m_frontier.Close();
         RetireTrees<Spark::NativeDiagnostics>(m_context, m_registeredTrees);
@@ -137,15 +159,21 @@ namespace OpenWorld
     {
         auto* aiSystem = m_context->GetAI();
         if (!aiSystem)
+        {
             return;
+        }
 
         using namespace Spark::AI;
         const auto registerTree = [this, aiSystem](std::string_view name, auto factory, const auto&... args)
         {
             if (factory(aiSystem, name, args...))
+            {
                 m_registeredTrees.push_back(name);
+            }
             else
+            {
                 Spark::ModuleLog::Warn(m_context, "[OpenWorld] Failed to register {}", name);
+            }
         };
 
         // Herbivore: graze, flee from threats, herd movement
@@ -205,7 +233,9 @@ namespace OpenWorld
     {
         auto* cinematic = m_context->GetSequenceService();
         if (!cinematic)
+        {
             return;
+        }
 
         using namespace Spark::Cinematic;
 
@@ -271,7 +301,9 @@ namespace OpenWorld
 
         // Start at dawn with clear weather
         if (weather)
+        {
             weather->SetWeather(Spark::WeatherPreset::Clear, 0.0f, 0.0f);
+        }
 
         if (timeOfDay)
         {
@@ -285,30 +317,50 @@ namespace OpenWorld
     std::string OWEngineSystems::SetWeather(const std::string& weatherName)
     {
         if (weatherName.empty())
+        {
             return "Usage: ow_weather <clear|cloudy|rain|snow|fog|storm>";
+        }
 
         auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
+        {
             return "Weather system not available";
+        }
 
         Spark::WeatherPreset type = Spark::WeatherPreset::Clear;
         if (weatherName == "clear")
+        {
             type = Spark::WeatherPreset::Clear;
+        }
         else if (weatherName == "cloudy")
+        {
             type = Spark::WeatherPreset::Cloudy;
+        }
         else if (weatherName == "rain")
+        {
             type = Spark::WeatherPreset::Rain;
+        }
         else if (weatherName == "snow")
+        {
             type = Spark::WeatherPreset::Snow;
+        }
         else if (weatherName == "fog")
+        {
             type = Spark::WeatherPreset::Fog;
+        }
         else if (weatherName == "storm")
+        {
             type = Spark::WeatherPreset::Storm;
+        }
         else
+        {
             return "Unknown weather: " + weatherName;
+        }
 
         if (!weather->SetWeather(type, -1.0f, 5.0f))
+        {
             return "Weather change rejected";
+        }
         return "Weather set to " + weatherName + " (5s transition)";
     }
 
@@ -316,13 +368,19 @@ namespace OpenWorld
     {
         auto* timeOfDay = m_context ? m_context->GetTemplateSceneService() : nullptr;
         if (!timeOfDay)
+        {
             return "Time-of-day system not available";
+        }
 
         if (!std::isfinite(hour) || hour < 0.0f || hour >= 24.0f)
+        {
             return "Hour must be in [0, 24)";
+        }
 
         if (!timeOfDay->SetTimeOfDay(hour))
+        {
             return "Time-of-day system not available";
+        }
         const int minutes = static_cast<int>(timeOfDay->GetTimeOfDay() * 60.0f);
         return std::format("Time set to {:02}:{:02}", minutes / 60, minutes % 60);
     }
@@ -331,10 +389,14 @@ namespace OpenWorld
     {
         auto* weather = m_context ? m_context->GetWeatherService() : nullptr;
         if (!weather)
+        {
             return "Weather system not available";
+        }
 
         if (auto* scene = m_context->GetTemplateSceneService())
+        {
             return std::string(scene->GetCurrentWeatherName());
+        }
         return "Weather active";
     }
 
@@ -351,7 +413,9 @@ namespace OpenWorld
     {
         auto* music = Spark::NativeDiagnostics::ResolveMusicService(m_context);
         if (!music)
+        {
             return;
+        }
 
         // Exploration tracks per biome
         music->RegisterTrack(
@@ -397,7 +461,9 @@ namespace OpenWorld
     {
         auto* eventBus = m_context->GetEventBus();
         if (!eventBus)
+        {
             return;
+        }
 
         // Weather changes affect survival (temperature, visibility)
         m_eventHandles.push_back(eventBus->Subscribe<Spark::WeatherChangedEvent>(

@@ -16,6 +16,7 @@
 #include <Spark/ModuleLog.h>
 #include <Spark/NativeDiagnostics.h>
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <utility>
@@ -26,9 +27,13 @@ namespace MMO
     bool MMOEngineSystems::Initialize(Spark::IEngineContext* context)
     {
         if (!context)
+        {
             return false;
+        }
         if (m_initialized || m_context)
+        {
             Shutdown();
+        }
 
         m_context = context;
         m_runtimeSeconds = 0.0f;
@@ -56,13 +61,24 @@ namespace MMO
 
     void MMOEngineSystems::Update(float deltaTime)
     {
-        if (!m_initialized || deltaTime <= 0.0f)
+        if (!m_initialized || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
+        {
             return;
+        }
+        deltaTime = (std::min)(deltaTime, 0.25f);
+        auto* world = m_context->IsHeadless() ? nullptr : m_context->GetWorld();
+        if (world != m_kitWorld || (world && (!m_kitWorldAlive || !*m_kitWorldAlive)))
+        {
+            RemoveTownSquareKit();
+            PlaceTownSquareKit();
+        }
 
         m_runtimeSeconds += deltaTime;
         m_statusSampleTimer -= deltaTime;
         if (m_statusSampleTimer > 0.0f)
+        {
             return;
+        }
 
         if (m_context)
         {
@@ -70,7 +86,9 @@ namespace MMO
             {
                 const float hour = scene->GetTimeOfDay();
                 if (std::isfinite(hour))
+                {
                     m_sampledWorldHour = hour;
+                }
             }
             else if (m_context->GetTimeOfDay() != nullptr)
             {
@@ -80,7 +98,9 @@ namespace MMO
                 float sunIntensity = 0.0f;
                 Spark::NativeDiagnostics::TimeOfDayGetSunState(m_context, hour, sunDir, sunColor, sunIntensity);
                 if (std::isfinite(hour))
+                {
                     m_sampledWorldHour = hour;
+                }
             }
         }
         m_statusSampleTimer = 1.0f;
@@ -119,9 +139,15 @@ namespace MMO
 
     void MMOEngineSystems::PlaceTownSquareKit()
     {
-        auto* world = m_context->GetWorld();
+        auto* world = m_context->IsHeadless() ? nullptr : m_context->GetWorld();
         if (!world)
+        {
             return;
+        }
+        m_kitWorld = world;
+        m_kitWorldAlive = std::make_shared<bool>(true);
+        m_kitNonce = reinterpret_cast<uintptr_t>(m_kitWorldAlive.get());
+        const auto lifetime = Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_kitWorldAlive);
 
         // Meters, pivot at the ground-contact centre, front facing +Z (source Art/Blender/SparkGameMMO/mmo_kit.blend).
         // They sit around the fountain of Assets/Scenes/MMO/town_square.scene: the quest board and vendor stall
@@ -147,6 +173,7 @@ namespace MMO
             const float scale[3]{1.0f, 1.0f, 1.0f};
             Spark::NativeDiagnostics::WorldSetTransform(*world, entity, pos, rot, scale);
             Spark::NativeDiagnostics::WorldSetMesh(*world, entity, prop.meshPath, 0.0f, true);
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, m_kitNonce, lifetime);
             m_kitEntities.push_back(entity);
         }
         Spark::NativeDiagnostics::ConsoleLogInfo(m_context, "[MMO] TownSquare: placed " +
@@ -156,15 +183,16 @@ namespace MMO
 
     void MMOEngineSystems::RemoveTownSquareKit()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world)
+        if (m_kitWorld && m_kitWorldAlive && *m_kitWorldAlive)
         {
-            for (uint32_t entityId : m_kitEntities)
+            for (const uint32_t entity : m_kitEntities)
             {
-                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, entityId))
-                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, entityId);
+                (void)Spark::NativeDiagnostics::WorldDestroyOwnedByNonce(*m_kitWorld, entity, m_kitNonce);
             }
         }
+        m_kitWorld = nullptr;
+        m_kitWorldAlive.reset();
+        m_kitNonce = 0;
         m_kitEntities.clear();
     }
 
@@ -229,7 +257,9 @@ namespace MMO
     {
         auto* dialogue = Spark::NativeDiagnostics::ResolveDialogueService(m_context);
         if (!dialogue)
+        {
             return;
+        }
 
         // Quest giver dialogue
         Spark::DialogueNode greeting;
@@ -306,7 +336,9 @@ namespace MMO
     {
         auto* cinematic = m_context->GetSequenceService();
         if (!cinematic)
+        {
             return;
+        }
 
         // First login intro: fly over the world
         Spark::Cinematic::SequenceDefinition intro;
@@ -368,7 +400,9 @@ namespace MMO
     {
         auto* ai = m_context->GetAI();
         if (!ai)
+        {
             return;
+        }
 
         // Mob patrol behavior: patrol -> aggro -> combat -> leash
         auto mobPatrol = std::make_unique<Spark::AI::BehaviorTree>("mmo_mob_patrol");
@@ -439,7 +473,9 @@ namespace MMO
     {
         auto* eventBus = m_context->GetEventBus();
         if (!eventBus)
+        {
             return;
+        }
 
         // Track entity kills for loot distribution
         m_eventHandles.push_back(eventBus->Subscribe<Spark::EntityKilledEvent>(
@@ -451,7 +487,9 @@ namespace MMO
 
                 // Publish loot distributed event
                 if (auto* bus = m_context ? m_context->GetEventBus() : nullptr)
+                {
                     bus->Publish(LootDistributedEvent{e.killerId, 0, e.entityId});
+                }
             }));
 
         // Track weather changes for gameplay effects
@@ -476,7 +514,9 @@ namespace MMO
     {
         auto* loc = m_context->GetLocalization();
         if (!loc)
+        {
             return;
+        }
 
         // Load localization files for MMO UI/system messages
         // Keys: mmo.welcome, mmo.quest.accepted, mmo.quest.completed, mmo.level_up,
@@ -507,7 +547,9 @@ namespace MMO
     {
         if (!m_initialized || !m_context ||
             (!m_weatherAvailable && !m_context->GetWeatherService() && !m_context->GetWeather()))
+        {
             return "Weather system unavailable\n";
+        }
 
         return "Weather: intensity=" + std::to_string(m_sampledWeatherIntensity) +
                ", world hour=" + std::to_string(m_sampledWorldHour) + ", observed=" + std::to_string(m_runtimeSeconds) +
@@ -522,8 +564,10 @@ namespace MMO
     std::string MMOEngineSystems::GetLocaleStatus() const
     {
         if (auto* loc = m_context ? m_context->GetLocalization() : nullptr)
+        {
             return "Locale: " + Spark::NativeDiagnostics::LocalizationGetCurrentLanguage(*loc) +
                    " (available: en, fr)\n";
+        }
         return "Localization unavailable\n";
     }
 

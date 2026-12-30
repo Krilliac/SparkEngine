@@ -11,6 +11,7 @@
 #include "../../Utils/LogMacros.h"
 
 #include <sstream>
+#include <limits>
 
 namespace Spark::Cinematic
 {
@@ -55,11 +56,33 @@ namespace Spark::Cinematic
             return LerpVec3(a, b, s);
         }
 
+        // Property tracks have one value per timestamp. Cues, in contrast,
+        // can legitimately contain multiple events at the same time.
+        template <typename Key> void InsertKeyframe(std::vector<Key>& keys, const Key& key)
+        {
+            if (!std::isfinite(key.time) || key.time < 0.0f)
+            {
+                return;
+            }
+            const auto it = std::lower_bound(keys.begin(), keys.end(), key.time,
+                                             [](const Key& k, float time) { return k.time < time; });
+            if (it != keys.end() && it->time == key.time)
+            {
+                *it = key;
+            }
+            else
+            {
+                keys.insert(it, key);
+            }
+        }
+
         /// Normalized time between two keyframes
         float NormalizedTime(float time, float t0, float t1)
         {
             if (t1 <= t0)
-                return 0.0f;
+            {
+                return 1.0f;
+            }
             return std::clamp((time - t0) / (t1 - t0), 0.0f, 1.0f);
         }
 
@@ -107,9 +130,7 @@ namespace Spark::Cinematic
 
     void CameraPathTrack::AddKeyframe(const CameraKeyframe& kf)
     {
-        auto it = std::lower_bound(m_keyframes.begin(), m_keyframes.end(), kf.time,
-                                   [](const CameraKeyframe& k, float t) { return k.time < t; });
-        m_keyframes.insert(it, kf);
+        InsertKeyframe(m_keyframes, kf);
     }
 
     void CameraPathTrack::RemoveKeyframe(int index)
@@ -202,23 +223,17 @@ namespace Spark::Cinematic
 
     void EntityTransformTrack::AddPositionKeyframe(const VectorKeyframe& kf)
     {
-        auto it = std::lower_bound(m_positionKeys.begin(), m_positionKeys.end(), kf.time,
-                                   [](const VectorKeyframe& k, float t) { return k.time < t; });
-        m_positionKeys.insert(it, kf);
+        InsertKeyframe(m_positionKeys, kf);
     }
 
     void EntityTransformTrack::AddRotationKeyframe(const VectorKeyframe& kf)
     {
-        auto it = std::lower_bound(m_rotationKeys.begin(), m_rotationKeys.end(), kf.time,
-                                   [](const VectorKeyframe& k, float t) { return k.time < t; });
-        m_rotationKeys.insert(it, kf);
+        InsertKeyframe(m_rotationKeys, kf);
     }
 
     void EntityTransformTrack::AddScaleKeyframe(const VectorKeyframe& kf)
     {
-        auto it = std::lower_bound(m_scaleKeys.begin(), m_scaleKeys.end(), kf.time,
-                                   [](const VectorKeyframe& k, float t) { return k.time < t; });
-        m_scaleKeys.insert(it, kf);
+        InsertKeyframe(m_scaleKeys, kf);
     }
 
     XMFLOAT3 EntityTransformTrack::EvaluatePosition(float time) const
@@ -247,9 +262,7 @@ namespace Spark::Cinematic
 
     void EntityPropertyTrack::AddKeyframe(const PropertyKeyframe& kf)
     {
-        auto it = std::lower_bound(m_keyframes.begin(), m_keyframes.end(), kf.time,
-                                   [](const PropertyKeyframe& k, float t) { return k.time < t; });
-        m_keyframes.insert(it, kf);
+        InsertKeyframe(m_keyframes, kf);
     }
 
     float EntityPropertyTrack::Evaluate(float time) const
@@ -295,6 +308,10 @@ namespace Spark::Cinematic
 
     void AudioCueTrack::AddCue(const AudioCue& cue)
     {
+        if (!std::isfinite(cue.time) || cue.time < 0.0f)
+        {
+            return;
+        }
         auto it = std::lower_bound(m_cues.begin(), m_cues.end(), cue.time,
                                    [](const AudioCue& c, float t) { return c.time < t; });
         m_cues.insert(it, cue);
@@ -322,6 +339,10 @@ namespace Spark::Cinematic
 
     void EventTrack::AddCue(const EventCue& cue)
     {
+        if (!std::isfinite(cue.time) || cue.time < 0.0f)
+        {
+            return;
+        }
         auto it = std::lower_bound(m_cues.begin(), m_cues.end(), cue.time,
                                    [](const EventCue& c, float t) { return c.time < t; });
         m_cues.insert(it, cue);
@@ -352,7 +373,11 @@ namespace Spark::Cinematic
 
     void SubtitleTrack::AddSubtitle(const SubtitleCue& cue)
     {
-        m_subtitles.push_back(cue);
+        if (std::isfinite(cue.startTime) && std::isfinite(cue.endTime) && cue.startTime >= 0.0f &&
+            cue.endTime >= cue.startTime)
+        {
+            m_subtitles.push_back(cue);
+        }
     }
 
     const SubtitleCue* SubtitleTrack::GetActiveSubtitle(float time) const
@@ -376,9 +401,7 @@ namespace Spark::Cinematic
 
     void FadeTrack::AddKeyframe(const FadeKeyframe& kf)
     {
-        auto it = std::lower_bound(m_keyframes.begin(), m_keyframes.end(), kf.time,
-                                   [](const FadeKeyframe& k, float t) { return k.time < t; });
-        m_keyframes.insert(it, kf);
+        InsertKeyframe(m_keyframes, kf);
     }
 
     FadeKeyframe FadeTrack::Evaluate(float time) const
@@ -532,6 +555,10 @@ namespace Spark::Cinematic
 
     void Sequence::SetTime(float time)
     {
+        if (!std::isfinite(time))
+        {
+            return;
+        }
         float duration = GetDuration();
         m_currentTime = std::clamp(time, 0.0f, duration);
         m_previousTime = m_currentTime;
@@ -545,7 +572,10 @@ namespace Spark::Cinematic
 
     void Sequence::SetPlaybackSpeed(float speed)
     {
-        m_playbackSpeed = speed;
+        if (std::isfinite(speed))
+        {
+            m_playbackSpeed = speed;
+        }
     }
 
     void Sequence::SetLooping(bool loop)
@@ -590,20 +620,29 @@ namespace Spark::Cinematic
             }
         }
 
+        const auto eventCallback = m_eventCallback;
+        const auto audioDispatchCallback = m_audioDispatchCallback;
+        const auto audioCallback = m_audioCallback;
         for (const auto& cue : pendingEvents)
         {
-            if (m_eventCallback)
-                m_eventCallback(cue.eventName, cue.parameters);
+            if (eventCallback)
+            {
+                (*eventCallback)(cue.eventName, cue.parameters);
+            }
         }
 
         for (const auto& cue : pendingAudio)
         {
-            if (m_audioDispatchCallback)
-                m_audioDispatchCallback(cue);
+            if (audioDispatchCallback)
+            {
+                (*audioDispatchCallback)(cue);
+            }
             // Public callbacks are observers and cannot replace the
             // production service wiring installed by the manager.
-            if (m_audioCallback)
-                m_audioCallback(cue);
+            if (audioCallback)
+            {
+                (*audioCallback)(cue);
+            }
         }
     }
 
@@ -799,20 +838,29 @@ namespace Spark::Cinematic
 
     void Sequence::Update(float deltaTime)
     {
-        if (m_playState != SequencePlayState::Playing)
+        if (m_playState != SequencePlayState::Playing || m_updating || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
             return;
+        }
+        m_updating = true;
+        struct UpdateGuard
+        {
+            bool& updating;
+            ~UpdateGuard() { updating = false; }
+        } guard{m_updating};
 
         const bool inclusiveStart = m_atStartOfPlayback;
         m_atStartOfPlayback = false;
 
         m_previousTime = m_currentTime;
-        const float rawNextTime = m_currentTime + deltaTime * m_playbackSpeed;
+        const double rawNextTime =
+            static_cast<double>(m_currentTime) + static_cast<double>(deltaTime) * m_playbackSpeed;
         const float duration = GetDuration();
 
         if (m_looping && duration > 0.0f && rawNextTime >= duration)
         {
             // Wrap cleanly across loop boundary: fire [prevTime, duration], then [0.0f, wrappedTime]
-            float wrappedTime = std::fmod(rawNextTime, duration);
+            float wrappedTime = static_cast<float>(std::fmod(rawNextTime, duration));
             if (wrappedTime < 0.0f)
                 wrappedTime += duration;
 
@@ -827,37 +875,38 @@ namespace Spark::Cinematic
             return;
         }
 
-        const bool reachedEnd = (!m_looping && rawNextTime >= duration);
-        m_currentTime = reachedEnd ? duration : (std::max)(0.0f, rawNextTime);
+        const bool reachedEnd = (duration <= 0.0f || (!m_looping && rawNextTime >= duration));
+        m_currentTime = reachedEnd ? duration
+                                   : static_cast<float>(std::clamp(
+                                         rawNextTime, 0.0, static_cast<double>(std::numeric_limits<float>::max())));
 
         // Update cached camera and entity tracks for the current timeline position
         EvaluateCameraTrack();
         EvaluateEntityTracks();
 
-        // Process event and audio cue triggers (inclusive at t==0 on initial playback start)
-        FireCuesInRange(m_previousTime, m_currentTime, inclusiveStart);
-
-        if (reachedEnd && m_playState == SequencePlayState::Playing)
+        if (reachedEnd)
         {
             SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Sequence '%s' finished (duration=%.2fs)", m_name.c_str(),
                            duration);
             m_playState = SequencePlayState::Stopped;
         }
+        // Callbacks may restart playback or remove the manager's sequence entry.
+        FireCuesInRange(m_previousTime, m_currentTime, inclusiveStart);
     }
 
     void Sequence::SetEventCallback(EventCallback callback)
     {
-        m_eventCallback = std::move(callback);
+        m_eventCallback = callback ? std::make_shared<EventCallback>(std::move(callback)) : nullptr;
     }
 
     void Sequence::SetAudioCallback(AudioCallback callback)
     {
-        m_audioCallback = std::move(callback);
+        m_audioCallback = callback ? std::make_shared<AudioCallback>(std::move(callback)) : nullptr;
     }
 
     void Sequence::SetAudioDispatchCallback(AudioCallback callback)
     {
-        m_audioDispatchCallback = std::move(callback);
+        m_audioDispatchCallback = callback ? std::make_shared<AudioCallback>(std::move(callback)) : nullptr;
     }
 
     float Sequence::GetDuration() const
@@ -918,7 +967,7 @@ namespace Spark::Cinematic
         {
             return false;
         }
-        auto sequence = std::make_unique<Sequence>(definition.name);
+        auto sequence = std::make_shared<Sequence>(definition.name);
         sequence->SetWorld(m_world);
         sequence->SetAudioDispatchCallback([this](const AudioCue& cue) { QueueAudioCue(cue); });
         if (!definition.cameras.empty())
@@ -971,7 +1020,7 @@ namespace Spark::Cinematic
     Sequence* SequencerManager::CreateSequence(const std::string& name)
     {
         SPARK_LOG_INFO(Spark::LogCategory::Cinematic, "Creating sequence '%s'", name.c_str());
-        auto seq = std::make_unique<Sequence>(name);
+        auto seq = std::make_shared<Sequence>(name);
         seq->SetWorld(m_world);
         seq->SetAudioDispatchCallback([this](const AudioCue& cue) { QueueAudioCue(cue); });
         auto* ptr = seq.get();
@@ -1034,6 +1083,16 @@ namespace Spark::Cinematic
 
     void SequencerManager::Update(float deltaTime)
     {
+        if (m_updating || !std::isfinite(deltaTime) || deltaTime < 0.0f)
+        {
+            return;
+        }
+        m_updating = true;
+        struct UpdateGuard
+        {
+            bool& updating;
+            ~UpdateGuard() { updating = false; }
+        } guard{m_updating};
         // Snapshot active sequence names before ticking callbacks so a callback that
         // calls CreateSequence/RemoveSequence/ClearSequences cannot invalidate m_sequences
         // iterators or dereference a destroyed Sequence (S4-HIGH-01).
@@ -1052,7 +1111,8 @@ namespace Spark::Cinematic
             auto it = m_sequences.find(name);
             if (it != m_sequences.end() && it->second && it->second->GetPlayState() == SequencePlayState::Playing)
             {
-                it->second->Update(deltaTime);
+                const auto sequence = it->second;
+                sequence->Update(deltaTime);
             }
         }
     }

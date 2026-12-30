@@ -44,6 +44,7 @@
 #include <functional>
 #include <memory>
 #include <cstdint>
+#include <utility>
 
 #include "Utils/LogMacros.h"
 #include "Core/ModuleBindingSlot.h"
@@ -167,13 +168,16 @@ namespace Spark
          */
         bool UnregisterTree(const std::string& treeId)
         {
-            if (m_trees.find(treeId) == m_trees.end())
+            // Erase before callbacks. A replacement registered by an end listener must survive.
+            const bool active = m_state.isActive && m_state.treeId == treeId;
+            if (m_trees.erase(treeId) == 0)
             {
                 return false;
             }
-            if (m_state.isActive && m_state.treeId == treeId)
+            if (active)
             {
                 std::string endedTreeId = m_state.treeId;
+                ++m_conversationGeneration;
                 m_state.isActive = false;
                 m_state.currentNodeId.clear();
                 m_state.treeId.clear();
@@ -188,7 +192,6 @@ namespace Spark
                     }
                 }
             }
-            m_trees.erase(treeId);
             return true;
         }
 
@@ -308,9 +311,11 @@ namespace Spark
         std::vector<std::function<void(const std::string&, const std::string&)>> m_eventCallbacks;
         std::vector<std::function<void(const std::string&)>> m_endCallbacks;
 
-        int m_processDepth = 0; ///< Recursion depth counter for cycle detection in ProcessNode
+        uint64_t m_conversationGeneration = 0; ///< Detect callback replacement of the active conversation.
+        mutable bool m_checkingChoices = false;
+        std::vector<std::pair<uint64_t, std::string>> m_instantPath; ///< Current synchronous node visits.
 
-        static constexpr int kMaxProcessDepth = 100; ///< Maximum recursion depth before aborting
+        static constexpr size_t kMaxProcessDepth = 100; ///< Maximum recursion depth before aborting
     };
 
 } // namespace Spark

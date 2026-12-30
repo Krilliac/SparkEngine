@@ -10,7 +10,7 @@
 | `AbilitySchool` | enum | SparkEngine | [AbilitySystem.h:L67](../../SparkEngine/Source/Engine/Gameplay/AbilitySystem.h#L67) |  |
 | `AbilityTargetType` | enum | SparkEngine | [AbilitySystem.h:L58](../../SparkEngine/Source/Engine/Gameplay/AbilitySystem.h#L58) |  |
 | `AbilityTargetType` | enum | Tests | [TestAbilitySystem.cpp:L22](../../Tests/TestAbilitySystem.cpp#L22) |  |
-| `AccessibilityFlags` | enum | SparkEngine | [InputBindings.h:L60](../../SparkEngine/Source/Input/InputBindings.h#L60) | Bitmask flags for accessibility features. |
+| `AccessibilityFlags` | enum | SparkEngine | [InputBindings.h:L61](../../SparkEngine/Source/Input/InputBindings.h#L61) | Bitmask flags for accessibility features. |
 | `AccountStatus` | enum | GameModules | [MMOAccountSystem.h:L33](../../GameModules/SparkGameMMO/Source/Account/MMOAccountSystem.h#L33) | Account status flags |
 | `AccountTier` | enum | GameModules | [MMOAccountSystem.h:L43](../../GameModules/SparkGameMMO/Source/Account/MMOAccountSystem.h#L43) | Account tier for subscription or progression gating |
 | `AchievementCategory` | enum | GameModules | [MMOEnums.h:L179](../../GameModules/SparkGameMMO/Source/Enums/MMOEnums.h#L179) | Achievement categories |
@@ -19,9 +19,9 @@
 | `AclFixtureResult` | enum | Tests | [TestGatewaySecurity.cpp:L42](../../Tests/TestGatewaySecurity.cpp#L42) |  |
 | `Action` | enum | GameModules | [TFKeybinds.h:L37](../../GameModules/SparkGameMMOFPS/Source/UI/TFKeybinds.h#L37) |  |
 | `ActionType` | enum | SparkEngine | [EventResponseSystem.h:L78](../../SparkEngine/Source/Engine/Gameplay/EventResponseSystem.h#L78) | Types of actions that a rule can execute |
-| `ActionType` | enum | SparkEngine | [InputActionSystem.h:L53](../../SparkEngine/Source/Input/InputActionSystem.h#L53) | Type of input action |
+| `ActionType` | enum | SparkEngine | [InputActionSystem.h:L55](../../SparkEngine/Source/Input/InputActionSystem.h#L55) | Type of input action |
 | `ActionType` | enum | Tests | [TestEventResponseSystem.cpp:L40](../../Tests/TestEventResponseSystem.cpp#L40) |  |
-| `ActivationType` | enum | SparkEngine | [NeuralTypes.h:L26](../../SparkEngine/Source/Graphics/Neural/NeuralTypes.h#L26) |  |
+| `ActivationType` | enum | SparkEngine | [NeuralTypes.h:L27](../../SparkEngine/Source/Graphics/Neural/NeuralTypes.h#L27) |  |
 | `ActiveTab` | enum | SparkEditor | [FPSToolsPanel.h:L36](../../SparkEditor/Source/Panels/FPSToolsPanel.h#L36) |  |
 | `AddressMode` | enum | SparkEditor | [RenderingEnums.h:L113](../../SparkEditor/Source/Enums/RenderingEnums.h#L113) | Address modes |
 | `AdvanceResult` | enum | SparkGateway | [GatewayCoordinator.h:L152](../../SparkGateway/src/GatewayCoordinator.h#L152) |  |
@@ -161,7 +161,7 @@
 | `CollisionShapeType` | enum | Tests | [TestPhysicsComponents.cpp:L56](../../Tests/TestPhysicsComponents.cpp#L56) |  |
 | `Color` | enum | Tests | [TestTypeTraits.cpp:L22](../../Tests/TestTypeTraits.cpp#L22) |  |
 | `ColorblindMode` | enum | SparkEngine | [AccessibilitySystem.h:L44](../../SparkEngine/Source/Engine/Accessibility/AccessibilitySystem.h#L44) | Colorblind simulation/correction mode. |
-| `ColumnType` | enum | SparkEngine | [DataTableSystem.h:L27](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L27) | Supported column value types. |
+| `ColumnType` | enum | SparkEngine | [DataTableSystem.h:L34](../../SparkEngine/Source/Engine/DataTable/DataTableSystem.h#L34) | Supported column value types. |
 | `CombatAction` | enum | GameModules | [RPGEnums.h:L128](../../GameModules/SparkGameRPG/Source/Enums/RPGEnums.h#L128) | Actions available during combat |
 | `CombatIntensity` | enum | SparkSDK | [IMusicService.h:L37](../../SparkSDK/Include/Spark/IMusicService.h#L37) |  |
 | `CombineOp` | enum | SparkEngine | [FastNoise2SIMD.h:L597](../../SparkEngine/Source/Graphics/FastNoise2SIMD.h#L597) | Operation used by CombinerNode to merge two child noise outputs |
@@ -227,7 +227,7 @@
 | `DayPeriod` | enum | SparkEngine | [TimeOfDaySystem.h:L40](../../SparkEngine/Source/Engine/World/TimeOfDaySystem.h#L40) | Period of the day derived from the current hour |
 | `DayPeriod` | enum | Tests | [TestDayNightCycle.cpp:L28](../../Tests/TestDayNightCycle.cpp#L28) |  |
 | `DayPeriod` | enum | Tests | [TestTimeOfDaySystem.cpp:L13](../../Tests/TestTimeOfDaySystem.cpp#L13) |  |
-| `DeadZoneMode` | enum | SparkEngine | [GamepadInput.h:L110](../../SparkEngine/Source/Input/GamepadInput.h#L110) |  |
+| `DeadZoneMode` | enum | SparkEngine | [GamepadInput.h:L112](../../SparkEngine/Source/Input/GamepadInput.h#L112) |  |
 | `DeadZoneMode` | enum | Tests | [TestGamepadInputProcessing.cpp:L55](../../Tests/TestGamepadInputProcessing.cpp#L55) |  |
 | `DebugCategory` | enum | SparkEngine | [GameplayDebugger.h:L43](../../SparkEngine/Source/Utils/GameplayDebugger.h#L43) | Debug visualization categories |
 | `DebugHookPoint` | enum | SparkEngine | [DebugHookManager.h:L85](../../SparkEngine/Source/Utils/DebugHookManager.h#L85) | Engine-level instrumentation points where debug hooks can fire. |
@@ -239,9 +239,9 @@
 | `Density` | enum | SparkUI | [Enums.h:L17](../../SparkUI/Include/SparkUI/Enums.h#L17) | Control density. Text never shrinks; only paddings and spacings change. |
 | `DeployableKind` | enum | GameModules | [TFTypes.h:L56](../../GameModules/SparkGameMMOFPS/Source/Core/TFTypes.h#L56) |  |
 | `DeploymentTarget` | enum | SparkEditor | [BuildSystemEnums.h:L82](../../SparkEditor/Source/Enums/BuildSystemEnums.h#L82) | Deployment target types |
-| `DesignerAnchorPreset` | enum | SparkEditor | [UIDesignerSystem.h:L51](../../SparkEditor/Source/UIDesigner/UIDesignerSystem.h#L51) | UI anchor presets |
-| `DesignerLayoutMode` | enum | SparkEditor | [UIDesignerSystem.h:L40](../../SparkEditor/Source/UIDesigner/UIDesignerSystem.h#L40) | UI layout modes |
-| `DesignerWidgetType` | enum | SparkEditor | [UIDesignerSystem.h:L22](../../SparkEditor/Source/UIDesigner/UIDesignerSystem.h#L22) | UI widget types available in the WYSIWYG editor |
+| `DesignerAnchorPreset` | enum | SparkEditor | [UIDesignerSystem.h:L60](../../SparkEditor/Source/UIDesigner/UIDesignerSystem.h#L60) | UI anchor presets |
+| `DesignerLayoutMode` | enum | SparkEditor | [UIDesignerSystem.h:L49](../../SparkEditor/Source/UIDesigner/UIDesignerSystem.h#L49) | UI layout modes |
+| `DesignerWidgetType` | enum | SparkEditor | [UIDesignerSystem.h:L31](../../SparkEditor/Source/UIDesigner/UIDesignerSystem.h#L31) | UI widget types available in the WYSIWYG editor |
 | `DeviceState` | enum | SparkEngine | [InputEnums.h:L124](../../SparkEngine/Source/Enums/InputEnums.h#L124) | Input device states |
 | `DialogAnswer` | enum | SparkCrashReporter | [CrashReporterApp.h:L129](../../SparkCrashReporter/src/CrashReporterApp.h#L129) |  |
 | `DialogIcon` | enum | SparkCrashReporter | [CrashReporterApp.h:L110](../../SparkCrashReporter/src/CrashReporterApp.h#L110) |  |
@@ -271,7 +271,7 @@
 | `DXGI_FORMAT` | enum | SparkSDK | [PlatformD3DStubs.h:L134](../../SparkSDK/Include/Spark/Detail/PlatformD3DStubs.h#L134) |  |
 | `Ease` | enum | SparkEngine | [Tween.h:L50](../../SparkEngine/Source/Utils/Tween.h#L50) | Available easing curve types. |
 | `Ease` | enum | Tests | [TestTween.cpp:L20](../../Tests/TestTween.cpp#L20) |  |
-| `EaseType` | enum | SparkEngine | [TweenSystem.h:L41](../../SparkEngine/Source/Engine/Tween/TweenSystem.h#L41) | Easing function type for tween interpolation. |
+| `EaseType` | enum | SparkEngine | [TweenSystem.h:L42](../../SparkEngine/Source/Engine/Tween/TweenSystem.h#L42) | Easing function type for tween interpolation. |
 | `EditMessageType` | enum | SparkEditor | [CollaborativeEditSession.h:L148](../../SparkEditor/Source/Communication/CollaborativeEditSession.h#L148) | Types of edits that can be broadcast |
 | `EditorAssetKind` | enum | SparkEditor | [EditorAssetReference.h:L14](../../SparkEditor/Source/AssetPipeline/EditorAssetReference.h#L14) |  |
 | `EditorCameraMode` | enum | SparkEditor | [PlayModeToolbarPanel.h:L24](../../SparkEditor/Source/Panels/PlayModeToolbarPanel.h#L24) |  |
@@ -286,8 +286,7 @@
 | `EffectType` | enum | SparkEngine | [AbilitySystem.h:L80](../../SparkEngine/Source/Engine/Gameplay/AbilitySystem.h#L80) |  |
 | `EffectType` | enum | Tests | [TestAbilitySystem.cpp:L481](../../Tests/TestAbilitySystem.cpp#L481) |  |
 | `ElevatorState` | enum | GameModules | [InteractiveObject.h:L237](../../GameModules/SparkGameFPS/Source/Game/InteractiveObject.h#L237) | Elevator/lift platform |
-| `EllipsisPosition` | enum | SparkUI | [Widgets.h:L91](../../SparkUI/Include/SparkUI/Widgets.h#L91) | Which part of a too-long text FitTextToWidth replaces with the ellipsis. |
-| `EmbeddedSnapshot` | enum | GameModules | [OWPersistence.inl:L106](../../GameModules/SparkGameOpenWorld/Source/Persistence/OWPersistence.inl#L106) |  |
+| `EmbeddedSnapshot` | enum | GameModules | [OWPersistence.inl:L114](../../GameModules/SparkGameOpenWorld/Source/Persistence/OWPersistence.inl#L114) |  |
 | `EmitterShape` | enum | SparkEngine | [GPUParticleTypes.h:L22](../../SparkEngine/Source/Graphics/GPUParticleTypes.h#L22) | Emitter shape types for particle spawning |
 | `EmitterShape` | enum | SparkEngine | [ParticleSystem.h:L31](../../SparkEngine/Source/Graphics/ParticleSystem.h#L31) | Emitter shape types for particle spawning |
 | `EncounterState` | enum | SparkEngine | [InstanceManager.h:L37](../../SparkEngine/Source/Engine/Gameplay/InstanceManager.h#L37) |  |
@@ -347,19 +346,18 @@
 | `GamepadAxis` | enum | SparkEngine | [InputEnums.h:L65](../../SparkEngine/Source/Enums/InputEnums.h#L65) | Gamepad axes |
 | `GamepadAxis` | enum | SparkSDK | [InputTypes.h:L71](../../SparkSDK/Include/Spark/InputTypes.h#L71) | Gamepad axis identifiers |
 | `GamepadButton` | enum | SparkEngine | [InputEnums.h:L42](../../SparkEngine/Source/Enums/InputEnums.h#L42) | Gamepad buttons |
-| `GamepadButton` | enum | SparkEngine | [GamepadInput.h:L63](../../SparkEngine/Source/Input/GamepadInput.h#L63) | Gamepad button identifiers matching the Xbox controller layout |
+| `GamepadButton` | enum | SparkEngine | [GamepadInput.h:L65](../../SparkEngine/Source/Input/GamepadInput.h#L65) | Gamepad button identifiers matching the Xbox controller layout |
 | `GamepadButton` | enum | SparkSDK | [InputTypes.h:L50](../../SparkSDK/Include/Spark/InputTypes.h#L50) | Gamepad button identifiers (Xbox layout) |
 | `GamepadButton` | enum | Tests | [TestGamepadInputProcessing.cpp:L24](../../Tests/TestGamepadInputProcessing.cpp#L24) |  |
-| `GamepadStick` | enum | SparkEngine | [GamepadInput.h:L94](../../SparkEngine/Source/Input/GamepadInput.h#L94) | Gamepad thumbstick identifiers |
+| `GamepadStick` | enum | SparkEngine | [GamepadInput.h:L96](../../SparkEngine/Source/Input/GamepadInput.h#L96) | Gamepad thumbstick identifiers |
 | `GamepadStick` | enum | Tests | [TestGamepadInputProcessing.cpp:L49](../../Tests/TestGamepadInputProcessing.cpp#L49) |  |
-| `GamepadTrigger` | enum | SparkEngine | [GamepadInput.h:L85](../../SparkEngine/Source/Input/GamepadInput.h#L85) | Gamepad analog trigger identifiers |
+| `GamepadTrigger` | enum | SparkEngine | [GamepadInput.h:L87](../../SparkEngine/Source/Input/GamepadInput.h#L87) | Gamepad analog trigger identifiers |
 | `GamepadTrigger` | enum | Tests | [TestGamepadInputProcessing.cpp:L43](../../Tests/TestGamepadInputProcessing.cpp#L43) |  |
 | `GameSessionState` | enum | SparkSDK | [GameTypes.h:L108](../../SparkSDK/Include/Spark/GameTypes.h#L108) | Game session states |
 | `GameTemplate` | enum | SparkEditor | [PrototypingSystem.h:L38](../../SparkEditor/Source/Prototyping/PrototypingSystem.h#L38) | Pre-built gameplay templates for rapid prototyping |
 | `Generator` | enum | SparkBuild | [Config.h:L44](../../SparkBuild/src/Config.h#L44) |  |
 | `GestureType` | enum | SparkEngine | [MobilePlatform.h:L64](../../SparkEngine/Source/Engine/Mobile/MobilePlatform.h#L64) | Recognized gesture types. |
 | `GestureType` | enum | SparkEngine | [InputEnums.h:L134](../../SparkEngine/Source/Enums/InputEnums.h#L134) | Touch gesture types |
-| `GizmoMode` | enum | SparkEditor | [SceneViewPanel.h:L41](../../SparkEditor/Source/Panels/SceneViewPanel.h#L41) | Viewport transform tool. The toolbar buttons, the W/E/R hotkeys and |
 | `GPUCaptureTool` | enum | SparkEngine | [GPUDebugMarkers.h:L52](../../SparkEngine/Source/Graphics/GPUDebugMarkers.h#L52) |  |
 | `GPUCounterCategory` | enum | SparkEngine | [GPUPerfCounters.h:L26](../../SparkEngine/Source/Utils/GPUPerfCounters.h#L26) | GPU performance counter categories. |
 | `GPUResourceType` | enum | SparkEngine | [GPUResourceLeakDetector.h:L42](../../SparkEngine/Source/Utils/GPUResourceLeakDetector.h#L42) | GPU resource type classification for leak tracking |
@@ -395,7 +393,7 @@
 | `InputCaptureHint` | enum | SparkEditor | [GameViewPanel.h:L71](../../SparkEditor/Source/Panels/GameViewPanel.h#L71) |  |
 | `InputCaptureMode` | enum | SparkEditor | [CoreEditorEnums.h:L92](../../SparkEditor/Source/Enums/CoreEditorEnums.h#L92) | Input capture modes |
 | `InputContext` | enum | SparkEngine | [InputEnums.h:L101](../../SparkEngine/Source/Enums/InputEnums.h#L101) | Input context types |
-| `InputTrigger` | enum | SparkEngine | [InputActionSystem.h:L61](../../SparkEngine/Source/Input/InputActionSystem.h#L61) | When a button action triggers |
+| `InputTrigger` | enum | SparkEngine | [InputActionSystem.h:L63](../../SparkEngine/Source/Input/InputActionSystem.h#L63) | When a button action triggers |
 | `InstanceFlags` | enum | SparkEngine | [GPUSceneBuffer.h:L84](../../SparkEngine/Source/Graphics/GPUSceneBuffer.h#L84) | Instance flags for GPUInstanceData::flags field. |
 | `InstanceRole` | enum | SparkEditor | [PlayControlPanel.h:L60](../../SparkEditor/Source/Panels/PlayControlPanel.h#L60) | Wire the Game Module Selector panel so the play bar launches |
 | `InstanceState` | enum | GameModules | [MMODungeonSystem.h:L56](../../GameModules/SparkGameMMO/Source/Dungeon/MMODungeonSystem.h#L56) | Instance state |
@@ -429,7 +427,7 @@
 | `Kind` | enum | SparkBuild | [Config.cpp:L870](../../SparkBuild/src/Config.cpp#L870) |  |
 | `Kind` | enum | SparkBuild | [PathSecurity.h:L61](../../SparkBuild/src/PathSecurity.h#L61) |  |
 | `Kind` | enum | SparkEngine | [TransientResourcePool.h:L59](../../SparkEngine/Source/Graphics/RenderGraph/TransientResourcePool.h#L59) | Render-thread-only entry owning its optional GPU resource. Move-only with noexcept implicit moves. |
-| `Kind` | enum | SparkLauncher | [LauncherViews.cpp:L493](../../SparkLauncher/src/LauncherViews.cpp#L493) |  |
+| `Kind` | enum | SparkLauncher | [LauncherViews.cpp:L526](../../SparkLauncher/src/LauncherViews.cpp#L526) |  |
 | `KitPropKind` | enum | GameModules | [RTSDemoPresentation.cpp:L39](../../GameModules/SparkGameRTS/Source/Demo/RTSDemoPresentation.cpp#L39) |  |
 | `LauncherView` | enum | SparkLauncher | [LauncherApp.h:L109](../../SparkLauncher/src/LauncherApp.h#L109) | Page shown in the content area; the left rail selects it. |
 | `LaunchTarget` | enum | SparkLauncher | [LauncherProcess.h:L17](../../SparkLauncher/src/LauncherProcess.h#L17) |  |
@@ -460,7 +458,7 @@
 | `LoadStatus` | enum | SparkEngine | [UILayoutExtensions.h:L265](../../SparkEngine/Source/Engine/UI/UILayoutExtensions.h#L265) | Create the widgets of the "children" array in @p json under @p parent. |
 | `LoadStatus` | enum | Tests | [TestDirectStorageLoader.cpp:L33](../../Tests/TestDirectStorageLoader.cpp#L33) |  |
 | `LockAxis` | enum | SparkEngine | [PlacementComponents.h:L326](../../SparkEngine/Source/Engine/ECS/Components/PlacementComponents.h#L326) |  |
-| `LODLevel` | enum | SparkEditor | [LevelStreamingTypes.h:L42](../../SparkEditor/Source/LevelStreaming/LevelStreamingTypes.h#L42) | Level of detail settings |
+| `LODLevel` | enum | SparkEditor | [LevelStreamingTypes.h:L56](../../SparkEditor/Source/LevelStreaming/LevelStreamingTypes.h#L56) | Level of detail settings |
 | `LODQualityTier` | enum | SparkEditor | [AssetPipelineTypes.h:L53](../../SparkEditor/Source/AssetPipeline/AssetPipelineTypes.h#L53) |  |
 | `LODTargetPlatform` | enum | SparkEditor | [AssetPipelineTypes.h:L46](../../SparkEditor/Source/AssetPipeline/AssetPipelineTypes.h#L46) |  |
 | `LogCategory` | enum | SparkEditor | [EditorLogger.h:L43](../../SparkEditor/Source/Core/EditorLogger.h#L43) | Log categories for classification |
@@ -468,7 +466,7 @@
 | `LoginUIState` | enum | GameModules | [MMOLoginUI.h:L37](../../GameModules/SparkGameMMO/Source/UI/MMOLoginUI.h#L37) | UI flow state machine |
 | `LogLevel` | enum | SparkEditor | [EditorLogger.h:L30](../../SparkEditor/Source/Core/EditorLogger.h#L30) | Log severity levels |
 | `LogLevel` | enum | SparkEngine | [Logger.h:L95](../../SparkEngine/Source/Utils/Logger.h#L95) |  |
-| `LoopMode` | enum | SparkEngine | [TweenSystem.h:L65](../../SparkEngine/Source/Engine/Tween/TweenSystem.h#L65) | Loop behavior for a tween. |
+| `LoopMode` | enum | SparkEngine | [TweenSystem.h:L66](../../SparkEngine/Source/Engine/Tween/TweenSystem.h#L66) | Loop behavior for a tween. |
 | `LoopMode` | enum | Tests | [TestSplineMath.cpp:L121](../../Tests/TestSplineMath.cpp#L121) |  |
 | `LoopType` | enum | SparkEngine | [Tween.h:L247](../../SparkEngine/Source/Utils/Tween.h#L247) | How a tween behaves when it reaches the end. |
 | `LoopType` | enum | Tests | [TestTween.cpp:L106](../../Tests/TestTween.cpp#L106) |  |
@@ -612,7 +610,7 @@
 | `PlacementMode` | enum | SparkEditor | [ObjectPlacementPanel.h:L22](../../SparkEditor/Source/Panels/ObjectPlacementPanel.h#L22) | Editor panel for placing, scattering, and snapping objects in the scene. |
 | `PlaneIndex` | enum | SparkEngine | [D3D11FrustumCulling.h:L38](../../SparkEngine/Source/Graphics/D3D11FrustumCulling.h#L38) |  |
 | `PlaneIndex` | enum | SparkEngine | [FrustumCulling.h:L124](../../SparkEngine/Source/Graphics/FrustumCulling.h#L124) | Plane indices for readability. |
-| `PlatformKeyCode` | enum | SparkEngine | [PlatformInput.h:L49](../../SparkEngine/Source/Input/PlatformInput.h#L49) | Unified key/button codes across all input devices. |
+| `PlatformKeyCode` | enum | SparkEngine | [PlatformInput.h:L53](../../SparkEngine/Source/Input/PlatformInput.h#L53) | Unified key/button codes across all input devices. |
 | `PlatformType` | enum | GameModules | [PlatformerEnums.h:L40](../../GameModules/SparkGamePlatformer/Source/Enums/PlatformerEnums.h#L40) | Types of platforms with different behaviors |
 | `PlaybackCamera` | enum | SparkEngine | [ReplaySystem.h:L31](../../SparkEngine/Source/Engine/Replay/ReplaySystem.h#L31) |  |
 | `PlaybackState` | enum | SparkEngine | [ReplaySystem.h:L40](../../SparkEngine/Source/Engine/Replay/ReplaySystem.h#L40) |  |
@@ -683,7 +681,7 @@
 | `RenderingPipeline` | enum | SparkEditor | [RenderingEnums.h:L19](../../SparkEditor/Source/Enums/RenderingEnums.h#L19) | Rendering pipeline types |
 | `RenderJobState` | enum | SparkEngine | [MovieRenderPipeline.h:L111](../../SparkEngine/Source/Engine/Rendering/MovieRenderPipeline.h#L111) | State of a prototype movie-render job sequence |
 | `RenderLayer` | enum | SparkEngine | [DrawSortKey.h:L60](../../SparkEngine/Source/Graphics/DrawSortKey.h#L60) | Render layer determines major sort bucket and depth direction. |
-| `RenderMode` | enum | SparkEditor | [SceneViewPanel.h:L276](../../SparkEditor/Source/Panels/SceneViewPanel.h#L276) |  |
+| `RenderMode` | enum | SparkEditor | [SceneViewPanel.h:L272](../../SparkEditor/Source/Panels/SceneViewPanel.h#L272) |  |
 | `RenderPath` | enum | SparkEngine | [GraphicsEngineTypes.h:L22](../../SparkEngine/Source/Graphics/GraphicsEngineTypes.h#L22) | Render path / pipeline types for advanced graphics |
 | `RenderQuality` | enum | SparkEngine | [MovieRenderPipeline.h:L29](../../SparkEngine/Source/Engine/Rendering/MovieRenderPipeline.h#L29) | Preset for prototype job-state step counts |
 | `RenderQueue` | enum | SparkEngine | [GraphicsEnums.h:L119](../../SparkEngine/Source/Enums/GraphicsEnums.h#L119) | Render queue types |
@@ -747,7 +745,7 @@
 | `ScriptNodeType` | enum | SparkEngine | [VisualScriptNodeTypes.h:L25](../../SparkEngine/Source/Engine/Scripting/VisualScriptNodeTypes.h#L25) | Types of nodes in a visual script graph |
 | `ScriptNodeType` | enum | Tests | [TestVisualScriptCompiler.cpp:L44](../../Tests/TestVisualScriptCompiler.cpp#L44) |  |
 | `ScriptSecurityLevel` | enum | SparkEngine | [ScriptSandbox.h:L35](../../SparkEngine/Source/Engine/Scripting/ScriptSandbox.h#L35) | Security level for script execution |
-| `SDFPrimitiveType` | enum | SparkEngine | [HybridRTTypes.h:L28](../../SparkEngine/Source/Graphics/HybridRT/HybridRTTypes.h#L28) |  |
+| `SDFPrimitiveType` | enum | SparkEngine | [HybridRTTypes.h:L29](../../SparkEngine/Source/Graphics/HybridRT/HybridRTTypes.h#L29) |  |
 | `SearchFilter` | enum | SparkEditor | [SearchPanel.h:L50](../../SparkEditor/Source/Panels/SearchPanel.h#L50) | Search filter type selection |
 | `SearchResultType` | enum | SparkEditor | [SearchPanel.h:L27](../../SparkEditor/Source/Panels/SearchPanel.h#L27) | Type of search result |
 | `SecurityLevel` | enum | Tests | [TestConsoleRBAC.cpp:L16](../../Tests/TestConsoleRBAC.cpp#L16) |  |
@@ -813,12 +811,13 @@
 | `Stage` | enum | SparkEngine | [ModuleManager.h:L75](../../SparkEngine/Source/Core/ModuleManager.h#L75) |  |
 | `StartPageAction` | enum | SparkEditor | [EditorStartPage.h:L29](../../SparkEditor/Source/Core/EditorStartPage.h#L29) | What the user picked on the Start page this frame. |
 | `State` | enum | GameModules | [RPGEnums.h:L78](../../GameModules/SparkGameRPG/Source/Enums/RPGEnums.h#L78) |  |
-| `State` | enum | SparkConsole | [ConsoleApp.cpp:L119](../../SparkConsole/src/ConsoleApp.cpp#L119) |  |
+| `State` | enum | SparkConsole | [ConsoleApp.cpp:L120](../../SparkConsole/src/ConsoleApp.cpp#L120) |  |
 | `State` | enum | SparkEngine | [DynamicPluginHost.h:L25](../../SparkEngine/Source/Core/DynamicPluginHost.h#L25) |  |
 | `State` | enum | SparkEngine | [AISystem.h:L135](../../SparkEngine/Source/Engine/AI/AISystem.h#L135) | High-level AI state broadcasted to other game systems. |
 | `State` | enum | SparkEngine | [AIComponents.h:L36](../../SparkEngine/Source/Engine/ECS/Components/AIComponents.h#L36) | AI agent state, perception data, and pathfinding for an NPC entity. |
 | `State` | enum | SparkEngine | [FPSComponents.h:L210](../../SparkEngine/Source/Engine/ECS/Components/FPSComponents.h#L210) |  |
 | `State` | enum | SparkEngine | [SecureHandshake.h:L188](../../SparkEngine/Source/Engine/Networking/SecureHandshake.h#L188) |  |
+| `State` | enum | SparkEngine | [GLCommandStream.h:L45](../../SparkEngine/Source/Graphics/RHI/OpenGL/GLCommandStream.h#L45) |  |
 | `State` | enum | Tests | [TestAnimationPhysicsIntegration.cpp:L115](../../Tests/TestAnimationPhysicsIntegration.cpp#L115) |  |
 | `State` | enum | Tests | [TestECSIntegration.cpp:L73](../../Tests/TestECSIntegration.cpp#L73) |  |
 | `State` | enum | Tests | [TestServerMockClient.cpp:L332](../../Tests/TestServerMockClient.cpp#L332) |  |
@@ -832,7 +831,7 @@
 | `StoreLoadStatus` | enum | GameModules | [TFSocialSystem.h:L151](../../GameModules/SparkGameMMOFPS/Source/Game/TFSocialSystem.h#L151) |  |
 | `StreamingMethod` | enum | SparkEditor | [LevelStreamingEnums.h:L43](../../SparkEditor/Source/Enums/LevelStreamingEnums.h#L43) | Streaming methods |
 | `StreamingQuality` | enum | SparkEditor | [LevelStreamingEnums.h:L116](../../SparkEditor/Source/Enums/LevelStreamingEnums.h#L116) | Streaming quality settings |
-| `StreamingState` | enum | SparkEditor | [LevelStreamingTypes.h:L30](../../SparkEditor/Source/LevelStreaming/LevelStreamingTypes.h#L30) | Level streaming state |
+| `StreamingState` | enum | SparkEditor | [LevelStreamingTypes.h:L44](../../SparkEditor/Source/LevelStreaming/LevelStreamingTypes.h#L44) | Level streaming state |
 | `StreamingState` | enum | SparkEngine | [AssetPipeline.h:L78](../../SparkEngine/Source/Graphics/AssetPipeline.h#L78) | Asset streaming state |
 | `StreamingState` | enum | Tests | [TestAssetPipelineCache.cpp:L48](../../Tests/TestAssetPipelineCache.cpp#L48) |  |
 | `SubsystemState` | enum | SparkEngine | [EngineBootstrap.h:L66](../../SparkEngine/Source/Core/EngineBootstrap.h#L66) | Runtime state of a subsystem managed by EngineBootstrap |
@@ -935,7 +934,7 @@
 | `TrustStoreError` | enum | SparkEngine | [NetworkTrustStore.h:L62](../../SparkEngine/Source/Engine/Networking/NetworkTrustStore.h#L62) | Why a trust-store operation failed. Every value means "do not trust". |
 | `TutorialDifficulty` | enum | SparkEditor | [TutorialSystem.h:L74](../../SparkEditor/Source/Core/TutorialSystem.h#L74) | Difficulty classification for a tutorial sequence. |
 | `TutorialStepType` | enum | SparkEditor | [TutorialSystem.h:L55](../../SparkEditor/Source/Core/TutorialSystem.h#L55) | The kind of action a tutorial step performs. |
-| `TweenState` | enum | SparkEngine | [TweenSystem.h:L56](../../SparkEngine/Source/Engine/Tween/TweenSystem.h#L56) | Current state of a tween. |
+| `TweenState` | enum | SparkEngine | [TweenSystem.h:L57](../../SparkEngine/Source/Engine/Tween/TweenSystem.h#L57) | Current state of a tween. |
 | `Type` | enum | GameModules | [ClassSystem.h:L118](../../GameModules/SparkGameFPS/Source/Game/ClassSystem.h#L118) | Deployable object placed by Engineer or other classes |
 | `Type` | enum | GameModules | [ProgressionSystem.h:L30](../../GameModules/SparkGameFPS/Source/Game/ProgressionSystem.h#L30) | An unlock granted at a specific level |
 | `Type` | enum | GameModules | [RacingTrackSystem.h:L82](../../GameModules/SparkGameRacing/Source/Track/RacingTrackSystem.h#L82) | A track hazard (oil slick, barrier, jump ramp, etc.) |
@@ -945,7 +944,7 @@
 | `Type` | enum | SparkEditor | [TerrainData.h:L165](../../SparkEditor/Source/Terrain/TerrainData.h#L165) |  |
 | `Type` | enum | SparkEditor | [VersionControlTypes.h:L157](../../SparkEditor/Source/VersionControl/VersionControlTypes.h#L157) | Async VCS operation |
 | `Type` | enum | SparkEngine | [MusicManager.h:L175](../../SparkEngine/Source/Audio/MusicManager.h#L175) |  |
-| `Type` | enum | SparkEngine | [CoroutineTypes.h:L450](../../SparkEngine/Source/Engine/Coroutine/CoroutineTypes.h#L450) |  |
+| `Type` | enum | SparkEngine | [CoroutineTypes.h:L458](../../SparkEngine/Source/Engine/Coroutine/CoroutineTypes.h#L458) |  |
 | `Type` | enum | SparkEngine | [DynamicResponseSystem.h:L113](../../SparkEngine/Source/Engine/Dialogue/DynamicResponseSystem.h#L113) | Types of actions a response rule can execute. |
 | `Type` | enum | SparkEngine | [LightComponents.h:L30](../../SparkEngine/Source/Engine/ECS/Components/LightComponents.h#L30) |  |
 | `Type` | enum | SparkEngine | [PhysicsComponents.h:L31](../../SparkEngine/Source/Engine/ECS/Components/PhysicsComponents.h#L31) |  |
@@ -953,7 +952,7 @@
 | `Type` | enum | SparkEngine | [NetworkManager.h:L222](../../SparkEngine/Source/Engine/Networking/NetworkManager.h#L222) |  |
 | `Type` | enum | SparkEngine | [LightmapBaker.h:L87](../../SparkEngine/Source/Graphics/LightmapBaker.h#L87) | A light source for baking |
 | `Type` | enum | SparkEngine | [RHIFactory.h:L164](../../SparkEngine/Source/Graphics/RHI/RHIFactory.h#L164) | Reflected shader resource binding |
-| `Type` | enum | SparkEngine | [GamepadInput.h:L469](../../SparkEngine/Source/Input/GamepadInput.h#L469) | Internal action binding record linking a game action name to a button or trigger |
+| `Type` | enum | SparkEngine | [GamepadInput.h:L496](../../SparkEngine/Source/Input/GamepadInput.h#L496) | Internal action binding record linking a game action name to a button or trigger |
 | `Type` | enum | SparkEngine | [ClothSimulation.h:L99](../../SparkEngine/Source/Physics/ClothSimulation.h#L99) | A simple collider for cloth-to-rigid-body interaction. |
 | `Type` | enum | SparkSDK | [JsonUtils.h:L84](../../SparkSDK/Include/Spark/JsonUtils.h#L84) | JSON value type discriminator. |
 | `Type` | enum | Tests | [TestCoroutineScheduler.cpp:L121](../../Tests/TestCoroutineScheduler.cpp#L121) |  |
@@ -977,6 +976,7 @@
 | `VideoState` | enum | SparkEngine | [VideoPlayer.h:L52](../../SparkEngine/Source/Engine/Cinematic/VideoPlayer.h#L52) | Playback state of a video |
 | `ViolationSeverity` | enum | SparkEngine | [MemoryIntegrity.h:L69](../../SparkEngine/Source/Engine/Security/MemoryIntegrity.h#L69) | Severity of an integrity violation |
 | `ViolationType` | enum | SparkEngine | [MemoryIntegrity.h:L60](../../SparkEngine/Source/Engine/Security/MemoryIntegrity.h#L60) | Type of integrity violation detected |
+| `Visit` | enum | SparkEditor | [UIDesignerSystem.h:L129](../../SparkEditor/Source/UIDesigner/UIDesignerSystem.h#L129) |  |
 | `VolumeParameterType` | enum | SparkEngine | [VolumeSystem.h:L45](../../SparkEngine/Source/Graphics/VolumeSystem.h#L45) | Parameter categories that volumes can override |
 | `VRAMPressureLevel` | enum | SparkEngine | [VRAMBudgetMonitor.h:L27](../../SparkEngine/Source/Graphics/VRAMBudgetMonitor.h#L27) | Coarse memory-pressure classification used by subsystems to |
 | `VRSMode` | enum | SparkEngine | [GraphicsEngineTypes.h:L40](../../SparkEngine/Source/Graphics/GraphicsEngineTypes.h#L40) | Variable Rate Shading mode |

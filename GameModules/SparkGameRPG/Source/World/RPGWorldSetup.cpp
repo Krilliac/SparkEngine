@@ -25,6 +25,7 @@ namespace RPG
     bool RPGWorldSetup::Initialize(Spark::IEngineContext* context)
     {
         m_context = context;
+        m_worldTime = 0.0f;
 
         DefineWorldAreas();
         RegisterAreasWithStreaming();
@@ -53,7 +54,8 @@ namespace RPG
         village.isSafeZone = true;
         village.connectedAreas = {2, 5}; // Forest, Swamp
         village.propMeshPaths = {"Assets/Models/RPG/Kit/village_well.obj", "Assets/Models/RPG/Kit/quest_signpost.obj",
-                                 "Assets/Models/RPG/Kit/barrel.obj"};
+                                 "Assets/Models/RPG/Kit/barrel.obj", "Assets/Models/RPG/Kit/village_cottage.obj",
+                                 "Assets/Models/RPG/Kit/hearth_brazier.obj"};
         // No encounters in safe zone
         m_areas.push_back(village);
 
@@ -92,8 +94,9 @@ namespace RPG
         dungeon.suggestedLevel = 5;
         dungeon.isSafeZone = false;
         dungeon.connectedAreas = {2}; // Forest
-        dungeon.propMeshPaths = {"Assets/Models/RPG/Kit/wall_sconce.obj", "Assets/Models/RPG/Kit/treasure_chest.obj",
-                                 "Assets/Models/RPG/Kit/barrel.obj"};
+        dungeon.propMeshPaths = {"Assets/Models/RPG/Kit/wall_sconce.obj",    "Assets/Models/RPG/Kit/treasure_chest.obj",
+                                 "Assets/Models/RPG/Kit/barrel.obj",         "Assets/Models/RPG/Kit/dungeon_arch.obj",
+                                 "Assets/Models/RPG/Kit/hearth_brazier.obj", "Assets/Models/RPG/Kit/oath_altar.obj"};
         dungeon.encounters = {
             {200, "Skeleton Warrior", 4, 6, 8.0f},   {201, "Phantom", 5, 7, 5.0f},
             {202, "Crypt Crawler", 4, 5, 7.0f},      {203, "Bone Golem", 6, 8, 3.0f},
@@ -115,8 +118,9 @@ namespace RPG
         castle.suggestedLevel = 8;
         castle.isSafeZone = false;
         castle.connectedAreas = {2}; // Forest
-        castle.propMeshPaths = {"Assets/Models/RPG/Kit/wall_sconce.obj", "Assets/Models/RPG/Kit/treasure_chest.obj",
-                                "Assets/Models/RPG/Kit/barrel.obj"};
+        castle.propMeshPaths = {"Assets/Models/RPG/Kit/wall_sconce.obj",    "Assets/Models/RPG/Kit/treasure_chest.obj",
+                                "Assets/Models/RPG/Kit/barrel.obj",         "Assets/Models/RPG/Kit/dungeon_arch.obj",
+                                "Assets/Models/RPG/Kit/hearth_brazier.obj", "Assets/Models/RPG/Kit/oath_altar.obj"};
         castle.encounters = {
             {300, "Undead Soldier", 7, 10, 8.0f},
             {301, "Wraith Knight", 8, 11, 5.0f},
@@ -186,11 +190,12 @@ namespace RPG
 
     void RPGWorldSetup::Update(float deltaTime)
     {
-        if (!m_initialized || !(deltaTime > 0.0f))
+        if (!m_initialized || !std::isfinite(deltaTime) || deltaTime <= 0.0f)
         {
             return;
         }
 
+        deltaTime = (std::min)(deltaTime, 0.25f);
         m_worldTime += deltaTime;
 
         // The engine lifecycle owns the host service tick. Standalone tests that
@@ -250,6 +255,10 @@ namespace RPG
 
         ClearShowcaseScene();
         m_showcaseWorld = world;
+        m_showcaseWorldAlive = std::make_shared<bool>(true);
+        // The shared flag is unique even across overlapping DLL generations.
+        m_showcaseNonce = reinterpret_cast<uintptr_t>(m_showcaseWorldAlive.get());
+        const auto lifetime = Spark::NativeDiagnostics::WorldCreateLifetimeToken(m_showcaseWorldAlive);
 
         auto spawnMesh = [&](const char* name, const char* meshPath, const DirectX::XMFLOAT3& pos,
                              const DirectX::XMFLOAT3& rot, const DirectX::XMFLOAT3& scale,
@@ -262,13 +271,14 @@ namespace RPG
             Spark::NativeDiagnostics::WorldSetTransform(*world, entity, position, rotation, scaling);
             Spark::NativeDiagnostics::WorldSetMesh(*world, entity, meshPath, emissive, visible);
             Spark::NativeDiagnostics::WorldSetMeshTint(*world, entity, tint.x, tint.y, tint.z, tint.w);
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, entity, m_showcaseNonce, lifetime);
             m_showcaseEntities.push_back(entity);
             return entity;
         };
 
         // Main showcase camera framed so the 3D diorama sits clearly on the center/right beside the RPG HUD.
-        const float cameraPosition[3] = {-3.5f, 7.2f, -13.5f};
-        const float cameraRotation[3] = {23.0f, 14.0f, 0.0f};
+        const float cameraPosition[3] = {-3.5f, 5.35f, -10.2f};
+        const float cameraRotation[3] = {14.8f, 19.8f, 0.0f};
         const auto existingCameras = Spark::NativeDiagnostics::WorldGetCameraEntities(*world);
         m_showcaseCameraEntity = Spark::NativeDiagnostics::WorldEnsureMainCamera(
             *world, "RPG_ShowcaseCamera", cameraPosition, cameraRotation, 55.0f, 0.2f, 500.0f);
@@ -276,44 +286,52 @@ namespace RPG
         if (m_showcaseCameraEntity != UINT32_MAX &&
             std::find(existingCameras.begin(), existingCameras.end(), m_showcaseCameraEntity) == existingCameras.end())
         {
+            m_ownsCamera = true;
+            Spark::NativeDiagnostics::WorldAttachOwnerProbe(*world, m_showcaseCameraEntity, m_showcaseNonce, lifetime);
             m_showcaseEntities.push_back(m_showcaseCameraEntity);
         }
 
         // Area-themed ground plane + cobblestone plaza slab.
         m_showcaseGroundEntity = spawnMesh("RPG_Ground", "__spark_primitive_ground__.obj", {0.0f, 0.0f, 0.0f},
                                            {0.0f, 0.0f, 0.0f}, {60.0f, 1.0f, 60.0f}, AreaGroundTint(1));
-        m_showcasePlazaEntity = spawnMesh("RPG_CobblestonePlaza", "__spark_primitive_Cube.obj", {1.5f, -0.04f, 1.5f},
-                                          {0.0f, 0.0f, 0.0f}, {13.0f, 0.10f, 13.0f}, {0.48f, 0.45f, 0.40f, 1.0f});
+        m_showcasePlazaEntity = spawnMesh("RPG_CobblestonePlaza", "__spark_primitive_Cube.obj", {1.5f, -0.045f, 2.7f},
+                                          {0.0f, 0.0f, 0.0f}, {14.0f, 0.10f, 14.0f}, {0.53f, 0.44f, 0.32f, 1.0f});
 
         // Authored Blender OBJ landmarks arranged around {1.5f, 0.0f, 2.5f}.
-        spawnMesh("RPG_VillageWell", "Assets/Models/RPG/Kit/village_well.obj", {1.5f, 0.0f, 2.8f}, {0.0f, 18.0f, 0.0f},
-                  {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        spawnMesh("RPG_VillageWell", "Assets/Models/RPG/Kit/village_well.obj", {2.4f, 0.0f, 2.85f},
+                  {0.0f, -152.0f, 0.0f}, {1.32f, 1.32f, 1.32f}, {1.0f, 1.0f, 1.0f, 1.0f});
         spawnMesh("RPG_QuestSignpost", "Assets/Models/RPG/Kit/quest_signpost.obj", {-1.3f, 0.0f, 0.8f},
-                  {0.0f, -26.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+                  {0.0f, -161.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
         spawnMesh("RPG_Barrel_A", "Assets/Models/RPG/Kit/barrel.obj", {4.4f, 0.0f, 1.8f}, {0.0f, 14.0f, 0.0f},
                   {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
         spawnMesh("RPG_Barrel_B", "Assets/Models/RPG/Kit/barrel.obj", {5.15f, 0.0f, 2.35f}, {0.0f, -32.0f, 0.0f},
                   {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
-        spawnMesh("RPG_Barrel_C", "Assets/Models/RPG/Kit/barrel.obj", {4.75f, 0.85f, 2.1f}, {0.0f, 41.0f, 0.0f},
+        spawnMesh("RPG_Barrel_C", "Assets/Models/RPG/Kit/barrel.obj", {4.75f, 0.895f, 2.1f}, {0.0f, 41.0f, 0.0f},
                   {0.95f, 0.95f, 0.95f}, {1.0f, 1.0f, 1.0f, 1.0f});
         spawnMesh("RPG_TreasureChest", "Assets/Models/RPG/Kit/treasure_chest.obj", {3.5f, 0.0f, 4.7f},
                   {0.0f, -145.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
 
-        // Stone archway pillars + lintel with mounted wall sconce torches.
-        spawnMesh("RPG_ArchPillar_Left", "__spark_primitive_Cube.obj", {-1.2f, 1.6f, 6.2f}, {0.0f, 0.0f, 0.0f},
-                  {0.85f, 3.2f, 0.85f}, {0.42f, 0.40f, 0.44f, 1.0f});
-        spawnMesh("RPG_ArchPillar_Right", "__spark_primitive_Cube.obj", {4.2f, 1.6f, 6.2f}, {0.0f, 0.0f, 0.0f},
-                  {0.85f, 3.2f, 0.85f}, {0.42f, 0.40f, 0.44f, 1.0f});
-        spawnMesh("RPG_ArchLintel", "__spark_primitive_Cube.obj", {1.5f, 3.45f, 6.2f}, {0.0f, 0.0f, 0.0f},
-                  {6.5f, 0.62f, 1.05f}, {0.46f, 0.44f, 0.48f, 1.0f});
-        spawnMesh("RPG_WallSconce_Left", "Assets/Models/RPG/Kit/wall_sconce.obj", {-1.2f, 2.1f, 5.72f},
-                  {0.0f, 180.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
-        spawnMesh("RPG_WallSconce_Right", "Assets/Models/RPG/Kit/wall_sconce.obj", {4.2f, 2.1f, 5.72f},
-                  {0.0f, 180.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
-        spawnMesh("RPG_TorchFlame_Left", "__spark_primitive_Sphere.obj", {-1.2f, 2.38f, 5.62f}, {0.0f, 0.0f, 0.0f},
-                  {0.22f, 0.28f, 0.22f}, {1.0f, 0.65f, 0.20f, 1.0f}, 0.85f);
-        spawnMesh("RPG_TorchFlame_Right", "__spark_primitive_Sphere.obj", {4.2f, 2.38f, 5.62f}, {0.0f, 0.0f, 0.0f},
-                  {0.22f, 0.28f, 0.22f}, {1.0f, 0.65f, 0.20f, 1.0f}, 0.85f);
+        // Keep the road open between the well and the west hearth. The receding
+        // gateway frames the altar, with cottages stepped up on the far bank.
+        constexpr auto cottage = "Assets/Models/RPG/Kit/village_cottage.obj";
+        spawnMesh("RPG_Cooper", cottage, {-4.3f, 0, 5.5f}, {0, 143, 0}, {1.35f, 1.35f, 1.35f},
+                  {0.94f, 0.81f, 0.68f, 1});
+        spawnMesh("RPG_Inn", cottage, {7.2f, 0, 7.9f}, {0, -128, 0}, {1.65f, 1.65f, 1.65f}, {1, 0.92f, 0.75f, 1});
+        spawnMesh("RPG_HillHouse", cottage, {-3.5f, 0, 12}, {0, 164, 0}, {1.8f, 1.8f, 1.8f}, {0.71f, 0.78f, 0.88f, 1});
+        spawnMesh("RPG_DungeonArch", "Assets/Models/RPG/Kit/dungeon_arch.obj", {1.35f, 0, 7.3f}, {0, 180, 0},
+                  {1.7f, 1.7f, 1.7f}, {0.83f, 0.87f, 1, 1});
+        spawnMesh("RPG_OathAltar", "Assets/Models/RPG/Kit/oath_altar.obj", {2.4f, 0, 10.4f}, {0, -164, 0},
+                  {1.25f, 1.25f, 1.25f}, {1, 0.8f, 0.55f, 1}, 0.16f);
+        for (const int side : {-1, 1})
+        {
+            const float x = 1.35f + 2.006f * side;
+            spawnMesh(side < 0 ? "RPG_WallSconce_Left" : "RPG_WallSconce_Right",
+                      "Assets/Models/RPG/Kit/wall_sconce.obj", {x, 2.15f, 6.56f}, {0, 180, 0}, {1.55f, 1.55f, 1.55f},
+                      {1, 0.76f, 0.42f, 1}, 0.5f);
+            spawnMesh(side < 0 ? "RPG_HearthWest" : "RPG_HearthEast", "Assets/Models/RPG/Kit/hearth_brazier.obj",
+                      {1.05f + side * 3.35f, 0, -1.85f}, {0, 12.0f * side, 0}, {1.16f, 1.16f, 1.16f},
+                      {1, 0.68f, 0.37f, 1}, 0.36f);
+        }
 
         // Hero silhouette (royal blue tunic + gold crown/helm).
         m_showcaseHeroBodyEntity = spawnMesh("RPG_Hero_Body", "__spark_primitive_Cylinder.obj", {0.2f, 0.68f, -0.35f},
@@ -364,11 +382,17 @@ namespace RPG
         auto* world = m_context ? m_context->GetWorld() : nullptr;
         if (!world)
         {
+            ClearShowcaseScene();
             return;
         }
 
-        if (!m_showcaseBuilt || m_showcaseWorld != world ||
-            !Spark::NativeDiagnostics::WorldIsEntityValid(*world, m_showcaseCameraEntity))
+        // A registry reset can reuse an ID before the next update. Check ownership
+        // before writing any of the cached transforms or visibility flags.
+        if (!m_showcaseBuilt || m_showcaseWorld != world || !m_showcaseWorldAlive || !*m_showcaseWorldAlive ||
+            !Spark::NativeDiagnostics::WorldHasCamera(*world, m_showcaseCameraEntity) ||
+            (!m_ownsCamera && !Spark::NativeDiagnostics::WorldHasForeignMainCamera(*world, m_showcaseNonce)) ||
+            !std::all_of(m_showcaseEntities.begin(), m_showcaseEntities.end(), [&](uint32_t id)
+                         { return Spark::NativeDiagnostics::WorldIsOwnedByNonce(*world, id, m_showcaseNonce); }))
         {
             BuildShowcaseScene();
         }
@@ -445,17 +469,16 @@ namespace RPG
 
     void RPGWorldSetup::ClearShowcaseScene()
     {
-        auto* world = m_context ? m_context->GetWorld() : nullptr;
-        if (world && world == m_showcaseWorld)
+        if (m_showcaseWorld && m_showcaseWorldAlive && *m_showcaseWorldAlive)
         {
-            for (const uint32_t rawId : m_showcaseEntities)
+            for (const uint32_t id : m_showcaseEntities)
             {
-                if (Spark::NativeDiagnostics::WorldIsEntityValid(*world, rawId))
-                {
-                    Spark::NativeDiagnostics::WorldDestroyEntity(*world, rawId);
-                }
+                (void)Spark::NativeDiagnostics::WorldDestroyOwnedByNonce(*m_showcaseWorld, id, m_showcaseNonce);
             }
         }
+        m_showcaseWorldAlive.reset();
+        m_showcaseNonce = 0;
+        m_ownsCamera = false;
         m_showcaseWorld = nullptr;
         m_showcaseEntities.clear();
         m_showcaseCameraEntity = UINT32_MAX;

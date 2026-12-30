@@ -81,6 +81,13 @@ class TopDownStarterModule final : public Spark::IModule
         m_scene = nullptr;
         m_controlsLegendHeld = false;
         m_context = nullptr;
+        ResetSceneDefaults();
+        Restart();
+        m_attackHeld = false;
+        m_collectHeld = false;
+        m_restartHeld = false;
+        m_dashHeld = false;
+        m_controlsLegendVisible = true;
     }
 
     bool SupportsHotReload() const override { return false; }
@@ -91,6 +98,9 @@ class TopDownStarterModule final : public Spark::IModule
         {
             return;
         }
+
+        // Bound simulation work after stalls; invalid frame times above advance nothing.
+        deltaTime = std::min(deltaTime, 0.25f);
 
         m_enemyAttackCooldown = std::max(0.0f, m_enemyAttackCooldown - deltaTime);
         m_dashCooldown = std::max(0.0f, m_dashCooldown - deltaTime);
@@ -141,6 +151,11 @@ class TopDownStarterModule final : public Spark::IModule
 
     void OnResize(int width, int height) override
     {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
         if (m_scene)
         {
             m_scene->ResizeViewport(m_session, width, height);

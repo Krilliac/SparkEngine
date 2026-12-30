@@ -62,7 +62,10 @@ namespace Spark::Graphics::Neural
         uint32_t GetInputSize() const { return layerCount > 0 ? layers[0].inputSize : 0; }
 
         /** @brief Output size of the last layer. */
-        uint32_t GetOutputSize() const { return layerCount > 0 ? layers[layerCount - 1].outputSize : 0; }
+        uint32_t GetOutputSize() const
+        {
+            return layerCount > 0 && layerCount <= kMaxNetworkLayers ? layers[layerCount - 1].outputSize : 0;
+        }
     };
 
     /**

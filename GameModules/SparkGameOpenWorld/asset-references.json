@@ -5,181 +5,205 @@
   "references": [
     {
       "path": "Assets/Audio/OpenWorld/Music/ow_coast.wav",
-      "sha256": "35897aad9aa8d2aa228c4d880d7df8c8e2f8c772e5e7eac88eacc92b2a850c94",
+      "sha256": "b410c103b80d8cbc19455ed019af02191de08b3633f3515be827ca7573364f89",
       "kind": "music loop (WAV)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Audio/OpenWorld/Music/ow_combat.wav",
-      "sha256": "59b1e0d60e88eeb02d5f7ac6c7b3ac9ff0d494f48b687952d79bd1fdafc00bac",
+      "sha256": "62578917f1639436e805e36a743af303b1d36117aa083b36f0f2ff73efde7b7f",
       "kind": "music loop (WAV)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Audio/OpenWorld/Music/ow_desert.wav",
-      "sha256": "93211a7ef94a9e55c2383d55397d69054c158e9b7d643ee3c302c6841a4b3b02",
+      "sha256": "91886b2cdaf29d715669317782eab6ed78700949153e797fc21e8216b881bd73",
       "kind": "music loop (WAV)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Audio/OpenWorld/Music/ow_dragon.wav",
-      "sha256": "be52020ce772973b82bd0e8200309dd522d919d01a228ab693a1af871cedeea6",
+      "sha256": "b531449761673fbc2dc68580c6536d3df10cc9a63550f03cf5e966113d6f2c1a",
       "kind": "music loop (WAV)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Audio/OpenWorld/Music/ow_forest.wav",
-      "sha256": "1ed2fc47f8b2332a8e2d1de1e17d228745c3d76794b3c7d42515f22f3814adb4",
+      "sha256": "064baccccc4ab7f3d4b6e7387003de984fbc5357e98afb53c30ec8def9f0ef29",
       "kind": "music loop (WAV)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Audio/OpenWorld/Music/ow_meadow_dawn.wav",
-      "sha256": "0a03345782e4ea2b2e0286d2d0688e3f3d3de7c81eb7f705aff6f27b9ebec1b9",
+      "sha256": "323107f0ef77fa739235f5be6830fdb6cc94f11e2f987a89f8c91f3ab6c7e434",
       "kind": "music loop (WAV)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Audio/OpenWorld/Music/ow_mountain.wav",
-      "sha256": "8da821e906bdc4a25d81e375791506882fc0f321d091e735dd1d77bb4ef9795b",
+      "sha256": "ace3894ba7664ee4a8977cc2537a7e168be46e89e26982f530d7c7ede48525e6",
       "kind": "music loop (WAV)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Audio/OpenWorld/Music/ow_tundra.wav",
-      "sha256": "562d54abffe1b38e29efa8538150cda13f3a0bb37caadef81954d42325aa1837",
+      "sha256": "2d59fe7d1134a738259c040def4f8609a562127de3588ed5036918ff19b5dd2e",
       "kind": "music loop (WAV)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Audio/OpenWorld/Music/ow_village.wav",
-      "sha256": "dc9682d02efef32c1045c5076da283225f7daeaf79a1375c6034d85e3e15f19a",
+      "sha256": "63325c02ad9f30a43a1652137992cb567e68ddc4f8ddf5815102fc7966befeb3",
       "kind": "music loop (WAV)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Audio/ambient_wind.wav",
-      "sha256": "5bfc870dc202942f781447c5ab999cb29c08ce2018058e12a14582f7652e22b7",
+      "sha256": "c2b996d8aac577783502fb4a9a9f6e5f679a4df82fdb412621a851c6665175ca",
       "kind": "region ambience loop (WAV)",
       "provenanceRule": "default-placeholder-generator"
     },
     {
       "path": "Assets/Models/Cube.obj",
-      "sha256": "11c03feaa3fe66b43f00d5e83c929075f93c28cc2333cfcf1130c47ddb10c2fb",
+      "sha256": "522e9b43ac605de948bf47babc285eb951264f8361df200d327c9342e264a753",
       "kind": "frontier mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/MMO/rock_large.obj",
-      "sha256": "4ff1da952814d7491cbd0375d92acb5e2aa4398305d05a8c3d9d942920e6fffc",
+      "sha256": "d78a545613f76ccfe2293d939904541b19e21ad72e060cea705c39036a11cda1",
       "kind": "frontier mesh (OBJ)",
       "provenanceRule": "mmo-blender-props"
     },
     {
       "path": "Assets/Models/MMO/tent.obj",
-      "sha256": "21f14636b5b7b57402836284bf25ef098cffb15074094f3c63e90d85f9553751",
+      "sha256": "0d52ce13b93cd5f99a144ad8a8c9b76b7f8c1ec109022952628f5e00169c6517",
       "kind": "frontier mesh (OBJ)",
       "provenanceRule": "mmo-blender-props"
     },
     {
       "path": "Assets/Models/MMO/tree_pine.obj",
-      "sha256": "5fa004dd0dd327fd75af50760766e455042d56c3e3327baaaf61c7fc045a9432",
+      "sha256": "3a2a4dd32e36b41baeac3fba824b23b6e0015b5d8a8a533ba3ade8a96b0ea12d",
       "kind": "frontier mesh (OBJ)",
       "provenanceRule": "mmo-blender-props"
     },
     {
       "path": "Assets/Models/ModuleKits/OpenWorld/ancient_waystone_marker.obj",
-      "sha256": "19cbe0b4da6a3484175172ea078a3d9dc7714dcfa9f5cf0dadbac628ffb1b6ee",
+      "sha256": "690650bb16d646c413567edb7dd0463d2cf664e72be0dbb0bd1c3c2591667dc9",
       "kind": "region landmark prop mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/ModuleKits/OpenWorld/ranger_wayfinding_cairn.obj",
-      "sha256": "d67b17161e46caca3cf40afa3677eb54fdba010ea05f3415a8932dd7c9f25063",
+      "sha256": "b48de434b6a6574814b52fe01deb8875a2ae2b0a0fe3a5ebcaf4ba4544e4c068",
       "kind": "region landmark prop mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/ModuleKits/OpenWorld/traveler_camp_firepit.obj",
-      "sha256": "f34123cbe659d806653d2beba9ae691ed8590007964864cecb52f74b2b55df55",
+      "sha256": "f55204372be96be01aa5856df748ab6a19d088bedc5ced16b7b23cf9354e550d",
       "kind": "region landmark prop mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/OpenWorld/Ground/ashwind_desert_ground.obj",
-      "sha256": "bd727a76dca8b44b605eac5e9f9daf1fbc5c2d3f586e0b97f7726ce60e0392bd",
+      "sha256": "aad2986afc50a2c7b1b305ccde3f058f91e264656c2b2b6d36006b2b59afc3e3",
       "kind": "region ground tile (OBJ)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Models/OpenWorld/Ground/cinderforge_caldera_ground.obj",
-      "sha256": "c7ea061631554d9ed0d8842ed9df34828b8d3632ac24936926f3fa74fe3000ec",
+      "sha256": "80ccf6488fdf448a35b1f7f325682aed7098c5325ffd801e1515ddc69720dcee",
       "kind": "region ground tile (OBJ)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Models/OpenWorld/Ground/emerald_meadows_ground.obj",
-      "sha256": "70430ee1e1d001761c86ba292e842808cfc222007f5b7c9044aa425bba4344c8",
+      "sha256": "8d6ceeaa8315ca1ea95e27bc4c4042f04bea51a12bae8c8b94f78748ffd968f4",
       "kind": "region ground tile (OBJ)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Models/OpenWorld/Ground/frosthollow_tundra_ground.obj",
-      "sha256": "f08e9c4a5ae37d05fd4a8659e187584d692fbd1656a0100c0e381fad3b21a922",
+      "sha256": "b835eb12b55dc4fd6697101c4818bb6eda758e7ac49780fa524b9ec5f205fcb3",
       "kind": "region ground tile (OBJ)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Models/OpenWorld/Ground/ironwood_forest_ground.obj",
-      "sha256": "2e004603e68038c59edc1030b5f603e16a414e2308bfd02f439559e1dd40becc",
+      "sha256": "56794110f87678c7fc66fdb54d635dbc61df02fad024c25132abcda4594f6ebb",
       "kind": "region ground tile (OBJ)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Models/OpenWorld/Ground/mistveil_swamp_ground.obj",
-      "sha256": "410f9ac55c3b709f65f616f254b8c79218f2a3b8c95f4da75e935d3e717de489",
+      "sha256": "bed85d5e72d8a044be5700e6f752ba25ebdfcc2f88f0985c247fe5f64ba93899",
       "kind": "region ground tile (OBJ)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Models/OpenWorld/Ground/stormcrest_mountains_ground.obj",
-      "sha256": "1e970039548ae62b111503da51d8ba572194131156088bddbe4805cbd6809069",
+      "sha256": "2e156f9334a05d98130b60c3733001a93b15a05e21af043fd9c6290b35f0025e",
       "kind": "region ground tile (OBJ)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Models/OpenWorld/Ground/sunbreak_coast_ground.obj",
-      "sha256": "24f4561949aacb7b60a0bf7824b8f79c57b397543bfe1654840d6727dd34cd0d",
+      "sha256": "72f11de08413bf0c165b07a5b8a5210f3447b3ef7de818864b8545a88316024e",
       "kind": "region ground tile (OBJ)",
       "provenanceRule": "openworld-procedural-generator"
     },
     {
       "path": "Assets/Models/OpenWorld/Kit/bridge_segment.obj",
-      "sha256": "9cd02dd2ca2affce80940579d17374ef893731824ab43ae0afb609bc12c8ba68",
+      "sha256": "f61ffe9c74bc91512ebb3ba8e6ea466412ddff4c410e25be68c683577df17c3c",
       "kind": "region landmark kit mesh (OBJ + MTL)",
+      "provenanceRule": "openworld-blender-kit"
+    },
+    {
+      "path": "Assets/Models/OpenWorld/Kit/campfire.obj",
+      "sha256": "4a608db6fd18303d5ebf912bf3150e8a18163667ab1e4e55940e8ea35737ba71",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "openworld-blender-kit"
+    },
+    {
+      "path": "Assets/Models/OpenWorld/Kit/high_pass.obj",
+      "sha256": "a4fe9050f99f810c9ed74a4fbfe92273ecd45a1e48fbd49e70e9733a1d2c1b4a",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "openworld-blender-kit"
+    },
+    {
+      "path": "Assets/Models/OpenWorld/Kit/pathfinder_tent.obj",
+      "sha256": "6e8c106ce45c67e9294a28525322682e21033c3347446f86d0a2cea9b8446665",
+      "kind": "Blender kit prop (OBJ + MTL)",
       "provenanceRule": "openworld-blender-kit"
     },
     {
       "path": "Assets/Models/OpenWorld/Kit/ruined_arch.obj",
-      "sha256": "72176a90f8a6ed64aeabc50463b5fc1a6c0eb3963ef057a2d37e6955553c9359",
+      "sha256": "2f9e614d568aafc83b15b7b3ca82005369516f19d9d5bf145594eba88a5c302c",
       "kind": "region landmark kit mesh (OBJ + MTL)",
       "provenanceRule": "openworld-blender-kit"
     },
     {
+      "path": "Assets/Models/OpenWorld/Kit/sun_needle.obj",
+      "sha256": "0f3e3922e9a3b5af16bb5f30f161c432366e8bc15c4965a1bde362dd29e545fa",
+      "kind": "Blender kit prop (OBJ + MTL)",
+      "provenanceRule": "openworld-blender-kit"
+    },
+    {
       "path": "Assets/Models/OpenWorld/Kit/watchtower.obj",
-      "sha256": "aa64231ce45e865f51c00ec494d3c7c595a888b387f7ccbd21dd07945ef6124f",
+      "sha256": "8adbf67302554b6c69ce06138676f492fc3e49a4bf6b2939db6c7f9ee88c1b5c",
       "kind": "region landmark kit mesh (OBJ + MTL)",
       "provenanceRule": "openworld-blender-kit"
     },
     {
       "path": "Assets/Models/Plane.obj",
-      "sha256": "1a6d7c681177a228880762f3058140fb0d9ce817adcb572281b4ff3d7b359eea",
+      "sha256": "d1444248e2d392924eb3e7e4a7fb8b506a405108e1e5ee08ca39e04bc990247a",
       "kind": "frontier mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
     {
       "path": "Assets/Models/Sphere.obj",
-      "sha256": "66737ef1050fdde36bf5d500b6bd97f5a0aa623adbc1f125641a3a73fab0c7c8",
+      "sha256": "15158aa4b4f46b0bcdacdb7203bab4a57e14685d778fad63d278e60c6871dd4f",
       "kind": "frontier mesh (OBJ)",
       "provenanceRule": "starter-model-pipeline"
     },
@@ -203,25 +227,25 @@
     },
     {
       "path": "Assets/Textures/Terrain/grass.png",
-      "sha256": "493195b52ca96ccc07ce904b48d5628c5861dccb471685822fc2f8740d9f04a2",
+      "sha256": "58ddce209595668017212356e893be291313eb02f101165d74618fb2e92ee51a",
       "kind": "region terrain albedo (PNG)",
       "provenanceRule": "default-placeholder-generator"
     },
     {
       "path": "Assets/Textures/Terrain/rock.png",
-      "sha256": "693d3447ab8f4d786abb63ce9f7c98313376d59fabd0b78d973d179c5206b800",
+      "sha256": "8d59210f76115b7d9c2c7d72c78c8ac22fb15b35c12724c8145cd442e5b3b506",
       "kind": "region terrain albedo (PNG)",
       "provenanceRule": "default-placeholder-generator"
     },
     {
       "path": "Assets/Textures/Terrain/sand.png",
-      "sha256": "d7f0f9c69ea4e8b97331ba0f695917ef0975058a1be8158909d49cac878fb61d",
+      "sha256": "9493c5092706ec26842251280828f5ff13357fc32b9e90c16a29f002e0da76ae",
       "kind": "region terrain albedo (PNG)",
       "provenanceRule": "default-placeholder-generator"
     },
     {
       "path": "Assets/Textures/Terrain/snow.png",
-      "sha256": "88c0ab47b49546c098f65fbeaaa89b906a6c91009ce8af28cc660e08e2e46179",
+      "sha256": "cda65e2ec93f7339162fced6f802ee4c874a8d27de2e3491338e1c6330660eb7",
       "kind": "region terrain albedo (PNG)",
       "provenanceRule": "default-placeholder-generator"
     }

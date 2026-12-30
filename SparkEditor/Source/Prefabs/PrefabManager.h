@@ -68,6 +68,9 @@ namespace SparkEditor
          */
         PrefabAsset* CreatePrefabFromEntity(uint64_t entityId, const std::string& prefabName);
 
+        /// Read-only bounded ancestry check. Call on the scene owner thread without concurrent mutation.
+        static bool HasValidParentChain(const SceneFile& scene, ObjectID entityId);
+
         /**
          * @brief Create a new empty prefab
          * @param name Name for the new prefab

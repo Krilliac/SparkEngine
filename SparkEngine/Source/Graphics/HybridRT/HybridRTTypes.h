@@ -16,6 +16,7 @@
 // DirectXMath types provided by Platform.h (stubs on Linux).
 
 #include <cstdint>
+#include <cmath>
 #include <string>
 
 namespace Spark::Graphics
@@ -47,6 +48,55 @@ namespace Spark::Graphics
         float padding = 0.0f;
     };
     static_assert(sizeof(SDFPrimitive) == 64, "SDFPrimitive must be 64 bytes for GPU upload");
+
+    /// Pure, allocation-free validation. Borrows values and is safe on any thread.
+    inline bool IsFiniteRTVector(const DirectX::XMFLOAT3& value)
+    {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    }
+
+    inline bool IsFiniteRTMatrix(const DirectX::XMFLOAT4X4& value)
+    {
+        for (const auto& row : value.m)
+        {
+            for (float component : row)
+            {
+                if (!std::isfinite(component))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// Rejects degenerate geometry before GPU upload. Does not mutate the borrowed primitive.
+    inline bool IsValidSDFPrimitive(const SDFPrimitive& primitive)
+    {
+        if (!IsFiniteRTVector(primitive.center) || !IsFiniteRTVector(primitive.halfExtents) ||
+            !std::isfinite(primitive.radius) || !std::isfinite(primitive.albedo.x) ||
+            !std::isfinite(primitive.albedo.y) || !std::isfinite(primitive.albedo.z) ||
+            !std::isfinite(primitive.albedo.w) || !std::isfinite(primitive.roughness) ||
+            !std::isfinite(primitive.metallic) || !std::isfinite(primitive.emissive))
+        {
+            return false;
+        }
+        switch (static_cast<SDFPrimitiveType>(primitive.type))
+        {
+        case SDFPrimitiveType::Sphere:
+            return primitive.radius >= 1.0e-4f;
+        case SDFPrimitiveType::Box:
+            return primitive.halfExtents.x >= 1.0e-4f && primitive.halfExtents.y >= 1.0e-4f &&
+                   primitive.halfExtents.z >= 1.0e-4f;
+        case SDFPrimitiveType::Capsule:
+            return primitive.radius >= 1.0e-4f && primitive.halfExtents.y >= 1.0e-4f;
+        case SDFPrimitiveType::RoundedBox:
+            return primitive.radius >= 0.0f && primitive.halfExtents.x >= 1.0e-4f &&
+                   primitive.halfExtents.y >= 1.0e-4f && primitive.halfExtents.z >= 1.0e-4f;
+        default:
+            return false;
+        }
+    }
 
     // ============================================================================
     // Trace Parameters (CPU → GPU constant buffer)

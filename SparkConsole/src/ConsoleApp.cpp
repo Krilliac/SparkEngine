@@ -1,5 +1,6 @@
 #include "ConsoleApp.h"
 #include "CommandParser.h"
+#include "ConsoleText.h"
 #include "ConsoleHistoryPolicy.h"
 #include <algorithm>
 #include <cctype>
@@ -456,6 +457,41 @@ void ConsoleApp::PollPipeModeInput(std::string& input, int& noInputCounter, bool
     }
 }
 
+namespace
+{
+    // Drain the entire offending record so its suffix cannot become a command.
+    bool ReadCommandLine(std::istream& stream, std::string& line)
+    {
+        line.clear();
+        char ch;
+        bool oversized = false;
+        while (stream.get(ch) && ch != '\n')
+        {
+            if (line.size() < ConsoleText::MaxLineBytes + 1)
+            {
+                line.push_back(ch);
+            }
+            else
+            {
+                oversized = true;
+            }
+        }
+        if (!stream && line.empty())
+        {
+            return false;
+        }
+        if (stream && !line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (oversized || !ConsoleText::ValidLine(line))
+        {
+            line.clear();
+        }
+        return true;
+    }
+} // namespace
+
 void ConsoleApp::PollStandaloneInput(std::string& input)
 {
 #ifdef SPARK_PLATFORM_WINDOWS
@@ -471,7 +507,7 @@ void ConsoleApp::PollStandaloneInput(std::string& input)
 #endif
     std::cout.flush();
 
-    if (std::getline(std::cin, input))
+    if (ReadCommandLine(std::cin, input))
     {
         const size_t first = input.find_first_not_of(" \t\r\n");
         if (first == std::string::npos)
@@ -606,7 +642,13 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
                 if (!input.empty())
                 {
                     std::string resolved = ResolveAlias(input);
-                    AddToHistory(input, resolved);
+                    std::string command;
+                    CommandArgs args;
+                    const bool valid = CommandParser::ParseCommandLine(resolved, command, args);
+                    if (valid)
+                    {
+                        AddToHistory(input, resolved);
+                    }
                     if (resolved == "exit" || resolved == "quit")
                     {
                         PrintLog(L"Console shutting down...");
@@ -614,10 +656,11 @@ void ConsoleApp::PipeKeyboardThreadFunc(std::string& input, std::atomic<bool>& k
                         keyboardThreadRunning = false;
                         break;
                     }
-                    std::string command;
-                    CommandArgs args;
-                    if (CommandParser::ParseCommandLine(resolved, command, args) &&
-                        m_commandRegistry.HasCommand(command))
+                    if (!valid)
+                    {
+                        PrintLog(L"Invalid command line.");
+                    }
+                    else if (m_commandRegistry.HasCommand(command))
                     {
                         ExecuteCommand(resolved);
                     }
@@ -731,7 +774,7 @@ void ConsoleApp::Run()
 void ConsoleApp::RunBatch(std::istream& input)
 {
     std::string line;
-    while (m_running && std::getline(input, line))
+    while (m_running && ReadCommandLine(input, line))
     {
         line.erase(0, line.find_first_not_of(" \t\r\n"));
         const size_t end = line.find_last_not_of(" \t\r\n");
@@ -801,9 +844,6 @@ bool ConsoleApp::PollWindowsPipeData(HANDLE hStdin)
             if (bytesRead > 0)
             {
                 std::string message(buffer, static_cast<size_t>(bytesRead));
-
-                std::string debugMsg = "ReadEngineInput: Received data: " + message.substr(0, 100) + "\n";
-                OutputDebugStringA(debugMsg.c_str());
 
                 ProcessPipeMessages(message);
             }
