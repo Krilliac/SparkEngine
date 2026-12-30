@@ -62,9 +62,9 @@
     },
     {
       "template": "Cinematic",
-      "session": "22",
-      "captureSha256": "39618b6df322f2cebb27ee0001052514d4d4a7770c5f96d78084bcb50d489bb8",
-      "rgbaSha256": "c041bcd7defb8509dae3a5cb5b85c48a33fe2caea256d91a5c5704a2840e1385"
+      "session": "23",
+      "captureSha256": "68750f4ef50be30df77c48d7e58589546ed477a0c756d52e050367daf304cd00",
+      "rgbaSha256": "f01d691cbafa366b81259f20c1b112f763fddcbcd15c5d36a4c23cf392c31d12"
     }
   ]
 }

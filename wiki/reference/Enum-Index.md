@@ -748,7 +748,7 @@
 | `RHIVertexFormat` | enum | SparkEngine | [RHIPipelineTypes.h:L91](../../SparkEngine/Source/Graphics/RHI/RHIPipelineTypes.h#L91) |  |
 | `RmwResult` | enum | Tests | [TestTF120SharedSaveRoot.cpp:L118](../../Tests/TestTF120SharedSaveRoot.cpp#L118) |  |
 | `Role` | enum | SparkUI | [Tokens.h:L59](../../SparkUI/Include/SparkUI/Tokens.h#L59) | Semantic colour roles. The order is the column order of Tokens::color. |
-| `Role` | enum | Templates | [GameModule.h:L32](../../Templates/Cinematic/Source/GameModule.h#L32) |  |
+| `Role` | enum | Templates | [GameModule.h:L35](../../Templates/Cinematic/Source/GameModule.h#L35) |  |
 | `Role` | enum | Tests | [FPSLANLoopbackPeer.cpp:L89](../../Tests/Fixtures/FPSLANLoopbackPeer.cpp#L89) |  |
 | `RoundState` | enum | GameModules | [GameModeTypes.h:L127](../../GameModules/SparkGameFPS/Source/Game/GameModeTypes.h#L127) | Round state |
 | `RouteFailure` | enum | SparkGateway | [GatewayCoordinator.h:L131](../../SparkGateway/src/GatewayCoordinator.h#L131) |  |
@@ -820,7 +820,7 @@
 | `ShapeType` | enum | SparkEngine | [IPhysicsBackend.h:L35](../../SparkEngine/Source/Physics/IPhysicsBackend.h#L35) |  |
 | `ShapeType` | enum | Tests | [TestPhysicsSystem.cpp:L24](../../Tests/TestPhysicsSystem.cpp#L24) |  |
 | `ShippedVertexLayout` | enum | Tests | [TestRHI230VulkanValidationReal.cpp:L434](../../Tests/TestRHI230VulkanValidationReal.cpp#L434) |  |
-| `Shot` | enum | Templates | [Skyrail.h:L62](../../Templates/Cinematic/Source/Skyrail.h#L62) |  |
+| `Shot` | enum | Templates | [Skyrail.h:L70](../../Templates/Cinematic/Source/Skyrail.h#L70) |  |
 | `ShutdownBehavior` | enum | Tests | [TestLifecycleCompositionRootFailure.cpp:L54](../../Tests/TestLifecycleCompositionRootFailure.cpp#L54) |  |
 | `SIMDLevel` | enum | SparkEngine | [FastNoise2SIMD.h:L47](../../SparkEngine/Source/Graphics/FastNoise2SIMD.h#L47) |  |
 | `SimulationSubsystem` | enum | SparkEditor | [PlayModeToolbarPanel.h:L23](../../SparkEditor/Source/Panels/PlayModeToolbarPanel.h#L23) |  |

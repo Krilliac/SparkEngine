@@ -53,7 +53,7 @@ TEST(Wave22Integration_CinematicMapMatchesTheEditableProject)
     ASSERT_TRUE(preview.hasLayout);
     EXPECT_FALSE(preview.sideView);
     EXPECT_EQ(preview.scene, std::string(descriptor->defaultScene));
-    EXPECT_EQ(preview.entityCount, 48u);
+    EXPECT_EQ(preview.entityCount, 64u);
     EXPECT_EQ(std::count_if(preview.roots.begin(), preview.roots.end(),
                             [](const auto& point) { return point.marker == SceneMarker::Camera; }),
               1);

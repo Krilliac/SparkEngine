@@ -1104,7 +1104,7 @@ extents; this does not change plane order or clip-space calculations.
 ## Test File Inventory
 
 <!-- AUTO:test_inventory -->
-*861 test-bearing `.cpp`/`.mm` files, 11481 source-level test definitions*
+*862 test-bearing `.cpp`/`.mm` files, 11487 source-level test definitions*
 
 | Test File | Test Definitions |
 |-----------|------------------|
@@ -1875,7 +1875,8 @@ extents; this does not change plane order or clip-space calculations.
 | `TestWave21Ciderwake` | 6 |
 | `TestWave21Editor` | 11 |
 | `TestWave21Plaza` | 6 |
-| `TestWave22Cinematic` | 7 |
+| `TestWave22Cinematic` | 9 |
+| `TestWave23FlightAudio` | 4 |
 | `TestWave2AnimAiSubsystems` | 17 |
 | `TestWave2EditorAndLauncher` | 21 |
 | `TestWave2GamesAndMMO` | 16 |

@@ -214,7 +214,7 @@ Ten in-tree template projects load as `.dll`/`.so` modules at runtime. All ten t
 |---|---|
 | Empty Project | Clean authoring world plus an explicit runtime-origin preview |
 | Blank 3D | Camera controls, material studies, reusable primitive stage |
-| [Cinematic](Templates/Cinematic/) | Skyrail Express, a 12-second aircraft sequence with animated gates and a tracking camera |
+| [Cinematic](Templates/Cinematic/) | Skyrail Express, a 24-second flight from engine start to landing with synchronized sound and editable camera tracks |
 | FPS Starter | Weapons, damage, ammo, crosshair, target range |
 | Third Person Starter | Character movement, pickups, portal objectives |
 | Top Down Starter | Click-to-move combat, enemies, arena objectives |
@@ -227,7 +227,7 @@ Ten in-tree template projects load as `.dll`/`.so` modules at runtime. All ten t
 
 ## Quality Assurance
 
-**Tests:** 11,481 test definitions across 859 files covering core utilities, ECS, physics, AI, animation, networking, gameplay, graphics, editor, and the other engine subsystems.
+**Tests:** 11,487 test definitions across 860 files covering core utilities, ECS, physics, AI, animation, networking, gameplay, graphics, editor, and the other engine subsystems.
 
 ```bash
 ctest --test-dir build -C Release --output-on-failure --no-tests=error
@@ -395,7 +395,7 @@ SparkEngine/
 ├── SparkEditor/Source/    64 *Panel.h classes, collaboration
 ├── SparkConsole/src/      Standalone debug console
 ├── GameModules/           11 in-tree module directories
-├── Tests/                 11,481 test definitions, 859 files
+├── Tests/                 11,487 test definitions, 860 files
 ├── wiki/                  206 Markdown pages excluding _Sidebar.md (inventory only)
 └── docs/                  API reference, guides
 ```

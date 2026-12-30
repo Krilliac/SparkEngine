@@ -1560,7 +1560,7 @@
     },
     {
       "path": "Engine/TemplatePreviews/Cinematic.rgba",
-      "sha256": "c041bcd7defb8509dae3a5cb5b85c48a33fe2caea256d91a5c5704a2840e1385",
+      "sha256": "f01d691cbafa366b81259f20c1b112f763fddcbcd15c5d36a4c23cf392c31d12",
       "size": 270336,
       "license": "LicenseRef-SparkOpenLicense-1.0",
       "provenance": "In-engine D3D11 gameplay captures of the repository-original Spark starter projects. The catalog identifies the source PNG and shipped thumbnail by SHA-256. [launcher-template-captures]"

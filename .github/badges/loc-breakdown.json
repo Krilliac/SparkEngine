@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "total": 1128368,
-  "files": 3591,
+  "total": 1129457,
+  "files": 3593,
   "engine": 390033,
   "editor": 123827,
-  "game": 193012,
+  "game": 193688,
   "services": 13844,
   "pipeline": 6965,
-  "tests": 366106,
+  "tests": 366519,
   "tools": 34581
 }

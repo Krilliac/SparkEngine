@@ -1160,7 +1160,7 @@ TEST(ProjectManager_AllRegisteredTemplatesCreateMappedPhysicalPackages)
     manager.SetEngineRoot(sourceRoot.string());
     size_t callbackCount = 0;
     manager.SetOnProjectOpened([&](const ProjectInfo&) { ++callbackCount; });
-    constexpr std::array<size_t, 9> expectedEntityCountsByType = {0, 27, 16, 25, 15, 19, 23, 14, 48};
+    constexpr std::array<size_t, 9> expectedEntityCountsByType = {0, 27, 16, 25, 15, 19, 23, 14, 64};
 
     size_t templateIndex = 0;
     for (const auto& descriptor : ProjectManager::GetProjectTemplateDescriptors())

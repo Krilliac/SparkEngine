@@ -47,6 +47,8 @@ pal={
     'brass':'c56524','ember':'ef3d1f','paprika':'c32621','cherry':'88182d','coal':'391c30',
     'copper':'a25338','blue':'1b5471','jade':'176375','turquoise':'00b5bf','glass':'028baf',
     'glint':'92fff8','tide':'007485','cyan':'13f7ec','aqua':'00bde0','white':'fffdf0',
+    'asphalt':'242740','charcoal':'10152c','tar':'415778','paving':'535173',
+    'vermilion':'d03d2e','claret':'77273f','lagoon':'14566a',
     'violet':'58447a','plum':'634665','smoke':'746278','haze':'a994a6','silt':'8e7991',
     'sky':'5297ba','cloud':'dce8ff','pearl':'edc7d7','shadow':'aa90bf','fog':'9fafe2',
     'lawn':'259081','signal':'fb1552','mint':'43ffd6','mistblue':'6893ac','sea':'446382',
@@ -288,6 +290,20 @@ for y,r,col in [(.394,.112,'brass'),(.458,.095,'gold'),(.524,.057,'cyan')]:
     stalk(0,y,-1.883,r,.073,col,9)
 tube((0,.49,-1.87),(0,.98,-2.145),.017,'gold',7)
 egg((0,.98,-2.145),(.038,.038,.038),'signal',8,4)
+
+# Fixed landing legs ride on the body. Wheels have individual X-axis pivots.
+for s in (-1,1):
+    fork=s*1.066
+    tube((s*.432,-.201,.39),(fork,-.74,.36),.068,'iron',9,.048)
+    tube((s*.459,-.239,.39),(s*.883,-.602,.373),.071,'gold',9,.058)
+    tube((s*.49,-.106,-.603),(fork,-.719,.357),.043,'brass',7)
+    tube((s*1.667,-.215,.174),(s*1.304,-.744,.36),.048,'iron',8)
+    tube((s*1.593,-.348,.212),(s*1.414,-.585,.303),.067,'saffron',8,.058)
+    tube((fork,-.75,.36),(s*1.324,-.75,.36),.052,'gold',10)
+    tube((s*.077,-.046,-1.742),(s*.105,-.819,-1.98),.032,'iron',8)
+    tube((s*.109,.016,-2.263),(s*.105,-.819,-1.98),.031,'brass',8)
+    tube((s*.093,-.175,-1.782),(s*.101,-.48,-1.863),.047,'saffron',8)
+tube((-.111,-.82,-1.98),(.111,-.82,-1.98),.048,'gold',9)
 finish()
 
 begin('rotor')
@@ -613,6 +629,278 @@ def panorama():
 panorama()
 
 
+def wheel(key,r):
+    begin(key)
+    def axle(xa,xb,ra,rb,k,n=24):
+        tube((xa*r,0,0),(xb*r,0,0),r*ra,k,n,r*rb)
+    axle(-.28,.28,1,1,'ink')
+    for s in (-1,1):
+        axle(.27*s,.377*s,1,.886,'iron')
+        axle(.372*s,.394*s,.889,.863,'ink')
+        axle(.39*s,.413*s,.638,.619,'gold')
+        axle(.406*s,.432*s,.535,.501,'blue')
+        axle(.426*s,.452*s,.231,.206,'saffron')
+        axle(.449*s,.472*s,.178,.163,'ivory',8)
+        for i in range(5):
+            a=i*tau/5
+            A=lambda q:(.43*s*r,q*r*sin(a),q*r*cos(a))
+            tube(A(.135),A(.544),r*.052,'gold' if i else 'chalk',6)
+        # A single balancing stripe provides an asymmetric rotation cue.
+        fin(.398*s*r,[(.021*r,.654*r),(.15*r,.64*r),(.187*r,.848*r),(.025*r,.884*r)],.014*r,'gold')
+    finish()
+wheel('mainwheel',.25)
+wheel('tailwheel',.18)
+
+begin('shadow')
+# Layered ground contact under the two axles and a dark ellipse under the body.
+def shade(x,z,w,d,y,k):
+    shape=[(x+cos(tau*i/24)*w,y,z+sin(tau*i/24)*d) for i in range(24)]
+    wing(shape,.001,k)
+shade(0,-.09,2.091,1.17,0,'asphalt')
+shade(0,-.09,1.79,1.062,.0011,'iron')
+shade(0,-.019,.57,1.809,.00228,'ink')
+for s in (-1,1):
+    shade(1.18*s,.36,.386,.465,.00236,'ink')
+    shade(1.663*s,.031,.252,.68,.00361,'charcoal')
+shade(0,-1.98,.229,.348,.00357,'ink')
+finish()
+
+
+# Departure yard and the elevated postal landing field. Both origin points
+# lie on the pavement centre. Painted marks stay below the moving contact patch.
+def runway(key,half,arrival):
+    begin(key)
+    tone='claret' if arrival else 'lagoon'
+    side='copper' if arrival else 'jade'
+    pulse='mint' if arrival else 'sun'
+    box(0,-.86,0,13.12,1.432,half*2,'iron',.48)
+    box(0,-.137,0,13.59,.232,half*2,side,.072)
+    box(0,-.049,0,11.52,.098,half*2,'paving' if arrival else 'tar')
+    def line(x,z,w,d,mat,y=.001):box(x,y,z,w,.0018,d,mat)
+    length=half*2
+    for s in (-1,1):
+        # Chequered shoulders and a dashed optical guide beside each rail.
+        line(s*5.273,0,.975,length,tone)
+        line(s*4.721,0,.114,length,'ivory',.00221)
+        line(s*4.478,0,.044,length,'saffron',.00221)
+        line(s*3.62,0,.055,length,'asphalt')
+        line(s*2.06,0,.031,length,'asphalt')
+        box(s*5.923,-.081,0,.383,.154,length,'gold')
+        box(s*6.317,-.018,0,.440,.365,length,tone,.052)
+        box(s*6.53,-.081,0,.107,.359,length,'brass')
+        box(s*6.577,-.581,0,.089,.286,length,'gold')
+        box(s*6.591,-.886,0,.048,.099,length,'saffron')
+        count=int(length//2)
+        for i in range(count):
+            z=-half+(i+.5)*length/count
+            line(s*5.31,z,.84,.793,'ceramic' if i%2 else 'gold',.0026)
+            if i%2:line(s*3.59,z,.201,.94,'mist',.00272)
+            if i%2 or i==0:
+                box(6.27*s,.14,z,.556,.272,.683,'iron',.078)
+                box(6.27*s,.311,z,.444,.09,.553,'gold',.029)
+                box(6.27*s,.435,z,.325,.142,.363,pulse,.05)
+                box(6.27*s,.54,z,.28,.078,.313,'white',.036)
+        for sign in (-1,1):
+            for i in range(5):
+                line(s*(1.49+i*.543),sign*(half-2.1),.287,2.472,'ivory',.00252)
+            for j in range(4):
+                z=sign*(half-5.016-j*.946)
+                # Stylized gull chevrons guide the eye downrange.
+                tip=2.06*s
+                wing([(tip,.003,z),(3.25*s,.003,z-.47),(3.25*s,.003,z-.19),(tip,.003,z+.28)],
+                     .0016,'gold' if j<2 else pulse)
+        for i in range(7):
+            z=(i-3)*half/3.61
+            box(s*5.995,-1.133,z,1.577,2.064,.705,side,.17)
+            box(s*6.693,-.919,z,.31,1.225,.513,'gold',.111)
+            tube((s*6.242,-1.04,z),(s*3.603,-4.582,z),.212,'brass',7)
+    for i in range(int(half)):
+        z=(i+.5)*length/int(half)-half
+        line(0,z,.188,.966,'gold' if arrival else 'chalk',.00144)
+        line(0,z+.933,8.757,.029,'asphalt')
+    for off in (-1,1):
+        for i in range(3):
+            z=off*(half-1.358-i*.671)
+            wing([(x,.0037,z+v) for x,v in [(-1.1,-.27),(0,.181),(1.1,-.27),(1.1,.009),
+                  (0,.417),(-1.1,.009)]],.00128,pulse)
+    for i in range(3 if arrival else 5):
+        z=(i-1)*13 if arrival else (i-2)*13
+        box(0,-3.03,z,8.37,3.61,3.474,tone,.541)
+        box(0,-5.15,z,9.17,.75,4.14,'gold',.228)
+        box(0,-19.419,z,6.019,28.273,3.376,'steel',1.1)
+        box(0,-19.609,z,3.119,28.24,3.635,'blue',.328)
+        box(0,-5.93,z,7.237,.49,3.955,'ivory',.113)
+        for s in (-1,1):
+            tube((s*6.157,-1.337,z),(s*2.907,-9.86,z),.265,'brass',8)
+            tube((s*2.77,-8.639,z),(s*3.376,-1.46,z+5.243),.199,'blue',7)
+        for y in (-10,-17,-24):box(0,y,z,6.732,.491,4.327,side)
+    finish()
+runway('takeoff',32,False)
+runway('landing',18.5,True)
+
+
+
+# The warm coastal terminal receives mail. The blue terminal dispatches it.
+# Both have an open apron and a roofline of overlapping gilded shells.
+def terminal(name,receive):
+    begin(name)
+    paint='claret' if receive else 'lagoon'
+    glass='jade' if receive else 'glass'
+    roof='vermilion' if receive else 'blue'
+    lamp='sun' if receive else 'mint'
+    box(0,-1.016,0,20.676,2.024,15.3,'blue',.616)
+    box(0,-.172,0,20.824,.312,15.55,'gold',.059)
+    box(0,-.029,0,20.31,.047,15.272,'ceramic')
+    box(0,-6.04,0,14.916,9.275,12.786,'steel',1.81)
+    box(0,-19.704,0,8.454,22.67,9.826,'silt',2.691)
+    for y in (-3.39,-5.677,-9.324):
+        box(0,y,0,15.914,.559,13.81,paint,.163)
+        box(0,y+.24,0,16.042,.221,13.944,'gold')
+    for s in (-1,1):
+        tube((s*9.636,-1.424,-6.86),(s*4.226,-13.355,-4.126),.363,'gold',8,.238)
+        box(s*6.908,3.75,1.845,4.264,7.574,9.57,'ceramic',.328)
+        for t in range(3):
+            y=1.15+t*2.34
+            box(s*6.98,y,1.81,4.402,1.19,9.88,glass,.106)
+            box(s*6.98,y-.66,1.81,4.584,.113,10.021,'gold')
+            for k in range(4):box(s*(5.11+k*1.19),y,-3.19,.085,1.21,.176,'brass')
+        for j in range(2):
+            x=(5.124+j*3.615)*s
+            box(x,4.323,-3.26,.471,8.651,.844,'ivory',.123)
+            box(x,.78,-3.26,.733,1.517,1.17,paint,.132)
+            stalk(x,1.608,-3.269,.489,.226,'gold',8)
+            stalk(x,8.692,-3.256,.468,.39,'gold',8)
+            tube((x,8.773,-3.27),(x,10.983,-3.27),.197,roof,8,.045)
+        box(s*6.938,7.628,1.81,5.328,.45,10.433,paint,.165)
+        box(s*6.938,7.968,1.81,5.195,.258,10.172,'gold')
+        box(s*6.938,8.459,1.81,4.496,.761,9.299,roof,.29)
+        # Freight skids at the edge of the loading court.
+        for j in range(3):
+            x,z=s*(6.13+j*1.292),-5.335+j*.13
+            box(x,.582,z,1.225,1.116,1.248,paint if j!=1 else 'brass',.044)
+            for side in (-1,1):box(x+side*.379,.572,z,.082,1.182,1.32,'gold')
+            box(x,.629,z-.651,.44,.247,.048,'ivory')
+    box(0,4.3,2.278,10.31,9.313,7.83,'iron',.233)
+    for j in range(-4,5):
+        box(j*1.054,3.227,-1.849,1.025,6.357,.438,paint,.245)
+        box(j*1.054,4.794,-2.088,.771,1.036,.137,lamp,.08)
+    box(0,3.421,-2.044,.177,6.771,.339,'gold')
+    for j in range(4):
+        for s in (-1,1):
+            x=(2.754-j*.23)*s
+            box(x,6.896+j*.331,-2.296,3.655+j*.28,.189,.485,'gold' if j%2 else 'ivory',.075)
+    # Half-round vaulted roof, in strips to make each glazed panel editable.
+    def vault(z1,z2,r1,r2,k):
+        for i in range(14):
+            a,b=i*pi/14,(i+1)*pi/14
+            panel([(r*cos(u),8.184+r*.812*sin(u)) for u,r in ((a,r1),(a,r2),(b,r2),(b,r1))],
+                  (z1+z2)/2,z2-z1,k if isinstance(k,str) else k[i%2])
+    vault(-2.866,6.46,4.51,4.795,[paint,roof])
+    for j in range(5):vault(-3.03+j*2.31,-2.84+j*2.31,4.34,4.965,'gold')
+    for i in range(14):
+        a,b=i*pi/14,(i+1)*pi/14
+        panel([(0,8.183),(4.521*cos(a),8.184+3.75*sin(a)),(4.521*cos(b),8.184+3.75*sin(b))],
+              -2.56,.247,glass if i%2 else 'blue')
+        panel([(0,8.183),(4.521*cos(a),8.184+3.75*sin(a)),(4.521*cos(b),8.184+3.75*sin(b))],
+              6.17,.229,paint)
+    # Postal seal and luminous enamel wings.
+    medal(0,8.46,-3.17,2.192)
+    if receive:
+        # Passenger pier from the receiving hall to the far end of the strip.
+        box(6.3,-.398,-9.823,5.761,.769,4.537,'blue',.106)
+        box(6.3,-.073,-9.823,5.924,.139,4.528,'gold')
+        box(6.3,-.014,-9.823,5.638,.021,4.478,'ceramic')
+        for s in (-1,1):
+            for j in range(3):
+                x=6.3+2.702*s
+                box(x,.392,-8.181-j*1.577,.191,.851,.188,'brass')
+                box(x,.842,-8.181-j*1.577,.226,.189,.218,'sun')
+            box(6.3+2.7*s,.688,-9.703,.133,.103,3.868,'gold')
+            tube((6.3+2.6*s,-.45,-11.917),(4.29+2.839*s,-3.683,-5.399),.188,'copper',6)
+        for s in (-1,1):
+            egg((s*6.919,9.076,.661),(1.875,1.991,1.929),'gold',12,7)
+            stalk(s*6.919,11.62,.661,.326,2.412,roof,8,.03)
+        for j in range(9):
+            a=j*pi/8
+            tube((4.731*cos(a),8.08+3.824*sin(a),-2.55),
+                 (6.627*cos(a),8.08+5.726*sin(a),-2.55),.19,'saffron',7,.04)
+    finish()
+terminal('dispatch',False)
+terminal('posthouse',True)
+
+
+
+def tower(key,arrival):
+    begin(key)
+    bright='sun' if arrival else 'mint'
+    tone='claret' if arrival else 'lagoon'
+    roof='vermilion' if arrival else 'jade'
+    for y,h,r1,r2,k in [(-12,22,1.632,4.254,'smoke'),(-1.112,1.622,4.231,5.21,'blue'),
+                         (-.235,.451,5.35,5.35,'gold'),(.082,.339,5.165,5.03,'ceramic'),
+                         (1.226,1.955,3.297,2.894,tone),(2.37,.515,3.124,3.044,'gold'),
+                         (5.747,6.738,2.813,1.772,'ivory'),(8.772,1.222,2.345,4.247,'blue'),
+                         (9.456,.258,4.493,4.573,'gold'),(9.724,.384,4.187,3.593,tone),
+                         (10.785,1.833,3.432,3.911,'glass'),(11.787,.332,4.296,4.312,'gold'),
+                         (12.47,1.066,4.201,3.377,roof),(13.133,.421,3.354,2.984,'ivory')]:
+        stalk(0,y,0,r1,h,k,12,r2)
+    for j in range(12):
+        a=tau*j/12
+        x,z=sin(a),cos(a)
+        tube((2.832*x,2.432,2.832*z),(1.922*x,8.236,1.922*z),.168,tone,6)
+        tube((3.482*x,9.722,3.482*z),(3.934*x,11.87,3.934*z),.119,'brass',6)
+        tube((4.1*x,12.072,4.1*z),(2.12*x,13.19,2.12*z),.142,'gold',7)
+        stalk(4.228*x,1.338,4.228*z,.082,2.274,'brass',6)
+        stalk(4.228*x,2.422,4.228*z,.235,.317,bright,7)
+    for j in range(3):stalk(0,3.13+1.776*j,0,2.81-j*.268,.247,'gold' if j==1 else tone,12)
+    if arrival:
+        # The receiving tower carries a gilded observatory instead of the mast.
+        egg((0,13.623,0),(2.572,2.686,2.572),roof,16,8)
+        for i in range(2):stalk(0,16.274+i*.492,0,.913-i*.24,.48,'gold',12)
+        stalk(0,18.164,0,.338,3.47,'copper',8,.03)
+        egg((0,19.032,0),(.399,.676,.399),bright,8,5)
+    else:
+        for j in range(3):
+            y=13.835+j*1.138
+            stalk(0,y,0,1.306-j*.225,1.183,roof if j!=1 else 'ivory',12)
+        stalk(0,17.723,0,.178,3.111,'brass',7)
+        egg((0,19.156,0),(.332,.332,.332),bright,8,5)
+        ring(0,15.512,0,3.326,3.014,.524,'gold',32)
+        for j in range(8):
+            a=j*tau/8
+            tube((cos(a),15.512+sin(a),0),(3.072*cos(a),15.512+3.072*sin(a),0),.088,bright,7)
+    finish()
+tower('watch',False)
+tower('arrival',True)
+
+begin('windmast')
+stalk(0,-13.34,0,.592,28.895,'blue',8,.311)
+stalk(0,-1.337,0,.551,2.011,'gold',8,.511)
+stalk(0,-1.13,0,1.325,.258,'jade',8)
+stalk(0,-.836,0,1.231,.288,'ivory',8)
+stalk(0,-2.081,0,.288,1.881,'brass',8,1.277)
+stalk(0,3.456,0,.104,6.307,'gold',8,.053)
+for i in range(5):
+    z=-i*.421
+    tube((0,5.779+.18*z,z),(0,5.705+.18*z,z-.426),.449-i*.056,
+         'ivory' if i%2 else 'ember',12,.398-i*.056)
+stalk(0,6.614,0,.22,.353,'sun',8)
+finish()
+
+begin('apron')
+# Covered-side service bridges are kept below the eye line of the runway camera.
+box(0,-.539,0,11.27,1.09,4.247,'blue',.21)
+box(0,.045,0,11.393,.177,4.353,'gold',.047)
+box(0,.129,0,11.392,.032,4.193,'ceramic')
+for i in range(7):
+    for s in (-1,1):
+        x=(i-3)*1.709
+        box(x,.323,2.01*s,.233,.454,.292,'jade',.043)
+        box(x,.558,2.01*s,.155,.12,.247,'mint')
+        tube((x,-.829,s*1.85),(x*.6,-3.501,s*.952),.148,'copper',7)
+box(0,-2.871,0,6.726,2.48,2.176,'blue',.341)
+finish()
+
+
 units=(1,1,1)
 zero=(0,0,0)
 def vec(v):return ','.join('%.6f'%a for a in v)
@@ -628,18 +916,18 @@ def draw(name,stem,pos,rot=zero,scale=units,light=0,hidden=False):
                 meshPath=f'Assets/Models/Skyrail/{stem}.obj',
                 receiveShadows='true',visible='false' if hidden else 'true')
     entity(name,pos,'MeshRenderer',fields,rot,scale)
-entity('Main Camera',(5.65,8.90,7.25),'Camera',
+entity('Main Camera',(4.8,2.85,-28.8),'Camera',
        dict(farPlane='1000.000000',fov='55.000000',isMainCamera='true',nearPlane='0.100000'),
-       (11.679179,-142.070345,0))
+       (6.312569,-141.340192,0))
 entity('Directional Light',(0,10,0),'LightComponent',
        dict(castShadows='false',color='1.000000,0.957000,0.843000',intensity='1.150000',
             range='10.000000',shadowMapResolution='1024',spotAngle='45.000000',
             spotInnerAngle='30.000000',type='0'),(50,-30,0))
-draw('Kestrel','kestrel',(0,7,0),light=.175)
+draw('Kestrel','kestrel',(0,2,-34.8),light=.175)
 for side,s in (('Port',-1),('Starboard',1)):
-    draw(side+' Rotor','rotor',(s*1.67,7,1.06),light=.084)
-    draw(side+' Exhaust','exhaust',(s*1.67,7,-1.10),light=.21)
-    draw(side+' Lamp',side.lower(),(s*2.76,7.13,.05),light=.12)
+    draw(side+' Rotor','rotor',(s*1.67,2,-33.74),light=.084)
+    draw(side+' Exhaust','exhaust',(s*1.67,2,-35.9),hidden=True)
+    draw(side+' Lamp',side.lower(),(s*2.76,2.13,-34.75),light=.12)
 draw('Skygate West','west',(-6,7,62))
 draw('Skygate East','east',(6,7,62))
 draw('Beacon Fire','fire',(0,7,88),light=.42,hidden=True)
@@ -649,7 +937,9 @@ draw('Meridian Arch','arch',(-2,7,28))
 draw('North Arch','arch',(2,7,44))
 draw('Skygate','lock',(0,7,62))
 draw('Sunrise','sky',(0,0,50),light=.296)
-for i in range(14):draw(f'Mail Viaduct {i+1:02}','span',(0,0,i*20-80))
+for i in range(14):
+    # Drop four sets of guide lights beneath the new paved runway.
+    draw(f'Mail Viaduct {i+1:02}','span',(0,-.419 if i<4 else 0,i*20-80))
 for i in range(8):
     s=1 if i%2 else -1
     draw(f'Nimbus {i+1:02}','clouds',(s*32,-18-i%3,-47+(i//2)*60+8*s),(0,180*(i%2),0),light=.071)
@@ -660,7 +950,23 @@ draw('Morning Ferry','liner',(24,20.35,147),(0,-96,0))
 draw('Evening Ferry','liner',(-57,14,-27),(0,-10,0))
 draw('South Station','terminus',(0,0,-90),(0,180,0))
 draw('North Station','terminus',(0,0,190))
-assert len(entities)==len({e['name'] for e in entities})==48
+draw('Port Wheel','mainwheel',(-1.18,1.25,-34.44))
+draw('Starboard Wheel','mainwheel',(1.18,1.25,-34.44))
+draw('Tail Wheel','tailwheel',(0,1.18,-36.78))
+draw('Runway Shadow','shadow',(0,1.006,-34.8))
+draw('Departure Runway','takeoff',(0,1,-46))
+draw('Arrival Runway','landing',(-18,9,143.5))
+draw('Departure Tower','watch',(17.69,1,-43.3),(0,-107,0))
+draw('Arrival Tower','arrival',(-35.69,9,145.69),(0,70,0))
+draw('South Dispatch Hall','dispatch',(-34.4,1,-51.7),(0,-118,0))
+draw('Summit Post House','posthouse',(-24.3,9,174.05))
+draw('Departure Walk','apron',(12.113,.85,-43.3))
+draw('Arrival Walk','apron',(-30.113,8.85,145.69))
+draw('South Windsock','windmast',(-17.1,1,-15.3),(0,-24,0))
+draw('Summit Windsock','windmast',(-33.2,9,122.1),(0,116,0))
+draw('Nimbus 09','clouds',(-49,-9,182),(0,153,0),light=.071)
+draw('Nimbus 10','clouds',(16,-11,199),(0,-19,0),light=.071)
+assert len(entities)==len({e['name'] for e in entities})==64
 (root/'Scenes').mkdir(exist_ok=True)
 scene=root/'Scenes/Default.sparkscene'
 scene.write_bytes((json.dumps(dict(entities=entities,version=1),indent=2)+'\n').encode('utf8'))
@@ -770,6 +1076,25 @@ def rot(p,y,r):
             @ Matrix.Rotation(-math.radians(r),3,'Y'))
 def xyz(x,y,z):return Vector((x,z,y))
 def parse(v):return tuple(map(float,v.split(',')))
+def ease(x):
+    t=min(1,max(x,0))
+    return t*t*(3-2*t)
+def prop(f):
+    def integral(a,b):
+        u=min(1,max(0,(f-a)/(b-a)))
+        return (b-a)*u**3*(1-.5*u)+max(0,f-b)
+    duty=integral(0,54)-.5*(integral(420,504)+integral(504,570))
+    return (42*duty+6*(integral(267,292)-integral(315,328)))%360
+def rolling(f,z,tail):
+    radius=.18 if tail else .25
+    travel=z+34.8
+    if f>=504:
+        travel=z-138
+    elif f>90:
+        coast=((16 if tail else 12)*tau*radius-13.2)/.2
+        t=min(f-90,coast)
+        travel=13.2+.4*t*(1-.5*t/coast)
+    return math.degrees(travel/radius)%360
 def assemble(sample):
     xf=sample['ship']
     R=rot(*xf[3:])
@@ -786,19 +1111,31 @@ def assemble(sample):
         pos=xyz(*parse(t['position']))
         scale=xyz(*parse(t['scale']))
         matrix=rot(*parse(t['rotation']))
-        if key in ('kestrel','rotor','port','starboard','exhaust'):
-            pos=T+R@(pos-xyz(0,7,0))
+        if key in ('kestrel','rotor','port','starboard','exhaust','mainwheel','tailwheel'):
+            pos=T+R@(pos-xyz(0,2,-34.8))
             matrix=R
             if key=='rotor':
-                f=sample['frame']
-                angle=61*f+18*sin(f*.12)
+                angle=sample.get('rotor',prop(sample['frame']))
                 matrix=R@rot(0,0,angle if e['name'].startswith('Port') else -angle)
-            if key=='exhaust':scale.y=sample['trail']
+            if key=='exhaust':
+                ob.hide_render=sample['trail']==0
+                scale.y=max(.01,sample['trail'])
+            if key in ('mainwheel','tailwheel'):
+                angle=rolling(sample['frame'],xf[2],key=='tailwheel')
+                matrix=R@rot(angle,0,0)
+        if key=='shadow':
+            # Match Skyrail::At at lift-off and across the two runway edges.
+            if sample['frame']<144:
+                contact=min(ease((-14-xf[2])/3),1-ease((xf[1]-2)/1.6))
+            elif sample['frame']>=432:
+                contact=min(ease((xf[2]-125)/3),1-ease((xf[1]-10)/1.6))
+            else:
+                contact=0
+            scale.x=scale.y=max(.001,contact)
+            ob.hide_render=sample['shadow']==0 or scale.x<=.00101
+            pos=xyz(xf[0],sample['shadow'],xf[2])
         if key=='fire':
-            def ease(x):
-                t=min(1,max(x,0))
-                return t*t*(3-2*t)
-            f=sample['frame']
+            f=sample['frame']-144
             spark=ease((f-217)/5)
             bloom=spark*(1-ease((f-222)/15))
             scale.x=scale.y=.23+.77*spark+.41*bloom+.061*spark*sin(f*.59)
@@ -829,8 +1166,8 @@ if args.blend:
     source.hide_viewport=True
     installed.hide_viewport=True
     camera=entities[0]['components'][0]['fields']
-    assemble(dict(ship=[0,7,0,0,0,0],cam=parse(camera['position'])+parse(camera['rotation']),
-                  lit=False,frame=0,trail=1,left=-6,right=6))
+    assemble(dict(ship=[0,2,-34.8,0,0,0],cam=parse(camera['position'])+parse(camera['rotation']),
+                  lit=False,frame=0,trail=0,shadow=1.006,left=-6,right=6))
     for ob in stage.objects:
         if ob.hide_render or ob.name=='Stage | Sunrise':ob.hide_set(True)
     # Preserve a fully portable, packed sky without a link to the export directory.
@@ -847,7 +1184,7 @@ if args.blend:
     S.render.filepath='//frame-'
     S.render.fps=24
     S.frame_start=0
-    S.frame_end=287
+    S.frame_end=575
     S.frame_set(0)
     args.blend.parent.mkdir(exist_ok=True,parents=True)
     bpy.context.preferences.filepaths.save_version=0

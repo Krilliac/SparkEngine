@@ -16,6 +16,7 @@ set(GAME_SOURCES
     Source/GameModule.cpp
     Source/GameModule.h
     Source/Skyrail.h
+    Source/FlightAudio.h
 )
 
 spark_add_game_module(Cinematic ${GAME_SOURCES})

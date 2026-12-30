@@ -46,7 +46,7 @@ the loaded scene and owned entity count in `.spark-template-live-smoke.log`.
 Each package includes original artwork and a validated 3×3 runtime sheet.
 `EmptyProject` keeps its authoring scene empty and uses a separate
 `Scenes/RuntimePreview.sparkscene` for runtime demonstrations. `Cinematic` uses
-`Scenes/Default.sparkscene` for the 12-second sequence. Its aircraft, gates,
+`Scenes/Default.sparkscene` for the 24-second flight. Its aircraft, wheels, gates,
 beacon and camera are named animation targets. Keep their names when editing
 the set so the director can bind them on load.
 

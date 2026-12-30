@@ -7,18 +7,23 @@
   "source": [
     {
       "path": "Templates/Cinematic/ArtSource/skyrail.py",
-      "sha256": "ef2fb5d4c1e4da02474c16389d81054d02497f5e65830b01079dcf78f209ad37",
+      "sha256": "99402759a82d7992c07555efa932b9be648d15e4fa2f6f2a0653e43d750d3808",
       "line_endings": "LF"
     },
     {
       "path": "Templates/Cinematic/ArtSource/daybreak.py",
-      "sha256": "bca44a317b18fec9713f8a1f93c00455b056b2438b83650b11ad733a66441a54",
+      "sha256": "3871a48f007ba26ca602c39b02f45b1c86827c9305250046469587a3a4bddb2a",
+      "line_endings": "LF"
+    },
+    {
+      "path": "Templates/Cinematic/ArtSource/flight_foley.py",
+      "sha256": "a1d2c97726befd6ed7613abd11c3fcb4033f884c98fb4f703e8781800eb3bd14",
       "line_endings": "LF"
     }
   ],
   "scene": {
     "path": "Art/Blender/StarterTemplates/Cinematic/skyrail.blend",
-    "sha256": "c7e3e4945eb9ac4f74fb8be8d67b9d34f1daf9cb442701e786083ef18214a376"
+    "sha256": "a9ade77c455866f2046bd3545fda31703542c56f79dbccf97148276875528b61"
   },
   "runtime": "Templates/Cinematic/ArtSource/provenance.json"
 }

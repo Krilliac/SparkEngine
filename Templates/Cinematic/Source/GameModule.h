@@ -1,10 +1,11 @@
 /**
  * @file GameModule.h
- * @brief Silent Skyrail Express runtime, using only the installed Spark SDK.
+ * @brief Skyrail Express runtime, using only the installed Spark SDK.
  */
 #pragma once
 #include <Spark/SparkSDK.h>
 #include "Skyrail.h"
+#include "FlightAudio.h"
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include <Spark/TemplateHud.h>
@@ -15,10 +16,12 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string_view>
 #include <system_error>
 
@@ -39,14 +42,19 @@ class CinematicModule final : public Spark::IModule
         StarboardWake,
         PortLamp,
         StarboardLamp,
+        PortWheel,
+        StarboardWheel,
+        TailWheel,
+        Shadow,
         West,
         East,
         Fire,
         Roles
     };
     static constexpr std::array<const char*, Roles> Names{
-        "Main Camera", "Kestrel",        "Port Rotor",   "Starboard Rotor", "Port Exhaust", "Starboard Exhaust",
-        "Port Lamp",   "Starboard Lamp", "Skygate West", "Skygate East",    "Beacon Fire"};
+        "Main Camera",       "Kestrel",       "Port Rotor",     "Starboard Rotor", "Port Exhaust",
+        "Starboard Exhaust", "Port Lamp",     "Starboard Lamp", "Port Wheel",      "Starboard Wheel",
+        "Tail Wheel",        "Runway Shadow", "Skygate West",   "Skygate East",    "Beacon Fire"};
     struct Slot
     {
         Id id = NoId;
@@ -89,6 +97,7 @@ class CinematicModule final : public Spark::IModule
                 }
                 if (m_scene->LoadSceneFromCandidates(m_session, &candidate, 1) && Bind() && Apply())
                 {
+                    m_audio.Open(context, m_session, m_capture);
                     return true;
                 }
                 m_scene->CloseSession(m_session);
@@ -102,6 +111,8 @@ class CinematicModule final : public Spark::IModule
 
     void OnUnload() override
     {
+        m_audio.Close();
+        m_live.reset();
         if (m_scene && m_session != NoSession)
         {
             m_scene->CloseSession(m_session);
@@ -112,8 +123,28 @@ class CinematicModule final : public Spark::IModule
         m_position = 0;
         m_captureTick = 0;
         m_preroll = 0;
-        m_playing = m_capture = m_help = false;
+        m_playing = m_capture = m_help = m_hostPaused = false;
         m_sample = Skyrail::At(0.f);
+    }
+
+    // A host pause suspends the voice and film clock together, without changing
+    // the user's independent transport state or the capture update sequence.
+    void OnPause() override
+    {
+        if (!m_capture && !m_hostPaused)
+        {
+            m_hostPaused = true;
+            m_audio.Sync(m_position, false);
+        }
+    }
+
+    void OnResume() override
+    {
+        if (m_hostPaused)
+        {
+            m_hostPaused = false;
+            SyncTransport();
+        }
     }
 
     void OnRender() override
@@ -133,7 +164,7 @@ class CinematicModule final : public Spark::IModule
 
     [[nodiscard]] int GetFrame() const { return static_cast<int>(m_position); }
     [[nodiscard]] double GetSeconds() const { return m_position / Skyrail::FramesPerSecond; }
-    [[nodiscard]] bool IsPlaying() const { return m_playing; }
+    [[nodiscard]] bool IsPlaying() const { return m_playing && !m_hostPaused; }
     [[nodiscard]] bool IsCapturing() const { return m_capture; }
     [[nodiscard]] bool ControlsVisible() const { return m_help; }
     [[nodiscard]] const Skyrail::Sample& GetSample() const { return m_sample; }
@@ -145,6 +176,8 @@ class CinematicModule final : public Spark::IModule
             return false;
         }
         m_playing = true;
+        // Also restart a voice when replay is requested twice on frame zero.
+        m_audio.Sync(0., false);
         return SampleFrame(0.);
     }
     bool SeekFrame(int frame)
@@ -164,6 +197,7 @@ class CinematicModule final : public Spark::IModule
             return false;
         }
         m_playing = !m_playing;
+        SyncTransport();
         return true;
     }
 
@@ -185,7 +219,7 @@ class CinematicModule final : public Spark::IModule
             SampleFrame(index);
             return;
         }
-        if (m_scene && Controls())
+        if (m_hostPaused || (m_scene && Controls()))
         {
             return;
         }
@@ -193,8 +227,36 @@ class CinematicModule final : public Spark::IModule
         {
             return;
         }
+        if (m_audio.Available())
+        {
+            // The device keeps running while the host clamps and smooths dt.
+            // On the first live update present exactly the requested frame.
+            double frame = m_position;
+            if (m_live)
+            {
+                const std::chrono::duration<double> elapsed = Clock::now() - m_live->time;
+                frame = m_live->frame + elapsed.count() * Skyrail::FramesPerSecond;
+                if (frame >= Skyrail::Frames)
+                {
+                    // Explicitly restart even if a stall skipped entire laps and
+                    // the wrapped frame is later than the last displayed sample.
+                    frame = std::fmod(frame, static_cast<double>(Skyrail::Frames));
+                    m_audio.Sync(0., false);
+                    m_live.reset();
+                    if (frame < 1.)
+                    {
+                        frame = 0.; // Use the master for normal cuts, no temporary seek file.
+                    }
+                }
+            }
+            if (SampleFrame(frame, true) && !m_live)
+            {
+                m_live = Anchor{Clock::now(), m_position};
+            }
+            return;
+        }
         const double next = m_position + static_cast<double>(deltaTime) * Skyrail::FramesPerSecond;
-        SampleFrame(std::fmod(next, static_cast<double>(Skyrail::Frames)));
+        SampleFrame(std::fmod(next, static_cast<double>(Skyrail::Frames)), true);
     }
 
     // The film has no permanent overlay. F1 requests a temporary transport guide
@@ -232,7 +294,10 @@ class CinematicModule final : public Spark::IModule
         auto* font = Spark::Ui::Sdk::HudFont();
         dl->AddText(font, 12.f * s, place(47), p.text, "Space  Play / pause       R  Replay");
         dl->AddText(font, 12.f * s, place(65), p.text, "Left / Right  Frame       Up / Down  Shot");
-        dl->AddText(font, 12.f * s, place(83), p.muted, "1 / 9  First / last       F1  Hide");
+        dl->AddText(font, 12.f * s, place(83), p.muted,
+                    !m_audio.Available() ? "1 / 9  First / last    F1  Hide    Audio off"
+                    : m_audio.Muted()    ? "1 / 9  First / last    F1  Hide    M  Unmute"
+                                         : "1 / 9  First / last    F1  Hide    M  Mute");
 #endif
     }
 
@@ -297,6 +362,10 @@ class CinematicModule final : public Spark::IModule
         {
             m_help = !m_help;
         }
+        if (down('M'))
+        {
+            m_audio.ToggleMute();
+        }
         if (down('R'))
         {
             return Replay();
@@ -334,12 +403,31 @@ class CinematicModule final : public Spark::IModule
         return false;
     }
 
-    bool SampleFrame(double position)
+    using Clock = std::chrono::steady_clock;
+    struct Anchor
+    {
+        Clock::time_point time;
+        double frame;
+    };
+
+    void SyncTransport(bool liveUpdate = false)
+    {
+        m_audio.Sync(m_position, IsPlaying(), liveUpdate);
+        // Anchor after replay or resume has loaded its voice. A transport action
+        // before the first positive live tick must not start the clock.
+        if (!liveUpdate && IsPlaying() && m_live)
+        {
+            m_live = Anchor{Clock::now(), m_position};
+        }
+    }
+
+    bool SampleFrame(double position, bool liveUpdate = false)
     {
         m_position = position;
         m_sample = Skyrail::At(static_cast<float>(position));
         if (!m_scene || Apply())
         {
+            SyncTransport(liveUpdate);
             return true;
         }
         // Close only this session if an owned part disappears during playback.
@@ -393,7 +481,7 @@ class CinematicModule final : public Spark::IModule
 
         // Scene poses are the bind pose at frame zero. Never integrate from the last
         // rendered pose, so seeking to a cut cannot accumulate socket or rotor drift.
-        for (std::size_t i = PortRotor; i <= StarboardLamp; ++i)
+        for (std::size_t i = PortRotor; i <= TailWheel; ++i)
         {
             auto part = m_slots[i].bind;
             const auto mount = Position(part) - Position(m_slots[Kestrel].bind);
@@ -410,11 +498,16 @@ class CinematicModule final : public Spark::IModule
             }
             else if (i == PortWake || i == StarboardWake)
             {
-                part.scaleZ *= m_sample.thrust;
-                if (!glow(i, .11f * m_sample.thrust))
+                part.scaleZ *= std::max(.001f, m_sample.thrust);
+                if (!m_scene->SetEntityVisible(m_session, m_slots[i].id, m_sample.thrust > .001f) ||
+                    !glow(i, .11f * m_sample.thrust))
                 {
                     return false;
                 }
+            }
+            else if (i >= PortWheel)
+            {
+                part.rotX += i == TailWheel ? m_sample.tailSpin : m_sample.mainSpin;
             }
             else if (!glow(i, m_sample.lamp))
             {
@@ -424,6 +517,17 @@ class CinematicModule final : public Spark::IModule
             {
                 return false;
             }
+        }
+        auto shade = m_slots[Shadow].bind;
+        shade.posX = ship.posX;
+        shade.posZ = ship.posZ;
+        shade.posY = m_sample.shadowY;
+        shade.scaleX *= std::max(.001f, m_sample.shadowScale);
+        shade.scaleZ *= std::max(.001f, m_sample.shadowScale);
+        if (!put(Shadow, shade) ||
+            !m_scene->SetEntityVisible(m_session, m_slots[Shadow].id, m_sample.shadowScale > .001f))
+        {
+            return false;
         }
         auto west = m_slots[West].bind;
         auto east = m_slots[East].bind;
@@ -438,6 +542,8 @@ class CinematicModule final : public Spark::IModule
                m_scene->SetEntityVisible(m_session, m_slots[Fire].id, m_sample.burning);
     }
 
+    Skyrail::FlightAudio m_audio;
+    std::optional<Anchor> m_live;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Session m_session = NoSession;
     std::array<Slot, Roles> m_slots{};
@@ -448,4 +554,5 @@ class CinematicModule final : public Spark::IModule
     bool m_playing = false;
     bool m_capture = false;
     bool m_help = false;
+    bool m_hostPaused = false;
 };

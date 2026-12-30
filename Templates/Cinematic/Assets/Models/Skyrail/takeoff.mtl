@@ -1,0 +1,113 @@
+# Skyrail Express | solid faceted diffuse palette
+
+newmtl Sr_asphalt
+Kd 0.1411765 0.1529412 0.2509804
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_blue
+Kd 0.1058824 0.3294118 0.4431373
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_brass
+Kd 0.772549 0.3960784 0.1411765
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_ceramic
+Kd 0.9058824 0.7568627 0.5921569
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_chalk
+Kd 1 0.9529412 0.8352941
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_gold
+Kd 1 0.6509804 0.1529412
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_iron
+Kd 0.1529412 0.1882353 0.2862745
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_ivory
+Kd 1 0.8745098 0.6784314
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_jade
+Kd 0.0901961 0.3882353 0.4588235
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_lagoon
+Kd 0.0784314 0.3372549 0.4156863
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_mist
+Kd 0.5882353 0.7647059 0.8117647
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_saffron
+Kd 1 0.7411765 0.1921569
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_steel
+Kd 0.2823529 0.3294118 0.4666667
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_sun
+Kd 1 0.9803922 0.6980392
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_tar
+Kd 0.254902 0.3411765 0.4705882
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2
+
+newmtl Sr_white
+Kd 1 0.9921569 0.9411765
+Ks 0.15 0.15 0.15
+Ns 28
+d 1
+illum 2

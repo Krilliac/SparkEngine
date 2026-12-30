@@ -226,20 +226,24 @@ def credits():
                       ('cinematic_runtime_sheet.png','original 3x3 enamel badge sheet with a 38-pixel gutter'),
                       ('runtime_sheet.json','named pixel rectangles for the Cinematic runtime sheet')]:
         generated.append((assets/name,kind,'daybreak.py'))
+    generated.append((assets/'Audio/skyrail_flight.wav','48 kHz stereo PCM16 WAV','flight_foley.py'))
     rows=[]
     for path,kind,author in generated:
+        subject='Skyrail Express'
+        if author=='flight_foley.py':
+            subject+=' aircraft, wind, ground and gate effects'
         rows.append(dict(path=path.relative_to(assets).as_posix(),kind=kind,
-                         origin='SparkEngine original Skyrail Express, ArtSource/'+author,sha256=digest(path)))
+                         origin=f'SparkEngine original {subject}, ArtSource/{author}',sha256=digest(path)))
     manifest=assets/'manifest.json'
     write(manifest,dict(manifestVersion=1,package='Cinematic',
           license='Spark Open License 1.0; repository-original generated artwork',
           assets=rows,enginePrimitives=[],
           notes='Skyrail Express uses local Wavefront models with painted material groups. The inward sky uses the Daybreak panorama.'))
-    scripts=[Path(__file__).with_name('skyrail.py'),Path(__file__)]
+    scripts=[Path(__file__).with_name('skyrail.py'),Path(__file__),Path(__file__).with_name('flight_foley.py')]
     author=[dict(path='ArtSource/'+f.name,sha256=digest(f),line_endings='LF') for f in scripts]
     write(root/'ArtSource/provenance.json',dict(schema_version=1,template='Cinematic',title='Skyrail Express',
           license='Spark Open License 1.0',path_base='Cinematic project root',
-          tools=dict(Python='3.12.10',Pillow='12.3.0',numpy='2.5.2',zlib='1.3.1',Blender='5.2.1 LTS'),
+          tools=dict(Python='3.12.10',Pillow='12.3.0',numpy='2.5.2',scipy='1.18.1',zlib='1.3.1',Blender='5.2.1 LTS'),
           author_scripts=author,inputs=[],
           outputs=[entry(f) for f,_,_ in generated]+[entry(scene),entry(manifest)]))
 
