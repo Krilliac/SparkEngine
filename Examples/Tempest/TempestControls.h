@@ -1,0 +1,286 @@
+#pragma once
+
+#include "Dynamics.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iomanip>
+#include <memory>
+#include <locale>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <windows.h>
+#include <mmsystem.h>
+
+namespace Tempest
+{
+    struct Controls
+    {
+        float sea = 1, wind = 1, buoyancy = 1;
+        bool operator==(const Controls&) const = default;
+
+        template <class Char> static Controls Read(std::basic_istream<Char>& input)
+        {
+            input.imbue(std::locale::classic());
+            auto separator = [&] { return std::isspace(static_cast<Char>(input.peek()), std::locale::classic()); };
+            Controls c;
+            if (!(input >> c.sea) || !separator() || !(input >> c.wind) || !separator() || !(input >> c.buoyancy) ||
+                !(input >> std::ws).eof() || input.bad() ||
+                !(c.sea >= 0 && c.sea <= 1.25f && c.wind >= 0 && c.wind <= 1.25f && c.buoyancy >= 0.8f &&
+                  c.buoyancy <= 1.2f))
+                throw std::invalid_argument("Expected sea wind buoyancy in [0,1.25] [0,1.25] [0.8,1.2]");
+            return c;
+        }
+
+        static Controls Load(const std::filesystem::path& file)
+        {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(file, ec) || std::filesystem::file_size(file, ec) > 4096 || ec)
+                throw std::invalid_argument("Expected a regular preset file of at most 4 KiB");
+            std::ifstream input(file, std::ios::binary);
+            if (!input)
+                throw std::invalid_argument("Cannot open preset");
+            return Read(input);
+        }
+
+        void Save(const std::filesystem::path& file) const
+        {
+            auto staging = file;
+            staging += std::format(L".{}.{}.tmp", GetCurrentProcessId(), GetTickCount64());
+            std::ofstream output;
+            output.imbue(std::locale::classic());
+            output.exceptions(std::ios::failbit | std::ios::badbit);
+            output.open(staging, std::ios::noreplace);
+            // Only clean up after exclusive creation succeeded.
+            try
+            {
+                output << std::setprecision(9) << sea << ' ' << wind << ' ' << buoyancy << '\n';
+                output.close();
+                if (!MoveFileExW(staging.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                    throw std::runtime_error("Cannot replace preset");
+            }
+            catch (...)
+            {
+                output.exceptions(std::ios::goodbit);
+                if (output.is_open())
+                    output.close();
+                std::error_code ignored;
+                std::filesystem::remove(staging, ignored);
+                throw;
+            }
+        }
+    };
+
+    struct Camera
+    {
+        bool active = false;
+        float x = 84, y = 26, z = 128, yaw = -2.56f, pitch = -0.12f;
+        void Look(float dx, float dy)
+        {
+            yaw = std::remainder(yaw + dx, 6.2831853f);
+            pitch = std::clamp(pitch + dy, -1.55f, 1.55f);
+        }
+    };
+
+    // Render-thread state. Rebuild only after an edit, then sample the same
+    // trajectory for preview, scrubbing, export, and diagnostics.
+    struct Scene
+    {
+        Camera camera;
+        Controls controls;
+        std::unique_ptr<Dynamics> dynamics;
+        explicit Scene(Controls c) { Apply(c); }
+        void Apply(Controls c)
+        {
+            if (dynamics && controls == c)
+                return;
+            dynamics = std::make_unique<Dynamics>(c.sea, c.wind, c.buoyancy);
+            controls = c;
+        }
+    };
+
+    class Editor
+    {
+      public:
+        explicit Editor(Scene& scene, const std::filesystem::path& directory)
+            : m_scene(scene), m_pending(scene.controls), m_preset(directory / L"Tempest.preset")
+        {
+            const auto path = directory / L"Tempest.wav";
+            if (std::filesystem::is_regular_file(path))
+            {
+                const auto cmd = std::format(L"open \"{}\" type waveaudio alias TempestMix", path.wstring());
+                m_audioOpen = !mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
+                if (!m_audioOpen)
+                    m_note = L"Audio unavailable";
+            }
+        }
+        ~Editor()
+        {
+            if (m_audioOpen)
+                mciSendStringW(L"close TempestMix", nullptr, 0, nullptr);
+        }
+
+        bool Input(HWND window, UINT message, WPARAM key, LPARAM data)
+        {
+            auto& camera = m_scene.camera;
+            if (message == WM_KILLFOCUS)
+            {
+                m_down.fill(false);
+                if (GetCapture() == window)
+                    ReleaseCapture();
+            }
+            if (message == WM_RBUTTONDOWN && camera.active)
+            {
+                SetCapture(window);
+                m_last = Mouse(data);
+                return true;
+            }
+            if (message == WM_RBUTTONUP && GetCapture() == window)
+            {
+                ReleaseCapture();
+                return true;
+            }
+            if (message == WM_MOUSEMOVE && camera.active && GetCapture() == window)
+            {
+                const auto cursor = Mouse(data);
+                camera.Look(float(cursor.x - m_last.x) * 0.003f, float(m_last.y - cursor.y) * 0.003f);
+                m_last = cursor;
+                return true;
+            }
+            if ((message != WM_KEYDOWN && message != WM_KEYUP) || key >= m_down.size())
+                return false;
+            m_down[key] = (message == WM_KEYDOWN);
+            if (message == WM_KEYUP)
+                return true;
+            const bool repeat = (data & (1u << 30)) != 0;
+            if (m_down[VK_CONTROL] && (key == 'S' || key == 'O'))
+            {
+                if (!repeat)
+                    Preset(key == 'S');
+                return true;
+            }
+            if (key >= '1' && key <= '6')
+            {
+                const auto step = key % 2 ? -0.05f : 0.05f;
+                auto& value = key <= '2' ? m_pending.sea : key <= '4' ? m_pending.wind : m_pending.buoyancy;
+                value = std::clamp(std::round((value + step) * 20) / 20, key <= '4' ? 0.f : 0.8f,
+                                   key <= '4' ? 1.25f : 1.2f);
+                m_note.clear();
+                return true;
+            }
+            if (key == VK_OEM_4 || key == VK_OEM_6 || key == VK_OEM_COMMA || key == VK_OEM_PERIOD)
+            {
+                const int step = key == VK_OEM_4 ? -60 : key == VK_OEM_6 ? 60 : key == VK_OEM_COMMA ? -1 : 1;
+                m_time = std::clamp(std::floor(m_time * 60 + 0.00001) + step, 0., 2999.) / 60.;
+                m_paused = true;
+                m_sync = true;
+            }
+            if (!repeat)
+            {
+                if (key == 'F')
+                    camera.active = !camera.active;
+                if (key == VK_HOME)
+                {
+                    m_pending = {};
+                    camera = {};
+                    m_note.clear();
+                }
+                if (key == VK_SPACE || key == 'R')
+                {
+                    if (key == 'R')
+                        m_time = 0;
+                    m_paused = key == VK_SPACE && !m_paused;
+                    m_sync = true;
+                }
+            }
+            return true;
+        }
+
+        float Tick(HWND window, double elapsed)
+        {
+            if (m_pending != m_scene.controls)
+            {
+                m_scene.Apply(m_pending);
+                m_sync = true;
+            }
+            if (!m_paused && !m_sync)
+            {
+                m_time += elapsed;
+                if (m_time >= 50)
+                {
+                    m_time = std::fmod(m_time, 50.);
+                    m_sync = true;
+                }
+            }
+            // The bundled soundtrack matches the default simulation only.
+            if (m_sync && m_audioOpen)
+            {
+                mciSendStringW(L"stop TempestMix", nullptr, 0, nullptr);
+                if (!m_paused && m_pending == Controls{})
+                {
+                    const auto command = std::format(L"play TempestMix from {}", int(m_time * 1000));
+                    if (mciSendStringW(command.c_str(), nullptr, 0, nullptr))
+                        m_note = L"Playback failed";
+                }
+            }
+            auto& camera = m_scene.camera;
+            if (camera.active && !m_down[VK_CONTROL])
+            {
+                auto axis = [&](int plus, int minus) { return float(m_down[plus]) - float(m_down[minus]); };
+                const float dt = float(std::min(elapsed, 0.08));
+                camera.Look(axis(VK_RIGHT, VK_LEFT) * dt, axis(VK_UP, VK_DOWN) * dt);
+                const float step = dt * (m_down[VK_SHIFT] ? 80.f : 24.f);
+                const float forward = axis('W', 'S') * step, side = axis('D', 'A') * step;
+                const float horizontal = forward * std::cos(camera.pitch);
+                camera.x += std::sin(camera.yaw) * horizontal + std::cos(camera.yaw) * side;
+                camera.z += std::cos(camera.yaw) * horizontal - std::sin(camera.yaw) * side;
+                camera.y += forward * std::sin(camera.pitch) + step * axis('E', 'Q');
+            }
+            m_captionTimer -= elapsed;
+            if (m_sync || m_captionTimer <= 0)
+            {
+                auto title = std::format(
+                    L"Tempest {:.2f}s {} | 1/2 Sea {:.2f}   3/4 Wind {:.2f}   5/6 Buoyancy {:.2f}  {} | {} | Space "
+                    L"pause   [] seek   , . frame   R replay   Home reset   Ctrl+S/O preset",
+                    m_time, m_paused ? L"Paused" : L"Playing", m_pending.sea, m_pending.wind, m_pending.buoyancy,
+                    m_note.empty() && m_pending != Controls{} ? L"Mix muted" : m_note.c_str(),
+                    camera.active ? L"F film   WASD/QE   arrows/RMB drag" : L"F free camera");
+                SetWindowTextW(window, title.c_str());
+                m_captionTimer = 0.1;
+            }
+            m_sync = false;
+            return float(m_time);
+        }
+
+      private:
+        static POINT Mouse(LPARAM data) { return {short(LOWORD(data)), short(HIWORD(data))}; }
+        void Preset(bool save)
+        {
+            try
+            {
+                if (save)
+                    m_pending.Save(m_preset);
+                else
+                    m_pending = Controls::Load(m_preset);
+                m_note = save ? L"Saved" : L"Loaded";
+            }
+            catch (const std::exception&)
+            {
+                m_note = save ? L"Save failed" : L"Load failed";
+            }
+        }
+        Scene& m_scene;
+        Controls m_pending;
+        std::filesystem::path m_preset;
+        std::wstring m_note;
+        double m_time = 0, m_captionTimer = 0;
+        bool m_paused = false, m_sync = true, m_audioOpen = false;
+        std::array<bool, 256> m_down{};
+        POINT m_last{};
+    };
+} // namespace Tempest

@@ -39,3 +39,11 @@ On Main inspect git status in fin/work/se on ag/spark-dec27. Preserve edits and 
 - [ ] Follow with deck wash, volumetric cloud lighting, glass runoff, positional audio, editor controls and capture-off profiling.
 
 Source in Examples/Tempest. Reproduction instructions in README.md there. Outputs under fin/outputs/w44-tempest include proof3.png, full-inputs.csv, mux.py and qa.py. Reuse the 60 Hz frames in D:/CodexScratch/w44-full only for this exact render. The prototype uses scripted cargo and four sampled wave heights. Real-time Ultra, DX11 parity and HDR remain unverified.
+
+## Wave 45 / Tempest Squall
+- [x] Replace the scripted drop with integrated hull motion and a breakable lashing. Test displaced equilibrium, extreme sea states, repeatability, calm water and wind.
+- [x] Drive spray, shell damage and stereo effects from measured contacts. The default tie-down fails at 27.400 s and the first corner hits water at 29.667 s at 14.03 m/s. In calm water without wind, the cargo stays secured.
+- [x] Add volumetric clouds, refractive glass runoff, draining deck wash, free camera, pause, stepping, replay, capture-off timing and Cinematic Sequencer preset exchange.
+- [ ] Verify a full manual editor-to-preview preset round trip and speaker playback. Extend camera-relative audio, test presented frame pacing and VRAM, then compare feature-matched backends. The current reduced model does not solve two-way fluid flow.
+
+Resume in Examples/Tempest and see README.md for controls. The project builds separately against SparkEngine. Evidence lives under fin/outputs/w45-tempest. Use the verified videos and trace.csv for comparison. The earlier w45-full scratch images predate the pitch and wash corrections.

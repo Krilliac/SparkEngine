@@ -1,5 +1,6 @@
 // Full-screen Spark D3D12 pass using Cinderfall's fenced queue and lossless BMP reader.
 #include "../Cinderfall/CinderFrames.h"
+#include "TempestControls.h"
 #include <chrono>
 #include <cmath>
 #include <mmsystem.h>
@@ -12,7 +13,9 @@ namespace Tempest
 
     struct Settings : Options
     {
-        bool proof = false;
+        Controls controls;
+        bool proof = false, trace = false;
+        fs::path csv;
         UINT Frame(UINT i) const { return proof ? ProofSeconds.at(i) * fps : start + i; }
     };
 
@@ -20,11 +23,44 @@ namespace Tempest
     {
         Settings o;
         o.fps = 60;
-        if (argc == 1)
-            return o;
-        auto read = [&](int i, UINT low, UINT high)
+        bool configured = false;
+        std::vector<std::wstring_view> args;
+        for (int i = 1; i < argc; ++i)
         {
-            const std::wstring_view s = argv[i];
+            const std::wstring_view token = argv[i];
+            if (token == L"--preset" || token == L"--controls")
+            {
+                if (configured)
+                    throw std::invalid_argument("Specify one control source");
+                configured = true;
+                if (token == L"--preset" && i + 1 < argc)
+                    o.controls = Controls::Load(argv[++i]);
+                else if (token == L"--controls" && i + 3 < argc)
+                {
+                    std::wistringstream input(std::format(L"{} {} {}", argv[i + 1], argv[i + 2], argv[i + 3]));
+                    o.controls = Controls::Read(input);
+                    i += 3;
+                }
+                else
+                    throw std::invalid_argument("Expected --preset FILE or --controls SEA WIND BUOYANCY");
+            }
+            else
+                args.push_back(token);
+        }
+        if (args.empty())
+            return o;
+        const auto mode = args[0];
+        if ((mode == L"--events" || mode == L"--trace") && args.size() == 2)
+        {
+            if (args[1].empty())
+                throw std::invalid_argument("Missing CSV filename");
+            o.csv = args[1];
+            o.trace = mode == L"--trace";
+            return o;
+        }
+        auto read = [&](size_t i, UINT low, UINT high)
+        {
+            const auto s = args.at(i);
             if (s.empty() || s.size() > 9 || s.find_first_not_of(L"0123456789") != s.npos)
                 throw std::invalid_argument("Expected an unsigned integer");
             const auto n = std::stoul(std::wstring(s));
@@ -32,33 +68,112 @@ namespace Tempest
                 throw std::invalid_argument("Argument out of range");
             return static_cast<UINT>(n);
         };
-        const std::wstring_view mode = argv[1];
-        if (mode == L"--proof" && (argc == 3 || argc == 4))
+        o.benchmark = mode == L"--benchmark";
+        const size_t offset = o.benchmark ? 1 : 2;
+        if (mode == L"--proof" && (args.size() == 2 || args.size() == 3))
         {
             o.proof = true;
             o.width = 960;
             o.height = 540;
             o.count = static_cast<UINT>(ProofSeconds.size());
-            if (argc == 4)
-                o.quality = read(3, 1, 4);
+            if (args.size() == 3)
+                o.quality = read(2, 1, 4);
         }
-        else if (mode == L"--capture" && (argc == 8 || argc == 9))
+        else if ((mode == L"--capture" || o.benchmark) && (args.size() == offset + 5 || args.size() == offset + 6))
         {
-            o.fps = read(5, 1, 240);
-            o.start = read(3, 0, 50 * o.fps - 1);
-            o.count = read(4, 1, 50 * o.fps - o.start);
-            o.width = read(6, 1, 8192);
-            o.height = read(7, 1, 8192);
-            if (argc == 9)
-                o.quality = read(8, 1, 4);
+            o.fps = read(offset + 2, 1, 240);
+            o.start = read(offset, 0, 50 * o.fps - 1);
+            o.count = read(offset + 1, 1, 50 * o.fps - o.start);
+            o.width = read(offset + 3, 1, 8192);
+            o.height = read(offset + 4, 1, 8192);
+            if (args.size() == offset + 6)
+                o.quality = read(offset + 5, 1, 4);
         }
         else
-            throw std::invalid_argument(
-                "Tempest [--capture DIR START COUNT FPS WIDTH HEIGHT [QUALITY] | --proof DIR [QUALITY]]");
-        o.directory = argv[2];
-        if (!fs::is_directory(o.directory))
-            throw std::invalid_argument("Capture directory must exist");
+            throw std::invalid_argument("Tempest [--controls SEA WIND BUOYANCY | --preset FILE] "
+                                        "[--events CSV | --trace CSV | --proof DIR [QUALITY] | "
+                                        "(--capture DIR | --benchmark) START COUNT FPS WIDTH HEIGHT [QUALITY]]");
+        if (!o.benchmark)
+        {
+            o.directory = args[1];
+            if (!fs::is_directory(o.directory))
+                throw std::invalid_argument("Capture directory must exist");
+        }
         return o;
+    }
+
+    void Export(const Settings& o, const Dynamics& dynamics)
+    {
+        std::ofstream csv;
+        csv.exceptions(std::ios::failbit | std::ios::badbit);
+        csv.open(o.csv, std::ios::noreplace);
+        csv << std::setprecision(9);
+        if (o.trace)
+            csv << "t,heave_m,pitch_rad,roll_rad,wash_depth_m,cargo_x_m,cargo_y_m,cargo_z_m,cargo_angle_z_rad,"
+                   "impact_time_s,impact_x_m,impact_z_m,impact_speed_mps,break_time_s,damage_01,bow_wash_01,stern_wash_"
+                   "01,cargo_pitch_rad\n";
+        auto validate = [](const auto& s)
+        {
+            for (auto value : s)
+                if (!std::isfinite(value))
+                    throw std::runtime_error("Nonfinite dynamics sample");
+            if ((s[8] != -1 && (s[8] < 0 || s[8] > 50 || s[11] < 0 || s[12] < 0 || s[12] > s[8])) ||
+                (s[12] != -1 && (s[12] < 0 || s[12] > 50)))
+                throw std::runtime_error("Invalid cargo event sequence");
+        };
+        for (UINT i = 0; i < 3000; ++i)
+        {
+            const float time = float(i) / 60;
+            const auto s = dynamics.Sample(time);
+            validate(s);
+            const float pitch = dynamics.CargoPitch(time);
+            if (!std::isfinite(pitch))
+                throw std::runtime_error("Invalid cargo pitch");
+            if (o.trace)
+            {
+                csv << time;
+                for (float value : s)
+                    csv << ',' << value;
+                csv << ',' << pitch << '\n';
+            }
+        }
+        const auto final = dynamics.Sample(49.99f);
+        validate(final);
+        if (!o.trace)
+        {
+            csv << "sea,wind,buoyancy,impact_time,impact_x,impact_z,impact_speed,break_time,samples,valid\n";
+            csv << o.controls.sea << ',' << o.controls.wind << ',' << o.controls.buoyancy;
+            for (int i = 8; i <= 12; ++i)
+                csv << ',' << final[i];
+            csv << ",3000,1\n";
+        }
+        csv.close();
+    }
+
+    // HLSL b0 is eight packed float4s, passed inline instead of a descriptor.
+    struct Constants
+    {
+        float shot[4];
+        std::array<float, 16> motion;
+        float controls[4], eye[4], view[4];
+    };
+    constexpr UINT ConstantCount = sizeof(Constants) / sizeof(float);
+    static_assert(ConstantCount == 32);
+    ComPtr<ID3D12RootSignature> SceneRoot(ID3D12Device* device)
+    {
+        D3D12_ROOT_PARAMETER parameter{};
+        parameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        parameter.Constants.Num32BitValues = ConstantCount;
+        D3D12_ROOT_SIGNATURE_DESC signature{};
+        signature.NumParameters = 1;
+        signature.pParameters = &parameter;
+        ComPtr<ID3DBlob> blob;
+        Check(D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr),
+              "Serialize Tempest root");
+        ComPtr<ID3D12RootSignature> root;
+        Check(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root)),
+              "Create Tempest root");
+        return root;
     }
 
     struct Slot
@@ -108,13 +223,14 @@ namespace Tempest
     class Renderer
     {
       public:
-        Renderer(D3D12Device& spark, const Settings& o) : m_spark(spark), m_options(o)
+        Renderer(D3D12Device& spark, const Settings& o, const Scene& scene)
+            : m_spark(spark), m_options(o), m_scene(scene)
         {
             auto* device = spark.GetD3D12Device();
 
             const auto vs = Compile(L"VS", L"vs_6_0");
             const auto ps = Compile(L"PS", L"ps_6_0");
-            m_root = Root(device, 0, 0);
+            m_root = SceneRoot(device);
             D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature = m_root.Get();
             desc.VS = {vs.data(), vs.size()};
@@ -142,7 +258,7 @@ namespace Tempest
             if (o.count)
                 m_output = Target(spark, o, false);
             for (auto& slot : m_slots)
-                slot = std::make_unique<Slot>(spark, m_output.get());
+                slot = std::make_unique<Slot>(spark, o.benchmark ? nullptr : m_output.get());
         }
 
         void Draw(float time, UINT number, Texture* preview = nullptr)
@@ -157,8 +273,14 @@ namespace Tempest
                 throw std::runtime_error("Invalid Spark RGBA8 target");
             auto* resource = Resource(*target);
             auto* list = slot.commands.Begin();
-            const float shot[]{time, float(m_options.width), float(m_options.height), float(m_options.quality)};
-            const D3D12_VIEWPORT viewport{0, 0, shot[1], shot[2], 0, 1};
+            const auto& c = m_scene.controls;
+            const auto& cam = m_scene.camera;
+            const Constants values{{time, float(m_options.width), float(m_options.height), float(m_options.quality)},
+                                   m_scene.dynamics->Sample(time),
+                                   {c.sea, c.wind, c.buoyancy, float(cam.active)},
+                                   {cam.x, cam.y, cam.z, cam.yaw},
+                                   {cam.pitch, m_scene.dynamics->CargoPitch(time), 0, 0}};
+            const D3D12_VIEWPORT viewport{0, 0, values.shot[1], values.shot[2], 0, 1};
             const D3D12_RECT rect{0, 0, LONG(m_options.width), LONG(m_options.height)};
             const auto view = Rtv(*target);
             Transition(list, resource, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -168,7 +290,7 @@ namespace Tempest
             list->OMSetRenderTargets(1, &view, FALSE, nullptr);
             list->SetPipelineState(m_pipeline.Get());
             list->SetGraphicsRootSignature(m_root.Get());
-            list->SetGraphicsRoot32BitConstants(0, 4, shot, 0);
+            list->SetGraphicsRoot32BitConstants(0, ConstantCount, &values, 0);
             list->DrawInstanced(3, 1, 0, 0);
             slot.commands.timer.Mark(list);
             if (slot.capture)
@@ -201,10 +323,10 @@ namespace Tempest
             slot.commands.Complete();
             Check(m_spark.GetD3D12Device()->GetDeviceRemovedReason(), "GPU execution");
             m_gpuMs += slot.commands.timer.ReadMilliseconds(1)[0];
+            if (m_options.count && slot.number != m_options.Frame(m_retired))
+                throw std::runtime_error("Unexpected frame ID");
             if (slot.capture)
             {
-                if (slot.number != m_options.Frame(m_retired))
-                    throw std::runtime_error("Unexpected frame ID");
                 const auto name = std::format("frame-{:05}.bmp", slot.number);
                 slot.capture->Save(m_options.directory / name);
                 if (m_options.proof || !m_retired || (m_retired + 1) % m_options.fps == 0 ||
@@ -215,6 +337,7 @@ namespace Tempest
         }
         D3D12Device& m_spark;
         const Settings& m_options;
+        const Scene& m_scene;
         ComPtr<ID3D12RootSignature> m_root;
         ComPtr<ID3D12PipelineState> m_pipeline;
         std::unique_ptr<Texture> m_output;
@@ -225,12 +348,16 @@ namespace Tempest
 
     void Offscreen(Renderer& renderer, const Settings& opts)
     {
+        const auto begin = Clock::now();
         for (UINT i = 0; i < opts.count; ++i)
         {
             const UINT frame = opts.Frame(i);
             renderer.Draw(float(frame) / float(opts.fps), frame);
         }
         renderer.Finish();
+        const double elapsed = std::chrono::duration<double>(Clock::now() - begin).count();
+        std::cout << std::format("capture={} wall_s={:.4f} submitted_fps={:.2f}\n", !opts.benchmark, elapsed,
+                                 opts.count / elapsed);
     }
 
     LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM data)
@@ -240,10 +367,13 @@ namespace Tempest
             PostQuitMessage(0);
             return 0;
         }
+        auto* editor = reinterpret_cast<Editor*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (editor && editor->Input(window, message, key, data))
+            return 0;
         return DefWindowProcW(window, message, key, data);
     }
 
-    void Preview(D3D12Device& spark, Renderer& renderer, const Options& opts)
+    void Preview(D3D12Device& spark, Renderer& renderer, const Options& opts, Scene& scene)
     {
         SetProcessDPIAware();
         WNDCLASSW wc{};
@@ -265,15 +395,13 @@ namespace Tempest
         auto chain = spark.CreateSwapChain(desc);
         if (!chain)
             throw std::runtime_error("Spark could not create a swap chain");
+        Editor editor(scene, ExecutableDirectory());
+        SetLastError(ERROR_SUCCESS);
+        if (!SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&editor)) &&
+            GetLastError() != ERROR_SUCCESS)
+            throw std::runtime_error("Could not attach editor");
         ShowWindow(window, SW_SHOW);
-        const auto audio = ExecutableDirectory() / L"Tempest.wav";
-        std::error_code error;
-        const bool hasAudio = fs::is_regular_file(audio, error);
-        constexpr DWORD flags = SND_FILENAME | SND_ASYNC | SND_LOOP | SND_NODEFAULT;
-        const bool playing = hasAudio && PlaySoundW(audio.c_str(), nullptr, flags);
-        if (hasAudio && !playing)
-            std::cerr << "Could not play Tempest.wav. Continuing silently.\n";
-        const auto start = Clock::now();
+        auto last = Clock::now();
         UINT frame = 0;
         MSG message{};
         while (message.message != WM_QUIT)
@@ -289,14 +417,15 @@ namespace Tempest
                 WaitMessage();
                 continue;
             }
-            const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
-            renderer.Draw(static_cast<float>(std::fmod(elapsed, 50.0)), frame++, chain->GetBackBuffer());
+            const auto now = Clock::now();
+            const float time = editor.Tick(window, std::chrono::duration<double>(now - last).count());
+            last = now;
+            renderer.Draw(time, frame++, chain->GetBackBuffer());
             if (!chain->Present(true))
                 throw std::runtime_error("Spark presentation failed");
         }
         renderer.Finish();
-        if (playing)
-            PlaySoundW(nullptr, nullptr, 0);
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
         chain.reset();
         DestroyWindow(window);
     }
@@ -309,6 +438,12 @@ int wmain(int argc, wchar_t** argv)
         using namespace Tempest;
         const auto start = Clock::now();
         const auto options = Parse(argc, argv);
+        Scene scene(options.controls);
+        if (!options.csv.empty())
+        {
+            Export(options, *scene.dynamics);
+            return 0;
+        }
         D3D12Device spark;
         Spark::RHI::RHIDeviceDesc desc;
         desc.applicationName = "Tempest";
@@ -320,7 +455,7 @@ int wmain(int argc, wchar_t** argv)
         std::cout << spark.GetDeviceInfo() << std::flush;
         if (spark.IsSoftwareDevice() || (adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
             throw std::runtime_error("Tempest requires hardware D3D12, software adapter rejected");
-        Renderer renderer(spark, options);
+        Renderer renderer(spark, options, scene);
         const double setup = std::chrono::duration<double>(Clock::now() - start).count();
         std::cout << std::format("{}x{} quality {}  startup {:.3f} s\n", options.width, options.height, options.quality,
                                  setup)
@@ -328,7 +463,7 @@ int wmain(int argc, wchar_t** argv)
         if (options.count)
             Offscreen(renderer, options);
         else
-            Preview(spark, renderer, options);
+            Preview(spark, renderer, options, scene);
         return 0;
     }
     catch (const std::exception& error)

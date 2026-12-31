@@ -90,7 +90,7 @@ void shipHull(float3 ro, float3 rd, float3 inv, inout shipSurface hit)
     }
 }
 
-void shipCargo(float3 ro, float3 rd, float3 inv, float t, float3 seaContact, inout shipSurface hit)
+void shipCargo(float3 ro, float3 rd, float3 inv, inout shipSurface hit)
 {
     float2 span = shipBounds(ro - float3(0, 12.2, 10), inv, float3(12.5, 5.2, 56.2));
     if (span.x <= min(span.y, hit.distance) && span.y > 0)
@@ -104,25 +104,41 @@ void shipCargo(float3 ro, float3 rd, float3 inv, float t, float3 seaContact, ino
         }
     }
 
-    // The outboard box starts on the third tier. Slide to the edge at
-    // constant acceleration, then conserve lateral speed during free fall.
-    if (t >= 34)
-        return;
-    float slide = saturate(t - 27);
-    float air = clamp(t - 28, 0, 1.8);
-    float wash = max(0, t - 29.68);
-    float x = 11.25 + 2.4 * slide * slide + 4.8 * air + 2.1 * (1 - exp(-wash));
-    float y = 16.1 - 4.905 * air * air - sin(wash * 5) * exp(-wash) - 0.31 * wash * wash;
-    float s, c;
-    sincos(air * 1.95 + 0.38 * sin(wash * 3), s, c);
-    float2x2 roll = float2x2(c, -s, s, c);
-    float sink = 0.62 + 1.3 * sin(wash * 5) * exp(-wash) + 0.72 * wash * wash;
-    float3 q = ro - lerp(float3(x, y, 10), seaContact - float3(0, sink, 0), smoothstep(29.57, 29.92, t));
-    q.xy = mul(roll, q.xy);
-    float3 d = float3(mul(roll, rd.xy), rd.z);
-    shipBox(q, d, shipInverse(d), 0, float3(1.25, 1.3, 6.05), 3, hit);
-    if (hit.material == 3)
-        hit.normal.xy = mul(hit.normal.xy, roll);
+}
+
+// Independent world-space cargo. The two ends buckle about the middle rib.
+void shipLoose(float3 eye, float3 ray, float t, inout shipSurface hit)
+{
+    float s,c;
+    sincos(cargoPose.w,s,c);
+    float2x2 inverseRoll=float2x2(c,s,-s,c);
+    float3 o=eye-cargoPose.xyz;
+    float pitchSin,pitchCos;
+    sincos(cameraAngles.y,pitchSin,pitchCos);
+    float2x2 inversePitch=float2x2(pitchCos,-pitchSin,pitchSin,pitchCos);
+    o.yz=mul(inversePitch,o.yz);
+    ray.yz=mul(inversePitch,ray.yz);
+    o.xy=mul(inverseRoll,o.xy);
+    float3 v=float3(mul(inverseRoll,ray.xy),ray.z);
+    float damage=waterContact.x<0 ? 0 : smoothstep(0,.17,t-waterContact.x)*
+                  saturate((waterContact.w-4)/12);
+    [unroll] for(int end=-1;end<=1;end+=2)
+    {
+        float a,b;
+        sincos(end*damage*.38,a,b);
+        float2x2 fold=float2x2(b,-a,a,b);
+        float3 q=float3(o.x,mul(fold,o.yz));
+        float3 d=float3(v.x,mul(fold,v.yz));
+        float previous=hit.distance;
+        shipBox(q,d,shipInverse(d),float3(0,0,end*3.025),float3(1.25,1.3,3.025),3,hit);
+        if(hit.distance<previous)
+        {
+            hit.local.z+=end*3.025;
+            hit.normal.yz=mul(hit.normal.yz,fold);
+            hit.normal.xy=mul(hit.normal.xy,inverseRoll);
+            hit.normal.yz=mul(hit.normal.yz,inversePitch);
+        }
+    }
 }
 
 void shipTopsides(float3 ro, float3 rd, float3 inv, inout shipSurface hit)
@@ -236,23 +252,43 @@ float3 shipContainer(shipSurface hit, float3 p)
     return paint;
 }
 
-float ShipHit(float3 ro, float3 rd, float t, float flash, float3 seaContact, out float3 color)
+float ShipHit(float3 ro, float3 rd, float t, float flash, float3 eye, float3 ray, out float3 color)
 {
     color = 0;
     float3 inv = shipInverse(rd);
     float2 span = shipBounds(ro - float3(6.5,13,0), inv, float3(20.6,21.1,80.1));
-    [branch]
-    if (span.x > span.y || span.y < 0)
-        return 1e5;
+
 
     shipSurface hit;
     hit.distance = 1e5;
     hit.normal = 0;
     hit.material = 0;
     hit.local = 0;
-    shipHull(ro, rd, inv, hit);
-    shipCargo(ro, rd, inv, t, seaContact, hit);
-    shipTopsides(ro, rd, inv, hit);
+    if(span.x<=span.y && span.y>0 && span.x<hit.distance)
+    {
+        shipHull(ro,rd,inv,hit);
+        shipCargo(ro,rd,inv,hit);
+        shipTopsides(ro,rd,inv,hit);
+        // A draining sheet spills over the deck margins as the crest passes.
+        if(hullPose.w>.005 && rd.y<-.0001)
+        {
+            // Intersect a sloping film with depth varying along the vessel.
+            float slope=(stormEvents.z-stormEvents.w)/160;
+            float denominator=rd.y-slope*rd.z;
+            float u=abs(denominator)<1e-6 ? -1 : (7+hullPose.w+slope*ro.z-ro.y)/denominator;
+            float3 deck=ro+rd*u;
+            float taper=saturate((deck.z-44)/36);
+            float aft=saturate((-deck.z-59)/21);
+            if(deck.y>7.005 && u>0 && u<hit.distance && abs(deck.z)<79.9 &&
+               abs(deck.x)<14-13.65*taper*taper-4.25*aft*aft)
+            {
+                hit.distance=u;
+                hit.normal=float3(0,1,0);
+                hit.material=11;
+            }
+        }
+    }
+    shipLoose(eye,ray,t,hit);
     [branch]
     if (hit.material == 0)
         return 1e5;
@@ -263,6 +299,15 @@ float ShipHit(float3 ro, float3 rd, float t, float flash, float3 seaContact, out
     float3 emit = 0;
     float3 amber = float3(1,0.53,0.19);
     [branch]
+    if(hit.material==11)
+    {
+        float2 flow=p.xz+float2(sin(t*2),t*8);
+        float foam=mistT(flow*float2(.68,.33))+.4*mistT(flow*2.8);
+        float wash=lerp(stormEvents.w,stormEvents.z,saturate(.5+p.z/110));
+        color=lerp(float3(.036,.12,.17),float3(.58,.74,.82),
+                   smoothstep(.38,1.4,foam+wash*.35))*(.7+flash);
+        return hit.distance;
+    }
     if (hit.material == 1)
         paint = shipPaint(p, n);
     else if (hit.material <= 3)
@@ -301,6 +346,16 @@ float ShipHit(float3 ro, float3 rd, float t, float flash, float3 seaContact, out
     float wet = pow(saturate(dot(reflect(rd,n),moon)), 52);
     float rim = pow(1 - saturate(dot(-rd,n)), 4) * 0.24;
     color = emit + paint * (sky + direct + lightning + localLight) + (wet + rim) * (sky + lightning * 0.4);
+    // Water entrained over the gunwale breaks into separate falling ribbons.
+    if(hit.material==1 && abs(n.y)<.65 && hullPose.w>.001) {
+        float fromDeck=max(0,7-p.y);
+        float station=lerp(stormEvents.w,stormEvents.z,saturate(.5+p.z/110));
+        float2 streak=float2(p.z*.78+sin(p.y*2+t*5)*.035,p.y*.19+t*1.8);
+        float run=mistT(streak)+.34*mistT(streak*float2(7,2));
+        float sheet=smoothstep(.72,1.12,run+station*.45)*saturate(station*4);
+        sheet*=exp(-.18*fromDeck);
+        color=lerp(color,float3(.43,.65,.76)*(.58+flash+run*.48),sheet);
+    }
     return hit.distance;
 }
 

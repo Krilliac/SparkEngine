@@ -32,7 +32,7 @@ float SeaHeight(float2 xz, float t)
     float4 s = sin(phase);
     // Bound second harmonics sharpen crests without shifting the mean sea level.
     float swell = dot(seaAmplitude, s + 0.22 * (s * s - 0.5));
-    return swell + dot(seaBreaker(xz, t), float2(25.5, -4.6));
+    return stormControls.x * (swell + dot(seaBreaker(xz, t), float2(25.5, -4.6)));
 }
 
 // Smooth value noise and its analytic gradient. A single set of lattice samples
@@ -70,7 +70,7 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     float2 e = float2(0.10, 0.0);
     p.y = SeaHeight(xz, t);
     float2 slope = (float2(SeaHeight(xz + e.xy, t), SeaHeight(xz + e.yx, t)) - p.y) / e.x;
-    float breaker = seaBreaker(xz, t).x;
+    float breaker = stormControls.x * seaBreaker(xz, t).x;
     float swell = p.y - 25.5 * breaker;
 
     // Dispersive chop and a wind-stretched capillary band. Fade subpixel detail
@@ -86,7 +86,7 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     float2 ripples = float2(0.052, 0.115) * chop.x + float2(-0.043, 0.094) * chop.y;
     ripples += mid * (float2(0.065, 0.048) * chop.z + float2(-0.035, 0.054) * chop.w + 0.096 * lace.yz);
     ripples += 0.088 * fine * grain.yz;
-    float2 gradient = slope + ripples + 0.07 * eddy.yz;
+    float2 gradient = slope + stormControls.y * (ripples + 0.07 * eddy.yz);
     float3 n = normalize(float3(-gradient.x, 1.0, -gradient.y));
     float3 reflection = reflect(rd, n);
     float3 moon = normalize(float3(-0.4, 0.6, 0.55));
@@ -144,7 +144,8 @@ float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3
     float down = max(-rd.y, 0.00001);
     float age = t - 41.0;
     float envelope = exp2(-age * age / 61.0);
-    float ceiling = 7.0 + 25.5 * envelope;
+    float slab=7.0*stormControls.x;
+    float ceiling = slab + 25.5 * envelope * stormControls.x;
     if (rd.y > 0.00001)
         endRay = min(endRay, (ceiling - ro.y) / rd.y);
 
@@ -153,7 +154,7 @@ float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3
     float2 interval = (float2(-85.0, 130.0) - front) / (abs(across) > 0.00001 ? across : 0.00001);
     float entry = max(0.0, min(interval.x, interval.y));
     float exitRay = max(interval.x, interval.y);
-    float start = max(0.0, (ro.y - 7.0) / down);
+    float start = max(0.0, (ro.y - slab) / down);
     float packetStart = max(entry, (ro.y - ceiling) / down);
     if (packetStart < exitRay)
         start = min(start, packetStart);
@@ -162,8 +163,8 @@ float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3
 
     // Project a slope bound along the ray. Short steps near tangencies retain
     // silhouettes, while distant grazing rays advance by a few pixel footprints.
-    float swellRate = dot(abs(seaKx * rd.x + seaKz * rd.z), seaAmplitude) * 1.18;
-    float packetRate = envelope * (1.15 * abs(across) + 0.39 * abs(rd.x));
+    float swellRate = dot(abs(seaKx * rd.x + seaKz * rd.z), seaAmplitude) * 1.22 * stormControls.x;
+    float packetRate = stormControls.x * envelope * (1.15 * abs(across) + 0.39 * abs(rd.x));
     float lo = start;
     float above = 0.0;
     float hi = start;
@@ -187,8 +188,8 @@ float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3
         float advance = max(min(8.0, 0.24 + 0.008 * hi), gap / max(0.05, rate - rd.y));
         if (hi < entry)
             advance = min(advance, entry - hi + 0.01);
-        if (hi > exitRay && p.y > 7.0)
-            advance = max(advance, (p.y - 7.0) / down);
+        if (hi > exitRay && p.y > slab)
+            advance = max(advance, (p.y - slab) / down);
         hi = min(endRay, hi + advance);
     }
     if (below < 0.0)

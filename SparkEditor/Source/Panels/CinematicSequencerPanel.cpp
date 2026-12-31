@@ -12,8 +12,18 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
 #include <numbers>
+#include <sstream>
 #include <utility>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <commdlg.h>
+#endif
 
 namespace SparkEditor
 {
@@ -55,6 +65,10 @@ namespace SparkEditor
     {
         m_openPending = false;
         m_loop = false;
+        m_tempest = {};
+#ifndef _WIN32
+        std::snprintf(m_presetPath, sizeof(m_presetPath), "Tempest.preset");
+#endif
         ResetTake();
         m_projectRoot = directory;
     }
@@ -182,6 +196,7 @@ namespace SparkEditor
             RenderCamera();
             ImGui::Separator();
             RenderAudio();
+            RenderTempestPreset();
         }
         EndPanel();
         if (!IsVisible())
@@ -242,6 +257,103 @@ namespace SparkEditor
             ImGui::TextDisabled("Open a project to save takes and add WAV files.");
         else
             ImGui::TextDisabled("Type a take name to open it. Save revisions under a new name.");
+    }
+
+    void CinematicSequencerPanel::RenderTempestPreset()
+    {
+        if (!ImGui::CollapsingHeader("Tempest preset"))
+            return;
+
+        ImGui::TextDisabled("Separate .preset file for Tempest playback and capture.");
+        auto slider = [](const char* name, float& value, float low, float high)
+        {
+            float edit = value;
+            if (ImGui::SliderFloat(name, &edit, low, high, "%.3f", ImGuiSliderFlags_AlwaysClamp) &&
+                edit >= low && edit <= high)
+                value = edit;
+        };
+        slider("Sea state", m_tempest.sea, 0, 1.25f);
+        slider("Wind", m_tempest.wind, 0, 1.25f);
+        slider("Buoyancy", m_tempest.buoyancy, .8f, 1.2f);
+#ifndef _WIN32
+        ImGui::InputText("Project preset", m_presetPath, sizeof(m_presetPath));
+        ImGui::TextDisabled("Export under a new name in the project folder.");
+#endif
+        if (ImGui::Button("Import preset"))
+            TransferTempestPreset(false);
+        ImGui::SameLine();
+        if (ImGui::Button("Export preset"))
+            TransferTempestPreset(true);
+        ImGui::SameLine();
+        if (ImGui::Button("Reset preset"))
+            m_tempest = {};
+    }
+
+    void CinematicSequencerPanel::TransferTempestPreset(bool save)
+    {
+#ifdef _WIN32
+        std::wstring buffer = L"Tempest.preset";
+        buffer.resize(32768);
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = GetActiveWindow();
+        dialog.lpstrFile = buffer.data();
+        dialog.nMaxFile = static_cast<DWORD>(buffer.size());
+        dialog.lpstrFilter = L"Tempest presets (*.preset)\0*.preset\0";
+        dialog.lpstrDefExt = L"preset";
+        dialog.lpstrInitialDir = m_projectRoot.empty() ? nullptr : m_projectRoot.c_str();
+        dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+        if (!(save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)))
+        {
+            if (CommDlgExtendedError())
+                m_status = "Cannot open the preset file dialog.";
+            return;
+        }
+        const std::filesystem::path path(buffer.c_str());
+#else
+        const auto path = CinematicFiles::ConfinedPath(m_projectRoot, m_presetPath);
+#endif
+        if (path.extension() != ".preset")
+        {
+            m_status = "Choose a .preset file.";
+            return;
+        }
+        std::error_code ec;
+        if (save)
+        {
+            std::ostringstream output;
+            output.imbue(std::locale::classic());
+            output << std::setprecision(std::numeric_limits<float>::max_digits10) << m_tempest.sea << ' '
+                   << m_tempest.wind << ' ' << m_tempest.buoyancy << '\n';
+#ifdef _WIN32
+            const bool saved = output && CinematicFiles::Safety::PublishFileAtomically(path, output.str(), ec);
+#else
+            const bool saved = output && CinematicFiles::PublishNew(path, output.str());
+#endif
+            m_status = saved ? "Exported Tempest preset." : "Cannot write the Tempest preset.";
+            return;
+        }
+
+        // Validate the full file before changing any slider.
+        if (!std::filesystem::is_regular_file(path, ec) || std::filesystem::file_size(path, ec) > 4096 || ec)
+        {
+            m_status = "Cannot read preset. Choose a regular file of at most 4 KiB.";
+            return;
+        }
+        std::ifstream input(path, std::ios::binary);
+        input.imbue(std::locale::classic());
+        TempestPreset next;
+        auto separator = [&] { return std::isspace(static_cast<char>(input.peek()), std::locale::classic()); };
+        if (!(input >> next.sea) || !separator() || !(input >> next.wind) || !separator() ||
+            !(input >> next.buoyancy) || !(next.sea >= 0 && next.sea <= 1.25f && next.wind >= 0 &&
+                                           next.wind <= 1.25f && next.buoyancy >= .8f && next.buoyancy <= 1.2f) ||
+            !(input >> std::ws).eof() || input.bad())
+        {
+            m_status = "Expected only sea state, wind (both 0 to 1.25) and buoyancy (0.8 to 1.2).";
+            return;
+        }
+        m_tempest = next;
+        m_status = "Imported Tempest preset.";
     }
 
     void CinematicSequencerPanel::RenderTransport()

@@ -51,6 +51,8 @@ namespace SparkEditor
         void RenderTimeline();
         void RenderCamera();
         void RenderAudio();
+        void RenderTempestPreset();
+        void TransferTempestPreset(bool save);
         void Scrub(float time);
         void PublishCamera();
         void TogglePlay();
@@ -67,6 +69,17 @@ namespace SparkEditor
         char m_take[96] = "Take 1";
         char m_cueName[96] = {};
         char m_cuePath[512] = {};
+        // A separate interchange file, never part of the camera/audio take.
+        struct TempestPreset
+        {
+            float sea = 1;
+            float wind = 1;
+            float buoyancy = 1;
+        };
+        TempestPreset m_tempest;
+#ifndef _WIN32
+        char m_presetPath[512] = "Tempest.preset";
+#endif
         int m_selectedKey = -1;
         int m_selectedCue = -1;
         float m_time = 0;
