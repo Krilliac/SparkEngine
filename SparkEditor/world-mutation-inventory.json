@@ -52,6 +52,13 @@
       "reason": "Builds a project template's starter scene in a local World and saves it to disk; it never becomes the open document directly."
     },
     {
+      "file": "SparkEditor/Source/Core/VisualScriptAttachment.h",
+      "function": "AttachVisualScript",
+      "sites": 2,
+      "class": "command",
+      "case": "EditorUndo_WorldMatrix_EveryCommandEntryPointRoundTrips"
+    },
+    {
       "file": "SparkEditor/Source/Gizmos/SceneEditTools.cpp",
       "function": "CommitEntityRename",
       "sites": 2,
@@ -113,6 +120,20 @@
       "sites": 1,
       "class": "non-document",
       "reason": "Builds a new PrefabAsset's SerializedComponent list, not the document World."
+    },
+    {
+      "file": "SparkEditor/Source/Prefabs/PrefabAuthoring.h",
+      "function": "Instantiate",
+      "sites": 4,
+      "class": "command",
+      "case": "EditorUndo_WorldMatrix_EveryCommandEntryPointRoundTrips"
+    },
+    {
+      "file": "SparkEditor/Source/Prefabs/PrefabAuthoring.h",
+      "function": "SaveSelection",
+      "sites": 2,
+      "class": "non-document",
+      "reason": "Copies the selected entity's transform and supported components into a detached PrefabAsset. Only the project library and prefab file change."
     },
     {
       "file": "SparkEditor/Source/Prefabs/PrefabManager.cpp",

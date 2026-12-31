@@ -2974,6 +2974,44 @@
         "binding_source": "FuzzerTests/FuzzMaterialEditorFilesProduction.cpp",
         "harness_entry_symbol": "SparkFuzzParseMaterialEditorFiles"
       }
+    },
+    {
+      "id": "editor-capture-wav",
+      "description": "PCM WAV reader for project audio cues mixed into a cinematic recording.",
+      "trust_boundary": "untrusted-file",
+      "source_files": [
+        "SparkEditor/Source/Capture/CaptureAudio.cpp"
+      ],
+      "formats": [
+        ".wav"
+      ],
+      "status": "blocked",
+      "blocker": {
+        "reason": "No production-entry-point fuzz harness and bounded seed corpus are committed.",
+        "ticket": "SEC-120"
+      }
+    },
+    {
+      "id": "editor-asset-preview",
+      "description": "Selection preview reads project images and extracts wireframe attributes and indices from glTF buffers.",
+      "trust_boundary": "untrusted-file",
+      "source_files": [
+        "SparkEditor/Source/Panels/AssetBrowserPreview.h"
+      ],
+      "formats": [
+        ".gltf",
+        ".glb",
+        ".obj",
+        ".png",
+        ".hdr",
+        ".bmp",
+        ".tga"
+      ],
+      "status": "blocked",
+      "blocker": {
+        "reason": "No production-entry-point fuzz harness and bounded seed corpus are committed.",
+        "ticket": "SEC-120"
+      }
     }
   ],
   "deferred_candidates": [],
@@ -3461,14 +3499,27 @@
       ]
     },
     {
-      "source_file": "SparkEditor/Source/Panels/VisualScriptPanel.cpp",
-      "classification": "delegating-call-site",
-      "justification": "VisualScriptPanel::LoadGraph hands the chosen .vscript path to VisualScriptGraphIO::LoadFile, which size-caps the file (kMaxFileBytes) and decodes it with VisualScriptGraphIO::Parse (the fuzzed visual-script-graph record); the panel only copies the decoded nodes, connections and variables into its UI state, and its remaining props.find calls are std::map lookups on that decoded graph. The panel decodes no file bytes itself (no atoi/strtol/stoi/substr on file text, no input stream); its one std::ofstream writes the compiled .as script.",
+      "source_file": "SparkEditor/Source/Panels/StandaloneArchive.cpp",
+      "classification": "same-process-data",
+      "justification": "The exporter reads the ZIP directory it just wrote in its private staging directory to verify the entries and executable permissions. Project payload files are copied as opaque bytes.",
       "detected_by": [
-        "parse-entry"
-      ],
-      "delegates_to": [
-        "visual-script-graph"
+        "parser-like-filename"
+      ]
+    },
+    {
+      "source_file": "SparkEditor/Source/Panels/StandaloneArchive.h",
+      "classification": "not-a-parser",
+      "justification": "Declares the standalone ZIP and installer writer. The header contains no readers or decoding logic.",
+      "detected_by": [
+        "parser-like-filename"
+      ]
+    },
+    {
+      "source_file": "SparkEditor/Source/Panels/UndoHistoryCheckpoints.h",
+      "classification": "same-process-data",
+      "justification": "The checkpoint comparison reads in-memory snapshots written by TrySerializeWorld from the active document. It has no file import path.",
+      "detected_by": [
+        "json-parse"
       ]
     },
     {

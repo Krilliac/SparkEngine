@@ -39,9 +39,30 @@ namespace Spark::Standalone
             return !verify;
         if (fs::symlink_status(marker, ec).type() == fs::file_type::not_found)
         {
-            // A damaged game must not fall back to ordinary host startup and migrate shared saves.
-            ec.clear();
-            return !verify && !fs::exists(root / "Startup.sparkscene", ec) && !ec;
+            if (verify)
+                return false;
+            if (fs::symlink_status(root / "Startup.sparkscene", ec).type() == fs::file_type::not_found)
+                return true;
+            if (ec)
+                return false;
+
+            // AssembleNativePackage also stages a startup scene, but with a separate scene preview
+            // and both launchers. A standalone export missing its marker must never use shared saves.
+#ifdef _WIN32
+            constexpr auto gameLauncher = "LaunchGame.cmd";
+            constexpr auto sceneLauncher = "LaunchScene.cmd";
+#else
+            constexpr auto gameLauncher = "LaunchGame.sh";
+            constexpr auto sceneLauncher = "LaunchScene.sh";
+#endif
+            for (const auto* name : {"Startup.sparkscene", "spark.modules.json", "Scenes/Startup.sparkscene",
+                                     gameLauncher, sceneLauncher, "PACKAGE_README.txt"})
+            {
+                const auto path = root / name;
+                if (!fs::is_regular_file(path, ec) || ec || SaveFileDurability::PathContainsLinkOrReparseEscape(path))
+                    return false;
+            }
+            return true;
         }
         if (ec)
             return false;

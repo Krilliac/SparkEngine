@@ -642,7 +642,7 @@ void Added() {
             "SparkEditor/Source", "SparkEngine/Runtime", "SparkEngine/Source", "SparkGateway/src", "SparkInstaller/src",
             "SparkLauncher/src", "SparkSDK/Include", "SparkServer/src", "SparkShaderCompiler/src", "SparkWorker/src",
             "SparkUI/Include", "SparkUI/Source",
-            "GameModules", "Templates", "Tools",
+            "Examples/Cinderfall", "GameModules", "Templates", "Tools",
         }
         self.assertEqual(observed, expected)
 

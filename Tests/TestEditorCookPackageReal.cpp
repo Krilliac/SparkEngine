@@ -193,7 +193,7 @@ namespace
         }
 
         /// Step 4: the packaged scene-preview host, launched the way LaunchScene does.
-        HostRun RunPackagedScene() const
+        HostRun RunPackagedScene(const std::string& logPrefix = {}) const
         {
             HostRun run;
             Spark::Process::Builder builder(
@@ -220,8 +220,8 @@ namespace
             {
                 if (m_realFPS)
                 {
-                    std::ofstream(m_root / "runtime.log", std::ios::binary) << result.output;
-                    std::ofstream(m_root / "exit-code.txt", std::ios::binary) << result.exitCode << '\n';
+                    std::ofstream(m_root / (logPrefix + "runtime.log"), std::ios::binary) << result.output;
+                    std::ofstream(m_root / (logPrefix + "exit-code.txt"), std::ios::binary) << result.exitCode << '\n';
                 }
                 return result;
             };
@@ -519,6 +519,18 @@ TEST(EditorFPSLineage_AuthoredSceneLoadedByInstalledFPS)
 {
     CookPackageScenario scenario("positive", true);
     scenario.AuthorCookAndPackage();
+    // A scene, manifest and explicit -game alone cannot distinguish a damaged standalone game.
+    // Restore the native launcher and run exactly the same installed host and arguments again.
+    ASSERT_FALSE(fs::exists(scenario.Package() / "SparkStandalone.json"));
+    const auto launcher = scenario.Package() / "LaunchGame.cmd";
+    const auto hidden = scenario.Package() / "LaunchGame.disabled";
+    fs::rename(launcher, hidden);
+    const HostRun incomplete = scenario.RunPackagedScene("incomplete-");
+    fs::rename(hidden, launcher);
+    EXPECT_TRUE(incomplete.exitCode > 0);
+    EXPECT_STR_CONTAINS(incomplete.output, "Invalid standalone export or conflicting launch arguments.");
+    EXPECT_EQ(CountOccurrences(incomplete.output, "SPARK_FPS_STARTUP "), static_cast<size_t>(0));
+
     const HostRun run = scenario.RunPackagedScene();
     EXPECT_EQ(run.exitCode, 0);
     EXPECT_EQ(CountOccurrences(run.output, "SPARK_SCENE_LOADED "), static_cast<size_t>(0));

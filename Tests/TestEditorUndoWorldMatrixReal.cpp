@@ -9,8 +9,8 @@
  * EditorUndo_WorldMatrix_EveryCommandEntryPointRoundTrips, and
  * Tests/Tools/test_editor_world_mutation_inventory.py fails when a site is
  * unlisted. This test drives those production entry points: the document's
- * create/delete and applied-edit commit (the Inspector path, including its
- * component add/remove and asset drop), and the SceneEditTools rename,
+ * create/delete, prefab instantiation, visual script attachment, Inspector
+ * component add/remove, field edit and asset drop, and the SceneEditTools rename,
  * position/rotation/scale, align, reparent, duplicate and scene import commits.
  * After each step it snapshots the document; undo-all must reproduce each
  * snapshot in reverse byte for byte and redo-all must reproduce them forward.
@@ -21,12 +21,16 @@
 #include "CommandHistory.h"
 #include "Core/EditorDocument.h"
 #include "Core/Reflection.h"
+#include "Core/VisualScriptAttachment.h"
+#include "Fixtures/ScopedEditorProfile.h"
 #include "Gizmos/SceneEditTools.h"
 #include "Panels/InspectorWorldAssetDrop.h"
+#include "Prefabs/PrefabAuthoring.h"
 #include "SceneManager/ReflectedSceneSerializer.h"
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -109,6 +113,27 @@ TEST(EditorUndo_WorldMatrix_EveryCommandEntryPointRoundTrips)
     bool recorded = false;
     const ::EntityID cube = CreateAndSelect(document, "Cube", recorded);
     ASSERT_TRUE(session.Step("create primitive", recorded));
+
+    // Saving the asset leaves the scene alone. Instancing it and attaching a script are separate edits.
+    SparkEditor::Testing::IsolatedProjectManager profile;
+    SparkEditor::PrefabManager library;
+    library.SetProjectPrefabDirectory(std::filesystem::canonical(profile.ProfileDirectory()) / "Prefabs");
+    std::string error;
+    const auto undoBeforeSave = History().UndoCount();
+    ASSERT_TRUE(SparkEditor::PrefabTools::SaveSelection(library, document, "Block", error));
+    ASSERT_TRUE(document.Capture() == session.Snapshots().back());
+    ASSERT_TRUE(document.GetSelectedEntity() == cube);
+    ASSERT_EQ(History().UndoCount(), undoBeforeSave);
+
+    ASSERT_TRUE(session.Step("instantiate prefab",
+                             SparkEditor::PrefabTools::Instantiate(library, document, "Block", error)));
+    const auto instance = document.GetSelectedEntity();
+    ASSERT_TRUE(instance != entt::null && instance != cube);
+    ASSERT_TRUE(session.WorldRef().GetComponent<::MeshRenderer>(instance) != nullptr);
+    ASSERT_TRUE(session.Step("attach visual script",
+                             SparkEditor::AttachVisualScript(document, "VS_Move", "Assets/Scripts/VS_Move.as", error)));
+    ASSERT_TRUE(session.WorldRef().GetComponent<::Script>(instance) != nullptr);
+
     const ::EntityID light = CreateAndSelect(document, "Point Light", recorded);
     ASSERT_TRUE(session.Step("create light", recorded));
     CreateAndSelect(document, "Sprite", recorded);

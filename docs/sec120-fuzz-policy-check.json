@@ -1,6 +1,6 @@
 {
   "closure_blockers": [
-    "63 inventoried parsers have no fuzz target"
+    "65 inventoried parsers have no fuzz target"
   ],
   "corpus": {
     "bound_target_count": 78,
@@ -13,11 +13,11 @@
   "coverage_claim": false,
   "inputs": {
     "corpus_manifest": "0437180db591195362fb0796cfb485988c9679fd792eb071db14f6e59786528a",
-    "inventory": "5f3e144cbbd6c4987fb9c2330c58f988f63d30a94671197df05124ca49b82585"
+    "inventory": "a3f506e65afef820f5763413378d59797599d92327533d2f7c06bc2e44680bf3"
   },
   "inventory": {
-    "blocked_count": 63,
-    "candidate_count": 322,
+    "blocked_count": 65,
+    "candidate_count": 326,
     "deferred_candidate_count": 0,
     "excluded_files": [],
     "excluded_subtrees": [
@@ -37,15 +37,15 @@
       }
     ],
     "exempt_by_classification": {
-      "delegating-call-site": 73,
+      "delegating-call-site": 72,
       "developer-tooling": 3,
       "helper": 10,
-      "not-a-parser": 35,
-      "same-process-data": 8
+      "not-a-parser": 36,
+      "same-process-data": 10
     },
-    "exempt_candidate_count": 129,
+    "exempt_candidate_count": 131,
     "fuzzed_count": 78,
-    "parser_count": 141,
+    "parser_count": 143,
     "scan_roots": [
       "SparkEngine/Source",
       "SparkEditor/Source",
@@ -67,7 +67,7 @@
       "SparkSDK/Include",
       "GameModules"
     ],
-    "scanned_file_count": 2376,
+    "scanned_file_count": 2429,
     "unclassified_candidate_count": 0
   },
   "passed": false,

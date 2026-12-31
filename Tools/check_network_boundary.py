@@ -41,6 +41,7 @@ SOURCE_ROOTS = (
     ROOT / "SparkUI" / "Include",
     ROOT / "SparkUI" / "Source",
     ROOT / "SparkWorker" / "src",
+    ROOT / "Examples" / "Cinderfall",
     ROOT / "GameModules",
     ROOT / "Templates",
     ROOT / "Tools",
