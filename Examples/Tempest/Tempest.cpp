@@ -2,6 +2,7 @@
 #include "../Cinderfall/CinderFrames.h"
 #include "TempestControls.h"
 #include "CheckFluid.h"
+#include "WaterPlayback.h"
 #include <chrono>
 #include <cmath>
 #include <mmsystem.h>
@@ -17,6 +18,7 @@ namespace Tempest
         Controls controls;
         bool proof = false, trace = false;
         bool oneWay = false, mute = false, checkAudio = false, checkFluid = false;
+        bool section = false, surfaceOnly = false, noSpray = false, checkWater = false;
         fs::path csv, audio, turn;
         UINT Frame(UINT i) const { return proof ? ProofSeconds.at(i) * fps : start + i; }
     };
@@ -32,6 +34,12 @@ namespace Tempest
             const std::wstring_view token = argv[i];
             if (token == L"--one-way")
                 o.oneWay = true;
+            else if (token == L"--section")
+                o.section = true;
+            else if (token == L"--surface-only")
+                o.surfaceOnly = true;
+            else if (token == L"--no-spray")
+                o.noSpray = true;
             else if (token == L"--mute")
                 o.mute = true;
             else if (token == L"--preset" || token == L"--controls")
@@ -53,20 +61,23 @@ namespace Tempest
             else
                 args.push_back(token);
         }
+        if (o.section && o.surfaceOnly)
+            throw std::invalid_argument("Section view needs the 3D solver");
         if (args.empty())
             return o;
         const auto mode = args[0];
-        if ((mode == L"--check-audio" || mode == L"--check-fluid") && args.size() == 1)
+        if ((mode == L"--check-audio" || mode == L"--check-fluid" || mode == L"--check-water") && args.size() == 1)
         {
-            if (configured || o.oneWay || o.mute)
+            if (configured || o.oneWay || o.mute || o.surfaceOnly || o.noSpray || o.section)
                 throw std::invalid_argument("Run each check without scene overrides");
+            o.checkWater = mode == L"--check-water";
             o.checkAudio = mode == L"--check-audio";
             o.checkFluid = mode == L"--check-fluid";
             return o;
         }
         if (mode == L"--turn" && args.size() == 2 && !args[1].empty())
         {
-            if (configured || o.oneWay || o.mute)
+            if (configured || o.oneWay || o.mute || o.surfaceOnly || o.noSpray || o.section)
                 throw std::invalid_argument("Run the listener demo without scene overrides");
             o.turn = args[1];
             return o;
@@ -116,8 +127,8 @@ namespace Tempest
                 o.quality = read(offset + 5, 1, 4);
         }
         else
-            throw std::invalid_argument("Tempest [--one-way] [--mute] [--controls SEA WIND BUOYANCY | --preset FILE] "
-                                        "[--check-audio | --check-fluid | --turn WAV | --audio WAV | "
+            throw std::invalid_argument("Tempest [--one-way] [--mute] [--surface-only | --section] [--no-spray] [--controls SEA WIND BUOYANCY | --preset FILE] "
+                                        "[--check-water | --check-audio | --check-fluid | --turn WAV | --audio WAV | "
                                         "--events CSV | --trace CSV | --proof DIR [QUALITY] | "
                                         "(--capture DIR | --benchmark) START COUNT FPS WIDTH HEIGHT [QUALITY]]");
         if (!o.benchmark)
@@ -224,7 +235,7 @@ namespace Tempest
                 capture = std::make_unique<Readback>(spark, Resource(*target));
             Spark::RHI::RHIBufferDesc desc;
             static_assert(Dynamics::DeckCount == 4305 && Fluid::Hz == 30, "Update Ship.hlsli rail and history offsets");
-            desc.size = (Fluid::Count + Dynamics::DeckCount) * sizeof(float);
+            desc.size = (Fluid::Count + Dynamics::DeckCount + WaterPlayback::Count) * sizeof(float);
             desc.stride = sizeof(float);
             desc.usage = Spark::RHI::RHIBufferUsage::Structured;
             desc.access = Spark::RHI::RHIBufferAccess::Dynamic;
@@ -234,13 +245,19 @@ namespace Tempest
                 throw std::runtime_error("Cannot allocate Spark surface upload");
         }
 
-        D3D12_GPU_VIRTUAL_ADDRESS Upload(D3D12Device& spark, const Dynamics& dynamics, float time) const
+        D3D12_GPU_VIRTUAL_ADDRESS Upload(D3D12Device& spark, const Dynamics& dynamics, float time,
+                                         const WaterPlayback* water, bool spray) const
         {
             auto* mapped = spark.MapBuffer(surface.get());
             if (!mapped)
                 throw std::runtime_error("Cannot map Spark surface upload");
             dynamics.Surface(time, static_cast<float*>(mapped));
             dynamics.Deck(time, static_cast<float*>(mapped) + Fluid::Count);
+            auto* field = static_cast<float*>(mapped) + Fluid::Count + Dynamics::DeckCount;
+            if (water)
+                water->Write(time, field, spray);
+            else
+                std::fill_n(field, WaterPlayback::Count, 0.f);
             spark.UnmapBuffer(surface.get());
             return static_cast<ID3D12Resource*>(surface->GetNativeHandle())->GetGPUVirtualAddress();
         }
@@ -319,6 +336,13 @@ namespace Tempest
                 slot = std::make_unique<Slot>(spark, o.benchmark ? nullptr : m_output.get());
         }
 
+        void PrepareWater(float time)
+        {
+            const auto& c = m_scene.controls;
+            if (!m_options.surfaceOnly)
+                m_water.Prepare(*m_scene.dynamics, c.sea, c.wind, c.buoyancy, m_scene.feedback, time);
+        }
+
         void Draw(float time, UINT number, Texture* preview = nullptr)
         {
             if (m_submitted - m_retired == m_slots.size())
@@ -333,7 +357,9 @@ namespace Tempest
             const auto& c = m_scene.controls;
             const auto& cam = m_scene.camera;
             const auto& dynamics = *m_scene.dynamics;
-            const auto address = slot.Upload(m_spark, dynamics, time);
+            PrepareWater(time);
+            const auto address = slot.Upload(m_spark, dynamics, time, m_options.surfaceOnly ? nullptr : &m_water,
+                                             !m_options.noSpray);
             const auto listener =
                 cam.active ? FreeListener(cam.x, cam.y, cam.z, cam.yaw, cam.pitch) : FilmListener(time, dynamics);
             const auto motion = dynamics.Sample(time);
@@ -342,9 +368,10 @@ namespace Tempest
                 motion,
                 {c.sea, c.wind, c.buoyancy, float(cam.active)},
                 {cam.x, cam.y, cam.z, cam.yaw},
-                {cam.pitch, dynamics.CargoPitch(time), motion[8] < 0 ? 0.f : dynamics.ImpactSurface(), 0},
+                {cam.pitch, dynamics.CargoPitch(time), motion[8] < 0 ? 0.f : dynamics.ImpactSurface(),
+                 m_options.surfaceOnly ? 0.f : 1.f},
                 {listener.position[0], listener.position[1], listener.position[2], 0},
-                {listener.right[0], listener.right[1], listener.right[2], 0},
+                {listener.right[0], listener.right[1], listener.right[2], float(m_scene.section)},
                 {listener.forward[0], listener.forward[1], listener.forward[2], 0}};
             auto* list = slot.commands.Begin();
             const D3D12_VIEWPORT viewport{0, 0, values.shot[1], values.shot[2], 0, 1};
@@ -406,6 +433,7 @@ namespace Tempest
         D3D12Device& m_spark;
         const Settings& m_options;
         const Scene& m_scene;
+        WaterPlayback m_water;
         ComPtr<ID3D12RootSignature> m_root;
         ComPtr<ID3D12PipelineState> m_pipeline;
         std::unique_ptr<Texture> m_output;
@@ -486,10 +514,15 @@ namespace Tempest
                 continue;
             }
             const auto now = Clock::now();
-            const auto* oldDynamics = scene.dynamics.get();
-            const float time = editor.Tick(window, std::chrono::duration<double>(now - last).count());
-            // Recomputing a trajectory after an edit must not skip part of the shot.
-            last = oldDynamics == scene.dynamics.get() ? now : Clock::now();
+            // Seek and physics edits can require replaying from a checkpoint.
+            // Finish that work before restarting audio and advancing the shot clock.
+            const double elapsed = std::chrono::duration<double>(now - last).count();
+            last = now;
+            const float time = editor.Tick(window, elapsed, [&](float target)
+            {
+                renderer.PrepareWater(target);
+                last = Clock::now();
+            });
             renderer.Draw(time, frame++, chain->GetBackBuffer());
             if (!chain->Present(true))
                 throw std::runtime_error("Spark presentation failed");
@@ -513,6 +546,14 @@ int wmain(int argc, wchar_t** argv)
             CheckAudio();
             return 0;
         }
+        if (options.checkWater)
+        {
+            CheckTopside();
+            CheckVolume();
+            CheckSpray();
+            CheckPlayback();
+            return 0;
+        }
         if (options.checkFluid)
         {
             CheckFluid();
@@ -526,6 +567,8 @@ int wmain(int argc, wchar_t** argv)
             return 0;
         }
         Scene scene(options.controls, !options.oneWay);
+        scene.section = options.section;
+        scene.hasVolume = !options.surfaceOnly;
         if (!options.audio.empty())
         {
             if (fs::exists(options.audio))

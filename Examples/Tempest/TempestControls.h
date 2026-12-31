@@ -96,6 +96,7 @@ namespace Tempest
     // trajectory for preview, scrubbing, export, and diagnostics.
     struct Scene
     {
+        bool section = false, hasVolume = true;
         Camera camera;
         Controls controls;
         std::unique_ptr<Dynamics> dynamics;
@@ -175,12 +176,18 @@ namespace Tempest
             }
             if (!repeat)
             {
+                if (key == 'V' && m_scene.hasVolume)
+                {
+                    m_scene.section = !m_scene.section;
+                    m_captionTimer = 0;
+                }
                 if (key == 'F')
                     camera.active = !camera.active;
                 if (key == VK_HOME)
                 {
                     m_pending = {};
                     camera = {};
+                    m_scene.section = false;
                     m_note.clear();
                 }
                 if (key == VK_SPACE || key == 'R')
@@ -194,7 +201,7 @@ namespace Tempest
             return true;
         }
 
-        float Tick(HWND window, double elapsed)
+        float Tick(HWND window, double elapsed, auto&& prepareWater)
         {
             if (m_pending != m_scene.controls)
             {
@@ -223,6 +230,8 @@ namespace Tempest
                 camera.z += std::cos(camera.yaw) * horizontal - std::sin(camera.yaw) * side;
                 camera.y += forward * std::sin(camera.pitch) + step * axis('E', 'Q');
             }
+            if (m_sync)
+                prepareWater(float(m_time));
             std::optional<Listener> free;
             if (camera.active)
                 free = FreeListener(camera.x, camera.y, camera.z, camera.yaw, camera.pitch);
@@ -235,7 +244,8 @@ namespace Tempest
                     L"pause   [] seek   , . frame   R replay   Home reset   Ctrl+S/O preset",
                     m_time, m_paused ? L"Paused" : L"Playing", m_pending.sea, m_pending.wind, m_pending.buoyancy,
                     m_note.empty() ? m_audio.Status() : m_note.c_str(),
-                    camera.active ? L"F film   WASD/QE   arrows/RMB drag" : L"F free camera");
+                    m_scene.section ? L"V film   Slice +21m   teal rising / blue falling / ivory spray" :
+                    camera.active ? L"F film   WASD/QE   arrows/RMB drag" : m_scene.hasVolume ? L"F free camera   V slice" : L"F free camera");
                 SetWindowTextW(window, title.c_str());
                 m_captionTimer = 0.1;
             }

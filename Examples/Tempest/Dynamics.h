@@ -122,6 +122,35 @@ namespace Tempest
             }
         }
 
+        // Keep in sync with SeaHeight and seaBreaker in Ocean.hlsli, including
+        // encounter speed, bound harmonics and the asymmetric breaker profile.
+        static float Sea(float x, float z, float t)
+        {
+            const auto wave = [](float phase)
+            {
+                const float s = std::sin(phase);
+                return s + 0.22f * (s * s - 0.5f);
+            };
+            const float swell = 2.45f * wave(0.009f * x + 0.049f * z + 0.993f * t + 2.1f)
+                              + 1.75f * wave(-0.043f * x + 0.072f * z + 1.339f * t + 4.7f)
+                              + 1.10f * wave(0.109f * x + 0.095f * z + 1.761f * t + 0.5f)
+                              + 0.60f * wave(-0.089f * x + 0.260f * z + 3.202f * t + 2.8f);
+            const float age = t - 41.f;
+            const float q = z - 0.10f * x + 40.f * age + 2.6f * std::sin(0.052f * x + 0.76f * age)
+                          + 0.7f * std::sin(0.148f * x - 1.25f * age);
+            const float crest = q / (q < 0 ? 17.f : 36.f);
+            const float trough = (q + 37.f) / 21.f;
+            const float envelope = std::exp2(-age * age / 61.f - x * x / 58000.f);
+            return (swell + envelope * (25.5f * std::exp2(-crest * crest)
+                                            - 4.6f * std::exp2(-trough * trough)));
+        }
+
+        static float Air(float t)
+        {
+            const float phase = (t - 28.f) / 1.12f;
+            return 14.f + 36.f * std::exp(-phase * phase);
+        }
+
       private:
         using Profile = std::array<float, Stations * 3>;
         std::vector<Profile> m_deck;
@@ -159,27 +188,9 @@ namespace Tempest
                         contact, hitX, hitZ, speed, broken, damage, bow, stern};
             }
 
-            // Keep in sync with SeaHeight and seaBreaker in Ocean.hlsli, including
-            // encounter speed, bound harmonics and the asymmetric breaker profile.
             float Water(float x, float z, float t) const
             {
-                const auto wave = [](float phase)
-                {
-                    const float s = std::sin(phase);
-                    return s + 0.22f * (s * s - 0.5f);
-                };
-                const float swell = 2.45f * wave(0.009f * x + 0.049f * z + 0.993f * t + 2.1f)
-                                  + 1.75f * wave(-0.043f * x + 0.072f * z + 1.339f * t + 4.7f)
-                                  + 1.10f * wave(0.109f * x + 0.095f * z + 1.761f * t + 0.5f)
-                                  + 0.60f * wave(-0.089f * x + 0.260f * z + 3.202f * t + 2.8f);
-                const float age = t - 41.f;
-                const float q = z - 0.10f * x + 40.f * age + 2.6f * std::sin(0.052f * x + 0.76f * age)
-                              + 0.7f * std::sin(0.148f * x - 1.25f * age);
-                const float crest = q / (q < 0 ? 17.f : 36.f);
-                const float trough = (q + 37.f) / 21.f;
-                const float envelope = std::exp2(-age * age / 61.f - x * x / 58000.f);
-                return sea * (swell + envelope * (25.5f * std::exp2(-crest * crest)
-                                                - 4.6f * std::exp2(-trough * trough)));
+                return sea * Sea(x, z, t);
             }
 
             // Inverse of the shader's world-to-hull transform. Positive pitch
@@ -407,8 +418,7 @@ namespace Tempest
             {
                 // A broadside squall is an external load. Release, departure and
                 // entry times all emerge from the response to that load.
-                const float phase = (t - 28.f) / 1.12f;
-                const float air = wind * (14.f + 36.f * std::exp(-phase * phase));
+                const float air = wind * Air(t);
                 const float angularAccel = Hull(t - Dt, air);
                 if (slide < 1.25f)
                     Deck(t, air, angularAccel);

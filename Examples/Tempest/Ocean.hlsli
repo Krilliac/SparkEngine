@@ -49,6 +49,57 @@ float SeaHeight(float2 xz, float t)
     return response(xz) + stormControls.x * (swell + dot(seaBreaker(xz, t), float2(25.5, -4.6)));
 }
 
+// WaterPlayback appends three 48 x 32 x 88 cell-centred fields after the
+// displaced ocean and deck history. The last interpolation cell includes
+// the final grid centre (fraction = 1) without reading past the SRV.
+static const uint seaFill = 80 * 128 + 4305;
+static const uint seaSpray = seaFill + 48 * 32 * 88;
+static const uint seaVertical = seaSpray + 48 * 32 * 88;
+
+float seaVolume(float3 p, uint field)
+{
+    float3 g = clamp((p + float3(47, 19, 87)) * 0.5, 0.0, float3(47, 31, 87));
+    uint3 cell = min((uint3)g, uint3(46, 30, 86));
+    float3 f = g - cell;
+    uint i = field + cell.x + 48 * (cell.y + 32 * cell.z);
+    uint j = i + 48 * 32;
+    float4 left = float4(displacement[i], displacement[i + 48], displacement[j], displacement[j + 48]);
+    float4 right = float4(displacement[i + 1], displacement[i + 49], displacement[j + 1], displacement[j + 49]);
+    float4 x = lerp(left, right, f.x);
+    float2 xy = lerp(x.xz, x.yw, f.y);
+    return lerp(xy.x, xy.y, f.z);
+}
+
+float seaWeight(float3 p)
+{
+    float3 edge = float3(47, 31, 87) - abs(p - float3(0, 12, 0));
+    return cameraAngles.w * smoothstep(0.0, 8.0, min(edge.x, edge.z)) * smoothstep(0.0, 4.0, edge.y);
+}
+
+// Blend the implicit functions in the boundary sponge. In the interior
+// there is no height test, so cavities and overturned lips remain open.
+float seaLevel(float3 p, float t)
+{
+    float fill = seaVolume(p, seaFill) - 0.5;
+    float weight = seaWeight(p);
+    [branch]
+    if (weight < 1.0)
+        fill = lerp(clamp(0.5 * (SeaHeight(p.xz, t) - p.y), -0.5, 0.5), fill, weight);
+    return fill;
+}
+
+float3 seaNormal(float3 p, float t, float3 fallback)
+{
+    // A half-cell central difference spans interpolation knots. Keep the
+    // signed vertical component on the undersides of detached sheets.
+    float2 e = float2(1, 0);
+    float3 n = float3(seaLevel(p - e.xyy, t) - seaLevel(p + e.xyy, t),
+                      seaLevel(p - e.yxy, t) - seaLevel(p + e.yxy, t),
+                      seaLevel(p - e.yyx, t) - seaLevel(p + e.yyx, t));
+    float norm2 = dot(n, n);
+    return norm2 > 1e-6 ? n * rsqrt(max(norm2, 1e-6)) : fallback;
+}
+
 // Smooth value noise and its analytic gradient. A single set of lattice samples
 // contributes both to the capillary normals and to the torn edges of the foam.
 float3 seaNoise(float2 p)
@@ -111,18 +162,129 @@ float2 seaRailLights(float3 p, float3 reflection)
     return lerp(left, right, smoothstep(-13.7, 13.7, -dot(toOrigin, across)));
 }
 
-float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
+struct seaPath
+{
+    float front;
+    float second;
+    float firstLength;
+    float wetLength;
+    float sprayTransmission;
+    float3 sprayRadiance;
+};
+
+seaPath seaEmpty()
+{
+    seaPath path = {1e5, 1e5, 0.0, 0.0, 1.0, float3(0, 0, 0)};
+    return path;
+}
+
+// Raster stores the opacity over 2 m. Convert to the actual air segment,
+// then composite from front to back. Lighting detail only modulates light
+// scattered by simulated droplets and cannot produce spray in empty cells.
+void seaScatter(float3 p, float3 rd, float t, float flash, float opacity, float metres, inout seaPath path)
+{
+    float a = 1.0 - pow(max(1e-5, 1.0 - opacity), 0.5 * metres);
+    float2 wind = p.xz + float2(-2.6, 6.0) * t + float2(0.65, -0.91) * p.y;
+    // Let close spray catch small, bright glints. Fade this band when its
+    // footprint becomes subpixel. Extinction remains the measured opacity.
+    float close = 1.0 - smoothstep(0.075, 0.25, distance(p, earPosition.xyz) / shot.z);
+    float plume = mistT(wind * float2(1.6, 0.7));
+    float flecks = mistT(wind * float2(4.8, 3.9) + 0.83 * plume);
+    float breakup = 1.0 + 1.18 * (plume - 0.5) + close * (2.4 * smoothstep(0.61, 0.91, flecks) - 0.32);
+    float moon = saturate(dot(rd, normalize(float3(-0.4, 0.6, 0.55))));
+    float3 light = float3(0.36, 0.52, 0.68) * (0.68 + 1.7 * pow(moon, 8.0));
+    light += flash * float3(1.1, 1.5, 1.85);
+    light += seaRailLights(p, -rd).x * float3(0.36, 0.15, 0.035);
+    path.sprayRadiance += path.sprayTransmission * a * light * breakup;
+    path.sprayTransmission *= 1.0 - a;
+}
+
+// Follow every air/liquid crossing until the water is optically thick.
+// The longest chord through the grid is under 208 m. One metre per step
+// gives two samples per voxel and a fixed upper bound even at the horizon.
+seaPath seaMarch(float3 ro, float3 rd, float t, float flash, float2 span)
+{
+    seaPath path = seaEmpty();
+    float lo = span.x;
+    float3 start = ro + rd * lo;
+    float fill = seaLevel(start, t);
+    float spray = seaVolume(start, seaSpray) * seaWeight(start);
+    if (fill >= 0)
+        path.front = lo;
+    [loop]
+    for (int stepIndex = 0; stepIndex < 208 && lo < span.y; ++stepIndex)
+    {
+        float hi = min(span.y, lo + 1.0);
+        float3 p = ro + rd * hi;
+        float nextFill = seaLevel(p, t);
+        float wet = fill >= 0 ? hi - lo : 0.0;
+        if ((fill >= 0) != (nextFill >= 0))
+        {
+            float crossing = lerp(lo, hi, fill / (fill - nextFill));
+            if (fill < 0 && path.second > hi)
+            {
+                // Refine the two visible entries. A trilinear field is
+                // generally cubic along the ray, even within one cell.
+                float mid = seaLevel(ro + rd * crossing, t);
+                if (mid > 0)
+                    crossing = lerp(lo, crossing, fill / (fill - mid));
+                else
+                    crossing = lerp(crossing, hi, -mid / (nextFill - mid + 1e-7));
+                if (path.front > hi)
+                    path.front = crossing;
+                else
+                    path.second = crossing;
+            }
+            wet = fill >= 0 ? crossing - lo : hi - crossing;
+        }
+        // Spray behind the first surface cannot veil its specular lobe.
+        if (path.front > lo && path.sprayTransmission > 0.002)
+        {
+            float nextSpray = seaVolume(p, seaSpray) * seaWeight(p);
+            float air = min(hi, path.front) - lo;
+            float alpha = lerp(spray, nextSpray, 0.5 * air / max(1e-5, hi - lo));
+            [branch]
+            if (alpha > 1e-5)
+                seaScatter(ro + rd * (lo + 0.5 * air), rd, t, flash, alpha, air, path);
+            spray = nextSpray;
+        }
+        // The first interval can be an airborne sheet with deep water
+        // visible through it. Do not add that depth to the sheet itself.
+        if (path.second > hi)
+            path.firstLength += wet;
+        path.wetLength += wet;
+        if (path.wetLength >= 16.0)
+            break;
+        fill = nextFill;
+        lo = hi;
+    }
+    return path;
+}
+
+float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye,
+                float weight, float wetLength, float airGap, float3 behind)
 {
     float2 xz = p.xz;
     float2 e = float2(0.10, 0.0);
-    p.y = SeaHeight(xz, t);
-    float2 slope = (float2(SeaHeight(xz + e.xy, t), SeaHeight(xz + e.yx, t)) - p.y) / e.x;
+    float heightAtXZ = SeaHeight(xz, t);
+    if (weight <= 0)
+        p.y = heightAtXZ;
+    float2 slope = (float2(SeaHeight(xz + e.xy, t), SeaHeight(xz + e.yx, t)) - heightAtXZ) / e.x;
     float breaker = stormControls.x * seaBreaker(xz, t).x;
     float swell = p.y - 25.5 * breaker;
+    float3 base = normalize(float3(-slope.x, 1.0, -slope.y));
+    float velocity = 0.0;
+    [branch]
+    if (weight > 0.0)
+    {
+        float3 resolved = seaNormal(p, t, base);
+        base = normalize(lerp(base, resolved, smoothstep(0.0, 0.4, weight)) + 1e-6 * resolved);
+        velocity = seaVolume(p, seaVertical);
+    }
 
     // Dispersive chop and a wind-stretched capillary band. Fade subpixel detail
     // in the distance without screen derivatives inside the divergent ray loop.
-    float2 drift = xz + float2(-1.6, 8.3) * t;
+    float2 drift = xz + float2(-1.6, 8.3) * t + weight * p.y * float2(0.49, -0.63);
     float3 eddy = seaNoise(drift * float2(0.18, 0.105));
     float3 lace = seaNoise((drift + 1.5 * eddy.yz) * 0.78);
     float3 grain = seaNoise((drift + float2(0.4, 0.83) * t + lace.yz * 0.18) * float2(4.3, 2.2));
@@ -133,8 +295,8 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     float2 ripples = float2(0.052, 0.115) * chop.x + float2(-0.043, 0.094) * chop.y;
     ripples += mid * (float2(0.065, 0.048) * chop.z + float2(-0.035, 0.054) * chop.w + 0.096 * lace.yz);
     ripples += 0.088 * fine * grain.yz;
-    float2 gradient = slope + stormControls.y * (ripples + 0.07 * eddy.yz);
-    float3 n = normalize(float3(-gradient.x, 1.0, -gradient.y));
+    float2 detail = stormControls.y * (ripples + 0.07 * eddy.yz);
+    float3 n = normalize(base - float3(detail.x, 0, detail.y) * lerp(base.y, 1.0, weight));
     float3 reflection = reflect(rd, n);
     float3 moon = normalize(float3(-0.4, 0.6, 0.55));
     float incidence = saturate(dot(n, -rd));
@@ -153,6 +315,12 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     float transmission = saturate(0.17 * swell + 0.74 * breaker) * saturate(dot(rd, moon) + 0.45);
     float3 water = float3(0.008, 0.043, 0.070) * (0.48 + lit + flash * 3.1);
     water += float3(0.018, 0.25, 0.29) * transmission * (0.56 + flash);
+    // Beer-Lambert attenuation along the liquid intervals only. Through a
+    // thin lip the ship, ocean or sky remains visible beneath the reflection.
+    float sheet = weight * smoothstep(0.0, 0.85, airGap) * (1.0 - smoothstep(0.7, 5.0, wetLength));
+    float3 extinction = lerp(float3(0.78, 0.36, 0.30), float3(0.31, 0.15, 0.11), sheet);
+    float3 through = weight * exp(-extinction * wetLength);
+    water = lerp(water, behind, through);
     water = lerp(water, skyLight, fresnel) + specular * (0.065 + fresnel);
 
     float2 lamps = seaRailLights(p, reflection);
@@ -164,6 +332,10 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     float lip = smoothstep(0.58, 0.98, breaker);
     float turbulence = 0.44 * eddy.x + 0.34 * lace.x + 0.22 * lerp(0.5, grain.x, fine);
     float coverage = 0.84 * churn + 1.08 * lip + wake + 1.27 * (turbulence - 0.5);
+    float tumbling = smoothstep(1.2, 7.5, abs(velocity)) * (1.0 - 0.52 * saturate(base.y));
+    float lipFoam = smoothstep(0.0, 0.76, 0.76 - base.y);
+    coverage = lerp(coverage, wake + 0.26 * churn + 0.44 * lip + 0.49 * lipFoam
+                    + 0.88 * tumbling + 1.42 * (turbulence - 0.5), weight);
     // Air entrainment follows the resolved pressure front. Fine ripples are
     // shaded below the solver spacing, with no extra forcing of the bodies.
     float dh=response(xz);
@@ -171,9 +343,11 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
                          response(xz+float2(0,1))-response(xz-float2(0,1)));
     float circulation=smoothstep(.014,.24,length(grad)+.16*abs(dh));
     float foam = smoothstep(0.45, 0.98, coverage+circulation*(.21+.58*turbulence));
-    water+=float3(.018,.115,.12)*circulation*lit;
+    water+=float3(.018,.115,.12)*circulation*lit*(1.0 - sheet);
     float vein=seaNoise(drift*1.38+eddy.yz*2.8).x;
     foam*=.66+.34*smoothstep(.08,.56,vein);
+    // A wake below a free sheet should not paint an opaque cap on it.
+    foam *= lerp(1.0, (0.12 + 0.46 * tumbling) * smoothstep(0.18, 0.8, vein), sheet);
     float3 froth = irradiance * (0.36 + 0.54 * lit) * (0.54 + turbulence) + amber * (0.28 * lamps.x);
 
     // Look through a thin windblown sheet above the surface. Sample in world
@@ -183,14 +357,13 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     float2 wind = mist.xz + float2(-4.2, 15.0) * t + height * float2(-0.8, 1.5);
     float spindrift = smoothstep(0.36, 0.87, seaNoise(wind * float2(0.68, 0.12) + eddy.yz).x);
     float spray = spindrift * saturate(lip + wake + circulation + 0.44 * churn) * exp2(-height * 1.15);
-    return lerp(lerp(water, froth, foam), irradiance * 1.25, spray * 0.52);
+    return lerp(lerp(water, froth, foam), irradiance * 1.25, spray * 0.52 * (1.0 - weight));
 }
 
 // Clip first to the ordinary swell slab or to the moving breaker's narrow strip.
 // The ship already bounds the ray, so no hit behind its first surface can win.
-float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3 color)
+float seaDistance(float3 ro, float3 rd, float t, float startRay, float limit)
 {
-    color = 0.0;
     float endRay = min(limit, 3200.0);
     float down = max(-rd.y, 0.00001);
     float age = t - 41.0;
@@ -209,6 +382,7 @@ float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3
     float packetStart = max(entry, (ro.y - ceiling) / down);
     if (packetStart < exitRay)
         start = min(start, packetStart);
+    start = max(start, startRay);
     if (start >= endRay)
         return 1e5;
 
@@ -270,9 +444,7 @@ float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3
             below = -gap;
         }
     }
-    float hit = lerp(lo, hi, above / max(above + below, 0.00001));
-    color = seaShade(ro + rd * hit, rd, t, flash, hit);
-    return hit;
+    return lerp(lo, hi, above / max(above + below, 0.00001));
 }
 
 #endif

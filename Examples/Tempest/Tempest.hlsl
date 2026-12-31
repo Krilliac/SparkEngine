@@ -7,9 +7,9 @@ cbuffer Scene : register(b0) {
     float4 stormEvents;    // break time, damage, bow wash, stern wash
     float4 stormControls;  // sea state, wind, buoyancy, free camera
     float4 cameraPosition;
-    float4 cameraAngles;
+    float4 cameraAngles;   // camera pitch, cargo pitch, impact height, 3D water weight
     float4 earPosition;
-    float4 earRight;
+    float4 earRight;       // listener right, section view enabled
     float4 earForward;
 }
 float4 VS(uint id:SV_VertexID):SV_Position {
@@ -37,6 +37,65 @@ float2 turnT(float2 p,float a) {
 float boltT(float t) {
     return exp(-abs(t)*11)+.6*exp(-abs(t-.25)*20);
 }
+// The solid pass includes moving freight and the local deck film. Clip all
+// three ocean intervals to its nearest depth, including the spray integral.
+float3 oceanT(float3 eye, float3 rd, float t, float flash, float solid, float3 hull)
+{
+    float2 span = shipBounds(eye - float3(0, 12, 0), shipInverse(rd), float3(47, 31, 87));
+    span = float2(max(0.0, span.x), min(solid, span.y));
+    bool local = cameraAngles.w > 0.0 && span.y > span.x;
+    float water = seaDistance(eye, rd, t, 0.0, local ? span.x : solid);
+    seaPath path = seaEmpty();
+    [branch]
+    if (local && water > span.x)
+    {
+        path = seaMarch(eye, rd, t, flash, span);
+        // Search after the grid for the backdrop. A height intersection
+        // inside the box would fill cavities and hide the moving cargo.
+        if (path.wetLength < 16.0 && span.y < solid)
+            water = seaDistance(eye, rd, t, span.y, solid);
+    }
+
+    float3 haze = float3(0.105, 0.175, 0.235) * (1.0 + flash * 3.0);
+    float3 color = 0;
+    float depth = min(water, solid);
+    float rearLength = max(0.0, path.wetLength - path.firstLength);
+    [branch]
+    if (path.wetLength < 16.0)
+    {
+        if (depth > 9999)
+            color = Sky(rd, t, flash);
+        else
+        {
+            color = hull;
+            if (water < solid)
+                color = seaShade(eye + rd * water, rd, t, flash, water, 0, 0, 0, float3(0, 0, 0));
+            float air = path.front < depth ? max(0.0, depth - path.second - rearLength) : depth;
+            color = lerp(color, haze, 1.0 - exp(-air * 0.00165));
+        }
+    }
+    // Resolve a second entrance behind an overhang or airborne sheet.
+    // Additional liquid along this ray contributes to the rear extinction.
+    [branch]
+    if (path.second < solid)
+    {
+        float3 p = eye + rd * path.second;
+        color = seaShade(p, rd, t, flash, path.second, seaWeight(p), rearLength, 0.0, color);
+    }
+    [branch]
+    if (path.front < solid)
+    {
+        float3 p = eye + rd * path.front;
+        float nextDepth = min(depth, path.second);
+        float airGap = max(0.0, nextDepth - path.front - path.firstLength);
+        if (nextDepth < 9999 && path.firstLength < 16.0)
+            color = lerp(color, haze, 1.0 - exp(-airGap * 0.00165));
+        color = seaShade(p, rd, t, flash, path.front, seaWeight(p), path.firstLength, airGap, color);
+        color = lerp(color, haze, 1.0 - exp(-path.front * 0.00165));
+    }
+    return path.sprayRadiance + color * path.sprayTransmission;
+}
+
 float3 sampleStorm(float2 pos,float t) {
     float flash=saturate(boltT(t-7.4)+boltT(t-20.3)*.7+boltT(t-36.6)+boltT(t-42.1)*.5);
     float2 uv=(pos.xy-.5*shot.yz)*float2(1,-1)/shot.z;
@@ -62,41 +121,9 @@ float3 sampleStorm(float2 pos,float t) {
     ro.y-=hullPose.x;
     ro.yz=turnT(ro.yz,hullPose.y); dir.yz=turnT(dir.yz,hullPose.y);
     ro.xy=turnT(ro.xy,hullPose.z); dir.xy=turnT(dir.xy,hullPose.z);
-    float3 hull,water;
+    float3 hull;
     float d=ShipHit(ro,dir,t,flash,eye,rd,hull);
-    float age=waterContact.x<0 ? -1 : t-waterContact.x;
-    float3 impact=float3(waterContact.y,0,waterContact.z);
-    if(age>=0 && age<2.6) impact.y=lerp(cameraAngles.z,SeaHeight(impact.xz,t),smoothstep(0,.65,age));
-    float w=SeaHit(eye,rd,t,flash,d,water);
-    float depth=min(d,w);
-    float3 col=w<d?water:hull;
-    float3 sky=depth>9999 ? Sky(rd,t,flash) : float3(.105,.175,.235)*(1+flash*3);
-    col=depth>9999?sky:lerp(col,sky,1-exp(-depth*.00165));
-    // Ballistic spray fan around the loose container's water entry.
-
-    if(age>0 && age<2.6) {
-        float3 center=impact;
-        float along=dot(center-eye,rd);
-        float jitter=rndT(floor(pos.xy));
-        float density=0;
-        [loop] for(int j=0;j<48;j++) {
-            float ray=max(0,along-14)+(j+jitter)*.575;
-            if(ray>=depth) break;
-            float3 rel=eye+ray*rd-center;
-            float2 off=rel.xz;
-            off.y-=clamp(off.y,-4.7,4.7);
-            float r=length(off);
-            float crest=age*(clamp(.78*waterContact.w,4,13)-4.9*age);
-            float h=rel.y/max(.1,crest);
-            float2 field=float2(atan2(off.y,off.x)*6,rel.y-age*4);
-            float breakup=.76*mistT(field)+.45*mistT(field*3.7)
-                          +.35*mistT(rel.xz*1.8+rel.y-age*5);
-            float ring=abs(r-1.35-age*(2.6+2*h));
-            density+=saturate(1.4-ring*.67)*smoothstep(0,.23,rel.y)
-                     *saturate(2.4*(breakup+.18-h))*saturate(crest);
-        }
-        col=lerp(col,float3(.52,.68,.76),1-exp(-density*.145));
-    }
+    float3 col=oceanT(eye,rd,t,flash,d,hull);
     // Wind shears three depths of rain across the lens.
     [unroll] for(int k=0;k<3;k++) {
         float2 q=float2(uv.x-.31*stormControls.y*uv.y,uv.y)*float2(270,13)/(1+.7*k);
@@ -135,8 +162,37 @@ float3 sampleStorm(float2 pos,float t) {
     col*=smoothstep(0,.6,t)*(1-smoothstep(49,50,t));
     return col;
 }
+// Starboard longitudinal section through the solver, in display colours.
+// One scale for both axes, 10 m grid, velocity endpoints at +/-6 m/s.
+float3 seaSection(float2 pos)
+{
+    float metres = 174.0 / shot.y;
+    float2 zy = (pos - 0.5 * shot.yz) * float2(metres, -metres) + float2(0, 8);
+    float3 p = float3(21, zy.y, zy.x);
+    float3 color = float3(0.027, 0.060, 0.117);
+    if (p.y >= -19 && p.y <= 43)
+    {
+        float fill = seaVolume(p, seaFill);
+        float vy = seaVolume(p, seaVertical);
+        float spray = seaVolume(p, seaSpray);
+        float3 slow = float3(0.066, 0.347, 0.554);
+        float3 fast = vy < 0 ? float3(0.135, 0.285, 0.965) : float3(0.03, 0.92, 0.79);
+        float3 fluid = lerp(slow, fast, saturate(abs(vy) / 6.0));
+        color = lerp(color, fluid, saturate(fill * 1.4));
+        float contour = 1.0 - smoothstep(0.1 * metres, 0.5 * metres, abs(fill - 0.5));
+        color = lerp(color, float3(0.57, 0.91, 1.0), contour * 0.78);
+        color = lerp(color, float3(1.0, 0.947, 0.791), sqrt(saturate(5.0 * spray)));
+    }
+    float2 grid = abs(zy - round(zy / 10.0) * 10.0);
+    float ink = 1.0 - smoothstep(0.0, metres, min(grid.x, grid.y));
+    return lerp(color, float3(0.53, 0.69, 0.80), 0.19 * ink);
+}
+
 // All spatial samples share a single physics instant, including at camera cuts.
 float4 PS(float4 pos:SV_Position):SV_Target {
+    [branch]
+    if (earRight.w > 0.5 && cameraAngles.w > 0.0)
+        return float4(seaSection(pos.xy), 1);
     uint count=(uint)clamp(shot.w,1,4);
     float3 sum=0;
     [loop] for(uint i=0;i<count;i++) {

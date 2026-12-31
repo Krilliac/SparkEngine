@@ -1,4 +1,4 @@
-# Tempest / Undertow
+# Tempest / Whitewater
 
 A 50 second SparkEngine D3D12 night passage. The film includes lightning
 flashes and thunder. Start at low volume.
@@ -20,6 +20,7 @@ the exported mix.
     Tempest.exe --trace trace.csv
     Tempest.exe --events events.csv
     Tempest.exe --check-fluid
+    Tempest.exe --check-water
     Tempest.exe --check-audio
     Tempest.exe --audio Tempest.wav
     Tempest.exe --turn Tempest-Turn.wav
@@ -41,6 +42,7 @@ Launch Tempest.exe with no arguments. Escape closes the window.
 | --- | --- |
 | Space / R | Pause or continue / replay |
 | [ and ] / comma and period | Seek one second / step one frame and pause |
+| V | Toggle a vertical section through the water 21 m to starboard |
 | F | Switch between the film and a free camera |
 | WASD, Q/E, Shift | Fly, change altitude, move faster |
 | Right drag or arrows | Look around |
@@ -68,8 +70,8 @@ a local free-surface grid. A pair of upper deck reservoirs removes water and
 returns it as they drain. The carried mass affects trim. Fluid elevation and
 flow feed subsequent forces. Each fenced D3D12 slot uploads the height
 perturbation separately, so replay and scrubbing use the same field for the
-surface, normals and foam. Add --one-way to disable the reaction from the
-bodies for comparison. The diagnostic also measures the cargo contribution
+surface, normals and foam. Add --one-way to disable the hull and cargo reaction in the
+shallow-water model for comparison. The diagnostic also measures the cargo contribution
 independently from the ship.
 
 Visible deck water follows local overtopping at 41 stations spaced 4 metres
@@ -83,10 +85,44 @@ The nonlinear shallow-water solve uses Rusanov fluxes for depth and both
 horizontal momenta at 30 Hz. The local grid spans 160 by 256 metres at
 2 metre spacing with a 9 metre reference depth. It damps outgoing waves
 at the edges and limits disturbances to +/-3 metres and 10 m/s. The surrounding
-storm and incoming wave remain prescribed. This is depth-integrated water,
-so vertical circulation and overturning spray are not resolved in 3D.
-Droplets, foam, sheet runoff and small ripples use shading and procedural
-effects. No DXR or native HDR is required.
+storm and incoming wave remain prescribed.
+
+## Three-dimensional water and spray
+
+A moving volume around the ship spans 96 m across, 64 m vertically and
+176 m along its length. Each of the 135,168 cells holds a liquid fraction
+and three velocity components. The storm, shallow-water perturbation and
+moving solids drive the volume. The shallow-water model still determines
+vessel and cargo motion. The three-dimensional pass does not apply a second
+set of forces to the ship. Outside the volume the renderer uses the original
+ocean surface.
+
+The solver transports liquid and momentum across cell faces and projects
+velocity with an iterative pressure solve. Open lower and lateral boundaries
+supply the incoming wave. On the steep leading face, a breaking condition
+converts a portion of the wave head into motion at the lip. When the sheet
+leaves the water it can travel above an air gap. This is a finite, driven
+tank. Total water in the tank changes as waves pass through it.
+
+Airborne spray uses a pool of up to 12,288 parcels representing groups of
+droplets. Gravity and size-dependent air drag change their trajectories.
+Ejection removes liquid and momentum from the source. Returning parcels
+deposit them in the grid. Droplets can also leave through open boundaries.
+The renderer integrates their optical density up to the first water surface
+or solid object. Foam, capillary detail and streaks on the hull are shaded
+effects. A 2 m grid cannot resolve individual droplets or narrow sheets.
+
+Press V or launch with --section to inspect a vertical slice. Teal indicates
+rising water, blue indicates falling water and ivory indicates spray.
+The bow points right. Use --surface-only for the height-field control or
+--no-spray to hide only the airborne density while retaining its physics.
+Compare the same frame IDs around 1800 (cargo) and 2440 (breaker).
+
+The solver advances at 30 Hz. Preview and export interpolate the same
+fields. A first seek runs forward from the nearest available five-second
+checkpoint. Edits to sea, wind or buoyancy invalidate all checkpoints and
+can pause the preview while it reconstructs the chosen time. No DXR or
+native HDR is required.
 
 ## Camera and sound
 
