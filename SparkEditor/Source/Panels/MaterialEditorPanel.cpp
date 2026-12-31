@@ -141,10 +141,8 @@ namespace SparkEditor
             m_reloadDelay = 0.75f;
             RefreshSelectedMaterial();
         }
-        if (m_previewRotate)
-        {
-            m_previewTime += deltaTime;
-        }
+        m_previewYaw = MaterialPreview::AdvanceYaw(m_previewYaw, deltaTime, m_previewRotationSpeed, m_previewRotate,
+                                                   Spark::Ui::ReduceMotion());
     }
 
     void MaterialEditorPanel::Render()
@@ -262,6 +260,8 @@ namespace SparkEditor
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Shutting down Material Editor panel");
         m_materials.clear();
         m_availableShaders.clear();
+        m_previewAlbedo = {};
+        m_previewMesh = {};
         m_selectedMaterialIndex = -1;
         m_isInitialized = false;
         m_searchFilter[0] = '\0';
@@ -453,36 +453,37 @@ namespace SparkEditor
             ImGui::EndPopup();
         }
 
-        SparkEditor::VerticalSeparator();
-
-        // Preview shape selector
-        ImGui::Text("Shape:");
+        // Keep preview controls reachable when the editor is docked in a narrow column.
+        if (ImGui::GetContentRegionAvail().x > Spark::Ui::Em(26.0f))
+            SparkEditor::VerticalSeparator();
+        ImGui::TextUnformatted("Shape");
         ImGui::SameLine();
-        const char* shapeNames[] = {"Sphere", "Cube", "Plane", "Cylinder", "Custom"};
-        int currentShape = static_cast<int>(m_previewShape);
-        ImGui::SetNextItemWidth(Spark::Ui::Px(90.0f));
-        if (ImGui::Combo("##PreviewShape", &currentShape, shapeNames, 5))
-        {
-            m_previewShape = static_cast<PreviewShape>(currentShape);
-        }
+        int shape = static_cast<int>(m_previewShape);
+        ImGui::SetNextItemWidth(Spark::Ui::Em(7.0f));
+        if (ImGui::Combo("##PreviewShape", &shape, MaterialPreview::kShapes.data(),
+                         static_cast<int>(MaterialPreview::kShapes.size())))
+            m_previewShape = static_cast<MaterialPreview::Shape>(shape);
 
         ImGui::SameLine();
-
-        // Preview lighting selector
-        ImGui::Text("Lighting:");
+        if (ImGui::GetContentRegionAvail().x < Spark::Ui::Em(14.0f))
+            ImGui::NewLine();
+        ImGui::TextUnformatted("Lighting");
         ImGui::SameLine();
-        const char* lightingNames[] = {"Default", "Scene", "IBL Only", "Unlit"};
-        int currentLighting = static_cast<int>(m_previewLighting);
-        ImGui::SetNextItemWidth(Spark::Ui::Px(90.0f));
-        if (ImGui::Combo("##PreviewLighting", &currentLighting, lightingNames, 4))
-        {
-            m_previewLighting = static_cast<PreviewLighting>(currentLighting);
-        }
+        int lighting = static_cast<int>(m_previewLighting);
+        ImGui::SetNextItemWidth(Spark::Ui::Em(9.0f));
+        if (ImGui::Combo("##PreviewLighting", &lighting, MaterialPreview::kLights.data(),
+                         static_cast<int>(MaterialPreview::kLights.size())))
+            m_previewLighting = static_cast<MaterialPreview::Lighting>(lighting);
 
         ImGui::SameLine();
-
-        // Rotation toggle
+        if (ImGui::GetContentRegionAvail().x < Spark::Ui::Em(6.0f))
+            ImGui::NewLine();
+        const bool reduced = Spark::Ui::ReduceMotion();
+        ImGui::BeginDisabled(reduced);
         ImGui::Checkbox("Rotate", &m_previewRotate);
+        ImGui::EndDisabled();
+        if (reduced && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Reduce Motion is on. Drag the preview to turn it manually.");
     }
 
     // ========================================================================

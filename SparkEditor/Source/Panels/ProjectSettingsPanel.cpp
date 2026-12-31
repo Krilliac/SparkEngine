@@ -4,6 +4,8 @@
  */
 
 #include "ProjectSettingsPanel.h"
+#include "GraphicsPresetPreview.h"
+#include "GraphicsPresetProfile.h"
 #include "../Core/EditorIcons.h"
 #include "Core/EngineSettings.h"
 #include "SparkUI/Widgets.h"
@@ -22,6 +24,7 @@ namespace SparkEditor
     namespace
     {
         constexpr const char* kResetPopupId = "Reset project settings?##ProjectSettings";
+        constexpr const char* kReloadPopupId = "Discard edits?##ReloadSettings";
 
         /**
          * @brief RAII Spark::Ui property grid for one settings section.
@@ -118,6 +121,8 @@ namespace SparkEditor
 
     ProjectSettingsPanel::ProjectSettingsPanel() : EditorPanel("Project Settings", "project_settings_panel") {}
 
+    ProjectSettingsPanel::~ProjectSettingsPanel() = default;
+
     bool ProjectSettingsPanel::Initialize()
     {
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Initializing Project Settings panel");
@@ -131,13 +136,21 @@ namespace SparkEditor
         if (!IsVisible())
             return;
 
+        if (!m_profile)
+        {
+            // The panel factory initializes even hidden tabs. Only inspect the
+            // runtime profile once the user explicitly opens Project Settings.
+            m_profile = std::make_unique<GraphicsPresetProfile>();
+            m_profile->Load(EngineSettings::GetInstance());
+            SetSize(Spark::Ui::Em(47), Spark::Ui::Em(44));
+        }
         if (BeginPanel())
         {
             RenderToolbar();
             ImGui::Separator();
 
             // Tab bar for categories
-            if (ImGui::BeginTabBar("SettingsTabs"))
+            if (m_profile->Ready() && ImGui::BeginTabBar("SettingsTabs"))
             {
                 if (ImGui::BeginTabItem(ICON_FA_DESKTOP " Graphics"))
                 {
@@ -283,63 +296,76 @@ namespace SparkEditor
             return;
         }
 
-        if (Spark::Ui::PrimaryButton(ICON_FA_SAVE " Save"))
         {
-            // Save() reports whether the atomic write actually landed; a read-only or
-            // locked settings file must keep the dirty flag and surface the failure.
-            if (settings.Save())
+            Spark::Ui::ScopedDisabled disabled(!m_profile->Ready() || !m_modified);
+            if (Spark::Ui::PrimaryButton(ICON_FA_SAVE " Save") && m_profile->Save(settings))
             {
-                SPARK_LOG_INFO(Spark::LogCategory::Editor, "Project settings saved");
-                m_saveError.clear();
+                SPARK_LOG_INFO(Spark::LogCategory::Editor, "Per-user settings saved");
                 m_modified = false;
             }
+        }
+        ImGui::SameLine();
+        if (Spark::Ui::SecondaryButton("Reload"))
+        {
+            if (m_modified)
+                ImGui::OpenPopup(kReloadPopupId);
             else
-            {
-                m_saveError = "Failed to save project settings (see log)";
-                SPARK_LOG_ERROR(Spark::LogCategory::Editor, "%s", m_saveError.c_str());
-            }
+                m_profile->Load(settings);
+        }
+        if (Spark::Ui::ConfirmDestructive(kReloadPopupId, "Discard unsaved changes?",
+                                          "Reload every category from disk and discard all pending edits.", "Reload"))
+        {
+            if (m_profile->Load(settings))
+                m_modified = false;
         }
 
         ImGui::SameLine();
-        if (Spark::Ui::SecondaryButton(ICON_FA_UNDO " Reset to Defaults"))
         {
-            ImGui::OpenPopup(kResetPopupId);
+            Spark::Ui::ScopedDisabled disabled(!m_profile->Ready());
+            if (Spark::Ui::SecondaryButton(ICON_FA_UNDO " Reset"))
+                ImGui::OpenPopup(kResetPopupId);
         }
-        // Resetting overwrites every category in memory, so it asks first; Save still has to follow.
-        if (Spark::Ui::ConfirmDestructive(kResetPopupId, "Reset project settings?",
-                                          "Every settings category returns to its engine default. Nothing is written "
-                                          "to disk until you press Save.",
+        if (Spark::Ui::ConfirmDestructive(kResetPopupId, "Reset all settings?",
+                                          "Every category returns to its engine default. Save to write these changes "
+                                          "to your per-user configuration.",
                                           "Reset to Defaults"))
         {
-            SPARK_LOG_INFO(Spark::LogCategory::Editor, "Project settings reset to defaults");
             settings.ResetToDefaults();
             m_modified = true;
         }
-
-        if (m_modified)
-        {
-            ImGui::SameLine();
-            ImGui::AlignTextToFramePadding();
-            Spark::Ui::StatusText(Spark::Ui::Status::Warning, "Unsaved changes");
-        }
-
-        if (!m_saveError.empty())
-        {
-            ImGui::SameLine();
-            ImGui::AlignTextToFramePadding();
-            Spark::Ui::StatusText(Spark::Ui::Status::Error, "%s", m_saveError.c_str());
-        }
-
         Spark::Ui::EndPanelToolbar();
+
+        ImGui::PushTextWrapPos();
+        if (m_modified)
+            Spark::Ui::StatusText(Spark::Ui::Status::Warning, "Unsaved changes");
+        if (!m_profile->Error().empty())
+            Spark::Ui::StatusText(Spark::Ui::Status::Error, "%s", m_profile->Error().c_str());
+        Spark::Ui::SecondaryText("Per-user settings apply across SparkEngine projects.");
+        ImGui::PopTextWrapPos();
     }
 
     // =========================================================================
     // Graphics Tab
     // =========================================================================
 
+    void ProjectSettingsPanel::MarkQualityEdited()
+    {
+        auto& settings = EngineSettings::GetInstance();
+        settings.Rendering().qualityPreset = Spark::GraphicsPresets::DetectPreset(settings);
+        m_modified = true;
+    }
+
     void ProjectSettingsPanel::RenderGraphicsTab()
     {
-        auto& gfx = EngineSettings::GetInstance().Graphics();
+        auto& settings = EngineSettings::GetInstance();
+        if (!m_preview)
+            m_preview = std::make_unique<GraphicsPresetPreview>();
+        if (m_preview->Draw(settings))
+            m_modified = true;
+
+        if (!Spark::Ui::SectionHeader("Display and individual settings"))
+            return;
+        auto& gfx = settings.Graphics();
         const ScopedPropertyGrid grid("Graphics");
 
         if (Grid::DragInt("Window Width", &gfx.windowWidth, 1, 640, 7680))
@@ -373,12 +399,12 @@ namespace SparkEditor
         {
             const int aaMap[] = {1, 2, 4, 8};
             gfx.antiAliasing = aaMap[aaIndex];
-            m_modified = true;
+            MarkQualityEdited();
         }
 
         const char* shadowItems[] = {"Off", "Low", "Medium", "High"};
         if (Grid::Combo("Shadow Quality", &gfx.shadowQuality, shadowItems, 4))
-            m_modified = true;
+            MarkQualityEdited();
 
         if (Grid::SliderFloat("Render Scale", &gfx.renderScale, 0.25f, 2.0f, "%.2f"))
             m_modified = true;
@@ -406,9 +432,12 @@ namespace SparkEditor
                 m_modified = true;
             }
 
-            const char* presetItems[] = {"Low", "Medium", "High", "Ultra", "Custom"};
-            if (Grid::Combo("Quality Preset", &r.qualityPreset, presetItems, 5))
-                m_modified = true;
+            Spark::Ui::PropertyLabel("Quality preset");
+            const int preset = Spark::GraphicsPresets::DetectPreset(EngineSettings::GetInstance());
+            const bool custom = preset == Spark::GraphicsPresets::Custom || preset != r.qualityPreset;
+            ImGui::TextUnformatted(custom ? "Custom" : Spark::GraphicsPresets::Tiers[preset].name);
+            ImGui::SameLine();
+            Spark::Ui::HelpMarker("Open Graphics to compare and apply presets.");
 
             if (Grid::Checkbox("Show FPS", &game.showFPS))
                 m_modified = true;
@@ -435,14 +464,14 @@ namespace SparkEditor
             {
                 const int sizes[] = {512, 1024, 2048, 4096, 8192};
                 r.maxTextureSize = sizes[texIdx];
-                m_modified = true;
+                MarkQualityEdited();
             }
             if (Grid::Checkbox("Anisotropic Filtering", &r.anisotropicFiltering))
-                m_modified = true;
+                MarkQualityEdited();
             if (r.anisotropicFiltering)
             {
                 if (Grid::SliderInt("Anisotropy Level", &r.anisotropyLevel, 1, 16))
-                    m_modified = true;
+                    MarkQualityEdited();
             }
         }
 
@@ -450,7 +479,7 @@ namespace SparkEditor
         {
             const ScopedPropertyGrid grid("Shadows & Lighting");
             if (Grid::Checkbox("Shadows", &r.shadows))
-                m_modified = true;
+                MarkQualityEdited();
             if (r.shadows)
             {
                 const char* shadowSizes[] = {"512", "1024", "2048", "4096"};
@@ -467,7 +496,7 @@ namespace SparkEditor
                 {
                     const int sizes[] = {512, 1024, 2048, 4096};
                     r.shadowMapSize = sizes[sIdx];
-                    m_modified = true;
+                    MarkQualityEdited();
                 }
                 if (Grid::SliderInt("Cascade Count", &r.cascadeCount, 1, 4))
                     m_modified = true;
@@ -478,11 +507,20 @@ namespace SparkEditor
         {
             const ScopedPropertyGrid grid("Effects Toggles");
             if (Grid::Checkbox("Bloom", &r.bloom))
-                m_modified = true;
+            {
+                EngineSettings::GetInstance().PostProcess().bloomEnabled = r.bloom;
+                MarkQualityEdited();
+            }
             if (Grid::Checkbox("SSAO", &r.ssao))
-                m_modified = true;
+            {
+                EngineSettings::GetInstance().SSAO().enabled = r.ssao;
+                MarkQualityEdited();
+            }
             if (Grid::Checkbox("TAA", &r.taa))
-                m_modified = true;
+            {
+                EngineSettings::GetInstance().TAA().enabled = r.taa;
+                MarkQualityEdited();
+            }
             if (Grid::Checkbox("Motion Blur", &r.motionBlur))
                 m_modified = true;
         }
@@ -555,7 +593,10 @@ namespace SparkEditor
         {
             const ScopedPropertyGrid grid("Bloom");
             if (Grid::Checkbox("Bloom Enabled", &pp.bloomEnabled))
-                m_modified = true;
+            {
+                EngineSettings::GetInstance().Rendering().bloom = pp.bloomEnabled;
+                MarkQualityEdited();
+            }
             if (pp.bloomEnabled)
             {
                 if (Grid::DragFloat("Threshold", &pp.bloomThreshold, 0.05f, 0.0f, 10.0f))
@@ -609,7 +650,10 @@ namespace SparkEditor
         {
             const ScopedPropertyGrid grid("SSAO");
             if (Grid::Checkbox("SSAO Enabled", &ssao.enabled))
-                m_modified = true;
+            {
+                EngineSettings::GetInstance().Rendering().ssao = ssao.enabled;
+                MarkQualityEdited();
+            }
             if (ssao.enabled)
             {
                 if (Grid::DragFloat("Radius##SSAO", &ssao.radius, 0.05f, 0.01f, 5.0f))
@@ -667,7 +711,10 @@ namespace SparkEditor
         {
             const ScopedPropertyGrid grid("Temporal Anti-Aliasing");
             if (Grid::Checkbox("TAA Enabled", &taa.enabled))
-                m_modified = true;
+            {
+                EngineSettings::GetInstance().Rendering().taa = taa.enabled;
+                MarkQualityEdited();
+            }
             if (taa.enabled)
             {
                 const char* qualItems[] = {"Low", "Medium", "High", "Ultra"};
@@ -1712,14 +1759,15 @@ namespace SparkEditor
             const ScopedPropertyGrid grid("Project");
             Spark::Ui::PropertyLabel("Engine");
             ImGui::TextUnformatted("SparkEngine");
-            Spark::Ui::PropertyLabel("Settings File");
-            Spark::Ui::MonoText("%s", EngineSettings::GetInstance().GetFilePath().c_str());
+            Spark::Ui::PropertyLabel("Per-user file");
+            const auto path = m_profile->Target().u8string();
+            Spark::Ui::TruncatedText(reinterpret_cast<const char*>(path.c_str()));
         }
         ImGui::Separator();
 
         ImGui::PushTextWrapPos(0.0f);
-        Spark::Ui::SecondaryText("Project settings are loaded from settings.ini at startup and saved on demand. "
-                                 "Changes made here take effect immediately for most subsystems.");
+        Spark::Ui::SecondaryText("Save writes your per-user settings.ini for subsequent game launches. "
+                                 "It leaves the packaged defaults and project files unchanged.");
         ImGui::PopTextWrapPos();
     }
 

@@ -536,7 +536,9 @@ HRESULT GraphicsEngine::CreateAdvancedRenderTargets()
         hdrDesc.MipLevels = 1;
         hdrDesc.ArraySize = 1;
         hdrDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-        hdrDesc.SampleDesc.Count = m_settings.msaaSamples;
+        // HDR and deferred targets share the single-sample depth surface.
+        // The lighting shaders read Texture2D, with no multisample resolve here.
+        hdrDesc.SampleDesc.Count = 1;
         hdrDesc.SampleDesc.Quality = 0;
         hdrDesc.Usage = D3D11_USAGE_DEFAULT;
         hdrDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
@@ -580,7 +582,7 @@ HRESULT GraphicsEngine::CreateAdvancedRenderTargets()
             gBufferDesc.MipLevels = 1;
             gBufferDesc.ArraySize = 1;
             gBufferDesc.Format = gBufferFormats[i];
-            gBufferDesc.SampleDesc.Count = m_settings.msaaSamples;
+            gBufferDesc.SampleDesc.Count = 1; // Match the DSV and CanResolveDeferredLighting().
             gBufferDesc.SampleDesc.Quality = 0;
             gBufferDesc.Usage = D3D11_USAGE_DEFAULT;
             gBufferDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;

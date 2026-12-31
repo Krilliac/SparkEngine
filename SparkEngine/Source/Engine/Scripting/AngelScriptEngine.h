@@ -661,6 +661,9 @@ class AngelScriptEngine
      */
     std::string GetModuleFilePath(const std::string& moduleName) const;
 
+    /// A file build must not discard a same-named module compiled from another source.
+    bool HasCompiledModuleForPlay(const std::string& name) const { return m_modules.contains(name); }
+
     /// Snapshot because a successful reload can replace module entries.
     std::unordered_map<std::string, std::string> FileModulesForPlay() const
     {

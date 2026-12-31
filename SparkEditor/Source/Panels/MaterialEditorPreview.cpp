@@ -9,6 +9,8 @@
  */
 
 #include "MaterialEditorPanel.h"
+#include "MaterialPreview.h"
+#include "MaterialPreviewTexture.h"
 #include "MaterialEditorMaterialParser.h"
 #include "../Core/EditorIcons.h"
 #include "Utils/LogMacros.h"
@@ -150,195 +152,118 @@ namespace SparkEditor
     // Preview
     // ========================================================================
 
+    namespace
+    {
+        // Reserve once for the whole mesh. ImGui may reset the base index during PrimReserve on 16-bit backends.
+        bool DrawPreviewMesh(ImDrawList& draw, const MaterialPreview::Mesh& mesh, ImVec2 origin, float radius)
+        {
+            if (mesh.indices.empty() || (sizeof(ImDrawIdx) == 2 && !(draw.Flags & ImDrawListFlags_AllowVtxOffset) &&
+                                         draw._VtxCurrentIdx + mesh.vertices.size() >= 65536))
+                return false;
+
+            const auto white = ImGui::GetFontTexUvWhitePixel();
+            const float alpha = ImGui::GetStyle().Alpha;
+            draw.PrimReserve(static_cast<int>(mesh.indices.size()), static_cast<int>(mesh.vertices.size()));
+            const auto base = draw._VtxCurrentIdx;
+            for (const auto index : mesh.indices)
+                draw.PrimWriteIdx(static_cast<ImDrawIdx>(base + index));
+            for (const auto& v : mesh.vertices)
+            {
+                const ImVec2 position(origin.x + v.x * radius, origin.y - v.y * radius);
+                draw.PrimWriteVtx(position, white, IM_COL32(v.r, v.g, v.b, static_cast<int>(v.a * alpha)));
+            }
+            return true;
+        }
+    } // namespace
+
     void MaterialEditorPanel::RenderPreview()
     {
-        MaterialDefinition* selected = GetSelectedMaterial();
-        if (selected == nullptr)
-        {
+        const auto* selected = GetSelectedMaterial();
+        if (!selected)
             return;
-        }
 
-        ImGui::Text(ICON_FA_EYE " Material Preview");
+        ImGui::TextUnformatted(ICON_FA_EYE " Material Preview");
         ImGui::Separator();
-
-        float previewSize = std::min(ImGui::GetContentRegionAvail().x, Spark::Ui::Px(280.0f));
-        ImVec2 previewRegion(previewSize, previewSize);
-
-        // Studio preview stage with subtle gradient backdrop and ground shadow ellipse
-        ImVec2 cursorPos = ImGui::GetCursorScreenPos();
-        ImDrawList* stageDraw = ImGui::GetWindowDrawList();
-        const float stageRounding = Spark::Ui::Px(6.0f);
-        stageDraw->AddRectFilled(cursorPos, ImVec2(cursorPos.x + previewRegion.x, cursorPos.y + previewRegion.y),
-                                 Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken), stageRounding);
-        stageDraw->AddRectFilledMultiColor(
-            cursorPos, ImVec2(cursorPos.x + previewRegion.x, cursorPos.y + previewRegion.y * 0.55f),
-            Spark::Ui::Col(Spark::Ui::Role::SurfaceRaised, 0.45f),
-            Spark::Ui::Col(Spark::Ui::Role::SurfaceRaised, 0.45f), Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.0f),
-            Spark::Ui::Col(Spark::Ui::Role::SurfaceSunken, 0.0f));
-        stageDraw->AddRect(cursorPos, ImVec2(cursorPos.x + previewRegion.x, cursorPos.y + previewRegion.y),
-                           Spark::Ui::Col(Spark::Ui::Role::BorderSubtle), stageRounding);
-
-        // CPU-side preview: draw a stylized sphere using material parameters
-        float centerX = cursorPos.x + previewRegion.x * 0.5f;
-        float centerY = cursorPos.y + previewRegion.y * 0.48f;
-        float radius = previewRegion.x * 0.34f;
-        stageDraw->AddEllipseFilled(ImVec2(centerX, centerY + radius * 1.04f), ImVec2(radius * 0.85f, radius * 0.18f),
-                                    Spark::Ui::Col(Spark::Ui::Role::ModalScrim, 0.55f), 0.0f, 32);
-
-        // Get material color from albedo parameter for visualization
-        float albedoR = 0.8f;
-        float albedoG = 0.8f;
-        float albedoB = 0.8f;
-        float metallic = 0.0f;
-        float roughness = 0.5f;
-
-        ShaderParameter* albedoParam = selected->FindParameter("albedoColor");
-        if (albedoParam != nullptr)
+        const float size = std::min(ImGui::GetContentRegionAvail().x, Spark::Ui::Px(280.0f));
+        if (size <= 0.0f)
+            return;
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##Turntable", ImVec2(size, size));
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
         {
-            albedoR = albedoParam->floatValues[0];
-            albedoG = albedoParam->floatValues[1];
-            albedoB = albedoParam->floatValues[2];
+            m_previewRotate = false;
+            const float turn = 2.0f * std::numbers::pi_v<float>;
+            m_previewYaw = std::fmod(m_previewYaw + turn * ImGui::GetIO().MouseDelta.x / size, turn);
         }
+        if (ImGui::IsItemHovered())
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
 
-        ShaderParameter* metallicParam = selected->FindParameter("metallic");
-        if (metallicParam != nullptr)
+        const auto* slot = MaterialPreview::AlbedoSlot(*selected);
+        const bool hasTexture = slot && !slot->texturePath.empty();
+        if (ImGui::IsItemVisible())
         {
-            metallic = metallicParam->floatValues[0];
-        }
+            if (hasTexture && selected->projectAssetsRoot == m_textureRoot)
+                MaterialPreview::RefreshAlbedo(m_previewAlbedo, m_textureRoot, slot->texturePath, ImGui::GetTime());
+            else
+                m_previewAlbedo = {};
 
-        ShaderParameter* roughnessParam = selected->FindParameter("roughness");
-        if (roughnessParam != nullptr)
-        {
-            roughness = roughnessParam->floatValues[0];
-        }
-
-        // Compute a simple lighting model for preview visualization
-        float rotAngle = m_previewTime * m_previewRotationSpeed * 0.0174533f; // deg to rad
-        float lightX = std::cos(rotAngle);
-        float lightY = -0.5f;
-        float lightZ = std::sin(rotAngle);
-        float lightLen = std::sqrt(lightX * lightX + lightY * lightY + lightZ * lightZ);
-        lightX /= lightLen;
-        lightY /= lightLen;
-        lightZ /= lightLen;
-
-        auto* drawList = ImGui::GetWindowDrawList();
-
-        if (m_previewShape == PreviewShape::Sphere)
-        {
-            // Smoother 64-ring studio PBR sphere with warm key light, cool sky rim, and crisp specular lobe
-            int steps = 64;
-            for (int i = steps; i >= 0; --i)
+            MaterialPreview::BuildMesh(m_previewMesh, *selected, m_previewShape, m_previewLighting, m_previewYaw,
+                                       &m_previewAlbedo.image);
+            using Spark::Ui::Col;
+            using Spark::Ui::Role;
+            auto& draw = *ImGui::GetWindowDrawList();
+            const ImVec2 end(start.x + size, start.y + size);
+            const float rounding = Spark::Ui::Px(6.0f);
+            draw.AddRectFilled(start, end, Col(Role::SurfaceSunken), rounding);
+            draw.AddRectFilledMultiColor(start, ImVec2(end.x, start.y + size * 0.55f), Col(Role::SurfaceRaised, 0.45f),
+                                         Col(Role::SurfaceRaised, 0.45f), Col(Role::SurfaceSunken, 0.0f),
+                                         Col(Role::SurfaceSunken, 0.0f));
+            draw.AddRect(start, end, Col(Role::BorderSubtle), rounding);
+            const ImVec2 center(start.x + size * 0.5f, start.y + size * 0.47f);
+            const float radius = size * 0.36f;
+            const float ground = m_previewShape == MaterialPreview::Shape::Plane ? 0.8f : 1.0f;
+            const float opacity = m_previewMesh.vertices.empty() ? 0.0f : m_previewMesh.vertices.front().a / 255.0f;
+            if (selected->renderState.castShadows && m_previewLighting != MaterialPreview::Lighting::Unlit)
             {
-                float t = static_cast<float>(i) / static_cast<float>(steps);
-                float r = radius * t;
-
-                float nz = std::sqrt(std::max(0.0f, 1.0f - t * t));
-                float ndotl = std::max(0.0f, nz * (-lightY) + t * lightX * 0.55f);
-
-                float fresnel = std::pow(1.0f - nz, 3.2f) * (0.25f + 0.75f * metallic);
-                float specPower = (1.0f - roughness) * 72.0f + 2.0f;
-                float specular = std::pow(std::max(0.0f, ndotl), specPower) * (1.0f - roughness * 0.85f);
-
-                float ambient = 0.18f;
-                float diffuse = ndotl * (0.76f * (1.0f - metallic * 0.55f));
-                float finalR = std::clamp(albedoR * (ambient + diffuse) + specular + fresnel * 0.24f, 0.0f, 1.0f);
-                float finalG = std::clamp(albedoG * (ambient + diffuse) + specular + fresnel * 0.30f, 0.0f, 1.0f);
-                float finalB = std::clamp(albedoB * (ambient + diffuse) + specular + fresnel * 0.42f, 0.0f, 1.0f);
-
-                ImU32 color = IM_COL32(static_cast<int>(finalR * 255.0f), static_cast<int>(finalG * 255.0f),
-                                       static_cast<int>(finalB * 255.0f), 255);
-                // Offset inner rings slightly toward key light for convincing 3D spherical highlight
-                const float highlightShift = (1.0f - t) * radius * 0.16f;
-                drawList->AddCircleFilled(
-                    ImVec2(centerX + lightX * highlightShift, centerY + lightY * highlightShift * 0.65f), r, color, 64);
+                for (int layer = 1; layer <= 8; ++layer)
+                {
+                    const float spread = static_cast<float>(layer) / 8.0f;
+                    draw.AddEllipseFilled(ImVec2(center.x, center.y + ground * radius),
+                                          ImVec2(radius * (0.42f + spread * 0.5f), radius * (0.04f + spread * 0.14f)),
+                                          Col(Role::ModalScrim, 0.11f * opacity), 0.0f, 48);
+                }
             }
+            if (!DrawPreviewMesh(draw, m_previewMesh, center, radius))
+                Spark::Ui::StatusText(Spark::Ui::Status::Warning, "Preview unavailable");
         }
-        else if (m_previewShape == PreviewShape::Cube)
+
+        ImGui::Spacing();
+        const auto pbr = ExtractPbrParameters(*selected);
+        Spark::Ui::KeyValue("Metallic", "%.2f", static_cast<double>(pbr.metallic));
+        Spark::Ui::KeyValue("Roughness", "%.2f", static_cast<double>(pbr.roughness));
+        if (hasTexture && !m_previewAlbedo.image.Valid())
         {
-            // Draw a simplified cube face
-            float halfSize = radius * 0.75f;
-            float ambient = 0.15f;
-            float diffuse = 0.7f;
-            float specular = (1.0f - roughness) * 0.3f;
-            float finalR = std::clamp(albedoR * (ambient + diffuse) + specular, 0.0f, 1.0f);
-            float finalG = std::clamp(albedoG * (ambient + diffuse) + specular, 0.0f, 1.0f);
-            float finalB = std::clamp(albedoB * (ambient + diffuse) + specular, 0.0f, 1.0f);
-
-            ImU32 faceColor = IM_COL32(static_cast<int>(finalR * 255.0f), static_cast<int>(finalG * 255.0f),
-                                       static_cast<int>(finalB * 255.0f), 255);
-
-            // Front face
-            drawList->AddRectFilled(ImVec2(centerX - halfSize, centerY - halfSize),
-                                    ImVec2(centerX + halfSize, centerY + halfSize), faceColor);
-
-            // Top face (darker)
-            float topShade = 0.7f;
-            ImU32 topColor =
-                IM_COL32(static_cast<int>(finalR * topShade * 255.0f), static_cast<int>(finalG * topShade * 255.0f),
-                         static_cast<int>(finalB * topShade * 255.0f), 255);
-            float offset = halfSize * 0.4f;
-            ImVec2 topPoly[4] = {
-                ImVec2(centerX - halfSize, centerY - halfSize),
-                ImVec2(centerX - halfSize + offset, centerY - halfSize - offset),
-                ImVec2(centerX + halfSize + offset, centerY - halfSize - offset),
-                ImVec2(centerX + halfSize, centerY - halfSize),
-            };
-            drawList->AddConvexPolyFilled(topPoly, 4, topColor);
-
-            // Right face (darker)
-            float rightShade = 0.5f;
-            ImU32 rightColor =
-                IM_COL32(static_cast<int>(finalR * rightShade * 255.0f), static_cast<int>(finalG * rightShade * 255.0f),
-                         static_cast<int>(finalB * rightShade * 255.0f), 255);
-            ImVec2 rightPoly[4] = {
-                ImVec2(centerX + halfSize, centerY - halfSize),
-                ImVec2(centerX + halfSize + offset, centerY - halfSize - offset),
-                ImVec2(centerX + halfSize + offset, centerY + halfSize - offset),
-                ImVec2(centerX + halfSize, centerY + halfSize),
-            };
-            drawList->AddConvexPolyFilled(rightPoly, 4, rightColor);
-
-            // Outline
-            drawList->AddRect(ImVec2(centerX - halfSize, centerY - halfSize),
-                              ImVec2(centerX + halfSize, centerY + halfSize),
-                              Spark::Ui::Col(Spark::Ui::Role::BorderStrong));
+            Spark::Ui::StatusText(Spark::Ui::Status::Warning, "Albedo unavailable");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip(
+                    "Using base color. Preview requires an image in this project up to 8 MiB and 2048 x 2048.");
         }
         else
         {
-            // Plane / Cylinder / Custom - draw a simple flat quad with material color
-            float halfSize = radius * 0.8f;
-            float ambient = 0.2f;
-            float diffuse = 0.6f;
-            float finalR = std::clamp(albedoR * (ambient + diffuse), 0.0f, 1.0f);
-            float finalG = std::clamp(albedoG * (ambient + diffuse), 0.0f, 1.0f);
-            float finalB = std::clamp(albedoB * (ambient + diffuse), 0.0f, 1.0f);
-
-            ImU32 planeColor = IM_COL32(static_cast<int>(finalR * 255.0f), static_cast<int>(finalG * 255.0f),
-                                        static_cast<int>(finalB * 255.0f), 255);
-            drawList->AddRectFilled(ImVec2(centerX - halfSize, centerY - halfSize * 0.5f),
-                                    ImVec2(centerX + halfSize, centerY + halfSize * 0.5f), planeColor);
-            drawList->AddRect(ImVec2(centerX - halfSize, centerY - halfSize * 0.5f),
-                              ImVec2(centerX + halfSize, centerY + halfSize * 0.5f),
-                              Spark::Ui::Col(Spark::Ui::Role::BorderStrong));
+            Spark::Ui::SecondaryText("%s", hasTexture ? "CPU preview with albedo" : "CPU preview");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("PBR values and albedo only. Custom shaders and other maps are not evaluated.");
         }
 
-        // Advance cursor past the preview region
-        ImGui::Dummy(previewRegion);
-        ImGui::Spacing();
 
-        // Compact PBR surface summary card beneath the live sphere
-        const char* shapeNames[] = {"Sphere", "Cube", "Plane", "Cylinder", "Custom"};
-        const char* lightingNames[] = {"Default", "Scene Lights", "IBL Only", "Unlit"};
-        Spark::Ui::KeyValue("Metallic:", "%.2f", static_cast<double>(metallic));
-        Spark::Ui::KeyValue("Roughness:", "%.2f", static_cast<double>(roughness));
-        Spark::Ui::SecondaryText("%s · %s", shapeNames[static_cast<int>(m_previewShape)],
-                                 lightingNames[static_cast<int>(m_previewLighting)]);
-
-        ImGui::Spacing();
-        const float speedTrackW = std::max(Spark::Ui::Em(4.0f), ImGui::GetContentRegionAvail().x - Spark::Ui::Em(5.2f));
-        Spark::Ui::SliderWithValue("##PreviewRotSpeed", &m_previewRotationSpeed, 0.0f, 180.0f, "%.0f deg/s",
-                                   speedTrackW, "Preview turntable speed");
+        if (Spark::Ui::ReduceMotion())
+            Spark::Ui::SecondaryText("Drag to rotate");
+        else
+        {
+            const float width = std::max(Spark::Ui::Em(4.0f), ImGui::GetContentRegionAvail().x - Spark::Ui::Em(5.2f));
+            Spark::Ui::SliderWithValue("##PreviewRotSpeed", &m_previewRotationSpeed, 0.0f, 180.0f, "%.0f deg/s", width,
+                                       "Preview turntable speed");
+        }
     }
 
     // ========================================================================

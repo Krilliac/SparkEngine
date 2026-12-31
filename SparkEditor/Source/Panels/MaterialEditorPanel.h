@@ -6,12 +6,13 @@
  *
  * Provides a node-graph-style material editor for creating and editing PBR
  * materials. Supports editing shader parameters, texture slot assignment,
- * render-state configuration, and live preview with the scene's lighting.
+ * render-state configuration, and a CPU preview with selectable lighting.
  */
 
 #pragma once
 
 #include "../Core/EditorPanel.h"
+#include "MaterialPreviewTypes.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -139,6 +140,7 @@ namespace SparkEditor
         MaterialRenderState renderState;
 
         std::filesystem::file_time_type diskStamp{};
+        std::uint64_t diskFingerprint = 0;
         bool isModified = false;
         bool isBuiltIn = false; ///< Engine default material (read-only)
         bool pendingFirstSave = false; ///< Newly authored files must never replace another author's file.
@@ -185,7 +187,7 @@ namespace SparkEditor
      * - Tiling, offset, and sampling controls per texture
      * - Render state editing (blend mode, cull mode, depth, shadows)
      * - Shader selection and parameter auto-discovery
-     * - Live preview sphere/cube with scene lighting
+     * - Live shaded primitive preview with selectable lighting
      * - Material comparison (side-by-side)
      * - Material instancing (create variants from a base)
      * - Undo/redo support via command pattern
@@ -207,6 +209,7 @@ namespace SparkEditor
         void SetTextureRoot(const std::string& assets)
         {
             m_textureRoot = assets;
+            m_previewAlbedo = {};
             m_textureHealth.clear();
             m_materialError.clear();
         }
@@ -282,27 +285,11 @@ namespace SparkEditor
         std::string m_materialError;
         bool m_showPreview = true;
         bool m_showRenderState = false;
-        float m_previewTime = 0.0f;
-
-        enum class PreviewShape
-        {
-            Sphere,
-            Cube,
-            Plane,
-            Cylinder,
-            Custom
-        };
-        PreviewShape m_previewShape = PreviewShape::Sphere;
-
-        enum class PreviewLighting
-        {
-            Default,
-            SceneLights,
-            IBLOnly,
-            Unlit
-        };
-        PreviewLighting m_previewLighting = PreviewLighting::Default;
-
+        float m_previewYaw = 0.0f;
+        MaterialPreview::Shape m_previewShape = MaterialPreview::Shape::Sphere;
+        MaterialPreview::Lighting m_previewLighting = MaterialPreview::Lighting::Studio;
+        MaterialPreview::Mesh m_previewMesh;
+        MaterialPreview::AlbedoCache m_previewAlbedo;
         bool m_previewRotate = true;
         float m_previewRotationSpeed = 30.0f; ///< Degrees per second
     };

@@ -115,16 +115,8 @@ namespace SparkEditor
         bool RenderWorldToTexture(int width, int height);
 #endif
 
-        // Resolution presets
-        enum class Resolution
-        {
-            Free,
-            R1920x1080,
-            R1280x720,
-            R2560x1440,
-            R3840x2160
-        };
-        Resolution m_resolution = Resolution::Free;
+        int m_resolution = 0;
+        bool m_safeFrame = false;
         bool m_lockAspectRatio = true;
         float m_aspectRatio = 16.0f / 9.0f;
 

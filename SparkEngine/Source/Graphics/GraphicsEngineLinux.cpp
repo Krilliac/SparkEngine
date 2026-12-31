@@ -8,6 +8,7 @@
  * GraphicsEngineLinuxRenderTargets.cpp. Windows counterpart lives in
  * GraphicsEngineWindows.cpp.
  */
+#include "Core/GraphicsPresets.h"
 #include "../Core/Platform.h"
 #ifndef SPARK_PLATFORM_WINDOWS
 
@@ -70,6 +71,8 @@ GraphicsEngine::~GraphicsEngine()
 HRESULT GraphicsEngine::Initialize(Spark::NativeWindowHandle hWnd)
 {
     m_hwnd = hWnd;
+    if (hWnd && !EngineSettings::GetInstance().GetFilePath().empty())
+        Spark::GraphicsPresets::SeedStartupResources(EngineSettings::GetInstance(), m_settings);
 
     m_width = 1280;
     m_height = 720;

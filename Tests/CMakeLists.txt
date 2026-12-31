@@ -3260,7 +3260,7 @@ if(WIN32)
     # Focused production deferred resolve regressions; no golden baseline dependency.
     add_test(NAME D3D11DeferredResolve COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
     set_tests_properties(D3D11DeferredResolve PROPERTIES
-        ENVIRONMENT "SPARK_TEST_FILE=TestRHI210D3D11DeferredResolveReal.cpp;SPARK_TEST_EXPECT_COUNT=3"
+        ENVIRONMENT "SPARK_TEST_FILE=TestRHI210D3D11DeferredResolveReal.cpp;SPARK_TEST_EXPECT_COUNT=4"
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:SparkTests>"
         LABELS "d3d11;d3d11-validation;d3d11-debug-layer"
         RUN_SERIAL TRUE

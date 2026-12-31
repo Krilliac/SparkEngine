@@ -135,6 +135,57 @@ namespace SparkEditor
         return true;
     }
 
+    void PerformanceProfiler::SyncPlayPacing(const std::filesystem::path& session)
+    {
+        namespace fs = std::filesystem;
+        if (m_gameSession != session)
+        {
+            m_gameSession = session;
+            m_gameSample = {};
+            m_gameWatchError.clear();
+            m_gameWatching = false;
+        }
+        if (session.empty() || Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(session))
+            return;
+        std::error_code ec;
+        const auto control = session / "Pacing.enabled";
+        const bool requested = IsVisible() && IsProfiling();
+        if (m_gameWatching != requested)
+        {
+            if (requested)
+            {
+                if (!Spark::SaveFileDurability::PublishFileAtomically(control, "1", ec))
+                {
+                    m_gameWatchError = "Could not start sampling. " + ec.message();
+                    return;
+                }
+            }
+            else
+            {
+                fs::remove(control, ec);
+                if (ec)
+                {
+                    m_gameWatchError = "Could not stop sampling. " + ec.message();
+                    return;
+                }
+            }
+            m_gameWatchError.clear();
+            m_gameWatching = requested;
+            m_gameSample.count = 0;
+        }
+        const auto report = session / "Pacing.status";
+        if (!requested || !fs::is_regular_file(report, ec) || fs::file_size(report, ec) > 512 ||
+            Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(report))
+            return;
+        std::ifstream stream(report);
+        Spark::Templates::PlayPacingSample next;
+        if (next.Read(stream) && next.sequence > m_gameSample.sequence)
+        {
+            m_gameSample = next;
+            m_gameSampleTime = std::chrono::steady_clock::now();
+        }
+    }
+
     void PerformanceProfiler::Update(float deltaTime)
     {
         if (!m_isProfiling)
@@ -181,6 +232,38 @@ namespace SparkEditor
             // Tab bar for different views
             if (ImGui::BeginTabBar("ProfilerTabs"))
             {
+                if (ImGui::BeginTabItem("F5 game"))
+                {
+                    ImGui::TextWrapped("Time between game updates, including frame limiting and display waits. "
+                                       "The other tabs measure the editor.");
+                    if (!m_gameWatchError.empty())
+                        ImGui::TextWrapped("%s", m_gameWatchError.c_str());
+                    else if (m_gameSession.empty())
+                        Spark::Ui::SecondaryText("Press F5 to start a game from this project.");
+                    else if (!m_gameWatching)
+                        Spark::Ui::SecondaryText("Start profiling to collect game frame times.");
+                    else if (!m_gameSample.count)
+                        Spark::Ui::SecondaryText("Waiting for game updates.");
+                    else if (std::chrono::steady_clock::now() - m_gameSampleTime > std::chrono::seconds(3))
+                        Spark::Ui::SecondaryText("No recent game updates. Check whether the game is paused.");
+                    else
+                    {
+                        const char* labels[] = {"30 FPS", "60 FPS", "90 FPS", "120 FPS", "144 FPS"};
+                        constexpr unsigned targets[] = {30, 60, 90, 120, 144};
+                        ImGui::SetNextItemWidth(Spark::Ui::Em(8));
+                        ImGui::Combo("Target", &m_frameTarget, labels, IM_ARRAYSIZE(labels));
+                        const auto target = targets[m_frameTarget];
+                        Spark::Ui::KeyValue("Budget", "%.2f ms", 1000.0 / target);
+                        Spark::Ui::KeyValue("Average", "%.1f updates/s over %u samples",
+                                            1000.0 / m_gameSample.average, m_gameSample.count);
+                        Spark::Ui::KeyValue("Median", "%.2f ms", m_gameSample.median);
+                        Spark::Ui::KeyValue("95th percentile", "%.2f ms", m_gameSample.p95);
+                        Spark::Ui::KeyValue("99th percentile", "%.2f ms", m_gameSample.p99);
+                        Spark::Ui::KeyValue("Longest", "%.2f ms", m_gameSample.longest);
+                        ImGui::TextWrapped("%s", m_gameSample.Recommendation(target));
+                    }
+                    ImGui::EndTabItem();
+                }
                 if (m_showOverview && ImGui::BeginTabItem("Overview"))
                 {
                     RenderOverviewPanel();

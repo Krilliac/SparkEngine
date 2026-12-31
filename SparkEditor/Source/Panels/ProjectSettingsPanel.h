@@ -1,28 +1,30 @@
 /**
  * @file ProjectSettingsPanel.h
- * @brief Project-wide settings editor panel for the Spark Engine Editor
+ * @brief Per-user runtime settings and graphics preset editor
  */
 
 #pragma once
 
 #include "../Core/EditorPanel.h"
-#include <string>
+#include <memory>
 
 namespace SparkEditor
 {
+    class GraphicsPresetPreview;
+    class GraphicsPresetProfile;
 
     /**
      * @brief Panel for editing engine and project settings via tabbed UI
      *
      * Wraps the engine's EngineSettings singleton, exposing all settings
      * categories (Graphics, Audio, Physics, AI, Gameplay, etc.) as
-     * editable tabs with live preview and save/load support.
+     * editable tabs with explicit per-user save and reload.
      */
     class ProjectSettingsPanel : public EditorPanel
     {
       public:
         ProjectSettingsPanel();
-        ~ProjectSettingsPanel() override = default;
+        ~ProjectSettingsPanel() override;
 
         bool Initialize() override;
         void Update(float deltaTime) override;
@@ -31,6 +33,7 @@ namespace SparkEditor
 
       private:
         void RenderToolbar();
+        void MarkQualityEdited();
         void RenderGraphicsTab();
         void RenderRenderingTab();
         void RenderPostProcessingTab();
@@ -56,9 +59,9 @@ namespace SparkEditor
         void RenderOnlineServicesTab();
         void RenderProjectInfoTab();
 
-        int m_activeTab = 0;
+        std::unique_ptr<GraphicsPresetProfile> m_profile;
+        std::unique_ptr<GraphicsPresetPreview> m_preview;
         bool m_modified = false;
-        std::string m_saveError; ///< Non-empty when the last Save() attempt failed.
     };
 
 } // namespace SparkEditor

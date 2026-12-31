@@ -84,9 +84,9 @@ namespace SparkEditor
             NotifyStateChange();
         }
 
+        m_isFocused = result && visible && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         if (result)
         {
-            m_isFocused = ImGui::IsWindowFocused();
 
             // Update position and size
             ImVec2 pos = ImGui::GetWindowPos();

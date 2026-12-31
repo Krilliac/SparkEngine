@@ -92,6 +92,8 @@ namespace SparkEditor
                 RefreshAssets();
             else if (m_previewStamp != stamp)
             {
+                m_assetHealth.insert_or_assign(m_selectedAsset, AssetBrowserDetail::InspectAssetHealth(
+                    PathFromUtf8(m_projectPath), PathFromUtf8(m_selectedAsset)));
                 m_previewStamp = stamp;
                 m_preview = {};
             }

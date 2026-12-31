@@ -8,6 +8,7 @@
 #include "Utils/SaveFileDurability.h"
 #include "MaterialEditorMaterialParser.h"
 #include "Utils/FileUtils.h"
+#include "Utils/HashFNV1a.h"
 #include "Utils/LogMacros.h"
 
 #include <algorithm>
@@ -146,6 +147,7 @@ namespace SparkEditor
             SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Material Editor: invalid material '%s'", materialPath.c_str());
             return;
         }
+        material.diskFingerprint = Spark::FNV1a64(std::string_view(contents));
         material.diskStamp = std::filesystem::last_write_time(path, error);
         material.projectAssetsRoot = m_textureRoot;
         m_materials.push_back(std::move(material));
@@ -195,6 +197,7 @@ namespace SparkEditor
             m_materialError = "Material is invalid or still being written. Keeping the last valid preview.";
             return false;
         }
+        next.diskFingerprint = Spark::FNV1a64(std::string_view(text));
         next.diskStamp = stamp;
         next.projectAssetsRoot = m_textureRoot;
         *current = std::move(next);
@@ -335,7 +338,19 @@ namespace SparkEditor
         if (!selected->pendingFirstSave)
         {
             std::error_code check;
-            if (std::filesystem::last_write_time(materialPath, check) != selected->diskStamp || check)
+            // Some external tools preserve timestamps. Check the authored bytes as
+            // well before an explicit save, even if the background poll saw no edit.
+            const auto size = std::filesystem::file_size(materialPath, check);
+            bool matches = !check && size <= kMaxMaterialTextBytes;
+            if (matches)
+            {
+                std::ifstream input(materialPath, std::ios::binary);
+                std::string bytes(static_cast<std::size_t>(size), '\0');
+                matches = input.read(bytes.data(), static_cast<std::streamsize>(size)) &&
+                          input.peek() == std::char_traits<char>::eof() && !input.bad() &&
+                          Spark::FNV1a64(std::string_view(bytes)) == selected->diskFingerprint;
+            }
+            if (!matches || std::filesystem::last_write_time(materialPath, check) != selected->diskStamp || check)
             {
                 m_materialError = "File changed outside Spark. Duplicate your edits before reopening the file.";
                 return false;
@@ -363,6 +378,7 @@ namespace SparkEditor
 
         m_materialError.clear();
         std::error_code stampError;
+        selected->diskFingerprint = Spark::FNV1a64(std::string_view(serialized));
         selected->diskStamp = std::filesystem::last_write_time(materialPath, stampError);
         selected->isModified = false;
         SetModified(HasUnsavedChanges());

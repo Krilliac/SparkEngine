@@ -580,7 +580,9 @@ namespace SparkEditor
         void RenderLayoutDialogs();
         void RenderStartPage();
         void StartFirstPlayGuide();
-        void RenderFirstPlayGuide();
+        void RenderFirstPlayGuide(float sceneLeft, float sceneTop);
+        bool m_showPanelHelp = false;
+        std::string m_helpPanel;
         void RenderDroppedAssets();
         std::vector<std::string> m_pendingDrops;
         std::string m_dropProject;

@@ -5,6 +5,8 @@
 #ifdef _WIN32
 #include "RHI210D3D11EngineFixture.h"
 #include "Game/CubeObject.h"
+#include "Core/GraphicsPresets.h"
+#include <filesystem>
 #include "Graphics/LightingSystem.h"
 
 using namespace DirectX;
@@ -50,10 +52,12 @@ namespace
         XMMATRIX projection =
             XMMatrixPerspectiveFovLH(XMConvertToRadians(60.0f), float(kWidth) / kHeight, 0.1f, 100.0f);
 
-        ResolveScene()
+        explicit ResolveScene(int preset = -1)
         {
             ASSERT_TRUE(warp.Ready());
             auto& engine = warp.Engine();
+            if (preset >= 0)
+                engine.SetQualityPreset(static_cast<QualityPreset>(preset));
             engine.SetRenderingPipeline(RenderingPipeline::Deferred);
             ASSERT_TRUE(SUCCEEDED(cube.Initialize(engine.GetDevice(), engine.GetContext())));
             ASSERT_TRUE(engine.GetLightingSystem() != nullptr);
@@ -146,6 +150,28 @@ TEST(D3D11DeferredResolve_ZeroLightsUsesCurrentSky)
         EXPECT_EQ(dark.At(2, 2)[channel], ambient.At(2, 2)[channel]);
     sky.skyIntensity = 0.0f;
     EXPECT_LE(RHI210::MeanAbsoluteDifference(dark, scene.Capture()), 0.01);
+}
+
+TEST(D3D11DeferredResolve_SavedUltraUsesSingleSampleLighting)
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("SparkUltra-" + std::to_string(GetCurrentProcessId()));
+    ASSERT_TRUE(fs::create_directory(dir));
+    const auto file = dir / "settings.ini";
+    auto settings = EngineSettings::GetInstance();
+    ASSERT_TRUE(Spark::GraphicsPresets::ApplyPreset(settings, 3));
+    ASSERT_TRUE(settings.SaveAs(file.string()));
+    settings.ResetToDefaults();
+    ASSERT_TRUE(settings.Load(file.string()));
+    ASSERT_TRUE(fs::remove(file));
+    ASSERT_TRUE(fs::remove(dir));
+    const int tier = Spark::GraphicsPresets::DetectPreset(settings);
+    ASSERT_EQ(tier, 3);
+    ASSERT_EQ(settings.Rendering().qualityPreset, tier);
+    ResolveScene scene(tier);
+    const auto dark = scene.Capture();
+    RHI210DeferredResolveAccess::Material(scene.warp.Engine(), 0.25f);
+    EXPECT_GT(RHI210::MeanAbsoluteDifference(dark, scene.Capture()), 0.5);
 }
 
 TEST(D3D11DeferredResolve_MaterialEmissiveChangesUnlitPixels)

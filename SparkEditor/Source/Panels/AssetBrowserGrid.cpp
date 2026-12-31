@@ -261,10 +261,13 @@ namespace SparkEditor
             }
 
             // Limit the two scrolling panes so their children do not consume the details region.
-            const float detailsHeight =
-                std::min(ImGui::GetContentRegionAvail().y * 0.45f,
-                         ImGui::GetTextLineHeightWithSpacing() * (m_selectedAsset.empty() ? 1.5f : 5.0f) +
-                             ImGui::GetStyle().WindowPadding.y * 2.0f);
+            const bool showDetails = !m_selectedAsset.empty() ||
+                                     ImGui::GetContentRegionAvail().y >= ImGui::GetTextLineHeightWithSpacing() * 13.f;
+            const float detailsHeight = showDetails
+                ? std::min(ImGui::GetContentRegionAvail().y * 0.45f,
+                           ImGui::GetTextLineHeightWithSpacing() * (m_selectedAsset.empty() ? 1.5f : 5.0f) +
+                               ImGui::GetStyle().WindowPadding.y * 2.0f)
+                : 0.f;
             ImGui::BeginChild("AssetBrowserBody", ImVec2(0.0f, -detailsHeight));
             if (ImGui::BeginTable("AssetBrowserTable", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV))
             {
@@ -285,8 +288,11 @@ namespace SparkEditor
             }
             ImGui::EndChild();
 
-            ImGui::Separator();
-            RenderAssetDetails();
+            if (showDetails)
+            {
+                ImGui::Separator();
+                RenderAssetDetails();
+            }
         }
         EndPanel();
     }

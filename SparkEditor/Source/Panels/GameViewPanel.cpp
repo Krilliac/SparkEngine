@@ -6,6 +6,7 @@
  */
 
 #include "GameViewPanel.h"
+#include "DevicePreview.h"
 #include "../Core/EditorIcons.h"
 #include "../Core/EditorFonts.h"
 #include "../Core/ProjectManager.h"
@@ -622,23 +623,30 @@ namespace SparkEditor
         if (!Spark::Ui::BeginPanelToolbar("##GameViewToolbar"))
             return;
 
-        const char* resLabels[] = {"Free", "1920x1080", "1280x720", "2560x1440", "3840x2160"};
-        // Wide enough for the longest resolution label plus the combo arrow.
-        ImGui::SetNextItemWidth(ImGui::CalcTextSize("3840x2160").x + ImGui::GetFrameHeight() +
-                                ImGui::GetStyle().FramePadding.x * 2.0f);
-        int resIdx = (int)m_resolution;
-        if (ImGui::Combo("##Resolution", &resIdx, resLabels, IM_ARRAYSIZE(resLabels)))
+        ImGui::SetNextItemWidth(Spark::Ui::Em(11.f));
+        if (ImGui::BeginCombo("##Resolution", kDevicePreviews[m_resolution].name))
         {
-            m_resolution = (Resolution)resIdx;
-            SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "Game View resolution changed to: %s", resLabels[resIdx]);
+            for (int i = 0; i < IM_ARRAYSIZE(kDevicePreviews); ++i)
+            {
+                const auto& profile = kDevicePreviews[i];
+                if (ImGui::Selectable(profile.name, i == m_resolution))
+                    m_resolution = i;
+                if (ImGui::IsItemHovered() && i)
+                    ImGui::SetTooltip("%d x %d, scaled to fit the panel", profile.width, profile.height);
+            }
+            ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Output Resolution");
-
+            ImGui::SetTooltip("Preview framing only. Device performance is not simulated.");
         ImGui::SameLine();
-        ImGui::Checkbox("Lock AR", &m_lockAspectRatio);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Lock Aspect Ratio (16:9)");
+        if (!m_resolution)
+            ImGui::Checkbox("Lock AR", &m_lockAspectRatio);
+        else
+        {
+            ImGui::Checkbox("Safe area", &m_safeFrame);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Approximate margin for controls, display cutouts and system bars.");
+        }
 
         if (m_fpsHUDPreviewAvailable)
         {
@@ -700,54 +708,15 @@ namespace SparkEditor
         {
             return available;
         }
-        float targetW = available.x;
-        float targetH = available.y;
-
-        switch (m_resolution)
+        if (m_resolution)
         {
-        case Resolution::R1920x1080:
-            targetW = 1920.0f;
-            targetH = 1080.0f;
-            break;
-        case Resolution::R1280x720:
-            targetW = 1280.0f;
-            targetH = 720.0f;
-            break;
-        case Resolution::R2560x1440:
-            targetW = 2560.0f;
-            targetH = 1440.0f;
-            break;
-        case Resolution::R3840x2160:
-            targetW = 3840.0f;
-            targetH = 2160.0f;
-            break;
-        case Resolution::Free:
-        default:
-            if (m_lockAspectRatio)
-            {
-                float availAR = available.x / available.y;
-                if (availAR > m_aspectRatio)
-                {
-                    targetW = available.y * m_aspectRatio;
-                    targetH = available.y;
-                }
-                else
-                {
-                    targetW = available.x;
-                    targetH = available.x / m_aspectRatio;
-                }
-            }
-            return ImVec2(targetW, targetH);
+            const auto size = kDevicePreviews[m_resolution].Fit(available.x, available.y);
+            return ImVec2(size[0], size[1]);
         }
-
-        // For fixed resolutions, scale down to fit available space
-        float scaleX = available.x / targetW;
-        float scaleY = available.y / targetH;
-        float scale = std::min(scaleX, scaleY);
-        if (scale > 1.0f)
-            scale = 1.0f;
-
-        return ImVec2(targetW * scale, targetH * scale);
+        if (!m_lockAspectRatio)
+            return available;
+        return ImVec2(std::min(available.x, available.y * m_aspectRatio),
+                      std::min(available.y, available.x / m_aspectRatio));
     }
 
     void GameViewPanel::HandleInput(float deltaTime)
@@ -972,10 +941,9 @@ namespace SparkEditor
                 drawPill(camChip, Spark::Ui::Role::WarningText, false);
             }
 
-            static constexpr const char* kResNames[] = {"Free", "1080p", "720p", "1440p", "4K UHD"};
-            char resChip[64] = {};
-            std::snprintf(resChip, sizeof(resChip), "%s%s  (%dx%d)", kResNames[static_cast<int>(m_resolution)],
-                          m_lockAspectRatio ? " · 16:9" : "", static_cast<int>(viewportSize.x),
+            char resChip[96] = {};
+            std::snprintf(resChip, sizeof(resChip), "%s%s  (%dx%d)", kDevicePreviews[m_resolution].name,
+                          !m_resolution && m_lockAspectRatio ? " 16:9" : "", static_cast<int>(viewportSize.x),
                           static_cast<int>(viewportSize.y));
             drawPill(resChip, Spark::Ui::Role::TextSecondary, false);
 
@@ -1108,6 +1076,7 @@ namespace SparkEditor
             drawList->PopClipRect();
         }
 
+        drawList->PushClipRect(pos, ImVec2(pos.x + viewportSize.x, pos.y + viewportSize.y), true);
         RenderViewportChrome(pos, viewportSize, hasActiveCamera, activeCameraFov);
 
         // Studio status pill overlay — preserves verified non-gameplay disclosure copy with crisp legibility
@@ -1117,7 +1086,7 @@ namespace SparkEditor
                                 : m_fpsHUDPreviewAvailable ? ICON_FA_GAMEPAD "  Click for simulated HUD input"
                                                            : ICON_FA_GAMEPAD "  Scene preview active";
             const char* subHint = ShouldShowInputCaptureHint() ? "Click the viewport to capture input"
-                                  : (!m_isPlaying)             ? "Use Play Control (F5) > Launch Game for live runtime"
+                                  : (!m_isPlaying)             ? "Press F5 to play"
                                                                : nullptr;
 
             const ImVec2 labelSize = ImGui::CalcTextSize(label);
@@ -1177,7 +1146,17 @@ namespace SparkEditor
             RenderFPSHUD(pos, viewportSize);
         }
 
-        // Advance cursor — use full available area so the panel occupies space properly
+        if (m_resolution && m_safeFrame)
+        {
+            const auto& device = kDevicePreviews[m_resolution];
+            const float dx = device.safeX * viewportSize.x, dy = device.safeY * viewportSize.y;
+            drawList->AddRect(ImVec2(pos.x + dx, pos.y + dy),
+                              ImVec2(pos.x + viewportSize.x - dx, pos.y + viewportSize.y - dy),
+                              Spark::Ui::Col(Spark::Ui::Role::AccentText), 0.f, 0, Spark::Ui::Px(1.5f));
+        }
+        drawList->PopClipRect();
+
+        // Advance past the available panel area.
         ImGui::SetCursorScreenPos(ImVec2(cursorPos.x, cursorPos.y + available.y));
         ImGui::Dummy(ImVec2(available.x, 0));
     }

@@ -58,6 +58,8 @@ namespace SparkEditor
         int m_selectedModule = -1;
         bool m_hotReloadEnabled = false;
         bool m_controlPublished = false;
+        bool m_trustSession = false;
+        std::string m_scriptStatus;
         std::string m_reloadStatus;
         std::filesystem::path m_session;
         int m_watchedFiles = 0;

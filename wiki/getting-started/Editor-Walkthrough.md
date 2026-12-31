@@ -37,6 +37,12 @@ You can also assign an additional **Ctrl+Shift+F1** through **Ctrl+Shift+F12**
 binding to any of eight actions. A key already in use identifies its owner.
 Clear the old assignment before reusing the key.
 
+Press **F1** in a panel to see a short example and open a related tool.
+In the Material Editor, try dragging the preview to turn the model, or
+switch between Studio and Unlit to separate surface color from lighting.
+The CPU preview uses the material parameters and an albedo thumbnail.
+Custom shaders and additional maps still need a check in the running game.
+
 ### Compare a scene edit
 
 1. Open **Undo History**, enter a name such as `Before moving pickups` and choose **Capture**.
@@ -60,10 +66,20 @@ undo the change if necessary.
 Changes to the selected asset or the current folder refresh the Asset Browser.
 The Material Editor reloads valid external changes to the selected clean
 `.spkmat` file. If you have unsaved changes, duplicate the material before
-reopening it. To monitor scripts during F5 play, enable **Hot Reload** in
-the Script Editor. Only file-backed AngelScript modules the game already
-compiled from `Assets/Scripts` are watched. Check **Output** after a failed
-compile. Save a corrected file to try again.
+reopening it.
+
+### Run and reload a scene script
+
+For a Script component on an active object, use a path like
+`Assets/Scripts/Spinner.as`, class `Spinner`, and a blank module name or
+`Spinner`. Keep the file directly in that folder. Review the project code
+before enabling it. Press F5 and open **Script Editor > Hot Reload**.
+Choose **Run trusted scripts this session** only if you trust the scripts
+attached to this scene. This permission ends when you stop play.
+
+Enable **Hot Reload** to watch those modules for edits. Save the source and
+check the panel for the result. A compile error leaves the last working
+version running. Correct the error and save again.
 
 ### The Status Bar and Notifications
 
@@ -296,7 +312,24 @@ Open from **Window → Project Settings**. Tabbed categories for all engine sett
 - Physics, AI, Player, Gameplay, Camera
 - Network, Scripting, Animation, Editor, Logging
 
-Changes apply at runtime and can be saved to `settings.ini`.
+Open **Graphics** and select an adapter to see a suggested starting tier
+based on dedicated video memory. Compare the illustrated presets and the
+Current and Preview columns. The illustrations do not render your scene.
+Apply the tier, then choose **Save** to update your per-user `settings.ini`.
+This affects subsequent game launches across projects. **Reload** discards
+pending edits across categories after confirmation.
+
+### Check framing and frame times
+
+In **Game View**, choose a phone, tablet, handheld or ultrawide aspect
+ratio. Turn on **Safe area** to check the approximate margins. Test actual
+performance and cutouts on the target device.
+
+Press **F5**, open **Performance Profiler**, start profiling, and select
+**F5 game**. Compare typical frame times with the slowest samples and the
+frame budget. A high 95th percentile means at least one frame in twenty
+takes roughly that long or longer. These intervals include display waits
+and frame limiting. Use a GPU profiler to isolate rendering costs.
 
 ### Build & Cook
 

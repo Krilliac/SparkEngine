@@ -159,7 +159,8 @@ namespace SparkEditor::AssetBrowserDetail
                 return false;
             const auto name = PathToUtf8(file.filename());
             linked |= EqualAssetWord(extension, ".gltf") || EqualAssetWord(extension, ".glb") ||
-                      EqualAssetWord(extension, ".mtl") || EqualAssetWord(extension, ".bin");
+                      EqualAssetWord(extension, ".mtl") || EqualAssetWord(extension, ".bin") ||
+                      EqualAssetWord(extension, ".json") || EqualAssetWord(extension, ".spkmat");
             renamed |= target.filename() != file.filename();
             for (const auto& previous : names)
                 renamed |= EqualAssetWord(previous, name);

@@ -118,6 +118,8 @@ namespace SparkEditor
         if (m_session != session)
         {
             m_session = session;
+            m_trustSession = false;
+            m_scriptStatus.clear();
             m_controlPublished = false;
             m_watchedFiles = m_recompileCount = m_errorCount = 0;
             m_reloadStatus.clear();
@@ -125,6 +127,23 @@ namespace SparkEditor
         if (session.empty() || Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(session))
             return;
         std::error_code ec;
+        if (m_trustSession)
+        {
+            const auto file = session / "Scripts.status";
+            if (fs::is_regular_file(file, ec) && fs::file_size(file, ec) <= 4096 &&
+                !Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(file))
+            {
+                std::ifstream input(file, std::ios::binary);
+                unsigned attached, failures;
+                if (input >> attached >> failures)
+                {
+                    std::string detail;
+                    std::getline(input >> std::ws, detail);
+                    m_scriptStatus = std::to_string(attached) + " attached, " + std::to_string(failures) +
+                                     " failed. " + detail;
+                }
+            }
+        }
         const auto control = session / "Reload.enabled";
         if (m_controlPublished != m_hotReloadEnabled)
         {
@@ -173,14 +192,33 @@ namespace SparkEditor
 
     void ScriptEditorPanel::RenderHotReloadStatus()
     {
+        ImGui::TextWrapped("To run a scene script, set Script Path to Assets/Scripts/Example.as and Class Name "
+                           "to the class in that file. Only run code from a project you trust.");
+        if (!m_session.empty() && !m_trustSession && Spark::Ui::PrimaryButton("Run trusted scripts this session"))
+        {
+            std::error_code ec;
+            const auto control = m_session / "Scripts.trusted";
+            if (!Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(control) &&
+                Spark::SaveFileDurability::PublishFileAtomically(control, "on", ec))
+            {
+                m_trustSession = true;
+                m_scriptStatus = "Waiting for the running game.";
+            }
+            else
+                m_scriptStatus = "Cannot enable scripts. Check the project folder.";
+        }
+        if (!m_scriptStatus.empty())
+            ImGui::TextWrapped("%s", m_scriptStatus.c_str());
         ImGui::Checkbox("Enable Hot Reload", &m_hotReloadEnabled);
         ImGui::Separator();
-        ImGui::TextWrapped("F5 watches .as modules already compiled from Assets/Scripts. "
-                           "Save a watched file to reload it. New modules require a game restart.");
+        ImGui::TextWrapped("Trusted sessions pick up newly attached scripts from Assets/Scripts. "
+                           "Enable Hot Reload to recompile them when you save a watched file.");
         if (m_session.empty())
             Spark::Ui::SecondaryText("Press F5 to start a project session.");
         else if (m_controlPublished)
         {
+            if (!m_watchedFiles && m_reloadStatus.empty())
+                ImGui::TextWrapped("No file-backed modules loaded. Add a Script component to a scene object.");
             Spark::Ui::KeyValue("Watched files", "%d", m_watchedFiles);
             Spark::Ui::KeyValue("Successful reloads", "%d", m_recompileCount);
             Spark::Ui::KeyValue("Errors", "%d", m_errorCount);

@@ -17,6 +17,8 @@
 #include "Game/TemplateRuntime.h"
 #include "Game/PlaySceneSync.h"
 #include "Game/PlayScriptWatch.h"
+#include "Game/PlayPacing.h"
+#include "Game/PlayScriptBindings.h"
 #include "Engine/Scripting/AngelScriptEngine.h"
 #include "Engine/Streaming/SeamlessAreaManager.h"
 // TemplateRuntime uses the global World type before Spark::World is declared.
@@ -317,6 +319,8 @@ namespace
     {
         fs::path path, root;
         Spark::Templates::PlayScriptWatch scripts;
+        Spark::Templates::PlayPacing pacing;
+        Spark::Templates::PlayScriptBindings bindings;
         TemplateSession* owner = nullptr;
         bool warned = false;
     };
@@ -346,6 +350,7 @@ bool Spark::ConfigurePlayScene(EngineContext& context, const std::string& pathUt
         binding->path = candidate;
         binding->root = root;
         binding->scripts = {};
+        binding->pacing = {};
         binding->warned = false;
         return true;
     }
@@ -368,11 +373,11 @@ bool Spark::PollPlayScene(EngineContext& context)
         return false;
     try
     {
-        binding->scripts.Poll(context.GetScriptEngine(), binding->root, binding->path);
+        binding->pacing.Tick(binding->path);
     }
     catch (const std::system_error& error)
     {
-        SPARK_LOG_WARN(LogCategory::Game, "Script watch paused: %s", error.what());
+        SPARK_LOG_WARN(LogCategory::Game, "Frame sampling paused: %s", error.what());
     }
     if (!binding->owner)
     {
@@ -383,7 +388,23 @@ bool Spark::PollPlayScene(EngineContext& context)
         return false;
     }
     auto& owner = *binding->owner;
-    return owner.GetWorld() == context.GetWorld() && owner.playScene->Refresh(owner);
+    if (owner.GetWorld() != context.GetWorld())
+        return false;
+    const bool changed = owner.playScene->Refresh(owner);
+    try
+    {
+        binding->bindings.Poll(context.GetScriptEngine(), binding->root, binding->path, owner,
+            [](const TemplateSession& session, EntityID entity)
+            {
+                return session.Owns(static_cast<uint32_t>(entity)) &&
+                       session.GetWorld()->GetRegistry().get<TemplateSessionOwnerTag>(entity).playSceneSource != entt::null;
+            }, binding->scripts);
+    }
+    catch (const std::system_error& error)
+    {
+        SPARK_LOG_WARN(LogCategory::Game, "Script binding paused: %s", error.what());
+    }
+    return changed;
 }
 
 class EngineContext::TemplateSceneService final : public SceneAdapter
@@ -398,6 +419,7 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
 
     void DetachWorld() override
     {
+        m_playScene.bindings.Reset(m_context.GetScriptEngine());
         m_playScene.owner = nullptr;
         std::erase_if(m_sessions, [](const auto& entry) { return entry.second.GetWorld() != nullptr; });
     }
@@ -452,7 +474,10 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         if (const auto it = m_sessions.find(session); it != m_sessions.end())
         {
             if (m_playScene.owner == &it->second)
+            {
+                m_playScene.bindings.Reset(m_context.GetScriptEngine());
                 m_playScene.owner = nullptr;
+            }
             m_sessions.erase(it);
         }
     }

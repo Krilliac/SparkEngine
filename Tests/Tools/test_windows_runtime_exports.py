@@ -68,6 +68,7 @@ class TestRuntimeExports(unittest.TestCase):
                      "Spark::NativeDiagnostics", "Spark::Net::NativeNetwork", "SceneManager"):
             self.assertEqual(api[name], {"*"})
         self.assertNotIn("*", api["::"])
+        self.assertIn("SetQualityPreset", api["GraphicsEngine"])
 
 
 if __name__ == "__main__":

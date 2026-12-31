@@ -19,6 +19,7 @@
 #include "Engine/Modding/ModSystem.h"
 #include "Engine/UI/UISystem.h"
 #include "EngineSettings.h"
+#include "GraphicsPresets.h"
 #include "EngineContext.h"
 #include "EngineRuntime.h"
 #include "FaultIsolation.h"
@@ -441,6 +442,15 @@ BOOL InitInstance(HINSTANCE hInst, int nCmdShow)
                             "Graphics initialization failed during automated startup (HR=0x%08lX)",
                             static_cast<unsigned long>(hr));
         return FALSE;
+    }
+
+    // Respect custom values and legacy INIs whose saved label no longer
+    // matches their individual controls. Apply only a complete named preset.
+    const int tier = Spark::GraphicsPresets::DetectPreset(settings);
+    if (tier >= 0 && tier < 4 && tier == settings.Rendering().qualityPreset && GetEngineRuntime().graphics)
+    {
+        GetEngineRuntime().graphics->SetQualityPreset(static_cast<QualityPreset>(tier));
+        SPARK_LOG_INFO(Spark::LogCategory::Graphics, "Applied saved graphics preset %d", tier);
     }
 
     // Apply VSync setting from INI

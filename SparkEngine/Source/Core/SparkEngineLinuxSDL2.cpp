@@ -18,6 +18,7 @@
 #include "ModuleManager.h"
 #include "EngineContext.h"
 #include "EngineSettings.h"
+#include "GraphicsPresets.h"
 #include "Engine/Events/EventSystem.h"
 #include "Graphics/GraphicsEngine.h"
 #include "Graphics/RHI/RHIBridge.h"
@@ -110,6 +111,15 @@ static HRESULT InitializeGraphicsForWindow(SDL_Window* window, void* nativeRende
 static bool InitializeSDL2Subsystems(SDL_Window* window, int argc, char* argv[])
 {
     auto& settings = EngineSettings::GetInstance();
+
+    // Respect custom values and legacy INIs whose saved label no longer
+    // matches their individual controls. Apply only a complete named preset.
+    const int tier = Spark::GraphicsPresets::DetectPreset(settings);
+    if (tier >= 0 && tier < 4 && tier == settings.Rendering().qualityPreset && GetEngineRuntime().graphics)
+    {
+        GetEngineRuntime().graphics->SetQualityPreset(static_cast<QualityPreset>(tier));
+        SPARK_LOG_INFO(Spark::LogCategory::Graphics, "Applied saved graphics preset %d", tier);
+    }
 
     // Core engine objects (graphics is already initialized by the caller)
     GetEngineRuntime().timer = std::make_unique<Timer>();

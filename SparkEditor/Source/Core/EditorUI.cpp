@@ -33,6 +33,7 @@
 #include "../Panels/GameViewPanel.h"
 #include "../Panels/PlayControlPanel.h"
 #include "../Panels/ScriptEditorPanel.h"
+#include "EditorPanelHelp.h"
 #include "Utils/SaveFileDurability.h"
 #include "../Panels/WeaponEditorPanel.h"
 #include "../Panels/FPSToolsPanel.h"
@@ -975,10 +976,22 @@ namespace SparkEditor
         RenderToolbar();
         RenderPanels();
         RenderStartPage();
-        RenderFirstPlayGuide();
+        RenderFirstPlayGuide(toastAreaMin.x, toastAreaMin.y);
         m_notificationManager->Render(toastAreaMin.x, toastAreaMin.y, toastAreaSize.x, toastAreaSize.y);
         RenderNotificationHistory();
         RenderAppearanceWindow();
+        for (const auto& [key, panel] : m_panels)
+            if (panel && panel->IsVisible() && panel->IsFocused())
+            {
+                m_helpPanel = key;
+                break;
+            }
+        const auto& keys = ImGui::GetIO();
+        if (!keys.KeyCtrl && !keys.KeyAlt && !keys.KeyShift && !keys.KeySuper && !keys.WantTextInput &&
+            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && ImGui::IsKeyPressed(ImGuiKey_F1, false))
+            m_showPanelHelp = !m_showPanelHelp;
+        RenderPanelHelp(m_showPanelHelp, m_helpPanel, [this](const char* key) { SetPanelVisible(key, true); },
+                        [this]() { StartFirstPlayGuide(); });
         RenderDroppedAssets();
         RenderModalDialogs();
         RenderRecoveryModal();
@@ -1817,7 +1830,7 @@ namespace SparkEditor
         SetPanelVisible("Inspector", true);
     }
 
-    void EditorUI::RenderFirstPlayGuide()
+    void EditorUI::RenderFirstPlayGuide(float sceneLeft, float sceneTop)
     {
         auto& tutorial = TutorialSystem::GetInstance();
         if (tutorial.GetCurrentTutorialName() != "First playable scene")
@@ -1865,6 +1878,9 @@ namespace SparkEditor
         }
 
         bool open = true;
+        // Keep the Hierarchy and Inspector accessible throughout the exercise.
+        ImGui::SetNextWindowPos(ImVec2(sceneLeft + ImGui::GetFontSize(), sceneTop + 5.f * ImGui::GetFontSize()),
+                                ImGuiCond_Appearing);
         ImGui::SetNextWindowSize(ImVec2(22.f * ImGui::GetFontSize(), 0.f), ImGuiCond_Appearing);
         if (ImGui::Begin("First playable scene", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking))
         {
@@ -2237,6 +2253,16 @@ namespace SparkEditor
 
     void EditorUI::SetPanelVisible(const std::string& panelName, bool visible)
     {
+        if (visible && panelName == "Appearance")
+        {
+            OpenAppearanceWindow();
+            return;
+        }
+        if (visible && panelName == "PanelHelp")
+        {
+            m_showPanelHelp = true;
+            return;
+        }
         if (visible && panelName == "FirstPlay")
         {
             StartFirstPlayGuide();
@@ -3427,6 +3453,9 @@ namespace SparkEditor
         if (auto it = m_panels.find("ScriptEditor"); it != m_panels.end())
             if (auto* scripts = dynamic_cast<ScriptEditorPanel*>(it->second.get()))
                 scripts->SyncPlayScripts({});
+        if (auto it = m_panels.find("Profiler"); it != m_panels.end())
+            if (auto* profiler = dynamic_cast<PerformanceProfiler*>(it->second.get()))
+                profiler->SyncPlayPacing({});
         if (auto* controls = ProjectControls(); controls && controls->ProjectStopUnconfirmed())
         {
             // The OS handle was closed without a confirmed exit. Leave the last published
@@ -3446,6 +3475,14 @@ namespace SparkEditor
                 std::filesystem::remove(file.parent_path() / "Reload.enabled", ec);
             if (!ec)
                 std::filesystem::remove(file.parent_path() / "Reload.status", ec);
+            if (!ec)
+                std::filesystem::remove(file.parent_path() / "Pacing.enabled", ec);
+            if (!ec)
+                std::filesystem::remove(file.parent_path() / "Pacing.status", ec);
+            if (!ec)
+                std::filesystem::remove(file.parent_path() / "Scripts.status", ec);
+            if (!ec)
+                std::filesystem::remove(file.parent_path() / "Scripts.trusted", ec);
             if (!ec)
                 std::filesystem::remove(file.parent_path(), ec); // Only our empty session directory.
             if (ec)
@@ -3560,6 +3597,9 @@ namespace SparkEditor
         if (auto it = m_panels.find("ScriptEditor"); it != m_panels.end())
             if (auto* scripts = dynamic_cast<ScriptEditorPanel*>(it->second.get()))
                 scripts->SyncPlayScripts(PathFromUtf8(m_playSnapshot).parent_path());
+        if (auto it = m_panels.find("Profiler"); it != m_panels.end())
+            if (auto* profiler = dynamic_cast<PerformanceProfiler*>(it->second.get()))
+                profiler->SyncPlayPacing(PathFromUtf8(m_playSnapshot).parent_path());
         // Command changes wake the publisher. The slower fallback also picks
         // up direct panel edits that bypass history without copying idle worlds at 4 Hz.
         if (!m_playDirty && now < m_nextPlayHeartbeat)
