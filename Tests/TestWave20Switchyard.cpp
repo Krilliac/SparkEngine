@@ -358,6 +358,33 @@ TEST(Wave20Switchyard_AtlasAndProjectionKeepCardsSeparateAtBothExtremes)
         EXPECT_GT(hp.y, a.y);
         EXPECT_LT(hp.y + hp.h, a.y + a.h);
     }
+
+    // Hold Right and Up during the opening sweep. Each tick stays below the simulation's stall cap.
+    h.game.OnResize(400, 720);
+    const auto start = h.game.GetState();
+    for (int tick = 0; tick < 8; ++tick)
+    {
+        h.game.PanCamera(.6f, .6f);
+        h.game.OnUpdate(.1f);
+    }
+    EXPECT_NEAR(h.game.GetState().cameraX - start.cameraX, start.cameraHeight * .25f, .001f);
+    EXPECT_NEAR(h.game.GetState().cameraZ - start.cameraZ, start.cameraHeight * .25f, .001f);
+
+    // Project the visible airframe through the rendered camera, including its opening offset.
+    using namespace DirectX;
+    ASSERT_TRUE(h.Visible("Kite Airframe"));
+    const auto& registry = h.world.GetRegistry();
+    const auto& lens = h.Part<Camera>("Main Camera");
+    const auto view = XMMatrixInverse(nullptr, h.Part<Transform>("Main Camera").GetWorldMatrix(registry));
+    const auto projection =
+        XMMatrixPerspectiveFovLH(XMConvertToRadians(lens.fov), 400.f / 720.f, lens.nearPlane, lens.farPlane);
+    const auto pilot = h.Part<Transform>("Kite Airframe").GetWorldMatrix(registry);
+    XMFLOAT3 center{};
+    XMStoreFloat3(&center, XMVector3TransformCoord(XMVectorSet(0, 0, 0, 1), pilot * view * projection));
+    EXPECT_LT(std::abs(center.x), 1.f);
+    EXPECT_LT(std::abs(center.y), 1.f);
+    EXPECT_GT(center.z, 0.f);
+    EXPECT_LT(center.z, 1.f);
 }
 
 TEST(Wave20Switchyard_MissingArtLegacyHeadlessAndRecycledEntityFallBackCleanly)

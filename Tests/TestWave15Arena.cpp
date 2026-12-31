@@ -1,7 +1,9 @@
 #include "TestFramework.h"
 
+#include "Audio/AudioEngine.h"
 #include "Core/EngineContext.h"
 #include "Engine/ECS/Components.h"
+#include "Graphics/GraphicsEngine.h"
 #include "Graphics/OBJStaticMeshLoader.h"
 #include "Input/InputManager.h"
 #include "../Templates/MultiplayerArena/Source/GameModule.h"
@@ -9,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <numbers>
 #include <string>
 
 namespace
@@ -18,7 +21,11 @@ namespace
         std::filesystem::path previous = std::filesystem::current_path();
         World world;
         InputManager input;
-        EngineContext context;
+        struct Context final : EngineContext
+        {
+            bool headless = true;
+            bool IsHeadless() const override { return headless; }
+        } context;
         MultiplayerArenaModule module;
 
         IonCourt()
@@ -32,6 +39,8 @@ namespace
         ~IonCourt()
         {
             module.OnUnload();
+            context.SetGraphics(nullptr);
+            context.SetAudio(nullptr);
             context.SetWorld(nullptr);
             context.SetInput(nullptr);
             std::error_code error;
@@ -146,12 +155,72 @@ TEST(Wave15Arena_RotatedCoverSlidesAndTracksSceneEditsAtTheFrameCap)
     arena.Step(0.25f);
     EXPECT_NEAR(cyan->position.x, -4.0f, 0.001f);
     EXPECT_NEAR(cyan->position.z, 3.5f, 0.001f);
+    EXPECT_NEAR(cyan->rotation.y, 0.0f, 0.001f);
 }
 
 TEST(Wave15Arena_PanelStopsBothAttacksButAnOpenLaneAndFreshPressScore)
 {
+    // Exercise the optional presentation with real ECS components and no GPU submissions.
+    ::AudioEngine audio;
+    Spark::Detail::InitializeHeadlessAudioPoolForTesting(audio, 8);
+    GraphicsEngine graphics;
     IonCourt arena;
+    arena.context.SetGraphics(&graphics);
+    // Providing a graphics stub must leave a headless match at the authored entity count.
     ASSERT_TRUE(arena.Begin());
+    EXPECT_EQ(arena.world.GetEntityCount(), 26u);
+    EXPECT_TRUE(arena.Find<Transform>("Ion spark 0") == nullptr);
+    arena.module.OnUnload();
+    EXPECT_EQ(arena.world.GetEntityCount(), 0u);
+
+    arena.context.headless = false;
+    arena.context.SetAudio(&audio);
+    ASSERT_TRUE(arena.module.OnLoad(&arena.context));
+    arena.module.OnResize(720, 1280);
+    auto* spark = arena.Find<Transform>("Ion spark 0");
+    auto* tracer = arena.Find<MeshRenderer>("Ion spark 0");
+    auto* node = arena.Find<Transform>("Northwest Energy Node");
+    ASSERT_TRUE(spark && tracer && node);
+    const float initialX = spark->position.x;
+    const float initialRadius = node->scale.x;
+    for (int i = 0; i < 16; ++i)
+    {
+        arena.Step(1.0f / 60.0f);
+    }
+    EXPECT_TRUE(tracer->visible);
+    EXPECT_GT(spark->position.x, initialX + 1.0f);
+    EXPECT_LT(node->scale.x, initialRadius);
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    const Spark::TemplateTransform lens{0, 23, -13, 60, 0, 0, 1, 1, 1};
+    const auto frame = IonCourtMotion::BroadcastCamera(lens, arena.module.GetPhaseSecondsRemaining(), 9.f / 16.f);
+    EXPECT_GT(frame.rotY, 10.f);
+    EXPECT_GT(frame.posY, lens.posY);
+    // Project all four corners through the actual 58-degree lens at the portrait capture size.
+    constexpr float rad = std::numbers::pi_v<float> / 180.f;
+    const float yaw = frame.rotY * rad;
+    const float pitch = frame.rotX * rad;
+    for (const float x : {-10.f, 10.f})
+    {
+        for (const float z : {-10.f, 10.f})
+        {
+            const float dx = x - frame.posX;
+            const float dz = z - frame.posZ;
+            const float right = dx * std::cos(yaw) - dz * std::sin(yaw);
+            const float forward = dx * std::sin(yaw) + dz * std::cos(yaw);
+            const float up = forward * std::sin(pitch) - frame.posY * std::cos(pitch);
+            const float depth = forward * std::cos(pitch) + frame.posY * std::sin(pitch);
+            EXPECT_LT(std::abs(right), depth * std::tan(29.f * rad) * (9.f / 16.f));
+            EXPECT_LT(std::abs(up), depth * std::tan(29.f * rad));
+        }
+    }
+    EXPECT_EQ(IonCourtMotion::BroadcastCamera(lens, 1.f, 16.f / 9.f).rotY, lens.rotY);
+
+    arena.Step(5.0f);
+    ASSERT_TRUE(arena.module.GetMatchState().phase == MatchPhase::InProgress);
+    EXPECT_FALSE(tracer->visible);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{1});
+#endif
     auto* cyan = arena.Find<Transform>("Cyan Player");
     auto* magenta = arena.Find<Transform>("Magenta Player");
     ASSERT_TRUE(cyan && magenta);
@@ -169,18 +238,36 @@ TEST(Wave15Arena_PanelStopsBothAttacksButAnOpenLaneAndFreshPressScore)
     magenta->position = {1.5f, 0.0f, 0.0f};
     arena.Step();
     EXPECT_TRUE(arena.module.GetPlayers()[0].isAlive && arena.module.GetPlayers()[1].isAlive);
+    EXPECT_FALSE(tracer->visible);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{1});
+#endif
     arena.Key('O', false);
     arena.Step();
     arena.Key('O', true);
     arena.Step();
     EXPECT_EQ(arena.module.GetMatchState().teamMagentaScore, 1u);
     EXPECT_FALSE(arena.module.GetPlayers()[0].isAlive);
+    EXPECT_TRUE(tracer->visible);
+    EXPECT_NEAR(spark->position.x, cyan->position.x + 0.32f, 0.001f);
+    EXPECT_FALSE(arena.module.RecordElimination(2, 1));
+    arena.Step();
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{2});
+#endif
     arena.Step(3.0f);
+    EXPECT_FALSE(tracer->visible);
     EXPECT_TRUE(arena.module.GetPlayers()[0].isAlive);
     EXPECT_NEAR(cyan->position.x, -6.0f, 0.0001f);
     EXPECT_NEAR(cyan->position.z, 0.0f, 0.0001f);
     EXPECT_NEAR(cyan->scale.x, 2.25f, 0.0001f);
     EXPECT_EQ(arena.module.GetMatchState().teamMagentaScore, 1u);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{2});
+#endif
+    arena.module.OnUnload();
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    EXPECT_TRUE(arena.Find<Transform>("Ion spark 0") == nullptr);
 }
 
 TEST(Wave15Arena_OpenSpawnLaneSurvivesTourAndRestart)

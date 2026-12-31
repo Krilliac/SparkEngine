@@ -1,5 +1,6 @@
 /** @file TestWave21Plaza.cpp @brief Plaza in real MMOStarter sessions, no display or device required. */
 #include "TestFramework.h"
+#include "Audio/AudioEngine.h"
 #include "Core/EngineContext.h"
 #include "Engine/ECS/Components.h"
 #include "Graphics/GraphicsEngine.h"
@@ -126,6 +127,7 @@ namespace
         void Fallback()
         {
             EXPECT_TRUE(Find("Oriole") == entt::null && Find("Fen Right") == entt::null);
+            EXPECT_TRUE(Find("Aether Crown") == entt::null && Find("Strike Arc") == entt::null);
             EXPECT_TRUE(Find("Beacon Panel") == entt::null && Find("Guild Vitals") == entt::null);
             EXPECT_TRUE(Visible("Local Player") && Visible("Training Bot"));
             EXPECT_TRUE(Sprite("MMO Faction HUD") && Sprite("MMO Objective HUD"));
@@ -232,6 +234,7 @@ TEST(Wave21Plaza_PostAcknowledgementPausesDuringF2AndExpiresOnce)
     EXPECT_GT(h.Part<Transform>("Guild Letter").position.y, h.Part<Transform>("Local Player").scale.y);
     EXPECT_NEAR(h.Source("Training Prompt"), 176.f, .01f);
     const auto first = h.Part<Transform>("Oriole").position;
+    const auto star = h.Part<Transform>("Azure Star").position;
     h.Press(VK_F2, .03f);
     ASSERT_TRUE(h.game.GetShowcaseView() != nullptr);
     h.Step(3.f);
@@ -240,9 +243,12 @@ TEST(Wave21Plaza_PostAcknowledgementPausesDuringF2AndExpiresOnce)
     EXPECT_FALSE(h.Visible("Guild Seal") || h.Visible("Guild Letter") || h.Visible("Oriole") ||
                  h.Visible("Thistle Left"));
     EXPECT_EQ(h.world.GetEntityCount(), count + 2u);
+    EXPECT_FALSE(h.Visible("Aether Crown") || h.Visible("Azure Star") || h.Visible("Ember Tail"));
     ASSERT_TRUE(h.game.SelectShowcaseView(0));
     EXPECT_EQ(h.world.GetEntityCount(), count);
     EXPECT_NEAR(h.Part<Transform>("Oriole").position.x, first.x, .001f);
+    EXPECT_TRUE(h.Visible("Aether Crown") && h.Visible("Azure Star") && h.Visible("Ember Tail"));
+    EXPECT_NEAR(h.Part<Transform>("Azure Star").position.z, star.z, .001f);
     EXPECT_TRUE(h.Visible("Guild Letter") && h.Sprite("Beacon Panel") && h.Visible("Training Bot"));
     h.Step(1.9f);
     EXPECT_FALSE(h.Visible("Guild Letter"));
@@ -263,11 +269,18 @@ TEST(Wave21Plaza_PostAcknowledgementPausesDuringF2AndExpiresOnce)
 
 TEST(Wave21Plaza_SealLightsFollowRealInputFactionAndRestart)
 {
+    ::AudioEngine audio;
+    Spark::Detail::InitializeHeadlessAudioPoolForTesting(audio, 8);
     PlazaHost h;
+    h.context.SetAudio(&audio);
     h.Start();
     EXPECT_NEAR(h.Source("Beacon Prompt"), 242.f, .01f);
     EXPECT_FALSE(h.Visible("Seal Light I") || h.Sprite("Beacon Progress"));
     const auto azure = h.Part<MeshRenderer>("Guild Seal").baseColorTint;
+    const float crown = h.Part<Transform>("Aether Crown").scale.x;
+    const float azureRed = h.Part<MeshRenderer>("Azure Star").baseColorTint.x;
+    EXPECT_GT(h.Part<Transform>("Azure Star").scale.x, h.Part<Transform>("Azure Tail").scale.x);
+    EXPECT_GT(h.Part<MeshRenderer>("Ember Star").baseColorTint.x, azureRed);
     h.Press('2', .02f);
     EXPECT_TRUE(h.game.GetState().faction == MMOStarterFaction::Ember);
     EXPECT_GT(h.Part<MeshRenderer>("Guild Seal").baseColorTint.x, azure.x);
@@ -290,6 +303,8 @@ TEST(Wave21Plaza_SealLightsFollowRealInputFactionAndRestart)
     EXPECT_NEAR(h.Source("Beacon Progress"), 285.f, .01f);
     EXPECT_TRUE(h.Visible("Seal Light I") && h.Visible("Seal Light II"));
     EXPECT_FALSE(h.Visible("Seal Light III"));
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    EXPECT_LT(h.Part<Transform>("Aether Crown").scale.x, crown);
     EXPECT_GT(h.Part<Transform>("Seal Light I").scale.x, h.Part<Transform>("Seal Light II").scale.x);
     h.input.HandleMessage(WM_KEYUP, 'E', 0);
     h.Step(.01f);
@@ -306,15 +321,37 @@ TEST(Wave21Plaza_SealLightsFollowRealInputFactionAndRestart)
     EXPECT_FALSE(h.Visible("Strike Seal"));
     EXPECT_NEAR(h.Source("Beacon Prompt"), 311.f, .01f);
     EXPECT_NEAR(h.Project("Beacon Progress", 1280, 720).w, 170.f, .1f);
+    EXPECT_GT(h.Part<MeshRenderer>("Azure Star").baseColorTint.x, azureRed);
+    EXPECT_FALSE(h.game.AdvanceCapture(.25f));
+    const auto voicesAtVictory = audio.GetActiveSourceCount();
+    const float manaAtVictory = h.game.GetPlayerMana();
+    const float healthAtVictory = h.game.GetState().botHealth;
+    EXPECT_FALSE(h.game.AttackBot());
+    EXPECT_EQ(h.game.GetState().botHealth, healthAtVictory);
+    EXPECT_EQ(h.game.GetPlayerMana(), manaAtVictory);
+    EXPECT_EQ(audio.GetActiveSourceCount(), voicesAtVictory);
+    h.Step(.65f);
+    EXPECT_GT(h.Part<Transform>("Aether Crown").scale.x, crown);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{1});
+#endif
     h.Press('R', .05f);
     EXPECT_FALSE(h.Visible("Seal Light I") || h.Visible("Seal Light V") || h.Sprite("Beacon Progress"));
     EXPECT_TRUE(h.game.GetState().faction == MMOStarterFaction::Azure);
     EXPECT_NEAR(h.Source("Beacon Prompt"), 242.f, .01f);
+    EXPECT_NEAR(h.Part<Transform>("Aether Crown").scale.x, crown, .001f);
+    EXPECT_NEAR(h.Part<MeshRenderer>("Azure Star").baseColorTint.x, azureRed, .001f);
+    h.game.OnUnload();
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    h.context.SetAudio(nullptr);
 }
 
 TEST(Wave21Plaza_StrikeRequiresClearanceAndMetersFollowRespawns)
 {
+    ::AudioEngine audio;
+    Spark::Detail::InitializeHeadlessAudioPoolForTesting(audio, 8);
     PlazaHost h;
+    h.context.SetAudio(&audio);
     h.Start();
     auto& player = h.Part<Transform>("Local Player");
     auto& bot = h.Part<Transform>("Training Bot");
@@ -325,12 +362,20 @@ TEST(Wave21Plaza_StrikeRequiresClearanceAndMetersFollowRespawns)
     EXPECT_NEAR(h.Source("Training Prompt"), 212.f, .01f);
     h.Press(Spark::TemplateKey::Space, .05f);
     EXPECT_NEAR(h.game.GetState().botHealth, 75.f, .001f);
+    EXPECT_FALSE(h.Visible("Strike Arc"));
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
     bot.position = {-10.28f, 0, -1.9f};
     h.game.OnResize(1280, 720);
     EXPECT_TRUE(h.Visible("Strike Seal"));
     EXPECT_NEAR(h.Source("Training Prompt"), 86.f, .01f);
     h.Press(Spark::TemplateKey::Space, .05f);
     EXPECT_NEAR(h.game.GetState().botHealth, 50.f, .001f);
+    EXPECT_TRUE(h.Visible("Strike Arc"));
+    EXPECT_GT(h.Part<Transform>("Strike Arc").position.z, player.position.z);
+    EXPECT_LT(h.Part<Transform>("Strike Arc").position.z, bot.position.z);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{1});
+#endif
     EXPECT_NEAR(h.Project("Training Health", 1280, 720).w, 108.f, .1f);
     EXPECT_NEAR(h.Project("Guild Mana", 1280, 720).w, h.game.GetPlayerMana(), .1f);
     EXPECT_LT(h.game.GetPlayerMana(), 95.f);
@@ -338,9 +383,14 @@ TEST(Wave21Plaza_StrikeRequiresClearanceAndMetersFollowRespawns)
     h.Press(Spark::TemplateKey::Space, .05f);
     h.Press(Spark::TemplateKey::Space, .05f);
     ASSERT_FALSE(h.Visible("Training Bot"));
+    EXPECT_TRUE(h.Visible("Strike Arc"));
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{3});
+#endif
     EXPECT_FALSE(h.Visible("Strike Seal"));
     EXPECT_NEAR(h.Source("Training Prompt"), 122.f, .01f);
     h.Step(1.f);
+    EXPECT_FALSE(h.Visible("Strike Arc"));
     EXPECT_NEAR(h.Source("Training Health"), 300.f, .01f);
     EXPECT_NEAR(h.Project("Training Health", 1280, 720).w, 162.f * (1.f - h.game.GetState().botRespawnRemaining / 4.f),
                 .1f);
@@ -357,6 +407,9 @@ TEST(Wave21Plaza_StrikeRequiresClearanceAndMetersFollowRespawns)
     EXPECT_GT(h.game.GetState().spawnProtectionRemaining, 1.f);
     EXPECT_GT(h.Part<MeshRenderer>("Guild Seal").emissive, .2f);
     EXPECT_NEAR(h.Project("Guild Health", 1280, 720).w, 100.f, .1f);
+    h.game.OnUnload();
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    h.context.SetAudio(nullptr);
 }
 
 TEST(Wave21Plaza_ScreenSpaceControlsPreserveReadableGapsAcrossBothLayouts)

@@ -1,5 +1,6 @@
 /** @file TestWave19Breakwater.cpp @brief The actual FPSStarter module, session, ECS poses and shipped OBJ data. */
 #include "TestFramework.h"
+#include "Audio/AudioEngine.h"
 #include "Core/EngineContext.h"
 #include "Engine/ECS/Components.h"
 #include "Graphics/GraphicsEngine.h"
@@ -218,9 +219,23 @@ TEST(Wave19Breakwater_CameraSpaceKeepsEveryPartClearOfAimAndHud)
 
 TEST(Wave19Breakwater_ShotFeedbackMagLockAndMovingCassetteFollowTheWeapon)
 {
+    ::AudioEngine audio;
+    Spark::Detail::InitializeHeadlessAudioPoolForTesting(audio, 16);
     RangeProject p;
     p.Stage();
+    const fs::path cues = "Assets/Audio/Showcase";
+    fs::create_directories(cues);
+    for (const auto* file : {"shot.wav", "reload.wav"})
+    {
+        ASSERT_TRUE(fs::copy_file(p.source / cues / file, cues / file));
+    }
+    p.context.SetAudio(&audio);
     p.Start();
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    const float launch = p.Get<Transform>("Spotter Hull").position.x;
+    const float target = p.Get<Transform>("Damageable Target").position.z;
+    EXPECT_GT(p.Get<MeshRenderer>("Spotter Eye").baseColorTint.z, .9f);
+    EXPECT_NEAR(p.Get<MeshRenderer>("Damageable Target").emissive, 0.f, .001f);
     EXPECT_FALSE(p.Get<SpriteRenderer>(kSprite).visible);
     const float rest = p.Get<Transform>(kSlide).position.z;
     const float seated = p.Get<Transform>(kPack).position.x;
@@ -228,18 +243,31 @@ TEST(Wave19Breakwater_ShotFeedbackMagLockAndMovingCassetteFollowTheWeapon)
     EXPECT_GT(p.Get<MeshRenderer>(kStrip).baseColorTint.z, .9f);
 
     ASSERT_TRUE(p.game.TryFire());
+    const auto shotVoices = audio.GetActiveSourceCount();
+#ifdef _WIN32
+    EXPECT_EQ(shotVoices, std::size_t{1});
+#endif
     ASSERT_FALSE(p.game.TryFire());
+    EXPECT_EQ(audio.GetActiveSourceCount(), shotVoices);
     p.game.OnUpdate(.001f);
+    EXPECT_GT(p.Get<MeshRenderer>(kSlide).emissive, .7f);
+    EXPECT_GT(p.Get<MeshRenderer>("Damageable Target").emissive, .8f);
+    EXPECT_LT(p.Get<MeshRenderer>("Spotter Eye").baseColorTint.z, .1f);
     EXPECT_LT(p.Get<Transform>(kBody).rotation.x, -4.f);
     EXPECT_LT(p.Get<Transform>(kSlide).position.z, rest - .015f);
     EXPECT_NEAR(p.Get<Transform>(kStrip).scale.x, 7.f / 8.f, .001f);
     EXPECT_LT(p.Get<MeshRenderer>(kStrip).baseColorTint.z, .1f);
     p.game.OnUpdate(.2f);
+    EXPECT_GT(p.Get<Transform>("Spotter Hull").position.x, launch + .4f);
+    EXPECT_NEAR(p.Get<Transform>("Damageable Target").position.z, target, .001f);
+    EXPECT_LT(p.Get<MeshRenderer>(kSlide).emissive, .2f);
     for (unsigned rounds = 6;; --rounds)
     {
         ASSERT_TRUE(p.game.TryFire(false));
         p.game.OnUpdate(.001f);
         EXPECT_EQ(p.game.GetWeaponState().magazine, rounds);
+        EXPECT_NEAR(p.Get<MeshRenderer>("Damageable Target").emissive, 0.f, .001f);
+        EXPECT_GT(p.Get<MeshRenderer>("Spotter Eye").baseColorTint.z, .9f);
         EXPECT_GT(p.Get<MeshRenderer>(kStrip).baseColorTint.z, .9f);
         if (rounds == 0)
         {
@@ -253,7 +281,17 @@ TEST(Wave19Breakwater_ShotFeedbackMagLockAndMovingCassetteFollowTheWeapon)
     EXPECT_LT(p.Get<Transform>(kSlide).position.z, rest - .01f);
     EXPECT_FALSE(p.game.TryFire());
     EXPECT_NEAR(p.game.GetTargetState().health, 75.f, .001f);
+#ifdef _WIN32
+    // The device-free pool retains each shot until unload, including misses.
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{8});
+#endif
     ASSERT_TRUE(p.game.BeginReload());
+    const auto reloadVoices = audio.GetActiveSourceCount();
+#ifdef _WIN32
+    EXPECT_EQ(reloadVoices, std::size_t{9});
+#endif
+    ASSERT_FALSE(p.game.BeginReload());
+    EXPECT_EQ(audio.GetActiveSourceCount(), reloadVoices);
     p.game.OnUpdate(.5f);
     EXPECT_LT(p.Get<Transform>(kPack).position.x, seated - .03f);
     EXPECT_GT(p.Get<Transform>(kBody).rotation.z, 18.f);
@@ -264,6 +302,11 @@ TEST(Wave19Breakwater_ShotFeedbackMagLockAndMovingCassetteFollowTheWeapon)
     EXPECT_TRUE(p.Get<MeshRenderer>(kStrip).visible);
     EXPECT_NEAR(p.Get<Transform>(kStrip).scale.x, 1.f, .001f);
     EXPECT_EQ(p.game.GetWeaponState().reserve, 16u);
+    p.game.ResetRound();
+    EXPECT_NEAR(p.Get<Transform>("Spotter Hull").position.x, launch, .001f);
+    p.game.OnUnload();
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    p.context.SetAudio(nullptr);
 }
 
 
@@ -277,6 +320,7 @@ TEST(Wave19Breakwater_TourResizeDeathAndLostPartRespectSessionOwnership)
     p.game.OnUpdate(.05f);
     const auto count = p.world.GetEntityCount();
     const auto shot = p.Get<Transform>(kSlide).position.z;
+    const float patrol = p.Get<Transform>("Spotter Hull").position.x;
     ASSERT_TRUE(p.game.SelectShowcaseView(1));
     p.game.OnResize(960, 720);
     p.game.OnUpdate(.25f);
@@ -293,6 +337,7 @@ TEST(Wave19Breakwater_TourResizeDeathAndLostPartRespectSessionOwnership)
     EXPECT_TRUE(p.Get<SpriteRenderer>("FPS HUD Crosshair").visible);
     EXPECT_FALSE(p.Get<SpriteRenderer>("FPS HUD Reload").visible);
     EXPECT_NEAR(p.Get<Transform>(kSlide).position.z, shot, .0001f);
+    EXPECT_NEAR(p.Get<Transform>("Spotter Hull").position.x, patrol, .0001f);
     p.game.OnResize(360, 720);
     for (const auto* name : kParts)
     {
@@ -345,6 +390,7 @@ TEST(Wave19Breakwater_IncompleteProjectHeadlessAndLegacyScenesKeepTheSprite)
     ASSERT_TRUE(fs::copy_file(p.source / model, model, fs::copy_options::overwrite_existing));
     p.context.headless = true;
     p.Start();
+    EXPECT_TRUE(p.Find("Spotter Hull") == entt::null);
     p.CheckFallback();
     p.game.OnUnload();
     p.context.headless = false;
@@ -364,5 +410,6 @@ TEST(Wave19Breakwater_IncompleteProjectHeadlessAndLegacyScenesKeepTheSprite)
     legacy.close();
     ASSERT_TRUE(legacy.good());
     p.Start();
+    EXPECT_TRUE(p.Find("Spotter Hull") == entt::null);
     p.CheckFallback();
 }

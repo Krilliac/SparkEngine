@@ -20,7 +20,7 @@
 | `Action` | enum | GameModules | [TFKeybinds.h:L37](../../GameModules/SparkGameMMOFPS/Source/UI/TFKeybinds.h#L37) |  |
 | `Action` | enum | SparkEditor | [HierarchyControls.h:L67](../../SparkEditor/Source/Panels/HierarchyControls.h#L67) |  |
 | `Action` | enum | SparkEditor | [SceneToolbar.h:L17](../../SparkEditor/Source/Panels/SceneToolbar.h#L17) |  |
-| `Action` | enum | Templates | [Applebell.h:L571](../../Templates/RPGStarter/Source/Applebell.h#L571) |  |
+| `Action` | enum | Templates | [Applebell.h:L683](../../Templates/RPGStarter/Source/Applebell.h#L683) |  |
 | `ActionType` | enum | SparkEngine | [EventResponseSystem.h:L78](../../SparkEngine/Source/Engine/Gameplay/EventResponseSystem.h#L78) | Types of actions that a rule can execute |
 | `ActionType` | enum | SparkEngine | [InputActionSystem.h:L55](../../SparkEngine/Source/Input/InputActionSystem.h#L55) | Type of input action |
 | `ActionType` | enum | Tests | [TestEventResponseSystem.cpp:L40](../../Tests/TestEventResponseSystem.cpp#L40) |  |
@@ -51,7 +51,7 @@
 | `AreaState` | enum | SparkEngine | [SeamlessAreaManagerTypes.h:L38](../../SparkEngine/Source/Engine/Streaming/SeamlessAreaManagerTypes.h#L38) | Current loading state of a world area |
 | `AreaState` | enum | Tests | [TestSeamlessAreaManager.cpp:L24](../../Tests/TestSeamlessAreaManager.cpp#L24) |  |
 | `AreaStatus` | enum | SparkEditor | [StreamingPanel.h:L33](../../SparkEditor/Source/Panels/StreamingPanel.h#L33) |  |
-| `ArenaTeam` | enum | Templates | [GameModule.h:L33](../../Templates/MultiplayerArena/Source/GameModule.h#L33) |  |
+| `ArenaTeam` | enum | Templates | [GameModule.h:L35](../../Templates/MultiplayerArena/Source/GameModule.h#L35) |  |
 | `ARPGDamageType` | enum | GameModules | [ARPGEnums.h:L36](../../GameModules/SparkGameARPG/Source/Enums/ARPGEnums.h#L36) | Damage types for combat and resistance calculations |
 | `ARPGDungeonTier` | enum | GameModules | [ARPGEnums.h:L129](../../GameModules/SparkGameARPG/Source/Enums/ARPGEnums.h#L129) | Dungeon difficulty tiers with increasing rewards and danger |
 | `ARPGHeroAction` | enum | GameModules | [ARPGEngineSystems.h:L36](../../GameModules/SparkGameARPG/Source/Core/ARPGEngineSystems.h#L36) | High-level hero actions mirrored into the engine animation state machine. |
@@ -132,7 +132,7 @@
 | `BuiltinStateRuleKind` | enum | SparkSDK | [ITemplateSceneService.h:L76](../../SparkSDK/Include/Spark/ITemplateSceneService.h#L76) |  |
 | `CameraMode` | enum | GameModules | [RacingEnums.h:L62](../../GameModules/SparkGameRacing/Source/Enums/RacingEnums.h#L62) | Camera view modes for the racing camera system |
 | `CampTier` | enum | GameModules | [OpenWorldEnums.h:L215](../../GameModules/SparkGameOpenWorld/Source/Enums/OpenWorldEnums.h#L215) | Player camp upgrade tiers |
-| `Caption` | enum | Templates | [LanternPost.h:L416](../../Templates/MMOStarter/Source/LanternPost.h#L416) |  |
+| `Caption` | enum | Templates | [LanternPost.h:L518](../../Templates/MMOStarter/Source/LanternPost.h#L518) |  |
 | `CaptureMode` | enum | SparkEditor | [ProfilerEnums.h:L105](../../SparkEditor/Source/Enums/ProfilerEnums.h#L105) | Profiler capture modes |
 | `CastPhase` | enum | SparkEngine | [AbilitySystem.h:L242](../../SparkEngine/Source/Engine/Gameplay/AbilitySystem.h#L242) |  |
 | `CastPhase` | enum | Tests | [TestAbilitySystem.cpp:L46](../../Tests/TestAbilitySystem.cpp#L46) |  |
@@ -373,7 +373,7 @@
 | `Generator` | enum | SparkBuild | [Config.h:L44](../../SparkBuild/src/Config.h#L44) |  |
 | `GestureType` | enum | SparkEngine | [MobilePlatform.h:L64](../../SparkEngine/Source/Engine/Mobile/MobilePlatform.h#L64) | Recognized gesture types. |
 | `GestureType` | enum | SparkEngine | [InputEnums.h:L134](../../SparkEngine/Source/Enums/InputEnums.h#L134) | Touch gesture types |
-| `Goal` | enum | Templates | [LanternPost.h:L407](../../Templates/MMOStarter/Source/LanternPost.h#L407) |  |
+| `Goal` | enum | Templates | [LanternPost.h:L509](../../Templates/MMOStarter/Source/LanternPost.h#L509) |  |
 | `Goal` | enum | Templates | [Applebell.h:L22](../../Templates/RPGStarter/Source/Applebell.h#L22) |  |
 | `GPUCaptureTool` | enum | SparkEngine | [GPUDebugMarkers.h:L52](../../SparkEngine/Source/Graphics/GPUDebugMarkers.h#L52) |  |
 | `GPUCounterCategory` | enum | SparkEngine | [GPUPerfCounters.h:L26](../../SparkEngine/Source/Utils/GPUPerfCounters.h#L26) | GPU performance counter categories. |
@@ -393,7 +393,7 @@
 | `HandoffResult` | enum | SparkSDK | [AreaHandoffParticipant.h:L23](../../SparkSDK/Include/Spark/AreaHandoffParticipant.h#L23) |  |
 | `HandshakeError` | enum | SparkEngine | [SecureHandshake.h:L83](../../SparkEngine/Source/Engine/Networking/SecureHandshake.h#L83) | Why a handshake step refused to proceed. No channel exists after any of these. |
 | `HazardType` | enum | GameModules | [PlatformerEnums.h:L70](../../GameModules/SparkGamePlatformer/Source/Enums/PlatformerEnums.h#L70) | Types of environmental hazards |
-| `Heading` | enum | Templates | [Applebell.h:L559](../../Templates/RPGStarter/Source/Applebell.h#L559) |  |
+| `Heading` | enum | Templates | [Applebell.h:L671](../../Templates/RPGStarter/Source/Applebell.h#L671) |  |
 | `HealthState` | enum | SparkSDK | [GameTypes.h:L50](../../SparkSDK/Include/Spark/GameTypes.h#L50) | Player health states |
 | `Heap` | enum | SparkEngine | [D3D12Types.h:L233](../../SparkEngine/Source/Graphics/RHI/D3D12/D3D12Types.h#L233) |  |
 | `Height` | enum | SparkEngine | [PlacementComponents.h:L138](../../SparkEngine/Source/Engine/ECS/Components/PlacementComponents.h#L138) | Marks an entity position as a cover point for AI combat. |
@@ -492,7 +492,7 @@
 | `LootRule` | enum | GameModules | [MMOEnums.h:L47](../../GameModules/SparkGameMMO/Source/Enums/MMOEnums.h#L47) | Loot distribution rules for party/raid content |
 | `LossType` | enum | SparkEngine | [CpuNeuralTraining.h:L59](../../SparkEngine/Source/Graphics/Neural/CpuNeuralTraining.h#L59) |  |
 | `ManifestRead` | enum | SparkEngine | [ModSystem.cpp:L47](../../SparkEngine/Source/Engine/Modding/ModSystem.cpp#L47) |  |
-| `MatchPhase` | enum | Templates | [GameModule.h:L60](../../Templates/MultiplayerArena/Source/GameModule.h#L60) |  |
+| `MatchPhase` | enum | Templates | [GameModule.h:L62](../../Templates/MultiplayerArena/Source/GameModule.h#L62) |  |
 | `MaterialBlendMode` | enum | SparkEngine | [MaterialDefinition.h:L61](../../SparkEngine/Source/Graphics/MaterialDefinition.h#L61) | Blend mode presets for material render state |
 | `MaterialPreset` | enum | SparkEditor | [MaterialEditorParameters.h:L50](../../SparkEditor/Source/Panels/MaterialEditorParameters.h#L50) |  |
 | `MaterialTextureHealth` | enum | SparkEditor | [MaterialEditorPanel.h:L23](../../SparkEditor/Source/Panels/MaterialEditorPanel.h#L23) |  |
@@ -605,7 +605,7 @@
 | `ParseResult` | enum | SparkEditor | [PrefabTextFormat.h:L25](../../SparkEditor/Source/Prefabs/PrefabTextFormat.h#L25) |  |
 | `ParseResult` | enum | SparkShaderCompiler | [main.cpp:L629](../../SparkShaderCompiler/src/main.cpp#L629) |  |
 | `Part` | enum | Templates | [BreakwaterCarbine.h:L35](../../Templates/FPSStarter/Source/BreakwaterCarbine.h#L35) |  |
-| `Part` | enum | Templates | [LanternPost.h:L60](../../Templates/MMOStarter/Source/LanternPost.h#L60) |  |
+| `Part` | enum | Templates | [LanternPost.h:L65](../../Templates/MMOStarter/Source/LanternPost.h#L65) |  |
 | `Part` | enum | Templates | [Applebell.h:L70](../../Templates/RPGStarter/Source/Applebell.h#L70) |  |
 | `Part` | enum | Templates | [MistralWind.h:L29](../../Templates/ThirdPersonStarter/Source/MistralWind.h#L29) |  |
 | `Part` | enum | Templates | [SwitchyardRelay.h:L41](../../Templates/TopDownStarter/Source/SwitchyardRelay.h#L41) |  |

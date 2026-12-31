@@ -13,12 +13,21 @@ quest, reward, and save state remain public and deterministic.
 Follow the gold compass at Pip's feet. A blue gem marks the next person or object. When you
 can act, a ring lights up and the journal shows the relevant key. The compass gives a direct
 bearing. Take the lanes around buildings. The merchant tosses a windfall from hand to hand.
-Small turquoise bells sway under the striped canvas.
+A gust swings each pair of turquoise bells in turn. Watch Pip glance at Thorn's waving
+hand and the warden lift the hammer in a slow practice drill.
 
-When Pip takes the star it arcs into the mantle. Watch the warden's hammer and the shrinking
-red ring during combat. The portrait bars show health and stamina. The journal tracks
-the three hits needed to defeat the warden. Return to Elder Thorn for the reward. A lit F9 indicator means
-there is a save on disk. An amber F9 means only the current session can restore the snapshot.
+Five lights circle the relic and spiral into Pip's mantle as the star arcs toward it.
+Each hit scatters shards from the warden's armour. Claiming the reward sends a final
+spiral of gold up around Pip. These effects pause on the tour and clear on a reload.
+
+The optional sounds live in the project's `Assets/Audio/Showcase/` directory.
+A successful attack plays `spell.wav`. Picking up the relic and claiming the reward
+play `harvest.wav` at different pitches. The quest also works without these files.
+
+Watch the warden's hammer and the shrinking red ring during combat. The portrait bars show
+health and stamina. The journal tracks the three hits needed to defeat the warden. Return
+to Elder Thorn for the reward. A lit F9 indicator means there is a save on disk. An amber
+F9 means only the current session can restore the snapshot.
 
 The `Applebell Hearth` light opts the stock Ciderwake scene into the animated cast.
 Keep the original actor scales, upright pivots and 55-degree vertical lens. Rename the light

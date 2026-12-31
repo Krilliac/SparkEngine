@@ -83,6 +83,16 @@ objective relative to her heading. Approach the floating amber, press E and foll
 lights to the iris. Press E again in reach to salute. Hold Shift to lengthen the stride or
 jump to see the boots tuck. The survey sloop rides the wind above two distant beacon islands.
 
+Eight compass points orbit the amber. Collect it and watch the points arc toward the iris in
+sequence. They spread out once when Iona salutes. The wind lifts her pennant as the Kestrel
+banks over the crossing. On landing her knees flex while her boots stay planted. The F2
+tour pauses these movements and R rewinds them with the adventure.
+
+With audio enabled, a successful jump plays `Assets/Audio/Showcase/leap.wav`. Collecting the
+amber and completing the crossing play `Assets/Audio/Showcase/beacon.wav` at different pitches.
+Both files are optional and resolved from the project directory. Missing cues leave the
+visual responses and controls available.
+
 The graphical session builds the articulated courier and scenery from `Assets/Models/Mistral/Flight`
 when the scene includes the `Mistral Wind Rose` light. The original Player still drives collisions,
 the orbit and movement. Its single mesh is the fallback in the editor, in a headless session,

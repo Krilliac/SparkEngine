@@ -444,7 +444,7 @@ class TopDownStarterModule final : public Spark::IModule
                 m_state.playerHealth = std::max(0.0f, m_state.playerHealth - kEnemyDamage);
                 m_enemyAttackCooldown = kEnemyAttackInterval;
                 m_playerHitFlashRemaining = kHitFlashSeconds;
-                if (m_impactLoaded)
+                if (m_impactLoaded && m_scene && m_scene->IsSessionActive(m_session))
                 {
                     m_scene->PlaySoundEffect(kImpact, .68f, .76f);
                 }
@@ -576,7 +576,7 @@ class TopDownStarterModule final : public Spark::IModule
         m_state.playerHealth = std::min(100.0f, m_state.playerHealth + 25.0f);
         m_playerHitFlashRemaining = 0.0f;
         m_score += 25;
-        if (m_pulseLoaded)
+        if (m_pulseLoaded && m_scene && m_scene->IsSessionActive(m_session))
         {
             m_scene->PlaySoundEffect(kPulse, .55f, 1.32f);
         }
@@ -619,7 +619,7 @@ class TopDownStarterModule final : public Spark::IModule
             m_relay.Dash(origin, Pilot());
         }
         m_dashCooldown = kDashCooldownSeconds;
-        if (m_pulseLoaded)
+        if (m_pulseLoaded && m_scene && m_scene->IsSessionActive(m_session))
         {
             m_scene->PlaySoundEffect(kPulse, .38f, .91f);
         }
@@ -650,7 +650,7 @@ class TopDownStarterModule final : public Spark::IModule
         }
         m_state.enemyHealth = std::max(0.0f, m_state.enemyHealth - (m_state.pickupCollected ? 30.0f : 20.0f));
         m_enemyHitFlashRemaining = kHitFlashSeconds;
-        if (m_impactLoaded)
+        if (m_impactLoaded && m_scene && m_scene->IsSessionActive(m_session))
         {
             m_scene->PlaySoundEffect(kImpact, .56f, m_state.pickupCollected ? 1.22f : 1.f);
         }

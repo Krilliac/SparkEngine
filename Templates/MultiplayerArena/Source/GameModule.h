@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "IonCourtMotion.h"
+#include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
@@ -253,9 +255,10 @@ class MultiplayerArenaModule final : public Spark::IModule
         const bool entering = m_showcaseView == 0 && index != 0;
         m_showcaseView = index;
         m_viewSeconds = 0.0f;
-        if (entering && m_scene && m_cueLoaded)
+        if (entering)
         {
-            m_scene->PlaySoundEffect(stage.cue, 0.45f, 1.0f);
+            m_motion.HideSparks();
+            PlayCue(m_tourCue, 0.45f);
         }
         return true;
     }
@@ -322,8 +325,14 @@ class MultiplayerArenaModule final : public Spark::IModule
         }
 
         ConfigurePlayableMatch();
-        if (context->GetGraphics())
+        const bool interactive = context->GetGraphics() && !context->IsHeadless();
+        if (interactive)
         {
+            const Spark::NativeGraphics window(*context->GetGraphics());
+            if (window.GetWindowWidth() && window.GetWindowHeight())
+            {
+                m_aspect = static_cast<float>(window.GetWindowWidth()) / static_cast<float>(window.GetWindowHeight());
+            }
             constexpr Spark::Color white{};
             constexpr Spark::TemplateColorRgba tint{white.r, white.g, white.b, white.a};
             constexpr auto sheet = "Assets/multiplayer_arena_runtime_sheet.png";
@@ -335,14 +344,17 @@ class MultiplayerArenaModule final : public Spark::IModule
                 m_scene->CreateHudSprite(m_session, "Arena Phase HUD", sheet, Spark::MakeTemplateSheetCell(2, 1), tint);
         }
 
-        SyncRuntimeState();
-        if (m_scene && context->GetGraphics())
+        if (interactive || context->GetAudio())
         {
             const auto& stage = GetShowcase();
             const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
             const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
             std::error_code ec;
-            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            if (interactive)
+            {
+                m_motion.Bind(*m_scene, m_session, m_shieldEntity, root);
+            }
+            if (interactive && !root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
             {
                 m_badge =
                     m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
@@ -352,23 +364,43 @@ class MultiplayerArenaModule final : public Spark::IModule
                     m_scene->SetEntityVisible(m_session, m_badge, false);
                 }
             }
-            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            if (!root.empty() && context->GetAudio())
             {
-                const auto file = (root / stage.cue).generic_u8string();
-                m_cueLoaded =
-                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+                // The sound registry is shared by sessions. Retain only successful registrations.
+                const auto prefix = "MultiplayerArena/" + std::to_string(m_session) + "/";
+                const auto load = [&](std::string_view path)
+                {
+                    const auto asset = root / path;
+                    if (!std::filesystem::is_regular_file(asset, ec))
+                    {
+                        return std::string{};
+                    }
+                    const auto file = asset.generic_u8string();
+                    const auto key = prefix + std::string(path);
+                    const std::string_view utf8Path{reinterpret_cast<const char*>(file.data()), file.size()};
+                    return m_scene->LoadSoundCue(key, utf8Path) ? key : std::string{};
+                };
+                m_tourCue = load(stage.cue);
+                m_shieldCue = load("Assets/Audio/Showcase/shield.wav");
+                m_blastCue = load("Assets/Audio/Showcase/blast.wav");
             }
         }
+        SyncRuntimeState();
         return true;
     }
 
     void OnUnload() override
     {
-        if (m_scene && m_cueLoaded)
+        for (auto* key : {&m_tourCue, &m_shieldCue, &m_blastCue})
         {
-            m_scene->UnloadSoundCue(GetShowcase().cue);
+            if (m_scene && !key->empty())
+            {
+                m_scene->UnloadSoundCue(*key);
+            }
+            key->clear();
         }
-        m_cueLoaded = false;
+        m_motion = {};
+        m_aspect = 4.0f / 3.0f;
         m_showcaseProps = kNoShowcaseProps;
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
@@ -415,6 +447,8 @@ class MultiplayerArenaModule final : public Spark::IModule
             return;
         }
 
+        m_motion.Advance(clockDeltaTime);
+        const auto previousPhase = m_match.phase;
         switch (m_match.phase)
         {
         case MatchPhase::Lobby:
@@ -436,6 +470,10 @@ class MultiplayerArenaModule final : public Spark::IModule
         }
 
         UpdateRuntimeInput(deltaTime);
+        if (previousPhase == MatchPhase::Countdown && m_match.phase == MatchPhase::InProgress)
+        {
+            PlayCue(m_shieldCue, 0.52f);
+        }
         SyncRuntimeState();
     }
 
@@ -446,8 +484,16 @@ class MultiplayerArenaModule final : public Spark::IModule
             // Borrow the existing lens for the draw only. Never replace the gameplay camera.
             Spark::TemplateTransform saved{};
             const auto shot = GetShowcaseCamera();
-            const bool touring = shot && m_scene->GetTransform(m_session, m_cameraEntity, saved) &&
-                                 IsValidPose(saved) && m_scene->SetTransform(m_session, m_cameraEntity, *shot);
+            const bool ready = m_scene->GetTransform(m_session, m_cameraEntity, saved) && IsValidPose(saved);
+            const bool touring = ready && shot && m_scene->SetTransform(m_session, m_cameraEntity, *shot);
+            const bool interactive = m_context->GetGraphics() && !m_context->IsHeadless();
+            const bool broadcast = !shot && ready && interactive && m_motion.Active() &&
+                                   m_scene->SetTransform(m_session, m_cameraEntity,
+                                                         IonCourtMotion::BroadcastCamera(saved, Intro(), m_aspect));
+            if (interactive)
+            {
+                PlaceMatchHud(touring);
+            }
             if (m_badge != Spark::InvalidTemplateEntity)
             {
                 m_scene->SetEntityVisible(m_session, m_badge, touring);
@@ -457,7 +503,7 @@ class MultiplayerArenaModule final : public Spark::IModule
                 }
             }
             m_scene->RenderSession(m_session, m_cameraEntity);
-            if (touring)
+            if (touring || broadcast)
             {
                 m_scene->SetTransform(m_session, m_cameraEntity, saved);
             }
@@ -472,6 +518,7 @@ class MultiplayerArenaModule final : public Spark::IModule
 
         if (m_scene)
         {
+            m_aspect = static_cast<float>(width) / static_cast<float>(height);
             m_scene->ResizeViewport(m_session, width, height);
         }
     }
@@ -548,6 +595,8 @@ class MultiplayerArenaModule final : public Spark::IModule
         uint32_t& teamScore =
             killer->team == static_cast<uint8_t>(ArenaTeam::Cyan) ? m_match.teamCyanScore : m_match.teamMagentaScore;
         ++teamScore;
+        m_motion.Strike(EntityForTeam(victim->team));
+        PlayCue(m_blastCue, 0.62f);
         if (teamScore >= m_match.scoreLimit ||
             (m_match.phase == MatchPhase::Overtime && m_match.teamCyanScore != m_match.teamMagentaScore))
         {
@@ -558,6 +607,7 @@ class MultiplayerArenaModule final : public Spark::IModule
 
     void RestartMatch()
     {
+        m_motion.Reset();
         m_match = MatchState{};
         if (m_scene && m_scene->IsSessionActive(m_session))
         {
@@ -658,6 +708,20 @@ class MultiplayerArenaModule final : public Spark::IModule
     }
 
   private:
+    void PlayCue(const std::string& key, float volume) const
+    {
+        if (!key.empty() && m_scene && m_scene->IsSessionActive(m_session))
+        {
+            m_scene->PlaySoundEffect(key, volume, 1.0f);
+        }
+    }
+
+    float Intro() const
+    {
+        return m_match.phase == MatchPhase::Countdown || m_match.phase == MatchPhase::Lobby ? m_match.countdownTimer
+                                                                                            : 0.0f;
+    }
+
     using ShowcasePropIds = std::array<Spark::TemplateEntityId, 2>;
     static constexpr ShowcasePropIds kNoShowcaseProps{Spark::InvalidTemplateEntity, Spark::InvalidTemplateEntity};
 
@@ -962,6 +1026,7 @@ class MultiplayerArenaModule final : public Spark::IModule
             transform.posX = spawn.posX;
             transform.posY = spawn.posY;
             transform.posZ = spawn.posZ;
+            transform.rotY = spawn.rotY;
             m_scene->SetTransform(m_session, entity, transform);
         }
     }
@@ -984,7 +1049,15 @@ class MultiplayerArenaModule final : public Spark::IModule
         Spark::TemplateTransform transform{};
         if (m_scene->GetTransform(m_session, entity, transform))
         {
+            const auto before = transform;
             MoveOnCourt(transform, x * PlayerMoveSpeed * deltaTime, z * PlayerMoveSpeed * deltaTime);
+            // Face the actual slide along a panel.
+            const float dx = transform.posX - before.posX;
+            const float dz = transform.posZ - before.posZ;
+            if (dx * dx + dz * dz > 1.0e-8f)
+            {
+                transform.rotY = std::atan2(dx, dz) * (180.0f / std::numbers::pi_v<float>);
+            }
             m_scene->SetTransform(m_session, entity, transform);
         }
     }
@@ -1109,12 +1182,11 @@ class MultiplayerArenaModule final : public Spark::IModule
         const bool active = m_match.phase == MatchPhase::InProgress || m_match.phase == MatchPhase::Overtime;
         m_scene->SetEntityVisible(m_session, m_shieldEntity, active);
 
-        if (!m_context->GetGraphics())
+        if (!m_context->GetGraphics() || m_context->IsHeadless())
         {
             return;
         }
-        m_scene->SetEntityVisible(m_session, m_cyanHudEntity, cyan != m_players.end());
-        m_scene->SetEntityVisible(m_session, m_magentaHudEntity, magenta != m_players.end());
+        m_motion.DrawCourt(Intro(), active, m_match.phase == MatchPhase::Overtime, m_cyanSpawn, m_magentaSpawn);
         Spark::TemplateSpriteUvRect phase{};
         switch (m_match.phase)
         {
@@ -1133,11 +1205,30 @@ class MultiplayerArenaModule final : public Spark::IModule
             break;
         }
         m_scene->SetSpriteUvRect(m_session, m_phaseHudEntity, phase);
-        m_scene->SetEntityVisible(m_session, m_phaseHudEntity, true);
+    }
 
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_cyanHudEntity, -0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_phaseHudEntity, 0.0f, 0.08f, 0.32f, 0.05f, 0.05f);
-        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_magentaHudEntity, 0.13f, 0.08f, 0.32f, 0.05f, 0.05f);
+    // World-space sprites must follow the lens actually used for this draw.
+    void PlaceMatchHud(bool touring) const
+    {
+        bool visible = !touring;
+#if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
+        // The overlay already carries the phase and team results at the top of the screen.
+        visible = visible && ImGui::GetCurrentContext() == nullptr;
+#endif
+        for (const auto id : {m_cyanHudEntity, m_phaseHudEntity, m_magentaHudEntity})
+        {
+            m_scene->SetEntityVisible(m_session, id, visible);
+        }
+        if (!visible)
+        {
+            return;
+        }
+        const float span = std::min(0.17f, m_aspect * 0.158f);
+        const float size = std::min(0.034f, span * 0.42f);
+        const float side = span - 0.5f * size;
+        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_cyanHudEntity, -side, 0.133f, 0.32f, size, size);
+        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_phaseHudEntity, 0.0f, 0.133f, 0.32f, size, size);
+        m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_magentaHudEntity, side, 0.133f, 0.32f, size, size);
     }
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
@@ -1162,7 +1253,9 @@ class MultiplayerArenaModule final : public Spark::IModule
         const float centerX = vp->Pos.x + vp->Size.x * 0.5f;
 
         // Top-center Team Cyan vs Team Magenta Scoreboard & Match Phase
-        const float boardW = p.Px(390.0f);
+        const float available = std::max(1.0f, vp->Size.x - 2.0f * margin);
+        const float boardW = std::min(p.Px(390.0f), available);
+        const float boardScale = boardW / p.Px(390.0f);
         const float boardH = p.Px(68.0f);
         const ImVec2 boardMin(centerX - boardW * 0.5f, vp->Pos.y + margin);
         const ImVec2 boardMax(boardMin.x + boardW, boardMin.y + boardH);
@@ -1174,19 +1267,21 @@ class MultiplayerArenaModule final : public Spark::IModule
         char phaseBuf[96];
         std::snprintf(phaseBuf, sizeof(phaseBuf), "PHASE: %s   |   TIMER: %.1fs   |   LIMIT: %u", GetPhaseDisplayName(),
                       GetPhaseSecondsRemaining(), m_match.scoreLimit);
-        dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(boardMin.x + p.Px(14.0f), boardMin.y + p.Px(10.0f)), phaseCol,
-                    phaseBuf);
+        dl->AddText(HudFontBold(), p.Px(12.0f) * boardScale, ImVec2(boardMin.x + p.Px(14.0f), boardMin.y + p.Px(10.0f)),
+                    phaseCol, phaseBuf);
 
         char scoreBuf[96];
         std::snprintf(scoreBuf, sizeof(scoreBuf), "TEAM CYAN  %u   vs   %u  TEAM MAGENTA", m_match.teamCyanScore,
                       m_match.teamMagentaScore);
-        dl->AddText(HudFontBold(), p.Px(16.0f), ImVec2(boardMin.x + p.Px(14.0f), boardMin.y + p.Px(34.0f)), p.text,
-                    scoreBuf);
+        dl->AddText(HudFontBold(), p.Px(16.0f) * boardScale, ImVec2(boardMin.x + p.Px(14.0f), boardMin.y + p.Px(34.0f)),
+                    p.text, scoreBuf);
 
         // Top-right Ammo & Respawn telemetry card
         const float statW = p.Px(265.0f);
         const float statH = p.Px(46.0f) + p.Px(22.0f) * static_cast<float>(std::max<std::size_t>(m_players.size(), 1u));
-        const ImVec2 statMin(vp->Pos.x + vp->Size.x - margin - statW, vp->Pos.y + margin);
+        const bool stacked = available < boardW + 2.0f * (statW + margin);
+        const ImVec2 statMin(stacked ? centerX - 0.5f * statW : vp->Pos.x + vp->Size.x - margin - statW,
+                             stacked ? boardMax.y + p.Px(6.0f) : vp->Pos.y + margin);
         const ImVec2 statMax(statMin.x + statW, statMin.y + statH);
         Spark::Templates::Hud::DrawCard(dl, p, statMin, statMax, p.info);
         dl->AddText(HudFontBold(), p.Px(12.0f), ImVec2(statMin.x + p.Px(12.0f), statMin.y + p.Px(10.0f)), p.info,
@@ -1226,7 +1321,9 @@ class MultiplayerArenaModule final : public Spark::IModule
     std::size_t m_showcaseView = 0;
     float m_viewSeconds = 0.0f;
     ShowcasePropIds m_showcaseProps = kNoShowcaseProps;
-    bool m_cueLoaded = false;
+    IonCourtMotion m_motion;
+    float m_aspect = 4.0f / 3.0f;
+    std::string m_tourCue, m_shieldCue, m_blastCue;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;

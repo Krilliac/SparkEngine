@@ -398,6 +398,18 @@
       "kind": "triangulated Wavefront model",
       "origin": "SparkEngine Mistral, Art/Blender/StarterTemplates/ThirdPersonStarter/Airstream/author.py",
       "sha256": "65b21eafe17e00e3292abf8f96546726a3f75c525ad502b514740b497592a0de"
+    },
+    {
+      "path": "Audio/Showcase/leap.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "a14acbf5ba501e0beb6cdf59f51c60c255415bc51b9783cfeaa1776a453f0335"
+    },
+    {
+      "path": "Audio/Showcase/beacon.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "6fef4cfb4c2e31e59a6785b1052e0b796c26636f6c3e78d954edbcda6f14e0f8"
     }
   ],
   "enginePrimitives": [],

@@ -336,13 +336,13 @@ class MMOStarterModule final : public Spark::IModule
         }
 
         SyncRuntimeState();
-        if (m_scene && context->GetGraphics())
+        if (context->GetGraphics() || context->GetAudio())
         {
             const auto& stage = GetShowcase();
             const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
             const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
             std::error_code ec;
-            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            if (context->GetGraphics() && !root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
             {
                 m_badge =
                     m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
@@ -352,11 +352,27 @@ class MMOStarterModule final : public Spark::IModule
                     m_scene->SetEntityVisible(m_session, m_badge, false);
                 }
             }
-            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            if (!root.empty() && context->GetAudio())
             {
-                const auto file = (root / stage.cue).generic_u8string();
-                m_cueLoaded =
-                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+                const auto load = [&](std::string_view key, std::string_view path)
+                {
+                    if (!std::filesystem::is_regular_file(root / path, ec))
+                    {
+                        return false;
+                    }
+                    const auto file = (root / path).generic_u8string();
+                    return m_scene->LoadSoundCue(key, {reinterpret_cast<const char*>(file.data()), file.size()});
+                };
+                // Audio names share a host registry. Own only the keys this session loaded.
+                const auto prefix = "MMOStarter/" + std::to_string(m_session) + "/";
+                const auto loadEffect = [&](std::string_view path)
+                {
+                    const auto key = prefix + std::string(path);
+                    return load(key, path) ? key : std::string{};
+                };
+                m_cueLoaded = load(stage.cue, stage.cue);
+                m_portalCue = loadEffect("Assets/Audio/Showcase/portal.wav");
+                m_strikeCue = loadEffect("Assets/Audio/Showcase/strike.wav");
             }
         }
         return true;
@@ -367,6 +383,14 @@ class MMOStarterModule final : public Spark::IModule
         if (m_scene && m_cueLoaded)
         {
             m_scene->UnloadSoundCue(GetShowcase().cue);
+        }
+        for (auto* cue : {&m_portalCue, &m_strikeCue})
+        {
+            if (m_scene && !cue->empty())
+            {
+                m_scene->UnloadSoundCue(*cue);
+            }
+            cue->clear();
         }
         m_cueLoaded = false;
         m_showcaseProps = kNoShowcaseProps;
@@ -461,7 +485,14 @@ class MMOStarterModule final : public Spark::IModule
                     m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_badge, 0.13f, 0.08f, 0.32f, 0.055f, 0.055f);
                 }
             }
-            m_scene->RenderSession(m_session, m_cameraEntity);
+            if (m_post.Active() && !shot)
+            {
+                m_post.RenderEncounter(m_channelled);
+            }
+            else
+            {
+                m_scene->RenderSession(m_session, m_cameraEntity);
+            }
             if (touring)
             {
                 m_scene->SetTransform(m_session, m_cameraEntity, saved);
@@ -554,16 +585,28 @@ class MMOStarterModule final : public Spark::IModule
             m_state.captureProgress = std::min(100.0f, m_state.captureProgress + elapsed * kCapturePerSecond);
         }
         m_state.objectiveCaptured = m_state.captureProgress == 100.0f;
+        if (m_state.objectiveCaptured)
+        {
+            m_post.Secured();
+            if (m_scene && !m_portalCue.empty() && m_scene->IsSessionActive(m_session))
+            {
+                m_scene->PlaySoundEffect(m_portalCue, .65f, 1.f);
+            }
+        }
         return true;
     }
 
     bool AttackBot()
     {
-        if (!CanPlay() || m_state.botHealth <= 0.0f)
+        if (!CanPlay() || m_state.objectiveCaptured || m_state.botHealth <= 0.0f)
         {
             return false;
         }
         m_post.Struck();
+        if (m_scene && !m_strikeCue.empty() && m_scene->IsSessionActive(m_session))
+        {
+            m_scene->PlaySoundEffect(m_strikeCue, .58f, m_state.botHealth <= 25.f ? .82f : 1.f);
+        }
         m_playerMana = std::max(0.0f, m_playerMana - 8.0f);
         m_state.botHealth = std::max(0.0f, m_state.botHealth - 25.0f);
         if (m_state.botHealth == 0.0f)
@@ -893,6 +936,7 @@ class MMOStarterModule final : public Spark::IModule
                 const Lumenreach::Point from{player.posX, player.posZ};
                 const auto to = m_court.Walk(from, Lumenreach::Point{x, z} * (PlayerMoveSpeed * deltaTime));
                 m_playerYawDegrees = Lumenreach::Heading(to - from, m_playerYawDegrees);
+                m_post.Walked(std::sqrt((to - from).LengthSquared()));
                 player.posX = to.x;
                 player.posZ = to.z;
                 player.posY = m_playerSpawn.posY + m_court.Surface(to);
@@ -1211,6 +1255,7 @@ class MMOStarterModule final : public Spark::IModule
     float m_viewSeconds = 0.0f;
     ShowcasePropIds m_showcaseProps = kNoShowcaseProps;
     bool m_cueLoaded = false;
+    std::string m_portalCue, m_strikeCue;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;

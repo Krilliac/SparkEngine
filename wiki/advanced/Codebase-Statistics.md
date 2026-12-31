@@ -13,19 +13,19 @@ x64 profile remains blocked and uncertified in `docs/site/readiness.json`.
 |---------|------:|
 | **SparkEngine/Source** | 390033 |
 | **SparkEditor/Source** | 123827 |
-| **GameModules** | 193688 |
+| **GameModules** | 194875 |
 | **External services** | 13844 |
 | **Asset pipeline** | 6965 |
-| **Tests** | 366519 |
+| **Tests** | 366876 |
 | **SparkConsole/src** | 2668 |
 | **SparkShaderCompiler/src** | 1731 |
-| **Total C++ (excl. ThirdParty)** | **~1129457** |
+| **Total C++ (excl. ThirdParty)** | **~1131001** |
 
 ### File Counts
 
 | Category | Count |
 |----------|------:|
-| Header files (.h/.hh/.hpp/.hxx/.inl) | 1427 |
+| Header files (.h/.hh/.hpp/.hxx/.inl) | 1429 |
 | Implementation files (.c/.cc/.cpp/.cxx/.mm) | 2166 |
 | HLSL shader files | 44 |
 | GLSL shader files | 14 |

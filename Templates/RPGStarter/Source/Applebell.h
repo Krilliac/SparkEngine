@@ -99,6 +99,11 @@ namespace Ciderwake
             Bearing,
             Seal,
             Impact,
+            SparkA,
+            SparkB,
+            SparkC,
+            SparkD,
+            SparkE,
             Vitals,
             Journal,
             Health,
@@ -148,7 +153,12 @@ namespace Ciderwake
                                            {"Applebell Pin", "finial"},
                                            {"Harvest Compass", "needle"},
                                            {"Oath Seal", "pulse"},
-                                           {"Pip Impact", "pulse"}};
+                                           {"Pip Impact", "pulse"},
+                                           {"Harvest Spark A", "star"},
+                                           {"Harvest Spark B", "star"},
+                                           {"Harvest Spark C", "star"},
+                                           {"Harvest Spark D", "star"},
+                                           {"Harvest Spark E", "star"}};
         static constexpr const char* panels[] = {"Pip Portrait", "Fair Journal", "Pip Health",  "Pip Stamina",
                                                  "Fair Save",    "Fair Chapter", "Fair Action", "Warden Health"};
         static_assert(std::size(anchors) == Actors && std::size(pieces) == Vitals &&
@@ -220,7 +230,7 @@ namespace Ciderwake
             m_lastX = x;
             m_lastZ = z;
             m_phase = .25f;
-            m_toss = m_time = m_stride = m_swing = m_strike = m_hit = m_reward = m_lift = 0.f;
+            m_toss = m_time = m_stride = m_swing = m_strike = m_hit = m_reward = m_lift = m_bloom = 0.f;
         }
 
         void Advance(float dt, bool speaking)
@@ -236,16 +246,21 @@ namespace Ciderwake
             m_strike = std::max(0.f, m_strike - dt / .42f);
             m_hit = std::max(0.f, m_hit - dt / .36f);
             m_lift = std::max(0.f, m_lift - dt / .64f);
+            // The journal holds its reward line through dialogue. The celebration plays just once.
+            m_bloom = std::max(0.f, m_bloom - dt / 1.35f);
         }
 
         void Collect()
         {
-            m_launch = m_pose[Relic];
-            m_launch.posY += .644f + .053f * std::sin(3.f * m_time);
+            m_launch = FloatingStar();
             m_lift = 1.f;
         }
 
-        void Reward() { m_reward = 4.f; }
+        void Reward()
+        {
+            m_reward = 4.f;
+            m_bloom = 1.f;
+        }
         void Swing() { m_swing = 1.f; }
         void Strike() { m_strike = 1.f; }
         void Hit() { m_hit = 1.f; }
@@ -271,6 +286,7 @@ namespace Ciderwake
                 Knight(state, dt);
                 Market(state);
                 Combat(state);
+                Sparks(state);
                 Objective(state);
                 Cards(state);
             }
@@ -437,14 +453,21 @@ namespace Ciderwake
                 base.rotY = Face(base, m_pose[Elder]);
             }
             const float wave = std::sin(2.f * pi * m_phase) * m_stride;
-            const float bob = .044f * wave * wave + .008f * (1.f + std::sin(3.f * m_time));
+            // Pip follows Thorn's raised hand with a glance. The feet stay planted and control yaw is untouched.
+            const float idle = s.speaking || m_swing > 0.f ? 0.f : 1.f - m_stride;
+            const float glance = s.goal == Goal::Elder || s.goal == Goal::Return
+                                     ? LookAt(base, m_pose[Elder], 32.f) * (.5f + .5f * std::sin(3.f * m_time))
+                                     : 9.f * std::sin(2.f * m_time);
+            const float breath = std::sin(3.f * m_time);
+            const float bob = .044f * wave * wave + (.008f + .009f * idle) * (1.f + breath);
             const float cut = std::sin(1.95f * m_swing);
             Put(Shadow, base);
             Foot(base, -1.f, bob);
             Foot(base, 1.f, bob);
             base.posY += bob;
             Put(Coat, base, true, .58f * m_hit);
-            Put(Cap, Socket(base, 0, 1.292f, 0, 3.f * wave + 5.f * cut, 0, 6.f * m_hit));
+            Put(Cap, Socket(base, 0, 1.292f, 0, 3.f * wave + 5.f * cut - 5.f * idle * breath, idle * glance,
+                            6.f * m_hit + .12f * idle * glance));
             const float tilt = 7.f + 24.f * m_stride + 5.f * std::sin(4.f * m_time);
             const auto cape = Socket(base, 0, 1.19f, -.12f, tilt);
             Put(Cape, cape);
@@ -459,15 +482,18 @@ namespace Ciderwake
                 gem.posZ += f * (m_launch.posZ - gem.posZ);
                 gem.scaleX = gem.scaleY = gem.scaleZ = .28f + .72f * f;
                 gem.rotY += 360.f * m_lift;
+                m_charm = gem;
                 Put(Charm, gem, true, .32f + .37f * m_lift);
             }
             else
             {
                 Show(Charm, false);
             }
-            Put(Blade, Socket(base, .319f, 1.099f, 0, -8.f - 11.f * wave - 88.f * cut, -34.f * cut, 8.f * cut), true,
-                .38f * cut);
-            Put(Buckler, Socket(base, -.319f, 1.099f, 0, -4.f + 10.f * wave - 16.f * m_hit));
+            const float guard = idle * std::sin(3.f * m_time - .6f);
+            const float sweep = (48.f * m_swing - 69.f) * cut;
+            Put(Blade, Socket(base, .319f, 1.099f, 0, -8.f - 11.f * wave - 88.f * cut - 5.f * guard, sweep, 8.f * cut),
+                true, .38f * cut);
+            Put(Buckler, Socket(base, -.319f, 1.099f, 0, -4.f + 10.f * wave - 16.f * m_hit - 9.f * guard));
         }
 
 
@@ -480,9 +506,10 @@ namespace Ciderwake
             const float turn = distance < 4.f && s.health > 0.f ? LookAt(elder, hero, 54.f) : 0.f;
             const float nod = s.speaking ? 9.f + 7.f * std::sin(9.f * m_time) : 2.f * std::sin(2.f * m_time);
             const float welcome = s.speaking ? 1.f : .5f + .5f * std::cos(3.f * m_time);
+            const float wave = s.speaking ? 0.f : 15.f * welcome * std::sin(10.f * m_time);
             Put(Robe, elder);
             Put(Thorn, Socket(elder, 0, 1.046f, 0, nod, turn));
-            Put(Greeting, Socket(elder, -.196f, .941f, 0, -18.f * welcome, 0, -46.f * welcome));
+            Put(Greeting, Socket(elder, -.196f, .941f, 0, -18.f * welcome, 0, -46.f * welcome - wave));
 
             // One windfall thrown palm to palm. The merchant follows its ballistic arc.
             const float t = m_toss < 1.f ? m_toss : 2.f - m_toss;
@@ -495,9 +522,13 @@ namespace Ciderwake
             // The sockets are local to the imported booth valances, including their owners' yaw.
             const auto bells = [&](Actor owner, float x, float z, Part first, Part second)
             {
-                const float gust = 8.f * std::sin(3.5f * m_time + x) + 4.f * std::cos(2.f * m_time);
+                // A breeze crosses the market from the orchard. The downwind bell answers a beat later.
+                const float phase = 3.5f * m_time + (owner == Inn ? 0.f : -1.4f);
+                const float drift = 5.f * std::cos(2.f * m_time);
+                const float gust = 14.f * std::sin(phase) + drift;
+                const float echo = 12.f * std::sin(phase - .72f) + drift;
                 Put(first, Socket(m_pose[owner], x - 1.12f, 1.682f, z, 0, 0, gust), true, .24f);
-                Put(second, Socket(m_pose[owner], x + 1.12f, 1.682f, z, 0, 0, -.68f * gust), true, .24f);
+                Put(second, Socket(m_pose[owner], x + 1.12f, 1.682f, z, 0, 0, echo), true, .24f);
             };
             bells(Inn, -3.251f, -2.239f, WestBell, WestChime);
             bells(Bakery, -3.097f, 3.123f, EastBell, EastChime);
@@ -505,32 +536,113 @@ namespace Ciderwake
             auto foot = m_pose[Relic];
             foot.posY -= .12f;
             Put(Dais, foot, !s.hasRelic);
-            Put(Star, Socket(foot, 0, .764f + .053f * std::sin(3.f * m_time), 0, 0, 36.f * std::sin(2.f * m_time)),
-                !s.hasRelic, s.goal == Goal::Relic ? .43f : .12f);
+            Put(Star, FloatingStar(), !s.hasRelic, s.goal == Goal::Relic ? .43f : .12f);
         }
 
         void Combat(const FairState& s)
         {
-            const auto& rival = m_pose[Warden];
+            auto rival = m_pose[Warden];
+            // Yaw the whole guard around the planted stance so the glove never leaves its socket.
+            const float recoil = m_swing * std::sin(5.f * m_swing);
+            rival.rotY += 19.f * recoil;
             const bool live = !s.defeatedWarden;
             const float blow = std::sin(m_strike * 1.85f);
             // The held hammer follows the glove first. Only then does the shaft rotate about the grip.
             const float windup = s.goal == Goal::Warden && s.ready && !s.speaking && s.health > 0.f
                                      ? std::clamp(1.f - s.retaliation * 3.5f, 0.f, 1.f)
                                      : 0.f;
-            const float arm = -48.f * blow - 16.f * windup;
+            const float drill =
+                s.goal == Goal::Elder || s.goal == Goal::Relic ? .5f + .5f * std::sin(2.5f * m_time - .8f) : 0.f;
+            const float arm = -48.f * blow - 16.f * windup - 28.f * drill;
             const float dy = -.409f, dz = .296f;
             const float y = 1.197f + dy * std::cos(arm * rad) - dz * std::sin(arm * rad);
             const float z = dy * std::sin(arm * rad) + dz * std::cos(arm * rad);
             Put(Armour, rival, live, .61f * m_swing);
             Put(Gauntlet, Socket(rival, .323f, 1.197f, 0, arm), live);
-            Put(Hammer, Socket(rival, .521f, y, z, 75.f * blow - 23.f * windup), live, .58f * windup);
+            Put(Hammer, Socket(rival, .521f, y, z, 75.f * blow - 23.f * windup - 18.f * drill), live, .58f * windup);
             auto impact = m_pose[Hero];
             impact.posY += .032f;
             impact.scaleX = impact.scaleZ = 1.04f - .57f * m_hit;
             impact.rotY = 96.f * m_hit;
             Tint(Impact, {1.f, .12f, .16f, 1.f});
             Put(Impact, impact, m_hit > 0.f && s.health > 0.f, .4f * m_hit);
+        }
+
+        Pose FloatingStar() const
+        {
+            return Socket(m_pose[Relic], 0, .644f + .053f * std::sin(3.f * m_time), 0, 0,
+                          36.f * std::sin(2.f * m_time));
+        }
+
+        void Sparks(const FairState& s)
+        {
+            // Five facets of the same star. Reuse their session entities for every beat of the quest.
+            const bool prize = m_bloom > 0.f;
+            const bool hit = !prize && m_swing > 0.f;
+            const bool lifting = s.hasRelic && m_lift > 0.f && s.goal != Goal::Fair;
+            if (s.health <= 0.f || (s.hasRelic && !lifting && !hit && !prize))
+            {
+                for (std::size_t i = SparkA; i <= SparkE; ++i)
+                {
+                    Show(i, false);
+                }
+                return;
+            }
+
+            float life = 1.f;
+            Pose center{};
+            if (prize)
+            {
+                center = m_pose[Hero];
+                life = m_bloom;
+            }
+            else if (hit)
+            {
+                center = m_pose[Warden];
+                life = m_swing;
+            }
+            else
+            {
+                center = lifting ? m_charm : FloatingStar();
+                life = lifting ? m_lift : 1.f;
+            }
+            const float age = 1.f - life;
+            constexpr std::size_t facets = SparkE - SparkA + 1;
+            for (std::size_t i = 0; i < facets; ++i)
+            {
+                const auto part = static_cast<Part>(SparkA + i);
+                const float phase = static_cast<float>(i) * (2.f * pi / static_cast<float>(facets));
+                auto p = center;
+                if (hit)
+                {
+                    // A struck guard sheds splinters in a short ballistic fan, even on the finishing hit.
+                    const float reach = .46f + (s.defeatedWarden ? 1.12f : .72f) * age;
+                    p.posX += reach * std::cos(phase);
+                    p.posY += 1.15f + .18f * std::sin(phase) + age * (1.8f + .67f * std::cos(phase) - 2.4f * age);
+                    p.posZ += reach * std::sin(phase) - .32f;
+                }
+                else if (prize)
+                {
+                    const float angle = phase + 6.f * age;
+                    const float radius = .48f + .48f * std::sin(pi * age);
+                    p.posX += radius * std::cos(angle);
+                    p.posY += .67f + 2.1f * age + .2f * std::sin(phase);
+                    p.posZ += radius * std::sin(angle);
+                }
+                else
+                {
+                    // An inclined orbit contracts onto the moving cloak clasp during the pickup arc.
+                    const float angle = phase + 3.5f * m_time + 5.f * age;
+                    p.posX += .64f * life * std::cos(angle);
+                    p.posY += .37f * life * std::sin(angle);
+                    p.posZ += .46f * life * std::sin(angle);
+                }
+                p.rotY = 0.f;
+                p.rotZ = (phase + 4.f * m_time) / rad;
+                p.scaleX = p.scaleY = p.scaleZ = (hit || prize ? .32f : .19f) * std::sqrt(life);
+                Tint(part, prize ? Color{1.f, .69f, .08f, 1.f} : Color{.67f, 1.f, 1.f, 1.f});
+                Put(part, p, true, (.54f + .19f * std::sin(phase + 6.f * m_time)) * life);
+            }
         }
 
         void Objective(const FairState& s)
@@ -667,8 +779,8 @@ namespace Ciderwake
         float m_width = 1280.f, m_height = 720.f;
         float m_lastX = 0.f, m_lastZ = 0.f, m_stride = 0.f, m_phase = .25f;
         float m_toss = 0.f, m_time = 0.f, m_swing = 0.f, m_strike = 0.f, m_hit = 0.f, m_reward = 0.f;
-        Pose m_launch{};
-        float m_lift = 0.f;
+        Pose m_launch{}, m_charm{};
+        float m_lift = 0.f, m_bloom = 0.f;
         bool m_valid = true;
     };
 } // namespace Ciderwake

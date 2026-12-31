@@ -329,13 +329,13 @@ class RPGStarterModule final : public Spark::IModule
             }
         }
         SyncRuntimeState();
-        if (m_scene && context->GetGraphics())
+        if (m_scene)
         {
             const auto& stage = GetShowcase();
             const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
             const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
             std::error_code ec;
-            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            if (context->GetGraphics() && !root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
             {
                 m_badge =
                     m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
@@ -345,11 +345,29 @@ class RPGStarterModule final : public Spark::IModule
                     m_scene->SetEntityVisible(m_session, m_badge, false);
                 }
             }
-            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            if (!root.empty() && context->GetAudio())
             {
-                const auto file = (root / stage.cue).generic_u8string();
-                m_cueLoaded =
-                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+                const auto load = [&](std::string_view key, std::string_view asset)
+                {
+                    const auto path = root / asset;
+                    if (!std::filesystem::is_regular_file(path, ec))
+                    {
+                        return false;
+                    }
+                    const auto file = path.generic_u8string();
+                    return m_scene->LoadSoundCue(key, {reinterpret_cast<const char*>(file.data()), file.size()});
+                };
+                m_cueLoaded = context->GetGraphics() && load(stage.cue, stage.cue);
+                // Audio keys are global to the mixer. Other projects use the same showcase filenames.
+                const auto prefix = "RPGStarter/" + std::to_string(m_session) + "/";
+                if (!context->IsHeadless() && load(prefix + "spell", "Assets/Audio/Showcase/spell.wav"))
+                {
+                    m_spellCue = prefix + "spell";
+                }
+                if (!context->IsHeadless() && load(prefix + "harvest", "Assets/Audio/Showcase/harvest.wav"))
+                {
+                    m_harvestCue = prefix + "harvest";
+                }
             }
         }
         return true;
@@ -362,6 +380,14 @@ class RPGStarterModule final : public Spark::IModule
             m_scene->UnloadSoundCue(GetShowcase().cue);
         }
         m_cueLoaded = false;
+        for (auto* key : {&m_spellCue, &m_harvestCue})
+        {
+            if (m_scene && !key->empty())
+            {
+                m_scene->UnloadSoundCue(*key);
+            }
+            key->clear();
+        }
         m_showcaseProps = kNoShowcaseProps;
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
@@ -557,6 +583,7 @@ class RPGStarterModule final : public Spark::IModule
         }
         m_inventory.emplace_back("Lost Relic");
         m_state.questStage = RPGStarterQuestStage::DefeatWarden;
+        PlayQuestCue(m_harvestCue, .42f, 1.18f);
         return true;
     }
 
@@ -574,6 +601,7 @@ class RPGStarterModule final : public Spark::IModule
             m_state.enemyDefeated = true;
             m_state.questStage = RPGStarterQuestStage::ReturnToElder;
         }
+        PlayQuestCue(m_spellCue, .54f, m_state.enemyDefeated ? .84f : 1.04f);
         return true;
     }
 
@@ -587,6 +615,7 @@ class RPGStarterModule final : public Spark::IModule
         m_state.experience += 100;
         m_rewardClaimed = true;
         m_fair.Reward();
+        PlayQuestCue(m_harvestCue, .63f, .94f);
         return true;
     }
 
@@ -779,6 +808,14 @@ class RPGStarterModule final : public Spark::IModule
     }
 
   private:
+    void PlayQuestCue(std::string_view key, float volume, float pitch) const
+    {
+        if (!key.empty() && m_scene && m_context && !m_context->IsHeadless() && m_scene->IsSessionActive(m_session))
+        {
+            m_scene->PlaySoundEffect(key, volume, pitch);
+        }
+    }
+
     using ShowcasePropIds = std::array<Spark::TemplateEntityId, 2>;
     static constexpr ShowcasePropIds kNoShowcaseProps{Spark::InvalidTemplateEntity, Spark::InvalidTemplateEntity};
 
@@ -1985,6 +2022,7 @@ class RPGStarterModule final : public Spark::IModule
     float m_viewSeconds = 0.0f;
     ShowcasePropIds m_showcaseProps = kNoShowcaseProps;
     bool m_cueLoaded = false;
+    std::string m_spellCue, m_harvestCue;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;

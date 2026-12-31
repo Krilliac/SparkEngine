@@ -38,6 +38,8 @@ namespace Lumenreach
         static constexpr auto kAtlas = "Assets/Textures/Lumenreach/post.png";
         static constexpr float kToDegrees = 180.f / std::numbers::pi_v<float>;
         static constexpr float kLetterSeconds = 1.8f;
+        static constexpr float kStrikeSeconds = .32f;
+        static constexpr float kVictorySeconds = 1.35f;
         static constexpr float kReserve = 86.f;
         static constexpr float kSecondRow = 78.f;
         static constexpr float kSingleRow = 670.f;
@@ -49,20 +51,26 @@ namespace Lumenreach
             const char* label;
             const char* stem;
         };
-        static constexpr std::array<Asset, 20> kParts{
+        static constexpr std::array<Asset, 28> kParts{
             {{"Oriole", "oriole"},          {"Oriole Left", "left"},       {"Oriole Right", "right"},
              {"Oriole Stamp", "stamp"},     {"Thistle", "thistle"},        {"Thistle Left", "left"},
              {"Thistle Right", "right"},    {"Thistle Stamp", "stamp"},    {"Fen", "fen"},
              {"Fen Left", "left"},          {"Fen Right", "right"},        {"Fen Stamp", "stamp"},
              {"Guild Seal", "sigil"},       {"Strike Seal", "sigil"},      {"Guild Letter", "letter"},
              {"Seal Light I", "waylight"},  {"Seal Light II", "waylight"}, {"Seal Light III", "waylight"},
-             {"Seal Light IV", "waylight"}, {"Seal Light V", "waylight"}}};
+             {"Seal Light IV", "waylight"}, {"Seal Light V", "waylight"},  {"Aether Crown", "sigil"},
+             {"Azure Star", "waylight"},    {"Azure Wake", "waylight"},    {"Azure Tail", "waylight"},
+             {"Ember Star", "waylight"},    {"Ember Wake", "waylight"},    {"Ember Tail", "waylight"},
+             {"Strike Arc", "sigil"}}};
         enum Part : std::size_t
         {
             Guild = 12,
             Target,
             Letter,
             LightOne,
+            Crown = LightOne + 5,
+            Star,
+            Arc = Star + 6,
             Faction = kParts.size(),
             Beacon,
             Rival,
@@ -189,15 +197,66 @@ namespace Lumenreach
             m_time = 0.f;
             m_letter = 0.f;
             m_strike = 0.f;
+            m_victory = 0.f;
+            m_stride = 0.f;
+            m_walk = 0.f;
         }
         void Posted() { m_letter = kLetterSeconds; }
-        void Struck() { m_strike = .22f; }
+        void Struck() { m_strike = kStrikeSeconds; }
+        void Secured() { m_victory = kVictorySeconds; }
+        void Walked(float distance)
+        {
+            if (distance > .0001f)
+            {
+                // A two-metre stride. Pushing into a solid obstacle counts as standing still.
+                m_stride = std::fmod(m_stride + distance * std::numbers::pi_v<float>, 2.f * std::numbers::pi_v<float>);
+                m_walk = 1.f;
+            }
+        }
         void Advance(float step, float elapsed)
         {
             // All oscillators are multiples of 0.05 radians per second.
             m_time = std::fmod(m_time + step, 40.f * std::numbers::pi_v<float>);
             m_letter = std::max(0.f, m_letter - elapsed);
             m_strike = std::max(0.f, m_strike - elapsed);
+            m_victory = std::max(0.f, m_victory - elapsed);
+            m_walk = std::max(0.f, m_walk - 7.f * elapsed);
+        }
+
+        // Borrow both rigid meshes for a single draw. Collision, heading, the chase
+        // camera and the next simulation tick see the original ground contacts.
+        void RenderEncounter(bool sealing) const
+        {
+            Pose player{}, bot{};
+            if (!m_scene->GetTransform(m_session, m_player, player) || !m_scene->GetTransform(m_session, m_bot, bot))
+            {
+                m_scene->RenderSession(m_session, m_camera);
+                return;
+            }
+            auto hero = player;
+            auto drone = bot;
+            const float hit = m_strike / kStrikeSeconds;
+            const float swing = std::sin(std::numbers::pi_v<float> * hit);
+            const float step = m_walk * std::sin(m_stride);
+            const float breath = std::sin(2.8f * m_time);
+            hero.rotZ += 1.6f * breath + 4.f * step - 10.f * swing;
+            hero.rotX += (sealing ? 5.f : -3.f * m_walk) - 7.f * swing;
+            hero.rotY += 21.f * swing - 9.f * hit;
+            hero.scaleY *= 1.f + .015f * breath + .025f * std::abs(step);
+            drone.posY += .14f + .12f * std::sin(4.f * m_time) + .25f * swing;
+            drone.rotZ += 6.f * std::sin(3.f * m_time) + 18.f * hit;
+            drone.rotX += 12.f * swing;
+            const bool posedHero = m_scene->SetTransform(m_session, m_player, hero);
+            const bool posedDrone = m_scene->SetTransform(m_session, m_bot, drone);
+            m_scene->RenderSession(m_session, m_camera);
+            if (posedDrone)
+            {
+                m_scene->SetTransform(m_session, m_bot, bot);
+            }
+            if (posedHero)
+            {
+                m_scene->SetTransform(m_session, m_player, player);
+            }
         }
 
         // A missing prop or sprite fails the whole optional set. Do not leave a stale display.
@@ -227,6 +286,7 @@ namespace Lumenreach
                 }
                 Visitors(court, state, player, bot, camera);
                 Signals(state, player, bot, beacon);
+                Aether(state, player, bot, beacon);
                 Instruments(state);
             }
             if (!m_ok)
@@ -404,6 +464,48 @@ namespace Lumenreach
             }
         }
 
+        // Twin lanterns trace opposite sides of a tilted orbit above the crystal.
+        // Each tail samples the same path a little earlier, independent of frame rate.
+        void Aether(const PostState& s, const Pose& player, const Pose& bot, const Pose& beacon)
+        {
+            const Color faction = s.ember ? kEmber : kAzure;
+            const float flare = std::sin(std::numbers::pi_v<float> * m_victory / kVictorySeconds);
+            const float charge = s.captured * s.captured;
+            const float radius = 1.85f - .55f * charge + 1.1f * flare;
+            const float height = beacon.posY + std::abs(beacon.scaleY) * 4.95f + .9f * charge + .8f * flare;
+            const float phase = m_time * 1.65f + 5.f * charge;
+            const float ring = radius * .89f;
+            Put(Crown, {beacon.posX, height, beacon.posZ, 0, -phase * kToDegrees, 0, ring, 1, ring});
+            Illuminate(Crown, s.captured > 0.f ? faction : kAmber, .14f + .21f * charge + .48f * flare);
+
+            for (std::size_t i = 0; i < 6; ++i)
+            {
+                const float tail = static_cast<float>(i % 3);
+                const float angle = phase + (i >= 3 ? std::numbers::pi_v<float> : 0.f) - .29f * tail;
+                const float size = (.72f - .23f * tail) * (1.f + .5f * flare);
+                const float y = height + .52f * std::cos(angle) + .16f * std::sin(2.f * angle);
+                Put(Star + i, {beacon.posX + radius * std::cos(angle), y, beacon.posZ + radius * std::sin(angle), 0,
+                               angle * kToDegrees, 14.f * std::sin(angle), size, size, size});
+                const Color color = i >= 3 ? kEmber : kAzure;
+                Illuminate(Star + i, s.secured ? faction : color, .46f - .13f * tail + .3f * flare);
+            }
+
+            // The last blow still lands after the drone and its targeting seal disappear.
+            if (m_strike < .001f || !s.playing || s.secured)
+            {
+                Visible(Arc, false);
+                return;
+            }
+            const float t = 1.f - m_strike / kStrikeSeconds;
+            const float reach = std::min(1.f, .2f + 2.f * t);
+            const float size =
+                (.38f + 1.22f * std::sin(t * std::numbers::pi_v<float>)) * std::min(1.f, 4.f * (1.f - t));
+            const float lift = 1.1f + .6f * std::sin(reach * std::numbers::pi_v<float>);
+            Put(Arc, {std::lerp(player.posX, bot.posX, reach), std::lerp(player.posY, bot.posY, reach) + lift,
+                      std::lerp(player.posZ, bot.posZ, reach), 24.f - 48.f * t, 240.f * t, 19.f, size, 1, size});
+            Illuminate(Arc, reach < 1.f ? faction : kAmber, .8f - .55f * t);
+        }
+
         enum class Goal
         {
             Approach,
@@ -518,6 +620,7 @@ namespace Lumenreach
         Point m_origin{};
         float m_width = 1280.f, m_height = 720.f;
         float m_time = 0.f, m_letter = 0.f, m_strike = 0.f;
+        float m_victory = 0.f, m_stride = 0.f, m_walk = 0.f;
         bool m_ok = true;
     };
 } // namespace Lumenreach

@@ -1,5 +1,6 @@
 /** @file TestWave21Ciderwake.cpp @brief Live SDK sessions with real inputs and asset readers, no rendering. */
 #include "TestFramework.h"
+#include "Audio/AudioEngine.h"
 #include "Core/EngineContext.h"
 #include "Engine/ECS/Components.h"
 #include "Graphics/GraphicsEngine.h"
@@ -136,6 +137,7 @@ namespace
         void ExpectClassic()
         {
             EXPECT_TRUE(Find("Pip Doublet") == entt::null && Find("Fair Action") == entt::null);
+            EXPECT_TRUE(Find("Harvest Spark A") == entt::null);
             EXPECT_TRUE(Visible("Hero") && Visible("Village Merchant") && Visible("Village Elder"));
             EXPECT_TRUE(Sprite("RPG Health And XP HUD").visible);
             EXPECT_TRUE(Sprite("RPG Quest Objective HUD").visible);
@@ -265,13 +267,18 @@ TEST(Wave21Ciderwake_GaitUsesActualDisplacementAndTheSwingLegStaysAttached)
 
 TEST(Wave21Ciderwake_QuestPromptsAndWeaponsFollowThePlayableKeyboardRoute)
 {
+    ::AudioEngine audio;
+    Spark::Detail::InitializeHeadlessAudioPoolForTesting(audio, 8);
     FairHost h;
+    h.context.SetAudio(&audio);
     h.Start();
     const auto action = [&] { return h.Sprite("Fair Action").sourceRect.y * 512.f; };
     EXPECT_NEAR(action(), 120.f, .001f);
     EXPECT_NEAR(h.Pose("Harvest Compass").rotation.y, std::atan2(2.4f, 1.5f) * 180.f / std::numbers::pi_v<float>,
                 .001f);
     EXPECT_NEAR(h.Pose("Applebell Pin").position.x, 2.4f, .001f);
+    EXPECT_TRUE(h.Visible("Harvest Spark A") && h.Visible("Harvest Spark E"));
+    EXPECT_GT(h.Pose("Harvest Spark A").position.x, h.Pose("Harvest Star").position.x);
     h.Key('E');
     EXPECT_FALSE(h.game.GetState().dialogueOpen);
     h.Key('D');
@@ -287,9 +294,14 @@ TEST(Wave21Ciderwake_QuestPromptsAndWeaponsFollowThePlayableKeyboardRoute)
     EXPECT_NEAR(action(), 170.f, .001f);
     h.Key('A', 2);
     EXPECT_NEAR(action(), 195.f, .001f);
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
     h.Key('E');
     EXPECT_TRUE(h.game.HasItem("Lost Relic"));
     EXPECT_FALSE(h.Visible("Harvest Star") || h.Visible("Star Reliquary"));
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{1});
+#endif
+    EXPECT_TRUE(h.Visible("Harvest Spark A"));
     EXPECT_TRUE(h.Visible("Pip Star"));
     EXPECT_NEAR(h.Pose("Pip Star").position.x, -2.2f, .01f);
     EXPECT_GT(h.Pose("Pip Star").scale.x, .99f);
@@ -297,6 +309,9 @@ TEST(Wave21Ciderwake_QuestPromptsAndWeaponsFollowThePlayableKeyboardRoute)
     EXPECT_NEAR(action(), 220.f, .001f);
     h.Key(Spark::TemplateKey::Space);
     EXPECT_NEAR(h.game.GetState().enemyHealth, 60.f, .001f);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{1});
+#endif
     EXPECT_GT(h.Pose("Pip Sword").rotation.x, -30.f);
     h.Key('D', 5);
     h.Key('W', 2);
@@ -305,20 +320,33 @@ TEST(Wave21Ciderwake_QuestPromptsAndWeaponsFollowThePlayableKeyboardRoute)
     EXPECT_NEAR(h.Pose("Pip Star").position.x, h.game.GetState().x, .001f);
     EXPECT_LT(h.Pose("Pip Star").position.z, h.game.GetState().z - .35f);
     EXPECT_NEAR(h.game.GetState().health, 90.f, .001f);
+    EXPECT_FALSE(h.Visible("Harvest Spark A"));
     EXPECT_TRUE(h.Visible("Pip Impact"));
     EXPECT_GT(h.Pose("Warden Hammer").rotation.x, 50.f);
     h.Key(Spark::TemplateKey::Space);
     EXPECT_NEAR(h.game.GetState().enemyHealth, 40.f, .001f);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{2});
+#endif
+    EXPECT_TRUE(h.Visible("Harvest Spark A"));
+    EXPECT_GT(h.Pose("Harvest Spark A").position.x, h.Pose("Training Warden").position.x);
     EXPECT_LT(h.Pose("Pip Sword").rotation.x, -65.f);
     EXPECT_NEAR(h.Project("Warden Health", 1280, 720).w, 108.f, .05f);
     EXPECT_NEAR(h.Project("Pip Health", 1280, 720).w, 111.6f, .05f);
     h.Key(Spark::TemplateKey::Space);
     h.Key(Spark::TemplateKey::Space);
     EXPECT_FALSE(h.Visible("Warden Hammer") || h.Visible("Warden Cuirass") || h.Sprite("Warden Health").visible);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{4});
+#endif
+    EXPECT_TRUE(h.Visible("Harvest Spark E"));
     h.Key('A');
     EXPECT_NEAR(action(), 270.f, .001f);
     h.Key('E');
     EXPECT_TRUE(h.game.IsRewardClaimed());
+    EXPECT_TRUE(h.Visible("Harvest Spark A"));
+    EXPECT_GT(h.Part<MeshRenderer>("Harvest Spark A").baseColorTint.x,
+              h.Part<MeshRenderer>("Harvest Spark A").baseColorTint.z);
     EXPECT_FALSE(h.Visible("Pip Star"));
     EXPECT_EQ(h.game.GetState().gold, 50u);
     EXPECT_EQ(h.game.GetState().experience, 100u);
@@ -330,6 +358,13 @@ TEST(Wave21Ciderwake_QuestPromptsAndWeaponsFollowThePlayableKeyboardRoute)
         h.game.OnUpdate(.25f);
     }
     EXPECT_NEAR(action(), 295.f, .001f);
+    EXPECT_FALSE(h.Visible("Harvest Spark A") || h.Visible("Harvest Spark E"));
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{5});
+#endif
+    h.game.OnUnload();
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    h.context.SetAudio(nullptr);
 }
 
 TEST(Wave21Ciderwake_SpriteBoundsSurvivePortraitAndAnObstructedChaseCamera)
@@ -388,6 +423,7 @@ TEST(Wave21Ciderwake_RespawnReloadAndTourPreserveOwnershipAndResetTransientMotio
     h.Start();
     h.Key(Spark::TemplateKey::F9);
     EXPECT_TRUE(h.game.HasItem("Lost Relic"));
+    EXPECT_FALSE(h.Visible("Harvest Spark A"));
     EXPECT_FALSE(h.Visible("Harvest Star") || h.Visible("Pip Impact"));
     const auto count = h.world.GetEntityCount();
     const float apple = h.Pose("Trader Windfall").position.y;

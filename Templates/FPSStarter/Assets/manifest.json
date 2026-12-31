@@ -290,6 +290,18 @@
       "kind": "generated texture",
       "origin": "SparkEngine Breakwater 07, numerical material pipeline in surface_revision.py",
       "sha256": "3ace9c2e5b70a6748ee98818cfc8cd1b99d248342e0b3b0bb05430d123550f89"
+    },
+    {
+      "path": "Audio/Showcase/shot.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "392a5636d0dbb349bdce422fb43ff12d243ddee2ce7685fcfb31b49eb8192fae"
+    },
+    {
+      "path": "Audio/Showcase/reload.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "c3a15c2d0671af436882d063c32cdd5cce8952e09492f28ada4a5858e0dc4287"
     }
   ],
   "enginePrimitives": [

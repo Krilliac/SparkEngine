@@ -344,6 +344,18 @@
       "kind": "RGBA camera instrument atlas",
       "origin": "SparkEngine Lumenreach Lantern Post, Templates/MMOStarter/ArtSource/post_atlas.py",
       "sha256": "83f6e10f0cd164a2fa692c757fefde5ac0a49e3537f9dc6873388b892a90a7c5"
+    },
+    {
+      "path": "Audio/Showcase/portal.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "8284d671323172a4049d752ef98e49e4219d409d2a3c32f34426051c626234ed"
+    },
+    {
+      "path": "Audio/Showcase/strike.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "614ee3beec6810bc606396223f2e669df8cf7e5ebb5c2dc17a398988945f74db"
     }
   ],
   "enginePrimitives": [

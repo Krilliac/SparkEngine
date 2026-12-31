@@ -65,13 +65,26 @@ Build the new copy against SDK 17. The source template can run the tour without 
 At the Breakwater range the sight, glove, slide and side cassette follow the gameplay camera.
 The rear strip shows one lit window per round. It flashes amber on a hit and during reload.
 The slide locks open after the last round. Press **R** to reseat the cassette.
-These animations follow the existing shot and reload timers and never steer the shot.
+The slide flashes as it cycles. The wrist turns before the cassette comes free, then
+the cassette clicks home before the sights settle. The existing combat timers drive each
+movement without changing where the shot lands.
 The carbine and instruments hide on the F2 tour and return when you resume.
 
 The sprite rifle remains available for older scenes, missing or empty OBJ and MTL files at load,
 and viewports narrower than 5:4. Headless hosts skip the mesh kit. The carbine uses the arena's
 0.10 m near plane and the player clearance in the starter collision layout. If you change those,
 review the grip offset in `Source/BreakwaterCarbine.h` and HUD depth in `Source/BreakwaterHud.h`.
+
+### Range spotter and sound
+
+A twin-fan spotter banks over the gantry on a 9.6-second patrol in the graphical Breakwater arena.
+The spotter uses session-owned primitives and has no collision or scoring volume. Its eye turns
+amber when the case flashes on a hit and stays amber after the final hit. The F2 tour pauses
+the flight. Enter restarts it.
+
+With an audio service, the module loads optional project files from `Assets/Audio/Showcase/`.
+Each accepted shot plays `shot.wav` once, including misses. Each reload start plays `reload.wav`
+once. Either file may be absent. The module releases its own loaded cues on unload.
 
 ## Runtime asset sheet
 

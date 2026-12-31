@@ -293,13 +293,13 @@ class ThirdPersonStarterModule final : public Spark::IModule
                                                    Spark::MakeTemplateSheetCell(1, 0), {1.0f, 1.0f, 1.0f, 1.0f});
         }
         SyncRuntimeState();
-        if (m_scene && context->GetGraphics())
+        if (m_scene)
         {
             const auto& stage = GetShowcase();
             const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
             const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
             std::error_code ec;
-            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            if (context->GetGraphics() && !root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
             {
                 m_badge =
                     m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
@@ -309,11 +309,32 @@ class ThirdPersonStarterModule final : public Spark::IModule
                     m_scene->SetEntityVisible(m_session, m_badge, false);
                 }
             }
-            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            if (!root.empty() && context->GetAudio())
             {
-                const auto file = (root / stage.cue).generic_u8string();
-                m_cueLoaded =
-                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+                const auto load = [&](std::string_view key, std::string_view asset)
+                {
+                    const auto path = root / asset;
+                    if (!std::filesystem::is_regular_file(path, ec))
+                    {
+                        return false;
+                    }
+                    const auto file = path.generic_u8string();
+                    return m_scene->LoadSoundCue(key, {reinterpret_cast<const char*>(file.data()), file.size()});
+                };
+                m_cueLoaded = context->GetGraphics() && load(stage.cue, stage.cue);
+                if (!context->IsHeadless())
+                {
+                    // The mixer is shared. Keep the route sounds local to this adventure.
+                    const auto prefix = "ThirdPersonStarter/" + std::to_string(m_session) + "/";
+                    if (load(prefix + "leap", "Assets/Audio/Showcase/leap.wav"))
+                    {
+                        m_leapCue = prefix + "leap";
+                    }
+                    if (load(prefix + "beacon", "Assets/Audio/Showcase/beacon.wav"))
+                    {
+                        m_beaconCue = prefix + "beacon";
+                    }
+                }
             }
         }
         return true;
@@ -326,6 +347,14 @@ class ThirdPersonStarterModule final : public Spark::IModule
             m_scene->UnloadSoundCue(GetShowcase().cue);
         }
         m_cueLoaded = false;
+        for (auto* key : {&m_leapCue, &m_beaconCue})
+        {
+            if (m_scene && !key->empty())
+            {
+                m_scene->UnloadSoundCue(*key);
+            }
+            key->clear();
+        }
         m_showcaseProps = kNoShowcaseProps;
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
@@ -491,6 +520,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
         }
         m_state.grounded = false;
         m_state.verticalVelocity = 7.0f;
+        PlayCue(m_leapCue, .48f, m_state.sprinting ? 1.12f : 1.f);
         return true;
     }
 
@@ -538,6 +568,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
             return false;
         }
         m_state.pickupCollected = true;
+        PlayCue(m_beaconCue, .48f, .91f);
         return true;
     }
 
@@ -548,6 +579,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
             return false;
         }
         m_state.goalReached = true;
+        PlayCue(m_beaconCue, .68f, 1.21f);
         m_state.sprinting = false;
         m_sprintInput = false;
         return true;
@@ -594,6 +626,14 @@ class ThirdPersonStarterModule final : public Spark::IModule
     }
 
   private:
+    void PlayCue(std::string_view key, float volume, float pitch) const
+    {
+        if (m_scene && !key.empty() && m_scene->IsSessionActive(m_session))
+        {
+            m_scene->PlaySoundEffect(key, volume, pitch);
+        }
+    }
+
     using ShowcasePropIds = std::array<Spark::TemplateEntityId, 2>;
     static constexpr ShowcasePropIds kNoShowcaseProps{Spark::InvalidTemplateEntity, Spark::InvalidTemplateEntity};
 
@@ -1032,6 +1072,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
     float m_viewSeconds = 0.0f;
     ShowcasePropIds m_showcaseProps = kNoShowcaseProps;
     bool m_cueLoaded = false;
+    std::string m_leapCue, m_beaconCue;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;

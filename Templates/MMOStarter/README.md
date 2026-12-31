@@ -58,6 +58,20 @@ projects missing the optional files keep the original encounter. With graphics a
 the original three HUD sprites are the fallback. The new instrument projection assumes
 the bundled camera's 58-degree vertical field of view. Check framing if you edit the lens.
 
+## Aether Crown
+
+In the bundled court, follow the two lantern trails above the crystal. Holding **E**
+draws them closer. When the beacon is secure, the crown flares and both trails
+take your faction colour. A successful strike sends a ring from Astra to the
+drone, with a lower impact sound on the finishing hit. Astra's stride follows
+distance travelled. Her casting pose and the drone's hover and recoil are drawn
+without moving the camera or changing melee range.
+
+The effects reuse the Lantern Post models and pause during the tour. The optional
+project files `Assets/Audio/Showcase/strike.wav` and `Assets/Audio/Showcase/portal.wav`
+play on a successful hit and on capture completion, respectively. Either can be
+omitted independently.
+
 ## Court layout
 
 The models face local negative Z. Astra turns with actual movement and the drone follows a clear route to melee

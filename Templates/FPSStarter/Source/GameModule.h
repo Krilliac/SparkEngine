@@ -2,6 +2,7 @@
 
 #include "BreakwaterCarbine.h"
 #include "BreakwaterHud.h"
+#include "BreakwaterPatrol.h"
 #include "BreakwaterRange.h"
 #include <Spark/NativeGraphics.h>
 #include <Spark/ModuleLog.h>
@@ -332,6 +333,14 @@ class FPSStarterModule final : public Spark::IModule
         }
 
         const bool breakwater = m_range.Bind(*m_scene, m_session);
+        const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
+        const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
+        if (context->GetAudio() && !root.empty())
+        {
+            const std::string prefix = "FPSStarter." + std::to_string(m_session) + ".";
+            m_shotCue.Load(*m_scene, prefix + "shot", root / "Assets/Audio/Showcase/shot.wav");
+            m_reloadCue.Load(*m_scene, prefix + "reload", root / "Assets/Audio/Showcase/reload.wav");
+        }
         m_hasSpawnState = true;
         m_yawDegrees = m_cameraSpawnYawDegrees;
         m_pitchDegrees = m_cameraSpawnPitchDegrees;
@@ -340,8 +349,6 @@ class FPSStarterModule final : public Spark::IModule
             // The window can exist before the module receives its first resize event.
             const Spark::NativeGraphics window(*graphics);
             m_hud.Resize(static_cast<float>(window.GetWindowWidth()), static_cast<float>(window.GetWindowHeight()));
-            const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
-            const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
             std::error_code ec;
             const bool atlas =
                 !root.empty() && std::filesystem::is_regular_file(root / Breakwater::RangeHud::kAtlas, ec);
@@ -349,6 +356,7 @@ class FPSStarterModule final : public Spark::IModule
             if (breakwater && !context->IsHeadless())
             {
                 m_carbine.Create(*m_scene, m_session, root);
+                m_patrol.Create(*m_scene, m_session);
             }
         }
         if (context->GetInput())
@@ -365,8 +373,6 @@ class FPSStarterModule final : public Spark::IModule
         if (m_scene && context->GetGraphics())
         {
             const auto& stage = GetShowcase();
-            const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
-            const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
             std::error_code ec;
             if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
             {
@@ -391,6 +397,11 @@ class FPSStarterModule final : public Spark::IModule
     // [game thread] Releases only state owned by this module.
     void OnUnload() override
     {
+        if (m_scene)
+        {
+            m_shotCue.Unload(*m_scene);
+            m_reloadCue.Unload(*m_scene);
+        }
         if (m_scene && m_cueLoaded)
         {
             m_scene->UnloadSoundCue(GetShowcase().cue);
@@ -456,6 +467,7 @@ class FPSStarterModule final : public Spark::IModule
             return;
         }
 
+        m_patrol.Advance(deltaTime);
         m_fireCooldown = std::max(0.0f, m_fireCooldown - deltaTime);
         m_hitMarkerRemaining = std::max(0.0f, m_hitMarkerRemaining - deltaTime);
         m_damageFlashRemaining = std::max(0.0f, m_damageFlashRemaining - deltaTime);
@@ -575,6 +587,7 @@ class FPSStarterModule final : public Spark::IModule
 
         --m_weapon.magazine;
         m_fireCooldown = m_weapon.fireInterval;
+        m_shotCue.Play(m_scene, m_session, .72f);
         m_currentSpread = std::min(kMaxSpread, m_currentSpread + kSpreadPerShot);
         if (!hitTarget)
         {
@@ -599,6 +612,7 @@ class FPSStarterModule final : public Spark::IModule
             return false;
         }
         m_reloadRemaining = m_weapon.reloadDuration;
+        m_reloadCue.Play(m_scene, m_session, .58f);
         return true;
     }
 
@@ -660,6 +674,7 @@ class FPSStarterModule final : public Spark::IModule
         m_jumpBufferRemaining = 0.0f;
         m_grounded = true;
         m_roundWon = false;
+        m_patrol.Rewind();
         RestoreSpawnState();
         SyncRuntimeVisualState();
     }
@@ -849,6 +864,43 @@ class FPSStarterModule final : public Spark::IModule
     }
 
   private:
+    // Audio names live in a host-wide table. Only retain a key after this session loads its own file.
+    struct WeaponCue
+    {
+        std::string key;
+
+        void Load(Spark::ITemplateSceneService& scene, const std::string& name, const std::filesystem::path& path)
+        {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path, ec))
+            {
+                return;
+            }
+            const auto file = path.generic_u8string();
+            if (scene.LoadSoundCue(name, {reinterpret_cast<const char*>(file.data()), file.size()}))
+            {
+                key = name;
+            }
+        }
+
+        void Play(Spark::ITemplateSceneService* scene, Spark::TemplateSceneSessionId session, float volume) const
+        {
+            if (!key.empty() && scene && scene->IsSessionActive(session))
+            {
+                scene->PlaySoundEffect(key, volume, 1.f);
+            }
+        }
+
+        void Unload(Spark::ITemplateSceneService& scene)
+        {
+            if (!key.empty())
+            {
+                scene.UnloadSoundCue(key);
+                key.clear();
+            }
+        }
+    };
+
     using ShowcasePropIds = std::array<Spark::TemplateEntityId, 2>;
     static constexpr ShowcasePropIds kNoShowcaseProps{Spark::InvalidTemplateEntity, Spark::InvalidTemplateEntity};
 
@@ -1178,6 +1230,8 @@ class FPSStarterModule final : public Spark::IModule
         m_scene->SetEntityVisible(m_session, m_targetEntity, !m_target.destroyed);
         if (m_context->GetGraphics())
         {
+            const float hit = m_hitMarkerRemaining > m_fireCooldown ? m_hitMarkerRemaining / kHitMarkerDuration : 0.f;
+            m_patrol.Pose(*m_scene, m_session, m_targetEntity, hit, m_roundWon);
             PlaceHud();
         }
     }
@@ -1228,6 +1282,7 @@ class FPSStarterModule final : public Spark::IModule
         m_cameraEntity = m_playerEntity = m_targetEntity = kInvalidEntity;
         m_hud = {};
         m_carbine = {};
+        m_patrol = {};
     }
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
@@ -1382,4 +1437,7 @@ class FPSStarterModule final : public Spark::IModule
     Spark::TemplateEntityId m_targetEntity = kInvalidEntity;
     Breakwater::RangeHud m_hud;
     Breakwater::Carbine m_carbine;
+    Breakwater::Patrol m_patrol;
+    WeaponCue m_shotCue;
+    WeaponCue m_reloadCue;
 };

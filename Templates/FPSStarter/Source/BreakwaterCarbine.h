@@ -121,6 +121,12 @@ namespace Breakwater
             const float kick = state.cooldown * state.cooldown;
             const float wave = std::sin(std::numbers::pi_v<float> * state.reload);
             const float load = wave * wave;
+            // Let the wrist start the turn before releasing the cassette. Hold it out, then
+            // seat it decisively before the sights settle. Sample timers, never frame counts.
+            const float release = std::clamp((.87f - state.reload) / .29f, 0.f, 1.f);
+            const float seat = std::clamp((state.reload - .17f) / .23f, 0.f, 1.f);
+            const float progress = std::min(release, seat);
+            const float cassette = progress * progress * (3.f - 2.f * progress);
             // The breech locks open on the final round until the reload completes.
             const float travel = state.ammunition <= 0.f ? 1.f : kick;
             const float pitch = 6.f * load - 4.4f * kick;
@@ -163,9 +169,10 @@ namespace Breakwater
             const auto& glow = state.hit || state.reload > 0.f ? amber : cyan;
             const float dx = 0.004f * travel, dy = -0.001f * travel, dz = -0.011f * travel;
             if (!place(Frame, 0, 0, 0) || !place(Slide, dx, dy, dz) ||
-                !place(Pack, -0.026f * load, 0.010f * load, -0.0095f * load) ||
+                !place(Pack, -0.026f * cassette, 0.010f * cassette, -0.0095f * cassette) ||
                 !place(Charge, dx - 0.002f, dy + 0.027f, dz - 0.0603f) ||
-                !scene.SetEntityColorTint(session, m_parts[Charge], glow))
+                !scene.SetEntityColorTint(session, m_parts[Charge], glow) ||
+                !scene.SetEntityEmissive(session, m_parts[Slide], .14f + .62f * kick * kick))
             {
                 Release(scene, session);
                 return false;

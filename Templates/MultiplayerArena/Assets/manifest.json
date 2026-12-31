@@ -188,6 +188,18 @@
       "kind": "Wavefront material color library",
       "origin": "SparkEngine original Ion Court. Blender 5.2.1 LTS, ArtSource/author_arena.py",
       "sha256": "01335f1cad799dc0258d7574849922d15dd75f21540c608ed7c9215fcec04030"
+    },
+    {
+      "path": "Audio/Showcase/blast.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "df595c8c8e05d16dc02783727daa27655e5b2a14e502ab237c2ef59f4f0dca45"
+    },
+    {
+      "path": "Audio/Showcase/shield.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "e194468bf75f4b43dca64b066ca19644cfb1f0ef30fca72cd4bae3c00e27e00c"
     }
   ],
   "enginePrimitives": [],

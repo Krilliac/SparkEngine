@@ -57,6 +57,14 @@ namespace Mistral
             Sloop,
             Islets,
             Fireweed,
+            North,
+            NorthEast,
+            East,
+            SouthEast,
+            South,
+            SouthWest,
+            West,
+            NorthWest,
             Count
         };
 
@@ -80,7 +88,11 @@ namespace Mistral
              {"Iris Wake D", "inlay"},        {"Iris Wake E", "inlay"},
              {"Iris Wake F", "inlay"},        {"Iris Escapement", "escapement"},
              {"Kestrel Wind Sloop", "sloop"}, {"Beacon Islets", "islets"},
-             {"Alpine Fireweed", "fireweed"}}};
+             {"Alpine Fireweed", "fireweed"}, {"Mistral North", "needle"},
+             {"Mistral NE", "needle"},        {"Mistral East", "needle"},
+             {"Mistral SE", "needle"},        {"Mistral South", "needle"},
+             {"Mistral SW", "needle"},        {"Mistral West", "needle"},
+             {"Mistral NW", "needle"}}};
 
       public:
         struct Frame
@@ -153,6 +165,9 @@ namespace Mistral
             m_stride = 0;
             m_salute = 0;
             m_turn = 0;
+            m_transfer = 0;
+            m_bloom = 0;
+            m_landing = 0;
         }
 
         // Tours borrow the main lens only while drawing. Keep the same pieces, animation phase and objective.
@@ -177,6 +192,19 @@ namespace Mistral
             // Integrate the swept distance, never the requested speed. Pressing forward
             // against a closed iris lets both feet settle. Sprint has a shorter stance.
             const float distance = std::hypot(f.position.x - m_last.x, f.position.z - m_last.z);
+            // Compress the knees once at contact. The two-link solve keeps the soles planted.
+            if (f.position.y > f.ground)
+            {
+                m_landing = 0.f;
+            }
+            else if (m_last.y > f.ground)
+            {
+                m_landing = 1.f;
+            }
+            else
+            {
+                m_landing = std::max(0.f, m_landing - 4.5f * f.seconds);
+            }
             m_last = f.position;
             const float stance = f.sprint ? .265f : .382f;
             const float reach = f.sprint ? .341f : .312f;
@@ -188,8 +216,10 @@ namespace Mistral
             const float t = f.elapsed;
             const float air = std::clamp((f.position.y - f.ground) * 3.f, 0.f, 1.f);
             const float beat = std::cos(kTurn * (m_phase - stance * .5f));
-            const float hip =
-                std::lerp(.857f + .005f * std::sin(t * 2.f), .836f - .031f * beat * beat, m_stride) - .057f * air;
+            const float crouch = m_landing * m_landing;
+            const float gust = std::sin(t * 2.1f) + .38f * std::sin(t * 5.3f);
+            const float hip = std::lerp(.857f + .008f * std::sin(t * 2.f), .836f - .031f * beat * beat, m_stride) -
+                              .057f * air - .112f * crouch;
             const float sine = std::sin(f.yaw / kDeg), cosine = std::cos(f.yaw / kDeg);
             const auto local = [&](float x, float y, float z, float pitch = 0.f, float turn = 0.f, float roll = 0.f)
             {
@@ -204,9 +234,10 @@ namespace Mistral
                             1};
             };
             Put(Coat, local(0, hip, 0));
-            Put(Helm, local(0, hip + .55f, 0, .95f * std::sin(2.f * t) - 9.f * m_salute, 6.f * std::sin(1.54f * t)));
-            Put(Silk, local(-.195f, hip + .53f, -.231f, 6.f * std::sin(4.7f * t),
-                            -35.f * m_stride - 4.f * std::sin(3.f * t), 7.f * std::sin(5.f * t) - 11.f * air));
+            const float nod = .95f * std::sin(2.f * t) - 9.f * m_salute + 11.f * crouch - 6.f * air;
+            Put(Helm, local(0, hip + .55f, 0, nod, 6.f * std::sin(1.54f * t), -2.f * gust));
+            Put(Silk, local(-.195f, hip + .53f, -.231f, 8.f * std::sin(4.7f * t), -35.f * m_stride - 9.f * gust,
+                            -13.f * gust - 11.f * air + 10.f * crouch));
             const auto& destination = f.collected ? m_goal : m_pickup;
             const float bearing = kDeg * std::atan2(destination.x - f.position.x, destination.z - f.position.z);
             Put(Needle, local(0, hip + .253f, -.627f, 0, 0, f.yaw - bearing));
@@ -241,7 +272,7 @@ namespace Mistral
 
                 const float raise = i ? m_salute : 0.f;
                 const float pitch = std::lerp(8.f * side, (f.sprint ? 44.f : 33.f) * travel, m_stride) * (1.f - raise);
-                const float roll = side * (5.f + 46.f * air + 123.f * raise);
+                const float roll = side * (5.f + 46.f * air + 123.f * raise + 19.f * crouch);
                 const float elbow = .24f * std::cos(roll / kDeg);
                 Put(leg + 3, local(.389f * side, hip + .388f, 0, pitch, 0, roll));
                 Put(leg + 4, local(.389f * side + .24f * std::sin(roll / kDeg),
@@ -256,9 +287,12 @@ namespace Mistral
             Put(Escapement, {portal.posX, portal.posY + 2.28f * size, portal.posZ, 0, portal.rotY,
                              std::fmod(t * 12.f + m_turn, 360.f), size, size, size});
             m_service->SetEntityEmissive(m_session, m_parts[Escapement], f.won ? .65f : (f.collected ? .25f : .03f));
+            FlyRose(f, portal, size);
+            // The Kestrel banks through a shallow ellipse above the pass.
+            const float tack = t * .24f;
             Put(Sloop,
-                {10.8f - 3.62f * std::sin(t * .121f), 8.57f + .245f * std::sin(t * .733f), 37.5f + std::sin(t * .121f),
-                 1.31f * std::sin(t * .61f), 10.f + 2.72f * std::sin(t * .214f), 2.53f * std::sin(t * .834f), 1, 1, 1});
+                {10.8f - 4.4f * std::sin(tack), 8.35f + .34f * std::sin(t * .733f), 35.2f + 2.3f * std::cos(tack),
+                 2.f * std::sin(t * .61f), 10.f + 13.f * std::sin(tack), 4.5f * std::sin(t * .834f) + gust, 1, 1, 1});
             if (m_lost)
             {
                 Retire();
@@ -266,6 +300,46 @@ namespace Mistral
         }
 
       private:
+        // The compass points leave the amber in sequence, tracing the route to the moving iris.
+        // Sample both ends every frame so a reset or a paused tour cannot accumulate pose drift.
+        void FlyRose(const Frame& f, const Pose& portal, float size)
+        {
+            if (f.collected)
+            {
+                m_transfer = std::min(1.2f, m_transfer + f.seconds);
+            }
+            if (f.won)
+            {
+                m_bloom = std::min(1.f, m_bloom + f.seconds * 1.6f);
+            }
+            const float flare = 4.f * m_bloom * (1.f - m_bloom);
+            const float yaw = portal.rotY / kDeg;
+            const float rightX = std::cos(yaw), rightZ = -std::sin(yaw);
+            const float centre = m_pickup.y + 1.50f + .10f * std::sin(f.elapsed * 2.2f);
+            const float radius = size * (1.16f + .65f * flare);
+            const float spin = std::fmod(1.32f * f.elapsed, kTurn);
+            constexpr float points = static_cast<float>(NorthWest - North + 1);
+            for (std::size_t i = North; i <= NorthWest; ++i)
+            {
+                const float index = static_cast<float>(i - North);
+                const float u = std::clamp((m_transfer - index * .045f) / .85f, 0.f, 1.f);
+                const float travel = u * u * (3.f - 2.f * u);
+                const float arch = 4.f * travel * (1.f - travel);
+                const float angle = spin + kTurn * (.25f - index / points + travel * .5f);
+                const float c = std::cos(angle), s = std::sin(angle);
+                const float x = portal.posX + radius * c * rightX + .56f * size * rightZ;
+                const float z = portal.posZ + radius * c * rightZ - .56f * size * rightX;
+                const float y = portal.posY + 2.28f * size + radius * s;
+                const float length = (i - North) % 2 == 0 ? 1.20f : .78f;
+                const float scale = length * (1.f + .55f * arch + .46f * flare);
+                Put(i, {std::lerp(m_pickup.x + .98f * c, x, travel),
+                        std::lerp(centre + .72f * s, y, travel) + 1.65f * arch,
+                        std::lerp(m_pickup.z + .48f * s, z, travel), 0, portal.rotY * travel,
+                        std::remainder(angle * kDeg - 90.f, 360.f), scale, scale, scale});
+                m_service->SetEntityEmissive(m_session, m_parts[i], .15f + .29f * arch + .42f * flare);
+            }
+        }
+
         void Waylights(std::size_t first, std::size_t end, Spark::Vec3 from, Spark::Vec3 to, bool lit, const Frame& f)
         {
             const float yaw = kDeg * std::atan2(to.x - from.x, to.z - from.z);
@@ -318,6 +392,7 @@ namespace Mistral
         std::array<Entity, Count> m_parts{};
         Spark::Vec3 m_start{}, m_pickup{}, m_goal{}, m_last{};
         float m_phase = 0.f, m_stride = 0.f, m_salute = 0.f, m_turn = 0.f;
+        float m_transfer = 0.f, m_bloom = 0.f, m_landing = 0.f;
         bool m_lost = false;
     };
 } // namespace Mistral

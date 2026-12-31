@@ -584,6 +584,18 @@
       "kind": "original HUD artwork, lettering and controls atlas",
       "origin": "SparkEngine Applebell Fair, ArtSource/author_applebell.py",
       "sha256": "fc5a3d03031c2771b62a68ee886c9c87374e4aa952dc2e7e862ffa69bb784a61"
+    },
+    {
+      "path": "Audio/Showcase/spell.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "315e398a84723504d8f6c1ea09dc2313475aaca29f923946d6d5ade5a0998fd9"
+    },
+    {
+      "path": "Audio/Showcase/harvest.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "5077c390b5cd0117b4877518666b975de6e18ecc8718ecd1eb8d750061272b0d"
     }
   ],
   "enginePrimitives": [],

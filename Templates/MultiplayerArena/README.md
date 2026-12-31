@@ -12,6 +12,12 @@ The reflected `Scenes/Arena.sparkscene` uses the original models and local palet
 
 The CMake target produces `MultiplayerArena.dll` on Windows and copies `Assets` beside that module; it does not create a launcher, game host, network transport, or dedicated server. `spark.modules.json` is a module declaration for a separately supplied compatible host. The generic CLI package fixture checks content/launcher assembly with fabricated module and host files and a mocked subprocess, not live process or network behavior.
 
+## Match presentation
+
+During the countdown the camera sweeps around center court as paired sparks travel from the spawn rings to the shield. The camera settles before movement unlocks. Narrow windows pull back to keep the sidelines in view. The corner nodes pulse in sequence and speed up in overtime. The duelists face their actual movement, including slides along cover. A successful strike sends sparks out from the eliminated player's last position.
+
+The optional project-local files `Assets/Audio/Showcase/shield.wav` and `Assets/Audio/Showcase/blast.wav` play once at kickoff and once per accepted elimination respectively. Missing audio leaves local play available. The camera sweep and graphical effects use the four named court nodes and require both relay model files. Legacy scenes without these parts retain their original camera. The headless match needs no extra entities.
+
 ## Local simulation inputs
 
 When a compatible host supplies an ECS world and input adapter, the module maps cyan to `WASD`/`F` and magenta to `IJKL`/`O`. Its local deterministic rules use a five-second countdown, a first-to-three target, a 90-second limit, a three-unit attack range with line of sight, and a three-second respawn delay. `R` resets scores, symmetric spawn positions, readiness, and the countdown. No socket, replication, remote-client, or authoritative-server path is exercised here.

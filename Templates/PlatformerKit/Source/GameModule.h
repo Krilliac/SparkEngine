@@ -491,7 +491,7 @@ class PlatformerKitModule final : public Spark::IModule
         m_state.grounded = false;
         m_coyoteRemaining = 0.0f;
         m_state.velocityY = kJumpVelocity;
-        if (m_scene && m_jumpLoaded && !GetShowcaseView())
+        if (m_scene && m_jumpLoaded && !GetShowcaseView() && m_scene->IsSessionActive(m_session))
         {
             m_scene->PlaySoundEffect(kJumpCue, 0.55f, m_state.jumpsUsed == 2 ? 1.19f : 1.0f);
         }
@@ -893,7 +893,7 @@ class PlatformerKitModule final : public Spark::IModule
             {
                 // Ignore the tiny spawn drop and repeated contacts on the same ledge.
                 const bool landed = !m_state.grounded && (m_state.jumpsUsed > 0 || m_state.velocityY < -3.0f);
-                if (landed && m_scene && m_landLoaded)
+                if (landed && m_scene && m_landLoaded && m_scene->IsSessionActive(m_session))
                 {
                     const float impact = std::clamp(-m_state.velocityY / kJumpVelocity, 0.0f, 1.0f);
                     m_scene->PlaySoundEffect(kLandCue, 0.20f + 0.46f * impact, 1.13f - 0.22f * impact);
