@@ -109,11 +109,16 @@ float4 basaltFracture(float2 uv)
     return float4(0.5 * (dist.y - dist.x) * invLength, across * invLength, seed);
 }
 
+float basaltRiverCenter(float z)
+{
+    return dot(sin(z * float2(0.48, 0.23)), float2(1.45, 0.93));
+}
+
 // Return elevation, surface gradient and signed distance inland from the river.
 float4 basaltBank(float2 q)
 {
     float2 phase = q.y * float2(0.48, 0.23);
-    float center = dot(sin(phase), float2(1.45, 0.93));
+    float center = basaltRiverCenter(q.y);
     float derivative = dot(cos(phase), float2(0.696, 0.2139));
     float3 ridge = basaltNoise(q * 0.91 + 11.2);
     float3 shelf = basaltNoise(float2(q.x + q.y, q.y - q.x) * 0.34);
@@ -262,23 +267,6 @@ float3 groundShade(float3 p, float3 v, float t)
     color += fire * (0.31 + 0.69 * afterglow) * (0.34 + heat) *
              (1.8 * seam + damage * fissure * (0.24 + 0.53 * plate.w));
 
-    // Trace back from the visible floor to two sheets of ballistic spatter
-    // launched at the crest. Sample each droplet at its launch coordinates.
-    float flight = (behind - 1.6) / 24.0;
-    if (flight > 0.0 && flight < 1.6 && v.y > 0.08)
-    {
-        [unroll]
-        for (int i = 0; i < 2; ++i)
-        {
-            float height = 1.16 + flight * (4.2 + 1.6 * i - 4.9 * flight);
-            float2 source = p.xz + v.xz * ((height - p.y) / v.y) - radial * flight * (2.0 + i);
-            float2 cell = source * (2.3 + i);
-            float seed = cfHash(float3(floor(cell), i + 0.57));
-            float2 delta = frac(cell) - 0.25 - 0.5 * frac(seed * float2(7.1, 11.7));
-            float glow = smoothstep(0.68, 0.98, seed) * smoothstep(0.0, 0.26, height - max(0.0, p.y));
-            color += float3(9.8, 2.1, 0.16) * glow * exp2(-155.0 * dot(delta, delta));
-        }
-    }
     return color;
 }
 

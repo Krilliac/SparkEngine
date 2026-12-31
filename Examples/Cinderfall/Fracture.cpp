@@ -145,8 +145,23 @@ namespace
             }
         }
 
-        // A second shell of smaller chips. Stagger the joints and drive some
-        // pieces back into the larger blocks so the spray collides in flight.
+        // Pressure comes from the relic, not from the axis of the shaft. Use
+        // the surface normal for dispersion, keeping the whole fan outbound.
+        Vec3 Launch(Vec3 center, Vec3 normal, float scatter)
+        {
+            const Vec3 radius(center.GetX(), 0, center.GetZ());
+            const float distance = radius.Length();
+            const Vec3 outward = radius / distance;
+            const Vec3 crosswind = Vec3::sAxisY().Cross(outward);
+            const float speed = 16.f - .22f * (distance - 7.65f) + (Random() - .5f) * 5.f;
+            const float lift = 4.f + .27f * center.GetY() + (Random() - .5f) * (4.f + scatter);
+            const float spread = (Random() - .5f) * (5.f + scatter) + scatter * normal.Dot(crosswind);
+            const float drive = speed + scatter * (.32f + normal.Dot(outward));
+            return drive * outward + spread * crosswind + lift * Vec3::sAxisY();
+        }
+
+        // Chips shear off the jacket. Offset successive rows to avoid regular
+        // radial spokes and give small splinters a wider cone than the blocks.
         template <typename Emit>
         void Spall(Vec3 base, Emit emit)
         {
@@ -158,36 +173,67 @@ namespace
                     const float angle = (j + phase) * Pi / 16;
                     const Quat rotation = Quat::sRotation(Vec3::sAxisY(), angle);
                     const Vec3 normal = rotation * Vec3::sAxisZ();
-                    const Vec3 center = base + (1.31f + .15f * Random()) * normal +
-                                        (1.4f + .54f * row + .27f * Random()) * Vec3::sAxisY();
-                    const Vec3 extent{.042f + .052f * Random(), .05f + .065f * Random(), .042f + .044f * Random()};
-                    const Vec3 velocity = (1.7f + 11.f * Random()) * normal + 4.1f * base.Normalized() +
-                                          (1.f + 9.f * Random()) * Vec3::sAxisY();
-                    emit(center, rotation, extent, velocity, false);
+                    const Vec3 center = base + (.88f + .09f * Random()) * normal +
+                                        (1.88f + .68f * row + .27f * Random()) * Vec3::sAxisY();
+                    const Vec3 extent{.032f + .044f * Random(), .05f + .065f * Random(), .032f + .036f * Random()};
+                    emit(center, rotation, extent, Launch(center, normal, 9.f), false);
                 }
             }
         }
 
         template <typename Emit>
-        void Masonry(Vec3 base, unsigned count, Emit emit)
+        void Masonry(Vec3 base, Emit emit)
         {
-            // Stagger the courses. Each block stays in its own 30-degree wedge
-            // around the surviving column core until the pressure front arrives.
-            float phase = 0;
-            for (unsigned i = 0; i < count; ++i)
+            // Sixteen full drums, each with eight facing stones. The renderer
+            // bevels the YZ corners, so point the long local X axis up the pier.
+            for (unsigned row = 0; row < 16; ++row)
             {
-                const unsigned course = i / 12;
-                if (i % 12 == 0)
-                    phase = Random();
-                const float angle = (i % 12 + phase) * Pi / 6;
-                const Quat rotation = Quat::sRotation(Vec3::sAxisY(), angle);
-                const Vec3 normal = rotation * Vec3::sAxisZ();
-                const Vec3 center = base + (.86f + .085f * Random()) * normal +
-                                    (1.45f + .62f * course + .10f * Random()) * Vec3::sAxisY();
-                const Vec3 extent{.105f + .066f * Random(), .105f + .148f * Random(), .066f + .09f * Random()};
-                const float kick = 4.4f + 5.5f * Random();
-                const float lift = .6f + 6.8f * Random();
-                emit(center, rotation, extent, kick * normal + 3.4f * base.Normalized() + lift * Vec3::sAxisY(), false);
+                const Vec3 center = base + (2.02f + .68f * row) * Vec3::sAxisY();
+                const float phase = Random() * Pi / 2;
+                const Quat yaw = Quat::sRotation(Vec3::sAxisY(), phase);
+                const float radius = .37f + .045f * Random();
+                emit(center, yaw * Quat::sRotation(Vec3::sAxisZ(), Pi / 2), Vec3(.32f, radius, radius),
+                     Launch(center, Vec3::sZero(), 0.f), false);
+                for (unsigned j = 0; j < 8; ++j)
+                {
+                    const Quat facing = Quat::sRotation(Vec3::sAxisY(), phase + j * Pi / 4);
+                    const Vec3 normal = facing * Vec3::sAxisZ();
+                    const float depth = .094f + .037f * Random();
+                    const float inner = radius * (j % 2 ? 1.415f : 1.f) + .018f;
+                    const Vec3 stone = center + (inner + depth) * normal;
+                    const Vec3 extent{.151f + .046f * Random(), .2f + .104f * Random(), depth};
+                    emit(stone, facing, extent, Launch(stone, normal, 5.f), false);
+                }
+            }
+        }
+
+        // Follow the two circle sections in Masonry.hlsli. Split the pointed
+        // arch at the crown so each half travels with its own springing pier.
+        template <typename Emit>
+        void Arches(Vec3 base, Emit emit)
+        {
+            for (float sign : {-1.f, 1.f})
+            {
+                if (sign * base.GetZ() >= 17.5f)
+                    continue;
+                for (unsigned i = 0; i < 4; ++i)
+                {
+                    const float angle = .67f + (i + .5f) * .158f;
+                    const Vec3 stone = base + Vec3(0, 7.4f + 4.65f * std::sin(angle),
+                                                   sign * 4.65f * (1.f - std::cos(angle)));
+                    const Quat slope = Quat::sRotation(Vec3::sAxisX(), sign * angle);
+                    emit(stone, slope, Vec3(.43f, .33f, .32f), Launch(stone, Vec3::sZero(), 0.f), false);
+                }
+            }
+
+            const float side = base.GetX() < 0 ? -1.f : 1.f;
+            for (unsigned i = 0; i < 16; ++i)
+            {
+                const float angle = .66f + (i + .5f) * .185f;
+                const Vec3 stone = base + Vec3(side * (6.5f - 6.55f * std::cos(angle)),
+                                               4.8f + 6.55f * std::sin(angle), 0);
+                const Quat slope = Quat::sRotation(Vec3::sAxisZ(), side * (Pi / 2 - angle));
+                emit(stone, slope, Vec3(.56f, .32f, .32f), Launch(stone, Vec3::sZero(), 0.f), false);
             }
         }
     };
@@ -221,7 +267,10 @@ Fracture::Fracture()
     anchor(BasinCollider(), Vec3::sZero(), 0);
     for (float x : {-6.8f, 6.8f})
         for (float z : {-17.5f, -10.5f, -3.5f, 3.5f, 10.5f, 17.5f})
-            anchor(new CylinderShape(.65f, .56f), Vec3(x, BasinHeight(x, z) + .25f, z), 1);
+        {
+            anchor(new CylinderShape(1.28f, .93f), Vec3(x, .3f, z), 1);
+            anchor(new CylinderShape(1.f, .64f), Vec3(std::copysign(18.48f, x), .52f, z), 1);
+        }
 
     Blast blast;
     std::vector<BodyID> ids;
@@ -230,10 +279,13 @@ Fracture::Fracture()
     for (unsigned tick = 0; tick <= Steps; ++tick)
     {
         const auto emit = [&](Vec3 center, Quat rotation, Vec3 extent, Vec3 velocity, bool gold) {
+            if (!gold && !(center.GetX() * velocity.GetX() + center.GetZ() * velocity.GetZ() > 0.f))
+                throw std::runtime_error("Masonry launched toward the relic");
             BodyCreationSettings body(new BoxShape(extent, .02f), center, rotation.Normalized(), EMotionType::Dynamic,
                                       Moving);
             body.mLinearVelocity = velocity;
-            body.mAngularVelocity = Vec3{blast.Random() - .5f, blast.Random() - .5f, blast.Random() - .5f} * 28.f;
+            const float spin = extent.GetZ() > .3f ? 10.f : 28.f;
+            body.mAngularVelocity = Vec3{blast.Random() - .5f, blast.Random() - .5f, blast.Random() - .5f} * spin;
             body.mFriction = .58f;
             body.mRestitution = gold ? .55f : .34f;
             body.mMotionQuality = EMotionQuality::LinearCast;
@@ -251,8 +303,10 @@ Fracture::Fracture()
                 for (float x : {-6.8f, 6.8f})
                     for (float depth : {-z, z})
                     {
-                        blast.Masonry(Vec3(x, 0, depth), z == 17.5f ? 164 : 168, emit);
-                        blast.Spall(Vec3(x, 0, depth), emit);
+                        const Vec3 base(x, 0, depth);
+                        blast.Masonry(base, emit);
+                        blast.Arches(base, emit);
+                        blast.Spall(base, emit);
                     }
         }
 
@@ -274,6 +328,25 @@ Fracture::Fracture()
                              contacts.floor, contacts.pillars, contacts.pairs, elapsed.count()) << std::flush;
     if (ids.size() != Count || !contacts.floor || !contacts.pillars || !contacts.pairs)
         throw std::runtime_error("Incomplete fracture simulation");
+
+    // Check actual solver poses after early collisions, not just launch inputs.
+    // Sixteen drums and sixteen buttress blocks per pier, plus ten arches.
+    unsigned heavy = 0, outbound = 0;
+    for (unsigned i = 0; i < Count; ++i)
+    {
+        if (pieces[i].depth <= .3f)
+            continue;
+        const unsigned tick = pieces[i].birth;
+        const Pose& startPose = frames[tick * Count + i];
+        const Pose& after = frames[(tick + Hz / 4) * Count + i];
+        const float travel = std::hypot(after.x, after.z) - std::hypot(startPose.x, startPose.z);
+        ++heavy;
+        outbound += travel > 2.f && after.y > startPose.y;
+    }
+    std::cout << std::format("Jolt heavy masonry={} outward_over_2m_and_rising_at_250ms={}\n", heavy, outbound)
+              << std::flush;
+    if (heavy != 12 * 32 + 10 * 8 || outbound * 10 < heavy * 9)
+        throw std::runtime_error("Insufficient outward masonry motion after impact");
 
     // Exercise the capture clock through the public sampler, including the
     // exact 60 fps frame on which the outermost columns release (tick 94).

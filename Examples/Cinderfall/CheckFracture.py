@@ -27,6 +27,9 @@ def check_log(path, full):
         r"floor=(\d+) pillars=(\d+) shard_pairs=(\d+)\b")
     require((bodies, peak, steps, hz) == (8192, 8192, 960, 120), "unexpected Jolt population or timestep")
     require(min(floor, pillars, pairs) > 0 and added == floor + pillars + pairs, "missing or inconsistent contacts")
+    heavy, outbound = one(r"Jolt heavy masonry=(\d+) outward_over_2m_and_rising_at_250ms=(\d+)(?=\s|$)")
+    require(heavy == 464 and heavy * 9 <= outbound * 10 <= heavy * 10,
+            f"invalid outward masonry motion at 250 ms: {outbound}/{heavy}")
     sample = one(r"Jolt 60 fps sample active\[1006\]=(\d+) active\[1007\]=(\d+) far=(\d+)\b")
     require(sample == (5488, 8192, 2704), f"wrong outer bay release: {sample}")
 

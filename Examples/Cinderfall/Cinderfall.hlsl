@@ -60,66 +60,8 @@ float cfPower(float t)
 float2 nearer(float2 a,float2 b) { return a.x<b.x?a:b; }
 static const float3 originRelic=float3(0,5,0);
 
-// Nave of clustered shafts with pointed archivolts and gilded spring lines.
-// Deform by inverse motion. Each bay reacts only after the spherical wave
-// reaches its base. Falling upper courses follow the failing stone below.
-float3 bayPose(float side,float z,float t)
-{
-    float dist=length(float2(6.8,z));
-    float age=cfAge(t)-dist/24.;
-    float impulse=max(0,age);
-    float seed=cfHash(float3(side,z,17));
-    float fall=smoothstep(.045,1.32+.68*seed,age);
-    float kick=smoothstep(-.02,.24,age)*exp(-2.4*impulse);
-    float lean=fall*(.98+.52*seed)+kick*.24-.026*cfIn(t)*(1-smoothstep(0,.4,age));
-    return float3(lean,kick,fall);
-}
-float courseOffset(float2 u,float3 p,float side,float z,out float split)
-{
-    // Mantle blocks part along sloped joints and shear at different heights.
-    split=u.y+.18*sin(u.x*4+p.z*2.9)+.14*cos(8*p.z);
-    float course=floor(split/1.57);
-    return 1.62*(cfHash(float3(course,side,z))-.5);
-}
-float2 nave(float3 p,float t)
-{
-    float side=p.x<0?-1.:1.;
-    float z=7.*floor(p.z/7.)+3.5;
-    float3 pose=bayPose(side,z,t);
-    float kick=pose.y,fall=pose.z;
-    float2 u=rot(float2(abs(p.x)-6.8,p.y),pose.x);
-    float split;
-    u.x-=(kick+fall)*courseOffset(u,p,side,z,split);
-    float3 q=float3(u.x,u.y,p.z);
-    float bay=floor((q.z+3.5)/7);
-    q.z-=bay*7;
-    float2 local=float2(q.x,abs(q.z)-3.5);
-    float radius=length(local);
-    float turn=atan2(local.y,local.x+.00001);
-    float foot=saturate(1.0-q.y/2.7);
-    float h=7.4;
-    float flute=.048*cos(turn*12)+.018*cos(turn*24);
-    float capital=max(0,1-abs(q.y-h)*1.4);
-    float shaft=radius-(.56+foot*.73+flute+.39*capital);
-    float collar=abs(abs(q.y-h)-.43)-.072;
-    float band=max(min(collar,abs(q.y-1.8)-.09),radius-.98);
-    float2 r=nearer(float2(shaft,1),float2(band,2));
-    float arc=length(float2(abs(q.z)+1.15,max(q.y-h,0)))-4.65;
-    float2 arch=float2(q.x,arc);
-    float rib=min(length(arch)-.38,length(float2(abs(q.x)-.39,arc-.21))-.19);
-    r=nearer(r,float2(max(rib,h-q.y),1));
-    r=nearer(r,float2(max(length(float2(abs(q.x)-.48,arc-.025))-.053,h-q.y),2));
-    // Flying buttresses sweep outwards toward the ice cliffs.
-    float support=length(float2(q.x-6.5,q.y-4.8))-6.55;
-    r=nearer(r,float2(max(length(float2(support,local.y))-.33,-q.x),1));
-    float finial=radius-.69+.16*max(q.y-11,0);
-    r.x=max(r.x,min(q.y-12.35,finial));
-    float joint=abs(frac(split/1.57+.5)-.5)*1.57;
-    float width=(.29*fall+.075*kick)*smoothstep(1.,4.,u.y);
-    if(width>.0001) r.x=max(r.x,(width-joint)*.54);
-    r.x=max(r.x,abs(p.z)-17.9);
-    return r;
-}
+#include "Masonry.hlsli"
+
 float2 scene(float3 p,float t)
 {
     float3 l=p-originRelic;
@@ -134,16 +76,27 @@ float3 cfNormal(float3 p,float t,float e)
     return normalize(k.xyy*scene(p+k.xyy,t).x+k.yyx*scene(p+k.yyx,t).x+
                      k.yxy*scene(p+k.yxy,t).x+k.xxx*scene(p+k.xxx,t).x);
 }
+// Limit travel across independently releasing bays without shading the
+// partition as solid stone. A parallel ray never crosses the next bay.
+float bayStep(float z,float dz,float t,float stepLen)
+{
+    if(cfAge(t)>.32 && cfAge(t)<.90 && abs(z)<17.5 && abs(dz)>.0001){
+        float toEdge=7.*(1.-frac(sign(dz)*z/7.));
+        return min(stepLen,toEdge/abs(dz)+.005);
+    }
+    return stepLen;
+}
 // Disk-light penumbra estimate from the closest occluder along a light ray.
 float cfShadow(float3 p,float3 n,float3 ray,float t,float endRay)
 {
     float visibility=1,dist=.022;
     [loop] for(int i=0;i<22;i++){
         if(dist>endRay)break;
-        float h=scene(p+n*.019+ray*dist,t).x;
+        float3 q=p+n*.019+ray*dist;
+        float h=scene(q,t).x;
         visibility=min(visibility,7.5*h/dist);
         if(visibility<.018)break;
-        dist+=clamp(.88*h,.016,1.35);
+        dist+=bayStep(q.z,ray.z,t,clamp(.88*h,.016,1.35));
     }
     return saturate(visibility);
 }
@@ -262,21 +215,6 @@ float3 ignition(float3 ro,float3 rd,float depth,float t)
 #include "Rays.hlsli"
 #endif
 
-// Track the same course of stone as it shears and falls. The z coordinate
-// and side remain fixed, so the wave reaches each bay on its own clock.
-float3 previousStone(float3 p,float t,float oldTime)
-{
-    float side=p.x<0?-1.:1.;
-    float z=7.*floor(p.z/7.)+3.5;
-    float3 pose=bayPose(side,z,t);
-    float3 old=bayPose(side,z,oldTime);
-    float2 u=rot(float2(abs(p.x)-6.8,p.y),pose.x);
-    float split;
-    u.x+=(old.y+old.z-pose.y-pose.z)*courseOffset(u,p,side,z,split);
-    u=rot(u,-old.x);
-    return float3(side*(u.x+6.8),u.y,p.z);
-}
-
 float3 previousRelic(float3 p,float id,float t,float oldTime)
 {
     float a=t*.261799388,b=oldTime*.261799388;
@@ -361,6 +299,9 @@ float3 atmosphere(float3 ro,float3 rd,float depth,float t,float jitter,float3 ba
     return sum+transmit*background;
 }
 
+#include "Vents.hlsli"
+#include "Ejecta.hlsli"
+
 float3 illuminate(float3 ro,float3 rd,float t,float oldTime,uint tile,float jitter,
                   out float depth,out float3 previousPoint,out bool existed)
 {
@@ -385,7 +326,7 @@ float3 illuminate(float3 ro,float3 rd,float t,float oldTime,uint tile,float jitt
         float3 p=ro+depth*rd;
         m=scene(p,t);
         if(m.x<max(.0006,.00023*depth)){found=true;break;}
-        float stepLen=max(.0005,m.x*.78);
+        float stepLen=bayStep(p.z,rd.z,t,max(.0005,m.x*.78));
         halo+=exp(-max(0,length(p-originRelic)-cfRadius(t))*2.2)*min(limit-depth,stepLen);
         depth+=stepLen;
     }
@@ -442,6 +383,7 @@ float3 illuminate(float3 ro,float3 rd,float t,float oldTime,uint tile,float jitt
     float radial=length(rel-rd*clamp(dot(rel,rd),0.,depth));
     float3 fire=float3(1,.19,.025);
     col+=fire*(.61*cfPower(t)+1.3*heat)*(.14*halo+.017*exp(-max(0,radial-2)*.77));
+    col=ventSteam(ro,rd,depth,t,jitter,col);
     col=atmosphere(ro,rd,depth,t,jitter,col);
     float pull=cfIn(t)*(1-smoothstep(15.91,16.06,t));
     float3 nearest=rd*dot(rd,rel)-rel;
@@ -452,6 +394,10 @@ float3 illuminate(float3 ro,float3 rd,float t,float oldTime,uint tile,float jitt
     col*=1.-.58*pull;
     col+=pull*float3(.48,.72,1.)*ink;
     col+=ignition(ro,rd,depth,t)+cinders(ro,rd,depth,t)*(.84+.8*heat-.76*pull);
+    // Opaque drops occlude embers and must not inherit stone motion vectors.
+    float surfaceDepth=depth;
+    col=moltenEjecta(ro,rd,depth,t,col);
+    if(depth<surfaceDepth)existed=false;
     return max(0,col);
 }
 
