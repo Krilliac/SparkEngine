@@ -8,6 +8,9 @@ cbuffer Scene : register(b0) {
     float4 stormControls;  // sea state, wind, buoyancy, free camera
     float4 cameraPosition;
     float4 cameraAngles;
+    float4 earPosition;
+    float4 earRight;
+    float4 earForward;
 }
 float4 VS(uint id:SV_VertexID):SV_Position {
     return float4(float2((id<<1)&2,id&2)*2-1,0,1);
@@ -34,58 +37,26 @@ float2 turnT(float2 p,float a) {
 float boltT(float t) {
     return exp(-abs(t)*11)+.6*exp(-abs(t-.25)*20);
 }
-float3 shipWorld(float3 p) {
-    p.xy=turnT(p.xy,-hullPose.z);
-    p.yz=turnT(p.yz,-hullPose.y);
-    p.y+=hullPose.x;
-    return p;
-}
 float3 sampleStorm(float2 pos,float t) {
     float flash=saturate(boltT(t-7.4)+boltT(t-20.3)*.7+boltT(t-36.6)+boltT(t-42.1)*.5);
     float2 uv=(pos.xy-.5*shot.yz)*float2(1,-1)/shot.z;
-    float3 eye,aim;
-    float lens=1.08;
+    float3 eye=earPosition.xyz;
+    float3 fw=earForward.xyz;
+    float3 side=earRight.xyz;
     bool freeView=stormControls.w>.5;
     bool bridge=!freeView && t>=18 && t<26;
     float3 glass=0;
     float2 pane=uv;
-    if(freeView) {
-        eye=cameraPosition.xyz;
-        float yaw=cameraPosition.w, pitch=cameraAngles.x;
-        aim=eye+float3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch));
-    } else if(bridge) {
-        eye=shipWorld(float3(4+.7*sin(t*.6),21.45,-47.8));
-        aim=shipWorld(float3(12-2*(t-18),14,35));
+    float lens=1.08;
+    if(bridge) {
         lens=.76;
         uv+=GlassOffset(uv,t,glass);
-    } else if(t<12) {
-        eye=float3(48+5*t,9+.65*t,206-9*t);
-        aim=float3(0,8,31-2*t);
-    } else if(t<26) {
-        eye=float3(53,20+5*sin(t*.4),90-(t-12)*10);
-        aim=float3(0,12,eye.z-26);
-        lens=.87;
-    } else if(t<34.5) {
-        eye=float3(43+1.2*(t-26),28,32-(t-26)*3.7);
-        aim=lerp(float3(14,13,10),float3(clamp(cargoPose.x,14,27),max(2,cargoPose.y),10),.65);
-        lens=1.28;
-    } else if(t>=43.45 && t<47) {
-        // Track the starboard passage as the last of the wall drains over the rail.
-        eye=shipWorld(float3(14.85,12.85,-49+4.8*(t-43.45)));
-        aim=shipWorld(float3(13.0,7.4,-32+5*(t-43.45)));
-        lens=.81;
-    } else {
-        float u=t-34.5;
-        eye=float3(125+3*u,42+1.8*u,-158+11*u);
-        aim=float3(0,11,30-3*u);
-        lens=.91;
+    } else if(!freeView) {
+        if (t>=12 && t<18) lens=.87;
+        if (t>=26 && t<31) lens=1.28;
+        if (t>=31 && t<34.5) lens=1.03;
+        if (t>=34.5) lens=t>=43.45 && t<47 ? .81 : .91;
     }
-    if(!freeView && !bridge) eye.y=max(eye.y,SeaHeight(eye.xz,t)+2.5)+.45*sin(1.8*t);
-    float3 fw=normalize(aim-eye);
-    bool mounted=bridge || (!freeView && t>=43.45 && t<47);
-    float3 up=mounted ? shipWorld(float3(0,1,0))-float3(0,hullPose.x,0) : float3(0,1,0);
-    float3 side=normalize(cross(up,fw));
-    if(!mounted && !freeView) uv=turnT(uv,.024*sin(.93*t));
     float3 rd=normalize(fw*lens+side*uv.x+cross(fw,side)*uv.y);
     float3 ro=eye,dir=rd;
     ro.y-=hullPose.x;
@@ -95,7 +66,7 @@ float3 sampleStorm(float2 pos,float t) {
     float d=ShipHit(ro,dir,t,flash,eye,rd,hull);
     float age=waterContact.x<0 ? -1 : t-waterContact.x;
     float3 impact=float3(waterContact.y,0,waterContact.z);
-    if(age>=0 && age<2.6) impact.y=SeaHeight(impact.xz,t);
+    if(age>=0 && age<2.6) impact.y=lerp(cameraAngles.z,SeaHeight(impact.xz,t),smoothstep(0,.65,age));
     float w=SeaHit(eye,rd,t,flash,d,water);
     float depth=min(d,w);
     float3 col=w<d?water:hull;
@@ -106,9 +77,10 @@ float3 sampleStorm(float2 pos,float t) {
     if(age>0 && age<2.6) {
         float3 center=impact;
         float along=dot(center-eye,rd);
+        float jitter=rndT(floor(pos.xy));
         float density=0;
-        [loop] for(int j=0;j<24;j++) {
-            float ray=max(0,along-14)+j*1.15;
+        [loop] for(int j=0;j<48;j++) {
+            float ray=max(0,along-14)+(j+jitter)*.575;
             if(ray>=depth) break;
             float3 rel=eye+ray*rd-center;
             float2 off=rel.xz;
@@ -117,12 +89,13 @@ float3 sampleStorm(float2 pos,float t) {
             float crest=age*(clamp(.78*waterContact.w,4,13)-4.9*age);
             float h=rel.y/max(.1,crest);
             float2 field=float2(atan2(off.y,off.x)*6,rel.y-age*4);
-            float breakup=mistT(field)+.45*mistT(field*3.7);
+            float breakup=.76*mistT(field)+.45*mistT(field*3.7)
+                          +.35*mistT(rel.xz*1.8+rel.y-age*5);
             float ring=abs(r-1.35-age*(2.6+2*h));
             density+=saturate(1.4-ring*.67)*smoothstep(0,.23,rel.y)
                      *saturate(2.4*(breakup+.18-h))*saturate(crest);
         }
-        col=lerp(col,float3(.52,.68,.76),1-exp(-density*.64));
+        col=lerp(col,float3(.52,.68,.76),1-exp(-density*.145));
     }
     // Wind shears three depths of rain across the lens.
     [unroll] for(int k=0;k<3;k++) {

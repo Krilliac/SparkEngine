@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Dynamics.h"
+#include "Spatial.h"
 
 #include <algorithm>
 #include <array>
@@ -76,6 +76,11 @@ namespace Tempest
         }
     };
 
+    inline void RenderAudio(const std::filesystem::path& file, const Dynamics& dynamics, const Controls& controls)
+    {
+        Audio::WriteWave(file, dynamics, controls.sea, controls.wind);
+    }
+
     struct Camera
     {
         bool active = false;
@@ -94,12 +99,13 @@ namespace Tempest
         Camera camera;
         Controls controls;
         std::unique_ptr<Dynamics> dynamics;
-        explicit Scene(Controls c) { Apply(c); }
+        bool feedback;
+        explicit Scene(Controls c, bool feedbackEnabled = true) : feedback(feedbackEnabled) { Apply(c); }
         void Apply(Controls c)
         {
             if (dynamics && controls == c)
                 return;
-            dynamics = std::make_unique<Dynamics>(c.sea, c.wind, c.buoyancy);
+            dynamics = std::make_unique<Dynamics>(c.sea, c.wind, c.buoyancy, feedback);
             controls = c;
         }
     };
@@ -107,22 +113,9 @@ namespace Tempest
     class Editor
     {
       public:
-        explicit Editor(Scene& scene, const std::filesystem::path& directory)
-            : m_scene(scene), m_pending(scene.controls), m_preset(directory / L"Tempest.preset")
+        explicit Editor(Scene& scene, const std::filesystem::path& directory, bool muted = false)
+            : m_scene(scene), m_pending(scene.controls), m_preset(directory / L"Tempest.preset"), m_audio(muted)
         {
-            const auto path = directory / L"Tempest.wav";
-            if (std::filesystem::is_regular_file(path))
-            {
-                const auto cmd = std::format(L"open \"{}\" type waveaudio alias TempestMix", path.wstring());
-                m_audioOpen = !mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
-                if (!m_audioOpen)
-                    m_note = L"Audio unavailable";
-            }
-        }
-        ~Editor()
-        {
-            if (m_audioOpen)
-                mciSendStringW(L"close TempestMix", nullptr, 0, nullptr);
         }
 
         bool Input(HWND window, UINT message, WPARAM key, LPARAM data)
@@ -217,17 +210,6 @@ namespace Tempest
                     m_sync = true;
                 }
             }
-            // The bundled soundtrack matches the default simulation only.
-            if (m_sync && m_audioOpen)
-            {
-                mciSendStringW(L"stop TempestMix", nullptr, 0, nullptr);
-                if (!m_paused && m_pending == Controls{})
-                {
-                    const auto command = std::format(L"play TempestMix from {}", int(m_time * 1000));
-                    if (mciSendStringW(command.c_str(), nullptr, 0, nullptr))
-                        m_note = L"Playback failed";
-                }
-            }
             auto& camera = m_scene.camera;
             if (camera.active && !m_down[VK_CONTROL])
             {
@@ -241,6 +223,10 @@ namespace Tempest
                 camera.z += std::cos(camera.yaw) * horizontal - std::sin(camera.yaw) * side;
                 camera.y += forward * std::sin(camera.pitch) + step * axis('E', 'Q');
             }
+            std::optional<Listener> free;
+            if (camera.active)
+                free = FreeListener(camera.x, camera.y, camera.z, camera.yaw, camera.pitch);
+            m_audio.Update(m_time, m_sync, m_paused, *m_scene.dynamics, m_pending.sea, m_pending.wind, free);
             m_captionTimer -= elapsed;
             if (m_sync || m_captionTimer <= 0)
             {
@@ -248,7 +234,7 @@ namespace Tempest
                     L"Tempest {:.2f}s {} | 1/2 Sea {:.2f}   3/4 Wind {:.2f}   5/6 Buoyancy {:.2f}  {} | {} | Space "
                     L"pause   [] seek   , . frame   R replay   Home reset   Ctrl+S/O preset",
                     m_time, m_paused ? L"Paused" : L"Playing", m_pending.sea, m_pending.wind, m_pending.buoyancy,
-                    m_note.empty() && m_pending != Controls{} ? L"Mix muted" : m_note.c_str(),
+                    m_note.empty() ? m_audio.Status() : m_note.c_str(),
                     camera.active ? L"F film   WASD/QE   arrows/RMB drag" : L"F free camera");
                 SetWindowTextW(window, title.c_str());
                 m_captionTimer = 0.1;
@@ -279,7 +265,8 @@ namespace Tempest
         std::filesystem::path m_preset;
         std::wstring m_note;
         double m_time = 0, m_captionTimer = 0;
-        bool m_paused = false, m_sync = true, m_audioOpen = false;
+        bool m_paused = false, m_sync = true;
+        Audio::Playback m_audio;
         std::array<bool, 256> m_down{};
         POINT m_last{};
     };

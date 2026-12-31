@@ -1,4 +1,4 @@
-# Tempest / Squall
+# Tempest / Undertow
 
 A 50 second SparkEngine D3D12 night passage. The film includes lightning
 flashes and thunder. Start at low volume.
@@ -12,13 +12,18 @@ for its queue, timing and readback helpers. Keep both DXC runtime DLLs and
 all four shaders next to the executable.
 
 From the example source directory with the built executable on PATH, use
-fresh existing directories and copy the generated Tempest.wav beside the
-executable. Storm.py needs NumPy. The simulation check uses standard Python.
+fresh existing directories. Use a new file for each export. The interactive
+player synthesizes the mix directly and does not need a WAV. Storm.py verifies
+the exported mix.
 
     python CheckDynamics.py path/to/Tempest.exe
     Tempest.exe --trace trace.csv
     Tempest.exe --events events.csv
-    python Storm.py Tempest.wav trace.csv
+    Tempest.exe --check-fluid
+    Tempest.exe --check-audio
+    Tempest.exe --audio Tempest.wav
+    Tempest.exe --turn Tempest-Turn.wav
+    python Storm.py path/to/Tempest.exe
     Tempest.exe --proof D:\proof 3
     Tempest.exe --capture D:\master 0 3000 60 1920 1080 4
     Tempest.exe --benchmark 0 3000 60 1920 1080 4
@@ -48,24 +53,39 @@ Export three whitespace-separated values for sea state (0-1.25), wind
 (0-1.25) and buoyancy (0.8-1.2). Load with Ctrl+O from the location
 above or pass --preset FILE. Use --controls 0 0 1 for calm water.
 Changing the controls recalculates the whole trajectory at the current
-playhead. The default stereo mix mutes for alternate settings to avoid
-playing the wrong events.
+playhead. Use --mute for a silent preview.
 
-## Simulation and limits
+## What is coupled
 
-The CPU integrates a reduced rigid-body model at 120 Hz. Twenty hull
-stations sample the same wave equations used by the GPU. Hull motion is
-limited to heave, pitch and roll. Overload breaks the tie-down. The box
-slides, then moves under gravity, wind drag and twelve buoyancy probes.
-It follows the deck pitch until departure, then retains that pitch with
-free rotation about its longitudinal axis.
-First contact drives the splash, shell fold and audio. The fold is a
-visual deformation. There is no general fracture solver or two-way ocean
-simulation. Bow and stern wetting feed draining reservoirs, with a sheet
-over the deck and runoff down the sides.
+Twenty hull stations integrate heave, pitch and roll at 120 Hz. An overloaded
+tie-down releases the cargo. It slides before leaving the stack with the
+deck's velocity and pitch. Twelve submerged probes then drive motion and
+spin. The longitudinal pitch stays fixed after departure. The collision
+records drive shell deformation, spray and impact sounds.
 
-Weather.hlsli marches a three-dimensional density field. The bridge shot
-adds refractive droplets and rivulets. Reflections are approximated, with
-no DXR or native HDR. The stereo mix uses synchronized, panned effects
-and is independent of the free camera. Geometry, shaders and audio are
-original and procedurally generated.
+The vessel and freight displace water and exchange horizontal impulses with
+a local free-surface grid. A pair of upper deck reservoirs removes water and
+returns it as they drain. The carried mass affects trim. Fluid elevation and
+flow feed subsequent forces. Each fenced D3D12 slot uploads the height
+perturbation separately, so replay and scrubbing use the same field for the
+surface, normals and foam. Add --one-way to disable the reaction from the
+bodies for comparison. The diagnostic also measures the cargo contribution
+independently from the ship.
+
+The nonlinear shallow-water solve uses Rusanov fluxes for depth and both
+horizontal momenta at 30 Hz. The local grid spans 160 by 256 metres at
+2 metre spacing with a 9 metre reference depth. It damps outgoing waves
+at the edges and limits disturbances to +/-3 metres and 10 m/s. The surrounding
+storm and incoming wave remain prescribed. This is depth-integrated water,
+so vertical circulation and overturning spray are not resolved in 3D.
+Droplets, foam, sheet runoff and small ripples use shading and procedural
+effects. No DXR or native HDR is required.
+
+## Camera and sound
+
+CameraPath.h defines the camera and listener basis together. At 31 seconds
+the camera follows the box as it resurfaces. The film and interactive mixer
+use the same 48 kHz stereo synthesis, spatial gains, attenuation and bridge
+acoustics. Turn the free camera beside the stern and listen for the engine.
+The --turn clip demonstrates one complete rotation. The output uses stereo panning without
+an individualized HRTF or a room acoustics model.

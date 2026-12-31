@@ -25,6 +25,20 @@ float2 seaBreaker(float2 xz, float t)
     return envelope * exp2(-float2(crest * crest, trough * trough));
 }
 
+// Per-in-flight-slot copy of the solver state. Match cell-centred sampling
+// on the CPU. The far field remains the incident ocean.
+StructuredBuffer<float> displacement : register(t0);
+float response(float2 xz)
+{
+    float2 g=xz*.5+float2(39.5,63.5);
+    if(any(g<0) || any(g>=float2(79,127))) return 0;
+    uint2 cell=(uint2)g;
+    uint i=cell.y*80+cell.x;
+    float2 f=frac(g);
+    return lerp(lerp(displacement[i],displacement[i+1],f.x),
+                lerp(displacement[i+80],displacement[i+81],f.x),f.y);
+}
+
 float SeaHeight(float2 xz, float t)
 {
     float4 phase = xz.x * seaKx + xz.y * seaKz + t * float4(0.993, 1.339, 1.761, 3.202)
@@ -32,7 +46,7 @@ float SeaHeight(float2 xz, float t)
     float4 s = sin(phase);
     // Bound second harmonics sharpen crests without shifting the mean sea level.
     float swell = dot(seaAmplitude, s + 0.22 * (s * s - 0.5));
-    return stormControls.x * (swell + dot(seaBreaker(xz, t), float2(25.5, -4.6)));
+    return response(xz) + stormControls.x * (swell + dot(seaBreaker(xz, t), float2(25.5, -4.6)));
 }
 
 // Smooth value noise and its analytic gradient. A single set of lattice samples
@@ -122,7 +136,16 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     float lip = smoothstep(0.58, 0.98, breaker);
     float turbulence = 0.44 * eddy.x + 0.34 * lace.x + 0.22 * lerp(0.5, grain.x, fine);
     float coverage = 0.84 * churn + 1.08 * lip + wake + 1.27 * (turbulence - 0.5);
-    float foam = smoothstep(0.45, 0.98, coverage);
+    // Air entrainment follows the resolved pressure front. Fine ripples are
+    // shaded below the solver spacing, with no extra forcing of the bodies.
+    float dh=response(xz);
+    float2 grad=.5*float2(response(xz+float2(1,0))-response(xz-float2(1,0)),
+                         response(xz+float2(0,1))-response(xz-float2(0,1)));
+    float circulation=smoothstep(.014,.24,length(grad)+.16*abs(dh));
+    float foam = smoothstep(0.45, 0.98, coverage+circulation*(.21+.58*turbulence));
+    water+=float3(.018,.115,.12)*circulation*lit;
+    float vein=seaNoise(drift*1.38+eddy.yz*2.8).x;
+    foam*=.66+.34*smoothstep(.08,.56,vein);
     float3 froth = irradiance * (0.36 + 0.54 * lit) * (0.54 + turbulence) + amber * 0.28;
 
     // Look through a thin windblown sheet above the surface. Sample in world
@@ -131,7 +154,7 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     float height = max(0.0, mist.y - SeaHeight(mist.xz, t));
     float2 wind = mist.xz + float2(-4.2, 15.0) * t + height * float2(-0.8, 1.5);
     float spindrift = smoothstep(0.36, 0.87, seaNoise(wind * float2(0.68, 0.12) + eddy.yz).x);
-    float spray = spindrift * saturate(lip + wake + 0.44 * churn) * exp2(-height * 1.15);
+    float spray = spindrift * saturate(lip + wake + circulation + 0.44 * churn) * exp2(-height * 1.15);
     return lerp(lerp(water, froth, foam), irradiance * 1.25, spray * 0.52);
 }
 
@@ -144,7 +167,7 @@ float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3
     float down = max(-rd.y, 0.00001);
     float age = t - 41.0;
     float envelope = exp2(-age * age / 61.0);
-    float slab=7.0*stormControls.x;
+    float slab=7.0*stormControls.x+3.0;
     float ceiling = slab + 25.5 * envelope * stormControls.x;
     if (rd.y > 0.00001)
         endRay = min(endRay, (ceiling - ro.y) / rd.y);
@@ -170,7 +193,7 @@ float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3
     float hi = start;
     float below = -1.0;
     [loop]
-    for (int stepIndex = 0; stepIndex < 48; ++stepIndex)
+    for (int stepIndex = 0; stepIndex < 192; ++stepIndex)
     {
         float3 p = ro + rd * hi;
         float gap = p.y - SeaHeight(p.xz, t);
@@ -185,7 +208,13 @@ float SeaHit(float3 ro, float3 rd, float t, float flash, float limit, out float3
         lo = hi;
         above = gap;
         float rate = swellRate + (hi >= entry && hi <= exitRay ? packetRate : 0.0);
-        float advance = max(min(8.0, 0.24 + 0.008 * hi), gap / max(0.05, rate - rd.y));
+        // Respect the +/-3 m local height envelope before taking large steps.
+        float safeGap=max(0.0,gap+response(p.xz)-3.0);
+        float advance=max(min(6.0,0.32+.012*hi),safeGap/max(.05,rate-rd.y));
+        float localRate=rate+3.0*(abs(rd.x)+abs(rd.z));
+        advance=max(advance,gap/max(.05,localRate-rd.y));
+        if(abs(p.x)>83 || abs(p.z)>131)
+            advance=max(advance,min(max(0,max(abs(p.x)-80,abs(p.z)-128)),gap/max(.05,rate-rd.y)));
         if (hi < entry)
             advance = min(advance, entry - hi + 0.01);
         if (hi > exitRay && p.y > slab)

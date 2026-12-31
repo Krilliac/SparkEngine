@@ -47,3 +47,11 @@ Source in Examples/Tempest. Reproduction instructions in README.md there. Output
 - [ ] Verify a full manual editor-to-preview preset round trip and speaker playback. Extend camera-relative audio, test presented frame pacing and VRAM, then compare feature-matched backends. The current reduced model does not solve two-way fluid flow.
 
 Resume in Examples/Tempest and see README.md for controls. The project builds separately against SparkEngine. Evidence lives under fin/outputs/w45-tempest. Use the verified videos and trace.csv for comparison. The earlier w45-full scratch images predate the pitch and wash corrections.
+
+## Wave 46 / Tempest Undertow
+- [x] Couple the vessel, cargo and deck reservoirs to a nonlinear local shallow-water grid. Preserve a one-way control and a separate hull-only test.
+- [x] Use the camera basis for live sound, film export and a stationary 360 degree listener test. Include a close tracking shot from 31 seconds.
+- [x] Compare replay, calm water and extreme controls. Check a single localized pulse propagating without further forcing, independent first-contact height, no early cargo response and reversed stereo channels.
+- [ ] For future scale tests, measure physical device latency and VRAM, profile presentation pacing, compare DX11/DX12 and evaluate higher resolution near-field spray. Keep the depth-integrated model distinct from a 3D volume simulation.
+
+The coupled run first contacted water at 29.592 s versus 29.667 s with feedback disabled. The offscreen benchmark averaged 2.424 ms per GPU draw at 1080p quality 4, excluding readback and presentation. Evidence is in fin/outputs/w46-tempest. See Examples/Tempest/README.md for reproduction. Preserve Squall and First Passage.

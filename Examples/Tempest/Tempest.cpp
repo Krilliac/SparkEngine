@@ -1,6 +1,7 @@
 // Full-screen Spark D3D12 pass using Cinderfall's fenced queue and lossless BMP reader.
 #include "../Cinderfall/CinderFrames.h"
 #include "TempestControls.h"
+#include "CheckFluid.h"
 #include <chrono>
 #include <cmath>
 #include <mmsystem.h>
@@ -15,7 +16,8 @@ namespace Tempest
     {
         Controls controls;
         bool proof = false, trace = false;
-        fs::path csv;
+        bool oneWay = false, mute = false, checkAudio = false, checkFluid = false;
+        fs::path csv, audio, turn;
         UINT Frame(UINT i) const { return proof ? ProofSeconds.at(i) * fps : start + i; }
     };
 
@@ -28,7 +30,11 @@ namespace Tempest
         for (int i = 1; i < argc; ++i)
         {
             const std::wstring_view token = argv[i];
-            if (token == L"--preset" || token == L"--controls")
+            if (token == L"--one-way")
+                o.oneWay = true;
+            else if (token == L"--mute")
+                o.mute = true;
+            else if (token == L"--preset" || token == L"--controls")
             {
                 if (configured)
                     throw std::invalid_argument("Specify one control source");
@@ -50,6 +56,26 @@ namespace Tempest
         if (args.empty())
             return o;
         const auto mode = args[0];
+        if ((mode == L"--check-audio" || mode == L"--check-fluid") && args.size() == 1)
+        {
+            if (configured || o.oneWay || o.mute)
+                throw std::invalid_argument("Run each check without scene overrides");
+            o.checkAudio = mode == L"--check-audio";
+            o.checkFluid = mode == L"--check-fluid";
+            return o;
+        }
+        if (mode == L"--turn" && args.size() == 2 && !args[1].empty())
+        {
+            if (configured || o.oneWay || o.mute)
+                throw std::invalid_argument("Run the listener demo without scene overrides");
+            o.turn = args[1];
+            return o;
+        }
+        if (mode == L"--audio" && args.size() == 2 && !args[1].empty())
+        {
+            o.audio = args[1];
+            return o;
+        }
         if ((mode == L"--events" || mode == L"--trace") && args.size() == 2)
         {
             if (args[1].empty())
@@ -90,8 +116,9 @@ namespace Tempest
                 o.quality = read(offset + 5, 1, 4);
         }
         else
-            throw std::invalid_argument("Tempest [--controls SEA WIND BUOYANCY | --preset FILE] "
-                                        "[--events CSV | --trace CSV | --proof DIR [QUALITY] | "
+            throw std::invalid_argument("Tempest [--one-way] [--mute] [--controls SEA WIND BUOYANCY | --preset FILE] "
+                                        "[--check-audio | --check-fluid | --turn WAV | --audio WAV | "
+                                        "--events CSV | --trace CSV | --proof DIR [QUALITY] | "
                                         "(--capture DIR | --benchmark) START COUNT FPS WIDTH HEIGHT [QUALITY]]");
         if (!o.benchmark)
         {
@@ -111,7 +138,7 @@ namespace Tempest
         if (o.trace)
             csv << "t,heave_m,pitch_rad,roll_rad,wash_depth_m,cargo_x_m,cargo_y_m,cargo_z_m,cargo_angle_z_rad,"
                    "impact_time_s,impact_x_m,impact_z_m,impact_speed_mps,break_time_s,damage_01,bow_wash_01,stern_wash_"
-                   "01,cargo_pitch_rad\n";
+                   "01,cargo_pitch_rad,impact_surface_m\n";
         auto validate = [](const auto& s)
         {
             for (auto value : s)
@@ -127,6 +154,9 @@ namespace Tempest
             const auto s = dynamics.Sample(time);
             validate(s);
             const float pitch = dynamics.CargoPitch(time);
+            const float surface = s[8] < 0 ? 0.f : dynamics.ImpactSurface();
+            if (!std::isfinite(surface))
+                throw std::runtime_error("Invalid impact surface height");
             if (!std::isfinite(pitch))
                 throw std::runtime_error("Invalid cargo pitch");
             if (o.trace)
@@ -134,7 +164,7 @@ namespace Tempest
                 csv << time;
                 for (float value : s)
                     csv << ',' << value;
-                csv << ',' << pitch << '\n';
+                csv << ',' << pitch << ',' << surface << '\n';
             }
         }
         const auto final = dynamics.Sample(49.99f);
@@ -150,23 +180,26 @@ namespace Tempest
         csv.close();
     }
 
-    // HLSL b0 is eight packed float4s, passed inline instead of a descriptor.
+    // HLSL b0 is eleven packed float4s, passed inline instead of a descriptor.
     struct Constants
     {
         float shot[4];
         std::array<float, 16> motion;
-        float controls[4], eye[4], view[4];
+        float controls[4], eye[4], view[4], position[4], right[4], forward[4];
     };
     constexpr UINT ConstantCount = sizeof(Constants) / sizeof(float);
-    static_assert(ConstantCount == 32);
+    static_assert(ConstantCount == 44);
     ComPtr<ID3D12RootSignature> SceneRoot(ID3D12Device* device)
     {
-        D3D12_ROOT_PARAMETER parameter{};
-        parameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        parameter.Constants.Num32BitValues = ConstantCount;
+        D3D12_ROOT_PARAMETER parameters[2]{};
+        parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        parameters[0].Constants.Num32BitValues = ConstantCount;
+        parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        parameters[1].Descriptor.ShaderRegister = 0;
+        parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_ROOT_SIGNATURE_DESC signature{};
-        signature.NumParameters = 1;
-        signature.pParameters = &parameter;
+        signature.NumParameters = 2;
+        signature.pParameters = parameters;
         ComPtr<ID3DBlob> blob;
         Check(D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr),
               "Serialize Tempest root");
@@ -180,11 +213,34 @@ namespace Tempest
     {
         UINT number = 0;
         std::unique_ptr<Readback> capture;
+        static_assert(Fluid::Width == 80 && Fluid::Height == 128, "Update HLSL cell indexing with the solver");
+        // One upload per in-flight slot. Destroy the commands first so the
+        // submission fence guards both buffers even during stack unwinding.
+        std::unique_ptr<Spark::RHI::IRHIBuffer> surface;
         Commands<1> commands;
         Slot(D3D12Device& spark, Texture* target) : commands(spark.GetD3D12Device(), spark.GetDirectQueue())
         {
             if (target)
                 capture = std::make_unique<Readback>(spark, Resource(*target));
+            Spark::RHI::RHIBufferDesc desc;
+            desc.size = Fluid::Count * sizeof(float);
+            desc.stride = sizeof(float);
+            desc.usage = Spark::RHI::RHIBufferUsage::Structured;
+            desc.access = Spark::RHI::RHIBufferAccess::Dynamic;
+            desc.debugName = "Tempest water surface";
+            surface = spark.CreateBuffer(desc);
+            if (!surface || !surface->GetNativeHandle() || surface->GetSize() < desc.size)
+                throw std::runtime_error("Cannot allocate Spark surface upload");
+        }
+
+        D3D12_GPU_VIRTUAL_ADDRESS Upload(D3D12Device& spark, const Dynamics& dynamics, float time) const
+        {
+            auto* mapped = spark.MapBuffer(surface.get());
+            if (!mapped)
+                throw std::runtime_error("Cannot map Spark surface upload");
+            dynamics.Surface(time, static_cast<float*>(mapped));
+            spark.UnmapBuffer(surface.get());
+            return static_cast<ID3D12Resource*>(surface->GetNativeHandle())->GetGPUVirtualAddress();
         }
     };
 
@@ -272,14 +328,23 @@ namespace Tempest
                 Resource(*target)->GetDesc().Format != DXGI_FORMAT_R8G8B8A8_UNORM)
                 throw std::runtime_error("Invalid Spark RGBA8 target");
             auto* resource = Resource(*target);
-            auto* list = slot.commands.Begin();
             const auto& c = m_scene.controls;
             const auto& cam = m_scene.camera;
-            const Constants values{{time, float(m_options.width), float(m_options.height), float(m_options.quality)},
-                                   m_scene.dynamics->Sample(time),
-                                   {c.sea, c.wind, c.buoyancy, float(cam.active)},
-                                   {cam.x, cam.y, cam.z, cam.yaw},
-                                   {cam.pitch, m_scene.dynamics->CargoPitch(time), 0, 0}};
+            const auto& dynamics = *m_scene.dynamics;
+            const auto address = slot.Upload(m_spark, dynamics, time);
+            const auto listener =
+                cam.active ? FreeListener(cam.x, cam.y, cam.z, cam.yaw, cam.pitch) : FilmListener(time, dynamics);
+            const auto motion = dynamics.Sample(time);
+            const Constants values{
+                {time, float(m_options.width), float(m_options.height), float(m_options.quality)},
+                motion,
+                {c.sea, c.wind, c.buoyancy, float(cam.active)},
+                {cam.x, cam.y, cam.z, cam.yaw},
+                {cam.pitch, dynamics.CargoPitch(time), motion[8] < 0 ? 0.f : dynamics.ImpactSurface(), 0},
+                {listener.position[0], listener.position[1], listener.position[2], 0},
+                {listener.right[0], listener.right[1], listener.right[2], 0},
+                {listener.forward[0], listener.forward[1], listener.forward[2], 0}};
+            auto* list = slot.commands.Begin();
             const D3D12_VIEWPORT viewport{0, 0, values.shot[1], values.shot[2], 0, 1};
             const D3D12_RECT rect{0, 0, LONG(m_options.width), LONG(m_options.height)};
             const auto view = Rtv(*target);
@@ -291,6 +356,7 @@ namespace Tempest
             list->SetPipelineState(m_pipeline.Get());
             list->SetGraphicsRootSignature(m_root.Get());
             list->SetGraphicsRoot32BitConstants(0, ConstantCount, &values, 0);
+            list->SetGraphicsRootShaderResourceView(1, address);
             list->DrawInstanced(3, 1, 0, 0);
             slot.commands.timer.Mark(list);
             if (slot.capture)
@@ -373,7 +439,7 @@ namespace Tempest
         return DefWindowProcW(window, message, key, data);
     }
 
-    void Preview(D3D12Device& spark, Renderer& renderer, const Options& opts, Scene& scene)
+    void Preview(D3D12Device& spark, Renderer& renderer, const Settings& opts, Scene& scene)
     {
         SetProcessDPIAware();
         WNDCLASSW wc{};
@@ -395,7 +461,7 @@ namespace Tempest
         auto chain = spark.CreateSwapChain(desc);
         if (!chain)
             throw std::runtime_error("Spark could not create a swap chain");
-        Editor editor(scene, ExecutableDirectory());
+        Editor editor(scene, ExecutableDirectory(), opts.mute);
         SetLastError(ERROR_SUCCESS);
         if (!SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&editor)) &&
             GetLastError() != ERROR_SUCCESS)
@@ -418,8 +484,10 @@ namespace Tempest
                 continue;
             }
             const auto now = Clock::now();
+            const auto* oldDynamics = scene.dynamics.get();
             const float time = editor.Tick(window, std::chrono::duration<double>(now - last).count());
-            last = now;
+            // Recomputing a trajectory after an edit must not skip part of the shot.
+            last = oldDynamics == scene.dynamics.get() ? now : Clock::now();
             renderer.Draw(time, frame++, chain->GetBackBuffer());
             if (!chain->Present(true))
                 throw std::runtime_error("Spark presentation failed");
@@ -438,7 +506,31 @@ int wmain(int argc, wchar_t** argv)
         using namespace Tempest;
         const auto start = Clock::now();
         const auto options = Parse(argc, argv);
-        Scene scene(options.controls);
+        if (options.checkAudio)
+        {
+            CheckAudio();
+            return 0;
+        }
+        if (options.checkFluid)
+        {
+            CheckFluid();
+            return 0;
+        }
+        if (!options.turn.empty())
+        {
+            if (fs::exists(options.turn))
+                throw std::invalid_argument("Demo file already exists");
+            TurnDemo(options.turn);
+            return 0;
+        }
+        Scene scene(options.controls, !options.oneWay);
+        if (!options.audio.empty())
+        {
+            if (fs::exists(options.audio))
+                throw std::invalid_argument("Audio file already exists");
+            RenderAudio(options.audio, *scene.dynamics, scene.controls);
+            return 0;
+        }
         if (!options.csv.empty())
         {
             Export(options, *scene.dynamics);

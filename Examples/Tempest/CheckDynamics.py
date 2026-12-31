@@ -9,8 +9,8 @@ from collections import namedtuple
 from pathlib import Path
 
 HEADER = ("t,heave_m,pitch_rad,roll_rad,wash_depth_m,cargo_x_m,cargo_y_m,cargo_z_m,cargo_angle_z_rad,"
-          "impact_time_s,impact_x_m,impact_z_m,impact_speed_mps,break_time_s,damage_01,bow_wash_01,stern_wash_01,cargo_pitch_rad")
-Frame = namedtuple("Frame", "t heave pitch roll wash x y z angle impact hit_x hit_z speed release damage bow stern cargo_pitch")
+          "impact_time_s,impact_x_m,impact_z_m,impact_speed_mps,break_time_s,damage_01,bow_wash_01,stern_wash_01,cargo_pitch_rad,impact_surface_m")
+Frame = namedtuple("Frame", "t heave pitch roll wash x y z angle impact hit_x hit_z speed release damage bow stern cargo_pitch surface")
 FPS = 60
 
 
@@ -98,7 +98,11 @@ def check_drop(rows):
     # and allow one 120 Hz integration step of penetration.
     blend = (hit.impact - before.t) / (hit.t - before.t)
     x, y, z, angle = (a + blend * (b - a) for a, b in zip(before[5:9], hit[5:9]))
-    surface = swell(hit.hit_x, hit.hit_z, hit.impact)
+    surface = hit.surface
+    require(abs(surface - swell(hit.hit_x, hit.hit_z, hit.impact)) <= 3.001,
+            "contact surface outside solver envelope")
+    require(all(f.surface == 0 for f in rows[:i]) and all(f.surface == surface for f in rows[i:]),
+            "contact height must latch on first entry")
     c, s = math.cos(angle), math.sin(angle)
     cp, sp = math.cos(hit.cargo_pitch), math.sin(hit.cargo_pitch)
     corners = [(x + c*u - s*v, y + cp*(s*u+c*v) + sp*w, z + cp*w - sp*(s*u+c*v))
