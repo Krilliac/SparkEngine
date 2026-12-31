@@ -137,9 +137,7 @@ namespace Mistral
             m_service = &scene;
             m_session = session;
             m_player = player;
-            m_start = start;
-            m_pickup = pickup;
-            m_goal = goal;
+            SetRoute(start, pickup, goal);
             m_parts.fill(Spark::InvalidTemplateEntity);
             for (std::size_t i = 0; i < Count; ++i)
             {
@@ -156,6 +154,13 @@ namespace Mistral
             {
                 Retire();
             }
+        }
+
+        void SetRoute(Spark::Vec3 start, Spark::Vec3 pickup, Spark::Vec3 goal)
+        {
+            m_start = start;
+            m_pickup = pickup;
+            m_goal = goal;
         }
 
         void ResetStride()

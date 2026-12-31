@@ -11,6 +11,7 @@
 #include "IonCourtMotion.h"
 #include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include <Spark/TemplateHud.h>
@@ -410,6 +411,7 @@ class MultiplayerArenaModule final : public Spark::IModule
             m_scene->CloseSession(m_session);
         }
         m_session = Spark::InvalidTemplateSceneSession;
+        m_bindings = {};
         m_scene = nullptr;
         ResetRuntimeHandles();
         m_controlsLegendHeld = false;
@@ -436,6 +438,10 @@ class MultiplayerArenaModule final : public Spark::IModule
         // Deadlines use a bounded wall clock; movement and physics use at most 250 ms.
         const float clockDeltaTime = std::min(deltaTime, m_match.matchDuration);
         deltaTime = std::min(deltaTime, 0.25f);
+        if (m_bindings.Poll())
+        {
+            ApplySceneEdits();
+        }
         constexpr int tourKey = 0x71; // F2
         if (m_scene && m_scene->WasKeyPressed(tourKey))
         {
@@ -762,6 +768,7 @@ class MultiplayerArenaModule final : public Spark::IModule
             {
                 return false;
             }
+            m_bindings.Begin(*m_scene, m_session);
             if (m_scene->LoadSceneFromCandidates(m_session, &candidate, 1) && BindScene())
             {
                 return true;
@@ -782,12 +789,24 @@ class MultiplayerArenaModule final : public Spark::IModule
         {
             m_coverEntities[i] = m_scene->FindEntity(m_session, kCoverNames[i]);
         }
+        return ReadGameplayLayout();
+    }
+
+    void ApplySceneEdits()
+    {
+        // Movement and line of sight already read both actors and the cover directly.
+        // Keep the edited spawn points for the next round without touching the match clock.
+        ReadGameplayLayout();
+    }
+
+    bool ReadGameplayLayout()
+    {
         Spark::TemplateTransform camera{};
         return m_scene->HasCamera(m_session, m_cameraEntity) &&
-               m_scene->GetTransform(m_session, m_cameraEntity, camera) && IsValidPose(camera) &&
-               m_scene->GetTransform(m_session, m_cyanEntity, m_cyanSpawn) &&
+               m_bindings.Read(m_cameraEntity, camera) && IsValidPose(camera) &&
+               m_bindings.Read(m_cyanEntity, m_cyanSpawn) &&
                m_scene->HasMeshRenderer(m_session, m_cyanEntity) &&
-               m_scene->GetTransform(m_session, m_magentaEntity, m_magentaSpawn) &&
+               m_bindings.Read(m_magentaEntity, m_magentaSpawn) &&
                m_scene->HasMeshRenderer(m_session, m_magentaEntity) &&
                m_scene->HasTransform(m_session, m_shieldEntity) && m_scene->HasMeshRenderer(m_session, m_shieldEntity);
     }
@@ -1027,7 +1046,7 @@ class MultiplayerArenaModule final : public Spark::IModule
             transform.posY = spawn.posY;
             transform.posZ = spawn.posZ;
             transform.rotY = spawn.rotY;
-            m_scene->SetTransform(m_session, entity, transform);
+            m_bindings.Write(entity, transform);
         }
     }
 
@@ -1058,7 +1077,7 @@ class MultiplayerArenaModule final : public Spark::IModule
             {
                 transform.rotY = std::atan2(dx, dz) * (180.0f / std::numbers::pi_v<float>);
             }
-            m_scene->SetTransform(m_session, entity, transform);
+            m_bindings.Write(entity, transform);
         }
     }
 
@@ -1326,6 +1345,7 @@ class MultiplayerArenaModule final : public Spark::IModule
     std::string m_tourCue, m_shieldCue, m_blastCue;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneBindings m_bindings;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     MatchState m_match;
     std::vector<NetPlayer> m_players;

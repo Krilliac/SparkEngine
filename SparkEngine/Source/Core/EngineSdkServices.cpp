@@ -15,11 +15,13 @@
 #include "Core/RuntimePackage.h"
 #include "Engine/World/TimeOfDaySystem.h"
 #include "Game/TemplateRuntime.h"
+#include "Game/PlaySceneSync.h"
 #include "Engine/Streaming/SeamlessAreaManager.h"
 // TemplateRuntime uses the global World type before Spark::World is declared.
 #include "Engine/World/WorldOriginSystem.h"
 #include "Graphics/ProjectAssetPath.h"
 #include "Graphics/WeatherSystem.h"
+#include "Utils/SaveFileDurability.h"
 #include <Spark/IStateValidation.h>
 #include <Spark/NativeDiagnostics.h>
 
@@ -117,6 +119,7 @@ namespace
     struct TemplateSessionOwnerTag
     {
         uint64_t sessionNonce = 0;
+        EntityID playSceneSource = entt::null;
     };
 
     uint64_t NextTemplateSessionNonce()
@@ -133,6 +136,7 @@ namespace
         uint64_t sessionNonce = 0;
         std::string projectRootUtf8;
         Templates::TemplateRuntimeScene scene;
+        std::unique_ptr<Templates::PlaySceneSync> playScene;
         World* liveWorld = nullptr;
         std::unique_ptr<Spark::WorldMeshCache> liveCache;
         GraphicsEngine* cacheOwner = nullptr;
@@ -160,10 +164,10 @@ namespace
 
         bool Owns(TemplateEntityId id) const { return OwnsInWorld(GetWorld(), id); }
 
-        void TagOwnedEntity(World& world, EntityID entity) const
+        void TagOwnedEntity(World& world, EntityID entity, EntityID playSceneSource = entt::null) const
         {
-            world.GetRegistry().emplace_or_replace<TemplateSessionOwnerTag>(entity,
-                                                                            TemplateSessionOwnerTag{sessionNonce});
+            world.GetRegistry().emplace_or_replace<TemplateSessionOwnerTag>(
+                entity, TemplateSessionOwnerTag{sessionNonce, playSceneSource});
         }
 
         ~TemplateSession()
@@ -305,15 +309,83 @@ namespace
         }
     };
 
+    // The template service owns both this binding and the session it points to.
+    // Keep this private to the host so the installed SDK vtable stays unchanged.
+    struct PlaySceneBinding
+    {
+        fs::path path;
+        TemplateSession* owner = nullptr;
+        bool warned = false;
+    };
 } // namespace
+
+bool Spark::ConfigurePlayScene(EngineContext& context, const std::string& pathUtf8)
+{
+    context.GetTemplateSceneService();
+    auto* binding = context.GetSystem<PlaySceneBinding>();
+    if (!binding || binding->owner || pathUtf8.empty() || pathUtf8.find('\0') != std::string::npos)
+        return false;
+    std::error_code ec;
+    const auto cwd = fs::current_path(ec);
+    if (ec)
+        return false;
+    const auto root = fs::canonical(cwd, ec);
+    if (ec)
+        return false;
+    try
+    {
+        const auto path = fs::u8path(pathUtf8);
+        const auto candidate = path.is_absolute() ? path : root / path;
+        if (path.extension() != ".sparkscene" || SaveFileDurability::HasUnsafePathComponents(candidate, true) ||
+            SaveFileDurability::PathContainsLinkOrReparseEscape(candidate) || !IsProjectFile(root, candidate) ||
+            !fs::is_regular_file(candidate, ec))
+            return false;
+        binding->path = candidate;
+        binding->warned = false;
+        return true;
+    }
+    catch (const std::system_error&)
+    {
+        return false;
+    }
+}
+
+bool Spark::IsPlaySceneActive(EngineContext& context)
+{
+    const auto* binding = context.GetSystem<PlaySceneBinding>();
+    return binding && binding->owner && binding->owner->GetWorld() == context.GetWorld();
+}
+
+bool Spark::PollPlayScene(EngineContext& context)
+{
+    auto* binding = context.GetSystem<PlaySceneBinding>();
+    if (!binding || binding->path.empty())
+        return false;
+    if (!binding->owner)
+    {
+        if (!binding->warned)
+            SPARK_LOG_WARN(LogCategory::Game, "[-playScene] Module did not open a template scene; "
+                                              "gameplay continues without editor synchronization");
+        binding->warned = true;
+        return false;
+    }
+    auto& owner = *binding->owner;
+    return owner.GetWorld() == context.GetWorld() && owner.playScene->Refresh(owner);
+}
 
 class EngineContext::TemplateSceneService final : public SceneAdapter
 {
   public:
-    explicit TemplateSceneService(EngineContext& context) : m_context(context) {}
+    explicit TemplateSceneService(EngineContext& context) : m_context(context)
+    {
+        m_context.RegisterSystem(&m_playScene);
+    }
+
+    ~TemplateSceneService() override { m_context.RegisterSystem<PlaySceneBinding>(nullptr); }
 
     void DetachWorld() override
     {
+        m_playScene.owner = nullptr;
         std::erase_if(m_sessions, [](const auto& entry) { return entry.second.GetWorld() != nullptr; });
     }
 
@@ -335,10 +407,42 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
     bool LoadSceneFromCandidates(TemplateSceneSessionId session, const char* const* paths, size_t count) override
     {
         const auto it = m_sessions.find(session);
-        return it != m_sessions.end() && it->second.Load(m_context, paths, count);
+        if (it == m_sessions.end())
+            return false;
+        auto& active = it->second;
+        if (m_playScene.path.empty() || m_playScene.owner)
+            return active.Load(m_context, paths, count);
+
+        // An explicit editor snapshot replaces the starter's candidate list. Never
+        // append the default level underneath it, or load a fallback on failure.
+        std::error_code ec;
+        const auto root = fs::current_path(ec);
+        if (ec || !paths || !count || active.GetWorld() || !m_context.GetWorld())
+            return false;
+        auto sync = std::make_unique<Templates::PlaySceneSync>(m_playScene.path);
+        active.liveWorld = m_context.GetWorld();
+        if (!sync->Refresh(active))
+        {
+            active.liveWorld = nullptr;
+            return false;
+        }
+        active.playScene = std::move(sync);
+        const auto utf8 = root.generic_u8string();
+        active.projectRootUtf8.assign(reinterpret_cast<const char*>(utf8.data()), utf8.size());
+        m_playScene.owner = &active;
+        Templates::EmitLiveSmokeEvidence(active.name, root, m_playScene.path, active.owned.size());
+        return true;
     }
 
-    void CloseSession(TemplateSceneSessionId session) override { m_sessions.erase(session); }
+    void CloseSession(TemplateSceneSessionId session) override
+    {
+        if (const auto it = m_sessions.find(session); it != m_sessions.end())
+        {
+            if (m_playScene.owner == &it->second)
+                m_playScene.owner = nullptr;
+            m_sessions.erase(it);
+        }
+    }
     bool IsSessionActive(TemplateSceneSessionId session) const override { return Active(session) != nullptr; }
 
     size_t GetOwnedEntityCount(TemplateSceneSessionId session) const override
@@ -763,7 +867,15 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
         {
             return false;
         }
-        active->GetWorld()->DestroyEntity(static_cast<EntityID>(entity));
+        auto& world = *active->GetWorld();
+        const auto live = static_cast<EntityID>(entity);
+        if (active->playScene)
+        {
+            const auto source = world.GetRegistry().get<TemplateSessionOwnerTag>(live).playSceneSource;
+            if (source != entt::null)
+                active->playScene->OnGameplayDestroyed(source);
+        }
+        world.DestroyEntity(live);
         return true;
     }
 
@@ -1046,6 +1158,7 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
     }
 
     EngineContext& m_context;
+    PlaySceneBinding m_playScene;
     Spark::World::WorldOriginSystem m_originSystem;
     TemplateSceneSessionId m_next = 1;
     mutable std::unordered_map<TemplateSceneSessionId, TemplateSession> m_sessions;

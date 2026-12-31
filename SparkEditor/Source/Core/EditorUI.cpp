@@ -31,6 +31,8 @@
 #include "../Panels/InspectorPanel.h"
 #include "../Panels/AssetBrowserPanel.h"
 #include "../Panels/GameViewPanel.h"
+#include "../Panels/PlayControlPanel.h"
+#include "Utils/SaveFileDurability.h"
 #include "../Panels/WeaponEditorPanel.h"
 #include "../Panels/FPSToolsPanel.h"
 #include "../Panels/ProjectBrowserPanel.h"
@@ -682,6 +684,7 @@ namespace SparkEditor
         // Input handling (scene shortcuts, play mode, transform tools)
         ProcessSceneShortcuts();
         ProcessGlobalHotkeys();
+        UpdatePlayScene();
 
         // Tick notification lifetimes and remove expired ones
         m_notificationManager->Update(deltaTime);
@@ -763,19 +766,14 @@ namespace SparkEditor
     {
         ImGuiIO& io = ImGui::GetIO();
 
-        // F5: Open the verified out-of-process gameplay surface. The old
-        // in-editor state machine only advances preview counters and must not
-        // be presented as a playable game session.
-        if (ImGui::IsKeyPressed(ImGuiKey_F5) && !io.WantTextInput)
+        if (ImGui::IsKeyPressed(ImGuiKey_F5, false) && !io.WantTextInput)
         {
-            SetPanelVisible("PlayControl", true);
-            ShowNotification(io.KeyShift ? "Play Control opened — use STOP ALL to stop game processes"
-                                         : "Play Control opened — select a module, then Launch Game",
-                             "info", 3.0f);
+            if (io.KeyShift)
+                StopProject();
+            else
+                PlayProject();
         }
 
-        // F6 remains a discoverable alias for the same real-play surface. Do
-        // not route it to the synthetic simulation counters either.
         if (ImGui::IsKeyPressed(ImGuiKey_F6) && !io.WantTextInput)
         {
             SetPanelVisible("PlayControl", true);
@@ -3013,8 +3011,192 @@ namespace SparkEditor
         return true;
     }
 
+    PlayControlPanel* EditorUI::ProjectControls()
+    {
+        auto it = m_panels.find("PlayControl");
+        return it == m_panels.end() ? nullptr : dynamic_cast<PlayControlPanel*>(it->second.get());
+    }
+
+    bool EditorUI::IsProjectPlaying()
+    {
+        auto* controls = ProjectControls();
+        return controls && controls->IsProjectRunning();
+    }
+
+    bool EditorUI::PublishPlayScene(std::string& error)
+    {
+        namespace fs = std::filesystem;
+        try
+        {
+            std::string contents;
+            if (!GetWorld() || !Spark::TrySerializeWorld(*GetWorld(), contents, &error))
+            {
+                if (error.empty())
+                    error = "Open a scene before playing.";
+                return false;
+            }
+            if (contents == m_lastPlayContents && !contents.empty())
+                return true;
+
+            fs::path file;
+            if (!ResolvePathInsideProject(PathFromUtf8(m_playRoot), PathFromUtf8(m_playSnapshot), file, error))
+                return false;
+            std::error_code ec;
+            if (!Spark::SaveFileDurability::WriteFileAtomically(file, contents, false, ec))
+            {
+                error = "Cannot update the play scene. Check free space and project permissions. " + ec.message();
+                return false;
+            }
+            m_lastPlayContents.swap(contents);
+            return true;
+        }
+        catch (const std::exception& ex)
+        {
+            error = ex.what();
+            return false;
+        }
+    }
+
+    void EditorUI::ReleasePlayScene()
+    {
+        if (m_playSnapshot.empty())
+            return;
+        if (auto* controls = ProjectControls(); controls && controls->ProjectStopUnconfirmed())
+        {
+            // The OS handle was closed without a confirmed exit. Leave the last published
+            // copy intact for that process, but detach it from all future document updates.
+            m_playSnapshot.clear();
+            m_lastPlayContents.clear();
+            m_playPublishing = false;
+            return;
+        }
+        std::filesystem::path file;
+        std::string error;
+        if (ResolvePathInsideProject(PathFromUtf8(m_playRoot), PathFromUtf8(m_playSnapshot), file, error))
+        {
+            std::error_code ec;
+            std::filesystem::remove(file, ec);
+            if (!ec)
+                std::filesystem::remove(file.parent_path(), ec); // Only our empty session directory.
+            if (ec)
+                Spark::SimpleConsole::GetInstance().LogWarning("Play snapshot cleanup: " + ec.message());
+        }
+        m_playSnapshot.clear();
+        m_playRoot.clear();
+        m_lastPlayContents.clear();
+        m_playSyncFailed = false;
+    }
+
+    void EditorUI::PlayProject()
+    {
+        auto* controls = ProjectControls();
+        if (!controls || !m_projectManager || !m_projectManager->HasOpenProject())
+        {
+            SetPanelVisible("PlayControl", true);
+            ShowNotification("Open a project for F5, or choose a module in Play Control.", "warning", 5.0f);
+            return;
+        }
+        if (IsProjectPlaying())
+        {
+            ShowNotification("Game already running. Shift+F5 stops it.", "info", 3.0f);
+            return;
+        }
+        if (controls->ProjectStopUnconfirmed())
+        {
+            ShowNotification(controls->GetProjectStatus(), "error", 6.0f);
+            return;
+        }
+        if (Spark::Editor::CommandHistory::GetInstance().IsTransientSessionActive())
+        {
+            ShowNotification("Stop the state preview before playing.", "warning", 4.0f);
+            return;
+        }
+
+        ReleasePlayScene();
+        try
+        {
+            namespace fs = std::filesystem;
+            m_playRoot = ProjectManager::GetActiveProjectPath();
+            const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+            fs::path session;
+            std::string error;
+            if (!ResolvePathInsideProject(PathFromUtf8(m_playRoot), fs::path(".spark") / "Play" / std::to_string(stamp),
+                                          session, error))
+                throw std::runtime_error(error);
+            if (!fs::create_directories(session))
+                throw std::runtime_error("Play folder already exists. Retry F5.");
+            m_playSnapshot = PathToUtf8(session / "Current.sparkscene");
+            if (!PublishPlayScene(error))
+                throw std::runtime_error(error);
+            m_playPublishing = true;
+            controls->PlayProject(m_playSnapshot, m_projectManager->GetCurrentProject());
+            const bool launched = controls->IsProjectRunning();
+            ShowNotification(controls->GetProjectStatus(), launched ? "info" : "error", 5.0f);
+            if (!launched)
+            {
+                SetPanelVisible("PlayControl", true);
+                ReleasePlayScene();
+            }
+        }
+        catch (const std::exception& ex)
+        {
+            ShowNotification(std::string("Cannot start game. ") + ex.what(), "error", 6.0f);
+            if (!IsProjectPlaying())
+                ReleasePlayScene();
+        }
+    }
+
+    void EditorUI::StopProject()
+    {
+        // Never send a replacement document to a process still closing.
+        m_playPublishing = false;
+        if (auto* controls = ProjectControls(); controls && controls->IsProjectRunning())
+        {
+            controls->StopProject();
+            ShowNotification(controls->GetProjectStatus(), controls->ProjectStopUnconfirmed() ? "error" : "info", 5.0f);
+        }
+        if (!IsProjectPlaying())
+            ReleasePlayScene();
+    }
+
+    void EditorUI::UpdatePlayScene()
+    {
+        if (m_playSnapshot.empty())
+            return;
+        const auto now = std::chrono::steady_clock::now();
+        if (now < m_nextPlaySync)
+            return;
+        m_nextPlaySync = now + std::chrono::milliseconds(250);
+        if (!IsProjectPlaying())
+        {
+            ReleasePlayScene();
+            return;
+        }
+        if (!m_playPublishing)
+            return;
+        if (m_playRoot != ProjectManager::GetActiveProjectPath())
+        {
+            StopProject();
+            return;
+        }
+        if (Spark::Editor::CommandHistory::GetInstance().IsTransientSessionActive())
+            return;
+        std::string error;
+        // Command changes wake the publisher. The slower fallback also picks
+        // up direct panel edits that bypass history without copying idle worlds at 4 Hz.
+        if (!m_playDirty && now < m_nextPlayHeartbeat)
+            return;
+        m_playDirty = false;
+        m_nextPlayHeartbeat = now + std::chrono::seconds(2);
+        const bool failed = !PublishPlayScene(error);
+        if (failed != m_playSyncFailed)
+            ShowNotification(failed ? "Play sync paused. " + error : "Play sync resumed.", failed ? "error" : "info", 5.0f);
+        m_playSyncFailed = failed;
+    }
+
     void EditorUI::StopPlayModeForDocumentTransition()
     {
+        StopProject();
         if (m_playModeManager.IsInPlayMode())
         {
             m_playModeManager.ExitPlayMode();

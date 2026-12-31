@@ -2151,6 +2151,31 @@ if(ENABLE_EDITOR AND EXISTS "${CMAKE_SOURCE_DIR}/SparkEditor/CMakeLists.txt" AND
     # EditorPreferences (globbed from SparkEditor/Source) includes the ImGui-free SparkUI/Enums.h.
     if(TARGET SparkEditor)
         target_link_libraries(SparkEditor PRIVATE SparkUITokens)
+        # Fresh projects contain editable source and assets only. Keep trusted
+        # binaries separate from sample discovery and user-built modules.
+        if(BUILD_GAME_MODULES AND NOT SPARK_GAME_MODULES)
+            foreach(_starter IN ITEMS Blank3D Cinematic EmptyProject FPSStarter MMOStarter
+                                      MultiplayerArena PlatformerKit RPGStarter ThirdPersonStarter TopDownStarter)
+                set(_target SparkStarter_${_starter})
+                spark_add_game_module(${_target} "Templates/${_starter}/Source/GameModule.cpp")
+                target_include_directories(${_target} PRIVATE "Templates/${_starter}/Source")
+                set_target_properties(${_target} PROPERTIES
+                    OUTPUT_NAME "${_starter}"
+                    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Starters"
+                    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Starters")
+                foreach(_config IN ITEMS Debug Release RelWithDebInfo MinSizeRel)
+                    string(TOUPPER "${_config}" _upper)
+                    set_target_properties(${_target} PROPERTIES
+                        RUNTIME_OUTPUT_DIRECTORY_${_upper} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY_${_upper}}/Starters"
+                        LIBRARY_OUTPUT_DIRECTORY_${_upper} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY_${_upper}}/Starters")
+                endforeach()
+                add_dependencies(SparkEditor ${_target})
+                install(TARGETS ${_target}
+                    RUNTIME DESTINATION bin/Starters COMPONENT runtime
+                    LIBRARY DESTINATION bin/Starters COMPONENT runtime)
+                install(FILES "$<TARGET_FILE:${_target}>.sparkabi" DESTINATION bin/Starters COMPONENT runtime)
+            endforeach()
+        endif()
     endif()
 elseif(ENABLE_EDITOR AND NOT SPARK_EDITOR_DEPS_OK)
     message(STATUS "SparkEditor skipped — ${SPARK_EDITOR_SKIP_REASON}")

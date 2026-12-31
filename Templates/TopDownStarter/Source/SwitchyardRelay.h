@@ -145,7 +145,7 @@ namespace Switchyard
             {
                 return;
             }
-            m_beaconHeight = pedestal.posY - .07f;
+            m_trainBindings.Begin(scene, session);
             m_scene = &scene;
             m_session = session;
             m_pilot = pilot;
@@ -180,25 +180,39 @@ namespace Switchyard
                     return;
                 }
             }
-            // Sample the actual authored blockers, including yaw and nonuniform scale.
-            for (std::size_t i = 0; i < kBarriers.size(); ++i)
+            RefreshLayout(pedestal.posY);
+            if (!Active())
             {
-                const auto id = scene.FindEntity(session, kBarriers[i]);
-                Pose t{};
-                if (!scene.GetTransform(session, id, t) || !scene.SetTransform(session, m_ids[West + i], t))
-                {
-                    Retire();
-                    return;
-                }
+                return;
             }
             for (std::size_t i = 0; i < kLines.size(); ++i)
             {
                 auto& car = m_cars[i];
                 const auto id = scene.FindEntity(session, kLines[i]);
                 if (id != kInvalid && scene.HasMeshRenderer(session, id) &&
-                    scene.GetTransform(session, id, car.station))
+                    m_trainBindings.Read(id, car.station))
                 {
                     car.id = id;
+                }
+            }
+        }
+
+        void RefreshLayout(float cellHeight)
+        {
+            if (!Active())
+            {
+                return;
+            }
+            m_beaconHeight = cellHeight - .07f;
+            // Sample the actual authored blockers, including yaw and nonuniform scale.
+            for (std::size_t i = 0; i < kBarriers.size(); ++i)
+            {
+                const auto id = m_scene->FindEntity(m_session, kBarriers[i]);
+                Pose t{};
+                if (!m_scene->GetTransform(m_session, id, t) || !m_scene->SetTransform(m_session, m_ids[West + i], t))
+                {
+                    Retire();
+                    return;
                 }
             }
         }
@@ -225,6 +239,16 @@ namespace Switchyard
             if (!Active())
             {
                 return;
+            }
+            if (m_trainBindings.Poll())
+            {
+                for (auto& car : m_cars)
+                {
+                    if (car.id != kInvalid && !m_trainBindings.Read(car.id, car.station))
+                    {
+                        car.id = kInvalid;
+                    }
+                }
             }
             m_time += seconds;
             m_shot.remaining = std::max(0.f, m_shot.remaining - seconds);
@@ -419,7 +443,7 @@ namespace Switchyard
                 {
                     auto pose = car.station;
                     pose.posZ += 7.f * std::sin(m_time * rates[i]);
-                    if (m_scene->SetTransform(m_session, car.id, pose))
+                    if (m_trainBindings.Write(car.id, pose))
                     {
                         Put(Local + i, pose);
                         continue;
@@ -434,7 +458,7 @@ namespace Switchyard
         {
             for (auto& car : m_cars)
             {
-                if (car.id != kInvalid && !m_scene->SetTransform(m_session, car.id, car.station))
+                if (car.id != kInvalid && !m_trainBindings.Write(car.id, car.station))
                 {
                     car.id = kInvalid;
                 }
@@ -529,6 +553,7 @@ namespace Switchyard
         Id m_pilot = kInvalid, m_hunter = kInvalid, m_cell = kInvalid, m_camera = kInvalid;
         std::array<Id, Count> m_ids{};
         std::array<Car, 3> m_cars{};
+        Spark::TemplateSceneBindings m_trainBindings;
         float m_width = 1280.f, m_height = 720.f;
         float m_time = 0.f, m_beaconHeight = 0.f;
         Segment m_shot, m_dash;

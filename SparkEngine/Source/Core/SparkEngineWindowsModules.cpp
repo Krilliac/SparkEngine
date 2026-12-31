@@ -14,6 +14,7 @@
 #include "RuntimePackage.h"
 #include "WindowsCommandLine.h"
 #include "EngineContext.h"
+#include "PlayScene.h"
 #include "EngineRuntime.h"
 #include "GameImGuiLayer.h"
 #include "ModuleHotReload.h"
@@ -77,6 +78,16 @@ static bool g_projectSelectorRemember = false;
 bool LoadGameModules(ModuleManager& manager, LPWSTR cmdLine)
 {
     auto& console = Spark::SimpleConsole::GetInstance();
+    if (Spark::Platform::HasWindowsCommandLineOption(cmdLine, L"-playScene"))
+    {
+        const auto path = Spark::Platform::FindWindowsCommandLineUtf8Argument(cmdLine, L"-playScene");
+        auto* context = EngineContext::Get();
+        if (!path || !context || !Spark::ConfigurePlayScene(*context, *path))
+        {
+            console.LogError("-playScene requires a readable .sparkscene inside the active project");
+            return false;
+        }
+    }
     const auto exeDir = Spark::RuntimePackage::GetExecutableDirectory();
     if (exeDir.empty())
     {

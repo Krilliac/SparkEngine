@@ -2,6 +2,7 @@
 #include "TestFramework.h"
 #include "Core/ProjectManager.h"
 #include "Fixtures/ScopedEditorProfile.h"
+#include "Panels/GameModuleSelectorProject.h"
 #include "../SparkLauncher/src/LauncherApp.h"
 
 #ifdef SPARK_TEST_HAS_IMGUI
@@ -35,6 +36,72 @@ namespace
         buffer[text.size()] = '\0';
     }
 } // namespace
+
+TEST(Wave34Play_RenamedTemplateUsesItsBundledStarterUntilTheProjectIsBuilt)
+{
+    namespace Play = SparkEditor::ProjectPlay;
+    IsolatedProjectManager manager;
+    ASSERT_TRUE(manager.Initialize());
+    const auto root = fs::canonical(manager.ProfileDirectory());
+    const auto package = root / "Templates" / "FPSStarter";
+    fs::create_directories(package / "Scenes");
+    std::ofstream(package / "template.json") << R"({"name":"FPSStarter","defaultScene":"Scenes/Arena.sparkscene"})";
+    std::ofstream(package / "Scenes/Arena.sparkscene") << R"({"version":1,"entities":[]})";
+    fs::copy_file(fs::path(SPARK_TEST_SOURCE_DIR) / "Templates/FPSStarter/spark.modules.json",
+                  package / "spark.modules.json");
+    manager.SetEngineRoot(PathToUtf8(root / "Templates"));
+    // The new project's target deliberately collides with an unrelated bundled starter.
+    const auto project = root / "RPGStarter";
+    ASSERT_TRUE(manager.CreateProjectFromTemplate("RPGStarter", PathToUtf8(project), "FPSStarter"));
+    const auto& info = manager.GetCurrentProject();
+    ASSERT_TRUE(info.hasTemplateIdentity);
+    ASSERT_EQ(info.modules.size(), size_t{1});
+    ASSERT_EQ(info.modules.front(), std::string("RPGStarter"));
+
+    const auto starter = root / "Starters" / Play::NativeModule("FPSStarter");
+    const auto other = root / "Starters" / Play::NativeModule("RPGStarter");
+    const auto local = project / "build" / Play::NativeModule("RPGStarter");
+    std::string error;
+    EXPECT_FALSE(Play::SelectModule(project, {other}, error, info.modules.front(), starter).has_value());
+    EXPECT_FALSE(error.empty());
+    EXPECT_TRUE(Play::SelectModule(project, {other, starter}, error, info.modules.front(), starter) == 1u);
+    EXPECT_TRUE(error.empty());
+    EXPECT_TRUE(Play::SelectModule(project, {other, local, starter}, error, info.modules.front(), starter) == 1u);
+    EXPECT_TRUE(Play::SelectModule(project, {local, starter, other}, error, info.modules.front(), starter) == 0u);
+
+    // A custom target in the manifest must never silently launch the original starter.
+    std::ofstream(project / "spark.modules.json") << R"({"modules":[{"path":"OtherGame.dll"}]})";
+    EXPECT_FALSE(Play::SelectModule(project, {local, starter}, error, info.modules.front(), starter).has_value());
+    EXPECT_FALSE(error.empty());
+    manager.CloseProject();
+}
+
+TEST(Wave34Play_AmbiguousProjectBuildsRequireAnExplicitChoice)
+{
+    namespace Play = SparkEditor::ProjectPlay;
+    IsolatedProjectManager profile;
+    const auto root = fs::canonical(profile.ProfileDirectory());
+    const auto project = root / "Harbor";
+    fs::create_directories(project);
+    const auto module = Play::NativeModule("Harbor");
+    const auto editor = root / "Editor" / module;
+    const auto debug = project / "Debug" / module;
+    const auto release = project / "Release" / module;
+    const auto manifest = project / "spark.modules.json";
+    std::ofstream(manifest) << R"({"modules":[{"path":"Harbor.dll"}]})";
+    std::string error;
+    EXPECT_TRUE(Play::SelectModule(project, {editor, debug}, error) == 1u);
+    EXPECT_FALSE(Play::SelectModule(project, {editor, debug, release}, error).has_value());
+    EXPECT_STR_CONTAINS(error, "Several builds");
+
+    std::ofstream(manifest) << R"({"modules":[{"path":"Release/Harbor.dll"}]})";
+    EXPECT_FALSE(Play::SelectModule(project, {editor, debug}, error).has_value());
+    EXPECT_TRUE(Play::SelectModule(project, {debug, release}, error) == 1u);
+    EXPECT_TRUE(error.empty());
+    std::ofstream(manifest) << R"({"modules":[{"path":"Harbor.dll"},{"path":"Other.dll"}]})";
+    EXPECT_FALSE(Play::SelectModule(project, {release}, error).has_value());
+    EXPECT_FALSE(error.empty());
+}
 
 TEST(Wave15Project_PortableNameRulesRejectBeforeCreatingParentsOrHistory)
 {

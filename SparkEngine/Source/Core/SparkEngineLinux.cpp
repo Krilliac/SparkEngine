@@ -208,6 +208,17 @@ static bool ConfigureExecScriptArgs(int argc, char* argv[])
  */
 static bool ValidateSceneArgs(int argc, char* argv[])
 {
+    if (HasLinuxCommandLineFlag(argc, argv, "-playScene"))
+    {
+        const char* path = FindLinuxCommandLineValue(argc, argv, "-playScene");
+        if (!path || !*path || g_minimalInit || HasLinuxCommandLineFlag(argc, argv, "-scene") ||
+            (!HasLinuxCommandLineFlag(argc, argv, "-game") && !HasLinuxCommandLineFlag(argc, argv, "-manifest")))
+        {
+            std::fprintf(stderr, "SparkEngine: -playScene <path> requires -game or -manifest, without -scene or "
+                                 "-minimal-init\n");
+            return false;
+        }
+    }
     if (!HasLinuxCommandLineFlag(argc, argv, "-scene"))
         return true;
     const char* scenePath = FindLinuxCommandLineValue(argc, argv, "-scene");
@@ -288,6 +299,7 @@ int main(int argc, char* argv[])
                     "  --version                  Show the engine version and exit\n"
                     "  -game <module>             Load a game module\n"
                     "  -manifest <path>           Load a packaged runtime manifest\n"
+                    "  -playScene <path>          Sync an editor snapshot with a game module\n"
                     "  -scene <path>              Run a reflected-scene document without a game module\n"
                     "                             (loaded into the ECS world, not drawn on Linux;\n"
                     "                             exit 4 when it cannot be loaded)\n"

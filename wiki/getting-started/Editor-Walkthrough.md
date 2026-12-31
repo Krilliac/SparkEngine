@@ -318,11 +318,23 @@ Open from **Window → Coroutine Debug**. Monitor active coroutines:
 
 ## State Preview and Launch Game
 
-The editor's **State Preview Toolbar** controls a local preview state machine.
-It does not tick game physics, AI, scripts, audio, or a game module. The main
-toolbar button and F5/F6 open **Play Control**; select a module there and use
-**Launch Game** to start gameplay in a separate SparkEngine process. Verify
-that process independently.
+Open a starter project, move an object in the scene and press **F5** or click
+**Play**. The editor launches SparkEngine with the current scene, including
+unsaved edits. A compatible local module takes priority over the bundled
+starter. If several builds match, select one in **Game Module Selector**.
+**Shift+F5** stops only your F5 session. **F6** opens **Play Control** for
+manual games, servers and clients.
+
+Try moving a collectible in the Inspector while the game runs. Supported
+templates apply authored changes without resetting unrelated player movement.
+The editor publishes an atomic copy under `.spark/Play` in the project.
+Saving remains a separate decision. Stopping discards the play copy and
+does not copy simulation changes back into the scene. Restart play after
+changing required gameplay bindings or removing the active camera. Custom
+modules must load a template scene session to receive live edits.
+
+The **State Preview Toolbar** runs local counters only. It does not tick
+game physics, AI, scripts, audio or a game module.
 
 | Button | Action |
 |--------|--------|

@@ -32,6 +32,7 @@ Assert Fail RegisterConsoleCommands
 AudioEngine AudioEngine GetSound Initialize LoadSound PlaySound PlaySound3D StopSound UnloadSound Update
 AudioEngine ~AudioEngine
 EngineContext EngineContext Get ResetOwned SetOwned
+Spark ConfigurePlayScene
 EngineRuntime InitializeHeadlessAssetServices InitializeHeadlessRhi ResidentModuleManagers ShutdownHeadlessAssetServices
 EngineRuntime ShutdownHeadlessRhi
 EngineSettings GetInstance Load RegisterConsoleCommands

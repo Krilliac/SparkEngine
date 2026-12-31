@@ -7,6 +7,7 @@
 #include <Spark/NativeGraphics.h>
 #include <Spark/ModuleLog.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include <Spark/TemplateHud.h>
@@ -332,7 +333,7 @@ class FPSStarterModule final : public Spark::IModule
             return false;
         }
 
-        const bool breakwater = m_range.Bind(*m_scene, m_session);
+        const bool breakwater = m_range.Bind(*m_scene, m_session, &m_bindings);
         const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
         const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
         if (context->GetAudio() && !root.empty())
@@ -417,6 +418,7 @@ class FPSStarterModule final : public Spark::IModule
             m_scene->CloseSession(m_session);
         }
         m_session = Spark::InvalidTemplateSceneSession;
+        m_bindings = {};
         m_scene = nullptr;
         ResetEntityHandles();
         m_hasSpawnState = false;
@@ -456,6 +458,10 @@ class FPSStarterModule final : public Spark::IModule
         // Deadlines use a bounded wall clock; movement and physics use at most 250 ms.
         const float clockDeltaTime = std::min(deltaTime, 10.0f);
         deltaTime = std::min(deltaTime, 0.25f);
+        if (m_bindings.Poll())
+        {
+            ApplySceneEdits();
+        }
         constexpr int tourKey = 0x71; // F2
         if (m_scene && m_scene->WasKeyPressed(tourKey))
         {
@@ -941,6 +947,7 @@ class FPSStarterModule final : public Spark::IModule
             {
                 return false;
             }
+            m_bindings.Begin(*m_scene, m_session);
             if (m_scene->LoadSceneFromCandidates(m_session, &candidate, 1) && BindScene())
             {
                 return true;
@@ -956,12 +963,39 @@ class FPSStarterModule final : public Spark::IModule
         m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
         m_playerEntity = m_scene->FindEntity(m_session, "Player");
         m_targetEntity = m_scene->FindEntity(m_session, "Damageable Target");
+        return ReadGameplayLayout();
+    }
+
+    void ApplySceneEdits()
+    {
+        if (!ReadGameplayLayout())
+        {
+            return;
+        }
+        m_range.Bind(*m_scene, m_session, &m_bindings);
+        if (m_bindings.Turned(m_cameraEntity))
+        {
+            m_yawDegrees = m_cameraSpawnYawDegrees;
+            m_pitchDegrees = m_cameraSpawnPitchDegrees;
+        }
+        if (m_bindings.Moved(m_playerEntity))
+        {
+            m_planarVelocity = {};
+            m_floorHeight = m_range.Floor({m_playerSpawn.posX, m_playerSpawn.posZ});
+            m_verticalOffset = m_floorHeight;
+            m_verticalVelocity = 0.0f;
+            m_grounded = true;
+        }
+    }
+
+    bool ReadGameplayLayout()
+    {
         Spark::TemplateTransform camera{};
-        if (!m_scene->GetTransform(m_session, m_cameraEntity, camera) || !IsValidPose(camera) ||
+        if (!m_bindings.Read(m_cameraEntity, camera) || !IsValidPose(camera) ||
             !m_scene->HasCamera(m_session, m_cameraEntity) ||
-            !m_scene->GetTransform(m_session, m_playerEntity, m_playerSpawn) ||
+            !m_bindings.Read(m_playerEntity, m_playerSpawn) ||
             !m_scene->HasCharacterController(m_session, m_playerEntity) ||
-            !m_scene->GetTransform(m_session, m_targetEntity, m_targetSpawn) ||
+            !m_bindings.Read(m_targetEntity, m_targetSpawn) ||
             !m_scene->HasMeshRenderer(m_session, m_targetEntity))
         {
             return false;
@@ -1153,7 +1187,7 @@ class FPSStarterModule final : public Spark::IModule
                 }
                 player.posY = m_playerSpawn.posY + m_verticalOffset;
                 player.rotY = m_yawDegrees;
-                m_scene->SetTransform(m_session, m_playerEntity, player);
+                m_bindings.Write(m_playerEntity, player);
             }
         }
 
@@ -1183,7 +1217,7 @@ class FPSStarterModule final : public Spark::IModule
         camera.rotX = -m_pitchDegrees;
         camera.rotY = m_yawDegrees;
         camera.rotZ = 0.0f;
-        m_scene->SetTransform(m_session, m_cameraEntity, camera);
+        m_bindings.Write(m_cameraEntity, camera);
     }
 
     void PlaceHud()
@@ -1242,8 +1276,8 @@ class FPSStarterModule final : public Spark::IModule
         {
             return;
         }
-        m_scene->SetTransform(m_session, m_playerEntity, m_playerSpawn);
-        m_scene->SetTransform(m_session, m_targetEntity, m_targetSpawn);
+        m_bindings.Write(m_playerEntity, m_playerSpawn);
+        m_bindings.Write(m_targetEntity, m_targetSpawn);
         m_yawDegrees = m_cameraSpawnYawDegrees;
         m_pitchDegrees = m_cameraSpawnPitchDegrees;
     }
@@ -1273,7 +1307,7 @@ class FPSStarterModule final : public Spark::IModule
             player.posX = m_playerSpawn.posX;
             player.posY = m_playerSpawn.posY;
             player.posZ = m_playerSpawn.posZ;
-            m_scene->SetTransform(m_session, m_playerEntity, player);
+            m_bindings.Write(m_playerEntity, player);
         }
     }
 
@@ -1395,6 +1429,7 @@ class FPSStarterModule final : public Spark::IModule
     bool m_cueLoaded = false;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneBindings m_bindings;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     Spark::TemplateTransform m_playerSpawn{};
     Spark::TemplateTransform m_targetSpawn{};

@@ -4,6 +4,7 @@
  */
 #pragma once
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 #include "Skyrail.h"
 #include "FlightAudio.h"
 
@@ -118,13 +119,14 @@ class CinematicModule final : public Spark::IModule
             m_scene->CloseSession(m_session);
         }
         m_session = NoSession;
+        m_bindings = {};
         m_scene = nullptr;
         m_slots = {};
         m_position = 0;
         m_captureTick = 0;
         m_preroll = 0;
         m_playing = m_capture = m_help = m_hostPaused = false;
-        m_sample = Skyrail::At(0.f);
+        m_sample = m_origin;
     }
 
     // A host pause suspends the voice and film clock together, without changing
@@ -151,6 +153,12 @@ class CinematicModule final : public Spark::IModule
     {
         if (m_scene && m_scene->IsSessionActive(m_session))
         {
+            // Some hosts suspend updates while paused but still draw the editor preview.
+            if (!IsPlaying() && !Apply(true))
+            {
+                OnUnload();
+                return;
+            }
             m_scene->RenderSession(m_session, m_slots[Lens].id);
         }
     }
@@ -219,12 +227,13 @@ class CinematicModule final : public Spark::IModule
             SampleFrame(index);
             return;
         }
-        if (m_hostPaused || (m_scene && Controls()))
+        if (m_hostPaused || (m_scene && Controls()) || !m_playing || !std::isfinite(deltaTime) || deltaTime <= 0.f)
         {
-            return;
-        }
-        if (!m_playing || !std::isfinite(deltaTime) || deltaTime <= 0.f)
-        {
+            // Changes at the playhead must not seek the soundtrack or advance the film.
+            if (m_scene && !Apply(true))
+            {
+                OnUnload();
+            }
             return;
         }
         if (m_audio.Available())
@@ -424,7 +433,10 @@ class CinematicModule final : public Spark::IModule
     bool SampleFrame(double position, bool liveUpdate = false)
     {
         m_position = position;
-        m_sample = Skyrail::At(static_cast<float>(position));
+        if (!m_scene)
+        {
+            m_sample = Skyrail::At(static_cast<float>(position));
+        }
         if (!m_scene || Apply())
         {
             SyncTransport(liveUpdate);
@@ -439,15 +451,19 @@ class CinematicModule final : public Spark::IModule
 
     bool Bind()
     {
+        m_bindings.Begin(*m_scene, m_session);
         for (std::size_t i = 0; i < m_slots.size(); ++i)
         {
-            auto& slot = m_slots[i];
-            slot.id = m_scene->FindEntity(m_session, Names[i]);
-            if (slot.id == NoId || !m_scene->GetTransform(m_session, slot.id, slot.bind))
-            {
-                return false;
-            }
-            if (i == Lens ? !m_scene->HasCamera(m_session, slot.id) : !m_scene->HasMeshRenderer(m_session, slot.id))
+            m_slots[i].id = m_scene->FindEntity(m_session, Names[i]);
+        }
+        return ReadAnchors();
+    }
+
+    bool ReadAnchors()
+    {
+        for (auto& slot : m_slots)
+        {
+            if (slot.id == NoId || !m_bindings.Read(slot.id, slot.bind))
             {
                 return false;
             }
@@ -455,9 +471,31 @@ class CinematicModule final : public Spark::IModule
         return m_slots[West].bind.posX < m_slots[East].bind.posX;
     }
 
-    bool Apply()
+    // Apply the authored change at frame zero to each absolute track sample. Never
+    // integrate an edit into the previous sample when seeking or replaying a shot.
+    static Pose OffsetTrack(Pose track, const Pose& origin, const Pose& authored)
     {
-        if (!m_scene->IsSessionActive(m_session) || !m_scene->HasCamera(m_session, m_slots[Lens].id))
+        track.posX += authored.posX - origin.posX;
+        track.posY += authored.posY - origin.posY;
+        track.posZ += authored.posZ - origin.posZ;
+        track.rotX += authored.rotX - origin.rotX;
+        track.rotY += authored.rotY - origin.rotY;
+        track.rotZ += authored.rotZ - origin.rotZ;
+        track.scaleX *= authored.scaleX;
+        track.scaleY *= authored.scaleY;
+        track.scaleZ *= authored.scaleZ;
+        return track;
+    }
+
+    bool Apply(bool editsOnly = false)
+    {
+        const bool edited = m_bindings.Poll();
+        if (editsOnly && !edited)
+        {
+            return true;
+        }
+        if ((edited && !ReadAnchors()) || !m_scene->IsSessionActive(m_session) ||
+            !m_scene->HasCamera(m_session, m_slots[Lens].id))
         {
             return false;
         }
@@ -469,8 +507,10 @@ class CinematicModule final : public Spark::IModule
             }
         }
 
-        const auto put = [&](std::size_t i, const Pose& t)
-        { return m_scene->SetTransform(m_session, m_slots[i].id, t); };
+        m_sample = Skyrail::At(static_cast<float>(m_position));
+        m_sample.camera = OffsetTrack(m_sample.camera, m_origin.camera, m_slots[Lens].bind);
+        m_sample.aircraft = OffsetTrack(m_sample.aircraft, m_origin.aircraft, m_slots[Kestrel].bind);
+        const auto put = [&](std::size_t i, const Pose& t) { return m_bindings.Write(m_slots[i].id, t); };
         const auto glow = [&](std::size_t i, float amount)
         { return m_scene->SetEntityEmissive(m_session, m_slots[i].id, amount); };
         const auto& ship = m_sample.aircraft;
@@ -484,13 +524,21 @@ class CinematicModule final : public Spark::IModule
         for (std::size_t i = PortRotor; i <= TailWheel; ++i)
         {
             auto part = m_slots[i].bind;
-            const auto mount = Position(part) - Position(m_slots[Kestrel].bind);
+            // Sockets are authored in the original aircraft's frame. A change to
+            // Kestrel carries the rig, while a change to one socket moves only that part.
+            auto mount = Position(part) - Position(m_origin.aircraft);
+            mount.x *= ship.scaleX;
+            mount.y *= ship.scaleY;
+            mount.z *= ship.scaleZ;
+            part.scaleX *= ship.scaleX;
+            part.scaleY *= ship.scaleY;
+            part.scaleZ *= ship.scaleZ;
             const auto p = Position(ship) + Skyrail::Rotate(mount, ship);
             part.posX = p.x;
             part.posY = p.y;
             part.posZ = p.z;
-            part.rotX = ship.rotX;
-            part.rotY = ship.rotY;
+            part.rotX += ship.rotX;
+            part.rotY += ship.rotY;
             part.rotZ += ship.rotZ;
             if (i == PortRotor || i == StarboardRotor)
             {
@@ -519,9 +567,9 @@ class CinematicModule final : public Spark::IModule
             }
         }
         auto shade = m_slots[Shadow].bind;
-        shade.posX = ship.posX;
-        shade.posZ = ship.posZ;
-        shade.posY = m_sample.shadowY;
+        shade.posX = ship.posX + (shade.posX - m_origin.aircraft.posX);
+        shade.posZ = ship.posZ + (shade.posZ - m_origin.aircraft.posZ);
+        shade.posY = m_sample.shadowY + (shade.posY - m_origin.shadowY);
         shade.scaleX *= std::max(.001f, m_sample.shadowScale);
         shade.scaleZ *= std::max(.001f, m_sample.shadowScale);
         if (!put(Shadow, shade) ||
@@ -532,8 +580,9 @@ class CinematicModule final : public Spark::IModule
         auto west = m_slots[West].bind;
         auto east = m_slots[East].bind;
         const float middle = (west.posX + east.posX) * .5f;
-        west.posX = middle - m_sample.gateHalfWidth;
-        east.posX = middle + m_sample.gateHalfWidth;
+        const float opening = m_sample.gateHalfWidth / m_origin.gateHalfWidth;
+        west.posX = std::lerp(middle, west.posX, opening);
+        east.posX = std::lerp(middle, east.posX, opening);
         auto fire = m_slots[Fire].bind;
         // Grow radially so the column stays attached to the top of the beacon.
         fire.scaleX *= m_sample.flameWidth;
@@ -547,7 +596,9 @@ class CinematicModule final : public Spark::IModule
     Spark::ITemplateSceneService* m_scene = nullptr;
     Session m_session = NoSession;
     std::array<Slot, Roles> m_slots{};
-    Skyrail::Sample m_sample = Skyrail::At(0.f);
+    Spark::TemplateSceneBindings m_bindings;
+    const Skyrail::Sample m_origin = Skyrail::At(0.f);
+    Skyrail::Sample m_sample = m_origin;
     double m_position = 0.;
     int m_captureTick = 0;
     int m_preroll = 0;

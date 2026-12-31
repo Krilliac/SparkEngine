@@ -4,6 +4,7 @@
 #include "LanternPost.h"
 #include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include <Spark/TemplateHud.h>
@@ -404,6 +405,7 @@ class MMOStarterModule final : public Spark::IModule
             m_scene->CloseSession(m_session);
         }
         m_session = Spark::InvalidTemplateSceneSession;
+        m_bindings = {};
         m_scene = nullptr;
         ResetRuntimeHandles();
         m_controlsLegendHeld = false;
@@ -432,6 +434,10 @@ class MMOStarterModule final : public Spark::IModule
         // Deadlines use a bounded wall clock; movement and physics use at most 250 ms.
         const float clockDeltaTime = std::min(deltaTime, 10.0f);
         deltaTime = std::min(deltaTime, 0.25f);
+        if (m_bindings.Poll())
+        {
+            ApplySceneEdits();
+        }
         constexpr int tourKey = 0x71; // F2
         if (m_scene && m_scene->WasKeyPressed(tourKey))
         {
@@ -750,6 +756,7 @@ class MMOStarterModule final : public Spark::IModule
             {
                 return false;
             }
+            m_bindings.Begin(*m_scene, m_session);
             if (m_scene->LoadSceneFromCandidates(m_session, &candidate, 1) && BindScene())
             {
                 return true;
@@ -766,18 +773,45 @@ class MMOStarterModule final : public Spark::IModule
         m_playerEntity = m_scene->FindEntity(m_session, "Local Player");
         m_botEntity = m_scene->FindEntity(m_session, "Training Bot");
         m_captureEntity = m_scene->FindEntity(m_session, "Capture Point");
+        return ReadGameplayLayout();
+    }
+
+    void ApplySceneEdits()
+    {
+        if (!ReadGameplayLayout())
+        {
+            return;
+        }
+        if (m_bindings.Turned(m_playerEntity))
+        {
+            m_playerYawDegrees = m_playerSpawn.rotY;
+        }
+        // Use the same walkable spawn recovery for a live move as for a fresh load.
+        if (m_bindings.Moved(m_playerEntity))
+        {
+            ResetPlayerTransform();
+        }
+        if (m_bindings.Moved(m_botEntity))
+        {
+            m_bindings.Write(m_botEntity, m_botSpawn);
+        }
+        m_post.RefreshMarket();
+    }
+
+    bool ReadGameplayLayout()
+    {
         Spark::TemplateTransform camera{};
-        if (!m_scene->GetTransform(m_session, m_cameraEntity, camera) || !IsValidPose(camera) ||
+        if (!m_bindings.Read(m_cameraEntity, camera) || !IsValidPose(camera) ||
             !m_scene->HasCamera(m_session, m_cameraEntity) ||
-            !m_scene->GetTransform(m_session, m_playerEntity, m_playerSpawn) ||
+            !m_bindings.Read(m_playerEntity, m_playerSpawn) ||
             !m_scene->HasMeshRenderer(m_session, m_playerEntity) ||
-            !m_scene->GetTransform(m_session, m_botEntity, m_botSpawn) ||
+            !m_bindings.Read(m_botEntity, m_botSpawn) ||
             !m_scene->HasMeshRenderer(m_session, m_botEntity) || !m_scene->HasTransform(m_session, m_captureEntity) ||
             !m_scene->HasMeshRenderer(m_session, m_captureEntity))
         {
             return false;
         }
-        m_court.Bind(*m_scene, m_session);
+        m_court.Bind(*m_scene, m_session, &m_bindings);
         m_cameraPitch = camera.rotX;
         m_cameraOffset = {camera.posX - m_playerSpawn.posX, camera.posY - m_playerSpawn.posY,
                           camera.posZ - m_playerSpawn.posZ};
@@ -840,7 +874,7 @@ class MMOStarterModule final : public Spark::IModule
         m_botAttackCooldown = 0.0f;
         m_state.spawnProtectionRemaining = SpawnProtectionSeconds;
         ResetPlayerTransform();
-        m_scene->SetTransform(m_session, m_botEntity, m_botSpawn);
+        m_bindings.Write(m_botEntity, m_botSpawn);
     }
 
     void ResetPlayerTransform()
@@ -849,7 +883,7 @@ class MMOStarterModule final : public Spark::IModule
         m_boom = 1.0f;
         if (m_scene)
         {
-            m_scene->SetTransform(m_session, m_playerEntity, m_playerSpawn);
+            m_bindings.Write(m_playerEntity, m_playerSpawn);
         }
     }
 
@@ -941,7 +975,7 @@ class MMOStarterModule final : public Spark::IModule
                 player.posZ = to.z;
                 player.posY = m_playerSpawn.posY + m_court.Surface(to);
                 player.rotY = m_playerYawDegrees;
-                m_scene->SetTransform(m_session, m_playerEntity, player);
+                m_bindings.Write(m_playerEntity, player);
             }
 
             if (m_scene->IsKeyDown('E') && IsWithin(m_playerEntity, m_captureEntity, CaptureRangeSquared))
@@ -990,7 +1024,7 @@ class MMOStarterModule final : public Spark::IModule
             m_state.botHealth = 75.0f;
             if (m_scene)
             {
-                m_scene->SetTransform(m_session, m_botEntity, m_botSpawn);
+                m_bindings.Write(m_botEntity, m_botSpawn);
             }
         }
 
@@ -1034,7 +1068,7 @@ class MMOStarterModule final : public Spark::IModule
                 m_botAttackCooldown = BotAttackInterval;
             }
         }
-        m_scene->SetTransform(m_session, m_botEntity, bot);
+        m_bindings.Write(m_botEntity, bot);
     }
 
     void SyncRuntimeState(float deltaTime = 0.0f)
@@ -1064,7 +1098,7 @@ class MMOStarterModule final : public Spark::IModule
             camera.posY = player.posY + m_cameraOffset.y;
             camera.posZ = player.posZ + m_cameraOffset.z * m_boom;
             camera.rotX = Lumenreach::Court::Pitch(m_cameraPitch, m_boom);
-            m_scene->SetTransform(m_session, m_cameraEntity, camera);
+            m_bindings.Write(m_cameraEntity, camera);
         }
 
         SyncCards();
@@ -1258,6 +1292,7 @@ class MMOStarterModule final : public Spark::IModule
     std::string m_portalCue, m_strikeCue;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneBindings m_bindings;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     MMOStarterState m_state;
     std::vector<std::string> m_chatLog;

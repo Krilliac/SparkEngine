@@ -16,6 +16,7 @@
 #include "EngineRuntime.h"
 #include "ModuleManager.h"
 #include "EngineContext.h"
+#include "PlayScene.h"
 #include "EngineSettings.h"
 #include "FaultIsolation.h" // SPARK_GUARDED_UPDATE / SubsystemFaultIsolator (mirrors SparkEngineWindows.cpp)
 #include "EngineConsoleCommands.h"
@@ -114,6 +115,16 @@ static std::optional<std::string> ArgumentValue(int argc, char* argv[], std::str
 static bool LoadGameModulesLinux(ModuleManager& manager, int argc, char* argv[])
 {
     auto& console = Spark::SimpleConsole::GetInstance();
+    if (HasArgument(argc, argv, "-playScene"))
+    {
+        const auto path = ArgumentValue(argc, argv, "-playScene");
+        auto* context = EngineContext::Get();
+        if (!path || !context || !Spark::ConfigurePlayScene(*context, *path))
+        {
+            console.LogError("-playScene requires a readable .sparkscene inside the active project");
+            return false;
+        }
+    }
     const auto exeDir = GetExecutableDirectoryLinux();
 
     // 1. Check command line for specific module
@@ -544,6 +555,12 @@ void InitLinuxModulesAndCommands(int argc, char* argv[], bool initAudio)
 
 bool LoadLinuxLaunchScene(int argc, char* argv[])
 {
+    if (HasArgument(argc, argv, "-playScene"))
+    {
+        // The module already consumed the editor image during OnLoad. Require
+        // successful game startup here, including on the no-SDL fallback host.
+        return GetEngineRuntime().moduleManager && GetEngineRuntime().moduleManager->HasInitializedModules();
+    }
     if (!HasArgument(argc, argv, "-scene"))
         return true;
 

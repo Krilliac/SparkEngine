@@ -5,6 +5,7 @@
 #include <Spark/NativeGraphics.h>
 #include <Spark/ISaveService.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #include <algorithm>
 #include <array>
@@ -395,6 +396,7 @@ class RPGStarterModule final : public Spark::IModule
         // All Fair entities belong to this scene session, including the animated cast.
         m_fair = {};
         CloseScene();
+        m_bindings = {};
         m_scene = nullptr;
         m_controlsLegendHeld = false;
         m_context = nullptr;
@@ -422,6 +424,10 @@ class RPGStarterModule final : public Spark::IModule
 
         // Bound simulation work after stalls; invalid frame times above advance nothing.
         deltaTime = std::min(deltaTime, 0.25f);
+        if (m_bindings.Poll())
+        {
+            ApplySceneEdits();
+        }
         constexpr int tourKey = 0x71; // F2
         if (m_scene && m_scene->WasKeyPressed(tourKey))
         {
@@ -1473,6 +1479,7 @@ class RPGStarterModule final : public Spark::IModule
             {
                 return false;
             }
+            m_bindings.Begin(*m_scene, m_session);
             if (m_scene->LoadSceneFromCandidates(m_session, &path, 1) && CaptureScene())
             {
                 return true;
@@ -1492,9 +1499,9 @@ class RPGStarterModule final : public Spark::IModule
         ResetRuntimeHandles();
     }
 
-    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform) const
+    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform)
     {
-        return m_scene->HasMeshRenderer(m_session, entity) && m_scene->GetTransform(m_session, entity, transform);
+        return m_scene->HasMeshRenderer(m_session, entity) && m_bindings.Read(entity, transform);
     }
 
     void Warn(const char* message) const
@@ -1521,10 +1528,36 @@ class RPGStarterModule final : public Spark::IModule
         m_relicEntity = m_scene->FindEntity(m_session, "Lost Relic");
         m_wardenEntity = m_scene->FindEntity(m_session, "Training Warden");
         m_merchantEntity = m_scene->FindEntity(m_session, "Village Merchant");
+        return ReadGameplayLayout();
+    }
 
+    void ApplySceneEdits()
+    {
+        if (!ReadGameplayLayout())
+        {
+            return;
+        }
+        if (m_bindings.Moved(m_heroEntity))
+        {
+            m_state.x = m_heroSpawn.x;
+            m_state.z = m_heroSpawn.z;
+            m_fair.Reset(m_state.x, m_state.z);
+        }
+        if (m_bindings.Turned(m_heroEntity))
+        {
+            m_heroYawDegrees = m_heroSpawnYawDegrees;
+        }
+        if (m_bindings.Turned(m_wardenEntity))
+        {
+            m_wardenYawDegrees = m_wardenSpawnYawDegrees;
+        }
+    }
+
+    bool ReadGameplayLayout()
+    {
         Spark::TemplateTransform camera{}, hero{}, elder{}, relic{}, warden{}, prop{};
         if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
-            !m_scene->GetTransform(m_session, m_cameraEntity, camera) || !IsValidPose(camera) ||
+            !m_bindings.Read(m_cameraEntity, camera) || !IsValidPose(camera) ||
             !ReadVisual(m_scene->FindEntity(m_session, "Ground"), prop) || !ReadVisual(m_heroEntity, hero) ||
             !ReadVisual(m_elderEntity, elder) || !ReadVisual(m_relicEntity, relic) ||
             !ReadVisual(m_wardenEntity, warden))
@@ -1532,7 +1565,7 @@ class RPGStarterModule final : public Spark::IModule
             return false;
         }
 
-        m_village.Bind(*m_scene, m_session);
+        m_village.Bind(*m_scene, m_session, &m_bindings);
         if (!IsValidPose(hero) || std::abs(hero.posX) > kVillageLimit || std::abs(hero.posZ) > kVillageLimit ||
             !m_village.Open({hero.posX, hero.posZ}, {true, true}))
         {
@@ -1775,7 +1808,7 @@ class RPGStarterModule final : public Spark::IModule
             t.posY = m_heroHeight;
             t.posZ = m_state.z;
             t.rotY = m_heroYawDegrees;
-            m_scene->SetTransform(m_session, m_heroEntity, t);
+            m_bindings.Write(m_heroEntity, t);
         }
         if (!m_fair.Active())
         {
@@ -1786,7 +1819,7 @@ class RPGStarterModule final : public Spark::IModule
         if (m_scene->GetTransform(m_session, m_wardenEntity, t))
         {
             t.rotY = m_wardenYawDegrees;
-            m_scene->SetTransform(m_session, m_wardenEntity, t);
+            m_bindings.Write(m_wardenEntity, t);
         }
 
         if (m_scene->GetTransform(m_session, m_cameraEntity, t))
@@ -1799,7 +1832,7 @@ class RPGStarterModule final : public Spark::IModule
             t.posX = m_state.x + m_cameraOffset.x * m_boom;
             t.posZ = m_state.z + m_cameraOffset.z * m_boom;
             t.rotX = Ciderwake::Village::Pitch(m_cameraPitch, m_boom);
-            m_scene->SetTransform(m_session, m_cameraEntity, t);
+            m_bindings.Write(m_cameraEntity, t);
         }
 
         if (m_statusHudEntity != Spark::InvalidTemplateEntity)
@@ -2025,6 +2058,7 @@ class RPGStarterModule final : public Spark::IModule
     std::string m_spellCue, m_harvestCue;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneBindings m_bindings;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     RPGStarterState m_state;
     RPGStarterState m_savedState;

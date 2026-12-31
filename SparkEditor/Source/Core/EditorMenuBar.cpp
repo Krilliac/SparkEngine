@@ -1043,7 +1043,7 @@ namespace SparkEditor
         const bool previewing = m_playModeManager.IsInPlayMode();
         const float previewWidth =
             previewing ? ImGui::CalcTextSize("Preview").x + ImGui::GetStyle().FramePadding.x * 4.0f : 0.0f;
-        const float launchChipWidth = ImGui::CalcTextSize("Launch (F5)").x + ImGui::GetStyle().FramePadding.x * 2.4f;
+        const float launchChipWidth = ImGui::CalcTextSize("Options (F6)").x + ImGui::GetStyle().FramePadding.x * 2.4f;
         const float clusterWidth = btnSize + launchChipWidth + previewWidth + ImGui::GetStyle().ItemSpacing.x;
         const float centredX = (ImGui::GetWindowWidth() - clusterWidth) * 0.5f;
         if (centredX > ImGui::GetCursorPosX() + Ui::Px(12.0f))
@@ -1057,29 +1057,27 @@ namespace SparkEditor
 
         {
             Ui::ScopedPrimaryButtonColors primary;
-            if (ImGui::Button(ICON_FA_PLAY "##OpenPlayControl", ImVec2(btnSize, btnSize)))
+            const bool playing = IsProjectPlaying();
+            if (ImGui::Button(playing ? ICON_FA_STOP "##StopProject" : ICON_FA_PLAY "##PlayProject",
+                              ImVec2(btnSize, btnSize)))
             {
-                SetPanelVisible("PlayControl", true);
-                ShowNotification("Play Control opened — select a module, then Launch Game", "info", 3.0f);
+                if (playing)
+                    StopProject();
+                else
+                    PlayProject();
             }
-        }
-        if (ImGui::IsItemHovered())
-        {
-            ImGui::SetTooltip("Open Play Control; Launch Game runs actual gameplay in SparkEngine.exe");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s",
+                                  playing ? "Stop this game (Shift+F5)" : "Play current scene in SparkEngine (F5)");
         }
 
         ImGui::SameLine();
         const float chipOffset = std::max(0.0f, (btnSize - ImGui::GetFrameHeight()) * 0.5f);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + chipOffset);
-        if (ImGui::Button("Launch (F5)##OpenPlayControlLabel"))
-        {
+        if (ImGui::Button("Options (F6)##OpenPlayControlLabel"))
             SetPanelVisible("PlayControl", true);
-            ShowNotification("Play Control opened — select a module, then Launch Game", "info", 3.0f);
-        }
         if (ImGui::IsItemHovered())
-        {
-            ImGui::SetTooltip("Open Play Control (F5) to launch an external SparkEngine.exe game session");
-        }
+            ImGui::SetTooltip("Play Control (F6) - modules, servers and multiplayer");
 
         // The state preview is not gameplay; say so beside the button while it runs.
         if (previewing)

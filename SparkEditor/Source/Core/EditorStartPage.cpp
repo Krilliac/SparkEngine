@@ -44,7 +44,7 @@ namespace SparkEditor
             {"Ctrl+F", "Search"},
             {"Ctrl+Z / Ctrl+Y", "Undo / redo"},
             {"W / E / R", "Move / rotate / scale tool"},
-            {"F5", "Open Play Control"},
+            {"F5", "Play project"},
             {"Ctrl+= / Ctrl+- / Ctrl+0", "UI scale up / down / 100%"},
         };
     } // namespace

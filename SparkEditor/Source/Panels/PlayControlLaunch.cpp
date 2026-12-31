@@ -330,6 +330,12 @@ namespace SparkEditor
     void PlayControlPanel::StopAll()
     {
         size_t stopped = 0;
+        if (IsProjectRunning())
+        {
+            StopProject();
+            if (!m_projectError)
+                ++stopped;
+        }
         for (auto& inst : m_instances)
         {
             if (inst.alive)
@@ -342,7 +348,7 @@ namespace SparkEditor
                 ++stopped;
             }
         }
-        m_statusMessage = "Stop All: terminated " + std::to_string(stopped) + " instance(s)";
+        m_statusMessage = "Stop All: stopped " + std::to_string(stopped) + " instance(s)";
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "PlayControlPanel: %s", m_statusMessage.c_str());
         Spark::SimpleConsole::GetInstance().LogWarning("[Editor] " + m_statusMessage);
     }

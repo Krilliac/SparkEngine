@@ -4,6 +4,7 @@
 #include "MistralWind.h"
 #include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #include <algorithm>
 #include <array>
@@ -361,6 +362,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
         m_badge = Spark::InvalidTemplateEntity;
         m_wind = {};
         CloseScene();
+        m_bindings = {};
         m_scene = nullptr;
         m_sprintInput = false;
         m_controlsLegendHeld = false;
@@ -385,6 +387,10 @@ class ThirdPersonStarterModule final : public Spark::IModule
 
         // Bound simulation work after stalls; invalid frame times above advance nothing.
         deltaTime = std::min(deltaTime, 0.25f);
+        if (m_bindings.Poll())
+        {
+            ApplySceneEdits();
+        }
         constexpr int tourKey = 0x71; // F2
         if (m_scene && m_scene->WasKeyPressed(tourKey))
         {
@@ -770,6 +776,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
             {
                 return false;
             }
+            m_bindings.Begin(*m_scene, m_session);
             if (m_scene->LoadSceneFromCandidates(m_session, &path, 1) && CaptureScene())
             {
                 return true;
@@ -789,9 +796,9 @@ class ThirdPersonStarterModule final : public Spark::IModule
         ResetEntityHandles();
     }
 
-    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform) const
+    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform)
     {
-        return m_scene->HasMeshRenderer(m_session, entity) && m_scene->GetTransform(m_session, entity, transform);
+        return m_scene->HasMeshRenderer(m_session, entity) && m_bindings.Read(entity, transform);
     }
 
     bool CaptureScene()
@@ -800,17 +807,46 @@ class ThirdPersonStarterModule final : public Spark::IModule
         m_playerEntity = m_scene->FindEntity(m_session, "Player");
         m_pickupEntity = m_scene->FindEntity(m_session, "Adventure Pickup");
         m_goalEntity = m_scene->FindEntity(m_session, "Goal Beacon");
+        return ReadGameplayLayout();
+    }
 
+    void ApplySceneEdits()
+    {
+        if (!ReadGameplayLayout())
+        {
+            return;
+        }
+        if (m_bindings.Moved(m_playerEntity))
+        {
+            m_state.x = m_playerSpawnPosition.x;
+            m_state.y = m_groundY = m_playerSpawnPosition.y;
+            m_state.z = m_playerSpawnPosition.z;
+            m_state.grounded = true;
+            m_state.verticalVelocity = 0.0f;
+        }
+        if (m_bindings.Turned(m_playerEntity))
+        {
+            m_playerYawDegrees = m_playerSpawnRotation.y;
+        }
+        if (m_bindings.Moved(m_cameraEntity) || m_bindings.Turned(m_cameraEntity))
+        {
+            ResetCamera();
+        }
+        m_wind.SetRoute(m_playerSpawnPosition, m_pickupPosition, m_goalPosition);
+    }
+
+    bool ReadGameplayLayout()
+    {
         Spark::TemplateTransform camera{}, player{}, pickup{}, goal{};
         if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
-            !m_scene->GetTransform(m_session, m_cameraEntity, camera) || !IsValidPose(camera) ||
+            !m_bindings.Read(m_cameraEntity, camera) || !IsValidPose(camera) ||
             !ReadVisual(m_playerEntity, player) || !ReadVisual(m_pickupEntity, pickup) ||
             !ReadVisual(m_goalEntity, goal))
         {
             return false;
         }
 
-        m_terrace.Bind(*m_scene, m_session);
+        m_terrace.Bind(*m_scene, m_session, &m_bindings);
         if (!IsValidPose(player) || !m_terrace.Open({player.posX, player.posZ}))
         {
             return false;
@@ -863,7 +899,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
             t.posY = m_state.y;
             t.posZ = m_state.z;
             t.rotY = m_playerYawDegrees;
-            m_scene->SetTransform(m_session, m_playerEntity, t);
+            m_bindings.Write(m_playerEntity, t);
         }
 
         if (m_scene->GetTransform(m_session, m_cameraEntity, t))
@@ -888,14 +924,14 @@ class ThirdPersonStarterModule final : public Spark::IModule
             t.rotX = std::atan2(t.posY - focus, reach * m_boom) * kRadiansToDegrees;
             t.rotY = m_state.orbitYawDegrees;
             t.rotZ = 0.0f;
-            m_scene->SetTransform(m_session, m_cameraEntity, t);
+            m_bindings.Write(m_cameraEntity, t);
         }
 
         if (m_scene->GetTransform(m_session, m_pickupEntity, t))
         {
             t.posY = m_pickupPosition.y + std::sin(m_state.elapsedSeconds * 2.2f) * 0.10f;
             t.rotY = std::fmod(m_pickupBaseYaw + m_state.elapsedSeconds * 65.0f, 360.0f);
-            m_scene->SetTransform(m_session, m_pickupEntity, t);
+            m_bindings.Write(m_pickupEntity, t);
         }
         m_scene->SetEntityVisible(m_session, m_pickupEntity, !m_state.pickupCollected);
         m_scene->SetEntityEmissive(m_session, m_pickupEntity, 0.18f);
@@ -906,7 +942,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
             t.scaleX = m_goalBaseScale.x * pulse;
             t.scaleY = m_goalBaseScale.y * pulse;
             t.scaleZ = m_goalBaseScale.z * pulse;
-            m_scene->SetTransform(m_session, m_goalEntity, t);
+            m_bindings.Write(m_goalEntity, t);
             m_wind.Update({{m_state.x, m_state.y, m_state.z},
                            m_playerYawDegrees,
                            m_groundY,
@@ -1075,6 +1111,7 @@ class ThirdPersonStarterModule final : public Spark::IModule
     std::string m_leapCue, m_beaconCue;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneBindings m_bindings;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     ThirdPersonStarterState m_state;
     Spark::Vec3 m_playerSpawnPosition{};

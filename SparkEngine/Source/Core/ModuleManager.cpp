@@ -7,6 +7,7 @@
 #include "ModuleSidecar.h"
 #include "Contracts.h"
 #include "EngineContext.h"
+#include "PlayScene.h"
 #include "FaultIsolation.h"
 #include "IGameModule.h"
 #include "Spark/EventSystem.h"
@@ -1766,6 +1767,10 @@ bool ModuleManager::InitializeAll(Spark::IEngineContext* context)
 
 void ModuleManager::UpdateAll(float deltaTime)
 {
+    // Publish into the module's existing world before gameplay reads it. Both
+    // headless and windowed hosts use this boundary, outside the render pass.
+    if (auto* context = EngineContext::Get())
+        Spark::PollPlayScene(*context);
     for (auto& entry : m_modules)
     {
         if (entry.initialized && entry.instance)

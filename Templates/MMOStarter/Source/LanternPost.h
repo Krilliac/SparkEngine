@@ -131,14 +131,11 @@ namespace Lumenreach
             {
                 return;
             }
-            // The market and its collision hulls support translation on the ground plane.
-            if (std::abs(pose.posY) > .001f || std::abs(pose.rotX) > .001f || std::abs(pose.rotY) > .001f ||
-                std::abs(pose.rotZ) > .001f || std::abs(pose.scaleX - 2.2f) > .001f ||
-                std::abs(pose.scaleY - 6.f) > .001f || std::abs(pose.scaleZ - 2.2f) > .001f)
+            if (!SetMarketOrigin(pose))
             {
                 return;
             }
-            m_origin = {pose.posX + 8.f, pose.posZ - 16.f};
+            m_market = market;
             m_session = session;
             m_camera = camera;
             m_player = player;
@@ -296,6 +293,15 @@ namespace Lumenreach
             return Active();
         }
 
+        void RefreshMarket()
+        {
+            Pose pose{};
+            if (Active() && (!m_scene->GetTransform(m_session, m_market, pose) || !SetMarketOrigin(pose)))
+            {
+                Retire();
+            }
+        }
+
         void Retire()
         {
             if (Active())
@@ -312,6 +318,19 @@ namespace Lumenreach
         }
 
       private:
+        bool SetMarketOrigin(const Pose& pose)
+        {
+            // The market and its collision hulls support translation on the ground plane.
+            if (std::abs(pose.posY) > .001f || std::abs(pose.rotX) > .001f || std::abs(pose.rotY) > .001f ||
+                std::abs(pose.rotZ) > .001f || std::abs(pose.scaleX - 2.2f) > .001f ||
+                std::abs(pose.scaleY - 6.f) > .001f || std::abs(pose.scaleZ - 2.2f) > .001f)
+            {
+                return false;
+            }
+            m_origin = {pose.posX + 8.f, pose.posZ - 16.f};
+            return true;
+        }
+
         void Visible(std::size_t i, bool show)
         {
             if (!m_scene->SetEntityVisible(m_session, m_ids[i], show))
@@ -617,6 +636,7 @@ namespace Lumenreach
         Session m_session = Spark::InvalidTemplateSceneSession;
         Id m_camera = kInvalid, m_player = kInvalid, m_bot = kInvalid, m_beacon = kInvalid;
         std::array<Id, Count> m_ids{};
+        Id m_market = kInvalid;
         Point m_origin{};
         float m_width = 1280.f, m_height = 720.f;
         float m_time = 0.f, m_letter = 0.f, m_strike = 0.f;

@@ -1,5 +1,6 @@
 #include "SceneManager/ReflectedSceneSerializer.h"
 
+#include "Core/PlayScene.h"
 #include "Core/Reflection.h"
 #include "Engine/ECS/Components.h"
 #include "Utils/LogMacros.h"
@@ -140,6 +141,14 @@ namespace Spark
             }
         }
     } // namespace
+
+    bool ReflectedSceneDetail::ReadPlaySceneSnapshot(::World& staging, const std::filesystem::path& path,
+                                                     std::string& reason)
+    {
+        std::string text;
+        return ReadTextFile(path, text, reason) &&
+               DeserializeInto(staging, text, SceneDeserializeMode::StrictRecovery, &reason);
+    }
 
     bool SaveWorld(const World& world, const std::string& path, std::string* error)
     {

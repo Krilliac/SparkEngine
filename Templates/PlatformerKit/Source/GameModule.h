@@ -3,6 +3,7 @@
 #include "Cloudrail.h"
 #include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #include <algorithm>
 #include <array>
@@ -363,6 +364,7 @@ class PlatformerKitModule final : public Spark::IModule
         m_cloudrail = {};
         m_balloons = {};
         CloseScene();
+        m_bindings = {};
         m_scene = nullptr;
         m_sprintInput = false;
         m_controlsLegendHeld = false;
@@ -383,6 +385,10 @@ class PlatformerKitModule final : public Spark::IModule
 
         // Bound simulation work after stalls; invalid frame times above advance nothing.
         deltaTime = std::min(deltaTime, 0.25f);
+        if (m_bindings.Poll())
+        {
+            ApplySceneEdits();
+        }
         constexpr int tourKey = 0x71; // F2
         if (m_scene && m_scene->WasKeyPressed(tourKey))
         {
@@ -702,6 +708,7 @@ class PlatformerKitModule final : public Spark::IModule
             {
                 return false;
             }
+            m_bindings.Begin(*m_scene, m_session);
             if (m_scene->LoadSceneFromCandidates(m_session, &path, 1) && CaptureScene())
             {
                 return true;
@@ -721,9 +728,9 @@ class PlatformerKitModule final : public Spark::IModule
         ResetRuntimeHandles();
     }
 
-    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform) const
+    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform)
     {
-        return m_scene->HasMeshRenderer(m_session, entity) && m_scene->GetTransform(m_session, entity, transform);
+        return m_scene->HasMeshRenderer(m_session, entity) && m_bindings.Read(entity, transform);
     }
 
     static Trigger MakeTrigger(const Spark::TemplateTransform& t)
@@ -744,10 +751,41 @@ class PlatformerKitModule final : public Spark::IModule
         m_hazardEntity = m_scene->FindEntity(m_session, "Hazard");
         m_checkpointEntity = m_scene->FindEntity(m_session, "Checkpoint");
         m_finishEntity = m_scene->FindEntity(m_session, "Finish");
+        return ReadGameplayLayout();
+    }
 
+    void ApplySceneEdits()
+    {
+        if (!ReadGameplayLayout())
+        {
+            return;
+        }
+        if (m_bindings.Moved(m_playerEntity))
+        {
+            m_state.x = m_playerSpawn.x;
+            m_state.y = m_playerSpawn.y;
+            m_followY = m_state.y;
+            m_state.velocityX = m_state.velocityY = 0.0f;
+        }
+        m_state.grounded = IsStandingOnSurface();
+        if (m_state.checkpointActive)
+        {
+            ActivateCheckpoint(m_checkpointTrigger.center.x, m_checkpointRespawnY);
+        }
+        for (auto& balloon : m_balloons)
+        {
+            if (balloon.id != Spark::InvalidTemplateEntity)
+            {
+                m_bindings.Read(balloon.id, balloon.anchor);
+            }
+        }
+    }
+
+    bool ReadGameplayLayout()
+    {
         Spark::TemplateTransform camera{}, player{}, ground{}, hazard{}, checkpoint{}, finish{};
         if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
-            !m_scene->GetTransform(m_session, m_cameraEntity, camera) || !IsValidPose(camera) ||
+            !m_bindings.Read(m_cameraEntity, camera) || !IsValidPose(camera) ||
             !ReadVisual(m_playerEntity, player) || !ReadVisual(m_groundEntity, ground) ||
             !ReadVisual(m_hazardEntity, hazard) || !ReadVisual(m_checkpointEntity, checkpoint) ||
             !ReadVisual(m_finishEntity, finish))
@@ -1054,7 +1092,7 @@ class PlatformerKitModule final : public Spark::IModule
                 pose.posY += 0.43f * std::sin(time * 1.31f);
                 pose.rotZ += 4.5f * std::cos(time * 0.63f);
             }
-            m_scene->SetTransform(m_session, balloon.id, pose);
+            m_bindings.Write(balloon.id, pose);
         }
     }
 
@@ -1085,7 +1123,7 @@ class PlatformerKitModule final : public Spark::IModule
                 }
                 boot.scaleX = boot.scaleZ = unitX;
                 boot.scaleY = unitY;
-                m_scene->SetTransform(m_session, id, boot);
+                m_bindings.Write(id, boot);
                 m_scene->SetEntityVisible(m_session, id, m_state.lives > 0);
             }
             side = 1.0f;
@@ -1105,7 +1143,7 @@ class PlatformerKitModule final : public Spark::IModule
             t.posX = m_state.x;
             t.posY = m_state.y;
             t.posZ = m_playerDepth;
-            m_scene->SetTransform(m_session, m_playerEntity, t);
+            m_bindings.Write(m_playerEntity, t);
         }
         for (std::size_t index = 0; index < m_coinEntities.size(); ++index)
         {
@@ -1116,7 +1154,7 @@ class PlatformerKitModule final : public Spark::IModule
                 const float phase = static_cast<float>(index);
                 t.rotY = m_cloudrail.Active() ? 28.f * std::sin(m_state.elapsedSeconds * 3.f + phase * 1.7f)
                                               : std::fmod(m_state.elapsedSeconds * 120.0f + phase * 70.0f, 360.0f);
-                m_scene->SetTransform(m_session, coin, t);
+                m_bindings.Write(coin, t);
             }
             m_scene->SetEntityVisible(m_session, coin, !m_collected[index]);
         }
@@ -1124,7 +1162,7 @@ class PlatformerKitModule final : public Spark::IModule
         if (m_scene->GetTransform(m_session, m_checkpointEntity, t))
         {
             t.rotY = std::fmod(m_state.elapsedSeconds * 45.0f, 360.0f);
-            m_scene->SetTransform(m_session, m_checkpointEntity, t);
+            m_bindings.Write(m_checkpointEntity, t);
         }
         m_scene->SetEntityEmissive(m_session, m_checkpointEntity, m_state.checkpointActive ? 0.35f : 0.08f);
         m_scene->SetEntityEmissive(m_session, m_finishEntity, GetCoinsRemaining() == 0 ? 0.4f : 0.04f);
@@ -1150,7 +1188,7 @@ class PlatformerKitModule final : public Spark::IModule
                 t.posY = m_followY + m_cameraOffset.y - 0.82f * close;
                 t.posZ += 2.65f * close - 0.95f * m_sprintPullback;
             }
-            m_scene->SetTransform(m_session, m_cameraEntity, t);
+            m_bindings.Write(m_cameraEntity, t);
         }
 
         const bool equipped = m_cloudrail.Active();
@@ -1182,7 +1220,7 @@ class PlatformerKitModule final : public Spark::IModule
                 if (m_scene->GetTransform(m_session, boot, t))
                 {
                     t.rotY = 0;
-                    m_scene->SetTransform(m_session, boot, t);
+                    m_bindings.Write(boot, t);
                 }
             }
         }
@@ -1314,6 +1352,7 @@ class PlatformerKitModule final : public Spark::IModule
     bool m_landLoaded = false;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneBindings m_bindings;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     PlatformerKitState m_state;
     std::array<bool, 3> m_collected{};

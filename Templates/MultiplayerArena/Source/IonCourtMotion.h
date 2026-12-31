@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Spark/ITemplateSceneService.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #include <algorithm>
 #include <array>
@@ -58,8 +58,9 @@ class IonCourtMotion
             std::error_code ec;
             return std::filesystem::is_regular_file(file, ec) && std::filesystem::file_size(file, ec) > 0 && !ec;
         };
+        m_anchors.Begin(scene, session);
         if (root.empty() || !present(root / relay) || !present(root / "Assets/Models/IonCourt/relay.mtl") ||
-            !scene.GetTransform(session, shield, m_shield.pose))
+            !m_anchors.Read(shield, m_shield.pose))
         {
             return;
         }
@@ -70,7 +71,7 @@ class IonCourtMotion
         {
             const auto id = scene.FindEntity(session, corners[i]);
             if (id == Spark::InvalidTemplateEntity || !scene.HasMeshRenderer(session, id) ||
-                !scene.GetTransform(session, id, m_nodes[i].pose))
+                !m_anchors.Read(id, m_nodes[i].pose))
             {
                 return;
             }
@@ -144,6 +145,14 @@ class IonCourtMotion
         {
             return;
         }
+        if (m_anchors.Poll())
+        {
+            m_anchors.Read(m_shield.id, m_shield.pose);
+            for (auto& node : m_nodes)
+            {
+                m_anchors.Read(node.id, node.pose);
+            }
+        }
         const float beat = m_seconds * std::numbers::pi_v<float> * (overtime ? 2.0f : 1.0f);
         for (std::size_t i = 0; i < m_nodes.size(); ++i)
         {
@@ -156,7 +165,7 @@ class IonCourtMotion
             auto pose = node.pose;
             pose.scaleX *= 1.0f + 0.48f * pulse;
             pose.scaleZ *= 1.0f + 0.48f * pulse;
-            m_scene->SetTransform(m_session, node.id, pose);
+            m_anchors.Write(node.id, pose);
             m_scene->SetEntityEmissive(m_session, node.id, 0.5f * pulse);
         }
         if (active && m_shield.id != Spark::InvalidTemplateEntity)
@@ -164,7 +173,7 @@ class IonCourtMotion
             auto pose = m_shield.pose;
             pose.rotY += 33.0f * std::sin(beat);
             pose.scaleY *= 1.0f + 0.12f * std::sin(2.0f * beat);
-            m_scene->SetTransform(m_session, m_shield.id, pose);
+            m_anchors.Write(m_shield.id, pose);
             m_scene->SetEntityEmissive(m_session, m_shield.id, 0.18f + 0.44f * m_hitRemaining / kBlastSeconds);
         }
         if ((countdown > 0.0f && m_shield.id != Spark::InvalidTemplateEntity) || m_hitRemaining > 0.0f)
@@ -245,6 +254,7 @@ class IonCourtMotion
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     std::array<Anchor, 4> m_nodes{};
     Anchor m_shield{};
+    Spark::TemplateSceneBindings m_anchors;
     std::array<Spark::TemplateEntityId, 8> m_sparks{};
     Spark::TemplateTransform m_hit{};
     bool m_sparksVisible = false;

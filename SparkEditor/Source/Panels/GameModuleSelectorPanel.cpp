@@ -5,7 +5,6 @@
 
 #include "GameModuleSelectorPanel.h"
 #include "../Core/EditorIcons.h"
-#include "Core/ModuleManager.h"
 #include "Core/ProjectManager.h"
 #include "Utils/LogMacros.h"
 #include "Utils/SparkConsole.h"
@@ -43,10 +42,9 @@ namespace SparkEditor
             m_needsRefresh = true;
         }
 
-        if (m_needsRefresh)
+        if (m_needsRefresh || m_scannedProject != ProjectManager::GetActiveProjectPath())
         {
             RefreshModuleList();
-            m_needsRefresh = false;
         }
 
         PollLaunchedProcess();
@@ -122,90 +120,12 @@ namespace SparkEditor
         m_isInitialized = false;
     }
 
-    void GameModuleSelectorPanel::RefreshModuleList()
-    {
-        SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "GameModuleSelectorPanel: refreshing module list");
-
-        // Preserve user state and any trusted metadata across refreshes.
-        std::vector<ModuleEntry> previous = std::move(m_modules);
-        m_modules.clear();
-
-        const std::filesystem::path editorDirectory = LaunchContext::PathFromUtf8(GetEditorExecutableDirectory());
-        const auto scanDirectories = LaunchContext::ModuleDiscoveryDirectories(
-            editorDirectory, LaunchContext::PathFromUtf8(ProjectManager::GetActiveProjectPath()));
-        const auto candidates = LaunchContext::DiscoverUniqueModules(
-            scanDirectories,
-            [&](const std::filesystem::path& directory)
-            {
-                const auto mode = LaunchContext::SamePath(directory, editorDirectory)
-                                      ? ModuleManager::DiscoveryMode::ConservativeNameHints
-                                      : ModuleManager::DiscoveryMode::CompatibleSidecars;
-                const std::u8string utf8 = directory.generic_u8string();
-                return ModuleManager::DiscoverModuleCandidates(
-                    std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size()), mode);
-            });
-
-        // Safe enumeration: sidecar validation never maps the library or runs
-        // DllMain. The directory set above is fixed and bounded, so
-        // project discovery remains cheap enough for the 5-second auto-refresh.
-        for (const auto& candidate : candidates)
-        {
-            ModuleEntry mod;
-            mod.path = LaunchContext::PathToUtf8(candidate);
-            mod.name = LaunchContext::PathToUtf8(candidate.stem());
-            mod.version = "?";
-            mod.kindLabel = "?";
-            mod.kindKnown = false;
-
-            for (const auto& prev : previous)
-            {
-                if (LaunchContext::SamePath(LaunchContext::PathFromUtf8(prev.path),
-                                            LaunchContext::PathFromUtf8(mod.path)))
-                {
-                    mod = prev;
-                    mod.path = LaunchContext::PathToUtf8(candidate);
-                    break;
-                }
-            }
-
-            m_modules.push_back(std::move(mod));
-        }
-
-        // Re-resolve the launch selection by path (indices may have shifted).
-        // If a module was deleted or moved, clear both forms of selection so
-        // neither launch surface can hold a stale DLL path.
-        m_launchSelection = -1;
-        if (!m_launchSelectionPath.empty())
-        {
-            std::vector<std::filesystem::path> discoveredPaths;
-            discoveredPaths.reserve(m_modules.size());
-            for (const ModuleEntry& module : m_modules)
-                discoveredPaths.push_back(LaunchContext::PathFromUtf8(module.path));
-
-            const auto selected = LaunchContext::FindSelectedModuleIndex(
-                discoveredPaths, LaunchContext::PathFromUtf8(m_launchSelectionPath));
-            if (selected)
-            {
-                m_launchSelection = static_cast<int>(*selected);
-                m_launchSelectionPath = m_modules[*selected].path;
-            }
-            else
-            {
-                m_launchSelectionPath.clear();
-            }
-        }
-
-        // Previously known metadata is preserved by the path match above.
-        // New or rebuilt unloaded DLLs intentionally remain unknown: obtaining
-        // ModuleInfo would require calling the C++ factory inside the editor.
-    }
-
     void GameModuleSelectorPanel::RenderModuleList()
     {
         if (m_modules.empty())
         {
-            Spark::Ui::EmptyState(ICON_FA_PUZZLE_PIECE, "No game modules found next to the editor executable.",
-                                  "Build SparkGame / SparkGameMMOFPS to see them here.");
+            Spark::Ui::EmptyState(ICON_FA_PUZZLE_PIECE, "No compatible game modules found.",
+                                  "Build your project with the current SDK, then refresh.");
             return;
         }
 
@@ -221,6 +141,7 @@ namespace SparkEditor
             {
                 m_launchSelection = static_cast<int>(i);
                 m_launchSelectionPath = mod.path;
+                m_explicitSelection = true;
             }
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Select for launch");

@@ -346,7 +346,8 @@ int RunHeadlessWindows(LPWSTR lpCmdLine)
     }
 
     int exitCode = 0;
-    if (Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-require-game") && initializedModuleCount == 0)
+    if (initializedModuleCount == 0 && (Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-require-game") ||
+                                        Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, L"-playScene")))
     {
         Spark::SimpleConsole::GetInstance().LogError(
             "Required game module was not initialized; terminating with a failure status.");

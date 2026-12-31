@@ -2,6 +2,7 @@
 
 #include <Spark/ModuleLog.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #if defined(SPARK_HAS_IMGUI) && __has_include(<imgui.h>)
 #include <Spark/TemplateHud.h>
@@ -359,6 +360,25 @@ class Blank3DModule final : public Spark::IModule
             return;
         }
 
+        if (m_scene && m_bindings.Poll())
+        {
+            Spark::TemplateTransform pose{};
+            if (m_bindings.Read(m_cameraEntity, pose) && IsValidPose(pose))
+            {
+                if (m_bindings.Moved(m_cameraEntity))
+                {
+                    m_camera.x = m_cameraSpawn.x = pose.posX;
+                    m_camera.y = m_cameraSpawn.y = pose.posY;
+                    m_camera.z = m_cameraSpawn.z = pose.posZ;
+                }
+                if (m_bindings.Turned(m_cameraEntity))
+                {
+                    m_camera.yawDegrees = m_cameraSpawn.yawDegrees = std::remainder(pose.rotY, 360.f);
+                    m_camera.pitchDegrees = m_cameraSpawn.pitchDegrees = std::clamp(pose.rotX, -89.f, 89.f);
+                }
+            }
+        }
+
         // Bound simulation work after stalls; invalid frame times above advance nothing.
         deltaTime = std::min(deltaTime, 0.25f);
         constexpr int tourKey = 0x71; // F2
@@ -551,10 +571,11 @@ class Blank3DModule final : public Spark::IModule
 
     bool BindScene()
     {
+        m_bindings.Begin(*m_scene, m_session);
         m_cameraEntity = m_scene->FindEntity(m_session, "Main Camera");
         Spark::TemplateTransform camera{};
         if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
-            !m_scene->GetTransform(m_session, m_cameraEntity, camera) || !IsValidPose(camera))
+            !m_bindings.Read(m_cameraEntity, camera) || !IsValidPose(camera))
         {
             return false;
         }
@@ -655,7 +676,7 @@ class Blank3DModule final : public Spark::IModule
         camera.rotX = m_camera.pitchDegrees;
         camera.rotY = m_camera.yawDegrees;
         camera.rotZ = 0.0f;
-        m_scene->SetTransform(m_session, m_cameraEntity, camera);
+        m_bindings.Write(m_cameraEntity, camera);
         if (m_hudEntity != Spark::InvalidTemplateEntity)
         {
             m_scene->PlaceHudSprite(m_session, m_cameraEntity, m_hudEntity, -0.12f, 0.08f, 0.32f, 0.055f, 0.055f);
@@ -718,6 +739,7 @@ class Blank3DModule final : public Spark::IModule
     bool m_cueLoaded = false;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneBindings m_bindings;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     Blank3DCameraState m_camera;
     Blank3DCameraState m_cameraSpawn; // Value-owned reset pose, accessed on the game thread.

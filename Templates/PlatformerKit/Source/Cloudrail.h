@@ -210,7 +210,7 @@ namespace Windpost
                 return;
             }
             const bool live = state.lives > 0;
-            if (!m_scene->HasTransform(m_session, m_player) || !m_scene->HasTransform(m_session, m_mill))
+            if (!m_scene->HasTransform(m_session, m_player) || !m_scene->GetTransform(m_session, m_mill, m_tower))
             {
                 Retire(live);
                 return;
@@ -306,10 +306,13 @@ namespace Windpost
 
         void Scenery(float t)
         {
+            Put(Mill, m_tower);
             Pose rotor = m_tower;
+            const float yaw = m_tower.rotY * std::numbers::pi_v<float> / 180.f;
             rotor.posY += 4.114f * m_tower.scaleY;
-            rotor.posZ -= 2.03f * m_tower.scaleZ;
-            rotor.rotZ = std::fmod(14.f - 25.f * t, 360.f);
+            rotor.posX -= 2.03f * m_tower.scaleZ * std::sin(yaw);
+            rotor.posZ -= 2.03f * m_tower.scaleZ * std::cos(yaw);
+            rotor.rotZ += std::fmod(14.f - 25.f * t, 360.f);
             Put(Rotor, rotor);
             // The train runs along the rear viaduct at a physically separate
             // depth. The two end points are outside the playable section.

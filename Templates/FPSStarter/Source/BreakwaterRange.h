@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Spark/ITemplateSceneService.h>
+#include <Spark/TemplateSceneBindings.h>
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
@@ -185,7 +185,8 @@ namespace Breakwater
     class Range
     {
       public:
-        bool Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session)
+        bool Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session,
+                  Spark::TemplateSceneBindings* bindings = nullptr)
         {
             *this = {};
             // Older arenas use the same prop names for different meshes.
@@ -204,7 +205,7 @@ namespace Breakwater
                 const auto id = scene.FindEntity(session, name);
                 Spark::TemplateTransform pose{};
                 if (id != Spark::InvalidTemplateEntity && scene.HasMeshRenderer(session, id) &&
-                    scene.GetTransform(session, id, pose))
+                    (bindings ? bindings->Read(id, pose) : scene.GetTransform(session, id, pose)))
                 {
                     Add(name, pose);
                 }

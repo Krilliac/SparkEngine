@@ -1,8 +1,10 @@
 #include "TestFramework.h"
 #include "Core/EngineContext.h"
+#include "Core/PlayScene.h"
 #include "Engine/ECS/Components.h"
 #include "Engine/Replay/ReplaySystem.h"
 #include "Input/InputManager.h"
+#include "SceneManager/ReflectedSceneSerializer.h"
 #include "../SparkAutomation/src/AutomationValidation.h"
 #include "../Templates/EmptyProject/Source/GameModule.h"
 
@@ -13,6 +15,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <type_traits>
 
 namespace Spark::Core::Lifecycle
@@ -67,7 +70,190 @@ namespace
             return session;
         }
     };
+
+    struct EditorPlayFixture : PreviewFixture
+    {
+        static constexpr const char* snapshot = "Scenes/Current.sparkscene";
+        World authored{World::EntityEventCleanupMode::Suppressed};
+        const EntityID camera = authored.CreateEntity("Editor Camera");
+
+        EditorPlayFixture()
+        {
+            authored.AddComponent<Transform>(camera).position.x = 3.0f;
+            authored.AddComponent<Camera>(camera).isMainCamera = true;
+        }
+
+        std::string Serialize() const
+        {
+            std::string data;
+            ASSERT_TRUE(Spark::TrySerializeWorld(authored, data));
+            return data;
+        }
+
+        void Publish(const std::string& data)
+        {
+            std::ofstream file(snapshot, std::ios::binary);
+            file << data;
+            file.close();
+            ASSERT_TRUE(file.good());
+        }
+
+        bool PollAfterInterval()
+        {
+            // A throttled poll also returns false. Cross the 100 ms read interval before testing rejection.
+            std::this_thread::sleep_for(std::chrono::milliseconds(120));
+            return Spark::PollPlayScene(context);
+        }
+    };
 } // namespace
+
+TEST(Wave34Play_FieldDeltasPreserveSimulationAndSessionOwnership)
+{
+    EditorPlayFixture f;
+    const auto unrelated = f.world.CreateEntity("Host");
+    f.Publish(f.Serialize());
+    ASSERT_TRUE(Spark::ConfigurePlayScene(f.context, f.snapshot));
+    EXPECT_FALSE(Spark::IsPlaySceneActive(f.context));
+    const auto session = f.Load();
+    ASSERT_NE(session, Spark::InvalidTemplateSceneSession);
+    ASSERT_TRUE(Spark::IsPlaySceneActive(f.context));
+    EXPECT_FALSE(Spark::ConfigurePlayScene(f.context, PreviewPath));
+    ASSERT_EQ(f.service->GetOwnedEntityCount(session), size_t{1});
+    const auto camera = f.service->FindEntity(session, "Editor Camera");
+    ASSERT_TRUE(f.service->HasCamera(session, camera));
+    Spark::TemplateTransform moved{};
+    ASSERT_TRUE(f.service->GetTransform(session, camera, moved));
+    EXPECT_EQ(moved.posX, 3.0f);
+    moved.posX = 45.0f;
+    ASSERT_TRUE(f.service->SetTransform(session, camera, moved));
+    const auto prop = f.service->CreateMeshProp(session, "Runtime only", "Models/Beacon.obj", moved);
+    ASSERT_TRUE(f.service->HasMeshRenderer(session, prop));
+
+    const auto extra = f.authored.CreateEntity("Temporary shot");
+    f.authored.AddComponent<Transform>(extra);
+    f.authored.AddComponent<Camera>(extra).isMainCamera = false;
+    f.Publish(f.Serialize());
+    ASSERT_TRUE(f.PollAfterInterval());
+    EXPECT_EQ(f.service->GetOwnedEntityCount(session), size_t{3});
+    f.authored.DestroyEntity(extra);
+    f.Publish(f.Serialize());
+    ASSERT_TRUE(f.PollAfterInterval());
+    EXPECT_EQ(f.service->GetOwnedEntityCount(session), size_t{2});
+
+    // Change scale on the same Transform the simulation has moved. Its authored position is unchanged.
+    f.authored.GetComponent<Transform>(f.camera)->scale.y = 12.0f;
+    f.Publish(f.Serialize());
+    ASSERT_TRUE(f.PollAfterInterval());
+    EXPECT_EQ(f.service->FindEntity(session, "Editor Camera"), camera);
+    Spark::TemplateTransform actual{};
+    ASSERT_TRUE(f.service->GetTransform(session, camera, actual));
+    EXPECT_EQ(actual.scaleY, 12.0f);
+    EXPECT_EQ(actual.posX, 45.0f);
+    EXPECT_TRUE(f.service->HasMeshRenderer(session, prop));
+    EXPECT_FALSE(f.PollAfterInterval());
+
+    f.service->CloseSession(session);
+    EXPECT_FALSE(Spark::IsPlaySceneActive(f.context));
+    EXPECT_EQ(f.world.GetEntityCount(), size_t{1});
+    EXPECT_TRUE(f.world.GetRegistry().valid(unrelated));
+}
+
+TEST(Wave34Play_GameplayDestructionSurvivesEditsAndAuthoredRemoval)
+{
+    EditorPlayFixture f;
+    const auto pickup = f.authored.CreateEntity("Pickup");
+    f.authored.AddComponent<Transform>(pickup);
+    f.Publish(f.Serialize());
+    ASSERT_TRUE(Spark::ConfigurePlayScene(f.context, f.snapshot));
+    const auto session = f.Load();
+    ASSERT_NE(session, Spark::InvalidTemplateSceneSession);
+    const auto livePickup = f.service->FindEntity(session, "Pickup");
+    ASSERT_NE(livePickup, Spark::InvalidTemplateEntity);
+    ASSERT_TRUE(f.service->DestroyOwnedEntity(session, livePickup));
+    const auto replacement = f.world.CreateEntity("Host replacement");
+    ASSERT_EQ(entt::to_entity(replacement), entt::to_entity(static_cast<EntityID>(livePickup)));
+    ASSERT_NE(static_cast<uint32_t>(replacement), livePickup);
+    f.world.AddComponent<Transform>(replacement).position.x = 79.0f;
+
+    // Editing a collected pickup must neither resurrect it nor parent a new child
+    // to its recycled slot. Independent edits still reach the live camera.
+    f.authored.GetComponent<Transform>(pickup)->position.x = 91.0f;
+    f.authored.GetComponent<Transform>(f.camera)->position.x = 17.0f;
+    const auto child = f.authored.CreateEntity("New child");
+    f.authored.AddComponent<Transform>(child);
+    ASSERT_TRUE(f.authored.SetParent(child, pickup));
+    f.Publish(f.Serialize());
+    ASSERT_TRUE(f.PollAfterInterval());
+    EXPECT_EQ(f.service->FindEntity(session, "Pickup"), Spark::InvalidTemplateEntity);
+    EXPECT_EQ(f.service->GetOwnedEntityCount(session), size_t{2});
+    const auto liveChild = f.service->FindEntity(session, "New child");
+    ASSERT_TRUE(f.service->HasTransform(session, liveChild));
+    EXPECT_TRUE(f.world.GetComponent<Transform>(static_cast<EntityID>(liveChild))->parent == entt::null);
+    const auto camera = f.service->FindEntity(session, "Editor Camera");
+    Spark::TemplateTransform pose{};
+    ASSERT_TRUE(f.service->GetTransform(session, camera, pose));
+    EXPECT_EQ(pose.posX, 17.0f);
+
+    f.authored.DestroyEntity(pickup);
+    ASSERT_TRUE(f.authored.SetParent(child, f.camera));
+    f.Publish(f.Serialize());
+    ASSERT_TRUE(f.PollAfterInterval());
+    EXPECT_TRUE(f.world.GetComponent<Transform>(static_cast<EntityID>(liveChild))->parent ==
+                static_cast<EntityID>(camera));
+    f.service->CloseSession(session);
+    EXPECT_EQ(f.world.GetEntityCount(), size_t{1});
+    ASSERT_TRUE(f.world.GetRegistry().valid(replacement));
+    EXPECT_EQ(f.world.GetComponent<Transform>(replacement)->position.x, 79.0f);
+    EXPECT_TRUE(f.world.GetComponent<Transform>(replacement)->children.empty());
+}
+
+TEST(Wave34Play_InvalidSnapshotsKeepLastGoodSceneAndRecoverInPlace)
+{
+    EditorPlayFixture f;
+    f.Publish("{");
+    ASSERT_TRUE(Spark::ConfigurePlayScene(f.context, f.snapshot));
+    // The fixture also offers a valid eight-entity starter. A failed explicit load must not fall back to it.
+    EXPECT_EQ(f.Load(), Spark::InvalidTemplateSceneSession);
+    ASSERT_EQ(f.world.GetEntityCount(), size_t{0});
+    f.Publish(f.Serialize());
+    const auto session = f.Load();
+    ASSERT_NE(session, Spark::InvalidTemplateSceneSession);
+    const auto camera = f.service->FindEntity(session, "Editor Camera");
+    ASSERT_TRUE(f.service->HasCamera(session, camera));
+
+    f.authored.GetComponent<Transform>(f.camera)->position.x = 123.0f;
+    const auto revised = f.Serialize();
+    std::ofstream backup("Scenes/Current.sparkscene.bak", std::ios::binary);
+    backup << revised;
+    backup.close();
+    ASSERT_TRUE(backup.good());
+    f.Publish("{");
+    EXPECT_FALSE(f.PollAfterInterval());
+    Spark::TemplateTransform state{};
+    ASSERT_TRUE(f.service->GetTransform(session, camera, state));
+    EXPECT_EQ(state.posX, 3.0f);
+
+    // Keep the edited camera valid. A permissive loader would accept the sibling missing its components array.
+    auto incomplete = revised;
+    const auto entities = incomplete.find(R"("entities")");
+    ASSERT_NE(entities, std::string::npos);
+    const auto begin = incomplete.find('[', entities);
+    ASSERT_NE(begin, std::string::npos);
+    incomplete.insert(begin + 1, R"({"id":1234,"name":"Incomplete","parent":-1},)");
+    f.Publish(incomplete);
+    EXPECT_FALSE(f.PollAfterInterval());
+    EXPECT_EQ(f.service->GetOwnedEntityCount(session), size_t{1});
+    ASSERT_TRUE(f.service->GetTransform(session, camera, state));
+    EXPECT_EQ(state.posX, 3.0f);
+    f.Publish(revised);
+    ASSERT_TRUE(f.PollAfterInterval());
+    ASSERT_TRUE(f.service->GetTransform(session, camera, state));
+    EXPECT_EQ(state.posX, 123.0f);
+    f.context.SetWorld(nullptr);
+    EXPECT_FALSE(Spark::IsPlaySceneActive(f.context));
+    EXPECT_FALSE(f.service->IsSessionActive(session));
+    EXPECT_EQ(f.world.GetEntityCount(), size_t{0});
+}
 
 TEST(Wave3PublicSdk_ContextOwnsLazyServiceAndSession)
 {

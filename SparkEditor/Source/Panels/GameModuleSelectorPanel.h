@@ -6,7 +6,7 @@
  *
  * The editor's cockpit for game modules:
  * - Lists module DLL candidates found next to the editor (safe scan — no DllMain)
- * - On-demand metadata probe (name / version / ModuleKind) via ModuleManager::DiscoverModules
+ * - Discovers project builds by ABI sidecar, without loading modules into the editor
  * - Shows the single-game-module policy (exactly ONE Game-kind module loads per process)
  * - Launches the selected module in a SEPARATE SparkEngine.exe process
  *   ("-game <dll>"), windowed or dedicated/headless ("-headless"), and tracks
@@ -27,6 +27,7 @@
 
 namespace SparkEditor
 {
+    struct ProjectInfo;
 
     /**
      * @brief Editor panel for discovering, selecting, and launching game module DLLs
@@ -49,6 +50,10 @@ namespace SparkEditor
         /// bar launches the same module the user picked here, instead of duplicating
         /// module discovery/probing.
         const std::string& GetLaunchSelectionPath() const { return m_launchSelectionPath; }
+
+        /// Refresh even when hidden. Respect the user's radio choice for this project,
+        /// otherwise require an unambiguous match to the project's game manifest.
+        bool SelectProjectModule(const ProjectInfo& project, std::string& error);
 
       private:
         void RefreshModuleList();
@@ -79,6 +84,8 @@ namespace SparkEditor
         // --- Launch state (separate-process game launch) ---
         int m_launchSelection = -1;        ///< Index into m_modules chosen for launch
         std::string m_launchSelectionPath; ///< Path of the selection (survives refresh reordering)
+        std::string m_scannedProject;
+        bool m_explicitSelection = false;
         OwnedEditorProcess m_gameProcess;  ///< Owns the launched SparkEngine process tree.
         std::string m_launchStatus;        ///< Human-readable last-launch status line
     };

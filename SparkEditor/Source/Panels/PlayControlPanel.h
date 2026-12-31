@@ -26,6 +26,7 @@
 #pragma once
 
 #include "../Core/EditorPanel.h"
+#include "../Utils/EditorProcessLaunch.h"
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -34,6 +35,7 @@ namespace SparkEditor
 {
 
     class GameModuleSelectorPanel;
+    struct ProjectInfo;
 
     /// @brief Editor panel for launching, monitoring, and stopping real out-of-process
     /// SparkEngine.exe play-test instances.
@@ -55,6 +57,15 @@ namespace SparkEditor
         /// module discovery/probing. Set once during panel creation; nullptr is
         /// tolerated (buttons stay disabled with an explanatory status line).
         void SetGameModuleSelector(GameModuleSelectorPanel* selector) { m_gameModuleSelector = selector; }
+
+        /// Editor thread only. F5 owns one game tree, independent of manual launches.
+        /// scenePath is the editor's absolute UTF-8 scene snapshot, or empty for module defaults.
+        void PlayProject(const std::string& scenePath, const ProjectInfo& project);
+        void StopProject();
+        [[nodiscard]] bool ProjectStopUnconfirmed() const { return m_projectStopUnconfirmed; }
+        /// Polls the owned child even when the panel is hidden.
+        [[nodiscard]] bool IsProjectRunning();
+        [[nodiscard]] const std::string& GetProjectStatus() const { return m_projectStatus; }
 
       private:
         enum class InstanceRole
@@ -85,6 +96,7 @@ namespace SparkEditor
         void LaunchDedicatedWithBots();
         void LaunchClient(const std::string& hostPort);
         void StopAll();
+        void ReportProjectError(const std::string& message);
 
         // -- Bookkeeping --
         void PollInstances();
@@ -94,6 +106,10 @@ namespace SparkEditor
         std::string WriteConnectCfg(const std::string& hostPort);
 
         GameModuleSelectorPanel* m_gameModuleSelector = nullptr;
+        OwnedEditorProcess m_projectProcess;
+        std::string m_projectStatus;
+        bool m_projectError = false;
+        bool m_projectStopUnconfirmed = false;
 
         std::vector<RunningInstance> m_instances;
         int m_launchCounter = 0; ///< Used to make temp cfg filenames unique across launches.

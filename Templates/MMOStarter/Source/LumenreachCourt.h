@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Spark/ITemplateSceneService.h>
+#include <Spark/TemplateSceneBindings.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -62,7 +62,8 @@ namespace Lumenreach
         static constexpr float clearance = .94f;
 
         // Legacy scenes also have a West Relay, but that mesh is a single prop.
-        void Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session)
+        void Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session,
+                  Spark::TemplateSceneBindings* bindings = nullptr)
         {
             m_shapes.clear();
             m_pads.clear();
@@ -72,7 +73,7 @@ namespace Lumenreach
             {
                 const auto id = scene.FindEntity(session, name);
                 return id != Spark::InvalidTemplateEntity && scene.HasMeshRenderer(session, id) &&
-                       scene.GetTransform(session, id, pose);
+                       (bindings ? bindings->Read(id, pose) : scene.GetTransform(session, id, pose));
             };
             if (!find("Lumenreach Guild Market"))
             {

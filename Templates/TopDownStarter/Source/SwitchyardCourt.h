@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Spark/ITemplateSceneService.h>
+#include <Spark/TemplateSceneBindings.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -195,7 +195,8 @@ namespace Switchyard
       public:
         bool Active() const { return m_active; }
         bool Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session, Point player,
-                  Point enemy, Point pickup)
+                  Point enemy, Point pickup,
+                  Spark::TemplateSceneBindings* bindings = nullptr)
         {
             m_active = false;
             // An explicit marquee identifies this layout. Never infer cover from the original
@@ -217,7 +218,7 @@ namespace Switchyard
                 const auto id = scene.FindEntity(session, names[i]);
                 Spark::TemplateTransform t{};
                 if (id == Spark::InvalidTemplateEntity || !scene.HasMeshRenderer(session, id) ||
-                    !scene.GetTransform(session, id, t) || !(t.scaleX > 0 && t.scaleZ > 0) ||
+                    !(bindings ? bindings->Read(id, t) : scene.GetTransform(session, id, t)) || !(t.scaleX > 0 && t.scaleZ > 0) ||
                     !std::isfinite(t.posX + t.posZ + t.scaleX + t.scaleZ + t.rotY) ||
                     std::abs(std::remainder(t.rotY, 90.f)) > .001f)
                 {

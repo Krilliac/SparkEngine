@@ -35,7 +35,8 @@ namespace SparkEditor
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "PlayControlPanel initialized");
         m_isInitialized = true;
         const std::filesystem::path initialLog = LaunchContext::ResolveContextFile(
-            ProjectManager::GetActiveProjectPath(), GetEditorExecutableDirectory(), "exec_audit.log");
+            LaunchContext::PathFromUtf8(ProjectManager::GetActiveProjectPath()),
+            LaunchContext::PathFromUtf8(GetEditorExecutableDirectory()), "exec_audit.log");
         m_logPath = initialLog;
         return true;
     }
@@ -49,9 +50,9 @@ namespace SparkEditor
         // launch context; active launches retain the directory they started in.
         const bool hasLiveInstance = std::any_of(m_instances.begin(), m_instances.end(),
                                                  [](const RunningInstance& instance) { return instance.alive; });
-        if (!hasLiveInstance)
+        if (!IsProjectRunning() && !hasLiveInstance)
         {
-            const std::filesystem::path editorDirectory(GetEditorExecutableDirectory());
+            const auto editorDirectory = LaunchContext::PathFromUtf8(GetEditorExecutableDirectory());
             const std::filesystem::path modulePath =
                 m_gameModuleSelector ? LaunchContext::PathFromUtf8(m_gameModuleSelector->GetLaunchSelectionPath())
                                      : std::filesystem::path{};
@@ -82,10 +83,25 @@ namespace SparkEditor
             return;
         }
 
-        ImGui::TextWrapped("Launch and monitor real, out-of-process SparkEngine play-test instances. "
-                           "In-editor play is not offered — see Game Module Selector for why.");
+        Spark::Ui::SubHeader("Project");
+        if (m_projectProcess.IsRunning())
+        {
+            if (Spark::Ui::DangerButton(ICON_FA_STOP " Stop Project (Shift+F5)"))
+                StopProject();
+        }
+        else
+            ImGui::TextWrapped("Press F5 to launch the open project with the current scene.");
+        if (!m_projectStatus.empty())
+        {
+            ImGui::PushTextWrapPos();
+            Spark::Ui::StatusText(m_projectError ? Spark::Ui::Status::Error : Spark::Ui::Status::Neutral, "%s",
+                                  m_projectStatus.c_str());
+            ImGui::PopTextWrapPos();
+        }
         ImGui::Separator();
 
+        ImGui::TextWrapped("Manual launches run separately. In-editor play is not offered. "
+                           "Shift+F5 leaves manual games and servers running.");
         RenderPlayBar();
         ImGui::Separator();
         RenderQuickConnect();
@@ -97,8 +113,10 @@ namespace SparkEditor
 
     void PlayControlPanel::Shutdown()
     {
-        // Do NOT terminate tracked instances on editor shutdown — they are
-        // independent processes, same policy as GameModuleSelectorPanel.
+        // Only the F5 session belongs to the editor. Manual games and servers
+        // remain independent on shutdown.
+        if (m_projectProcess.IsRunning())
+            StopProject();
         for (auto& inst : m_instances)
         {
             if (inst.processHandle)
@@ -129,7 +147,7 @@ namespace SparkEditor
 
     void PlayControlPanel::RenderPlayBar()
     {
-        Spark::Ui::SubHeader("Play");
+        Spark::Ui::SubHeader("Manual launch");
 
         const bool hasSelector = m_gameModuleSelector != nullptr;
         const std::string selectedPath = hasSelector ? m_gameModuleSelector->GetLaunchSelectionPath() : std::string();
@@ -197,11 +215,12 @@ namespace SparkEditor
             StopAll();
 
         ImGui::SameLine();
-        size_t aliveCount = 0;
+        const size_t projectCount = m_projectProcess.IsRunning() ? 1 : 0;
+        size_t aliveCount = projectCount;
         for (const auto& inst : m_instances)
             if (inst.alive)
                 ++aliveCount;
-        ImGui::Text("%zu running / %zu tracked", aliveCount, m_instances.size());
+        ImGui::Text("%zu running / %zu tracked", aliveCount, m_instances.size() + projectCount);
 
         if (ImGui::BeginTable("##Instances", 4,
                               ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp,
@@ -212,6 +231,19 @@ namespace SparkEditor
             ImGui::TableSetupColumn("Label");
             ImGui::TableSetupColumn("Alive");
             ImGui::TableHeadersRow();
+
+            if (m_projectProcess.IsRunning())
+            {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::Text("%lu", m_projectProcess.GetPid());
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextUnformatted("Project");
+                ImGui::TableSetColumnIndex(2);
+                ImGui::TextUnformatted("F5");
+                ImGui::TableSetColumnIndex(3);
+                Spark::Ui::StatusText(Spark::Ui::Status::Success, "running");
+            }
 
             for (const auto& inst : m_instances)
             {

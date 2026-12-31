@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Spark/ITemplateSceneService.h>
+#include <Spark/TemplateSceneBindings.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -84,7 +84,8 @@ namespace Mistral
         }
 
       public:
-        void Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session)
+        void Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session,
+                  Spark::TemplateSceneBindings* bindings = nullptr)
         {
             m_props.clear();
             const auto add = [&](std::string_view name, float width, float depth, float height, bool pickup = false)
@@ -92,7 +93,7 @@ namespace Mistral
                 const auto id = scene.FindEntity(session, name);
                 Spark::TemplateTransform t{};
                 if (id == Spark::InvalidTemplateEntity || !scene.HasMeshRenderer(session, id) ||
-                    !scene.GetTransform(session, id, t))
+                    !(bindings ? bindings->Read(id, t) : scene.GetTransform(session, id, t)))
                 {
                     return;
                 }

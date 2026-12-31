@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Gameplay and editor
+
+- Play the open project with F5, including unsaved scene edits. Shift+F5 stops that game. F6 opens advanced Play Control.
 - Reusing a cleared or expired timer name preserves the replacement. Resetting a timer before deferred removal restarts it and preserves its fire count.
 - SparkEditor now offers **FPS Spawn Point** under GameObject → Environment. It creates a unique name and uses the exact position required by SparkGameFPS.
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "VillageLandmarks.h"
-#include <Spark/ITemplateSceneService.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #include <algorithm>
 #include <cmath>
@@ -126,7 +126,8 @@ namespace Ciderwake
         }
 
       public:
-        void Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session)
+        void Bind(const Spark::ITemplateSceneService& scene, Spark::TemplateSceneSessionId session,
+                  Spark::TemplateSceneBindings* bindings = nullptr)
         {
             m_landmarks.clear();
             m_actors.clear();
@@ -135,7 +136,7 @@ namespace Ciderwake
             {
                 const auto id = scene.FindEntity(session, name);
                 return id != Spark::InvalidTemplateEntity && scene.HasMeshRenderer(session, id) &&
-                       scene.GetTransform(session, id, pose);
+                       (bindings ? bindings->Read(id, pose) : scene.GetTransform(session, id, pose));
             };
             const auto assembly = [&](std::string_view name, const auto& group)
             {

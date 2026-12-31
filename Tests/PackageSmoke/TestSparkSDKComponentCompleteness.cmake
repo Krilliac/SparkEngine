@@ -35,6 +35,7 @@ set(_required_sdk_files
     include/Spark/IWeatherService.h
     include/Spark/ITemplateSceneService.h
     include/Spark/TemplateHud.h
+    include/Spark/TemplateSceneBindings.h
     lib/cmake/SparkEngine/SparkEngineConfig.cmake
     lib/cmake/SparkEngine/SparkEngineConfigVersion.cmake
     lib/cmake/SparkEngine/SparkEngineTargets.cmake

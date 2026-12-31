@@ -49,6 +49,7 @@ struct ID3D11DeviceContext;
 
 namespace SparkEditor
 {
+    class PlayControlPanel;
     struct WorkspacePreset;
 
     /// Destructive document operation waiting for unsaved-change confirmation.
@@ -279,7 +280,11 @@ namespace SparkEditor
         // Simple recovery
         bool HasRecoveryData();
         /** @brief UI-thread request to persist the next healthy document boundary. Owns no World or callback. */
-        void RequestRecoveryCapture() { m_recoveryCaptureRequested = true; }
+        void RequestRecoveryCapture()
+        {
+            m_recoveryCaptureRequested = true;
+            m_playDirty = true;
+        }
 
         // Exit request (set by File > Exit)
         bool IsExitRequested() const { return m_exitRequested; }
@@ -499,6 +504,21 @@ namespace SparkEditor
         /// creation in SetGraphicsDevice() route through it.
         void SwapWorld(std::unique_ptr<::World> newWorld);
         void StopPlayModeForDocumentTransition();
+        PlayControlPanel* ProjectControls();
+        bool IsProjectPlaying();
+        void PlayProject();
+        void StopProject();
+        bool PublishPlayScene(std::string& error);
+        void ReleasePlayScene();
+        void UpdatePlayScene();
+        std::string m_playRoot;
+        std::string m_playSnapshot;
+        std::string m_lastPlayContents;
+        bool m_playSyncFailed = false;
+        bool m_playPublishing = false;
+        bool m_playDirty = false;
+        std::chrono::steady_clock::time_point m_nextPlayHeartbeat{};
+        std::chrono::steady_clock::time_point m_nextPlaySync{};
         bool RequestDocumentTransition(DocumentTransitionAction action);
         bool ExecuteDocumentTransition(DocumentTransitionAction action);
         void ClearPendingProjectTransition();

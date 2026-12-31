@@ -4,6 +4,7 @@
 #include "SwitchyardRelay.h"
 #include <Spark/NativeGraphics.h>
 #include <Spark/SparkSDK.h>
+#include <Spark/TemplateSceneBindings.h>
 
 #include <algorithm>
 #include <array>
@@ -359,6 +360,7 @@ class TopDownStarterModule final : public Spark::IModule
         m_relay = {};
         m_viewAspect = 16.f / 9.f;
         CloseScene();
+        m_bindings = {};
         m_scene = nullptr;
         m_controlsLegendHeld = false;
         m_context = nullptr;
@@ -382,6 +384,10 @@ class TopDownStarterModule final : public Spark::IModule
 
         // Bound simulation work after stalls; invalid frame times above advance nothing.
         deltaTime = std::min(deltaTime, 0.25f);
+        if (m_bindings.Poll())
+        {
+            ApplySceneEdits();
+        }
         constexpr int tourKey = 0x71; // F2
         if (m_scene && m_scene->WasKeyPressed(tourKey))
         {
@@ -917,6 +923,7 @@ class TopDownStarterModule final : public Spark::IModule
             {
                 return false;
             }
+            m_bindings.Begin(*m_scene, m_session);
             if (m_scene->LoadSceneFromCandidates(m_session, &path, 1) && CaptureScene())
             {
                 return true;
@@ -936,9 +943,9 @@ class TopDownStarterModule final : public Spark::IModule
         ResetEntityHandles();
     }
 
-    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform) const
+    bool ReadVisual(Spark::TemplateEntityId entity, Spark::TemplateTransform& transform)
     {
-        return m_scene->HasMeshRenderer(m_session, entity) && m_scene->GetTransform(m_session, entity, transform);
+        return m_scene->HasMeshRenderer(m_session, entity) && m_bindings.Read(entity, transform);
     }
 
     bool CaptureScene()
@@ -947,10 +954,48 @@ class TopDownStarterModule final : public Spark::IModule
         m_playerEntity = m_scene->FindEntity(m_session, "Player");
         m_enemyEntity = m_scene->FindEntity(m_session, "Enemy");
         m_pickupEntity = m_scene->FindEntity(m_session, "Energy Pickup");
+        return ReadGameplayLayout();
+    }
 
+    void ApplySceneEdits()
+    {
+        if (!ReadGameplayLayout())
+        {
+            return;
+        }
+        if (m_bindings.Moved(m_playerEntity))
+        {
+            m_state.playerX = m_playerSpawnPosition.x;
+            m_state.playerZ = m_playerSpawnPosition.z;
+        }
+        if (m_bindings.Turned(m_playerEntity))
+        {
+            m_playerYawDegrees = m_playerSpawnRotation.y;
+        }
+        if (m_bindings.Moved(m_enemyEntity))
+        {
+            m_state.enemyX = m_enemySpawnPosition.x;
+            m_state.enemyZ = m_enemySpawnPosition.z;
+        }
+        if (m_bindings.Turned(m_enemyEntity))
+        {
+            m_enemyYawDegrees = m_enemySpawnRotation.y;
+        }
+        if (m_bindings.Moved(m_cameraEntity))
+        {
+            m_state.cameraHeight = m_cameraSpawnPosition.y;
+            m_cameraPanX = m_court.Active() ? 0.0f : m_cameraSpawnPosition.x - m_playerSpawnPosition.x;
+            m_cameraPanZ = m_court.Active() ? 0.0f : m_cameraSpawnPosition.z - m_playerSpawnPosition.z;
+        }
+        UpdateCameraTracking();
+        m_relay.RefreshLayout(m_pickupPosition.y);
+    }
+
+    bool ReadGameplayLayout()
+    {
         Spark::TemplateTransform camera{}, player{}, enemy{}, pickup{};
         if (!m_scene->HasCamera(m_session, m_cameraEntity) ||
-            !m_scene->GetTransform(m_session, m_cameraEntity, camera) || !IsValidPose(camera) ||
+            !m_bindings.Read(m_cameraEntity, camera) || !IsValidPose(camera) ||
             !ReadVisual(m_playerEntity, player) || !ReadVisual(m_enemyEntity, enemy) ||
             !ReadVisual(m_pickupEntity, pickup))
         {
@@ -958,7 +1003,7 @@ class TopDownStarterModule final : public Spark::IModule
         }
 
         if (!m_court.Bind(*m_scene, m_session, {player.posX, player.posZ}, {enemy.posX, enemy.posZ},
-                          {pickup.posX, pickup.posZ}) ||
+                          {pickup.posX, pickup.posZ}, &m_bindings) ||
             (m_court.Active() && !(camera.posY >= 8.0f && camera.posY <= 30.0f)))
         {
             return false;
@@ -1060,7 +1105,7 @@ class TopDownStarterModule final : public Spark::IModule
             t.posY = m_playerSpawnPosition.y;
             t.posZ = m_state.playerZ;
             t.rotY = m_playerYawDegrees;
-            m_scene->SetTransform(m_session, m_playerEntity, t);
+            m_bindings.Write(m_playerEntity, t);
         }
         if (m_scene->GetTransform(m_session, m_enemyEntity, t))
         {
@@ -1068,7 +1113,7 @@ class TopDownStarterModule final : public Spark::IModule
             t.posY = m_enemySpawnPosition.y;
             t.posZ = m_state.enemyZ;
             t.rotY = m_enemyYawDegrees;
-            m_scene->SetTransform(m_session, m_enemyEntity, t);
+            m_bindings.Write(m_enemyEntity, t);
         }
         if (m_scene->GetTransform(m_session, m_cameraEntity, t))
         {
@@ -1082,7 +1127,7 @@ class TopDownStarterModule final : public Spark::IModule
             {
                 FrameCourt(t);
             }
-            m_scene->SetTransform(m_session, m_cameraEntity, t);
+            m_bindings.Write(m_cameraEntity, t);
         }
         const float charge = m_court.Active() && m_state.pickupCollected ? 0.15f : 0.05f;
         const float lock = m_court.Active() && CanHitEnemy() ? 0.27f : 0.08f;
@@ -1092,7 +1137,7 @@ class TopDownStarterModule final : public Spark::IModule
         {
             t.posY = m_pickupPosition.y + 0.15f * std::sin(m_pickupTime * 2.5f);
             t.rotY = std::fmod(m_pickupTime * 70.0f, 360.0f);
-            m_scene->SetTransform(m_session, m_pickupEntity, t);
+            m_bindings.Write(m_pickupEntity, t);
         }
 
         if (m_relay.Active())
@@ -1332,6 +1377,7 @@ class TopDownStarterModule final : public Spark::IModule
     float m_viewAspect = 16.f / 9.f;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
+    Spark::TemplateSceneBindings m_bindings;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
     TopDownStarterState m_state;
     Switchyard::Court m_court;
