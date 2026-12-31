@@ -1,0 +1,307 @@
+#ifndef shipTempestIncluded
+#define shipTempestIncluded
+
+// Metres in the moving frame of the ship. Bow +Z, starboard +X.
+struct shipSurface
+{
+    float distance;
+    float3 normal;
+    float material;
+    float3 local;
+};
+
+float shipGrain(float2 cell)
+{
+    float3 v = frac(cell.xyx * float3(0.1031, 0.1030, 0.0973));
+    v += dot(v, v.yzx + 33.33);
+    return frac((v.x + v.y) * v.z);
+}
+
+float3 shipInverse(float3 rd)
+{
+    return (2 * step(0, rd) - 1) / max(1e-7, abs(rd));
+}
+
+float2 shipBounds(float3 origin, float3 inv, float3 extent)
+{
+    float3 a = -origin * inv;
+    float3 b = extent * abs(inv);
+    float3 nearT = a - b;
+    float3 farT = a + b;
+    return float2(max(nearT.x, max(nearT.y, nearT.z)), min(farT.x, min(farT.y, farT.z)));
+}
+
+float3 shipFace(float3 p)
+{
+    float3 q = abs(p);
+    float3 axis = q.x > max(q.y, q.z) ? float3(1,0,0) :
+                  (q.y > q.z ? float3(0,1,0) : float3(0,0,1));
+    return axis * sign(p);
+}
+
+void shipBox(float3 ro, float3 rd, float3 inv, float3 center, float3 extent, float id, inout shipSurface hit)
+{
+    float2 span = shipBounds(ro - center, inv, extent);
+    if (span.x > 0 && span.x <= span.y && span.x < hit.distance)
+    {
+        hit.distance = span.x;
+        hit.local = ro + rd * span.x - center;
+        hit.normal = shipFace(hit.local / extent);
+        hit.material = id;
+    }
+}
+
+// Clip by paired tangent planes along the narrowing ends. Flare increases
+// towards the stem. Use the continuous tangent for wet metal highlights.
+void shipHull(float3 ro, float3 rd, float3 inv, inout shipSurface hit)
+{
+    float2 span = shipBounds(ro, inv, float3(14,7,80));
+    if (span.x > span.y || span.y <= 0)
+        return;
+
+    [loop]
+    for (int j = 0; j < 8; ++j)
+    {
+        bool bow = j < 5;
+        float u = bow ? (j + 1) * 0.2 : (j - 4) / 3.0;
+        float cut = bow ? 13.65 : 4.25;
+        float slope = 2 * cut * u / (bow ? 36.0 : -21.0);
+        float flare = bow ? 0.48 * u : 0.12 * u;
+        float bound = 14 + slope * (bow ? 44 : -59) + cut * u * u - flare * 7;
+        float2 offset = float2(ro.x, -ro.x) + (slope * ro.z - flare * ro.y);
+        float2 rate = float2(rd.x, -rd.x) + (slope * rd.z - flare * rd.y);
+        float2 crossing = (bound - offset) * (step(0, rate) * 2 - 1) / max(abs(rate), 1e-7);
+        span.x = max(span.x, max(rate.x < 0 ? crossing.x : -1e5, rate.y < 0 ? crossing.y : -1e5));
+        span.y = min(span.y, min(rate.x >= 0 ? crossing.x : 1e5, rate.y >= 0 ? crossing.y : 1e5));
+    }
+    if (span.x > 0 && span.x <= span.y)
+    {
+        hit.distance = span.x;
+        float3 p = ro + rd * span.x;
+        float forward = saturate((p.z - 44) / 36);
+        float aft = saturate((-p.z - 59) / 21);
+        hit.normal = normalize(float3(sign(p.x), -0.48 * forward - 0.12 * aft, 0.758 * forward - 0.405 * aft));
+        if (abs(p.z) > 79.998)
+            hit.normal = float3(0, 0, sign(p.z));
+        if (abs(p.y) > 6.998)
+            hit.normal = float3(0, sign(p.y), 0);
+        hit.material = 1;
+        hit.local = p;
+    }
+}
+
+void shipCargo(float3 ro, float3 rd, float3 inv, float t, float3 seaContact, inout shipSurface hit)
+{
+    float2 span = shipBounds(ro - float3(0, 12.2, 10), inv, float3(12.5, 5.2, 56.2));
+    if (span.x <= min(span.y, hit.distance) && span.y > 0)
+    {
+        [loop]
+        for (int j = -4; j <= 4; ++j)
+        {
+            float height = j == 4 ? 2.6 : (abs(j) == 1 || j == -3 ? 5.2 : 3.9);
+            float width = j == 4 ? 7.5 : (j == 3 ? 10.0 : 12.5);
+            shipBox(ro, rd, inv, float3(0, 7 + height, 10 + j * 12.5), float3(width, height, 6.05), 2, hit);
+        }
+    }
+
+    // The outboard box starts on the third tier. Slide to the edge at
+    // constant acceleration, then conserve lateral speed during free fall.
+    if (t >= 34)
+        return;
+    float slide = saturate(t - 27);
+    float air = clamp(t - 28, 0, 1.8);
+    float wash = max(0, t - 29.68);
+    float x = 11.25 + 2.4 * slide * slide + 4.8 * air + 2.1 * (1 - exp(-wash));
+    float y = 16.1 - 4.905 * air * air - sin(wash * 5) * exp(-wash) - 0.31 * wash * wash;
+    float s, c;
+    sincos(air * 1.95 + 0.38 * sin(wash * 3), s, c);
+    float2x2 roll = float2x2(c, -s, s, c);
+    float sink = 0.62 + 1.3 * sin(wash * 5) * exp(-wash) + 0.72 * wash * wash;
+    float3 q = ro - lerp(float3(x, y, 10), seaContact - float3(0, sink, 0), smoothstep(29.57, 29.92, t));
+    q.xy = mul(roll, q.xy);
+    float3 d = float3(mul(roll, rd.xy), rd.z);
+    shipBox(q, d, shipInverse(d), 0, float3(1.25, 1.3, 6.05), 3, hit);
+    if (hit.material == 3)
+        hit.normal.xy = mul(hit.normal.xy, roll);
+}
+
+void shipTopsides(float3 ro, float3 rd, float3 inv, inout shipSurface hit)
+{
+    float2 span = shipBounds(ro - float3(0, 20.5, -58), inv, float3(13, 14, 16));
+    if (span.x <= min(span.y, hit.distance) && span.y > 0)
+    {
+        shipBox(ro, rd, inv, float3(0, 13.1,-56), float3(9.4,6.1,7.4), 4, hit);
+        shipBox(ro, rd, inv, float3(0, 20.7,-55), float3(12.6,1.5,6.4), 5, hit);
+        shipBox(ro, rd, inv, float3(0, 22.35,-55), float3(12.95,0.15,6.8), 6, hit);
+        shipBox(ro, rd, inv, float3(0, 14.6,-67), float3(3.4,7.6,3.3), 7, hit);
+        shipBox(ro, rd, inv, float3(0, 28,-55), float3(0.23,5.5,0.23), 6, hit);
+        shipBox(ro, rd, inv, float3(0, 30,-55), float3(3.3,0.10,0.16), 6, hit);
+        shipBox(ro, rd, inv, float3(0, 26,-55), float3(4.7,0.12,0.22), 6, hit);
+        shipBox(ro, rd, inv, float3(0, 33.75,-55), float3(0.31,0.25,0.31), 8, hit);
+        shipBox(ro, rd, inv, float3(4,23.35,-52), float3(0.9,0.85,0.9), 4, hit);
+        shipBox(ro, rd, inv, float3(-4,23.35,-52), float3(0.9,0.85,0.9), 4, hit);
+    }
+    shipBox(ro, rd, inv, float3(0,11.5,73), float3(0.15,4.5,0.15), 6, hit);
+    shipBox(ro, rd, inv, float3(0,16.2,73), float3(0.25,0.2,0.25), 8, hit);
+    shipBox(ro, rd, inv, float3(0,8.1,68), float3(3.2,1.1,1.9), 6, hit);
+
+    [unroll]
+    for (int side = -1; side <= 1; side += 2)
+    {
+        float3 base = float3(side * 13.7, 7.55, -7.5);
+        shipBox(ro, rd, inv, base + float3(0,0.55,0), float3(0.065,0.065,52.5), 6, hit);
+        shipBox(ro, rd, inv, base, float3(0.05,0.04,52.5), 6, hit);
+        float along = ro.z + rd.z * ((base.x - ro.x) * inv.x);
+        float post = clamp(round(along / 3), -20, 15);
+        shipBox(ro, rd, inv, float3(base.x,7.55,3 * post), float3(0.065,0.55,0.065), 6, hit);
+        float lamp = clamp(round(along / 12), -5, 3);
+        shipBox(ro, rd, inv, float3(base.x,8.27,12 * lamp), float3(0.16,0.15,0.24), 9, hit);
+        shipBox(ro, rd, inv, float3(side * 12.5,22.7,-49), float3(0.29,0.2,0.29), 10, hit);
+    }
+}
+
+float3 shipPaint(float3 p, float3 n)
+{
+    if (n.y > 0.9)
+    {
+        float seam = step(0.97, frac(p.z * 0.4));
+        float safety = 1 - smoothstep(0.06, 0.10, abs(abs(p.x) - 12.9));
+        return lerp(float3(0.11, 0.15, 0.16) * (1 - seam * 0.5), float3(0.76, 0.47, 0.15), safety);
+    }
+
+    float2 uv = float2(abs(n.z) > 0.9 ? p.x : p.z, p.y);
+    float3 steel = lerp(float3(0.32,0.044,0.025), float3(0.052,0.116,0.154), step(0.65, p.y));
+    float2 plate = uv / float2(5, 1.45);
+    float2 joint = abs(frac(plate + 0.5) - 0.5);
+    steel *= (0.82 + 0.28 * shipGrain(floor(plate))) * (0.65 + 0.35 * step(0.028, min(joint.x * 3, joint.y)));
+    float streak = shipGrain(float2(floor(uv.x * 6), 13));
+    float rust = saturate(3 * streak - 2.1) * saturate((uv.y + 6 * streak - 6.3) * 0.25);
+    steel = lerp(steel, float3(0.32, 0.106, 0.043), rust);
+    if (abs(uv.y - 5.97) < 0.13 || abs(uv.y - 6.83) < 0.12)
+        steel = float3(0.78, 0.59, 0.26);
+
+    // Painted twin chevrons near the bow, draft graduations, and hawse pipe.
+    float motif = abs(uv.x - 55 + abs(uv.y - 3.68) * 1.2);
+    if (abs(uv.y - 3.68) < 1.65 && (motif < 0.57 || abs(motif - 1.75) < 0.27))
+        steel = float3(0.84,0.87,0.80);
+    float ticks = min(abs(uv.x - 63), abs(uv.x + 66));
+    if (ticks < 0.27 + 0.19 * step(0.5, frac(uv.y)) && frac(uv.y * 2) < 0.23 && uv.y < 4)
+        steel = float3(0.89,0.87,0.74);
+    float hole = length((uv - float2(71,4.4)) * float2(0.73,1));
+    if (hole < 0.8)
+        steel = hole < 0.6 ? float3(0.006,0.008,0.009) : float3(0.35,0.31,0.26);
+    return steel;
+}
+
+float3 shipContainer(shipSurface hit, float3 p)
+{
+    bool loose = hit.material == 3;
+    float3 box = float3(1.25, 1.30, 6.05);
+    float3 n = loose ? shipFace(hit.local / box) : hit.normal;
+    float3 grid = (p - float3(0,7,0) - n * 0.005) / (box * 2);
+    float3 q = loose ? hit.local : float3((frac(grid.xy) - 0.5) * box.xy * 2, hit.local.z);
+    float3 cell = floor(grid);
+    float id = shipGrain(float2(cell.x + cell.y * 17, floor((p.z - 3.75) / 12.5)));
+    float3 paint = id < 0.19 ? float3(0.68,0.34,0.045) : id < 0.38 ? float3(0.072,0.24,0.22) :
+                   id < 0.58 ? float3(0.50,0.081,0.042) : id < 0.83 ? float3(0.07,0.18,0.35) :
+                   float3(0.57,0.58,0.52);
+    if (loose)
+        paint = float3(0.93,0.13,0.028);
+
+    bool endCap = abs(n.z) > 0.5;
+    float2 uv = float2(endCap ? q.x : q.z, abs(n.y) > 0.5 ? q.x : q.y);
+    float2 border = float2(endCap ? 1.25 : 6.05, abs(n.y) > 0.5 ? 1.25 : 1.3) - abs(uv);
+    float edge = min(border.x, border.y);
+    float rib = sin(uv.x * 17.14);
+    paint *= 0.82 + 0.18 * clamp(2.4 * rib, -1, 1);
+    paint *= 0.76 + 0.28 * shipGrain(floor(uv * float2(8,1.2)));
+    if (edge < 0.13)
+        paint *= edge < 0.053 ? 0.14 : 1.52;
+    else if (endCap)
+    {
+        float latch = min(abs(abs(uv.x) - 0.83), abs(abs(uv.x) - 0.32));
+        if (latch < 0.042)
+            paint = float3(0.43,0.46,0.45);
+        if (abs(uv.x) < 0.038)
+            paint *= 0.15;
+    }
+    else if (abs(n.y) < 0.5)
+    {
+        float emblem = abs(uv.x + 0.38 * uv.y + 2.8);
+        if ((emblem < 0.34 || abs(emblem - 0.76) < 0.16) && abs(uv.y) < 0.68)
+            paint = float3(0.87,0.88,0.78) * (0.88 + rib * 0.12);
+        if (uv.x > 4.05 && uv.x < 5.62 && uv.y > 0.43 && uv.y < 0.92 && frac(uv.y * 6) < 0.62)
+            paint = float3(0.79,0.82,0.78);
+    }
+    return paint;
+}
+
+float ShipHit(float3 ro, float3 rd, float t, float flash, float3 seaContact, out float3 color)
+{
+    color = 0;
+    float3 inv = shipInverse(rd);
+    float2 span = shipBounds(ro - float3(6.5,13,0), inv, float3(20.6,21.1,80.1));
+    [branch]
+    if (span.x > span.y || span.y < 0)
+        return 1e5;
+
+    shipSurface hit;
+    hit.distance = 1e5;
+    hit.normal = 0;
+    hit.material = 0;
+    hit.local = 0;
+    shipHull(ro, rd, inv, hit);
+    shipCargo(ro, rd, inv, t, seaContact, hit);
+    shipTopsides(ro, rd, inv, hit);
+    [branch]
+    if (hit.material == 0)
+        return 1e5;
+
+    float3 p = ro + rd * hit.distance;
+    float3 n = hit.normal;
+    float3 paint = float3(0.47,0.52,0.54);
+    float3 emit = 0;
+    float3 amber = float3(1,0.53,0.19);
+    [branch]
+    if (hit.material == 1)
+        paint = shipPaint(p, n);
+    else if (hit.material <= 3)
+        paint = shipContainer(hit, p);
+    else if (hit.material <= 5 && abs(n.y) < 0.5)
+    {
+        bool wheelhouse = hit.material == 5;
+        float2 pane = float2(abs(n.z) > 0.5 ? p.x : p.z, p.y - 7);
+        pane /= wheelhouse ? float2(1.52,3.05) : float2(2.1,3.05);
+        float2 window = abs(frac(pane) - 0.5);
+        if (window.y > 0.438)
+            paint *= 0.39;
+        if (all(window < (wheelhouse ? float2(0.437,0.28) : float2(0.22,0.16))))
+        {
+            float light = shipGrain(floor(pane));
+            paint = float3(0.017,0.052,0.086);
+            if (light > (wheelhouse ? 0.14 : 0.63))
+                emit = lerp(amber, float3(0.6,0.93,1), step(0.84,light)) * (0.47 + light * 1.53);
+        }
+    }
+    else if (hit.material == 7)
+        paint = p.y > 20 ? float3(0.026,0.034,0.043) : float3(0.56,0.084,0.036);
+    else if (hit.material == 8)
+        emit = p.z > 0 ? float3(5,5,4.6) : float3(8,0.09,0.025) * (0.13 + 0.87 * step(0.6, frac(t * 0.74)));
+    else if (hit.material == 9)
+        emit = amber * 8;
+    else if (hit.material == 10)
+        emit = p.x > 0 ? float3(0.05,6,1.1) : float3(7,0.025,0.015);
+
+    float3 moon = normalize(float3(-0.4,0.6,0.55));
+    float3 sky = float3(0.092,0.148,0.233) * (1 + 0.55 * n.y);
+    float3 direct = float3(0.36,0.51,0.69) * saturate(dot(n,moon));
+    float3 lightning = flash * float3(1.7,2.1,2.5) * (0.55 + 0.45 * n.y);
+    float3 lampDelta = float3(abs(p.x) - 13.7, p.y - 8.27, p.z - 12 * clamp(round(p.z / 12), -5, 3));
+    float3 localLight = amber * 3.5 / (1 + dot(lampDelta,lampDelta));
+    float wet = pow(saturate(dot(reflect(rd,n),moon)), 52);
+    float rim = pow(1 - saturate(dot(-rd,n)), 4) * 0.24;
+    color = emit + paint * (sky + direct + lightning + localLight) + (wet + rim) * (sky + lightning * 0.4);
+    return hit.distance;
+}
+
+#endif
