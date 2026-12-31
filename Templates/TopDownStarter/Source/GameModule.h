@@ -284,8 +284,7 @@ class TopDownStarterModule final : public Spark::IModule
             {
                 m_relay.Bind(*m_scene, m_session, m_playerEntity, m_enemyEntity, m_pickupEntity, m_cameraEntity);
                 const Spark::NativeGraphics window(*context->GetGraphics());
-                m_relay.Resize(static_cast<float>(window.GetWindowWidth()),
-                               static_cast<float>(window.GetWindowHeight()));
+                ResizeRelay(static_cast<float>(window.GetWindowWidth()), static_cast<float>(window.GetWindowHeight()));
             }
             m_hudEntity = m_scene->CreateHudSprite(m_session, "TopDown Status HUD", "Assets/top_down_runtime_sheet.png",
                                                    Spark::MakeTemplateSheetCell(0, 2), {1.0f, 1.0f, 1.0f, 1.0f});
@@ -297,13 +296,13 @@ class TopDownStarterModule final : public Spark::IModule
                                          Spark::MakeTemplateSheetCell(2, 1), {1.0f, 1.0f, 1.0f, 1.0f});
         }
         SyncRuntimeState();
-        if (m_scene && context->GetGraphics())
+        if (m_scene && (context->GetGraphics() || context->GetAudio()))
         {
             const auto& stage = ActiveShowcase();
             const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
             const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
             std::error_code ec;
-            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            if (!root.empty() && context->GetGraphics() && std::filesystem::is_regular_file(root / stage.badge, ec))
             {
                 m_badge =
                     m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
@@ -313,11 +312,24 @@ class TopDownStarterModule final : public Spark::IModule
                     m_scene->SetEntityVisible(m_session, m_badge, false);
                 }
             }
-            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            if (!root.empty() && context->GetAudio())
             {
-                const auto file = (root / stage.cue).generic_u8string();
-                m_cueLoaded =
-                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+                const auto load = [&](std::string_view name, std::string_view asset)
+                {
+                    const auto path = root / asset;
+                    if (!std::filesystem::is_regular_file(path, ec))
+                    {
+                        return false;
+                    }
+                    const auto file = path.generic_u8string();
+                    return m_scene->LoadSoundCue(name, {reinterpret_cast<const char*>(file.data()), file.size()});
+                };
+                m_cueLoaded = load(stage.cue, stage.cue);
+                if (m_court.Active())
+                {
+                    m_pulseLoaded = load(kPulse, "Assets/Audio/Showcase/pulse.wav");
+                    m_impactLoaded = load(kImpact, "Assets/Audio/Showcase/impact.wav");
+                }
             }
         }
         return true;
@@ -329,12 +341,23 @@ class TopDownStarterModule final : public Spark::IModule
         {
             m_scene->UnloadSoundCue(ActiveShowcase().cue);
         }
+        if (m_scene && m_pulseLoaded)
+        {
+            m_scene->UnloadSoundCue(kPulse);
+        }
+        if (m_scene && m_impactLoaded)
+        {
+            m_scene->UnloadSoundCue(kImpact);
+        }
         m_cueLoaded = false;
+        m_pulseLoaded = false;
+        m_impactLoaded = false;
         m_showcaseProps = kNoShowcaseProps;
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
         m_badge = Spark::InvalidTemplateEntity;
         m_relay = {};
+        m_viewAspect = 16.f / 9.f;
         CloseScene();
         m_scene = nullptr;
         m_controlsLegendHeld = false;
@@ -364,12 +387,22 @@ class TopDownStarterModule final : public Spark::IModule
         {
             CycleShowcaseView();
         }
-        if (GetShowcaseView())
+        if (const auto* view = GetShowcaseView())
         {
             m_viewSeconds += deltaTime;
+            if (m_scene && m_court.Active() && m_scene->IsSessionActive(m_session))
+            {
+                // Keep each pedestal fixed while the featured drone or cell comes to life.
+                auto subject = view->props.back().pose;
+                const bool drone = m_showcaseView == 2;
+                subject.posY += .12f * (1.f - std::cos(3.4f * m_viewSeconds));
+                subject.rotY += drone ? 24.f * std::sin(1.7f * m_viewSeconds) : std::fmod(70.f * m_viewSeconds, 360.f);
+                m_scene->SetTransform(m_session, m_showcaseProps.back(), subject);
+            }
             return;
         }
 
+        m_openingRemaining = std::max(0.f, m_openingRemaining - deltaTime);
         m_relay.Advance(deltaTime);
         m_enemyAttackCooldown = std::max(0.0f, m_enemyAttackCooldown - deltaTime);
         m_dashCooldown = std::max(0.0f, m_dashCooldown - deltaTime);
@@ -411,6 +444,10 @@ class TopDownStarterModule final : public Spark::IModule
                 m_state.playerHealth = std::max(0.0f, m_state.playerHealth - kEnemyDamage);
                 m_enemyAttackCooldown = kEnemyAttackInterval;
                 m_playerHitFlashRemaining = kHitFlashSeconds;
+                if (m_impactLoaded)
+                {
+                    m_scene->PlaySoundEffect(kImpact, .68f, .76f);
+                }
                 if (m_state.playerHealth == 0.0f)
                 {
                     m_state.playerDefeated = true;
@@ -465,7 +502,7 @@ class TopDownStarterModule final : public Spark::IModule
             m_scene->ResizeViewport(m_session, width, height);
             if (m_relay.Active() && m_scene->IsSessionActive(m_session))
             {
-                m_relay.Resize(static_cast<float>(width), static_cast<float>(height));
+                ResizeRelay(static_cast<float>(width), static_cast<float>(height));
                 SyncRuntimeState();
             }
         }
@@ -539,6 +576,10 @@ class TopDownStarterModule final : public Spark::IModule
         m_state.playerHealth = std::min(100.0f, m_state.playerHealth + 25.0f);
         m_playerHitFlashRemaining = 0.0f;
         m_score += 25;
+        if (m_pulseLoaded)
+        {
+            m_scene->PlaySoundEffect(kPulse, .55f, 1.32f);
+        }
         return true;
     }
 
@@ -578,6 +619,10 @@ class TopDownStarterModule final : public Spark::IModule
             m_relay.Dash(origin, Pilot());
         }
         m_dashCooldown = kDashCooldownSeconds;
+        if (m_pulseLoaded)
+        {
+            m_scene->PlaySoundEffect(kPulse, .38f, .91f);
+        }
         UpdateCameraTracking();
         return true;
     }
@@ -605,6 +650,10 @@ class TopDownStarterModule final : public Spark::IModule
         }
         m_state.enemyHealth = std::max(0.0f, m_state.enemyHealth - (m_state.pickupCollected ? 30.0f : 20.0f));
         m_enemyHitFlashRemaining = kHitFlashSeconds;
+        if (m_impactLoaded)
+        {
+            m_scene->PlaySoundEffect(kImpact, .56f, m_state.pickupCollected ? 1.22f : 1.f);
+        }
         if (m_state.enemyHealth == 0.0f)
         {
             m_state.enemyDefeated = true;
@@ -635,6 +684,7 @@ class TopDownStarterModule final : public Spark::IModule
         m_playerHitFlashRemaining = 0.0f;
         m_enemyHitFlashRemaining = 0.0f;
         m_pickupTime = 0.0f;
+        m_openingRemaining = kOpeningSeconds;
         m_relay.Reset();
         UpdateCameraTracking();
         SyncRuntimeState();
@@ -752,6 +802,9 @@ class TopDownStarterModule final : public Spark::IModule
     static constexpr float kHitFlashSeconds = 0.18f;
     static constexpr float kDashDistance = 2.0f;
     static constexpr float kDashCooldownSeconds = 1.5f;
+    static constexpr float kOpeningSeconds = 2.6f;
+    static constexpr std::string_view kPulse = "switchyard.pulse";
+    static constexpr std::string_view kImpact = "switchyard.impact";
 
     static void NormalizeAxes(float& xAxis, float& zAxis)
     {
@@ -945,6 +998,54 @@ class TopDownStarterModule final : public Spark::IModule
         m_scene->SetEntityVisible(m_session, m_pickupEntity, visible && !m_state.pickupCollected);
     }
 
+    void ResizeRelay(float width, float height)
+    {
+        if (width > 0.f && height > 0.f)
+        {
+            m_viewAspect = width / height;
+            m_relay.Resize(width, height);
+        }
+    }
+
+    // Orbit the tactical sightline's ground target. The relay projects its cards
+    // after this camera update, so the opening move leaves the HUD anchored.
+    void FrameCourt(Spark::TemplateTransform& eye) const
+    {
+        if (eye.rotX < 45.f || eye.rotX > 85.f)
+        {
+            return;
+        }
+        // With the 58-degree vertical lens, a quarter-height pan can already
+        // exceed the portrait frame at rest. Limit only its rendered displacement.
+        const float lateralScale = std::min(1.f, m_viewAspect / .62f);
+        eye.posX -= m_cameraPanX * (1.f - lateralScale);
+
+        // Yaw couples both pan axes. Ease back to the tactical angle as the
+        // player pans toward an edge, retaining the full opening on wide screens.
+        const float pan = std::max(std::abs(m_cameraPanX), std::abs(m_cameraPanZ)) / (eye.posY * .25f);
+        const float room = std::min(1.f, m_viewAspect) * std::max(0.f, 1.f - pan);
+        const float time = m_openingRemaining / kOpeningSeconds;
+        const float sweep = time * time * room * room * (3.f - 2.f * room);
+        const float dash = std::max(0.f, 1.f - (kDashCooldownSeconds - m_dashCooldown) / .32f);
+        const float hit = (m_playerHitFlashRemaining - .55f * m_enemyHitFlashRemaining) / kHitFlashSeconds;
+        if (sweep == 0.f && dash == 0.f && hit == 0.f)
+        {
+            return;
+        }
+
+        const float yaw = eye.rotY / kRadiansToDegrees;
+        const float reach = eye.posY / std::tan(eye.rotX / kRadiansToDegrees);
+        const float focusX = eye.posX + reach * std::sin(yaw);
+        const float focusZ = eye.posZ + reach * std::cos(yaw);
+
+        eye.rotY -= 18.f * sweep;
+        eye.rotX -= 13.f * sweep;
+        eye.posY = std::max(8.f, eye.posY * (1.f - .27f * sweep + .045f * dash * dash + .018f * hit));
+        const float radius = eye.posY / std::tan(eye.rotX / kRadiansToDegrees);
+        eye.posX = focusX - radius * std::sin(eye.rotY / kRadiansToDegrees);
+        eye.posZ = focusZ - radius * std::cos(eye.rotY / kRadiansToDegrees);
+    }
+
     void SyncRuntimeState()
     {
         if (!m_scene)
@@ -977,6 +1078,10 @@ class TopDownStarterModule final : public Spark::IModule
             t.rotX = m_cameraPitchDegrees;
             t.rotY = m_cameraYawDegrees;
             t.rotZ = 0.0f;
+            if (m_relay.Active() && !GetShowcaseView())
+            {
+                FrameCourt(t);
+            }
             m_scene->SetTransform(m_session, m_cameraEntity, t);
         }
         const float charge = m_court.Active() && m_state.pickupCollected ? 0.15f : 0.05f;
@@ -1221,6 +1326,10 @@ class TopDownStarterModule final : public Spark::IModule
     float m_viewSeconds = 0.0f;
     ShowcasePropIds m_showcaseProps = kNoShowcaseProps;
     bool m_cueLoaded = false;
+    bool m_pulseLoaded = false;
+    bool m_impactLoaded = false;
+    float m_openingRemaining = 0.f;
+    float m_viewAspect = 16.f / 9.f;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;

@@ -283,6 +283,16 @@ class PlatformerKitModule final : public Spark::IModule
                 m_cloudrail.Bind(*m_scene, m_session, m_playerEntity, m_cameraEntity, m_hudEntity);
                 if (m_cloudrail.Active())
                 {
+                    constexpr std::array<std::string_view, 2> names{"Windpost West Balloon", "Windpost East Balloon"};
+                    for (std::size_t i = 0; i < names.size(); ++i)
+                    {
+                        auto& balloon = m_balloons[i];
+                        const auto id = m_scene->FindEntity(m_session, names[i]);
+                        if (id != Spark::InvalidTemplateEntity && ReadVisual(id, balloon.anchor))
+                        {
+                            balloon.id = id;
+                        }
+                    }
                     const Spark::NativeGraphics graphics(*context->GetGraphics());
                     if (graphics.GetWindowWidth() && graphics.GetWindowHeight())
                     {
@@ -293,13 +303,13 @@ class PlatformerKitModule final : public Spark::IModule
             }
         }
         SyncRuntimeState();
-        if (m_scene && context->GetGraphics())
+        if (m_scene && (context->GetGraphics() || context->GetAudio()))
         {
             const auto& stage = GetShowcase();
             const auto utf8 = m_scene->GetProjectRootUtf8(m_session);
             const std::filesystem::path root(std::u8string(utf8.begin(), utf8.end()));
             std::error_code ec;
-            if (!root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
+            if (context->GetGraphics() && !root.empty() && std::filesystem::is_regular_file(root / stage.badge, ec))
             {
                 m_badge =
                     m_scene->CreateHudSprite(m_session, "Showcase Badge", stage.badge, {0, 0, 1, 1}, {1, 1, 1, 1});
@@ -309,11 +319,21 @@ class PlatformerKitModule final : public Spark::IModule
                     m_scene->SetEntityVisible(m_session, m_badge, false);
                 }
             }
-            if (!root.empty() && context->GetAudio() && std::filesystem::is_regular_file(root / stage.cue, ec))
+            if (!root.empty() && context->GetAudio())
             {
-                const auto file = (root / stage.cue).generic_u8string();
-                m_cueLoaded =
-                    m_scene->LoadSoundCue(stage.cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+                const auto load = [&](std::string_view cue)
+                {
+                    const auto path = root / cue;
+                    if (!std::filesystem::is_regular_file(path, ec))
+                    {
+                        return false;
+                    }
+                    const auto file = path.generic_u8string();
+                    return m_scene->LoadSoundCue(cue, {reinterpret_cast<const char*>(file.data()), file.size()});
+                };
+                m_cueLoaded = load(stage.cue);
+                m_jumpLoaded = load(kJumpCue);
+                m_landLoaded = load(kLandCue);
             }
         }
         return true;
@@ -325,12 +345,23 @@ class PlatformerKitModule final : public Spark::IModule
         {
             m_scene->UnloadSoundCue(GetShowcase().cue);
         }
+        if (m_scene && m_jumpLoaded)
+        {
+            m_scene->UnloadSoundCue(kJumpCue);
+        }
+        if (m_scene && m_landLoaded)
+        {
+            m_scene->UnloadSoundCue(kLandCue);
+        }
+        m_jumpLoaded = false;
+        m_landLoaded = false;
         m_cueLoaded = false;
         m_showcaseProps = kNoShowcaseProps;
         m_showcaseView = 0;
         m_viewSeconds = 0.0f;
         m_badge = Spark::InvalidTemplateEntity;
         m_cloudrail = {};
+        m_balloons = {};
         CloseScene();
         m_scene = nullptr;
         m_sprintInput = false;
@@ -460,6 +491,10 @@ class PlatformerKitModule final : public Spark::IModule
         m_state.grounded = false;
         m_coyoteRemaining = 0.0f;
         m_state.velocityY = kJumpVelocity;
+        if (m_scene && m_jumpLoaded && !GetShowcaseView())
+        {
+            m_scene->PlaySoundEffect(kJumpCue, 0.55f, m_state.jumpsUsed == 2 ? 1.19f : 1.0f);
+        }
         return true;
     }
 
@@ -531,6 +566,8 @@ class PlatformerKitModule final : public Spark::IModule
         m_state = {};
         m_state.x = m_playerSpawn.x;
         m_state.y = m_playerSpawn.y;
+        m_followY = m_state.y;
+        m_sprintPullback = 0.0f;
         m_state.grounded = IsStandingOnSurface();
         m_coyoteRemaining = m_state.grounded ? kCoyoteSeconds : 0.0f;
         m_collected.fill(false);
@@ -612,6 +649,8 @@ class PlatformerKitModule final : public Spark::IModule
         Spark::Vec3 halfExtents{};
     };
 
+    static constexpr std::string_view kJumpCue = "Assets/Audio/Showcase/jump.wav";
+    static constexpr std::string_view kLandCue = "Assets/Audio/Showcase/land.wav";
     static constexpr float kFixedStep = 1.0f / 120.0f;
     static constexpr float kMaxFrameTime = 0.25f;
     static constexpr float kMoveSpeed = 8.0f;
@@ -852,6 +891,13 @@ class PlatformerKitModule final : public Spark::IModule
             }
             if (std::isfinite(landingY))
             {
+                // Ignore the tiny spawn drop and repeated contacts on the same ledge.
+                const bool landed = !m_state.grounded && (m_state.jumpsUsed > 0 || m_state.velocityY < -3.0f);
+                if (landed && m_scene && m_landLoaded)
+                {
+                    const float impact = std::clamp(-m_state.velocityY / kJumpVelocity, 0.0f, 1.0f);
+                    m_scene->PlaySoundEffect(kLandCue, 0.20f + 0.46f * impact, 1.13f - 0.22f * impact);
+                }
                 m_state.y = landingY;
                 m_state.velocityY = 0.0f;
                 m_state.grounded = true;
@@ -875,6 +921,15 @@ class PlatformerKitModule final : public Spark::IModule
             Jump();
         }
         m_jumpBuffer = std::max(0.0f, m_jumpBuffer - deltaTime);
+
+        // Integrate the tracking rig at the physics rate. Extra draws and resizes never advance it.
+        if (m_cloudrail.Active())
+        {
+            const float follow = std::lerp(m_followY, m_state.y, 1.0f - std::exp(-10.0f * deltaTime));
+            m_followY = std::clamp(follow, m_state.y - 0.8f, m_state.y + 0.55f);
+            m_sprintPullback =
+                std::lerp(m_sprintPullback, m_state.sprinting ? 1.0f : 0.0f, 1.0f - std::exp(-5.0f * deltaTime));
+        }
     }
 
     void ProcessTriggers()
@@ -981,6 +1036,28 @@ class PlatformerKitModule final : public Spark::IModule
         }
     }
 
+    void AnimateBalloons()
+    {
+        // Common prevailing wind, with a delayed response at the far end of the route.
+        for (std::size_t i = 0; i < m_balloons.size(); ++i)
+        {
+            const auto& balloon = m_balloons[i];
+            if (balloon.id == Spark::InvalidTemplateEntity)
+            {
+                continue;
+            }
+            auto pose = balloon.anchor;
+            if (m_cloudrail.Active())
+            {
+                const float time = m_state.elapsedSeconds - 2.4f * static_cast<float>(i);
+                pose.posX += 1.15f * std::sin(time * 0.63f);
+                pose.posY += 0.43f * std::sin(time * 1.31f);
+                pose.rotZ += 4.5f * std::cos(time * 0.63f);
+            }
+            m_scene->SetTransform(m_session, balloon.id, pose);
+        }
+    }
+
     void AnimateBoots()
     {
         if (m_bootEntities.front() == Spark::InvalidTemplateEntity)
@@ -1064,6 +1141,15 @@ class PlatformerKitModule final : public Spark::IModule
             t.posX = m_state.x + lead;
             t.posY = m_state.y + m_cameraOffset.y;
             t.posZ = m_playerDepth + m_cameraOffset.z;
+            if (m_cloudrail.Active())
+            {
+                // Start close on Pip, then reveal the viaduct. Ease out to the authored lens position.
+                const float remaining = std::max(0.0f, 1.0f - m_state.elapsedSeconds / 1.65f);
+                const float close = remaining * remaining * remaining;
+                t.posX -= 0.48f * lead * close;
+                t.posY = m_followY + m_cameraOffset.y - 0.82f * close;
+                t.posZ += 2.65f * close - 0.95f * m_sprintPullback;
+            }
             m_scene->SetTransform(m_session, m_cameraEntity, t);
         }
 
@@ -1084,6 +1170,11 @@ class PlatformerKitModule final : public Spark::IModule
                             m_state.checkpointActive,
                             m_state.finished,
                             LandingBelow()});
+        if (equipped)
+        {
+            // Also restore the authored poses if the rig retired during Update.
+            AnimateBalloons();
+        }
         if (equipped && !m_cloudrail.Active())
         {
             for (auto boot : m_bootEntities)
@@ -1140,6 +1231,8 @@ class PlatformerKitModule final : public Spark::IModule
     {
         m_state.x = m_state.checkpointActive ? m_state.checkpointX : m_playerSpawn.x;
         m_state.y = m_state.checkpointActive ? m_state.checkpointY : m_playerSpawn.y;
+        m_followY = m_state.y;
+        m_sprintPullback = 0.0f;
         m_state.velocityX = 0.0f;
         m_state.velocityY = 0.0f;
         m_state.grounded = std::abs(m_state.y - HighestSupportAt(m_state.x, m_state.y)) <= 0.02f;
@@ -1217,6 +1310,8 @@ class PlatformerKitModule final : public Spark::IModule
     float m_viewSeconds = 0.0f;
     ShowcasePropIds m_showcaseProps = kNoShowcaseProps;
     bool m_cueLoaded = false;
+    bool m_jumpLoaded = false;
+    bool m_landLoaded = false;
     Spark::TemplateEntityId m_badge = Spark::InvalidTemplateEntity;
     Spark::ITemplateSceneService* m_scene = nullptr;
     Spark::TemplateSceneSessionId m_session = Spark::InvalidTemplateSceneSession;
@@ -1238,8 +1333,16 @@ class PlatformerKitModule final : public Spark::IModule
     float m_fixedAccumulator = 0.0f;
     float m_coyoteRemaining = kCoyoteSeconds;
     float m_jumpBuffer = 0.0f;
+    struct Balloon
+    {
+        Spark::TemplateEntityId id = Spark::InvalidTemplateEntity;
+        Spark::TemplateTransform anchor{};
+    };
+    std::array<Balloon, 2> m_balloons{};
     Windpost::Cloudrail m_cloudrail;
     float m_viewAspect = 16.0f / 9.0f;
+    float m_followY = 0.0f;
+    float m_sprintPullback = 0.0f;
     bool m_sprintInput = false;
     bool m_controlsLegendHeld = false;
     bool m_controlsLegendVisible = true;

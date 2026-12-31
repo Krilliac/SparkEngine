@@ -416,6 +416,18 @@
       "kind": "RGBA camera instrument atlas",
       "origin": "SparkEngine Switchyard Relay, Art/Blender/StarterTemplates/TopDownStarter/Relay/relay_atlas.py",
       "sha256": "ced2569b66e3ba28ba3de11895cfe748acba58ea014775dd1f35838fdd0644bd"
+    },
+    {
+      "path": "Audio/Showcase/pulse.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "33ecd81f9061c6a591972fd94b545bf3c560865324aa3e99386b652b79e8cccb"
+    },
+    {
+      "path": "Audio/Showcase/impact.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "8fe59dabc02258f63e1b8e65742dcea55f36bffddebdb0ee1b8e423411e49256"
     }
   ],
   "enginePrimitives": [],

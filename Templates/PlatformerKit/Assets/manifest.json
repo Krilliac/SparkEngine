@@ -500,6 +500,18 @@
       "kind": "triangulated Wavefront OBJ model",
       "origin": "SparkEngine original Cloudrail. Blender 5.2.1 LTS, ArtSource/author_windpost.py",
       "sha256": "ee289a1878fe63fecd1bc478a0a30eb7813a72a92b2a8e0ab72ec38129c65b0f"
+    },
+    {
+      "path": "Audio/Showcase/jump.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "b498658be635b44a172443c25f6a983a6f4e23be00ae736e6926b598ecef75ad"
+    },
+    {
+      "path": "Audio/Showcase/land.wav",
+      "kind": "Mono PCM gameplay effect, 48 kHz",
+      "origin": "SparkEngine original Foley, tools/audio/starter_foley.py",
+      "sha256": "289f856e735a327838b1463036be0ef8d9980b56ff7ccbc16dec0a4d501751cf"
     }
   ],
   "enginePrimitives": [],

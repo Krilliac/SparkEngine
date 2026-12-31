@@ -4,6 +4,10 @@ Run the Windpost Reach mail route as Pip, a red panda courier. Follow the gold a
 collect three sun medals and reach the matching crest on the gate. The lantern on the second ledge
 marks the checkpoint. The wooded islands and balloons sit behind the playable lane.
 
+The opening view pulls back as the balloons drift above the route. Sprint to widen the view.
+Listen for the higher spring sound on a double jump and the paired heel taps on landing.
+The optional one-shot sounds live in `Assets/Audio/Showcase`. Live audio requires Windows.
+
 The installed-SDK module exposes deterministic movement physics, jump/double-jump, three collectibles, hazard/lives,
 checkpoint, finish, and restart behavior through public accessors. Its shared runtime bridge loads the authored scene and
 adds a sheet-backed status HUD while keeping the same headless rules for tests.

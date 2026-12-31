@@ -1,5 +1,6 @@
 /** @file TestWave20Switchyard.cpp @brief Relay in real TopDownStarter sessions, no display or device required. */
 #include "TestFramework.h"
+#include "Audio/AudioEngine.h"
 #include "Core/EngineContext.h"
 #include "Engine/ECS/Components.h"
 #include "Graphics/GraphicsEngine.h"
@@ -194,8 +195,17 @@ TEST(Wave20Switchyard_ShippedArtworkAndActorsTrackTheRealSession)
 
 TEST(Wave20Switchyard_OpenShotAndUpgradeDriveLockBeamHitAndReplay)
 {
+    ::AudioEngine audio;
+    Spark::Detail::InitializeHeadlessAudioPoolForTesting(audio, 8);
     RelayHost h;
+    h.context.SetAudio(&audio);
     h.Stage();
+    const fs::path cues = "Assets/Audio/Showcase";
+    fs::create_directories(cues);
+    for (const auto* file : {"pulse.wav", "impact.wav"})
+    {
+        fs::copy_file(h.project / cues / file, cues / file);
+    }
     // Start across the solid uncollected battery, inside weapon range.
     std::ifstream input("Startup.sparkscene", std::ios::binary);
     std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
@@ -213,15 +223,22 @@ TEST(Wave20Switchyard_OpenShotAndUpgradeDriveLockBeamHitAndReplay)
     h.game.OnResize(1280, 720);
     EXPECT_TRUE(h.Visible("Cell Beacon"));
     EXPECT_FALSE(h.game.AttackEnemy());
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
     const auto prompt = [&] { return h.Part<SpriteRenderer>("Relay Objective").sourceRect.y; };
     EXPECT_NEAR(prompt(), 176.f / 512.f, .0001f);
     EXPECT_FALSE(h.Visible("Razor Lock") || h.Visible("Kite Discharge"));
     ASSERT_TRUE(h.game.TryCollectPickup());
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{1});
+#endif
     h.game.OnResize(1280, 720);
     EXPECT_TRUE(h.Visible("Kite Boost") && h.Visible("Razor Lock"));
     EXPECT_NEAR(prompt(), 280.f / 512.f, .0001f);
     EXPECT_FALSE(h.Visible("Energy Pickup") || h.Visible("Cell Beacon"));
     ASSERT_TRUE(h.game.AttackEnemy());
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{2});
+#endif
     h.game.OnUpdate(.04f);
     EXPECT_TRUE(h.Visible("Razor Impact") && h.Visible("Kite Discharge"));
     const auto& trace = h.Part<Transform>("Kite Discharge");
@@ -244,6 +261,9 @@ TEST(Wave20Switchyard_OpenShotAndUpgradeDriveLockBeamHitAndReplay)
     EXPECT_FALSE(h.Visible("Kite Boost") || h.Visible("Kite Discharge"));
     EXPECT_NEAR(prompt(), 124.f / 512.f, .0001f);
     EXPECT_NEAR(h.Project("Razor Health", 1280, 720).w, 170.f, .05f);
+    h.game.OnUnload();
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    h.context.SetAudio(nullptr);
 }
 
 TEST(Wave20Switchyard_DashAndTourRestoreOnlyTheCurrentEffects)

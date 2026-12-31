@@ -2,6 +2,11 @@
 
 Pilot the mint service robot on Switchyard 09, a rooftop transfer deck above a neon rail interchange. One red twin-rotor hunter pursues you across four striped baffles.
 
+The camera sweeps into position and reacts to dashes and impacts. The opening move scales
+back on narrow screens. A dash and a battery pickup use different pitches of the same pulse.
+Hits on the pilot sound lower than hits on the hunter.
+The optional one-shot sounds live in `Assets/Audio/Showcase`. Live audio requires Windows.
+
 This installed-SDK example keeps bounded movement, pickup, enemy pursuit/combat, win, health, and restart rules in a
 deterministic public API while a complete runtime bridge loads and renders the reflected scene. The hunter drone attacks
 on a readable cadence rather than applying continuous contact damage, and player/enemy emissive flashes make hits

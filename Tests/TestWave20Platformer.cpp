@@ -1,5 +1,6 @@
 // Exercise the graphical template session without submitting GPU commands.
 #include "TestFramework.h"
+#include "Audio/AudioEngine.h"
 #include "Core/EngineContext.h"
 #include "Engine/ECS/Components.h"
 #include "Graphics/GraphicsEngine.h"
@@ -213,19 +214,32 @@ TEST(Wave20Platformer_ContactsLightTheCorrectTicketGateAndLanding)
 
 TEST(Wave20Platformer_WingsDeployOnSecondJumpAndFoldOnLandingAndDefeat)
 {
+    ::AudioEngine audio;
+    Spark::Detail::InitializeHeadlessAudioPoolForTesting(audio, 8);
     RailHost h;
+    h.context.SetAudio(&audio);
     ASSERT_TRUE(h.game.OnLoad(&h.context));
     h.Tick(23);
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
     ASSERT_TRUE(h.game.Jump());
     h.Tick(12);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{1});
+#endif
     EXPECT_FALSE(h.Part<MeshRenderer>("Pip Glider").visible);
     ASSERT_TRUE(h.game.Jump());
     h.Tick(1);
     EXPECT_TRUE(h.Part<MeshRenderer>("Pip Glider").visible);
     EXPECT_TRUE(h.Part<MeshRenderer>("Windpost Starburst").visible);
     EXPECT_FALSE(h.game.Jump());
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{2});
+#endif
     h.Tick(167);
     ASSERT_TRUE(h.game.GetState().grounded);
+#ifdef _WIN32
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{3});
+#endif
     EXPECT_FALSE(h.Part<MeshRenderer>("Pip Glider").visible);
     for (int i = 0; i < 3; ++i)
     {
@@ -241,6 +255,9 @@ TEST(Wave20Platformer_WingsDeployOnSecondJumpAndFoldOnLandingAndDefeat)
     EXPECT_TRUE(h.Part<MeshRenderer>("Pip Cap").visible);
     EXPECT_TRUE(h.Part<MeshRenderer>("Windpost Left Boot").visible);
     EXPECT_FALSE(h.Part<MeshRenderer>("Player").visible);
+    h.game.OnUnload();
+    EXPECT_EQ(audio.GetActiveSourceCount(), std::size_t{0});
+    h.context.SetAudio(nullptr);
 }
 
 TEST(Wave20Platformer_TourRestoresStampMaskAndProjectedTicket)
