@@ -78,6 +78,39 @@ float seaWake(float2 p, float eddy)
            (1.1 * wash + 0.53 * kelvin + 0.96 * prop);
 }
 
+// Keep the diffuse light on foam separate from the reflected lobe on water.
+float2 seaLamp(float3 toLamp, float3 reflection)
+{
+    float range2 = max(0.1, dot(toLamp, toLamp));
+    float glint = saturate(dot(reflection, toLamp * rsqrt(range2)));
+    float falloff = (115.0 / (range2 + 48.0)) * saturate(toLamp.y * 0.4);
+    return falloff * float2(1.0, 0.048 + 2.2 * pow(glint, 33.0));
+}
+
+float2 seaRailLights(float3 p, float3 reflection)
+{
+    // World-space axes of the rolling deck, inverse to the camera transform in sampleStorm.
+    float2 s, c;
+    sincos(hullPose.yz, s, c);
+    float3 across = float3(c.y, -s.y * c.x, s.y * s.x);
+    float3 up = float3(s.y, c.y * c.x, -c.y * s.x);
+    float3 along = float3(0.0, s.x, c.x);
+    float3 toOrigin = float3(0.0, hullPose.x, 0.0) - p;
+
+    // Match shipTopsides: nine lamps per rail from z=-60 to +36 m.
+    // Blend the evaluated lobes, so the highlights stay anchored to the fixtures.
+    float station = clamp(-dot(toOrigin, along) / 12.0, -5.0, 3.0);
+    float aft = min(floor(station), 2.0);
+    float f = smoothstep(0.0, 1.0, station - aft);
+    float3 base = toOrigin + 8.27 * up + (12.0 * aft) * along;
+    float3 port = base - 13.7 * across;
+    float3 starboard = base + 13.7 * across;
+    float3 spacing = 12.0 * along;
+    float2 left = lerp(seaLamp(port, reflection), seaLamp(port + spacing, reflection), f);
+    float2 right = lerp(seaLamp(starboard, reflection), seaLamp(starboard + spacing, reflection), f);
+    return lerp(left, right, smoothstep(-13.7, 13.7, -dot(toOrigin, across)));
+}
+
 float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
 {
     float2 xz = p.xz;
@@ -122,14 +155,9 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     water += float3(0.018, 0.25, 0.29) * transmission * (0.56 + flash);
     water = lerp(water, skyLight, fresnel) + specular * (0.065 + fresnel);
 
-    // Resolve the nearest deck light along each rail into a broken amber path.
-    float side = xz.x < 0.0 ? -13.5 : 13.5;
-    float lampZ = clamp(floor((xz.y + 8.0) / 16.0), -4.0, 4.0) * 16.0;
-    float3 toLamp = float3(side, 10.0, lampZ) - p;
-    float range2 = max(0.1, dot(toLamp, toLamp));
-    float glint = saturate(dot(reflection, toLamp * rsqrt(range2)));
-    float3 amber = float3(1.0, 0.41, 0.095) * (115.0 / (range2 + 48.0)) * saturate(toLamp.y * 0.4);
-    water += amber * (0.048 + 2.2 * pow(glint, 33.0));
+    float2 lamps = seaRailLights(p, reflection);
+    float3 amber = float3(1.0, 0.41, 0.095);
+    water += amber * lamps.y;
 
     float wake = seaWake(xz, eddy.x - 0.5);
     float churn = smoothstep(1.35, 4.7, swell) + smoothstep(0.31, 0.68, slope.y) * 0.48;
@@ -146,7 +174,7 @@ float3 seaShade(float3 p, float3 rd, float t, float flash, float distanceToEye)
     water+=float3(.018,.115,.12)*circulation*lit;
     float vein=seaNoise(drift*1.38+eddy.yz*2.8).x;
     foam*=.66+.34*smoothstep(.08,.56,vein);
-    float3 froth = irradiance * (0.36 + 0.54 * lit) * (0.54 + turbulence) + amber * 0.28;
+    float3 froth = irradiance * (0.36 + 0.54 * lit) * (0.54 + turbulence) + amber * (0.28 * lamps.x);
 
     // Look through a thin windblown sheet above the surface. Sample in world
     // space so spray can drift over the darker water ahead of a breaking wave.
