@@ -1,7 +1,7 @@
 # SparkEngine installed-SDK project templates
 
-The launcher lists ten standalone CMake projects. Nine also appear in the
-SparkEditor project browser. Each builds a game module against an installed SDK.
+The launcher and the SparkEditor project browser list the same ten standalone
+CMake projects. Each builds a game module against an installed SDK.
 For the animated aircraft sequence, choose **Skyrail Express** in the launcher
 or **Cinematic** in the editor. Both open the same editable scene.
 
@@ -19,9 +19,9 @@ runtime hero, wide, and detail views of the nine earlier packages.
 | `MMOStarter` | MMO | `Scenes/Frontier.sparkscene` |
 | `PlatformerKit` | Platformer | `Scenes/Level01.sparkscene` |
 | `RPGStarter` | RPG | `Scenes/Village.sparkscene` |
-| `MultiplayerArena` | Launcher only | `Scenes/Arena.sparkscene` |
+| `MultiplayerArena` | Multiplayer Arena | `Scenes/Arena.sparkscene` |
 
-`MultiplayerArena` remains a legacy compatibility sample outside the built-in registry, but follows the same installed-SDK, reflected-scene, deterministic-gameplay, and asset-provenance contract.
+`MultiplayerArena` keeps its existing `multiplayer-arena-legacy` project identity so the launcher and editor can reopen existing projects.
 
 ## SDK requirement
 

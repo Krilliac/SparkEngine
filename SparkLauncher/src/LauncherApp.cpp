@@ -12,11 +12,14 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <functional>
+#include <future>
 #include <system_error>
 #include <utility>
 
@@ -39,11 +42,84 @@ namespace SparkLauncher
         }
     } // namespace
 
+    // The worker has no UI or backend dependencies. Only the phase is read before future::get().
+    struct LauncherApp::Creation
+    {
+        std::atomic<const char*> phase{"Step 1 of 4   Checking the template and destination"};
+        TemplateScenePreview preview;
+        NewProjectValidation validation;
+        RecentHistory::List projects;
+        fs::path projectFile;
+        std::string error;
+        std::future<void> work;
+
+        void Run(SparkEditor::ProjectManager& manager, const NewProjectForm& form, const fs::path& templates,
+                 const std::string& directory, const fs::path& recentFile, const RecentHistory::List& cached)
+        {
+            // Never authorize writes from a gallery snapshot. Both source and destination can change.
+            const auto folder = PathFromUtf8(directory);
+            if (!folder)
+            {
+                preview.blockingError = "Choose a template with a valid UTF-8 folder name.";
+            }
+            else
+            {
+                preview = InspectTemplateScene(templates / *folder);
+            }
+            validation = NewProjectValidation::Inspect(form, preview);
+            if (!validation.IsValid())
+            {
+                return;
+            }
+
+            projects = RecentHistory::Snapshot(recentFile, cached);
+            phase = "Step 2 of 4   Creating the project from the template";
+            const auto& root = validation.projectRoot;
+            if (!manager.CreateProjectFromTemplate(form.name, PathToUtf8(root), directory))
+            {
+                error = manager.GetLastCreateError();
+                if (!error.empty())
+                {
+                    error += "\n";
+                }
+                error += "Recheck the template and choose a writable parent folder before trying again.";
+                return;
+            }
+
+            phase = "Step 3 of 4   Checking the project file and updating recent projects";
+            auto filename = root.filename();
+            filename += ".sparkproject";
+            projectFile = root / filename;
+            std::error_code ec;
+            if (!fs::is_regular_file(fs::symlink_status(projectFile, ec)) || ec)
+            {
+                error = "The project folder was created. Check the missing or unreadable file at " +
+                        PathToUtf8(projectFile) + " before opening it from Projects.";
+            }
+            // Finish merging history even if the window closes while the project is being copied.
+            RecentHistory::RecordOpen(projects, manager);
+            if (!WriteLauncherRecentProjects(recentFile, projects))
+            {
+                std::fprintf(stderr, "SparkLauncher: could not save recent projects\n");
+            }
+        }
+    };
+
     LauncherApp::LauncherApp() = default;
-    LauncherApp::~LauncherApp() = default;
+    LauncherApp::~LauncherApp()
+    {
+        if (m_creation && m_creation->work.valid())
+        {
+            m_creation->work.wait();
+        }
+    }
 
     bool LauncherApp::Initialize()
     {
+        if (m_creation)
+        {
+            return false;
+        }
         m_projectManager = std::make_unique<SparkEditor::ProjectManager>();
         if (!m_projectManager->Initialize())
         {
@@ -115,15 +191,25 @@ namespace SparkLauncher
 
     void LauncherApp::DrawUI()
     {
+        if (m_creation)
+        {
+            PollCreation();
+            if (!m_shouldClose)
+            {
+                DrawLauncher(*this);
+            }
+            return;
+        }
         // Another window may have created, moved or deleted projects while the launcher was in
         // the background: re-check the cached list when focus comes back.
         const bool focusLost = ImGui::GetIO().AppFocusLost;
         if (m_appFocusLost && !focusLost)
         {
             RefreshRecentProjects();
+            m_previewCache.Clear();
             if (m_activeView == LauncherView::NewProject)
             {
-                RefreshTemplatePreview();
+                LoadTemplatePreview();
             }
         }
         m_appFocusLost = focusLost;
@@ -136,6 +222,18 @@ namespace SparkLauncher
         m_statusMessage = std::move(message);
         m_statusIsError = isError;
         m_statusTime = std::chrono::steady_clock::now();
+    }
+
+    void LauncherApp::SetActiveView(LauncherView view)
+    {
+        if (!m_creation && m_activeView != view)
+        {
+            m_activeView = view;
+            if (m_activeView == LauncherView::NewProject)
+            {
+                LoadTemplatePreview();
+            }
+        }
     }
 
     void LauncherApp::ClearStatus()
@@ -167,6 +265,10 @@ namespace SparkLauncher
 
     bool LauncherApp::OpenAndRemember(const std::string& path, const std::string& originalPath)
     {
+        if (m_creation)
+        {
+            return false;
+        }
         auto projects = RecentHistory::Snapshot(m_recentProjectsFile, m_recentProjects);
         if (!m_projectManager->OpenProject(path))
         {
@@ -284,6 +386,10 @@ namespace SparkLauncher
 
     void LauncherApp::RemoveRecentProject(const std::string& path)
     {
+        if (m_creation)
+        {
+            return;
+        }
         auto projects = RecentHistory::Snapshot(m_recentProjectsFile, m_recentProjects);
         m_projectManager->RemoveRecentProject(path);
         RecentHistory::Erase(projects, path);
@@ -295,16 +401,23 @@ namespace SparkLauncher
 
     void LauncherApp::SelectTemplate(int index)
     {
-        if (index >= 0 && index < static_cast<int>(m_templates.size()) && index != m_selectedTemplate)
+        if (!m_creation && index >= 0 && index < static_cast<int>(m_templates.size()) && index != m_selectedTemplate)
         {
             m_selectedTemplate = index;
-            RefreshTemplatePreview();
+            m_viewState.projectError.clear();
+            LoadTemplatePreview();
         }
     }
 
     void LauncherApp::RefreshTemplatePreview()
     {
         m_viewState.projectError.clear();
+        m_previewCache.Clear();
+        LoadTemplatePreview();
+    }
+
+    void LauncherApp::LoadTemplatePreview()
+    {
         m_scenePreview = {};
         if (m_selectedTemplate < 0 || static_cast<std::size_t>(m_selectedTemplate) >= m_templates.size())
         {
@@ -316,7 +429,7 @@ namespace SparkLauncher
             m_scenePreview.blockingError = "Choose a template with a valid UTF-8 folder name.";
             return;
         }
-        m_scenePreview = InspectTemplateScene(m_templatesDirectory / *folder);
+        m_scenePreview = m_previewCache.Get(m_templatesDirectory / *folder);
     }
 
     NewProjectValidation LauncherApp::ValidateNewProject() const
@@ -341,49 +454,92 @@ namespace SparkLauncher
 
     void LauncherApp::CreateNewProject()
     {
-        if (m_templates.empty() || m_selectedTemplate < 0 ||
-            static_cast<std::size_t>(m_selectedTemplate) >= m_templates.size())
+        if (m_creation || m_selectedTemplate < 0 || static_cast<std::size_t>(m_selectedTemplate) >= m_templates.size())
         {
             return;
         }
-        // Files may have changed since the gallery was last drawn. Check before touching the destination.
-        RefreshTemplatePreview();
-        const NewProjectValidation validation = ValidateNewProject();
-        if (!validation.IsValid())
+        ClearStatus();
+        m_viewState.projectError.clear();
+        m_previewCache.Clear();
+        try
         {
+            auto creation = std::make_unique<Creation>();
+            const auto& directory = m_templates[static_cast<std::size_t>(m_selectedTemplate)].directoryName;
+            // std::async copies the inputs. The manager alone is lent to the task until get() or shutdown.
+            creation->work =
+                std::async(std::launch::async, &Creation::Run, creation.get(), std::ref(*m_projectManager), m_form,
+                           m_templatesDirectory, directory, m_recentProjectsFile, m_recentProjects);
+            m_creation = std::move(creation);
+        }
+        catch (const std::exception& exception)
+        {
+            m_viewState.projectError = std::string("Could not start creation. Try again. ") + exception.what();
+        }
+    }
+
+    const char* LauncherApp::CreationProgress() const noexcept
+    {
+        return m_creation ? m_creation->phase.load() : nullptr;
+    }
+
+    void LauncherApp::ShowCreatedProject(std::string error)
+    {
+        m_recentProjects = std::move(m_creation->projects);
+        RefreshProjectPreviews();
+        m_viewState.search = {};
+        m_viewState.projectCategory = GalleryCategory::All;
+        m_viewState.projectNavigation = {};
+        m_viewState.hideMissing = false;
+        m_activeView = LauncherView::Projects;
+        ReportStatus(std::move(error), true);
+    }
+
+    void LauncherApp::PollCreation()
+    {
+        auto& task = *m_creation;
+        if (!task.work.valid())
+        {
+            // The project is committed. A launch failure must retry Open, never submit the copy again.
+            if (!SpawnTarget(task.projectFile, LaunchTarget::Editor))
+            {
+                ShowCreatedProject("Project created at " + PathToUtf8(task.projectFile) + ". " + m_statusMessage +
+                                   ". Choose Open to try launching again.");
+            }
+            m_creation.reset();
+            return;
+        }
+        if (task.work.wait_for(std::chrono::seconds::zero()) != std::future_status::ready)
+        {
+            return;
+        }
+        try
+        {
+            task.work.get();
+            m_scenePreview = std::move(task.preview);
+            const auto& validation = task.validation;
+            if (validation.IsValid() && task.error.empty())
+            {
+                // Present this phase before the UI thread asks the OS to start SparkEditor.
+                task.phase = "Step 4 of 4   Opening SparkEditor";
+                return;
+            }
             m_viewState.focusProjectName = !validation.nameError.empty();
             m_viewState.focusProjectLocation = !m_viewState.focusProjectName && !validation.locationError.empty();
-            // Field errors are visible alongside their inputs. Repeat a late template failure here at the form.
-            if (!m_viewState.focusProjectName && !m_viewState.focusProjectLocation)
-            {
-                m_viewState.projectError = validation.templateError;
-            }
-            return;
+            m_viewState.projectError = task.error.empty() ? validation.templateError : std::move(task.error);
         }
-        const TemplateEntry& tpl = m_templates[static_cast<std::size_t>(m_selectedTemplate)];
-        const fs::path& projectRoot = validation.projectRoot;
-
-        // ProjectManager creates missing ancestors only after verifying the chosen package.
-        auto projects = RecentHistory::Snapshot(m_recentProjectsFile, m_recentProjects);
-        if (!m_projectManager->CreateProjectFromTemplate(m_form.name, PathToUtf8(projectRoot), tpl.directoryName))
+        catch (const std::exception& exception)
         {
-            m_viewState.projectError = "Could not create " + tpl.directoryName +
-                                       ". Check the template files and write access to the selected folder.";
-            return;
+            m_viewState.projectError = std::string("Check the project folder before trying again. ") + exception.what();
         }
-
-        RememberCurrentProject(std::move(projects));
-        fs::path projectFileName = projectRoot.filename();
-        projectFileName += ".sparkproject";
-        const fs::path sparkproj = projectRoot / projectFileName;
-        std::error_code existsError;
-        if (!fs::exists(sparkproj, existsError))
+        catch (...)
         {
-            ReportStatus("Project file not produced: " + PathToUtf8(sparkproj), true);
-            return;
+            m_viewState.projectError = "Creation stopped unexpectedly. Check the project folder before trying again.";
         }
-
-        SpawnTarget(sparkproj, LaunchTarget::Editor);
+        if (!task.projectFile.empty())
+        {
+            ShowCreatedProject(std::exchange(m_viewState.projectError, {}));
+        }
+        m_creation.reset();
     }
 
     bool LauncherApp::SpawnTarget(const fs::path& projectFile, LaunchTarget target)

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -38,7 +39,26 @@ namespace SparkLauncher
         std::vector<ScenePoint> roots; ///< Root transforms only. Child coordinates are local to their parent.
     };
 
-    /// UI thread on selection, explicit refresh and submit. Bounded synchronous reads, owning return value.
+    /// Any thread. Bounded synchronous reads, owning return value. Always reads fresh on submit.
     /// Uses the same built-in descriptor as ProjectManager and the package document for other templates.
     [[nodiscard]] TemplateScenePreview InspectTemplateScene(const std::filesystem::path& package);
+
+    /// UI thread only. Cache up to 16 parsed layouts for gallery navigation. Recheck path safety
+    /// and scene metadata on selection. Explicit rechecks clear the cache, submission bypasses it.
+    class TemplatePreviewCache
+    {
+      public:
+        [[nodiscard]] TemplateScenePreview Get(const std::filesystem::path& package);
+        void Clear() { m_entries.clear(); }
+
+      private:
+        struct Entry
+        {
+            std::filesystem::path package;
+            std::filesystem::file_time_type modified;
+            std::uintmax_t bytes;
+            TemplateScenePreview preview;
+        };
+        std::vector<Entry> m_entries;
+    };
 } // namespace SparkLauncher

@@ -29,6 +29,7 @@ namespace SparkEditor
     enum class StartPageAction : std::uint8_t
     {
         None,
+        FirstPlay,
         OpenScene,         ///< "Open Scene..." (file dialog)
         NewScene,          ///< "New Scene"
         OpenProjectFolder, ///< "Open Project Folder" (project browser)

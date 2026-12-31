@@ -6,6 +6,7 @@
 #include "../SparkLauncher/src/LauncherScenePreview.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -37,6 +38,21 @@ namespace
                 {"type":"Transform","fields":{"position":"0,4,-7"}},
                 {"type":"Camera"}]}
         ]})";
+
+    void ExpectFirstMarker(const SparkLauncher::TemplateScenePreview& preview, std::string_view name)
+    {
+        EXPECT_TRUE(preview.blockingError.empty());
+        ASSERT_TRUE(preview.hasLayout);
+        ASSERT_EQ(preview.roots.size(), 2u);
+        EXPECT_EQ(preview.roots.front().name, name);
+    }
+
+    std::string RenameBeacon(std::string_view name)
+    {
+        std::string data(kScene);
+        data.replace(data.find("Beacon"), 6, name);
+        return data;
+    }
 } // namespace
 
 TEST(Wave22Integration_CinematicMapMatchesTheEditableProject)
@@ -63,7 +79,7 @@ TEST(Wave14Launcher_ShippedStartersExposeTheirAuthoredScene)
 {
     const auto root = fs::path(SPARK_TEST_SOURCE_DIR) / "Templates";
     const auto catalog = SparkEditor::ProjectManager::GetProjectTemplateDescriptors();
-    ASSERT_FALSE(catalog.empty());
+    ASSERT_EQ(catalog.size(), 10u);
     for (const auto& descriptor : catalog)
     {
         const auto preview = InspectTemplateScene(root / fs::path(descriptor.packageDirectory));
@@ -87,12 +103,106 @@ TEST(Wave14Launcher_ShippedStartersExposeTheirAuthoredScene)
         }
     }
 
-    // This sample is intentionally outside the built-in editor catalog.
     const auto arena = InspectTemplateScene(root / "MultiplayerArena");
     ASSERT_TRUE(arena.hasLayout);
     EXPECT_EQ(arena.scene, std::string("Scenes/Arena.sparkscene"));
-    EXPECT_FALSE(arena.roots.empty());
+    EXPECT_EQ(arena.entityCount, 26u);
+    EXPECT_EQ(arena.roots.size(), 26u);
+    EXPECT_TRUE(arena.warning.empty());
     EXPECT_TRUE(arena.blockingError.empty());
+}
+
+TEST(Wave35Launcher_GalleryCachesButSubmitAndExplicitRecheckReadTheCurrentScene)
+{
+    SparkEditor::Testing::IsolatedProjectManager profile;
+    SparkLauncher::TemplatePreviewCache cache;
+    const auto package = profile.ProfileDirectory() / "MultiplayerArena";
+    const auto path = package / "Scenes/Arena.sparkscene";
+    WriteSceneInput(path, kScene);
+    const auto stamp = fs::last_write_time(path);
+    auto first = cache.Get(package);
+    ExpectFirstMarker(first, "Beacon");
+    first.roots.clear();
+
+    // A same-size edit with the original timestamp distinguishes a real hit from another parse.
+    WriteSceneInput(path, RenameBeacon("Signal"));
+    fs::last_write_time(path, stamp);
+    ASSERT_TRUE(fs::last_write_time(path) == stamp);
+    ASSERT_EQ(fs::file_size(path), kScene.size());
+    ExpectFirstMarker(cache.Get(package), "Beacon");
+    ExpectFirstMarker(InspectTemplateScene(package), "Signal");
+    cache.Clear();
+    ExpectFirstMarker(cache.Get(package), "Signal");
+
+    WriteSceneInput(path, kScene);
+    fs::last_write_time(path, stamp + std::chrono::seconds(5));
+    const auto changed = fs::last_write_time(path);
+    ASSERT_TRUE(changed != stamp);
+    ASSERT_EQ(fs::file_size(path), kScene.size());
+    ExpectFirstMarker(cache.Get(package), "Beacon");
+
+    WriteSceneInput(path, RenameBeacon("Longer marker"));
+    fs::last_write_time(path, changed);
+    ASSERT_TRUE(fs::last_write_time(path) == changed);
+    ASSERT_NE(fs::file_size(path), kScene.size());
+    ExpectFirstMarker(cache.Get(package), "Longer marker");
+    ASSERT_TRUE(fs::remove(path));
+    const auto missing = cache.Get(package);
+    EXPECT_FALSE(missing.hasLayout);
+    EXPECT_TRUE(missing.roots.empty());
+    EXPECT_STR_CONTAINS(missing.blockingError, "Scenes/Arena.sparkscene");
+    WriteSceneInput(path, RenameBeacon("Newer marker!"));
+    fs::last_write_time(path, changed);
+    ExpectFirstMarker(cache.Get(package), "Newer marker!");
+}
+
+TEST(Wave35Launcher_CacheRevalidatesTheSceneSelectedByThePackageDocument)
+{
+    SparkEditor::Testing::IsolatedProjectManager profile;
+    SparkLauncher::TemplatePreviewCache cache;
+    const auto package = profile.ProfileDirectory() / "Custom";
+    const auto document = package / "Custom.sparkproject";
+    const auto first = package / "Scenes/First.sparkscene";
+    const auto second = package / "Scenes/Second.sparkscene";
+    WriteSceneInput(first, kScene);
+    WriteSceneInput(second, RenameBeacon("Signal"));
+    fs::last_write_time(second, fs::last_write_time(first));
+    ASSERT_TRUE(fs::last_write_time(first) == fs::last_write_time(second));
+    ASSERT_EQ(fs::file_size(first), fs::file_size(second));
+    WriteSceneInput(document, R"({"defaultScene":"Scenes/First.sparkscene"})");
+    ExpectFirstMarker(cache.Get(package), "Beacon");
+    WriteSceneInput(document, R"({"defaultScene":"Scenes/Second.sparkscene"})");
+    ExpectFirstMarker(cache.Get(package), "Signal");
+
+    WriteSceneInput(profile.ProfileDirectory() / "Outside.sparkscene", kScene);
+    WriteSceneInput(document, R"({"defaultScene":"../Outside.sparkscene"})");
+    const auto refused = cache.Get(package);
+    EXPECT_FALSE(refused.hasLayout);
+    EXPECT_TRUE(refused.scene.empty());
+    EXPECT_FALSE(refused.warning.empty());
+}
+
+TEST(Wave35Launcher_CacheRetainsSixteenIndependentLayoutsAndEvictsTheOldest)
+{
+    SparkEditor::Testing::IsolatedProjectManager profile;
+    SparkLauncher::TemplatePreviewCache cache;
+    const auto package = [&](int index) { return profile.ProfileDirectory() / std::to_string(index) / "FPSStarter"; };
+    for (int index = 0; index < 16; ++index)
+    {
+        const auto path = package(index) / "Scenes/Arena.sparkscene";
+        WriteSceneInput(path, kScene);
+        ExpectFirstMarker(cache.Get(package(index)), "Beacon");
+        const auto stamp = fs::last_write_time(path);
+        WriteSceneInput(path, RenameBeacon("Signal"));
+        fs::last_write_time(path, stamp);
+        ASSERT_TRUE(fs::last_write_time(path) == stamp);
+    }
+    for (int index = 0; index < 16; ++index)
+        ExpectFirstMarker(cache.Get(package(index)), "Beacon");
+    WriteSceneInput(package(16) / "Scenes/Arena.sparkscene", kScene);
+    ExpectFirstMarker(cache.Get(package(16)), "Beacon");
+    ExpectFirstMarker(cache.Get(package(1)), "Beacon");
+    ExpectFirstMarker(cache.Get(package(0)), "Signal");
 }
 
 TEST(Wave14Launcher_MissingBuiltInSceneBlocksUntilRestoredAndMatchesCreation)

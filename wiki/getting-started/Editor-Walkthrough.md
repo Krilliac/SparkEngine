@@ -318,6 +318,11 @@ Open from **Window → Coroutine Debug**. Monitor active coroutines:
 
 ## State Preview and Launch Game
 
+Choose **First playable scene** on the Start page or Help menu for a guided first
+run. In Platformer Kit, choose **Select Coin 1**, then **Move X by +0.5 m** or
+adjust X in Inspector. The movement is a normal undoable edit. You can end the
+guide at any time without saving.
+
 Open a starter project, move an object in the scene and press **F5** or click
 **Play**. The editor launches SparkEngine with the current scene, including
 unsaved edits. A compatible local module takes priority over the bundled

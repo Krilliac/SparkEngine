@@ -18,7 +18,14 @@ Project templates are source-development starting packages for SparkEngine. Each
 | `MMOStarter` | MMO | `MMOStarter` | Local client/server-shaped gameplay example, not an MMO service |
 | `PlatformerKit` | Platformer | `PlatformerKit` | Movement, collectibles, hazards, checkpoints, and finish example |
 | `RPGStarter` | RPG | `RPGStarter` | Dialogue, quest, inventory, combat, and bounded save/load example |
-| `MultiplayerArena` | Multiplayer Arena | `MultiplayerArena` | Legacy compatibility sample with deterministic local arena rules; outside the built-in registry and not network transport/server evidence |
+| `MultiplayerArena` | Multiplayer Arena | `MultiplayerArena` | Local split-keyboard team match with two players, scoring and respawns |
+| `Cinematic` | Cinematic | `Cinematic` | Aircraft takeoff, camera cuts, synchronized sound and landing |
+
+The launcher and editor share these ten starters. **Help → First playable scene** in the
+editor walks through selecting a prop, moving it, launching with F5 and stopping with
+Shift+F5. Try **Select Coin 1** in Platformer Kit. In Empty, open the separate
+`Scenes/RuntimePreview.sparkscene` for a populated example. The default authoring
+scene stays blank until you add content.
 
 ## Key Types
 
@@ -364,7 +371,7 @@ cases for the eight packages that share it (`FPSStarter` carries its own copy).
 `Tools/normalize_template_runtime_sheets.py` (needs Pillow) regenerates the 3x3 runtime sheets and
 `Tools/validate_template_runtime_sheets.py` is the CI validator (`SparkTemplateRuntimeSheets`).
 `spark.modules.json` may keep the `.dll` form: `LoadModulesFromManifest` retries a `.dll` path as
-`lib<Name>.so` / `lib<Name>.dylib` on POSIX (an extension-less stem is not accepted). All nine
+`lib<Name>.so` / `lib<Name>.dylib` on POSIX (an extension-less stem is not accepted). All ten
 `Assets/manifest.json` provenance/SHA-256 records are enforced by `tools/site-data/validate.py --assets`.
 
 ### With AngelScript

@@ -915,6 +915,7 @@ namespace SparkEditor
         RenderToolbar();
         RenderPanels();
         RenderStartPage();
+        RenderFirstPlayGuide();
         m_notificationManager->Render(toastAreaMin.x, toastAreaMin.y, toastAreaSize.x, toastAreaSize.y);
         RenderNotificationHistory();
         RenderAppearanceWindow();
@@ -1624,6 +1625,180 @@ namespace SparkEditor
         ImGui::EndPopup();
     }
 
+    bool EditorUI::NeedsPreviewCamera() const
+    {
+        if (!m_projectManager || !m_projectManager->HasOpenProject() || !GetWorld())
+            return false;
+        const auto& project = m_projectManager->GetCurrentProject();
+        if (!project.hasTemplateIdentity || project.templateType != ProjectTemplate::Empty)
+            return false;
+        auto& registry = GetWorld()->GetRegistry();
+        for (auto id : registry.view<::NameComponent, ::Camera, ::Transform>())
+            if (registry.get<::NameComponent>(id).name == "Preview Camera")
+                return false;
+        return true;
+    }
+
+    void EditorUI::StartFirstPlayGuide()
+    {
+        auto& tutorial = TutorialSystem::GetInstance();
+        tutorial.StopTutorial();
+        TutorialSequence guide;
+        guide.name = "First playable scene";
+        guide.description = "Try a change in a running starter project.";
+        const auto add = [&](const char* action, const char* text, const char* panel = "")
+        {
+            guide.steps.push_back({TutorialStepType::WaitForAction, panel, text, TooltipPosition::Bottom, action, 0.f});
+        };
+        add("open", "Open a starter project. Platformer Kit has coins you can move and collect.");
+        add("select", "Choose a prop in Hierarchy, then use the current selection. In Platformer Kit, try Coin 1.", "Hierarchy");
+        add("edit", "In Inspector, adjust the X position a little. Press Enter to commit the edit.", "Inspector");
+        add("launch", "Press F5 to launch the game with your unsaved changes. Look for the prop you moved.");
+        add("stop", "Switch back to the editor. Press Shift+F5 to stop this game.");
+        add("finish", "Your edit stays in the scene. Ctrl+Z undoes the edit. Ctrl+S saves it.");
+        tutorial.RegisterTutorial(std::move(guide));
+        tutorial.StartTutorial("First playable scene");
+        m_startPage.Close();
+        m_guideSequence = Spark::Editor::CommandHistory::GetInstance().GetEditSequence();
+        SetPanelVisible("Hierarchy", true);
+        SetPanelVisible("Inspector", true);
+    }
+
+    void EditorUI::RenderFirstPlayGuide()
+    {
+        auto& tutorial = TutorialSystem::GetInstance();
+        if (tutorial.GetCurrentTutorialName() != "First playable scene")
+            return;
+        const auto* step = tutorial.GetCurrentStep();
+        if (!step)
+            return;
+        const auto index = tutorial.GetCurrentStepIndex();
+        const bool project = m_projectManager && m_projectManager->HasOpenProject();
+        const auto selected = GetSelectedEntity();
+        const auto sequence = Spark::Editor::CommandHistory::GetInstance().GetEditSequence();
+        if (index && !project)
+        {
+            tutorial.GoToStep(0);
+            return;
+        }
+        const auto& action = step->requiredAction;
+        auto* pose = GetWorld() && selected != entt::null && GetWorld()->GetRegistry().valid(selected)
+                         ? GetWorld()->GetComponent<::Transform>(selected)
+                         : nullptr;
+        if (action == "edit" && (!pose || selected != m_guideSelection))
+        {
+            tutorial.GoToStep(1);
+            return;
+        }
+        const bool needsPreview = action == "select" && NeedsPreviewCamera();
+        if (action == "stop" && !IsProjectPlaying() && ProjectControls() && ProjectControls()->ProjectFailed())
+        {
+            ShowNotification(ProjectControls()->GetProjectStatus(), "error", 6.f);
+            tutorial.GoToStep(3);
+            return;
+        }
+        if ((action == "open" && project) ||
+            (action == "edit" && pose && pose->position.x != m_guidePositionX && sequence != m_guideSequence &&
+             IsSceneModified()) ||
+            (action == "launch" && IsProjectPlaying() && !m_playSnapshot.empty() &&
+             m_playSnapshot != m_guidePreviousSession) ||
+            (action == "stop" && !IsProjectPlaying() && ProjectControls() && !ProjectControls()->ProjectFailed()))
+        {
+            if (action == "edit")
+                m_guidePreviousSession = m_playSnapshot;
+            m_guideSequence = sequence;
+            tutorial.AdvanceStep();
+            return;
+        }
+
+        bool open = true;
+        ImGui::SetNextWindowSize(ImVec2(22.f * ImGui::GetFontSize(), 0.f), ImGuiCond_Appearing);
+        if (ImGui::Begin("First playable scene", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking))
+        {
+            const float width = 20.f * ImGui::GetFontSize();
+            ImGui::Text("Step %u of %u", index + 1, tutorial.GetTotalSteps());
+            ImGui::ProgressBar(float(index + 1) / float(tutorial.GetTotalSteps()), ImVec2(width, 0.f), "");
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+            ImGui::TextUnformatted(
+                needsPreview
+                    ? "Open the Empty starter's preview scene to edit a prop. Your blank scene is kept separate."
+                    : step->message.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+            if (action == "open" && ImGui::Button("Open project"))
+                ShowOpenProjectDialog();
+            if (needsPreview && ImGui::Button("Open RuntimePreview"))
+            {
+                std::string preview;
+                if (m_projectManager->ResolveProjectScenePath("Scenes/RuntimePreview.sparkscene", preview))
+                    RequestOpenScenePath(preview);
+                else
+                {
+                    ShowNotification("No preview scene is installed for this project. Choose Platformer Kit to follow the guide.",
+                                     "warning", 7.f);
+                    ShowNewProjectDialog();
+                }
+            }
+            if (action == "select" && !needsPreview && GetWorld())
+            {
+                if (ImGui::Button("Show hierarchy"))
+                    SetPanelVisible("Hierarchy", true);
+                auto& registry = GetWorld()->GetRegistry();
+                const auto choose = [&](::EntityID entity)
+                {
+                    SetSelectedEntity(entity);
+                    m_guideSelection = entity;
+                    m_guidePositionX = registry.get<::Transform>(entity).position.x;
+                    m_guideSequence = sequence;
+                    tutorial.AdvanceStep();
+                };
+                for (auto entity : registry.view<::NameComponent, ::Transform>())
+                {
+                    if (registry.get<::NameComponent>(entity).name == "Coin 1")
+                    {
+                        if (ImGui::Button("Select Coin 1"))
+                        {
+                            choose(entity);
+                        }
+                        break;
+                    }
+                }
+                if (pose && ImGui::Button("Use current selection"))
+                    choose(selected);
+            }
+            if (action == "edit" && pose)
+            {
+                if (const auto* name = GetWorld()->GetComponent<::NameComponent>(selected))
+                    ImGui::TextWrapped("Editing %s", name->name.c_str());
+                if (ImGui::Button("Show inspector"))
+                    SetPanelVisible("Inspector", true);
+                if (ImGui::Button("Move X by +0.5 m"))
+                {
+                    const auto before = m_document.Capture();
+                    const float previous = pose->position.x;
+                    pose->position.x += 0.5f;
+                    if (!m_document.RecordApplied(before, "Move selected object along X"))
+                        pose->position.x = previous;
+                }
+            }
+            if (action == "launch" && ImGui::Button("Play (F5)"))
+                PlayProject();
+            if (action == "stop" && ImGui::Button("Stop (Shift+F5)"))
+                StopProject();
+            if (action == "finish" && ImGui::Button("Finish"))
+                tutorial.AdvanceStep();
+            if (action != "finish")
+            {
+                ImGui::SameLine();
+                if (ImGui::Button("End guide"))
+                    open = false;
+            }
+        }
+        ImGui::End();
+        if (!open)
+            tutorial.StopTutorial();
+    }
+
     void EditorUI::RenderStartPage()
     {
         if (!m_startPage.IsOpen())
@@ -1654,6 +1829,9 @@ namespace SparkEditor
 
         switch (result.action)
         {
+        case StartPageAction::FirstPlay:
+            StartFirstPlayGuide();
+            break;
         case StartPageAction::OpenScene:
             ShowOpenSceneDialog();
             break;
@@ -1904,6 +2082,11 @@ namespace SparkEditor
 
     void EditorUI::SetPanelVisible(const std::string& panelName, bool visible)
     {
+        if (visible && panelName == "FirstPlay")
+        {
+            StartFirstPlayGuide();
+            return;
+        }
         auto it = m_panels.find(panelName);
         if (it != m_panels.end() && it->second)
         {
@@ -2898,7 +3081,10 @@ namespace SparkEditor
             if (!m_projectManager ||
                 !m_projectManager->CreateProject(projectName, parentDirectory, templateType, description))
             {
-                ShowNotification("Failed to create project: " + projectName, "error");
+                auto reason = m_projectManager ? m_projectManager->GetLastCreateError() : std::string{};
+                if (reason.empty())
+                    reason = "Choose a new project name and a writable parent folder.";
+                ShowNotification("Could not create " + projectName + ". " + reason, "error", 8.f);
                 return false;
             }
             return true;
@@ -3029,7 +3215,21 @@ namespace SparkEditor
         try
         {
             std::string contents;
-            if (!GetWorld() || !Spark::TrySerializeWorld(*GetWorld(), contents, &error))
+            // EmptyProject intentionally ships a separate camera scene. The blank
+            // authoring document and its history must stay untouched during preview.
+            const auto& project = m_projectManager->GetCurrentProject();
+            const auto* source = GetWorld();
+            std::unique_ptr<::World> preview;
+            if (project.hasTemplateIdentity && project.templateType == ProjectTemplate::Empty && source &&
+                !source->GetEntityCount())
+            {
+                preview = std::make_unique<::World>(::World::EntityEventCleanupMode::Suppressed);
+                std::string resolved;
+                if (!m_projectManager->LoadProjectScene("Scenes/RuntimePreview.sparkscene", *preview, resolved, &error))
+                    return false;
+                source = preview.get();
+            }
+            if (!source || !Spark::TrySerializeWorld(*source, contents, &error))
             {
                 if (error.empty())
                     error = "Open a scene before playing.";
@@ -3047,6 +3247,8 @@ namespace SparkEditor
                 error = "Cannot update the play scene. Check free space and project permissions. " + ec.message();
                 return false;
             }
+            if (preview)
+                ShowNotification("Empty scene. Playing RuntimePreview. Open that scene to edit the preview.", "info", 6.f);
             m_lastPlayContents.swap(contents);
             return true;
         }
@@ -3100,6 +3302,11 @@ namespace SparkEditor
         {
             ShowNotification("Game already running. Shift+F5 stops it.", "info", 3.0f);
             return;
+        }
+        if (NeedsPreviewCamera() && GetWorld()->GetEntityCount())
+        {
+            ShowNotification("The bundled Empty starter needs a camera named Preview Camera. "
+                             "Open Scenes/RuntimePreview.sparkscene or add that camera.", "warning", 7.f);
         }
         if (controls->ProjectStopUnconfirmed())
         {
@@ -3186,6 +3393,12 @@ namespace SparkEditor
         // up direct panel edits that bypass history without copying idle worlds at 4 Hz.
         if (!m_playDirty && now < m_nextPlayHeartbeat)
             return;
+        if (!m_playDirty && m_projectManager->GetCurrentProject().templateType == ProjectTemplate::Empty &&
+            GetWorld() && !GetWorld()->GetEntityCount())
+        {
+            m_nextPlayHeartbeat = now + std::chrono::seconds(2);
+            return;
+        }
         m_playDirty = false;
         m_nextPlayHeartbeat = now + std::chrono::seconds(2);
         const bool failed = !PublishPlayScene(error);

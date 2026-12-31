@@ -1111,7 +1111,7 @@ TEST(ProjectManager_ExplicitDataDirectoriesKeepHistorySeparate)
 TEST(ProjectManager_TemplateName)
 {
     const auto descriptors = ProjectManager::GetProjectTemplateDescriptors();
-    EXPECT_EQ(descriptors.size(), static_cast<size_t>(9));
+    EXPECT_EQ(descriptors.size(), static_cast<size_t>(10));
     std::set<ProjectTemplate> types;
     std::set<std::string_view> stableIds;
     std::set<std::string_view> packages;
@@ -1144,6 +1144,13 @@ TEST(ProjectManager_TemplateName)
     EXPECT_FALSE(ProjectManager::GetProjectTemplateName(ProjectTemplate::Platformer).empty());
     EXPECT_FALSE(ProjectManager::GetProjectTemplateName(ProjectTemplate::RPG).empty());
     EXPECT_EQ(ProjectManager::GetProjectTemplateName(ProjectTemplate::Cinematic), std::string("Cinematic"));
+    EXPECT_EQ(static_cast<int>(ProjectTemplate::MultiplayerArena), 9);
+    const auto* arena = ProjectManager::FindProjectTemplateDescriptor(ProjectTemplate::MultiplayerArena);
+    ASSERT_TRUE(arena != nullptr);
+    EXPECT_EQ(arena->stableId, std::string_view("multiplayer-arena-legacy"));
+    EXPECT_EQ(arena->displayName, std::string_view("Multiplayer Arena"));
+    EXPECT_EQ(arena->packageDirectory, std::string_view("MultiplayerArena"));
+    EXPECT_EQ(arena->defaultScene, std::string_view("Scenes/Arena.sparkscene"));
 }
 
 TEST(ProjectManager_AllRegisteredTemplatesCreateMappedPhysicalPackages)
@@ -1160,7 +1167,7 @@ TEST(ProjectManager_AllRegisteredTemplatesCreateMappedPhysicalPackages)
     manager.SetEngineRoot(sourceRoot.string());
     size_t callbackCount = 0;
     manager.SetOnProjectOpened([&](const ProjectInfo&) { ++callbackCount; });
-    constexpr std::array<size_t, 9> expectedEntityCountsByType = {0, 27, 16, 25, 15, 19, 23, 14, 64};
+    constexpr std::array<size_t, 10> expectedEntityCountsByType = {0, 27, 16, 25, 15, 19, 23, 14, 64, 26};
 
     size_t templateIndex = 0;
     for (const auto& descriptor : ProjectManager::GetProjectTemplateDescriptors())
@@ -1197,6 +1204,7 @@ TEST(ProjectManager_AllRegisteredTemplatesCreateMappedPhysicalPackages)
 
         const ProjectInfo& project = manager.GetCurrentProject();
         EXPECT_EQ(project.name, projectName);
+        EXPECT_TRUE(project.hasTemplateIdentity);
         EXPECT_EQ(static_cast<int>(project.templateType), static_cast<int>(descriptor.type));
         EXPECT_EQ(project.defaultScene, std::string(descriptor.defaultScene));
         EXPECT_EQ(project.lastOpenedScene, std::string(descriptor.defaultScene));
@@ -1228,6 +1236,8 @@ TEST(ProjectManager_AllRegisteredTemplatesCreateMappedPhysicalPackages)
         ++templateIndex;
     }
 
+    EXPECT_EQ(templateIndex, expectedEntityCountsByType.size());
+    EXPECT_EQ(callbackCount, expectedEntityCountsByType.size());
     manager.Shutdown();
     std::error_code cleanupError;
     std::filesystem::remove_all(parent, cleanupError);
@@ -1369,8 +1379,6 @@ TEST(ProjectManager_CreateReplacementClosesPreviousProjectForFallbackAndPhysical
 
 TEST(ProjectManager_LegacyAndCustomProjectsDoNotAcquireBlankTemplateIdentity)
 {
-    const std::filesystem::path sourceRoot = FindProjectManagerTestSourceRoot();
-    ASSERT_FALSE(sourceRoot.empty());
     const auto stamp = std::chrono::high_resolution_clock::now().time_since_epoch().count();
     const std::filesystem::path parent =
         std::filesystem::temp_directory_path() / ("spark-template-identity-test-" + std::to_string(stamp));
@@ -1392,13 +1400,21 @@ TEST(ProjectManager_LegacyAndCustomProjectsDoNotAcquireBlankTemplateIdentity)
     manager.RemoveRecentProject(legacyDocument.string());
     manager.CloseProject();
 
-    manager.SetEngineRoot(sourceRoot.string());
+    // Keep this a genuinely unregistered third-party package as the built-in catalog expands.
+    const auto customPackage = parent / "Templates" / "CommunityArena";
+    std::filesystem::create_directories(customPackage);
+    std::ofstream(customPackage / "template.json") << R"({"name":"CommunityArena","identity":"community-arena"})";
+    std::ofstream(customPackage / "CommunityArena.sparkproject")
+        << R"({"name":"CommunityArena","template":"community-arena","modules":["CommunityArena"],"scenes":[]})";
+    manager.SetEngineRoot(TestPathUtf8(parent / "Templates"));
     const std::filesystem::path customRoot = parent / "CustomArena";
-    ASSERT_TRUE(manager.CreateProjectFromTemplate("CustomArena", customRoot.string(), "MultiplayerArena"));
+    ASSERT_TRUE(manager.CreateProjectFromTemplate("CustomArena", TestPathUtf8(customRoot), "CommunityArena"));
     EXPECT_FALSE(manager.GetCurrentProject().hasTemplateIdentity);
     ASSERT_TRUE(manager.SaveProject());
     const std::filesystem::path customDocument = customRoot / "CustomArena.sparkproject";
+    ASSERT_TRUE(std::filesystem::is_regular_file(customDocument));
     std::ifstream savedCustom(customDocument);
+    ASSERT_TRUE(savedCustom.good());
     const std::string customText((std::istreambuf_iterator<char>(savedCustom)), std::istreambuf_iterator<char>());
     EXPECT_FALSE(customText.contains("\"template\""));
     savedCustom.close();

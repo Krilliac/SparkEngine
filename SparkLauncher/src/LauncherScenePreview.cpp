@@ -167,14 +167,13 @@ namespace SparkLauncher
         }
     } // namespace
 
-    TemplateScenePreview InspectTemplateScene(const std::filesystem::path& package)
+    static fs::path ResolveTemplateScene(const fs::path& package, TemplateScenePreview& preview)
     {
-        TemplateScenePreview preview;
         std::error_code ec;
         if (package.empty() || Files::IsLinkOrReparsePoint(package) || !fs::is_directory(package, ec) || ec)
         {
             preview.blockingError = "Restore the template folder or select another starter.";
-            return preview;
+            return {};
         }
 
         const auto* descriptor =
@@ -190,7 +189,7 @@ namespace SparkLauncher
             if (preview.scene.empty())
             {
                 preview.warning = "No preview available. Check the default scene in the template project document.";
-                return preview;
+                return {};
             }
         }
 
@@ -206,10 +205,14 @@ namespace SparkLauncher
             {
                 preview.warning = "Preview unavailable. Check the file at " + preview.scene + " in this template.";
             }
-            return preview;
+            return {};
         }
+        return package / *relative;
+    }
 
-        const auto bytes = ReadBoundedRegularFile(package / *relative, kPreviewByteLimit);
+    static TemplateScenePreview ReadLayout(const fs::path& scene, TemplateScenePreview preview)
+    {
+        const auto bytes = ReadBoundedRegularFile(scene, kPreviewByteLimit);
         if (!bytes)
         {
             preview.warning = "Preview unavailable. The scene " + bytes.error() + ".";
@@ -246,6 +249,51 @@ namespace SparkLauncher
         if (preview.entityCount != preview.roots.size())
         {
             preview.warning = "Only root entities with readable positions appear on this map.";
+        }
+        return preview;
+    }
+
+    TemplateScenePreview InspectTemplateScene(const fs::path& package)
+    {
+        TemplateScenePreview preview;
+        const auto scene = ResolveTemplateScene(package, preview);
+        return scene.empty() ? std::move(preview) : ReadLayout(scene, std::move(preview));
+    }
+
+    TemplateScenePreview TemplatePreviewCache::Get(const fs::path& package)
+    {
+        TemplateScenePreview preview;
+        const auto scene = ResolveTemplateScene(package, preview);
+        std::error_code ec;
+        const auto modified = scene.empty() ? fs::file_time_type{} : fs::last_write_time(scene, ec);
+        const auto bytes = scene.empty() || ec ? 0 : fs::file_size(scene, ec);
+        const auto found = std::find_if(m_entries.begin(), m_entries.end(),
+                                        [&](const Entry& entry) { return entry.package == package; });
+        if (found != m_entries.end())
+        {
+            if (!scene.empty() && !ec && found->preview.scene == preview.scene && found->modified == modified &&
+                found->bytes == bytes)
+            {
+                return found->preview;
+            }
+            m_entries.erase(found);
+        }
+        if (scene.empty())
+        {
+            return preview;
+        }
+
+        preview = ReadLayout(scene, std::move(preview));
+        // Never retain a partial read, a missing file, or a layout that changed while being parsed.
+        if (!ec && preview.hasLayout && fs::last_write_time(scene, ec) == modified && !ec &&
+            fs::file_size(scene, ec) == bytes && !ec)
+        {
+            constexpr std::size_t kMaxEntries = 16;
+            if (m_entries.size() == kMaxEntries)
+            {
+                m_entries.erase(m_entries.begin());
+            }
+            m_entries.push_back({package, modified, bytes, preview});
         }
         return preview;
     }

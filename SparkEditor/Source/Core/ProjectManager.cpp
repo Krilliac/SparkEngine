@@ -111,7 +111,11 @@ namespace SparkEditor
         constexpr std::array<std::string_view, 4> kCinematicFeatures = {"aircraft", "animated-gates", "beacon",
                                                                         "tracking-camera"};
 
-        constexpr std::array<ProjectTemplateDescriptor, 9> kProjectTemplates = {{
+        constexpr std::array<std::string_view, 9> kArenaFeatures = {
+            "local-lobby",           "team-assignment", "scoreboard",       "respawn",      "match-loop",
+            "sudden-death-overtime", "split-keyboard",  "symmetric-spawns", "team-lighting"};
+
+        constexpr std::array<ProjectTemplateDescriptor, 10> kProjectTemplates = {{
             {ProjectTemplate::Blank3D, "blank-3d", "Blank 3D",
              "A ready-to-edit 3D composition study with a primitive gallery, two-light rig, camera HUD, and six-axis "
              "fly controls.",
@@ -144,13 +148,17 @@ namespace SparkEditor
              "Skyrail Express is a real-time cinematic with a moving aircraft, animated gates, a beacon, and a "
              "tracking camera.",
              "[CIN]", "Cinematic", "Scenes/Default.sparkscene", "Cinematic", kCinematicFeatures, false},
+            {ProjectTemplate::MultiplayerArena, "multiplayer-arena-legacy", "Multiplayer Arena",
+             "A symmetric local cyan-versus-magenta arena match with lobby readiness, split-keyboard combat, "
+             "scoring, respawns, and a timed finish.",
+             "[2P]", "MultiplayerArena", "Scenes/Arena.sparkscene", "Multiplayer Arena", kArenaFeatures, false},
             {ProjectTemplate::Empty, "empty", "Empty",
              "A minimal editable project whose empty authoring scene stays blank while the module drives an explicit "
              "runtime preview scene.",
              "[ ]", "EmptyProject", "Scenes/Default.sparkscene", "General", kEmptyFeatures, true},
         }};
 
-        static_assert(kProjectTemplates.size() == 9);
+        static_assert(kProjectTemplates.size() == 10);
 
         fs::path GetProcessExecutablePath()
         {
@@ -895,6 +903,7 @@ namespace SparkEditor
     bool ProjectManager::CreateProject(const std::string& projectName, const std::string& parentDirectory,
                                        ProjectTemplate templateType, const std::string& description)
     {
+        m_lastCreateError.clear();
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         SPARK_VALIDATE_RET(Spark::LogCategory::Editor, IsPortableProjectName(projectName), false);
         SPARK_VALIDATE_RET(Spark::LogCategory::Editor, !parentDirectory.empty(), false);
@@ -912,7 +921,8 @@ namespace SparkEditor
         }
         catch (const std::exception& e)
         {
-            std::cerr << "Could not resolve the SparkEngine template root: " << e.what() << "\n";
+            m_lastCreateError = std::string("Could not resolve the SparkEngine template root: ") + e.what();
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         std::error_code packageEc;
@@ -930,7 +940,8 @@ namespace SparkEditor
             }
             catch (const std::exception& e)
             {
-                std::cerr << "Error preparing physical template project creation: " << e.what() << "\n";
+                m_lastCreateError = std::string("Error preparing physical template project creation: ") + e.what();
+                std::cerr << m_lastCreateError << "\n";
                 return false;
             }
             if (created)
@@ -954,12 +965,14 @@ namespace SparkEditor
         }
         catch (const std::exception& e)
         {
-            std::cerr << "Project destination path is invalid: " << e.what() << "\n";
+            m_lastCreateError = std::string("Project destination path is invalid: ") + e.what();
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         if (destinationEc || destination.filename().empty())
         {
-            std::cerr << "Project destination path is invalid.\n";
+            m_lastCreateError = "Project destination path is invalid.";
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         fs::path staging;
@@ -982,6 +995,7 @@ namespace SparkEditor
                 m_currentProjectFilePath = previousProjectFilePath;
                 m_hasOpenProject = previouslyOpen;
             }
+            m_lastCreateError = message;
             if (!message.empty())
                 std::cerr << message << "\n";
             return false;
@@ -1099,13 +1113,15 @@ namespace SparkEditor
     bool ProjectManager::CreateProjectFromTemplate(const std::string& projectName, const std::string& projectPath,
                                                    const std::string& templateName)
     {
+        m_lastCreateError.clear();
         try
         {
             return CreateProjectFromTemplateInternal(projectName, projectPath, templateName, "", "");
         }
         catch (const std::exception& e)
         {
-            std::cerr << "Error preparing template project creation: " << e.what() << "\n";
+            m_lastCreateError = std::string("Error preparing template project creation: ") + e.what();
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
     }
@@ -1118,12 +1134,15 @@ namespace SparkEditor
     {
         if (!IsPortableProjectName(projectName))
         {
-            std::cerr << "Project name is not a portable filesystem component: " << projectName << "\n";
+            m_lastCreateError = std::string("Project name is not a portable filesystem component: ") + projectName;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         if (!IsPortableProjectName(templateName))
         {
-            std::cerr << "Template package name is not a portable filesystem component: " << templateName << "\n";
+            m_lastCreateError =
+                std::string("Template package name is not a portable filesystem component: ") + templateName;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         std::cout << "Creating project '" << projectName << "' from template '" << templateName << "' at "
@@ -1133,7 +1152,9 @@ namespace SparkEditor
             resolvedTemplateRoot.empty() ? ResolveTemplateRoot(m_engineRoot) : resolvedTemplateRoot;
         if (templateRoot.empty())
         {
-            std::cerr << "No valid SparkEngine template root was found for package: " << templateName << "\n";
+            m_lastCreateError =
+                std::string("No valid SparkEngine template root was found for package: ") + templateName;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
 
@@ -1141,7 +1162,8 @@ namespace SparkEditor
         const fs::path canonicalTemplateRoot = fs::weakly_canonical(PathFromUtf8(templateRoot), templateEc);
         if (templateEc)
         {
-            std::cerr << "Template root could not be canonicalized: " << templateRoot << "\n";
+            m_lastCreateError = std::string("Template root could not be canonicalized: ") + templateRoot;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         templateEc.clear();
@@ -1149,7 +1171,8 @@ namespace SparkEditor
             fs::weakly_canonical(canonicalTemplateRoot / PathFromUtf8(templateName), templateEc);
         if (templateEc)
         {
-            std::cerr << "Template package could not be canonicalized: " << templateName << "\n";
+            m_lastCreateError = std::string("Template package could not be canonicalized: ") + templateName;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         const auto mismatchResult = std::mismatch(canonicalTemplateRoot.begin(), canonicalTemplateRoot.end(),
@@ -1160,7 +1183,8 @@ namespace SparkEditor
         const bool isTemplateDirectory = fs::is_directory(canonicalTemplateDir, templateEc);
         if (templateEc || !contained || !isTemplateDirectory)
         {
-            std::cerr << "Template not found: " << templateDir << "\n";
+            m_lastCreateError = std::string("Template not found: ") + templateDir;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
 
@@ -1171,7 +1195,8 @@ namespace SparkEditor
         const fs::path destination = fs::absolute(PathFromUtf8(projectPath), destinationEc).lexically_normal();
         if (destinationEc || destination.filename().empty())
         {
-            std::cerr << "Project destination path is invalid: " << projectPath << "\n";
+            m_lastCreateError = std::string("Project destination path is invalid: ") + projectPath;
+            std::cerr << m_lastCreateError << "\n";
             return false;
         }
         fs::path staging;
@@ -1194,6 +1219,7 @@ namespace SparkEditor
                 m_currentProjectFilePath = previousProjectFilePath;
                 m_hasOpenProject = previouslyOpen;
             }
+            m_lastCreateError = message;
             if (!message.empty())
                 std::cerr << message << "\n";
             return false;

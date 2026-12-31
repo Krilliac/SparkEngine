@@ -576,6 +576,13 @@ namespace SparkEditor
         void RenderStatusBarMetrics();
         void RenderLayoutDialogs();
         void RenderStartPage();
+        void StartFirstPlayGuide();
+        void RenderFirstPlayGuide();
+        uint64_t m_guideSequence = 0;
+        ::EntityID m_guideSelection = entt::null;
+        float m_guidePositionX = 0.f;
+        std::string m_guidePreviousSession;
+        bool NeedsPreviewCamera() const;
         void RenderAppearanceWindow();
         void RenderNotificationHistory();
         void SavePreferences();

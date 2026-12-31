@@ -204,6 +204,9 @@ namespace SparkEditor
         {
             action = StartPageAction::OpenProjectFolder;
         }
+        placeNext("First playable scene");
+        if (Ui::SecondaryButton("First playable scene"))
+            action = StartPageAction::FirstPlay;
         placeNext(ICON_FA_UNDO "  Reset workspace layout");
         if (Ui::SecondaryButton(ICON_FA_UNDO "  Reset workspace layout"))
         {

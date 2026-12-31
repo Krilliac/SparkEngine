@@ -898,6 +898,10 @@ namespace SparkLauncher
             DrawGalleryShortcuts("Open");
             std::size_t shown = 0;
             ImGui::BeginChild("##ProjectList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
+            if (app.StatusIsError() && ImGui::IsWindowAppearing())
+            {
+                ImGui::SetScrollY(0.0f);
+            }
             for (const std::size_t index : visible)
             {
                 const SparkEditor::RecentProject& project = projects[index];
@@ -1370,10 +1374,32 @@ namespace SparkLauncher
                 ImGui::PopTextWrapPos();
             }
             Ui::ScopedDisabled disabled(!validation.IsValid(), validation.FirstError().c_str());
-            if (Ui::PrimaryButton("Create Project"))
+            const bool retry = validation.IsValid() && !app.ViewState().projectError.empty();
+            if (Ui::PrimaryButton(retry ? "Try Again" : "Create Project"))
             {
                 app.CreateNewProject();
             }
+        }
+
+        void DrawCreationProgress(LauncherApp& app, const char* phase)
+        {
+            const auto& entry = app.Templates()[static_cast<std::size_t>(app.SelectedTemplate())];
+            ImGui::PushTextWrapPos(0.0f);
+            {
+                Ui::ScopedFont title(FontRole::H1);
+                ImGui::TextUnformatted(app.Form().name);
+            }
+            Ui::SecondaryText("New project from %s", TemplateTitle(entry).data());
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
+            Ui::StatusText(Status::Info, "%s", phase);
+            if (ImGui::GetContentRegionAvail().x > 0.0f)
+            {
+                Ui::ProgressIndeterminate("##CreatingProject", ImVec2());
+            }
+            ImGui::Dummy(ImVec2(0.0f, Ui::Px(kSectionGap)));
+            Ui::SecondaryText("Parent folder");
+            Ui::MonoText("%s", app.Form().location);
+            ImGui::PopTextWrapPos();
         }
 
         void DrawNewProjectPage(LauncherApp& app)
@@ -1476,20 +1502,34 @@ namespace SparkLauncher
         ImGui::Begin("SparkLauncher", nullptr, flags);
         ImGui::PopStyleVar();
 
-        DrawRail(app);
+        const char* progress = app.CreationProgress();
+        {
+            Ui::ScopedDisabled busy(progress != nullptr);
+            DrawRail(app);
+        }
         ImGui::SameLine(0.0f, 0.0f);
 
-        // The content pane keeps the Comfortable window padding (24 x 20 logical).
-        ImGui::BeginChild("##LauncherContent", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
-        DrawStatusBanner(app);
-        switch (app.ActiveView())
+        // Use independent scroll state so progress is visible even after submitting below the fold.
+        const char* content =
+            app.ActiveView() == LauncherView::NewProject ? "##NewProjectContent" : "##LauncherContent";
+        ImGui::BeginChild(progress ? "##CreationProgress" : content, ImVec2(0.0f, 0.0f),
+                          ImGuiChildFlags_AlwaysUseWindowPadding);
+        if (progress)
         {
-        case LauncherView::Projects:
-            DrawProjectsPage(app);
-            break;
-        case LauncherView::NewProject:
-            DrawNewProjectPage(app);
-            break;
+            DrawCreationProgress(app, progress);
+        }
+        else
+        {
+            DrawStatusBanner(app);
+            switch (app.ActiveView())
+            {
+            case LauncherView::Projects:
+                DrawProjectsPage(app);
+                break;
+            case LauncherView::NewProject:
+                DrawNewProjectPage(app);
+                break;
+            }
         }
         ImGui::EndChild();
 

@@ -214,6 +214,36 @@ TEST(ProjectMaterialization_LeavesBuildOutputDistLogsAndSavesBehind)
     fs::remove_all(scratch, cleanupEc);
 }
 
+TEST(Wave35Project_CreationErrorsIdentifyTheFailingPathAndClearOnSuccess)
+{
+    SparkEditor::Testing::IsolatedProjectManager manager;
+    ASSERT_TRUE(manager.Initialize());
+    const auto root = manager.ProfileDirectory();
+    ASSERT_FALSE(StageBuiltFPSStarterTemplateRoot(root).empty());
+    manager.SetEngineRoot(root.string());
+    const auto projects = root / "Projects";
+    const auto occupied = projects / "Occupied";
+    WriteTextFile(occupied / "keep.txt", "existing work");
+    EXPECT_FALSE(manager.CreateProject("Occupied", projects.string(), ProjectTemplate::FirstPerson));
+    EXPECT_STR_CONTAINS(manager.GetLastCreateError(), "already exists");
+    EXPECT_STR_CONTAINS(manager.GetLastCreateError(), "Occupied");
+    EXPECT_EQ(ReadTextFile(occupied / "keep.txt"), std::string("existing work"));
+
+    const auto destination = projects / "Recovered";
+    EXPECT_FALSE(manager.CreateProjectFromTemplate("Recovered", destination.string(), "MissingStarter"));
+    EXPECT_STR_CONTAINS(manager.GetLastCreateError(), "Template not found");
+    EXPECT_STR_CONTAINS(manager.GetLastCreateError(), "MissingStarter");
+    EXPECT_FALSE(manager.GetLastCreateError().contains("Occupied"));
+    EXPECT_FALSE(fs::exists(destination));
+    EXPECT_FALSE(manager.HasOpenProject());
+
+    ASSERT_TRUE(manager.CreateProjectFromTemplate("Recovered", destination.string(), "FPSStarter"));
+    EXPECT_TRUE(manager.GetLastCreateError().empty());
+    EXPECT_EQ(manager.GetCurrentProject().name, std::string("Recovered"));
+    EXPECT_TRUE(fs::is_regular_file(destination / "Recovered.sparkproject"));
+    manager.CloseProject();
+}
+
 TEST(ProjectMaterialization_EditorRegistryMatchesEveryPackageTemplateJson)
 {
     size_t checked = 0;
@@ -239,7 +269,7 @@ TEST(ProjectMaterialization_EditorRegistryMatchesEveryPackageTemplateJson)
         }
         ++checked;
     }
-    EXPECT_EQ(checked, static_cast<size_t>(9));
+    EXPECT_EQ(checked, static_cast<size_t>(10));
 }
 
 TEST(ProjectMaterialization_EveryShippedPackageDocumentIsUniform)
@@ -257,9 +287,12 @@ TEST(ProjectMaterialization_EveryShippedPackageDocumentIsUniform)
         const std::string contents = ReadTextFile(document);
         EXPECT_STR_CONTAINS(contents, "\"projectFileVersion\": 1");
         EXPECT_EQ(ReadJsonString(contents, "name"), package);
-        // Every package - the legacy MultiplayerArena included - carries a
-        // template identity, so the launcher and editor read one document shape.
-        EXPECT_TRUE(!ReadJsonString(contents, "template").empty());
+        const auto identity = ReadJsonString(contents, "template");
+        EXPECT_FALSE(identity.empty());
+        const auto* descriptor = ProjectManager::FindProjectTemplateDescriptor(identity);
+        ASSERT_TRUE(descriptor != nullptr);
+        EXPECT_EQ(std::string(descriptor->stableId), identity);
+        EXPECT_EQ(std::string(descriptor->packageDirectory), package);
         EXPECT_STR_CONTAINS(contents, "\"createdTime\": 0");
         EXPECT_STR_CONTAINS(contents, "\"lastModified\": 0");
         // The package description is the one template.json publishes.

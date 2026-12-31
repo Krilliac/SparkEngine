@@ -46,15 +46,16 @@ namespace SparkEditor
  */
     enum class ProjectTemplate : uint8_t
     {
-        Empty = 0,       ///< Bare project with no assets or scenes
-        FirstPerson = 1, ///< FPS template with player controller and basic level
-        ThirdPerson = 2, ///< Third person template
-        TopDown = 3,     ///< Top-down camera template
-        Blank3D = 4,     ///< Single empty scene with default lighting
-        MMO = 5,         ///< Bounded local MMO sample
-        Platformer = 6,  ///< Side-scrolling platformer with jump mechanics, collectibles, checkpoints
-        RPG = 7,         ///< RPG template with inventory, dialogue NPCs, quest system
-        Cinematic = 8    ///< Skyrail Express with an animated aircraft and tracking camera
+        Empty = 0,           ///< Bare project with no assets or scenes
+        FirstPerson = 1,     ///< FPS template with player controller and basic level
+        ThirdPerson = 2,     ///< Third person template
+        TopDown = 3,         ///< Top-down camera template
+        Blank3D = 4,         ///< Single empty scene with default lighting
+        MMO = 5,             ///< Bounded local MMO sample
+        Platformer = 6,      ///< Side-scrolling platformer with jump mechanics, collectibles, checkpoints
+        RPG = 7,             ///< RPG template with inventory, dialogue NPCs, quest system
+        Cinematic = 8,       ///< Skyrail Express with an animated aircraft and tracking camera
+        MultiplayerArena = 9 ///< Local split-keyboard team arena
     };
 
     /** @brief Immutable metadata for one built-in project template. */
@@ -165,6 +166,8 @@ namespace SparkEditor
         ///          startup notification for --project) read the reason here. Each failure is also
         ///          logged as an error. [editor thread]
         const std::string& GetLastOpenError() const noexcept { return m_lastOpenError; }
+        /// Last creation failure for the caller's form. Read only after creation completes.
+        const std::string& GetLastCreateError() const noexcept { return m_lastCreateError; }
         bool SaveProject();
         /// Called only after the document transition has been accepted. Template metadata is read-only.
         [[nodiscard]] bool ShouldSaveProjectOnExit() const;
@@ -281,6 +284,7 @@ namespace SparkEditor
         std::string m_recoveredProjectFilePath;
         /// Reason the last OpenProject() failed; cleared by a successful open.
         std::string m_lastOpenError;
+        std::string m_lastCreateError;
         std::vector<RecentProject> m_recentProjects;
         mutable std::mutex m_recentProjectsMutex; ///< Protects m_recentProjects from concurrent access
         std::string m_engineRoot;

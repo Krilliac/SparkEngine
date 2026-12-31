@@ -906,6 +906,8 @@ namespace SparkEditor
         {
             m_showDemoWindow = !m_showDemoWindow;
         }
+        if (ImGui::MenuItem("First playable scene..."))
+            StartFirstPlayGuide();
         if (ImGui::MenuItem("Welcome..."))
         {
             OpenStartPage();

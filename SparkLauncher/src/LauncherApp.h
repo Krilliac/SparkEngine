@@ -7,7 +7,8 @@
  * LauncherApp owns the launcher's state (recent projects, templates, the New Project form, the
  * status message, the active page) and performs every action. LauncherViews draws that state.
  *
- * Thread affinity: UI thread only. Ownership: LauncherApp owns its ProjectManager; the
+ * Thread affinity: public API on the UI thread only. The single creation task borrows the
+ * launcher's ProjectManager exclusively until completion. LauncherApp joins it on close. The
  * references its accessors return stay valid until the next call that refreshes that state.
  */
 
@@ -165,7 +166,7 @@ namespace SparkLauncher
 
         // --- pages ---
         LauncherView ActiveView() const { return m_activeView; }
-        void SetActiveView(LauncherView view) { m_activeView = view; }
+        void SetActiveView(LauncherView view);
         LauncherViewState& ViewState() { return m_viewState; }
         /// @brief UTF-8 path of the directory holding the launcher (the engine install).
         const std::string& EngineDirectory() const { return m_engineDirectory; }
@@ -196,17 +197,24 @@ namespace SparkLauncher
         void SelectTemplate(int index);
         /// UI thread. The returned snapshot is replaced on selection, recheck and submit.
         const TemplateScenePreview& SelectedScenePreview() const { return m_scenePreview; }
+        /// Explicit recheck. Discard retained layouts even if file timestamps have not changed.
         void RefreshTemplatePreview();
         NewProjectForm& Form() { return m_form; }
         /// @brief Validate the form buffers (encoding, required fields, name characters, collisions).
         [[nodiscard]] NewProjectValidation ValidateNewProject() const;
         /// @brief Browse for the parent folder of the new project.
         void BrowseNewProjectLocation();
-        /// @brief Create the project from the selected template and start the editor on it.
+        /// @brief Submit once. DrawUI polls for completion and launches the editor on success.
         void CreateNewProject();
+        /// @brief Current operation, or nullptr while idle. UI actions are suspended during creation.
+        [[nodiscard]] const char* CreationProgress() const noexcept;
 
       private:
+        struct Creation;
+        void PollCreation();
+        void ShowCreatedProject(std::string error);
         void LoadTemplates();
+        void LoadTemplatePreview();
         void RefreshProjectPreviews();
         void DefaultNewProjectLocation();
         bool OpenAndRemember(const std::string& path, const std::string& originalPath = {});
@@ -222,6 +230,7 @@ namespace SparkLauncher
         std::filesystem::path m_recentProjectsFile;
         std::filesystem::path m_templatesDirectory;
         TemplateScenePreview m_scenePreview;
+        TemplatePreviewCache m_previewCache;
         std::vector<TemplateEntry> m_templates;
         int m_selectedTemplate = 0;
         NewProjectForm m_form;
@@ -234,5 +243,6 @@ namespace SparkLauncher
         bool m_appFocusLost = false;
         LauncherView m_activeView = LauncherView::Projects;
         LauncherViewState m_viewState;
+        std::unique_ptr<Creation> m_creation;
     };
 } // namespace SparkLauncher

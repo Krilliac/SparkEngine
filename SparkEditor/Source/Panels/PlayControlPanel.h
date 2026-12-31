@@ -62,6 +62,7 @@ namespace SparkEditor
         /// scenePath is the editor's absolute UTF-8 scene snapshot, or empty for module defaults.
         void PlayProject(const std::string& scenePath, const ProjectInfo& project);
         void StopProject();
+        [[nodiscard]] bool ProjectFailed() const { return m_projectError; }
         [[nodiscard]] bool ProjectStopUnconfirmed() const { return m_projectStopUnconfirmed; }
         /// Polls the owned child even when the panel is hidden.
         [[nodiscard]] bool IsProjectRunning();
