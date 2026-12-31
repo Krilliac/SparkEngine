@@ -8,6 +8,8 @@ import numpy as np
 
 RATE = 48_000
 DURATION = 24
+IMPACT = 16.0
+FRONT_SPEED = 24.0
 
 
 def render():
@@ -76,8 +78,7 @@ def render():
     # The close orbit reveals strained metal. Damp each irregular shell mode
     # independently so the impacts have distinct sizes and no repeating pitch.
     for start, pan, scale, gain in [(5.98, -0.55, 1.0, 0.14), (8.46, 0.23, 0.68, 0.09),
-                                    (11.72, 0.64, 1.52, 0.095), (15.34, -0.21, 0.57, 0.14),
-                                    (16.73, 0.52, 0.78, 0.20), (17.29, -0.51, 1.23, 0.11)]:
+                                    (11.72, 0.64, 1.52, 0.095), (15.34, -0.21, 0.57, 0.14)]:
         age = np.arange(4 * RATE) / RATE
         shell = np.zeros_like(age)
         for frequency in (219, 366, 638, 942, 1483, 2191, 3126):
@@ -104,30 +105,48 @@ def render():
         corona = band(len(u), 480, 1720) * (0.18 + 0.09 * flutter)
         place(12.3, charge * (corona + 0.23 * band(len(u), 95, 355)), side)
 
-    # The pressure front arrives at 16 s. Stone fails after the front passes.
+    # The three dials shear together. Sixteen fragments per dial ring out
+    # from the break, then scatter in stereo as the blast decays.
+    for shard in range(48):
+        pan = 0.92 * np.sin(2 * np.pi * shard / 16 + 0.53 * (shard // 16))
+        age = np.arange(round(0.68 * RATE)) / RATE
+        hz = rng.uniform(1260, 3850)
+        phase = 2 * np.pi * hz * age
+        ping = np.sin(phase) + 0.42 * np.sin(phase * 1.737)
+        envelope = (1 - np.exp(-age * 850)) * np.exp(-age * rng.uniform(7, 15))
+        place(IMPACT, 0.036 * ping * envelope, pan)
+        burst(IMPACT + rng.uniform(0.034, 0.26), 0.13, 2100, 7100, 0.085, pan, 0.0008)
+
+    # The pressure front starts at the core, then strikes the lava below.
     age = np.arange(2 * RATE) / RATE
     shock = np.sin(2 * np.pi * (36 * age + 6.4 * (1 - np.exp(-age * 14))))
-    place(16, 0.93 * shock * np.exp(-age * 4.4) * (1 - np.exp(-age * 420)), 0)
-    burst(16, 1.9, 80, 1720, 0.37, 0, 0.002)
-    burst(16.046, 6.7, 33, 161, 0.48, 0, 0.058)
+    place(IMPACT, 0.93 * shock * np.exp(-age * 4.4) * (1 - np.exp(-age * 420)), 0)
+    burst(IMPACT, 1.9, 80, 1720, 0.37, 0, 0.002)
+    burst(IMPACT + 0.046, 6.7, 33, 161, 0.48, 0, 0.058)
+    ground = IMPACT + 5 / FRONT_SPEED
+    burst(ground, 1.15, 58, 350, 0.32, 0, 0.008)
     for side in (-0.8, 0.8):
-        burst(16.03, 5.4, 107, 729, 0.29, side, 0.094)
-        burst(16.16, 4.1, 917, 3900, 0.091, side, 0.23)
-    for start, pan in [(16.70, 0.58), (17.06, -0.68), (17.55, 0.32), (18.22, -0.44)]:
-        burst(start, 0.34, 460, 2630, 0.28, pan, 0.002)
-        burst(start + 0.025, 1.75, 75, 385, 0.32, pan, 0.021)
-        for lag in rng.uniform(0.01, 0.52, 14):
-            burst(start + lag, rng.uniform(0.09, 0.4), 720, rng.uniform(1670, 3850),
-                  rng.uniform(0.05, 0.15), pan + rng.uniform(-0.25, 0.25), 0.001)
+        burst(IMPACT + 0.03, 5.4, 107, 729, 0.29, side, 0.094)
+        burst(ground, 4.1, 917, 3900, 0.091, side, 0.23)
 
-    # Slabs hit the melt. Each low splash trails a spreading plume of steam.
-    for start, pan in [(17.34, 0.28), (17.93, -0.78), (18.51, 0.69), (18.96, -0.14)]:
-        burst(start, 0.85, 54, 263, 0.44, pan, 0.008)
-        burst(start + 0.045, 1.2, 270, 990, 0.25, pan, 0.045)
-        burst(start + 0.13, 3.6, 960, 3570, 0.12, pan, 0.16)
-    for lag in 6.8 * rng.random(112)**1.7:
-        burst(16.85 + lag, rng.uniform(0.11, 0.84), 134, rng.uniform(340, 1670),
-              rng.uniform(0.09, 0.25) * np.exp(-lag / 4.8), rng.uniform(-0.94, 0.94))
+    # Match the nave's bay centers and delayed collapse. Cracks propagate
+    # along each side before the upper courses hit and tumble toward center.
+    for z in (-3.5, 3.5, -10.5, 10.5, -17.5, 17.5):
+        start = IMPACT + np.hypot(6.8, z) / FRONT_SPEED
+        gain = 0.94 if z < 0 else 0.63
+        for side in (-1, 1):
+            pan = side * (0.72 if z < 0 else 0.39)
+            split = start + rng.uniform(0.0, 0.078)
+            burst(split, 0.27, 460, 2950, 0.24 * gain, pan, 0.002)
+            burst(split + 0.023, 1.35, 75, 385, 0.23 * gain, pan, 0.014)
+            crash = start + rng.uniform(1.32, 2.0)
+            burst(crash, 0.85, 54, 263, 0.36 * gain, pan, 0.008)
+            burst(crash + 0.045, 1.2, 270, 990, 0.21 * gain, pan, 0.045)
+            burst(crash + 0.13, 3.6, 960, 3570, 0.093 * gain, pan, 0.16)
+            for lag in 4.8 * rng.random(18)**1.9:
+                scatter = pan * np.exp(-lag / 2.1) + rng.uniform(-0.26, 0.26)
+                burst(crash + lag, rng.uniform(0.09, 0.58), 170, rng.uniform(680, 3700),
+                      gain * rng.uniform(0.09, 0.24) * np.exp(-lag / 3.7), scatter, 0.0018)
 
     # Different diffuse tails for each ear. Zero padding prevents wraparound.
     dry = mix.mean(axis=0)
@@ -142,7 +161,7 @@ def render():
 
     # Pull the room reflections out with the air. A short attack at impact
     # avoids a discontinuity after the quarter-second near-vacuum.
-    vacuum = smooth((time - 15.725) / 0.025) - smooth((time - 16) / 0.008)
+    vacuum = smooth((time - 15.725) / 0.025) - smooth((time - IMPACT) / 0.008)
     mix *= 1 - 0.96 * vacuum
     mix *= smooth(np.minimum(time / 0.16, (DURATION - time) / 0.78))
     return np.rint(28600 * np.tanh(mix.T * 1.48)).astype("<i2")

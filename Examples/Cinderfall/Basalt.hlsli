@@ -8,25 +8,45 @@ float basaltRange(float2 q)
     return sqrt(dot(q, q) + 25.0);
 }
 
-float basaltHeight(float distanceToStar, float t)
+// Two families of faults kink where they cross the central basin.
+float basaltFault(float2 q)
+{
+    float2 axis = float2(dot(q, float2(0.94, 0.342)), dot(q, float2(-0.342, 0.94)));
+    float2 joint = axis + float2(0.32, -0.24) * abs(axis.yx + float2(0.0, 1.6));
+    float2 span = float2(5.1, 6.2);
+    float2 edge = abs(frac(joint / span + 0.5) - 0.5) * span;
+    return min(edge.x, edge.y);
+}
+
+float basaltHeight(float2 q, float t)
 {
     if (t <= 12.3)
         return 0.0;
 
+    float distanceToStar = basaltRange(q);
     float age = cfAge(t);
-    if (age < 0.3)
+    if (age < 0.14)
     {
-        float pull = cfIn(t) * (1.0 - smoothstep(0.0, 0.3, age));
+        float pull = cfIn(t) * (1.0 - smoothstep(0.0, 0.14, age));
         float r = distanceToStar - 5.0;
         return pull * exp2(-0.19 * r) * (0.74 + 0.24 * sin(1.8 * r + 19.0 * cfIn(t)));
     }
 
-    // Three non-overlapping compact lobes form the crest, trough and rebound.
-    // max |d(1-x*x)^2/dx| = 1.540, so the steepest slope is below 1.16.
-    float d = distanceToStar - 9.0 * age;
-    float3 x = (d + float3(0.0, 3.1, 6.2)) / 1.55;
-    float3 lobes = saturate(1.0 - x * x);
-    return smoothstep(0.3, 0.55, age) * dot(lobes * lobes, float3(1.16, -0.83, 0.43));
+    // Non-overlapping lobes keep |slope| below 1.12 and crest below 1.18.
+    float behind = 24.0 * age - distanceToStar;
+    if (behind < 9.6)
+    {
+        float3 x = (behind - float3(1.6, 4.8, 8.0)) / 1.6;
+        float3 lobes = saturate(1.0 - x * x);
+        return dot(lobes * lobes, float3(1.16, -1.08, 0.63));
+    }
+
+    // The collapsed bowl, upthrown rim and V-cut trenches remain after the
+    // rebound. Their slope bounds (0.45 + 0.47 + 0.29) fit the same ray step.
+    float basin = -1.95 + 2.66 * smoothstep(5.0, 14.0, distanceToStar);
+    basin -= 0.71 * smoothstep(14.0, 20.0, distanceToStar);
+    float trench = 0.44 * saturate(1.0 - basaltFault(q));
+    return smoothstep(9.6, 22.0, behind) * (basin - trench);
 }
 
 // Vertical residual. A 0.62 step multiplier bounds the full 3D gradient.
@@ -34,7 +54,7 @@ float cfTerrain(float3 p, float t)
 {
     if (t <= 12.3)
         return p.y;
-    return p.y - basaltHeight(basaltRange(p.xz), t);
+    return p.y - basaltHeight(p.xz, t);
 }
 
 // Cinderfall volcanic floor. World +Y is up, and the stream flows toward -Z.
@@ -155,7 +175,8 @@ float3 basaltReflection(float3 pos, float3 view, float3 normal, float t, float p
     float fresnel = 1.0 - saturate(dot(normal, view));
     float spec = (0.08 + 0.92 * fresnel * fresnel) * wet;
     float3 radiance = float3(5.8, 2.3, 0.59) * core + float3(2.6, 0.58, 0.11) * halo;
-    radiance += float3(3.3, 1.05, 0.23) * exp2(-15.0 * ring * ring);
+    if (cfAge(t) < 0.0 && hit > 0.0)
+        radiance += float3(3.3, 1.05, 0.23) * exp2(-15.0 * ring * ring);
     return spec * radiance * (0.72 * radius / 1.65 + 2.7 * pulse);
 }
 
@@ -164,18 +185,21 @@ float3 groundShade(float3 p, float3 v, float t)
     float cycle = frac(t / 24.0);
     float angle = 6.2831853 * cycle;
     float age = cfAge(t);
-    float pull = cfIn(t) * (1.0 - smoothstep(0.0, 0.3, age));
+    float pull = cfIn(t) * (1.0 - smoothstep(0.0, 0.14, age));
     float pulse = smoothstep(0.0, 0.075, age) * exp2(-2.85 * max(age, 0.0));
     float range = basaltRange(p.xz);
     float2 radial = p.xz / range;
-    float behind = 9.0 * age - range;
-    float crest = 1.0 - smoothstep(0.0, 1.55, abs(behind));
-    float wake = smoothstep(-0.65, 1.0, behind) * exp2(-0.063 * max(behind, 0.0));
-    float slopeWave = (basaltHeight(range + 0.02, t) - basaltHeight(range - 0.02, t)) * 25.0;
+    float behind = 24.0 * age - range;
+    float crest = 1.0 - smoothstep(0.0, 1.6, abs(behind - 1.6));
+    float wake = smoothstep(0.0, 2.6, behind) * exp2(-0.044 * max(behind, 0.0));
+    float damage = smoothstep(1.6, 9.6, behind);
+    float2 e = float2(0.02, 0.0);
+    float2 terrainSlope = 25.0 * float2(basaltHeight(p.xz + e.xy, t) - basaltHeight(p.xz - e.xy, t),
+                                        basaltHeight(p.xz + e.yx, t) - basaltHeight(p.xz - e.yx, t));
 
     // Advect material coordinates opposite the physical motion. Compress on
     // the leading face, then separate the slabs and expose the melt below.
-    float2 drift = radial * (pull * 1.65 - 2.45 * wake - 0.44 * crest);
+    float2 drift = radial * (pull * 1.65 - 1.78 * wake - 0.44 * crest - 1.25 * damage);
     float detail = smoothstep(0.045, 0.33, v.y);
     float2 q = basaltParallax(p.xz + drift, v);
     float4 bank = basaltBank(q);
@@ -197,19 +221,19 @@ float3 groundShade(float3 p, float3 v, float t)
     float heat = 0.59 * current.x + 0.32 * folds.x + 0.09 * grain.x + 0.035 * ripple;
     float melt = river * smoothstep(0.29, 0.59, heat);
     float softness = 0.008 + 0.027 * (1.0 - detail);
-    float split = saturate(crest + wake * (0.35 + plate.w));
+    float split = saturate(crest + wake * (0.35 + plate.w) + damage * (0.28 + 0.54 * plate.w));
     float fissure = 1.0 - smoothstep(0.006, 0.022 + softness + 0.096 * split, plate.x);
     float veins = 1.0 - smoothstep(0.003, 0.019 + softness, abs(rock.x + 0.14 * warp.y - 0.53));
     float radiant = exp2(-0.85 * max(0.0, shore));
     float cracks = fissure * (0.09 + 0.91 * radiant) + veins * (0.09 + 0.3 * radiant) * detail;
     float molten = saturate(melt + cracks * smoothstep(0.18, 0.63, heat + 0.11 * pulse));
 
-    float bevel = 1.0 - smoothstep(0.0, 0.105, plate.x);
+    float bevel = 1.0 - smoothstep(0.0, 0.105 + 0.072 * split, plate.x);
     float2 rockSlope = bank.yz + 0.22 * rock.yz + detail * (0.16 * grain.yz + 0.11 * grit.yz);
-    rockSlope -= plate.yz * bevel * (0.3 + plate.w);
+    rockSlope -= plate.yz * bevel * (0.3 + plate.w + 1.2 * split);
     float2 liquidSlope = 0.047 * current.yz + 0.029 * folds.yz + float2(0.008, 0.039) * ripple;
     float2 slope = lerp(rockSlope, liquidSlope, river * (0.63 + 0.37 * melt));
-    slope += radial * slopeWave;
+    slope += terrainSlope;
     float3 n = normalize(float3(-slope.x, 1.0, -slope.y));
     float3 pos = float3(q.x - drift.x, min(1.2, p.y + bank.x), q.y - drift.y);
     float3 toLight = float3(0.0, 5.0, 0.0) - pos;
@@ -228,6 +252,33 @@ float3 groundShade(float3 p, float3 v, float t)
     float whiteHeat = crest * (0.17 + molten + 0.64 * torn) * (0.4 + grain.x);
     color += float3(14.0, 5.8, 1.23) * whiteHeat;
     color += float3(6.2, 0.82, 0.044) * wake * torn * (0.22 + heat);
+    // Charred shoulders flank a molten seam. The incandescent edges cool to
+    // orange, leaving wide gaps in the smaller plates between the trenches.
+    float fault = max(0.0, basaltFault(p.xz) + 0.19 * warp.x + 0.08 * warp.y);
+    float lip = damage * (1.0 - smoothstep(0.18, 0.59, fault));
+    float seam = damage * (1.0 - smoothstep(0.045, 0.24, fault));
+    float afterglow = exp2(-0.34 * max(0.0, behind / 24.0));
+    color *= 1.0 - 0.74 * lip;
+    color += fire * (0.31 + 0.69 * afterglow) * (0.34 + heat) *
+             (1.8 * seam + damage * fissure * (0.24 + 0.53 * plate.w));
+
+    // Trace back from the visible floor to two sheets of ballistic spatter
+    // launched at the crest. Sample each droplet at its launch coordinates.
+    float flight = (behind - 1.6) / 24.0;
+    if (flight > 0.0 && flight < 1.6 && v.y > 0.08)
+    {
+        [unroll]
+        for (int i = 0; i < 2; ++i)
+        {
+            float height = 1.16 + flight * (4.2 + 1.6 * i - 4.9 * flight);
+            float2 source = p.xz + v.xz * ((height - p.y) / v.y) - radial * flight * (2.0 + i);
+            float2 cell = source * (2.3 + i);
+            float seed = cfHash(float3(floor(cell), i + 0.57));
+            float2 delta = frac(cell) - 0.25 - 0.5 * frac(seed * float2(7.1, 11.7));
+            float glow = smoothstep(0.68, 0.98, seed) * smoothstep(0.0, 0.26, height - max(0.0, p.y));
+            color += float3(9.8, 2.1, 0.16) * glow * exp2(-155.0 * dot(delta, delta));
+        }
+    }
     return color;
 }
 

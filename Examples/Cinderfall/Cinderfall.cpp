@@ -1,9 +1,14 @@
 // Cinderfall uses Spark's D3D12 device, presentation and texture ownership.
-// The single full-screen pass needs only four root constants and no descriptor tables.
+// One full-screen pass, four root constants and two structured root SRVs.
 #include "Graphics/RHI/D3D12/D3D12Device.h"
+#include "Fracture.h"
 
+#include <DirectXMath.h>
+#include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -96,13 +101,19 @@ namespace
 
         explicit Pass(ID3D12Device* device)
         {
-            D3D12_ROOT_PARAMETER param{};
-            param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-            param.Constants.Num32BitValues = 4;
-            param.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+            D3D12_ROOT_PARAMETER params[3]{};
+            params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+            params[0].Constants.Num32BitValues = 4;
+            params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+            for (UINT i = 0; i < 2; ++i)
+            {
+                params[i + 1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+                params[i + 1].Descriptor.ShaderRegister = i;
+                params[i + 1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+            }
             D3D12_ROOT_SIGNATURE_DESC signature{};
-            signature.NumParameters = 1;
-            signature.pParameters = &param;
+            signature.NumParameters = static_cast<UINT>(std::size(params));
+            signature.pParameters = params;
             ComPtr<ID3DBlob> blob;
             Check(D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr),
                   "Serialize root signature");
@@ -219,6 +230,173 @@ namespace
         }
     };
 
+    // Match film() in Cinderfall.hlsl, including the two distinct camera shakes.
+    struct Camera
+    {
+        DirectX::XMMATRIX view;
+        float lens;
+
+        explicit Camera(float t)
+        {
+            using namespace DirectX;
+            const auto smooth = [](float a, float b, float value)
+            {
+                const float x = std::clamp((value - a) / (b - a), 0.f, 1.f);
+                return x * x * (3.f - 2.f * x);
+            };
+            const float approach = smooth(0, 8.8f, t);
+            const float escape = smooth(10, 17.8f, t);
+            const float drift = smooth(17, 24, t);
+            const float radius = 16.7f - 10.55f * approach + 7.25f * escape + 2.1f * drift;
+            const float angle = -.26f + .92f * smooth(0, 9.3f, t) - .82f * smooth(9.3f, 18.6f, t) - .24f * drift;
+            const float y = 1.84f + 3.96f * approach - 2.42f * escape + 2.6f * drift;
+            const auto eye = XMVectorSet(radius * std::sin(angle), y, -radius * std::cos(angle), 1);
+            const float impact = t - 16.f - std::hypot(radius, y - 5.f) / 24.f;
+            const float shake = .024f * std::exp(-std::abs(t - 16.12f) * 6.f) +
+                                .13f * smooth(-.07f, .04f, impact) * std::exp(-std::max(0.f, impact) * 2.85f);
+            const float aimX = shake * (.74f * std::sin(36 * t + .23f) + .26f * std::sin(23 * t));
+            const float aimY = 3.35f + 1.67f * smooth(0, 6.8f, t) - .24f * escape - 1.1f * drift +
+                               shake * (std::cos(31 * t) + .25f * std::sin(47 * t));
+            view = XMMatrixLookAtLH(eye, XMVectorSet(aimX, aimY, 0, 1), XMVectorSet(0, 1, 0, 0));
+            lens = 1.45f + .36f * approach - .35f * escape;
+        }
+    };
+
+    struct TileRect
+    {
+        static constexpr UINT Side = 16;
+        UINT left = UINT_MAX, top = UINT_MAX, right = 0, bottom = 0;
+
+        void Include(const Camera& camera, const Shard& shard, float radius, const Options& opts)
+        {
+            using namespace DirectX;
+            const auto& c = shard.center;
+            XMFLOAT3 pos;
+            XMStoreFloat3(&pos, XMVector3TransformCoord(XMVectorSet(c[0], c[1], c[2], 1), camera.view));
+            if (pos.z + radius <= 0)
+                return;
+
+            // Enclose the sphere with a view-space box. Project both depth extremes
+            // to handle either sign of x/y. At the eye plane extend to the screen edge.
+            const float focal = .5f * opts.height * camera.lens;
+            const float farScale = focal / (pos.z + radius);
+            const float nearScale = pos.z > radius ? focal / (pos.z - radius) : farScale;
+            const auto includeAxis = [&](float axis, UINT extent, UINT& first, UINT& last)
+            {
+                const float lo = axis - radius, hi = axis + radius;
+                const float mid = .5f * extent;
+                // One pixel covers subpixel sample jitter and projection roundoff.
+                const float limit = static_cast<float>(extent);
+                const float a = pos.z <= radius && lo <= 0 ? 0.f : mid + lo * (lo < 0 ? nearScale : farScale) - 1.f;
+                const float b = pos.z <= radius && hi >= 0 ? limit : mid + hi * (hi > 0 ? nearScale : farScale) + 1.f;
+                first = std::min(first, static_cast<UINT>(std::clamp(a, 0.f, limit) / Side));
+                last = std::max(last, static_cast<UINT>(std::ceil(std::clamp(b, 0.f, limit) / Side)));
+            };
+            includeAxis(pos.x, opts.width, left, right);
+            includeAxis(-pos.y, opts.height, top, bottom);
+        }
+
+        void Visit(UINT columns, auto visit) const
+        {
+            for (UINT y = top; y < bottom; ++y)
+                for (UINT x = left; x < right; ++x)
+                    visit(y * columns + x);
+        }
+    };
+
+    struct Upload
+    {
+        std::unique_ptr<Spark::RHI::IRHIBuffer> buffer;
+
+        template <typename T>
+        D3D12_GPU_VIRTUAL_ADDRESS Write(D3D12Device& spark, const std::vector<T>& data, const char* name)
+        {
+            const size_t bytes = data.size() * sizeof(T);
+            if (!buffer || buffer->GetSize() < bytes)
+            {
+                Spark::RHI::RHIBufferDesc desc;
+                // Grow geometrically as the blast fills the frame. Keep a whole
+                // number of structured elements even when the stride is 48 bytes.
+                desc.size = std::bit_ceil(data.size()) * sizeof(T);
+                desc.stride = sizeof(T);
+                desc.usage = Spark::RHI::RHIBufferUsage::Structured;
+                desc.access = Spark::RHI::RHIBufferAccess::Dynamic;
+                desc.debugName = name;
+                buffer = spark.CreateBuffer(desc);
+                if (!buffer || !buffer->GetNativeHandle() || buffer->GetSize() < bytes)
+                    throw std::runtime_error(std::format("Spark could not allocate {} ({} bytes)", name, bytes));
+            }
+            void* mapped = spark.MapBuffer(buffer.get());
+            if (!mapped)
+                throw std::runtime_error(std::format("Spark could not map {}", name));
+            std::memcpy(mapped, data.data(), bytes);
+            spark.UnmapBuffer(buffer.get());
+            return static_cast<ID3D12Resource*>(buffer->GetNativeHandle())->GetGPUVirtualAddress();
+        }
+    };
+
+    class ShardPass
+    {
+      public:
+        void Bind(D3D12Device& spark, ID3D12GraphicsCommandList* list, float time, const Options& opts)
+        {
+            constexpr UINT side = TileRect::Side;
+            const UINT columns = (opts.width + side - 1) / side;
+            const UINT rows = (opts.height + side - 1) / side;
+            const UINT header = columns * rows + 1;
+            m_tiles.assign(header, 0);
+            if (time >= 16.f)
+            {
+                m_fracture.Sample(time, m_shards.data());
+                const UINT samples = opts.quality == 2 ? 4 : 1;
+                std::fill(m_rects.begin(), m_rects.end(), TileRect{});
+                for (UINT s = 0; s < samples; ++s)
+                {
+                    const Camera camera(time + (samples == 1 ? 0.f : (s - 1.5f) / 480.f));
+                    for (UINT i = 0; i < Fracture::Count; ++i)
+                    {
+                        const auto& shard = m_shards[i];
+                        if (shard.halfLength <= 0)
+                            continue;
+                        const float r = std::hypot(shard.halfLength, shard.halfWidth, shard.halfDepth);
+                        m_rects[i].Include(camera, shard, r + .0001f, opts);
+                    }
+                }
+                for (const auto& rect : m_rects)
+                    rect.Visit(columns, [&](UINT tile) { ++m_tiles[tile]; });
+            }
+
+            // First store absolute end offsets. Filling backwards turns each end
+            // into its start, leaving the final sentinel untouched, even for empty tiles.
+            size_t end = header;
+            for (UINT& entry : m_tiles)
+            {
+                end += entry;
+                if (end > UINT_MAX / sizeof(UINT))
+                    throw std::overflow_error("Cinderfall tile list exceeds 32-bit shader byte addressing");
+                entry = static_cast<UINT>(end);
+            }
+            m_tiles.resize(end);
+            if (end > header)
+            {
+                for (UINT i = Fracture::Count; i != 0; --i)
+                    m_rects[i - 1].Visit(columns, [&](UINT tile) { m_tiles[--m_tiles[tile]] = i - 1; });
+            }
+
+            const auto shards = m_shardUpload.Write(spark, m_shards, "Cinderfall shards");
+            const auto tiles = m_tileUpload.Write(spark, m_tiles, "Cinderfall tile lists");
+            list->SetGraphicsRootShaderResourceView(1, shards);
+            list->SetGraphicsRootShaderResourceView(2, tiles);
+        }
+
+      private:
+        Fracture m_fracture;
+        std::vector<Shard> m_shards = std::vector<Shard>(Fracture::Count);
+        std::vector<TileRect> m_rects = std::vector<TileRect>(Fracture::Count);
+        std::vector<UINT> m_tiles;
+        Upload m_shardUpload, m_tileUpload;
+    };
+
     // One frame in flight. Keep Spark's tracking valid by returning the image
     // to COMMON (also PRESENT) before handing it back to the engine.
     class Renderer
@@ -254,6 +432,8 @@ namespace
             m_list->OMSetRenderTargets(1, rtv, FALSE, nullptr);
             m_list->SetGraphicsRootSignature(m_pass.root.Get());
             m_list->SetGraphicsRoot32BitConstants(0, 4, constants, 0);
+            // Draw waits on the previous frame's fence before either upload is reused.
+            m_shardPass.Bind(m_spark, m_list.Get(), time, m_options);
             m_list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             m_list->DrawInstanced(3, 1, 0, 0);
             if (capture)
@@ -286,6 +466,7 @@ namespace
         D3D12Device& m_spark;
         const Options& m_options;
         Pass m_pass;
+        ShardPass m_shardPass;
         ComPtr<ID3D12CommandAllocator> m_allocator;
         ComPtr<ID3D12GraphicsCommandList> m_list;
         ComPtr<ID3D12Fence> m_fence;

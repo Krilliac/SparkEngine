@@ -1,0 +1,330 @@
+#include "Fracture.h"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
+#include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
+#include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/RegisterTypes.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <format>
+#include <iostream>
+#include <numbers>
+#include <random>
+#include <stdexcept>
+
+namespace
+{
+    using namespace JPH;
+    constexpr unsigned Hz = 120, Steps = 8 * Hz;
+    constexpr float Impact = 16.f, WaveSpeed = 24.f, Pi = std::numbers::pi_v<float>;
+    constexpr ObjectLayer Fixed = 0, Moving = 1;
+
+    // The standalone renderer normally initializes only Spark's graphics backend.
+    struct JoltScope
+    {
+        bool owner = Factory::sInstance == nullptr;
+        JoltScope()
+        {
+            if (!JPH::VerifyJoltVersionID())
+                throw std::runtime_error("Cinderfall headers and linked Jolt library have incompatible build options");
+            if (owner)
+            {
+                RegisterDefaultAllocator();
+                Factory::sInstance = new Factory;
+                RegisterTypes();
+            }
+        }
+        ~JoltScope()
+        {
+            if (owner)
+            {
+                UnregisterTypes();
+                delete Factory::sInstance;
+                Factory::sInstance = nullptr;
+            }
+        }
+    };
+
+    struct Contacts final : ContactListener
+    {
+        unsigned floor = 0, pillars = 0, pairs = 0;
+
+        void OnContactAdded(const Body& a, const Body& b, const ContactManifold&, ContactSettings&) override
+        {
+            if (!a.IsStatic() && !b.IsStatic())
+                ++pairs;
+            else if ((a.IsStatic() ? a : b).GetUserData() == 1)
+                ++pillars;
+            else
+                ++floor;
+        }
+    };
+
+    // The settled surface from basaltHeight and basaltFault in Basalt.hlsli.
+    // The short-lived pressure crest is visual only.
+    float BasinHeight(float x, float z)
+    {
+        const float distance = std::sqrt(x * x + z * z + 25.f);
+        const auto smooth = [distance](float lo, float hi) {
+            const float t = std::clamp((distance - lo) / (hi - lo), 0.f, 1.f);
+            return t * t * (3.f - 2.f * t);
+        };
+        const float basin = -1.95f + 2.66f * smooth(5.f, 14.f) - .71f * smooth(14.f, 20.f);
+        const float u = .94f * x + .342f * z;
+        const float v = -.342f * x + .94f * z;
+        const float edgeX = std::abs(std::remainder(u + .32f * std::abs(v), 5.1f));
+        const float edgeZ = std::abs(std::remainder(v - .24f * std::abs(u + 1.6f), 6.2f));
+        return basin - .44f * std::max(0.f, 1.f - std::min(edgeX, edgeZ));
+    }
+
+    RefConst<Shape> BasinCollider()
+    {
+        constexpr unsigned size = 512;
+        constexpr float pitch = .25f, origin = -.5f * (size - 1) * pitch;
+        std::vector<float> samples(size * size);
+        for (unsigned z = 0; z < size; ++z)
+            for (unsigned x = 0; x < size; ++x)
+                samples[z * size + x] = BasinHeight(origin + x * pitch, origin + z * pitch);
+        const auto result = HeightFieldShapeSettings(samples.data(), Vec3(origin, 0, origin),
+                                                     Vec3(pitch, 1, pitch), size).Create();
+        if (result.HasError())
+            throw std::runtime_error(result.GetError().c_str());
+        return result.Get();
+    }
+
+    // Invert relicDial's world-to-local rotations at impact. Positive XZ in HLSL
+    // rotates about negative Y, unlike its XY and YZ plane conventions.
+    Quat Dial(unsigned ring)
+    {
+        constexpr float a = Impact * .261799388f;
+        const auto z = [](float angle) { return Quat::sRotation(Vec3::sAxisZ(), angle); };
+        const auto x = [](float angle) { return Quat::sRotation(Vec3::sAxisX(), angle); };
+        if (ring == 0)
+            return z(-.32f - .25f * std::cos(a)) * x(-.41f * std::sin(a + .4f)) * z(a);
+        if (ring == 1)
+            return z(-.55f - a) * Quat::sRotation(Vec3::sAxisY(), 1.07f + .41f * std::sin(2 * a)) * z(-2 * a);
+        return z(a - 1.2f) * x(-.94f - .39f * std::cos(a)) * z(2 * a);
+    }
+
+    struct Blast
+    {
+        std::mt19937 seed{0xc1de};
+        float Random() { return float(seed() >> 8) / 16777216.f; }
+
+        template <typename Emit>
+        void Rings(Emit emit)
+        {
+            constexpr float radius[] = {3.04f * .88f, 2.57f * .85f, 2.10f * .82f};
+            for (unsigned ring = 0; ring < 3; ++ring)
+            {
+                const Quat dial = Dial(ring);
+                for (unsigned i = 0; i < 16; ++i)
+                {
+                    const Quat sector = dial * Quat::sRotation(Vec3::sAxisZ(), i * Pi / 8);
+                    const Vec3 radial = sector * Vec3::sAxisX();
+                    const Vec3 tangent = sector * Vec3::sAxisY();
+                    const float speed = 7.2f + 3.1f * Random();
+                    const float lift = 1.5f + 3.f * Random();
+                    const Vec3 velocity = speed * radial + lift * Vec3::sAxisY() + (ring == 1 ? -2.f : 2.f) * tangent;
+                    // Trim the chord ends to leave a gap even on the inner edge.
+                    emit(Vec3(0, 5, 0) + radius[ring] * radial, sector * Quat::sRotation(Vec3::sAxisZ(), Pi / 2),
+                         Vec3(.175f * radius[ring], .112f, .072f), velocity, true);
+                }
+            }
+        }
+
+        // A second shell of smaller chips. Stagger the joints and drive some
+        // pieces back into the larger blocks so the spray collides in flight.
+        template <typename Emit>
+        void Spall(Vec3 base, Emit emit)
+        {
+            for (unsigned row = 0; row < 16; ++row)
+            {
+                const float phase = Random();
+                for (unsigned j = 0; j < 32; ++j)
+                {
+                    const float angle = (j + phase) * Pi / 16;
+                    const Quat rotation = Quat::sRotation(Vec3::sAxisY(), angle);
+                    const Vec3 normal = rotation * Vec3::sAxisZ();
+                    const Vec3 center = base + (1.31f + .15f * Random()) * normal +
+                                        (1.4f + .54f * row + .27f * Random()) * Vec3::sAxisY();
+                    const Vec3 extent{.042f + .052f * Random(), .05f + .065f * Random(), .042f + .044f * Random()};
+                    const Vec3 velocity = (1.7f + 11.f * Random()) * normal + 4.1f * base.Normalized() +
+                                          (1.f + 9.f * Random()) * Vec3::sAxisY();
+                    emit(center, rotation, extent, velocity, false);
+                }
+            }
+        }
+
+        template <typename Emit>
+        void Masonry(Vec3 base, unsigned count, Emit emit)
+        {
+            // Stagger the courses. Each block stays in its own 30-degree wedge
+            // around the surviving column core until the pressure front arrives.
+            float phase = 0;
+            for (unsigned i = 0; i < count; ++i)
+            {
+                const unsigned course = i / 12;
+                if (i % 12 == 0)
+                    phase = Random();
+                const float angle = (i % 12 + phase) * Pi / 6;
+                const Quat rotation = Quat::sRotation(Vec3::sAxisY(), angle);
+                const Vec3 normal = rotation * Vec3::sAxisZ();
+                const Vec3 center = base + (.86f + .085f * Random()) * normal +
+                                    (1.45f + .62f * course + .10f * Random()) * Vec3::sAxisY();
+                const Vec3 extent{.105f + .066f * Random(), .105f + .148f * Random(), .066f + .09f * Random()};
+                const float kick = 4.4f + 5.5f * Random();
+                const float lift = .6f + 6.8f * Random();
+                emit(center, rotation, extent, kick * normal + 3.4f * base.Normalized() + lift * Vec3::sAxisY(), false);
+            }
+        }
+    };
+}
+
+Fracture::Fracture()
+{
+    using namespace JPH;
+    const auto start = std::chrono::steady_clock::now();
+    JoltScope scope;
+    JobSystemSingleThreaded jobs(2048);
+    TempAllocatorImplWithMallocFallback scratch(16 << 20);
+    BroadPhaseLayerInterfaceTable layers(2, 2);
+    layers.MapObjectToBroadPhaseLayer(Fixed, BroadPhaseLayer(0));
+    layers.MapObjectToBroadPhaseLayer(Moving, BroadPhaseLayer(1));
+    ObjectLayerPairFilterTable pairs(2);
+    pairs.EnableCollision(Moving, Fixed);
+    pairs.EnableCollision(Moving, Moving);
+    ObjectVsBroadPhaseLayerFilterTable filter(layers, 2, pairs, 2);
+    Contacts contacts;
+    PhysicsSystem world;
+    world.Init(Count + 32, 1, 131072, 65536, layers, filter, pairs);
+    world.SetContactListener(&contacts);
+    auto& bodies = world.GetBodyInterface();
+    const auto anchor = [&](const Shape* shape, Vec3 center, unsigned tag) {
+        BodyCreationSettings body(shape, center, Quat::sIdentity(), EMotionType::Static, Fixed);
+        body.mUserData = tag;
+        if (bodies.CreateAndAddBody(body, EActivation::DontActivate).IsInvalid())
+            throw std::runtime_error("Cannot add fracture collider");
+    };
+    anchor(BasinCollider(), Vec3::sZero(), 0);
+    for (float x : {-6.8f, 6.8f})
+        for (float z : {-17.5f, -10.5f, -3.5f, 3.5f, 10.5f, 17.5f})
+            anchor(new CylinderShape(.65f, .56f), Vec3(x, BasinHeight(x, z) + .25f, z), 1);
+
+    Blast blast;
+    std::vector<BodyID> ids;
+    frames.resize((Steps + 1) * Count);
+    unsigned peak = 0;
+    for (unsigned tick = 0; tick <= Steps; ++tick)
+    {
+        const auto emit = [&](Vec3 center, Quat rotation, Vec3 extent, Vec3 velocity, bool gold) {
+            BodyCreationSettings body(new BoxShape(extent, .02f), center, rotation.Normalized(), EMotionType::Dynamic,
+                                      Moving);
+            body.mLinearVelocity = velocity;
+            body.mAngularVelocity = Vec3{blast.Random() - .5f, blast.Random() - .5f, blast.Random() - .5f} * 28.f;
+            body.mFriction = .58f;
+            body.mRestitution = gold ? .55f : .34f;
+            body.mMotionQuality = EMotionQuality::LinearCast;
+            const BodyID id = bodies.CreateAndAddBody(body, EActivation::Activate);
+            if (id.IsInvalid() || ids.size() >= Count)
+                throw std::runtime_error("Cannot add fracture shard");
+            ids.push_back(id);
+            pieces.push_back({tick, extent.GetX(), extent.GetY(), extent.GetZ(), gold ? 1.f : 2.f});
+        };
+        if (tick == 0)
+            blast.Rings(emit);
+        for (float z : {3.5f, 10.5f, 17.5f})
+        {
+            if (tick == std::ceil(std::hypot(6.8f, z) * Hz / WaveSpeed))
+                for (float x : {-6.8f, 6.8f})
+                    for (float depth : {-z, z})
+                    {
+                        blast.Masonry(Vec3(x, 0, depth), z == 17.5f ? 164 : 168, emit);
+                        blast.Spall(Vec3(x, 0, depth), emit);
+                    }
+        }
+
+        peak = std::max(peak, world.GetNumActiveBodies(EBodyType::RigidBody));
+        for (unsigned i = 0; i < ids.size(); ++i)
+        {
+            RVec3 p;
+            Quat q;
+            world.GetBodyInterfaceNoLock().GetPositionAndRotation(ids[i], p, q);
+            frames[tick * Count + i] = {p.GetX(), p.GetY(), p.GetZ(), q.GetX(), q.GetY(), q.GetZ(), q.GetW()};
+        }
+        if (tick < Steps && world.Update(1.f / Hz, 1, &scratch, &jobs) != EPhysicsUpdateError::None)
+            throw std::runtime_error("Jolt fracture update exceeded capacity");
+    }
+    const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start);
+    std::cout << std::format("Jolt dynamic={} peak_active={} steps={} hz={} contacts_added={} floor={} pillars={} "
+                             "shard_pairs={} bake_s={:.3f}\n",
+                             ids.size(), peak, Steps, Hz, contacts.floor + contacts.pillars + contacts.pairs,
+                             contacts.floor, contacts.pillars, contacts.pairs, elapsed.count()) << std::flush;
+    if (ids.size() != Count || !contacts.floor || !contacts.pillars || !contacts.pairs)
+        throw std::runtime_error("Incomplete fracture simulation");
+
+    // Exercise the capture clock through the public sampler, including the
+    // exact 60 fps frame on which the outermost columns release (tick 94).
+    std::vector<Shard> proof(Count);
+    Sample(1006.f / 60.f, proof.data());
+    unsigned farCount = 0;
+    for (unsigned i = 0; i < Count; ++i)
+    {
+        const bool far = pieces[i].birth == 94;
+        farCount += far;
+        if (far ? proof[i].halfLength != 0.f : !(proof[i].halfLength > 0.f))
+            throw std::runtime_error("Unexpected fracture visibility at frame 1006");
+    }
+    Sample(1007.f / 60.f, proof.data());
+    if (!farCount || farCount == Count ||
+        !std::all_of(proof.begin(), proof.end(), [](const Shard& s) { return s.halfLength > 0.f; }))
+        throw std::runtime_error("Missing fracture release at frame 1007");
+    std::cout << std::format("Jolt 60 fps sample active[1006]={} active[1007]={} far={}\n",
+                             Count - farCount, Count, farCount) << std::flush;
+}
+
+void Fracture::Sample(float absoluteSeconds, Shard* out) const
+{
+    if (!(absoluteSeconds >= Impact))
+    {
+        std::fill_n(out, Count, Shard{});
+        return;
+    }
+
+    // Rounded absolute float seconds can miss an exact tick by up to 0.000115.
+    const float raw = std::min((absoluteSeconds - Impact) * Hz, float(Steps));
+    const float nearest = std::round(raw);
+    const float frame = std::abs(raw - nearest) <= .00013f ? nearest : raw;
+    const unsigned tick = static_cast<unsigned>(frame);
+    const float blend = frame - tick;
+    const Pose* a = frames.data() + tick * Count;
+    const Pose* b = tick == Steps ? a : a + Count;
+    for (unsigned i = 0; i < Count; ++i)
+    {
+        const auto& part = pieces[i];
+        if (tick < part.birth)
+        {
+            out[i] = {};
+            continue;
+        }
+        const JPH::Quat from(a[i].qx, a[i].qy, a[i].qz, a[i].qw);
+        const JPH::Quat to(b[i].qx, b[i].qy, b[i].qz, b[i].qw);
+        const auto q = from.SLERP(to, blend);
+        const float heat = std::exp2(-(frame - part.birth) / (Hz * (part.material == 1.f ? 1.8f : .83f)));
+        out[i] = {{std::lerp(a[i].x, b[i].x, blend), std::lerp(a[i].y, b[i].y, blend),
+                   std::lerp(a[i].z, b[i].z, blend)},
+                  part.length, {q.GetX(), q.GetY(), q.GetZ(), q.GetW()}, part.width, part.depth, part.material, heat};
+    }
+}

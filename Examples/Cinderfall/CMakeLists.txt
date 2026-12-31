@@ -17,7 +17,11 @@ if(NOT EXISTS "${SPARK_LIB_DIR}/SparkEngineLib.lib")
     message(FATAL_ERROR "Set SPARK_BUILD_DIR to the existing build containing lib/Release/SparkEngineLib.lib")
 endif()
 
-add_executable(Cinderfall Cinderfall.cpp)
+add_executable(Cinderfall Cinderfall.cpp Fracture.cpp)
+# Match the compile-time options of SparkEngine's Release Jolt.lib.
+set_source_files_properties(Fracture.cpp PROPERTIES COMPILE_DEFINITIONS
+    "JPH_DEBUG_RENDERER;JPH_OBJECT_STREAM;JPH_PROFILE_ENABLED;JPH_USE_CPU_COMPUTE;JPH_USE_DX12;JPH_USE_DXC")
+target_include_directories(Cinderfall SYSTEM PRIVATE "${SPARK_ROOT}/ThirdParty/Physics/JoltPhysics")
 target_compile_features(Cinderfall PRIVATE cxx_std_23)
 target_compile_options(Cinderfall PRIVATE /Zc:__cplusplus /Zc:preprocessor /permissive- /bigobj /utf-8)
 target_compile_definitions(Cinderfall PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX SPARK_PLATFORM_WINDOWS

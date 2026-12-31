@@ -75,52 +75,25 @@ float2 relicRing(float2 hit, float3 q, float radius, float id)
     return hit;
 }
 
-// x = size, y = half-gap, z = hinge angle, w = axial separation.
-// Position and distance use the same uniform scale. Folding on X and rotating
-// either half are isometries, so tight bevels still march conservatively.
-float4 relicMotion(float id, float t)
+// The three intact dials are replaced by Jolt bodies on the blast frame.
+float relicScale(float id, float t)
 {
-    float age = cfAge(t);
-    float i = id - 12.0;
-    float collapse = cfIn(t);
-    float open = smoothstep(0.0, 0.34, age);
-    float settle = smoothstep(0.35, 1.45, age);
-    float size = 1.0 - (0.15 + 0.03 * i) * collapse;
-    size += (0.30 + 0.05 * i) * open - 0.065 * settle;
-    float gap = 0.22 * open + 0.09 * smoothstep(0.3, 3.8, age);
-    float bend = (0.31 - 0.62 * i * i + 0.12 * i) * (open + 0.48 * settle);
-    return float4(size, gap, bend, 0.2 * i * open);
-}
-
-float3 relicBrokenDial(float3 p, float a, float id, float4 motion)
-{
-    float3 q = relicDial(p, a, id);
-    q.z -= motion.w;
-    q.x = abs(q.x) - motion.y;
-    q.xz = rot(q.xz, motion.z);
-    return q / motion.x;
+    return 1.0 - (0.15 + 0.03 * (id - 12.0)) * cfIn(t);
 }
 
 float2 relicBand(float2 hit, float3 p, float a, float t, float radius, float id)
 {
-    float4 motion = relicMotion(id, t);
-    float3 q = relicBrokenDial(p, a, id, motion);
-    float2 band = relicRing(float2(10.0, id), q, radius, id);
-    if (motion.y > 0.0)
-        band.x = max(band.x, -q.x);
-    return relicNear(hit, band.x * motion.x, band.y);
+    float scale = relicScale(id, t);
+    float2 band = relicRing(float2(10.0, id), relicDial(p, a, id) / scale, radius, id);
+    return relicNear(hit, band.x * scale, band.y);
 }
 
 float2 relicMap(float3 p, float t)
 {
     float r = length(p);
     float2 hit = float2(r - cfRadius(t), 10.0);
-    if (r < 0.55)
+    if (shot.x >= 16.0 || r < 0.55)
         return hit;
-    // Outermost setting: 3.58 * 1.13 + 0.31 split + 0.20 axial drift.
-    if (r > 4.75)
-        return float2(r - 4.56, 14.0);
-
     float a = t * 0.261799388;
     hit = relicBand(hit, p, a, t, 3.04, 11.0);
     hit = relicBand(hit, p, a, t, 2.57, 12.0);
@@ -210,7 +183,7 @@ float3 relicShade(float3 p, float3 n, float3 v, float id, float t)
     float2 etch = 0.0;
     if (id >= 11.0 && id <= 13.0)
     {
-        q = relicBrokenDial(p, a, id, relicMotion(id, t));
+        q = relicDial(p, a, id) / relicScale(id, t);
         etch = relicEtching(q, 3.04 - 0.47 * (id - 11.0));
     }
     float patina = noise3(q * 12.0);
