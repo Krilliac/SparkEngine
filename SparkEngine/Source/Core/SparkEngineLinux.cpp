@@ -19,6 +19,7 @@
 #include "ModuleManager.h"
 #include "ModuleHotReload.h"
 #include "RuntimePackage.h"
+#include "StandaloneLaunch.h"
 #include "Core/Lifecycle/GameplayLifecycleShared.h"
 #include "Engine/Events/EventSystem.h"
 #include "Utils/SparkConsole.h"
@@ -358,6 +359,27 @@ int main(int argc, char* argv[])
 
     try
     {
+        if (!Spark::Standalone::Configure(
+                [=](const char* key) { return HasLinuxCommandLineFlag(argc, argv, key); },
+                [=]()
+                {
+                    const auto* file = FindLinuxCommandLineValue(argc, argv, "-verifyStandalone");
+                    return file ? std::filesystem::path(file) : std::filesystem::path{};
+                }))
+        {
+            std::fprintf(stderr, "Invalid standalone export or conflicting launch arguments.\n");
+            return EXIT_FAILURE;
+        }
+        std::vector<char*> packageArgs;
+        char manifest[] = "-manifest", manifestName[] = "./spark.modules.json", scene[] = "-playScene",
+             sceneName[] = "Startup.sparkscene", required[] = "-require-game";
+        if (Spark::Standalone::launch.packaged)
+        {
+            packageArgs.assign(argv, argv + argc);
+            packageArgs.insert(packageArgs.end(), {manifest, manifestName, scene, sceneName, required, nullptr});
+            argv = packageArgs.data();
+            argc += 5;
+        }
         g_testFrameLimit = ParseTestFrameLimitArgs(argc, argv);
         g_maxWorkerThreads = ParseThreadCountArgs(argc, argv);
         g_noSubprocess = HasLinuxCommandLineFlag(argc, argv, "-no-subprocess");

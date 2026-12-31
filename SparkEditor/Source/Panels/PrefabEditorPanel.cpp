@@ -6,7 +6,8 @@
  */
 
 #include "PrefabEditorPanel.h"
-#include "../Prefabs/PrefabSelectionDiff.h"
+#include "../Prefabs/PrefabAuthoring.h"
+#include "SparkUI/TextFilter.h"
 #include "../Core/EditorIcons.h"
 #include "Utils/LogMacros.h"
 #include "../../../SparkEngine/Source/Utils/Validate.h"
@@ -49,6 +50,8 @@ namespace SparkEditor
         }
 
         RenderToolbar();
+        if (!m_status.empty())
+            ImGui::TextWrapped("%s", m_status.c_str());
         ImGui::Separator();
 
         // Split view: prefab list on left, inspector on right
@@ -72,24 +75,52 @@ namespace SparkEditor
         {
             ImGui::OpenPopup("Create Prefab");
             m_showCreateDialog = false;
+            m_createDialogActive = true;
+            m_dialogError.clear();
+            m_newPrefabName[0] = '\0';
+            if (m_fromSelection && m_document->GetSelectedEntity() != entt::null)
+            {
+                const auto* label =
+                    m_document->GetWorld()->GetComponent<::NameComponent>(m_document->GetSelectedEntity());
+                if (label && label->name.size() < sizeof(m_newPrefabName))
+                {
+                    std::copy(label->name.begin(), label->name.end(), m_newPrefabName);
+                    m_newPrefabName[label->name.size()] = '\0';
+                }
+            }
         }
 
-        if (ImGui::BeginPopupModal("Create Prefab", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        if (ImGui::BeginPopupModal("Create Prefab", &m_createDialogActive, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::Text("Enter a name for the new prefab:");
-            ImGui::InputText("##PrefabName", m_newPrefabName, sizeof(m_newPrefabName));
+            ImGui::TextUnformatted(m_fromSelection ? "Save one standalone entity in the project's Prefabs folder."
+                                                   : "Create an empty template. Save it to keep it in the project.");
+            ImGui::InputText("Name", m_newPrefabName, sizeof(m_newPrefabName));
+            if (!m_dialogError.empty())
+                ImGui::TextWrapped("%s", m_dialogError.c_str());
 
-            if (Spark::Ui::PrimaryButton("Create", Spark::Ui::Px2(120, 0)))
+            if (Spark::Ui::PrimaryButton(m_fromSelection ? "Save Prefab" : "Create", Spark::Ui::Px2(120, 0)))
             {
-                if (m_prefabManager && m_newPrefabName[0] != '\0')
+                bool created = false;
+                if (m_fromSelection)
                 {
-                    m_prefabManager->CreateEmptyPrefab(m_newPrefabName);
-                    SPARK_LOG_INFO(Spark::LogCategory::Editor, "PrefabEditorPanel: created prefab '%s'",
-                                   m_newPrefabName);
-                    m_selectedPrefab = m_newPrefabName;
-                    m_newPrefabName[0] = '\0';
+                    created = PrefabTools::SaveSelection(*m_prefabManager, *m_document, m_newPrefabName, m_dialogError);
                 }
-                ImGui::CloseCurrentPopup();
+                else if (!PrefabProjectFiles::ValidName(m_newPrefabName) ||
+                         !m_prefabManager->CreateEmptyPrefab(m_newPrefabName))
+                {
+                    m_dialogError = "Choose a new, portable file name.";
+                }
+                else
+                {
+                    created = true;
+                }
+                if (created)
+                {
+                    m_selectedPrefab = m_newPrefabName;
+                    m_searchFilter.clear();
+                    m_status = m_fromSelection ? "Saved Prefabs/" + m_selectedPrefab + ".sparkprefab" : "";
+                    ImGui::CloseCurrentPopup();
+                }
             }
             ImGui::SameLine();
             if (ImGui::Button("Cancel", Spark::Ui::Px2(120, 0)))
@@ -105,6 +136,17 @@ namespace SparkEditor
 
     void PrefabEditorPanel::Shutdown() {}
 
+    void PrefabEditorPanel::ResetForProject()
+    {
+        m_selectedPrefab.clear();
+        m_componentToRemove.clear();
+        m_searchFilter.clear();
+        m_newPrefabName[0] = '\0';
+        m_showCreateDialog = m_createDialogActive = m_fromSelection = false;
+        m_dialogError.clear();
+        m_status.clear();
+    }
+
     void PrefabEditorPanel::RenderToolbar()
     {
         const auto fitNext = [](const char* label)
@@ -117,10 +159,24 @@ namespace SparkEditor
                 ImGui::SameLine();
             }
         };
+        ImGui::BeginDisabled(!m_prefabManager);
         if (ImGui::Button(ICON_FA_PLUS " New"))
         {
+            m_fromSelection = false;
             m_showCreateDialog = true;
         }
+        ImGui::EndDisabled();
+        const bool hasProject = m_prefabManager && !m_prefabManager->GetProjectPrefabDirectory().empty();
+        fitNext("From Selection");
+        ImGui::BeginDisabled(!hasProject || !m_document || m_document->GetSelectionCount() != 1);
+        if (ImGui::Button("From Selection"))
+        {
+            m_fromSelection = true;
+            m_showCreateDialog = true;
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Open a project and select one entity without a parent or children.");
         fitNext(ICON_FA_SAVE " Save");
 
         bool hasSelection =
@@ -129,44 +185,42 @@ namespace SparkEditor
         ImGui::BeginDisabled(!hasSelection);
         if (ImGui::Button(ICON_FA_SAVE " Save"))
         {
-            // SavePrefab logs the actionable reason (no project open, unusable name, write failure).
-            if (m_prefabManager && !m_prefabManager->SavePrefab(m_selectedPrefab))
-            {
-                SPARK_LOG_ERROR(Spark::LogCategory::Editor, "PrefabEditorPanel: prefab '%s' was not saved",
-                                m_selectedPrefab.c_str());
-            }
+            m_status = m_prefabManager->SavePrefab(m_selectedPrefab)
+                           ? "Saved Prefabs/" + m_selectedPrefab + ".sparkprefab"
+                           : "Could not save. Check the project, file name and console.";
         }
         fitNext(ICON_FA_COPY " Duplicate");
 
         if (ImGui::Button(ICON_FA_COPY " Duplicate"))
         {
-            if (m_prefabManager)
+            const auto* source = m_prefabManager->GetPrefab(m_selectedPrefab);
+            std::string newName = m_selectedPrefab + " (Copy)";
+            for (size_t n = 2; m_prefabManager->GetPrefab(newName); ++n)
+                newName = m_selectedPrefab + " (Copy " + std::to_string(n) + ")";
+            if (source && PrefabProjectFiles::ValidName(newName))
             {
-                auto* source = m_prefabManager->GetPrefab(m_selectedPrefab);
-                if (source)
+                if (auto* duplicate = m_prefabManager->CreateEmptyPrefab(newName))
                 {
-                    std::string newName = m_selectedPrefab + " (Copy)";
-                    auto* newPrefab = m_prefabManager->CreateEmptyPrefab(newName);
-                    if (newPrefab)
-                    {
-                        for (const auto& comp : source->GetComponents())
-                        {
-                            newPrefab->AddComponent(comp);
-                        }
-                        m_selectedPrefab = newName;
-                    }
+                    for (const auto& comp : source->GetComponents())
+                        duplicate->AddComponent(comp);
+                    m_selectedPrefab = newName;
+                    m_status = "Save the copy to keep it in the project.";
                 }
+            }
+            else
+            {
+                m_status = "The copy needs a shorter, portable name.";
             }
         }
         fitNext(ICON_FA_CUBE " Instantiate");
 
+        ImGui::BeginDisabled(!hasProject || !m_document || !m_document->GetWorld());
         if (ImGui::Button(ICON_FA_CUBE " Instantiate"))
         {
-            if (m_prefabManager)
-            {
-                m_prefabManager->InstantiatePrefab(m_selectedPrefab);
-            }
+            if (PrefabTools::Instantiate(*m_prefabManager, *m_document, m_selectedPrefab, m_status))
+                m_status = "Selected a new instance at its saved transform. Move it to separate overlapping objects.";
         }
+        ImGui::EndDisabled();
         fitNext(ICON_FA_TRASH " Delete");
 
         if (Spark::Ui::DangerButton(ICON_FA_TRASH " Delete"))
@@ -176,6 +230,7 @@ namespace SparkEditor
                 SPARK_LOG_INFO(Spark::LogCategory::Editor, "PrefabEditorPanel: deleting prefab '%s'",
                                m_selectedPrefab.c_str());
                 m_prefabManager->DeletePrefab(m_selectedPrefab);
+                m_status = "Removed from the library. Saved files are unchanged.";
                 m_selectedPrefab.clear();
             }
         }
@@ -213,18 +268,8 @@ namespace SparkEditor
         auto names = m_prefabManager->GetPrefabNames();
         for (const auto& name : names)
         {
-            // Apply search filter
-            if (!m_searchFilter.empty())
-            {
-                std::string lowerName = name;
-                std::string lowerFilter = m_searchFilter;
-                std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
-                std::transform(lowerFilter.begin(), lowerFilter.end(), lowerFilter.begin(), ::tolower);
-                if (!lowerName.contains(lowerFilter))
-                {
-                    continue;
-                }
-            }
+            if (!m_searchFilter.empty() && !Spark::Ui::ContainsIgnoreCase(name, m_searchFilter))
+                continue;
 
             bool isSelected = (name == m_selectedPrefab);
             const auto* prefab = m_prefabManager->GetPrefab(name);
@@ -238,6 +283,7 @@ namespace SparkEditor
             if (ImGui::Selectable(label.c_str(), isSelected))
             {
                 m_selectedPrefab = name;
+                m_status.clear();
             }
 
             // Tooltip with component list
@@ -316,17 +362,14 @@ namespace SparkEditor
 
         if (ImGui::BeginPopup("AddComponentPopup"))
         {
-            const char* componentTypes[] = {"MeshRenderer", "Light",       "Camera",         "RigidBody",
-                                            "Collider",     "AudioSource", "SpriteRenderer", "ParticleSystem"};
-            for (const auto* type : componentTypes)
-            {
-                if (!prefab->HasComponent(type) && ImGui::MenuItem(type))
+            PrefabTools::Detail::EntityParts defaults;
+            defaults.Each(
+                [&](const char* type, const char*, auto& slot)
                 {
-                    SerializedComponent newComp;
-                    newComp.typeName = type;
-                    prefab->AddComponent(newComp);
-                }
-            }
+                    if (!prefab->HasComponent(type) && ImGui::MenuItem(type))
+                        prefab->AddComponent(PrefabTools::Detail::Encode(type, slot.emplace()));
+                    return true;
+                });
             ImGui::EndPopup();
         }
     }

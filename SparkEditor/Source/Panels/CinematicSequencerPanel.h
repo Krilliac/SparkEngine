@@ -1,82 +1,79 @@
 /**
  * @file CinematicSequencerPanel.h
- * @brief Cinematic sequence editor panel for the Spark Engine Editor
+ * @brief Editor-thread camera key and project WAV cue authoring for Game View.
  */
-
 #pragma once
 
 #include "../Core/EditorPanel.h"
+#include "CinematicTimeline.h"
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <string>
-#include <vector>
 
 namespace SparkEditor
 {
+    class CinematicAudioPreview;
 
     /**
-     * @brief Keyframe data for a single property at a point in time
-     */
-    struct CinematicKeyframe
-    {
-        float time = 0.0f;
-        float value[4] = {};    ///< Up to 4 floats (scalar, vec2, vec3, vec4)
-        int componentCount = 1; ///< How many components are used
-    };
-
-    /**
-     * @brief A single track controlling one property of one actor
-     */
-    struct CinematicTrack
-    {
-        char name[64] = {};
-        char actorName[64] = {};
-        char propertyName[64] = {};
-        std::vector<CinematicKeyframe> keyframes;
-        bool muted = false;
-        bool locked = false;
-    };
-
-    /**
-     * @brief A complete cinematic sequence with tracks and metadata
-     */
-    struct CinematicSequence
-    {
-        char name[128] = "Untitled Sequence";
-        float duration = 10.0f;
-        float fps = 30.0f;
-        std::vector<CinematicTrack> tracks;
-    };
-
-    /**
-     * @brief Panel for authoring cinematic sequences (cutscenes, cameras, events)
-     *
-     * Provides a timeline scrubber, track editor, keyframe placement, and
-     * playback preview. Sequences are saved as JSON for engine consumption.
+     * @brief Owns the active take and its preview voices. Capture reads the underlying
+     * Game View camera. Preview supplies a temporary override, never a scene edit.
+     * Callbacks run only on the editor thread and should hold weak references.
      */
     class CinematicSequencerPanel : public EditorPanel
     {
       public:
+        using Capture = std::function<std::optional<CinematicCameraPose>()>;
+        using Preview = std::function<void(std::optional<CinematicCameraPose>)>;
+
         CinematicSequencerPanel();
-        ~CinematicSequencerPanel() override = default;
+        ~CinematicSequencerPanel() override;
 
         bool Initialize() override;
         void Update(float deltaTime) override;
         void Render() override;
         void Shutdown() override;
 
+        /// Set the absolute directory containing the active project, or empty on close.
+        void SetProjectRoot(const std::filesystem::path& directory);
+        /// A successful project open always replaces the take, including a reopen of the same directory.
+        void ResetForProject(const std::filesystem::path& directory);
+        void SetCameraCallbacks(Capture capture, Preview preview);
+        /// Restore Game View and stop only this panel's audio.
+        void Stop();
+        /// Copy this snapshot before beginning a background export.
+        const CinematicTimeline& GetTimeline() const { return m_timeline; }
+
       private:
-        void RenderToolbar();
+        void RenderFiles();
+        void RenderTransport();
         void RenderTimeline();
-        void RenderTrackList();
-        void RenderPropertyEditor();
+        void RenderCamera();
+        void RenderAudio();
+        void Scrub(float time);
+        void PublishCamera();
+        void TogglePlay();
+        void PlayCue(const CinematicAudioCue& cue);
+        void ResetTake();
+        void SelectCue(int index);
 
-        std::vector<CinematicSequence> m_sequences;
-        int m_selectedSequence = -1;
-        int m_selectedTrack = -1;
-        int m_selectedKeyframe = -1;
-        float m_playheadTime = 0.0f;
-        float m_zoom = 1.0f;
-        bool m_isPlaying = false;
-        bool m_isLooping = false;
+        CinematicTimeline m_timeline;
+        std::unique_ptr<CinematicAudioPreview> m_audio;
+        std::filesystem::path m_projectRoot;
+        Capture m_capture;
+        Preview m_preview;
+        std::string m_status;
+        char m_take[96] = "Take 1";
+        char m_cueName[96] = {};
+        char m_cuePath[512] = {};
+        int m_selectedKey = -1;
+        int m_selectedCue = -1;
+        float m_time = 0;
+        bool m_playing = false;
+        bool m_paused = false;
+        bool m_loop = false;
+        bool m_previewing = false;
+        bool m_openPending = false;
     };
-
 } // namespace SparkEditor

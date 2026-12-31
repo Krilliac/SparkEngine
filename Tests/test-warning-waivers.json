@@ -199,6 +199,11 @@
       "kind": "environment"
     },
     {
+      "prefix": "Set SPARK_INSTALLED_TEST_ROOT at configure time to run the Windows package export test.",
+      "owner": "editor",
+      "kind": "environment"
+    },
+    {
       "prefix": "SparkConsole was not built in this configuration",
       "owner": "platform",
       "kind": "environment"

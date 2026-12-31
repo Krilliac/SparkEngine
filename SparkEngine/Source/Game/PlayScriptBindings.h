@@ -42,6 +42,17 @@ namespace Spark::Templates
         };
 
       public:
+        bool ReadyForExport() const
+        {
+            if (!m_trusted || !m_vm)
+                return false;
+            for (const auto& [id, entry] : m_bindings)
+                if (!entry.generation || m_vm->GetScriptGeneration(id) != entry.generation ||
+                    !m_vm->IsScriptStarted(id) || m_vm->IsScriptFaulted(id) || !entry.error.empty())
+                    return false;
+            return true;
+        }
+
         /// Call before closing the owning session or detaching its world.
         void Reset(AngelScriptEngine* vm)
         {
@@ -56,7 +67,7 @@ namespace Spark::Templates
         /// The predicate must verify both the session's owner tag and an authored source ID.
         template <class Session, class Authored>
         void Poll(AngelScriptEngine* vm, const Path& root, const Path& scene, Session& owner, Authored authored,
-                  PlayScriptWatch& watch, Clock::time_point now = Clock::now())
+                  PlayScriptWatch& watch, Clock::time_point now = Clock::now(), bool standalone = false)
         {
             if (vm != m_vm)
             {
@@ -93,8 +104,8 @@ namespace Spark::Templates
             const auto dir = scene.parent_path();
             const auto trust = dir / "Scripts.trusted";
             std::error_code ec;
-            if (!std::filesystem::is_regular_file(trust, ec) ||
-                SaveFileDurability::PathContainsLinkOrReparseEscape(trust))
+            if (!standalone && (!std::filesystem::is_regular_file(trust, ec) ||
+                                SaveFileDurability::PathContainsLinkOrReparseEscape(trust)))
             {
                 if (m_trusted)
                 {
@@ -110,7 +121,8 @@ namespace Spark::Templates
             m_next = now + interval;
             if (!vm)
             {
-                Publish(dir, "0 1\nScript runtime unavailable");
+                if (!standalone)
+                    Publish(dir, "0 1\nScript runtime unavailable");
                 return;
             }
 
@@ -150,8 +162,11 @@ namespace Spark::Templates
                     }
                 }
             }
-            watch.Poll(this, root, scene, now);
-            Report(dir);
+            if (!standalone)
+            {
+                watch.Poll(this, root, scene, now);
+                Report(dir);
+            }
         }
 
       private:

@@ -152,6 +152,10 @@ namespace SparkEditor
         // Simple panel management
         bool IsPanelVisible(const std::string& panelName) const;
         void SetPanelVisible(const std::string& panelName, bool visible);
+        bool QueueTakeRender(const std::string& name, bool gif);
+        bool TakeRenderFinished() const { return m_takeSucceeded || !m_takeError.empty(); }
+        bool TakeRenderSucceeded() const { return m_takeSucceeded; }
+        const std::string& TakeRenderError() const { return m_takeError; }
 
         // Simple accessors
         EditorLayoutManager* GetLayoutManager() const { return m_layoutManager.get(); }
@@ -483,6 +487,9 @@ namespace SparkEditor
 
         // Exit state
         bool m_exitRequested = false;
+        bool m_takeRequested = false;
+        bool m_takeSucceeded = false;
+        std::string m_takeError;
 
         // Scene state
         std::string m_currentScenePath;
@@ -528,6 +535,7 @@ namespace SparkEditor
         void ResetWorldAfterProjectClose();
         void ShowOpenSceneDialogNow();
         void RenderUnsavedChangesDialog();
+        std::string UnsavedProjectAssets(DocumentTransitionAction action, std::string* firstPanel = nullptr) const;
         std::string GetCanonicalActiveProjectIdentity() const;
         std::string GetProjectRelativeCurrentScenePath() const;
         void RecordRecoveryOperation(const std::string& description);

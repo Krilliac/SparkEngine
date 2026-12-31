@@ -775,6 +775,12 @@ add_executable(SparkTests
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Core/EditorPreferencesPath.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/AssetPipeline/EditorAssetDrag.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/InspectorWorldAssetDrop.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/StandaloneExport.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/StandaloneArchive.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Capture/GameViewRecorder.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Capture/CaptureAudio.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Capture/CaptureImage.cpp"
+    "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Capture/CaptureVideo.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/BuildPipeline.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/BuildPipelineProcess.cpp"
     "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Utils/EditorProcessLaunch.cpp"
@@ -1075,6 +1081,9 @@ target_include_directories(SparkTests PRIVATE
 )
 
 # Tests also read Jolt types directly and must inherit the same layout definitions as SparkEngineLib.
+if(WIN32)
+    target_link_libraries(SparkTests PRIVATE windowscodecs ole32 mfuuid)
+endif()
 target_link_libraries(SparkTests PRIVATE SparkEngineLib "$<TARGET_NAME_IF_EXISTS:Jolt>")
 # Spark UI tokens and audit (ImGui-free); SparkUIKit is added in the imgui block below.
 target_link_libraries(SparkTests PRIVATE SparkUITokens)
@@ -1511,6 +1520,7 @@ if(TARGET imgui)
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/MaterialEditorParameters.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/MaterialEditorPreview.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/GameViewPanel.cpp"
+        "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/GameViewCapture.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Panels/InspectorVectorControl.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/Search/CommandPalette.cpp"
         "${CMAKE_SOURCE_DIR}/SparkEditor/Source/LevelStreaming/LevelStreamingSystem.cpp"
@@ -1939,6 +1949,19 @@ function(spark_exclude_from_main_suite family_prefix)
     set_tests_properties(SparkEngineTests PROPERTIES ENVIRONMENT "${_environment}")
     set_property(DIRECTORY APPEND PROPERTY SPARK_MAIN_SUITE_EXCLUDED_FAMILIES "${family_prefix}")
 endfunction()
+if(WIN32)
+    set(SPARK_INSTALLED_TEST_ROOT "" CACHE PATH "Installed Spark prefix for standalone export tests (requires NSIS)")
+    if(SPARK_INSTALLED_TEST_ROOT)
+        add_test(NAME SparkInstalledGameExport COMMAND $<TARGET_FILE:SparkTests> --warn-is-error --empty-is-error)
+        set_tests_properties(SparkInstalledGameExport PROPERTIES
+            ENVIRONMENT "SPARK_TEST_NAME_PREFIX=Wave40Installed_;SPARK_TEST_EXPECT_COUNT=1;SPARK_EXPORT_BIN=${SPARK_INSTALLED_TEST_ROOT}/bin;SPARK_EXPORT_FIXTURE="
+            LABELS "editor;installed;distribution"
+            RUN_SERIAL TRUE
+            TIMEOUT 180)
+        spark_exclude_from_main_suite(Wave40Installed_)
+    endif()
+endif()
+
 
 if(TARGET imgui)
     spark_exclude_from_main_suite(EditorSubsystemsReal_MaterialSave_)

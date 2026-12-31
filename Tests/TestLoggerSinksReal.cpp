@@ -4,6 +4,11 @@
 #include "TestFramework.h"
 #include "ScopedLoggerBaseline.h"
 #include "Utils/Logger.h"
+#include "Utils/DebugHookManager.h"
+#include "Utils/ScriptDiagnostic.h"
+#ifdef SPARK_ANGELSCRIPT_SUPPORT
+#include "Engine/Scripting/AngelScriptEngine.h"
+#endif
 #include "Utils/ConsoleSink.h"
 #include "Utils/SparkConsole.h"
 
@@ -13,6 +18,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -310,3 +316,94 @@ TEST(LoggerFlush_FlushForCrashWritesBufferedAndQueuedLines)
         EXPECT_STR_CONTAINS(log.ReadFromOtherHandle(), marker);
     }
 }
+
+TEST(LoggerSinks_ScriptDiagnosticPreservesHooksAndNativeErrors)
+{
+    std::vector<Spark::LogMessage> messages;
+    ScopedLoggerBaseline loggerBaseline;
+    auto& logger = Spark::Logger::Get();
+    logger.ClearSinks();
+    logger.SetStackTraceLevel(Spark::LogLevel::Error);
+    logger.AddSink(
+        std::make_unique<Spark::CallbackSink>([&](const Spark::LogMessage& msg) { messages.push_back(msg); }));
+
+    const std::string text = "Play.as:3:13: ERROR: unknown symbol";
+#if SPARK_DEBUG_HOOKS_ENABLED
+    // Re-enter Log with the very same string while the script diagnostic is being dispatched.
+    bool observed = false;
+    auto hook = Spark::DebugHookManager::GetInstance().Register(
+        Spark::DebugHookPoint::ErrorRaised, "ScriptDiagnosticProbe",
+        [&](const Spark::DebugHookContext& context)
+        {
+            if (!observed && context.message == text)
+            {
+                observed = true;
+                logger.Log(Spark::LogLevel::Error, Spark::LogCategory::Scripting, __FILE__, __LINE__, __func__, text);
+            }
+        });
+#endif
+    Spark::LogScriptCompileError(text, true);
+#if SPARK_DEBUG_HOOKS_ENABLED
+    EXPECT_TRUE(observed);
+    ASSERT_EQ(messages.size(), size_t{2});
+    EXPECT_FALSE(messages.front().stackTrace.empty());
+#else
+    ASSERT_EQ(messages.size(), size_t{1});
+#endif
+    const auto& diagnostic = messages.back();
+    EXPECT_TRUE(diagnostic.level == Spark::LogLevel::Error);
+    EXPECT_TRUE(diagnostic.category == Spark::LogCategory::Scripting);
+    EXPECT_EQ(diagnostic.message, text);
+    EXPECT_TRUE(diagnostic.stackTrace.empty());
+
+    messages.clear();
+    Spark::LogScriptCompileError("Invalid API registration", false);
+    logger.Log(Spark::LogLevel::Error, Spark::LogCategory::Scripting, __FILE__, __LINE__, __func__, text);
+    ASSERT_EQ(messages.size(), size_t{2});
+    EXPECT_FALSE(messages.front().stackTrace.empty());
+    EXPECT_FALSE(messages.back().stackTrace.empty());
+}
+
+#ifdef SPARK_ANGELSCRIPT_SUPPORT
+TEST(LoggerSinks_ScriptCompileAndReloadReportSourceWithoutNativeStack)
+{
+    std::vector<Spark::LogMessage> errors;
+    ScopedLoggerBaseline loggerBaseline;
+    AngelScriptEngine engine;
+    ASSERT_TRUE(engine.Initialize());
+    ASSERT_TRUE(engine.CompileScriptFromString("void Run() {}", "Live"));
+
+    auto& logger = Spark::Logger::Get();
+    logger.ClearSinks();
+    logger.SetStackTraceLevel(Spark::LogLevel::Error);
+    logger.AddSink(std::make_unique<Spark::CallbackSink>(
+        [&](const Spark::LogMessage& msg)
+        {
+            if (msg.level == Spark::LogLevel::Error && msg.category == Spark::LogCategory::Scripting)
+            {
+                errors.push_back(msg);
+            }
+        }));
+
+    const std::string broken = "void Run()\n{\n    int x = undefinedSymbol + 1;\n}\n";
+    for (bool reload : {false, true})
+    {
+        errors.clear();
+        const std::string module = reload ? "Live" : "Broken";
+        EXPECT_FALSE(reload ? engine.HotReloadModuleFromSource(module, broken)
+                            : engine.CompileScriptFromString(broken, module));
+
+        // Require both the source error and its summary. A silent logger must fail this test.
+        ASSERT_TRUE(errors.size() >= 2);
+        EXPECT_TRUE(errors.front().message.starts_with(module + ":3:13: ERROR: "));
+        EXPECT_STR_CONTAINS(errors.front().message, "undefinedSymbol");
+        EXPECT_EQ(errors.back().message, engine.GetLastError());
+        EXPECT_STR_CONTAINS(errors.back().message, reload ? "Hot-reload rejected" : "Compilation failed");
+        EXPECT_STR_CONTAINS(errors.back().message, errors.front().message);
+        for (const auto& error : errors)
+        {
+            EXPECT_TRUE(error.stackTrace.empty());
+        }
+    }
+}
+#endif

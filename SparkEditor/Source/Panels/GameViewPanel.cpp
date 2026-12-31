@@ -414,11 +414,14 @@ namespace SparkEditor
         if (BeginPanel())
         {
             RenderToolbar();
-            HandleInput(m_lastDeltaTime);
+            CaptureMessage();
+            if (!m_sequenceExport && !m_previewPose)
+                HandleInput(m_lastDeltaTime);
             RenderGameContent();
         }
         else
         {
+            StopCapture();
             // Panel is collapsed — release cursor if captured
             if (m_isCursorCaptured)
             {
@@ -430,6 +433,8 @@ namespace SparkEditor
 
     void GameViewPanel::Shutdown()
     {
+        StopCapture();
+        m_recorder.Wait();
         SPARK_LOG_INFO(Spark::LogCategory::Editor, "Shutting down Game View panel");
 #ifdef _WIN32
         m_dsv.Reset();
@@ -534,14 +539,19 @@ namespace SparkEditor
         using namespace DirectX;
         // Pose comes from this panel's fly camera (seeded from the scene camera in
         // SetWorld); lens settings come from the scene camera component with safe bounds.
-        const XMMATRIX rotation = XMMatrixRotationRollPitchYaw(m_cameraPitch, m_cameraYaw, 0.0f);
-        const XMFLOAT3 eyePosition{m_cameraPosX, m_cameraPosY, m_cameraPosZ};
+        auto pose = m_previewPose;
+        if (m_sequenceExport)
+            pose = m_sequenceExport->Sample(static_cast<float>(m_frame) / static_cast<float>(m_output.fps));
+        const auto shot = pose.value_or(CinematicCameraPose{m_cameraPosX, m_cameraPosY, m_cameraPosZ, m_cameraYaw,
+                                                            m_cameraPitch, camera.fov});
+        const XMMATRIX rotation = XMMatrixRotationRollPitchYaw(shot.pitch, shot.yaw, 0.0f);
+        const XMFLOAT3 eyePosition{shot.x, shot.y, shot.z};
         const XMVECTOR eye = XMLoadFloat3(&eyePosition);
         const XMVECTOR forward = XMVector3TransformNormal(XMVectorSet(0, 0, 1, 0), rotation);
         const XMVECTOR up = XMVector3TransformNormal(XMVectorSet(0, 1, 0, 0), rotation);
         const XMMATRIX view = XMMatrixLookAtLH(eye, XMVectorAdd(eye, forward), up);
         const float aspect = static_cast<float>(std::max(1, width)) / static_cast<float>(std::max(1, height));
-        const float safeFov = std::clamp(std::isfinite(camera.fov) ? camera.fov : 60.0f, 10.0f, 160.0f);
+        const float safeFov = std::clamp(std::isfinite(shot.fov) ? shot.fov : 60.0f, 10.0f, 160.0f);
         const float safeNear = std::max(0.01f, std::isfinite(camera.nearPlane) ? camera.nearPlane : 0.1f);
         const float safeFar = std::max(safeNear + 1.0f, std::isfinite(camera.farPlane) ? camera.farPlane : 1000.0f);
         const XMMATRIX proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(safeFov), aspect, safeNear, safeFar);
@@ -594,6 +604,8 @@ namespace SparkEditor
 
     void GameViewPanel::SetWorld(World* world)
     {
+        StopCapture();
+        m_previewPose.reset();
         m_world = world;
         SyncFromSceneCamera();
     }
@@ -638,6 +650,7 @@ namespace SparkEditor
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Preview framing only. Device performance is not simulated.");
+        CaptureControls();
         ImGui::SameLine();
         if (!m_resolution)
             ImGui::Checkbox("Lock AR", &m_lockAspectRatio);
@@ -978,12 +991,21 @@ namespace SparkEditor
     {
         ImVec2 available = ImGui::GetContentRegionAvail();
         if (available.x <= 0 || available.y <= 0)
+        {
+            StopCapture();
             return;
+        }
 
         SPARK_LOG_ONCE(Spark::LogLevel::Info, Spark::LogCategory::Editor, "Game View rendering first frame (%.0fx%.0f)",
                        available.x, available.y);
 
         ImVec2 viewportSize = GetConstrainedViewportSize(available);
+        if (m_recording)
+        {
+            const float scale = std::min(available.x / static_cast<float>(m_output.width),
+                                         available.y / static_cast<float>(m_output.height));
+            viewportSize = ImVec2(scale * m_output.width, scale * m_output.height);
+        }
 
         // Center the viewport if constrained
         ImVec2 cursorPos = ImGui::GetCursorScreenPos();
@@ -1020,8 +1042,10 @@ namespace SparkEditor
 
         bool renderedWorld = false;
 #ifdef _WIN32
-        renderedWorld = RenderWorldToTexture(std::max(1, static_cast<int>(viewportSize.x)),
-                                             std::max(1, static_cast<int>(viewportSize.y)));
+        const int width = m_recording ? static_cast<int>(m_output.width) : std::max(1, static_cast<int>(viewportSize.x));
+        const int height = m_recording ? static_cast<int>(m_output.height) : std::max(1, static_cast<int>(viewportSize.y));
+        renderedWorld = RenderWorldToTexture(width, height);
+        SubmitCaptureFrame(renderedWorld);
         if (renderedWorld && m_srv)
         {
             ImGui::SetCursorScreenPos(pos);

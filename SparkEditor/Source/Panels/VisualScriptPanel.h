@@ -14,10 +14,12 @@
 #include "../Core/EditorPanel.h"
 #include "../UndoRedo/EditorCommand.h"
 #include "../UndoRedo/UndoRedoManager.h"
-#include "Engine/Scripting/VisualScriptCompiler.h"
+#include "VisualScriptDocument.h"
 
 #include <cstddef>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace SparkEditor
@@ -86,7 +88,7 @@ namespace SparkEditor
      * - Left sidebar: Node palette (categorized)
      * - Center: Canvas with pan/zoom, node rendering, connection drawing
      * - Right sidebar: Variables panel + selected node properties
-     * - Bottom bar: Compile button, error list, generated script info
+     * - Top bar: File actions, compile and attach, diagnostics and source preview
      */
     class VisualScriptPanel : public EditorPanel
     {
@@ -98,6 +100,11 @@ namespace SparkEditor
         void Update(float deltaTime) override;
         void Render() override;
         void Shutdown() override;
+        void ResetForProject();
+
+        /// Called only after the graph and its project-relative AngelScript file are published.
+        using AttachHandler = std::function<bool(const std::string&, const std::string&, std::string&)>;
+        void SetAttachHandler(AttachHandler handler) { m_attachHandler = std::move(handler); }
 
         // -- Data types (public for undo/redo command access) --
         struct NodeUI
@@ -132,6 +139,7 @@ namespace SparkEditor
         void RenderCanvas();
         void RenderVariablesPanel();
         void RenderCompileBar();
+        void RenderGraphPicker();
         void RenderNodeProperties();
 
         // -- Canvas operations --
@@ -151,9 +159,11 @@ namespace SparkEditor
 
         // -- Compilation --
         Spark::Scripting::VisualScriptGraph BuildGraph() const;
-        void CompileGraph();
-        void SaveGraph(const std::string& path);
-        void LoadGraph(const std::string& path);
+        static NodeUI MakeNodeUI(Spark::Scripting::ScriptNode node);
+        void ApplyGraph(Spark::Scripting::VisualScriptGraph graph, bool modified);
+        void SaveGraph(bool generate, bool attach = false);
+        void MarkEdited();
+        void ShowError(std::string message);
 
         // -- Internal graph state --
         std::vector<NodeUI> m_nodes;
@@ -168,8 +178,7 @@ namespace SparkEditor
         float m_canvasOffsetX = 0.0f;
         float m_canvasOffsetY = 0.0f;
         float m_canvasZoom = 1.0f;
-        bool m_isDraggingCanvas = false;
-        int m_draggedNode = -1;
+        bool m_fitCanvas = true;
         int m_selectedNode = -1;
 
         // Connection drawing state
@@ -187,11 +196,17 @@ namespace SparkEditor
 
         // Compilation
         std::string m_lastCompiledSource;
-        std::vector<std::string> m_compileErrors;
-        bool m_compileSuccess = false;
-        char m_scriptName[kNameBufferBytes] = "MyScript";
+        VisualScriptDocument m_document;
+        AttachHandler m_attachHandler;
+        std::string m_graphProject;
+        std::string m_message;
+        bool m_failed = false;
+        bool m_loading = false;
+        bool m_importGenerated = false;
+        int m_starterIndex = 0;
+        char m_openName[kNameBufferBytes] = {};
+        char m_scriptName[kNameBufferBytes] = "VS_MyScript";
         std::string m_description; ///< Carried through .vscript load/save; emitted as a header comment
-        char m_savePath[256] = "Assets/Scripts/Generated/";
 
         // Node ID counter
         uint32_t m_nextNodeId = 1;

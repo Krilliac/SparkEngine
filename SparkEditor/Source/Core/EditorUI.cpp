@@ -31,6 +31,7 @@
 #include "../Panels/InspectorPanel.h"
 #include "../Panels/AssetBrowserPanel.h"
 #include "../Panels/GameViewPanel.h"
+#include "../Panels/CinematicSequencerPanel.h"
 #include "../Panels/PlayControlPanel.h"
 #include "../Panels/ScriptEditorPanel.h"
 #include "EditorPanelHelp.h"
@@ -41,6 +42,8 @@
 #include "../Panels/DebugVisualizerPanel.h"
 #include "../Panels/ObjectPlacementPanel.h"
 #include "../Panels/BuildCookPanel.h"
+#include "../Panels/GameModuleSelectorPanel.h"
+#include "../Utils/EditorProcessLaunch.h"
 #include "../Panels/SpriteEditorPanel.h"
 #include "../Panels/TilemapEditorPanel.h"
 #include "../Panels/SpriteAnimationEditorPanel.h"
@@ -48,6 +51,8 @@
 #include "../Panels/UndoHistoryPanel.h"
 #include "../Panels/SceneStatisticsPanel.h"
 #include "../Panels/PrefabEditorPanel.h"
+#include "../Panels/VisualScriptPanel.h"
+#include "VisualScriptAttachment.h"
 #include "../Panels/SearchPanel.h"
 #include "../Panels/DedicatedServerPanel.h"
 #include "../Panels/MaterialEditorPanel.h"
@@ -506,12 +511,30 @@ namespace SparkEditor
                     }
                 }
 
+                // This callback runs only after the project has opened. Do not discard drafts
+                // in the request, confirmation or close paths, where opening can still fail.
+                const auto root = PathFromUtf8(project.path);
                 if (const auto it = m_panels.find("MaterialEditor"); it != m_panels.end())
                 {
                     if (auto* material = dynamic_cast<MaterialEditorPanel*>(it->second.get()))
                     {
-                        material->SetTextureRoot(m_projectManager->GetProjectAssetsPath());
+                        material->ResetForProject(m_projectManager->GetProjectAssetsPath());
                     }
+                }
+                if (const auto it = m_panels.find("VisualScript"); it != m_panels.end())
+                {
+                    if (auto* graph = dynamic_cast<VisualScriptPanel*>(it->second.get()))
+                        graph->ResetForProject();
+                }
+                if (const auto it = m_panels.find("CinematicSequencer"); it != m_panels.end())
+                {
+                    if (auto* sequencer = dynamic_cast<CinematicSequencerPanel*>(it->second.get()))
+                        sequencer->ResetForProject(root);
+                }
+                if (const auto it = m_panels.find("PrefabEditor"); it != m_panels.end())
+                {
+                    if (auto* prefabs = dynamic_cast<PrefabEditorPanel*>(it->second.get()))
+                        prefabs->ResetForProject();
                 }
 
                 // Update asset browser path
@@ -529,9 +552,9 @@ namespace SparkEditor
                 // project's prefabs are loaded now, each through the version gate and .bak recovery.
                 if (m_prefabManager)
                 {
-                    m_prefabManager->SetProjectPrefabDirectory(PathFromUtf8(project.path) / "Prefabs");
                     std::vector<std::string> prefabDiagnostics;
-                    const size_t loadedPrefabs = m_prefabManager->LoadProjectPrefabs(prefabDiagnostics);
+                    const size_t loadedPrefabs =
+                        m_prefabManager->OpenProjectPrefabs(root / "Prefabs", prefabDiagnostics);
                     auto& console = Spark::SimpleConsole::GetInstance();
                     for (const std::string& diagnostic : prefabDiagnostics)
                     {
@@ -1549,8 +1572,62 @@ namespace SparkEditor
         }
     }
 
+    bool EditorUI::QueueTakeRender(const std::string& name, bool gif)
+    {
+        const auto it = m_panels.find("GameView");
+        auto* game = it == m_panels.end() ? nullptr : dynamic_cast<GameViewPanel*>(it->second.get());
+        // A failed project scene load falls back to a fresh world with a camera.
+        // Never publish that fallback as the requested scene.
+        if (!game || name.empty() || m_currentScenePath.empty() || !m_projectManager ||
+            !m_projectManager->HasOpenProject())
+            return false;
+        SetPanelVisible("GameView", true);
+        game->QueueTake(name, gif);
+        m_takeRequested = true;
+        m_takeSucceeded = false;
+        m_takeError.clear();
+        return true;
+    }
+
     void EditorUI::RenderPanels()
     {
+        if (m_takeRequested)
+        {
+            auto* game = dynamic_cast<GameViewPanel*>(m_panels.at("GameView").get());
+            game->RenderQueuedTakeFrame();
+            const auto status = game->RecordingStatus();
+            if (status.active)
+                return;
+            m_takeRequested = false;
+            m_takeSucceeded = status.succeeded && status.written > 0 && !status.dropped && game->RecordingError().empty();
+            if (m_takeSucceeded)
+                SPARK_LOG_INFO(Spark::LogCategory::Editor, "Saved take with %llu frames",
+                               static_cast<unsigned long long>(status.written));
+            else
+            {
+                const auto error = !status.error.empty() ? status.error : game->RecordingError();
+                m_takeError = error.empty() ? "Game View unavailable" : error;
+                SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Take export failed: %s",
+                                error.empty() ? "Game View unavailable" : error.c_str());
+            }
+            return;
+        }
+        if (auto it = m_panels.find("CinematicSequencer"); it != m_panels.end() && it->second && !it->second->IsVisible())
+            if (auto* panel = dynamic_cast<CinematicSequencerPanel*>(it->second.get()))
+                panel->Stop();
+        if (auto it = m_panels.find("GameView"); it != m_panels.end() && it->second && !it->second->IsVisible())
+            if (auto* game = dynamic_cast<GameViewPanel*>(it->second.get()))
+                game->StopCapture();
+
+        // Resolve before iterating: tab priority must not depend on panel map order.
+        if (m_pendingFocusPanel == "GameView" || m_pendingFocusPanel == "VisualScript" ||
+            m_pendingFocusPanel == "PrefabEditor" || m_pendingFocusPanel == "CinematicSequencer")
+        {
+            if (auto it = m_panels.find("SceneView"); it != m_panels.end())
+                if (auto* scene = dynamic_cast<SceneViewPanel*>(it->second.get()))
+                    scene->CancelStartupFocus();
+        }
+
         static float lastUpdateTime = 0.0f;
         static auto lastClock = std::chrono::steady_clock::now();
 
@@ -1599,12 +1676,24 @@ namespace SparkEditor
                         ImGui::SetNextWindowDockID(targetDock, ImGuiCond_Appearing);
                     }
                 }
-                if (m_pendingFocusPanel == name)
-                {
+                const bool focus = m_pendingFocusPanel == name;
+                if (focus)
                     ImGui::SetNextWindowFocus();
-                    m_pendingFocusPanel.clear();
-                }
                 SPARK_GUARDED_UPDATE("EditorPanel:Render", "Editor", { panel->Render(); });
+                if (focus)
+                {
+                    // DockBuilder selects a default tab when it creates the dock. Apply an
+                    // explicit panel request to the live tab bar after the first layout pass.
+                    if (auto* window = ImGui::FindWindowByName(winLookup.c_str()))
+                    {
+                        if (window->DockNode && window->DockNode->TabBar)
+                            window->DockNode->TabBar->NextSelectedTabId = window->TabId;
+                        if (window->WasActive)
+                            m_pendingFocusPanel.clear();
+                    }
+                    else
+                        m_pendingFocusPanel.clear();
+                }
             }
         }
     }
@@ -1645,6 +1734,47 @@ namespace SparkEditor
         }
     }
 
+    std::string EditorUI::UnsavedProjectAssets(DocumentTransitionAction action, std::string* firstPanel) const
+    {
+        if (action != DocumentTransitionAction::OpenProject && action != DocumentTransitionAction::CreateProject &&
+            action != DocumentTransitionAction::Exit)
+            return {};
+        std::string names;
+        const auto add = [&](const char* panel, const std::string& title)
+        {
+            if (names.empty() && firstPanel)
+                *firstPanel = panel;
+            if (!names.empty())
+                names += ", ";
+            names += title;
+        };
+        if (auto it = m_panels.find("MaterialEditor"); it != m_panels.end())
+        {
+            auto* materials = dynamic_cast<MaterialEditorPanel*>(it->second.get());
+            if (materials && materials->HasUnsavedChanges())
+                add("MaterialEditor", "Material Editor");
+        }
+        for (const char* key : {"VisualScript", "CinematicSequencer"})
+        {
+            auto it = m_panels.find(key);
+            if (it != m_panels.end() && it->second && it->second->IsModified())
+                add(key, std::string_view(key) == "VisualScript" ? "Visual Script" : "Cinematic Sequencer");
+        }
+        if (m_prefabManager)
+        {
+            for (const auto& name : m_prefabManager->GetPrefabNames())
+            {
+                auto* asset = m_prefabManager->GetPrefab(name);
+                if (asset && asset->IsModified())
+                {
+                    add("PrefabEditor", "Prefab Editor");
+                    break;
+                }
+            }
+        }
+        return names;
+    }
+
     void EditorUI::RenderUnsavedChangesDialog()
     {
         if (!m_documentTransitionGuard.HasPending())
@@ -1652,7 +1782,9 @@ namespace SparkEditor
             return;
         }
 
-        constexpr const char* popupTitle = "Unsaved Scene Changes";
+        std::string reviewPanel;
+        const auto assets = UnsavedProjectAssets(m_documentTransitionGuard.GetPending(), &reviewPanel);
+        const char* popupTitle = assets.empty() ? "Unsaved Scene Changes" : "Unsaved Project Changes";
         ImGui::OpenPopup(popupTitle);
         ImGui::SetNextWindowSize(ImVec2(Spark::Ui::Em(34.0f), 0.0f), ImGuiCond_Appearing);
         if (!ImGui::BeginPopupModal(popupTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
@@ -1660,12 +1792,25 @@ namespace SparkEditor
             return;
         }
 
-        ImGui::TextWrapped("%s has unsaved changes.", m_currentSceneName.c_str());
-        ImGui::TextWrapped("Save before continuing?");
+        if (!assets.empty())
+        {
+            ImGui::TextWrapped("Unsaved edits in %s. Return to these panels to save them.", assets.c_str());
+            if (ImGui::Button("Review edits"))
+            {
+                m_documentTransitionGuard.Resolve(UnsavedChangesDecision::Cancel);
+                ClearPendingProjectTransition();
+                ImGui::CloseCurrentPopup();
+                SetPanelVisible(reviewPanel, true);
+                ImGui::EndPopup();
+                return;
+            }
+        }
+        if (IsSceneModified())
+            ImGui::TextWrapped("%s has unsaved changes.", m_currentSceneName.c_str());
         ImGui::Separator();
 
         const ImVec2 decisionButtonSize(Spark::Ui::Em(8.0f), 0.0f);
-        if (ImGui::Button("Save", decisionButtonSize))
+        if (assets.empty() && ImGui::Button("Save", decisionButtonSize))
         {
             if (SaveScene())
             {
@@ -1680,8 +1825,9 @@ namespace SparkEditor
             // A failed save deliberately leaves both the modal and pending
             // action intact so the user can retry, Discard, or Cancel.
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Discard", decisionButtonSize))
+        if (assets.empty())
+            ImGui::SameLine();
+        if (ImGui::Button(assets.empty() ? "Discard" : "Continue without saving", assets.empty() ? decisionButtonSize : ImVec2{}))
         {
             const auto action = m_documentTransitionGuard.Resolve(UnsavedChangesDecision::Discard);
             SuppressRecoveryAfterExplicitDocumentDiscard();
@@ -3184,7 +3330,8 @@ namespace SparkEditor
         }
 
         m_pendingProjectPath = projectPath;
-        if (!m_documentTransitionGuard.Request(DocumentTransitionAction::OpenProject, IsSceneModified()))
+        if (!m_documentTransitionGuard.Request(DocumentTransitionAction::OpenProject,
+                                               IsSceneModified() || !UnsavedProjectAssets(DocumentTransitionAction::OpenProject).empty()))
         {
             return m_documentTransitionGuard.GetPending() == DocumentTransitionAction::OpenProject;
         }
@@ -3203,7 +3350,8 @@ namespace SparkEditor
         m_pendingProjectParentDirectory = parentDirectory;
         m_pendingProjectTemplate = templateType;
         m_pendingProjectDescription = description;
-        if (!m_documentTransitionGuard.Request(DocumentTransitionAction::CreateProject, IsSceneModified()))
+        if (!m_documentTransitionGuard.Request(DocumentTransitionAction::CreateProject,
+                                               IsSceneModified() || !UnsavedProjectAssets(DocumentTransitionAction::CreateProject).empty()))
         {
             return m_documentTransitionGuard.GetPending() == DocumentTransitionAction::CreateProject;
         }
@@ -3212,7 +3360,7 @@ namespace SparkEditor
 
     bool EditorUI::RequestDocumentTransition(DocumentTransitionAction action)
     {
-        if (!m_documentTransitionGuard.Request(action, IsSceneModified()))
+        if (!m_documentTransitionGuard.Request(action, IsSceneModified() || !UnsavedProjectAssets(action).empty()))
         {
             return false;
         }
@@ -3687,6 +3835,49 @@ namespace SparkEditor
 
     void EditorUI::RewirePanelsToWorld()
     {
+        if (auto it = m_panels.find("BuildCook"); it != m_panels.end())
+        {
+            if (auto* build = dynamic_cast<BuildCookPanel*>(it->second.get()))
+                build->SetExportProvider([this](StandaloneExport::Request& request, std::string& error)
+                {
+                    if (!m_projectManager || !m_projectManager->HasOpenProject() || m_currentScenePath.empty() ||
+                        IsSceneModified())
+                    {
+                        error = "Open a project and save the scene before exporting.";
+                        return false;
+                    }
+                    const auto dirty = UnsavedProjectAssets(DocumentTransitionAction::Exit);
+                    if (!dirty.empty())
+                    {
+                        error = "Save changes before exporting in " + dirty + ".";
+                        return false;
+                    }
+                    const auto module = m_panels.find("GameModuleSelector");
+                    auto* selector = module == m_panels.end() ? nullptr :
+                        dynamic_cast<GameModuleSelectorPanel*>(module->second.get());
+                    if (!selector)
+                    {
+                        error = "The Game Module Selector is unavailable.";
+                        return false;
+                    }
+                    const auto& project = m_projectManager->GetCurrentProject();
+                    if (!selector->SelectProjectModule(project, error) || !FindEngineExecutable(request.engine, error))
+                        return false;
+                    request.module = PathFromUtf8(selector->GetLaunchSelectionPath());
+                    request.projectRoot = PathFromUtf8(project.path);
+                    request.scene = PathFromUtf8(m_currentScenePath);
+                    if (request.scene.is_relative())
+                        request.scene = request.projectRoot / request.scene;
+                    return true;
+                });
+        }
+        if (auto it = m_panels.find("VisualScript"); it != m_panels.end())
+        {
+            if (auto* panel = dynamic_cast<VisualScriptPanel*>(it->second.get()))
+                panel->SetAttachHandler(
+                    [this](const std::string& name, const std::string& path, std::string& error)
+                    { return AttachVisualScript(m_document, name, path, error); });
+        }
         if (auto it = m_panels.find("UndoHistory"); it != m_panels.end())
             if (auto* history = dynamic_cast<UndoHistoryPanel*>(it->second.get()))
                 history->SetDocument(&m_document);
@@ -3739,6 +3930,37 @@ namespace SparkEditor
             if (auto* gameView = dynamic_cast<GameViewPanel*>(gameViewIt->second.get()))
             {
                 gameView->SetWorld(GetWorld());
+            }
+        }
+
+        if (auto it = m_panels.find("CinematicSequencer"); it != m_panels.end() && gameViewIt != m_panels.end())
+        {
+            auto sequencer = std::dynamic_pointer_cast<CinematicSequencerPanel>(it->second);
+            auto game = std::dynamic_pointer_cast<GameViewPanel>(gameViewIt->second);
+            if (sequencer && game)
+            {
+                sequencer->Stop();
+                sequencer->SetProjectRoot(PathFromUtf8(ProjectManager::GetActiveProjectPath()));
+                std::weak_ptr<GameViewPanel> view = game;
+                std::weak_ptr<CinematicSequencerPanel> source = sequencer;
+                sequencer->SetCameraCallbacks(
+                    [view]() -> std::optional<CinematicCameraPose>
+                    {
+                        if (auto target = view.lock())
+                            return target->CaptureCamera();
+                        return std::nullopt;
+                    },
+                    [view](std::optional<CinematicCameraPose> pose)
+                    {
+                        if (auto target = view.lock())
+                            target->PreviewCamera(pose);
+                    });
+                game->SetTimelineSource([source]() -> std::optional<CinematicTimeline>
+                {
+                    if (auto panel = source.lock())
+                        return panel->GetTimeline();
+                    return std::nullopt;
+                });
             }
         }
 
@@ -3909,6 +4131,9 @@ namespace SparkEditor
 
             if (insideOpenProject)
             {
+                if (auto it = m_panels.find("BuildCook"); it != m_panels.end())
+                    if (auto* build = dynamic_cast<BuildCookPanel*>(it->second.get()))
+                        build->ResetScriptConsent();
                 m_currentScenePath = resolvedPath;
 
                 if (m_projectManager && m_projectManager->HasOpenProject() &&

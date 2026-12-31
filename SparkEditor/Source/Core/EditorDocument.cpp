@@ -903,6 +903,16 @@ namespace SparkEditor
         return CommitSnapshot(before, after, entt::null, selectionBefore, "Delete Entity");
     }
 
+    bool EditorDocument::RecordCreated(const std::string& before, ::EntityID created, const std::string& description)
+    {
+        if (!m_world || before.empty() || !m_world->GetRegistry().valid(created))
+            return false;
+        const auto after = Capture();
+        if (after.empty() || after == before)
+            return false;
+        return CommitSnapshot(before, after, created, GetSelectedEntity(), description);
+    }
+
     bool EditorDocument::RecordApplied(const std::string& before, const std::string& description)
     {
         if (!m_world || before.empty())

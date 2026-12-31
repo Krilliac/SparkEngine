@@ -1,384 +1,543 @@
 /**
  * @file CinematicSequencerPanel.cpp
- * @brief Implementation of the cinematic sequence editor panel
+ * @brief Game View camera, shot and sound cue authoring.
  */
-
 #include "CinematicSequencerPanel.h"
 #include "../Core/EditorIcons.h"
-#include "Utils/LogMacros.h"
-#include <imgui.h>
-#include <iostream>
-#include <algorithm>
-#include <cstring>
-#include <cstdio>
+#include "CinematicTimelineFiles.h"
 #include "SparkUI/Runtime.h"
-#include "SparkUI/Widgets.h"
+#include <imgui.h>
+#include "CinematicAudioPreview.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+#include <utility>
 
 namespace SparkEditor
 {
+    namespace Ui = Spark::Ui;
 
-    CinematicSequencerPanel::CinematicSequencerPanel() : EditorPanel("Cinematic Sequencer", "cinematic_sequencer_panel")
+    CinematicSequencerPanel::CinematicSequencerPanel()
+        : EditorPanel("Cinematic Sequencer", "cinematic_sequencer_panel"),
+          m_audio(std::make_unique<CinematicAudioPreview>())
     {
+        SetIcon(ICON_FA_FILM);
+    }
+
+    CinematicSequencerPanel::~CinematicSequencerPanel()
+    {
+        Stop();
     }
 
     bool CinematicSequencerPanel::Initialize()
     {
-        SPARK_LOG_INFO(Spark::LogCategory::Editor, "CinematicSequencerPanel initialized");
+        SetSize(Ui::Px(530), Ui::Px(610));
+        m_isInitialized = true;
         return true;
+    }
+
+    void CinematicSequencerPanel::SetCameraCallbacks(Capture capture, Preview preview)
+    {
+        Stop();
+        m_capture = std::move(capture);
+        m_preview = std::move(preview);
+    }
+
+    void CinematicSequencerPanel::SetProjectRoot(const std::filesystem::path& directory)
+    {
+        if (directory != m_projectRoot)
+            ResetForProject(directory);
+    }
+
+    void CinematicSequencerPanel::ResetForProject(const std::filesystem::path& directory)
+    {
+        m_openPending = false;
+        m_loop = false;
+        ResetTake();
+        m_projectRoot = directory;
+    }
+
+    void CinematicSequencerPanel::Shutdown()
+    {
+        Stop();
+        m_capture = {};
+        m_preview = {};
+        EditorPanel::Shutdown();
+    }
+
+    void CinematicSequencerPanel::Stop()
+    {
+        m_audio->Stop();
+        m_playing = m_paused = false;
+        m_time = 0;
+        if (m_previewing && m_preview)
+            m_preview(std::nullopt);
+        m_previewing = false;
+    }
+
+    void CinematicSequencerPanel::ResetTake()
+    {
+        Stop();
+        m_timeline = {};
+        m_status.clear();
+        m_selectedKey = -1;
+        SelectCue(-1);
+        std::snprintf(m_take, sizeof(m_take), "Take 1");
+        SetModified(false);
+    }
+
+    void CinematicSequencerPanel::PublishCamera()
+    {
+        if (!m_preview)
+            return;
+        auto pose = m_timeline.Sample(m_time);
+        if (pose || m_previewing)
+            m_preview(pose);
+        m_previewing = pose.has_value();
+    }
+
+    void CinematicSequencerPanel::Scrub(float time)
+    {
+        if (!std::isfinite(time))
+            return;
+        m_audio->Stop();
+        m_playing = m_paused = false;
+        m_time = std::clamp(time, 0.0f, m_timeline.duration);
+        PublishCamera();
+    }
+
+    void CinematicSequencerPanel::PlayCue(const CinematicAudioCue& cue)
+    {
+        const auto path = CinematicFiles::ResolveWave(m_projectRoot, cue.path);
+        if (!path || !m_audio->Play(*path))
+            m_status = "Cannot preview WAV cue: " + cue.name;
+    }
+
+    void CinematicSequencerPanel::TogglePlay()
+    {
+        if (m_playing || m_paused)
+        {
+            if (!m_audio->SetPaused(m_playing))
+                m_status = "A WAV voice could not pause or resume.";
+            m_paused = m_playing;
+            m_playing = !m_playing;
+            return;
+        }
+        m_audio->Stop();
+        if (m_time >= m_timeline.duration)
+            m_time = 0;
+        m_playing = true;
+        PublishCamera();
+        m_timeline.VisitCues(m_time, m_time, true, [&](const auto& cue) { PlayCue(cue); });
     }
 
     void CinematicSequencerPanel::Update(float deltaTime)
     {
-        if (m_isPlaying && m_selectedSequence >= 0 && m_selectedSequence < static_cast<int>(m_sequences.size()))
+        if (!IsVisible())
         {
-            auto& seq = m_sequences[m_selectedSequence];
-            m_playheadTime += deltaTime;
-
-            if (m_playheadTime >= seq.duration)
-            {
-                if (m_isLooping)
-                    m_playheadTime = 0.0f;
-                else
-                {
-                    m_playheadTime = seq.duration;
-                    m_isPlaying = false;
-                }
-            }
+            Stop();
+            return;
         }
+        m_audio->Update();
+        if (!m_playing || !std::isfinite(deltaTime) || deltaTime <= 0)
+            return;
+
+        const float next = m_time + deltaTime;
+        if (next >= m_timeline.duration)
+        {
+            if (!m_loop)
+            {
+                Stop();
+                return;
+            }
+            // After a frame hitch, skip complete, inaudible loops instead of queuing their audio.
+            m_audio->Stop();
+            m_time = std::fmod(next, m_timeline.duration);
+            m_timeline.VisitCues(0, m_time, true, [&](const auto& cue) { PlayCue(cue); });
+        }
+        else
+        {
+            m_timeline.VisitCues(m_time, next, false, [&](const auto& cue) { PlayCue(cue); });
+            m_time = next;
+        }
+        PublishCamera();
     }
 
     void CinematicSequencerPanel::Render()
     {
         if (!IsVisible())
+        {
+            Stop();
             return;
-
+        }
         if (BeginPanel())
         {
-            RenderToolbar();
+            RenderFiles();
             ImGui::Separator();
-
-            if (m_sequences.empty())
-            {
-                Spark::Ui::EmptyState(ICON_FA_FILM, "No sequences", "Click 'New Sequence' to begin.");
-            }
-            else if (m_selectedSequence >= 0 && m_selectedSequence < static_cast<int>(m_sequences.size()))
-            {
-                // Split layout: track list on left, timeline on right
-                float panelWidth = ImGui::GetContentRegionAvail().x;
-                float trackListWidth = panelWidth * 0.25f;
-
-                ImGui::BeginChild("TrackList", ImVec2(trackListWidth, 0), true);
-                RenderTrackList();
-                ImGui::EndChild();
-
-                ImGui::SameLine();
-
-                ImGui::BeginChild("Timeline", ImVec2(0, 0), true, ImGuiWindowFlags_HorizontalScrollbar);
-                RenderTimeline();
-                ImGui::EndChild();
-            }
+            RenderTransport();
+            RenderTimeline();
+            ImGui::Separator();
+            RenderCamera();
+            ImGui::Separator();
+            RenderAudio();
         }
         EndPanel();
+        if (!IsVisible())
+            Stop();
     }
 
-    void CinematicSequencerPanel::Shutdown()
+    void CinematicSequencerPanel::RenderFiles()
     {
-        SPARK_LOG_INFO(Spark::LogCategory::Editor, "CinematicSequencerPanel shutting down");
-    }
-
-    // =========================================================================
-    // Toolbar
-    // =========================================================================
-
-    void CinematicSequencerPanel::RenderToolbar()
-    {
-        // Sequence selector
-        if (ImGui::Button(ICON_FA_PLUS " New Sequence"))
-        {
-            CinematicSequence seq;
-            snprintf(seq.name, sizeof(seq.name), "Sequence_%d", static_cast<int>(m_sequences.size() + 1));
-            m_sequences.push_back(seq);
-            m_selectedSequence = static_cast<int>(m_sequences.size()) - 1;
-            SPARK_LOG_INFO(Spark::LogCategory::Editor, "CinematicSequencerPanel: created sequence '%s'", seq.name);
-            m_selectedTrack = -1;
-            m_selectedKeyframe = -1;
-        }
-
+        ImGui::SetNextItemWidth(Ui::Px(154));
+        ImGui::InputText("##Take", m_take, sizeof(m_take));
         ImGui::SameLine();
-
-        if (!m_sequences.empty())
+        ImGui::TextDisabled(".sparkseq%s", IsModified() ? " *" : "");
+        ImGui::SameLine();
+        if (ImGui::Button("Save new"))
         {
-            ImGui::SetNextItemWidth(Spark::Ui::Px(200));
-            if (ImGui::BeginCombo("##SeqSelect",
-                                  m_selectedSequence >= 0 ? m_sequences[m_selectedSequence].name : "Select..."))
+            if (CinematicFiles::SaveNew(m_projectRoot, m_take, m_timeline, m_status))
             {
-                for (int i = 0; i < static_cast<int>(m_sequences.size()); ++i)
-                {
-                    bool selected = (i == m_selectedSequence);
-                    if (ImGui::Selectable(m_sequences[i].name, selected))
-                    {
-                        m_selectedSequence = i;
-                        m_selectedTrack = -1;
-                        m_selectedKeyframe = -1;
-                        m_playheadTime = 0.0f;
-                    }
-                }
-                ImGui::EndCombo();
+                SetModified(false);
+                m_status = std::string("Saved ") + m_take + ".sparkseq in the project folder.";
             }
-
-            ImGui::SameLine();
-
-            // Playback controls
-            if (ImGui::Button(m_isPlaying ? ICON_FA_PAUSE : ICON_FA_PLAY))
-            {
-                m_isPlaying = !m_isPlaying;
-                SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "CinematicSequencerPanel: playback %s",
-                                m_isPlaying ? "started" : "paused");
-            }
-
-            ImGui::SameLine();
-            if (ImGui::Button(ICON_FA_STOP))
-            {
-                m_isPlaying = false;
-                m_playheadTime = 0.0f;
-            }
-
-            ImGui::SameLine();
-            ImGui::Checkbox(ICON_FA_REDO " Loop", &m_isLooping);
-
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(Spark::Ui::Px(80));
-            if (m_selectedSequence >= 0)
-            {
-                auto& seq = m_sequences[m_selectedSequence];
-                ImGui::DragFloat("Duration", &seq.duration, 0.1f, 0.1f, 600.0f, "%.1fs");
-            }
-
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(Spark::Ui::Px(60));
-            ImGui::DragFloat("Zoom", &m_zoom, 0.05f, 0.1f, 10.0f, "%.1fx");
         }
+        ImGui::SameLine();
+        bool open = ImGui::Button("Open");
+        ImGui::SameLine();
+        bool clear = ImGui::Button("New");
+        if ((open || clear) && IsModified())
+        {
+            m_openPending = open;
+            open = clear = false;
+            ImGui::OpenPopup("Discard unsaved timeline?");
+        }
+        if (ImGui::BeginPopupModal("Discard unsaved timeline?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            if (ImGui::Button("Cancel"))
+                ImGui::CloseCurrentPopup();
+            ImGui::SameLine();
+            if (ImGui::Button("Discard changes"))
+            {
+                open = m_openPending;
+                clear = !open;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+        if (clear)
+            ResetTake();
+        if (open && CinematicFiles::Load(m_projectRoot, m_take, m_timeline, m_status))
+        {
+            Stop();
+            m_selectedKey = -1;
+            SelectCue(-1);
+            SetModified(false);
+            m_status = std::string("Opened ") + m_take + ".sparkseq";
+        }
+        if (!m_status.empty())
+            ImGui::TextWrapped("%s", m_status.c_str());
+        else if (m_projectRoot.empty())
+            ImGui::TextDisabled("Open a project to save takes and add WAV files.");
+        else
+            ImGui::TextDisabled("Type a take name to open it. Save revisions under a new name.");
     }
 
-    // =========================================================================
-    // Track List (left pane)
-    // =========================================================================
-
-    void CinematicSequencerPanel::RenderTrackList()
+    void CinematicSequencerPanel::RenderTransport()
     {
-        if (m_selectedSequence < 0)
-            return;
-
-        auto& seq = m_sequences[m_selectedSequence];
-
-        ImGui::Text(ICON_FA_LIST " Tracks (%d)", static_cast<int>(seq.tracks.size()));
-        ImGui::Separator();
-
-        if (ImGui::Button(ICON_FA_PLUS " Add Track"))
+        ImGui::BeginDisabled(m_timeline.keys.empty() && m_timeline.cues.empty());
+        if (ImGui::Button(m_playing ? "Pause" : m_paused ? "Resume" : "Play"))
+            TogglePlay();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Stop"))
+            Stop();
+        ImGui::SameLine();
+        ImGui::Checkbox("Loop", &m_loop);
+        ImGui::SameLine();
+        float duration = m_timeline.duration;
+        ImGui::SetNextItemWidth(Ui::Px(84));
+        if (ImGui::DragFloat("Length", &duration, 0.1f, 0.1f, 600, "%.2f s", ImGuiSliderFlags_AlwaysClamp) &&
+            std::isfinite(duration))
         {
-            CinematicTrack track;
-            snprintf(track.name, sizeof(track.name), "Track_%d", static_cast<int>(seq.tracks.size() + 1));
-            strncpy(track.propertyName, "Position", sizeof(track.propertyName) - 1);
-            seq.tracks.push_back(track);
+            if ((!m_timeline.keys.empty() && duration < m_timeline.keys.back().time) ||
+                (!m_timeline.cues.empty() && duration <= m_timeline.cues.back().time))
+                m_status = "Move or remove later keys and cues before shortening this take.";
+            else
+            {
+                m_timeline.duration = duration;
+                Scrub(m_time);
+                SetModified(true);
+            }
         }
-
-        for (int i = 0; i < static_cast<int>(seq.tracks.size()); ++i)
+        ImGui::SameLine();
+        float fps = m_timeline.fps;
+        ImGui::SetNextItemWidth(Ui::Px(66));
+        if (ImGui::DragFloat("fps", &fps, 1, 1, 240, "%.2f", ImGuiSliderFlags_AlwaysClamp) && std::isfinite(fps))
         {
-            auto& track = seq.tracks[i];
-            bool selected = (i == m_selectedTrack);
-
-            ImGui::PushID(i);
-
-            // Mute/lock icons
-            if (ImGui::Checkbox("##mute", &track.muted))
-            {
-                SPARK_LOG_DEBUG(Spark::LogCategory::Editor, "Track '%s' %s", track.name,
-                                track.muted ? "muted" : "unmuted");
-            }
-            ImGui::SameLine();
-
-            if (ImGui::Selectable(track.name, selected))
-            {
-                m_selectedTrack = i;
-                m_selectedKeyframe = -1;
-            }
-
-            // Right-click context menu
-            if (ImGui::BeginPopupContextItem())
-            {
-                if (ImGui::MenuItem("Rename"))
-                {
-                    // Could open rename popup
-                }
-                if (ImGui::MenuItem("Delete"))
-                {
-                    seq.tracks.erase(seq.tracks.begin() + i);
-                    if (m_selectedTrack >= static_cast<int>(seq.tracks.size()))
-                        m_selectedTrack = static_cast<int>(seq.tracks.size()) - 1;
-                    ImGui::EndPopup();
-                    ImGui::PopID();
-                    return;
-                }
-                ImGui::EndPopup();
-            }
-
-            ImGui::PopID();
+            m_timeline.fps = fps;
+            SetModified(true);
         }
-
-        // Property editor for selected track
-        if (m_selectedTrack >= 0 && m_selectedTrack < static_cast<int>(seq.tracks.size()))
-        {
-            ImGui::Separator();
-            RenderPropertyEditor();
-        }
+        if (ImGui::Button("< Frame"))
+            Scrub((std::round(m_time * m_timeline.fps) - 1) / m_timeline.fps);
+        ImGui::SameLine();
+        if (ImGui::Button("Frame >"))
+            Scrub((std::round(m_time * m_timeline.fps) + 1) / m_timeline.fps);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1);
+        float time = m_time;
+        if (ImGui::SliderFloat("##Seconds", &time, 0, m_timeline.duration, "%.3f s", ImGuiSliderFlags_AlwaysClamp))
+            Scrub(time);
     }
-
-    // =========================================================================
-    // Timeline (right pane)
-    // =========================================================================
 
     void CinematicSequencerPanel::RenderTimeline()
     {
-        if (m_selectedSequence < 0)
-            return;
+        const auto start = ImGui::GetCursorScreenPos();
+        const float row = ImGui::GetFrameHeight();
+        const float width = std::max(ImGui::GetContentRegionAvail().x, Ui::Px(80));
+        const float pad = Ui::Px(8);
+        const float scale = (width - 2 * pad) / m_timeline.duration;
+        auto x = [&](float time) { return start.x + pad + time * scale; };
+        auto* draw = ImGui::GetWindowDrawList();
+        const float bottom = start.y + row * 2;
+        draw->AddRectFilled(start, {start.x + width, bottom}, Ui::Col(Ui::Role::SurfaceRaised));
+        draw->AddLine({start.x, start.y + row}, {start.x + width, start.y + row}, Ui::Col(Ui::Role::BorderSubtle));
 
-        auto& seq = m_sequences[m_selectedSequence];
-        // One second of timeline spans 60 logical pixels at zoom 1; rows are 24 logical pixels.
-        const float pixelsPerSecond = Spark::Ui::Px(60.0f) * m_zoom;
-        float timelineWidth = seq.duration * pixelsPerSecond;
-        const float rowHeight = Spark::Ui::Px(24.0f);
+        ImGui::InvisibleButton("##Timeline", {width, 2 * row});
+        const auto mouse = ImGui::GetMousePos();
+        if (ImGui::IsItemClicked() || (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)))
+            Scrub((mouse.x - start.x - pad) / scale);
 
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        ImVec2 canvasPos = ImGui::GetCursorScreenPos();
-        float canvasHeight = std::max(rowHeight * static_cast<float>(seq.tracks.size() + 1), Spark::Ui::Px(100.0f));
-
-        // Time ruler
-        for (float t = 0.0f; t <= seq.duration; t += 1.0f)
+        auto markers = [&](const auto& track, bool camera, int selected)
         {
-            float x = canvasPos.x + t * pixelsPerSecond;
-            drawList->AddLine(ImVec2(x, canvasPos.y), ImVec2(x, canvasPos.y + canvasHeight),
-                              Spark::Ui::Col(Spark::Ui::Role::BorderSubtle));
-
-            char timeBuf[16];
-            snprintf(timeBuf, sizeof(timeBuf), "%.0fs", t);
-            drawList->AddText(ImVec2(x + Spark::Ui::Px(2.0f), canvasPos.y),
-                              Spark::Ui::Col(Spark::Ui::Role::TextSecondary), timeBuf);
-        }
-
-        // Playhead
-        float playX = canvasPos.x + m_playheadTime * pixelsPerSecond;
-        drawList->AddLine(ImVec2(playX, canvasPos.y), ImVec2(playX, canvasPos.y + canvasHeight),
-                          Spark::Ui::Col(Spark::Ui::Role::AccentFill), Spark::Ui::Px(2.0f));
-
-        // Track rows + keyframes
-        for (int i = 0; i < static_cast<int>(seq.tracks.size()); ++i)
-        {
-            auto& track = seq.tracks[i];
-            float rowY = canvasPos.y + rowHeight * static_cast<float>(i + 1);
-
-            // Row background
-            ImU32 rowColor = (i == m_selectedTrack) ? Spark::Ui::Col(Spark::Ui::Role::SurfaceSelected)
-                                                    : Spark::Ui::Col(Spark::Ui::Role::SurfaceRaised);
-            drawList->AddRectFilled(ImVec2(canvasPos.x, rowY), ImVec2(canvasPos.x + timelineWidth, rowY + rowHeight),
-                                    rowColor);
-
-            // Keyframes
-            for (int k = 0; k < static_cast<int>(track.keyframes.size()); ++k)
+            const float y = start.y + row * (camera ? 0.5f : 1.5f);
+            for (int i = 0; i < static_cast<int>(track.size()); ++i)
             {
-                float kx = canvasPos.x + track.keyframes[k].time * pixelsPerSecond;
-                float ky = rowY + rowHeight * 0.5f;
-
-                // The selected keyframe is drawn larger and brighter so selection is not colour-only.
-                bool isSelected = (i == m_selectedTrack && k == m_selectedKeyframe);
-                const float size = Spark::Ui::Px(isSelected ? 7.0f : 5.0f);
-                ImU32 kfColor = isSelected ? Spark::Ui::Col(Spark::Ui::Role::TextPrimary)
-                                           : Spark::Ui::Col(Spark::Ui::Role::Secondary);
-
-                // Diamond shape
-                drawList->AddQuadFilled(ImVec2(kx, ky - size), ImVec2(kx + size, ky), ImVec2(kx, ky + size),
-                                        ImVec2(kx - size, ky), kfColor);
+                const float pos = x(track[i].time);
+                const float r = Ui::Px(i == selected ? 7 : 5);
+                const auto color = Ui::Col(i == selected ? Ui::Role::TextPrimary : Ui::Role::Secondary);
+                if (camera)
+                    draw->AddQuadFilled({pos, y - r}, {pos + r, y}, {pos, y + r}, {pos - r, y}, color);
+                else
+                    draw->AddCircleFilled({pos, y}, r, color);
+                if (ImGui::IsItemHovered() && std::abs(mouse.x - pos) <= r && std::abs(mouse.y - y) <= row / 2)
+                {
+                    ImGui::SetTooltip("%s  %.3f s", camera ? "Camera" : m_timeline.cues[i].name.c_str(), track[i].time);
+                    if (ImGui::IsItemClicked())
+                    {
+                        if (camera)
+                            m_selectedKey = i;
+                        else
+                            SelectCue(i);
+                        Scrub(track[i].time);
+                    }
+                }
             }
-        }
-
-        // Clickable region for playhead scrubbing
-        ImGui::InvisibleButton("TimelineArea", ImVec2(timelineWidth, canvasHeight));
-        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-        {
-            float mouseX = ImGui::GetMousePos().x - canvasPos.x;
-            m_playheadTime = std::clamp(mouseX / pixelsPerSecond, 0.0f, seq.duration);
-        }
-
-        // Right-click to add keyframe
-        if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
-        {
-            float mouseX = ImGui::GetMousePos().x - canvasPos.x;
-            float mouseY = ImGui::GetMousePos().y - canvasPos.y;
-            float clickTime = mouseX / pixelsPerSecond;
-            int clickTrack = static_cast<int>((mouseY / rowHeight) - 1.0f);
-
-            if (clickTrack >= 0 && clickTrack < static_cast<int>(seq.tracks.size()) && clickTime >= 0.0f &&
-                clickTime <= seq.duration)
-            {
-                CinematicKeyframe kf;
-                kf.time = clickTime;
-                seq.tracks[clickTrack].keyframes.push_back(kf);
-
-                // Sort keyframes by time
-                auto& kfs = seq.tracks[clickTrack].keyframes;
-                std::sort(kfs.begin(), kfs.end(),
-                          [](const CinematicKeyframe& a, const CinematicKeyframe& b) { return a.time < b.time; });
-
-                m_selectedTrack = clickTrack;
-            }
-        }
+        };
+        markers(m_timeline.keys, true, m_selectedKey);
+        markers(m_timeline.cues, false, m_selectedCue);
+        draw->AddLine({x(m_time), start.y}, {x(m_time), bottom}, Ui::Col(Ui::Role::AccentFill), Ui::Px(2));
     }
 
-    // =========================================================================
-    // Property Editor (below track list)
-    // =========================================================================
-
-    void CinematicSequencerPanel::RenderPropertyEditor()
+    void CinematicSequencerPanel::RenderCamera()
     {
-        if (m_selectedSequence < 0 || m_selectedTrack < 0)
-            return;
-
-        auto& seq = m_sequences[m_selectedSequence];
-        if (m_selectedTrack >= static_cast<int>(seq.tracks.size()))
-            return;
-
-        auto& track = seq.tracks[m_selectedTrack];
-
-        Spark::Ui::SubHeader(ICON_FA_EDIT " Track Properties");
-        ImGui::InputText("Name", track.name, sizeof(track.name));
-        ImGui::InputText("Actor", track.actorName, sizeof(track.actorName));
-        ImGui::InputText("Property", track.propertyName, sizeof(track.propertyName));
-        ImGui::Checkbox("Locked", &track.locked);
-
-        Spark::Ui::KeyValue("Keyframes", "%d", static_cast<int>(track.keyframes.size()));
-
-        // List keyframes
-        for (int k = 0; k < static_cast<int>(track.keyframes.size()); ++k)
+        auto& keys = m_timeline.keys;
+        ImGui::Text("Camera    %d keys", static_cast<int>(keys.size()));
+        ImGui::SameLine();
+        if (ImGui::Button("Key Game View"))
         {
-            ImGui::PushID(k);
-            auto& kf = track.keyframes[k];
-
-            bool selected = (k == m_selectedKeyframe);
-            char label[32];
-            snprintf(label, sizeof(label), "%.2fs", kf.time);
-
-            if (ImGui::Selectable(label, selected))
-                m_selectedKeyframe = k;
-
-            if (selected)
+            const auto pose = m_capture ? m_capture() : std::nullopt;
+            if (!pose || !pose->IsValid())
+                m_status = "Open Game View with an active camera before capturing a key.";
+            else if (keys.size() >= CinematicFiles::MaxKeys)
+                m_status = "Camera track is full.";
+            else if (auto index = m_timeline.SetCameraKey(m_time, *pose))
             {
-                ImGui::Indent();
-                ImGui::DragFloat("Time", &kf.time, 0.01f, 0.0f, seq.duration);
-                ImGui::DragFloat4("Value", kf.value, 0.1f);
-                ImGui::Unindent();
+                m_selectedKey = static_cast<int>(*index);
+                Scrub(m_time);
+                SetModified(true);
+                m_status = "Captured the Game View camera. Keying at the same time updates that pose.";
             }
+        }
+        if (m_previewing)
+        {
+            ImGui::SameLine();
+            if (ImGui::Button("Release preview"))
+            {
+                const float time = m_time;
+                Stop();
+                m_time = time;
+            }
+        }
 
-            ImGui::PopID();
+        if (keys.empty())
+        {
+            ImGui::TextDisabled("Capture a camera, move the playhead and key a second pose.");
+            return;
+        }
+        char label[64] = "Choose a camera key";
+        auto describe = [&](int index)
+        {
+            std::snprintf(label, sizeof(label), "Key %d   %.3f s%s", index + 1, keys[index].time,
+                          keys[index].cut ? "  Cut" : "");
+        };
+        if (m_selectedKey >= 0)
+            describe(m_selectedKey);
+        ImGui::SetNextItemWidth(Ui::Px(165));
+        if (ImGui::BeginCombo("##Key", label))
+        {
+            for (int i = 0; i < static_cast<int>(keys.size()); ++i)
+            {
+                describe(i);
+                if (ImGui::Selectable(label, i == m_selectedKey))
+                {
+                    m_selectedKey = i;
+                    Scrub(keys[i].time);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (m_selectedKey < 0)
+            return;
+        ImGui::SameLine();
+        if (ImGui::Button("Move to playhead"))
+        {
+            const auto key = keys[m_selectedKey];
+            if (std::any_of(keys.begin(), keys.end(), [&](const auto& k) { return k.time == m_time; }))
+                m_status = "There is already a key at the playhead.";
+            else
+            {
+                keys.erase(keys.begin() + m_selectedKey);
+                m_selectedKey = static_cast<int>(*m_timeline.SetCameraKey(m_time, key.pose));
+                keys[m_selectedKey].cut = key.cut;
+                Scrub(m_time);
+                SetModified(true);
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Remove key"))
+        {
+            keys.erase(keys.begin() + m_selectedKey);
+            m_selectedKey = -1;
+            Scrub(m_time);
+            SetModified(true);
+            return;
+        }
+
+        auto& key = keys[m_selectedKey];
+        auto& p = key.pose;
+        float xyz[] = {p.x, p.y, p.z};
+        constexpr float degrees = 180 / std::numbers::pi_v<float>;
+        float angles[] = {p.yaw * degrees, p.pitch * degrees};
+        float fov = p.fov;
+        bool changed = ImGui::DragFloat3("Position", xyz, 0.05f);
+        changed |= ImGui::DragFloat2("Yaw / pitch (deg)", angles, 0.2f);
+        ImGui::SetNextItemWidth(Ui::Px(126));
+        changed |= ImGui::SliderFloat("FOV", &fov, 10, 160, "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(m_selectedKey == 0);
+        changed |= ImGui::Checkbox("Cut to this key", &key.cut);
+        ImGui::EndDisabled();
+        if (changed)
+        {
+            const CinematicCameraPose pose{xyz[0], xyz[1], xyz[2], angles[0] / degrees, angles[1] / degrees, fov};
+            if (pose.IsValid())
+            {
+                p = pose;
+                Scrub(key.time);
+                SetModified(true);
+            }
         }
     }
 
+    void CinematicSequencerPanel::SelectCue(int index)
+    {
+        m_selectedCue = index;
+        if (index < 0)
+        {
+            m_cueName[0] = m_cuePath[0] = '\0';
+            return;
+        }
+        const auto& cue = m_timeline.cues[index];
+        std::snprintf(m_cueName, sizeof(m_cueName), "%s", cue.name.c_str());
+        std::snprintf(m_cuePath, sizeof(m_cuePath), "%s", cue.path.c_str());
+    }
+
+    void CinematicSequencerPanel::RenderAudio()
+    {
+        auto& cues = m_timeline.cues;
+        ImGui::Text("WAV    %d cues", static_cast<int>(cues.size()));
+        ImGui::SameLine();
+        if (ImGui::BeginCombo("##Cues", m_selectedCue < 0 ? "New cue" : cues[m_selectedCue].name.c_str()))
+        {
+            if (ImGui::Selectable("New cue", m_selectedCue < 0))
+                SelectCue(-1);
+            for (int i = 0; i < static_cast<int>(cues.size()); ++i)
+            {
+                char label[144];
+                std::snprintf(label, sizeof(label), "%d   %.3f s   %s", i + 1, cues[i].time, cues[i].name.c_str());
+                ImGui::PushID(i);
+                if (ImGui::Selectable(label, m_selectedCue == i))
+                {
+                    SelectCue(i);
+                    Scrub(cues[i].time);
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::InputText("Cue name", m_cueName, sizeof(m_cueName));
+        ImGui::InputTextWithHint("Project WAV", "Assets/Audio/impact.wav", m_cuePath, sizeof(m_cuePath));
+        const bool add = ImGui::Button("Add at playhead");
+        bool edit = false;
+        if (m_selectedCue >= 0)
+        {
+            ImGui::SameLine();
+            edit = ImGui::Button("Update here");
+        }
+        if (add || edit)
+        {
+            if (add && cues.size() >= CinematicFiles::MaxCues)
+                m_status = "Audio track is full.";
+            else if (m_time >= m_timeline.duration)
+                m_status = "Place the cue before the end of the take.";
+            else if (!CinematicFiles::ValidText(m_cueName, sizeof(m_cueName) - 1) ||
+                     !CinematicFiles::ResolveWave(m_projectRoot, m_cuePath))
+                m_status = "Enter a cue name and an existing project-relative WAV path using forward slashes.";
+            else
+            {
+                if (edit)
+                    cues.erase(cues.begin() + m_selectedCue);
+                const auto where = std::upper_bound(cues.begin(), cues.end(), m_time,
+                                                    [](float t, const auto& cue) { return t < cue.time; });
+                const auto added = cues.insert(where, CinematicAudioCue{m_time, m_cueName, m_cuePath});
+                m_selectedCue = static_cast<int>(added - cues.begin());
+                Scrub(m_time);
+                SetModified(true);
+                m_status = "Playback starts cues at or after the playhead.";
+            }
+        }
+        if (m_selectedCue >= 0)
+        {
+            ImGui::SameLine();
+            if (ImGui::Button("Remove cue"))
+            {
+                cues.erase(cues.begin() + m_selectedCue);
+                SelectCue(-1);
+                Scrub(m_time);
+                SetModified(true);
+            }
+        }
+#ifdef _WIN32
+        ImGui::SameLine();
+        if (ImGui::Button("Audition"))
+        {
+            Scrub(m_time);
+            PlayCue({m_time, m_cueName, m_cuePath});
+        }
+#else
+        ImGui::TextDisabled("WAV preview requires Windows. Cue times are saved on all platforms.");
+#endif
+    }
 } // namespace SparkEditor

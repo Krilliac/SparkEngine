@@ -14,6 +14,8 @@
 
 #include <cstdarg>
 #include "Logger.h"
+#include "ScopeGuard.h"
+#include "ScriptDiagnostic.h"
 #include "StackTrace.h"
 #include "DebugHookManager.h"
 
@@ -391,6 +393,16 @@ namespace Spark
     namespace
     {
         constexpr size_t kFormattedMessageCapacity = 4096;
+        thread_local const std::string* s_scriptDiagnostic = nullptr;
+    } // namespace
+
+    void LogScriptCompileError(const std::string& message, bool hasSourceDiagnostic, std::source_location site)
+    {
+        // The caller owns the string. Restore the marker even when Log filters the entry or throws.
+        const auto restore = MakeScopeExit([previous = s_scriptDiagnostic] { s_scriptDiagnostic = previous; });
+        s_scriptDiagnostic = hasSourceDiagnostic ? &message : nullptr;
+        Logger::Get().Log(LogLevel::Error, LogCategory::Scripting, site.file_name(), static_cast<int>(site.line()),
+                          site.function_name(), message);
     }
 
     void Logger::LogFormatted(LogLevel level, LogCategory category, const char* file, int line, const char* func,
@@ -438,9 +450,14 @@ namespace Spark
         msg.timestamp = std::chrono::system_clock::now();
         msg.threadId = std::this_thread::get_id();
 
-        // Auto-capture stack trace when level meets threshold
-        LogLevel stLevel = m_stackTraceLevel.load(std::memory_order_relaxed);
-        if (stLevel != LogLevel::Off && level >= stLevel)
+        // Resolving a native stack for an edit-time syntax error stalls the game thread.
+        // Consume the exact marker before hooks can log again, even with the same string.
+        const LogLevel stLevel = m_stackTraceLevel.load(std::memory_order_relaxed);
+        if (level == LogLevel::Error && category == LogCategory::Scripting && s_scriptDiagnostic == &message)
+        {
+            s_scriptDiagnostic = nullptr;
+        }
+        else if (stLevel != LogLevel::Off && level >= stLevel)
         {
             // Skip 0 caller frames beyond Capture() itself — show the full
             // call chain from Logger::Log upward.  In optimized builds,

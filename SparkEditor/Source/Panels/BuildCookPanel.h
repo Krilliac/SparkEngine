@@ -11,6 +11,10 @@
 #pragma once
 
 #include "../Core/EditorPanel.h"
+#include "StandaloneExport.h"
+#include <functional>
+#include <future>
+#include <utility>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,7 +22,7 @@
 namespace SparkEditor
 {
 
-    class BuildPipeline; // forward — defined in BuildPipeline.h
+    class BuildPipeline; // forward - defined in BuildPipeline.h
 
     /** @brief Build, cook, and packaging configuration panel for standalone game builds. */
     class BuildCookPanel : public EditorPanel
@@ -85,8 +89,8 @@ namespace SparkEditor
             int lodLevels = 3;             ///< Number of LOD levels to generate.
 
             // Packaging
-            bool createInstaller = false;                 ///< Reserved: installer generation is not yet supported.
-            bool compressPackage = false;                 ///< Reserved: package archives are not yet supported.
+            bool createInstaller = false;                 ///< Reserved by the source-build pipeline.
+            bool compressPackage = false;                 ///< Reserved by the source-build pipeline.
             int compressionLevel = 6;                     ///< Compression strength [1-9].
             std::string outputDirectory = "Build/Output"; ///< Output directory for the build.
             std::string executableName = "SparkGame";     ///< Name of the output executable.
@@ -114,7 +118,33 @@ namespace SparkEditor
 
         const BuildSettings& GetSettings() const { return m_settings; }
 
+        using ExportProvider = std::function<bool(StandaloneExport::Request&, std::string&)>;
+        void SetExportProvider(ExportProvider provider)
+        {
+            // A world swap can change attached code even within the same project.
+            m_includeScripts = false;
+            m_exportProvider = std::move(provider);
+        }
+        void ResetScriptConsent() { m_includeScripts = false; }
+
       private:
+        enum class ExportFormat
+        {
+            Folder,
+            Zip,
+            Installer
+        };
+
+        struct ExportOutcome
+        {
+            StandaloneExport::Result game;
+            std::filesystem::path artifact;
+            std::string error;
+        };
+
+        void RenderStandaloneExport();
+        void StartStandaloneExport(ExportFormat format);
+        void PollStandaloneExport();
         void RenderProfileSelector();
         void RenderPlatformSelector();
         void RenderBuildOptions();
@@ -141,8 +171,14 @@ namespace SparkEditor
         float m_buildProgress = 0.0f;          ///< Build completion [0, 1].
         std::string m_buildStatus = "Idle";    ///< Current build phase description.
 
-        /// @brief Async build orchestrator — manages CMake subprocess.
+        /// @brief Async build orchestrator - manages CMake subprocess.
         std::unique_ptr<BuildPipeline> m_pipeline;
+
+        ExportProvider m_exportProvider;
+        std::future<ExportOutcome> m_exportTask;
+        ExportOutcome m_export;
+        std::string m_exportProject;
+        bool m_includeScripts = false;
     };
 
 } // namespace SparkEditor

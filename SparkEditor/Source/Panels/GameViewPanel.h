@@ -8,6 +8,10 @@
 #pragma once
 
 #include "../Core/EditorPanel.h"
+#include "../Capture/GameViewRecorder.h"
+#include "CinematicTimeline.h"
+#include <chrono>
+#include <functional>
 #include <imgui.h>
 #include <algorithm>
 #include <string>
@@ -44,6 +48,21 @@ namespace SparkEditor
         void SetGraphics(GraphicsEngine* graphics) { m_graphics = graphics; }
 #endif
         void SetWorld(World* world);
+        std::optional<CinematicCameraPose> CaptureCamera() const;
+        void PreviewCamera(std::optional<CinematicCameraPose> pose) { m_previewPose = pose; }
+        void SetTimelineSource(std::function<std::optional<CinematicTimeline>()> source)
+        {
+            m_getTimeline = std::move(source);
+        }
+        void StopCapture();
+        void QueueTake(std::string name, bool gif)
+        {
+            m_requestedTake = std::move(name);
+            m_requestedGif = gif;
+        }
+        void RenderQueuedTakeFrame();
+        CaptureStatus RecordingStatus() const { return m_recorder.Status(); }
+        const std::string& RecordingError() const { return m_captureError; }
         void SetPlaying(bool playing)
         {
             m_isPlaying = playing;
@@ -88,6 +107,25 @@ namespace SparkEditor
         bool ShouldShowInputReleaseHint() const { return GetInputCaptureHint() == InputCaptureHint::Release; }
 
       private:
+        void CaptureControls();
+        void CaptureMessage();
+        void BeginCapture(CaptureFormat format, bool sequence);
+        std::optional<CinematicCameraPose> m_previewPose;
+        std::function<std::optional<CinematicTimeline>()> m_getTimeline;
+        std::optional<CinematicTimeline> m_sequenceExport;
+        GameViewRecorder m_recorder;
+        CaptureSettings m_output{};
+        std::chrono::steady_clock::time_point m_beginRecording{};
+        std::string m_captureError;
+        std::string m_requestedTake;
+        bool m_requestedGif = false;
+        bool m_recording = false;
+        uint64_t m_frame = 0;
+#ifdef _WIN32
+        void SubmitCaptureFrame(bool rendered);
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> m_readback;
+#endif
+
         void RenderToolbar();
         void RenderGameContent();
         void RenderViewportChrome(const ImVec2& pos, const ImVec2& viewportSize, bool hasActiveCamera,

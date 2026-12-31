@@ -11,7 +11,9 @@ namespace Spark
     /// Host-only editor play controls. All calls run on the game thread. The template
     /// service owns the binding until the owning session closes or its World detaches.
     /// Configure before module OnLoad, with the active project as working directory.
-    bool ConfigurePlayScene(EngineContext& context, const std::string& pathUtf8);
+    bool ConfigurePlayScene(EngineContext& context, const std::string& pathUtf8, bool standalone = false,
+                            bool runScripts = false);
+    bool IsStandaloneSceneReady(EngineContext& context);
     bool IsPlaySceneActive(EngineContext& context);
 
     /// Poll before OnUpdate. Returns true only when a new snapshot was applied.

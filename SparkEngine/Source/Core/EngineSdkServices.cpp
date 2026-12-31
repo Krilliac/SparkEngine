@@ -322,11 +322,13 @@ namespace
         Spark::Templates::PlayPacing pacing;
         Spark::Templates::PlayScriptBindings bindings;
         TemplateSession* owner = nullptr;
+        bool standalone = false;
+        bool runScripts = false;
         bool warned = false;
     };
 } // namespace
 
-bool Spark::ConfigurePlayScene(EngineContext& context, const std::string& pathUtf8)
+bool Spark::ConfigurePlayScene(EngineContext& context, const std::string& pathUtf8, bool standalone, bool runScripts)
 {
     context.GetTemplateSceneService();
     auto* binding = context.GetSystem<PlaySceneBinding>();
@@ -347,6 +349,8 @@ bool Spark::ConfigurePlayScene(EngineContext& context, const std::string& pathUt
             SaveFileDurability::PathContainsLinkOrReparseEscape(candidate) || !IsProjectFile(root, candidate) ||
             !fs::is_regular_file(candidate, ec))
             return false;
+        binding->standalone = standalone;
+        binding->runScripts = standalone && runScripts;
         binding->path = candidate;
         binding->root = root;
         binding->scripts = {};
@@ -366,6 +370,13 @@ bool Spark::IsPlaySceneActive(EngineContext& context)
     return binding && binding->owner && binding->owner->GetWorld() == context.GetWorld();
 }
 
+bool Spark::IsStandaloneSceneReady(EngineContext& context)
+{
+    const auto* binding = context.GetSystem<PlaySceneBinding>();
+    return binding && binding->standalone && IsPlaySceneActive(context) &&
+           (!binding->runScripts || binding->bindings.ReadyForExport());
+}
+
 bool Spark::PollPlayScene(EngineContext& context)
 {
     auto* binding = context.GetSystem<PlaySceneBinding>();
@@ -373,7 +384,8 @@ bool Spark::PollPlayScene(EngineContext& context)
         return false;
     try
     {
-        binding->pacing.Tick(binding->path);
+        if (!binding->standalone)
+            binding->pacing.Tick(binding->path);
     }
     catch (const std::system_error& error)
     {
@@ -390,7 +402,10 @@ bool Spark::PollPlayScene(EngineContext& context)
     auto& owner = *binding->owner;
     if (owner.GetWorld() != context.GetWorld())
         return false;
-    const bool changed = owner.playScene->Refresh(owner);
+    // A published game consumes its saved scene once. It never reads editor control files.
+    if (binding->standalone && !binding->runScripts)
+        return false;
+    const bool changed = !binding->standalone && owner.playScene->Refresh(owner);
     try
     {
         binding->bindings.Poll(context.GetScriptEngine(), binding->root, binding->path, owner,
@@ -398,7 +413,7 @@ bool Spark::PollPlayScene(EngineContext& context)
             {
                 return session.Owns(static_cast<uint32_t>(entity)) &&
                        session.GetWorld()->GetRegistry().get<TemplateSessionOwnerTag>(entity).playSceneSource != entt::null;
-            }, binding->scripts);
+            }, binding->scripts, std::chrono::steady_clock::now(), binding->standalone);
     }
     catch (const std::system_error& error)
     {
@@ -1035,8 +1050,10 @@ class EngineContext::TemplateSceneService final : public SceneAdapter
     bool ConfigureSaveSystem(std::string_view saveDirectory, int maxAutoSaves) override
     {
         auto* saves = m_context.GetSaveSystem();
+        // Standalone startup owns both the player profile and disposable verification saves.
+        const auto* scene = m_context.GetSystem<PlaySceneBinding>();
         if (!saves || saveDirectory.empty() || saveDirectory.contains('\0') || maxAutoSaves < 1 ||
-            !saves->Initialize(std::string(saveDirectory)))
+            (scene && scene->standalone) || !saves->Initialize(std::string(saveDirectory)))
         {
             return false;
         }

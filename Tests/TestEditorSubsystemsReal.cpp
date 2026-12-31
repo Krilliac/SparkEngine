@@ -653,6 +653,31 @@ TEST(EditorSubsystemsReal_ProfilerFrameTimeTracksTheRealDelta)
     profiler.Shutdown();
 }
 
+TEST(Wave40UX_ConfirmedProjectOpenDropsMaterialDraftsWithoutSaving)
+{
+    ScratchDir scratch("material_project_open");
+    const auto first = scratch.Path() / "First" / "Assets";
+    const auto second = scratch.Path() / "Second" / "Assets";
+    std::filesystem::create_directories(first);
+    std::filesystem::create_directories(second);
+    const auto firstRoot = Spark::FileUtils::TryPathToUtf8(first);
+    const auto secondRoot = Spark::FileUtils::TryPathToUtf8(second);
+    ASSERT_TRUE(firstRoot.has_value() && secondRoot.has_value());
+    SparkEditor::MaterialEditorPanel panel;
+    panel.SetTextureRoot(*firstRoot);
+    ASSERT_TRUE(panel.CreateMaterial("Draft", "Shaders/QA.hlsl"));
+    panel.SetTextureRoot({});
+    EXPECT_TRUE(panel.HasUnsavedChanges());
+    panel.ResetForProject(*secondRoot);
+    EXPECT_FALSE(panel.HasUnsavedChanges());
+    EXPECT_FALSE(panel.IsModified());
+    EXPECT_FALSE(panel.CanSaveSelection());
+    ASSERT_TRUE(panel.CreateMaterial("Draft", "Shaders/QA.hlsl"));
+    ASSERT_TRUE(panel.SaveMaterial());
+    EXPECT_TRUE(std::filesystem::is_empty(first));
+    EXPECT_TRUE(std::filesystem::is_regular_file(second / "Materials" / "Draft.spkmat"));
+}
+
 TEST(EditorSubsystemsReal_MaterialSave_CreatesMissingParent)
 {
     ScratchDir scratch("material_first_save");

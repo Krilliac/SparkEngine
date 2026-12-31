@@ -39,6 +39,7 @@ namespace SparkEditor
         void Update(float deltaTime) override;
         void Render() override;
         void Shutdown() override;
+        void ResetForProject();
 
         std::string GetTypeName() const override { return "PrefabEditorPanel"; }
 
@@ -59,6 +60,10 @@ namespace SparkEditor
         std::string m_searchFilter;
         char m_newPrefabName[128] = {};
         bool m_showCreateDialog = false;
+        bool m_createDialogActive = false;
+        bool m_fromSelection = false;
+        std::string m_dialogError;
+        std::string m_status;
     };
 
 } // namespace SparkEditor

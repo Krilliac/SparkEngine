@@ -205,6 +205,9 @@ namespace SparkEditor
         void Shutdown() override;
         bool HandleEvent(const std::string& eventType, void* eventData) override;
 
+        /// Clear drafts only on a successful project transition, never on a texture-root refresh.
+        void ResetForProject(const std::string& assets);
+
         /// Project-relative textures and new material files resolve against this project's Assets directory.
         void SetTextureRoot(const std::string& assets)
         {

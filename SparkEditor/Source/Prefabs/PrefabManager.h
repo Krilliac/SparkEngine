@@ -1,6 +1,6 @@
 /**
  * @file PrefabManager.h
- * @brief Manages prefab assets — creation, instantiation, saving, and loading
+ * @brief Manages prefab assets - creation, instantiation, saving, and loading
  * @author Spark Engine Team
  * @date 2025
  *
@@ -99,6 +99,16 @@ namespace SparkEditor
          * @brief Set the open project's prefab directory (`<project>/Prefabs`); empty when no project is open
          */
         void SetProjectPrefabDirectory(std::filesystem::path directory);
+
+        /// Replace the library after the user has resolved edits and the new project has opened.
+        /// SetProjectPrefabDirectory alone deliberately preserves outstanding edits.
+        size_t OpenProjectPrefabs(std::filesystem::path directory, std::vector<std::string>& diagnostics);
+
+        /// @brief The active project's Prefabs folder, empty when no project is open.
+        const std::filesystem::path& GetProjectPrefabDirectory() const { return m_projectPrefabDirectory; }
+
+        /// @brief Publish a new prefab exclusively and register it only after a successful write.
+        bool CreateProjectPrefab(PrefabAsset prefab, std::string& error);
 
         /**
          * @brief Load every `*.sparkprefab` directly in the project prefab directory, in file-name order
@@ -223,7 +233,7 @@ namespace SparkEditor
         /**
          * @brief Drop an instance's overrides and restore it to the template
          *
-         * Returns true once the instance was found and its overrides were cleared — that state change
+         * Returns true once the instance was found and its overrides were cleared - that state change
          * is irreversible, so it must not be reported as a failure. A template transform that could not
          * be written back (no Transform component, nothing stored, missing SceneObject) is logged.
          *

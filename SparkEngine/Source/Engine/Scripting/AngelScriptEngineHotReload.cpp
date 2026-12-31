@@ -14,6 +14,7 @@
 
 #include "AngelScriptEngine.h"
 #include "../../Utils/LogMacros.h"
+#include "../../Utils/ScriptDiagnostic.h"
 
 #include <algorithm>
 #include <cstring>
@@ -267,7 +268,7 @@ bool AngelScriptEngine::StageAndCommitReload(const std::string& moduleName, cons
         }
         SetLastError("Hot-reload rejected: recompilation of " + origin + " failed (" + m_firstCompileError +
                      "); live scripts left intact.");
-        SPARK_LOG_ERROR(Spark::LogCategory::Scripting, "%s", m_lastError.c_str());
+        Spark::LogScriptCompileError(m_lastError, !m_firstCompileError.empty());
         return false;
     }
 

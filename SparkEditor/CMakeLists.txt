@@ -38,6 +38,7 @@ list(FILTER SPARK_EDITOR_SOURCES EXCLUDE REGEX ".*/Utils/SparkConsole\\.cpp$")
 # Create executable
 if(WIN32)
     add_executable(SparkEditor WIN32 ${SPARK_EDITOR_SOURCES})
+    target_link_libraries(SparkEditor PRIVATE windowscodecs ole32 mfuuid)
 else()
     add_executable(SparkEditor ${SPARK_EDITOR_SOURCES})
 endif()

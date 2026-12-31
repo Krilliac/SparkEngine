@@ -24,6 +24,7 @@
 #include <iostream>
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -41,6 +42,18 @@ namespace SparkEditor
     MaterialEditorPanel::MaterialEditorPanel() : EditorPanel("Material Editor", "material_editor_panel")
     {
         SetSize(900.0f, 650.0f);
+    }
+
+    void MaterialEditorPanel::ResetForProject(const std::string& assets)
+    {
+        SetTextureRoot(assets);
+        LoadDefaultMaterials();
+        m_selectedMaterialIndex = m_materials.empty() ? -1 : 0;
+        m_searchFilter[0] = '\0';
+        std::snprintf(m_draftName, sizeof(m_draftName), "NewMaterial");
+        m_draftShader = 0;
+        m_reloadDelay = 0.0f;
+        SetModified(false);
     }
 
     bool MaterialEditorPanel::Initialize()

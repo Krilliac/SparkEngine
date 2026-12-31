@@ -96,6 +96,9 @@ namespace SparkEditor
         void SetGraphics(GraphicsEngine* graphics) { m_graphics = graphics; }
 #endif
 
+        /// An explicit request for Game View takes precedence over the initial dock fallback.
+        void CancelStartupFocus() { m_requestFocusOnNextRender = false; }
+
         /// @brief Inject the shared ECS World to render (owned by EditorUI; the
         /// panel holds a non-owning pointer). Unit C1: the panel no longer owns
         /// its own demo World — EditorUI owns the single live document World.

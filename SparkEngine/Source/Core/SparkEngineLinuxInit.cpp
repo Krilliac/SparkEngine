@@ -17,6 +17,8 @@
 #include "ModuleManager.h"
 #include "EngineContext.h"
 #include "PlayScene.h"
+#include "StandaloneLaunch.h"
+#include "StandaloneSaves.h"
 #include "EngineSettings.h"
 #include "FaultIsolation.h" // SPARK_GUARDED_UPDATE / SubsystemFaultIsolator (mirrors SparkEngineWindows.cpp)
 #include "EngineConsoleCommands.h"
@@ -119,7 +121,8 @@ static bool LoadGameModulesLinux(ModuleManager& manager, int argc, char* argv[])
     {
         const auto path = ArgumentValue(argc, argv, "-playScene");
         auto* context = EngineContext::Get();
-        if (!path || !context || !Spark::ConfigurePlayScene(*context, *path))
+        if (!path || !context || !Spark::ConfigurePlayScene(*context, *path, Spark::Standalone::launch.packaged,
+                                                                 Spark::Standalone::launch.scripts))
         {
             console.LogError("-playScene requires a readable .sparkscene inside the active project");
             return false;
@@ -415,12 +418,8 @@ void InitLinuxCoreSubsystems(bool registerGameplay)
         SPARK_LOG_INFO(Spark::LogCategory::Core, "-no-jobsystem: JobSystem worker threads skipped");
     }
 
-    // Same per-user location (and same one-time legacy-saves migration) as the
-    // Windows entry points so all paths share saves.
-    if (!Spark::SaveSystem::GetInstance().Initialize(Spark::UserPaths::ResolveSaveDirectory()))
-    {
-        Spark::SimpleConsole::GetInstance().LogWarning("SaveSystem initialization failed — save/load unavailable");
-    }
+    if (!Spark::Standalone::InitializeSaves())
+        Spark::SimpleConsole::GetInstance().LogWarning("SaveSystem initialization failed - save/load unavailable");
     ctx->SetSaveSystem(&Spark::SaveSystem::GetInstance());
     ctx->SetCoroutineScheduler(&Spark::CoroutineScheduler::GetInstance());
 

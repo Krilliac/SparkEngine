@@ -16,6 +16,7 @@
 #include "SparkEngineWindowsInternal.h"
 #include "WindowsCommandLine.h"
 #include "RuntimePackage.h"
+#include "StandaloneLaunch.h"
 #include "StartupSplash.h"
 #include "Engine/Dialogue/DialogueSystem.h"
 #include "Engine/Modding/ModSystem.h"
@@ -407,6 +408,26 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPWSTR 
 
     SetupCrashHandler();
 
+    std::wstring packageArgs;
+    if (!Spark::Standalone::Configure(
+            [lpCmdLine](std::string_view key)
+            { return Spark::Platform::HasWindowsCommandLineOption(lpCmdLine, std::wstring(key.begin(), key.end())); },
+            [lpCmdLine]()
+            {
+                const auto file = Spark::Platform::FindWindowsCommandLineUtf8Argument(lpCmdLine, L"-verifyStandalone");
+                return file ? std::filesystem::u8path(*file) : std::filesystem::path{};
+            }))
+    {
+        SPARK_LOG_ERROR(Spark::LogCategory::Core, "Invalid standalone export or conflicting launch arguments.");
+        return EXIT_FAILURE;
+    }
+    if (Spark::Standalone::launch.packaged)
+    {
+        packageArgs = L"-manifest ./spark.modules.json -playScene Startup.sparkscene -require-game ";
+        if (lpCmdLine)
+            packageArgs += lpCmdLine;
+        lpCmdLine = packageArgs.data();
+    }
     g_testFrameLimit = ParseTestFrameLimit(lpCmdLine);
     // -test-seconds N: wall-clock exit for smokes whose gameplay runs on
     // real dt (frame counts are meaningless when fps varies with vsync).

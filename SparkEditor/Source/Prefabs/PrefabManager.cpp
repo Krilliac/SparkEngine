@@ -7,6 +7,7 @@
 
 #include "PrefabManager.h"
 #include "PrefabComponentFields.h"
+#include "PrefabProjectFiles.h"
 #include "PrefabTextFormat.h"
 #include <iterator>
 #include "Utils/SaveFileDurability.h"
@@ -35,17 +36,6 @@ namespace SparkEditor
         {
             const std::u8string utf8 = path.u8string();
             return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
-        }
-
-        /// One file-name segment: the same rule EditorLayoutManager applies to layout names.
-        bool IsSafePrefabFileName(const std::string& name)
-        {
-            if (name.empty() || name == "." || name == "..")
-            {
-                return false;
-            }
-            return std::none_of(name.begin(), name.end(),
-                                [](unsigned char c) { return c < 0x20 || c == '/' || c == '\\' || c == ':'; });
         }
 
         /// Bytes PrefabAsset::TryLoad would read from @p path: 0 for a missing file, a symbolic
@@ -152,7 +142,7 @@ namespace SparkEditor
 
     PrefabAsset* PrefabManager::CreateEmptyPrefab(const std::string& name)
     {
-        if (name.empty())
+        if (name.empty() || m_prefabs.contains(name))
         {
             return nullptr;
         }
@@ -336,7 +326,7 @@ namespace SparkEditor
         {
             return false;
         }
-        if (!IsSafePrefabFileName(name))
+        if (it->second.GetName() != name || !PrefabProjectFiles::ValidName(name))
         {
             SPARK_LOG_ERROR(Spark::LogCategory::Editor,
                             "Prefab '%s' was not saved: its name is not a valid file name (no '/', '\\', ':', "
@@ -358,20 +348,74 @@ namespace SparkEditor
                             name.c_str());
             return false;
         }
-        std::error_code directoryError;
-        std::filesystem::create_directories(m_projectPrefabDirectory, directoryError);
-        if (directoryError)
+        if (it->second.GetFilePath().empty())
         {
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Prefab '%s' was not saved: could not create '%s': %s",
-                            name.c_str(), PathToUtf8(m_projectPrefabDirectory).c_str(),
-                            directoryError.message().c_str());
+            std::string error;
+            if (!PrefabProjectFiles::SaveNew(it->second, m_projectPrefabDirectory, error))
+            {
+                SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Cannot save prefab '%s': %s", name.c_str(), error.c_str());
+                return false;
+            }
+            return true;
+        }
+
+        // A loaded asset can update only its own project file. A mismatched embedded
+        // name must never make Save overwrite a different prefab, even after a switch.
+        const auto target = m_projectPrefabDirectory / PathFromUtf8(fileName);
+        if (!PrefabProjectFiles::SafeDirectory(m_projectPrefabDirectory) ||
+            Spark::SaveFileDurability::IsLinkOrReparsePoint(target) ||
+            AssetBrowserDetail::PathFromUtf8(it->second.GetFilePath()) != target)
+        {
             return false;
         }
-        return it->second.Save(PathToUtf8(m_projectPrefabDirectory / PathFromUtf8(fileName)));
+        return it->second.Save(it->second.GetFilePath());
+    }
+
+    bool PrefabManager::CreateProjectPrefab(PrefabAsset prefab, std::string& error)
+    {
+        error.clear();
+        const auto name = prefab.GetName();
+        if (m_prefabs.contains(name))
+        {
+            error = "A prefab with that name is already loaded.";
+            return false;
+        }
+        if (!PrefabProjectFiles::SaveNew(prefab, m_projectPrefabDirectory, error))
+        {
+            return false;
+        }
+        m_prefabs.emplace(name, std::move(prefab));
+        NotifyPrefabsChanged();
+        return true;
+    }
+
+    size_t PrefabManager::OpenProjectPrefabs(std::filesystem::path directory, std::vector<std::string>& diagnostics)
+    {
+        Shutdown();
+        Initialize();
+        SetProjectPrefabDirectory(std::move(directory));
+        return LoadProjectPrefabs(diagnostics);
     }
 
     void PrefabManager::SetProjectPrefabDirectory(std::filesystem::path directory)
     {
+        if (!directory.empty())
+        {
+            std::error_code ec;
+            directory = std::filesystem::absolute(directory, ec).lexically_normal();
+            if (ec)
+            {
+                directory.clear();
+            }
+        }
+        if (directory != m_projectPrefabDirectory && !m_projectPrefabDirectory.empty())
+        {
+            // Retain pending edits, but don't offer clean files from a previous project.
+            std::erase_if(m_prefabs, [](const auto& entry)
+                          { return !entry.second.GetFilePath().empty() && !entry.second.IsModified(); });
+            std::erase_if(m_instances,
+                          [this](const auto& instance) { return !m_prefabs.contains(instance.sourcePrefabName); });
+        }
         m_projectPrefabDirectory = std::move(directory);
     }
 
@@ -379,7 +423,8 @@ namespace SparkEditor
     {
         SPARK_TRACE_ENTER(Spark::LogCategory::Editor);
         std::error_code error;
-        if (m_projectPrefabDirectory.empty() || !std::filesystem::is_directory(m_projectPrefabDirectory, error))
+        if (!PrefabProjectFiles::SafeDirectory(m_projectPrefabDirectory) ||
+            !std::filesystem::is_directory(m_projectPrefabDirectory, error))
         {
             return 0; // no project open, or a project without prefabs
         }
@@ -473,6 +518,14 @@ namespace SparkEditor
         }
 
         std::string name = prefab.GetName();
+        if (const auto previous = m_prefabs.find(name); previous != m_prefabs.end() && previous->second.IsModified())
+        {
+            const auto warning = "Kept unsaved edits to '" + name + "'. Save them before loading " + filePath;
+            if (error)
+                *error = warning;
+            SPARK_LOG_WARN(Spark::LogCategory::Editor, "%s", warning.c_str());
+            return nullptr;
+        }
         m_prefabs[name] = std::move(prefab);
         NotifyPrefabsChanged();
         return &m_prefabs[name];
@@ -562,6 +615,7 @@ namespace SparkEditor
             collider.properties["radius"] = 0.4f;
             player.AddComponent(collider);
 
+            player.SetModified(false);
             m_prefabs["FPS Player"] = std::move(player);
         }
 
@@ -583,6 +637,7 @@ namespace SparkEditor
             lightComp.properties["castShadows"] = true;
             light.AddComponent(lightComp);
 
+            light.SetModified(false);
             m_prefabs["Point Light"] = std::move(light);
         }
 
@@ -608,6 +663,7 @@ namespace SparkEditor
             collider.properties["isTrigger"] = true;
             pickup.AddComponent(collider);
 
+            pickup.SetModified(false);
             m_prefabs["Weapon Pickup"] = std::move(pickup);
         }
 
@@ -639,6 +695,7 @@ namespace SparkEditor
             collider.properties["isTrigger"] = false;
             crate.AddComponent(collider);
 
+            crate.SetModified(false);
             m_prefabs["Crate"] = std::move(crate);
         }
     }

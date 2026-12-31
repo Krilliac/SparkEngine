@@ -5,16 +5,15 @@
 
 #include "VisualScriptPanel.h"
 #include "../Core/EditorIcons.h"
-#include "Engine/Scripting/AngelScriptEngine.h"
-#include "Engine/Scripting/VisualScriptGraphIO.h"
-#include "Utils/LogMacros.h"
+#include "../Core/ProjectManager.h"
+#include "VisualScriptStarters.h"
 #include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
-#include <fstream>
 #include <iterator>
 #include <string>
 #include <unordered_map>
@@ -181,15 +180,22 @@ namespace SparkEditor
 
     void VisualScriptPanel::Render()
     {
-        // Top bar: script name and compile button
+        if (!BeginPanel())
+        {
+            EndPanel();
+            return;
+        }
+        // Top bar: document actions and generation results
         RenderCompileBar();
 
         ImGui::Separator();
 
         // Three-column layout
+        const float available = ImGui::GetContentRegionAvail().x;
         ImGui::Columns(3, "VSColumns", true);
-        ImGui::SetColumnWidth(0, 180.0f);
-        ImGui::SetColumnWidth(2, 200.0f);
+        // Reserve space for the toolbox and inspector, leaving the canvas the remaining width.
+        ImGui::SetColumnOffset(1, std::min(available * 0.24f, Spark::Ui::Px(170.0f)));
+        ImGui::SetColumnOffset(2, available - std::min(available * 0.28f, Spark::Ui::Px(220.0f)));
 
         // Left: Node palette
         RenderNodePalette();
@@ -197,7 +203,10 @@ namespace SparkEditor
         ImGui::NextColumn();
 
         // Center: Canvas
-        RenderCanvas();
+        if (ImGui::BeginChild("GraphCanvas", Spark::Ui::Px2(0, 0), false,
+                              ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar))
+            RenderCanvas();
+        ImGui::EndChild();
 
         ImGui::NextColumn();
 
@@ -207,6 +216,7 @@ namespace SparkEditor
         RenderNodeProperties();
 
         ImGui::Columns(1);
+        EndPanel();
     }
 
     void VisualScriptPanel::Shutdown() {}
@@ -233,7 +243,7 @@ namespace SparkEditor
             std::transform(searchLower.begin(), searchLower.end(), searchLower.begin(), ::tolower);
         }
 
-        const auto categories = BuildPaletteCategories();
+        static const auto categories = BuildPaletteCategories();
         for (const auto& category : categories)
         {
             // If searching, skip empty categories
@@ -289,7 +299,27 @@ namespace SparkEditor
     {
         ImVec2 canvasPos = ImGui::GetCursorScreenPos();
         ImVec2 canvasSize = ImGui::GetContentRegionAvail();
-        canvasSize.y = std::max(canvasSize.y, Spark::Ui::Px(200.0f));
+        if (canvasSize.x <= 0 || canvasSize.y <= 0)
+            return;
+        if (m_fitCanvas)
+        {
+            float left = 0.0f;
+            float top = 0.0f;
+            float right = 1.0f;
+            float bottom = 1.0f;
+            for (const auto& item : m_nodes)
+            {
+                left = std::min(left, item.posX - 20.0f);
+                top = std::min(top, item.posY - 20.0f);
+                right = std::max(right, item.posX + item.width + 20.0f);
+                bottom = std::max(bottom, item.posY + item.height + 40.0f);
+            }
+            const float fit = std::min(canvasSize.x / (right - left), canvasSize.y / (bottom - top));
+            m_canvasZoom = std::clamp(fit, 0.25f, 1.0f);
+            m_canvasOffsetX = -left;
+            m_canvasOffsetY = -top;
+            m_fitCanvas = false;
+        }
 
         ImDrawList* drawList = ImGui::GetWindowDrawList();
 
@@ -364,9 +394,9 @@ namespace SparkEditor
         auto& nodeUI = m_nodes[nodeIndex];
         ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-        ImVec2 canvasPos = ImGui::GetCursorScreenPos();
-        float nx = canvasPos.x + (nodeUI.posX + m_canvasOffsetX) * m_canvasZoom;
-        float ny = canvasPos.y + (nodeUI.posY + m_canvasOffsetY) * m_canvasZoom;
+        // Each InvisibleButton moves ImGui's cursor. All nodes and wires share one fixed origin.
+        float nx = m_canvasOriginX + (nodeUI.posX + m_canvasOffsetX) * m_canvasZoom;
+        float ny = m_canvasOriginY + (nodeUI.posY + m_canvasOffsetY) * m_canvasZoom;
         float nw = nodeUI.width * m_canvasZoom;
         float nh = nodeUI.height * m_canvasZoom;
 
@@ -392,8 +422,17 @@ namespace SparkEditor
 
         // Title
         const char* title = GetNodeTitle(nodeUI.node.type);
-        drawList->AddText(ImVec2(nx + 8, ny + 5.0f * m_canvasZoom), Spark::Ui::Col(Spark::Ui::Role::TextPrimary),
-                          title);
+        const float textSize = ImGui::GetFontSize() * std::min(1.0f, m_canvasZoom);
+        drawList->AddText(ImGui::GetFont(), textSize, ImVec2(nx + 8, ny + 5.0f * m_canvasZoom),
+                          Spark::Ui::Col(Spark::Ui::Role::TextPrimary), title);
+
+        if (nodeUI.node.type == ScriptNodeType::OnKeyPress)
+        {
+            const auto key = nodeUI.node.properties.find("key");
+            drawList->AddText(ImGui::GetFont(), textSize, ImVec2(nx + 8, ny + 30.0f * m_canvasZoom),
+                              Spark::Ui::Col(Spark::Ui::Role::TextPrimary),
+                              key == nodeUI.node.properties.end() ? "Space" : key->second.c_str());
+        }
 
         // Comment nodes: render text body
         if (nodeUI.node.type == ScriptNodeType::Comment)
@@ -418,14 +457,15 @@ namespace SparkEditor
             const char* label = GetPinLabel(nodeUI.node.inputs[p].kind, static_cast<int>(p), false, nodeUI.node.type);
             if (label[0] != '\0' && m_canvasZoom > 0.5f)
             {
-                drawList->AddText(ImVec2(pinPos.x + pinRadius + 3.0f, pinPos.y - 6.0f * m_canvasZoom),
+                drawList->AddText(ImGui::GetFont(), textSize,
+                                  ImVec2(pinPos.x + pinRadius + 3.0f, pinPos.y - 6.0f * m_canvasZoom),
                                   Spark::Ui::Col(Spark::Ui::Role::TextSecondary), label);
             }
 
             // Hover highlight
             float dx = pinIO.MousePos.x - pinPos.x;
             float dy = pinIO.MousePos.y - pinPos.y;
-            if (dx * dx + dy * dy < (pinRadius + 4.0f) * (pinRadius + 4.0f))
+            if (ImGui::IsWindowHovered() && dx * dx + dy * dy < (pinRadius + 4.0f) * (pinRadius + 4.0f))
             {
                 drawList->AddCircle(pinPos, pinRadius + 3.0f, Spark::Ui::Col(Spark::Ui::Role::TextPrimary, .78f), 12,
                                     2.0f);
@@ -453,14 +493,15 @@ namespace SparkEditor
                 GetPinLabel(nodeUI.node.outputs[p].kind, static_cast<int>(p), true, nodeUI.node.type);
             if (outLabel[0] != '\0' && m_canvasZoom > 0.5f)
             {
-                float textWidth = ImGui::CalcTextSize(outLabel).x;
-                drawList->AddText(ImVec2(pinPos.x - pinRadius - 3.0f - textWidth, pinPos.y - 6.0f * m_canvasZoom),
+                float textWidth = ImGui::CalcTextSize(outLabel).x * std::min(1.0f, m_canvasZoom);
+                drawList->AddText(ImGui::GetFont(), textSize,
+                                  ImVec2(pinPos.x - pinRadius - 3.0f - textWidth, pinPos.y - 6.0f * m_canvasZoom),
                                   Spark::Ui::Col(Spark::Ui::Role::TextSecondary), outLabel);
             }
 
             float dx = pinIO.MousePos.x - pinPos.x;
             float dy = pinIO.MousePos.y - pinPos.y;
-            if (dx * dx + dy * dy < (pinRadius + 4.0f) * (pinRadius + 4.0f))
+            if (ImGui::IsWindowHovered() && dx * dx + dy * dy < (pinRadius + 4.0f) * (pinRadius + 4.0f))
             {
                 drawList->AddCircle(pinPos, pinRadius + 3.0f, Spark::Ui::Col(Spark::Ui::Role::TextPrimary, .78f), 12,
                                     2.0f);
@@ -495,18 +536,14 @@ namespace SparkEditor
             ImVec2 delta = ImGui::GetIO().MouseDelta;
             nodeUI.posX += delta.x / m_canvasZoom;
             nodeUI.posY += delta.y / m_canvasZoom;
+            if (delta.x != 0 || delta.y != 0)
+                MarkEdited();
         }
 
-        // Delete on key press
-        if (nodeUI.selected && ImGui::IsKeyPressed(ImGuiKey_Delete))
-        {
-            // Remove connections to/from this node
-            uint32_t nodeId = nodeUI.node.id;
-            std::erase_if(m_connections, [nodeId](const ConnectionUI& c)
-                          { return c.connection.fromNode == nodeId || c.connection.toNode == nodeId; });
-            m_nodes.erase(m_nodes.begin() + nodeIndex);
-            m_selectedNode = -1;
-        }
+        // Delete belongs to the focused canvas. Text editing in Properties must never delete a node.
+        if (nodeUI.selected && ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput &&
+            ImGui::IsKeyPressed(ImGuiKey_Delete))
+            RemoveNodeDirect(nodeIndex);
     }
 
     void VisualScriptPanel::RenderConnections()
@@ -576,9 +613,8 @@ namespace SparkEditor
         if (ImGui::IsMouseClicked(1))
         {
             m_showContextMenu = true;
-            ImVec2 canvasPos = ImGui::GetCursorScreenPos();
-            m_contextMenuX = (io.MousePos.x - canvasPos.x) / m_canvasZoom - m_canvasOffsetX;
-            m_contextMenuY = (io.MousePos.y - canvasPos.y) / m_canvasZoom - m_canvasOffsetY;
+            m_contextMenuX = (io.MousePos.x - m_canvasOriginX) / m_canvasZoom - m_canvasOffsetX;
+            m_contextMenuY = (io.MousePos.y - m_canvasOriginY) / m_canvasZoom - m_canvasOffsetY;
         }
 
         // Cancel connection drawing on right-click or Escape
@@ -592,7 +628,9 @@ namespace SparkEditor
         }
 
         // Click on empty space deselects
-        if (ImGui::IsMouseClicked(0) && !ImGui::IsAnyItemHovered())
+        int pinIndex = -1;
+        bool isOutput = false;
+        if (ImGui::IsMouseClicked(0) && HitTestPin(io.MousePos.x, io.MousePos.y, pinIndex, isOutput) < 0)
         {
             if (m_isDrawingConnection)
             {
@@ -609,7 +647,7 @@ namespace SparkEditor
 
     void VisualScriptPanel::AddContextMenuNode()
     {
-        const auto categories = BuildPaletteCategories();
+        static const auto categories = BuildPaletteCategories();
         for (const auto& category : categories)
         {
             if (ImGui::BeginMenu(category.name.c_str()))
@@ -631,318 +669,12 @@ namespace SparkEditor
         if (m_nextNodeId > VisualScriptGraphIO::kMaxNodeId)
         {
             // Ids never wrap: a reused id would make the graph unsavable and drop a node at compile time.
-            m_compileErrors = {"Cannot add node: node ids are exhausted (largest id " +
-                               std::to_string(VisualScriptGraphIO::kMaxNodeId) + ")"};
+            ShowError("Cannot add node. The maximum node ID has been reached.");
             return;
         }
 
-        NodeUI nodeUI;
-        nodeUI.node.id = m_nextNodeId++;
-        nodeUI.node.type = type;
-        nodeUI.posX = x;
-        nodeUI.posY = y;
-
-        // Set up default pins based on node type
-        auto addInput = [&](PinKind kind, const std::string& defStr = "", float defVal = 0.0f)
-        {
-            ScriptPin pin;
-            pin.kind = kind;
-            pin.defaultValue[0] = defVal;
-            pin.defaultString = defStr;
-            nodeUI.node.inputs.push_back(std::move(pin));
-        };
-        auto addOutput = [&](PinKind kind)
-        {
-            ScriptPin pin;
-            pin.kind = kind;
-            nodeUI.node.outputs.push_back(std::move(pin));
-        };
-
-        // --- Pin setup by node type ---
-        switch (type)
-        {
-        // Events: execution output (+ optional data outputs)
-        case ScriptNodeType::OnStart:
-        case ScriptNodeType::OnCustomEvent:
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::OnUpdate:
-            addOutput(PinKind::Execution);
-            addOutput(PinKind::Float); // DeltaTime
-            break;
-        case ScriptNodeType::OnTriggerEnter:
-        case ScriptNodeType::OnTriggerExit:
-        case ScriptNodeType::OnCollision:
-            addOutput(PinKind::Execution);
-            addOutput(PinKind::Entity); // Other entity
-            break;
-        case ScriptNodeType::OnDamaged:
-            addOutput(PinKind::Execution);
-            addOutput(PinKind::Float); // Damage amount
-            break;
-        case ScriptNodeType::OnKeyPress:
-            addOutput(PinKind::Execution);
-            break;
-
-        // Flow control
-        case ScriptNodeType::Branch:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Bool);       // Condition
-            addOutput(PinKind::Execution); // True
-            addOutput(PinKind::Execution); // False
-            break;
-        case ScriptNodeType::ForLoop:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Int, "", 0.0f);  // Start
-            addInput(PinKind::Int, "", 10.0f); // End
-            addOutput(PinKind::Execution);     // Loop Body
-            addOutput(PinKind::Int);           // Index
-            addOutput(PinKind::Execution);     // Completed
-            break;
-        case ScriptNodeType::Sequence:
-            addInput(PinKind::Execution);
-            addOutput(PinKind::Execution); // Then 0
-            addOutput(PinKind::Execution); // Then 1
-            addOutput(PinKind::Execution); // Then 2
-            break;
-        case ScriptNodeType::DoNothing:
-            addInput(PinKind::Execution);
-            addOutput(PinKind::Execution);
-            break;
-
-        // Getters
-        case ScriptNodeType::GetPosition:
-            addInput(PinKind::Entity);
-            addOutput(PinKind::Vector3);
-            break;
-        case ScriptNodeType::GetRotation:
-            addInput(PinKind::Entity);
-            addOutput(PinKind::Vector3);
-            break;
-        case ScriptNodeType::GetHealth:
-            addInput(PinKind::Entity);
-            addOutput(PinKind::Float);
-            break;
-        case ScriptNodeType::GetSpeed:
-            addInput(PinKind::Entity);
-            addOutput(PinKind::Float);
-            break;
-        case ScriptNodeType::GetEntityByName:
-            addOutput(PinKind::Entity);
-            break;
-        case ScriptNodeType::GetSelf:
-            addOutput(PinKind::Entity);
-            break;
-        case ScriptNodeType::GetKeyDown:
-        case ScriptNodeType::GetKey:
-            addOutput(PinKind::Bool);
-            break;
-        case ScriptNodeType::GetDeltaTime:
-            addOutput(PinKind::Float);
-            break;
-
-        // Actions (all have Exec in → Exec out)
-        case ScriptNodeType::SetPosition:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Entity);
-            addInput(PinKind::Vector3);
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::SetRotation:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Entity);
-            addInput(PinKind::Vector3);
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::SetHealth:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Entity);
-            addInput(PinKind::Float);
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::ApplyForce:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Entity);
-            addInput(PinKind::Vector3);
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::PlaySound:
-            addInput(PinKind::Execution);
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::PlayAnimation:
-            addInput(PinKind::Execution);
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::SpawnEntity:
-            addInput(PinKind::Execution);
-            addOutput(PinKind::Execution);
-            addOutput(PinKind::Entity);
-            break;
-        case ScriptNodeType::DestroyEntity:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Entity);
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::PrintMessage:
-            addInput(PinKind::Execution);
-            addInput(PinKind::String, "Hello!");
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::FireEvent:
-            addInput(PinKind::Execution);
-            addOutput(PinKind::Execution);
-            break;
-
-        // Math (pure — no execution pins)
-        case ScriptNodeType::Add:
-        case ScriptNodeType::Subtract:
-        case ScriptNodeType::Multiply:
-        case ScriptNodeType::Divide:
-            addInput(PinKind::Float, "", 0.0f);
-            addInput(PinKind::Float, "", 0.0f);
-            addOutput(PinKind::Float);
-            break;
-        case ScriptNodeType::Negate:
-        case ScriptNodeType::Abs:
-            addInput(PinKind::Float, "", 0.0f);
-            addOutput(PinKind::Float);
-            break;
-        case ScriptNodeType::Lerp:
-        case ScriptNodeType::Clamp:
-            addInput(PinKind::Float, "", 0.0f);
-            addInput(PinKind::Float, "", 0.0f);
-            addInput(PinKind::Float, "", 0.5f);
-            addOutput(PinKind::Float);
-            break;
-        case ScriptNodeType::Random:
-            addOutput(PinKind::Float);
-            break;
-        case ScriptNodeType::RandomRange:
-            addInput(PinKind::Float, "", 0.0f);
-            addInput(PinKind::Float, "", 1.0f);
-            addOutput(PinKind::Float);
-            break;
-        case ScriptNodeType::Normalize:
-            addInput(PinKind::Vector3);
-            addOutput(PinKind::Vector3);
-            break;
-        case ScriptNodeType::DotProduct:
-        case ScriptNodeType::Distance:
-            addInput(PinKind::Vector3);
-            addInput(PinKind::Vector3);
-            addOutput(PinKind::Float);
-            break;
-
-        case ScriptNodeType::BreakVector3:
-            addInput(PinKind::Vector3);
-            addOutput(PinKind::Float); // X
-            addOutput(PinKind::Float); // Y
-            addOutput(PinKind::Float); // Z
-            break;
-        case ScriptNodeType::MakeVector3:
-            addInput(PinKind::Float); // X
-            addInput(PinKind::Float); // Y
-            addInput(PinKind::Float); // Z
-            addOutput(PinKind::Vector3);
-            break;
-        case ScriptNodeType::ToInt:
-            addInput(PinKind::Float);
-            addOutput(PinKind::Int);
-            break;
-        case ScriptNodeType::AppendString:
-            addInput(PinKind::String);
-            addInput(PinKind::Any); // Value appended as text
-            addOutput(PinKind::String);
-            break;
-
-        // Logic
-        case ScriptNodeType::Select:
-            addInput(PinKind::Bool);  // Condition
-            addInput(PinKind::Float); // A (condition true)
-            addInput(PinKind::Float); // B (condition false)
-            addOutput(PinKind::Float);
-            break;
-        case ScriptNodeType::And:
-        case ScriptNodeType::Or:
-            addInput(PinKind::Bool);
-            addInput(PinKind::Bool);
-            addOutput(PinKind::Bool);
-            break;
-        case ScriptNodeType::Not:
-            addInput(PinKind::Bool);
-            addOutput(PinKind::Bool);
-            break;
-        case ScriptNodeType::Equal:
-        case ScriptNodeType::NotEqual:
-        case ScriptNodeType::Greater:
-        case ScriptNodeType::Less:
-        case ScriptNodeType::GreaterEqual:
-        case ScriptNodeType::LessEqual:
-            addInput(PinKind::Float);
-            addInput(PinKind::Float);
-            addOutput(PinKind::Bool);
-            break;
-
-        // Variables
-        case ScriptNodeType::GetVariable:
-            addOutput(PinKind::Float); // Type resolved at compile time
-            break;
-        case ScriptNodeType::SetVariable:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Float); // Value
-            addOutput(PinKind::Execution);
-            break;
-
-        // Custom events & functions
-        case ScriptNodeType::DefineCustomEvent:
-            addOutput(PinKind::Execution);
-            break;
-        case ScriptNodeType::CallFunction:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Float); // Argument (user can add more)
-            addOutput(PinKind::Execution);
-            addOutput(PinKind::Float); // Return value
-            break;
-        case ScriptNodeType::ReturnValue:
-            addInput(PinKind::Execution);
-            addInput(PinKind::Float); // Value to return
-            break;
-
-        // Comment (no pins, just a visual box)
-        case ScriptNodeType::Comment:
-            nodeUI.width = 200.0f;
-            nodeUI.height = 60.0f;
-            break;
-
-        // Constants
-        case ScriptNodeType::ConstFloat:
-            addOutput(PinKind::Float);
-            break;
-        case ScriptNodeType::ConstInt:
-            addOutput(PinKind::Int);
-            break;
-        case ScriptNodeType::ConstBool:
-            addOutput(PinKind::Bool);
-            break;
-        case ScriptNodeType::ConstString:
-            addOutput(PinKind::String);
-            break;
-        case ScriptNodeType::ConstVector3:
-            addOutput(PinKind::Vector3);
-            break;
-
-        default:
-            break;
-        }
-
-        // Calculate height based on pin count
-        int maxPins =
-            std::max(static_cast<int>(nodeUI.node.inputs.size()), static_cast<int>(nodeUI.node.outputs.size()));
-        nodeUI.height = 30.0f + maxPins * 18.0f + 10.0f;
-        nodeUI.height = std::max(nodeUI.height, 50.0f);
-
-        m_nodes.push_back(std::move(nodeUI));
+        m_nodes.push_back(MakeNodeUI(MakeVisualScriptNode(type, m_nextNodeId++, x, y)));
+        MarkEdited();
     }
 
     // ========================================================================
@@ -960,18 +692,24 @@ namespace SparkEditor
             auto& var = m_variables[i];
 
             ImGui::SetNextItemWidth(Spark::Ui::Px(80.0f));
-            ImGui::InputText("##name", var.name, sizeof(var.name));
+            if (ImGui::InputText("##name", var.name, sizeof(var.name)))
+                MarkEdited();
             ImGui::SameLine();
             ImGui::SetNextItemWidth(Spark::Ui::Px(60.0f));
-            ImGui::Combo("##type", &var.typeIndex, kVariableKindNames, static_cast<int>(std::size(kVariableKindNames)));
+            if (ImGui::Combo("##type", &var.typeIndex, kVariableKindNames,
+                             static_cast<int>(std::size(kVariableKindNames))))
+                MarkEdited();
             ImGui::SameLine();
             if (ImGui::SmallButton("X"))
             {
                 m_variables.erase(m_variables.begin() + i);
+                MarkEdited();
                 ImGui::PopID();
                 break;
             }
 
+            if (ImGui::InputText("Initial value", var.defaultValue, sizeof(var.defaultValue)))
+                MarkEdited();
             ImGui::PopID();
         }
 
@@ -989,6 +727,7 @@ namespace SparkEditor
                     break;
             }
             m_variables.push_back(var);
+            MarkEdited();
         }
     }
 
@@ -999,6 +738,23 @@ namespace SparkEditor
     void VisualScriptPanel::RenderNodeProperties()
     {
         Spark::Ui::SubHeader("Properties");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::BeginCombo("##chooseNode", "Select a node..."))
+        {
+            for (int i = 0; i < static_cast<int>(m_nodes.size()); ++i)
+            {
+                const auto& node = m_nodes[i].node;
+                const auto label = std::to_string(node.id) + "  " + GetNodeTitle(node.type);
+                if (ImGui::Selectable(label.c_str(), i == m_selectedNode))
+                {
+                    for (auto& item : m_nodes)
+                        item.selected = false;
+                    m_nodes[i].selected = true;
+                    m_selectedNode = i;
+                }
+            }
+            ImGui::EndCombo();
+        }
 
         if (m_selectedNode < 0 || m_selectedNode >= static_cast<int>(m_nodes.size()))
         {
@@ -1009,6 +765,7 @@ namespace SparkEditor
         auto& nodeUI = m_nodes[m_selectedNode];
         Spark::Ui::KeyValue("Type", "%s", GetNodeTitle(nodeUI.node.type));
         ImGui::Text("ID: %u", nodeUI.node.id);
+        ImGui::PushID(static_cast<int>(nodeUI.node.id));
 
         // Edit default values for input pins
         for (size_t i = 0; i < nodeUI.node.inputs.size(); ++i)
@@ -1016,10 +773,32 @@ namespace SparkEditor
             auto& pin = nodeUI.node.inputs[i];
             ImGui::PushID(static_cast<int>(i));
 
+            const auto wire =
+                std::find_if(m_connections.begin(), m_connections.end(), [&](const auto& c)
+                             { return c.connection.toNode == nodeUI.node.id && c.connection.toPin == i; });
+            if (wire != m_connections.end())
+            {
+                Spark::Ui::SecondaryText("Input %zu from #%u", i + 1, wire->connection.fromNode);
+                if (ImGui::SmallButton("Disconnect"))
+                {
+                    m_connections.erase(wire);
+                    MarkEdited();
+                }
+                ImGui::PopID();
+                continue;
+            }
+
+            if (pin.kind != PinKind::Execution)
+                ImGui::Text("Input %zu (%s)", i + 1, VisualScriptGraphIO::PinKindName(pin.kind));
             switch (pin.kind)
             {
             case PinKind::Float:
-                ImGui::DragFloat("##val", &pin.defaultValue[0], 0.1f);
+                if (ImGui::DragFloat("##val", &pin.defaultValue[0], 0.1f))
+                    MarkEdited();
+                break;
+            case PinKind::Vector3:
+                if (ImGui::DragFloat3("##val", pin.defaultValue, 0.1f))
+                    MarkEdited();
                 break;
             case PinKind::Int:
             {
@@ -1030,6 +809,7 @@ namespace SparkEditor
                                    ImGuiSliderFlags_AlwaysClamp))
                 {
                     pin.defaultValue[0] = static_cast<float>(val);
+                    MarkEdited();
                 }
                 break;
             }
@@ -1039,17 +819,20 @@ namespace SparkEditor
                 if (ImGui::Checkbox("##val", &val))
                 {
                     pin.defaultValue[0] = val ? 1.0f : 0.0f;
+                    MarkEdited();
                 }
                 break;
             }
             case PinKind::String:
             {
-                char buf[128];
-                std::strncpy(buf, pin.defaultString.c_str(), sizeof(buf) - 1);
-                buf[sizeof(buf) - 1] = '\0';
-                if (ImGui::InputText("##val", buf, sizeof(buf)))
+                // Keep long, loaded text intact when editing a value beyond the old 127-byte limit.
+                std::vector<char> text(std::max<size_t>(512, pin.defaultString.size() + 256));
+                std::copy(pin.defaultString.begin(), pin.defaultString.end(), text.begin());
+                ImGui::SetNextItemWidth(-1.0f);
+                if (ImGui::InputText("##val", text.data(), text.size()))
                 {
-                    pin.defaultString = buf;
+                    pin.defaultString = text.data();
+                    MarkEdited();
                 }
                 break;
             }
@@ -1067,116 +850,93 @@ namespace SparkEditor
         if (nodeUI.node.type == ScriptNodeType::OnKeyPress || nodeUI.node.type == ScriptNodeType::GetKeyDown ||
             nodeUI.node.type == ScriptNodeType::GetKey)
         {
-            static const char* keyNames[] = {"W", "A", "S",   "D",      "Space", "LeftShift", "E",         "F",
-                                             "R", "Q", "Tab", "Escape", "Enter", "LeftCtrl",  "LeftMouse", "RightMouse",
-                                             "1", "2", "3",   "4",      "Up",    "Down",      "Left",      "Right"};
-            static constexpr int keyCount = static_cast<int>(std::size(keyNames));
-
-            auto it = props.find("key");
-            std::string currentKey = (it != props.end()) ? it->second : "Space";
-            int selectedKey = 4; // Default: Space
-            for (int k = 0; k < keyCount; k++)
+            // ScriptKeyNameToVK supports keyboard inputs on both Windows and the SDL host.
+            static constexpr const char* keys[] = {
+                "Space",      "Enter",    "Escape",    "Tab",     "Up",       "Down", "Left", "Right", "LeftShift",
+                "RightShift", "LeftCtrl", "RightCtrl", "LeftAlt", "RightAlt", "A",    "B",    "C",     "D",
+                "E",          "F",        "G",         "H",       "I",        "J",    "K",    "L",     "M",
+                "N",          "O",        "P",         "Q",       "R",        "S",    "T",    "U",     "V",
+                "W",          "X",        "Y",         "Z",       "0",        "1",    "2",    "3",     "4",
+                "5",          "6",        "7",         "8",       "9"};
+            const auto it = props.find("key");
+            const auto current = (it != props.end()) ? it->second : "Space";
+            if (ImGui::BeginCombo("Key", current.c_str()))
             {
-                if (currentKey == keyNames[k])
+                for (const auto* key : keys)
                 {
-                    selectedKey = k;
-                    break;
-                }
-            }
-            if (ImGui::Combo("Key", &selectedKey, keyNames, keyCount))
-                props["key"] = keyNames[selectedKey];
-        }
-
-        // Sound name for PlaySound
-        if (nodeUI.node.type == ScriptNodeType::PlaySound)
-        {
-            auto it = props.find("sound");
-            char buf[128];
-            std::strncpy(buf, (it != props.end()) ? it->second.c_str() : "", sizeof(buf) - 1);
-            buf[sizeof(buf) - 1] = '\0';
-            if (ImGui::InputText("Sound", buf, sizeof(buf)))
-                props["sound"] = buf;
-        }
-
-        // Animation name for PlayAnimation
-        if (nodeUI.node.type == ScriptNodeType::PlayAnimation)
-        {
-            auto it = props.find("animation");
-            char buf[128];
-            std::strncpy(buf, (it != props.end()) ? it->second.c_str() : "", sizeof(buf) - 1);
-            buf[sizeof(buf) - 1] = '\0';
-            if (ImGui::InputText("Animation", buf, sizeof(buf)))
-                props["animation"] = buf;
-        }
-
-        // Event name for FireEvent
-        if (nodeUI.node.type == ScriptNodeType::FireEvent)
-        {
-            auto it = props.find("event");
-            char buf[128];
-            std::strncpy(buf, (it != props.end()) ? it->second.c_str() : "", sizeof(buf) - 1);
-            buf[sizeof(buf) - 1] = '\0';
-            if (ImGui::InputText("Event", buf, sizeof(buf)))
-                props["event"] = buf;
-        }
-
-        // Entity name for SpawnEntity and GetEntityByName
-        if (nodeUI.node.type == ScriptNodeType::SpawnEntity || nodeUI.node.type == ScriptNodeType::GetEntityByName)
-        {
-            auto it = props.find("name");
-            char buf[128];
-            std::strncpy(buf, (it != props.end()) ? it->second.c_str() : "Entity", sizeof(buf) - 1);
-            buf[sizeof(buf) - 1] = '\0';
-            if (ImGui::InputText("Entity Name", buf, sizeof(buf)))
-                props["name"] = buf;
-        }
-
-        // Function name for CallFunction
-        if (nodeUI.node.type == ScriptNodeType::CallFunction)
-        {
-            auto it = props.find("function");
-            char buf[128];
-            std::strncpy(buf, (it != props.end()) ? it->second.c_str() : "myFunction", sizeof(buf) - 1);
-            buf[sizeof(buf) - 1] = '\0';
-            if (ImGui::InputText("Function", buf, sizeof(buf)))
-                props["function"] = buf;
-        }
-
-        // Variable name for Get/Set Variable
-        if (nodeUI.node.type == ScriptNodeType::GetVariable || nodeUI.node.type == ScriptNodeType::SetVariable)
-        {
-            auto it = props.find("name");
-            char buf[128];
-            std::strncpy(buf, (it != props.end()) ? it->second.c_str() : "var0", sizeof(buf) - 1);
-            buf[sizeof(buf) - 1] = '\0';
-            if (ImGui::InputText("Variable", buf, sizeof(buf)))
-                props["name"] = buf;
-
-            // Show dropdown of declared variables
-            if (!m_variables.empty())
-            {
-                if (ImGui::BeginCombo("##varlist", (it != props.end()) ? it->second.c_str() : "select..."))
-                {
-                    for (const auto& v : m_variables)
+                    if (ImGui::Selectable(key, current == key))
                     {
-                        if (ImGui::Selectable(v.name))
-                            props["name"] = v.name;
+                        props["key"] = key;
+                        MarkEdited();
                     }
-                    ImGui::EndCombo();
+                    if (current == key)
+                        ImGui::SetItemDefaultFocus();
                 }
+                ImGui::EndCombo();
             }
         }
 
-        // Comment text
-        if (nodeUI.node.type == ScriptNodeType::Comment)
+        const auto editProperty = [&](const char* name, const char* label, const char* fallback = "")
         {
-            auto it = props.find("text");
-            char buf[256];
-            std::strncpy(buf, (it != props.end()) ? it->second.c_str() : "Comment", sizeof(buf) - 1);
-            buf[sizeof(buf) - 1] = '\0';
-            if (ImGui::InputTextMultiline("##comment", buf, sizeof(buf), ImVec2(-1, 60)))
-                props["text"] = buf;
+            const auto found = props.find(name);
+            const std::string_view value =
+                found == props.end() ? std::string_view(fallback) : std::string_view(found->second);
+            std::vector<char> text(std::max<size_t>(512, value.size() + 256));
+            std::copy(value.begin(), value.end(), text.begin());
+            const bool edited = nodeUI.node.type == ScriptNodeType::Comment
+                                    ? ImGui::InputTextMultiline(label, text.data(), text.size(), Spark::Ui::Px2(0, 60))
+                                    : ImGui::InputText(label, text.data(), text.size());
+            if (edited)
+            {
+                props[name] = text.data();
+                MarkEdited();
+            }
+        };
+        switch (nodeUI.node.type)
+        {
+        case ScriptNodeType::PlaySound:
+            editProperty("sound", "Sound");
+            break;
+        case ScriptNodeType::PlayAnimation:
+            editProperty("animation", "Animation");
+            break;
+        case ScriptNodeType::FireEvent:
+            editProperty("event", "Event");
+            break;
+        case ScriptNodeType::SpawnEntity:
+        case ScriptNodeType::GetEntityByName:
+            editProperty("name", "Entity name", "Entity");
+            break;
+        case ScriptNodeType::CallFunction:
+            editProperty("function", "Function", "myFunction");
+            break;
+        case ScriptNodeType::GetVariable:
+        case ScriptNodeType::SetVariable:
+        {
+            editProperty("name", "Variable", "var");
+            const auto it = props.find("name");
+            if (!m_variables.empty() &&
+                ImGui::BeginCombo("##varlist", it != props.end() ? it->second.c_str() : "Select..."))
+            {
+                for (const auto& v : m_variables)
+                {
+                    if (ImGui::Selectable(v.name))
+                    {
+                        props["name"] = v.name;
+                        MarkEdited();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            break;
         }
+        case ScriptNodeType::Comment:
+            editProperty("text", "##comment", "Comment");
+            break;
+        default:
+            break;
+        }
+        ImGui::PopID();
     }
 
     // ========================================================================
@@ -1185,56 +945,55 @@ namespace SparkEditor
 
     void VisualScriptPanel::RenderCompileBar()
     {
-        ImGui::SetNextItemWidth(Spark::Ui::Px(200.0f));
-        ImGui::InputText("Script Name", m_scriptName, sizeof(m_scriptName));
+        RenderGraphPicker();
         ImGui::SameLine();
+        ImGui::SetNextItemWidth(Spark::Ui::Px(180.0f));
+        if (ImGui::InputText("Script name", m_scriptName, sizeof(m_scriptName)))
+            MarkEdited();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Use VS_ followed by letters, digits or underscores. A new name saves a copy.");
+        if (IsModified())
+        {
+            ImGui::SameLine();
+            Spark::Ui::SecondaryText("Unsaved");
+        }
 
+        if (ImGui::Button("Save graph"))
+            SaveGraph(false);
+        ImGui::SameLine();
         if (ImGui::Button("Compile"))
-        {
-            CompileGraph();
-        }
+            SaveGraph(true);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "Generate AngelScript in Assets/Scripts. The game checks and runs the code at play time.");
         ImGui::SameLine();
-        if (ImGui::Button("Save"))
-        {
-            // The typed name becomes a file name: only an identifier is accepted, so the
-            // file cannot land outside m_savePath (see VisualScriptGraphIO::ScriptFilePath).
-            if (const auto savePath = VisualScriptGraphIO::ScriptFilePath(m_savePath, m_scriptName, ".vscript"))
-                SaveGraph(savePath->string());
-            else
-                m_compileErrors = {"Save refused: " + savePath.error()};
-        }
+        if (ImGui::Button("Compile & Attach"))
+            SaveGraph(true, true);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Save both files and attach to the selected object. Run with F5 in a trusted project.");
         ImGui::SameLine();
-        if (ImGui::Button("Load"))
+        if (ImGui::Checkbox("Debug", &m_debugCompile))
         {
-            if (const auto loadPath = VisualScriptGraphIO::ScriptFilePath(m_savePath, m_scriptName, ".vscript"))
-                LoadGraph(loadPath->string());
-            else
-                m_compileErrors = {"Load refused: " + loadPath.error()};
+            m_message.clear();
+            m_lastCompiledSource.clear();
         }
-
-        ImGui::SameLine();
-        ImGui::Checkbox("Debug", &m_debugCompile);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Insert trace calls for each node (view in Script Debugger panel)");
-
         ImGui::SameLine();
-        if (m_compileSuccess)
-        {
-            Spark::Ui::StatusText(Spark::Ui::Status::Success, "Compiled OK");
-        }
-        else if (!m_compileErrors.empty())
-        {
-            Spark::Ui::StatusText(Spark::Ui::Status::Error, "Errors: %zu", m_compileErrors.size());
-        }
+        if (ImGui::Button("Fit"))
+            m_fitCanvas = true;
 
-        // Show errors if any
-        if (!m_compileErrors.empty())
+        if (!m_message.empty())
         {
-            for (const auto& err : m_compileErrors)
-            {
-                Spark::Ui::StatusText(Spark::Ui::Status::Error, "%s", err.c_str());
-            }
+            ImGui::PushTextWrapPos(0.0f);
+            Spark::Ui::StatusText(m_failed ? Spark::Ui::Status::Error : Spark::Ui::Status::Success, "%s",
+                                  m_message.c_str());
+            ImGui::PopTextWrapPos();
         }
+        else if (m_nodes.empty())
+            ImGui::TextWrapped("Choose New for a starter graph, or add an event from the palette.");
+        if (!m_description.empty())
+            ImGui::TextWrapped("%s", m_description.c_str());
 
         // Generated code preview (collapsible)
         if (!m_lastCompiledSource.empty())
@@ -1283,112 +1042,193 @@ namespace SparkEditor
         return graph;
     }
 
-    void VisualScriptPanel::CompileGraph()
+    void VisualScriptPanel::ResetForProject()
     {
-        // Validate the output file name before compiling: the generated .as is
-        // written as m_savePath + name, so the name must not carry a path.
-        const auto outPath = VisualScriptGraphIO::ScriptFilePath(m_savePath, m_scriptName, ".as");
-        if (!outPath)
+        m_openName[0] = '\0';
+        m_importGenerated = m_loading = false;
+        m_starterIndex = 0;
+        ApplyGraph(m_document.NewGraph(VisualScriptStarter::Blank), false);
+    }
+
+    void VisualScriptPanel::RenderGraphPicker()
+    {
+        if (ImGui::Button("New..."))
         {
-            m_compileErrors = {"Compile refused: " + outPath.error()};
-            m_compileSuccess = false;
-            m_lastCompiledSource.clear();
+            m_loading = false;
+            ImGui::OpenPopup("Choose graph");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Load..."))
+        {
+            m_loading = true;
+            m_importGenerated = false;
+            std::snprintf(m_openName, sizeof(m_openName), "%s", m_scriptName);
+            ImGui::OpenPopup("Choose graph");
+        }
+        if (!ImGui::BeginPopupModal("Choose graph", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
             return;
+
+        if (m_loading)
+        {
+            if (ImGui::Checkbox("Import a copy from Generated", &m_importGenerated) &&
+                std::strcmp(m_openName, m_importGenerated ? "VS_MyScript" : "MyScript") == 0)
+            {
+                std::snprintf(m_openName, sizeof(m_openName), "%s", m_importGenerated ? "MyScript" : "VS_MyScript");
+            }
+            ImGui::TextUnformatted(m_importGenerated ? "Load from Assets/Scripts/Generated (omit .vscript)"
+                                                     : "Load from Assets/Scripts (omit .vscript)");
+            ImGui::InputText("Name", m_openName, sizeof(m_openName));
+        }
+        else
+        {
+            ImGui::TextUnformatted("Choose an editable starting point");
+            ImGui::RadioButton("Blank graph", &m_starterIndex, static_cast<int>(VisualScriptStarter::Blank));
+            ImGui::RadioButton("On start - print a welcome message", &m_starterIndex,
+                               static_cast<int>(VisualScriptStarter::StartMessage));
+            ImGui::RadioButton("Press D - move this object one step", &m_starterIndex,
+                               static_cast<int>(VisualScriptStarter::MoveOnKey));
+            ImGui::RadioButton("Press E - add 10 points and print the score", &m_starterIndex,
+                               static_cast<int>(VisualScriptStarter::ScoreOnKey));
         }
 
-        const VisualScriptGraph graph = BuildGraph();
-        auto result = VisualScriptCompiler::Compile(graph, m_debugCompile);
-        m_compileErrors = result.errors;
-        m_compileSuccess = result.success;
-        m_lastCompiledSource = result.angelScriptSource;
-
-        if (result.success)
+        ImGui::Separator();
+        if (IsModified())
+            ImGui::TextUnformatted("This will discard unsaved edits. Cancel to save them first.");
+        if (ImGui::Button("Cancel"))
+            ImGui::CloseCurrentPopup();
+        ImGui::SameLine();
+        if (ImGui::Button(IsModified() ? "Discard edits and continue" : (m_loading ? "Load" : "Create")))
         {
-            // Write the generated .as byte for byte (binary: no CRLF translation), so a
-            // graph regenerates exactly the script checked in beside it.
-            std::ofstream file(*outPath, std::ios::binary);
-            if (file.is_open())
+            if (m_loading)
             {
-                file << result.angelScriptSource;
-                file.close();
-            }
-
-            // Load into AngelScript engine for execution
-            auto* asEngine = AngelScriptEngine::GetInstance();
-            if (asEngine)
-            {
-                std::string moduleName = m_scriptName;
-                if (!asEngine->CompileScriptFromString(result.angelScriptSource, moduleName))
+                const auto root = Spark::FileUtils::PathFromUtf8(ProjectManager::GetActiveProjectPath());
+                if (auto graph = m_document.Load(root, m_openName, m_importGenerated))
                 {
-                    m_compileErrors.push_back("AngelScript: " + asEngine->GetLastError());
-                    m_compileSuccess = false;
+                    ApplyGraph(std::move(*graph), m_importGenerated);
+                    if (m_importGenerated)
+                        m_message = "Imported an unsaved copy. Check the script name before saving.";
                 }
+                else
+                    ShowError("Could not load graph. " + graph.error());
             }
+            else
+            {
+                const auto starter = static_cast<VisualScriptStarter>(m_starterIndex);
+                ApplyGraph(m_document.NewGraph(starter), starter != VisualScriptStarter::Blank);
+            }
+            ImGui::CloseCurrentPopup();
         }
+        ImGui::EndPopup();
     }
 
-    void VisualScriptPanel::SaveGraph(const std::string& path)
+    void VisualScriptPanel::ShowError(std::string message)
     {
-        SPARK_LOG_INFO(Spark::LogCategory::Editor, "VisualScriptPanel::SaveGraph — '%s' (%zu nodes, %zu connections)",
-                       path.c_str(), m_nodes.size(), m_connections.size());
-        if (auto saved = VisualScriptGraphIO::SaveFile(path, BuildGraph()); !saved)
-        {
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "SaveGraph: %s", saved.error().c_str());
-            m_compileErrors = {"Save failed: " + saved.error()};
-        }
+        m_failed = true;
+        m_message = std::move(message);
+        m_lastCompiledSource.clear();
     }
 
-    void VisualScriptPanel::LoadGraph(const std::string& path)
+    void VisualScriptPanel::MarkEdited()
     {
-        auto graph = VisualScriptGraphIO::LoadFile(path);
-        if (!graph)
+        if (m_graphProject.empty())
+            m_graphProject = ProjectManager::GetActiveProjectPath();
+        SetModified(true);
+        m_message.clear();
+        m_lastCompiledSource.clear();
+    }
+
+    void VisualScriptPanel::SaveGraph(bool generate, bool attach)
+    {
+        const auto project = ProjectManager::GetActiveProjectPath();
+        if (!m_graphProject.empty() && project != m_graphProject)
         {
-            // The editor keeps the current graph; the file is reported, never half-applied.
-            SPARK_LOG_ERROR(Spark::LogCategory::Editor, "LoadGraph: %s", graph.error().c_str());
-            m_compileErrors = {"Load failed: " + graph.error()};
+            ShowError("The active project changed. Reopen the original project to save this graph.");
             return;
         }
 
+        const auto graph = BuildGraph();
+        auto result = m_document.Save(Spark::FileUtils::PathFromUtf8(project), graph, generate, m_debugCompile);
+        if (!result)
+        {
+            ShowError(result.error());
+            return;
+        }
+
+        SetModified(false);
+        m_graphProject = project;
+        m_lastCompiledSource = std::move(*result);
+        m_failed = false;
+        const auto path = VisualScriptDocument::ScriptPath(graph.className);
+        m_message = generate ? "Saved graph and generated " + path + "."
+                             : "Saved Assets/Scripts/" + graph.className + ".vscript. Compile to update the script.";
+        if (!attach)
+            return;
+
+        // A command can rewire the panel and replace its handler while it runs.
+        const auto handler = m_attachHandler;
+        std::string error;
+        if (!handler || !handler(graph.className, path, error))
+        {
+            m_failed = true;
+            m_message += " Could not attach. " + (error.empty() ? "Select a scene object and retry." : error);
+            return;
+        }
+        m_message = "Attached " + path + ". Use F5 in a trusted project to run it.";
+    }
+
+    VisualScriptPanel::NodeUI VisualScriptPanel::MakeNodeUI(ScriptNode node)
+    {
+        NodeUI ui;
+        ui.posX = node.editorX;
+        ui.posY = node.editorY;
+        const auto pins = std::max(node.inputs.size(), node.outputs.size());
+        ui.height = std::max(50.0f, 40.0f + static_cast<float>(pins) * 18.0f);
+        if (node.type == ScriptNodeType::Comment)
+        {
+            ui.width = 200.0f;
+            ui.height = 60.0f;
+        }
+        ui.node = std::move(node);
+        return ui;
+    }
+
+    void VisualScriptPanel::ApplyGraph(VisualScriptGraph graph, bool modified)
+    {
         m_nodes.clear();
         m_connections.clear();
         m_variables.clear();
         m_selectedNode = -1;
+        m_isDrawingConnection = false;
+        m_connectionSourceNode = -1;
+        m_showContextMenu = false;
+        m_fitCanvas = true;
         m_nextNodeId = 1;
-        m_compileErrors.clear();
+        m_failed = false;
+        m_message.clear();
+        m_lastCompiledSource.clear();
+        m_graphProject = ProjectManager::GetActiveProjectPath();
+        SetModified(modified);
 
-        for (auto& node : graph->nodes)
+        for (auto& node : graph.nodes)
         {
-            NodeUI nodeUI;
-            nodeUI.posX = node.editorX;
-            nodeUI.posY = node.editorY;
-            if (node.type == ScriptNodeType::Comment)
-            {
-                nodeUI.width = 200.0f;
-                nodeUI.height = 60.0f;
-            }
             m_nextNodeId = std::max(m_nextNodeId, node.id + 1);
-            nodeUI.node = std::move(node);
-            m_nodes.push_back(std::move(nodeUI));
+            m_nodes.push_back(MakeNodeUI(std::move(node)));
         }
-        for (const auto& connection : graph->connections)
-        {
+        for (const auto& connection : graph.connections)
             m_connections.push_back(ConnectionUI{connection});
-        }
-        for (const auto& var : graph->variables)
+        for (const auto& var : graph.variables)
         {
             VariableUI varUI{};
-            std::strncpy(varUI.name, var.name.c_str(), sizeof(varUI.name) - 1);
+            std::snprintf(varUI.name, sizeof(varUI.name), "%s", var.name.c_str());
             const auto* kind = std::find(std::begin(kVariableKinds), std::end(kVariableKinds), var.type);
-            varUI.typeIndex =
-                kind != std::end(kVariableKinds) ? static_cast<int>(kind - std::begin(kVariableKinds)) : 2;
-            std::strncpy(varUI.defaultValue, var.defaultValue.c_str(), sizeof(varUI.defaultValue) - 1);
+            varUI.typeIndex = static_cast<int>(kind - std::begin(kVariableKinds));
+            std::snprintf(varUI.defaultValue, sizeof(varUI.defaultValue), "%s", var.defaultValue.c_str());
             m_variables.push_back(varUI);
         }
-        std::strncpy(m_scriptName, graph->className.c_str(), sizeof(m_scriptName) - 1);
-        m_scriptName[sizeof(m_scriptName) - 1] = '\0';
-        m_description = graph->description;
-        m_functions = std::move(graph->functions);
-        m_customEvents = std::move(graph->customEvents);
+        std::snprintf(m_scriptName, sizeof(m_scriptName), "%s", graph.className.c_str());
+        m_description = std::move(graph.description);
+        m_functions = std::move(graph.functions);
+        m_customEvents = std::move(graph.customEvents);
     }
 
     // ========================================================================
@@ -1484,6 +1324,7 @@ namespace SparkEditor
                         conn.connection.toNode = toId;
                         conn.connection.toPin = static_cast<uint32_t>(inPin);
                         m_connections.push_back(conn);
+                        MarkEdited();
                     }
                 }
             }
@@ -1560,7 +1401,7 @@ namespace SparkEditor
 
     int VisualScriptPanel::HitTestPin(float mouseX, float mouseY, int& outPinIndex, bool& outIsOutput) const
     {
-        float hitRadius = 8.0f * m_canvasZoom;
+        float hitRadius = 5.0f * m_canvasZoom + 4.0f;
 
         for (int i = 0; i < static_cast<int>(m_nodes.size()); i++)
         {
@@ -1614,11 +1455,7 @@ namespace SparkEditor
         {
             if (nodes[i].node.id == m_createdNodeId)
             {
-                auto& conns = m_panel->GetConnections();
-                std::erase_if(
-                    conns, [this](const VisualScriptPanel::ConnectionUI& c)
-                    { return c.connection.fromNode == m_createdNodeId || c.connection.toNode == m_createdNodeId; });
-                nodes.erase(nodes.begin() + static_cast<ptrdiff_t>(i));
+                m_panel->RemoveNodeDirect(static_cast<int>(i));
                 break;
             }
         }
@@ -1681,6 +1518,11 @@ namespace SparkEditor
         m_nodes.erase(m_nodes.begin() + nodeIndex);
         if (m_selectedNode == nodeIndex)
             m_selectedNode = -1;
+        else if (m_selectedNode > nodeIndex)
+            --m_selectedNode;
+        m_isDrawingConnection = false;
+        m_connectionSourceNode = -1;
+        MarkEdited();
     }
 
     void VisualScriptPanel::AddConnectionDirect(const ScriptConnection& conn)
@@ -1688,16 +1530,20 @@ namespace SparkEditor
         ConnectionUI c;
         c.connection = conn;
         m_connections.push_back(c);
+        MarkEdited();
     }
 
     void VisualScriptPanel::RemoveConnectionDirect(const ScriptConnection& conn)
     {
-        std::erase_if(m_connections,
-                      [&conn](const ConnectionUI& c)
-                      {
-                          return c.connection.fromNode == conn.fromNode && c.connection.fromPin == conn.fromPin &&
-                                 c.connection.toNode == conn.toNode && c.connection.toPin == conn.toPin;
-                      });
+        const auto removed =
+            std::erase_if(m_connections,
+                          [&conn](const ConnectionUI& c)
+                          {
+                              return c.connection.fromNode == conn.fromNode && c.connection.fromPin == conn.fromPin &&
+                                     c.connection.toNode == conn.toNode && c.connection.toPin == conn.toPin;
+                          });
+        if (removed)
+            MarkEdited();
     }
 
 } // namespace SparkEditor

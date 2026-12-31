@@ -329,8 +329,10 @@ namespace SparkEditor
             }
             SPARK_GUARDED_UPDATE("EditorUI", "Editor", { m_ui->Update(deltaTime); });
 
-            // Check if user requested exit via File > Exit
-            if (m_ui->IsExitRequested())
+            // A CLI capture has no interactive edits to persist. The process returns the encoder result.
+            if (m_ui->TakeRenderFinished())
+                RequestExit();
+            else if (m_ui->IsExitRequested())
             {
                 if (SaveProjectForShutdown())
                 {

@@ -15,6 +15,7 @@
 #include "../../Core/EngineContext.h"
 #include "../../Core/Reflection.h"
 #include "../../Utils/LogMacros.h"
+#include "../../Utils/ScriptDiagnostic.h"
 #include "../../Utils/Assert.h"
 #include "../../Utils/FileUtils.h"
 #include "../../Utils/Validate.h"
@@ -1098,7 +1099,7 @@ bool AngelScriptEngine::CompileScriptFile(const std::string& scriptPath)
     if (result < 0)
     {
         SetLastError("Compilation failed for module '" + moduleName + "': " + m_firstCompileError);
-        LogError(m_lastError);
+        Spark::LogScriptCompileError(m_lastError, !m_firstCompileError.empty());
         // StartNewModule already discarded any previous module of this name; drop the stale pointer.
         m_modules.erase(moduleName);
         return false;
@@ -1175,7 +1176,7 @@ bool AngelScriptEngine::CompileScriptFromString(const std::string& script, const
     if (result < 0)
     {
         SetLastError("Compilation failed for module '" + moduleName + "': " + m_firstCompileError);
-        LogError(m_lastError);
+        Spark::LogScriptCompileError(m_lastError, !m_firstCompileError.empty());
         // StartNewModule already discarded any previous module of this name; drop the stale pointer.
         m_modules.erase(moduleName);
         return false;
@@ -2008,7 +2009,8 @@ void AngelScriptEngine::MessageCallback(const asSMessageInfo* msg, void* param)
     std::ostringstream oss;
     // Registration-time messages carry no script section; only compiler
     // messages get a "<section>:<line>:<column>:" location prefix.
-    if (msg->section && msg->section[0] != '\0')
+    const bool hasSection = msg->section && msg->section[0] != '\0';
+    if (hasSection)
     {
         oss << msg->section << ":" << msg->row << ":" << msg->col << ": ";
     }
@@ -2024,7 +2026,7 @@ void AngelScriptEngine::MessageCallback(const asSMessageInfo* msg, void* param)
             self->m_firstCompileError = formatted;
         }
         self->SetLastError(formatted);
-        LogError(formatted);
+        Spark::LogScriptCompileError(formatted, hasSection);
     }
     else
     {

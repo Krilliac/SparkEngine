@@ -13,6 +13,7 @@
 #include "Engine/Cinematic/Sequencer.h"
 #include "EngineRuntime.h"
 #include "EngineContext.h"
+#include "StandaloneLaunch.h"
 #include "ModuleManager.h"
 #include "FaultIsolation.h" // SPARK_GUARDED_UPDATE / SubsystemFaultIsolator (mirrors SparkEngineWindows.cpp)
 #include "Engine/Events/EventSystem.h"
@@ -272,6 +273,8 @@ static int RunHeadlessLinuxImpl(int argc, char* argv[])
             std::this_thread::sleep_for(TICK_INTERVAL - elapsed);
     }
 
+    const bool sceneVerified = !Spark::Standalone::launch.receipt.empty() && EngineContext::Get() &&
+                               Spark::IsStandaloneSceneReady(*EngineContext::Get());
     const auto teardownStart = std::chrono::steady_clock::now();
     const bool teardownClean = ShutdownLinuxAfterPreflight();
     const auto teardownElapsed = std::chrono::steady_clock::now() - teardownStart;
@@ -307,6 +310,14 @@ static int RunHeadlessLinuxImpl(int argc, char* argv[])
         exitCode = 3;
     if (!teardownClean && exitCode == 0)
         exitCode = 1;
+
+    if (!Spark::Standalone::launch.receipt.empty() && exitCode == 0)
+    {
+        if (!sceneVerified || frameCount <= 0 || frameCount != g_testFrameLimit || nullRhiFrameCount != frameCount ||
+            evidence.initialized != 1 || evidence.updated != static_cast<uint64_t>(frameCount) ||
+            evidence.unloaded != 1 || evidence.faults || !Spark::Standalone::PublishReceipt())
+            exitCode = 4;
+    }
 
     // Headless teardown keeps module images mapped until process exit (see
     // ShutdownEngineAfterPreflight), so this record reports destroy=0.

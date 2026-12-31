@@ -124,6 +124,9 @@ namespace SparkEditor
         /// Delete the selected entity as one undoable step.
         bool DeleteSelected();
 
+        /// Record a new entity and restore the previous selection on undo.
+        bool RecordCreated(const std::string& before, ::EntityID created, const std::string& description);
+
         /// Record an edit that was already applied to the World (the Inspector
         /// commit path) as one undoable step. A no-op edit records nothing.
         bool RecordApplied(const std::string& before, const std::string& description);

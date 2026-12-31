@@ -35,7 +35,7 @@ namespace SparkEditor
 
         ProcessLaunchResult LaunchEditorProcessImpl(const std::filesystem::path& exePath,
                                                     const std::wstring& commandLine,
-                                                    const std::filesystem::path& workingDir, bool ownProcessTree)
+                                                    const std::filesystem::path& workingDir, bool ownProcessTree, bool inferManifest)
         {
             ProcessLaunchResult result;
             std::vector<std::wstring> wideArguments;
@@ -60,7 +60,7 @@ namespace SparkEditor
             const bool hasManifest = std::find(arguments.begin() + 1, arguments.end(), "-manifest") != arguments.end();
             const std::filesystem::path manifest = workingDir / "spark.modules.json";
             std::error_code filesystemError;
-            if (!hasManifest && std::filesystem::is_regular_file(manifest, filesystemError) && !filesystemError)
+            if (inferManifest && !hasManifest && std::filesystem::is_regular_file(manifest, filesystemError) && !filesystemError)
             {
                 arguments.emplace_back("-manifest");
                 arguments.push_back(LaunchContext::PathToUtf8(manifest));
@@ -203,15 +203,15 @@ namespace SparkEditor
     } // namespace
 
     ProcessLaunchResult LaunchEditorProcess(const std::filesystem::path& exePath, const std::wstring& commandLine,
-                                            const std::filesystem::path& workingDir)
+                                            const std::filesystem::path& workingDir, bool inferManifest)
     {
-        return LaunchEditorProcessImpl(exePath, commandLine, workingDir, false);
+        return LaunchEditorProcessImpl(exePath, commandLine, workingDir, false, inferManifest);
     }
 
     ProcessLaunchResult LaunchOwnedEditorProcess(const std::filesystem::path& exePath, const std::wstring& commandLine,
-                                                 const std::filesystem::path& workingDir)
+                                                 const std::filesystem::path& workingDir, bool inferManifest)
     {
-        return LaunchEditorProcessImpl(exePath, commandLine, workingDir, true);
+        return LaunchEditorProcessImpl(exePath, commandLine, workingDir, true, inferManifest);
     }
 
     bool PollProcessExited(void* processHandle, unsigned long& outExitCode)

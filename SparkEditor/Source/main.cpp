@@ -29,6 +29,7 @@
 #include <atomic>
 #include <cstdint>
 #include <system_error>
+#include <string_view>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -258,6 +259,8 @@ int main(int argc, char* argv[])
     std::string projectPathArg;
     std::string startupTheme;
     std::string startupPanel;
+    std::string renderTake;
+    bool renderGif = false;
     std::string saveScenePath;   // --save-scene <path>: save seeded World then exit (D2 acceptance)
     std::string openScenePath;   // --open-scene <path>: boot directly into a scene, skipping the project browser
     std::string smokeResultPath; // --smoke-result <path>: structured CI executable-smoke result
@@ -267,6 +270,19 @@ int main(int argc, char* argv[])
     // Check command line arguments
     for (int i = 1; i < argc; i++)
     {
+        // Never consume the next command as an argument. A swallowed render flag
+        // could otherwise let --save-scene overwrite a file instead of rejecting the run.
+        const std::string_view option(argv[i]);
+        const bool needsValue =
+            option == "--project" || option == "--open-scene" || option == "--save-scene" ||
+            option == "--render-gif" || option == "--render-mp4" || option == "--open-panel" ||
+            option == "--smoke-result" || option == "--test-frames" || option == "--theme" ||
+            option == "--collab-port" || option == "--collab-name" || option == "--editor-plugin-dir";
+        if (needsValue && (i + 1 >= argc || !argv[i + 1][0] || std::string_view(argv[i + 1]).starts_with("--")))
+        {
+            WriteCommandOutput(std::format("Missing value for {}.\n", option));
+            return 2;
+        }
         if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-v") == 0)
         {
             showVersion = true;
@@ -313,6 +329,13 @@ int main(int argc, char* argv[])
         {
             startupTheme = argv[++i];
         }
+        else if (strcmp(argv[i], "--render-mp4") == 0 || strcmp(argv[i], "--render-gif") == 0)
+        {
+            if (!renderTake.empty() || i + 1 >= argc || !argv[i + 1][0])
+                return EXIT_FAILURE;
+            renderGif = strcmp(argv[i], "--render-gif") == 0;
+            renderTake = argv[++i];
+        }
         else if (strcmp(argv[i], "--open-panel") == 0 && i + 1 < argc)
         {
             startupPanel = argv[++i];
@@ -329,6 +352,15 @@ int main(int argc, char* argv[])
         {
             smokeResultPath = argv[++i];
         }
+    }
+
+    // Reject incompatible modes before opening a project or writing a scene.
+    if (!renderTake.empty() && (showVersion || collabServerMode || projectPathArg.empty() ||
+                                !saveScenePath.empty() || !startupPanel.empty() || !smokeResultPath.empty()))
+    {
+        WriteCommandOutput("Use --project with one render mode, optionally with --open-scene. "
+                           "Run other editor commands separately.\n");
+        return EXIT_FAILURE;
     }
 
     // Version introspection must work in staged packages and on machines without a display or GPU,
@@ -350,6 +382,10 @@ int main(int argc, char* argv[])
     {
         testMode = true;
     }
+
+    // Keep stdout inherited so batch render failures reach the invoking process.
+    if (!renderTake.empty())
+        showDebugConsole = false;
 
     // Headless collab server mode — no GUI, just networking
     if (collabServerMode)
@@ -580,6 +616,14 @@ int main(int argc, char* argv[])
             }
         }
 
+        if (!renderTake.empty() &&
+            (!smokeProjectLoaded || !app->GetUI() || !app->GetUI()->QueueTakeRender(renderTake, renderGif)))
+        {
+            WriteCommandOutput("Take export requires a loaded project scene and one take name without the .sparkseq extension.\n");
+            app->Shutdown();
+            return EXIT_FAILURE;
+        }
+
         if (showDebugConsole)
         {
             std::cout << "Application initialized successfully!" << std::endl;
@@ -589,6 +633,13 @@ int main(int argc, char* argv[])
         console.LogInfo("Starting SparkEditor main loop...");
         // Run the editor
         int result = app->Run();
+        if (!renderTake.empty() && (!app->GetUI() || !app->GetUI()->TakeRenderSucceeded()))
+        {
+            const auto error = app->GetUI() ? app->GetUI()->TakeRenderError() : std::string{};
+            WriteCommandOutput("Take export failed: " +
+                               (error.empty() ? std::string("Editor exited before capture finished.") : error) + "\n");
+            result = EXIT_FAILURE;
+        }
 
         console.LogInfo("SparkEditor main loop ended with result: " + std::to_string(result));
 

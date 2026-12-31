@@ -223,6 +223,38 @@ Open from **Window → Terrain Editor**. Sculpt heightmap terrain:
 
 ## Gameplay & Design Panels
 
+### Visual Script
+
+1. Select one object in **Hierarchy**. Open **Visual Script** and choose **New**.
+2. Choose the movement starter. **D** moves the object one step along X.
+   Change the key on the input node or the distance on **Add**. For a first
+   experiment, use a stationary prop with no gameplay controller.
+3. **Compile & Attach** saves the editable graph and generates AngelScript in
+   `Assets/Scripts`. Use a name such as `VS_Move`. A conflicting Script on
+   the selected object blocks attachment. Undo removes the attachment and
+   keeps the files. A saved graph alone does not run.
+4. Press **F5**, then enable **Run trusted scripts this session** under
+   **Script Editor > Hot Reload** after reviewing the code. Focus the game
+   and tap D. Release before pressing again. To test a new distance during
+   play, enable **Hot Reload**, edit the graph, and compile again.
+
+The welcome starter prints at startup. The score starter adds ten points on
+each new E press and prints the total. Use a new graph name to preserve
+manual edits to a generated `.as` file.
+
+### Prefab Editor
+
+Select a standalone object, for example a Cube with a material and a tint.
+Use **From Selection** and give the prefab a new name. The editor saves
+it under the project's `Prefabs` directory. **Instantiate** creates a
+selected copy at the saved transform. Move it to see both objects. Undo
+returns to your prior selection. Each instance is independent.
+
+Use one root object without children. Supported components include a
+transform, mesh, light, camera, rigid body, collider, spawn point, sprite,
+audio source and particle emitter. The editor rejects unsupported components
+instead of silently dropping them. Attach scripts after making the instance.
+
 ### Weapon Editor
 
 Open from **Window → Weapon Editor**. It is a balance calculator (DPS chart and comparison table); edits are session-only -- the panel cannot save and no game module reads them:
@@ -247,12 +279,30 @@ Open from **Window → Dialogue Editor**. Author branching dialogue trees:
 
 ### Cinematic Sequencer
 
-Open from **Window → Cinematic Sequencer**. Create cutscenes:
+Open **Game View** and **Cinematic Sequencer** together. Keep Game View visible
+while previewing or exporting. A scene Camera is required. In Platformer Kit
+open the take named `Windpost` to try a six-second camera move.
 
-- Add tracks (camera, actor, audio, event)
-- Place keyframes on the timeline
-- Scrub the timeline for preview
-- Export to JSON
+1. Frame the scene in Game View. Place the playhead and choose **Key Game View**.
+2. Choose **Release preview** to move the camera again. Advance the playhead
+   and add a second key. Scrub to check the move. Mark a cut to hold the
+   previous shot until this key.
+3. Enter a cue name and a project-relative WAV path such as
+   `Assets/Audio/Showcase/jump.wav`. Choose **Add at playhead** and audition.
+4. **Save new** writes a named `.sparkseq` at the project root. Choose a new
+   name for each take. Keep the source audio in the project.
+
+On Windows, choose **Capture** in Game View. A screenshot saves a PNG. A live
+recording captures the Game View camera without editor overlays or audio.
+**Export sequence** samples the saved or in-memory camera keys at fixed
+intervals. MP4 uses H.264 at 1280 by 720 with stereo AAC for WAV cues. Use
+PCM16 mono or stereo cues. GIF is silent at 640 by 360. The time limits are
+15 seconds for GIF and two minutes for MP4. Click a saved result to copy
+its path. Closing the view interrupts a sequence export.
+
+To render a named take on Windows, run
+`SparkEditor.exe --project "C:\My Project\PlatformerKit.sparkproject" --render-mp4 Windpost`.
+Use `--render-gif` for GIF. Output goes to the project's `Captures` folder.
 
 ### Event Response Panel
 
@@ -333,12 +383,39 @@ and frame limiting. Use a GPU profiler to isolate rendering costs.
 
 ### Build & Cook
 
-Open **Window → Build & Cook** for the current local build/staging interface. Its output is not a certified release package:
+Save your scene and any pending asset edits. Open **Build & Cook**. The
+standalone actions use the installed player and the same module selection
+as F5. No compiler is required for bundled starters.
 
-- Select build profile (Debug / Development / Release / Shipping)
-- Choose target platform
-- Inspect reserved texture/audio/mesh transform controls; those transforms are not implemented and content is copied unchanged
-- Run the available local build/staging step with progress monitoring
+- **Export game** creates a fresh game folder under `Build/Exports`.
+- **Export ZIP** adds a sibling archive. Extract the entire folder before playing.
+- **Installer** builds a Windows per-user setup program with an installed
+  NSIS toolchain. Choose a fresh destination.
+- **Launch game** starts the exported player. **Copy path** copies its location.
+
+If the scene uses scripts, review the attached code first. **Include and run
+attached scripts** authorizes copying its source and executing it during
+verification and in the exported game. Keep this unchecked for other projects.
+The export checks a bounded headless launch before publishing. Run the result
+on your target hardware to check graphics, sound and input. The separate local
+build controls do not perform the reserved texture, audio or mesh conversions.
+
+Run `SparkGame.exe` on Windows. On Linux, extract with a tool that preserves
+executable permissions, keep `bin` and `lib` together and run `./bin/SparkGame`.
+If the player reports missing runtime files, reinstall the full runtime
+and export again. Keep the license and third-party notices with the game.
+
+### Keep saves across updates
+
+After the first successful game export, keep `.spark-game-id` in your
+project root. Include it in source control and when moving the project.
+The player uses this identity to keep each game's save slots separate.
+On Windows, look in `%LOCALAPPDATA%\SparkEngine\Games\<id>\Saves`.
+The export check uses a temporary saves folder.
+
+If you copy a project to make a **different game**, remove the identity
+file from the new copy before its first export. Keep the original file
+when shipping an update so players can continue from their existing saves.
 
 ### Game Module Selector
 

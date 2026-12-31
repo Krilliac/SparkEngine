@@ -32,6 +32,8 @@
 #endif
 #include "EngineConsoleCommands.h"
 #include "EngineContext.h"
+#include "StandaloneLaunch.h"
+#include "StandaloneSaves.h"
 #include "EngineRuntime.h"
 #include "EngineSettings.h"
 #include "EngineSetup.h"
@@ -281,11 +283,10 @@ int RunHeadlessWindows(LPWSTR lpCmdLine)
     // Progress breadcrumbs via Logger (SimpleConsole.LogInfo only writes
     // to an in-memory buffer and is invisible to terminal Wine runs).
     SPARK_LOG_INFO(Spark::LogCategory::Core, "RunHeadlessWindows: SaveSystem::Initialize");
-    // Same per-user location (and same one-time legacy-saves migration) as the
-    // windowed entry point so both paths share saves.
-    if (!Spark::SaveSystem::GetInstance().Initialize(Spark::UserPaths::ResolveSaveDirectory()))
-        Spark::SimpleConsole::GetInstance().LogWarning("SaveSystem initialization failed — save/load unavailable");
-    SPARK_LOG_INFO(Spark::LogCategory::Core, "RunHeadlessWindows: SaveSystem initialized");
+    if (!Spark::Standalone::InitializeSaves())
+        Spark::SimpleConsole::GetInstance().LogWarning("SaveSystem initialization failed - save/load unavailable");
+    else
+        SPARK_LOG_INFO(Spark::LogCategory::Core, "RunHeadlessWindows: SaveSystem initialized");
 
     if (!InitConsole())
     {
@@ -485,6 +486,8 @@ int RunHeadlessWindows(LPWSTR lpCmdLine)
     // inside the crash handler.
     //
     console.LogInfo("Headless server shutting down...");
+    const bool sceneVerified = !Spark::Standalone::launch.receipt.empty() && EngineContext::Get() &&
+                               Spark::IsStandaloneSceneReady(*EngineContext::Get());
     const auto teardownStart = std::chrono::steady_clock::now();
     const bool teardownClean = ShutdownEngineAfterPreflight();
     const auto teardownElapsed = std::chrono::steady_clock::now() - teardownStart;
@@ -528,6 +531,14 @@ int RunHeadlessWindows(LPWSTR lpCmdLine)
         exitCode = 3;
     if (!teardownClean && exitCode == 0)
         exitCode = 1;
+
+    if (!Spark::Standalone::launch.receipt.empty() && exitCode == 0)
+    {
+        if (!sceneVerified || frameCount <= 0 || frameCount != g_testFrameLimit || nullRhiFrameCount != frameCount ||
+            evidence.initialized != 1 || evidence.updated != static_cast<uint64_t>(frameCount) ||
+            evidence.unloaded != 1 || evidence.faults || !Spark::Standalone::PublishReceipt())
+            exitCode = 4;
+    }
 
     // Only free the console if we successfully allocated one in
     // AllocHeadlessConsole. Calling FreeConsole on an inherited console

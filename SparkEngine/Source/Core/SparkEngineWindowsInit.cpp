@@ -29,6 +29,7 @@
 #include "EngineContext.h"
 #include "EngineRuntime.h"
 #include "EngineSettings.h"
+#include "StandaloneSaves.h"
 #include "EngineSetup.h"
 #include "FaultIsolation.h"
 #include "GameImGuiLayer.h"
@@ -223,16 +224,10 @@ bool InitializeWindowedSubsystems(HINSTANCE hInstance, LPWSTR lpCmdLine)
     InitGameplaySubsystems();
     SPARK_HEARTBEAT();
 
-    // Saves live in the per-user data directory: an install under Program Files
-    // cannot write beside its binaries, and an upgrade would delete saves there.
-    // ResolveSaveDirectory picks a spelling the narrow SaveSystem API can reopen
-    // (a non-ASCII Windows profile otherwise mangles to '?') and migrates an
-    // existing <cwd>/Saves tree once, so an upgrading player keeps their slots.
-    if (!Spark::SaveSystem::GetInstance().Initialize(Spark::UserPaths::ResolveSaveDirectory()))
-    {
-        console.LogWarning("SaveSystem initialization failed — save/load unavailable");
-    }
-    console.LogInfo("SaveSystem initialized");
+    if (!Spark::Standalone::InitializeSaves())
+        console.LogWarning("SaveSystem initialization failed - save/load unavailable");
+    else
+        console.LogInfo("SaveSystem initialized");
 
     // Initialize AudioEngine before modules so modules can use EngineContext::Get()->GetAudio()
     GetEngineRuntime().audioEngine = std::make_unique<AudioEngine>();
