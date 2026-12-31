@@ -1,4 +1,4 @@
-# Tempest / Whitewater
+# Tempest / Pressure
 
 A 50 second SparkEngine D3D12 night passage. The film includes lightning
 flashes and thunder. Start at low volume.
@@ -19,6 +19,9 @@ the exported mix.
     python CheckDynamics.py path/to/Tempest.exe
     Tempest.exe --trace trace.csv
     Tempest.exe --events events.csv
+    Tempest.exe --check-pressure
+    Tempest.exe --pressure-trace pressure.csv
+    Tempest.exe --no-pressure --trace control.csv
     Tempest.exe --check-fluid
     Tempest.exe --check-water
     Tempest.exe --check-audio
@@ -55,7 +58,8 @@ Export three whitespace-separated values for sea state (0-1.25), wind
 (0-1.25) and buoyancy (0.8-1.2). Load with Ctrl+O from the location
 above or pass --preset FILE. Use --controls 0 0 1 for calm water.
 Changing the controls recalculates the whole trajectory at the current
-playhead. Use --mute for a silent preview.
+playhead. The initial bake and each control change can take several seconds.
+Use --mute for a silent preview.
 
 ## What is coupled
 
@@ -70,8 +74,8 @@ a local free-surface grid. A pair of upper deck reservoirs removes water and
 returns it as they drain. The carried mass affects trim. Fluid elevation and
 flow feed subsequent forces. Each fenced D3D12 slot uploads the height
 perturbation separately, so replay and scrubbing use the same field for the
-surface, normals and foam. Add --one-way to disable the hull and cargo reaction in the
-shallow-water model for comparison. The diagnostic also measures the cargo contribution
+surface, normals and foam. Add --one-way to disable both the pressure correction and the
+shallow-water reaction for comparison. The diagnostic also measures the cargo contribution
 independently from the ship.
 
 Visible deck water follows local overtopping at 41 stations spaced 4 metres
@@ -92,10 +96,26 @@ storm and incoming wave remain prescribed.
 A moving volume around the ship spans 96 m across, 64 m vertically and
 176 m along its length. Each of the 135,168 cells holds a liquid fraction
 and three velocity components. The storm, shallow-water perturbation and
-moving solids drive the volume. The shallow-water model still determines
-vessel and cargo motion. The three-dimensional pass does not apply a second
-set of forces to the ship. Outside the volume the renderer uses the original
-ocean surface.
+moving solids drive the volume. Outside this region the renderer uses the
+original ocean surface.
+
+At 30 Hz the solver sums pressure forces and moments on submerged faces of
+the hull and container separately. It subtracts the discrete hydrostatic
+reference from the projection pressure because the probes already supply
+buoyancy. The hull uses the displacement model's effective beam. Cargo
+feedback begins after water contact and fades near the open boundaries.
+The forces are limited and smoothed over 160 ms for the ship and 50 ms for
+cargo to reduce jumps as a face crosses a 2 m grid cell. A dry container
+loses its pressure load immediately. Each result drives the next four
+120 Hz steps, including the deck acceleration felt by the lashings.
+Ship motion is limited to heave, pitch and roll. The loose container
+translates in three dimensions and spins about its long axis.
+
+Use --no-pressure to keep the same incident waves and shallow-water
+feedback while removing the 3D correction. The --pressure-trace CSV lists
+the accelerations applied at the start of each interval in metres or
+radians per second squared. The --check-pressure diagnostic tests wet
+faces, opposite forces, isolated bodies, integration and replay.
 
 The solver transports liquid and momentum across cell faces and projects
 velocity with an iterative pressure solve. Open lower and lateral boundaries

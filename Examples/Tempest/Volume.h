@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Dynamics.h"
+#include "PressureLoads.h"
 #include "Topside.h"
 
 #include <algorithm>
@@ -24,6 +25,8 @@ namespace Tempest
             float fill{}, vx{}, vy{}, vz{};
         };
         std::vector<Cell> cells = std::vector<Cell>(Count);
+        PressureLoads loads{};
+        bool cargoWet{};
 
         static constexpr int Index(int i, int j, int k) noexcept { return i + X * (j + Y * k); }
 
@@ -35,9 +38,11 @@ namespace Tempest
             std::array<float, 16> pose;
             float cp, sp, cr, sr, cb, sb, ca, sa;
 
-            Bodies(const Dynamics& d, float t)
-                : pose(d.Sample(t)), cp(std::cos(pose[1])), sp(std::sin(pose[1])), cr(std::cos(pose[2])),
-                  sr(std::sin(pose[2])), cb(std::cos(d.CargoPitch(t))), sb(std::sin(d.CargoPitch(t))),
+            Bodies(const Dynamics& d, float t) : Bodies(d.Sample(t), d.CargoPitch(t)) {}
+
+            Bodies(const std::array<float, 16>& frame, float boxPitch) noexcept
+                : pose(frame), cp(std::cos(pose[1])), sp(std::sin(pose[1])), cr(std::cos(pose[2])),
+                  sr(std::sin(pose[2])), cb(std::cos(boxPitch)), sb(std::sin(boxPitch)),
                   ca(std::cos(pose[7])), sa(std::sin(pose[7]))
             {
             }
@@ -69,6 +74,21 @@ namespace Tempest
                 return std::max({std::abs(ca * dx + sa * up) - 1.25f, std::abs(ca * up - sa * dx) - 1.3f,
                                  std::abs(dy * sb + dz * cb) - 6.05f});
             }
+
+            // Fade the whole box together as its first corner enters the
+            // seven-cell sponge or approaches a prescribed vertical boundary.
+            // A clipped box would otherwise feel an unpaired pressure force.
+            float CargoCoverage() const noexcept
+            {
+                if (pose[8] < 0.f)
+                    return 0.f;
+                const float side = 1.25f * std::abs(ca) + 1.3f * std::abs(sa);
+                const float up = 1.25f * std::abs(sa) + 1.3f * std::abs(ca);
+                const float x = 47.f - std::abs(pose[4]) - side;
+                const float y = 31.f - std::abs(pose[5] - 12.f) - up * std::abs(cb) - 6.05f * std::abs(sb);
+                const float z = 87.f - std::abs(pose[6]) - up * std::abs(sb) - 6.05f * std::abs(cb);
+                return std::clamp(std::min({x / 14.f, y / 2.f, z / 14.f}), 0.f, 1.f);
+            }
         };
 
         void Reset(const Dynamics& d, float sea, float time)
@@ -76,6 +96,8 @@ namespace Tempest
             std::fill(m_trapped.begin(), m_trapped.end(), Cell{});
             m_hasTrapped = false;
             m_bottomFlux = {};
+            loads = {};
+            cargoWet = false;
             Surface(d, sea, time - Dt);
             Prepare(d, sea, time, true);
         }
@@ -83,17 +105,26 @@ namespace Tempest
         // One tick, with time at the END of the interval.
         void Step(const Dynamics& d, float sea, float time)
         {
-            Prepare(d, sea, time, false);
+            const Bodies body = Prepare(d, sea, time, false);
             Project();
+            ReadPressure(body);
             Advect(true);
         }
 
       private:
         friend void CheckVolume();
+        friend void CheckPressureFaces();
         friend void CheckSpray();
         friend struct Spray; // Route a returning parcel trapped under steel through Retain().
         static constexpr int Plane = X * Y;
+        static constexpr unsigned char HullWall = 1, CargoWall = 2;
         static constexpr float Dt = 1.f / Fluid::Hz, Ratio = Dt / 2.f, Gravity = 9.81f * Dt;
+        // The projection puts the zero-pressure node one grid step above
+        // the last >= 50% full cell. Count those same steps at every face.
+        static float Hydrostatic(float height, float y) noexcept
+        {
+            return Gravity * std::max(0.f, std::floor(.5f * (height - y) + 1.f));
+        }
         static float Limit(float v) noexcept { return std::clamp(v, -48.f, 48.f); }
         // A plunging lip can overtake the incident front. Keep each
         // longitudinal sweep below one cell (54 * Dt / 2 = .9).
@@ -140,7 +171,7 @@ namespace Tempest
         // lower boundary supplies the long-wave flux that crosses this truncated
         // tank. A breaking crest has faster forward motion at the lip than at its
         // base. The interior gets accelerations, never a rebuilt height field.
-        void Prepare(const Dynamics& d, float sea, float time, bool reset)
+        Bodies Prepare(const Dynamics& d, float sea, float time, bool reset)
         {
             Surface(d, sea, time);
             const Bodies body(d, time);
@@ -189,15 +220,14 @@ namespace Tempest
                         const float fill = std::clamp(.5f + .5f * (c.height - y), 0.f, 1.f);
                         const bool hull = std::abs(x) < 22.f && body.Hull(x, y, z) < 0.f;
                         const bool cargo = pose[8] >= 0.f && body.Cargo(x, y, z) < 0.f;
-                        m_wall[n] = hull || cargo;
+                        m_wall[n] = hull ? HullWall : cargo ? CargoWall : 0;
                         if (m_wall[n])
                             c.ceiling = std::min(j, c.ceiling);
                         if (j > 0 && j < c.ceiling)
                             c.target += fill;
                         const bool inlet = reset || edge == 0 || j == 0 || j == Y - 1;
                         if (inlet || m_wall[n] || q.fill < .5f)
-                            m_pressure[n] = inlet && !m_wall[n] && fill >= .5f
-                                ? Gravity * std::max(0.f, std::floor(.5f * (c.height - y) + 1.f)) : 0.f;
+                            m_pressure[n] = inlet && !m_wall[n] && fill >= .5f ? Hydrostatic(c.height, y) : 0.f;
                         if (m_wall[n])
                         {
                             if (reset)
@@ -251,6 +281,7 @@ namespace Tempest
                             q.vy -= Gravity;
                     }
                 }
+            return body;
         }
 
         float Normal(int n, int b, float u, float v) const noexcept
@@ -297,8 +328,8 @@ namespace Tempest
                         f.z = Normal(n, n + Plane, q.vz, cells[n + Plane].vz);
                         if (i == 0 || j == 0 || k == 0 || m_wall[n] || q.fill < .5f)
                             continue;
-                        const int sides = 6 - m_wall[n - 1] - m_wall[n + 1] - m_wall[n - X] - m_wall[n + X]
-                                            - m_wall[n - Plane] - m_wall[n + Plane];
+                        const int sides = !m_wall[n - 1] + !m_wall[n + 1] + !m_wall[n - X] + !m_wall[n + X] +
+                                          !m_wall[n - Plane] + !m_wall[n + Plane];
                         if (sides > 0)
                         {
                             m_rhs[n] = -Divergence(n);
@@ -334,6 +365,69 @@ namespace Tempest
                             : Limit(q.vy + .5f * (dy + Correction(n - X, n)));
                         q.vz = LimitZ(q.vz + .5f * (dz + Correction(n - Plane, n)));
                     }
+        }
+
+        // One pass over the projected cells. Positive pressure pushes from
+        // liquid into the solid. The face centre differs from the liquid
+        // centre only along the force, so both give the same moment.
+        void ReadPressure(const Bodies& b) noexcept
+        {
+            loads = {};
+            cargoWet = false;
+            const float coverage = b.CargoCoverage();
+            for (int a = 0; a < m_wet; ++a)
+            {
+                const int n = m_active[a];
+                if (m_faces[n].inverse <= 1.f / 6.f)
+                    continue; // Six open neighbours.
+                const int i = n % X, j = (n / X) % Y, k = n / Plane;
+                const float x = 2.f * i - 47.f, y = 2.f * j - 19.f, z = 2.f * k - 87.f;
+                // Dynamics already integrates displacement. Subtract the very
+                // same discrete head used to initialise this column. Ignore
+                // roundoff below ~6 Pa and bound isolated impulses at 20 m head.
+                const float dp = m_pressure[n] - Hydrostatic(m_columns[k * X + i].height, y);
+                if (!std::isfinite(dp))
+                    continue;
+                const float p = std::abs(dp) < .0001f ? 0.f : std::clamp(dp, -10.f * Gravity, 10.f * Gravity);
+                // p = P dt / (rho dx). Multiply by dx^3 / dt for F/rho
+                // on a 2x2 m face, taking fill as the wetted area fraction.
+                const float force = p * (8.f / Dt) * cells[n].fill;
+                const auto component = [&](unsigned char owner, int step)
+                { return force * ((m_wall[n + step] == owner) - (m_wall[n - step] == owner)); };
+                const float fx = component(HullWall, 1), fy = component(HullWall, X), fz = component(HullWall, Plane);
+                const float dy = y - b.pose[0];
+                loads.heave += fy;
+                loads.pitch += z * fy - dy * fz;
+                loads.roll += (dy * b.cp - z * b.sp) * fx - x * (b.cp * fy - b.sp * fz);
+
+                if (coverage > 0.f &&
+                    (m_wall[n + 1] == CargoWall || m_wall[n - 1] == CargoWall || m_wall[n + X] == CargoWall ||
+                     m_wall[n - X] == CargoWall || m_wall[n + Plane] == CargoWall || m_wall[n - Plane] == CargoWall))
+                {
+                    cargoWet = true;
+                    const float cx = component(CargoWall, 1), cy = component(CargoWall, X);
+                    const float cz = component(CargoWall, Plane);
+                    const float arm = (y - b.pose[5]) * b.cb - (z - b.pose[6]) * b.sb;
+                    loads.cargoX += cx;
+                    loads.cargoY += cy;
+                    loads.cargoZ += cz;
+                    loads.spin += (x - b.pose[4]) * (b.cb * cy - b.sb * cz) - arm * cx;
+                }
+            }
+
+            // Same mass/rho and squared radii of gyration as Dynamics. The
+            // effective beam of its displacement panels is half the voxel
+            // envelope's 28 m beam. Limit the residual to ~1/4 g in heave
+            // and at the bow, ~1/8 g at the rail and 1 g on the light box.
+            constexpr float hull = .5f / (20.f * 112.f * 7.f);
+            constexpr float box = 1.f / (.30f * 12.1f * 2.5f * 2.6f);
+            loads.heave = std::clamp(hull * loads.heave, -2.45f, 2.45f);
+            loads.pitch = std::clamp(hull * loads.pitch / (43.f * 43.f), -.03f, .03f);
+            loads.roll = std::clamp(hull * loads.roll / 81.f, -.08f, .08f);
+            loads.cargoX = coverage * std::clamp(box * loads.cargoX, -9.81f, 9.81f);
+            loads.cargoY = coverage * std::clamp(box * loads.cargoY, -9.81f, 9.81f);
+            loads.cargoZ = coverage * std::clamp(box * loads.cargoZ, -9.81f, 9.81f);
+            loads.spin = coverage * std::clamp(box * loads.spin / 1.084f, -6.f, 6.f);
         }
 
         // A partial cell exposes its wet side first when flow is toward the
@@ -602,6 +696,96 @@ namespace Tempest
             }
         }
     };
+
+    inline void CheckPressureFaces()
+    {
+        const auto require = [](bool ok, const char* message)
+        {
+            if (!ok)
+                throw std::runtime_error(message);
+        };
+        const auto closeTo = [](float value, float expected)
+        { return std::abs(value - expected) <= 1.e-8f + .00001f * std::abs(expected); };
+        const auto balanced = [](const PressureLoads& q)
+        {
+            return q.heave == 0 && q.pitch == 0 && q.roll == 0 && q.cargoX == 0 && q.cargoY == 0 && q.cargoZ == 0 &&
+                   q.spin == 0;
+        };
+
+        // One wet voxel at (3,1,5). A ceiling advancing at 1 m/s and a
+        // stationary box to starboard leave four open faces. With zero
+        // neighbouring pressures the projection solves 4p = 1.
+        Volume v;
+        constexpr int n = Volume::Index(25, 10, 46);
+        std::array<float, 16> pose{};
+        pose[4] = 5.f;
+        pose[5] = 2.f;
+        pose[6] = 5.f;
+        const Volume::Bodies body(pose, 0.f);
+        v.cells[n].fill = 1.f;
+        v.cells[n + Volume::X].vy = -1.f;
+        v.m_wall[n + Volume::X] = Volume::HullWall;
+        v.m_wall[n + 1] = Volume::CargoWall;
+        v.Project();
+        v.ReadPressure(body);
+        const auto& q = v.loads;
+        require(v.m_wet == 1 && std::abs(v.m_pressure[n] - .25f) < .0001f && v.cargoWet && q.heave > 0.f &&
+                    q.pitch > 0.f && q.roll < 0.f && q.cargoX > 0.f && q.spin > 0.f,
+                "moving wall did not generate the expected pressure reactions");
+
+        // Change only the pressure head. A 5.5 m surface gives three steps
+        // from this voxel to the first air node. Displacement is already paid.
+        v.m_columns[46 * Volume::X + 25].height = 5.5f;
+        v.m_pressure[n] = 3.f * Volume::Gravity;
+        v.ReadPressure(body);
+        require(v.cargoWet && balanced(q), "hydrostatic pressure counted twice");
+        v.m_pressure[n] += .25f; // 15 kPa over 4 m^2 at rho = 1000 kg/m^3.
+        v.ReadPressure(body);
+        constexpr float hull = 30.f / 15680.f, box = 60.f / 23.595f;
+        require(closeTo(q.heave, hull) && closeTo(q.pitch, 5.f * hull / 1849.f) && closeTo(q.roll, -3.f * hull / 81.f) &&
+                    closeTo(q.cargoX, box) && q.cargoY == 0 && q.cargoZ == 0 && closeTo(q.spin, box / 1.084f),
+                "hull and cargo face loads mixed or mis-scaled");
+
+        // Reverse faces of the same owner cancel even when the pressure
+        // itself is nonzero. Inactive air cannot retain a previous load.
+        v.m_wall[n - Volume::X] = Volume::HullWall;
+        v.m_wall[n - 1] = Volume::CargoWall;
+        v.ReadPressure(body);
+        require(v.cargoWet && balanced(q), "opposite pressure faces did not balance");
+        v.m_wall[n - 1] = 0;
+        v.ReadPressure(body);
+        require(q.heave == 0 && q.pitch == 0 && q.roll == 0 && closeTo(q.cargoX, box),
+                "cargo-only residual leaked into the hull");
+        pose[4] = 46.f;
+        v.ReadPressure(Volume::Bodies(pose, 0.f));
+        require(!v.cargoWet && balanced(q), "clipped cargo retained a pressure force");
+
+        // Longitudinal force on a pitched hull and a pitched box. Positive
+        // tank Z has a negative projection on the box's transverse up axis.
+        v.m_wall[n - Volume::X] = 0;
+        v.m_wall[n + Volume::X] = 0;
+        v.m_wall[n + 1] = 0;
+        v.m_wall[n + Volume::Plane] = Volume::HullWall;
+        v.m_wall[n - Volume::Plane] = Volume::CargoWall;
+        pose[0] = -1.f;
+        pose[1] = .3f;
+        pose[4] = 2.f;
+        v.ReadPressure(Volume::Bodies(pose, .4f));
+        require(q.heave == 0 && closeTo(q.pitch, -2.f * hull / 1849.f) &&
+                    closeTo(q.roll, 3.f * std::sin(.3f) * hull / 81.f) && closeTo(q.cargoZ, -box) &&
+                    closeTo(q.spin, std::sin(.4f) * box / 1.084f),
+                "longitudinal pressure projected onto the wrong axes");
+        v.m_wall[n + Volume::Plane] = 0;
+        v.m_wall[n - Volume::Plane] = 0;
+        v.m_wall[n + Volume::X] = Volume::CargoWall;
+        v.ReadPressure(Volume::Bodies(pose, .4f));
+        require(closeTo(q.cargoY, box) && closeTo(q.spin, std::cos(.4f) * box / 1.084f),
+                "vertical cargo pressure did not act about the box axis");
+        v.cells[n].fill = 0.f;
+        v.Project();
+        v.ReadPressure(body);
+        require(!v.cargoWet && balanced(q), "dry pressure face retained a force");
+    }
 
     inline void CheckVolume()
     {

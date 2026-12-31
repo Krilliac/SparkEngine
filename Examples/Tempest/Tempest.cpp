@@ -3,6 +3,7 @@
 #include "TempestControls.h"
 #include "CheckFluid.h"
 #include "WaterPlayback.h"
+#include "CheckPressure.h"
 #include <chrono>
 #include <cmath>
 #include <mmsystem.h>
@@ -19,6 +20,7 @@ namespace Tempest
         bool proof = false, trace = false;
         bool oneWay = false, mute = false, checkAudio = false, checkFluid = false;
         bool section = false, surfaceOnly = false, noSpray = false, checkWater = false;
+        bool noPressure = false, checkPressure = false, pressureTrace = false;
         fs::path csv, audio, turn;
         UINT Frame(UINT i) const { return proof ? ProofSeconds.at(i) * fps : start + i; }
     };
@@ -34,6 +36,8 @@ namespace Tempest
             const std::wstring_view token = argv[i];
             if (token == L"--one-way")
                 o.oneWay = true;
+            else if (token == L"--no-pressure")
+                o.noPressure = true;
             else if (token == L"--section")
                 o.section = true;
             else if (token == L"--surface-only")
@@ -66,10 +70,12 @@ namespace Tempest
         if (args.empty())
             return o;
         const auto mode = args[0];
-        if ((mode == L"--check-audio" || mode == L"--check-fluid" || mode == L"--check-water") && args.size() == 1)
+        if ((mode == L"--check-audio" || mode == L"--check-fluid" || mode == L"--check-water" ||
+             mode == L"--check-pressure") && args.size() == 1)
         {
-            if (configured || o.oneWay || o.mute || o.surfaceOnly || o.noSpray || o.section)
+            if (configured || o.noPressure || o.oneWay || o.mute || o.surfaceOnly || o.noSpray || o.section)
                 throw std::invalid_argument("Run each check without scene overrides");
+            o.checkPressure = mode == L"--check-pressure";
             o.checkWater = mode == L"--check-water";
             o.checkAudio = mode == L"--check-audio";
             o.checkFluid = mode == L"--check-fluid";
@@ -77,7 +83,7 @@ namespace Tempest
         }
         if (mode == L"--turn" && args.size() == 2 && !args[1].empty())
         {
-            if (configured || o.oneWay || o.mute || o.surfaceOnly || o.noSpray || o.section)
+            if (configured || o.noPressure || o.oneWay || o.mute || o.surfaceOnly || o.noSpray || o.section)
                 throw std::invalid_argument("Run the listener demo without scene overrides");
             o.turn = args[1];
             return o;
@@ -87,11 +93,12 @@ namespace Tempest
             o.audio = args[1];
             return o;
         }
-        if ((mode == L"--events" || mode == L"--trace") && args.size() == 2)
+        if ((mode == L"--events" || mode == L"--trace" || mode == L"--pressure-trace") && args.size() == 2)
         {
             if (args[1].empty())
                 throw std::invalid_argument("Missing CSV filename");
             o.csv = args[1];
+            o.pressureTrace = mode == L"--pressure-trace";
             o.trace = mode == L"--trace";
             return o;
         }
@@ -127,9 +134,9 @@ namespace Tempest
                 o.quality = read(offset + 5, 1, 4);
         }
         else
-            throw std::invalid_argument("Tempest [--one-way] [--mute] [--surface-only | --section] [--no-spray] [--controls SEA WIND BUOYANCY | --preset FILE] "
-                                        "[--check-water | --check-audio | --check-fluid | --turn WAV | --audio WAV | "
-                                        "--events CSV | --trace CSV | --proof DIR [QUALITY] | "
+            throw std::invalid_argument("Tempest [--no-pressure] [--one-way] [--mute] [--surface-only | --section] [--no-spray] [--controls SEA WIND BUOYANCY | --preset FILE] "
+                                        "[--check-pressure | --check-water | --check-audio | --check-fluid | --turn WAV | --audio WAV | "
+                                        "--pressure-trace CSV | --events CSV | --trace CSV | --proof DIR [QUALITY] | "
                                         "(--capture DIR | --benchmark) START COUNT FPS WIDTH HEIGHT [QUALITY]]");
         if (!o.benchmark)
         {
@@ -146,6 +153,19 @@ namespace Tempest
         csv.exceptions(std::ios::failbit | std::ios::badbit);
         csv.open(o.csv, std::ios::noreplace);
         csv << std::setprecision(9);
+        if (o.pressureTrace)
+        {
+            csv << "t,heave_mps2,pitch_radps2,roll_radps2,cargo_x_mps2,cargo_y_mps2,cargo_z_mps2,spin_radps2\n";
+            for (int i = 0; i < 50 * Fluid::Hz; ++i)
+            {
+                const float t = float(i) / Fluid::Hz;
+                const auto a = dynamics.Applied(t);
+                csv << t << ',' << a.heave << ',' << a.pitch << ',' << a.roll << ',' << a.cargoX << ','
+                    << a.cargoY << ',' << a.cargoZ << ',' << a.spin << '\n';
+            }
+            csv.close();
+            return;
+        }
         if (o.trace)
             csv << "t,heave_m,pitch_rad,roll_rad,wash_depth_m,cargo_x_m,cargo_y_m,cargo_z_m,cargo_angle_z_rad,"
                    "impact_time_s,impact_x_m,impact_z_m,impact_speed_mps,break_time_s,damage_01,bow_wash_01,stern_wash_"
@@ -546,6 +566,12 @@ int wmain(int argc, wchar_t** argv)
             CheckAudio();
             return 0;
         }
+        if (options.checkPressure)
+        {
+            CheckPressureFaces();
+            CheckPressure();
+            return 0;
+        }
         if (options.checkWater)
         {
             CheckTopside();
@@ -566,7 +592,7 @@ int wmain(int argc, wchar_t** argv)
             TurnDemo(options.turn);
             return 0;
         }
-        Scene scene(options.controls, !options.oneWay);
+        Scene scene(options.controls, !options.oneWay, !options.noPressure);
         scene.section = options.section;
         scene.hasVolume = !options.surfaceOnly;
         if (!options.audio.empty())

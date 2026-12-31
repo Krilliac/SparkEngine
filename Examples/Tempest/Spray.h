@@ -37,7 +37,7 @@ namespace Tempest
             const auto pose = d.Sample(time);
             const float age = time - pose[8];
             const float impact = pose[8] >= 0 && age >= 0 ? pose[11] * std::max(0.f, 1 - age / .32f) : 0.f;
-            const Volume::Bodies next(d, time + Dt);
+            const Volume::Bodies previous(d, time - Dt);
             // Rotate the first slice so budget saturation cannot favour the stern.
             const int start = int(Random() * (Volume::Z - 2));
             for (int slice = 0; slice < Volume::Z - 2 && m_live < Capacity; ++slice)
@@ -69,7 +69,7 @@ namespace Tempest
                         if (clearance < 2.5f)
                         {
                             const float approach =
-                                (clearance - next.Hull(x + cell.vx * Dt, y + cell.vy * Dt, z + cell.vz * Dt)) / Dt;
+                                (previous.Hull(x - cell.vx * Dt, y - cell.vy * Dt, z - cell.vz * Dt) - clearance) / Dt;
                             const float rail = std::max(0.f, 1 - std::abs(bodies.DeckY(x, y, z)) / 2.5f);
                             slam = (1 - clearance / 2.5f) *
                                    (std::max(0.f, approach - 1.f) + .6f * rail * std::max(0.f, speed - 2.f));

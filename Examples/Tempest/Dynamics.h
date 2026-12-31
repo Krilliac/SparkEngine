@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Fluid.h"
+#include "PressureLoads.h"
+#include <functional>
 
 #include <algorithm>
 #include <array>
@@ -14,8 +16,9 @@ namespace Tempest
     // playback all use the same trajectory. Concurrent reads allocate nothing.
     struct Dynamics
     {
+        using PressureStep = std::function<PressureLoads(const Dynamics&, int)>;
         explicit Dynamics(float sea = 1, float wind = 1, float buoyancy = 1,
-                          bool feedback = true, bool cargoFeedback = true)
+                          bool feedback = true, bool cargoFeedback = true, PressureStep pressure = {})
         {
             Simulation sim{sea, wind, buoyancy, feedback, feedback && cargoFeedback, Fluid(sea)};
             m_heights.reserve((50 * Fluid::Hz + 1) * Fluid::Count);
@@ -26,6 +29,19 @@ namespace Tempest
             m_pitch.push_back(0.f);
             m_frames.reserve(50 * Hz + 1);
             m_frames.push_back(sim.Frame());
+            // Pressure from completed poses at t drives [t,t+1/30).
+            auto project = [&](int frame)
+            {
+                m_impactSurface = sim.hitSurface;
+                sim.load3D = pressure(*this, frame);
+                m_pressure.push_back(sim.load3D);
+            };
+            if (pressure)
+            {
+                m_coupled = true;
+                m_pressure.reserve(50 * Fluid::Hz + 1);
+                project(0);
+            }
             for (int tick = 1; tick <= 50 * Hz; ++tick)
             {
                 sim.Step(static_cast<float>(tick) / Hz);
@@ -44,8 +60,18 @@ namespace Tempest
                 }
                 m_pitch.push_back(sim.cargoPitch);
                 m_frames.push_back(sim.Frame());
+                if (pressure && tick % (Hz / Fluid::Hz) == 0)
+                    project(tick / (Hz / Fluid::Hz));
             }
             m_impactSurface = sim.hitSurface;
+        }
+
+        [[nodiscard]] PressureLoads Applied(float seconds) const noexcept
+        {
+            if (m_pressure.empty())
+                return {};
+            const auto i = std::min(std::size_t(Ticks(seconds, Fluid::Hz)), m_pressure.size() - 1);
+            return m_pressure[i];
         }
 
         // Total water height read by the first wet cargo probe. Valid on contact.
@@ -54,10 +80,10 @@ namespace Tempest
         // Row-major 80 x 128 perturbation field in metres, excluding incident swell.
         void Surface(float seconds, float* output) const noexcept
         {
-            const float tick = (std::isfinite(seconds) ? std::clamp(seconds, 0.f, 50.f) : 0.f) * Fluid::Hz;
+            const float tick = Ticks(seconds, Fluid::Hz);
             const auto frame = static_cast<int>(tick);
             const float* a = m_heights.data() + frame * Fluid::Count;
-            const float* b = frame < 50 * Fluid::Hz ? a + Fluid::Count : a;
+            const float* b = std::size_t(frame + 1) < m_heights.size() / Fluid::Count ? a + Fluid::Count : a;
             const float blend = tick - frame;
             // During the first wet interval, interpolate the hull-only field
             // independently so no cargo disturbance appears before contact.
@@ -78,7 +104,7 @@ namespace Tempest
 
         [[nodiscard]] std::array<float, 16> Sample(float seconds) const noexcept
         {
-            const float tick = (std::isfinite(seconds) ? std::clamp(seconds, 0.f, 50.f) : 0.f) * Hz;
+            const float tick = Ticks(seconds, Hz);
             const auto i = static_cast<std::size_t>(tick);
             auto frame = m_frames[i];
             if (i + 1 < m_frames.size())
@@ -95,7 +121,7 @@ namespace Tempest
 
         [[nodiscard]] float CargoPitch(float seconds) const noexcept
         {
-            const float tick = (std::isfinite(seconds) ? std::clamp(seconds, 0.f, 50.f) : 0.f) * Hz;
+            const float tick = Ticks(seconds, Hz);
             const auto i = static_cast<std::size_t>(tick);
             return i + 1 < m_pitch.size() ? std::lerp(m_pitch[i], m_pitch[i + 1], tick - float(i)) : m_pitch[i];
         }
@@ -106,7 +132,8 @@ namespace Tempest
         static constexpr int DeckCount = Stations * (3 + 2 * History);
         void Deck(float seconds, float* output) const noexcept
         {
-            const float time = std::isfinite(seconds) ? std::clamp(seconds, 0.f, 50.f) : 0.f;
+            const float end = float(m_deck.size() - 1) / Fluid::Hz;
+            const float time = std::isfinite(seconds) ? std::clamp(seconds, 0.f, end) : 0.f;
             for (int age = 0; age <= History; ++age)
             {
                 const float tick = std::max(0.f, time - float(age) / Fluid::Hz) * Fluid::Hz;
@@ -153,6 +180,17 @@ namespace Tempest
 
       private:
         using Profile = std::array<float, Stations * 3>;
+        bool m_coupled = false;
+        std::vector<PressureLoads> m_pressure;
+        float Ticks(float seconds, int rate) const noexcept
+        {
+            const float tick = (std::isfinite(seconds) ? std::clamp(seconds, 0.f, 50.f) : 0.f) * rate;
+            if (!m_coupled)
+                return tick;
+            const float nearest = std::round(tick);
+            const float end = float((m_frames.size() - 1) / (Hz / rate));
+            return std::min(end, seconds == nearest / rate ? nearest : tick);
+        }
         std::vector<Profile> m_deck;
         float m_impactSurface{};
         int m_contactFrame = -1;
@@ -173,6 +211,7 @@ namespace Tempest
             float sea, wind, buoyancy;
             bool feedback, cargoFeedback;
             Fluid fluid;
+            PressureLoads load3D{};
             std::array<float, 20> hullVolume{};
             std::array<float, 12> cargoVolume{};
             float hitSurface{};
@@ -305,9 +344,9 @@ namespace Tempest
 
                 // Torques per unit mass divided by squared radii of gyration.
                 // Wind pressure on the topsides heels the ship to starboard.
-                const float angularAccel = (heel + 0.0016f * air * air) / 81.f - 0.70f * rollRate;
-                verticalRate += Dt * (lift - 0.98f * verticalRate);
-                pitchRate += Dt * (trim / (43.f * 43.f) - 0.85f * pitchRate);
+                const float angularAccel = (heel + 0.0016f * air * air) / 81.f - 0.70f * rollRate + load3D.roll;
+                verticalRate += Dt * (lift - 0.98f * verticalRate + load3D.heave);
+                pitchRate += Dt * (trim / (43.f * 43.f) - 0.85f * pitchRate + load3D.pitch);
                 rollRate += Dt * angularAccel;
                 heave += Dt * verticalRate;
                 pitch += Dt * pitchRate;
@@ -408,10 +447,10 @@ namespace Tempest
                         }
                     }
                 }
-                velocity.y += Dt * lift;
-                spin += Dt * (torque / 1.084f - wet * 2.f * spin);
-                velocity.x += Dt * dragX;
-                velocity.z += Dt * dragZ;
+                velocity.y += Dt * (lift + load3D.cargoY);
+                spin += Dt * (torque / 1.084f - wet * 2.f * spin + load3D.spin);
+                velocity.x += Dt * (dragX + load3D.cargoX);
+                velocity.z += Dt * (dragZ + load3D.cargoZ);
             }
 
             void Step(float t)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Spatial.h"
+#include "Pressure.h"
 
 #include <algorithm>
 #include <array>
@@ -100,13 +101,14 @@ namespace Tempest
         Camera camera;
         Controls controls;
         std::unique_ptr<Dynamics> dynamics;
-        bool feedback;
-        explicit Scene(Controls c, bool feedbackEnabled = true) : feedback(feedbackEnabled) { Apply(c); }
+        bool feedback, pressureEnabled;
+        explicit Scene(Controls c, bool feedbackEnabled = true, bool pressure = true)
+            : feedback(feedbackEnabled), pressureEnabled(pressure) { Apply(c); }
         void Apply(Controls c)
         {
             if (dynamics && controls == c)
                 return;
-            dynamics = std::make_unique<Dynamics>(c.sea, c.wind, c.buoyancy, feedback);
+            dynamics = PressureDynamics(c.sea, c.wind, c.buoyancy, feedback, pressureEnabled, pressureEnabled);
             controls = c;
         }
     };

@@ -1,11 +1,12 @@
 #pragma once
 
 #include "Volume.h"
-#include "Spray.h"
+#include "Pressure.h"
 #include <chrono>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 namespace Tempest
 {
@@ -43,7 +44,8 @@ namespace Tempest
         static_assert(Volume::X == 48 && Volume::Y == 32 && Volume::Z == 88 && Fluid::Hz == 30);
         static constexpr int Count = 3 * Volume::Count;
 
-        void Prepare(const Dynamics& d, float sea, float wind, float buoyancy, bool feedback, float seconds)
+        void Prepare(const Dynamics& d, float sea, float wind, float buoyancy, bool feedback, float seconds,
+                     bool verifyPressure = false)
         {
             const float target = std::clamp(seconds, 0.f, 50.f) * Fluid::Hz;
             const int left = std::min(int(target), End - 1);
@@ -74,6 +76,13 @@ namespace Tempest
                 const float t = float(++m_tick) / Fluid::Hz;
                 m_state.water.Step(d, sea, t);
                 m_state.spray.Step(m_state.water, d, sea, wind, t);
+                if (verifyPressure)
+                {
+                    const auto prior = d.Applied(float(m_tick - 1) / Fluid::Hz);
+                    const auto actual = FilterPressure(prior, m_state.water, true, d.Sample(t)[8] >= 0);
+                    if (actual != d.Applied(t))
+                        throw std::runtime_error("3D playback pressure differs at tick " + std::to_string(m_tick));
+                }
                 if (m_tick % Interval == 0 && m_tick < End && !m_keys[m_tick / Interval])
                     m_keys[m_tick / Interval] = std::make_unique<State>(m_state);
             }
@@ -96,12 +105,13 @@ namespace Tempest
 
     inline void CheckPlayback()
     {
-        const Dynamics storm;
+        const auto coupled = PressureDynamics();
+        const Dynamics& storm = *coupled;
         WaterPlayback player;
         std::vector<float> data(WaterPlayback::Count), silent(data.size());
         const auto sample = [&](float t)
         {
-            player.Prepare(storm, 1, 1, 1, true, t);
+            player.Prepare(storm, 1, 1, 1, true, t, true);
             player.Write(t, data.data(), true);
             if (!std::all_of(data.begin(), data.end(), [](float v) { return std::isfinite(v); }))
                 throw std::runtime_error("Nonfinite 3D water upload");
@@ -262,6 +272,8 @@ namespace Tempest
         sample(40.75f);
         if (data != reference)
             throw std::runtime_error("Checkpoint replay changed 3D water");
+        sample(50.f);
+        std::cout << "All 1500 pressure steps matched playback. ";
         std::cout << "Playback and replay verified in "
                   << std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count() << " s\n";
     }
