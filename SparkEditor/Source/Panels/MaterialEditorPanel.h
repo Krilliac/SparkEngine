@@ -14,6 +14,7 @@
 #include "../Core/EditorPanel.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -137,6 +138,7 @@ namespace SparkEditor
         std::vector<TextureSlot> textureSlots;
         MaterialRenderState renderState;
 
+        std::filesystem::file_time_type diskStamp{};
         bool isModified = false;
         bool isBuiltIn = false; ///< Engine default material (read-only)
         bool pendingFirstSave = false; ///< Newly authored files must never replace another author's file.
@@ -217,6 +219,7 @@ namespace SparkEditor
 
         /// @brief Save the current material.
         bool SaveMaterial();
+        bool RefreshSelectedMaterial();
 
         /// @brief Shared availability for the toolbar and focused save shortcut.
         [[nodiscard]] bool CanSaveSelection() const;
@@ -252,6 +255,7 @@ namespace SparkEditor
         // Materials
         std::vector<MaterialDefinition> m_materials;
         int m_selectedMaterialIndex = -1;
+        float m_reloadDelay = 0.0f;
         MaterialDefinition* GetSelectedMaterial();
 
         // Available shaders

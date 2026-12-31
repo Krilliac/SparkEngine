@@ -85,6 +85,12 @@ namespace Spark::Ui
     /// @brief Set the reduce-motion preference of the current context.
     void SetReduceMotion(bool reduceMotion);
 
+    /// @brief Add severity words and/or distinct patterns to status text, chips and badges in this context.
+    ///        Both are off by default. Neutral tags retain their compact layout.
+    void SetStatusCues(bool labels, bool patterns);
+    bool StatusLabels();
+    bool StatusPatterns();
+
     /// @brief Role colour packed for draw lists; includes style.Alpha and @p alphaMul.
     ImU32 Col(Role r, float alphaMul = 1.0f);
 

@@ -160,19 +160,73 @@ namespace Spark::Ui
             return text.empty() ? 0.0f : ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
         }
 
-        /// Rounded pill at the cursor, reserved as one item.
-        void Pill(const char* text, Role fill, Role ink, Role border, float rounding)
+        // The same four marks are used at body and small text sizes. Use the audited foreground
+        // colour on a reserved strip beside the label so the pattern cannot obscure the text.
+        void DrawStatusPattern(Status s, ImVec2 origin, float side)
         {
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const ImU32 ink = Col(StatusTextRole(s));
+            const float stroke = std::max(Px(1.0f), side * 0.12f);
+            const auto point = [=](float x, float y) { return ImVec2(origin.x + x * side, origin.y + y * side); };
+            switch (s)
+            {
+            case Status::Info:
+                for (int i = 0; i < 3; ++i)
+                    draw->AddCircleFilled(point(0.2f + static_cast<float>(i) * 0.3f, 0.5f), stroke, ink);
+                break;
+            case Status::Success:
+                draw->AddLine(point(0.1f, 0.35f), point(0.9f, 0.35f), ink, stroke);
+                draw->AddLine(point(0.1f, 0.65f), point(0.9f, 0.65f), ink, stroke);
+                break;
+            case Status::Warning:
+                draw->AddLine(point(0.1f, 0.85f), point(0.5f, 0.15f), ink, stroke);
+                draw->AddLine(point(0.5f, 0.85f), point(0.9f, 0.15f), ink, stroke);
+                break;
+            case Status::Error:
+                draw->AddLine(point(0.15f, 0.15f), point(0.85f, 0.85f), ink, stroke);
+                draw->AddLine(point(0.15f, 0.85f), point(0.85f, 0.15f), ink, stroke);
+                break;
+            case Status::Neutral:
+                break;
+            }
+        }
+
+        /// Rounded pill at the cursor, reserved as one item.
+        void Pill(Status s, const char* label, bool chip)
+        {
+            const Role ink = StatusTextRole(s);
+            const Role fill = StatusFillRole(s);
+            const Role border = chip ? ink : Role::BorderSubtle;
             const ImVec2 padding(Px(6.0f), Px(2.0f));
+            const char* text = label != nullptr ? label : "";
+            const bool showLabel = s != Status::Neutral && StatusLabels();
+            const bool showPattern = s != Status::Neutral && StatusPatterns();
+            char prefix[64];
+            std::snprintf(prefix, sizeof(prefix), "%s%s%s%s", chip ? StatusGlyph(s) : "", chip ? "  " : "",
+                          showLabel ? StatusWord(s) : "", showLabel ? "  " : "");
+            const float prefixWidth = ImGui::CalcTextSize(prefix).x;
             const ImVec2 textSize = ImGui::CalcTextSize(text);
-            const ImVec2 size(textSize.x + padding.x * 2.0f, textSize.y + padding.y * 2.0f);
+            const float patternWidth = showPattern ? textSize.y + Em(0.2f) : 0.0f;
+            const ImVec2 size(textSize.x + prefixWidth + patternWidth + padding.x * 2.0f,
+                              textSize.y + padding.y * 2.0f);
             const ImVec2 min = ImGui::GetCursorScreenPos();
             const ImVec2 max(min.x + size.x, min.y + size.y);
             ImDrawList* drawList = ImGui::GetWindowDrawList();
-            const float radius = rounding < 0.0f ? size.y * 0.5f : rounding;
+            const float radius = chip ? size.y * 0.5f : Px(3.0f);
             drawList->AddRectFilled(min, max, Col(fill), radius);
             drawList->AddRect(min, max, Col(border, 0.6f), radius, 0, std::max(1.0f, Px(1.0f)));
-            drawList->AddText(ImVec2(min.x + padding.x, min.y + padding.y), Col(ink), text);
+            ImVec2 cursor(min.x + padding.x, min.y + padding.y);
+            if (showPattern)
+            {
+                DrawStatusPattern(s, cursor, textSize.y);
+                cursor.x += patternWidth;
+            }
+            if (prefixWidth > 0.0f)
+            {
+                drawList->AddText(cursor, Col(ink), prefix);
+                cursor.x += prefixWidth;
+            }
+            drawList->AddText(cursor, Col(ink), text);
             ImGui::Dummy(size);
         }
     } // namespace
@@ -258,8 +312,20 @@ namespace Spark::Ui
         va_list args;
         va_start(args, fmt);
         ImGui::PushStyleColor(ImGuiCol_Text, ColV(StatusTextRole(s)));
+        if (s != Status::Neutral && StatusPatterns())
+        {
+            const float side = ImGui::GetTextLineHeight();
+            DrawStatusPattern(s, ImGui::GetCursorScreenPos(), side);
+            ImGui::Dummy(ImVec2(side, side));
+            ImGui::SameLine(0.0f, Em(0.2f));
+        }
         ImGui::TextUnformatted(StatusGlyph(s));
         ImGui::SameLine(0.0f, Em(0.4f));
+        if (s != Status::Neutral && StatusLabels())
+        {
+            ImGui::TextUnformatted(StatusWord(s));
+            ImGui::SameLine(0.0f, Em(0.4f));
+        }
         ImGui::TextV(fmt, args);
         ImGui::PopStyleColor();
         va_end(args);
@@ -790,16 +856,14 @@ namespace Spark::Ui
 
     void StatusChip(Status s, const char* label, const char* tooltip)
     {
-        char text[256];
-        JoinIconLabel(text, sizeof(text), StatusGlyph(s), label);
-        Pill(text, StatusFillRole(s), StatusTextRole(s), StatusTextRole(s), -1.0f);
+        Pill(s, label, true);
         ItemTooltip(tooltip);
     }
 
     void Badge(const char* label, Status s)
     {
         ScopedFont smallFont(FontRole::Small);
-        Pill(label != nullptr ? label : "", StatusFillRole(s), StatusTextRole(s), Role::BorderSubtle, Px(3.0f));
+        Pill(s, label, false);
     }
 
     bool DrawHudPill(ImDrawList* drawList, OverlayRect& row, std::string_view label, bool highlighted)

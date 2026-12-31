@@ -37,6 +37,7 @@
 #include <dxgi.h>
 #include <windows.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 using Microsoft::WRL::ComPtr;
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -140,7 +141,7 @@ namespace SparkEditor
         console.LogInfo("Window class registered successfully");
 
         // Create window
-        m_hwnd = CreateWindowExW(0,                      // dwExStyle
+        m_hwnd = CreateWindowExW(WS_EX_ACCEPTFILES,      // dwExStyle
                                  L"SparkEditorWindow",   // lpClassName
                                  L"Spark Engine Editor", // lpWindowName
                                  WS_OVERLAPPEDWINDOW,    // dwStyle
@@ -625,6 +626,35 @@ namespace SparkEditor
 
         switch (msg)
         {
+        case WM_DROPFILES:
+        {
+            const auto drop = reinterpret_cast<HDROP>(wParam);
+            struct ReleaseDrop
+            {
+                HDROP handle;
+                ~ReleaseDrop() { DragFinish(handle); }
+            } release{drop};
+            if (!app || !app->GetUI() || hwnd != app->m_hwnd)
+                return 0;
+            const UINT count = DragQueryFileW(drop, 0xffffffffu, nullptr, 0);
+            if (count > 64)
+            {
+                app->GetUI()->ShowNotification("Drop up to 64 files at a time.", "warning", 4.f);
+                return 0;
+            }
+            for (UINT i = 0; i < count; ++i)
+            {
+                const auto size = DragQueryFileW(drop, i, nullptr, 0);
+                if (!size || size > 32767)
+                    continue;
+                std::wstring path(size + 1, L'\0');
+                if (DragQueryFileW(drop, i, path.data(), size + 1) != size)
+                    continue;
+                path.resize(size);
+                app->GetUI()->QueueDroppedAsset(std::filesystem::path(path));
+            }
+            return 0;
+        }
         case WM_SIZE:
             if (app && wParam != SIZE_MINIMIZED)
             {

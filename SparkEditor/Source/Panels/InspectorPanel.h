@@ -17,6 +17,7 @@
 // same reason).
 #include "Engine/ECS/Components.h"
 #include "InspectorPendingWorldEdit.h"
+#include "InspectorWorldAssetDrop.h"
 #include <functional>
 #include <string>
 #include <memory>
@@ -173,6 +174,9 @@ namespace SparkEditor
          */
         void RenderWorldBackedInspector(::World* world, ::EntityID entity);
 
+        /// Scan and repair the whole World, including when no entity is selected.
+        void RenderMissingWorldAssets(::World& world);
+
         /// Add-Component popup for the World-backed path (Unit C3): lists
         /// Spark::ComponentFactory's registered type names and adds the
         /// picked type to the entity via Spark::ComponentFactory::AddComponent.
@@ -226,6 +230,11 @@ namespace SparkEditor
         // selected entity, Render() takes the ECS branch instead of the
         // legacy SceneFile path above.
         EditorUI* m_editorUI = nullptr;
+        std::vector<MissingWorldAsset> m_missingAssets;
+        std::string m_assetScanProject;
+        std::string m_relinkMessage;
+        uint64_t m_assetScanRevision = 0;
+        bool m_assetScanComplete = false;
         bool m_showWorldAddComponentMenu = false; ///< Whether the World-backed Add-Component popup is open.
         char m_worldComponentFilter[128] = "";    ///< Live search filter in World Add-Component popup.
         char m_attachedFilter[128]{};

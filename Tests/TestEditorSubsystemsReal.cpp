@@ -17,6 +17,8 @@
 #include "Profiler/PerformanceProfiler.h"
 #include "Panels/MaterialEditorPanel.h"
 #include "Panels/AssetBrowserPanel.h"
+#include "Panels/AssetBrowserPreview.h"
+#include "Panels/AssetImportDirectory.h"
 #include "SceneSystem/SceneFile.h"
 #include "Terrain/TerrainEditor.h"
 #include "Utils/FileUtils.h"
@@ -26,13 +28,24 @@
 
 #include "Engine/ECS/Components/TerrainComponents.h"
 #include "Graphics/TerrainRenderer.h"
+#include <Spark/JsonUtils.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
+#include <sstream>
+#include <streambuf>
 #include <string>
 #include <vector>
 
@@ -768,6 +781,431 @@ TEST(EditorSubsystemsReal_MaterialSave_MalformedLoadRetainsAssetAndDirtyState)
     }
 }
 
+namespace
+{
+    namespace Browser = SparkEditor::AssetBrowserDetail;
+    namespace fs = std::filesystem;
+    using Browser::PathToUtf8;
+
+    std::string ReadBrowserFile(const fs::path& path)
+    {
+        std::ifstream input(path, std::ios::binary);
+        ASSERT_TRUE(input.good());
+        return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    }
+
+    // A 2 x 1 uncompressed BMP. Red then blue, stored as BGR with two padding bytes.
+    void WriteBrowserTexture(const fs::path& file)
+    {
+        std::array<unsigned char, 62> image{};
+        image[0] = 'B';
+        image[1] = 'M';
+        image[2] = 62;
+        image[10] = 54;
+        image[14] = 40;
+        image[18] = 2;
+        image[22] = 1;
+        image[26] = 1;
+        image[28] = 24;
+        image[34] = 8;
+        image[56] = 255;
+        image[57] = 255;
+        std::ofstream output(file, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(image.data()), static_cast<std::streamsize>(image.size()));
+        output.close();
+        ASSERT_TRUE(output.good());
+    }
+
+    constexpr const char* kBrowserTriangle = "v 0 0 0\nv 2 0 0\nv 0 1 0\nf 1 2 3\n";
+
+    // A non-indexed triangle by default. Larger variants declare data only, so a
+    // budget diagnostic must come from the manifest before opening the buffer.
+    void WriteBrowserGltf(const fs::path& path, size_t bytes = 36, size_t vertices = 3, size_t primitives = 1)
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"Panel.bin","byteLength":)" << bytes
+             << R"(}],"bufferViews":[{"buffer":0,"byteLength":)" << vertices * 12
+             << R"(}],"accessors":[{"bufferView":0,"componentType":5126,"type":"VEC3","count":)" << vertices
+             << R"(,"min":[0,0,0],"max":[1,1,0]}],"meshes":[{"primitives":[)";
+        for (size_t i = 0; i < primitives; ++i)
+            file << (i ? "," : "") << R"({"attributes":{"POSITION":0}})";
+        file << R"(]}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
+        file.close();
+        ASSERT_TRUE(file.good());
+    }
+
+    void WriteBrowserBuffer(const fs::path& path)
+    {
+        constexpr std::array<float, 9> positions{0, 0, 0, 1, 0, 0, 0, 1, 0};
+        std::ofstream file(path, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(positions.data()), sizeof(positions));
+        file.close();
+        ASSERT_TRUE(file.good());
+    }
+} // namespace
+
+TEST(Wave36Editing_DropKeepsValidFilesAndRejectsRelativeEmptyAndUnsupportedSources)
+{
+    ScratchDir scratch("drop_files");
+    const auto root = fs::canonical(scratch.Path());
+    const auto assets = root / "Assets";
+    const auto folder = assets / "Props";
+    fs::create_directories(folder);
+    fs::create_directory(root / "Folder.obj");
+    std::ofstream(root / "Model.obj", std::ios::binary) << kBrowserTriangle;
+    std::ofstream(root / "Script.py") << "comment";
+    std::ofstream(root / "Empty.png").close();
+    WriteBrowserTexture(root / "Color.bmp");
+    MaterialWorkingDirectoryGuard cwd(root);
+    SparkEditor::AssetBrowserPanel browser;
+    browser.SetProjectPath(PathToUtf8(assets));
+    ASSERT_TRUE(browser.NavigateToFolder(PathToUtf8(folder)));
+    EXPECT_FALSE(browser.ImportDroppedFiles({}));
+    EXPECT_FALSE(browser.ImportDroppedFiles({"Model.obj"}));
+    ASSERT_TRUE(fs::is_empty(folder));
+    const std::vector<std::string> batch{PathToUtf8(root / "Model.obj"), PathToUtf8(root / "Script.py"),
+                                         PathToUtf8(root / "Empty.png"), PathToUtf8(root / "Missing.bmp"),
+                                         PathToUtf8(root / "Folder.obj"), PathToUtf8(root / "Color.bmp")};
+    EXPECT_FALSE(browser.ImportDroppedFiles(batch));
+    EXPECT_FALSE(browser.LastOperationSucceeded());
+    EXPECT_STR_CONTAINS(browser.GetLastOperationMessage(), "2 of 6");
+    EXPECT_STR_CONTAINS(browser.GetLastOperationMessage(), "Script.py");
+    EXPECT_EQ(browser.GetAssets().size(), 2u);
+    EXPECT_EQ(ReadBrowserFile(folder / "Model.obj"), std::string(kBrowserTriangle));
+    EXPECT_EQ(ReadBrowserFile(folder / "Color.bmp"), ReadBrowserFile(root / "Color.bmp"));
+    for (const auto* rejected : {"Script.py", "Empty.png", "Missing.bmp", "Folder.obj"})
+        EXPECT_FALSE(fs::exists(folder / rejected));
+    std::error_code linkError;
+    fs::create_symlink(root / "Model.obj", root / "Alias.obj", linkError);
+#ifdef _WIN32
+    if (linkError.value() == ERROR_PRIVILEGE_NOT_HELD)
+        std::printf("File-link subcase unavailable without Windows symlink privileges.\n");
+    else
+#endif
+    {
+        ASSERT_FALSE(linkError);
+        EXPECT_FALSE(browser.ImportDroppedFiles({PathToUtf8(root / "Alias.obj")}));
+        EXPECT_FALSE(fs::exists(folder / "Alias.obj"));
+    }
+    browser.ClearProject();
+    EXPECT_FALSE(browser.ImportDroppedFiles({batch.front()}));
+    EXPECT_FALSE(fs::exists(folder / "Model_1.obj"));
+}
+
+TEST(Wave36Editing_RepeatedDropsReserveAssetsAndOrphanedMetadata)
+{
+    ScratchDir scratch("drop_suffix");
+    const auto root = fs::canonical(scratch.Path());
+    const auto assets = root / "Assets";
+    fs::create_directory(assets);
+    std::ofstream(assets / "Prop.obj") << "existing";
+    std::ofstream(assets / "Prop_1.obj.meta") << "existing metadata";
+    std::ofstream(root / "Prop.obj", std::ios::binary) << kBrowserTriangle;
+    SparkEditor::AssetBrowserPanel browser;
+    browser.SetProjectPath(PathToUtf8(assets));
+    const auto source = PathToUtf8(root / "Prop.obj");
+    ASSERT_TRUE(browser.ImportDroppedFiles({source, source}));
+    EXPECT_TRUE(browser.LastOperationSucceeded());
+    EXPECT_EQ(ReadBrowserFile(assets / "Prop.obj"), std::string("existing"));
+    EXPECT_EQ(ReadBrowserFile(assets / "Prop_1.obj.meta"), std::string("existing metadata"));
+    EXPECT_FALSE(fs::exists(assets / "Prop_1.obj"));
+    EXPECT_EQ(ReadBrowserFile(assets / "Prop_2.obj"), std::string(kBrowserTriangle));
+    EXPECT_EQ(ReadBrowserFile(assets / "Prop_3.obj"), std::string(kBrowserTriangle));
+}
+
+TEST(Wave36Editing_DropRejectsAsymmetricMeshAndMapNamesBeforeCopying)
+{
+    ScratchDir scratch("drop_conflicting_maps");
+    const auto root = fs::canonical(scratch.Path());
+    const auto assets = root / "Assets";
+    fs::create_directory(assets);
+    std::ofstream(root / "Brick.obj", std::ios::binary) << kBrowserTriangle;
+    WriteBrowserTexture(root / "Brick_albedo.bmp");
+    const auto oldMap = assets / "Brick_albedo.bmp";
+    std::ofstream(oldMap) << "existing texture";
+    SparkEditor::AssetBrowserPanel browser;
+    browser.SetProjectPath(PathToUtf8(assets));
+    const auto mesh = PathToUtf8(root / "Brick.obj");
+    const auto map = PathToUtf8(root / "Brick_albedo.bmp");
+    EXPECT_FALSE(browser.ImportDroppedFiles({mesh, map}));
+    EXPECT_FALSE(browser.ImportDroppedFiles({map, mesh}));
+    EXPECT_FALSE(browser.LastOperationSucceeded());
+    EXPECT_EQ(ReadBrowserFile(oldMap), std::string("existing texture"));
+    EXPECT_FALSE(fs::exists(assets / "Brick.obj"));
+    EXPECT_FALSE(fs::exists(assets / "Brick_albedo_1.bmp"));
+    EXPECT_EQ(std::distance(fs::directory_iterator(assets), fs::directory_iterator{}), 1);
+
+    // Both files are otherwise importable when their stems can stay paired.
+    ASSERT_TRUE(fs::remove(oldMap));
+    ASSERT_TRUE(browser.ImportDroppedFiles({mesh, map}));
+    EXPECT_EQ(ReadBrowserFile(assets / "Brick.obj"), std::string(kBrowserTriangle));
+    EXPECT_EQ(ReadBrowserFile(oldMap), ReadBrowserFile(root / "Brick_albedo.bmp"));
+}
+
+TEST(Wave36Editing_DropRejectsGltfWhenItsBufferWouldBeRenamed)
+{
+    ScratchDir scratch("drop_linked_buffer");
+    const auto root = fs::canonical(scratch.Path());
+    const auto assets = root / "Assets";
+    fs::create_directory(assets);
+    WriteBrowserGltf(root / "Panel.gltf");
+    WriteBrowserBuffer(root / "Panel.bin");
+    const auto destination = assets / "Panel.bin";
+    const auto manifest = assets / "Panel.gltf";
+    const std::string oldBytes(36, 'x');
+    std::ofstream(destination, std::ios::binary) << oldBytes;
+    const std::vector<std::string> drop{PathToUtf8(root / "Panel.gltf"), PathToUtf8(root / "Panel.bin")};
+    SparkEditor::AssetBrowserPanel browser;
+    browser.SetProjectPath(PathToUtf8(assets));
+    EXPECT_FALSE(browser.ImportDroppedFiles(drop));
+    EXPECT_FALSE(fs::exists(manifest));
+    EXPECT_FALSE(fs::exists(assets / "Panel_1.bin"));
+    EXPECT_EQ(ReadBrowserFile(destination), oldBytes);
+
+    ASSERT_TRUE(fs::remove(destination));
+    ASSERT_TRUE(browser.ImportDroppedFiles(drop));
+    const auto imported = ReadBrowserFile(root / "Panel.bin");
+    ASSERT_TRUE(imported != oldBytes);
+    EXPECT_EQ(ReadBrowserFile(destination), imported);
+    EXPECT_EQ(ReadBrowserFile(manifest), ReadBrowserFile(root / "Panel.gltf"));
+    std::ofstream(root / "Panel.bin", std::ios::binary) << oldBytes;
+    EXPECT_FALSE(browser.ImportDroppedFiles(drop));
+    EXPECT_EQ(ReadBrowserFile(destination), imported);
+    EXPECT_EQ(ReadBrowserFile(manifest), ReadBrowserFile(root / "Panel.gltf"));
+    EXPECT_FALSE(fs::exists(assets / "Panel_1.gltf"));
+    EXPECT_FALSE(fs::exists(assets / "Panel_1.bin"));
+}
+
+TEST(Wave36Editing_FailedImportRemovesPartialOutputAndAllowsRetry)
+{
+    struct FailingInput final : std::streambuf
+    {
+        int reads = 0;
+        std::streamsize supplied = 0;
+
+        std::streamsize xsgetn(char* data, std::streamsize count) override
+        {
+            if (++reads > 1)
+                throw std::ios_base::failure("Source read failed after the first block");
+            std::fill_n(data, count, 'x');
+            supplied = count;
+            return count;
+        }
+    } source;
+    ScratchDir scratch("drop_read_failure");
+    const auto root = fs::canonical(scratch.Path());
+    const Browser::AssetImportDirectory destination(root, root);
+    ASSERT_TRUE(destination.IsOpen());
+    std::istream input(&source);
+    EXPECT_FALSE(destination.WriteNew(input, "Panel.bin"));
+    EXPECT_EQ(source.reads, 2);
+    EXPECT_EQ(source.supplied, 65536);
+    EXPECT_TRUE(input.bad());
+    EXPECT_TRUE(fs::is_empty(root));
+
+    // Some file streams expose a truncated source as ordinary EOF without badbit.
+    std::istringstream shortRead("partial");
+    EXPECT_FALSE(destination.WriteNew(shortRead, "Panel.bin", 8u));
+    EXPECT_TRUE(shortRead.eof() && !shortRead.bad());
+    EXPECT_TRUE(fs::is_empty(root));
+
+    std::istringstream retry("complete");
+    ASSERT_TRUE(destination.WriteNew(retry, "Panel.bin", 8u));
+    std::istringstream conflict("different");
+    EXPECT_FALSE(destination.WriteNew(conflict, "Panel.bin"));
+    EXPECT_EQ(ReadBrowserFile(root / "Panel.bin"), std::string("complete"));
+}
+
+TEST(Wave36Editing_GltfPreviewChecksExternalBytesAndExpandedVerticesBeforeReading)
+{
+    ScratchDir scratch("preview_budget");
+    const auto root = fs::canonical(scratch.Path());
+    const auto model = root / "Panel.gltf";
+    const auto buffer = root / "Panel.bin";
+    const auto preview = [&]() { return Browser::LoadSelectionPreview(root, PathToUtf8(model), {}); };
+    ASSERT_FALSE(fs::exists(buffer));
+#if SPARK_HAS_CGLTF
+    WriteBrowserGltf(model, 16u * 1024u * 1024u + 1u);
+    const auto oversized = preview();
+    EXPECT_TRUE(oversized.projected.empty());
+    EXPECT_STR_CONTAINS(oversized.description, "preview budget");
+
+    // Three primitives reuse the same small buffer. The expanded vertex total exceeds the limit.
+    WriteBrowserGltf(model, 100002u * 12u, 100002u, 3u);
+    const auto expanded = preview();
+    EXPECT_TRUE(expanded.projected.empty());
+    EXPECT_STR_CONTAINS(expanded.description, "preview budget");
+#endif
+    WriteBrowserGltf(model);
+    WriteBrowserBuffer(buffer);
+    const auto triangle = preview();
+#if SPARK_HAS_CGLTF
+    ASSERT_EQ(triangle.projected.size(), 3u);
+    EXPECT_TRUE(triangle.projected.front() != triangle.projected.back());
+#else
+    EXPECT_TRUE(triangle.projected.empty());
+    EXPECT_STR_CONTAINS(triangle.description, "unavailable");
+#endif
+}
+
+TEST(Wave36Editing_MaterialRefreshAdoptsExternalEditsWithoutOverwritingInvalidFiles)
+{
+    ScratchDir scratch("material_refresh");
+    const auto file = fs::canonical(scratch.Path()) / "Tile.spkmat";
+    std::ofstream(file, std::ios::binary) << "name: Tile\nshader: Shaders/Original.hlsl\n";
+    SparkEditor::MaterialEditorPanel panel;
+    panel.OpenMaterial(PathToUtf8(file));
+    EXPECT_FALSE(panel.RefreshSelectedMaterial());
+
+    const auto replace = [&](const std::string& text)
+    {
+        const auto previous = fs::last_write_time(file);
+        std::ofstream(file, std::ios::binary) << text;
+        fs::last_write_time(file, previous + std::chrono::seconds(5));
+        ASSERT_TRUE(fs::last_write_time(file) > previous);
+        ASSERT_EQ(ReadBrowserFile(file), text);
+    };
+    replace("name: Tile\nshader: Shaders/Updated.hlsl\n");
+    ASSERT_TRUE(panel.RefreshSelectedMaterial());
+    EXPECT_FALSE(panel.RefreshSelectedMaterial());
+    ASSERT_TRUE(panel.SaveMaterial());
+    EXPECT_STR_CONTAINS(ReadBrowserFile(file), "shader: Shaders/Updated.hlsl");
+
+    const std::string malformed = "name: Tile\nshader: Shaders/Broken.hlsl\nparam roughness float wrong\n";
+    replace(malformed);
+    EXPECT_FALSE(panel.RefreshSelectedMaterial());
+    EXPECT_FALSE(panel.SaveMaterial());
+    EXPECT_EQ(ReadBrowserFile(file), malformed);
+}
+
+TEST(Wave36Editing_MaterialFromMeshOrTextureUsesTheMatchingDroppedMapSet)
+{
+    ScratchDir scratch("drop_material");
+    const auto root = fs::canonical(scratch.Path());
+    const auto assets = root / "Assets";
+    const auto folder = assets / "Props";
+    fs::create_directories(folder);
+    std::ofstream(root / "Brick.obj", std::ios::binary) << kBrowserTriangle;
+    std::vector<std::string> batch{PathToUtf8(root / "Brick.obj")};
+    for (const auto* map : {"Brick_albedo.bmp", "Brick_normal.bmp", "Brick_roughness.bmp"})
+    {
+        WriteBrowserTexture(root / map);
+        batch.push_back(PathToUtf8(root / map));
+    }
+    SparkEditor::AssetBrowserPanel browser;
+    browser.SetProjectPath(PathToUtf8(assets));
+    ASSERT_TRUE(browser.NavigateToFolder(PathToUtf8(folder)));
+    ASSERT_TRUE(browser.ImportDroppedFiles(batch));
+    ASSERT_TRUE(browser.ImportDroppedFiles(batch));
+    ASSERT_TRUE(browser.CreateMaterialForAsset(PathToUtf8(folder / "Brick.obj")));
+    ASSERT_TRUE(browser.CreateMaterialForAsset(PathToUtf8(folder / "Brick_normal_1.bmp")));
+    for (const std::string suffix : {"", "_1"})
+    {
+        Spark::Json::Value material;
+        const auto text = ReadBrowserFile(folder / ("Brick" + suffix + ".json"));
+        ASSERT_TRUE(Spark::Json::ParseStrict(text, &material));
+        EXPECT_EQ(material["shader"].AsString(), std::string("PBR"));
+        EXPECT_EQ(material["albedo"].AsString(), "Assets/Props/Brick_albedo" + suffix + ".bmp");
+        EXPECT_EQ(material["normal"].AsString(), "Assets/Props/Brick_normal" + suffix + ".bmp");
+        EXPECT_EQ(material["roughness"].AsString(), "Assets/Props/Brick_roughness" + suffix + ".bmp");
+    }
+    EXPECT_FALSE(browser.CreateMaterialForAsset(PathToUtf8(root / "Brick.obj")));
+    EXPECT_FALSE(browser.CreateMaterialForAsset("Brick.obj"));
+    ASSERT_TRUE(fs::remove(folder / "Brick_albedo.bmp"));
+    EXPECT_FALSE(browser.CreateMaterialForAsset(PathToUtf8(folder / "Brick.obj")));
+    EXPECT_FALSE(fs::exists(folder / "Brick_2.json"));
+}
+
+TEST(Wave36Editing_MaterialNeedsUnambiguousColorAndNeverOverwritesExistingJson)
+{
+    ScratchDir scratch("material_slots");
+    const auto assets = fs::canonical(scratch.Path()) / "Assets";
+    fs::create_directory(assets);
+    const auto normal = PathToUtf8(assets / "Tile_normal.bmp");
+    WriteBrowserTexture(assets / "Tile_normal.bmp");
+    SparkEditor::AssetBrowserPanel browser;
+    browser.SetProjectPath(PathToUtf8(assets));
+    EXPECT_FALSE(browser.CreateMaterialForAsset(normal));
+    EXPECT_FALSE(fs::exists(assets / "Tile.json"));
+    WriteBrowserTexture(assets / "Tile_albedo.bmp");
+    WriteBrowserTexture(assets / "Tile_diffuse.bmp");
+    browser.SetProjectPath(PathToUtf8(assets));
+    EXPECT_FALSE(browser.CreateMaterialForAsset(normal));
+    EXPECT_FALSE(fs::exists(assets / "Tile.json"));
+    ASSERT_TRUE(fs::remove(assets / "Tile_diffuse.bmp"));
+    std::ofstream(assets / "Tile.json") << "previous";
+    browser.SetProjectPath(PathToUtf8(assets));
+    ASSERT_TRUE(browser.CreateMaterialForAsset(normal));
+    EXPECT_EQ(ReadBrowserFile(assets / "Tile.json"), std::string("previous"));
+    Spark::Json::Value material;
+    ASSERT_TRUE(Spark::Json::ParseStrict(ReadBrowserFile(assets / "Tile_1.json"), &material));
+    EXPECT_EQ(material["albedo"].AsString(), std::string("Assets/Tile_albedo.bmp"));
+    EXPECT_EQ(material["normal"].AsString(), std::string("Assets/Tile_normal.bmp"));
+}
+
+TEST(Wave36Editing_SelectionPreviewReadsActualGeometryAndPixelsWithinTheAssetRoot)
+{
+    ScratchDir scratch("selection_preview");
+    const auto root = fs::canonical(scratch.Path());
+    const auto assets = root / "Assets";
+    fs::create_directory(assets);
+    const auto mesh = assets / "Tile.obj";
+    const auto image = assets / "Tile_albedo.bmp";
+    std::ofstream(mesh, std::ios::binary) << kBrowserTriangle;
+    WriteBrowserTexture(image);
+    const std::vector<std::string> files{PathToUtf8(mesh), PathToUtf8(image)};
+    const auto model = Browser::LoadSelectionPreview(assets, files.front(), files);
+    ASSERT_EQ(model.projected.size(), 3u);
+    EXPECT_TRUE(model.projected[0] != model.projected[1]);
+    for (const auto& corner : model.projected)
+        for (float axis : corner)
+            EXPECT_TRUE(axis >= 0.0f && axis <= 1.0f);
+    EXPECT_TRUE(model.material.Ready());
+    EXPECT_EQ(model.material.albedo, std::string("Assets/Tile_albedo.bmp"));
+    const auto texture = Browser::LoadSelectionPreview(assets, files.back(), files);
+    EXPECT_EQ(texture.bytes, fs::file_size(image));
+#if __has_include(<SparkAssetPipelineCore/AssetCooker.h>)
+    EXPECT_STR_CONTAINS(texture.description, "2 x 1 px");
+    ASSERT_EQ(texture.width, 40);
+    ASSERT_EQ(texture.height, 20);
+    ASSERT_EQ(texture.pixels.size(), static_cast<size_t>(texture.width * texture.height));
+    const std::array<unsigned char, 4> red{255, 0, 0, 255};
+    const std::array<unsigned char, 4> blue{0, 0, 255, 255};
+    EXPECT_TRUE(texture.pixels.front() == red);
+    EXPECT_TRUE(texture.pixels.back() == blue);
+
+    // The independent 2 x 1 red/green RGBA fixture from TestRHI210TextureDecode.
+    constexpr unsigned char png[] = {
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0xF4, 0x22, 0x7F, 0x8A, 0x00, 0x00, 0x00,
+        0x0E, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x04, 0x01, 0x10, 0xF8, 0x03,
+        0xFD, 0x4E, 0x95, 0xC1, 0x6F, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    };
+    const auto pngPath = assets / "Label.png";
+    std::ofstream(pngPath, std::ios::binary).write(reinterpret_cast<const char*>(png), sizeof(png));
+    const auto label = Browser::LoadSelectionPreview(assets, PathToUtf8(pngPath), files);
+    EXPECT_STR_CONTAINS(label.description, "2 x 1 px");
+    ASSERT_EQ(label.pixels.size(), 800u);
+    const std::array<unsigned char, 4> green{0, 255, 0, 255};
+    EXPECT_TRUE(label.pixels.front() == red);
+    EXPECT_TRUE(label.pixels.back() == green);
+    fs::resize_file(pngPath, 16);
+    EXPECT_TRUE(Browser::LoadSelectionPreview(assets, PathToUtf8(pngPath), files).pixels.empty());
+#else
+    EXPECT_TRUE(texture.pixels.empty());
+    EXPECT_STR_CONTAINS(texture.description, "unavailable");
+#endif
+    const auto outside = root / "Outside.obj";
+    fs::copy_file(mesh, outside);
+    const auto refused = Browser::LoadSelectionPreview(assets, PathToUtf8(outside), files);
+    EXPECT_TRUE(refused.projected.empty());
+    EXPECT_EQ(refused.bytes, 0u);
+    fs::resize_file(mesh, 0);
+    const auto empty = Browser::LoadSelectionPreview(assets, files.front(), files);
+    EXPECT_TRUE(empty.projected.empty());
+    EXPECT_FALSE(empty.material.Ready());
+}
+
 TEST(EditorSubsystemsReal_MaterialSave_AssetActivationLoadsUtf8Material)
 {
     ScratchDir scratch("material_activation");
@@ -813,6 +1251,8 @@ TEST(EditorSubsystemsReal_MaterialSave_DefaultWriterRoundTripKeepsAllTextureSlot
     const auto file = scratch.Path() / "Assets/Materials/DefaultSlots.spkmat";
     std::ifstream before(file);
     const std::string authored((std::istreambuf_iterator<char>(before)), std::istreambuf_iterator<char>());
+    // Release the source handle before asking Windows to atomically replace this file.
+    before.close();
     EXPECT_TRUE(authored.find("texture_slot Ambient Occlusion 4 none 1 1 0 0") != std::string::npos);
     SparkEditor::MaterialEditorPanel reader;
     reader.SetVisible(false);

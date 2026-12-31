@@ -13,8 +13,12 @@
 #include "../Core/EditorPanel.h"
 #include "../UndoRedo/UndoRedoManager.h"
 
+#include <memory>
+
 namespace SparkEditor
 {
+    class EditorDocument;
+    class UndoHistoryCheckpoints;
 
     /**
      * @brief Panel displaying the undo/redo command history
@@ -32,7 +36,10 @@ namespace SparkEditor
          */
         explicit UndoHistoryPanel(UndoRedoManager* undoRedoManager);
 
-        ~UndoHistoryPanel() override = default;
+        ~UndoHistoryPanel() override;
+
+        /// Bind the active scene. Detach before replacing the document World.
+        void SetDocument(EditorDocument* document);
 
         bool Initialize() override;
         void Update(float deltaTime) override;
@@ -44,8 +51,14 @@ namespace SparkEditor
       private:
         void RenderHistoryList();
         void RenderToolbar();
+        void RenderCheckpoints();
+        void RenderComparison();
 
         UndoRedoManager* m_undoRedoManager = nullptr;
+        std::unique_ptr<UndoHistoryCheckpoints> m_checkpoints;
+        char m_checkpointName[96]{};
+        size_t m_selectedCheckpoint = 0;
+        int m_sceneId = 0;
         bool m_autoScroll = true;
     };
 

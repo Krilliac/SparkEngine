@@ -6,6 +6,8 @@
 #include "ScriptEditorPanel.h"
 #include "../Core/EditorIcons.h"
 #include <imgui.h>
+#include "Utils/SaveFileDurability.h"
+#include <fstream>
 #include <iostream>
 #include <cstdio>
 #include "Utils/LogMacros.h"
@@ -70,18 +72,7 @@ namespace SparkEditor
     {
         ImGui::InputTextWithHint("##filter", "Filter modules...", m_scriptFilter, sizeof(m_scriptFilter));
 
-        if (ImGui::Button(ICON_FA_REFRESH " Recompile All"))
-        {
-            m_compileLog.push_back("Recompile triggered...");
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(ICON_FA_PLUS " New Script"))
-        {
-            m_compileLog.push_back("New script creation...");
-        }
-
-        ImGui::Separator();
-
+        Spark::Ui::SecondaryText("Use Hot Reload to monitor file-backed modules while playing.");
         if (m_modules.empty())
         {
             ImGui::TextDisabled("No script modules loaded.");
@@ -121,18 +112,81 @@ namespace SparkEditor
         }
     }
 
+    void ScriptEditorPanel::SyncPlayScripts(const std::filesystem::path& session)
+    {
+        namespace fs = std::filesystem;
+        if (m_session != session)
+        {
+            m_session = session;
+            m_controlPublished = false;
+            m_watchedFiles = m_recompileCount = m_errorCount = 0;
+            m_reloadStatus.clear();
+        }
+        if (session.empty() || Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(session))
+            return;
+        std::error_code ec;
+        const auto control = session / "Reload.enabled";
+        if (m_controlPublished != m_hotReloadEnabled)
+        {
+            if (m_hotReloadEnabled)
+            {
+                if (!Spark::SaveFileDurability::PublishFileAtomically(control, "on", ec))
+                {
+                    m_reloadStatus = "Cannot start monitoring: " + ec.message();
+                    return;
+                }
+                m_reloadStatus = "Waiting for game.";
+            }
+            else
+            {
+                fs::remove(control, ec);
+                if (ec)
+                {
+                    m_reloadStatus = "Cannot stop monitoring. Stop the game. " + ec.message();
+                    return;
+                }
+                m_reloadStatus.clear();
+            }
+            m_controlPublished = m_hotReloadEnabled;
+        }
+        const auto status = session / "Reload.status";
+        if (!m_hotReloadEnabled || !fs::is_regular_file(status, ec) || fs::file_size(status, ec) > 4096 ||
+            Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(status))
+            return;
+        std::ifstream stream(status, std::ios::binary);
+        int watched, reloaded, errors;
+        if (!(stream >> watched >> reloaded >> errors) || stream.get() != '\n')
+            return;
+        std::string message;
+        std::getline(stream, message, '\0');
+        if (reloaded != m_recompileCount || errors != m_errorCount)
+        {
+            if (m_compileLog.size() >= 100)
+                m_compileLog.erase(m_compileLog.begin());
+            m_compileLog.push_back(message);
+        }
+        m_watchedFiles = watched;
+        m_recompileCount = reloaded;
+        m_errorCount = errors;
+        m_reloadStatus = std::move(message);
+    }
+
     void ScriptEditorPanel::RenderHotReloadStatus()
     {
         ImGui::Checkbox("Enable Hot Reload", &m_hotReloadEnabled);
         ImGui::Separator();
-
-        Spark::Ui::KeyValue("Watched Files", "%d", m_watchedFiles);
-        Spark::Ui::KeyValue("Recompile Count", "%d", m_recompileCount);
-        Spark::Ui::KeyValue("Error Count", "%d", m_errorCount);
-
-        ImGui::Separator();
-        Spark::Ui::SecondaryText("Hot reload watches Assets/Scripts/ for .as file changes.");
-        Spark::Ui::SecondaryText("Modified scripts are automatically recompiled and reattached.");
+        ImGui::TextWrapped("F5 watches .as modules already compiled from Assets/Scripts. "
+                           "Save a watched file to reload it. New modules require a game restart.");
+        if (m_session.empty())
+            Spark::Ui::SecondaryText("Press F5 to start a project session.");
+        else if (m_controlPublished)
+        {
+            Spark::Ui::KeyValue("Watched files", "%d", m_watchedFiles);
+            Spark::Ui::KeyValue("Successful reloads", "%d", m_recompileCount);
+            Spark::Ui::KeyValue("Errors", "%d", m_errorCount);
+        }
+        if (!m_reloadStatus.empty())
+            ImGui::TextWrapped("%s", m_reloadStatus.c_str());
     }
 
     void ScriptEditorPanel::RenderHookListeners()

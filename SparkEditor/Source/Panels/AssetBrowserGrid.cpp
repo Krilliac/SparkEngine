@@ -4,6 +4,7 @@
  */
 #include "AssetBrowserPanel.h"
 #include "AssetBrowserPathUtils.h"
+#include "AssetBrowserPreview.h"
 #include "../AssetPipeline/EditorAssetDrag.h"
 #include "../Core/EditorIcons.h"
 #include "../Core/EditorFonts.h"
@@ -82,6 +83,41 @@ namespace SparkEditor
         return Spark::Ui::Col(Spark::Ui::Role::TextSecondary);
     }
 
+    static bool DrawAssetPreview(const AssetBrowserDetail::SelectionPreview& preview, ImVec2 pos, float side)
+    {
+        if (preview.pixels.empty() && preview.projected.empty())
+        {
+            return false;
+        }
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        if (!preview.pixels.empty())
+        {
+            const float scale = side / static_cast<float>(std::max(preview.width, preview.height));
+            pos.x += (side - preview.width * scale) * 0.5f;
+            pos.y += (side - preview.height * scale) * 0.5f;
+            for (int y = 0; y < preview.height; ++y)
+            {
+                for (int x = 0; x < preview.width; ++x)
+                {
+                    const auto& rgba = preview.pixels[y * preview.width + x];
+                    draw->AddRectFilled(ImVec2(pos.x + x * scale, pos.y + y * scale),
+                                        ImVec2(pos.x + (x + 1) * scale, pos.y + (y + 1) * scale),
+                                        IM_COL32(rgba[0], rgba[1], rgba[2], rgba[3]));
+                }
+            }
+        }
+        const auto point = [&](std::size_t index)
+        {
+            const auto& p = preview.projected[index];
+            return ImVec2(pos.x + p[0] * side, pos.y + p[1] * side);
+        };
+        for (std::size_t i = 0; i + 2 < preview.projected.size(); i += 3)
+        {
+            draw->AddTriangle(point(i), point(i + 1), point(i + 2), Spark::Ui::Col(Spark::Ui::Role::TextPrimary));
+        }
+        return true;
+    }
+
     void AssetBrowserPanel::Render()
     {
         if (!IsVisible())
@@ -107,6 +143,8 @@ namespace SparkEditor
                 if (ImGui::BeginPopup("ImportAssetPath"))
                 {
                     Spark::Ui::SubHeader("Enter file path to import");
+                    Spark::Ui::KeyValue("Destination", "%s", m_currentFolder.c_str());
+                    Spark::Ui::SecondaryText("You can also drop files from your desktop into the editor.");
                     if (ImGui::IsWindowAppearing())
                     {
                         ImGui::SetKeyboardFocusHere();
@@ -222,7 +260,12 @@ namespace SparkEditor
                 Spark::Ui::EndPanelToolbar();
             }
 
-            // Split view
+            // Limit the two scrolling panes so their children do not consume the details region.
+            const float detailsHeight =
+                std::min(ImGui::GetContentRegionAvail().y * 0.45f,
+                         ImGui::GetTextLineHeightWithSpacing() * (m_selectedAsset.empty() ? 1.5f : 5.0f) +
+                             ImGui::GetStyle().WindowPadding.y * 2.0f);
+            ImGui::BeginChild("AssetBrowserBody", ImVec2(0.0f, -detailsHeight));
             if (ImGui::BeginTable("AssetBrowserTable", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV))
             {
                 ImGui::TableSetupColumn("Folders", ImGuiTableColumnFlags_WidthFixed, Spark::Ui::Px(200.0f));
@@ -240,6 +283,7 @@ namespace SparkEditor
 
                 ImGui::EndTable();
             }
+            ImGui::EndChild();
 
             ImGui::Separator();
             RenderAssetDetails();
@@ -383,11 +427,15 @@ namespace SparkEditor
                 drawList->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), borderColor, radius, 0,
                                   isSelected ? 2.0f * Spark::Ui::Scale() : 1.0f);
 
-                // Large icon centered in thumbnail
-                ImVec2 iconTextSize = ImGui::CalcTextSize(fileIcon);
-                ImVec2 iconRenderPos(pos.x + (size.x - iconTextSize.x) * 0.5f,
-                                     pos.y + (size.y - iconTextSize.y) * 0.5f - Spark::Ui::Px(4.0f));
-                drawList->AddText(iconRenderPos, iconColor, fileIcon);
+                const float inset = Spark::Ui::Px(4.0f);
+                if (!isSelected || m_preview.path != asset ||
+                    !DrawAssetPreview(m_preview, ImVec2(pos.x + inset, pos.y + inset), thumbnail - 2 * inset))
+                {
+                    const ImVec2 iconSize = ImGui::CalcTextSize(fileIcon);
+                    const ImVec2 center(pos.x + (size.x - iconSize.x) * 0.5f,
+                                        pos.y + (size.y - iconSize.y) * 0.5f - inset);
+                    drawList->AddText(center, iconColor, fileIcon);
+                }
 
                 // Click handling
                 ImGui::SetCursorScreenPos(pos);
@@ -467,6 +515,12 @@ namespace SparkEditor
                 itemIndex++;
             }
             ImGui::EndTable();
+            if (itemIndex == 0 && m_searchBuffer[0] == '\0' && query.typeMask == 0)
+            {
+                Spark::Ui::EmptyState(
+                    ICON_FA_DOWNLOAD, "Drop files into the editor",
+                    "Choose a folder on the left, then drop your model and its texture maps together.");
+            }
             if (itemIndex == 0 && (m_searchBuffer[0] != '\0' || query.typeMask != 0) &&
                 Spark::Ui::EmptyState(ICON_FA_SEARCH, "No matching assets",
                                       "Try another filename, type or health filter.", "Clear filter"))
@@ -489,35 +543,64 @@ namespace SparkEditor
 
     void AssetBrowserPanel::RenderAssetDetails()
     {
-        // Four text rows tall, so the details never clip at larger fonts or UI scales.
-        ImGui::BeginChild("AssetDetails", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 4.0f +
-                                                           ImGui::GetStyle().WindowPadding.y * 2.0f));
-
-        if (!m_selectedAsset.empty())
+        namespace Ui = Spark::Ui;
+        ImGui::BeginChild("AssetDetails");
+        if (m_selectedAsset.empty())
         {
-            Spark::Ui::KeyValue("Selected", "%s", PathToUtf8(PathFromUtf8(m_selectedAsset).filename()).c_str());
-            Spark::Ui::TruncatedText(m_selectedAsset, 0.0f, Spark::Ui::Role::TextSecondary, nullptr,
-                                     Spark::Ui::EllipsisPosition::Middle);
+            Ui::SecondaryText("Select a file to preview it, or drop files into the editor to import.");
+            ImGui::EndChild();
+            return;
+        }
+        if (m_preview.path != m_selectedAsset && HasValidProjectRoot())
+        {
+            m_preview =
+                AssetBrowserDetail::LoadSelectionPreview(PathFromUtf8(m_projectPath), m_selectedAsset, m_assets);
+        }
 
-            try
+        const float side = ImGui::GetTextLineHeightWithSpacing() * 4.0f;
+        if (ImGui::GetContentRegionAvail().x > side + Ui::Em(10.0f) &&
+            DrawAssetPreview(m_preview, ImGui::GetCursorScreenPos(), side))
+        {
+            ImGui::Dummy(ImVec2(side, side));
+            ImGui::SameLine();
+        }
+        ImGui::BeginGroup();
+        const auto selected = PathFromUtf8(m_selectedAsset);
+        const auto relative = PathToUtf8(selected.lexically_relative(PathFromUtf8(m_projectPath)));
+        Ui::TruncatedText("Assets/" + relative, 0.0f, Ui::Role::TextPrimary, nullptr, Ui::EllipsisPosition::Middle);
+        Ui::TruncatedText(m_preview.description, 0.0f, Ui::Role::TextSecondary);
+        if (m_preview.bytes)
+        {
+            Ui::SecondaryText("%ju bytes", m_preview.bytes);
+        }
+        const auto& material = m_preview.material;
+        if (material.Ready())
+        {
+            if (Ui::SecondaryButton("Create material"))
             {
-                const std::filesystem::path selectedPath = PathFromUtf8(m_selectedAsset);
-                if (std::filesystem::exists(selectedPath))
+                CreateMaterialForAsset(m_selectedAsset);
+            }
+            else if (ImGui::IsItemHovered())
+            {
+                ImGui::BeginTooltip();
+                Ui::SecondaryText("New PBR material in the current folder");
+                Ui::KeyValue("Albedo", "%s", material.albedo.c_str());
+                if (!material.normal.empty())
                 {
-                    auto fileSize = std::filesystem::file_size(selectedPath);
-                    Spark::Ui::KeyValue("Size", "%ju bytes", static_cast<uintmax_t>(fileSize));
+                    Ui::KeyValue("Normal", "%s", material.normal.c_str());
                 }
-            }
-            catch (const std::exception&)
-            {
-                Spark::Ui::StatusText(Spark::Ui::Status::Error, "Error reading file info");
+                if (!material.roughness.empty())
+                {
+                    Ui::KeyValue("Roughness", "%s", material.roughness.c_str());
+                }
+                ImGui::EndTooltip();
             }
         }
-        else
+        else if (!material.problem.empty())
         {
-            Spark::Ui::SecondaryText("No asset selected");
+            Ui::TruncatedText(material.problem, 0.0f, Ui::Role::TextSecondary);
         }
-
+        ImGui::EndGroup();
         ImGui::EndChild();
     }
 

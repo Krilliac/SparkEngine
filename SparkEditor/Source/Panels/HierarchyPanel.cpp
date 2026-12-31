@@ -440,7 +440,7 @@ namespace SparkEditor
                 }
             }
             // F2 to rename
-            if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && m_selectedObjects.size() == 1)
+            if (!ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F2, false) && m_selectedObjects.size() == 1)
             {
                 m_renamingObject = m_selectedObjects[0];
                 SceneObject* obj = m_scene->FindObject(m_renamingObject);
@@ -666,7 +666,7 @@ namespace SparkEditor
             {
                 m_selectionSink->DeleteSelectedDocumentEntity();
             }
-            else if (ImGui::IsKeyPressed(ImGuiKey_F2, false))
+            else if (!ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F2, false))
             {
                 BeginWorldEntityRename(selected);
             }

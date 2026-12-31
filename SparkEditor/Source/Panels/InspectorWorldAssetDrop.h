@@ -19,9 +19,11 @@
 #include "InspectorPendingWorldEdit.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace SparkEditor
 {
@@ -54,4 +56,29 @@ namespace SparkEditor
                                         std::string_view fieldName, const std::string& reference,
                                         const std::function<std::string()>& snapshot,
                                         const InspectorPendingWorldEdit::CommitFn& commit);
+
+    /// One missing MeshRenderer slot. Owns its strings, never retains an ECS component pointer.
+    struct MissingWorldAsset
+    {
+        ::EntityID entity = entt::null;
+        std::string field;
+        std::string reference;
+        EditorAssetKind kind = EditorAssetKind::Mesh;
+        const ::World* document = nullptr; ///< Identity only, never dereferenced.
+        std::filesystem::path projectRoot;
+    };
+
+    /// @brief Scan the active World on the editor thread, checking each distinct typed Assets/ path once.
+    /// Empty slots and built-in primitives are ignored. A missing file produces one result per affected field.
+    /// @param complete If supplied, reports whether all project references could be safely checked.
+    [[nodiscard]] std::vector<MissingWorldAsset> FindMissingWorldAssets(::World& world,
+                                                                        const std::filesystem::path& projectRoot,
+                                                                        bool* complete = nullptr);
+
+    /// @brief Revalidate a scan result and a same-kind replacement before recording one undoable assignment.
+    /// Reject stale results, changed projects, unsafe paths, and replacements that are not regular files.
+    AssetDropResult RelinkWorldAsset(::World& world, const std::filesystem::path& projectRoot,
+                                     const MissingWorldAsset& missing, const std::string& replacement,
+                                     const std::function<std::string()>& snapshot,
+                                     const InspectorPendingWorldEdit::CommitFn& commit);
 } // namespace SparkEditor

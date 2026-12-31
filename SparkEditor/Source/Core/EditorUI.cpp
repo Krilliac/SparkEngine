@@ -32,6 +32,7 @@
 #include "../Panels/AssetBrowserPanel.h"
 #include "../Panels/GameViewPanel.h"
 #include "../Panels/PlayControlPanel.h"
+#include "../Panels/ScriptEditorPanel.h"
 #include "Utils/SaveFileDurability.h"
 #include "../Panels/WeaponEditorPanel.h"
 #include "../Panels/FPSToolsPanel.h"
@@ -251,6 +252,20 @@ namespace SparkEditor
 
             // Wire project-opened / project-closed callbacks into panels
             WireCallbacks();
+            if (!config.testMode && !m_preferences.lastLayout.empty())
+            {
+                if (!LoadLayout(m_preferences.lastLayout))
+                    console.LogWarning("Could not restore layout " + m_preferences.lastLayout + ". Using default panels.");
+            }
+            else if (!config.testMode && !m_preferences.workspacePreset.empty())
+            {
+                for (const auto& preset : kWorkspacePresets)
+                    if (m_preferences.workspacePreset == preset.name)
+                    {
+                        SelectWorkspace(preset, true);
+                        break;
+                    }
+            }
 
             // Honour --project before deciding whether the browser is needed.
             // This value was previously parsed and then ignored.
@@ -766,6 +781,51 @@ namespace SparkEditor
     {
         ImGuiIO& io = ImGui::GetIO();
 
+        if (io.KeyCtrl && io.KeyShift && !io.KeyAlt && !io.KeySuper)
+        {
+            if (io.WantTextInput || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
+                (m_commandPalette && m_commandPalette->IsOpen()))
+                return;
+            for (int key = 1; key <= 12; ++key)
+            {
+                if (!ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_F1 + key - 1), false))
+                    continue;
+                const auto action = FindEditorShortcut(m_preferences, key);
+                if (!action)
+                    return;
+                switch (*action)
+                {
+                case EditorShortcut::Play:
+                    PlayProject();
+                    break;
+                case EditorShortcut::Stop:
+                    StopProject();
+                    break;
+                case EditorShortcut::PlayControl:
+                    SetPanelVisible("PlayControl", true);
+                    break;
+                case EditorShortcut::SaveScene:
+                    SaveScene();
+                    break;
+                case EditorShortcut::Appearance:
+                    OpenAppearanceWindow();
+                    break;
+                case EditorShortcut::UndoHistory:
+                    SetPanelVisible("UndoHistory", true);
+                    break;
+                case EditorShortcut::AssetBrowser:
+                    SetPanelVisible("AssetBrowser", true);
+                    break;
+                case EditorShortcut::FirstPlayableScene:
+                    StartFirstPlayGuide();
+                    break;
+                case EditorShortcut::Count:
+                    break;
+                }
+                return;
+            }
+        }
+
         if (ImGui::IsKeyPressed(ImGuiKey_F5, false) && !io.WantTextInput)
         {
             if (io.KeyShift)
@@ -919,6 +979,7 @@ namespace SparkEditor
         m_notificationManager->Render(toastAreaMin.x, toastAreaMin.y, toastAreaSize.x, toastAreaSize.y);
         RenderNotificationHistory();
         RenderAppearanceWindow();
+        RenderDroppedAssets();
         RenderModalDialogs();
         RenderRecoveryModal();
 
@@ -1625,6 +1686,98 @@ namespace SparkEditor
         ImGui::EndPopup();
     }
 
+    void EditorUI::QueueDroppedAsset(const std::filesystem::path& path)
+    {
+        if (!m_projectManager || !m_projectManager->HasOpenProject())
+        {
+            ShowNotification("Open a project before importing assets.", "warning", 4.f);
+            return;
+        }
+        if (m_pendingDrops.size() >= 64)
+        {
+            ShowNotification("Only the first 64 files were queued. Drop the rest separately.", "warning", 5.f);
+            return;
+        }
+        try
+        {
+            if (m_pendingDrops.empty())
+            {
+                m_dropProject = ProjectManager::GetActiveProjectPath();
+                m_dropFolder.clear();
+                m_dropPopupRequested = true;
+            }
+            m_pendingDrops.push_back(PathToUtf8(path));
+        }
+        catch (const std::exception&)
+        {
+            ShowNotification("Could not read a dropped filename.", "error", 5.f);
+        }
+    }
+
+    void EditorUI::RenderDroppedAssets()
+    {
+        if (m_pendingDrops.empty())
+            return;
+        const auto it = m_panels.find("AssetBrowser");
+        auto* browser = it == m_panels.end() ? nullptr : dynamic_cast<AssetBrowserPanel*>(it->second.get());
+        const bool available = browser && m_dropProject == ProjectManager::GetActiveProjectPath() &&
+                               !browser->GetProjectPath().empty() && !browser->GetCurrentFolder().empty();
+        const char* title = "Import assets";
+        if (m_dropPopupRequested)
+        {
+            if (!available)
+            {
+                ShowNotification("Choose an asset folder in the open project and drop the files again.", "warning",
+                                 5.f);
+                m_pendingDrops.clear();
+                return;
+            }
+            if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+                return;
+            m_dropFolder = browser->GetCurrentFolder();
+            SetPanelVisible("AssetBrowser", true);
+            ImGui::OpenPopup(title);
+            m_dropPopupRequested = false;
+        }
+        if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            if (!ImGui::IsPopupOpen(title))
+                m_pendingDrops.clear();
+            return;
+        }
+        const bool unchanged = available && browser->GetCurrentFolder() == m_dropFolder;
+        const float width = std::min(34.f * ImGui::GetFontSize(), 0.8f * ImGui::GetIO().DisplaySize.x);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+        ImGui::Text("Copy %zu file(s) into", m_pendingDrops.size());
+        ImGui::TextUnformatted(m_dropFolder.c_str());
+        ImGui::PopTextWrapPos();
+        if (ImGui::BeginChild("Files", ImVec2(width, 7.f * ImGui::GetTextLineHeightWithSpacing()),
+                              ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar))
+        {
+            for (const auto& path : m_pendingDrops)
+                ImGui::TextUnformatted(path.c_str());
+        }
+        ImGui::EndChild();
+        if (!unchanged)
+            ImGui::TextUnformatted("Destination changed. Cancel and drop the files again.");
+        ImGui::BeginDisabled(!unchanged);
+        const bool importNow = ImGui::Button("Import");
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        const bool cancelled = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        if (cancelled || (importNow && unchanged))
+        {
+            if (!cancelled && importNow && unchanged)
+            {
+                const bool ok = browser->ImportDroppedFiles(m_pendingDrops);
+                ShowNotification(browser->GetLastOperationMessage(), ok ? "success" : "warning", 6.f);
+            }
+            m_pendingDrops.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
     bool EditorUI::NeedsPreviewCamera() const
     {
         if (!m_projectManager || !m_projectManager->HasOpenProject() || !GetWorld())
@@ -1734,8 +1887,9 @@ namespace SparkEditor
                     RequestOpenScenePath(preview);
                 else
                 {
-                    ShowNotification("No preview scene is installed for this project. Choose Platformer Kit to follow the guide.",
-                                     "warning", 7.f);
+                    ShowNotification(
+                        "No preview scene is installed for this project. Choose Platformer Kit to follow the guide.",
+                        "warning", 7.f);
                     ShowNewProjectDialog();
                 }
             }
@@ -2004,6 +2158,7 @@ namespace SparkEditor
     {
         m_preferences = std::move(prefs);
         m_persistPreferences = persist;
+        Spark::Ui::SetStatusCues(m_preferences.statusLabels, m_preferences.statusPatterns);
     }
 
     void EditorUI::FollowSystemAppearance()
@@ -2157,6 +2312,7 @@ namespace SparkEditor
 
             // The toolbar Layout dropdown shows the layout last saved or loaded.
             m_workspacePreset = nullptr;
+            m_preferences.workspacePreset.clear();
             m_preferences.lastLayout = layoutName;
             SavePreferences();
             return true;
@@ -2204,8 +2360,12 @@ namespace SparkEditor
             m_workspacePreset = nullptr;
             m_defaultDockLayoutResetRequested = false;
 
-            m_preferences.lastLayout = layoutName;
-            SavePreferences();
+            if (m_preferences.lastLayout != layoutName || !m_preferences.workspacePreset.empty())
+            {
+                m_preferences.workspacePreset.clear();
+                m_preferences.lastLayout = layoutName;
+                SavePreferences();
+            }
 
             return true;
         }
@@ -2229,8 +2389,9 @@ namespace SparkEditor
         // initialization itself preserves any saved ImGui dock tree.
         m_defaultDockLayoutResetRequested = true;
 
-        if (!m_preferences.lastLayout.empty())
+        if (!m_preferences.lastLayout.empty() || !m_preferences.workspacePreset.empty())
         {
+            m_preferences.workspacePreset.clear();
             m_preferences.lastLayout.clear();
             SavePreferences();
         }
@@ -3263,6 +3424,9 @@ namespace SparkEditor
     {
         if (m_playSnapshot.empty())
             return;
+        if (auto it = m_panels.find("ScriptEditor"); it != m_panels.end())
+            if (auto* scripts = dynamic_cast<ScriptEditorPanel*>(it->second.get()))
+                scripts->SyncPlayScripts({});
         if (auto* controls = ProjectControls(); controls && controls->ProjectStopUnconfirmed())
         {
             // The OS handle was closed without a confirmed exit. Leave the last published
@@ -3278,6 +3442,10 @@ namespace SparkEditor
         {
             std::error_code ec;
             std::filesystem::remove(file, ec);
+            if (!ec)
+                std::filesystem::remove(file.parent_path() / "Reload.enabled", ec);
+            if (!ec)
+                std::filesystem::remove(file.parent_path() / "Reload.status", ec);
             if (!ec)
                 std::filesystem::remove(file.parent_path(), ec); // Only our empty session directory.
             if (ec)
@@ -3389,6 +3557,9 @@ namespace SparkEditor
         if (Spark::Editor::CommandHistory::GetInstance().IsTransientSessionActive())
             return;
         std::string error;
+        if (auto it = m_panels.find("ScriptEditor"); it != m_panels.end())
+            if (auto* scripts = dynamic_cast<ScriptEditorPanel*>(it->second.get()))
+                scripts->SyncPlayScripts(PathFromUtf8(m_playSnapshot).parent_path());
         // Command changes wake the publisher. The slower fallback also picks
         // up direct panel edits that bypass history without copying idle worlds at 4 Hz.
         if (!m_playDirty && now < m_nextPlayHeartbeat)
@@ -3428,6 +3599,9 @@ namespace SparkEditor
 
         // Install the new document. The previous World is freed here, after the
         // history that could reference it has already been cleared.
+        if (auto it = m_panels.find("UndoHistory"); it != m_panels.end())
+            if (auto* history = dynamic_cast<UndoHistoryPanel*>(it->second.get()))
+                history->SetDocument(nullptr);
         m_document.ReplaceWorld(std::move(newWorld));
         ResetRecoveryCaptureTracking();
 
@@ -3473,6 +3647,9 @@ namespace SparkEditor
 
     void EditorUI::RewirePanelsToWorld()
     {
+        if (auto it = m_panels.find("UndoHistory"); it != m_panels.end())
+            if (auto* history = dynamic_cast<UndoHistoryPanel*>(it->second.get()))
+                history->SetDocument(&m_document);
         auto& console = Spark::SimpleConsole::GetInstance();
 
         // SceneView caches a raw ::World* — re-point it at the current
@@ -3971,7 +4148,7 @@ namespace SparkEditor
         }
 
         // Ctrl+F: Search Panel
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F))
+        if (io.KeyCtrl && !m_appearanceWindow.OwnsSearch() && ImGui::IsKeyPressed(ImGuiKey_F))
         {
             SetPanelVisible("Search", true);
         }

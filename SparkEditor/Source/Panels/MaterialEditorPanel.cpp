@@ -135,6 +135,12 @@ namespace SparkEditor
 
     void MaterialEditorPanel::Update(float deltaTime)
     {
+        m_reloadDelay -= deltaTime;
+        if (m_reloadDelay <= 0.0f)
+        {
+            m_reloadDelay = 0.75f;
+            RefreshSelectedMaterial();
+        }
         if (m_previewRotate)
         {
             m_previewTime += deltaTime;

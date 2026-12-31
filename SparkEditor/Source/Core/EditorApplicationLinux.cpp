@@ -224,6 +224,15 @@ namespace SparkEditor
 
             switch (event.type)
             {
+            case SDL_DROPFILE:
+            case SDL_DROPTEXT:
+            {
+                std::unique_ptr<char, decltype(&SDL_free)> path(event.drop.file, SDL_free);
+                if (event.type == SDL_DROPFILE && path && m_ui &&
+                    (!event.drop.windowID || event.drop.windowID == SDL_GetWindowID(m_window)))
+                    m_ui->QueueDroppedAsset(std::filesystem::path(path.get()));
+                break;
+            }
             case SDL_QUIT:
                 if (OnShutdownRequested())
                     return false;

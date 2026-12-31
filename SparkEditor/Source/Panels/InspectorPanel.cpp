@@ -53,6 +53,9 @@ namespace SparkEditor
         m_pendingWorldEdit.Discard();
         m_resetEntity = entt::null;
         m_worldRenderedEntity = entt::null;
+        m_missingAssets.clear();
+        m_assetScanProject.clear();
+        m_relinkMessage.clear();
         m_showWorldAddComponentMenu = false;
         m_showAddComponentMenu = false;
         m_inspectedObjectID = INVALID_OBJECT_ID;
@@ -118,6 +121,10 @@ namespace SparkEditor
             // live World and a valid selected entity (published by
             // HierarchyPanel, Unit C2).
             ::World* ecsWorld = m_editorUI ? m_editorUI->GetWorld() : nullptr;
+            if (ecsWorld)
+            {
+                RenderMissingWorldAssets(*ecsWorld);
+            }
             ::EntityID ecsSelected = m_editorUI ? m_editorUI->GetSelectedEntity() : entt::null;
             if (ecsWorld && ecsSelected != entt::null && ecsWorld->GetRegistry().valid(ecsSelected))
             {

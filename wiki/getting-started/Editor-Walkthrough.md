@@ -24,6 +24,47 @@ or read the keyboard-shortcut sheet. Clear **Show at startup** to stop it
 appearing; **Help > Welcome...** (or **View > Start Page**) brings it back, and
 Esc closes it.
 
+### Set up a workspace
+
+Choose **Beginner** in the workspace menu for the scene, hierarchy, inspector
+and files. **Advanced** adds profiling, history, console and game panels.
+Rearrange tabs and use **Save Layout As...** to name your own arrangement.
+The editor restores the last selected preset or named layout at startup.
+
+In **Appearance**, use **Ctrl+F** to search settings. Try **Show status labels**
+or **Show status patterns** to distinguish status without relying on color.
+You can also assign an additional **Ctrl+Shift+F1** through **Ctrl+Shift+F12**
+binding to any of eight actions. A key already in use identifies its owner.
+Clear the old assignment before reusing the key.
+
+### Compare a scene edit
+
+1. Open **Undo History**, enter a name such as `Before moving pickups` and choose **Capture**.
+2. Move a coin in the Inspector, then select your checkpoint and choose **Compare**.
+3. Review the changed fields. **Restore** applies the saved state as an undoable edit.
+
+Checkpoints live in memory for the current scene, up to 16 entries and 64 MiB.
+Use **Save Scene** to keep work between sessions.
+
+### Bring in files and fix broken links
+
+Drop a model and its companion files onto the editor. Check the destination
+and filenames before confirming. Use an empty folder for linked sets such
+as a glTF and its external buffer. Spark does not rewrite internal file references.
+For a first material, try `Rock.obj`, `Rock_albedo.png`, `Rock_normal.png`
+and `Rock_roughness.png`. Select the model and use **Create material**.
+To repair a missing project mesh or material, use **Find missing assets**
+in the Inspector, drag a replacement of the same type onto the row and
+undo the change if necessary.
+
+Changes to the selected asset or the current folder refresh the Asset Browser.
+The Material Editor reloads valid external changes to the selected clean
+`.spkmat` file. If you have unsaved changes, duplicate the material before
+reopening it. To monitor scripts during F5 play, enable **Hot Reload** in
+the Script Editor. Only file-backed AngelScript modules the game already
+compiled from `Assets/Scripts` are watched. Check **Output** after a failed
+compile. Save a corrected file to try again.
+
 ### The Status Bar and Notifications
 
 The bar along the bottom of the window shows the editor mode (EDIT, or PREVIEW

@@ -146,6 +146,7 @@ namespace SparkEditor
             SPARK_LOG_ERROR(Spark::LogCategory::Editor, "Material Editor: invalid material '%s'", materialPath.c_str());
             return;
         }
+        material.diskStamp = std::filesystem::last_write_time(path, error);
         material.projectAssetsRoot = m_textureRoot;
         m_materials.push_back(std::move(material));
         m_selectedMaterialIndex = static_cast<int>(m_materials.size()) - 1;
@@ -153,6 +154,54 @@ namespace SparkEditor
         m_searchFilter[0] = '\0';
         SetVisible(true);
         NotifyStateChange();
+    }
+
+    bool MaterialEditorPanel::RefreshSelectedMaterial()
+    {
+        auto* current = GetSelectedMaterial();
+        if (!current || current->isBuiltIn || current->pendingFirstSave || current->filePath.empty() ||
+            current->projectAssetsRoot != m_textureRoot)
+            return false;
+        const auto path = Spark::FileUtils::PathFromUtf8(current->filePath);
+        std::error_code error;
+        const auto stamp = std::filesystem::last_write_time(path, error);
+        if (!error && stamp == current->diskStamp)
+            return false;
+        if (current->isModified)
+        {
+            m_materialError = "File changed outside Spark. Duplicate your edits before reopening the file.";
+            return false;
+        }
+        if (error || Spark::SaveFileDurability::PathContainsLinkOrReparseEscape(path) ||
+            !std::filesystem::is_regular_file(path, error))
+        {
+            m_materialError = "Cannot read the material. Restore the file to resume updates.";
+            return false;
+        }
+        const auto size = std::filesystem::file_size(path, error);
+        if (error || size == 0 || size > kMaxMaterialTextBytes)
+        {
+            m_materialError = "Material is empty or too large. Keeping the last valid preview.";
+            return false;
+        }
+        MaterialDefinition next;
+        next.filePath = current->filePath;
+        std::ifstream stream(path, std::ios::binary);
+        std::string text(static_cast<std::size_t>(size), '\0');
+        if (!stream.read(text.data(), static_cast<std::streamsize>(size)) ||
+            stream.peek() != std::char_traits<char>::eof() || !ParseMaterialText(text, next) ||
+            std::filesystem::last_write_time(path, error) != stamp || error)
+        {
+            m_materialError = "Material is invalid or still being written. Keeping the last valid preview.";
+            return false;
+        }
+        next.diskStamp = stamp;
+        next.projectAssetsRoot = m_textureRoot;
+        *current = std::move(next);
+        m_textureHealth.clear();
+        m_materialError.clear();
+        NotifyStateChange();
+        return true;
     }
 
     bool MaterialEditorPanel::CreateMaterial(const std::string& name, const std::string& shaderPath)
@@ -283,6 +332,16 @@ namespace SparkEditor
             return false;
         }
 
+        if (!selected->pendingFirstSave)
+        {
+            std::error_code check;
+            if (std::filesystem::last_write_time(materialPath, check) != selected->diskStamp || check)
+            {
+                m_materialError = "File changed outside Spark. Duplicate your edits before reopening the file.";
+                return false;
+            }
+        }
+
         if (selected->pendingFirstSave)
         {
             if (!PublishNewMaterial(materialPath, serialized))
@@ -303,6 +362,8 @@ namespace SparkEditor
         }
 
         m_materialError.clear();
+        std::error_code stampError;
+        selected->diskStamp = std::filesystem::last_write_time(materialPath, stampError);
         selected->isModified = false;
         SetModified(HasUnsavedChanges());
         std::cout << "Material Editor: saved material '" << selected->name << "' to '" << selected->filePath << "'\n";

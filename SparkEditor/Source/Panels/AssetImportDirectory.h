@@ -5,6 +5,7 @@
 
 #include "AssetBrowserPathUtils.h"
 #include "Engine/Modding/HeldHandles.h"
+#include "Utils/ScopeGuard.h"
 #include <array>
 #include <fstream>
 #include <optional>
@@ -15,6 +16,7 @@
 #else
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/stat.h>
 #endif
 
 namespace SparkEditor::AssetBrowserDetail
@@ -96,8 +98,22 @@ namespace SparkEditor::AssetBrowserDetail
             {
                 return false;
             }
-            std::ifstream input(source, std::ios::binary);
-            if (!input)
+            std::ifstream input(source, std::ios::binary | std::ios::ate);
+            const std::streamoff length = input.tellg();
+            if (length < 0 || !input.seekg(0, std::ios::beg))
+            {
+                return false;
+            }
+            // Some filebuf implementations report a short read as ordinary EOF.
+            return WriteNew(input, leaf, static_cast<std::uintmax_t>(length));
+        }
+
+        /// Create a new leaf from a borrowed stream, including editor-generated material JSON.
+        /// Both generated and copied assets use the same pinned directory and exclusive create.
+        [[nodiscard]] bool WriteNew(std::istream& input, const fs::path& leaf,
+                                    std::optional<std::uintmax_t> expectedBytes = std::nullopt) const
+        {
+            if (!input || !IsOpen() || leaf.has_parent_path() || !SafeRelativeAssetPath(PathToUtf8(leaf)))
             {
                 return false;
             }
@@ -107,6 +123,13 @@ namespace SparkEditor::AssetBrowserDetail
             {
                 return false;
             }
+            // Discard through the original handle. Never resolve the destination again on failure.
+            auto rollback = Spark::MakeScopeExit(
+                [&]() noexcept
+                {
+                    FILE_DISPOSITION_INFO discard{TRUE};
+                    ::SetFileInformationByHandle(output.Get(), FileDispositionInfo, &discard, sizeof(discard));
+                });
 #else
             const Spark::HeldHandles::ScopedFd output(
                 ::openat(m_directory->Get(), leaf.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666));
@@ -114,12 +137,44 @@ namespace SparkEditor::AssetBrowserDetail
             {
                 return false;
             }
+            // POSIX does not pin the directory entry. Use the pinned parent and only discard
+            // the leaf if it still identifies this descriptor, never a replacement or symlink.
+            auto rollback = Spark::MakeScopeExit(
+                [&]() noexcept
+                {
+                    struct stat opened{}, current{};
+                    if (::fstat(output.Get(), &opened) == 0 &&
+                        ::fstatat(m_directory->Get(), leaf.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0 &&
+                        current.st_dev == opened.st_dev && current.st_ino == opened.st_ino)
+                    {
+                        ::unlinkat(m_directory->Get(), leaf.c_str(), 0);
+                    }
+                });
 #endif
             std::array<char, 64 * 1024> buffer;
             while (input)
             {
-                input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                try
+                {
+                    input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                }
+                catch (...)
+                {
+                    // A borrowed stream may throw on a normal final short read too.
+                    if (!input.eof() || input.bad())
+                    {
+                        return false;
+                    }
+                }
                 const auto count = static_cast<size_t>(input.gcount());
+                if (input.bad() || (expectedBytes && count > *expectedBytes))
+                {
+                    return false;
+                }
+                if (expectedBytes)
+                {
+                    *expectedBytes -= count;
+                }
                 size_t offset = 0;
                 while (offset < count)
                 {
@@ -145,7 +200,21 @@ namespace SparkEditor::AssetBrowserDetail
                     offset += static_cast<size_t>(written);
                 }
             }
-            return input.eof() && !input.bad();
+            if (!input.eof() || input.bad() || expectedBytes.value_or(0) != 0)
+            {
+                return false;
+            }
+            // Surface delayed write errors (e.g. a full volume) before releasing rollback.
+#ifdef _WIN32
+            if (!::FlushFileBuffers(output.Get()))
+#else
+            if (::fsync(output.Get()) != 0)
+#endif
+            {
+                return false;
+            }
+            rollback.Dismiss();
+            return true;
         }
 
       private:
@@ -169,8 +238,8 @@ namespace SparkEditor::AssetBrowserDetail
             IO_STATUS_BLOCK status{};
             HANDLE file = INVALID_HANDLE_VALUE;
             const auto result =
-                create(&file, GENERIC_WRITE | SYNCHRONIZE, &attributes, &status, nullptr, FILE_ATTRIBUTE_NORMAL,
-                       FILE_SHARE_READ, FILE_CREATE,
+                create(&file, GENERIC_WRITE | DELETE | SYNCHRONIZE, &attributes, &status, nullptr,
+                       FILE_ATTRIBUTE_NORMAL, 0, FILE_CREATE,
                        FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
             return result >= 0 ? file : INVALID_HANDLE_VALUE;
         }

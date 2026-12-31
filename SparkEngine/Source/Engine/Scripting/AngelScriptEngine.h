@@ -661,6 +661,14 @@ class AngelScriptEngine
      */
     std::string GetModuleFilePath(const std::string& moduleName) const;
 
+    /// Snapshot because a successful reload can replace module entries.
+    std::unordered_map<std::string, std::string> FileModulesForPlay() const
+    {
+        auto files = m_moduleFilePaths;
+        std::erase_if(files, [this](const auto& entry) { return !m_modules.contains(entry.first); });
+        return files;
+    }
+
     /**
      * @brief Get all entity IDs that have scripts attached from a given module
      * @param moduleName Module name

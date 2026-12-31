@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <vector>
 #include <string>
 #include <memory>
@@ -187,6 +188,7 @@ namespace SparkEditor
         void SetPluginManager(EditorPluginManager* pluginManager) { m_pluginManager = pluginManager; }
 
         // Project operations (triggered from menu bar)
+        void QueueDroppedAsset(const std::filesystem::path& path);
         void ShowNewProjectDialog();
         void ShowOpenProjectDialog();
         void ShowProjectBrowser();
@@ -571,6 +573,7 @@ namespace SparkEditor
         void RenderToolbarSnapControls();
         void RenderToolbarRightCluster();
         void RenderToolbarLayoutMenu();
+        void SelectWorkspace(const WorkspacePreset& preset, bool startup);
         ImGuiID ResolvePreferredDockNode(const std::string& panelKey, PanelCategory category) const;
         void RenderStatusBar();
         void RenderStatusBarMetrics();
@@ -578,6 +581,11 @@ namespace SparkEditor
         void RenderStartPage();
         void StartFirstPlayGuide();
         void RenderFirstPlayGuide();
+        void RenderDroppedAssets();
+        std::vector<std::string> m_pendingDrops;
+        std::string m_dropProject;
+        std::string m_dropFolder;
+        bool m_dropPopupRequested = false;
         uint64_t m_guideSequence = 0;
         ::EntityID m_guideSelection = entt::null;
         float m_guidePositionX = 0.f;

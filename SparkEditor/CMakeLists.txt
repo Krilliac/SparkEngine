@@ -276,6 +276,10 @@ if(MSVC)
     set_property(TARGET SparkEditor PROPERTY VS_GLOBAL_WindowsTargetPlatformVersion "10.0")
 endif()
 
+if(TARGET SparkAssetPipelineCore)
+    target_link_libraries(SparkEditor PRIVATE SparkAssetPipelineCore)
+endif()
+
 message(STATUS "SparkEditor CMake configuration completed successfully!")
 if(WIN32)
     message(STATUS "SparkEditor platform: Windows (Win32 + DirectX 11)")

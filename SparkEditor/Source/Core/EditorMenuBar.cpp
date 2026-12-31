@@ -1179,6 +1179,29 @@ namespace SparkEditor
         RenderToolbarLayoutMenu();
     }
 
+    void EditorUI::SelectWorkspace(const WorkspacePreset& preset, bool startup)
+    {
+        m_workspacePreset = &preset;
+        for (const auto& [key, panel] : m_panels)
+        {
+            if (!panel)
+                continue;
+            const bool advanced = std::string_view(preset.name) == "Advanced" &&
+                (key == "AssetBrowser" || key == "Console" || key == "UndoHistory" || key == "GameView");
+            panel->SetVisible(preset.Shows(key) || advanced);
+        }
+        if (!startup)
+        {
+            m_startPage.Close();
+            m_pendingFocusPanel = preset.center;
+            m_pendingLayoutIniPath.clear();
+            m_defaultDockLayoutResetRequested = true;
+            m_preferences.lastLayout.clear();
+            m_preferences.workspacePreset = preset.name;
+            SavePreferences();
+        }
+    }
+
     void EditorUI::RenderToolbarLayoutMenu()
     // NOTE: Intentionally exceeds the 60-line guideline -- one dropdown, read top to bottom.
     {
@@ -1210,21 +1233,7 @@ namespace SparkEditor
         {
             if (ImGui::Selectable(preset.name, m_workspacePreset == &preset))
             {
-                // User layouts keep their own names and files. Only replace the live tree.
-                m_workspacePreset = &preset;
-                m_startPage.Close();
-                for (const auto& [key, panel] : m_panels)
-                {
-                    if (panel)
-                    {
-                        panel->SetVisible(preset.Shows(key));
-                    }
-                }
-                m_pendingFocusPanel = preset.center;
-                m_pendingLayoutIniPath.clear();
-                m_defaultDockLayoutResetRequested = true;
-                m_preferences.lastLayout.clear();
-                SavePreferences();
+                SelectWorkspace(preset, false);
             }
         }
         ImGui::PopID();

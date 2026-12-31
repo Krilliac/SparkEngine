@@ -16,6 +16,8 @@
 #include "Engine/World/TimeOfDaySystem.h"
 #include "Game/TemplateRuntime.h"
 #include "Game/PlaySceneSync.h"
+#include "Game/PlayScriptWatch.h"
+#include "Engine/Scripting/AngelScriptEngine.h"
 #include "Engine/Streaming/SeamlessAreaManager.h"
 // TemplateRuntime uses the global World type before Spark::World is declared.
 #include "Engine/World/WorldOriginSystem.h"
@@ -313,7 +315,8 @@ namespace
     // Keep this private to the host so the installed SDK vtable stays unchanged.
     struct PlaySceneBinding
     {
-        fs::path path;
+        fs::path path, root;
+        Spark::Templates::PlayScriptWatch scripts;
         TemplateSession* owner = nullptr;
         bool warned = false;
     };
@@ -341,6 +344,8 @@ bool Spark::ConfigurePlayScene(EngineContext& context, const std::string& pathUt
             !fs::is_regular_file(candidate, ec))
             return false;
         binding->path = candidate;
+        binding->root = root;
+        binding->scripts = {};
         binding->warned = false;
         return true;
     }
@@ -361,6 +366,14 @@ bool Spark::PollPlayScene(EngineContext& context)
     auto* binding = context.GetSystem<PlaySceneBinding>();
     if (!binding || binding->path.empty())
         return false;
+    try
+    {
+        binding->scripts.Poll(context.GetScriptEngine(), binding->root, binding->path);
+    }
+    catch (const std::system_error& error)
+    {
+        SPARK_LOG_WARN(LogCategory::Game, "Script watch paused: %s", error.what());
+    }
     if (!binding->owner)
     {
         if (!binding->warned)

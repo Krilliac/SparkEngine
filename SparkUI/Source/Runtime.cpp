@@ -255,6 +255,27 @@ namespace Spark::Ui
         }
     }
 
+    void SetStatusCues(bool labels, bool patterns)
+    {
+        if (Detail::RuntimeState* state = Detail::CurrentState())
+        {
+            state->statusLabels = labels;
+            state->statusPatterns = patterns;
+        }
+    }
+
+    bool StatusLabels()
+    {
+        const Detail::RuntimeState* state = Current();
+        return state != nullptr && state->statusLabels;
+    }
+
+    bool StatusPatterns()
+    {
+        const Detail::RuntimeState* state = Current();
+        return state != nullptr && state->statusPatterns;
+    }
+
     ImVec4 ColV(Role r, float alphaMul)
     {
         ImVec4 v = ToImVec4(Get(ActiveTokens(), r));

@@ -21,11 +21,13 @@ namespace SparkEditor
         }
     };
 
-    inline constexpr std::array<WorkspacePreset, 4> kWorkspacePresets{{
+    inline constexpr std::array<WorkspacePreset, 6> kWorkspacePresets{{
         {"Scene Authoring", "SceneView", "Inspector", "AssetBrowser", {18, 60, 22}, {75, 25}},
         {"Material & LookDev", "MaterialEditor", "Inspector", "AssetBrowser", {16, 56, 28}, {70, 30}},
         {"Level Streaming & World", "SceneView", "LevelStreaming", "AssetBrowser", {20, 50, 30}, {78, 22}},
         {"Gameplay & Profiling", "GameView", "Inspector", "Profiler", {16, 62, 22}, {62, 38}},
+        {"Beginner", "SceneView", "Inspector", "AssetBrowser", {16, 64, 20}, {80, 20}},
+        {"Advanced", "SceneView", "Inspector", "Profiler", {17, 56, 27}, {68, 32}},
     }};
 
     struct WorkspaceExtents
