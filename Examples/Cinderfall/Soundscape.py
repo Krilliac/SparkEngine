@@ -38,17 +38,20 @@ def render():
         shape = (1 - np.exp(-age / attack)) * np.exp(-6 * age / duration)
         place(start, gain * shape * band(len(age), low, high), pan)
 
-    # Low pressure stays coherent between speakers. Wind and steam wrap around it.
-    rise = np.interp(time, [0, 11.8, 14.4, 15.8, 16, 17, 21, 24], [0, 0, 0.34, 1, 1, 0.69, 0.09, 0])
-    hush = 1 - 0.82 * np.exp(-((time - 15.89) / 0.085) ** 2)
-    near = np.interp(time, [0, 5.9, 6.1, 11.9, 12.1, 17, 21, 24], [1, 0.63, 0.17, 0.1, 1, 0.75, 0.2, 1])
+    def smooth(x):
+        u = np.clip(x, 0, 1)
+        return u * u * (3 - 2 * u)
+
+    # The camera glides away from the lava, then arcs back toward the core.
+    rise = np.interp(time, [0, 11.8, 14.4, 15.75, 16, 17, 21, 24], [0, 0, 0.34, 1, 1, 0.69, 0.09, 0])
+    near = np.interp(time, [0, 4, 8.6, 11, 14, 17, 21, 24], [1, 0.71, 0.17, 0.14, 0.92, 0.75, 0.2, 1])
     pressure = band(count, 27, 83) + 0.48 * band(count, 85, 186)
-    mix += pressure * (0.095 + 0.105 * rise) * hush
+    mix += pressure * (0.095 + 0.085 * rise)
     for channel in range(2):
         gust = np.interp(time, np.linspace(0, DURATION, 58), rng.uniform(0.18, 1.0, 58))
         wind = 0.062 * band(count, 127, 590) + 0.017 * band(count, 640, 2270)
         steam = 0.012 * band(count, 1570, 5900)
-        mix[channel] += hush * ((gust + 0.8 * rise) * wind + (near + rise) * steam)
+        mix[channel] += (gust + 0.8 * rise) * wind + (near + rise) * steam
 
     # Distant thunder rolls across the nave, then returns from the opposite wall.
     for start, pan, gain in [(0.42, -0.7, 0.14), (4.38, 0.52, 0.11), (9.64, -0.38, 0.17), (18.7, 0.7, 0.19)]:
@@ -58,7 +61,7 @@ def render():
     # Separate brittle crust snaps from the deeper, falling pitch of escaping gas.
     for start in rng.uniform(0, DURATION, 530):
         index = int(start * RATE)
-        level = (0.24 + near[index] + 0.92 * rise[index]) * hush[index]
+        level = 0.24 + near[index] + 0.55 * rise[index]
         gain = level * rng.uniform(0.021, 0.124)
         pan = rng.uniform(-0.95, 0.95)
         if rng.random() < 0.72:
@@ -74,7 +77,7 @@ def render():
     # independently so the impacts have distinct sizes and no repeating pitch.
     for start, pan, scale, gain in [(5.98, -0.55, 1.0, 0.14), (8.46, 0.23, 0.68, 0.09),
                                     (11.72, 0.64, 1.52, 0.095), (15.34, -0.21, 0.57, 0.14),
-                                    (16.08, 0.12, 0.78, 0.24), (17.29, -0.51, 1.23, 0.11)]:
+                                    (16.73, 0.52, 0.78, 0.20), (17.29, -0.51, 1.23, 0.11)]:
         age = np.arange(4 * RATE) / RATE
         shell = np.zeros_like(age)
         for frequency in (219, 366, 638, 942, 1483, 2191, 3126):
@@ -84,15 +87,24 @@ def render():
         place(start, gain * shell * (1 - np.exp(-age * 240)), pan)
         burst(start, 0.26, 410, 2640, gain, pan, 0.001)
 
-    # Air rushes past each camera cut. The second side arrives just after the edit.
-    for cut, side, gain in [(6, 0.79, 0.09), (12, -0.7, 0.12), (17, 0.58, 0.16)]:
-        age = np.arange(RATE) / RATE - 0.5
-        for sign in (-1, 1):
-            sweep = np.exp(-((age - 0.08 * sign) / 0.15) ** 2)
-            place(cut - 0.5, gain * sweep * band(RATE, 114, 880), side * sign)
+    # Make room for the whine without raising the peak playback level.
+    mix *= 1 - 0.72 * smooth((time - 12.3) / 2.1) * (1 - smooth((time - 15.75) / 0.25))
 
-    # Pressure release at the frame of peak heat, followed by splitting stone
-    # and a much slower, diffuse cloud of debris.
+    # A coherent, increasingly unstable arc survives mono playback. Integrate
+    # the instantaneous frequency so the acceleration stays below 1.1 kHz.
+    age = np.arange(round(3.45 * RATE)) / RATE
+    u = age / 3.45
+    flutter = np.sin(2 * np.pi * (4 * age + 3.2 * age**2))
+    hz = 276 + 195 * u + 596 * u**2 + (2 + 11 * u) * flutter
+    phase = (2 * np.pi / RATE) * np.cumsum(hz)
+    charge = smooth(age / 0.4) * (0.15 + 0.37 * u) * smooth((3.45 - age) / 0.018)
+    arc = np.sin(phase + 0.30 * np.sin(1.37 * phase)) + 0.22 * np.sin(phase * 1.019)
+    place(12.3, charge * (1 + 0.10 * flutter) * arc, 0)
+    for side in (-0.76, 0.76):
+        corona = band(len(u), 480, 1720) * (0.18 + 0.09 * flutter)
+        place(12.3, charge * (corona + 0.23 * band(len(u), 95, 355)), side)
+
+    # The pressure front arrives at 16 s. Stone fails after the front passes.
     age = np.arange(2 * RATE) / RATE
     shock = np.sin(2 * np.pi * (36 * age + 6.4 * (1 - np.exp(-age * 14))))
     place(16, 0.93 * shock * np.exp(-age * 4.4) * (1 - np.exp(-age * 420)), 0)
@@ -101,9 +113,21 @@ def render():
     for side in (-0.8, 0.8):
         burst(16.03, 5.4, 107, 729, 0.29, side, 0.094)
         burst(16.16, 4.1, 917, 3900, 0.091, side, 0.23)
-    for start in 16 + rng.exponential(0.98, 73):
-        burst(start, rng.uniform(0.11, 0.72), 134, rng.uniform(340, 1670),
-              rng.uniform(0.06, 0.24), rng.uniform(-0.94, 0.94))
+    for start, pan in [(16.70, 0.58), (17.06, -0.68), (17.55, 0.32), (18.22, -0.44)]:
+        burst(start, 0.34, 460, 2630, 0.28, pan, 0.002)
+        burst(start + 0.025, 1.75, 75, 385, 0.32, pan, 0.021)
+        for lag in rng.uniform(0.01, 0.52, 14):
+            burst(start + lag, rng.uniform(0.09, 0.4), 720, rng.uniform(1670, 3850),
+                  rng.uniform(0.05, 0.15), pan + rng.uniform(-0.25, 0.25), 0.001)
+
+    # Slabs hit the melt. Each low splash trails a spreading plume of steam.
+    for start, pan in [(17.34, 0.28), (17.93, -0.78), (18.51, 0.69), (18.96, -0.14)]:
+        burst(start, 0.85, 54, 263, 0.44, pan, 0.008)
+        burst(start + 0.045, 1.2, 270, 990, 0.25, pan, 0.045)
+        burst(start + 0.13, 3.6, 960, 3570, 0.12, pan, 0.16)
+    for lag in 6.8 * rng.random(112)**1.7:
+        burst(16.85 + lag, rng.uniform(0.11, 0.84), 134, rng.uniform(340, 1670),
+              rng.uniform(0.09, 0.25) * np.exp(-lag / 4.8), rng.uniform(-0.94, 0.94))
 
     # Different diffuse tails for each ear. Zero padding prevents wraparound.
     dry = mix.mean(axis=0)
@@ -116,9 +140,12 @@ def render():
         wet = np.fft.irfft(source * np.fft.rfft(tail, length), length)
         mix[channel] += 0.15 * wet[:count]
 
-    fade = np.clip(np.minimum(time / 0.16, (DURATION - time) / 0.78), 0, 1)
-    mix *= fade * fade * (3 - 2 * fade)
-    return np.rint(30500 * np.tanh(mix.T * 1.58)).astype("<i2")
+    # Pull the room reflections out with the air. A short attack at impact
+    # avoids a discontinuity after the quarter-second near-vacuum.
+    vacuum = smooth((time - 15.725) / 0.025) - smooth((time - 16) / 0.008)
+    mix *= 1 - 0.96 * vacuum
+    mix *= smooth(np.minimum(time / 0.16, (DURATION - time) / 0.78))
+    return np.rint(28600 * np.tanh(mix.T * 1.48)).astype("<i2")
 
 
 if __name__ == "__main__":

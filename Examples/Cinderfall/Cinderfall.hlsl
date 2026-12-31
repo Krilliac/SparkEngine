@@ -36,6 +36,19 @@ float fbm(float3 p)
     }
     return s;
 }
+// The same clock drives the star, armature, ejecta, masonry, ground and lighting.
+float cfAge(float t) { return t-16.; }
+float cfIn(float t) { return smoothstep(12.3,15.75,t); }
+float cfRadius(float t)
+{
+    float pinch=cfIn(t);
+    return 1.65-1.52*pinch*pinch+1.59*smoothstep(16.,16.28,t)-1.28*smoothstep(16.28,17.85,t);
+}
+float cfPower(float t)
+{
+    float r=cfRadius(t);
+    return (.16+.84*r/1.65)+2.8*exp(-abs(t-16.19)*3.6);
+}
 #include "Relic.hlsli"
 #include "Basalt.hlsli"
 
@@ -43,9 +56,27 @@ float2 nearer(float2 a,float2 b) { return a.x<b.x?a:b; }
 static const float3 originRelic=float3(0,5,0);
 
 // Nave of clustered shafts with pointed archivolts and gilded spring lines.
-float2 nave(float3 p)
+// Deform by inverse motion. Each bay reacts only after the spherical wave
+// reaches its base. Falling upper courses follow the failing stone below.
+float2 nave(float3 p,float t)
 {
-    float3 q=float3(abs(p.x)-6.8,p.y,p.z);
+    float side=p.x<0?-1.:1.;
+    float z=7.*floor(p.z/7.)+3.5;
+    float dist=length(float2(6.8,z));
+    float age=cfAge(t)-dist/9.;
+    float impulse=max(0,age);
+    float seed=cfHash(float3(side,z,17));
+    float fall=smoothstep(.12,2.6+seed,age);
+    float kick=smoothstep(-.02,.24,age)*exp(-2.4*impulse);
+    float lean=fall*(.28+.52*seed)+kick*.24-.026*cfIn(t)*(1-smoothstep(0,.4,age));
+    float2 u=float2(abs(p.x)-6.8,p.y);
+    u=rot(u,lean);
+    // Mantle blocks part along sloped joints and shear at different heights.
+    float split=u.y+.18*sin(u.x*4+p.z*2.9)+.14*cos(8*p.z);
+    float course=floor(split/1.57);
+    float offset=cfHash(float3(course,side,z))-.5;
+    u.x-=(kick+fall)*offset*.97;
+    float3 q=float3(u.x,u.y,p.z);
     float bay=floor((q.z+3.5)/7);
     q.z-=bay*7;
     float2 local=float2(q.x,abs(q.z)-3.5);
@@ -69,16 +100,19 @@ float2 nave(float3 p)
     r=nearer(r,float2(max(length(float2(support,local.y))-.33,-q.x),1));
     float finial=radius-.69+.16*max(q.y-11,0);
     r.x=max(r.x,min(q.y-12.35,finial));
+    float joint=abs(frac(split/1.57+.5)-.5)*1.57;
+    float width=(.16*fall+.075*kick)*smoothstep(1.,4.,u.y);
+    if(width>.0001) r.x=max(r.x,(width-joint)*.54);
     r.x=max(r.x,abs(p.z)-17.9);
     return r;
 }
 float2 scene(float3 p,float t)
 {
     float3 l=p-originRelic;
-    float bound=length(l)-3.65;
+    float bound=length(l)-4.65;
     float2 d=float2(bound,10);
     [branch] if(bound<.4) d=relicMap(l,t);
-    return nearer(d,nave(p));
+    return nearer(d,nave(p,t));
 }
 float3 cfNormal(float3 p,float t,float e)
 {
@@ -172,8 +206,8 @@ float3 cinders(float3 ro,float3 rd,float hit,float t)
 // Turbulent incandescent shell behind a faster shock front.
 float3 ignition(float3 ro,float3 rd,float depth,float t)
 {
-    float clock=t-15.78;
-    float power=smoothstep(-2.4,.05,clock)*(1-smoothstep(.38,3.9,clock));
+    float clock=cfAge(t);
+    float power=smoothstep(0.,.09,clock)*(1-smoothstep(.38,3.9,clock));
     float3 local=ro-originRelic;
     float along=-dot(local,rd);
     float3 nearest=local+rd*along;
@@ -181,12 +215,12 @@ float3 ignition(float3 ro,float3 rd,float depth,float t)
     float epoch=max(0,clock);
     float3 result=0;
     if(power>.0001 && along>0){
-        float wave=1.63+epoch*6.7;
-        float hot=1.97+epoch*2.23;
+        float wave=.13+epoch*9.;
+        float hot=.13+epoch*4.8;
         float contact=along-sqrt(max(0,wave*wave-radius*radius));
         if(contact>0 && contact<depth && radius<wave+.28){
             float frost=fbm((local+rd*contact)*3.3+t*.21);
-            float flash=exp(-epoch*1.94)*smoothstep(-.035,.042,clock);
+            float flash=exp(-epoch*1.27)*smoothstep(-.035,.042,clock);
             result+=float3(1,.46,.14)*flash*(.05+5.7*exp(-abs(radius-wave)*14))*(.5+frost);
         }
         float start=max(0,along-hot-1.15);
@@ -200,7 +234,7 @@ float3 ignition(float3 ro,float3 rd,float depth,float t)
                 float density=exp(-abs(len-hot+(f-.47)*1.95)*7.8);
                 float streak=saturate((f-.27)*2.9);
                 result+=lerp(float3(.7,.034,.002),float3(5,.95,.06),streak*streak)*
-                    (density*stepSize*power*exp(-epoch*.82));
+                    (density*stepSize*power*exp(-epoch*.58));
             }
         }
         result+=float3(2.8,1.55,.48)*exp(-abs(clock-.19)*6.5)*
@@ -209,9 +243,59 @@ float3 ignition(float3 ro,float3 rd,float depth,float t)
     return result;
 }
 
+// Ballistic ejecta, traced against the visible segment so walls occlude fragments.
+float3 fragments(float3 ro,float3 rd,float depth,float3 col,float t)
+{
+    float age=cfAge(t);
+    if(age<0 || age>5.5)return col;
+    [loop] for(int j=0;j<100;j++){
+        float3 key=float3(j,1.7,2.4);
+        float a=cfHash(key)*TAU;
+        float b=cfHash(key.zxy);
+        float rand=cfHash(key.yzx);
+        float3 dir=float3(cos(a),b*1.78-.46,sin(a));
+        float3 pos=originRelic+dir*(.18+age*(3.+7.2*rand));
+        if(j>=54){
+            float2 foot=float2((j&1)?6.8:-6.8,3.5+7.*((int(uint(j)%3u))-2.));
+            age=cfAge(t)-length(foot)/9.-rand*.27;
+            if(age<=0){ age=cfAge(t);continue; }
+            pos=float3(foot.x,3.+b*8.,foot.y)+dir*(age*3.1);
+        }
+        pos.y-=4.9*age*age;
+        float3 rel=pos-ro;
+        float along=dot(rel,rd);
+        float size=(j<54?.035:.17)*(.46+rand)*smoothstep(0,.16,age);
+        if(along>.5 && along<depth && pos.y>0 && size>.001){
+            float3 local=(rel-rd*along)/size;
+            local.xy=rot(local.xy,a+age*5.);
+            local.yz=rot(local.yz,b+age*2.);
+            float dist=length(local*float3(.71,1.34,.92))+.21*abs(local.z);
+            float heat=j<54?1.:exp(-age*2.)*.15;
+            float3 ember=float3(1,.24,.021)*heat;
+            col+=ember*exp(-dist*1.12);
+            if(dist<1.){
+                col=float3(.009,.006,.005)+ember*(.3+2.3*dist*dist);
+                depth=along;
+            }
+        }
+        age=cfAge(t);
+    }
+    return col;
+}
+
 float3 illuminate(float3 ro,float3 rd,float t)
 {
     float plane=rd.y<-.0001?-ro.y/rd.y:120;
+    if(t>12.3 && rd.y<-.0001 && plane<90.){
+        float d=max(0.,(1.18-ro.y)/rd.y);
+        [loop] for(int it=0;it<80;it++){
+            float3 pt=ro+rd*d;
+            float gap=cfTerrain(pt,t);
+            if(gap<.003 || d>=65.)break;
+            d+=max(.62*gap,(pt.y-1.18)/(-rd.y));
+        }
+        plane=d;
+    }
     float limit=min(plane,48.);
     float depth=.03,halo=0;
     float2 m=0;
@@ -222,11 +306,11 @@ float3 illuminate(float3 ro,float3 rd,float t)
         m=scene(p,t);
         if(m.x<max(.0006,.00023*depth)){found=true;break;}
         float stepLen=max(.0005,m.x*.78);
-        halo+=exp(-max(0,length(p-originRelic)-1.65)*2.2)*min(limit-depth,stepLen);
+        halo+=exp(-max(0,length(p-originRelic)-cfRadius(t))*2.2)*min(limit-depth,stepLen);
         depth+=stepLen;
     }
     float3 col=0;
-    float heat=pow(saturate(.5+.5*cos((t-16)*TAU/24)),12);
+    float heat=smoothstep(16.,16.18,t)*exp(-max(0.,cfAge(t))*.91);
     if(found){
         float3 p=ro+rd*depth;
         float3 n=cfNormal(p,t,max(.001,.00027*depth));
@@ -234,7 +318,14 @@ float3 illuminate(float3 ro,float3 rd,float t)
             col=relicShade(p-originRelic,n,-rd,m.y,t);
             if(m.y>10)col*=.46+.54*cfShadow(p,n,normalize(float3(-.6,.83,-.4)),t,6.);
         }
-        else col=cathedral(p,n,-rd,m.y,t);
+        else {
+            float arrival=cfAge(t)-length(p-originRelic)/9.;
+            float shock=smoothstep(-.05,.04,arrival)*exp(-max(arrival,0.)*3.7);
+            float fracture=1-smoothstep(.012,.06,abs(fbm(p*2.)-.49));
+            col=cathedral(p,n,-rd,m.y,t)*(.24+.76*cfPower(t));
+            col+=float3(1,.24,.049)*(shock*(1.3+2.*fracture)+
+                smoothstep(0.,.13,arrival)*fracture*exp(-max(0.,arrival)*.84));
+        }
     }else{
         depth=min(plane,65.);
         if(plane<65)col=groundShade(ro+depth*rd,-rd,t);
@@ -243,7 +334,7 @@ float3 illuminate(float3 ro,float3 rd,float t)
     float3 rel=originRelic-ro;
     float radial=length(rel-rd*clamp(dot(rel,rd),0.,depth));
     float3 fire=float3(1,.19,.025);
-    col+=fire*(.68+1.6*heat)*(.14*halo+.017*exp(-max(0,radial-2)*.77));
+    col+=fire*(.61*cfPower(t)+1.3*heat)*(.14*halo+.017*exp(-max(0,radial-2)*.77));
     float mist=0,ash=0;
     float3 blue=float3(.042,.11,.23);
     [loop] for(int j=0;j<14;j++){
@@ -257,32 +348,32 @@ float3 illuminate(float3 ro,float3 rd,float t)
     }
     col=lerp(col,blue*(.53+.38*saturate(rd.y+1)),(1-exp(-depth*.008))*.64);
     col+=blue*ash+fire*mist*(.22+.42*heat);
-    return max(col,0)+ignition(ro,rd,depth,t)+cinders(ro,rd,depth,t);
+    float pull=cfIn(t)*(1-smoothstep(15.91,16.06,t));
+    float3 nearest=rd*dot(rd,rel)-rel;
+    float theta=atan2(nearest.y,nearest.x+.000001);
+    float arm=sin(11.*theta+5.*radial+pow(pull,2)*16.+t*4.);
+    float swirl=pow(saturate(.5+.5*arm),13.)*exp(-radial*.95);
+    float ink=exp(-radial*7.)*3.7+swirl*.65;
+    col*=1.-.58*pull;
+    col+=pull*float3(.48,.72,1.)*ink;
+    col+=ignition(ro,rd,depth,t)+cinders(ro,rd,depth,t)*(.84+.8*heat-.76*pull);
+    return fragments(ro,rd,depth,max(col,0),t);
 }
+// A continuous, eased crane and orbit. No cuts through compression or detonation.
 float3 film(float2 uv,float t)
 {
-    float3 ro,aim;
-    float lens;
-    if(t<6){
-        float u=t/6;
-        ro=float3(-3.4+u*3.5,1.06+1.45*u,-16+7*u);
-        aim=float3(0,2.55+2.1*u,0); lens=1.45;
-    }else if(t<12){
-        float u=(t-6)/6;
-        ro=float3(0,3.38+u*3.7,0);
-        ro.xz=rot(float2(0,-6.3),-.76+u*1.48);
-        aim=float3(0,4.9,0); lens=1.85;
-    }else if(t<17){
-        float u=(t-12)/5;
-        ro=float3(3.1-u*2.8,1.32+u*.64,-7.8-3.9*u);
-        aim=float3(0,4.5,0); lens=1.24+u*.33;
-    }else{
-        float u=(t-17)/7;
-        ro=float3(.3-u*3.7,1.96+4*sin(u*3.141593)-.90*u,-11.7-4.3*u);
-        aim=float3(0,4.5-1.95*u,0); lens=1.57-.12*u;
-    }
-    float tremor=exp(-abs(t-16.08)*3.5)*.075;
-    aim.xy+=tremor*float2(sin(75*t),sin(61*t+.7));
+    float approach=smoothstep(0.,8.8,t);
+    float escape=smoothstep(10.,17.8,t);
+    float drift=smoothstep(17.,24.,t);
+    float radius=16.7-10.55*approach+7.25*escape+2.1*drift;
+    float angle=-.26+.92*smoothstep(.0,9.3,t)-.82*smoothstep(9.3,18.6,t)-.24*drift;
+    float2 path=rot(float2(0,-radius),angle);
+    float3 ro=float3(path.x,1.84+3.96*approach-2.42*escape+2.6*drift,path.y);
+    float3 aim=float3(0,3.35+1.67*smoothstep(0.,6.8,t)-.24*escape-1.1*drift,0);
+    float lens=1.45+.36*approach-.35*escape;
+    float impact=t-16.-length(ro-originRelic)/9.;
+    float shake=.024*exp(-abs(t-16.12)*6.)+.13*smoothstep(-.07,.04,impact)*exp(-max(0,impact)*2.85);
+    aim.xy+=shake*float2(sin(36*t+.23)*.74+sin(23*t)*.26,cos(31*t)+.25*sin(47*t));
     float3 f=normalize(aim-ro), r=normalize(cross(float3(0,1,0),f));
     float3 rd=normalize(f*lens+r*uv.x+cross(f,r)*uv.y);
     return illuminate(ro,rd,t);
@@ -294,9 +385,11 @@ float4 PS(float4 pixel : SV_Position) : SV_Target
     int samples=shot.w>=2 ? 4:1;
     [loop] for(int i=0;i<samples;i++){
         float2 jitter=samples==1?float2(0,0):rot(float2(.57,0),.46+i*1.5707963)/shot.z;
-        c+=film(uv+jitter,shot.x);
+        float time=shot.x+(samples==1?0.:(i-1.5)/480.);
+        c+=film(uv+jitter,time);
     }
     c*=.68*(1-.48*smoothstep(.66,2.06,length(uv)))/samples;
     c=saturate((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14));
-    return float4(pow(c,.454545)+(cfHash(float3(pixel.xy,1))-.5)/255.,1);
+    c*=smoothstep(0.,.56,shot.x)*(1-smoothstep(23.4,24.,shot.x));
+    return float4(pow(saturate(c),.454545)+(cfHash(float3(pixel.xy,1))-.5)/255.,1);
 }

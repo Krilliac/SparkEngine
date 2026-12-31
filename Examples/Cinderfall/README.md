@@ -1,4 +1,8 @@
-# Cinderfall
+# Cinderfall · Stellar Collapse
+
+Start at low volume. The soundtrack contains a rising whine, a short lull and a loud impact. A bright flash occurs at 16 seconds.
+
+The camera follows a continuous eased path. The star contracts from 1.65 to 0.13 world units, then releases a pressure wave travelling at nine units per second. The lava lifts, the masonry shears and the rings split, leaving a small remnant. The shader animates these responses analytically. At 60 fps, quality 2 takes four subpixel samples across a short shutter interval for motion blur.
 
 A 24-second volcanic observatory sequence for SparkEngine's experimental Windows D3D12 backend. Run Cinderfall.exe on a hardware D3D12 adapter. Escape closes the window. Use `Cinderfall.exe --quality 2` for four rotated subpixel samples per pixel. The standard preview uses one sample. Both modes use the full scene at 1920×1080. The first launch compiles the HLSL, which takes a few seconds.
 
@@ -22,10 +26,10 @@ The sound generator requires NumPy. No asset downloads, plugins or recorded mate
 
 ```powershell
 New-Item -ItemType Directory -Path frames
-build-cinder/Cinderfall.exe --capture frames 0 720 30 1920 1080 2
+build-cinder/Cinderfall.exe --capture frames 0 1440 60 1920 1080 2
 ```
 
-Arguments are output directory, first frame, frame count, frames per second, width, height and quality. Use an empty folder. The frame clock is deterministic. Output is a top-down 32-bit BMP sequence with no audio. 720 frames at 1080p need about 5.6 GiB. Capture throughput includes GPU synchronization and disk writes, so it is not a presentation benchmark.
+Arguments are output directory, first frame, frame count, frames per second, width, height and quality. Use an empty folder. The frame clock is deterministic. Output is a top-down 32-bit BMP sequence with no audio. 1440 frames at 1080p need about 11.1 GiB. Capture throughput includes GPU synchronization and disk writes.
 
 ## Rendering
 
