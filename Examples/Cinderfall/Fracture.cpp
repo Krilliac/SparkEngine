@@ -18,11 +18,15 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <iostream>
 #include <numbers>
 #include <random>
 #include <stdexcept>
+#include <string>
 
 namespace
 {
@@ -61,14 +65,88 @@ namespace
     {
         unsigned floor = 0, pillars = 0, pairs = 0;
 
-        void OnContactAdded(const Body& a, const Body& b, const ContactManifold&, ContactSettings&) override
+        struct Hit
+        {
+            unsigned tick;
+            RVec3 point;
+            float speed, mass;
+        };
+        unsigned tick = 0;
+        std::filesystem::path path;
+        std::vector<Hit> hits;
+
+        Contacts()
+        {
+#ifdef _WIN32
+            size_t length = 0;
+            if (_wgetenv_s(&length, nullptr, 0, L"CINDER_CONTACTS"))
+                throw std::runtime_error("Cannot read CINDER_CONTACTS");
+            if (length > 1)
+            {
+                std::wstring name(length, L'\0');
+                if (_wgetenv_s(&length, name.data(), name.size(), L"CINDER_CONTACTS"))
+                    throw std::runtime_error("Cannot read CINDER_CONTACTS");
+                path = name.c_str();
+            }
+#else
+            if (const char* name = std::getenv("CINDER_CONTACTS"))
+                path = name;
+#endif
+            if (!path.empty())
+                hits.reserve(Fracture::Count * 2);
+        }
+
+        void OnContactAdded(const Body& a, const Body& b, const ContactManifold& contact, ContactSettings&) override
         {
             if (!a.IsStatic() && !b.IsStatic())
                 ++pairs;
             else if ((a.IsStatic() ? a : b).GetUserData() == 1)
                 ++pillars;
             else
+            {
                 ++floor;
+                if (path.empty())
+                    return;
+
+                // Keep the strongest closing point per manifold. Ignore sliding and quiet settling.
+                constexpr float minSpeed = 5.f;
+                float speed = minSpeed;
+                RVec3 point = RVec3::sZero();
+                for (unsigned i = 0; i < contact.mRelativeContactPointsOn1.size(); ++i)
+                {
+                    const auto pa = contact.GetWorldSpaceContactPointOn1(i);
+                    const auto pb = contact.GetWorldSpaceContactPointOn2(i);
+                    const Vec3 relative = a.GetPointVelocity(pa) - b.GetPointVelocity(pb);
+                    const float closing = relative.Dot(contact.mWorldSpaceNormal);
+                    if (closing > speed)
+                    {
+                        speed = closing;
+                        point = a.IsStatic() ? pa : pb;
+                    }
+                }
+                if (speed > minSpeed)
+                {
+                    const Body& shard = a.IsStatic() ? b : a;
+                    hits.push_back({tick, point, speed, 1.f / shard.GetMotionProperties()->GetInverseMass()});
+                }
+            }
+        }
+
+        void WriteHits() const
+        {
+            if (path.empty())
+                return;
+            if (hits.empty())
+                throw std::runtime_error("No audible Jolt floor impacts for CINDER_CONTACTS");
+            std::ofstream file(path);
+            file << "time,x,y,z,speed,mass\n";
+            for (const auto& hit : hits)
+                file << std::format("{:.6f},{},{},{},{},{}\n", Impact + double(hit.tick) / Hz,
+                                    hit.point.GetX(), hit.point.GetY(), hit.point.GetZ(), hit.speed, hit.mass);
+            file.close();
+            if (!file)
+                throw std::runtime_error("Cannot write CINDER_CONTACTS output");
+            std::cout << std::format("Jolt exported floor impacts={}\n", hits.size()) << std::flush;
         }
     };
 
@@ -318,6 +396,8 @@ Fracture::Fracture()
             world.GetBodyInterfaceNoLock().GetPositionAndRotation(ids[i], p, q);
             frames[tick * Count + i] = {p.GetX(), p.GetY(), p.GetZ(), q.GetX(), q.GetY(), q.GetZ(), q.GetW()};
         }
+        // A collision during this update first appears in the next recorded pose.
+        contacts.tick = tick + 1;
         if (tick < Steps && world.Update(1.f / Hz, 1, &scratch, &jobs) != EPhysicsUpdateError::None)
             throw std::runtime_error("Jolt fracture update exceeded capacity");
     }
@@ -366,6 +446,7 @@ Fracture::Fracture()
         throw std::runtime_error("Missing fracture release at frame 1007");
     std::cout << std::format("Jolt 60 fps sample active[1006]={} active[1007]={} far={}\n",
                              Count - farCount, Count, farCount) << std::flush;
+    contacts.WriteHits();
 }
 
 void Fracture::Sample(float absoluteSeconds, Shard* out) const

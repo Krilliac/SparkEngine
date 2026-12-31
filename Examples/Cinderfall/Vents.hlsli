@@ -3,8 +3,8 @@
 float3 ventSteam(float3 ro,float3 rd,float depth,float t,float jitter,float3 col)
 {
     static const float4 vents[5]={
-        float4(-3.8,17.4,1.24,2.6),float4(10.4,16.1,1.19,4.4),
-        float4(3.6,11.7,.89,1.1),float4(-9.7,8.4,1.12,5.7),float4(9.2,5.4,1.18,3.3)
+        float4(-9.6,22.1,1.35,2.6),float4(14.8,13.7,1.19,4.4),
+        float4(3.8,17.3,.96,1.1),float4(-15.2,5.3,1.12,5.7),float4(18.6,1.4,1.18,3.3)
     };
     float lensq=max(dot(rd.xz,rd.xz),.0001);
     [loop] for(int k=0;k<5;++k){

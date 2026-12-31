@@ -42,6 +42,28 @@ build-cinder/Cinderfall.exe --quality 2
 
 The sound generator requires NumPy. No asset downloads, plugins or recorded material are required.
 
+### Aftershock stereo mix
+
+Use headphones at a comfortable level. Listen for the first stone cracks just after 16.3 seconds. Debris strikes and the splash of returning lava overlap as the blast fades. The five steam sources are spread across both sides and the far rim of the basin.
+
+The standalone preview estimates rock landings from launch height and velocity. Use `--stems DIRECTORY` to hear the four dry layers separately. The lava layer uses the same jet seeds and flight times as the shader. The hiss follows the positions and pressure pulses in `Vents.hlsli`.
+
+To score the actual impacts, give the renderer a fresh CSV path before capture. The solver computes the entire sequence at startup, even for a short capture. Run the sound generator after a successful capture, then use the full WAV for playback. For the two-second clip below, mux only seconds 16 through 18 of the WAV. For the full 24-second capture starting at frame zero, use the whole WAV.
+
+```powershell
+$previousContacts = $env:CINDER_CONTACTS
+try {
+    $env:CINDER_CONTACTS = Join-Path $PWD 'aftershock-contacts.csv'
+    New-Item -ItemType Directory -Path aftershock-frames -ErrorAction Stop
+    build-cinder/Cinderfall.exe --backend ultra --capture aftershock-frames 960 120 60 768 432 2
+    if ($LASTEXITCODE -ne 0) { throw 'Capture failed' }
+    python Examples/Cinderfall/Soundscape.py build-cinder/Cinderfall.wav --contacts $env:CINDER_CONTACTS
+    if ($LASTEXITCODE -ne 0) { throw 'Audio render failed' }
+} finally {
+    $env:CINDER_CONTACTS = $previousContacts
+}
+```
+
 ## Capture
 
 ```powershell
