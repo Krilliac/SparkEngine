@@ -20,6 +20,8 @@ namespace Tempest
             Simulation sim{sea, wind, buoyancy, feedback, feedback && cargoFeedback, Fluid(sea)};
             m_heights.reserve((50 * Fluid::Hz + 1) * Fluid::Count);
             sim.fluid.Append(m_heights);
+            m_deck.reserve(50 * Fluid::Hz + 1);
+            m_deck.emplace_back();
             m_pitch.reserve(50 * Hz + 1);
             m_pitch.push_back(0.f);
             m_frames.reserve(50 * Hz + 1);
@@ -38,6 +40,7 @@ namespace Tempest
                     }
                     sim.fluid.Advance(firstWet ? m_withoutCargo.data() : nullptr);
                     sim.fluid.Append(m_heights);
+                    m_deck.push_back(sim.WashProfile(m_deck.back(), float(tick) / Hz));
                 }
                 m_pitch.push_back(sim.cargoPitch);
                 m_frames.push_back(sim.Frame());
@@ -97,7 +100,31 @@ namespace Tempest
             return i + 1 < m_pitch.size() ? std::lerp(m_pitch[i], m_pitch[i + 1], tick - float(i)) : m_pitch[i];
         }
 
+        // Ship.hlsli reads cross-sections now and both rails over 1.7 s of free fall.
+        static constexpr int Stations = 41;
+        static constexpr int History = 51;
+        static constexpr int DeckCount = Stations * (3 + 2 * History);
+        void Deck(float seconds, float* output) const noexcept
+        {
+            const float time = std::isfinite(seconds) ? std::clamp(seconds, 0.f, 50.f) : 0.f;
+            for (int age = 0; age <= History; ++age)
+            {
+                const float tick = std::max(0.f, time - float(age) / Fluid::Hz) * Fluid::Hz;
+                const auto index = static_cast<std::size_t>(tick);
+                const auto& a = m_deck[index];
+                const auto& b = m_deck[std::min(index + 1, m_deck.size() - 1)];
+                for (int i = 0; i < Stations; ++i)
+                    for (int lane = 0; lane < 3; lane += age ? 2 : 1)
+                    {
+                        const int k = i * 3 + lane;
+                        *output++ = std::lerp(a[k], b[k], tick - float(index));
+                    }
+            }
+        }
+
       private:
+        using Profile = std::array<float, Stations * 3>;
+        std::vector<Profile> m_deck;
         float m_impactSurface{};
         int m_contactFrame = -1;
         float m_contactTime{};
@@ -176,6 +203,29 @@ namespace Tempest
                 const float next = Water(x, z - 6.f * sea * Dt, t + Dt);
                 water.up = std::clamp(water.up + (next - incident) / Dt, -8.f, 8.f);
                 return water;
+            }
+
+            // The two reservoirs already apply the load. Reconstruct the visible
+            // film from local overtopping without exchanging that mass twice.
+            Profile WashProfile(Profile depth, float t) const
+            {
+                constexpr float dt = 1.f / Fluid::Hz;
+                for (int i = 0; i < Stations; ++i)
+                {
+                    const float z = 4.f * i - 80.f;
+                    const float bowTaper = std::max(0.f, (z - 44.f) / 36.f);
+                    const float aftTaper = std::max(0.f, (-z - 59.f) / 21.f);
+                    const float rail = 14.f - 13.65f * bowTaper * bowTaper - 4.25f * aftTaper * aftTaper;
+                    for (int lane = 0; lane < 3; ++lane)
+                    {
+                        const Point p = World((lane - 1) * rail, 7.f, z);
+                        const float surface = Water(p.x, p.z, t) + fluid.Sample(p.x, p.z).h;
+                        const float inlet = std::max(0.f, surface - p.y);
+                        float& level = depth[i * 3 + lane];
+                        level = std::clamp(level + dt * (0.65f * inlet - 0.85f * level), 0.f, 1.f);
+                    }
+                }
+                return depth;
             }
 
             void Reservoir(float& level, float inlet, float z)

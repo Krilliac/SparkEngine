@@ -252,6 +252,158 @@ float3 shipContainer(shipSurface hit, float3 p)
     return paint;
 }
 
+// After the 80 x 128 ocean field, each station stores port, centre and
+// starboard depths. The station widths match Dynamics::WashProfile.
+float3 shipDeckRow(uint i)
+{
+    uint k = 10240 + 3 * i;
+    return float3(displacement[k], displacement[k + 1], displacement[k + 2]);
+}
+
+float shipDeckWidth(float z)
+{
+    float bow = saturate((z - 44) / 36);
+    float aft = saturate((-z - 59) / 21);
+    return 14 - 13.65 * bow * bow - 4.25 * aft * aft;
+}
+
+// Keep the segment interval where a linear clearance is nonnegative.
+float2 shipClipDeck(float a, float b)
+{
+    if (min(a, b) >= 0)
+        return float2(0, 1);
+    if (max(a, b) < 0)
+        return float2(1, 0);
+    float edge = a / (a - b);
+    return a < 0 ? float2(edge, 1) : float2(0, edge);
+}
+
+// x is distance outboard, y is height above deck, z is the station fraction.
+// Clip to one tapered half of a bay. A submerged entry through a rail hits
+// the vertical edge of the sheet. Return 2 for misses (outside [0,1]).
+float shipDeckPatch(float3 a, float3 b, float2 widths, float2 centre, float2 rail, out float depth)
+{
+    depth = 0;
+    float wa = lerp(widths.x, widths.y, a.z);
+    float wb = lerp(widths.x, widths.y, b.z);
+    float2 inner = shipClipDeck(a.x, b.x);
+    float2 outer = shipClipDeck(wa - a.x, wb - b.x);
+    float lo = max(inner.x, outer.x);
+    float hi = min(inner.y, outer.y);
+    if (lo > hi)
+        return 2;
+
+    // The vertical gap times width is quadratic along the clipped ray:
+    // (height - centre) * width + x * (centre - rail). Take the first
+    // root even if a grazing ray enters and leaves between dry endpoints.
+    float ca = lerp(centre.x, centre.y, a.z);
+    float cb = lerp(centre.x, centre.y, b.z);
+    float4 start = float4(a.y - ca, a.x, wa, ca - lerp(rail.x, rail.y, a.z));
+    float4 end = float4(b.y - cb, b.x, wb, cb - lerp(rail.x, rail.y, b.z));
+    float4 q = lerp(start, end, lo);
+    float4 d = (hi - lo) * (end - start);
+    float C = dot(q.xy, q.zw);
+    float u = 0;
+    if (C > 0)
+    {
+        float A = dot(d.xy, d.zw);
+        float B = dot(q.xy, d.zw) + dot(d.xy, q.zw);
+        float disc = B * B - 4 * A * C;
+        if (disc < 0 || (B >= 0 && A >= 0))
+            return 2;
+        float root = sqrt(max(0, disc));
+        // Avoid cancellation for a shallow slope, including a planar patch.
+        if (B < 0)
+            u = 2 * C / (root - B);
+        else
+            u = -(B + root) / (2 * A);
+        if (u > 1)
+            return 2;
+    }
+    float f = lerp(lo, hi, u);
+    float4 surface = q + d * u;
+    depth = lerp(a.y, b.y, f) - surface.x - surface.y * surface.w / surface.z;
+    return depth > 0.002 ? f : 2;
+}
+
+void shipDeckWater(float3 ro, float3 rd, float3 inv, inout shipSurface hit)
+{
+    // The solver caps depth at one metre. Clip to the nearest solid before
+    // traversing intersected bays front to back (at most 40, usually one).
+    float2 span = shipBounds(ro - float3(0, 7.501, 0), inv, float3(14, 0.499, 80));
+    span.x = max(0.001, span.x);
+    span.y = min(hit.distance, span.y);
+    if (span.x >= span.y)
+        return;
+
+    float3 a = ro + span.x * rd;
+    float3 b = ro + span.y * rd;
+    a.yz = (a.yz - float2(7, -80)) * float2(1, 0.25);
+    b.yz = (b.yz - float2(7, -80)) * float2(1, 0.25);
+    int first = clamp((int)floor(a.z), 0, 39);
+    int last = clamp((int)floor(b.z), 0, 39);
+    int direction = last >= first ? 1 : -1;
+    int count = abs(last - first) + 1;
+    [loop]
+    for (int k = 0; k < count; ++k)
+    {
+        int i = first + k * direction;
+        float3 lower = shipDeckRow(i);
+        float3 upper = shipDeckRow(i + 1);
+        if (all(max(lower, upper) <= 0.002))
+            continue;
+
+        float2 nearEdge = shipClipDeck(a.z - i, b.z - i);
+        float2 farEdge = shipClipDeck(i + 1 - a.z, i + 1 - b.z);
+        float lo = max(nearEdge.x, farEdge.x);
+        float hi = min(nearEdge.y, farEdge.y);
+        if (lo > hi)
+            continue;
+        float3 p = lerp(a, b, lo) - float3(0, 0, i);
+        float3 q = lerp(a, b, hi) - float3(0, 0, i);
+        float z = i * 4 - 80;
+        float2 widths = float2(shipDeckWidth(z), shipDeckWidth(z + 4));
+        float2 centre = float2(lower.y, upper.y);
+        float leftDepth, rightDepth;
+        float left = shipDeckPatch(float3(-p.x, p.yz), float3(-q.x, q.yz), widths, centre,
+                                   float2(lower.x, upper.x), leftDepth);
+        float right = shipDeckPatch(p, q, widths, centre, float2(lower.z, upper.z), rightDepth);
+        if (min(left, right) <= 1)
+        {
+            hit.distance = lerp(span.x, span.y, lerp(lo, hi, min(left, right)));
+            hit.normal = float3(0, 1, 0);
+            hit.material = 11;
+            hit.local.y = left < right ? leftDepth : rightDepth;
+            return;
+        }
+    }
+}
+
+// Lag zero is in the live profile. The following 51 rail pairs per station
+// are stored time-major at 30 Hz, from 1/30 to 1.70 seconds ago.
+float shipRailDepth(uint i, uint side, float blend, uint lag)
+{
+    if (lag == 0)
+    {
+        uint live = 10240 + 3 * i + 2 * side;
+        return lerp(displacement[live], displacement[live + 3], blend);
+    }
+    uint k = 10363 + (lag - 1) * 82 + 2 * i + side;
+    return lerp(displacement[k], displacement[k + 2], blend);
+}
+
+float shipRunoff(float3 p)
+{
+    float station = clamp((p.z + 80) * 0.25, 0, 40);
+    uint i = min((uint)station, 39u);
+    uint side = p.x > 0 ? 1u : 0u;
+    float fallTime = sqrt(2 * max(0, 7 - p.y) / 9.81);
+    float age = min(51.0, 30 * fallTime);
+    uint lag = min((uint)age, 50u);
+    return lerp(shipRailDepth(i, side, station - i, lag),
+                shipRailDepth(i, side, station - i, lag + 1), age - lag);
+}
+
 float ShipHit(float3 ro, float3 rd, float t, float flash, float3 eye, float3 ray, out float3 color)
 {
     color = 0;
@@ -269,24 +421,7 @@ float ShipHit(float3 ro, float3 rd, float t, float flash, float3 eye, float3 ray
         shipHull(ro,rd,inv,hit);
         shipCargo(ro,rd,inv,hit);
         shipTopsides(ro,rd,inv,hit);
-        // A draining sheet spills over the deck margins as the crest passes.
-        if(hullPose.w>.005 && rd.y<-.0001)
-        {
-            // Intersect a sloping film with depth varying along the vessel.
-            float slope=(stormEvents.z-stormEvents.w)/160;
-            float denominator=rd.y-slope*rd.z;
-            float u=abs(denominator)<1e-6 ? -1 : (7+hullPose.w+slope*ro.z-ro.y)/denominator;
-            float3 deck=ro+rd*u;
-            float taper=saturate((deck.z-44)/36);
-            float aft=saturate((-deck.z-59)/21);
-            if(deck.y>7.005 && u>0 && u<hit.distance && abs(deck.z)<79.9 &&
-               abs(deck.x)<14-13.65*taper*taper-4.25*aft*aft)
-            {
-                hit.distance=u;
-                hit.normal=float3(0,1,0);
-                hit.material=11;
-            }
-        }
+        shipDeckWater(ro, rd, inv, hit);
     }
     shipLoose(eye,ray,t,hit);
     [branch]
@@ -303,9 +438,9 @@ float ShipHit(float3 ro, float3 rd, float t, float flash, float3 eye, float3 ray
     {
         float2 flow=p.xz+float2(sin(t*2),t*8);
         float foam=mistT(flow*float2(.68,.33))+.4*mistT(flow*2.8);
-        float wash=lerp(stormEvents.w,stormEvents.z,saturate(.5+p.z/110));
+        float wash=hit.local.y;
         color=lerp(float3(.036,.12,.17),float3(.58,.74,.82),
-                   smoothstep(.38,1.4,foam+wash*.35))*(.7+flash);
+                   smoothstep(.38,1.4,foam+wash*.35)*smoothstep(.002,.10,wash))*(.7+flash);
         return hit.distance;
     }
     if (hit.material == 1)
@@ -347,9 +482,9 @@ float ShipHit(float3 ro, float3 rd, float t, float flash, float3 eye, float3 ray
     float rim = pow(1 - saturate(dot(-rd,n)), 4) * 0.24;
     color = emit + paint * (sky + direct + lightning + localLight) + (wet + rim) * (sky + lightning * 0.4);
     // Water entrained over the gunwale breaks into separate falling ribbons.
-    if(hit.material==1 && abs(n.y)<.65 && hullPose.w>.001) {
+    if(hit.material==1 && abs(n.x)>.5) {
         float fromDeck=max(0,7-p.y);
-        float station=lerp(stormEvents.w,stormEvents.z,saturate(.5+p.z/110));
+        float station=shipRunoff(p);
         float2 streak=float2(p.z*.78+sin(p.y*2+t*5)*.035,p.y*.19+t*1.8);
         float run=mistT(streak)+.34*mistT(streak*float2(7,2));
         float sheet=smoothstep(.72,1.12,run+station*.45)*saturate(station*4);

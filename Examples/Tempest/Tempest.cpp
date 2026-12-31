@@ -223,7 +223,8 @@ namespace Tempest
             if (target)
                 capture = std::make_unique<Readback>(spark, Resource(*target));
             Spark::RHI::RHIBufferDesc desc;
-            desc.size = Fluid::Count * sizeof(float);
+            static_assert(Dynamics::DeckCount == 4305 && Fluid::Hz == 30, "Update Ship.hlsli rail and history offsets");
+            desc.size = (Fluid::Count + Dynamics::DeckCount) * sizeof(float);
             desc.stride = sizeof(float);
             desc.usage = Spark::RHI::RHIBufferUsage::Structured;
             desc.access = Spark::RHI::RHIBufferAccess::Dynamic;
@@ -239,6 +240,7 @@ namespace Tempest
             if (!mapped)
                 throw std::runtime_error("Cannot map Spark surface upload");
             dynamics.Surface(time, static_cast<float*>(mapped));
+            dynamics.Deck(time, static_cast<float*>(mapped) + Fluid::Count);
             spark.UnmapBuffer(surface.get());
             return static_cast<ID3D12Resource*>(surface->GetNativeHandle())->GetGPUVirtualAddress();
         }

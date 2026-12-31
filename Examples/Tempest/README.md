@@ -72,6 +72,13 @@ surface, normals and foam. Add --one-way to disable the reaction from the
 bodies for comparison. The diagnostic also measures the cargo contribution
 independently from the ship.
 
+Visible deck water follows local overtopping at 41 stations spaced 4 metres
+apart. The centre and each rail retain and drain their own film. For streaks
+down the hull, the renderer looks back up to 1.7 seconds in the rail history
+using the fall time from the deck edge. Scrubbing and offline capture sample
+the same history. These local depths control appearance. The two reservoirs
+above still determine the mass carried by the vessel.
+
 The nonlinear shallow-water solve uses Rusanov fluxes for depth and both
 horizontal momenta at 30 Hz. The local grid spans 160 by 256 metres at
 2 metre spacing with a 9 metre reference depth. It damps outgoing waves
