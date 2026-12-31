@@ -947,6 +947,13 @@ namespace Spark
                 {
                     return nullptr;
                 }
+                // READBACK heaps are copy destinations for their entire lifetime. They cannot
+                // be bound for drawing or follow the static upload path to GENERIC_READ.
+                const bool isReadBack = desc.access == RHIBufferAccess::ReadBack;
+                if (isReadBack && (desc.usage != RHIBufferUsage::CopyDst || desc.initialData))
+                {
+                    return nullptr;
+                }
                 const uint64_t width =
                     (desc.usage & RHIBufferUsage::Constant)
                         ? D3D::ConstantBufferWidth(desc.size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT)
@@ -957,11 +964,11 @@ namespace Spark
                 }
 
                 D3D12_HEAP_PROPERTIES heapProps = {};
-                D3D12_RESOURCE_STATES initialState{};
-
-                bool isDynamic = (desc.access == RHIBufferAccess::Dynamic || desc.access == RHIBufferAccess::Staging);
+                const bool isDynamic = desc.access == RHIBufferAccess::Dynamic || desc.access == RHIBufferAccess::Staging;
                 heapProps.Type = isDynamic ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_DEFAULT;
-                initialState = isDynamic ? D3D12_RESOURCE_STATE_GENERIC_READ : GetInitialResourceState(desc.access);
+                if (isReadBack)
+                    heapProps.Type = D3D12_HEAP_TYPE_READBACK;
+                const auto initialState = GetInitialResourceState(desc.access);
 
                 D3D12_RESOURCE_DESC bufferDesc = {};
                 bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -1700,7 +1707,8 @@ namespace Spark
                 auto* b = static_cast<D3D12Buffer*>(buffer);
                 if (!b || !b->IsValid() || !b->GetSize() ||
                     (b->GetDesc().access != RHIBufferAccess::Dynamic &&
-                     b->GetDesc().access != RHIBufferAccess::Staging))
+                     b->GetDesc().access != RHIBufferAccess::Staging &&
+                     b->GetDesc().access != RHIBufferAccess::ReadBack))
                 {
                     return nullptr;
                 }
@@ -1709,6 +1717,8 @@ namespace Spark
                     return b->GetMappedPointer();
                 }
                 void* mapped = nullptr;
+                // Map does not wait for GPU writes. The caller must fence a readback copy
+                // before mapping it. A null read range permits reading the entire buffer.
                 HRESULT hr = b->GetD3D12Resource()->Map(0, nullptr, &mapped);
                 if (FAILED(hr) || !mapped)
                 {
@@ -1723,7 +1733,9 @@ namespace Spark
                 auto* b = static_cast<D3D12Buffer*>(buffer);
                 if (b && b->GetMappedPointer())
                 {
-                    b->GetD3D12Resource()->Unmap(0, nullptr);
+                    const D3D12_RANGE noWrites{};
+                    const bool readOnly = b->GetDesc().access == RHIBufferAccess::ReadBack;
+                    b->GetD3D12Resource()->Unmap(0, readOnly ? &noWrites : nullptr);
                     b->SetMappedPointer(nullptr);
                 }
             }
@@ -1731,7 +1743,7 @@ namespace Spark
             void D3D12Device::UpdateBuffer(IRHIBuffer* buffer, const void* data, size_t size, size_t offset)
             {
                 auto* b = static_cast<D3D12Buffer*>(buffer);
-                if (!b || !data || !size)
+                if (!b || !data || !size || b->GetDesc().access == RHIBufferAccess::ReadBack)
                 {
                     return;
                 }

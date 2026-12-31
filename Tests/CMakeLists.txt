@@ -3382,7 +3382,7 @@ if(WIN32)
         # Out of the main suite: enabling the debug layer is process-wide.
         add_test(NAME D3D12_Validation COMMAND $<TARGET_FILE:SparkTests> --warn-is-error)
         set_tests_properties(D3D12_Validation PROPERTIES
-            ENVIRONMENT "SPARK_TEST_NAME_PREFIX=D3D12_Validation_;SPARK_TEST_EXPECT_COUNT=5"
+            ENVIRONMENT "SPARK_TEST_NAME_PREFIX=D3D12_Validation_;SPARK_TEST_EXPECT_COUNT=6"
             LABELS "d3d12;d3d12-validation"
             RUN_SERIAL TRUE
             TIMEOUT 300)
