@@ -6,20 +6,32 @@ struct Shard {
 };
 StructuredBuffer<Shard> bodies : register(t0);
 StructuredBuffer<uint> tiles : register(t1);
+StructuredBuffer<Shard> previousBodies : register(t2);
 
 float3 orient(float3 v,float4 q)
 {
     return v+2*cross(q.xyz,cross(q.xyz,v)+q.w*v);
 }
 
-bool debris(float3 ro,float3 rd,uint tile,inout float depth,out float3 color)
+bool debris(float3 ro,float3 rd,uint tile,inout float depth,out float3 color,
+            out float3 normal,out float3 previousPoint,out bool existed)
 {
     color=0;
-    uint stop=tiles[tile+1], winner=0;
+    normal=previousPoint=0;
+    existed=false;
+    uint winner=0;
     float3 face=0, surface=0;
     bool hit=false;
-    [loop] for(uint j=tiles[tile];j<stop;++j){
-        uint index=tiles[j];
+    // One bit per body, emitted in parallel by the tile culling compute pass.
+    // Read every word even in crowded tiles. There is no per-tile list limit.
+    uint word=0, bits=0;
+    [loop] while(word<256 || bits!=0){
+        if(bits==0){
+            bits=tiles[tile*256+word++];
+            continue;
+        }
+        uint index=(word-1)*32+firstbitlow(bits);
+        bits&=bits-1;
         Shard s=bodies[index];
         float4 inv=float4(-s.rotation.xyz,s.rotation.w);
         float3 o=orient(ro-s.center,inv);
@@ -52,6 +64,13 @@ bool debris(float3 ro,float3 rd,uint tile,inout float depth,out float3 color)
         float3 p=ro+rd*depth;
         float grain=noise3(surface*13);
         float3 n=normalize(orient(normalize(face)+.12*(grain-.5),s.rotation));
+        normal=n;
+        // Reproject the actual local hit, including angular velocity and
+        // clipped corners. The sampler gives unborn bodies zero half-length.
+        Shard old=previousBodies[winner];
+        existed=old.halfLength>0;
+        float3 localHit=surface*float3(old.halfLength,old.halfWidth,old.halfDepth);
+        previousPoint=old.center+orient(localHit,old.rotation);
         float3 l=normalize(originRelic-p);
         float rim=pow(1-saturate(dot(-rd,n)),3);
         float key=saturate(dot(n,l));

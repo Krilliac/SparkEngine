@@ -12,9 +12,19 @@ The renderer projects conservative fragment bounds onto 16 x 16 pixel tiles. Eac
 
 ## Playback
 
-A 24-second volcanic observatory sequence for SparkEngine's experimental Windows D3D12 backend. Run Cinderfall.exe on a hardware D3D12 adapter. Escape closes the window. Use `Cinderfall.exe --quality 2` for four rotated subpixel samples per pixel. The standard preview uses one sample. Both modes use the full scene at 1920×1080. The first launch compiles the HLSL, which takes a few seconds.
+Run `Cinderfall.exe` on a Windows hardware adapter for a 24-second loop at 1920×1080. Escape closes the window. The default preview uses one sample per pixel. Use `--quality 2` for four rotated subpixel samples. Shaders compile at startup.
 
-Keep all four shader files beside the executable. Place the optional Cinderfall.wav beside it for looping stereo effects. Audio plays via the Win32 multimedia API and is separate from frame capture. The renderer refuses a software adapter.
+| Backend | Rendering path |
+| --- | --- |
+| `--backend dx11` | D3D11, Shader Model 5.0 |
+| `--backend dx12` (default) | Experimental D3D12, same Shader Model 5.0 features as DX11 |
+| `--backend ultra` | D3D12, Shader Model 6.5 and DXR 1.1. Inline rays trace oriented boxes for moving shard shadows and reflections. |
+
+Keep all staged `.hlsl` and `.hlsli` files beside the executable. Ultra also needs the x64 DXC runtime (`dxcompiler.dll` and `dxil.dll`). CMake copies it when it finds DXC in the active Windows SDK. Add the optional `Cinderfall.wav` alongside for looping stereo playback via Win32 multimedia.
+
+For native HDR preview on an HDR-enabled display, use `--hdr hdr10` or `--hdr scrgb`. Verify presentation on that display separately. Capture and benchmark runs use SDR and reject `--hdr`. With HDR selected, setting `CINDER_HDR_PROBE=1` runs a silent, hidden, one-frame swap-chain test, checks for S_OK and exits. It cannot verify physical monitor brightness or visual quality.
+
+The portable ZIP includes the SM5 paths. For Ultra, copy the matching pair of DLLs from a local Windows SDK `bin/<version>/x64` directory beside the executable. To isolate ray contributions from compiler differences, repeat an Ultra capture with `--mask-rays`. It issues the same ray queries but masks out all acceleration structure instances. Use the same start frame for both runs because temporal history starts empty.
 
 ## Build
 
@@ -47,11 +57,45 @@ build-cinder/Cinderfall.exe --capture proof 720 660 60 768 432 2 | Tee-Object pr
 python Examples/Cinderfall/CheckFracture.py proof.log proof
 ```
 
+## Wave 33 graphics benchmark
+
+Measure GPU passes with capture off. Use the same adapter and frame range for the DX11 and DX12 controls. Report Ultra separately because it adds ray tracing. These runs span the impact at frame 960. The six arguments are first frame, count, fps, width, height and quality.
+
+```powershell
+build-cinder/Cinderfall.exe --backend dx11 --benchmark 950 120 60 1920 1080 2
+build-cinder/Cinderfall.exe --backend dx12 --benchmark 950 120 60 1920 1080 2
+build-cinder/Cinderfall.exe --backend ultra --benchmark 950 120 60 1920 1080 2
+```
+
+DX11 waits for each frame and reports serial GPU timings. DX12 keeps up to three frames in flight. Its compute and direct queues use independent clocks. Report the per-queue timings and wall throughput separately. Establishing overlap requires a calibrated timeline across both queues.
+
+### Capture correctness
+
+Capture the same frame range in fresh directories at 640x360, the resolution required by `Compare.py`. Repeat the first 12 DX12 frames with a delayed CPU consumer to exercise slot reuse. The comparison requires NumPy and Pillow.
+
+```powershell
+New-Item -ItemType Directory -Path DX11_DIR, DX12_DIR, ULTRA_DIR, SLOW_DIR, MASK_DIR -ErrorAction Stop
+build-cinder/Cinderfall.exe --backend dx11 --capture DX11_DIR 950 120 60 640 360 2
+build-cinder/Cinderfall.exe --backend dx12 --capture DX12_DIR 950 120 60 640 360 2
+build-cinder/Cinderfall.exe --backend ultra --capture ULTRA_DIR 950 120 60 640 360 2
+build-cinder/Cinderfall.exe --backend ultra --mask-rays --capture MASK_DIR 950 120 60 640 360 2
+$savedDelay = $env:CINDER_SLOW_MS
+try {
+    $env:CINDER_SLOW_MS = '250'
+    build-cinder/Cinderfall.exe --backend dx12 --capture SLOW_DIR 950 12 60 640 360 2
+} finally {
+    $env:CINDER_SLOW_MS = $savedDelay
+}
+python Examples/Cinderfall/Compare.py DX11_DIR DX12_DIR ULTRA_DIR --first 950 --count 120 --slow SLOW_DIR --masked MASK_DIR --sheet comparison.png
+```
+
+Check the delayed run's `consumed frame` log for IDs 950 through 961 exactly once in order. Inspect the JSON report and contact sheet for motion, control agreement, post-impact Ultra lighting changes and exact RGB matches between delayed and normal DX12 frames.
+
 ## Rendering
 
-Spark owns the adapter, device, direct queue, swap chain, capture texture and CPU-readable buffer. A native D3D12 pipeline on that device draws a full-screen triangle. The pixel shader traces a procedural 3D scene with distance fields, a rotating nested armillary, molten crust, volumetric extinction and an expanding ignition front. Shadows use secondary distance queries. Lava reflections approximate the moving light and rings. The shader integrates light in linear space and tone maps to SDR. These are shader effects, with no dependency on DXR, hardware mesh shaders, a baked movie or the game templates.
+Compute shaders cull fragments into tiles and generate particle lighting. The scene pass traces the armillary, molten crust and expanding front with distance fields and volumetric extinction. The resolve pass combines motion-aware temporal history, shutter blur, bloom and adaptive exposure in linear light before display conversion.
 
-The capture path records a texture copy into a Spark CopyDst ReadBack buffer, waits on the direct queue fence, maps the completed data and strips the D3D12 row padding. See D3D12_Validation_ReadBackBufferCopiesToCPU for the engine regression check.
+Each DX12 capture slot holds its own readback buffer. Reuse waits for both GPU fences and the CPU writer to finish. The writer strips row padding before saving each BMP. See `D3D12_Validation_ReadBackBufferCopiesToCPU` for the engine readback regression check.
 
 ## Provenance
 

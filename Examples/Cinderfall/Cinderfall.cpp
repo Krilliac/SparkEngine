@@ -1,503 +1,279 @@
-// Cinderfall uses Spark's D3D12 device, presentation and texture ownership.
-// One full-screen pass, four root constants and two structured root SRVs.
-#include "Graphics/RHI/D3D12/D3D12Device.h"
-#include "Fracture.h"
+// Spark owns the D3D12 device, queues, render targets, uploads and CPU readback.
+// Compute outputs and submission resources are private to each in-flight slot.
+#include "CinderFrames.h"
 
-#include <DirectXMath.h>
-#include <algorithm>
-#include <bit>
 #include <chrono>
 #include <cmath>
-#include <cstring>
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <iostream>
-#include <memory>
 #include <mmsystem.h>
-#include <stdexcept>
-#include <string_view>
-#include <vector>
 
-namespace
+namespace CinderDX12
 {
-    using Microsoft::WRL::ComPtr;
-    using Spark::RHI::D3D12::D3D12Device;
     using Clock = std::chrono::steady_clock;
-    namespace fs = std::filesystem;
+    using Constants = std::array<float, 8>;
 
-    void Check(HRESULT result, const char* operation)
+    UINT SlowConsumerDelay()
     {
-        if (FAILED(result))
-            throw std::runtime_error(std::format("{} failed (HRESULT 0x{:08X})", operation, static_cast<UINT>(result)));
+        wchar_t text[16]{};
+        const auto length = GetEnvironmentVariableW(L"CINDER_SLOW_MS", text, static_cast<DWORD>(std::size(text)));
+        if (!length)
+            return 0;
+        if (length > 5 || std::wstring_view(text).find_first_not_of(L"0123456789") != std::wstring_view::npos ||
+            std::stoul(text) > 60000)
+            throw std::invalid_argument("CINDER_SLOW_MS must be a delay in [0, 60000]");
+        return static_cast<UINT>(std::stoul(text));
     }
 
-    struct Options
+    void RunCompute(Frame& slot, const Pipelines& passes, const Options& opts, const Constants& constants)
     {
-        fs::path directory;
-        UINT start = 0;
-        UINT count = 0;
-        UINT fps = 30;
-        UINT width = 1920;
-        UINT height = 1080;
-        UINT quality = 1;
-    };
+        auto* list = slot.compute.Begin();
+        list->SetComputeRootSignature(passes.computeRoot.Get());
+        list->SetComputeRoot32BitConstants(0, 8, constants.data(), 0);
+        list->SetComputeRootShaderResourceView(1, slot.current.Address());
+        list->SetComputeRootUnorderedAccessView(2, slot.tiles->GetGPUVirtualAddress());
+        list->SetComputeRootUnorderedAccessView(3, slot.particles->GetGPUVirtualAddress());
+        for (auto* buffer : {slot.tiles.Get(), slot.particles.Get()})
+            Transition(list, buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 
-    UINT Number(std::wstring_view value, UINT minimum, UINT maximum)
-    {
-        if (value.empty() || value.size() > 9 || value.find_first_not_of(L"0123456789") != std::wstring_view::npos)
-            throw std::invalid_argument("Expected unsigned integer");
-        const auto result = std::stoul(std::wstring(value));
-        if (result < minimum || result > maximum)
-            throw std::invalid_argument(std::format("Value {} outside [{}, {}]", result, minimum, maximum));
-        return result;
+        const auto dispatch = [&](ID3D12PipelineState* pipeline, UINT threads)
+        {
+            const UINT groups = (threads + 63) / 64;
+            constexpr UINT limit = D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
+            list->SetPipelineState(pipeline);
+            list->Dispatch(std::min(groups, limit), (groups + limit - 1) / limit, 1);
+        };
+        dispatch(passes.clear.Get(), std::max(TileWords(opts), opts.width * opts.height));
+        // Both atomic passes must see the clear. They write independent buffers.
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        list->ResourceBarrier(1, &barrier);
+        slot.compute.timer.Mark(list);
+        dispatch(passes.cull.Get(), Fracture::Count);
+        slot.compute.timer.Mark(list);
+        dispatch(passes.particles.Get(), 131072);
+        for (auto* buffer : {slot.tiles.Get(), slot.particles.Get()})
+            Transition(list, buffer, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);
+        slot.compute.timer.Mark(list);
+        slot.compute.Submit();
     }
 
-    Options Parse(int argc, wchar_t** argv)
-    {
-        if (argc == 1)
-            return {};
-        if (argc == 3 && std::wstring_view(argv[1]) == L"--quality")
-        {
-            Options preview;
-            preview.quality = Number(argv[2], 1, 2);
-            return preview;
-        }
-        if (argc != 9 || std::wstring_view(argv[1]) != L"--capture")
-            throw std::invalid_argument("Usage: Cinderfall [--quality 1|2] or "
-                                        "Cinderfall --capture directory startFrame count fps width height quality");
-        if (!fs::is_directory(argv[2]))
-            throw std::invalid_argument("Capture directory must exist");
-        return {argv[2], Number(argv[3], 0, 999999999), Number(argv[4], 1, 999999999),
-                Number(argv[5], 1, 1000), Number(argv[6], 1, 16384), Number(argv[7], 1, 16384),
-                Number(argv[8], 1, 2)};
-    }
-
-    fs::path ExecutableDirectory()
-    {
-        wchar_t exe[32768];
-        const DWORD length = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
-        if (!length || length >= std::size(exe))
-            throw std::runtime_error("Cannot locate executable");
-        return fs::path(exe).parent_path();
-    }
-
-    ComPtr<ID3DBlob> Compile(const fs::path& shader, const char* entry, const char* profile)
-    {
-        ComPtr<ID3DBlob> code, diagnostics;
-        const auto hr = D3DCompileFromFile(shader.c_str(), nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE, entry, profile,
-                                           D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
-                                           &code, &diagnostics);
-        if (diagnostics)
-            std::cerr << static_cast<const char*>(diagnostics->GetBufferPointer()) << '\n';
-        Check(hr, entry);
-        return code;
-    }
-
-    struct Pass
-    {
-        ComPtr<ID3D12RootSignature> root;
-        ComPtr<ID3D12PipelineState> pipeline;
-
-        explicit Pass(ID3D12Device* device)
-        {
-            D3D12_ROOT_PARAMETER params[3]{};
-            params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-            params[0].Constants.Num32BitValues = 4;
-            params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-            for (UINT i = 0; i < 2; ++i)
-            {
-                params[i + 1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
-                params[i + 1].Descriptor.ShaderRegister = i;
-                params[i + 1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-            }
-            D3D12_ROOT_SIGNATURE_DESC signature{};
-            signature.NumParameters = static_cast<UINT>(std::size(params));
-            signature.pParameters = params;
-            ComPtr<ID3DBlob> blob;
-            Check(D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr),
-                  "Serialize root signature");
-            Check(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root)),
-                  "Create root signature");
-
-            const auto shader = ExecutableDirectory() / L"Cinderfall.hlsl";
-            const auto vs = Compile(shader, "VS", "vs_5_0");
-            const auto ps = Compile(shader, "PS", "ps_5_0");
-
-            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
-            desc.pRootSignature = root.Get();
-            desc.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
-            desc.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
-            desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-            desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-            desc.RasterizerState.DepthClipEnable = TRUE;
-            desc.BlendState.RenderTarget[0] = {FALSE, FALSE, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
-                                              D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
-                                              D3D12_LOGIC_OP_NOOP, D3D12_COLOR_WRITE_ENABLE_ALL};
-            desc.SampleMask = UINT_MAX;
-            desc.SampleDesc.Count = 1;
-            desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-            desc.NumRenderTargets = 1;
-            desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-            Check(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline)), "Create pipeline");
-        }
-    };
-
-    struct Readback
-    {
-        D3D12Device& spark;
-        std::unique_ptr<Spark::RHI::IRHIBuffer> buffer;
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
-        std::vector<uint32_t> pixels;
-
-        Readback(D3D12Device& device, ID3D12Resource* texture) : spark(device)
-        {
-            const auto image = texture->GetDesc();
-            UINT64 size = 0;
-            spark.GetD3D12Device()->GetCopyableFootprints(&image, 0, 1, 0, &layout, nullptr, nullptr, &size);
-            if (!size || size == UINT64_MAX || layout.Footprint.Format != DXGI_FORMAT_R8G8B8A8_UNORM ||
-                layout.Footprint.Width != image.Width || layout.Footprint.Height != image.Height ||
-                layout.Footprint.RowPitch < image.Width * sizeof(uint32_t))
-                throw std::runtime_error("Invalid RGBA8 readback footprint");
-
-            Spark::RHI::RHIBufferDesc desc;
-            desc.size = size;
-            desc.usage = Spark::RHI::RHIBufferUsage::CopyDst;
-            desc.access = Spark::RHI::RHIBufferAccess::ReadBack;
-            desc.debugName = "Cinderfall frame readback";
-            buffer = spark.CreateBuffer(desc);
-            if (!buffer || !buffer->GetNativeHandle() || buffer->GetSize() < size)
-                throw std::runtime_error("Spark could not allocate the frame readback buffer");
-            // Older Spark binaries silently used a GPU-only heap for ReadBack.
-            auto* resource = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
-            D3D12_HEAP_PROPERTIES heap{};
-            Check(resource->GetHeapProperties(&heap, nullptr), "Query Spark readback heap");
-            if (heap.Type != D3D12_HEAP_TYPE_READBACK || resource->GetDesc().Width < size)
-                throw std::runtime_error("Invalid Spark ReadBack heap or size. Rebuild and relink SparkEngineLib.");
-            pixels.resize(image.Width * image.Height);
-        }
-
-        void Copy(ID3D12GraphicsCommandList* list, ID3D12Resource* texture) const
-        {
-            D3D12_TEXTURE_COPY_LOCATION source{};
-            source.pResource = texture;
-            source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            D3D12_TEXTURE_COPY_LOCATION dest{};
-            dest.pResource = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
-            dest.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            dest.PlacedFootprint = layout;
-            list->CopyTextureRegion(&dest, 0, 0, 0, &source, nullptr);
-        }
-
-        void Save(const fs::path& path)
-        {
-            // Remove GPU row padding and swizzle RGBA8 to top-down BGRA8.
-            const auto& image = layout.Footprint;
-            const void* mapped = spark.MapBuffer(buffer.get());
-            if (!mapped)
-                throw std::runtime_error("Spark MapBuffer failed for completed frame readback");
-            const auto* base = static_cast<const BYTE*>(mapped) + layout.Offset;
-            for (UINT y = 0; y < image.Height; ++y)
-            {
-                const auto* row = reinterpret_cast<const uint32_t*>(base + y * image.RowPitch);
-                for (UINT x = 0; x < image.Width; ++x)
-                {
-                    const uint32_t pixel = row[x];
-                    pixels[y * image.Width + x] =
-                        0xff000000u | ((pixel & 255u) << 16) | (pixel & 0xff00u) | ((pixel >> 16) & 255u);
-                }
-            }
-            spark.UnmapBuffer(buffer.get());
-
-            BITMAPINFOHEADER info{};
-            info.biSize = sizeof(info);
-            info.biWidth = static_cast<LONG>(image.Width);
-            info.biHeight = -static_cast<LONG>(image.Height);
-            info.biPlanes = 1;
-            info.biBitCount = 32;
-            info.biSizeImage = static_cast<DWORD>(pixels.size() * sizeof(uint32_t));
-            BITMAPFILEHEADER header{};
-            header.bfType = 0x4d42;
-            header.bfOffBits = sizeof(header) + sizeof(info);
-            header.bfSize = header.bfOffBits + info.biSizeImage;
-            std::ofstream file;
-            file.exceptions(std::ios::failbit | std::ios::badbit);
-            file.open(path, std::ios::binary | std::ios::noreplace);
-            file.write(reinterpret_cast<const char*>(&header), sizeof(header));
-            file.write(reinterpret_cast<const char*>(&info), sizeof(info));
-            file.write(reinterpret_cast<const char*>(pixels.data()), info.biSizeImage);
-            file.close();
-        }
-    };
-
-    // Match film() in Cinderfall.hlsl, including the two distinct camera shakes.
-    struct Camera
-    {
-        DirectX::XMMATRIX view;
-        float lens;
-
-        explicit Camera(float t)
-        {
-            using namespace DirectX;
-            const auto smooth = [](float a, float b, float value)
-            {
-                const float x = std::clamp((value - a) / (b - a), 0.f, 1.f);
-                return x * x * (3.f - 2.f * x);
-            };
-            const float approach = smooth(0, 8.8f, t);
-            const float escape = smooth(10, 17.8f, t);
-            const float drift = smooth(17, 24, t);
-            const float radius = 16.7f - 10.55f * approach + 7.25f * escape + 2.1f * drift;
-            const float angle = -.26f + .92f * smooth(0, 9.3f, t) - .82f * smooth(9.3f, 18.6f, t) - .24f * drift;
-            const float y = 1.84f + 3.96f * approach - 2.42f * escape + 2.6f * drift;
-            const auto eye = XMVectorSet(radius * std::sin(angle), y, -radius * std::cos(angle), 1);
-            const float impact = t - 16.f - std::hypot(radius, y - 5.f) / 24.f;
-            const float shake = .024f * std::exp(-std::abs(t - 16.12f) * 6.f) +
-                                .13f * smooth(-.07f, .04f, impact) * std::exp(-std::max(0.f, impact) * 2.85f);
-            const float aimX = shake * (.74f * std::sin(36 * t + .23f) + .26f * std::sin(23 * t));
-            const float aimY = 3.35f + 1.67f * smooth(0, 6.8f, t) - .24f * escape - 1.1f * drift +
-                               shake * (std::cos(31 * t) + .25f * std::sin(47 * t));
-            view = XMMatrixLookAtLH(eye, XMVectorSet(aimX, aimY, 0, 1), XMVectorSet(0, 1, 0, 0));
-            lens = 1.45f + .36f * approach - .35f * escape;
-        }
-    };
-
-    struct TileRect
-    {
-        static constexpr UINT Side = 16;
-        UINT left = UINT_MAX, top = UINT_MAX, right = 0, bottom = 0;
-
-        void Include(const Camera& camera, const Shard& shard, float radius, const Options& opts)
-        {
-            using namespace DirectX;
-            const auto& c = shard.center;
-            XMFLOAT3 pos;
-            XMStoreFloat3(&pos, XMVector3TransformCoord(XMVectorSet(c[0], c[1], c[2], 1), camera.view));
-            if (pos.z + radius <= 0)
-                return;
-
-            // Enclose the sphere with a view-space box. Project both depth extremes
-            // to handle either sign of x/y. At the eye plane extend to the screen edge.
-            const float focal = .5f * opts.height * camera.lens;
-            const float farScale = focal / (pos.z + radius);
-            const float nearScale = pos.z > radius ? focal / (pos.z - radius) : farScale;
-            const auto includeAxis = [&](float axis, UINT extent, UINT& first, UINT& last)
-            {
-                const float lo = axis - radius, hi = axis + radius;
-                const float mid = .5f * extent;
-                // One pixel covers subpixel sample jitter and projection roundoff.
-                const float limit = static_cast<float>(extent);
-                const float a = pos.z <= radius && lo <= 0 ? 0.f : mid + lo * (lo < 0 ? nearScale : farScale) - 1.f;
-                const float b = pos.z <= radius && hi >= 0 ? limit : mid + hi * (hi > 0 ? nearScale : farScale) + 1.f;
-                first = std::min(first, static_cast<UINT>(std::clamp(a, 0.f, limit) / Side));
-                last = std::max(last, static_cast<UINT>(std::ceil(std::clamp(b, 0.f, limit) / Side)));
-            };
-            includeAxis(pos.x, opts.width, left, right);
-            includeAxis(-pos.y, opts.height, top, bottom);
-        }
-
-        void Visit(UINT columns, auto visit) const
-        {
-            for (UINT y = top; y < bottom; ++y)
-                for (UINT x = left; x < right; ++x)
-                    visit(y * columns + x);
-        }
-    };
-
-    struct Upload
-    {
-        std::unique_ptr<Spark::RHI::IRHIBuffer> buffer;
-
-        template <typename T>
-        D3D12_GPU_VIRTUAL_ADDRESS Write(D3D12Device& spark, const std::vector<T>& data, const char* name)
-        {
-            const size_t bytes = data.size() * sizeof(T);
-            if (!buffer || buffer->GetSize() < bytes)
-            {
-                Spark::RHI::RHIBufferDesc desc;
-                // Grow geometrically as the blast fills the frame. Keep a whole
-                // number of structured elements even when the stride is 48 bytes.
-                desc.size = std::bit_ceil(data.size()) * sizeof(T);
-                desc.stride = sizeof(T);
-                desc.usage = Spark::RHI::RHIBufferUsage::Structured;
-                desc.access = Spark::RHI::RHIBufferAccess::Dynamic;
-                desc.debugName = name;
-                buffer = spark.CreateBuffer(desc);
-                if (!buffer || !buffer->GetNativeHandle() || buffer->GetSize() < bytes)
-                    throw std::runtime_error(std::format("Spark could not allocate {} ({} bytes)", name, bytes));
-            }
-            void* mapped = spark.MapBuffer(buffer.get());
-            if (!mapped)
-                throw std::runtime_error(std::format("Spark could not map {}", name));
-            std::memcpy(mapped, data.data(), bytes);
-            spark.UnmapBuffer(buffer.get());
-            return static_cast<ID3D12Resource*>(buffer->GetNativeHandle())->GetGPUVirtualAddress();
-        }
-    };
-
-    class ShardPass
-    {
-      public:
-        void Bind(D3D12Device& spark, ID3D12GraphicsCommandList* list, float time, const Options& opts)
-        {
-            constexpr UINT side = TileRect::Side;
-            const UINT columns = (opts.width + side - 1) / side;
-            const UINT rows = (opts.height + side - 1) / side;
-            const UINT header = columns * rows + 1;
-            m_tiles.assign(header, 0);
-            if (time >= 16.f)
-            {
-                m_fracture.Sample(time, m_shards.data());
-                const UINT samples = opts.quality == 2 ? 4 : 1;
-                std::fill(m_rects.begin(), m_rects.end(), TileRect{});
-                for (UINT s = 0; s < samples; ++s)
-                {
-                    const Camera camera(time + (samples == 1 ? 0.f : (s - 1.5f) / 480.f));
-                    for (UINT i = 0; i < Fracture::Count; ++i)
-                    {
-                        const auto& shard = m_shards[i];
-                        if (shard.halfLength <= 0)
-                            continue;
-                        const float r = std::hypot(shard.halfLength, shard.halfWidth, shard.halfDepth);
-                        m_rects[i].Include(camera, shard, r + .0001f, opts);
-                    }
-                }
-                for (const auto& rect : m_rects)
-                    rect.Visit(columns, [&](UINT tile) { ++m_tiles[tile]; });
-            }
-
-            // First store absolute end offsets. Filling backwards turns each end
-            // into its start, leaving the final sentinel untouched, even for empty tiles.
-            size_t end = header;
-            for (UINT& entry : m_tiles)
-            {
-                end += entry;
-                if (end > UINT_MAX / sizeof(UINT))
-                    throw std::overflow_error("Cinderfall tile list exceeds 32-bit shader byte addressing");
-                entry = static_cast<UINT>(end);
-            }
-            m_tiles.resize(end);
-            if (end > header)
-            {
-                for (UINT i = Fracture::Count; i != 0; --i)
-                    m_rects[i - 1].Visit(columns, [&](UINT tile) { m_tiles[--m_tiles[tile]] = i - 1; });
-            }
-
-            const auto shards = m_shardUpload.Write(spark, m_shards, "Cinderfall shards");
-            const auto tiles = m_tileUpload.Write(spark, m_tiles, "Cinderfall tile lists");
-            list->SetGraphicsRootShaderResourceView(1, shards);
-            list->SetGraphicsRootShaderResourceView(2, tiles);
-        }
-
-      private:
-        Fracture m_fracture;
-        std::vector<Shard> m_shards = std::vector<Shard>(Fracture::Count);
-        std::vector<TileRect> m_rects = std::vector<TileRect>(Fracture::Count);
-        std::vector<UINT> m_tiles;
-        Upload m_shardUpload, m_tileUpload;
-    };
-
-    // One frame in flight. Keep Spark's tracking valid by returning the image
-    // to COMMON (also PRESENT) before handing it back to the engine.
     class Renderer
     {
       public:
         Renderer(D3D12Device& spark, const Options& options)
-            : m_spark(spark), m_options(options), m_pass(spark.GetD3D12Device())
+            : m_spark(spark), m_options(options), m_pass(spark.GetD3D12Device(), options), m_images(spark, options),
+              m_output(options.count ? Target(spark, options, false) : nullptr),
+              m_delay(m_output && !options.benchmark ? SlowConsumerDelay() : 0)
         {
-            auto* device = spark.GetD3D12Device();
-            constexpr auto type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-            Check(device->CreateCommandAllocator(type, IID_PPV_ARGS(&m_allocator)), "Create command allocator");
-            Check(device->CreateCommandList(0, type, m_allocator.Get(), nullptr, IID_PPV_ARGS(&m_list)), "Create list");
-            Check(m_list->Close(), "Close list");
-            Check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "Create fence");
+            for (auto& slot : m_slots)
+                slot = std::make_unique<Frame>(spark, options, m_output.get());
+            std::cout << std::format("D3D12 {} slots={} compute=Clear,Cull,Particles direct={}Scene,Resolve{}\n",
+                                     options.ultra ? "Ultra SM6.5 DXR1.1" : "SM5", Depth, options.ultra ? "DXR," : "",
+                                     m_slots[0]->capture ? ",Copy" : "")
+                      << std::flush;
         }
 
-        void Draw(Spark::RHI::IRHITexture* target, float time, const Readback* capture = nullptr)
+        void Draw(float time, UINT number, Texture* preview = nullptr)
         {
-            if (!target || !target->GetRenderTargetView() || !target->GetNativeHandle())
-                throw std::runtime_error("Missing Spark render target");
-            auto* texture = static_cast<ID3D12Resource*>(target->GetNativeHandle());
-            auto* rtv = static_cast<D3D12_CPU_DESCRIPTOR_HANDLE*>(target->GetRenderTargetView());
-            Check(m_allocator->Reset(), "Reset allocator");
-            Check(m_list->Reset(m_allocator.Get(), m_pass.pipeline.Get()), "Reset list");
-            Barrier(texture, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            const auto w = static_cast<float>(m_options.width);
-            const auto h = static_cast<float>(m_options.height);
-            const D3D12_VIEWPORT viewport{0, 0, w, h, 0, 1};
-            const D3D12_RECT rect{0, 0, static_cast<LONG>(m_options.width), static_cast<LONG>(m_options.height)};
-            const float constants[] = {time, w, h, static_cast<float>(m_options.quality)};
-            m_list->RSSetViewports(1, &viewport);
-            m_list->RSSetScissorRects(1, &rect);
-            m_list->OMSetRenderTargets(1, rtv, FALSE, nullptr);
-            m_list->SetGraphicsRootSignature(m_pass.root.Get());
-            m_list->SetGraphicsRoot32BitConstants(0, 4, constants, 0);
-            // Draw waits on the previous frame's fence before either upload is reused.
-            m_shardPass.Bind(m_spark, m_list.Get(), time, m_options);
-            m_list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            m_list->DrawInstanced(3, 1, 0, 0);
-            if (capture)
+            if (m_submitted == 0)
+                m_start = Clock::now();
+            if (m_submitted - m_retired == Depth)
+                Retire();
+            auto& slot = *m_slots[m_submitted % Depth];
+            auto* target = m_output ? m_output.get() : preview;
+            if (!target || !target->GetRenderTargetView() || !Resource(*target) ||
+                Resource(*target)->GetDesc().Format != OutputFormat(m_options.hdr))
+                throw std::runtime_error("Invalid Spark render target or display format");
+
+            slot.number = number;
+            const bool valid = m_submitted && time >= m_previousTime;
+            const Constants constants{time,
+                                      float(m_options.width),
+                                      float(m_options.height),
+                                      float(m_options.quality),
+                                      valid ? m_previousTime : time,
+                                      float(m_options.hdr),
+                                      valid ? 1.f : 0.f,
+                                      float(number)};
+            m_fracture.Sample(time, m_current.data());
+            slot.current.Write(m_spark, m_current.data());
+            slot.previous.Write(m_spark, valid ? m_previous.data() : m_current.data());
+            RunCompute(slot, m_pass, m_options, constants);
+
+            auto* list = slot.direct.Begin();
+            D3D12_GPU_VIRTUAL_ADDRESS tlas = 0;
+            if (m_options.ultra)
             {
-                Barrier(texture, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                capture->Copy(m_list.Get(), texture);
-                Barrier(texture, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
+                tlas = slot.rays.Build(m_spark.GetD3D12Device(), list, m_current.data(), m_options.maskRays);
+                if (!tlas)
+                    throw std::runtime_error("Missing DXR acceleration structure");
+                slot.direct.timer.Mark(list);
             }
-            else
-                Barrier(texture, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
-            Check(m_list->Close(), "Close draw list");
-            ID3D12CommandList* lists[] = {m_list.Get()};
-            auto* queue = m_spark.GetDirectQueue();
-            queue->ExecuteCommandLists(1, lists);
-            Check(queue->Signal(m_fence.Get(), ++m_serial), "Signal GPU fence");
-            // A null event asks D3D12 for a synchronous wait.
-            Check(m_fence->SetEventOnCompletion(m_serial, nullptr), "Wait for GPU");
-            Check(m_spark.GetD3D12Device()->GetDeviceRemovedReason(), "GPU execution");
+            const D3D12_VIEWPORT viewport{0, 0, constants[1], constants[2], 0, 1};
+            const D3D12_RECT rect{0, 0, static_cast<LONG>(m_options.width), static_cast<LONG>(m_options.height)};
+            list->RSSetViewports(1, &viewport);
+            list->RSSetScissorRects(1, &rect);
+            list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            Scene(list, slot, constants, tlas);
+            slot.direct.timer.Mark(list);
+            Resolve(list, *target, constants, slot.capture != nullptr);
+            slot.direct.timer.Mark(list);
+            if (slot.capture)
+            {
+                slot.capture->Copy(list, Resource(*target));
+                Transition(list, Resource(*target), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
+                slot.direct.timer.Mark(list);
+            }
+            // GPU-side dependency only. Neither queue may reuse a slot until
+            // both fences and CPU consumption have completed.
+            slot.compute.MakeConsumerWait(m_spark.GetDirectQueue());
+            slot.direct.Submit();
+            ++m_submitted;
+            m_previousTime = time;
+            m_previous.swap(m_current);
+        }
+
+        void Finish()
+        {
+            while (m_retired < m_submitted)
+                Retire();
+            if (m_options.count && m_retired != m_options.count)
+                throw std::runtime_error("Incomplete D3D12 capture or benchmark");
+            if (!m_retired)
+                return;
+
+            const double elapsed = std::chrono::duration<double>(Clock::now() - m_start).count();
+            const double n = static_cast<double>(m_retired);
+            std::cout << std::format(
+                "D3D12 compute GPU ms/frame samples={} clear={:.5f} cull={:.5f} particles={:.5f}\n", m_retired,
+                m_compute[0] / n, m_compute[1] / n, m_compute[2] / n);
+            std::cout << std::format("D3D12 direct GPU ms/frame samples={}", m_retired);
+            const UINT scene = m_options.ultra ? 1 : 0;
+            if (m_options.ultra)
+                std::cout << std::format(" dxr={:.5f}", m_direct[0] / n);
+            std::cout << std::format(" scene={:.5f} resolve={:.5f}", m_direct[scene] / n, m_direct[scene + 1] / n);
+            if (m_slots[0]->capture)
+                std::cout << std::format(" copy={:.5f}", m_direct[scene + 2] / n);
+            std::cout << std::format("\nD3D12 wall time {:.3f} s  {:.2f} fps\n", elapsed, n / elapsed) << std::flush;
         }
 
       private:
-        void Barrier(ID3D12Resource* texture, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
+        void Scene(ID3D12GraphicsCommandList* list, const Frame& slot, const Constants& constants,
+                   D3D12_GPU_VIRTUAL_ADDRESS tlas)
         {
-            D3D12_RESOURCE_BARRIER barrier{};
-            barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            barrier.Transition = {texture, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after};
-            m_list->ResourceBarrier(1, &barrier);
+            for (auto* buffer : {slot.tiles.Get(), slot.particles.Get()})
+                Transition(list, buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            for (auto* image : {m_images.color.get(), m_images.motion.get()})
+                Transition(list, Resource(*image), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            const D3D12_CPU_DESCRIPTOR_HANDLE targets[]{Rtv(*m_images.color), Rtv(*m_images.motion)};
+            list->OMSetRenderTargets(2, targets, FALSE, nullptr);
+            list->SetPipelineState(m_pass.scene.Get());
+            list->SetGraphicsRootSignature(m_pass.sceneRoot.Get());
+            list->SetGraphicsRoot32BitConstants(0, 8, constants.data(), 0);
+            list->SetGraphicsRootShaderResourceView(1, slot.current.Address());
+            list->SetGraphicsRootShaderResourceView(2, slot.tiles->GetGPUVirtualAddress());
+            list->SetGraphicsRootShaderResourceView(3, slot.previous.Address());
+            list->SetGraphicsRootShaderResourceView(4, slot.particles->GetGPUVirtualAddress());
+            if (tlas)
+                list->SetGraphicsRootShaderResourceView(5, tlas);
+            list->DrawInstanced(3, 1, 0, 0);
+            for (auto* buffer : {slot.tiles.Get(), slot.particles.Get()})
+                Transition(list, buffer, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
+            for (auto* image : {m_images.color.get(), m_images.motion.get()})
+                Transition(list, Resource(*image), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                           D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
 
+        void Resolve(ID3D12GraphicsCommandList* list, Texture& target, const Constants& constants, bool capture)
+        {
+            const UINT index = m_submitted % 2;
+            auto& previous = *m_images.history[index];
+            auto& next = *m_images.history[1 - index];
+            Transition(list, Resource(previous), D3D12_RESOURCE_STATE_COMMON,
+                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            Transition(list, Resource(next), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            Transition(list, Resource(target), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            const D3D12_CPU_DESCRIPTOR_HANDLE targets[]{Rtv(target), Rtv(next)};
+            list->OMSetRenderTargets(2, targets, FALSE, nullptr);
+            list->SetPipelineState(m_pass.resolve.Get());
+            list->SetGraphicsRootSignature(m_pass.resolveRoot.Get());
+            list->SetGraphicsRoot32BitConstants(0, 8, constants.data(), 0);
+            ID3D12DescriptorHeap* heaps[]{m_images.views.Get()};
+            list->SetDescriptorHeaps(1, heaps);
+            list->SetGraphicsRootDescriptorTable(1, m_images.table[index]);
+            list->DrawInstanced(3, 1, 0, 0);
+
+            for (auto* image : {m_images.color.get(), m_images.motion.get(), &previous})
+                Transition(list, Resource(*image), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                           D3D12_RESOURCE_STATE_COMMON);
+            Transition(list, Resource(next), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
+            Transition(list, Resource(target), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                       capture ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_COMMON);
+        }
+
+        void Retire()
+        {
+            auto& slot = *m_slots[m_retired % Depth];
+            slot.direct.Complete();
+            slot.compute.Complete();
+            Check(m_spark.GetD3D12Device()->GetDeviceRemovedReason(), "GPU execution");
+            const auto compute = slot.compute.timer.ReadMilliseconds(3);
+            const auto direct = slot.direct.timer.ReadMilliseconds(2 + UINT(m_options.ultra) + (slot.capture ? 1 : 0));
+            for (size_t i = 0; i < compute.size(); ++i)
+                m_compute[i] += compute[i];
+            for (size_t i = 0; i < direct.size(); ++i)
+                m_direct[i] += direct[i];
+
+            if (slot.capture)
+            {
+                if (slot.number != m_options.start + m_retired)
+                    throw std::runtime_error("Unexpected frame in capture queue");
+                const auto name = std::format("frame-{:05}.bmp", slot.number);
+                if (m_delay)
+                    Sleep(m_delay);
+                slot.capture->Save(m_options.directory / name);
+                if (m_delay)
+                    std::cout << std::format("D3D12 consumed frame={} slot={} delay_ms={}\n", slot.number,
+                                             m_retired % Depth, m_delay)
+                              << std::flush;
+                const UINT done = m_retired + 1;
+                if (done == 1 || done % m_options.fps == 0 || done == m_options.count)
+                {
+                    const double elapsed = std::chrono::duration<double>(Clock::now() - m_start).count();
+                    std::cout << std::format("{}  {}/{}  {:.3f} s  {:.2f} fps\n", name, done, m_options.count, elapsed,
+                                             done / elapsed)
+                              << std::flush;
+                }
+            }
+            ++m_retired;
+        }
+
+        static constexpr UINT Depth = 3;
         D3D12Device& m_spark;
         const Options& m_options;
-        Pass m_pass;
-        ShardPass m_shardPass;
-        ComPtr<ID3D12CommandAllocator> m_allocator;
-        ComPtr<ID3D12GraphicsCommandList> m_list;
-        ComPtr<ID3D12Fence> m_fence;
-        UINT64 m_serial = 0;
+        Pipelines m_pass;
+        Images m_images;
+        std::unique_ptr<Texture> m_output;
+        UINT m_delay;
+        Fracture m_fracture;
+        std::vector<Shard> m_current = std::vector<Shard>(Fracture::Count);
+        std::vector<Shard> m_previous = std::vector<Shard>(Fracture::Count);
+        float m_previousTime = 0;
+        UINT m_submitted = 0, m_retired = 0;
+        Clock::time_point m_start;
+        std::array<double, 3> m_compute{};
+        std::array<double, 4> m_direct{};
+        std::array<std::unique_ptr<Frame>, Depth> m_slots;
     };
 
-    void Capture(D3D12Device& spark, Renderer& renderer, const Options& opts)
+    void Offscreen(Renderer& renderer, const Options& opts)
     {
-        Spark::RHI::RHITextureDesc desc;
-        desc.width = opts.width;
-        desc.height = opts.height;
-        desc.usage = Spark::RHI::RHITextureUsage::RenderTarget;
-        auto target = spark.CreateTexture(desc);
-        if (!target || !target->GetNativeHandle())
-            throw std::runtime_error("Spark could not allocate offscreen texture");
-        Readback readback(spark, static_cast<ID3D12Resource*>(target->GetNativeHandle()));
-        const auto start = Clock::now();
         for (UINT i = 0; i < opts.count; ++i)
         {
             const UINT frame = opts.start + i;
             const float seconds = static_cast<float>(frame % (24 * opts.fps)) / static_cast<float>(opts.fps);
-            renderer.Draw(target.get(), seconds, &readback);
-            const auto name = std::format("frame-{:05}.bmp", frame);
-            readback.Save(opts.directory / name);
-            if (!i || (i + 1) % opts.fps == 0 || i + 1 == opts.count)
-            {
-                const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
-                std::cout << std::format("{}  {}/{}  {:.3f} s  {:.2f} fps\n", name, i + 1, opts.count,
-                                         elapsed, (i + 1) / elapsed) << std::flush;
-            }
+            renderer.Draw(seconds, frame);
         }
+        renderer.Finish();
     }
 
     LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM data)
@@ -523,14 +299,41 @@ namespace
         constexpr DWORD style = WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
         RECT rect{0, 0, static_cast<LONG>(opts.width), static_cast<LONG>(opts.height)};
         AdjustWindowRect(&rect, style, FALSE);
-        HWND window = CreateWindowExW(0, wc.lpszClassName, L"Cinderfall | SparkEngine D3D12", style,
-                                      CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top,
-                                      nullptr, nullptr, wc.hInstance, nullptr);
+        HWND window =
+            CreateWindowExW(0, wc.lpszClassName, L"Cinderfall | SparkEngine D3D12", style, CW_USEDEFAULT, CW_USEDEFAULT,
+                            rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr, wc.hInstance, nullptr);
         if (!window)
             throw std::runtime_error("Window creation failed");
-        auto chain = spark.CreateSwapChain({window, opts.width, opts.height});
+        Spark::RHI::RHISwapChainDesc desc{window, opts.width, opts.height};
+        if (opts.hdr == 1)
+            desc.format = Spark::RHI::PixelFormat::R10G10B10A2_UNORM;
+        if (opts.hdr == 2)
+            desc.format = Spark::RHI::PixelFormat::R16G16B16A16_FLOAT;
+        auto chain = spark.CreateSwapChain(desc);
         if (!chain)
             throw std::runtime_error("Spark could not create a swap chain");
+        auto* dxgi = static_cast<Spark::RHI::D3D12::D3D12SwapChain*>(chain.get())->GetDXGISwapChain();
+        ConfigureHDR(dxgi, opts.hdr);
+        wchar_t probe[2]{};
+        if (opts.hdr && GetEnvironmentVariableW(L"CINDER_HDR_PROBE", probe, 2) == 1 && probe[0] == L'1')
+        {
+            // Hidden one-frame diagnostic. Bypass the bool Present wrapper so
+            // the caller can distinguish S_OK from e.g. DXGI_STATUS_OCCLUDED.
+            DXGI_SWAP_CHAIN_DESC1 actual{};
+            Check(dxgi->GetDesc1(&actual), "Inspect HDR swap chain");
+            renderer.Draw(16.6f, 996, chain->GetBackBuffer());
+            const auto hr = dxgi->Present(1, 0);
+            std::cout << std::format("D3D12 HDR probe mode={} format={} Present HRESULT=0x{:08X}\n",
+                                     opts.hdr == 1 ? "hdr10" : "scrgb", UINT(actual.Format), UINT(hr))
+                      << std::flush;
+            renderer.Finish();
+            chain.reset();
+            DestroyWindow(window);
+            Check(hr, "HDR probe Present");
+            if (hr != S_OK)
+                throw std::runtime_error("HDR presentation inconclusive");
+            return;
+        }
         ShowWindow(window, SW_SHOW);
         const auto audio = ExecutableDirectory() / L"Cinderfall.wav";
         std::error_code error;
@@ -540,6 +343,7 @@ namespace
         if (hasAudio && !playing)
             std::cerr << "Could not play Cinderfall.wav. Continuing silently.\n";
         const auto start = Clock::now();
+        UINT frame = 0;
         MSG message{};
         while (message.message != WM_QUIT)
         {
@@ -555,28 +359,34 @@ namespace
                 continue;
             }
             const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
-            renderer.Draw(chain->GetBackBuffer(), static_cast<float>(std::fmod(elapsed, 24.0)));
+            renderer.Draw(static_cast<float>(std::fmod(elapsed, 24.0)), frame++, chain->GetBackBuffer());
             if (!chain->Present(true))
                 throw std::runtime_error("Spark presentation failed");
         }
+        renderer.Finish();
         if (playing)
             PlaySoundW(nullptr, nullptr, 0);
         chain.reset();
         DestroyWindow(window);
     }
-} // namespace
+} // namespace CinderDX12
 
 int wmain(int argc, wchar_t** argv)
 {
     try
     {
-        const auto options = Parse(argc, argv);
+        using namespace CinderDX12;
+        const auto options = ParseOptions(argc, argv);
+        if (options.maskRays)
+            std::cout << "DXR diagnostic: all acceleration structure instances masked\n";
+        if (options.dx11)
+            return RunEleven(options);
         const auto start = Clock::now();
         D3D12Device spark;
         Spark::RHI::RHIDeviceDesc desc;
         desc.applicationName = "Cinderfall";
         desc.preferredBackend = Spark::RHI::GraphicsBackend::D3D12;
-        if (!spark.Initialize(desc) || !spark.GetAdapter() || !spark.GetDirectQueue())
+        if (!spark.Initialize(desc) || !spark.GetAdapter() || !spark.GetDirectQueue() || !spark.GetComputeQueue())
             throw std::runtime_error("Spark D3D12 initialization failed");
         DXGI_ADAPTER_DESC1 adapter{};
         Check(spark.GetAdapter()->GetDesc1(&adapter), "Read adapter details");
@@ -585,10 +395,11 @@ int wmain(int argc, wchar_t** argv)
             throw std::runtime_error("Cinderfall requires hardware D3D12, software adapter rejected");
         Renderer renderer(spark, options);
         const double setup = std::chrono::duration<double>(Clock::now() - start).count();
-        std::cout << std::format("{}x{} quality {}  startup {:.3f} s\n", options.width, options.height,
-                                 options.quality, setup) << std::flush;
+        std::cout << std::format("{}x{} quality {}  startup {:.3f} s\n", options.width, options.height, options.quality,
+                                 setup)
+                  << std::flush;
         if (options.count)
-            Capture(spark, renderer, options);
+            Offscreen(renderer, options);
         else
             Preview(spark, renderer, options);
         return 0;

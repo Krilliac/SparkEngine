@@ -17,7 +17,7 @@ if(NOT EXISTS "${SPARK_LIB_DIR}/SparkEngineLib.lib")
     message(FATAL_ERROR "Set SPARK_BUILD_DIR to the existing build containing lib/Release/SparkEngineLib.lib")
 endif()
 
-add_executable(Cinderfall Cinderfall.cpp Fracture.cpp)
+add_executable(Cinderfall Cinderfall.cpp Fracture.cpp Eleven.cpp)
 # Match the compile-time options of SparkEngine's Release Jolt.lib.
 set_source_files_properties(Fracture.cpp PROPERTIES COMPILE_DEFINITIONS
     "JPH_DEBUG_RENDERER;JPH_OBJECT_STREAM;JPH_PROFILE_ENABLED;JPH_USE_CPU_COMPUTE;JPH_USE_DX12;JPH_USE_DXC")
@@ -42,3 +42,11 @@ add_custom_target(CinderfallShaders
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${shaders} "$<TARGET_FILE_DIR:Cinderfall>"
     VERBATIM)
 add_dependencies(Cinderfall CinderfallShaders)
+
+# Prefer the compiler from the active Windows SDK. Keep SM5 usable without DXC.
+find_file(DXC_RUNTIME dxcompiler.dll HINTS "$ENV{WindowsSdkDir}/bin/$ENV{WindowsSDKVersion}/x64" NO_DEFAULT_PATH)
+if(DXC_RUNTIME)
+    get_filename_component(DXC_DIR "${DXC_RUNTIME}" DIRECTORY)
+    add_custom_command(TARGET Cinderfall POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${DXC_RUNTIME}" "${DXC_DIR}/dxil.dll" "$<TARGET_FILE_DIR:Cinderfall>" VERBATIM)
+endif()

@@ -1,5 +1,10 @@
 // Cinderfall | SparkEngine D3D12. All geometry, materials and effects are evaluated in world space.
-cbuffer Shot : register(b0) { float4 shot; }
+cbuffer Shot : register(b0)
+{
+    float4 shot;       // time, width, height, quality
+    float4 temporal;   // previous time, HDR mode, valid history, frame number
+}
+StructuredBuffer<uint> particleLight : register(t3);
 float4 VS(uint id : SV_VertexID) : SV_Position
 {
     return float4(float2((id << 1) & 2, id & 2) * 2 - 1, 0, 1);
@@ -58,10 +63,8 @@ static const float3 originRelic=float3(0,5,0);
 // Nave of clustered shafts with pointed archivolts and gilded spring lines.
 // Deform by inverse motion. Each bay reacts only after the spherical wave
 // reaches its base. Falling upper courses follow the failing stone below.
-float2 nave(float3 p,float t)
+float3 bayPose(float side,float z,float t)
 {
-    float side=p.x<0?-1.:1.;
-    float z=7.*floor(p.z/7.)+3.5;
     float dist=length(float2(6.8,z));
     float age=cfAge(t)-dist/24.;
     float impulse=max(0,age);
@@ -69,13 +72,24 @@ float2 nave(float3 p,float t)
     float fall=smoothstep(.045,1.32+.68*seed,age);
     float kick=smoothstep(-.02,.24,age)*exp(-2.4*impulse);
     float lean=fall*(.98+.52*seed)+kick*.24-.026*cfIn(t)*(1-smoothstep(0,.4,age));
-    float2 u=float2(abs(p.x)-6.8,p.y);
-    u=rot(u,lean);
+    return float3(lean,kick,fall);
+}
+float courseOffset(float2 u,float3 p,float side,float z,out float split)
+{
     // Mantle blocks part along sloped joints and shear at different heights.
-    float split=u.y+.18*sin(u.x*4+p.z*2.9)+.14*cos(8*p.z);
+    split=u.y+.18*sin(u.x*4+p.z*2.9)+.14*cos(8*p.z);
     float course=floor(split/1.57);
-    float offset=cfHash(float3(course,side,z))-.5;
-    u.x-=(kick+fall)*offset*1.62;
+    return 1.62*(cfHash(float3(course,side,z))-.5);
+}
+float2 nave(float3 p,float t)
+{
+    float side=p.x<0?-1.:1.;
+    float z=7.*floor(p.z/7.)+3.5;
+    float3 pose=bayPose(side,z,t);
+    float kick=pose.y,fall=pose.z;
+    float2 u=rot(float2(abs(p.x)-6.8,p.y),pose.x);
+    float split;
+    u.x-=(kick+fall)*courseOffset(u,p,side,z,split);
     float3 q=float3(u.x,u.y,p.z);
     float bay=floor((q.z+3.5)/7);
     q.z-=bay*7;
@@ -243,49 +257,112 @@ float3 ignition(float3 ro,float3 rd,float depth,float t)
     return result;
 }
 
-// Ballistic ejecta, traced against the visible segment so walls occlude fragments.
-float3 fragments(float3 ro,float3 rd,float depth,float3 col,float t)
+#include "Debris.hlsli"
+#ifdef ULTRA
+#include "Rays.hlsli"
+#endif
+
+// Track the same course of stone as it shears and falls. The z coordinate
+// and side remain fixed, so the wave reaches each bay on its own clock.
+float3 previousStone(float3 p,float t,float oldTime)
 {
-    float age=cfAge(t);
-    if(age<0 || age>5.5)return col;
-    [loop] for(int j=0;j<100;j++){
-        float3 key=float3(j,1.7,2.4);
-        float a=cfHash(key)*TAU;
-        float b=cfHash(key.zxy);
-        float rand=cfHash(key.yzx);
-        float3 dir=float3(cos(a),b*1.78-.46,sin(a));
-        float3 pos=originRelic+dir*(.18+age*(3.+7.2*rand));
-        if(j>=54){
-            float2 foot=float2((j&1)?6.8:-6.8,3.5+7.*((int(uint(j)%3u))-2.));
-            age=cfAge(t)-length(foot)/24.-rand*.27;
-            if(age<=0){ age=cfAge(t);continue; }
-            pos=float3(foot.x,3.+b*8.,foot.y)+dir*(age*3.1);
-        }
-        pos.y-=4.9*age*age;
-        float3 rel=pos-ro;
-        float along=dot(rel,rd);
-        float size=(j<54?.035:.17)*(.46+rand)*smoothstep(0,.16,age);
-        if(along>.5 && along<depth && pos.y>0 && size>.001){
-            float3 local=(rel-rd*along)/size;
-            local.xy=rot(local.xy,a+age*5.);
-            local.yz=rot(local.yz,b+age*2.);
-            float dist=length(local*float3(.71,1.34,.92))+.21*abs(local.z);
-            float heat=j<54?1.:exp(-age*2.)*.15;
-            float3 ember=float3(1,.24,.021)*heat;
-            col+=ember*exp(-dist*1.12);
-            if(dist<1.){
-                col=float3(.009,.006,.005)+ember*(.3+2.3*dist*dist);
-                depth=along;
-            }
-        }
-        age=cfAge(t);
-    }
-    return col;
+    float side=p.x<0?-1.:1.;
+    float z=7.*floor(p.z/7.)+3.5;
+    float3 pose=bayPose(side,z,t);
+    float3 old=bayPose(side,z,oldTime);
+    float2 u=rot(float2(abs(p.x)-6.8,p.y),pose.x);
+    float split;
+    u.x+=(old.y+old.z-pose.y-pose.z)*courseOffset(u,p,side,z,split);
+    u=rot(u,-old.x);
+    return float3(side*(u.x+6.8),u.y,p.z);
 }
 
-#include "Debris.hlsli"
+float3 previousRelic(float3 p,float id,float t,float oldTime)
+{
+    float a=t*.261799388,b=oldTime*.261799388;
+    float3 previous=p;
+    if(id==10.){
+        previous.xz=rot(p.xz,a-b);
+        previous*=cfRadius(oldTime)/cfRadius(t);
+    }else{
+        // The rails and gems share material IDs across dials. Recover their
+        // parent in the local frame of the closest track.
+        float dial=id;
+        if(id>13.){
+            float best=100.;
+            [unroll] for(int j=0;j<3;++j){
+                float3 local=relicDial(p,a,11.+j)/relicScale(11.+j,t);
+                float d=length(float2(length(local.xy)-(3.04-.47*j),local.z));
+                if(d<best){best=d;dial=11.+j;}
+            }
+        }
+        float3 q=relicDial(p,a,dial)*(relicScale(dial,oldTime)/relicScale(dial,t));
+        // Transpose the orthonormal world-to-dial transform to undo it.
+        previous=float3(dot(q,relicDial(float3(1,0,0),b,dial)),
+                        dot(q,relicDial(float3(0,1,0),b,dial)),
+                        dot(q,relicDial(float3(0,0,1),b,dial)));
+    }
+    return previous;
+}
 
-float3 illuminate(float3 ro,float3 rd,float t,uint tile)
+// Project the sunlight through the lancets. Sampling the same distance
+// field as the primary rays lets the beams open as the roof breaks away.
+float aperture(float3 p,float3 sun,float t)
+{
+    float span=(-6.8-p.x)/sun.x;
+    if(span<=0.)return 1.;
+    float3 portal=p+sun*span;
+    if(portal.y>13. || abs(portal.z)>18.)return 1.;
+    float gap=nave(portal,t).x;
+    return smoothstep(-.12,.16+.026*span,gap);
+}
+
+// Single scattering, stratified along the visible interval. Warm steam
+// hugs the lava. A second, higher layer rises from the crushed pillars.
+float3 atmosphere(float3 ro,float3 rd,float depth,float t,float jitter,float3 background)
+{
+    float3 sun=normalize(float3(-.65,.47,.6));
+    float forward=.72*pow(max(.16,1.28-1.06*dot(rd,sun)),-1.5);
+    float3 skylight=float3(.078,.189,.43)*forward;
+    float3 fire=float3(1,.233,.042);
+    float age=cfAge(t);
+    float burst=smoothstep(0.,.09,age)*exp(-max(age,0.)*1.38);
+    float3 sum=0;
+    float transmit=1.;
+    int steps=shot.w>=2?24:18;
+    float ds=min(depth,34.)/steps;
+    [loop] for(int i=0;i<steps;++i){
+        float3 p=ro+rd*((i+jitter)*ds);
+        float d=length(p-originRelic);
+        float passed=max(0.,age-d/24.);
+        float3 q=p*.47-float3(.11*t,.55*t,.032*t);
+        float curl=noise3(q*.7);
+        q+=.57*float3(curl,-curl,curl);
+        float density=noise3(q)+.46*noise3(q*2.2)+.21*noise3(q*4.65);
+        float billow=smoothstep(.52,1.23,density);
+        float ground=exp(-max(0.,p.y)*.78);
+        float mist=.006+.035*billow*ground;
+        float2 base=float2(abs(p.x)-6.8,p.z-7.*floor(p.z/7.)-3.5);
+        float spread=1.14+min(passed,3.)*.94;
+        float uplift=exp(-dot(base,base)/(spread*spread)-abs(p.y-1.6-passed*1.24)*.31);
+        float front=exp(-abs(d-24.*max(age,0.))*.8);
+        float smoke=billow*smoothstep(.0,.18,passed)*(.43*uplift+.16*ground*front)*exp(-passed*.26);
+        float extinction=mist+smoke;
+        float alpha=1.-exp(-ds*extinction);
+        float vis=aperture(p,sun,t);
+        float selfShadow=exp(-smoke*(2.8+7.*noise3(q+sun*.63)));
+        float3 incoming=float3(.018,.042,.085)+skylight*vis*selfShadow*(.22+billow);
+        incoming+=fire*(.36*ground+(1.1*cfPower(t)+8.*burst)/(1.+.22*d*d));
+        incoming+=fire*front*burst*1.8;
+        sum+=transmit*alpha*incoming;
+        transmit*=1.-alpha;
+        if(transmit<.01)break;
+    }
+    return sum+transmit*background;
+}
+
+float3 illuminate(float3 ro,float3 rd,float t,float oldTime,uint tile,float jitter,
+                  out float depth,out float3 previousPoint,out bool existed)
 {
     float plane=rd.y<-.0001?-ro.y/rd.y:120;
     if(t>12.3 && rd.y<-.0001 && plane<90.){
@@ -299,7 +376,8 @@ float3 illuminate(float3 ro,float3 rd,float t,uint tile)
         plane=d;
     }
     float limit=min(plane,48.);
-    float depth=.03,halo=0;
+    depth=.03;
+    float halo=0;
     float2 m=0;
     bool found=false;
     [loop] for(int i=0;i<156;i++){
@@ -311,16 +389,29 @@ float3 illuminate(float3 ro,float3 rd,float t,uint tile)
         halo+=exp(-max(0,length(p-originRelic)-cfRadius(t))*2.2)*min(limit-depth,stepLen);
         depth+=stepLen;
     }
-    float3 col=0;
+    if(!found)depth=min(plane,65.);
+    float3 col=0,normal=0;
     float heat=smoothstep(16.,16.18,t)*exp(-max(0.,cfAge(t))*.91);
-    if(found){
-        float3 p=ro+rd*depth;
+    bool shard=false;
+    previousPoint=0;
+    existed=true;
+    [branch] if(shot.x>=16.){
+        shard=debris(ro,rd,tile,depth,col,normal,previousPoint,existed);
+    }
+    float3 p=ro+rd*depth;
+    if(shard){
+        halo=0;
+    }else if(found){
+        existed=true;
         float3 n=cfNormal(p,t,max(.001,.00027*depth));
+        normal=n;
         if(m.y>=10){
             col=relicShade(p-originRelic,n,-rd,m.y,t);
             if(m.y>10)col*=.46+.54*cfShadow(p,n,normalize(float3(-.6,.83,-.4)),t,6.);
+            previousPoint=originRelic+previousRelic(p-originRelic,m.y,t,oldTime);
         }
         else {
+            previousPoint=previousStone(p,t,oldTime);
             float arrival=cfAge(t)-length(p-originRelic)/24.;
             float shock=smoothstep(-.05,.04,arrival)*exp(-max(arrival,0.)*3.7);
             float fracture=1-smoothstep(.012,.06,abs(fbm(p*2.)-.49));
@@ -329,34 +420,29 @@ float3 illuminate(float3 ro,float3 rd,float t,uint tile)
                 smoothstep(0.,.13,arrival)*fracture*exp(-max(0.,arrival)*.84));
         }
     }else{
-        depth=min(plane,65.);
-        if(plane<65)col=groundShade(ro+depth*rd,-rd,t);
+        existed=true;
+        previousPoint=p;
+        if(plane<65.){
+            col=groundShade(p,-rd,t);
+            previousPoint.y=basaltHeight(p.xz,oldTime);
+#ifdef ULTRA
+            float2 e=float2(.025,0);
+            float dx=basaltHeight(p.xz+e.xy,t)-basaltHeight(p.xz-e.xy,t);
+            float dz=basaltHeight(p.xz+e.yx,t)-basaltHeight(p.xz-e.yx,t);
+            normal=normalize(float3(-dx,.05,-dz));
+#endif
+        }
         if(plane>30)col=lerp(col,skyColor(rd,ro,t),smoothstep(30.,64.,plane));
     }
-    float3 rubble;
-    [branch] if(shot.x>=16.){
-        if(debris(ro,rd,tile,depth,rubble)){
-            col=rubble;
-            halo=0;
-        }
-    }
+#ifdef ULTRA
+    if(shard || found || plane<65.)
+        col=TraceLight(p,normal,-rd,col,t);
+#endif
     float3 rel=originRelic-ro;
     float radial=length(rel-rd*clamp(dot(rel,rd),0.,depth));
     float3 fire=float3(1,.19,.025);
     col+=fire*(.61*cfPower(t)+1.3*heat)*(.14*halo+.017*exp(-max(0,radial-2)*.77));
-    float mist=0,ash=0;
-    float3 blue=float3(.042,.11,.23);
-    [loop] for(int j=0;j<14;j++){
-        float len=min(depth,32.);
-        float3 p=ro+rd*len*(j+.5)/14;
-        float3 q=p*.52+float3(rot(float2(.48,0),t*TAU/12),0);
-        float cloud=noise3(q)+.48*noise3(q*2.14);
-        mist+=smoothstep(.51,1.25,cloud)*exp(-p.y*.73)*len*.008;
-        float shaft=sin((p.x+1.31*p.y)*1.53+.34*p.z+1.4*noise3(q*.7));
-        ash+=len*.0012*pow(saturate(shaft),5)*cloud;
-    }
-    col=lerp(col,blue*(.53+.38*saturate(rd.y+1)),(1-exp(-depth*.008))*.64);
-    col+=blue*ash+fire*mist*(.22+.42*heat);
+    col=atmosphere(ro,rd,depth,t,jitter,col);
     float pull=cfIn(t)*(1-smoothstep(15.91,16.06,t));
     float3 nearest=rd*dot(rd,rel)-rel;
     float theta=atan2(nearest.y,nearest.x+.000001);
@@ -366,10 +452,16 @@ float3 illuminate(float3 ro,float3 rd,float t,uint tile)
     col*=1.-.58*pull;
     col+=pull*float3(.48,.72,1.)*ink;
     col+=ignition(ro,rd,depth,t)+cinders(ro,rd,depth,t)*(.84+.8*heat-.76*pull);
-    return fragments(ro,rd,depth,max(col,0),t);
+    return max(0,col);
 }
-// A continuous, eased crane and orbit. No cuts through compression or detonation.
-float3 film(float2 uv,float t,uint tile)
+
+struct CinemaCamera
+{
+    float3 origin,forward,right,up;
+    float lens;
+};
+// A continuous, eased crane and orbit. Keep this path in sync with Cull.hlsl.
+CinemaCamera cameraAt(float t)
 {
     float approach=smoothstep(0.,8.8,t);
     float escape=smoothstep(10.,17.8,t);
@@ -384,22 +476,71 @@ float3 film(float2 uv,float t,uint tile)
     float shake=.024*exp(-abs(t-16.12)*6.)+.13*smoothstep(-.07,.04,impact)*exp(-max(0,impact)*2.85);
     aim.xy+=shake*float2(sin(36*t+.23)*.74+sin(23*t)*.26,cos(31*t)+.25*sin(47*t));
     float3 f=normalize(aim-ro), r=normalize(cross(float3(0,1,0),f));
-    float3 rd=normalize(f*lens+r*uv.x+cross(f,r)*uv.y);
-    return illuminate(ro,rd,t,tile);
+    CinemaCamera cam;
+    cam.origin=ro;
+    cam.forward=f;
+    cam.right=r;
+    cam.up=cross(f,r);
+    cam.lens=lens;
+    return cam;
 }
-float4 PS(float4 pixel : SV_Position) : SV_Target
+
+float4 velocity(float2 uv,float depth,float3 previousPoint,float oldTime,bool existed)
 {
+    CinemaCamera old=cameraAt(oldTime);
+    float3 q=previousPoint-old.origin;
+    float z=dot(q,old.forward);
+    if(!existed || z<.03 || temporal.z<.5)
+        return float4(0,0,depth,0);
+
+    // Use matching subpixel offsets in both frames. The exposure shift
+    // and jitter never contribute to screen motion or the shutter length.
+    float2 projected=float2(dot(q,old.right),dot(q,old.up))*old.lens/z;
+    float2 delta=(projected-uv)*float2(.5,-.5)*shot.z;
+    return float4(clamp(delta,-32000.,32000.),depth,length(q));
+}
+
+struct SceneOutput
+{
+    float4 sceneColor : SV_Target0;
+    float4 sceneMotion : SV_Target1;
+};
+SceneOutput PS(float4 pixel : SV_Position)
+{
+    uint2 xy=uint2(pixel.xy);
+    uint tile=(xy.y/16)*((uint(shot.y)+15)/16)+xy.x/16;
     float2 uv=(2*pixel.xy-shot.yz)/shot.z*float2(1,-1);
+    float2 jitter=frac(.5+float2(.75487766,.56984029)*fmod(temporal.w,16.))-.5;
+    jitter*=(shot.w>=2?.56:1.65)/shot.z;
+    float dither=frac(52.982*frac(dot(pixel.xy,float2(.06711056,.00583715)))+.618034*temporal.w);
+    float4 flow=float4(0,0,1e4,0);
     float3 c=0;
-    int samples=shot.w>=2 ? 4:1;
+    int samples=shot.w>=2?4:1;
     [loop] for(int i=0;i<samples;i++){
-        float2 jitter=samples==1?float2(0,0):rot(float2(.57,0),.46+i*1.5707963)/shot.z;
-        float time=shot.x+(samples==1?0.:(i-1.5)/480.);
-        uint tile=(uint(pixel.y)/16)*((uint(shot.y)+15)/16)+uint(pixel.x)/16;
-        c+=film(uv+jitter,time,tile);
+        float2 sub=uv+jitter;
+        if(samples>1)sub+=rot(float2(.57,0),.46+i*1.5707963)/shot.z;
+        float offset=samples==1?0.:(i-1.5)/480.;
+        float time=shot.x+offset;
+        float oldTime=temporal.x+offset;
+        CinemaCamera cam=cameraAt(time);
+        float3 rd=normalize(cam.forward*cam.lens+cam.right*sub.x+cam.up*sub.y);
+        float depth;
+        float3 previousPoint;
+        bool existed;
+        c+=illuminate(cam.origin,rd,time,oldTime,tile,frac(dither+.25*i),depth,previousPoint,existed);
+        // Select foreground motion at partially covered silhouettes.
+        if(depth<flow.z)flow=velocity(sub,depth,previousPoint,oldTime,existed);
     }
-    c*=.68*(1-.48*smoothstep(.66,2.06,length(uv)))/samples;
-    c=saturate((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14));
-    c*=smoothstep(0.,.56,shot.x)*(1-smoothstep(23.4,24.,shot.x));
-    return float4(pow(saturate(c),.454545)+(cfHash(float3(pixel.xy,1))-.5)/255.,1);
+    c/=samples;
+    uint packed=particleLight[xy.y*uint(shot.y)+xy.x];
+    float particleDepth=float(65535u-(packed>>16))/512.;
+    float intensity=packed!=0 && particleDepth<flow.z?float(packed&65535u)/1024.:0.;
+    c+=float3(1.,.32,.051)*intensity;
+    c*=1.-.48*smoothstep(.66,2.06,length(uv));
+    // Resist history lag during ignition and on fast particle glints.
+    float reactive=saturate(2.*intensity+exp(-abs(shot.x-16.12)*7.));
+    SceneOutput result;
+    result.sceneColor=float4(clamp(c,0.,32000.),reactive);
+    result.sceneMotion=flow;
+    return result;
 }
