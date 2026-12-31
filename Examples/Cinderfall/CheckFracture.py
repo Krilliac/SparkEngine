@@ -27,6 +27,15 @@ def check_log(path, full):
         r"floor=(\d+) pillars=(\d+) shard_pairs=(\d+)\b")
     require((bodies, peak, steps, hz) == (8192, 8192, 960, 120), "unexpected Jolt population or timestep")
     require(min(floor, pillars, pairs) > 0 and added == floor + pillars + pairs, "missing or inconsistent contacts")
+    candidates, clustered, retained, slots, discarded, payload, largest = one(
+        r"(?m)^Jolt impact candidates=(\d+) clustered=(\d+) retained=(\d+) peak=(\d+) discarded=(\d+) "
+        r"peak_payload=(\d+) largest_group=(\d+)\r?$")
+    require(discarded == 0 and candidates == retained + clustered <= floor, "lost or inconsistent floor impacts")
+    # The bake must exercise slot reuse. Slot and payload peaks can occur on different ticks.
+    require(1024 <= slots <= 2048 < retained, f"unexpected impact slot usage: {slots} peak, {retained} total")
+    require(1 < largest <= clustered + 1 and candidates <= retained * largest, "inconsistent impact group size")
+    require(bodies <= payload <= min(24576, slots * largest, slots + clustered) and largest <= payload,
+            f"unexpected peak impact payload: {payload}")
     heavy, outbound = one(r"Jolt heavy masonry=(\d+) outward_over_2m_and_rising_at_250ms=(\d+)(?=\s|$)")
     require(heavy == 464 and heavy * 9 <= outbound * 10 <= heavy * 10,
             f"invalid outward masonry motion at 250 ms: {outbound}/{heavy}")

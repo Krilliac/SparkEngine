@@ -12,6 +12,12 @@ The lava river launches molten globs and smaller droplets when the crest reaches
 
 The renderer projects conservative fragment bounds onto 16 x 16 pixel tiles. Each pixel traces the oriented fragments in its tile against the nearest scene depth. Capture throughput and playback speed are separate from solver timing.
 
+### Flashpoint impacts
+
+Jolt reports the speed at which the shard closes against the surface, including rotation. Impacts above 5 m/s qualify. To avoid duplicate splashes, the renderer groups nearby contacts within a quarter second, grouping more broadly in the distance. Each candidate carries its own mass, speed, position and time. The shader checks for a lava channel, open seam or molten fissure at that location and time without camera parallax. Only the most energetic molten contact in each group produces spray and steam. A hit on solid basalt cannot trigger a splash or mask one beside it.
+
+The characteristic scale in meters is `min(1.65, 0.09 + 0.34 * (0.0005 * mass * speed²)^0.33)`. Mass is in kilograms and speed in meters per second. The nearly cube-root response keeps the largest strikes readable. The renderer traces the ejected sheet, flying droplets and rising steam in world space. These are visual effects, so the droplets do not enter the Jolt solver. The 2,048 impact slots are separate from the 8,192 moving shards. The stereo mix uses the same contacts as Aftershock.
+
 ## Playback
 
 Run `Cinderfall.exe` on a Windows hardware adapter for a 24-second loop at 1920×1080. Escape closes the window. The default preview uses one sample per pixel. Use `--quality 2` for four rotated subpixel samples. Shaders compile at startup.

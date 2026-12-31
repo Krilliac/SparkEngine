@@ -191,15 +191,14 @@ namespace
       public:
         Renderer(D3D11Device& spark, const Options& opts)
             : m_spark(spark), m_opts(opts), m_context(spark.GetD3D11Context()),
-              m_tileWords(((opts.width + 15) / 16) * ((opts.height + 15) / 16) * (Fracture::Count / 32)),
-              m_tiles(spark, "Shard tile masks", m_tileWords, sizeof(UINT), true),
+              m_tileWords(((opts.width + 15) / 16) * ((opts.height + 15) / 16) * Fracture::WordsPerTile),
+              m_tiles(spark, "Shard tile masks", m_tileWords + Fracture::HitCapacity, sizeof(UINT), true),
               m_particles(spark, "Particle intensity", opts.width * opts.height, sizeof(UINT), true),
-              m_poses{Structured(spark, "Shards A", Fracture::Count, sizeof(Shard), false),
-                      Structured(spark, "Shards B", Fracture::Count, sizeof(Shard), false)},
+              m_poses{Structured(spark, "Shards A", Fracture::SampleCount, sizeof(Shard), false),
+                      Structured(spark, "Shards B", Fracture::SampleCount, sizeof(Shard), false)},
               m_color(spark, opts, "Scene"), m_motion(spark, opts, "Motion"),
               m_history{Target(spark, opts, "History A"), Target(spark, opts, "History B")}
         {
-            static_assert(Fracture::Count == 8192); // 256 words per tile in Cull.hlsl and Debris.hlsli
             auto* device = spark.GetD3D11Device();
             const auto directory = ExecutableDirectory();
             const auto scene = directory / L"Cinderfall.hlsl";
@@ -250,8 +249,8 @@ namespace
             const bool valid = m_previousTime >= 0 && time >= m_previousTime;
             auto& current = m_poses[m_next];
             auto& previous = valid ? m_poses[1 - m_next] : current;
-            m_fracture.Sample(time, m_shards.data());
-            m_spark.UpdateBuffer(current.buffer.get(), m_shards.data(), sizeof(Shard) * Fracture::Count, 0);
+            m_fracture.Sample(time, m_shards);
+            m_spark.UpdateBuffer(current.buffer.get(), m_shards.data(), sizeof(Shard) * Fracture::SampleCount, 0);
             const float shot[] = {time,
                                   float(m_opts.width),
                                   float(m_opts.height),
@@ -284,7 +283,7 @@ namespace
             ID3D11UnorderedAccessView* outputs[] = {m_tiles.uav, m_particles.uav};
             m_context->CSSetUnorderedAccessViews(0, 2, outputs, nullptr);
             m_context->CSSetShaderResources(0, 1, &current.srv);
-            const UINT threads[] = {std::max(m_tileWords, m_opts.width * m_opts.height), Fracture::Count, 131072};
+            const UINT threads[] = {std::max(m_tileWords, m_opts.width * m_opts.height), Fracture::CullCount, 131072};
             for (size_t i = 0; i < std::size(threads); ++i)
             {
                 const UINT groups = (threads[i] + 63) / 64;
@@ -328,7 +327,7 @@ namespace
         ComPtr<ID3D11PixelShader> m_scene, m_resolve;
         std::array<ComPtr<ID3D11ComputeShader>, 3> m_cs;
         Fracture m_fracture;
-        std::vector<Shard> m_shards = std::vector<Shard>(Fracture::Count);
+        std::vector<Shard> m_shards = std::vector<Shard>(Fracture::SampleCount);
         UINT m_next = 0;
         float m_previousTime = -1;
     };

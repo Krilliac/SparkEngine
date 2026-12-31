@@ -181,7 +181,7 @@ namespace CinderDX12
         explicit ShardUpload(D3D12Device& spark)
         {
             Spark::RHI::RHIBufferDesc desc;
-            desc.size = Fracture::Count * sizeof(Shard);
+            desc.size = Fracture::SampleCount * sizeof(Shard);
             desc.stride = sizeof(Shard);
             desc.usage = Spark::RHI::RHIBufferUsage::Structured;
             desc.access = Spark::RHI::RHIBufferAccess::Dynamic;
@@ -196,7 +196,7 @@ namespace CinderDX12
             void* mapped = spark.MapBuffer(buffer.get());
             if (!mapped)
                 throw std::runtime_error("Spark could not map shard poses");
-            std::memcpy(mapped, data, Fracture::Count * sizeof(Shard));
+            std::memcpy(mapped, data, Fracture::SampleCount * sizeof(Shard));
             spark.UnmapBuffer(buffer.get());
         }
 
@@ -287,8 +287,7 @@ namespace CinderDX12
 
     inline UINT TileWords(const Options& o)
     {
-        static_assert(Fracture::Count == 8192);
-        return ((o.width + 15) / 16) * ((o.height + 15) / 16) * (Fracture::Count / 32);
+        return ((o.width + 15) / 16) * ((o.height + 15) / 16) * Fracture::WordsPerTile;
     }
 
     struct Frame
@@ -303,7 +302,8 @@ namespace CinderDX12
         Commands<4> direct;
 
         Frame(D3D12Device& spark, const Options& opts, Texture* output)
-            : current(spark), previous(spark), tiles(WritableBuffer(spark.GetD3D12Device(), TileWords(opts))),
+            : current(spark), previous(spark),
+              tiles(WritableBuffer(spark.GetD3D12Device(), TileWords(opts) + Fracture::HitCapacity)),
               particles(WritableBuffer(spark.GetD3D12Device(), opts.width * opts.height)),
               compute(spark.GetD3D12Device(), spark.GetComputeQueue()),
               direct(spark.GetD3D12Device(), spark.GetDirectQueue())

@@ -6,6 +6,8 @@ RWStructuredBuffer<uint> sparks : register(u1);
 static const float3 originRelic=float3(0,5,0);
 float2 rot(float2 v,float t) {float s,c;sincos(t,s,c);return float2(c*v.x-s*v.y,s*v.x+c*v.y);}
 
+#include "Basalt.hlsli"
+
 float4 project(float3 p,float t)
 {
     float approach=smoothstep(0.,8.8,t);
@@ -31,7 +33,7 @@ void Clear(uint3 id:SV_DispatchThreadID)
     uint i=id.x+id.y*4194240u;
     uint2 size=uint2(shot.yz);
     uint2 tiles=(size+15)/16;
-    if(i<tiles.x*tiles.y*256) bits[i]=0;
+    if(i<tiles.x*tiles.y*320) bits[i]=0;
     if(i<size.x*size.y) sparks[i]=0;
 }
 
@@ -40,10 +42,39 @@ void Clear(uint3 id:SV_DispatchThreadID)
 void Cull(uint3 id:SV_DispatchThreadID)
 {
     uint i=id.x;
-    if(shot.x<16 || i>=8192)return;
+    if(shot.x<16 || i>=10240)return;
     Shard s=bodies[i];
     if(s.halfLength<=0)return;
     float radius=length(float3(s.halfLength,s.halfWidth,s.halfDepth))+.0001;
+    // Test the material once per event at birth. A vertical query
+    // removes camera-dependent parallax from the impact decision.
+    bool impact=i>=8192;
+    [branch] if(impact){
+        // Groups are sorted by descending kinetic energy. Select the first
+        // molten contact over the entire group lifetime, even on a direct
+        // seek. A rock landing on a dry bank cannot suppress a nearby splash.
+        uint first=uint(s.halfWidth);
+        uint stop=first+uint(s.halfDepth);
+        uint winner=stop;
+        [loop] for(uint candidate=first;candidate<stop;++candidate){
+            Shard hit=bodies[candidate];
+            float liquid;
+            groundShade(hit.center,float3(0,1,0),hit.rotation.x,liquid);
+            if(liquid<.5)continue;
+            winner=candidate;
+            s=hit;
+            break;
+        }
+        if(winner==stop)return;
+        float age=shot.x-s.rotation.x;
+        if(age<-.005 || age>1.6)return;
+        // This lane alone owns the lookup entry. The graphics pass reads
+        // it only for set mask bits, after the compute pass has completed.
+        uint2 grid=(uint2(shot.yz)+15)/16;
+        bits[grid.x*grid.y*320+(i-8192)]=winner;
+        s.center.y=basaltHeight(s.center.xz,s.rotation.x)+2.7*s.halfLength;
+        radius=5.1*s.halfLength;
+    }
     float2 low=shot.yz,high=0;
     int samples=shot.w>=2 ? 4:1;
     [loop] for(int j=0;j<samples;j++){
@@ -59,9 +90,13 @@ void Cull(uint3 id:SV_DispatchThreadID)
     uint2 begin=uint2(max(0.,low)/16.);
     uint2 end=uint2(ceil(clamp(high,0.,shot.yz)/16.));
     uint stride=(uint(shot.y)+15)/16;
+    // Keep the shard prefix intact for the original geometry intersection.
+    uint base=impact?stride*((uint(shot.z)+15)/16)*256:0;
+    uint words=impact?64:256;
+    uint word=(impact?i-8192:i)/32;
     for(uint y=begin.y;y<end.y;++y)
         for(uint x=begin.x;x<end.x;++x)
-            InterlockedOr(bits[(y*stride+x)*256+i/32],1u<<(i%32));
+            InterlockedOr(bits[base+(y*stride+x)*words+word],1u<<(i%32));
 }
 
 float rnd(uint x)

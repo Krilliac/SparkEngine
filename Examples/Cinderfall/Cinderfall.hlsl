@@ -41,21 +41,13 @@ float fbm(float3 p)
     }
     return s;
 }
-// The same clock drives the star, armature, ejecta, masonry, ground and lighting.
-float cfAge(float t) { return t-16.; }
-float cfIn(float t) { return smoothstep(12.3,15.75,t); }
-float cfRadius(float t)
-{
-    float pinch=cfIn(t);
-    return 1.65-1.52*pinch*pinch+1.59*smoothstep(16.,16.13,t)-1.28*smoothstep(16.13,17.85,t);
-}
+#include "Basalt.hlsli"
 float cfPower(float t)
 {
     float r=cfRadius(t);
     return (.16+.84*r/1.65)+2.8*exp(-abs(t-16.105)*3.6);
 }
 #include "Relic.hlsli"
-#include "Basalt.hlsli"
 
 float2 nearer(float2 a,float2 b) { return a.x<b.x?a:b; }
 static const float3 originRelic=float3(0,5,0);
@@ -301,6 +293,7 @@ float3 atmosphere(float3 ro,float3 rd,float depth,float t,float jitter,float3 ba
 
 #include "Vents.hlsli"
 #include "Ejecta.hlsli"
+#include "Impacts.hlsli"
 
 float3 illuminate(float3 ro,float3 rd,float t,float oldTime,uint tile,float jitter,
                   out float depth,out float3 previousPoint,out bool existed)
@@ -364,7 +357,8 @@ float3 illuminate(float3 ro,float3 rd,float t,float oldTime,uint tile,float jitt
         existed=true;
         previousPoint=p;
         if(plane<65.){
-            col=groundShade(p,-rd,t);
+            float liquid;
+            col=groundShade(p,-rd,t,liquid);
             previousPoint.y=basaltHeight(p.xz,oldTime);
 #ifdef ULTRA
             float2 e=float2(.025,0);
@@ -397,6 +391,8 @@ float3 illuminate(float3 ro,float3 rd,float t,float oldTime,uint tile,float jitt
     // Opaque drops occlude embers and must not inherit stone motion vectors.
     float surfaceDepth=depth;
     col=moltenEjecta(ro,rd,depth,t,col);
+    [branch] if(shot.x>=16.)
+        col=impactSpray(ro,rd,depth,t,tile,jitter,col);
     if(depth<surfaceDepth)existed=false;
     return max(0,col);
 }

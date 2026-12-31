@@ -1,6 +1,15 @@
 #ifndef CINDERFALL_BASALT_HLSLI
 #define CINDERFALL_BASALT_HLSLI
 
+// The same clock drives the star, armature, ejecta, masonry, ground and lighting.
+float cfAge(float t) { return t-16.; }
+float cfIn(float t) { return smoothstep(12.3,15.75,t); }
+float cfRadius(float t)
+{
+    float pinch=cfIn(t);
+    return 1.65-1.52*pinch*pinch+1.59*smoothstep(16.,16.13,t)-1.28*smoothstep(16.13,17.85,t);
+}
+
 // Distance from the blast origin to the undisturbed ground. Using this
 // reference surface keeps the wave single-valued as it crosses the crater.
 float basaltRange(float2 q)
@@ -185,7 +194,7 @@ float3 basaltReflection(float3 pos, float3 view, float3 normal, float t, float p
     return spec * radiance * (0.72 * radius / 1.65 + 2.7 * pulse);
 }
 
-float3 groundShade(float3 p, float3 v, float t)
+float3 groundShade(float3 p, float3 v, float t, out float liquid)
 {
     float cycle = frac(t / 24.0);
     float angle = 6.2831853 * cycle;
@@ -262,6 +271,9 @@ float3 groundShade(float3 p, float3 v, float t)
     float fault = max(0.0, basaltFault(p.xz) + 0.19 * warp.x + 0.08 * warp.y);
     float lip = damage * (1.0 - smoothstep(0.18, 0.59, fault));
     float seam = damage * (1.0 - smoothstep(0.045, 0.24, fault));
+    // Share the molten channel, open seams and broken crust with the
+    // impact pass. Reflected light and dry veins never trigger a splash.
+    liquid = max(max(river, seam), damage * fissure * (0.55 + 0.45 * heat));
     float afterglow = exp2(-0.34 * max(0.0, behind / 24.0));
     color *= 1.0 - 0.74 * lip;
     color += fire * (0.31 + 0.69 * afterglow) * (0.34 + heat) *

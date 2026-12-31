@@ -47,7 +47,7 @@ namespace CinderDX12
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
         list->ResourceBarrier(1, &barrier);
         slot.compute.timer.Mark(list);
-        dispatch(passes.cull.Get(), Fracture::Count);
+        dispatch(passes.cull.Get(), Fracture::CullCount);
         slot.compute.timer.Mark(list);
         dispatch(passes.particles.Get(), 131072);
         for (auto* buffer : {slot.tiles.Get(), slot.particles.Get()})
@@ -94,7 +94,7 @@ namespace CinderDX12
                                       float(m_options.hdr),
                                       valid ? 1.f : 0.f,
                                       float(number)};
-            m_fracture.Sample(time, m_current.data());
+            m_fracture.Sample(time, m_current);
             slot.current.Write(m_spark, m_current.data());
             slot.previous.Write(m_spark, valid ? m_previous.data() : m_current.data());
             RunCompute(slot, m_pass, m_options, constants);
@@ -255,8 +255,8 @@ namespace CinderDX12
         std::unique_ptr<Texture> m_output;
         UINT m_delay;
         Fracture m_fracture;
-        std::vector<Shard> m_current = std::vector<Shard>(Fracture::Count);
-        std::vector<Shard> m_previous = std::vector<Shard>(Fracture::Count);
+        std::vector<Shard> m_current = std::vector<Shard>(Fracture::SampleCount);
+        std::vector<Shard> m_previous = std::vector<Shard>(Fracture::SampleCount);
         float m_previousTime = 0;
         UINT m_submitted = 0, m_retired = 0;
         Clock::time_point m_start;

@@ -33,7 +33,13 @@ namespace
     using namespace JPH;
     constexpr unsigned Hz = 120, Steps = 8 * Hz;
     constexpr float Impact = 16.f, WaveSpeed = 24.f, Pi = std::numbers::pi_v<float>;
+    constexpr float HitLead = .005f, HitLifetime = 1.6f;
     constexpr ObjectLayer Fixed = 0, Moving = 1;
+
+    float SplashSize(float mass, float speed)
+    {
+        return std::min(1.65f, .09f + .34f * std::pow(.0005f * mass * speed * speed, .33f));
+    }
 
     // The standalone renderer normally initializes only Spark's graphics backend.
     struct JoltScope
@@ -92,8 +98,7 @@ namespace
             if (const char* name = std::getenv("CINDER_CONTACTS"))
                 path = name;
 #endif
-            if (!path.empty())
-                hits.reserve(Fracture::Count * 2);
+            hits.reserve(Fracture::Count * 4);
         }
 
         void OnContactAdded(const Body& a, const Body& b, const ContactManifold& contact, ContactSettings&) override
@@ -105,10 +110,9 @@ namespace
             else
             {
                 ++floor;
-                if (path.empty())
-                    return;
 
-                // Keep the strongest closing point per manifold. Ignore sliding and quiet settling.
+                // Keep the strongest closing point per manifold above 5 m/s for
+                // both spray and CSV. Ignore sliding and quiet settling.
                 constexpr float minSpeed = 5.f;
                 float speed = minSpeed;
                 RVec3 point = RVec3::sZero();
@@ -132,6 +136,65 @@ namespace
             }
         }
 
+        // Keep the complete energy-ordered list. The shader can reject dry
+        // hits without losing a weaker molten contact in the same cluster.
+        void GroupImpacts(std::vector<ImpactGroup>& groups) const
+        {
+            if (hits.empty() || !(SplashSize(20.f, 10.f) > SplashSize(10.f, 10.f)) ||
+                !(SplashSize(10.f, 20.f) > SplashSize(10.f, 10.f)))
+                throw std::runtime_error("Missing Jolt hits or invalid mass/speed response");
+            std::vector<const Hit*> ranked;
+            ranked.reserve(hits.size());
+            for (const auto& hit : hits)
+                ranked.push_back(&hit);
+            std::stable_sort(ranked.begin(), ranked.end(), [](const Hit* a, const Hit* b) {
+                return a->mass * a->speed * a->speed > b->mass * b->speed * b->speed;
+            });
+
+            struct Anchor
+            {
+                size_t group;
+                float radiusSquared;
+            };
+            constexpr unsigned gap = Hz / 4;
+            std::vector<std::vector<Anchor>> byTick(Steps + 1);
+            for (const Hit* hit : ranked)
+            {
+                const float x = hit->point.GetX(), z = hit->point.GetZ();
+                const unsigned first = hit->tick - std::min(gap, hit->tick);
+                const unsigned last = std::min(hit->tick + gap, Steps);
+                size_t index = groups.size();
+                for (unsigned t = first; t <= last && index == groups.size(); ++t)
+                {
+                    for (const auto& anchor : byTick[t])
+                    {
+                        const auto& center = groups[anchor.group].members.front().center;
+                        const float dx = x - center[0], dz = z - center[2];
+                        if (dx * dx + dz * dz < anchor.radiusSquared)
+                        {
+                            index = anchor.group;
+                            break;
+                        }
+                    }
+                }
+                if (index == groups.size())
+                {
+                    // Keep more detail near the late camera orbit around (-4,-14).
+                    const float radius = std::min(4.2f, .6f + .08f * std::hypot(x + 4.f, z + 14.f));
+                    byTick[hit->tick].push_back({index, radius * radius});
+                    groups.push_back({hit->tick, hit->tick, 0, {}});
+                }
+                auto& group = groups[index];
+                group.firstTick = std::min(group.firstTick, hit->tick);
+                group.lastTick = std::max(group.lastTick, hit->tick);
+                const float time = static_cast<float>(Impact + double(hit->tick) / Hz);
+                const unsigned key = static_cast<unsigned>(hit - hits.data()) * 2654435761u;
+                const float seed = float(key >> 8) / 16777216.f;
+                group.members.push_back({{x, hit->point.GetY(), z}, SplashSize(hit->mass, hit->speed),
+                                         {time, hit->mass, hit->speed, seed}, 0, 0, 0, 0});
+            }
+        }
+
         void WriteHits() const
         {
             if (path.empty())
@@ -149,6 +212,50 @@ namespace
             std::cout << std::format("Jolt exported floor impacts={}\n", hits.size()) << std::flush;
         }
     };
+
+    // Each live slot owns its full list from the earliest possible shutter
+    // sample through the last plume. Never switch winners as members age out.
+    struct HitPeak
+    {
+        unsigned tick, slots, members;
+    };
+
+    HitPeak ScheduleImpacts(std::vector<ImpactGroup>& groups, size_t candidates)
+    {
+        std::stable_sort(groups.begin(), groups.end(), [](const ImpactGroup& a, const ImpactGroup& b) {
+            return a.firstTick < b.firstTick;
+        });
+        constexpr unsigned overlap = static_cast<unsigned>((HitLifetime + HitLead) * Hz);
+        std::vector<unsigned> available(Fracture::HitCapacity);
+        std::vector<unsigned> slots(Steps + overlap + 1), payload(slots.size());
+        size_t packed = 0, largest = 0;
+        for (auto& group : groups)
+        {
+            auto slot = std::find_if(available.begin(), available.end(),
+                                     [&](unsigned next) { return next <= group.firstTick; });
+            if (slot == available.end())
+                throw std::runtime_error("Jolt impact groups exceed shader slot capacity");
+            group.slot = static_cast<unsigned>(slot - available.begin());
+            *slot = group.lastTick + overlap + 1;
+            packed += group.members.size();
+            largest = std::max(largest, group.members.size());
+            for (unsigned tick = group.firstTick; tick < *slot; ++tick)
+            {
+                ++slots[tick];
+                payload[tick] += static_cast<unsigned>(group.members.size());
+            }
+        }
+        const auto peak = std::max_element(slots.begin(), slots.end());
+        const auto peakTick = static_cast<unsigned>(peak - slots.begin());
+        const auto maxPayload = *std::max_element(payload.begin(), payload.end());
+        std::cout << std::format("Jolt impact candidates={} clustered={} retained={} peak={} discarded={} "
+                                 "peak_payload={} largest_group={}\n",
+                                 candidates, packed - groups.size(), groups.size(), *peak, candidates - packed,
+                                 maxPayload, largest) << std::flush;
+        if (packed != candidates || maxPayload > Fracture::PayloadCapacity)
+            throw std::runtime_error("Incomplete Jolt impact payload or shader capacity exceeded");
+        return {peakTick, *peak, payload[peakTick]};
+    }
 
     // The settled surface from basaltHeight and basaltFault in Basalt.hlsli.
     // The short-lived pressure crest is visual only.
@@ -430,8 +537,36 @@ Fracture::Fracture()
 
     // Exercise the capture clock through the public sampler, including the
     // exact 60 fps frame on which the outermost columns release (tick 94).
-    std::vector<Shard> proof(Count);
-    Sample(1006.f / 60.f, proof.data());
+    contacts.GroupImpacts(impacts);
+    const auto [peakTick, peakHits, peakMembers] = ScheduleImpacts(impacts, contacts.hits.size());
+    std::vector<Shard> proof(SampleCount);
+    Sample(Impact + float(peakTick) / Hz - .002f, proof);
+    unsigned sampled = 0, members = 0;
+    for (unsigned i = Count; i < CullCount; ++i)
+    {
+        const auto& header = proof[i];
+        if (header.halfLength <= 0.f)
+            continue;
+        ++sampled;
+        const auto offset = static_cast<unsigned>(header.halfWidth);
+        const auto length = static_cast<unsigned>(header.halfDepth);
+        if (offset < CullCount || offset >= SampleCount || !length || length > SampleCount - offset)
+            throw std::runtime_error("Invalid Jolt impact header");
+        members += length;
+        float previousEnergy = 0.f;
+        for (unsigned j = offset; j < offset + length; ++j)
+        {
+            const auto& hit = proof[j];
+            const float energy = hit.rotation[1] * hit.rotation[2] * hit.rotation[2];
+            if (hit.halfLength != SplashSize(hit.rotation[1], hit.rotation[2]) ||
+                (j > offset && energy > previousEnergy))
+                throw std::runtime_error("Invalid Jolt impact payload or energy ordering");
+            previousEnergy = energy;
+        }
+    }
+    if (!peakHits || sampled != peakHits || members != peakMembers)
+        throw std::runtime_error("Missing sampled floor impacts at peak occupancy");
+    Sample(1006.f / 60.f, proof);
     unsigned farCount = 0;
     for (unsigned i = 0; i < Count; ++i)
     {
@@ -440,21 +575,41 @@ Fracture::Fracture()
         if (far ? proof[i].halfLength != 0.f : !(proof[i].halfLength > 0.f))
             throw std::runtime_error("Unexpected fracture visibility at frame 1006");
     }
-    Sample(1007.f / 60.f, proof.data());
+    Sample(1007.f / 60.f, proof);
     if (!farCount || farCount == Count ||
-        !std::all_of(proof.begin(), proof.end(), [](const Shard& s) { return s.halfLength > 0.f; }))
+        !std::all_of(proof.begin(), proof.begin() + Count, [](const Shard& s) { return s.halfLength > 0.f; }))
         throw std::runtime_error("Missing fracture release at frame 1007");
     std::cout << std::format("Jolt 60 fps sample active[1006]={} active[1007]={} far={}\n",
                              Count - farCount, Count, farCount) << std::flush;
     contacts.WriteHits();
 }
 
-void Fracture::Sample(float absoluteSeconds, Shard* out) const
+void Fracture::Sample(float absoluteSeconds, std::span<Shard> out) const
 {
+    if (out.size() != SampleCount)
+        throw std::invalid_argument("Incorrect Cinderfall sample capacity");
+    std::fill(out.begin() + Count, out.end(), Shard{});
     if (!(absoluteSeconds >= Impact))
     {
-        std::fill_n(out, Count, Shard{});
+        std::fill_n(out.begin(), Count, Shard{});
         return;
+    }
+
+    unsigned offset = CullCount;
+    for (const auto& group : impacts)
+    {
+        if (Impact + float(group.firstTick) / Hz > absoluteSeconds + HitLead)
+            break;
+        if (Impact + float(group.lastTick) / Hz < absoluteSeconds - HitLifetime)
+            continue;
+        if (group.members.size() > SampleCount - offset)
+            throw std::runtime_error("Jolt impact payload overflow");
+        auto& header = out[Count + group.slot];
+        header.halfLength = 1.f;
+        header.halfWidth = static_cast<float>(offset);
+        header.halfDepth = static_cast<float>(group.members.size());
+        std::copy(group.members.begin(), group.members.end(), out.begin() + offset);
+        offset += static_cast<unsigned>(group.members.size());
     }
 
     // Rounded absolute float seconds can miss an exact tick by up to 0.000115.
