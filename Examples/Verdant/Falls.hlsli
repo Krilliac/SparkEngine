@@ -200,7 +200,11 @@ float3 vfRock(float3 p, float3 rd, float footprint)
     float2 d = float2(e, 0);
     float4 h = float4(Ground(p.xz - d), Ground(p.xz + d), Ground(p.xz - d.yx), Ground(p.xz + d.yx));
     float3 normal = normalize(float3(h.x - h.y, 2 * e, h.z - h.w));
-    if (p.z > 41.7 && (p.y > 1.3 || p.z > 51.0))
+    // The pool wraps around the foot of the cliff. Blend along the bank
+    // instead of cutting the material at a fixed elevation above water.
+    float wallWeight = smoothstep(39, 46, p.z);
+    float3 baseNormal = normal;
+    if (wallWeight >= 1)
         return vfScarp(p, normal, rd);
     float3 tangent = normalize(cross(abs(normal.z) < .9 ? float3(0, 0, -1) : float3(0, -1, 0), normal));
     float3 bitangent = cross(normal, tangent);
@@ -230,8 +234,11 @@ float3 vfRock(float3 p, float3 rd, float footprint)
     float3 light = ambient + sun * float3(1.78, 1.46, .93) * diffuse;
     float specular = pow(saturate(dot(reflect(rd, normal), Sun)), lerp(24.0, 96.0, damp));
     float sheen = damp * (.015 + .15 * pow(1 - saturate(dot(normal, -rd)), 4));
-    return albedo * light * lerp(.27, 1.0, occlusion)
+    float3 bankColor = albedo * light * lerp(.27, 1.0, occlusion)
            + (1 - .83 * moss) * (sun * specular * (.13 + .64 * damp) + sheen * ambient);
+    if (wallWeight <= 0)
+        return bankColor;
+    return lerp(bankColor, vfScarp(p, baseNormal, rd), wallWeight);
 }
 
 // Intersect z = lip - speed * age, y = drop - g * age^2 / 2.
